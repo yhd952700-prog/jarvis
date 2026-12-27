@@ -27,6 +27,7 @@ import urllib.parse as _urlparse
 import urllib.request as _urlrequest
 
 from src.ai.tools.base import tool_fail as _fail, tool_ok as _ok
+from src.common.download_value import judged_media_url, redacted_url_for_log
 from src.common.engines import data_dir
 from src.media.providers import media_out_dir
 
@@ -139,7 +140,9 @@ def _download_record(url: str, kind: str, status: str,
         log_dir.mkdir(parents=True, exist_ok=True)
         log = log_dir / "download-log.jsonl"
         row = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"),
-               "url": url, "kind": kind, "status": status, "path": path}
+               "url": redacted_url_for_log(url),
+               "kind": kind if type(kind) is str else "",
+               "status": status, "path": path}
         with log.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
         return str(log)
@@ -154,13 +157,10 @@ def media_download_ytdlp(url: str = "", kind: str = "video",
     Hughes 更宽规矩：让下的就下。只守工具边界：http/https 链接、
     参数列表传参防注入、只写数据目录 downloads/、记录可见。
     """
-    if not isinstance(url, str) or not url.strip() or any(
-            c.isspace() or ord(c) < 32 for c in url):
-        return _fail("failed", "给一个下载链接。")
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        return _fail("failed", "只支持 http/https 链接。")
-    if kind not in ("video", "audio"):
+    url = judged_media_url(url)
+    if url is None:
+        return _fail("failed", "给一个 http/https 下载链接。")
+    if type(kind) is not str or kind not in ("video", "audio"):
         return _fail("failed", "kind 只支持 video 或 audio。")
     exe = shutil.which("yt-dlp")
     if not exe:
@@ -168,25 +168,40 @@ def media_download_ytdlp(url: str = "", kind: str = "video",
         return _fail("unavailable", "本机未装 yt-dlp，装好后可用。")
     out_dir = data_dir() / "downloads"
     out_dir.mkdir(parents=True, exist_ok=True)
-    before = {f.name for f in out_dir.iterdir() if f.is_file()}
+    before = {f.name for f in out_dir.iterdir()
+              if f.is_file() and not f.is_symlink()}
     args = [exe, "--no-playlist", "--no-warnings",
             "-o", str(out_dir / "%(title).80s-%(id)s.%(ext)s")]
     if kind == "audio":
         args += ["-x", "--audio-format", "mp3"]
     args += ["--", url]
+    import tempfile as _tempfile
+    err_path = None
     try:
-        proc = subprocess.run(
-            args, capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=_DOWNLOAD_TIMEOUT)
+        with _tempfile.NamedTemporaryFile(
+                dir=out_dir, prefix=".ytdlp-err-", delete=False) as err_fh:
+            err_path = Path(err_fh.name)
+            proc = subprocess.run(
+                args, stdout=subprocess.DEVNULL, stderr=err_fh,
+                timeout=_DOWNLOAD_TIMEOUT)
     except subprocess.TimeoutExpired:
         _download_record(url, kind, "timeout")
         return _fail("failed", "下载超时。")
+    except OSError:
+        _download_record(url, kind, "failed")
+        return _fail("failed", "yt-dlp 启动失败。")
+    finally:
+        if err_path is not None:
+            try:
+                err_path.unlink(missing_ok=True)
+            except OSError:
+                pass
     new = [f for f in out_dir.iterdir()
-           if f.is_file() and f.name not in before
+           if f.is_file() and not f.is_symlink() and f.name not in before
            and f.name != "download-log.jsonl"]
     if proc.returncode != 0 or not new:
         _download_record(url, kind, "failed")
-        return _fail("failed", (proc.stderr or "yt-dlp 下载失败")[-300:])
+        return _fail("failed", "yt-dlp 下载失败。")
     target = max(new, key=lambda f: f.stat().st_mtime)
     log = _download_record(url, kind, "ok", str(target))
     return _ok({"status": "ok", "engine": "yt-dlp", "kind": kind,

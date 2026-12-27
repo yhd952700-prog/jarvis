@@ -57,6 +57,8 @@ from src.common.atomic_write import (
 from src.common.cosine import cosine_similarity as _cosine_authority
 from src.common.rate_value import sample_rate_or_default
 from src.common.ratio_value import bounded_ratio, ratio_or_default
+from src.common.download_value import (
+    judged_content_length, judged_download_state, open_fresh_download_file)
 from src.common.engines import EngineUnavailableError, data_dir
 from src.voice.sherpa_probe import sherpa_available as _sherpa_available
 from src.common.fs_permissions import chmod_owner_only as _secure_chmod
@@ -609,19 +611,23 @@ def _download_model() -> None:
     try:
         request = urllib.request.Request(MODEL_URL, headers={"User-Agent": "Jarvis/voiceprint"})
         with urllib.request.urlopen(request, timeout=120) as resp:
-            total = int(resp.headers.get("Content-Length") or MODEL_SIZE_BYTES)
+            total = judged_content_length(
+                resp.headers.get("Content-Length"),
+                MODEL_SIZE_BYTES, MODEL_SIZE_BYTES)
             with _DOWNLOAD.lock:
                 _DOWNLOAD.total = total
             hasher = hashlib.sha256()
             downloaded = 0
-            with open(tmp_path, "wb") as out:
+            with open_fresh_download_file(tmp_path) as out:
                 while True:
                     chunk = resp.read(1024 * 256)
                     if not chunk:
                         break
+                    downloaded += len(chunk)
+                    if downloaded > MODEL_SIZE_BYTES:
+                        raise ValueError("声纹模型下载超长，请重试。")
                     out.write(chunk)
                     hasher.update(chunk)
-                    downloaded += len(chunk)
                     with _DOWNLOAD.lock:
                         _DOWNLOAD.downloaded = downloaded
         if tmp_path.stat().st_size != MODEL_SIZE_BYTES:
@@ -652,10 +658,14 @@ def start_model_download() -> Dict[str, Any]:
         return {"started": False, "done": True, "downloaded": MODEL_SIZE_BYTES,
                 "total": MODEL_SIZE_BYTES, "error": ""}
     with _DOWNLOAD.lock:
-        if _DOWNLOAD.running:
+        if _DOWNLOAD.running is True:
+            state = judged_download_state(
+                _DOWNLOAD.running, _DOWNLOAD.done,
+                _DOWNLOAD.downloaded, _DOWNLOAD.total, "",
+                default_total=MODEL_SIZE_BYTES)
             return {"started": False, "done": False,
-                    "downloaded": _DOWNLOAD.downloaded, "total": _DOWNLOAD.total,
-                    "error": ""}
+                    "downloaded": state["downloaded"],
+                    "total": state["total"], "error": ""}
         _DOWNLOAD.running = True
         _DOWNLOAD.downloaded = 0
         _DOWNLOAD.error = ""
@@ -668,13 +678,13 @@ def start_model_download() -> Dict[str, Any]:
 
 def model_download_status() -> Dict[str, Any]:
     with _DOWNLOAD.lock:
-        state = {
-            "started": _DOWNLOAD.running or _DOWNLOAD.done,
-            "done": bool(_DOWNLOAD.done or model_path().is_file()),
-            "downloaded": _DOWNLOAD.downloaded,
-            "total": _DOWNLOAD.total,
-            "error": _DOWNLOAD.error,
-        }
+        state = judged_download_state(
+            _DOWNLOAD.running, _DOWNLOAD.done,
+            _DOWNLOAD.downloaded, _DOWNLOAD.total,
+            _DOWNLOAD.error, default_total=MODEL_SIZE_BYTES)
+        state.pop("file", None)
+        if model_path().is_file():
+            state["done"] = True
     if model_path().is_file():
         state["done"] = True
         state["downloaded"] = MODEL_SIZE_BYTES

@@ -38,6 +38,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..common.chunking import chunked_batches
+from ..common.download_value import (
+    judged_download_state, open_fresh_download_file)
 from ..common.engines import data_dir
 from ..common.embedding_value import (
     model_dir_or_none, model_dir_or_raise, pooled_vectors_or_raise,
@@ -192,14 +194,17 @@ def _download_local_model() -> None:
             hasher = hashlib.sha256()
             written = 0
             with urllib.request.urlopen(request, timeout=120) as resp:
-                with open(temp, "wb") as out:
+                with open_fresh_download_file(temp) as out:
                     while True:
                         chunk = resp.read(1024 * 256)
                         if not chunk:
                             break
+                        written += len(chunk)
+                        if written > size:
+                            raise ValueError(
+                                f"本地向量模型文件 {name} 下载超长，请重试。")
                         out.write(chunk)
                         hasher.update(chunk)
-                        written += len(chunk)
                         with _LOCAL_DOWNLOAD.lock:
                             _LOCAL_DOWNLOAD.downloaded += len(chunk)
             if written != size or hasher.hexdigest() != sha256:
@@ -235,15 +240,15 @@ def start_local_model_download() -> Dict[str, Any]:
             "file": "",
         }
     with _LOCAL_DOWNLOAD.lock:
-        if _LOCAL_DOWNLOAD.running:
-            return {
-                "started": False,
-                "done": False,
-                "downloaded": _LOCAL_DOWNLOAD.downloaded,
-                "total": _LOCAL_DOWNLOAD.total,
-                "error": "",
-                "file": _LOCAL_DOWNLOAD.file,
-            }
+        if _LOCAL_DOWNLOAD.running is True:
+            state = judged_download_state(
+                _LOCAL_DOWNLOAD.running, _LOCAL_DOWNLOAD.done,
+                _LOCAL_DOWNLOAD.downloaded, _LOCAL_DOWNLOAD.total,
+                "", _LOCAL_DOWNLOAD.file, MODEL_TOTAL_BYTES)
+            return {"started": False, "done": False,
+                    "downloaded": state["downloaded"],
+                    "total": state["total"], "error": "",
+                    "file": state["file"]}
         _LOCAL_DOWNLOAD.running = True
         _LOCAL_DOWNLOAD.downloaded = 0
         _LOCAL_DOWNLOAD.error = ""
@@ -265,14 +270,13 @@ def start_local_model_download() -> Dict[str, Any]:
 
 def local_model_download_status() -> Dict[str, Any]:
     with _LOCAL_DOWNLOAD.lock:
-        state = {
-            "started": _LOCAL_DOWNLOAD.running or _LOCAL_DOWNLOAD.done,
-            "done": bool(_LOCAL_DOWNLOAD.done or local_model_present()),
-            "downloaded": _LOCAL_DOWNLOAD.downloaded,
-            "total": _LOCAL_DOWNLOAD.total,
-            "error": _LOCAL_DOWNLOAD.error,
-            "file": _LOCAL_DOWNLOAD.file,
-        }
+        state = judged_download_state(
+            _LOCAL_DOWNLOAD.running, _LOCAL_DOWNLOAD.done,
+            _LOCAL_DOWNLOAD.downloaded, _LOCAL_DOWNLOAD.total,
+            _LOCAL_DOWNLOAD.error, _LOCAL_DOWNLOAD.file,
+            MODEL_TOTAL_BYTES)
+        if local_model_present():
+            state["done"] = True
     if local_model_present():
         state["done"] = True
         state["downloaded"] = MODEL_TOTAL_BYTES

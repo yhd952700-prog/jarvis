@@ -53,6 +53,8 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Iterable, List, Optional
 
+from src.common.download_value import (
+    judged_content_length, judged_download_state, open_fresh_download_file)
 from src.common.engines import EngineUnavailableError, data_dir
 from src.common.rate_value import sample_rate_or_default
 from src.common.voice_shape_value import (
@@ -324,14 +326,21 @@ def _download_small_model() -> None:
     zip_path = target_dir / (SMALL_MODEL_NAME + ".zip")
     try:
         request = urllib.request.Request(SMALL_MODEL_URL, headers={"User-Agent": "Jarvis/0.4.6"})
-        with urllib.request.urlopen(request, timeout=120) as resp, open(zip_path, "wb") as out:
-            total = resp.headers.get("Content-Length")
+        with urllib.request.urlopen(request, timeout=120) as resp, \
+                open_fresh_download_file(zip_path) as out:
+            total = judged_content_length(
+                resp.headers.get("Content-Length"),
+                SMALL_MODEL_BYTES, SMALL_MODEL_BYTES * 2)
             with _DOWNLOAD.lock:
-                _DOWNLOAD.total = int(total) if total else SMALL_MODEL_BYTES
+                _DOWNLOAD.total = total
+            written = 0
             while True:
                 chunk = resp.read(1024 * 256)
                 if not chunk:
                     break
+                written += len(chunk)
+                if written > SMALL_MODEL_BYTES * 2:
+                    raise ValueError("小模型下载超长，请重试。")
                 out.write(chunk)
                 with _DOWNLOAD.lock:
                     _DOWNLOAD.downloaded += len(chunk)
@@ -355,7 +364,7 @@ def start_small_model_download() -> Dict[str, Any]:
     if small_model_path().is_dir():
         return {"started": False, "done": True, "note": "小模型已经下好了。"}
     with _DOWNLOAD.lock:
-        if _DOWNLOAD.running:
+        if _DOWNLOAD.running is True:
             return {"started": False, "done": False, "note": "正在下载，别重复点。"}
         _DOWNLOAD.running = True
         _DOWNLOAD.downloaded = 0
@@ -370,12 +379,16 @@ def start_small_model_download() -> Dict[str, Any]:
 def wake_status() -> Dict[str, Any]:
     """唤醒词真实状态：KWS 引擎/模型/监听各有没有，监听没开就是没开。"""
     with _DOWNLOAD.lock:
+        _state = judged_download_state(
+            _DOWNLOAD.running, _DOWNLOAD.done, _DOWNLOAD.downloaded,
+            _DOWNLOAD.total, _DOWNLOAD.error,
+            default_total=SMALL_MODEL_BYTES)
         download = {
-            "running": _DOWNLOAD.running,
-            "downloaded_bytes": _DOWNLOAD.downloaded,
-            "total_bytes": _DOWNLOAD.total,
-            "done": _DOWNLOAD.done,
-            "error": _DOWNLOAD.error,
+            "running": _DOWNLOAD.running is True,
+            "downloaded_bytes": _state["downloaded"],
+            "total_bytes": _state["total"],
+            "done": _state["done"],
+            "error": _state["error"],
         }
     small_present = small_model_path().is_dir()
     kws_present = kws_model_present()
@@ -557,17 +570,21 @@ def _download_kws_model() -> None:
     try:
         request = urllib.request.Request(KWS_TARBALL_URL, headers={"User-Agent": "Jarvis/wake-kws"})
         with urllib.request.urlopen(request, timeout=120) as resp:
-            total = int(resp.headers.get("Content-Length") or KWS_TARBALL_BYTES)
+            total = judged_content_length(
+                resp.headers.get("Content-Length"),
+                KWS_TARBALL_BYTES, KWS_TARBALL_BYTES)
             with _KWS_DOWNLOAD.lock:
                 _KWS_DOWNLOAD.total = total
-            with open(tarball, "wb") as out:
+            with open_fresh_download_file(tarball) as out:
                 downloaded = 0
                 while True:
                     chunk = resp.read(1024 * 256)
                     if not chunk:
                         break
-                    out.write(chunk)
                     downloaded += len(chunk)
+                    if downloaded > KWS_TARBALL_BYTES:
+                        raise ValueError("KWS 模型包下载超长，请重试。")
+                    out.write(chunk)
                     with _KWS_DOWNLOAD.lock:
                         _KWS_DOWNLOAD.downloaded = downloaded
         verify_kws_tarball(tarball)
@@ -596,10 +613,14 @@ def start_kws_model_download() -> Dict[str, Any]:
         return {"started": False, "done": True, "downloaded": KWS_TARBALL_BYTES,
                 "total": KWS_TARBALL_BYTES, "error": ""}
     with _KWS_DOWNLOAD.lock:
-        if _KWS_DOWNLOAD.running:
+        if _KWS_DOWNLOAD.running is True:
+            state = judged_download_state(
+                _KWS_DOWNLOAD.running, _KWS_DOWNLOAD.done,
+                _KWS_DOWNLOAD.downloaded, _KWS_DOWNLOAD.total, "",
+                default_total=KWS_TARBALL_BYTES)
             return {"started": False, "done": False,
-                    "downloaded": _KWS_DOWNLOAD.downloaded, "total": _KWS_DOWNLOAD.total,
-                    "error": ""}
+                    "downloaded": state["downloaded"],
+                    "total": state["total"], "error": ""}
         _KWS_DOWNLOAD.running = True
         _KWS_DOWNLOAD.downloaded = 0
         _KWS_DOWNLOAD.error = ""
@@ -612,13 +633,13 @@ def start_kws_model_download() -> Dict[str, Any]:
 
 def kws_download_status() -> Dict[str, Any]:
     with _KWS_DOWNLOAD.lock:
-        state = {
-            "started": _KWS_DOWNLOAD.running or _KWS_DOWNLOAD.done,
-            "done": bool(_KWS_DOWNLOAD.done or kws_model_present()),
-            "downloaded": _KWS_DOWNLOAD.downloaded,
-            "total": _KWS_DOWNLOAD.total,
-            "error": _KWS_DOWNLOAD.error,
-        }
+        state = judged_download_state(
+            _KWS_DOWNLOAD.running, _KWS_DOWNLOAD.done,
+            _KWS_DOWNLOAD.downloaded, _KWS_DOWNLOAD.total,
+            _KWS_DOWNLOAD.error, default_total=KWS_TARBALL_BYTES)
+        state.pop("file", None)
+        if kws_model_present():
+            state["done"] = True
     if kws_model_present():
         state["done"] = True
         state["downloaded"] = KWS_TARBALL_BYTES
