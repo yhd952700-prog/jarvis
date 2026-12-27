@@ -18626,11 +18626,9 @@ function ensureBars(){
   var act=document.createElement("span");act.className="jc-crumb-act";
   bar.appendChild(btn);bar.appendChild(path);bar.appendChild(act);
   c.insertBefore(bar,c.firstChild)})}
-/* beauty6-b78: breadcrumb single-source = visible view in DOM.
-   Chat home shows no breadcrumb (no parent, no top blank row);
-   employee click syncs via click paint. */
+/*beauty6-b78 crumb=visible view*/
 function visibleView(){
- var c=document.querySelector(".view.on,.ph-view.on");
+ var c=[...document.querySelectorAll(".view.on,.ph-view.on")].find(e=>e.getClientRects().length);
  if(!c)return cur;
  var id=(c.id||"").replace(/^view-/,"").replace(/^ph-/,"");
  if(id==="work"&&c.querySelector(".work-tabs-cal"))return "calendar";
@@ -18646,6 +18644,7 @@ function paint(){
   var bar=c.querySelector(":scope > .jc-crumb");if(!bar)return;
   var on=c.classList.contains("on");
   bar.style.display=(on&&cur!=="chat")?"flex":"none";
+  var bk=bar.querySelector(".jc-crumb-back");if(bk)bk.style.display=stack.length?"":"none";
   var path=bar.querySelector(".jc-crumb-path");
   if(path){path.textContent="";
    if(parent)path.appendChild(document.createTextNode(label(parent)+" \u203a "));
