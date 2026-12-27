@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from src.common.icon_value import ico_file_valid
+from src.common.shortcut_value import shortcut_path_or_none, shortcut_runner_result
 
 from ._platform import no_window_flags as _no_window_flags
 from . import REPO_ROOT
@@ -88,17 +89,20 @@ def desktop_dir() -> Path | None:
             return Path(buf.value)
     except Exception:  # noqa: BLE001 - 拿不到就走退路，不拦启动
         logger.debug("SHGetFolderPathW 拿桌面目录失败，走 USERPROFILE 退路", exc_info=True)
-    profile = (os.environ.get("USERPROFILE") or "").strip()
-    if profile:
-        candidate = Path(profile) / "Desktop"
-        if candidate.is_dir():
-            return candidate
+    profile = shortcut_path_or_none(os.environ.get("USERPROFILE"))
+    if profile is not None:
+        candidate = profile / "Desktop"
+        try:
+            if candidate.is_dir():
+                return candidate
+        except OSError:
+            return None
     return None
 
 
 def shortcut_path(desktop: Path | None = None) -> Path | None:
     """桌面快捷方式的完整路径（``<桌面>\\贾维斯.lnk``）。"""
-    folder = desktop if desktop is not None else desktop_dir()
+    folder = shortcut_path_or_none(desktop) if desktop is not None else desktop_dir()
     if folder is None:
         return None
     return folder / SHORTCUT_FILENAME
@@ -106,14 +110,21 @@ def shortcut_path(desktop: Path | None = None) -> Path | None:
 
 def target_bat(app_root: Path | None = None) -> Path | None:
     """快捷方式的目标：一键包双击入口 ``start-jarvis.bat``（必须真实存在）。"""
-    root = Path(app_root) if app_root is not None else REPO_ROOT
+    root = shortcut_path_or_none(app_root) if app_root is not None else REPO_ROOT
+    if root is None:
+        return None
     target = root / TARGET_BAT
-    return target if target.is_file() else None
+    try:
+        return target if target.is_file() else None
+    except OSError:
+        return None
 
 
 def icon_path(app_root: Path | None = None) -> Path | None:
     """快捷方式的图标：小铁桌宠 ICO，缺失退回品牌 ICO，再缺失返回 None。"""
-    root = Path(app_root) if app_root is not None else REPO_ROOT
+    root = shortcut_path_or_none(app_root) if app_root is not None else REPO_ROOT
+    if root is None:
+        return None
     xiaotie = root / XIAOTIE_ICON
     if ico_file_valid(xiaotie):
         return xiaotie
@@ -143,7 +154,8 @@ def build_powershell_script() -> str:
         "$lnk.TargetPath = $Target\n"
         "$lnk.WorkingDirectory = $WorkingDir\n"
         "$lnk.Description = '贾维斯'\n"
-        "if ($Icon) { $lnk.IconLocation = $Icon }\n"
+        "$lnk.Arguments = ''\n"
+        "if ($Icon) { $lnk.IconLocation = $Icon } else { $lnk.IconLocation = '' }\n"
         "$lnk.Save()\n"
         "Write-Output 'saved'\n"
     )
@@ -184,9 +196,9 @@ def _run_powershell(script: str, target: Path, shortcut: Path, icon: Path | None
                 creationflags=_no_window_flags(),
             )
         except (OSError, subprocess.SubprocessError) as exc:
-            return None, f"{type(exc).__name__}: {exc}"
+            return None, f"powershell_failed:{type(exc).__name__}"
         if completed.returncode != 0:
-            return None, (completed.stderr or "").strip()[:300] or f"powershell 退出码 {completed.returncode}"
+            return None, f"powershell_failed:{completed.returncode}"
         return completed.stdout.strip(), None
     finally:
         try:
@@ -215,29 +227,48 @@ def ensure_desktop_shortcut(
       ``no_target`` 之一：非 Windows、拿不到桌面目录、一键包入口不存在）；
     * ``failed`` —— PowerShell 建失败（``reason`` 是报错，启动不受影响）。
     """
-    root = Path(app_root) if app_root is not None else REPO_ROOT
     if not _is_windows():
         return {"status": "skipped", "path": None, "reason": "not_windows"}
+    root = shortcut_path_or_none(app_root) if app_root is not None else REPO_ROOT
+    if root is None:
+        return {"status": "skipped", "path": None, "reason": "invalid_root"}
     link = shortcut_path(desktop)
     if link is None:
         return {"status": "skipped", "path": None, "reason": "no_desktop"}
-    existed = link.is_file()
+    try:
+        if not link.parent.is_dir():
+            return {"status": "skipped", "path": None, "reason": "no_desktop"}
+        existed = link.is_file()
+    except OSError:
+        return {"status": "skipped", "path": None, "reason": "no_desktop"}
     target = target_bat(root)
     if target is None:
         return {"status": "skipped", "path": str(link), "reason": "no_target"}
     icon = icon_path(root)
     run = runner if runner is not None else _run_powershell
+    if not callable(run):
+        return {"status": "failed", "path": str(link), "reason": "powershell_failed"}
     try:
-        stdout, error = run(build_powershell_script(), target, link, icon, root)
+        judged = shortcut_runner_result(
+            run(build_powershell_script(), target, link, icon, root))
     except Exception as exc:  # noqa: BLE001 - 建快捷方式失败绝不能拦启动
-        logger.warning("创建桌面快捷方式失败：%s", exc, exc_info=True)
-        return {"status": "failed", "path": str(link), "reason": f"{type(exc).__name__}: {exc}"}
+        logger.warning("创建桌面快捷方式失败：%s", type(exc).__name__)
+        return {"status": "failed", "path": str(link),
+                "reason": f"powershell_failed:{type(exc).__name__}"}
+    if judged is None:
+        logger.warning("创建桌面快捷方式失败：runner 返回形状不合法")
+        return {"status": "failed", "path": str(link), "reason": "powershell_failed"}
+    stdout, error = judged
     if error:
         logger.warning("创建桌面快捷方式失败：%s", error)
         return {"status": "failed", "path": str(link), "reason": error}
-    if (stdout or "").strip() == "foreign":
+    if stdout == "foreign":
         return {"status": "already_exists", "path": str(link), "reason": None}
-    if not link.is_file():
+    try:
+        present = link.is_file()
+    except OSError:
+        present = False
+    if not present:
         logger.warning("PowerShell 退出码正常，但桌面上没出现 %s", link)
         return {"status": "failed", "path": str(link), "reason": "建完没出现快捷方式文件"}
     status = "updated" if existed else "created"
@@ -250,8 +281,9 @@ def ensure_on_first_success(app_root: Path | None = None) -> dict[str, Any]:
     try:
         result = ensure_desktop_shortcut(app_root)
     except Exception as exc:  # noqa: BLE001 - 最后一道防线
-        logger.warning("创建桌面快捷方式失败：%s", exc, exc_info=True)
-        return {"status": "failed", "path": None, "reason": f"{type(exc).__name__}: {exc}"}
+        logger.warning("创建桌面快捷方式失败：%s", type(exc).__name__)
+        return {"status": "failed", "path": None,
+                "reason": f"powershell_failed:{type(exc).__name__}"}
     if result["status"] in ("created", "updated"):
         logger.info("首次启动成功，已在桌面创建「贾维斯」快捷方式")
     elif result["status"] == "failed":
