@@ -78,6 +78,18 @@ _BUNDLE_SUFFIX = ".bundle.json"
 _lock = threading.Lock()
 
 _SNAPSHOT_ID_RE = re.compile(r"^snap-\d{8}T\d{6}Z-[0-9a-f]{6}$")
+#: settings/sidecar 是小 JSON；超限即损坏/篡改，绝不无界读进内存。
+_MAX_JSON_BYTES = 1024 * 1024
+
+
+def _read_json_bounded(path: Path) -> Any:
+    if path.stat().st_size > _MAX_JSON_BYTES:
+        raise ValueError("json too large")
+    with path.open("rb") as fh:
+        raw = fh.read(_MAX_JSON_BYTES + 1)
+    if len(raw) > _MAX_JSON_BYTES:
+        raise ValueError("json too large")
+    return json.loads(raw.decode("utf-8"))
 
 
 def _now() -> datetime:
@@ -113,7 +125,7 @@ def _settings_path() -> Path:
 
 def _read_settings() -> Dict[str, Any]:
     try:
-        raw = json.loads(_settings_path().read_text(encoding="utf-8"))
+        raw = _read_json_bounded(_settings_path())
     except (OSError, ValueError):
         return {}
     return raw if isinstance(raw, dict) else {}
@@ -123,14 +135,21 @@ def _write_settings(settings: Dict[str, Any]) -> None:
     from src.common.cloud_value import clean_settings
 
     settings = clean_settings(settings)
-    directory = snapshots_dir()
-    directory.mkdir(parents=True, exist_ok=True)
     target = _settings_path()
     tmp = target.with_suffix(".json.tmp")
-    tmp.write_text(
-        json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-    tmp.replace(target)
+    try:
+        snapshots_dir().mkdir(parents=True, exist_ok=True)
+        tmp.write_text(
+            json.dumps(settings, ensure_ascii=False, indent=2),
+            encoding="utf-8")
+        tmp.replace(target)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise _error(500, "CLOUD_BACKUP_SETTINGS_FAILED",
+                     "云备份设置保存失败，请重试")
 
 
 def effective_retention() -> int:
@@ -195,14 +214,16 @@ def _check_snapshot_id(snapshot_id: str) -> str:
 def _read_meta(snapshot_id: str) -> Dict[str, Any]:
     path = _meta_path(snapshot_id)
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = _read_json_bounded(path)
     except FileNotFoundError:
         raise _error(404, "CLOUD_BACKUP_SNAPSHOT_NOT_FOUND", "没有这份快照")
     except (OSError, ValueError):
         raise _error(500, "CLOUD_BACKUP_META_BROKEN", "快照清单损坏，无法读取")
     if not isinstance(raw, dict) or raw.get("format") != SNAPSHOT_META_FORMAT:
         raise _error(500, "CLOUD_BACKUP_META_BROKEN", "快照清单损坏，无法读取")
-    return raw
+    from src.common.snapshot_value import clean_stored_meta
+
+    return clean_stored_meta(raw)
 
 
 def _snapshot_visible(meta: Dict[str, Any], actor: Optional[str],
@@ -225,17 +246,19 @@ def list_snapshots(actor: Optional[str] = None,
     metas: List[Dict[str, Any]] = []
     for path in directory.glob(f"*{_META_SUFFIX}"):
         try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
+            raw = _read_json_bounded(path)
         except (OSError, ValueError):
             logger.warning("cloud backup meta unreadable: %s", path.name)
             continue
-        from src.common.snapshot_value import meta_filename_matches
+        from src.common.snapshot_value import (
+            clean_stored_meta, meta_filename_matches,
+        )
 
         file_id = path.name[: -len(_META_SUFFIX)]
         if (isinstance(raw, dict)
                 and raw.get("format") == SNAPSHOT_META_FORMAT
                 and meta_filename_matches(raw, file_id)):
-            metas.append(raw)
+            metas.append(clean_stored_meta(raw))
     from src.common.snapshot_value import meta_sort_key
 
     metas.sort(key=meta_sort_key, reverse=True)
@@ -361,21 +384,32 @@ def create_snapshot(
             "bundle_sha256": "",
         }
         with _lock:
-            directory = snapshots_dir()
-            directory.mkdir(parents=True, exist_ok=True)
-            with open(sealed_tmp, "rb") as src, open(
-                _bundle_path(snapshot_id), "wb"
-            ) as dest:
-                while True:
-                    chunk = src.read(256 * 1024)
-                    if not chunk:
-                        break
-                    digest.update(chunk)
-                    dest.write(chunk)
-            meta["bundle_sha256"] = digest.hexdigest()
-            _meta_path(snapshot_id).write_text(
-                json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
+            try:
+                directory = snapshots_dir()
+                directory.mkdir(parents=True, exist_ok=True)
+                with open(sealed_tmp, "rb") as src, open(
+                    _bundle_path(snapshot_id), "wb"
+                ) as dest:
+                    while True:
+                        chunk = src.read(256 * 1024)
+                        if not chunk:
+                            break
+                        digest.update(chunk)
+                        dest.write(chunk)
+                meta["bundle_sha256"] = digest.hexdigest()
+                _meta_path(snapshot_id).write_text(
+                    json.dumps(meta, ensure_ascii=False, indent=2),
+                    encoding="utf-8")
+            except OSError:
+                # 半成品绝不留孤儿包/清单，原始路径细节不回吐。
+                for partial in (_bundle_path(snapshot_id),
+                                _meta_path(snapshot_id)):
+                    try:
+                        partial.unlink()
+                    except OSError:
+                        pass
+                raise _error(500, "CLOUD_BACKUP_CREATE_FAILED",
+                             "快照创建失败，请重试")
             pruned = _prune_locked()
     manager.record_event(
         action="account.cloud_backup.snapshot_created",
@@ -473,11 +507,22 @@ def load_snapshot_bundle(snapshot_id: str) -> Dict[str, Any]:
     """读出快照包体并核对校验和；对不上直接拒绝，绝不把坏包送进恢复路径。"""
     snapshot_id = _check_snapshot_id(snapshot_id)
     meta = _read_meta(snapshot_id)
+    from src.common.snapshot_value import bundle_size_matches, meta_matches
+
+    bundle_path = _bundle_path(snapshot_id)
     try:
-        raw = _bundle_path(snapshot_id).read_bytes()
+        # 先 stat 对账再读：篡改的巨型包绝不整读进内存才发现对不上。
+        if not bundle_size_matches(meta, bundle_path.stat().st_size):
+            raise _error(
+                400, "CLOUD_BACKUP_SNAPSHOT_CORRUPT",
+                "快照文件校验对不上，可能已损坏；请换一份快照恢复")
+        raw = bundle_path.read_bytes()
     except FileNotFoundError:
         raise _error(404, "CLOUD_BACKUP_SNAPSHOT_NOT_FOUND", "快照文件不见了")
-    from src.common.snapshot_value import bundle_size_matches, meta_matches
+    except OSError:
+        raise _error(
+            400, "CLOUD_BACKUP_SNAPSHOT_CORRUPT",
+            "快照文件校验对不上，可能已损坏；请换一份快照恢复")
 
     digest = hashlib.sha256(raw).hexdigest()
     if (not meta_matches(meta, snapshot_id)
@@ -517,22 +562,29 @@ def restore_snapshot(
 
     防重放沿用凭据包口径：同一份快照在同一实例只能成功恢复一次。
     """
-    from src.common.upgrade_value import judged_required_text
+    from src.common.cloud_value import (
+        clean_restore_result, judged_actor, judged_passphrase,
+    )
 
-    if judged_required_text(passphrase) is None or len(passphrase) < 8:
+    passphrase_text = judged_passphrase(passphrase)
+    if passphrase_text is None:
         raise _error(400, "CLOUD_BACKUP_PASSPHRASE_INVALID", "恢复口令无效")
-    if actor is not None and judged_required_text(actor) is None:
-        raise _error(400, "CLOUD_BACKUP_ACTOR_REQUIRED",
-                     "本机已有账号，合并恢复需要先登录")
+    passphrase = passphrase_text
+    if actor is not None:
+        actor_text = judged_actor(actor)
+        if actor_text is None:
+            raise _error(400, "CLOUD_BACKUP_ACTOR_REQUIRED",
+                         "本机已有账号，合并恢复需要先登录")
+        actor = actor_text
     snapshot_id = _check_snapshot_id(snapshot_id)
     bundle = load_snapshot_bundle(snapshot_id)
     manager = get_identity_manager()
     if manager.account_root() is None:
-        result = _ab.import_bundle(bundle=bundle, passphrase=passphrase)
-        if not isinstance(result, dict):
+        result = clean_restore_result(
+            _ab.import_bundle(bundle=bundle, passphrase=passphrase))
+        if result is None:
             raise _error(500, "CLOUD_BACKUP_RESTORE_FAILED",
                          "快照恢复失败，请重试")
-        result = dict(result)
         result["snapshot_id"] = snapshot_id
         result["restore_mode"] = "fresh_claim"
         return result
@@ -542,13 +594,11 @@ def restore_snapshot(
             "CLOUD_BACKUP_ACTOR_REQUIRED",
             "本机已有账号，合并恢复需要先登录",
         )
-    result = _ab.import_bundle_for_account(
-        bundle=bundle, passphrase=passphrase, actor=actor
-    )
-    if not isinstance(result, dict):
+    result = clean_restore_result(_ab.import_bundle_for_account(
+        bundle=bundle, passphrase=passphrase, actor=actor))
+    if result is None:
         raise _error(500, "CLOUD_BACKUP_RESTORE_FAILED",
                      "快照恢复失败，请重试")
-    result = dict(result)
     result["snapshot_id"] = snapshot_id
     result["restore_mode"] = "existing_account_merge"
     return result
@@ -588,7 +638,30 @@ def upload_snapshot(snapshot_id: str, *, provider: Any = None) -> Dict[str, Any]
             "message": "云端上传已开启，但还没有接通任何云盘，暂时传不了；快照仍在本机。",
         }
     from src.common.cloud_value import clean_upload_meta, clean_upload_result
+    from src.common.snapshot_value import bundle_size_matches, meta_matches
 
+    # 包体不存在/串号/校验对不上绝不调 provider 假报已上传。
+    bundle_path = _bundle_path(snapshot_id)
+    verified = meta_matches(meta, snapshot_id)
+    if verified:
+        try:
+            digest = hashlib.sha256()
+            size = 0
+            with bundle_path.open("rb") as fh:
+                while True:
+                    chunk = fh.read(256 * 1024)
+                    if not chunk:
+                        break
+                    size += len(chunk)
+                    digest.update(chunk)
+            verified = (bundle_size_matches(meta, size)
+                        and digest.hexdigest() == meta["bundle_sha256"])
+        except OSError:
+            verified = False
+    if not verified:
+        return {"ok": False, "status": "failed",
+                "snapshot_id": snapshot_id,
+                "message": "快照文件不存在或校验对不上，没有上传；请换一份快照。"}
     try:
         raw_result = provider.upload(
             _bundle_path(snapshot_id), clean_upload_meta(meta))

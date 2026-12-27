@@ -23,7 +23,7 @@ __all__ = [
     "judged_relpath_text", "clean_export_meta", "clean_key_tables",
     "clean_backup_list_row", "judged_list_limit",
     "meta_filename_matches", "bundle_size_matches",
-    "clean_create_result",
+    "clean_create_result", "clean_stored_meta",
 ]
 
 _SNAPSHOT_ID_RE = re.compile(r"^snap-\d{8}T\d{6}Z-[0-9a-f]{6}$")
@@ -224,3 +224,24 @@ def clean_backup_list_row(meta: Any, *, fallback_id: str,
 def judged_list_limit(value: Any, *, default: int = 50) -> int:
     """清单 limit 只认真 int 钳 [1, 10000]；垃圾回默认不崩。"""
     return judged_retention(value, default=default, low=1, high=10000)
+
+
+def clean_stored_meta(meta: Any) -> dict:
+    """盘上 sidecar 清洗：只留已知字段且逐项判定，token/未知键/
+    巨型 label 不骑行内部清单；归属/校验字段保活供可见性与恢复。"""
+    row = meta if isinstance(meta, dict) else {}
+    public = clean_public_meta(row)
+    return {
+        "format": _text(row.get("format"), 64),
+        "snapshot_id": public["snapshot_id"],
+        "bundle_id": _text(row.get("bundle_id"), 128),
+        "created_at": public["created_at"],
+        "label": public["label"],
+        "scope": public["scope"],
+        "exported_by": _text(row.get("exported_by"), 200),
+        "members": public["members"],
+        "files": public["files"],
+        "bytes": public["bytes"],
+        "bundle_bytes": public["bundle_bytes"],
+        "bundle_sha256": judged_sha256(row.get("bundle_sha256")) or "",
+    }

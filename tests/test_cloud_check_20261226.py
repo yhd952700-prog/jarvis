@@ -1,4 +1,5 @@
 """cloud-check 20261226 guard: upload/create/settings residual shape."""
+import hashlib
 import json
 
 import pytest
@@ -13,7 +14,9 @@ def snap_dir(monkeypatch, tmp_path):
     monkeypatch.setenv("JARVIS_CLOUD_BACKUP_DIR", str(tmp_path))
     monkeypatch.delenv("JARVIS_CLOUD_BACKUP_RETENTION", raising=False)
     meta = {"format": cb.SNAPSHOT_META_FORMAT, "snapshot_id": SID,
-            "bundle_sha256": "0" * 64, "exported_by": "alice",
+            "bundle_bytes": 2,
+            "bundle_sha256": hashlib.sha256(b"{}").hexdigest(),
+            "exported_by": "alice",
             "label": "x", "token": "SECRET", "approval_id": "A0"}
     (tmp_path / f"{SID}.meta.json").write_text(json.dumps(meta))
     (tmp_path / f"{SID}.bundle.json").write_text("{}")

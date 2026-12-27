@@ -15,7 +15,8 @@ from src.common.snapshot_value import clean_public_meta, judged_retention
 from src.common.upgrade_value import judged_flag, judged_required_text
 
 __all__ = [
-    "clean_settings", "clean_upload_meta", "clean_upload_result",
+    "clean_restore_result", "clean_settings", "clean_upload_meta",
+    "clean_upload_result",
     "judged_actor", "judged_label", "judged_passphrase", "judged_scope",
 ]
 
@@ -76,7 +77,61 @@ def clean_upload_result(value: Any) -> Optional[dict]:
         return None
     out: dict = {"ok": True}
     for key in _UPLOAD_RESULT_KEYS:
-        text = judged_required_text(value.get(key))
+        text = _redacted(value.get(key), 500)
         if text:
-            out[key] = text.strip()[:500]
+            out[key] = text
+    return out
+
+
+_RESTORE_TEXT_KEYS = ("kind", "base_bundle_id", "root_principal",
+                      "imported_by", "mode")
+_RESTORE_COUNT_KEYS = ("accounts", "credentials", "models",
+                       "model_keys_restored", "memory_migrated", "merged")
+_RESTORE_REPORT_KEYS = ("files", "employees", "goals", "knowledge",
+                        "workbench", "knowledge_enterprise", "memory",
+                        "conversations", "kernel_memory",
+                        "personal_context")
+_RESTORE_REPORT_FIELDS = ("restored", "skipped", "imported", "chunks",
+                          "groups", "bots", "documents", "memories",
+                          "entries", "total", "count")
+
+
+def _redacted(value: Any, cap: int) -> str:
+    text = judged_required_text(value)
+    if not text:
+        return ""
+    from src.common.redaction import redact_text
+
+    return redact_text(text.strip())[:cap]
+
+
+def clean_restore_result(value: Any) -> Optional[dict]:
+    """恢复结果：只有 dict 且 ok 真 True 才算恢复成功；计数/报告
+    只认判定整数，文本脱敏，token/manifest/嵌套垃圾不骑行。
+    坏形状/假 ok 读 None，调用方中性报错绝不假报恢复。"""
+    if not isinstance(value, dict) or not judged_flag(value.get("ok")):
+        return None
+    from src.common.backup_value import judged_size
+
+    def _count(v: Any) -> int:
+        size = judged_size(v)
+        return size if size is not None else 0
+
+    out: dict = {"ok": True,
+                 "base_missing": judged_flag(value.get("base_missing"))}
+    for key in _RESTORE_TEXT_KEYS:
+        text = _redacted(value.get(key), 200)
+        if text:
+            out[key] = text
+    for key in _RESTORE_COUNT_KEYS:
+        if key in value:
+            out[key] = _count(value.get(key))
+    for key in _RESTORE_REPORT_KEYS:
+        row = value.get(key)
+        if isinstance(row, dict):
+            out[key] = {f: _count(row.get(f))
+                        for f in _RESTORE_REPORT_FIELDS if f in row}
+    notice = _redacted(value.get("notice"), 2000)
+    if notice:
+        out["notice"] = notice
     return out
