@@ -40,7 +40,8 @@ from typing import Any, Dict, List, Optional
 
 from src.common.data_paths import workspace_store_path
 from src.common.settings_value import (
-    judged_enabled, judged_overrides, judged_path, judged_tool_id)
+    judged_enabled, judged_grade, judged_overrides, judged_path,
+    judged_settings_document, judged_tool_id)
 from src._time import utc_now_iso_aware_seconds as _now
 
 logger = logging.getLogger(__name__)
@@ -680,9 +681,8 @@ def settings_path() -> str:
 def grade_for(tool_id: str) -> Dict[str, Any]:
     """返回某工具的分档；表里没有的一律按未知（C 档）处理。"""
     entry = CHAT_TOOL_GRADES.get(judged_tool_id(tool_id))
-    if entry is None:
-        return dict(UNKNOWN_GRADE)
-    return dict(entry)
+    # settings-check-c: judged copy, caller cannot poison registry
+    return judged_grade(entry if entry is not None else UNKNOWN_GRADE)
 
 
 def _read_overrides(path: Optional[str] = None) -> Dict[str, bool]:
@@ -695,14 +695,15 @@ def _read_overrides(path: Optional[str] = None) -> Dict[str, bool]:
     if target is None:
         raise ValueError("聊天工具开关路径无效。")
     try:
+        if os.path.getsize(target) > 1_048_576:
+            return {}
         with open(target, "r", encoding="utf-8") as handle:
-            payload = json.load(handle)
+            payload = judged_settings_document(handle.read(1_048_577))
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError) as exc:
-        logger.warning("chat tool settings unreadable (%s): %s", target, exc)
-        return {}
-    if not isinstance(payload, dict):
+    except OSError as exc:
+        logger.warning("chat tool settings unreadable (%s): %s",
+                       target, type(exc).__name__)
         return {}
     overrides = payload.get("tools")
     if not isinstance(overrides, dict):
@@ -716,7 +717,8 @@ def _write_overrides(overrides: Dict[str, bool], path: Optional[str] = None) -> 
         raise ValueError("聊天工具开关路径无效。")
     directory = os.path.dirname(os.path.abspath(target))
     os.makedirs(directory, exist_ok=True)
-    document = {"version": 1, "updated_at": _now(), "tools": dict(overrides)}
+    document = {"version": 1, "updated_at": _now(),
+                "tools": judged_overrides(overrides, CHAT_TOOL_GRADES)}
     payload = json.dumps(document, ensure_ascii=False, indent=2)
     handle = None
     tmp_path = ""

@@ -31,7 +31,10 @@ __all__ = [
     "judged_reminder_space",
     "reminder_error_parts",
     "judged_flag",
+    "judged_grade",
     "judged_overrides",
+    "judged_settings_document",
+    "judged_voice_save",
     "judged_path",
     "judged_tool_id",
     "voice_load_verdict",
@@ -190,3 +193,53 @@ def judged_account_settings(raw: Any) -> dict:
     if idle is not None:
         out["idle_lock_timeout_seconds"] = idle
     return out
+
+
+def judged_settings_document(text: Any) -> dict:
+    """Stored settings JSON: bounded, duplicate keys rejected.
+
+    Delegates to config_value's sole JSON-config judgement;
+    garbage/deep/unbounded reads empty instead of crashing or
+    last-wins shadowing an earlier setting.
+    """
+    from .config_value import parse_json_config_mapping
+
+    parsed = parse_json_config_mapping(text)
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def judged_grade(entry: Any) -> dict:
+    """Deep-enough grade copy: caller mutation cannot poison
+    the registry (permissions list is copied, scalars judged)."""
+    if not isinstance(entry, dict):
+        return {}
+    out = {}
+    for key in ("grade", "confirm", "source_kind"):
+        text = judged_text(entry.get(key), 64)
+        if text:
+            out[key] = text
+    perms = entry.get("permissions")
+    out["permissions"] = [
+        p for p in perms if judged_text(p, 64)
+    ][:16] if isinstance(perms, list) else []
+    out["default_enabled"] = entry.get("default_enabled") is True
+    return out
+
+
+def judged_voice_save(silence: Any, interrupt: Any,
+                      cooldown: Any) -> Optional[dict]:
+    """Save payload shape: real ints in band, else None.
+
+    A tampered ok-verdict must not write containers/secrets;
+    band semantics stay with the TS core, shape is judged here.
+    """
+    values = {}
+    for key, value, lo, hi in (
+            ("min_silence_duration_ms", silence, 0, 60000),
+            ("interrupt_min_ms", interrupt, 0, 60000),
+            ("interrupt_cooldown_ms", cooldown, 0, 60000)):
+        if isinstance(value, bool) or not isinstance(value, int) \
+                or not lo <= value <= hi:
+            return None
+        values[key] = value
+    return values

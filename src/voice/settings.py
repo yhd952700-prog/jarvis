@@ -22,7 +22,6 @@ typed facts（值类型 + 数值）与环境变量原值送进 IPC，文件路�
 
 from __future__ import annotations
 
-import json
 import math
 import os
 from pathlib import Path
@@ -31,6 +30,7 @@ from typing import Any, Dict
 from src.common.atomic_write import atomic_write_json, exclusive_file_lock
 from src.common.engines import data_dir
 from src.common.settings_value import (
+    judged_settings_document, judged_voice_save,
     voice_load_verdict, voice_validate_verdict)
 
 #: 7-5 §5.1 的调参办法：min_silence_duration_ms 只在这四档里跑，
@@ -107,11 +107,10 @@ def load_voice_settings(client: Any = None) -> Dict[str, Any]:
     stored: Dict[str, Any] = {}
     path = settings_path()
     try:
-        if path.is_file():
-            loaded = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                stored = loaded
-    except (OSError, ValueError):
+        if path.is_file() and path.stat().st_size <= 1_048_576:
+            stored = judged_settings_document(
+                path.read_text(encoding="utf-8"))
+    except OSError:
         stored = {}
     silence = stored.get("min_silence_duration_ms", _MISSING)
     interrupt_min = stored.get("interrupt_min_ms", _MISSING)
@@ -163,12 +162,12 @@ def save_voice_settings(
         raise ValueError("插话持续时长只能是 100–1000 毫秒。")
     if refused == "cooldown":
         raise ValueError("打断冷却只能是 0–2000 毫秒。")
+    payload = judged_voice_save(min_silence_duration_ms,
+                                interrupt_min_ms,
+                                interrupt_cooldown_ms)
+    if payload is None:
+        raise ValueError("语音调参值无效，未落盘。")
     path = settings_path()
-    payload = {
-        "min_silence_duration_ms": min_silence_duration_ms,
-        "interrupt_min_ms": interrupt_min_ms,
-        "interrupt_cooldown_ms": interrupt_cooldown_ms,
-    }
     # 整值覆盖也须跨进程串行 + 原子替换：裸 write_text 先截断，
     # 并发读者会读到半份 JSON 回落默认值，两个写者还会互相撕裂。
     with exclusive_file_lock(f"{path}.lock", description="语音设置"):

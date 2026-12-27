@@ -12,6 +12,7 @@ schema 与备份格式。
 from __future__ import annotations
 
 import json
+import os
 import threading
 from typing import Any, Dict, Optional
 
@@ -40,9 +41,13 @@ def _settings_path() -> str:
 def load_settings() -> Dict[str, Any]:
     """读策略文件；文件不存在/损坏时返回空字典（调用方走默认值）。"""
     try:
-        raw = json.loads(read_text_with_retry(_settings_path()))
-    except (OSError, ValueError):
+        if os.path.getsize(_settings_path()) > 1_048_576:
+            return {}
+        text = read_text_with_retry(_settings_path())
+    except OSError:
         return {}
+    from ..common.settings_value import judged_settings_document
+    raw = judged_settings_document(text)
     # settings-check-b: only known keys with judged values survive
     # a read; unknown/unbounded stored keys are not rewritten
     # forever on the next save (source file untouched by reads).

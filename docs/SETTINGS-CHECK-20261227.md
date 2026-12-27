@@ -71,3 +71,28 @@ transport/sidecar 异常原文回吐、非映射 outcome 崩、垃圾
 残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+清单
 +CI 绿轮，本线未删数据）。如实未验：CI 终态、全量 conftest、
 常驻旧树、真 sidecar、Windows 真机、真账号。
+
+## 续批 c（2026-12-27）
+
+范围：chat 分档拷贝/开关文件读写、voice 保存/载入、account
+载入残留面。判定扩唯一权威 settings_value
+（judged_settings_document 委托 config_value 有界无重复键、
+judged_grade、judged_voice_save）。
+
+真缺陷与修复：grade_for 浅拷贝 permissions 可毒化登记表
+（含未知档），现判定拷贝；开关文件无界整读、重复键
+last-wins 静默改开关、深嵌套崩，现 stat 有界+判定解析
+垃圾读空；_write_overrides 直写垃圾/secret 键，现只写
+登记工具真 bool；voice 篡改 ok verdict 后垃圾值（含
+secret 容器）照落盘，现保存前形状判定零落盘，载入深
+嵌套 RecursionError 崩、重复键 last-wins，现判定解析；
+account 无界整读+重复键，现 stat 有界+判定解析，日志
+只留异常类型名。
+
+验证：守卫先红 5 后绿 5 passed，b+c 回归 9 passed
+（--noconftest 高载标注）；首批守卫稀疏树缺
+src.gateway.account_context 既有环境红；ruff F,E9 净。
+
+残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
+清单，本线未删数据）。未验：CI 终态、全量 conftest、
+常驻旧树、真 sidecar、Windows 真机、真账号。
