@@ -4479,6 +4479,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/remote_value.py Python numeric verdicts deleted (listen_port true int or pure digit string 1..65535, probe_timeout finite >0 clamped 0.1..30s moved to TS sole authority; adapter probes typed facts only, kind plus int/float repr and string codepoints; mode/IP/host text never crosses IPC)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-remote-value-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS remote value judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/remote-value-judgement.ts (IPC remote.value; Python adapter src/dual_engine/remote_value_judgement.py + src/common/remote_value.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-remote-value-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/circuit_value.py Python numeric verdicts deleted (threshold strict int 1..1000, reset_timeout finite (0,86400], count read-clean capped 1e12, restore_count strict int 0..1e12, epoch/moment finite >=0 moved to TS sole authority; adapter probes typed facts only, kind plus int/float repr; name text, exception types and callables never cross IPC)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

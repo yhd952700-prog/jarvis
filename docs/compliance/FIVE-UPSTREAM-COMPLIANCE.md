@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `1296c572da0ac83fc279e4a437f52914`, 234755 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `27c37f531d41fbbb8823f8a5739cca10`, 235305 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5610,6 +5610,17 @@ SOFTWARE.
   refused); JARVIS speech-value-judgement
   criteria preserved (31458-case differential vs legacy logic,
   0 mismatches).
+- sidecar/src/remote-value-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC remote.value
+  under the global_legacy envelope (payload
+  space_id/remote_value_space_id cross-space claim
+  refused); JARVIS remote-value-judgement
+  criteria preserved (4303-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/circuit-value-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -6329,7 +6340,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e65157b9d735bbdc6dd0188f19841098`, 605071 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `435b1e1806d23245bd96f9a6d092937b`, 606714 bytes, verbatim)
 
 ````json
 {
@@ -12553,6 +12564,29 @@ SOFTWARE.
         "src/common/cost_value.py"
       ],
       "wiring_status": "wired default on: cost value judgement (twin CostManagers src/cost + src/sre/cost production callers)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable port reads None, timeout reads caller default, fail closed, no fabricated remote verdict)",
+      "jarvis_path": "src/dual_engine/remote_value_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/remote_value_judgement.py",
+        "sidecar/src/remote-value-judgement.ts",
+        "src/common/remote_value.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 344th batch A (2026-12-26): remote numeric verdicts (listen_port true int or pure digit string 1..65535, probe_timeout finite >0 clamped 0.1..30 seconds; bool/NaN/Inf/huge/junk never pass) moved to TS sole authority; Python probes typed facts only (kind plus int/float repr, string codepoints), mode/IP/host text never crosses IPC and stays local; core unavailable port reads None, timeout reads caller default, fail closed; 4303-case differential vs legacy logic, 0 mismatches; former Python numeric verdicts deleted",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/remote-value-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/remote_value.py"
+      ],
+      "wiring_status": "wired default on: remote value judgement (gateway remote_access, gateway main production callers)"
     },
     {
       "dependencies_introduced": [],

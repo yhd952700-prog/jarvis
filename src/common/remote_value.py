@@ -7,11 +7,19 @@
 对外绑定开 LAN Origin、空 host 原样透传给 uvicorn 等于绑全部网卡）。
 
 回环判定本身仍归 ``common.loopback`` 唯一权威，本模块委托之，不重做。
+
+Numeric verdicts (listen_port/probe_timeout) live in
+the TS core ``remote.value``
+(sidecar/src/remote-value-judgement.ts, dual344 A);
+this module keeps probes only (kind plus int/float
+repr, string codepoints). Mode/IP/host text stays
+local. Core unavailable: port reads None, timeout
+reads the caller default, fail closed. Former
+Python numeric verdicts deleted.
 """
 from __future__ import annotations
 
 import ipaddress
-import math
 from typing import Any, List, Optional
 
 from .loopback import is_loopback_host
@@ -28,38 +36,69 @@ def remote_mode_or_none(value: Any) -> Optional[str]:
     return mode if mode in REMOTE_MODES else None
 
 
+def _fact(value: Any) -> dict:
+    """Probe: kind + int/float repr / codepoints.
+
+    Only true int/float/str shapes carry facts (bool
+    and containers are invalid, as before)."""
+    if value is None:
+        return {"kind": "none", "int": None,
+                "float": None, "text": None}
+    if isinstance(value, bool):
+        return {"kind": "bool", "int": None,
+                "float": None, "text": None}
+    if isinstance(value, int):
+        text = str(value)
+        int_fact = text if len(text.lstrip("-")) <= 19 else (
+            "overflow_neg" if value < 0 else "overflow_pos")
+        try:
+            float_fact = repr(float(value))
+        except OverflowError:
+            float_fact = "overflow"
+        return {"kind": "int", "int": int_fact,
+                "float": float_fact, "text": None}
+    if isinstance(value, float):
+        return {"kind": "float", "int": None,
+                "float": repr(value), "text": None}
+    if isinstance(value, str):
+        stripped = value.strip()
+        points = [ord(ch) for ch in stripped] \
+            if len(stripped) <= 1024 else None
+        return {"kind": "str", "int": None,
+                "float": None, "text": points}
+    return {"kind": "invalid", "int": None,
+            "float": None, "text": None}
+
+
+def _judge(method: str, value: Any):
+    from src.dual_engine.remote_value_judgement import judge
+
+    try:
+        verdict = judge(method, "global_legacy",
+                        {"value": _fact(value)})
+    except Exception:
+        return None
+    if not isinstance(verdict, dict) \
+            or verdict.get("ok") is not True:
+        return None
+    raw = verdict.get("value")
+    return raw if isinstance(raw, str) else None
+
+
 def listen_port_or_none(value: Any) -> Optional[int]:
     """监听端口只认真整数或纯数字串 1..65535。
 
     bool/float/list/``8_080``/``+8080``/99999 一律读 None——宁可不拼
-    远程 URL、不放行 Origin，也不猜一个端口。
+    远程 URL、不放行 Origin，也不猜一个端口。判定在 TS 核。
     """
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        port = value
-    elif isinstance(value, str):
-        raw = value.strip()
-        if not raw or len(raw) > 5 or not raw.isascii() \
-                or not raw.isdigit():
-            return None
-        port = int(raw)
-    else:
-        return None
-    return port if 1 <= port <= 65535 else None
+    raw = _judge("listen_port", value)
+    return None if raw is None else int(raw)
 
 
 def probe_timeout(value: Any, default: float = 5.0) -> float:
     """探测超时有限判定：垃圾回默认，有限值钳制 0.1..30 秒。"""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return default
-    try:
-        seconds = float(value)
-    except (OverflowError, ValueError):
-        return default
-    if not math.isfinite(seconds) or seconds <= 0:
-        return default
-    return min(max(seconds, 0.1), 30.0)
+    raw = _judge("probe_timeout", value)
+    return default if raw is None else float(raw)
 
 
 def ipv4_or_none(value: Any) -> Optional[str]:

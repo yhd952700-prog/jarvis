@@ -3739,6 +3739,17 @@ SOFTWARE.
   refused); JARVIS speech-value-judgement
   criteria preserved (31458-case differential vs legacy logic,
   0 mismatches).
+- sidecar/src/remote-value-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC remote.value
+  under the global_legacy envelope (payload
+  space_id/remote_value_space_id cross-space claim
+  refused); JARVIS remote-value-judgement
+  criteria preserved (4303-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/circuit-value-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
