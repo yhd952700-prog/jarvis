@@ -228,3 +228,11 @@ NO-VISUAL-CHANGE: beauty6-b34 boot mascot-space 3d symmetry CSS fixes only, shap
 - 量到不对称三：带副题折叠头高 57px、无副题 52px ctl-lg 不齐；修 fold-tx 行高 lh-tight，折叠头统一 ctl-lg。
 - 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：真安装入口、真检查更新/升级回滚、真备份恢复演练、关于真版本许可证、反馈工单真提交、CI 终态。
 NO-VISUAL-CHANGE: beauty6-b35 install upgrade backup about symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b35-20261226.md.
+
+### 逐页审第十一批（b36：左侧全部空间/搜索/收起 / 创建 Bot 高级，设计规范横比）
+- 横比量测：双端真点全部空间菜单（条目 44px）、全局搜索（输入 44px/fs-15）、桌面收起/展开员工列表、创建第一位员工展开全部高级（输入/下拉 44px/fs-14、关闭键 44px、分组折叠头 44px/fs-14）对齐，overflow0 pageerror0。无后端空间加载 501 诚实 toast 在位；手机无收起键（抽屉形态）。
+- 量到不对称一：桌面左侧四键（全部空间/搜索/收起/创建）40x40，手机顶栏同组键 44x44 ctl 档（b33 只修了手机）；空间菜单条目字继承 fs-16 与菜单 fs-14 不齐。修桌面四键 ctl 高/图标键 ctl 宽、菜单条目 fs-14。
+- 量到不对称二：创建头像选项名 fs-11，低于全站 fs-12 地板（b34 同类）；修 fs-12 并同步两行高 calc。
+- 量到不对称三：创建高级设置折叠头桌面 48px（手机长文案折行 76px），与 adv ctl-lg 52px 档（b29）不齐；修 min-height ctl-lg + 行高 lh-tight。
+- 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：有空间/有员工态左侧列表与切换刷新、搜索真结果、收起状态刷新记忆、创建真保存与高级项真生效、CI 终态。
+NO-VISUAL-CHANGE: beauty6-b36 left space search collapse create-advanced symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b36-20261226.md.
