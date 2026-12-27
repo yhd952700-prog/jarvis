@@ -44,8 +44,9 @@ def test_block_after_batch3_before_shell():
 def test_chip_and_input_fonts():
     b = _block()
     assert ("#view-apps .chip,#view-skills .chip,#view-tools .chip,"
-            "#view-vault .chip,#phAppsWrap .chip,#phSkillsWrap .chip,"
-            "#phToolsWrap .chip,#phVaultWrap .chip"
+            "#view-vault .chip,#view-channels .chip,#phAppsWrap .chip,"
+            "#phSkillsWrap .chip,#phToolsWrap .chip,#phVaultWrap .chip,"
+            "#phChannelsWrap .chip"  # ci16 b10 channels page
             "{font-size:var(--fs-13);box-sizing:border-box}") in b
     assert ("#view-vault input,#view-vault select,#view-vault textarea,"
             "#phVaultWrap input,#phVaultWrap select,"
