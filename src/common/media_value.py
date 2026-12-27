@@ -31,6 +31,10 @@ __all__ = [
     "media_number",
     "media_out_path",
     "media_path",
+    "judged_media_method",
+    "judged_media_params",
+    "judged_media_space",
+    "media_error_parts",
     "video_frame_ok",
     "video_max_frames",
 ]
@@ -92,6 +96,34 @@ def video_max_frames(value: Any) -> Optional[int]:
     if type(value) is not int:
         return None
     return max(1, min(MAX_VIDEO_FRAMES, value)) if value > 0 else None
+
+
+# media-check 2026-12-27: dual-engine media-video adapter
+# envelope judgement delegates failure_value, no second copy.
+def judged_media_space(value):
+    """Bounded single-token envelope Space; garbage reads None."""
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_media_method(value, methods):
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_media_params(value):
+    """Real mapping params, secret-named keys dropped; else None."""
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def media_error_parts(error, label):
+    """Judged error parts; neutral message carries the core label."""
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = f"{label} core refused"
+    return parts
 
 
 def video_frame_ok(width: Any, height: Any) -> bool:
