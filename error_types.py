@@ -1,39 +1,60 @@
-"""统一错误类体系 for Jarvis AI OS."""
+"""统一错误类体系 for Jarvis AI OS.
+
+errorcode-check 2026-12-27: every constructor input is judged by
+src.common.errorcode_value (sole authority); garbage fails closed
+to neutral fallbacks, container repr (secrets included) never
+rides into exception text, classify_error never crashes on evil
+exception attributes/text.
+"""
+from src.common.errorcode_value import (
+    attempts_count, config_key_or_none, error_label,
+    error_code as _judged_code, error_severity, error_status,
+    error_text, exc_attr,
+    retry_after_seconds, safe_exc_text)
+
 
 class JarvisError(Exception):
     """Jarvis AI OS 基础异常"""
     def __init__(self, message: str, error_code: str = "UNKNOWN", severity: str = "medium"):
-        self.message = message
-        self.error_code = error_code
-        self.severity = severity  # low, medium, high, critical
+        self.message = error_text(message, "服务内部错误")
+        self.error_code = _judged_code(error_code, "UNKNOWN")
+        self.severity = error_severity(severity)  # low, medium, high, critical
         super().__init__(self.message)
+
 
 class ProviderError(JarvisError):
     """Provider基础异常"""
     def __init__(self, message: str, provider: str = "unknown", error_code: str = "PROVIDER_ERROR", severity: str = "medium"):
-        self.provider = provider
-        super().__init__(f"[{provider}] {message}", error_code, severity)
+        self.provider = error_label(provider, "unknown")
+        super().__init__(
+            f"[{self.provider}] {error_text(message, 'provider error')}",
+            _judged_code(error_code, "PROVIDER_ERROR"), severity)
+
 
 class ProviderAPIError(ProviderError):
     """Provider API 请求错误"""
     def __init__(self, provider: str, api_error: str, status_code: int = None):
-        self.api_error = api_error
-        self.status_code = status_code
+        self.api_error = error_text(api_error, "provider api error")
+        self.status_code = error_status(status_code)
+        judged_provider = error_label(provider, "unknown")
         super().__init__(
-            f"Provider {provider} API error: {api_error}",
-            provider,
+            f"Provider {judged_provider} API error: {self.api_error}",
+            judged_provider,
             "API_ERROR"
         )
+
 
 class ProviderRateLimitError(ProviderError):
     """速率限制错误"""
     def __init__(self, provider: str, retry_after: int = None):
-        self.retry_after = retry_after
+        self.retry_after = retry_after_seconds(retry_after)
+        judged_provider = error_label(provider, "unknown")
         super().__init__(
-            f"Provider {provider} rate limit exceeded",
-            provider,
+            f"Provider {judged_provider} rate limit exceeded",
+            judged_provider,
             "RATE_LIMIT_ERROR"
         )
+
 
 class ProviderEmptyResponseError(ProviderError):
     """Provider returned a syntactically valid but EMPTY completion.
@@ -53,15 +74,15 @@ class ProviderEmptyResponseError(ProviderError):
     content policy, max_tokens truncation, or upstream health) than a transport
     failure. Collapsing the two would make the diagnosis misleading.
     """
-
     def __init__(self, provider: str, detail: str = "empty response", attempts: int = 1):
-        self.detail = detail
-        self.attempts = attempts
+        self.detail = error_text(detail, "empty response")
+        self.attempts = attempts_count(attempts)
+        judged_provider = error_label(provider, "unknown")
         # 用户可见的结论必须是中文、可行动；技术细节放在括号里供排障使用。
         self.user_message = "模型没有返回内容，请重试或换一个模型。"
         super().__init__(
-            f"{self.user_message}（提供方：{provider}；{detail}；尝试 {attempts} 次）",
-            provider,
+            f"{self.user_message}（提供方：{judged_provider}；{self.detail}；尝试 {self.attempts} 次）",
+            judged_provider,
             "EMPTY_RESPONSE",
             severity="high",
         )
@@ -70,14 +91,20 @@ class ProviderEmptyResponseError(ProviderError):
 class ConfigurationError(JarvisError):
     """配置错误"""
     def __init__(self, message: str, config_key: str = None):
-        self.config_key = config_key
-        super().__init__(f"Configuration error: {message}", "CONFIG_ERROR")
+        self.config_key = config_key_or_none(config_key)
+        super().__init__(
+            f"Configuration error: {error_text(message, 'configuration error')}",
+            "CONFIG_ERROR")
+
 
 class MemoryError(JarvisError):
     """Memory系统错误"""
     def __init__(self, message: str, backend: str = "unknown"):
-        self.backend = backend
-        super().__init__(f"Memory error [{backend}]: {message}", "MEMORY_ERROR")
+        self.backend = error_label(backend, "unknown")
+        super().__init__(
+            f"Memory error [{self.backend}]: "
+            f"{error_text(message, 'memory error')}", "MEMORY_ERROR")
+
 
 # 工厂函数，根据环境自动分类错误
 def classify_error(exc: Exception, provider: str = "unknown") -> ProviderError:
@@ -90,44 +117,54 @@ def classify_error(exc: Exception, provider: str = "unknown") -> ProviderError:
     旧实现会对异常消息匹配 ``"429"``/``"401"`` 等数字：可中性化文案本身就
     含 "HTTP 429"，于是"额度耗尽"被一律退化成 ``rate_limited``，401 也会
     被错误归入 ``API_ERROR`` 后重试 4 次。
-    """
-    kind = getattr(exc, "upstream_kind", None)
-    status = getattr(exc, "status_code", None)
 
-    if isinstance(kind, str) and kind:
+    errorcode-check: attribute/text reads are judged (evil
+    properties/__str__ never crash, secrets redacted), garbage
+    kind/status/retry_after fail closed.
+    """
+    judged_provider = error_label(provider, "unknown")
+    if not isinstance(exc, BaseException):
+        return ProviderError("provider error", judged_provider)
+    kind = exc_attr(exc, "upstream_kind")
+    kind = kind if isinstance(kind, str) and kind.strip() else None
+    status = error_status(exc_attr(exc, "status_code"))
+    text = safe_exc_text(exc)
+
+    if kind:
         if kind == "rate_limited":
             return ProviderRateLimitError(
-                provider, retry_after=getattr(exc, "retry_after", None)
-            )
+                judged_provider,
+                retry_after=retry_after_seconds(exc_attr(exc, "retry_after")))
         if kind == "quota_exhausted":
-            return ProviderAPIError(provider, str(exc), 402)
+            return ProviderAPIError(judged_provider, text, 402)
         if kind in ("invalid_key", "key_revoked"):
-            return ProviderAPIError(provider, str(exc), status if isinstance(status, int) else 401)
+            return ProviderAPIError(
+                judged_provider, text, status if status is not None else 401)
         if kind == "model_not_found":
-            return ProviderAPIError(provider, str(exc), 404)
+            return ProviderAPIError(judged_provider, text, 404)
         if kind == "incomplete_stream":
-            return ProviderError(str(exc), provider, "STREAM_INCOMPLETE", "medium")
-        return ProviderAPIError(provider, str(exc), status if isinstance(status, int) else None)
+            return ProviderError(text, judged_provider, "STREAM_INCOMPLETE", "medium")
+        return ProviderAPIError(judged_provider, text, status)
 
-    if isinstance(status, int):
+    if status is not None:
         if status == 429:
-            return ProviderRateLimitError(provider)
+            return ProviderRateLimitError(judged_provider)
         if status in (401, 403):
-            return ProviderAPIError(provider, str(exc), status)
+            return ProviderAPIError(judged_provider, text, status)
         if status == 404:
-            return ProviderAPIError(provider, str(exc), 404)
-        return ProviderAPIError(provider, str(exc), status)
+            return ProviderAPIError(judged_provider, text, 404)
+        return ProviderAPIError(judged_provider, text, status)
 
     # 没有机器信号的非 HTTP 失败：只按异常类型/短语判断，**不匹配数字**。
-    msg = str(exc).lower()
+    msg = text.lower()
     if isinstance(exc, TimeoutError) or "timeout" in type(exc).__name__.lower():
-        return ProviderAPIError(provider, "timeout", None)
+        return ProviderAPIError(judged_provider, "timeout", None)
     if isinstance(exc, (ConnectionError, OSError)) or "connection" in msg:
-        return ProviderAPIError(provider, "connection error", None)
+        return ProviderAPIError(judged_provider, "connection error", None)
     if "rate limit" in msg or "too many requests" in msg:
-        return ProviderRateLimitError(provider)
+        return ProviderRateLimitError(judged_provider)
     if "invalid api key" in msg or "invalid key" in msg or "unauthorized" in msg:
-        return ProviderAPIError(provider, str(exc), 401)
+        return ProviderAPIError(judged_provider, text, 401)
     if "model not found" in msg or "does not exist" in msg:
-        return ProviderAPIError(provider, str(exc), 404)
-    return ProviderError(str(exc), provider)
+        return ProviderAPIError(judged_provider, text, 404)
+    return ProviderError(text, judged_provider)

@@ -276,6 +276,18 @@ class ErrorCodeRegistry:
         self._definitions: Dict[str, ErrorDefinition] = {}
         self._lock = threading.Lock()
 
+    def _guard(self):
+        # errorcode-check: tampered _lock never crashes surfaces;
+        # a non-context-manager lock is replaced with a real one.
+        lock = getattr(self, "_lock", None)
+        if not (hasattr(lock, "__enter__") and hasattr(lock, "__exit__")):
+            lock = threading.Lock()
+            try:
+                self._lock = lock
+            except Exception:
+                pass
+        return lock
+
     def _rows(self) -> Dict[str, ErrorDefinition]:
         # Tampered store reads empty, never crashes read surfaces.
         return registry_rows(getattr(self, "_definitions", None))
@@ -291,7 +303,7 @@ class ErrorCodeRegistry:
         """
         if _judged_definition(definition) is None:
             raise ValueError("invalid error definition")
-        with self._lock:
+        with self._guard():
             rows = self._rows()
             if definition.code in rows:
                 raise ValueError(
@@ -316,7 +328,7 @@ class ErrorCodeRegistry:
         codes = [d.code for d in definitions]
         if len(set(codes)) != len(codes):
             raise ValueError("duplicate error code in batch")
-        with self._lock:
+        with self._guard():
             rows = self._rows()
             if any(code in rows for code in codes):
                 raise ValueError("error code is already registered")
@@ -335,7 +347,7 @@ class ErrorCodeRegistry:
         """
         if error_code_or_none(code) is None:
             return False
-        with self._lock:
+        with self._guard():
             rows = self._rows()
             if code in rows:
                 del rows[code]
@@ -354,7 +366,7 @@ class ErrorCodeRegistry:
         """
         if error_code_or_none(code) is None:
             return None
-        with self._lock:
+        with self._guard():
             return _judged_definition(self._rows().get(code))
 
     def has(self, code: str) -> bool:
@@ -368,7 +380,7 @@ class ErrorCodeRegistry:
         """
         if error_code_or_none(code) is None:
             return False
-        with self._lock:
+        with self._guard():
             return _judged_definition(
                 self._rows().get(code)) is not None
 
@@ -384,7 +396,7 @@ class ErrorCodeRegistry:
         if category is not None and not isinstance(
                 category, ErrorCategory):
             return []
-        with self._lock:
+        with self._guard():
             return sorted(
                 code for code, defn in self._rows().items()
                 if error_code_or_none(code) is not None
@@ -437,7 +449,7 @@ class ErrorCodeRegistry:
         Returns:
             Dictionary mapping error codes to their metadata.
         """
-        with self._lock:
+        with self._guard():
             return {
                 code: {
                     "category": defn.category.value,
@@ -459,7 +471,7 @@ class ErrorCodeRegistry:
         Returns:
             Number of registered error codes.
         """
-        with self._lock:
+        with self._guard():
             return sum(
                 1 for code, defn in self._rows().items()
                 if error_code_or_none(code) is not None
@@ -749,9 +761,14 @@ def get_default_registry() -> ErrorCodeRegistry:
     Returns:
         The global ErrorCodeRegistry instance.
     """
-    global _default_registry
+    global _default_registry, _registry_lock
+    # errorcode-check: tampered lock/default never crash or ride;
+    # garbage default rebuilds from the judged definitions.
+    if not (hasattr(_registry_lock, "__enter__")
+            and hasattr(_registry_lock, "__exit__")):
+        _registry_lock = threading.Lock()
     with _registry_lock:
-        if _default_registry is None:
+        if not isinstance(_default_registry, ErrorCodeRegistry):
             _default_registry = ErrorCodeRegistry()
             _default_registry.register_many(DEFAULT_ERROR_DEFINITIONS)
         return _default_registry
