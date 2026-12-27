@@ -94,8 +94,11 @@ def ingest_signal(bus, raw: Any, *, expected_space_id: Optional[str] = None) -> 
     """
     from src.common.event_value import attribution_id
 
+    if not callable(getattr(bus, "publish", None)):
+        raise SignalRejected("bad_bus")
     env = validate_envelope(raw)
     payload = dict(env["payload"])
+    host_space = None
     if expected_space_id is not None:
         expected_space_id = attribution_id(expected_space_id)
         if expected_space_id is None:
@@ -104,8 +107,20 @@ def ingest_signal(bus, raw: Any, *, expected_space_id: Optional[str] = None) -> 
         if claimed is not None and attribution_id(claimed) != expected_space_id:
             raise SignalRejected("space_mismatch")
         payload["space_id"] = expected_space_id
+        host_space = expected_space_id
+    for _key in ("company_id", "agent_id", "task_id"):
+        payload.pop(_key, None)
+    if host_space is None:
+        payload.pop("space_id", None)
     event = Event(type=env["topic"], source=env["source"], data=payload,
                   priority=_PRIORITIES[env["priority"]])
+    # Attribution is host-minted only: claimed agent/company/task
+    # (or unhosted space) keys are stripped before construction so
+    # publish re-judgement cannot lift them into identity fields.
+    event.space_id = host_space
+    event.company_id = None
+    event.agent_id = None
+    event.task_id = None
     if env["correlation_id"]:
         event.correlation_id = env["correlation_id"]
         event.causation_id = event.correlation_id

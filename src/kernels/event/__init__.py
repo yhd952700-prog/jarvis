@@ -282,11 +282,12 @@ class DeadLetterEntry:
         attempt: int = 1
     ):
         self.event = event
-        self.error = error
+        self.error = error if isinstance(error, BaseException) \
+            else RuntimeError("dead letter")
         from src.common.event_value import attribution_id
         self.subscription_id = attribution_id(subscription_id) or ""
         self.attempt = attempt if isinstance(attempt, int) \
-            and not isinstance(attempt, bool) and attempt >= 1 else 1
+            and not isinstance(attempt, bool) and 1 <= attempt <= 1000000 else 1
         self.timestamp = utc_now()
         self.resolved = False
 
@@ -318,6 +319,76 @@ class EventBus(Kernel):
         # single transport -- not in a second hub registry.
         self._pinned: Dict[str, Event] = {}
 
+    def _judged_lock(self):
+        # Tampered lock must not crash every bus operation.
+        if type(getattr(self, "_lock", None)) is not type(threading.RLock()):
+            self._lock = threading.RLock()
+        return self._lock
+
+    def _repair_state(self) -> None:
+        """Judge tampered bus containers/counters (caller holds lock).
+
+        Garbage entries are dropped, never crash publish/history/stats
+        and never leave partial state; counters read bounded ints so
+        container repr never rides stats/cursor.
+        """
+        from src.common.event_value import (
+            MAX_PINNED, attribution_id, counter_or_zero, event_label,
+            max_dead_letters_or_default, max_history_or_default, pin_key,
+        )
+        if event_label(getattr(self, "stream_id", None), 256) is None:
+            self.stream_id = uuid.uuid4().hex[:8]
+        self._max_history = max_history_or_default(
+            getattr(self, "_max_history", None))
+        self._max_dead_letters = max_dead_letters_or_default(
+            getattr(self, "_max_dead_letters", None))
+        self._evicted_total = counter_or_zero(
+            getattr(self, "_evicted_total", None))
+        history = getattr(self, "_event_history", None)
+        history = [e for e in history if isinstance(e, Event)] \
+            if isinstance(history, list) else []
+        self._event_history = history[-self._max_history:]
+        seq = counter_or_zero(getattr(self, "_seq", None))
+        for e in self._event_history:
+            e.seq = counter_or_zero(e.seq)
+            seq = max(seq, e.seq)
+        self._seq = seq
+        subs = getattr(self, "_subscriptions", None)
+        judged_subs: Dict[str, List[Subscription]] = defaultdict(list)
+        if isinstance(subs, dict):
+            for key, rows in subs.items():
+                label = event_label(key)
+                if label is None or not isinstance(rows, list):
+                    continue
+                judged_subs[label].extend(
+                    r for r in rows if isinstance(r, Subscription))
+        self._subscriptions = judged_subs
+        index = getattr(self, "_correlation_index", None)
+        judged_index: Dict[str, List[Event]] = defaultdict(list)
+        if isinstance(index, dict):
+            for key, rows in index.items():
+                label = attribution_id(key)
+                if label is None or not isinstance(rows, list):
+                    continue
+                kept = [r for r in rows if isinstance(r, Event)]
+                if kept:
+                    judged_index[label] = kept
+        self._correlation_index = judged_index
+        dead = getattr(self, "_dead_letters", None)
+        dead = [d for d in dead if isinstance(d, DeadLetterEntry)] \
+            if isinstance(dead, list) else []
+        self._dead_letters = dead[-self._max_dead_letters:]
+        pinned = getattr(self, "_pinned", None)
+        judged_pinned: Dict[str, Event] = {}
+        if isinstance(pinned, dict):
+            for key, value in pinned.items():
+                judged_key = pin_key(key)
+                if judged_key is not None and isinstance(value, Event):
+                    judged_pinned[judged_key] = value
+        while len(judged_pinned) > MAX_PINNED:
+            judged_pinned.pop(next(iter(judged_pinned)))
+        self._pinned = judged_pinned
+
     def _append_dead_letter(self, entry: DeadLetterEntry) -> None:
         """记录死信并保持有界（调用方已持有 ``self._lock``）。"""
         self._dead_letters.append(entry)
@@ -343,7 +414,8 @@ class EventBus(Kernel):
         event.__post_init__()
         if not event.type:
             raise ValueError("invalid event")
-        with self._lock:
+        with self._judged_lock():
+            self._repair_state()
             if not is_servable(self):
                 self._append_dead_letter(
                     DeadLetterEntry(
@@ -427,12 +499,20 @@ class EventBus(Kernel):
         approval_authority: bool = False,
     ) -> str:
         """Subscribe to events. Returns subscription ID."""
-        from src.common.event_value import event_label
-        if event_label(event_type) is None or not callable(handler):
+        from src.common.event_value import attribution_id, event_label
+        judged_type = event_label(event_type)
+        if judged_type is None or not callable(handler):
             raise ValueError("invalid subscription")
+        # Garbage binding/filter: never store a fake-success row that
+        # can never deliver (prior contract: no crash, no widening).
+        if filters is not None and not isinstance(filters, dict):
+            return str(uuid.uuid4())
+        for raw in (correlation_id, space_id, company_id):
+            if raw is not None and attribution_id(raw) is None:
+                return str(uuid.uuid4())
         sub = Subscription(
             id=str(uuid.uuid4()),
-            event_type=event_type,
+            event_type=judged_type,
             handler=handler,
             scope=scope,
             filters=filters or {},
@@ -440,8 +520,9 @@ class EventBus(Kernel):
             space_id=space_id, company_id=company_id,
             approval_authority=approval_authority,
         )
-        with self._lock:
-            self._subscriptions[event_type].append(sub)
+        with self._judged_lock():
+            self._repair_state()
+            self._subscriptions[judged_type].append(sub)
         return sub.id
 
     @kernel_action("event.unsubscribe")
@@ -451,7 +532,8 @@ class EventBus(Kernel):
         subscription_id = attribution_id(subscription_id)
         if subscription_id is None:
             return False
-        with self._lock:
+        with self._judged_lock():
+            self._repair_state()
             for event_type, subs in self._subscriptions.items():
                 for i, sub in enumerate(subs):
                     if sub.id == subscription_id:
@@ -466,7 +548,8 @@ class EventBus(Kernel):
             event_type = event_label(event_type)
             if event_type is None:
                 return []
-        with self._lock:
+        with self._judged_lock():
+            self._repair_state()
             if event_type:
                 return list(self._subscriptions.get(event_type, []))
             result = []
@@ -500,7 +583,8 @@ class EventBus(Kernel):
             since = timestamp_or_none(since)
             if since is None:
                 return []
-        with self._lock:
+        with self._judged_lock():
+            self._repair_state()
             if correlation_id:
                 events = list(self._correlation_index.get(correlation_id, []))
             else:
@@ -521,13 +605,15 @@ class EventBus(Kernel):
         correlation_id = attribution_id(correlation_id)
         if correlation_id is None:
             return []
-        with self._lock:
+        with self._judged_lock():
+            self._repair_state()
             return list(self._correlation_index.get(correlation_id, []))
 
     def replay_since(self, cursor) -> List[Event]:
         """Retained events after `cursor`; foreign/malformed = resync all."""
-        seq = stream_cursor_seq(self.stream_id, cursor)
-        with self._lock:
+        with self._judged_lock():
+            self._repair_state()
+            seq = stream_cursor_seq(self.stream_id, cursor)
             if seq is None:
                 return list(self._event_history)
             return [e for e in self._event_history if e.seq > seq]
@@ -542,7 +628,8 @@ class EventBus(Kernel):
         judged = pin_key(key)
         if judged is None or not isinstance(event, Event):
             return False
-        with self._lock:
+        with self._judged_lock():
+            self._repair_state()
             self._pinned.pop(judged, None)
             self._pinned[judged] = event
             while len(self._pinned) > MAX_PINNED:
@@ -551,13 +638,17 @@ class EventBus(Kernel):
 
     def pinned_events(self) -> List[Event]:
         """All pinned latest events, oldest pin first."""
-        with self._lock:
+        with self._judged_lock():
+            self._repair_state()
             return list(self._pinned.values())
 
     def get_dead_letters(self, unresolved_only: bool = True) -> List[DeadLetterEntry]:
         """Get dead letter events."""
-        with self._lock:
-            if unresolved_only is True:
+        with self._judged_lock():
+            self._repair_state()
+            # Only explicit False widens to resolved rows; garbage
+            # flags ("false") keep the unresolved-only view.
+            if unresolved_only is not False:
                 return [dl for dl in self._dead_letters
                         if dl.resolved is not True]
             return list(self._dead_letters)
@@ -577,12 +668,15 @@ class EventBus(Kernel):
         """
         if isinstance(index, bool) or not isinstance(index, int):
             return False
-        with self._lock:
+        with self._judged_lock():
+            self._repair_state()
             if 0 <= index < len(self._dead_letters):
                 dl = self._dead_letters[index]
+                if not isinstance(dl.event, Event):
+                    return False
                 dl.attempt = dl.attempt + 1 if isinstance(
                     dl.attempt, int) and not isinstance(
-                    dl.attempt, bool) and dl.attempt >= 1 else 1
+                    dl.attempt, bool) and 1 <= dl.attempt < 1000000 else 1
                 before = len(self._dead_letters)
                 try:
                     self.publish(dl.event)
@@ -602,13 +696,15 @@ class EventBus(Kernel):
     @kernel_action("event.clear_history")
     def clear_history(self) -> None:
         """Clear event history (use with caution)."""
-        with self._lock:
+        with self._judged_lock():
+            self._repair_state()
             self._event_history.clear()
             self._correlation_index.clear()
 
     def stats(self) -> Dict[str, Any]:
         """Get bus statistics."""
-        with self._lock:
+        with self._judged_lock():
+            self._repair_state()
             return {
                 "total_subscriptions": sum(len(s) for s in self._subscriptions.values()),
                 "subscription_types": len(self._subscriptions),

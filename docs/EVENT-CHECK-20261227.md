@@ -44,3 +44,31 @@ notify 43 passed，rakazo signal envelope 4 passed
 残留：存量坏行只清洗不回写（删数据待 Hughes 批）。
 未验：CI 终态、全量 conftest、常驻旧树、真 SSE 长连、
 Windows 真机。
+
+## 续批 b（同日）
+
+范围：事件残留面续——订阅归一/假成功、总线篡改状态、
+死信旗标、信封归属冒充。首批已覆盖面未重做，探针先实证。
+
+真缺陷与修复（判定扩唯一权威 `src/common/event_value.py`）：
+1. `subscribe(" task.done ")` 存原始键、发布按归一类型查，
+   静默永不投递。现类型归一后存键。
+2. 垃圾 space/company/correlation/filters 订阅返回 id 却
+   永不投递（假成功行）。现不存行、不扩宽、不崩（保首批
+   契约）。
+3. 篡改总线状态崩/留部分状态：`_seq`/`_max_history`/
+   `_max_dead_letters` 垃圾崩 publish 且历史已入；订阅表/
+   历史/相关索引/死信/pin/lock 垃圾崩各面；垃圾条目崩
+   history/replay/chain/stats，相关链裸串逐字拆。现入口
+   `_repair_state` 全判定清洗，垃圾条目丢弃，计数器有界，
+   stats 容器不骑行。
+4. `get_dead_letters(unresolved_only="false")` 扩宽到已
+   解决行。现只有显式 False 扩宽。
+5. 子进程信封 payload 声称 agent/company/task（及无宿主
+   space）被抬升为事件归属冒充。现归属只认宿主，声称键
+   构造前摘除；垃圾 bus 读 SignalRejected。
+
+验证：守卫 tests/test_event_check_b_20261227.py 先红 5 后
+绿 5；回归首批+rakazo 信封+signal 22 passed
+（--noconftest 高载标注，终态以 CI 为准）；ruff F,E9 净。
+残留/未验同首批。

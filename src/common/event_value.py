@@ -23,14 +23,18 @@ MAX_TAGS = 64
 MAX_HISTORY = 100000
 DEFAULT_HISTORY = 10000
 MAX_PINNED = 1024
+DEFAULT_DEAD_LETTERS = 1000
+MAX_DEAD_LETTERS = 10000
 MAX_CURSOR_SEQ = 9007199254740991
 SCOPES = ("L0", "L1", "L2", "L3", "L4", "L5", "L6", "L7")
 PRIORITIES = ("low", "normal", "high", "critical")
 
 __all__ = [
-    "DEFAULT_HISTORY", "MAX_CURSOR_SEQ", "MAX_HISTORY", "MAX_ID",
+    "DEFAULT_DEAD_LETTERS", "DEFAULT_HISTORY", "MAX_CURSOR_SEQ",
+    "MAX_DEAD_LETTERS", "MAX_HISTORY", "MAX_ID",
     "MAX_LABEL", "MAX_PINNED", "MAX_TAGS", "PRIORITIES", "SCOPES",
-    "attribution_id", "cursor_seq", "event_label", "history_limit",
+    "attribution_id", "counter_or_zero", "cursor_seq", "event_label",
+    "history_limit", "max_dead_letters_or_default",
     "max_history_or_default", "metadata_or_empty", "only_true",
     "pin_key", "priority_or_normal", "scope_or_closed",
     "subscription_scope", "tags_or_empty", "timestamp_or_none",
@@ -146,3 +150,16 @@ def pin_key(raw: Any) -> Optional[str]:
     if any((ord(c) < 32 and c != "\x00") or ord(c) == 127 for c in raw):
         return None
     return raw
+
+
+def counter_or_zero(raw: Any) -> int:
+    """计数器（seq/evicted）：真 int 非负有界，垃圾读 0 不骑行。"""
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+        return 0
+    return min(raw, MAX_CURSOR_SEQ)
+
+
+def max_dead_letters_or_default(raw: Any) -> int:
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        return DEFAULT_DEAD_LETTERS
+    return max(1, min(raw, MAX_DEAD_LETTERS))
