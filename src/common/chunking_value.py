@@ -1,0 +1,87 @@
+"""分片适配层输入形状唯一权威（chunking-check 20261226）。
+
+分片判定本身归 TS 核心（knowledge.chunk / batch.chunked），
+本模块只判 Python 适配层入口形状：文本必须真字符串
+（None 读空、与既有行为一致），页码正整数，标题路径
+字符串序列，摘录上限正整数。垃圾在入口拒绝，绝不
+repr 骑行进 chunk 记录/元数据，也不在深处裸崩。
+"""
+
+from __future__ import annotations
+
+import sys
+from typing import Any
+
+__all__ = [
+    "MAX_BATCH_SIZE",
+    "excerpt_limit_or_raise",
+    "heading_path_or_raise",
+    "index_or_raise",
+    "page_or_raise",
+    "pages_or_raise",
+    "paged_input_or_raise",
+    "text_or_raise",
+]
+
+#: more-itertools/islice 可接受的批大小上限。
+MAX_BATCH_SIZE = sys.maxsize
+
+
+def text_or_raise(value: Any, name: str = "text") -> str:
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise TypeError(f"{name} 须字符串：{type(value).__name__}")
+    return value
+
+
+def page_or_raise(value: Any, name: str = "page") -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{name} 须正整数：{value!r}")
+    return value
+
+
+def pages_or_raise(value: Any) -> tuple[int, ...]:
+    if isinstance(value, (str, bytes)) or not isinstance(
+            value, (tuple, list)):
+        raise TypeError(f"pages 须页码序列：{type(value).__name__}")
+    return tuple(page_or_raise(page, "pages") for page in value)
+
+
+def heading_path_or_raise(value: Any) -> tuple[str, ...]:
+    if isinstance(value, (str, bytes)) or not isinstance(
+            value, (tuple, list)):
+        raise TypeError(
+            f"heading_path 须字符串序列：{type(value).__name__}")
+    for title in value:
+        if not isinstance(title, str):
+            raise TypeError(
+                f"heading_path 须字符串序列：{type(title).__name__}")
+    return tuple(value)
+
+
+def index_or_raise(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"index 须非负整数：{value!r}")
+    return value
+
+
+def excerpt_limit_or_raise(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"limit 须正整数：{value!r}")
+    return value
+
+
+def paged_input_or_raise(
+        pages: Any) -> list[tuple[int, str]]:
+    """分页输入形状：[(正整数页码, 字符串正文), ...]。"""
+    if isinstance(pages, (str, bytes)) or not isinstance(
+            pages, (tuple, list)):
+        raise TypeError(f"pages 须分页序列：{type(pages).__name__}")
+    out: list[tuple[int, str]] = []
+    for item in pages:
+        if not isinstance(item, (tuple, list)) or len(item) != 2:
+            raise ValueError(f"pages 每项须 (页码, 正文)：{item!r:.80}")
+        page, text = item
+        out.append((page_or_raise(page), text_or_raise(text, "page_text")))
+    return out

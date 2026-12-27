@@ -107,6 +107,10 @@ def chunked_batches(items: Iterable[Any], size: Any) -> Iterator[List[Any]]:
         raise TypeError(
             "batch chunking items verdict unexpected: "
             f"{verdict.get('action')!r}")
+    from src.common.chunking_value import MAX_BATCH_SIZE
+
+    if kind == "int" and size > MAX_BATCH_SIZE:
+        raise ChunkingError(f"批大小超出可执行上限：{size!r}")
     errors = {}
     iterator: Any = None
     outcome = "ok"

@@ -20,6 +20,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from src.common.chunking_value import (
+    heading_path_or_raise,
+    index_or_raise,
+    page_or_raise,
+    pages_or_raise,
+    paged_input_or_raise,
+    text_or_raise,
+)
 from src.dual_engine import knowledge_chunk as _contract
 
 
@@ -42,6 +50,16 @@ class TextChunk:
     #: starts on page 2 and continues onto page 3. Single-page chunks carry
     #: ``(page,)``; non-paged formats carry ``()``.
     pages: tuple[int, ...] = ()
+
+    def __post_init__(self) -> None:
+        # 直构形状判定（chunking-check）：垃圾不 repr 骑行。
+        object.__setattr__(self, "text", text_or_raise(self.text))
+        object.__setattr__(
+            self, "heading_path", heading_path_or_raise(self.heading_path))
+        object.__setattr__(self, "index", index_or_raise(self.index))
+        if self.page is not None:
+            object.__setattr__(self, "page", page_or_raise(self.page))
+        object.__setattr__(self, "pages", pages_or_raise(self.pages))
 
     @property
     def context_header(self) -> str:
@@ -205,6 +223,7 @@ def chunk_text(
     separator: str = "\n",
 ) -> list[str]:
     """Split text into overlapping fixed-window chunks."""
+    text = text_or_raise(text)
     probes = _param_probes(chunk_size, chunk_overlap)
     truthy = bool(text)
     length = -1
@@ -231,6 +250,7 @@ def chunk_by_sentences(
     chunk_overlap: int = 50,
 ) -> list[str]:
     """Chunk text by sentences, preserving sentence boundaries."""
+    text = text_or_raise(text)
     probes = _param_probes(chunk_size, chunk_overlap)
     truthy = bool(text)
     stripped = text.strip() if truthy else ""
@@ -258,6 +278,7 @@ def chunk_document_structured(
     chunk_overlap: int = 50,
 ) -> list[TextChunk]:
     """Chunk ``text`` by heading hierarchy, paragraphs, tables and code."""
+    text = text_or_raise(text)
     probes = _param_probes(chunk_size, chunk_overlap)
     truthy = bool(text)
     stripped_nonempty = bool(text.strip()) if truthy else False
@@ -362,6 +383,7 @@ def chunk_paged_document(
     chunk_overlap: int = 50,
 ) -> list[TextChunk]:
     """Chunk a paged document, stitching sentences across pages."""
+    pages = paged_input_or_raise(pages)
     probes = _param_probes(chunk_size, chunk_overlap)
     flat: list[tuple[Any, TextChunk]] = []
     for page_number, page_text in pages:
@@ -402,8 +424,6 @@ def chunk_paged_document(
             text = text.rstrip() + "\n\n" + flat[member][1].text.lstrip()
         start_page = flat[members[0]][0]
         page_numbers = tuple(int(p) for p in group["pages"])
-        if not isinstance(start_page, int) or isinstance(start_page, bool):
-            page_numbers = (start_page,)  # type: ignore[assignment]
         chunks.append(TextChunk(
             text.strip(),
             flat[members[0]][1].heading_path,

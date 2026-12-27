@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.common.chunking_value import excerpt_limit_or_raise, text_or_raise
 from src.common.search_tokens import query_terms as _common_query_terms
 from src.common.search_tokens import segment_text as _common_segment_text
 from src.common.search_tokens import token_runs as _token_runs
@@ -194,12 +195,13 @@ def fts_query(query: str) -> Optional[str]:
 
 def excerpt(text: str, query: str, limit: int = 180) -> str:
     """从原文里截一段命中窗口。只返回纯文本，前端自行安全地做高亮。"""
-    body = (text or "").strip()
+    limit = excerpt_limit_or_raise(limit)
+    body = text_or_raise(text).strip()
     if len(body) <= limit:
         return body
     lowered = body.lower()
     positions: List[int] = []
-    for token in (run.text for run in _token_runs(query or "")):
+    for token in (run.text for run in _token_runs(text_or_raise(query, "query"))):
         token = token.lower()
         if len(token) < 1:
             continue
@@ -217,6 +219,7 @@ def excerpt(text: str, query: str, limit: int = 180) -> str:
 
 def split_chunks(text: str) -> List[Dict[str, Any]]:
     """结构感知分块：保留标题路径，表格/代码块不拆。"""
+    text = text_or_raise(text)
     chunks = chunk_document_structured(
         text, chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP
     )
