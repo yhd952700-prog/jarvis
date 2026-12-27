@@ -8694,7 +8694,7 @@ function renderChat(){let e=emp(sel);if(!e&&state.employees.length){sel=state.em
  $("#chatName").textContent=e?e.name:"AI 员工";
  const chatHeadParts=e?[e.role,"向" + bossName(e) + "汇报",STATES[statusOf(e)].n,"当前模型 "+modelDisplay(e.model)].filter(Boolean):[];
  $("#chatState").textContent=chatHeadParts.join(" · ");
- $("#input").placeholder=e?"跟"+curName()+"说点什么…":JCOPY.createFirstEmployee;$("#input").disabled=!e;
+ $("#input").placeholder=e?"跟"+curName()+"说点什么…":JCOPY.createFirstEmployee;$("#input").disabled=!e;if(window.jcDraftRestore)jcDraftRestore();
  const _ca=$("#chatActs");const _bt=$("#compToggleBtn")||window.__compToggleBtn;if(_bt)window.__compToggleBtn=_bt;_ca.replaceChildren();
  if(e){/* 定版顶右三键直达：员工资料/分屏对比/打印，不收进更多菜单。 */
   const b=document.createElement("button");b.className="chip";b.textContent="员工资料";b.onclick=()=>openDrawer(e);_ca.appendChild(b);
@@ -9017,8 +9017,22 @@ function memberBoss(e){if(!e)return null;var b=emp(e.parentAgentId);if(b&&b.id!=
 function escalateToBoss(){var e=emp(sel);var boss=memberBoss(e);if(!boss){toast("还没有负责人：先创建空间负责人，成员才有请示对象");return}pick(boss.id);toast("已切到"+boss.name+"的聊天，有拿不准的事在这里请示")}
 function sendSuggestion(t){if(t==="请示负责人"){escalateToBoss();return}if(t==="给负责人指派空间"){if(window.openCreateCompany)openCreateCompany();return}if(t==="看待批准的事"||t==="看各空间待批准的事"){if(window.JarvisClean&&JarvisClean.ownerSummary&&JarvisClean.ownerSummary.openApprovals)JarvisClean.ownerSummary.openApprovals();return}sendCore(t)}
 function suggestionsFor(e){if(!e)return [];if(e.identity==="chief"||e.role==="CEO")return ["汇报全部空间的情况","看各空间待批准的事","汇报各空间负责人的状态"];if(e.identity==="lead"||e.role==="空间负责人")return e.companyId?["汇报本空间成员的状态","列本空间今天的工作计划","看待批准的事"]:["给负责人指派空间","汇报本空间成员的状态","看待批准的事"];return ["汇报我手头工作的进度",e.desc?("按我的职责「"+e.desc+"」列今天的工作计划"):"列我今天的工作计划","请示负责人"]}
-function send(){const inp=$("#input"),t=inp.value.trim();if(!t)return;inp.value="";sendCore(t)}
-function sendMobile(){const inp=$("#phInput"),t=inp.value.trim();if(!t)return;inp.value="";sendCore(t)}
+/* beauty6-b68 NO-VISUAL-CHANGE: chat draft persistence (186 logic 074).
+   Unsent composer text used to vanish on refresh / employee switch and
+   desk/phone inputs did not mirror. Save per employee on input, restore
+   only when the selected employee changes (programmatic inserts such as
+   reply-quote and @mention within one employee are never overwritten),
+   clear on send. */
+const JC_DRAFT_KEY="jarvis-chat-drafts-v1";let __jcDraftSel=null;
+function jcDrafts(){try{const d=JSON.parse(localStorage.getItem(JC_DRAFT_KEY)||"{}");return d&&typeof d==="object"&&!Array.isArray(d)?d:{}}catch(e){return{}}}
+function jcDraftSave(){try{const d=jcDrafts(),v=$("#input").value||$("#phInput").value||"";if(v)d[sel]=String(v).slice(0,4000);else delete d[sel];localStorage.setItem(JC_DRAFT_KEY,JSON.stringify(d))}catch(e){}}
+function jcDraftClear(){try{$("#input").value="";$("#phInput").value="";const d=jcDrafts();delete d[sel];localStorage.setItem(JC_DRAFT_KEY,JSON.stringify(d))}catch(e){}}
+window.jcDraftRestore=function(){try{if(__jcDraftSel===sel)return;__jcDraftSel=sel;const v=jcDrafts()[sel]||"";$("#input").value=v;$("#phInput").value=v}catch(e){}};
+JarvisClean.on($("#input"),"input",()=>{$("#phInput").value=$("#input").value;jcDraftSave()});
+JarvisClean.on($("#phInput"),"input",()=>{$("#input").value=$("#phInput").value;jcDraftSave()});
+JarvisClean.on(window,"storage",e=>{if(e.key===JC_DRAFT_KEY&&document.activeElement!==$("#input")&&document.activeElement!==$("#phInput")){__jcDraftSel=null;jcDraftRestore()}});
+function send(){const inp=$("#input"),t=inp.value.trim();if(!t)return;inp.value="";jcDraftClear();sendCore(t)}
+function sendMobile(){const inp=$("#phInput"),t=inp.value.trim();if(!t)return;inp.value="";jcDraftClear();sendCore(t)}
 /* 派任务弹窗（原尾部全局块并回主模块） */
 /* 统一派活入口（Hughes 2026-12-26）：四入口只预填上下文，
    同一表单/同一 assignTask 任务创建；聊天自然语言不改道。 */
