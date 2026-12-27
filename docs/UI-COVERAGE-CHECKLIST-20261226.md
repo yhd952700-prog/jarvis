@@ -325,3 +325,7 @@ NO-VISUAL-CHANGE: beauty6-b40 owner-eye work/calendar routing status badge colla
 ## 第二十五批 beauty6-b53 吉祥物凡出现处真状态动收尾（2026-12-27）
 - [x] 逐处核：左栏/聊天头/手机/右区/Living/开机/3D 原已动；mascot-3d 岛侧+host-wire 宿主接线后，本批补团队电脑行、资料选择器预览、idle呼吸、reduced-motion全停；守卫先红3后绿；形状不动。
 - [ ] 未验如实：真浏览器截图（无本地浏览器二进制，待 CI artifact）；真后端事件；Windows/GPU/托盘；Hughes视觉验收。
+
+## 第二十六批 beauty6-b54 全局快捷键 IME/长按守卫（2026-12-27）
+- [x] 真缺陷修（30类 快捷键/搜索/无障碍）：Ctrl+K/?、点聊组合键、tap-card 回车/空格三处宿主 keydown 无 isComposing/repeat 守卫，中文输入法组字或长按会误开搜索/快捷键/点聊、重复激活卡片。修三处跳组字与 auto-repeat；守卫 test_beauty6_b54_shortcut_ime 先红3后绿4，b50-b54 共19 passed --noconftest（高载标注，终态 CI）；双入口 md5 一致；形状不动。
+- [ ] 未验如实：真浏览器截图/真 IME 实测（本地无浏览器二进制，待 CI artifact/软件渲染，不假装）；Windows/GPU；Hughes 视觉验收。

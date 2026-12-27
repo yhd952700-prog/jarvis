@@ -15779,6 +15779,7 @@ NAMES.forEach(function(n){
  };
 });
 JarvisClean.on(document,"keydown",function(e){
+ if(e.isComposing||e.repeat)return; /* b54 */
  if(loaded)return;
  if(localStorage.getItem("jarvis-point-chat")!=="1")return;
  var combo=localStorage.getItem("jarvis-point-combo")||"alt-space";
@@ -16443,6 +16444,7 @@ NAMES.forEach(function(n){
  };
 });
 JarvisClean.on(document,"keydown",function(ev){
+  if(ev.isComposing||ev.repeat)return; /* b54 IME组字/长按不误触发 */
   if((ev.metaKey||ev.ctrlKey)&&String(ev.key).toLowerCase()==="k"){ev.preventDefault();window.jcGlobalSearch()}
   else if(ev.key==="?"&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey&&!/^(INPUT|TEXTAREA|SELECT)$/.test((ev.target&&ev.target.tagName)||"")&&!(ev.target&&ev.target.isContentEditable)){ev.preventDefault();window.jcShortcuts&&jcShortcuts()}
  });
@@ -16534,6 +16536,7 @@ if(typeof _send==="function"){
   activate(card);
  });
  JarvisClean.on(document,"keydown",function(e){
+  if(e.isComposing||e.repeat)return; /* b54 */
   if(e.key!=="Enter"&&e.key!==" ")return;
   var t=e.target;
   if(!t||!t.classList)return;
