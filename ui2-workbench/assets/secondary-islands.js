@@ -24470,7 +24470,7 @@ function lT({ snap: e, bridge: t }) {
   ), h = wl.filter((p) => (l === "all" || p[1] === l) && (!n || (p[0] + p[1] + p[2] + p[3] + p[4] + (Ou[p[1]] || "")).toLowerCase().includes(n.toLowerCase())));
   return /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
     e.err ? /* @__PURE__ */ i.jsx("p", { role: "alert", children: e.err }) : null,
-    /* @__PURE__ */ i.jsx("p", { className: "sub", children: e.tab === "skills" ? "技能管本事：员工会什么在这里开关。" : "工具管干活的家伙：浏览器、电脑、文件、终端和外部接口在这里开关。聊天渠道在应用菜单里，管对话。" }),
+    /* @__PURE__ */ i.jsx("p", { className: "sub", children: e.tab === "skills" ? "技能是员工的工作手册，已经装好；你派活时员工会自动调用，不用逐个点。下面「常用能力」是开关，「全部技能」是目录，查员工有什么本事。" : "工具管干活的家伙：浏览器、电脑、文件、终端和外部接口在这里开关。聊天渠道在应用菜单里，管对话。" }),
     e.tab === "skills" && e.drafts ? /* @__PURE__ */ i.jsx(sT, { d: e.drafts, bridge: t }) : null,
     e.tab === "skills" ? /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
       /* @__PURE__ */ i.jsxs("div", { className: "jc-card-acts jc-mb", children: [
@@ -24549,7 +24549,7 @@ function lT({ snap: e, bridge: t }) {
         wl.length,
         " 个）"
       ] }),
-      /* @__PURE__ */ i.jsx("p", { className: "sub", children: "员工能用的具体技能都在这里，按分类找或搜索（中文英文都行）；未连接也能看全，连接后端后在这里开关、绑定员工。" }),
+      /* @__PURE__ */ i.jsx("p", { className: "sub", children: "这是目录：按分类找或搜索（中文英文都行）看员工有什么本事，不用在这里逐个启用，派活时自动调用；未连接也能看全，连接后端后可在这里开关、绑定员工。" }),
       /* @__PURE__ */ i.jsxs("div", { className: "jc-skill-cats", role: "tablist", "aria-label": "技能分类", children: [
         /* @__PURE__ */ i.jsxs(
           "button",

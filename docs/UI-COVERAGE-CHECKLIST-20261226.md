@@ -236,3 +236,11 @@ NO-VISUAL-CHANGE: beauty6-b35 install upgrade backup about symmetry CSS fixes on
 - 量到不对称三：创建高级设置折叠头桌面 48px（手机长文案折行 76px），与 adv ctl-lg 52px 档（b29）不齐；修 min-height ctl-lg + 行高 lh-tight。
 - 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：有空间/有员工态左侧列表与切换刷新、搜索真结果、收起状态刷新记忆、创建真保存与高级项真生效、CI 终态。
 NO-VISUAL-CHANGE: beauty6-b36 left space search collapse create-advanced symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b36-20261226.md.
+
+### 逐页审第十二批（b37：技能页说明 / 工具 / 连接应用 / 聊天渠道复审，设计规范横比）
+- Hughes 问全部技能怎么使用、是不是要本人逐个点：技能页顶原说明「技能管本事：员工会什么在这里开关」没讲清用法。修页顶人话：技能是员工的工作手册，已经装好，派活时自动调用不用逐个点；常用能力是开关、全部技能是目录。全部技能目录说明同步写明不用逐个启用。英文词典同轮补。
+- 横比量测：双端真点应用菜单→技能/工具/连接应用/聊天渠道四页，h2 桌面 fs-24/手机 fs-20、说明 fs-15、节标题 fs-17、搜索 44px/fs-14、chip 44px/fs-13 对齐，overflow0 pageerror0。技能 592/工具 34/连接应用 106/聊天渠道 24 计数在页。
+- 量到不对称一：技能/工具/聊天渠道卡正文继承 fs-16，与连接应用行名 fs-14/说明 fs-12 不齐；修 app-card fs-14。
+- 量到不对称二：全部技能卡分类 chip 高 28px，与工具/渠道标签 chip 44px ctl 档不齐；修 min-height ctl。
+- 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：技能真开关绑定员工、派活真自动调用技能、工具真执行、应用真连接、渠道真收发、CI 终态。
+NO-VISUAL-CHANGE: beauty6-b37 skills explanation tools apps channels symmetry, shape unchanged, baseline docs/visual-baseline-beauty6-b37-20261226.md.
