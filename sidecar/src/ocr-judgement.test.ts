@@ -119,6 +119,7 @@ test("line gates, totals, rect indices, phone source", () => {
   assert.equal(done.action, "append");
   assert.deepEqual(done.totals, {
     phone: "11", card: "22", iban: "33", password_field: "44",
+    id_card: "0", passport: "0", address: "0", email: "0",
   });
   assert.equal(done.phone_source, "report");
   assert.deepEqual(done.rect_indices, [0, 1, 1, 2]);
@@ -134,6 +135,32 @@ test("line gates, totals, rect indices, phone source", () => {
     call("line", { phase: "finish", confidence_error: true }),
     { action: "raise", source: "confidence" },
   );
+});
+
+test("ocr-check garbage rows, masked-empty, bad result", () => {
+  assert.deepEqual(
+    call("line", { phase: "text", item_garbage: true }),
+    { action: "skip" },
+  );
+  assert.deepEqual(
+    call("line", { phase: "text", text_garbage: true }),
+    { action: "skip" },
+  );
+  assert.deepEqual(
+    call("recognize", {
+      phase: "engine", result_truthy: true, result_garbage: true,
+    }),
+    { action: "raise_bad_result" },
+  );
+  const consumed = call("line", {
+    phase: "finish", masked_empty: true,
+    totals: { phone: "0" }, report: { id_card: "1", email: "2" },
+    phone_current_truthy: true, report_phone_present: true,
+    xs: ["0"], ys: ["0"],
+  });
+  assert.equal(consumed.action, "skip");
+  assert.equal(consumed.totals.id_card, "1");
+  assert.equal(consumed.totals.email, "2");
 });
 
 test("final constants and space guard", () => {

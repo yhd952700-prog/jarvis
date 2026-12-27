@@ -1,0 +1,102 @@
+"""OCR 引擎输出形状判定唯一权威（ocr-check 2026-12-26）。
+
+RapidOCR 原始结果是外部引擎数据面：行文本/置信度/box 形状
+垃圾此前照收——置信度 NaN/Inf/负数/>1/bool/字符串进 JSON 与
+感知面，box NaN/Inf/bool/字符串坐标进遮蔽区域面（下游
+mask_image_regions fail-closed 崩），非文本行崩 AttributeError
+整单 OCR 失败，bytes 文本读成空行。判定在此收口：
+
+* 文本只认 str（bytes/bytearray 按 UTF-8 解码，替换坏字节），
+  其余读 None（坏行跳过，好行保留）；
+* 置信度只认真数值（bool/字符串不算），有限且钳到 [0, 1]，
+  垃圾读 0.0（未知不冒充高置信）；
+* box 点只认真数值坐标（bool/字符串不算），有限且
+  |坐标| <= 1e8（40MP 图最大边长量级），坏 box 读 None
+  （旧口径：坏 box 给 None，不整单失败）；
+* 行数/单行字数封顶，引擎形状异常不无界进内存与 JSON。
+
+OCR 门序/计数累加/矩形索引判定仍归 TS 核心
+``sidecar/src/ocr-judgement.ts``，本模块只判数据形状。
+"""
+from __future__ import annotations
+
+import math
+from typing import List, Optional, Tuple
+
+#: 单次识别行数上限（40MP 图面正常远低于此；超限判引擎形状异常）。
+MAX_OCR_LINES = 10_000
+#: 单行字数上限（超出截断后再遮蔽，不无界进 JSON/知识库）。
+MAX_OCR_LINE_CHARS = 20_000
+#: box 坐标绝对值上限。
+MAX_BOX_COORD = 100_000_000.0
+#: box 点数上限（RapidOCR 四点框；多边形面留余量）。
+MAX_BOX_POINTS = 64
+
+
+def ocr_text_or_none(value) -> Optional[str]:
+    """行文本判定：str 原样、bytes 解码、其余 None。"""
+    if isinstance(value, str):
+        return value[:MAX_OCR_LINE_CHARS]
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).decode(
+            "utf-8", "replace")[:MAX_OCR_LINE_CHARS]
+    return None
+
+
+def ocr_confidence_or_zero(value) -> float:
+    """置信度判定：真数值有限钳 [0,1]，垃圾读 0.0。"""
+    if type(value) not in (int, float):
+        return 0.0
+    number = float(value)
+    if not math.isfinite(number):
+        return 0.0
+    return min(1.0, max(0.0, number))
+
+
+def ocr_box_points_or_none(box) -> Optional[Tuple[List[float], List[float]]]:
+    """box 点判定：返回 (xs, ys)，坏形状读 None。"""
+    if box is None or isinstance(box, (str, bytes, dict)):
+        return None
+    try:
+        points = list(box)
+    except TypeError:
+        return None
+    if not points or len(points) > MAX_BOX_POINTS:
+        return None
+    xs: List[float] = []
+    ys: List[float] = []
+    for point in points:
+        if isinstance(point, (str, bytes, dict)):
+            return None
+        try:
+            coords = list(point)
+        except TypeError:
+            return None
+        if len(coords) < 2:
+            return None
+        x, y = coords[0], coords[1]
+        if type(x) not in (int, float) or type(y) not in (int, float):
+            return None
+        x, y = float(x), float(y)
+        if not (math.isfinite(x) and math.isfinite(y)):
+            return None
+        if abs(x) > MAX_BOX_COORD or abs(y) > MAX_BOX_COORD:
+            return None
+        xs.append(x)
+        ys.append(y)
+    return xs, ys
+
+
+def ocr_box_or_none(box) -> Optional[tuple]:
+    """外接矩形判定（OcrLine 直构面）：四有限真数值或 None。"""
+    if box is None or isinstance(box, (str, bytes, dict)):
+        return None
+    try:
+        values = list(box)
+    except TypeError:
+        return None
+    if len(values) != 4 or any(
+            type(v) not in (int, float) or not math.isfinite(v)
+            or abs(float(v)) > MAX_BOX_COORD for v in values):
+        return None
+    return tuple(float(v) for v in values)

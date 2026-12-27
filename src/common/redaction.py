@@ -51,7 +51,11 @@ from typing import Any, Dict, List, Tuple
 #: IBAN 此前三面（日志/屏幕/知识）全漏或只遮中段；标注 IBAN 与
 #: 结构化 iban 字段不遮。IBAN 判定收归本模块唯一权威，三面共用；
 #: 升版触发旧日志按新规则重扫一轮。
-REDACTION_VERSION = "11"
+#: v12（2026-12-26 ocr-check）：OCR 跨行拆分敏感串此前逐行遮蔽全漏
+#: （标签/值分行、卡号/身份证/IBAN 分行、地址折行、邮箱 @ 分行）；
+#: 身份证/银行卡/标注 IBAN/护照分隔符扩到换行，标注地址认折行续行，
+#: 邮箱认 @ 与域名点两侧空白；升版触发旧日志按新规则重扫一轮。
+REDACTION_VERSION = "12"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -340,7 +344,9 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
 # 带点 + 字母 TLD，故 "meet @ noon. Tomorrow"、
 # "@pytest.mark.parametrize" 等正常文本不误伤。
 _ATEXT = r"[\w!#$%&'*+\-/=?^`{|}~]"
-_EMAIL_PATTERN = re.compile(rf"(?:{_ATEXT}|\.)+@[A-Za-z0-9.-]+\.[A-Za-z]{{2,}}")
+_EMAIL_PATTERN = re.compile(
+    rf"(?:{_ATEXT}|\.)+[\t\r\n]*@[\t\r\n]*"
+    r"[A-Za-z0-9.-]+[\t\r\n]*\.[\t\r\n]*[A-Za-z]{2,}")
 
 
 def redact_text(text: str) -> str:
@@ -541,8 +547,8 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     (
         "邮箱地址",
         re.compile(
-            r"[\w!#$%&'*+\-/=?^`{|}~.]+"
-            r"@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+            r"[\w!#$%&'*+\-/=?^`{|}~.]+[\t\r\n]*@[\t\r\n]*"
+            r"[A-Za-z0-9.-]+[\t\r\n]*\.[\t\r\n]*[A-Za-z]{2,}"
         ),
     ),
 )
@@ -692,9 +698,10 @@ _PHONE_RE = re.compile(
     r"(?<![0-9])(?:(?:(?:\+|00)?86[-\s.]?)?1[3-9]\d[-\s.]?\d{4}[-\s.]?\d{4}"
     r"|\+?852[-\s.]?[2-9]\d{3}[-\s.]?\d{4})(?![0-9])")
 _ID_CARD_RE = re.compile(
-    r"(?<![0-9A-Za-z])\d{6}(?:[ .-]?\d{4}){2}[ .-]?\d{3}[\dXx](?![0-9A-Za-z])")
+    r"(?<![0-9A-Za-z])\d{6}(?:[ \t\r\n.-]?\d{4}){2}"
+    r"[ \t\r\n.-]?\d{3}[\dXx](?![0-9A-Za-z])")
 _BANK_CARD_RE = re.compile(
-    r"(?<![0-9])(?:\d[ .-]?){12,18}\d(?![0-9])")
+    r"(?<![0-9])(?:\d[ \t\r\n.-]?){12,18}\d(?![0-9])")
 # IBAN（mod-97 验证后才掩码，校验不过不冒充银行账号）。
 # 大小写/空格/连字符/点/制表/换行分隔与全角字母数字同判（OCR 与
 # 打印格式变体）；判定唯一权威在本模块，屏幕隐私与知识摄入共用
@@ -706,14 +713,22 @@ _IBAN_RE = re.compile(
 # 与标注护照同口径；无标注裸串仍须 mod-97 过才掩。
 _IBAN_LABEL_RE = re.compile(
     r"(?i)(IBAN(?:号码|号)?|银行账号|银行帐号)\s*[:：]\s*"
-    r"([A-Za-z]{2}\d{2}(?:[ \t.\-]?[A-Za-z0-9]{4}){2,7}"
-    r"(?:[ \t.\-]?[A-Za-z0-9]{1,3})?)(?![A-Za-z0-9])")
+    r"([A-Za-z]{2}\d{2}(?:[ \t\r\n.\-]?[A-Za-z0-9]{4}){2,7}"
+    r"(?:[ \t\r\n.\-]?[A-Za-z0-9]{1,3})?)(?![A-Za-z0-9])")
 # 标注式护照/地址：无标注的裸串歧义大，只认明确标签后的值。
 _PASSPORT_RE = re.compile(
     r"(?i)(护照(?:号码|号)?|passport(?:\s*(?:no\.?|number))?)"
-    r"\s*[:：]?\s*(?=[A-Za-z0-9]*\d)([A-Za-z0-9]{5,17})(?![A-Za-z0-9])")
+    r"\s*[:：]?\s*(?=[A-Za-z0-9]*\d)"
+    r"([A-Za-z0-9]{2,16}(?:[ \t\r\n.-](?=[A-Za-z0-9]*\d)"
+    r"[A-Za-z0-9]{2,16})+|[A-Za-z0-9]{5,17})(?![A-Za-z0-9])")
 _ADDRESS_LABEL_RE = re.compile(
-    r"(?i)(地址|住址|address)\s*[:：]\s*([^\n，。；;]{6,80})")
+    r"(?i)(地址|住址|address)\s*[:：]\s*"
+    # 值遇下一字段标签停，不吞同行后续字段（ocr-check）
+    r"((?:(?!(?:\s+)?(?:邮箱|电子邮箱|电话|手机|联系电话|护照|身份证|"
+    r"密码|验证码|银行卡号|银行账号)(?:\s*[:：]|\s))[^\n，。；;]){6,80}"
+    r"(?:\n(?=[^\n]*(?:[0-9]|省|市|区|县|镇|村|路|街|巷|号|栋|幢|"
+    r"单元|室|楼|层|座|园|苑|广场|大厦))"
+    r"(?![^\n]{0,12}[:：])[^\n，。；;]{2,60})?)")
 # 全角数字/字母/加号与半角同义，PII 层先归一再判定（等长替换，
 # span 偏移不变）。
 _FULLWIDTH_TABLE = {0xFF10 + i: str(i) for i in range(10)}
@@ -726,7 +741,7 @@ _ID_CHECK = "10X98765432"
 
 
 def _valid_id_card(value: str) -> bool:
-    value = re.sub(r"[ .-]", "", value)
+    value = re.sub(r"[ \t\r\n.-]", "", value)
     if len(value) != 18 or not value[:17].isdigit():
         return False
     year, month, day = int(value[6:10]), int(value[10:12]), int(value[12:14])
@@ -796,7 +811,7 @@ def redact_pii_with_report(text: str) -> Tuple[str, Dict[str, int]]:
         return m.group(0)
 
     def _bank_sub(m: "re.Match[str]") -> str:
-        digits = re.sub(r"[ .-]", "", m.group(0))
+        digits = re.sub(r"[ \t\r\n.-]", "", m.group(0))
         if _luhn_ok(digits):
             counts["bank_card"] += 1
             return BANK_CARD_PLACEHOLDER
@@ -851,7 +866,7 @@ def pii_violations(text: str) -> List[str]:
     found: List[str] = []
     if any(_valid_id_card(m.group(0)) for m in _ID_CARD_RE.finditer(text)):
         found.append("身份证")
-    if any(_luhn_ok(re.sub(r"[ .-]", "", m.group(0)))
+    if any(_luhn_ok(re.sub(r"[ \t\r\n.-]", "", m.group(0)))
            for m in _BANK_CARD_RE.finditer(text)) or any(
             _valid_iban(m.group(0)) for m in _IBAN_RE.finditer(text)) or (
             _IBAN_LABEL_RE.search(text)):
@@ -859,14 +874,18 @@ def pii_violations(text: str) -> List[str]:
     if _PHONE_RE.search(text):
         found.append("电话")
     # 自检独立编写：邮箱/护照/地址不复用脱敏正则，只认同类形态。
-    if re.search(r"[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}",
-                 text):
+    if re.search(r"[\w.+-]+[\t\r\n]*@[\t\r\n]*[A-Za-z0-9.-]+"
+                 r"[\t\r\n]*\.[\t\r\n]*[A-Za-z]{2,}", text):
         found.append("邮箱")
     if re.search(r"(?i)(?:护照(?:号码|号)?|passport)\s*[:：]?\s*"
-                 r"(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{5,17}(?![A-Za-z0-9])", text):
+                 r"(?=[A-Za-z0-9]*\d)(?:[A-Za-z0-9]{2,16}"
+                 r"(?:[ \t\r\n.-](?=[A-Za-z0-9]*\d)[A-Za-z0-9]{2,16})+"
+                 r"|[A-Za-z0-9]{5,17})(?![A-Za-z0-9])", text):
         found.append("护照")
-    if re.search(r"(?i)(?:地址|住址|address)\s*[:：]\s*[^\n，。；;]{6,80}",
-                 text):
+    if re.search(r"(?i)(?:地址|住址|address)\s*[:：]\s*[^\n，。；;]{6,80}"
+                 r"(?:\n(?=[^\n]*(?:[0-9]|省|市|区|县|镇|村|路|街|巷|号|"
+                 r"栋|幢|单元|室|楼|层|座|园|苑|广场|大厦))"
+                 r"(?![^\n]{0,12}[:：])[^\n，。；;]{2,60})?", text):
         found.append("地址")
     return found
 

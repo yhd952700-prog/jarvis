@@ -117,7 +117,13 @@ const INSTALL_HINT =
   "（pip install rapidocr-onnxruntime），首次识别会自动下载 OCR 模型" +
   "（需联网一次，之后离线可用）。";
 const STATUS_NOTE = "离线本机识别，图片不送上云；识别结果请核对。";
-const COUNT_KEYS = ["phone", "card", "iban", "password_field"] as const;
+// ocr-check 2026-12-26: count keys expanded to the full
+// screen-privacy report (id_card/passport/address/email were
+// masked but never counted in the OCR privacy totals).
+const COUNT_KEYS = [
+  "phone", "card", "iban", "password_field",
+  "id_card", "passport", "address", "email",
+] as const;
 
 function raiseSource(source: string): Verdict {
   return { action: "raise", source };
@@ -171,6 +177,9 @@ function recognizeOp(params: Record<string, unknown>): Verdict {
     if (params.engine_error) return raiseSource("engine");
     if (params.privacy_import_error) return raiseSource("privacy_import");
     if (params.result_error) return raiseSource("result");
+    if (params.result_garbage === true) {
+      return { action: "raise_bad_result" };
+    }
     if (params.result_truthy !== true) return { action: "done_empty" };
     return { action: "iterate" };
   }
@@ -222,6 +231,10 @@ function rectIndices(
 function lineOp(params: Record<string, unknown>): Verdict {
   const phase = params.phase;
   if (phase === "text") {
+    // ocr-check: malformed engine rows / non-text lines are
+    // skipped (good lines kept), never crash the whole OCR.
+    if (params.item_garbage === true) return { action: "skip" };
+    if (params.text_garbage === true) return { action: "skip" };
     if (params.unpack_error) return raiseSource("unpack");
     if (params.text_error) return raiseSource("text");
     if (params.text_empty === true) return { action: "skip" };
@@ -238,7 +251,10 @@ function lineOp(params: Record<string, unknown>): Verdict {
       ? null
       : addCounts(asObj(params.totals), asObj(params.report));
     return {
-      action: "append",
+      // ocr-check: a line fully consumed by cross-line masking
+      // (continuation of a split sensitive string) is skipped,
+      // totals still accumulate.
+      action: params.masked_empty === true ? "skip" : "append",
       totals,
       phone_source: params.phone_current_truthy === true &&
           params.report_phone_present === true

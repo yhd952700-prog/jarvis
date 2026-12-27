@@ -24,6 +24,7 @@ fail-closed：phonenumberslite 未装时电话判定报不可用状态，
 """
 from __future__ import annotations
 
+import difflib
 import io
 import math
 import re
@@ -51,6 +52,8 @@ _PASSWORD_FIELD = re.compile(
     r"(?i)((?:【\s*(?:密\s*码|口\s*令)\s*】|密\s*码|口\s*令|验证码"
     r"|(?<![A-Za-z])(?:password|passwd|pwd|pin|cvv|cvc|otp)(?![A-Za-z]))"
     r"\s*[:：=＝]\s*)"
+    # 已遮占位符不重复计数/变形（幂等，ocr-check）
+    r"(?!(?:\*\*\*REDACTED\*\*\*|<密码>)(?![A-Za-z0-9]))"
     r"(\d[\d ]{2,}\d|\S+)"
 )
 # 无分隔标注值只认含数字的凭据形（hunter2 / 123456），
@@ -242,6 +245,55 @@ def mask_sensitive_text(text: str) -> Tuple[str, PrivacyReport]:
     )
 
 
+def mask_sensitive_lines(lines) -> Tuple[List[str], PrivacyReport]:
+    """逐行遮蔽 OCR 行，敏感串跨行拆分同判（ocr-check）。
+
+    旧口径逐行 ``mask_sensitive_text``：标签一行、值下一行，
+    卡号/身份证/IBAN 拆两行，地址折行，邮箱 @ 分行全漏。
+    现把全部行拼成一段文本走同一唯一权威遮蔽，再按行对齐
+    回填：未受影响行原样回自己位置（box 不串位），跨行敏感
+    占位符落首行、续行读空。非文本行读空不 repr；行本体
+    形状垃圾（str/bytes/dict/None）读空表。
+    """
+    if lines is None or isinstance(lines, (str, bytes, dict)):
+        return [], PrivacyReport(
+            phone_available=phone_detection_available())
+    try:
+        raw = [line if isinstance(line, str) else ""
+               for line in list(lines)]
+    except TypeError:
+        return [], PrivacyReport(
+            phone_available=phone_detection_available())
+    if not raw:
+        return [], PrivacyReport(
+            phone_available=phone_detection_available())
+    joined = "\n".join(raw)
+    masked, report = mask_sensitive_text(joined)
+    if masked == joined:
+        return list(raw), report
+    masked_lines = masked.split("\n")
+    out: List[str] = [""] * len(raw)
+    matcher = difflib.SequenceMatcher(
+        None, raw, masked_lines, autojunk=False)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            out[i1:i2] = masked_lines[j1:j2]
+        elif tag in ("replace", "insert"):
+            slots = list(range(i1, i2))
+            for k, mline in enumerate(masked_lines[j1:j2]):
+                if k < len(slots):
+                    out[slots[k]] = mline
+                elif slots:
+                    out[slots[-1]] = (
+                        out[slots[-1]] + " " + mline).strip()
+                elif i1 > 0:
+                    out[i1 - 1] = (out[i1 - 1] + " " + mline).strip()
+                else:
+                    out[0] = mline
+        # delete：续行已被占位符吃掉，读空
+    return out, report
+
+
 def contains_sensitive(text: str) -> bool:
     """文本是否含屏幕敏感信息（遮蔽计数 > 0 或密钥自检命中）。"""
     if text is None or text == "":
@@ -374,6 +426,7 @@ __all__ = [
     "PrivacyReport",
     "contains_sensitive",
     "mask_image_regions",
+    "mask_sensitive_lines",
     "mask_sensitive_text",
     "phone_detection_available",
     "screen_privacy_status",

@@ -38,11 +38,9 @@ iban/pii/leak/redaction-check 已覆盖面不重做，PII 判定
    输出 PNG 不带元数据。状态新增 image_masking 如实分档。
 
 ## 登记残留
-- OCR 逐行遮蔽：敏感串跨行拆分（标签一行、值下一行；
-  卡号拆两行）未覆盖，归 OCR 批；单文本面换行分隔已判。
-- OCR privacy 计数键仍四键（TS ocr 判定 COUNT_KEYS），
-  id_card/passport/address/email 已遮但 OCR 计数未扩，
-  扩键归 dual 批；screen 报告本体计数完整。
+- OCR 跨行拆分与 privacy 计数四键两项残留已由 ocr-check
+  清掉（docs/OCR-CHECK-20261226.md）：联合遮蔽按行对齐、
+  COUNT_KEYS 扩八键。
 - 纯字母无分隔密码（`密码 correcthorse`）不判，防普通文案误遮。
 - 裸国际电话靠 phonenumberslite（已声明依赖
   `phonenumberslite>=9.0.46`，本机 venv 未装，真引擎未验）；

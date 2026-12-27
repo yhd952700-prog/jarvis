@@ -37,6 +37,13 @@ from typing import Any, List, Optional
 
 from src.common.engines import EngineUnavailableError
 from src.common.image_format import probe_image
+from src.common.ocr_value import (
+    MAX_OCR_LINES,
+    ocr_box_or_none,
+    ocr_box_points_or_none,
+    ocr_confidence_or_zero,
+    ocr_text_or_none,
+)
 
 #: 单张图片上限 20MB；拍照原图一般几 MB，够用。
 #: 上限值作为 typed fact 进 TS 判定（monkeypatch 面不变），
@@ -50,7 +57,10 @@ MAX_IMAGE_PIXELS = 40_000_000
 #: OCR 接受的真实格式（Pillow 格式名；GIF 不识字，旧口径不变）。
 _ALLOWED_FORMATS = frozenset({"PNG", "JPEG", "WEBP", "BMP"})
 
-_COUNT_KEYS = ("phone", "card", "iban", "password_field")
+# ocr-check：与 screen_privacy PrivacyReport 全类别同口径
+# （此前只四键，身份证/护照/地址/邮箱已遮但 OCR 计数恒 0）。
+_COUNT_KEYS = ("phone", "card", "iban", "password_field",
+               "id_card", "passport", "address", "email")
 
 
 @dataclass(frozen=True)
@@ -61,14 +71,24 @@ class OcrLine:
     #: 屏幕隐私区遮蔽区域以此为唯一区域权威。
     box: Optional[tuple] = None
 
+    def __post_init__(self) -> None:
+        # 形状判定归 src.common.ocr_value 唯一权威（ocr-check）：
+        # 直构面同口径，NaN 置信度/坏 box 不进 JSON 与遮蔽面。
+        if not isinstance(self.text, str):
+            raise ValueError("OcrLine.text 须为文本")
+        object.__setattr__(
+            self, "confidence", ocr_confidence_or_zero(self.confidence))
+        object.__setattr__(self, "box", ocr_box_or_none(self.box))
+
 
 @dataclass(frozen=True)
 class OcrResult:
     """一次识别的结果：``text`` 是各行按阅读顺序拼起来的全文。
 
-    全文与各行在返回前已经屏幕隐私区遮蔽（密码/银行卡/IBAN/电话/
-    密钥/邮箱，``src.common.screen_privacy`` 唯一权威）；``privacy``
-    只带计数不带原文。
+    全文与各行在返回前已经屏幕隐私区联合遮蔽（密码/银行卡/IBAN/
+    电话/身份证/护照/地址/密钥/邮箱，跨行拆分同判，
+    ``src.common.screen_privacy`` 唯一权威）；``privacy``
+    只带全类别计数不带原文。
     """
 
     text: str
@@ -76,6 +96,14 @@ class OcrResult:
     engine: str = "rapidocr"
     needs_review: bool = True  # 永远 True：识别结果请核对。
     privacy: dict = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.text, str):
+            raise ValueError("OcrResult.text 须为文本")
+        # needs_review 是产品不变量，直构面也不许关（ocr-check）。
+        object.__setattr__(self, "needs_review", True)
+        object.__setattr__(self, "lines", list(self.lines or []))
+        object.__setattr__(self, "privacy", dict(self.privacy or {}))
 
 
 def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -149,6 +177,10 @@ def _check_image(data: bytes, filename: str = "") -> None:
     data_empty = False
     too_big = False
     try:
+        # ocr-check：非字节形状明确拒绝（此前 str/int 崩形不一、
+        # 网关 500）；bytearray/memoryview 与 bytes 同口径。
+        if not isinstance(data, (bytes, bytearray, memoryview)):
+            raise ValueError("图片须为字节。")
         data_empty = not data
         if not data_empty:
             too_big = bool(len(data) > MAX_IMAGE_BYTES)
@@ -162,7 +194,8 @@ def _check_image(data: bytes, filename: str = "") -> None:
     if not errors and not data_empty and not too_big:
         try:
             probe = probe_image(
-                data, allowed_formats=_ALLOWED_FORMATS, verify=True)
+                bytes(data), allowed_formats=_ALLOWED_FORMATS,
+                verify=True)
         except BaseException as exc:  # noqa: BLE001
             errors["probe"] = exc
             params["probe_error"] = True
@@ -251,7 +284,14 @@ def _decode_probe(data: bytes):
         with Image.open(io.BytesIO(data)) as opened:
             # 手机拍照常带 EXIF 方向标记、像素本身是横的：不摆正
             # 识别率直接崩。exif_transpose 是 Pillow 官方口径。
-            return ImageOps.exif_transpose(opened).convert("RGB")
+            transposed = ImageOps.exif_transpose(opened)
+            # ocr-check：透明底黑字 convert("RGB") 直丢 alpha 后
+            # 透明区 RGB 多为 0，整图变黑字全丢；先合成白底
+            # （文档底色口径，与屏幕遮蔽合成黑底方向相反、目的不同）。
+            rgba = transposed.convert("RGBA")
+            image = Image.new("RGB", rgba.size, (255, 255, 255))
+            image.paste(rgba, mask=rgba.split()[3])
+            return image
     except Exception as exc:
         raise _DecodeError(str(exc)) from exc
 
@@ -298,6 +338,7 @@ def ocr_image_bytes(data: bytes, filename: str = "image.png") -> OcrResult:
             verdict["install_hint"],
         )
 
+    data = bytes(data)
     image = None
     decode_exc = None
     try:
@@ -321,24 +362,31 @@ def ocr_image_bytes(data: bytes, filename: str = "image.png") -> OcrResult:
     except BaseException as exc:  # noqa: BLE001
         errors["engine"] = exc
     PrivacyReport = None
-    mask_sensitive_text = None
+    mask_sensitive_lines = None
     if "engine" not in errors:
         try:
             from src.common.screen_privacy import (
                 PrivacyReport as _Report,
             )
             from src.common.screen_privacy import (
-                mask_sensitive_text as _mask,
+                mask_sensitive_lines as _mask_lines,
             )
 
             PrivacyReport = _Report
-            mask_sensitive_text = _mask
+            mask_sensitive_lines = _mask_lines
         except BaseException as exc:  # noqa: BLE001
             errors["privacy_import"] = exc
     result_truthy = False
+    result_garbage = False
     if not errors:
         try:
             result_truthy = bool(result)
+            # ocr-check：结果本体形状垃圾（str/dict/不可迭代）
+            # 明确拒绝，不崩解包/TypeError 进网关 500。
+            if result_truthy and (
+                    isinstance(result, (str, bytes, dict))
+                    or not hasattr(result, "__iter__")):
+                result_garbage = True
         except BaseException as exc:  # noqa: BLE001
             errors["result"] = exc
     verdict = _judge("recognize", {
@@ -347,13 +395,17 @@ def ocr_image_bytes(data: bytes, filename: str = "image.png") -> OcrResult:
         "privacy_import_error": "privacy_import" in errors,
         "result_error": "result" in errors,
         "result_truthy": result_truthy,
+        "result_garbage": result_garbage,
     })
     if verdict.get("action") == "raise":
         raise errors[verdict["source"]]
+    if verdict.get("action") == "raise_bad_result":
+        raise ValueError("识别引擎返回形状异常，无法识别。")
 
     lines: list[OcrLine] = []
     totals: dict[str, Any] = dict.fromkeys(_COUNT_KEYS, 0)
     phone_available: Any = True
+    collected: list[tuple] = []
     if verdict.get("action") == "iterate":
         try:
             iterator = iter(result)
@@ -369,131 +421,123 @@ def ocr_image_bytes(data: bytes, filename: str = "image.png") -> OcrResult:
             except BaseException as exc:  # noqa: BLE001
                 _judge("line", {"phase": "text", "unpack_error": True})
                 raise exc
-            line_errors: dict[str, Any] = {}
+            if len(collected) >= MAX_OCR_LINES:
+                raise ValueError("识别引擎返回行数异常，无法识别。")
+            # ocr-check：坏行（形状垃圾/非文本）跳过，好行保留，
+            # 不整单崩；判定归 TS，形状探针归 ocr_value。
+            item_garbage = not (
+                isinstance(item, (tuple, list)) and len(item) >= 3)
             box = text = score = None
-            try:
-                box, text, score = item
-            except BaseException as exc:  # noqa: BLE001
-                line_errors["unpack"] = exc
             stripped = None
-            if not line_errors:
-                try:
-                    stripped = (text or "").strip()
-                except BaseException as exc:  # noqa: BLE001
-                    line_errors["text"] = exc
+            text_garbage = False
+            if not item_garbage:
+                box, text, score = item[0], item[1], item[2]
+                judged_text = ocr_text_or_none(text)
+                if judged_text is None:
+                    text_garbage = True
+                else:
+                    stripped = judged_text.strip()
             verdict = _judge("line", {
                 "phase": "text",
-                "unpack_error": "unpack" in line_errors,
-                "text_error": "text" in line_errors,
-                "text_empty": not stripped if stripped is not None else False,
+                "item_garbage": item_garbage,
+                "text_garbage": text_garbage,
+                "text_empty": not stripped if stripped else False,
             })
-            if verdict.get("action") == "raise":
-                raise line_errors[verdict["source"]]
             if verdict.get("action") == "skip":
                 continue
+            collected.append((box, stripped, score))
 
-            masked = None
-            report = None
+    # ocr-check：全部行联合遮蔽，跨行拆分敏感串同判（逐行遮蔽
+    # 此前全漏）；计数为联合报告，归首行进 TS 累加，其余行零
+    # 报告，终态 totals 与联合计数一致。
+    masked_texts, joint_report = mask_sensitive_lines(
+        [text for _box, text, _score in collected])
+    if not collected:
+        phone_available = joint_report.phone_available
+    for index, (box, _stripped, score) in enumerate(collected):
+        masked = masked_texts[index]
+        report = joint_report if index == 0 else PrivacyReport(
+            phone_available=True)
+        line_errors: dict[str, Any] = {}
+        totals_local = dict(totals)
+        report_counts: dict[str, str] = {}
+        totals_is_local = any(
+            type(totals[key]) is not int for key in _COUNT_KEYS)
+        for key in _COUNT_KEYS:
             try:
-                masked, report = mask_sensitive_text(stripped)
+                count = getattr(report, key)
+                if totals_is_local or type(count) is not int:
+                    if not totals_is_local:
+                        for prev, prev_count in report_counts.items():
+                            totals_local[prev] += int(prev_count)
+                    totals_is_local = True
+                    totals_local[key] += count
+                else:
+                    report_counts[key] = str(count)
             except BaseException as exc:  # noqa: BLE001
-                line_errors["mask"] = exc
+                line_errors["totals"] = exc
+                break
 
-            totals_local = dict(totals)
-            report_counts: dict[str, str] = {}
-            totals_is_local = any(
-                type(totals[key]) is not int for key in _COUNT_KEYS)
-            if not line_errors:
-                for key in _COUNT_KEYS:
-                    try:
-                        count = getattr(report, key)
-                        if totals_is_local or type(count) is not int:
-                            if not totals_is_local:
-                                # 前置 int 计数原走 TS 累加，
-                                # 切本地时先回填进 totals_local。
-                                for prev, prev_count in \
-                                        report_counts.items():
-                                    totals_local[prev] += int(prev_count)
-                            totals_is_local = True
-                            totals_local[key] += count
-                        else:
-                            report_counts[key] = str(count)
-                    except BaseException as exc:  # noqa: BLE001
-                        line_errors["totals"] = exc
-                        break
+        phone_current_truthy = False
+        report_phone = None
+        report_phone_present = False
+        if not line_errors:
+            try:
+                phone_current_truthy = bool(phone_available)
+                if phone_current_truthy:
+                    report_phone = getattr(report, "phone_available")
+                    report_phone_present = True
+            except BaseException as exc:  # noqa: BLE001
+                line_errors["phone"] = exc
 
-            phone_current_truthy = False
-            report_phone = None
-            report_phone_present = False
-            if not line_errors:
-                try:
-                    phone_current_truthy = bool(phone_available)
-                    if phone_current_truthy:
-                        report_phone = getattr(report, "phone_available")
-                        report_phone_present = True
-                except BaseException as exc:  # noqa: BLE001
-                    line_errors["phone"] = exc
+        points = ocr_box_points_or_none(box)
+        box_error = points is None
+        xs, ys = points if points is not None else ([], [])
+        # 置信度形状判定归 ocr_value：垃圾读 0，不崩整单。
+        confidence = ocr_confidence_or_zero(score)
 
-            xs: list = []
-            ys: list = []
-            box_error = False
-            if not line_errors:
-                try:
-                    xs = [float(point[0]) for point in box]
-                    ys = [float(point[1]) for point in box]
-                except Exception:  # noqa: BLE001 - 旧口径：坏 box 给 None
-                    box_error = True
-                    xs = []
-                    ys = []
-
-            confidence = None
-            if not line_errors:
-                try:
-                    confidence = float(score or 0.0)
-                except BaseException as exc:  # noqa: BLE001
-                    line_errors["confidence"] = exc
-
-            verdict = _judge("line", {
-                "phase": "finish",
-                "mask_error": "mask" in line_errors,
-                "totals_error": "totals" in line_errors,
-                "phone_error": "phone" in line_errors,
-                "confidence_error": "confidence" in line_errors,
-                "totals": {
-                    key: str(totals[key])
-                    if type(totals[key]) is int else "0"
-                    for key in _COUNT_KEYS
-                },
-                "report": report_counts,
-                "totals_local": totals_is_local,
-                "phone_current_truthy": phone_current_truthy,
-                "report_phone_present": report_phone_present,
-                "box_error": box_error,
-                "xs": [_float_repr(value) for value in xs],
-                "ys": [_float_repr(value) for value in ys],
-            })
-            if verdict.get("action") == "raise":
-                raise line_errors[verdict["source"]]
-            if verdict.get("totals") is None:
-                totals = totals_local
-            else:
-                totals = {
-                    key: int(verdict["totals"][key])
-                    for key in _COUNT_KEYS
-                }
-            if verdict.get("phone_source") == "report":
-                phone_available = report_phone
-            indices = verdict.get("rect_indices")
-            rect = (
-                (xs[indices[0]], ys[indices[1]],
-                 xs[indices[2]], ys[indices[3]])
-                if indices is not None else None
-            )
-            lines.append(OcrLine(
-                text=masked,
-                confidence=confidence,
-                box=rect,
-            ))
+        verdict = _judge("line", {
+            "phase": "finish",
+            "totals_error": "totals" in line_errors,
+            "phone_error": "phone" in line_errors,
+            "masked_empty": not masked,
+            "totals": {
+                key: str(totals[key])
+                if type(totals[key]) is int else "0"
+                for key in _COUNT_KEYS
+            },
+            "report": report_counts,
+            "totals_local": totals_is_local,
+            "phone_current_truthy": phone_current_truthy,
+            "report_phone_present": report_phone_present,
+            "box_error": box_error,
+            "xs": [_float_repr(value) for value in xs],
+            "ys": [_float_repr(value) for value in ys],
+        })
+        if verdict.get("action") == "raise":
+            raise line_errors[verdict["source"]]
+        if verdict.get("totals") is None:
+            totals = totals_local
+        else:
+            totals = {
+                key: int(verdict["totals"].get(key, "0"))
+                for key in _COUNT_KEYS
+            }
+        if verdict.get("phone_source") == "report":
+            phone_available = report_phone
+        if verdict.get("action") == "skip":
+            continue
+        indices = verdict.get("rect_indices")
+        rect = (
+            (xs[indices[0]], ys[indices[1]],
+             xs[indices[2]], ys[indices[3]])
+            if indices is not None else None
+        )
+        lines.append(OcrLine(
+            text=masked,
+            confidence=confidence,
+            box=rect,
+        ))
 
     verdict = _judge("final", {
         "totals": {
@@ -502,10 +546,7 @@ def ocr_image_bytes(data: bytes, filename: str = "image.png") -> OcrResult:
         },
     })
     privacy = PrivacyReport(
-        phone=totals["phone"],
-        card=totals["card"],
-        iban=totals["iban"],
-        password_field=totals["password_field"],
+        **{key: totals[key] for key in _COUNT_KEYS},
         phone_available=phone_available,
     ).as_dict()
     return OcrResult(
