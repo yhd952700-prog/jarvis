@@ -54,12 +54,21 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.metrics_value import (
+    judged_presentation_method,
+    judged_presentation_params,
+    judged_presentation_space,
+    presentation_error_parts,
+    presentation_gate_or_none,
+    presentation_verdict_or_none,
+)
+
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -91,9 +100,12 @@ class ForecastPresentationRefusalError(
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: explicit space, else global bucket.
+
+    presentation-check 2026-12-27: container space
+    stringified (secret included); garbage reads global.
+    """
+    return judged_presentation_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -101,29 +113,40 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    presentation-check 2026-12-27: unhashable method
+    crashed, unknown echoed, bare params crashed, secret
+    params rode, 100k space accepted. All judged.
+    """
+    judged_method = judged_presentation_method(method, METHODS)
+    if judged_method is None:
         raise ForecastPresentationContractError(
-            f"unknown forecast presentation method: {method}")
-    return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
-    }
+            "unknown forecast presentation method")
+    judged_space = judged_presentation_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_presentation_params(params)
+    if judged_params is None:
+        raise ForecastPresentationContractError(
+            "forecast presentation params must be a mapping")
+    return {"method": judged_method, "space_id": judged_space,
+            "params": judged_params}
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise ForecastPresentationContractError(
+            "forecast presentation core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(
-        error.get("message") or "forecast presentation core refused")
-    reason = error.get("reason")
-    if name == "ForecastPresentationCoreError" \
-            and isinstance(reason, str) and reason:
-        raise ForecastPresentationRefusalError(reason, message)
-    raise ForecastPresentationContractError(f"{name}: {message}")
+    parts = presentation_error_parts(response.get("error"))
+    if parts["name"] == "ForecastPresentationCoreError" \
+            and parts["reason"]:
+        raise ForecastPresentationRefusalError(
+            parts["reason"], parts["message"])
+    raise ForecastPresentationContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class ForecastPresentationClient:
@@ -144,8 +167,8 @@ class ForecastPresentationClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"forecast presentation sidecar unavailable: {exc}"
-            ) from exc
+                "forecast presentation sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -157,19 +180,27 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # presentation-check 2026-12-27: garbage envelope
+        # rode IPC and touched the sidecar; judge first.
+        if not isinstance(request, Mapping):
             raise SidecarUnavailableError(
                 "forecast presentation op has no IPC envelope "
-                "without a Space"
-            )
+                "without a Space")
+        space_id = judged_presentation_space(request.get("space_id"))
+        method = judged_presentation_method(
+            request.get("method"), METHODS)
+        params = judged_presentation_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "forecast presentation op has no IPC envelope "
+                "without a Space")
         try:
             outcome = sidecar.call(
                 "forecast.presentation",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -185,7 +216,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "forecast presentation sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "forecast presentation sidecar unavailable: "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -306,8 +342,11 @@ _SAFE_INT = 2**53 - 1
 
 
 def _error_fact(exc: Exception) -> dict[str, Any]:
+    # presentation-check 2026-12-27: raw exception text
+    # (secret series values included) rode IPC facts and
+    # the raised error; only the type name crosses.
     return {"t": "error", "error": type(exc).__name__,
-            "message": str(exc)}
+            "message": type(exc).__name__}
 
 
 def _float_fact(value: Any) -> tuple[dict[str, Any], float | None]:
@@ -358,7 +397,7 @@ def _steps_fact(steps: Any) -> dict[str, Any]:
         if abs(steps) <= _SAFE_INT:
             return {"t": "int", "v": steps}
         return {"t": "bigint", "text": str(steps)}
-    return {"t": "other", "repr": repr(steps)}
+    return {"t": "other", "repr": type(steps).__name__}
 
 
 def _type_name(value: Any) -> str:
@@ -442,8 +481,12 @@ def _raise_verdict_error(verdict: dict[str, Any]) -> None:
             or f"forecast presentation failed: {error}")
 
 
-def _decode(value: Any) -> float | None:
-    return None if value is None else float(value)
+def _judged_verdict(value: Any) -> dict[str, Any]:
+    verdict = presentation_verdict_or_none(value)
+    if verdict is None:
+        raise ForecastPresentationContractError(
+            "forecast presentation core refused: malformed verdict")
+    return verdict
 
 
 def judge_presentation(
@@ -459,12 +502,16 @@ def judge_presentation(
     facts, series = _series_facts(values)
     trend_obj: Any = None
     if forecaster is None:
-        verdict = default_client().call(
+        verdict = _judged_verdict(default_client().call(
             "present", GLOBAL_SPACE,
-            {"values": facts, "steps": _steps_fact(steps)})
+            {"values": facts, "steps": _steps_fact(steps)}))
     else:
-        gate = default_client().call(
-            "gate", GLOBAL_SPACE, {"values": facts})
+        gate = presentation_gate_or_none(default_client().call(
+            "gate", GLOBAL_SPACE, {"values": facts}))
+        if gate is None:
+            raise ForecastPresentationContractError(
+                "forecast presentation core refused: "
+                "malformed verdict")
         _raise_verdict_error(gate)
         if not gate.get("proceed"):
             verdict = gate
@@ -472,18 +519,24 @@ def judge_presentation(
             try:
                 result = forecaster(series, steps=steps)
             except Exception as exc:
-                verdict = default_client().call(
+                verdict = _judged_verdict(default_client().call(
                     "unavailable", GLOBAL_SPACE,
                     {"values": facts,
-                     "error_type": type(exc).__name__})
+                     "error_type": type(exc).__name__}))
             else:
                 result_facts, trend_obj = _result_facts(result)
-                verdict = default_client().call(
+                verdict = _judged_verdict(default_client().call(
                     "present_result", GLOBAL_SPACE,
-                    {"values": facts, "result": result_facts})
+                    {"values": facts, "result": result_facts}))
     _raise_verdict_error(verdict)
-    base = {"label": label, "sample": verdict["sample"],
-            "steps": steps}
+    # presentation-check 2026-12-27: container label/steps
+    # rode the result; only bounded text / true int refill.
+    judged_label = label if isinstance(label, str) \
+        and len(label) <= 2000 else ""
+    judged_steps = steps if isinstance(steps, int) \
+        and not isinstance(steps, bool) else None
+    base = {"label": judged_label, "sample": verdict["sample"],
+            "steps": judged_steps}
     status = verdict["status"]
     if status == "insufficient_sample":
         return {**base, "status": status,
@@ -493,20 +546,16 @@ def judge_presentation(
     if status == "unavailable":
         return {**base, "status": status, "projected": None,
                 "interval": None, "note": verdict["note"]}
-    trend = verdict["trend"] if forecaster is None else trend_obj
+    trend = verdict["trend"] if forecaster is None else (
+        trend_obj if isinstance(trend_obj, str)
+        and len(trend_obj) <= 128 else None)
     return {
         **base,
         "status": status,
         "trend": trend,
-        "confidence": _decode(verdict["confidence"]),
-        "historical_avg": _decode(verdict["historical_avg"]),
-        "projected": [_decode(v) for v in verdict["projected"]],
-        "interval": [
-            {"step": point["step"],
-             "projected": _decode(point["projected"]),
-             "low": _decode(point["low"]),
-             "high": _decode(point["high"])}
-            for point in verdict["interval"]
-        ],
+        "confidence": verdict["confidence"],
+        "historical_avg": verdict["historical_avg"],
+        "projected": verdict["projected"],
+        "interval": verdict["interval"],
         "basis": verdict["basis"],
     }
