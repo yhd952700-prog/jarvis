@@ -500,6 +500,17 @@ EXTRACTED = {
     "game-feel": "Apache-2.0",
     "level-design": "Apache-2.0",
     "save-systems": "Apache-2.0",
+    # 2026-12-26 skills-connect-ak: context-engineering/gamedev/render suitable batch.
+    "advanced-evaluation": "MIT",
+    "context-optimization": "MIT",
+    "filesystem-context": "MIT",
+    "retrieval-diagnostics": "MIT",
+    "game-ui-ux": "Apache-2.0",
+    "camera-systems": "Apache-2.0",
+    "dialogue-systems": "Apache-2.0",
+    "render-debug": "MIT",
+    "render-monitor": "MIT",
+    "render-scaling": "MIT",
 }
 
 SUPERPOWERS = {
