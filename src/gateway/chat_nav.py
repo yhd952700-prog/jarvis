@@ -135,27 +135,35 @@ def resolve_open_view(text: str) -> Optional[Dict[str, Any]]:
     extracts typed facts and refills the page locally. Core
     unavailable fails closed (raises).
     """
-    from src.dual_engine.chat_nav import GLOBAL_SPACE, judge
+    from src.common.chat_value import chat_nav_verdict_or_none
+    from src.dual_engine.chat_nav import (
+        GLOBAL_SPACE,
+        ChatNavContractError,
+        judge,
+    )
 
     raw = judged_text(text, 500)
     lowered = raw.lower()
-    plan = judge(
-        "resolve",
-        GLOBAL_SPACE,
-        {
-            "has_text": bool(raw),
-            "open_hint": bool(raw and _OPEN_HINT.search(raw)),
-            "page_hits": [
-                any(phrase.lower() in lowered
-                    for phrase in phrases_tuple(
-                        info.get("phrases") if isinstance(info, dict) else None))
-                for info in PAGES.values()
-            ],
-        },
-    )
-    if not isinstance(plan, dict) or plan.get("matched") is not True:
+    facts = {
+        "has_text": bool(raw),
+        "open_hint": bool(raw and _OPEN_HINT.search(raw)),
+        "page_hits": [
+            any(phrase.lower() in lowered
+                for phrase in phrases_tuple(
+                    info.get("phrases") if isinstance(info, dict) else None))
+            for info in PAGES.values()
+        ],
+    }
+    plan = chat_nav_verdict_or_none(
+        judge("resolve", GLOBAL_SPACE, facts),
+        facts, list(PAGES))
+    if plan is None:
+        # Tampered/garbage verdict: fail closed, never
+        # navigate and never fabricate a no-match.
+        raise ChatNavContractError("chat nav verdict malformed")
+    if plan["matched"] is not True:
         return None
-    page_id = plan.get("page_id")
+    page_id = plan["page_id"]
     info = PAGES.get(page_id) if isinstance(page_id, str) else None
     if not isinstance(info, dict):
         return None

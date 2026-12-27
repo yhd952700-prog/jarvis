@@ -220,3 +220,117 @@ def chat_snippet_width(value: Any) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         return 60
     return max(0, min(value, 500))
+
+
+
+# -- chat navigation dual adapter (chat check c 2026-12-27) --
+# Residual dual-engine chat-nav adapter + gateway verdict
+# backfill were unjudged: a container space stringified
+# (secret included) into the IPC envelope, an unhashable
+# method crashed build, secret params rode into the request,
+# non-mapping responses/errors crashed unwrap while container
+# error fields rode repr, transport/sidecar exceptions echoed
+# raw text, a garbage sidecar outcome crashed, and a tampered
+# verdict navigated with no open intent or to a page that
+# never hit. Envelope/params/error judgement delegates to
+# failure_value (secret-named keys drop); the TS core remains
+# the navigation authority -- this only refuses shapes it
+# never emits and verdicts inconsistent with staged facts.
+from .failure_value import (  # noqa: E402
+    failure_error_parts,
+    failure_method_or_none,
+    failure_params_or_none,
+    failure_space_or_none,
+)
+
+CHAT_NAV_GLOBAL_SPACE = "global_legacy"
+_CHAT_NAV_REASON_MESSAGES = {
+    "space_mismatch":
+        "payload space does not match the signed envelope space",
+    "space_missing": "space_id is required",
+    "unknown_method": "unknown chat nav method",
+}
+
+
+def chat_nav_envelope_space(value: Any) -> str:
+    """Bounded single-token Space; garbage reads global bucket."""
+    return failure_space_or_none(value) or CHAT_NAV_GLOBAL_SPACE
+
+
+def chat_nav_method_or_none(value: Any,
+                            methods: Any) -> Optional[str]:
+    return failure_method_or_none(value, methods)
+
+
+def chat_nav_params_or_none(
+        value: Any) -> Optional[Dict[str, Any]]:
+    return failure_params_or_none(value)
+
+
+def chat_nav_error_parts(error: Any) -> Dict[str, Any]:
+    """Judged refusal parts; message is fixed per known reason.
+
+    The TS core's unknown_method message echoes the method, so
+    a supplied message never rides -- only the fixed text for
+    a known reason does.
+    """
+    parts = failure_error_parts(error)
+    reason = parts["reason"]
+    if reason not in _CHAT_NAV_REASON_MESSAGES:
+        return {"name": "Error",
+                "message": "chat nav core refused",
+                "reason": None, "params": {}}
+    return {"name": parts["name"],
+            "message": _CHAT_NAV_REASON_MESSAGES[reason],
+            "reason": reason, "params": parts["params"]}
+
+
+def chat_nav_verdict_or_none(
+        verdict: Any, params: Any,
+        page_order: Any) -> Optional[Dict[str, Any]]:
+    """Exact TS verdict consistent with the staged facts.
+
+    TS emits only {matched, page_id, page_index}: no text, no
+    open hint or no phrase hit is {False, None, -1}; otherwise
+    the first hit in catalogue order wins. Anything else --
+    extra keys, a page that never hit, an index wrapping or
+    mismatching page_id, bool-as-index -- is garbage.
+    """
+    if type(verdict) is not dict or type(params) is not dict:
+        return None
+    if set(dict.keys(verdict)) != {
+            "matched", "page_id", "page_index"}:
+        return None
+    if not isinstance(page_order, (list, tuple)) \
+            or not 0 < len(page_order) <= 256:
+        return None
+    order = list(page_order)
+    if any(type(page) is not str or not page for page in order) \
+            or len(set(order)) != len(order):
+        return None
+    has_text = dict.get(params, "has_text")
+    open_hint = dict.get(params, "open_hint")
+    hits = dict.get(params, "page_hits")
+    if type(has_text) is not bool or type(open_hint) is not bool:
+        return None
+    if type(hits) is not list or len(hits) != len(order) \
+            or any(type(hit) is not bool for hit in hits):
+        return None
+    expected: Dict[str, Any] = {
+        "matched": False, "page_id": None, "page_index": -1}
+    if has_text and open_hint:
+        for index, hit in enumerate(hits):
+            if hit:
+                expected = {"matched": True,
+                            "page_id": order[index],
+                            "page_index": index}
+                break
+    matched = dict.get(verdict, "matched")
+    page_id = dict.get(verdict, "page_id")
+    page_index = dict.get(verdict, "page_index")
+    if type(matched) is not bool or type(page_index) is not int \
+            or not (page_id is None or type(page_id) is str):
+        return None
+    judged = {"matched": matched, "page_id": page_id,
+              "page_index": page_index}
+    return judged if judged == expected else None

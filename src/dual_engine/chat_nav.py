@@ -52,12 +52,19 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.chat_value import (
+    chat_nav_envelope_space,
+    chat_nav_error_parts,
+    chat_nav_method_or_none,
+    chat_nav_params_or_none,
+)
+
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -78,6 +85,11 @@ class ChatNavContractError(ComputerContractError):
     """Contract/transport failure. Fail closed on any of these."""
 
 
+class ChatNavMissingSpaceError(
+        ChatNavContractError, MissingSpaceError):
+    """Explicit garbage Space refused (chat check c)."""
+
+
 class ChatNavRefusalError(ChatNavContractError):
     """The TS chat nav core refused; ``reason`` is readable."""
 
@@ -89,9 +101,12 @@ class ChatNavRefusalError(ChatNavContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space for a call: explicit space, else global bucket.
+
+    Garbage (container/overlong/whitespace-bearing) reads the
+    global bucket, never a stringified repr (chat check c).
+    """
+    return chat_nav_envelope_space(space_id)
 
 
 def build_request(
@@ -99,28 +114,48 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
-        raise ChatNavContractError(
-            f"unknown chat nav method: {method}")
+    """Structural contract validation only; semantics are the TS core's.
+
+    Method/space/params are judged (chat_value sole
+    authority): garbage refuses neutrally, secret-named
+    params drop, nothing echoes.
+    """
+    judged_method = chat_nav_method_or_none(method, METHODS)
+    if judged_method is None:
+        raise ChatNavContractError("unknown chat nav method")
+    judged_space = chat_nav_envelope_space(space_id)
+    if judged_space == GLOBAL_SPACE and not (
+            space_id is None or space_id == ""
+            or (type(space_id) is str
+                and space_id.strip() == GLOBAL_SPACE)):
+        # An explicit garbage space is refused, not silently
+        # rebucketed; only blank/global reads the bucket.
+        # (Client/judge envelope-judge first, so their garbage
+        # space arrives here already as the global bucket.)
+        raise ChatNavMissingSpaceError("space_id is required")
+    judged_params = chat_nav_params_or_none(params)
+    if judged_params is None:
+        raise ChatNavContractError("chat nav params malformed")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
-def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
-        return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "chat nav core refused")
-    reason = error.get("reason")
-    if name == "ChatNavCoreError" \
-            and isinstance(reason, str) and reason:
-        raise ChatNavRefusalError(reason, message, error.get("params"))
-    raise ChatNavContractError(f"{name}: {message}")
+def unwrap_response(response: Any) -> Any:
+    if type(response) is not dict:
+        raise ChatNavContractError("chat nav response malformed")
+    ok = dict.get(response, "ok")
+    if ok is True:
+        return dict.get(response, "result")
+    if ok is not False:
+        raise ChatNavContractError("chat nav response malformed")
+    parts = chat_nav_error_parts(dict.get(response, "error"))
+    if parts["name"] == "ChatNavCoreError" and parts["reason"]:
+        raise ChatNavRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise ChatNavContractError("chat nav core refused")
 
 
 class ChatNavClient:
@@ -134,14 +169,16 @@ class ChatNavClient:
         self, method: str, space_id: str,
         params: Mapping[str, Any] | None = None,
     ) -> Any:
-        request = build_request(method, space_id, params)
+        request = build_request(
+            method, envelope_space_id(space_id), params)
         try:
             response = self._transport(request)
-        except ComputerContractError:
-            raise
-        except Exception as exc:  # transport boundary: fail closed, typed
+        except Exception as exc:
+            # Transport boundary: fail closed, typed, and only
+            # the exception type name rides -- never raw text.
             raise SidecarUnavailableError(
-                f"chat nav sidecar unavailable: {exc}"
+                "chat nav sidecar unavailable: "
+                f"{type(exc).__name__}"
             ) from exc
         return unwrap_response(response)
 
@@ -154,36 +191,65 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # Garbage request shapes never reach the sidecar.
+        if type(request) is not dict:
+            raise SidecarUnavailableError(
+                "chat nav request malformed")
+        raw_space = dict.get(request, "space_id")
+        space_id = chat_nav_envelope_space(raw_space)
+        if space_id == GLOBAL_SPACE and not (
+                type(raw_space) is str
+                and raw_space.strip() == GLOBAL_SPACE):
             raise SidecarUnavailableError(
                 "chat nav op has no IPC envelope "
                 "without a Space"
             )
+        method = chat_nav_method_or_none(
+            dict.get(request, "method"), METHODS)
+        params = chat_nav_params_or_none(
+            dict.get(request, "params"))
+        if method is None or params is None:
+            raise SidecarUnavailableError(
+                "chat nav request malformed")
         try:
             outcome = sidecar.call(
                 "chat.nav",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
+            try:
+                message = getattr(exc, "message", None)
+                if type(message) is not str:
+                    message = str(exc)
+            except Exception:
+                message = ""
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
                              message, re.S)
             if match and match.group(1) == \
                     "ChatNavCoreError":
-                return {"ok": False, "error": {
+                parts = chat_nav_error_parts({
                     "name": "ChatNavCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": match.group(3)})
+                if parts["reason"]:
+                    return {"ok": False, "error": {
+                        "name": "ChatNavCoreError",
+                        "reason": parts["reason"],
+                        "message": parts["message"]}}
             raise SidecarUnavailableError(
                 "chat nav sidecar unavailable: "
-                f"{message}") from exc
-        return {"ok": True, "result": outcome["outcome"]}
+                f"{type(exc).__name__}") from exc
+        if type(outcome) is not dict \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "chat nav sidecar outcome malformed")
+        return {"ok": True,
+                "result": dict.get(outcome, "outcome")}
 
     return transport
 
@@ -295,4 +361,4 @@ def judge(
     """One judgement call to the TS core. Fail closed;
     no verdict is fabricated locally."""
     return default_client().call(
-        method, envelope_space_id(space_id), dict(params or {}))
+        method, envelope_space_id(space_id), params)
