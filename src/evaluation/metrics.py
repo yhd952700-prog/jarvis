@@ -893,9 +893,19 @@ class MetricAggregator:
             value: Metric value
             metadata: Additional metadata
         """
+        # Shape judgement (eval_value): garbage name/value/metadata
+        # fails closed instead of poisoning later aggregates.
+        from src.common.eval_value import aggregator_entry
+
+        name, value, metadata = aggregator_entry(name, value, metadata)
         self._results[name].append(value)
         if metadata:
             self._metadata[name].append(metadata)
+
+    def _values(self, name: Any) -> List[float]:
+        from src.common.quality_value import identity_text
+
+        return self._results.get(identity_text(name), [])
 
     def mean(self, name: str) -> float:
         """Compute mean of a metric.
@@ -913,7 +923,7 @@ class MetricAggregator:
         """
         from src.dual_engine.evaluation_aggregate import judge_mean
 
-        return judge_mean(self._results.get(name, []))
+        return judge_mean(self._values(name))
 
     def std_dev(self, name: str) -> float:
         """Compute standard deviation of a metric.
@@ -930,7 +940,7 @@ class MetricAggregator:
         """
         from src.dual_engine.evaluation_aggregate import judge_std_dev
 
-        return judge_std_dev(self._results.get(name, []))
+        return judge_std_dev(self._values(name))
 
     def confidence_interval(
         self, name: str, confidence: float = 0.95
@@ -954,7 +964,7 @@ class MetricAggregator:
         )
 
         return judge_confidence_interval(
-            self._results.get(name, []), confidence)
+            self._values(name), confidence)
 
     def percentile(self, name: str, percentile: float) -> float:
         """Compute a percentile value.
@@ -969,7 +979,7 @@ class MetricAggregator:
         # 百分位归 src.common.percentile 单出口（numpy linear，与旧
         # 手写线性插值逐值等价；空集回 0.0，非法百分位 typed error）。
         return _percentile_value(
-            self._results.get(name, []), percentile, method="linear"
+            self._values(name), percentile, method="linear"
         )
 
     def summary(self, name: str) -> Dict[str, float]:
@@ -988,7 +998,7 @@ class MetricAggregator:
         """
         from src.dual_engine.evaluation_aggregate import judge_summary
 
-        return judge_summary(self._results.get(name, []))
+        return judge_summary(self._values(name))
 
     def all_metrics(self) -> Dict[str, Dict[str, float]]:
         """Get summaries for all metrics.

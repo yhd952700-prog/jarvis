@@ -420,10 +420,15 @@ def record_score(
     actor: str = "",
 ) -> Dict[str, Any]:
     """算分并落单一账本。space_id 必填（无归属不落账，fail-closed）。"""
+    # Shape judgement (eval_value): container/number space_id reads
+    # empty so require_space fails closed; its repr never becomes
+    # ledger identity. TS keeps the require-space judgement.
+    from src.common.eval_value import field_text
+    from src.common.quality_value import identity_text
+
     errors: dict = {}
-    space_text, space_error = _probe(
-        lambda: str(space_id or "").strip(), errors, "space_error")
-    space_id = space_text or ""
+    space_error = False
+    space_id = identity_text(space_id)
     verdict = _llm_eval_judge(
         "require_space", space_id or "global_legacy",
         {"space_error": space_error,
@@ -444,10 +449,9 @@ def record_score(
         field_params: Dict[str, Any] = {}
         for field, raw in (("dataset", dataset), ("model", model),
                            ("actor", actor)):
-            text, error = _probe(
-                lambda raw=raw: str(raw or ""),
-                field_errors, f"{field}_error")
-            field_texts[field] = text or ""
+            # Container fields read empty, never stored by repr.
+            text, error = field_text(raw), False
+            field_texts[field] = text
             field_params[f"{field}_error"] = error
             field_params[f"{field}_length"] = len(field_texts[field])
         verdict = _llm_eval_judge(
@@ -489,18 +493,30 @@ def eval_summary(
     visible_space_ids（成员视角）只看清单内 Space，空清单即零行；
     两者都给时取交集。都不给（根/无视角）才看全部。
     """
+    # Shape judgement (eval_value): bare-string visible scope is
+    # ONE space (never widened to characters); garbage scope
+    # fails closed to zero rows, never repr-matched or widened.
+    from src.common.eval_value import scope_ids, summary_row
+    from src.common.quality_value import identity_text
+
+    judged_space = identity_text(space_id) or None
+    if space_id is not None and judged_space is None:
+        return {"engine": "opik-local", "total": 0, "by_metric": [],
+                "space_id": None}
+    space_id = judged_space
+    visible = scope_ids(visible_space_ids)
     clauses: List[str] = []
     params: List[Any] = []
     if space_id:
         clauses.append("space_id = ?")
-        params.append(str(space_id))
-    if visible_space_ids is not None:
-        if not visible_space_ids:
+        params.append(space_id)
+    if visible is not None:
+        if not visible:
             return {"engine": "opik-local", "total": 0, "by_metric": [],
                     "space_id": space_id}
-        marks = ",".join("?" for _ in visible_space_ids)
+        marks = ",".join("?" for _ in visible)
         clauses.append(f"space_id IN ({marks})")
-        params.extend(str(s) for s in visible_space_ids)
+        params.extend(visible)
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
     connection = _connect()
     try:
@@ -512,16 +528,8 @@ def eval_summary(
         ).fetchall()
     finally:
         connection.close()
-    by_metric = [
-        {
-            "metric": str(row["metric"]),
-            "count": int(row["n"]),
-            "avg": round(float(row["avg_value"]), 6),
-            "min": float(row["min_value"]),
-            "max": float(row["max_value"]),
-        }
-        for row in rows
-    ]
+    by_metric = [item for item in
+                 (summary_row(row) for row in rows) if item]
     return {
         "engine": "opik-local",
         "total": sum(item["count"] for item in by_metric),

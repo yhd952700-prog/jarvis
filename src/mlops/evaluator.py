@@ -10,8 +10,11 @@ class MlopsEvaluator:
 
     def evaluate(self, experiment: MlopsExperiment) -> Dict[str, Any]:
         """Evaluate the experiment and return deterministic metrics."""
+        from src.common.eval_value import experiment_id
+
         return {
-            "experiment_id": experiment.experiment_id,
+            "experiment_id": experiment_id(
+                getattr(experiment, "experiment_id", None)),
             "accuracy": 0.85,
             "task_success_rate": 0.78,
             "human_score": 0.82,

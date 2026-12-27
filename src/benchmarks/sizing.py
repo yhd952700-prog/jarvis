@@ -78,8 +78,10 @@ def benchmark_audit_append(
 
     Returns events/sec, total wall time, and events written.
     """
-    if n_events <= 0:
-        raise ValueError("n_events must be > 0")
+    from src.common.eval_value import bench_count
+
+    n_events = bench_count(n_events, "n_events")
+    commit_per_event = commit_per_event is True
     build_schema(conn)
     prev = None
     start = time.perf_counter()
@@ -118,8 +120,9 @@ def benchmark_verify_cost(
     predecessor's ``event_hash`` — the O(n) core of ``verify_integrity``.
     Returns rows/sec verified and elapsed time.
     """
-    if n <= 0:
-        raise ValueError("n must be > 0")
+    from src.common.eval_value import bench_count
+
+    n = bench_count(n, "n")
     rows = conn.execute(
         "SELECT event_hash, prev_event_hash FROM audit_events "
         "ORDER BY seq ASC LIMIT ?",
@@ -180,17 +183,19 @@ def estimate_sizing(
         )
     except SizingEstimateRefusalError as exc:
         raise ValueError(str(exc)) from exc
+    from src.common.quality_value import score_or_raise
+
     return {
-        "total_events": float(result["total_events"]),
-        "storage_bytes": float(result["storage_bytes"]),
-        "storage_bytes_with_overhead": float(
+        "total_events": score_or_raise(result["total_events"]),
+        "storage_bytes": score_or_raise(result["storage_bytes"]),
+        "storage_bytes_with_overhead": score_or_raise(
             result["storage_bytes_with_overhead"]),
-        "sustained_events_per_sec": float(
+        "sustained_events_per_sec": score_or_raise(
             result["sustained_events_per_sec"]),
-        "usable_ceiling_events_per_sec": float(
+        "usable_ceiling_events_per_sec": score_or_raise(
             result["usable_ceiling_events_per_sec"]),
-        "single_writer_bottleneck": bool(
-            result["single_writer_bottleneck"]),
+        "single_writer_bottleneck":
+            result["single_writer_bottleneck"] is True,
     }
 
 
