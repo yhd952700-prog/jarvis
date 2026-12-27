@@ -172,3 +172,33 @@ def tool_top_k_or_none(value: Any) -> Optional[int]:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
     return value if 0 <= value <= 100 else None
+
+
+# --- tool-check-b: dual tool judgement contract shapes ---
+# Residual: seven tool adapters (datetime/deep_research/file/
+# media/plugin/research/builtin_wrapper) echoed container reprs
+# (secrets) into envelope/errors, crashed unhashable method /
+# bare params / non-mapping response or outcome, and let secret
+# params ride. Delegates failure_value, no second copy.
+
+def judged_tool_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_tool_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_tool_params(value: Any) -> Optional[Dict[str, Any]]:
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def tool_error_parts(error: Any, fallback: str) -> Dict[str, Any]:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = fallback
+    return parts
