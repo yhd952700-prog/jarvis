@@ -231,16 +231,21 @@ def _validate_all(options, trials, seed, deadline_days):
         refill.append(exc)
 
     def judge_or_raise():
-        verdict = _scenario_judge(steps)
-        outcome = verdict.get("outcome")
-        if outcome == "ok":
+        # scenario-check 20261227: a tampered verdict never runs a
+        # refused simulation; only the TS shape agreeing with the
+        # step facts sent is honoured.
+        from .scenario_value import validation_verdict_or_none
+
+        verdict = validation_verdict_or_none(
+            _scenario_judge(steps), steps)
+        if verdict is None:
+            raise ScenarioError("情景校验判定不可用（fail-closed）")
+        if verdict["outcome"] == "ok":
             return
-        if outcome == "invalid":
-            item = refill[verdict["step"]]
-            if isinstance(item, BaseException):
-                raise item
-            raise ScenarioError(item)
-        raise ScenarioError("情景校验判定不可用（fail-closed）")
+        item = refill[verdict["step"]]
+        if isinstance(item, BaseException):
+            raise item
+        raise ScenarioError(item)
 
     try:
         trials_bad = bool(

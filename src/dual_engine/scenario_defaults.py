@@ -48,19 +48,28 @@ transport only.
 """
 from __future__ import annotations
 
-import math
 import os
 import re
 from collections.abc import Mapping
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
+
+from src.common.scenario_value import (
+    judged_scenario_method,
+    judged_scenario_params,
+    judged_scenario_space,
+    defaults_verdict_or_none,
+    float_fact_or_none,
+    scenario_error_parts,
+)
 
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
+    MissingSpaceError,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -91,9 +100,15 @@ class ScenarioDefaultsRefusalError(ScenarioDefaultsContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: explicit space, else global bucket.
+
+    scenario-check 20261227: a container/huge space never
+    repr-ifies into an envelope identity; garbage fails closed.
+    """
+    judged = judged_scenario_space(space_id)
+    if judged is None:
+        raise ScenarioDefaultsContractError("space_id shape is invalid")
+    return judged
 
 
 def build_request(
@@ -101,29 +116,39 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    scenario-check 20261227: unhashable/unknown method, huge
+    space and bare-string/secret params are judged fail-closed.
+    """
+    judged_method = judged_scenario_method(method, METHODS)
+    if judged_method is None:
         raise ScenarioDefaultsContractError(
-            f"unknown scenario defaults method: {method}")
-    return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
-    }
+            "unknown scenario defaults method")
+    judged_space = judged_scenario_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_scenario_params(params)
+    if judged_params is None:
+        raise ScenarioDefaultsContractError(
+            "scenario defaults params must be an object")
+    return {"method": judged_method, "space_id": judged_space,
+            "params": judged_params}
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    # Plain dict only: an evil Mapping subclass never runs hooks.
+    if type(response) not in (dict, MappingProxyType):
+        raise ScenarioDefaultsContractError(
+            "scenario defaults response shape is invalid")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(
-        error.get("message") or "scenario defaults core refused")
-    reason = error.get("reason")
-    if name == "ScenarioDefaultsCoreError" \
-            and isinstance(reason, str) and reason:
-        raise ScenarioDefaultsRefusalError(reason, message)
-    raise ScenarioDefaultsContractError(f"{name}: {message}")
+    parts = scenario_error_parts(response.get("error"), "defaults")
+    if parts["name"] == "ScenarioDefaultsCoreError" and parts["reason"]:
+        raise ScenarioDefaultsRefusalError(
+            parts["reason"], parts["message"])
+    raise ScenarioDefaultsContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class ScenarioDefaultsClient:
@@ -144,8 +169,8 @@ class ScenarioDefaultsClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"scenario defaults sidecar unavailable: {exc}"
-            ) from exc
+                "scenario defaults sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -157,19 +182,24 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # scenario-check 20261227: garbage envelope never
+        # touches the sidecar; judge first.
+        if type(request) not in (dict, MappingProxyType):
             raise SidecarUnavailableError(
-                "scenario defaults op has no IPC envelope "
-                "without a Space"
-            )
+                "scenario defaults op has no IPC envelope without a Space")
+        space_id = judged_scenario_space(request.get("space_id"))
+        method = judged_scenario_method(request.get("method"), METHODS)
+        params = judged_scenario_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "scenario defaults op has no IPC envelope without a Space")
         try:
             outcome = sidecar.call(
                 "metrics.scenario_defaults",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -185,7 +215,11 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "scenario defaults sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if type(outcome) not in (dict, MappingProxyType) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "scenario defaults sidecar outcome shape is invalid")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -302,23 +336,24 @@ _ERROR_CLASSES = {
 
 
 def _float_fact(value: Any) -> dict[str, Any]:
-    """Fact capture: an aggregate numeric fact or None."""
-    if value is None:
-        return {"t": "none"}
-    converted = float(value)
-    if math.isfinite(converted):
-        return {"t": "float", "v": converted}
-    repr_text = "nan" if math.isnan(converted) else (
-        "inf" if converted > 0 else "-inf")
-    return {"t": "nonfinite", "repr": repr_text}
+    """Fact capture: an exact aggregate numeric fact or None.
+
+    scenario-check 20261227: container/bool/evil facts fail
+    closed neutrally, never crash or ride into IPC.
+    """
+    fact = float_fact_or_none(value)
+    if fact is None:
+        raise ScenarioDefaultsContractError(
+            "scenario defaults fact shape is invalid")
+    return fact
 
 
 def _raise_verdict_error(verdict: dict[str, Any]) -> None:
+    # Only a judged verdict reaches here (defaults_verdict_or_none):
+    # the sole TS error verdict is the OverflowError shape.
     error = verdict.get("error")
     if error:
-        raise _ERROR_CLASSES.get(error, ValueError)(
-            verdict.get("message")
-            or f"scenario defaults failed: {error}")
+        raise _ERROR_CLASSES[error](verdict["message"])
 
 
 def _decode(value: Any) -> float | None:
@@ -337,20 +372,59 @@ def judge_defaults(
     itself never crosses IPC -- only its length, read
     after the verdict as the deleted Python read it at
     return construction."""
-    total_known_part = spend["total"]["cost_known_part"]
-    verdict = default_client().call(
-        "defaults", GLOBAL_SPACE, {
-            "completed": completion["completed"],
-            "failed": completion["failed"],
-            "cycle_sample": cycle["sample"],
-            "cycle_p50": _float_fact(cycle["p50_hours"]),
-            "cycle_p90": _float_fact(cycle["p90_hours"]),
-            "total_known_part": _float_fact(total_known_part),
-            "daily_cost_parts": [
-                _float_fact(day["cost_known_part"])
-                for day in spend["daily"]
-            ],
-        })
+    # scenario-check 20261227: aggregate fact shapes judged
+    # before IPC; garbage fails closed, nothing echoes.
+    if type(completion) is not dict or type(cycle) is not dict \
+            or type(spend) is not dict \
+            or type(spend.get("total")) is not dict \
+            or type(spend.get("daily")) is not list \
+            or type(events) not in (list, tuple):
+        raise ScenarioDefaultsContractError(
+            "scenario defaults fact shape is invalid")
+    counts = {}
+    for key, raw_count in (
+            ("completed", completion.get("completed")),
+            ("failed", completion.get("failed")),
+            ("total", completion.get("total")),
+            ("sample", cycle.get("sample")),
+            ("unpriced_rows", spend["total"].get("unpriced_rows"))):
+        if type(raw_count) is not int \
+                or not 0 <= raw_count <= 10 ** 12:
+            raise ScenarioDefaultsContractError(
+                "scenario defaults fact shape is invalid")
+        counts[key] = raw_count
+    daily_parts = []
+    for day in spend["daily"]:
+        if type(day) is not dict:
+            raise ScenarioDefaultsContractError(
+                "scenario defaults fact shape is invalid")
+        daily_parts.append(_float_fact(day.get("cost_known_part")))
+    total_known_part = spend["total"].get("cost_known_part")
+    total_fact = _float_fact(total_known_part)
+    p50_fact = _float_fact(cycle.get("p50_hours"))
+    verdict = defaults_verdict_or_none(
+        default_client().call(
+            "defaults", GLOBAL_SPACE, {
+                "completed": counts["completed"],
+                "failed": counts["failed"],
+                "cycle_sample": counts["sample"],
+                "cycle_p50": p50_fact,
+                "cycle_p90": _float_fact(cycle.get("p90_hours")),
+                "total_known_part": total_fact,
+                "daily_cost_parts": daily_parts,
+            }),
+        {"completed": counts["completed"],
+         "failed": counts["failed"],
+         "cycle_sample": counts["sample"],
+         "daily_days": len(daily_parts),
+         "p50_present": p50_fact["t"] != "none",
+         "total_known": (
+             0.0 if total_fact["t"] == "none"
+             or total_fact.get("v") == 0
+             else float(total_known_part))})
+    if verdict is None:
+        raise ScenarioDefaultsContractError(
+            "scenario defaults verdict shape is invalid")
     _raise_verdict_error(verdict)
     raw = verdict["defaults"]
     defaults = {
@@ -362,8 +436,8 @@ def judge_defaults(
         "defect_rate": _decode(raw["defect_rate"]),
         "volatility": _decode(raw["volatility"]),
     }
-    completed = completion["completed"]
-    failed = completion["failed"]
+    completed = counts["completed"]
+    failed = counts["failed"]
     total_known = total_known_part or 0.0
     assumptions: list[str] = []
     if verdict["unit_cost_basis"]:
@@ -402,9 +476,9 @@ def judge_defaults(
     return {
         "defaults": defaults,
         "assumptions": assumptions,
-        "basis": {"tasks": completion["total"],
+        "basis": {"tasks": counts["total"],
                   "completed": completed,
                   "usage_rows": len(events),
-                  "unpriced_rows": spend["total"]["unpriced_rows"]},
+                  "unpriced_rows": counts["unpriced_rows"]},
         "note": verdict["note"],
     }

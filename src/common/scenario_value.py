@@ -125,3 +125,224 @@ def kept_indices_or_none(value: Any, row_count: int) -> Optional[list]:
             return None
         indices.append(idx)
     return indices
+
+
+# --- scenario-check 20261227: dual scenario adapters + verdict refill ---
+# The two dual-engine scenario adapters (validation/defaults) took
+# tampered shapes straight through: container space repr into the IPC
+# envelope, unhashable/unknown method, bare-string/secret params,
+# non-mapping response, container error repr, transport/sidecar
+# exception echo, garbage envelopes touching the sidecar, and
+# tampered verdict backfill (a fake validation "ok" ran a refused
+# simulation; defaults basis "false" faked a basis). Judgement only:
+# TS cores stay the authorities; envelope judgement delegates
+# failure_value, verdicts only accept the shape the TS core emits
+# and that agrees with the facts sent. Garbage fails closed.
+import math as _math
+import re as _re
+from types import MappingProxyType as _MappingProxyType
+
+_VALIDATION_INVALID_CODES = frozenset({
+    "trials_invalid", "seed_invalid", "options_not_sequence",
+    "option_not_scenario", "name_empty", "num_not_number",
+    "num_overflow", "num_nonfinite", "num_below_min",
+    "defect_gt_one", "quantity_not_positive", "options_empty",
+    "names_duplicate", "captured_error"})
+_VALIDATION_REASONS = frozenset({
+    "steps_missing", "unknown_code", "space_mismatch",
+    "space_missing", "unknown_method"})
+_DEFAULTS_REASONS = frozenset({
+    "space_mismatch", "space_missing", "unknown_method"})
+_DEFAULTS_NOTE = (
+    "默认值取真实账本聚合，只供方案对比，不自动执行；"
+    "None 字段须手填，假设逐条显式如上")
+_NUMERIC_TEXT = _re.compile(
+    r"^(?:nan|inf|-inf|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)$")
+_MAX_COUNT = 10 ** 12
+
+
+def judged_scenario_space(value: Any) -> Optional[str]:
+    """Exact bounded single-token Space; None/blank unbound."""
+    if value is None:
+        return "global_legacy"
+    if type(value) is not str:
+        return None
+    if not value.strip():
+        return "global_legacy"
+    from .failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_scenario_method(value: Any, methods: Any) -> Optional[str]:
+    if type(value) is not str:
+        return None
+    from .failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_scenario_params(value: Any) -> Optional[dict]:
+    """Plain mapping params, secret-named keys dropped; an evil
+    dict subclass never runs its hooks. Steps/daily facts nest
+    past the log bounds, so wider explicit bounds."""
+    from .failure_value import failure_params_or_none
+    if value is not None and type(value) not in (dict, _MappingProxyType):
+        return None
+    return failure_params_or_none(
+        value, max_depth=12, max_items=100000)
+
+
+def scenario_error_parts(error: Any, core: str) -> dict:
+    """Judged error parts; a refusal reason only from the TS set,
+    message text never echoes (reason carries the refusal)."""
+    if core == "validation":
+        name_want = "ScenarioValidationCoreError"
+        reasons = _VALIDATION_REASONS
+        fallback = "scenario validation core refused"
+    else:
+        name_want = "ScenarioDefaultsCoreError"
+        reasons = _DEFAULTS_REASONS
+        fallback = "scenario defaults core refused"
+    if type(error) not in (dict, _MappingProxyType):
+        return {"name": "Error", "message": fallback,
+                "reason": None, "params": {}}
+    from .failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["name"] != name_want or parts["reason"] not in reasons:
+        parts["name"] = "Error"
+        parts["reason"] = None
+    parts["message"] = fallback
+    return parts
+
+
+def validation_verdict_or_none(value: Any, steps: Any) -> Optional[dict]:
+    """TS validation verdict: exact emitted shape, agreeing with
+    the step facts sent (ok only when every step is ok; invalid
+    names the first non-ok step, its code and field)."""
+    if type(value) is not dict or type(steps) is not list:
+        return None
+    first_bad = None
+    for index, step in enumerate(steps):
+        if type(step) is not dict or type(step.get("code")) is not str:
+            return None
+        if step["code"] != "ok" and first_bad is None:
+            first_bad = index
+    if first_bad is None:
+        return dict(value) if value == {"outcome": "ok"} else None
+    step = steps[first_bad]
+    if step["code"] not in _VALIDATION_INVALID_CODES:
+        return None
+    expected = {"outcome": "invalid", "step": first_bad,
+                "code": step["code"]}
+    field = step.get("field")
+    if type(field) is str and field:
+        expected["field"] = field
+    return dict(value) if value == expected else None
+
+
+def _count_fact(value: Any) -> Optional[int]:
+    if type(value) is not int or not 0 <= value <= _MAX_COUNT:
+        return None
+    return value
+
+
+def _numeric_text_or_none(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    if type(value) is not str or len(value) > 400 \
+            or not _NUMERIC_TEXT.match(value):
+        return None
+    return value
+
+
+def defaults_verdict_or_none(value: Any, facts: Any) -> Optional[dict]:
+    """TS defaults verdict: exact emitted shape agreeing with the
+    aggregate facts sent; basis flags are real booleans consistent
+    with those facts, defaults are numeric text or None."""
+    if type(value) is not dict or type(facts) is not dict:
+        return None
+    if set(value) == {"error", "message"}:
+        # The only error verdict the TS core emits.
+        if value["error"] == "OverflowError" and value["message"] == \
+                "(34, 'Numerical result out of range')":
+            return dict(value)
+        return None
+    if set(value) != {"error", "defaults", "unit_cost_basis",
+                      "lead_basis", "defect_basis", "terminal",
+                      "cycle_sample", "daily_days",
+                      "volatility_status", "note"} \
+            or value["error"] is not None \
+            or value["note"] != _DEFAULTS_NOTE:
+        return None
+    completed = _count_fact(facts.get("completed"))
+    failed = _count_fact(facts.get("failed"))
+    sample = _count_fact(facts.get("cycle_sample"))
+    daily_days = _count_fact(facts.get("daily_days"))
+    if None in (completed, failed, sample, daily_days):
+        return None
+    if value["terminal"] != completed + failed \
+            or value["cycle_sample"] != sample \
+            or value["daily_days"] != daily_days:
+        return None
+    for key in ("unit_cost_basis", "lead_basis", "defect_basis"):
+        if type(value[key]) is not bool:
+            return None
+    total_known = facts.get("total_known")
+    if type(total_known) not in (int, float) \
+            or isinstance(total_known, bool):
+        return None
+    if value["unit_cost_basis"] is not (
+            completed > 0 and total_known > 0):
+        return None
+    if value["lead_basis"] is not (
+            sample >= 3 and facts.get("p50_present") is True):
+        return None
+    if value["defect_basis"] is not (completed + failed > 0):
+        return None
+    raw = value["defaults"]
+    if type(raw) is not dict or set(raw) != {
+            "quantity", "fixed_cost", "unit_cost", "lead_days",
+            "lead_std_days", "defect_rate", "volatility"} \
+            or raw["quantity"] != "1" or raw["fixed_cost"] != "0":
+        return None
+    for key in ("unit_cost", "lead_days", "lead_std_days",
+                "defect_rate", "volatility"):
+        if raw[key] is not None \
+                and _numeric_text_or_none(raw[key]) is None:
+            return None
+    if (raw["unit_cost"] is None) is value["unit_cost_basis"]:
+        return None
+    if (raw["lead_days"] is None) is value["lead_basis"] \
+            or (raw["lead_std_days"] is None) is value["lead_basis"]:
+        return None
+    if (raw["defect_rate"] is None) is value["defect_basis"]:
+        return None
+    status = value["volatility_status"]
+    if status == "derived":
+        if daily_days < 4 or raw["volatility"] is None:
+            return None
+    elif status == "zero_mean":
+        if daily_days < 4 or raw["volatility"] is not None:
+            return None
+    elif status == "insufficient_days":
+        if daily_days >= 4 or raw["volatility"] is not None:
+            return None
+    else:
+        return None
+    return dict(value)
+
+
+def float_fact_or_none(value: Any) -> Optional[dict]:
+    """Aggregate numeric fact: exact int/float or None only."""
+    if value is None:
+        return {"t": "none"}
+    if type(value) not in (int, float):
+        return None
+    try:
+        converted = float(value)
+    except (OverflowError, ValueError):
+        return None
+    if _math.isfinite(converted):
+        return {"t": "float", "v": converted}
+    repr_text = "nan" if _math.isnan(converted) else (
+        "inf" if converted > 0 else "-inf")
+    return {"t": "nonfinite", "repr": repr_text}

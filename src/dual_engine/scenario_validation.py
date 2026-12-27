@@ -50,14 +50,22 @@ import os
 import re
 from collections.abc import Mapping
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
+
+from src.common.scenario_value import (
+    judged_scenario_method,
+    judged_scenario_params,
+    judged_scenario_space,
+    scenario_error_parts,
+)
 
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
+    MissingSpaceError,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -89,9 +97,15 @@ class ScenarioValidationRefusalError(ScenarioValidationContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: explicit space, else global bucket.
+
+    scenario-check 20261227: a container/huge space never
+    repr-ifies into an envelope identity; garbage fails closed.
+    """
+    judged = judged_scenario_space(space_id)
+    if judged is None:
+        raise ScenarioValidationContractError("space_id shape is invalid")
+    return judged
 
 
 def build_request(
@@ -99,28 +113,39 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    scenario-check 20261227: unhashable/unknown method, huge
+    space and bare-string/secret params are judged fail-closed.
+    """
+    judged_method = judged_scenario_method(method, METHODS)
+    if judged_method is None:
         raise ScenarioValidationContractError(
-            f"unknown scenario validation method: {method}")
-    return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
-    }
+            "unknown scenario validation method")
+    judged_space = judged_scenario_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_scenario_params(params)
+    if judged_params is None:
+        raise ScenarioValidationContractError(
+            "scenario validation params must be an object")
+    return {"method": judged_method, "space_id": judged_space,
+            "params": judged_params}
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    # Plain dict only: an evil Mapping subclass never runs hooks.
+    if type(response) not in (dict, MappingProxyType):
+        raise ScenarioValidationContractError(
+            "scenario validation response shape is invalid")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "scenario validation core refused")
-    reason = error.get("reason")
-    if name == "ScenarioValidationCoreError" \
-            and isinstance(reason, str) and reason:
-        raise ScenarioValidationRefusalError(reason, message, error.get("params"))
-    raise ScenarioValidationContractError(f"{name}: {message}")
+    parts = scenario_error_parts(response.get("error"), "validation")
+    if parts["name"] == "ScenarioValidationCoreError" and parts["reason"]:
+        raise ScenarioValidationRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise ScenarioValidationContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class ScenarioValidationClient:
@@ -141,8 +166,8 @@ class ScenarioValidationClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"scenario validation sidecar unavailable: {exc}"
-            ) from exc
+                "scenario validation sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -154,19 +179,24 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # scenario-check 20261227: garbage envelope never
+        # touches the sidecar; judge first.
+        if type(request) not in (dict, MappingProxyType):
             raise SidecarUnavailableError(
-                "scenario validation op has no IPC envelope "
-                "without a Space"
-            )
+                "scenario validation op has no IPC envelope without a Space")
+        space_id = judged_scenario_space(request.get("space_id"))
+        method = judged_scenario_method(request.get("method"), METHODS)
+        params = judged_scenario_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "scenario validation op has no IPC envelope without a Space")
         try:
             outcome = sidecar.call(
                 "scenario.validation",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -182,7 +212,11 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "scenario validation sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if type(outcome) not in (dict, MappingProxyType) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "scenario validation sidecar outcome shape is invalid")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -295,4 +329,4 @@ def judge(
     """One judgement call to the TS core. Fail closed;
     no verdict is fabricated locally."""
     return default_client().call(
-        method, envelope_space_id(space_id), dict(params or {}))
+        method, envelope_space_id(space_id), params)
