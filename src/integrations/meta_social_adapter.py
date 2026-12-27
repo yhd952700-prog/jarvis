@@ -27,11 +27,14 @@ from .base_adapter import (
     IntegrationError,
     IntegrationStatus,
 )
+from src.common.meta_value import (
+    meta_error_present, meta_first_id, meta_first_token,
+    meta_redact, meta_vault_path_value)
 from src.common.path_quote import quote_segment
 from src.common.social_value import (
     soc_error_code, soc_error_message, soc_id_or_raise,
     soc_id_value, soc_secret_dict, soc_text_or_raise,
-    soc_token_value, soc_url_or_raise)
+    soc_url_or_raise)
 
 GRAPH_BASE = "https://graph.facebook.com/v21.0"
 #: vault 里 Meta 凭据的默认路径（secret 形如 {"access_token": ..., "page_id": ..., "ig_user_id": ...}）。
@@ -105,7 +108,19 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
                 and time.monotonic() - self._vault_cache_at
                 <= _VAULT_CACHE_TTL_S):
             return soc_secret_dict(self._vault_cache)
-        path = str(self.config.extra.get("vault_path") or DEFAULT_VAULT_PATH)
+        raw_path = self.config.extra.get("vault_path")
+        if raw_path is None or raw_path == "":
+            path = DEFAULT_VAULT_PATH
+        else:
+            # meta-check：list 路径此前 str() repr 照进保管箱
+            # 与报错；形状判定归 meta_value，垃圾 fail-closed。
+            path = meta_vault_path_value(raw_path)
+            if not path:
+                raise IntegrationError(
+                    "Meta 凭据路径配置不对：请把 vault_path 改成"
+                    "保管箱里的相对路径后重试。",
+                    adapter_name=self.config.name,
+                )
         try:
             from .vault.client import VaultClient
 
@@ -120,10 +135,10 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
         return soc_secret_dict(self._vault_cache)
 
     def _token(self) -> str:
-        token = soc_token_value(
-            self.config.access_token or self.config.api_key)
+        token = meta_first_token(
+            self.config.access_token, self.config.api_key)
         if not token:
-            token = soc_token_value(
+            token = meta_first_token(
                 self._vault_secret().get("access_token"))
         if not token:
             raise IntegrationError(
@@ -139,9 +154,9 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
         # 靠这一钩子识别 vault 凭据来源。
         try:
             return bool(
-                soc_token_value(
-                    self.config.access_token or self.config.api_key)
-                or soc_token_value(
+                meta_first_token(
+                    self.config.access_token, self.config.api_key)
+                or meta_first_token(
                     self._vault_secret().get("access_token"))
             )
         except Exception:
@@ -150,9 +165,11 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
     def _default_id(self, key: str, explicit: str) -> str:
         if explicit != "":
             return soc_id_or_raise(explicit, key)
-        value = soc_id_value(
-            self.config.extra.get(key)
-            or self._vault_secret().get(key))
+        # meta-check：空白/垃圾 extra id 此前真值挡住 vault id；
+        # extra 有效时不读保管箱（短路保留）。
+        value = meta_first_id(self.config.extra.get(key))
+        if not value:
+            value = meta_first_id(self._vault_secret().get(key))
         if not value:
             raise IntegrationError(
                 f"缺少 {key}：请在调用时传入，或存进凭据保管箱（integrations/meta_social）。",
@@ -202,31 +219,44 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
             kwargs["transport"] = self._transport
         with httpx_client(kwargs.pop('transport', None), **kwargs) as client:
             resp = client.request(method, url, data=payload)
-        self._log_response(method, url, resp.status_code, resp.text[:500])
+        # meta-check：响应体回显 token 此前进日志/异常原样；
+        # error 假值串此前 HTTP 200 也读失败。判定/脱敏归
+        # meta_value。
+        safe_text = meta_redact(resp.text[:500], token)
+        self._log_response(method, url, resp.status_code, safe_text)
         try:
             body = resp.json()
         except Exception:
             body = {}
-        if resp.status_code >= 400 or (isinstance(body, dict) and body.get("error")):
-            raise self._handle_error(_human_error(resp.status_code, body),
-                                     status_code=resp.status_code,
-                                     response_body=resp.text[:500])
+        if resp.status_code >= 400 or meta_error_present(body):
+            raise self._handle_error(
+                meta_redact(_human_error(resp.status_code, body), token),
+                status_code=resp.status_code,
+                response_body=safe_text)
         return body if isinstance(body, dict) else {}
 
     # ------------------------------------------------------------------
     # Facebook Page 发帖（写类 / 对外发送）
     # ------------------------------------------------------------------
 
+    def _preflight_token(self) -> None:
+        # meta-check：缺 token 此前在 _request 才查，审批单
+        # 已被消费。写面校验后、审批前先确认凭据在位。
+        self._token()
+
     def post_to_page(self, message: str, page_id: str = "", link: str = "",
                      approval_id: Optional[str] = None) -> Dict[str, Any]:
         """在 Facebook 主页发帖。未获审批不发（fail-closed）。"""
-        self._approval_gate.require("meta.post_to_page", approval_id,
-                                    adapter_name=self.config.name)
+        # meta-check：校验+解 id+token 预检在审批前，垃圾
+        # 输入/缺凭据不消费一单一次的审批单。
         pid = self._default_id("page_id", page_id)
         data: Dict[str, Any] = {
             "message": soc_text_or_raise(message, "message")}
         if link != "":
             data["link"] = soc_url_or_raise(link, "link")
+        self._preflight_token()
+        self._approval_gate.require("meta.post_to_page", approval_id,
+                                    adapter_name=self.config.name)
         result = self._request("POST", f"{quote_segment(pid)}/feed", data=data)
         post_id = soc_id_value(result.get("id"))
         return {"id": post_id, "page_id": pid,
@@ -236,45 +266,67 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
     # Instagram 发图帖（写类 / 对外发送，两步容器流程）
     # ------------------------------------------------------------------
 
-    def create_ig_container(self, image_url: str, caption: str = "", ig_user_id: str = "",
-                            approval_id: Optional[str] = None) -> Dict[str, Any]:
-        """第一步：建 IG 媒体容器，返回 creation_id（容器本身不对外可见）。"""
-        self._approval_gate.require("meta.create_ig_container", approval_id,
-                                    adapter_name=self.config.name)
-        uid = self._default_id("ig_user_id", ig_user_id)
+    def _create_container(self, uid: str, image_url: str,
+                          caption: str) -> Dict[str, Any]:
         result = self._request(
             "POST", f"{quote_segment(uid)}/media",
-            data={"image_url": soc_url_or_raise(
-                      image_url, "image_url", https_only=True),
-                  "caption": soc_text_or_raise(
-                      caption, "caption", allow_empty=True)})
+            data={"image_url": image_url, "caption": caption})
         return {"creation_id": soc_id_value(result.get("id")),
                 "ig_user_id": uid}
 
-    def publish_ig_container(self, creation_id: str, ig_user_id: str = "",
-                             approval_id: Optional[str] = None) -> Dict[str, Any]:
-        """第二步：发布容器（这一步才真正对外发送）。"""
-        self._approval_gate.require("meta.publish_ig_container", approval_id,
-                                    adapter_name=self.config.name)
-        uid = self._default_id("ig_user_id", ig_user_id)
+    def _publish_container(self, uid: str,
+                           creation_id: str) -> Dict[str, Any]:
         result = self._request(
             "POST", f"{quote_segment(uid)}/media_publish",
-            data={"creation_id": soc_id_or_raise(
-                creation_id, "creation_id")})
+            data={"creation_id": creation_id})
         post_id = soc_id_value(result.get("id"))
         return {"id": post_id, "ig_user_id": uid,
                 "published": bool(post_id)}
 
+    def create_ig_container(self, image_url: str, caption: str = "", ig_user_id: str = "",
+                            approval_id: Optional[str] = None) -> Dict[str, Any]:
+        """第一步：建 IG 媒体容器，返回 creation_id（容器本身不对外可见）。"""
+        uid = self._default_id("ig_user_id", ig_user_id)
+        judged_url = soc_url_or_raise(
+            image_url, "image_url", https_only=True)
+        judged_caption = soc_text_or_raise(
+            caption, "caption", allow_empty=True)
+        self._preflight_token()
+        self._approval_gate.require("meta.create_ig_container", approval_id,
+                                    adapter_name=self.config.name)
+        return self._create_container(uid, judged_url, judged_caption)
+
+    def publish_ig_container(self, creation_id: str, ig_user_id: str = "",
+                             approval_id: Optional[str] = None) -> Dict[str, Any]:
+        """第二步：发布容器（这一步才真正对外发送）。"""
+        uid = self._default_id("ig_user_id", ig_user_id)
+        judged_creation = soc_id_or_raise(creation_id, "creation_id")
+        self._preflight_token()
+        self._approval_gate.require("meta.publish_ig_container", approval_id,
+                                    adapter_name=self.config.name)
+        return self._publish_container(uid, judged_creation)
+
     def publish_ig_photo(self, image_url: str, caption: str = "", ig_user_id: str = "",
                          approval_id: Optional[str] = None) -> Dict[str, Any]:
-        """两步合一：建容器 → 发布。同一个 approval_id 需覆盖两步。"""
-        container = self.create_ig_container(image_url, caption=caption,
-                                             ig_user_id=ig_user_id, approval_id=approval_id)
+        """两步合一：建容器 → 发布，一张审批单消费一次。
+
+        meta-check：此前两步各 require 同一 approval_id，
+        消费型审批门一单一次+绑 operation，第二步必被拒
+        （容器已建、帖未发）。现单次审批
+        meta.publish_ig_photo 覆盖两步，内部步不再各消费；
+        单独调用 create/publish 仍各绑自己的 operation。
+        """
+        uid = self._default_id("ig_user_id", ig_user_id)
+        judged_url = soc_url_or_raise(
+            image_url, "image_url", https_only=True)
+        judged_caption = soc_text_or_raise(
+            caption, "caption", allow_empty=True)
+        self._preflight_token()
+        self._approval_gate.require("meta.publish_ig_photo", approval_id,
+                                    adapter_name=self.config.name)
+        container = self._create_container(uid, judged_url, judged_caption)
         if not container["creation_id"]:
             raise self._handle_error("Meta 没有返回容器 ID，发布中止：请稍后重试。")
-        return self.publish_ig_container(container["creation_id"],
-                                         ig_user_id=container["ig_user_id"],
-                                         approval_id=approval_id)
-
+        return self._publish_container(uid, container["creation_id"])
 
 __all__ = ["MetaSocialAdapter", "GRAPH_BASE", "DEFAULT_VAULT_PATH", "WRITE_OPERATIONS"]
