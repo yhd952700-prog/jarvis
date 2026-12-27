@@ -131,6 +131,22 @@
   "自动化盘点审计",
   "盘点现有自动化并查出重叠之处，以实际证据为准。"
  ],
+ "aws-billing-and-cost-management": [
+  "AWS 账单成本管理",
+  "分析 AWS 账单找浪费，管预算和预留折扣。"
+ ],
+ "aws-observability": [
+  "AWS 可观测排障",
+  "查 CloudWatch 日志指标告警与追踪，定位故障根因。"
+ ],
+ "aws-security": [
+  "AWS 安全选型",
+  "评估 AWS 安全服务覆盖与成本，给选型和整改建议。"
+ ],
+ "aws-well-architected-review": [
+  "AWS 架构评审",
+  "按 AWS 卓越架构框架逐项评审，证据化列风险与整改优先级。"
+ ],
  "backend-patterns": [
   "后端开发模式",
   "提供后端架构、接口设计、数据库优化和服务端开发的常用做法。"
@@ -274,6 +290,10 @@
  "config-health": [
   "配置健康检查",
   "监控 Jarvis 运行配置，发现配置漂移和规则过期等问题。"
+ ],
+ "confluent-tuning-advisor": [
+  "Kafka 调优顾问",
+  "按延迟吞吐可用性目标给 Kafka 调优建议，只建议不擅改。"
  ],
  "constraint-driven-development": [
   "约束驱动开发",
@@ -482,6 +502,10 @@
  "dev-team": [
   "虚拟开发团队",
   "模拟产品、架构、开发等角色协作的开发团队讨论。"
+ ],
+ "developing-kafka-python-client": [
+  "Kafka Python 客户端开发",
+  "用 Python 写 Kafka 生产者消费者，接模式注册表。"
  ],
  "diagnosing-bugs": [
   "疑难问题诊断",
@@ -866,6 +890,10 @@
  "k6": [
   "k6压测脚本",
   "生成、校验和审查k6负载、压力等各类测试脚本。"
+ ],
+ "kafka-schema-registry": [
+  "Kafka 模式注册表",
+  "扫描 Kafka 应用提取数据模式，生成注册与迁移方案。"
  ],
  "knowledge-ops": [
   "知识库运维",
@@ -1718,6 +1746,18 @@
  "unified-notifications-ops": [
   "统一通知运维",
   "把 GitHub、Linear、桌面提醒等通知汇成一条 Jarvis 流程。"
+ ],
+ "upstash-qstash-js": [
+  "Upstash QStash 消息队列",
+  "用 QStash 做 HTTP 消息队列、延迟与定时任务。"
+ ],
+ "upstash-ratelimit-js": [
+  "Upstash 接口限流",
+  "给接口加限流，按用户租户防刷防滥用。"
+ ],
+ "upstash-workflow-js": [
+  "Upstash 持久工作流",
+  "写能扛超时重试重启的长流程工作流。"
  ],
  "using-dbt-state": [
   "用好 dbt 状态复用",

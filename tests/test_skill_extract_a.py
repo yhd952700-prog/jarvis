@@ -478,6 +478,17 @@ EXTRACTED = {
     "motion-doctrine": "Apache-2.0",
     "contentful-guide": "MIT",
     "contentful-env-analysis": "MIT",
+    # 2026-12-26 skills-connect-ai: aws/confluent/upstash suitable batch.
+    "aws-well-architected-review": "Apache-2.0",
+    "aws-observability": "Apache-2.0",
+    "aws-security": "Apache-2.0",
+    "aws-billing-and-cost-management": "Apache-2.0",
+    "kafka-schema-registry": "Apache-2.0",
+    "developing-kafka-python-client": "Apache-2.0",
+    "confluent-tuning-advisor": "Apache-2.0",
+    "upstash-qstash-js": "MIT",
+    "upstash-ratelimit-js": "MIT",
+    "upstash-workflow-js": "MIT",
 }
 
 SUPERPOWERS = {
