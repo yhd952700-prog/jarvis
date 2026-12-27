@@ -22,6 +22,7 @@ space_id=None 为 Owner 不限域旧路径。重连/refresh 默认保留归属�
 """
 from __future__ import annotations
 
+from src.common.credential_value import vault_name_or_empty
 from src.common.pkce import code_challenge_s256, generate_code_verifier
 from src.common.pkce_value import verifier_or_none
 from src.common.redirect_guard import credential_safe_urlopen
@@ -316,12 +317,18 @@ class InMemoryCredentialVault:
 
     def get(self, name: str, space_id: Any = None) -> Optional[str]:
         # space_id=None 不限域（与中心口径一致）；给定则跨 Space 不可用
+        name = vault_name_or_empty(name)
+        if not name:
+            return None
         if space_id is not None and not _ownership_visible_to(
                 self._ownership.get(name), space_id):
             return None
         return self._d.get(name)
 
     def set(self, name: str, value: str, ownership: Any = _PRESERVE) -> None:
+        name = vault_name_or_empty(name)
+        if not name or not isinstance(value, str):
+            raise ValueError("invalid credential name or value")
         meta = (None if ownership is _PRESERVE
                 else _normalize_ownership(ownership))
         self._d[name] = value
@@ -332,6 +339,9 @@ class InMemoryCredentialVault:
                 self._ownership[name] = dict(meta)
 
     def delete(self, name: str) -> bool:
+        name = vault_name_or_empty(name)
+        if not name:
+            return False
         self._ownership.pop(name, None)
         return self._d.pop(name, None) is not None
 
@@ -340,9 +350,12 @@ class InMemoryCredentialVault:
                 or _ownership_visible_to(self._ownership.get(n), space_id)]
 
     def get_ownership(self, name: str) -> Dict[str, Any]:
-        return _ownership_view(self._ownership.get(name))
+        return _ownership_view(self._ownership.get(vault_name_or_empty(name)))
 
     def set_ownership(self, name: str, ownership: Any) -> Dict[str, Any]:
+        name = vault_name_or_empty(name)
+        if not name:
+            raise ValueError("invalid credential name")
         meta = _normalize_ownership(ownership)
         if meta is None:
             self._ownership.pop(name, None)

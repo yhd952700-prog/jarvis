@@ -65,6 +65,10 @@ from pydantic import BaseModel, Field
 
 from src.common.base64_codec import b64_decode as _unb64, b64_encode as _b64
 from src.common.env_parse import env_int as _env_int
+from src.common.credential_value import (
+    clean_credential_record, iterations_or_none, principal_or_empty,
+    salt_or_none, secret_or_empty,
+)
 from src.common.atomic_write import (
     atomic_write_text,
     exclusive_file_lock,
@@ -242,11 +246,19 @@ def hash_credential(
     iterations: int = PBKDF2_ITERATIONS,
 ) -> Dict[str, Any]:
     """Derive a storable credential record. Never returns the plaintext."""
+    secret = secret_or_empty(secret)
     if not secret:
         raise ValueError("secret must not be empty")
-    if iterations <= 0:
-        raise ValueError("iterations must be positive")
-    salt = salt if salt is not None else _secrets.token_bytes(SALT_BYTES)
+    judged = iterations_or_none(iterations)
+    if judged is None:
+        raise ValueError("iterations must be a bounded positive integer")
+    iterations = judged
+    if salt is None:
+        salt = _secrets.token_bytes(SALT_BYTES)
+    else:
+        salt = salt_or_none(salt)
+        if salt is None:
+            raise ValueError("salt must be 8..64 bytes")
     digest = hashlib.pbkdf2_hmac("sha256", secret.encode("utf-8"), salt, iterations)
     return {
         "algo": PBKDF2_ALGO,
@@ -260,18 +272,24 @@ def verify_credential(secret: str, record: Optional[Dict[str, Any]]) -> bool:
     """Constant-time credential check. Any malformed record is a refusal."""
     if not isinstance(record, dict):
         return False
+    secret = secret_or_empty(secret)
+    if not secret:
+        return False
     try:
         if record.get("algo") != PBKDF2_ALGO:
             return False
-        iterations = int(record.get("iterations") or 0)
-        if iterations <= 0:
+        iterations = iterations_or_none(record.get("iterations"))
+        if iterations is None:
             return False
-        salt = _unb64(str(record.get("salt") or ""))
-        expected = _unb64(str(record.get("hash") or ""))
-        if not salt or not expected:
+        raw_salt, raw_hash = record.get("salt"), record.get("hash")
+        if not isinstance(raw_salt, str) or not isinstance(raw_hash, str):
+            return False
+        salt = _unb64(raw_salt)
+        expected = _unb64(raw_hash)
+        if not salt or len(salt) > 64 or len(expected) != 32:
             return False
         digest = hashlib.pbkdf2_hmac(
-            "sha256", (secret or "").encode("utf-8"), salt, iterations
+            "sha256", secret.encode("utf-8"), salt, iterations
         )
     except Exception:  # noqa: BLE001 - a broken record is a denial, not a crash
         return False
@@ -325,10 +343,11 @@ def describe_credential(record: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     from src.security.secret_store import ownership_view
     if not isinstance(record, dict) or not record:
         return {"configured": False}
+    algo = record.get("algo")
     return {
         "configured": True,
-        "algo": record.get("algo"),
-        "iterations": record.get("iterations"),
+        "algo": algo if isinstance(algo, str) and len(algo) <= 64 else None,
+        "iterations": iterations_or_none(record.get("iterations")),
         "ownership": ownership_view(credential_ownership(record))
         if not str((credential_ownership(record) or {}).get("space_id", ""))
         .startswith("\x00") else {
@@ -433,7 +452,10 @@ class CredentialFileStore:
         """取记录；space_id=None 不限域（登录/Owner 旧路径），给定
         Space（含 ""）时他 Space 记录不可见（中性 None）；legacy
         记录仍可见（标注见 describe/list_metadata）。"""
-        record = self.load().get(principal)
+        pid = principal_or_empty(principal)
+        if not pid:
+            return None
+        record = self.load().get(pid)
         if record is None or space_id is None:
             return record
         from src.security.secret_store import ownership_visible_to
@@ -457,7 +479,7 @@ class CredentialFileStore:
         旧代码读记录忽略多余字段。写前备份见 set_credential 同事务
         原子写（整文件替换，失败抛错不半截）。
         """
-        pid = str(principal or "").strip()
+        pid = principal_or_empty(principal)
         if not pid or not self.path:
             return False
         from src.security.secret_store import normalize_ownership
@@ -558,8 +580,11 @@ class CredentialFileStore:
         """设/轮换口令。归属默认保留既有（轮换不丢不造）；显式
         ownership dict 绑定、ownership={} 解绑；space/company/agent
         任一给出按三字段绑定（company/agent 无 space 拒绝）。"""
-        pid = str(principal or "").strip()
+        pid = principal_or_empty(principal)
+        secret = secret_or_empty(secret)
         if not pid or not secret or not self.path:
+            return False
+        if iterations_or_none(iterations) is None:
             return False
         from src.security.secret_store import normalize_ownership
         if space_id is not None or company_id is not None or agent_id is not None:
@@ -606,16 +631,24 @@ class CredentialFileStore:
                        if ownership_visible_to(credential_ownership(v), space_id)}
         if principals is None:
             return dict(entries)
-        allowed = {str(item) for item in principals if str(item)}
+        if isinstance(principals, str):
+            principals = [principals]
+        if not isinstance(principals, (list, tuple, set, frozenset)):
+            return {}
+        allowed = {pid for pid in
+                   (principal_or_empty(item) for item in principals) if pid}
         return {key: value for key, value in entries.items() if key in allowed}
 
     def import_credentials(self, entries: Dict[str, Dict[str, Any]]) -> int:
         """备份恢复入口：合并（同 principal 覆盖）凭据记录，返回写入条数。"""
+        if not isinstance(entries, dict):
+            return 0
         incoming = {}
-        for k, v in (entries or {}).items():
-            if not isinstance(v, dict):
+        for k, v in entries.items():
+            pid = principal_or_empty(k)
+            record = clean_credential_record(v)
+            if not pid or record is None:
                 continue
-            record = dict(v)
             if record.get("ownership") is not None:
                 # 导入归属须合法；损坏/假绑定整条拒绝，不静默降 legacy
                 from src.security.secret_store import normalize_ownership
@@ -628,7 +661,7 @@ class CredentialFileStore:
                     # 归属原样恢复（形态仍校验），登录省略 Space
                     # 上下文仍可用，Owner 可事后改绑/解绑。
                     record["ownership"] = meta
-            incoming[str(k)] = record
+            incoming[pid] = record
         if not incoming or not self.path:
             return 0
         with self._write_transaction():
@@ -638,13 +671,14 @@ class CredentialFileStore:
         return len(incoming)
 
     def remove_credential(self, principal: str) -> bool:
-        if not self.path:
+        pid = principal_or_empty(principal)
+        if not pid or not self.path:
             return False
         with self._write_transaction():
             entries = self._read_entries(strict=True)
-            if principal not in entries:
+            if pid not in entries:
                 return False
-            entries.pop(principal)
+            entries.pop(pid)
             self._write(entries)
         return True
 
