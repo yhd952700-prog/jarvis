@@ -32,6 +32,10 @@ __all__ = [
     "judged_qualified_indices",
     "clean_knowledge_source",
     "clean_knowledge_hit",
+    "judged_knowledge_space",
+    "judged_knowledge_method",
+    "judged_knowledge_params",
+    "knowledge_error_parts",
 ]
 _SENSITIVE = {
     "token",
@@ -248,3 +252,40 @@ def clean_knowledge_hit(hit: Any) -> dict:
         "text": hit.get("text") if isinstance(hit.get("text"), str) else "",
         "metadata": clean_meta,
     }
+
+
+# knowledge-check-d: knowledge dual-engine contract adapters
+# (abstention/chunk/filetype/gate) took tampered shapes straight
+# through: container space secret repr into the IPC envelope, huge
+# space rode, unhashable method crashed, unknown method echoed,
+# bare params crashed, secret params rode, non-mapping
+# response/error crashed unwrap while container error repr rode,
+# transport/sidecar exceptions echoed raw, garbage envelopes
+# touched the sidecar, non-mapping outcome crashed. Judgement
+# delegates to failure_value; garbage fails closed, no echo.
+
+
+def judged_knowledge_space(value: Any) -> Optional[str]:
+    """Bounded single-token envelope Space; garbage reads None."""
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_knowledge_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_knowledge_params(value: Any) -> Optional[dict]:
+    """Real mapping params, secret-named keys dropped; else None."""
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def knowledge_error_parts(error: Any, label: str) -> dict:
+    """Judged error parts; neutral message carries the core label."""
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = f"{label} core refused"
+    return parts

@@ -42,27 +42,37 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .computer import Transport
+import os
+import re
+
+from src.common.knowledge_value import (
+    judged_knowledge_method,
+    judged_knowledge_params,
+    judged_knowledge_space,
+    knowledge_error_parts,
+)
+
+from .computer import (
+    ComputerContractError,
+    MissingSpaceError,
+    SidecarUnavailableError,
+    Transport,
+    node_oneshot_transport,
+)
 from .contract import (
     CoreClient,
     CoreContract,
     CoreContractError,
     CoreRefusalError,
     GLOBAL_SPACE,
-    envelope_space_id,
-    build_request as _build_request,
-    default_ts_core_path as _default_ts_core_path,
     make_default_client,
-    oneshot_client as _oneshot_client,
     sidecar_core_path,
-    sidecar_transport as _sidecar_transport,
-    supervisor_transport,
-    unwrap_response as _unwrap_response,
 )
 
-# 公开再导出面：调用方/测试经本模块导入这两个名字（见 src/ai、
-# src/intel、tests/test_dual_engine_*）；显式登记防误删。
-_PUBLIC_RE_EXPORTS = (GLOBAL_SPACE, envelope_space_id)
+# 公开再导出面：调用方/测试经本模块导入 GLOBAL_SPACE /
+# envelope_space_id（见 src/ai、src/intel、
+# tests/test_dual_engine_*）；envelope_space_id 本模块判定
+# 定义于下，显式登记防误删（见文件尾 _PUBLIC_RE_EXPORTS）。
 
 METHODS = frozenset({
     "resolve_config",
@@ -82,6 +92,11 @@ class KnowledgeAbstentionContractError(CoreContractError):
 class KnowledgeAbstentionRefusalError(KnowledgeAbstentionContractError, CoreRefusalError):
     """The TS knowledge abstention core refused; ``reason`` is readable."""
 
+    def __init__(self, reason: str, message: str,
+                 params: Mapping[str, Any] | None = None):
+        self.params = judged_knowledge_params(params) or {}
+        super().__init__(reason, message)
+
 
 _SPEC = CoreContract(
     label="knowledge abstention",
@@ -95,17 +110,58 @@ _SPEC = CoreContract(
 )
 
 
+def envelope_space_id(space_id: Any) -> str:
+    """Envelope Space: explicit space, else global bucket.
+
+    knowledge-check-d: container space stringified (secret
+    included) into the envelope and huge space rode; garbage
+    reads the global bucket, never repr.
+    """
+    return judged_knowledge_space(space_id) or GLOBAL_SPACE
+
+
 def build_request(
     method: str,
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    return _build_request(_SPEC, method, space_id, params)
+    """Structural contract validation only; semantics are the TS core's.
+
+    knowledge-check-d: unhashable method crashed, unknown
+    method echoed, bare params crashed, secret params and
+    huge space rode. All judged fail-closed, no echo.
+    """
+    judged_method = judged_knowledge_method(method, METHODS)
+    if judged_method is None:
+        raise KnowledgeAbstentionContractError(
+            "unknown knowledge abstention method")
+    judged_space = judged_knowledge_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_knowledge_params(params)
+    if judged_params is None:
+        raise KnowledgeAbstentionContractError(
+            "knowledge abstention params must be a mapping")
+    return {
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
+    }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    return _unwrap_response(_SPEC, response)
+    if not isinstance(response, Mapping):
+        raise KnowledgeAbstentionContractError(
+            "knowledge abstention core refused: malformed response")
+    if response.get("ok") is True:
+        return response.get("result")
+    parts = knowledge_error_parts(
+        response.get("error"), "knowledge abstention")
+    if parts["name"] == "KnowledgeAbstentionError" and parts["reason"]:
+        raise KnowledgeAbstentionRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise KnowledgeAbstentionContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class KnowledgeAbstentionClient(CoreClient):
@@ -113,15 +169,77 @@ class KnowledgeAbstentionClient(CoreClient):
 
     SPEC = _SPEC
 
+    def call(
+        self, method: str, space_id: str,
+        params: Mapping[str, Any] | None = None,
+    ) -> Any:
+        request = build_request(method, space_id, params)
+        try:
+            response = self._transport(request)
+        except ComputerContractError:
+            raise
+        except Exception as exc:  # transport boundary: fail closed, typed
+            raise SidecarUnavailableError(
+                "knowledge abstention sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        return unwrap_response(response)
+
 
 def sidecar_transport(sidecar: Any) -> Transport:
     """Adapt the single sidecar supervisor/client to the envelope
-    (IPC ``knowledge.abstention``); see contract.sidecar_transport."""
-    return _sidecar_transport(_SPEC, sidecar)
+    (IPC ``knowledge.abstention``); garbage envelope raises
+    before the call (zero sidecar touch), a TS refusal maps
+    back to the envelope, other failures keep only the type
+    name. Never a local decision."""
+
+    def transport(request: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(request, Mapping):
+            raise SidecarUnavailableError(
+                "knowledge abstention op has no IPC envelope "
+                "without a Space")
+        space_id = judged_knowledge_space(request.get("space_id"))
+        method = judged_knowledge_method(request.get("method"), METHODS)
+        params = judged_knowledge_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "knowledge abstention op has no IPC envelope "
+                "without a Space")
+        try:
+            outcome = sidecar.call(
+                "knowledge.abstention",
+                {
+                    "space_id": space_id,
+                    "op": method,
+                    "payload": params,
+                },
+                space_id=space_id,
+            )
+        except Exception as exc:  # map typed refusal back to envelope
+            message = str(getattr(exc, "message", exc))
+            match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
+                             message, re.S)
+            if match and match.group(1) == "KnowledgeAbstentionError":
+                return {"ok": False, "error": {
+                    "name": "KnowledgeAbstentionError",
+                    "reason": match.group(2),
+                    "message": match.group(3)}}
+            raise SidecarUnavailableError(
+                "knowledge abstention sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "knowledge abstention sidecar unavailable: "
+                "malformed outcome")
+        return {"ok": True, "result": outcome["outcome"]}
+
+    return transport
 
 
 def _supervisor_transport(request: dict[str, Any]) -> dict[str, Any]:
-    return supervisor_transport(_SPEC, request)
+    from src.dual_engine.computer import ensure_default_supervisor
+
+    return sidecar_transport(ensure_default_supervisor())(request)
 
 
 _default_client: KnowledgeAbstentionClient | None = None
@@ -137,9 +255,15 @@ def default_client() -> KnowledgeAbstentionClient:
 
 
 def default_ts_core_path() -> Path:
-    return _default_ts_core_path(_SPEC)
+    override = (os.environ.get(_SPEC.env_var) or "").strip()
+    if override:
+        return Path(override)
+    return CORE_PATH
 
 
 def oneshot_client() -> KnowledgeAbstentionClient:
     """Explicit one-shot test transport against the in-repo TS core."""
-    return _oneshot_client(_SPEC, KnowledgeAbstentionClient)
+    return KnowledgeAbstentionClient(
+        node_oneshot_transport(default_ts_core_path()))
+
+_PUBLIC_RE_EXPORTS = (GLOBAL_SPACE, envelope_space_id)
