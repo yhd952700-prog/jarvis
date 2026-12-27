@@ -26,11 +26,21 @@ class _K:
 
 
 def _ok_judge(monkeypatch, verdict=None):
-    base = {"ok": True, "deleted": True, "kept_indices": [],
-            "clear_key": True, "count": 1, "total": 1,
-            "counts": {"boundary": 1}, "consent_required": True}
-    base.update(verdict or {})
-    monkeypatch.setattr(dt, "_judge", lambda m, sp, p: dict(base))
+    exact = {
+        "add": {"ok": True, "reason": None},
+        "delete": {"deleted": True, "kept_indices": [],
+                   "clear_key": True},
+        "clear": {"count": 1, "clear_key": True},
+        "summary": {"total": 1,
+                    "counts": {"decision_style": 0,
+                               "relationship": 0, "boundary": 1},
+                    "consent_required": True},
+    }
+    if verdict:
+        for shape in exact.values():
+            shape.update(verdict)
+    monkeypatch.setattr(
+        dt, "_judge", lambda m, sp, p: dict(exact[m]))
 
 
 def test_add_text_shape_never_repr(monkeypatch):
@@ -83,7 +93,9 @@ def test_verdict_shape_fail_closed(monkeypatch):
         assert k.rows is None
     _ok_judge(monkeypatch, {"deleted": "false"})
     k = _K([{"id": "a", "kind": "boundary", "text": "x"}])
-    assert dt.delete_entry("a", kernel=k) is False
+    with pytest.raises(dt.DecisionTwinError):
+        dt.delete_entry("a", kernel=k)
+    assert k.rows == [{"id": "a", "kind": "boundary", "text": "x"}]
     assert k.rows is not None
     _ok_judge(monkeypatch, {"total": "x", "counts": [],
                             "consent_required": "false"})

@@ -20,7 +20,9 @@ from ..common.causal_value import MAX_SEED, scenario_name_or_none
 from ..common.scenario_sim import (
     ScenarioError, ScenarioOption, result_to_dict, simulate_scenarios,
 )
-from ..common.scenario_value import space_id_or_none, twin_text_or_none
+from ..common.scenario_value import (
+    space_id_or_none, twin_id_or_none, twin_text_or_none,
+)
 from .policy import require_admin_principal
 
 router = APIRouter(prefix="/v1/simulation", tags=["simulation"],
@@ -163,13 +165,17 @@ def twin_delete(entry_id: str,
                 space_id: Optional[str] = Query(
                     default=None, max_length=128)
                 ) -> Dict[str, Any]:
+    clean_id = twin_id_or_none(entry_id)
+    if clean_id is None:
+        raise HTTPException(status_code=422,
+                            detail="entry_id 形状非法")
     try:
         removed = decision_twin.delete_entry(
-            entry_id, space_id=space_id)
+            clean_id, space_id=space_id)
         if not removed:
             raise HTTPException(
                 status_code=404, detail="entry not found")
-        return {"deleted": entry_id,
+        return {"deleted": clean_id,
                 "summary": decision_twin.summary(space_id=space_id)}
     except decision_twin.DecisionTwinError as exc:
         raise HTTPException(status_code=422, detail=str(exc))

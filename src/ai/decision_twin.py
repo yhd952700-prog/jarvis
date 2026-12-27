@@ -60,17 +60,39 @@ def _space(space_id: Any) -> Optional[str]:
 
 
 def _load(kernel: Any, space_id: Optional[str]) -> List[Dict[str, Any]]:
-    entry = kernel.recall(
-        _KEY, tier_filter=[MemoryTier.PERSISTENT], space_id=space_id)
-    if entry is None:
-        return []
-    return twin_rows_or_empty(entry.value, KINDS)
+    try:
+        entry = kernel.recall(
+            _KEY, tier_filter=[MemoryTier.PERSISTENT],
+            space_id=space_id)
+        if entry is None:
+            return []
+        value = entry.value
+    except DecisionTwinError:
+        raise
+    except Exception:
+        raise DecisionTwinError(
+            "决策孪生账本不可用，不读取") from None
+    if type(value) is not list:
+        raise DecisionTwinError("决策孪生账本形状非法，不读取")
+    return twin_rows_or_empty(value, KINDS)
 
 
 def _save(kernel: Any, rows: List[Dict[str, Any]],
           space_id: Optional[str]) -> None:
-    kernel.store(_KEY, rows, tier=MemoryTier.PERSISTENT,
-                 tags={"decision-twin"}, space_id=space_id)
+    try:
+        kernel.store(_KEY, rows, tier=MemoryTier.PERSISTENT,
+                     tags={"decision-twin"}, space_id=space_id)
+    except Exception:
+        raise DecisionTwinError(
+            "决策孪生账本不可用，不记录") from None
+
+
+def _delete_key(kernel: Any, space_id: Optional[str]) -> None:
+    try:
+        kernel.delete_by_key(_KEY, space_id=space_id)
+    except Exception:
+        raise DecisionTwinError(
+            "决策孪生账本不可用，不删除") from None
 
 
 def _judge(method: str, space_id: str | None,
@@ -120,8 +142,16 @@ def add_entry(kind: str, text: str, *, consent: bool = False,
     rows = _load(k, space_id)
     if len(rows) >= MAX_TWIN_ROWS:
         raise DecisionTwinError(f"条目已达上限 {MAX_TWIN_ROWS} 条")
-    row = {"id": uuid.uuid4().hex[:12], "kind": kind_value,
-           "text": clean}
+    existing = {r["id"] for r in rows}
+    new_id = None
+    for _ in range(16):
+        candidate = uuid.uuid4().hex[:12]
+        if type(candidate) is str and candidate not in existing:
+            new_id = candidate
+            break
+    if new_id is None:
+        raise DecisionTwinError("决策孪生条目 id 冲突，不记录")
+    row = {"id": new_id, "kind": kind_value, "text": clean}
     rows.append(dict(row))
     _save(k, rows, space_id)
     return row
@@ -159,7 +189,7 @@ def delete_entry(entry_id: str, *, space_id: Optional[str] = None,
         raise DecisionTwinError("决策孪生判定形状非法，不删除")
     kept = [rows[i] for i in indices]
     if verdict.get("clear_key") is True:
-        k.delete_by_key(_KEY, space_id=space_id)
+        _delete_key(k, space_id)
     else:
         _save(k, kept, space_id)
     return True
@@ -177,7 +207,7 @@ def clear_entries(*, space_id: Optional[str] = None,
             or verdict.get("clear_key") is not (count > 0):
         raise DecisionTwinError("决策孪生判定形状非法，不清除")
     if verdict.get("clear_key") is True:
-        k.delete_by_key(_KEY, space_id=space_id)
+        _delete_key(k, space_id)
     return count
 
 
