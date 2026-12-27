@@ -26,6 +26,7 @@ from typing import Any
 from ..brand import BRAND_LOCKUP
 from . import REPO_ROOT
 from .probe import discover_service, http_json
+from src.common.cli_value import argv_or_raise
 
 
 def _add_app_args(parser: argparse.ArgumentParser) -> None:
@@ -279,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
 
     ensure_utf8_streams()
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(argv_or_raise(argv))
     command = args.command or "app"
     if command == "help":
         parser.print_help()

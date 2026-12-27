@@ -22,6 +22,7 @@ Windows 的 ``TerminateProcess``（``Popen.terminate()``）没有可捕获的退
 """
 
 from __future__ import annotations
+from src.common.cli_value import argv_or_raise
 
 import argparse
 import faulthandler
@@ -127,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--log-config", default=None, help="uvicorn 日志配置路径（通常为 config/logging.yaml）")
     parser.add_argument("--app", default=DEFAULT_APP, help="ASGI 应用路径（测试时可替换）")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(argv_or_raise(argv))
 
     # 启动挂死定位（CI/真机排障）：JARVIS_BOOT_TRACEBACK_SEC=N 时每 N 秒把
     # 全部线程栈打到 stderr（桌面壳抓取进 desktop-gateway.log）。默认关，

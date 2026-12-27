@@ -25,6 +25,7 @@ import os
 from .jarvis import JarvisAssistant
 from .providers import ProviderFactory
 from .observability import observe
+from src.common.cli_value import argv_or_raise
 
 DEFAULT_MODEL = "qwen2.5:3b"
 
@@ -96,8 +97,8 @@ def repl(assistant: JarvisAssistant) -> int:
 
 
 @observe("chat.main")
-def main() -> int:
-    args = build_parser().parse_args()
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv_or_raise(argv))
     try:
         provider = build_provider(args.provider, args.model)
     except Exception as exc:

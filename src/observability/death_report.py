@@ -30,6 +30,7 @@
 """
 
 from __future__ import annotations
+from src.common.cli_value import argv_or_raise
 
 import argparse
 import json
@@ -770,7 +771,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(argv_or_raise(argv))
     if args.mode == "validate":
         try:
             report = json.loads(Path(args.report).read_text(encoding="utf-8"))

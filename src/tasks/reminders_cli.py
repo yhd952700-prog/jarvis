@@ -22,6 +22,7 @@ import sys
 from datetime import UTC, datetime
 from typing import Any
 
+from src.common.cli_value import argv_or_raise
 from src.tasks.local_scheduler import LocalScheduler, default_scheduler_db
 from src.tasks.reminder_time import WEEKDAY_NAMES, local_timezone
 from src.tasks.reminders import (
@@ -618,7 +619,7 @@ def _positive_int(raw: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _build_parser().parse_args(argv)
+    args = _build_parser().parse_args(argv_or_raise(argv))
     json_output = bool(getattr(args, "json", False))
     try:
         return _dispatch(args, json_output)

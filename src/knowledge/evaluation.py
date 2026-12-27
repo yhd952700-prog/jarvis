@@ -107,6 +107,7 @@ here; see ``vector_store`` module documentation.
 """
 
 from __future__ import annotations
+from src.common.cli_value import argv_or_raise
 from src.common.env_parse import env_str as _env
 
 import argparse
@@ -1318,7 +1319,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> None:
-    args = _build_parser().parse_args(argv)
+    args = _build_parser().parse_args(argv_or_raise(argv))
     config = None
     if any(
         value is not None

@@ -43,6 +43,7 @@ via the ``jarvis.system.audit_reconciliation`` LocalScheduler job (03:30 UTC dai
 Exit code: 0 = no critical gaps, 2 = critical gaps found, 1 = error.
 """
 from __future__ import annotations
+from src.common.cli_value import argv_or_raise
 
 import argparse
 import json
@@ -393,7 +394,7 @@ def main(argv: Optional[list] = None) -> int:
                         help="report path (default: <data>/audit-reconciliation-<ts>.json)")
     parser.add_argument("--data-dir", default=None,
                         help="data dir for the default report path")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(argv_or_raise(argv))
 
     workflow_store = None
     audit_store = None

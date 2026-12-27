@@ -30,6 +30,7 @@ from .release_record import ReleaseRecord, ReleaseRecordError, bump_kind
 from .selfcheck import SelfCheckConfig, run_self_check
 from .sources import build_source
 from .startup_probe import StartupCheckConfig
+from src.common.cli_value import argv_or_raise
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -247,7 +248,7 @@ def _print_progress(message: str) -> None:
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = _build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(argv_or_raise(argv))
     # 升级命令是低频写盘入口：顺手清理上次进程被强杀留下的自产临时产物
     # （与网关启动共用同一套有界清扫，不复制判据）。
     from src.common.temp_sweep import run_startup_temp_sweep

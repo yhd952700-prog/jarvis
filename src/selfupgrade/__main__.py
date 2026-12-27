@@ -27,6 +27,7 @@ from .policy import PolicyError, load_policy
 from .rollback import rollback_to_known_good
 from .runner import run_candidate, save_request
 from .state import StateStore
+from src.common.cli_value import argv_or_raise
 
 
 def _print_verify(result) -> None:
@@ -97,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
     p_pkg.add_argument("--out-root", required=True)
     p_pkg.add_argument("--allow-real", action="store_true")
 
-    args = parser.parse_args(argv)
+    args = parser.parse_args(argv_or_raise(argv))
     repo = Path(args.repo)
     lock_dir = repo / "release-lock"
 

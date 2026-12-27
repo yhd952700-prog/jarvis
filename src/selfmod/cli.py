@@ -26,6 +26,7 @@ from .errors import SelfModError
 from .models import SelfModResourceLimits
 from .patcher import render
 from .service import SelfModService
+from src.common.cli_value import argv_or_raise
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -83,7 +84,7 @@ def _emit(args: argparse.Namespace, payload: Any) -> None:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    args = _parser().parse_args(argv)
+    args = _parser().parse_args(argv_or_raise(argv))
     # Shape judged (c batch): --timeout nan/inf and --memory-mb -5
     # were accepted as a working configuration.
     if (not math.isfinite(args.timeout) or not 0 < args.timeout <= 86_400

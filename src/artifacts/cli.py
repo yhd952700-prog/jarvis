@@ -32,6 +32,7 @@ import sys
 from collections.abc import Sequence
 from typing import Any, Optional
 
+from src.common.cli_value import argv_or_raise
 from src.ai.workspace import resolve_in_workspace, workspace_root
 from src.common.byte_format import ByteFormatError, format_byte_size
 from src.common.text_table import render_text_table
@@ -473,7 +474,7 @@ def _cmd_cleanup(index: ArtifactIndex, args: argparse.Namespace) -> int:
 # 入口
 # --------------------------------------------------------------------------- #
 def main(argv: Sequence[str] | None = None) -> int:
-    args = _build_parser().parse_args(argv)
+    args = _build_parser().parse_args(argv_or_raise(argv))
 
     db_path = args.db or default_index_path()
     captured: BaseException | None = None

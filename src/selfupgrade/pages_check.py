@@ -14,6 +14,7 @@ Playwright 走同一套登录选择器（``#os-principal`` / ``#os-secret``）�
 """
 
 from __future__ import annotations
+from src.common.cli_value import argv_or_raise
 
 import argparse
 import os
@@ -39,7 +40,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", required=True, help="例如 http://127.0.0.1:18080/")
     parser.add_argument("--principal", default="jarvis-smoke")
     parser.add_argument("--password-env", default="JARVIS_PAGES_PASSWORD")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(argv_or_raise(argv))
 
     password = os.environ.get(args.password_env, "")
     if not password:

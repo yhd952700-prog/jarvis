@@ -25,6 +25,7 @@ HTTP 契约不变：``/v1/upgrade/apply`` 仍是"只装不重启"的同步接口
 """
 
 from __future__ import annotations
+from src.common.cli_value import argv_or_raise
 
 import argparse
 import json
@@ -1532,7 +1533,7 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     parser.add_argument(
         "--recover-only", action="store_true", help="只做恢复，不处理新的升级请求"
     )
-    return parser.parse_args(list(argv) if argv is not None else None)
+    return parser.parse_args(argv_or_raise(argv))
 
 
 def _run_child(

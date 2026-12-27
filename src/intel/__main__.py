@@ -16,6 +16,7 @@ from src.intel.models import LicenseCategory, ScanBudget
 from src.intel.osv_client import OsvClient
 from src.intel.scanner import IntelScanner
 from src.intel.store import IntelStore
+from src.common.cli_value import argv_or_raise
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -49,7 +50,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = _build_parser().parse_args(argv)
+    args = _build_parser().parse_args(argv_or_raise(argv))
     allow_network = args.allow_network or os.environ.get(
         "JARVIS_INTEL_ALLOW_NETWORK", ""
     ) == "1"

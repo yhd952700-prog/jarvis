@@ -17,6 +17,7 @@ silently. There is deliberately no model call and no auto-apply.
 """
 
 from __future__ import annotations
+from src.common.cli_value import argv_or_raise
 
 import json
 import re
@@ -361,7 +362,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--workspace", default=".")
     parser.add_argument("--out-dir", default="outputs/self-improve/candidates")
     parser.add_argument("--finding-id", action="append", default=None)
-    args = parser.parse_args(argv)
+    args = parser.parse_args(argv_or_raise(argv))
 
     workspace = Path(args.workspace).resolve()
     findings = _load_findings(Path(args.report))
