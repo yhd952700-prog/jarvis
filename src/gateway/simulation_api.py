@@ -132,9 +132,14 @@ def simulate(body: SimulateBody) -> Dict[str, Any]:
 
 
 @router.get("/twin")
-def twin(space_id: Optional[str] = Query(default=None)) -> Dict[str, Any]:
-    return {"summary": decision_twin.summary(space_id=space_id),
-            "entries": decision_twin.list_entries(space_id=space_id)}
+def twin(space_id: Optional[str] = Query(default=None, max_length=128)
+         ) -> Dict[str, Any]:
+    try:
+        return {"summary": decision_twin.summary(space_id=space_id),
+                "entries": decision_twin.list_entries(
+                    space_id=space_id)}
+    except decision_twin.DecisionTwinError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
 
 @router.post("/twin/entries")
@@ -145,16 +150,26 @@ def twin_add(body: TwinEntryBody) -> Dict[str, Any]:
             space_id=body.space_id)
     except decision_twin.DecisionTwinError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    return {"entry": row,
-            "summary": decision_twin.summary(space_id=body.space_id)}
+    try:
+        return {"entry": row,
+                "summary": decision_twin.summary(
+                    space_id=body.space_id)}
+    except decision_twin.DecisionTwinError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
 
 @router.delete("/twin/entries/{entry_id}")
 def twin_delete(entry_id: str,
-                space_id: Optional[str] = Query(default=None)
+                space_id: Optional[str] = Query(
+                    default=None, max_length=128)
                 ) -> Dict[str, Any]:
-    removed = decision_twin.delete_entry(entry_id, space_id=space_id)
-    if not removed:
-        raise HTTPException(status_code=404, detail="entry not found")
-    return {"deleted": entry_id,
-            "summary": decision_twin.summary(space_id=space_id)}
+    try:
+        removed = decision_twin.delete_entry(
+            entry_id, space_id=space_id)
+        if not removed:
+            raise HTTPException(
+                status_code=404, detail="entry not found")
+        return {"deleted": entry_id,
+                "summary": decision_twin.summary(space_id=space_id)}
+    except decision_twin.DecisionTwinError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))

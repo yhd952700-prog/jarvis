@@ -107,9 +107,22 @@ class DecisionTwinRefusalError(DecisionTwinContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space for a call: explicit space, else global bucket.
+
+    Identity judgement (twin-check): a non-string space never
+    repr-ifies into an envelope identity; garbage fails closed.
+    """
+    if space_id is None:
+        return GLOBAL_SPACE
+    if not isinstance(space_id, str):
+        raise DecisionTwinContractError("space_id shape is invalid")
+    space = space_id.strip()
+    if not space:
+        return GLOBAL_SPACE
+    if len(space) > 128 or any(
+            ch.isspace() or not ch.isprintable() for ch in space):
+        raise DecisionTwinContractError("space_id shape is invalid")
+    return space
 
 
 def build_request(
@@ -118,9 +131,12 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    if not isinstance(method, str) or method not in METHODS:
         raise DecisionTwinContractError(
-            f"unknown decision twin method: {method}")
+            "unknown decision twin method")
+    if params is not None and not isinstance(params, Mapping):
+        raise DecisionTwinContractError(
+            "decision twin params must be an object")
     return {
         "method": method,
         "space_id": require_space_id(space_id),
@@ -129,11 +145,21 @@ def build_request(
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise DecisionTwinContractError(
+            "decision twin response shape is invalid")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "decision twin core refused")
+    error = response.get("error")
+    if not isinstance(error, Mapping):
+        raise DecisionTwinContractError(
+            "decision twin error shape is invalid")
+    name = error.get("name")
+    message = error.get("message")
+    if not isinstance(name, str) or not name \
+            or not isinstance(message, str) or not message:
+        raise DecisionTwinContractError(
+            "decision twin error shape is invalid")
     reason = error.get("reason")
     if name == "DecisionTwinCoreError" and isinstance(reason, str) and reason:
         raise DecisionTwinRefusalError(reason, message)
@@ -194,6 +220,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 f"decision twin sidecar unavailable: {message}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "decision twin sidecar outcome shape is invalid")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport

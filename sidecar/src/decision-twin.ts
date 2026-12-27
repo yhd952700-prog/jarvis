@@ -112,7 +112,8 @@ function addVerdict(params: Obj): Record<string, unknown> {
     return { ok: false, reason: "unknown_kind" };
   }
   const length = params.clean_length;
-  if (typeof length !== "number" || !Number.isFinite(length)) {
+  if (typeof length !== "number" || !Number.isInteger(length)
+      || length < 0) {
     return fail("invalid_fact", "clean_length fact is malformed");
   }
   if (length === 0) return { ok: false, reason: "empty_text" };
@@ -121,7 +122,11 @@ function addVerdict(params: Obj): Record<string, unknown> {
 }
 
 function rowsOf(params: Obj): Obj[] {
-  return Array.isArray(params.rows) ? params.rows.map(asObj) : [];
+  if (!Array.isArray(params.rows)
+      || params.rows.some((row) => asObj(row) !== row)) {
+    return fail("invalid_fact", "rows fact is malformed");
+  }
+  return params.rows as Obj[];
 }
 
 function deleteVerdict(params: Obj): Record<string, unknown> {
@@ -140,7 +145,8 @@ function deleteVerdict(params: Obj): Record<string, unknown> {
 
 function clearVerdict(params: Obj): Record<string, unknown> {
   const count = params.row_count;
-  if (typeof count !== "number" || !Number.isFinite(count)) {
+  if (typeof count !== "number" || !Number.isInteger(count)
+      || count < 0) {
     return fail("invalid_fact", "row_count fact is malformed");
   }
   return { count, clear_key: count > 0 };
@@ -158,7 +164,7 @@ function summaryVerdict(params: Obj): Record<string, unknown> {
       fail("unhashable_kind", "unhashable stored kind");
     }
     const kind = kindText(row.kind);
-    if (kind !== null && kind in counts) counts[kind] += 1;
+    if (kind !== null && (KINDS as readonly string[]).includes(kind)) counts[kind] += 1;
   }
   return { total: rows.length, counts, consent_required: true };
 }
@@ -170,7 +176,11 @@ export interface DecisionTwinRequest {
 }
 
 function guardSpace(envelopeSpace: string, claimed: unknown): void {
-  const space = typeof claimed === "string" ? claimed.trim() : "";
+  if (claimed === undefined || claimed === null) return;
+  if (typeof claimed !== "string") {
+    fail("space_mismatch", "payload space claim is malformed");
+  }
+  const space = claimed.trim();
   if (!space) return;
   if (space !== envelopeSpace) {
     fail(
@@ -186,7 +196,22 @@ export function dispatchDecisionTwin(
   const envelopeSpace =
     typeof request.space_id === "string" ? request.space_id.trim() : "";
   if (!envelopeSpace) fail("space_missing", "space_id is required");
+  if (envelopeSpace.length > 128 || /\s/.test(envelopeSpace)) {
+    fail("space_missing", "space_id is malformed");
+  }
   const params = asObj(request.params);
+  const allowed: Record<string, string[]> = {
+    add: ["consent_is_true", "kind", "clean_length"],
+    delete: ["rows"],
+    clear: ["row_count"],
+    summary: ["rows"],
+  };
+  const keys = allowed[request.method];
+  if (keys && Object.keys(params).some((key) =>
+      !keys.includes(key) && key !== "space_id"
+      && key !== "decision_twin_space_id")) {
+    fail("invalid_fact", "unknown decision twin fact");
+  }
   guardSpace(envelopeSpace, params.space_id);
   guardSpace(envelopeSpace, params.decision_twin_space_id);
   switch (request.method) {
