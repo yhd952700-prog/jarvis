@@ -163,7 +163,7 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
             return False
 
     def _default_id(self, key: str, explicit: str) -> str:
-        if explicit != "":
+        if explicit is not None and explicit != "":
             return soc_id_or_raise(explicit, key)
         # meta-check：空白/垃圾 extra id 此前真值挡住 vault id；
         # extra 有效时不读保管箱（短路保留）。
@@ -252,7 +252,7 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
         pid = self._default_id("page_id", page_id)
         data: Dict[str, Any] = {
             "message": soc_text_or_raise(message, "message")}
-        if link != "":
+        if link is not None and link != "":
             data["link"] = soc_url_or_raise(link, "link")
         self._preflight_token()
         self._approval_gate.require("meta.post_to_page", approval_id,
@@ -290,7 +290,8 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
         judged_url = soc_url_or_raise(
             image_url, "image_url", https_only=True)
         judged_caption = soc_text_or_raise(
-            caption, "caption", allow_empty=True)
+            "" if caption is None else caption,
+            "caption", allow_empty=True)
         self._preflight_token()
         self._approval_gate.require("meta.create_ig_container", approval_id,
                                     adapter_name=self.config.name)
@@ -320,7 +321,8 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
         judged_url = soc_url_or_raise(
             image_url, "image_url", https_only=True)
         judged_caption = soc_text_or_raise(
-            caption, "caption", allow_empty=True)
+            "" if caption is None else caption,
+            "caption", allow_empty=True)
         self._preflight_token()
         self._approval_gate.require("meta.publish_ig_photo", approval_id,
                                     adapter_name=self.config.name)

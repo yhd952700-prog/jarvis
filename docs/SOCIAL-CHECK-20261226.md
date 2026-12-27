@@ -56,3 +56,32 @@ queue + Meta adapter class 17 passed (`--noconftest` under
 host load, CI terminal is the proof). Not verified: CI
 terminal, full conftest suite, resident old tree, real
 social accounts.
+
+## Residual batch b (2026-12-26)
+
+Probed first, then fixed (guard
+`tests/test_social_check_b_20261226.py` red 6, green 6;
+regression prior social + dual queue 11 passed,
+chat-connect + meta-check 10 passed, `--noconftest`
+under host load, CI terminal is the proof):
+
+1. `__eq__`-always-true draft_id impersonated any draft in
+   request-publish/cancel and rode into the approval
+   payload. Draft ids are judged exact strings now.
+2. Stored garbage rows rode through: container platform /
+   dict text with a token field entered the approval
+   payload, extra token fields listed verbatim. Read rows
+   are whitelist-cleaned (`soc_draft_row`); request-publish
+   refuses corrupt platform/text/time without transitioning.
+3. Container status crashed request/cancel/due
+   (unhashable); missing `scheduled_at` KeyErrored due.
+   Both judged fail-closed now.
+4. Container ledger path crashed TypeError; judged.
+5. Meta link with an out-of-range port was sent; URL port
+   and backslash judged. Exploding secret values crashed
+   deepcopy; credential read fails closed empty. `None`
+   optionals (page/ig id, link, caption) use defaults.
+
+Residuals unchanged: stored bad rows not rewritten/deleted
+(Hughes approval), per-platform posters beyond Meta refuse
+honestly, real accounts unverified until Hughes authorizes.

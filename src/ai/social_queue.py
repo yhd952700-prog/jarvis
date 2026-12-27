@@ -77,11 +77,15 @@ def _probe_time(value: Any):
 
 
 def _status_code(draft: Dict[str, Any]) -> int:
-    return _STATUS_CODES.get(draft.get("status"), 3)
+    status = draft.get("status")
+    return _STATUS_CODES.get(status, 3) \
+        if isinstance(status, str) else 3
 
 
 def _store_path(path: Optional[Path] = None) -> Path:
     if path is not None:
+        if not isinstance(path, (str, Path)) or not str(path).strip():
+            raise SocialQueueError("社交队列账本路径非法")
         return Path(path)
     from src.common.data_paths import workspace_store_path
 
@@ -246,9 +250,9 @@ def due_drafts(*, space_id: str, now: str,
         row = {"space_match": space_match, "status_code": status_code,
                "parse_ok": False, "has_tz": False, "delta_us": 0}
         if space_match and status_code == 0:
-            # 旧短路序：只对同 Space scheduled 行探针其
-            # scheduled_at（缺键 KeyError 与旧面一致）。
-            when, ok, tz = _probe_time(d["scheduled_at"])
+            # 只对同 Space scheduled 行探针其 scheduled_at；
+            # 缺键/垃圾时间判定拒绝，不再 KeyError 崩面。
+            when, ok, tz = _probe_time(d.get("scheduled_at"))
             row["parse_ok"] = ok
             row["has_tz"] = tz
             if ok and tz:
@@ -258,7 +262,6 @@ def due_drafts(*, space_id: str, now: str,
     verdict = _judge(space, "due_rows", {"rows": rows})
     action = verdict.get("action")
     if action in ("raise_time_format", "raise_time_tz"):
-        drafts[verdict["index"]]["scheduled_at"]  # 缺键 KeyError 与旧面一致
         if action == "raise_time_format":
             raise SocialQueueError("时间格式非法（须 ISO 8601）")
         raise SocialQueueError("排期时间必须带时区")
@@ -270,13 +273,17 @@ def request_publish(*, space_id: str, draft_id: str,
     """生成审批载荷并置 pending_approval；真正的发布由审批通过后
     的执行面完成，本模块不执行发布。"""
     space = _require_space(space_id)
+    from src.common.social_value import soc_draft_row, soc_id_value
+
+    judged_id = soc_id_value(draft_id)
     with _txn(path):
         state = _load(path)
         drafts = state["drafts"]
         verdict = _judge(space, "request", {
             "space_len": len(space),
-            "rows": [{"match": isinstance(d, dict)
-                      and d.get("id") == draft_id
+            "rows": [{"match": bool(judged_id)
+                      and isinstance(d, dict)
+                      and soc_id_value(d.get("id")) == judged_id
                       and d.get("space_id") == space,
                       "status_code": _status_code(d)
                       if isinstance(d, dict) else 3}
@@ -284,31 +291,45 @@ def request_publish(*, space_id: str, draft_id: str,
         })
         action = verdict.get("action")
         if action == "raise_status":
-            bad = drafts[verdict["index"]]
+            bad = soc_draft_row(drafts[verdict["index"]])
             raise SocialQueueError(
-                f"草稿状态 {bad.get('status')} 不可申请发布")
+                f"草稿状态 {bad['status'] or '未知'} 不可申请发布")
         if action == "ok":
             d = drafts[verdict["index"]]
+            clean = soc_draft_row(d)
+            when, parse_ok, has_tz = _probe_time(
+                clean["scheduled_at"])
+            if clean["platform"] not in _PLATFORMS \
+                    or not clean["text"] \
+                    or not parse_ok or not has_tz:
+                raise SocialQueueError(
+                    "草稿内容已损坏（平台/正文/排期时间非法），"
+                    "拒绝申请发布")
             d["status"] = "pending_approval"
             _save(state, path)
             return {"action": "social_publish",
                     "requires_approval": True,
-                    "space_id": space, "draft_id": draft_id,
-                    "platform": d["platform"], "text": d["text"],
-                    "scheduled_at": d["scheduled_at"]}
+                    "space_id": space, "draft_id": judged_id,
+                    "platform": clean["platform"],
+                    "text": clean["text"],
+                    "scheduled_at": when.isoformat()}
     raise SocialQueueError("草稿不存在或不属于本 Space")
 
 
 def cancel_draft(draft_id: str, *, space_id: str,
                  path: Optional[Path] = None) -> bool:
     space = _require_space(space_id)
+    from src.common.social_value import soc_id_value
+
+    judged_id = soc_id_value(draft_id)
     with _txn(path):
         state = _load(path)
         drafts = state["drafts"]
         verdict = _judge(space, "cancel", {
             "space_len": len(space),
-            "rows": [{"match": isinstance(d, dict)
-                      and d.get("id") == draft_id
+            "rows": [{"match": bool(judged_id)
+                      and isinstance(d, dict)
+                      and soc_id_value(d.get("id")) == judged_id
                       and d.get("space_id") == space,
                       "status_code": _status_code(d)
                       if isinstance(d, dict) else 3}

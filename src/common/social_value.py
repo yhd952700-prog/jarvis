@@ -21,7 +21,7 @@ __all__ = [
     "soc_approval_id_value", "soc_draft_rows",
     "soc_error_code", "soc_error_message",
     "soc_id_or_raise", "soc_id_value",
-    "soc_platform_id", "soc_platform_row",
+    "soc_draft_row", "soc_platform_id", "soc_platform_row",
     "soc_secret_dict", "soc_space_value",
     "soc_text_or_raise", "soc_text_value",
     "soc_token_value", "soc_url_or_raise",
@@ -109,7 +109,12 @@ def soc_secret_dict(value: Any) -> Dict[str, Any]:
     dict() 崩面）；深拷贝防活别名。"""
     if not isinstance(value, dict):
         return {}
-    return copy.deepcopy(value)
+    try:
+        return copy.deepcopy(value)
+    except Exception:
+        # Exploding resolver values fail closed as no secret,
+        # never crash the credential read surface.
+        return {}
 
 
 def soc_url_or_raise(value: Any, what: str = "url",
@@ -121,8 +126,13 @@ def soc_url_or_raise(value: Any, what: str = "url",
         raise ValueError(f"invalid social {what}")
     parts = urlsplit(text)
     schemes = ("https",) if https_only else ("http", "https")
+    try:
+        port = parts.port
+    except ValueError:
+        port = -1
     if parts.scheme not in schemes or not parts.hostname \
-            or parts.username or parts.password:
+            or parts.username or parts.password \
+            or port == -1 or "\\" in text:
         raise ValueError(f"invalid social {what}")
     return text
 
@@ -174,10 +184,32 @@ def soc_platform_row(value: Any) -> Optional[Dict[str, Any]]:
     return row
 
 
+_DRAFT_STATUSES = ("scheduled", "pending_approval", "cancelled")
+
+
+def soc_draft_row(value: Any) -> Dict[str, Any]:
+    """存量草稿行白名单清洗：额外字段（token 等）绝不
+    骑行读面/审批载荷，容器字段读空、垃圾状态读空；
+    原账本不回写删行。"""
+    if not isinstance(value, dict):
+        return {}
+    status = value.get("status")
+    return {
+        "id": soc_id_value(value.get("id")),
+        "space_id": soc_space_value(value.get("space_id")),
+        "platform": soc_platform_id(value.get("platform")),
+        "text": soc_text_value(value.get("text"), 5000),
+        "scheduled_at": soc_text_value(
+            value.get("scheduled_at"), 64),
+        "status": status if isinstance(status, str)
+        and status in _DRAFT_STATUSES else "",
+    }
+
+
 def soc_draft_rows(value: Any) -> list:
-    """队列账本行：只留 dict 行（此前坏行崩整表）；
-    原账本不回写删行，读面跳过。"""
+    """队列账本行：只留 dict 行并白名单清洗（此前坏行
+    崩整表、额外 token 字段照出）；原账本不回写。"""
     if not isinstance(value, list):
         return []
-    return [copy.deepcopy(d) for d in value
+    return [soc_draft_row(d) for d in value
             if isinstance(d, dict)]
