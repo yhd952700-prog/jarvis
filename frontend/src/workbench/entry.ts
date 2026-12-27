@@ -17,6 +17,7 @@ import { mountVoiceIsland } from "./voice-island";
 import { mountSplitPrintIsland } from "./split-print-island";
 import { mountLiveBanner } from "./state-island";
 import { mountShortcuts } from "./a11y";
+import { mountNavIsland } from "./nav-island";
 // Secondary surfaces (settings/profile/org/skills/apps/connect/
 // usage/calendar/files/task) load as one lazy chunk on first use;
 // proxies keep the host mount contract unchanged.
@@ -37,7 +38,7 @@ initI18n();
   mountSkillsIsland, mountSkillsModal, mountAppsIsland, mountAppsError, mountAppsModal,
   mountSessionIsland, mountChatPanel, mountComposerIsland,
   mountNotifyIsland, mountMobileIsland,
-  mountSettingsIsland, mountOrgStageIsland, renderCardIsland,
+  mountSettingsIsland, mountOrgStageIsland, mountNavIsland, renderCardIsland,
   mountModalIsland, mountSpaceMenu, mountInlineConfirm, mountGlobalSearch,
   mountBotMenu, mountAppsPop, mountVoiceIsland, mountSplitPrintIsland,
   mountGlobalSearchButton, renderCalendarIsland,
