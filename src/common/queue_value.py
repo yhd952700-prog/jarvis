@@ -19,8 +19,10 @@ from src.common.memory_value import clean_context
 
 __all__ = [
     "clean_queue_audience", "clean_queue_mapping", "judged_queue_cap",
-    "judged_queue_count", "judged_queue_maxsize",
-    "judged_queue_space_ids",
+    "judged_queue_count", "judged_queue_identity",
+    "judged_queue_job_id", "judged_queue_maxsize",
+    "judged_queue_occurrence", "judged_queue_space_ids",
+    "judged_queue_version",
     "judged_queue_flag", "judged_queue_id", "judged_queue_path",
     "judged_queue_text", "judged_queue_timeout",
 ]
@@ -117,3 +119,45 @@ def clean_queue_audience(value: Any) -> Dict[str, Any]:
         "space_ids": judged_queue_space_ids(value.get("space_ids")),
         "bot_id": judged_queue_id(value.get("bot_id")),
     }
+
+
+def judged_queue_job_id(value: Any) -> Optional[int]:
+    """队列作业 id 读面：只认真整数且在 sqlite rowid 带内。
+
+    bool/float/裸串/容器/天文数绝不 int() 强转冒充真作业，
+    篡改的 scheduler 返回读 None（排不上），不假成功。
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 1 <= value <= 2 ** 63 - 1 else None
+
+
+def judged_queue_version(value: Any) -> int:
+    """幂等键版本段：只认非负真整数封顶，垃圾读 0。
+
+    bool 绝不冒充 v1，容器绝不崩 int()，天文版本绝不
+    撑爆 job_key；合法版本逐字不变。
+    """
+    return judged_cap(value, 0, 1_000_000_000)
+
+
+def judged_queue_occurrence(value: Any) -> str:
+    """幂等键触发时刻段：只认有界真文本，垃圾读空段。
+
+    容器绝不 repr（含 secret）进 job_key，十万字时刻绝不
+    撑爆键；合法 ISO 时刻逐字不变。
+    """
+    return judged_queue_text(value, 128)
+
+
+def judged_queue_identity(value: Any) -> str:
+    """队列身份严格判定：有界真文本逐字保留，超长读空。
+
+    与 judged_queue_id 的截断不同：幂等键/Space 归属里
+    截断会让两个不同身份撞成一个，超长绝不截断冒充，
+    容器绝不 repr 成身份。
+    """
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    return text if 0 < len(text) <= 200 else ""

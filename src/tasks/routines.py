@@ -2880,8 +2880,18 @@ ROUTINE_FIRE_KEY_PREFIX = "jarvis.routine.fire"
 
 
 def routine_fire_job_key(routine_id: str, occurrence: float) -> str:
-    """触发作业的幂等键：同一 (例程, 到点) 只有一个活动作业。"""
-    return f"{ROUTINE_FIRE_KEY_PREFIX}:{routine_id}:{float(occurrence):.0f}"
+    """触发作业的幂等键：同一 (例程, 到点) 只有一个活动作业。
+
+    判定归 queue_value 唯一权威（queue-check c）：容器 id
+    绝不 repr（含 secret）成键，NaN/inf/bool/天文到点绝不
+    铸永不触发的键、容器到点绝不崩；合法键逐字不变。
+    """
+    from src.common.queue_value import judged_queue_identity
+
+    moment = epoch_or_none(occurrence)
+    stamp = f"{moment:.0f}" if moment is not None else "invalid"
+    return (f"{ROUTINE_FIRE_KEY_PREFIX}:"
+            f"{judged_queue_identity(routine_id)}:{stamp}")
 
 
 def routine_queue_space_id(routine: Dict[str, Any]) -> Optional[str]:
@@ -2892,7 +2902,14 @@ def routine_queue_space_id(routine: Dict[str, Any]) -> Optional[str]:
     membership）> None 全局。owner 恰属一 Space 不推断——不猜归属，
     歧义/未显式留全局。
     """
-    agent_bot = str(routine.get("agent_bot") or "").strip()
+    # 非 dict 行/容器身份判定（queue-check c）：容器 agent_bot/
+    # space_id 绝不 str() repr 成 Space 身份，十万字归属绝不
+    # 骑行队列；垃圾读全局，不崩生产者。
+    from src.common.queue_value import judged_queue_identity
+
+    if not isinstance(routine, dict):
+        return None
+    agent_bot = judged_queue_identity(routine.get("agent_bot"))
     if agent_bot:
         try:
             from src.company_space import resolve_bot_space
@@ -2900,10 +2917,10 @@ def routine_queue_space_id(routine: Dict[str, Any]) -> Optional[str]:
             bound = resolve_bot_space(agent_bot)
         except Exception:  # noqa: BLE001 - 解析失败留全局，不阻断排队
             bound = None
-        if bound:
-            return str(bound)
-    explicit = str(routine.get("space_id") or "").strip()
-    return explicit or None
+        bound_id = judged_queue_identity(bound)
+        if bound_id:
+            return bound_id
+    return judged_queue_identity(routine.get("space_id")) or None
 
 
 def enqueue_routine_fire(scheduler: Any, routine: Dict[str, Any], *,
@@ -2914,7 +2931,19 @@ def enqueue_routine_fire(scheduler: Any, routine: Dict[str, Any], *,
     不在此导入 local_scheduler，避免循环依赖）。``run_at`` 不传时按
     例程当前的 ``next_run_at`` 排（建例程/改时间后的首次排队）。
     """
+    # 垃圾行 fail-closed（queue-check c）：非 dict 行绝不崩
+    # 生产者，容器/缺失 routine_id 绝不 repr 进 job_key 与
+    # payload 落盘，篡改的 scheduler 返回绝不 int() 强转
+    # 冒充真 job id（bool 读 1、天文数照收曾假成功）。
+    from src.common.queue_value import (
+        judged_queue_identity, judged_queue_job_id)
+
+    if not isinstance(routine, dict):
+        return None
     if routine.get("trigger_type") != TRIGGER_SCHEDULE:
+        return None
+    routine_id = judged_queue_identity(routine.get("routine_id"))
+    if not routine_id:
         return None
     target = epoch_or_none(
         run_at if run_at is not None else routine.get("next_run_at"))
@@ -2925,19 +2954,19 @@ def enqueue_routine_fire(scheduler: Any, routine: Dict[str, Any], *,
     space_id = routine_queue_space_id(routine)
     kwargs: Dict[str, Any] = {"space_id": space_id} if space_id else {}
     try:
-        return int(scheduler.enqueue(
+        return judged_queue_job_id(scheduler.enqueue(
             ROUTINE_FIRE_JOB,
             run_at=datetime.fromtimestamp(target, tz=timezone.utc),
-            job_key=routine_fire_job_key(str(routine["routine_id"]), target),
+            job_key=routine_fire_job_key(routine_id, target),
             payload={
-                "routine_id": str(routine["routine_id"]),
+                "routine_id": routine_id,
                 "occurrence": target,
             },
             **kwargs,
         ))
     except Exception:  # noqa: BLE001 - 排不上不阻断建例程，启动播种会补排
         logger.warning(
-            "routine fire job enqueue failed: %s", routine.get("routine_id"),
+            "routine fire job enqueue failed: %s", routine_id,
             exc_info=True,
         )
         return None

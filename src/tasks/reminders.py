@@ -200,11 +200,24 @@ def default_reminders_db() -> str:
 
 
 def reminder_job_key(reminder_id: str, version: int, occurrence: str) -> str:
-    return f"{REMINDER_KEY_PREFIX}:{reminder_id}:v{int(version)}:{occurrence}"
+    # 判定归 queue_value 唯一权威（queue-check c）：容器 id/
+    # occurrence 绝不 repr（含 secret）成幂等键落盘，容器
+    # version 绝不崩 int()、bool 绝不冒充 v1、天文版本/时刻
+    # 绝不撑爆键；合法键逐字不变。
+    from src.common.queue_value import (
+        judged_queue_identity, judged_queue_occurrence,
+        judged_queue_version)
+
+    return (f"{REMINDER_KEY_PREFIX}:"
+            f"{judged_queue_identity(reminder_id)}:"
+            f"v{judged_queue_version(version)}:"
+            f"{judged_queue_occurrence(occurrence)}")
 
 
 def reminder_key_prefix(reminder_id: str) -> str:
-    return f"{REMINDER_KEY_PREFIX}:{reminder_id}:"
+    from src.common.queue_value import judged_queue_identity
+
+    return f"{REMINDER_KEY_PREFIX}:{judged_queue_identity(reminder_id)}:"
 
 
 def reminder_dispatch_key(reminder_id: str, version: int, occurrence: str) -> str:
@@ -1723,7 +1736,7 @@ class ReminderService:
             self.scheduler.enqueue(
                 REMINDER_FIRE_JOB,
                 run_at=run_at,
-                job_key=f"{reminder_key_prefix(record['id'])}v{version}:{occurrence}",
+                job_key=reminder_job_key(record["id"], version, occurrence),
                 payload={
                     "reminder_id": record["id"],
                     "version": version,
