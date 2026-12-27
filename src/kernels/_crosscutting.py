@@ -270,7 +270,8 @@ def mark_action_denied(reason: str) -> None:
     change the meaning of ``outcome`` for all 43 existing call sites, several of
     which legitimately return ``None``/``False`` for non-security reasons.
     """
-    _DENIED_SIGNAL.set(reason)
+    from src.common.signal_value import reason_text
+    _DENIED_SIGNAL.set(reason_text(reason, "denied"))
 
 
 def _consume_signal(signal: ContextVar[Optional[str]]) -> Optional[str]:
@@ -279,7 +280,9 @@ def _consume_signal(signal: ContextVar[Optional[str]]) -> Optional[str]:
     reason = signal.get()
     if reason is not None:
         signal.set(None)
-    return reason
+        from src.common.signal_value import reason_text
+        return reason_text(reason, "signalled")
+    return None
 
 
 def _consume_denial() -> Optional[str]:
@@ -312,7 +315,8 @@ def mark_action_failed(reason: str) -> None:
     silently change the meaning of ``outcome`` for all 43 existing call sites,
     several of which legitimately return ``False`` for non-failure reasons.
     """
-    _FAILED_SIGNAL.set(reason)
+    from src.common.signal_value import reason_text
+    _FAILED_SIGNAL.set(reason_text(reason, "failed"))
 
 
 def _consume_failure() -> Optional[str]:

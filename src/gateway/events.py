@@ -505,6 +505,12 @@ def _signal_judge(method: str, **facts: Any) -> dict[str, Any]:
 
 
 def signal_kind(event_type: str) -> str:
+    if event_type is not None and not isinstance(event_type, str):
+        return "events"
+    return _signal_kind_text(event_type or "")
+
+
+def _signal_kind_text(event_type: str) -> str:
     """Event type -> invalidation kind.
 
     Kind judgement sole authority is the TS core
@@ -521,7 +527,9 @@ def signal_kind(event_type: str) -> str:
     the head is refilled locally per verdict.
     Core unavailable fails closed.
     """
-    text = str(event_type or "")
+    # shape judgement only in signal_kind: non-text type is
+    # no signal; kind mapping for real text stays TS core.
+    text = event_type
     matched_index = -1
     for index, prefix in enumerate(_SIGNAL_KIND_PREFIXES):
         if text.startswith(prefix):
@@ -558,9 +566,20 @@ def coalesce_signals(events) -> list:
     enter IPC; they are refilled locally per
     verdict. Core unavailable fails closed.
     """
+    from src.common.signal_value import event_signal_parts
+    if isinstance(events, (str, bytes)) or events is None:
+        return []
+    try:
+        iterator = iter(events)
+    except TypeError:
+        return []
     out: list = []
-    for event in events:
-        kind = signal_kind(event.type)
+    for event in iterator:
+        parts = event_signal_parts(event)
+        if parts is None:
+            continue
+        event_type, event_space, event_seq = parts
+        kind = signal_kind(event_type)
         has_prev = bool(out)
         kind_eq = (
             bool(out[-1]["kind"] == kind) if has_prev
@@ -570,16 +589,16 @@ def coalesce_signals(events) -> list:
             has_prev=has_prev, kind_eq=kind_eq)
         if verdict["outcome"] == "probe_space":
             space_eq = bool(
-                out[-1]["space_id"] == event.space_id)
+                out[-1]["space_id"] == event_space)
             verdict = _signal_judge(
                 "merge", phase="space", space_eq=space_eq)
         if verdict["outcome"] == "merge":
-            out[-1]["seq"] = event.seq
+            out[-1]["seq"] = event_seq
             out[-1]["count"] += 1
         else:
             out.append({"kind": kind,
-                        "space_id": event.space_id,
-                        "seq": event.seq, "count": 1})
+                        "space_id": event_space,
+                        "seq": event_seq, "count": 1})
     return out
 
 

@@ -639,6 +639,8 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         Wired to the estop file poll and the POSIX signal handler;
         deliberately not exposed on any gateway/chat/tool surface.
         Returns how many sessions were paused."""
+        from src.common.signal_value import reason_text
+        reason = reason_text(reason, "physical stop")
         count = 0
         with self._guard:
             sessions = list(self._sessions.values())
@@ -662,6 +664,11 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
 
         if signum is None:
             signum = getattr(_signal, "SIGUSR1", None)
+        from src.common.signal_value import signum_or_none
+        if signum is not None and signum_or_none(signum) is None:
+            self._signal_status = {
+                "installed": False, "reason": "signal_invalid"}
+            return dict(self._signal_status)
         if signum is None:
             self._signal_status = {
                 "installed": False,
@@ -694,7 +701,10 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
     def uninstall_physical_pause_signal(self) -> Dict[str, Any]:
         import signal as _signal
 
-        if self._signal_number is None:
+        from src.common.signal_value import signum_or_none
+        if signum_or_none(self._signal_number) is None:
+            self._signal_number = None
+            self._prev_signal_handler = None
             return {"installed": False, "reason": "not_installed"}
         try:
             _signal.signal(self._signal_number,

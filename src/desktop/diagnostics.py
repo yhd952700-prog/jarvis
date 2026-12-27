@@ -1476,8 +1476,9 @@ def _collect_bootstrap_log() -> str:
 
 def _collect_recent_events(logs: dict[str, str]) -> str:
     """最近 20 条 ``evt=`` 结构化事件（跨日志按采集顺序取尾部）。"""
+    from ..common.signal_value import log_entries
     events: list[str] = []
-    for name, text in logs.items():
+    for name, text in log_entries(logs):
         if not name.startswith("logs/") or not name.endswith(".txt"):
             continue
         for line in text.splitlines():
@@ -1490,6 +1491,8 @@ def _collect_recent_events(logs: dict[str, str]) -> str:
 
 def _classify_signal_line(line: str) -> dict[str, str] | None:
     """从一行日志里取模型失败的机器信号（provider / gateway 两处格式都认）。"""
+    if not isinstance(line, str):
+        return None
     match = _SIGNAL_CODE_RE.search(line)
     if match:
         category = _SIGNAL_CATEGORIES.get(match.group(1))
@@ -1514,8 +1517,9 @@ def _collect_log_signals(logs: dict[str, str]) -> dict[str, Any]:
     """扫描已收集的日志尾部，按"最新一次失败"给出结论。"""
     counts: dict[str, int] = {}
     samples: list[dict[str, Any]] = []
+    from ..common.signal_value import log_entries
     newest: dict[str, Any] | None = None
-    for name, text in logs.items():
+    for name, text in log_entries(logs):
         if not name.startswith("logs/") or not name.endswith(".txt"):
             continue
         file_hit: dict[str, Any] | None = None
