@@ -117,6 +117,120 @@ def clean_notify_row(row: Any) -> dict:
 __all__ = [
     "CHANNELS", "clean_notify_row", "judged_channel", "judged_count",
     "judged_delay", "judged_flag", "judged_interval",
-    "judged_optional_text", "judged_path_tuple", "judged_release_size",
+    "judged_optional_text", "judged_path_text", "judged_path_tuple", "judged_port",
+    "judged_release_size", "clean_commit_marker", "clean_journal_data",
+    "clean_mapping", "clean_request",
     "judged_required_text", "judged_sha256", "judged_signature",
 ]
+
+
+_SENSITIVE = ("token", "secret", "password", "api_key", "apikey", "credential")
+_JOURNAL_TEXT = ("request_id", "message", "from_version", "target_version",
+                 "backup_id", "started_at", "updated_at", "app_root",
+                 "backup_root", "commit_marker", "recovered_from_phase")
+_JOURNAL_MAPS = ("health", "stop", "wait_lock", "recovery_stop",
+                 "data_compat", "detail")
+_JOURNAL_LISTS = ("pruned_files", "kept_stale_files")
+
+
+def judged_port(value: Any, *, allow_zero: bool = False) -> Optional[int]:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text.isdigit():
+            return None
+        value = int(text)
+    if not isinstance(value, int):
+        return None
+    low = 0 if allow_zero else 1
+    return value if low <= value <= 65535 else None
+
+
+def judged_path_text(value: Any) -> Optional[str]:
+    import os
+    if isinstance(value, os.PathLike):
+        try:
+            value = os.fspath(value)
+        except Exception:
+            return None
+    text = judged_text(value)
+    return text if text is not None and text.strip() else None
+
+
+def clean_mapping(value: Any, _depth: int = 0) -> dict:
+    if not isinstance(value, dict) or _depth > 4:
+        return {}
+    out = {}
+    for key, item in value.items():
+        if not isinstance(key, str) or any(s in key.lower() for s in _SENSITIVE):
+            continue
+        if isinstance(item, dict):
+            out[key] = clean_mapping(item, _depth + 1)
+        elif isinstance(item, (list, tuple)):
+            out[key] = [clean_mapping(i, _depth + 1) if isinstance(i, dict)
+                        else i for i in item
+                        if isinstance(i, (str, int, float, bool, dict))][:200]
+        elif isinstance(item, (str, int, float, bool)) or item is None:
+            if isinstance(item, float) and not math.isfinite(item):
+                continue
+            out[key] = item
+    return out
+
+
+def clean_journal_data(data: Any, schema: str) -> dict:
+    src = data if isinstance(data, dict) else {}
+    out: dict = {"schema": schema}
+    phase = judged_text(src.get("phase"))
+    out["phase"] = phase.strip() if phase and phase.strip() else "idle"
+    for key in _JOURNAL_TEXT:
+        text = judged_text(src.get(key))
+        out[key] = text if text is not None else ""
+    out["attempt"] = judged_count(src.get("attempt")) or 0
+    out["gateway_pid"] = judged_count(src.get("gateway_pid")) or 0
+    out["gateway_port"] = judged_port(src.get("gateway_port"), allow_zero=True) or 0
+    events = []
+    raw = src.get("events")
+    if isinstance(raw, list):
+        for row in raw[-200:]:
+            if not isinstance(row, dict):
+                continue
+            events.append({k: (judged_text(row.get(k)) or "")
+                           for k in ("at", "phase", "message")})
+    out["events"] = events
+    for key in _JOURNAL_MAPS:
+        if isinstance(src.get(key), dict):
+            out[key] = clean_mapping(src[key])
+    for key in _JOURNAL_LISTS:
+        paths = judged_path_tuple(src.get(key))
+        if paths is not None:
+            out[key] = list(paths)
+    return out
+
+
+def clean_commit_marker(data: Any, schema: str) -> Optional[dict]:
+    if not isinstance(data, dict) or data.get("schema") != schema:
+        return None
+    out = {"schema": schema}
+    for key in ("committed_at", "from_version", "to_version", "backup_id"):
+        text = judged_text(data.get(key))
+        out[key] = text if text is not None else ""
+    if isinstance(data.get("health"), dict):
+        out["health"] = clean_mapping(data["health"])
+    return out
+
+
+def clean_request(data: Any, schema: str) -> Optional[dict]:
+    if not isinstance(data, dict) or data.get("schema") != schema:
+        return None
+    out = {"schema": schema}
+    for key in ("request_id", "version", "app_root", "python", "created_at"):
+        text = judged_required_text(data.get(key))
+        if text is None:
+            return None
+        out[key] = text
+    port = judged_port(data.get("port"), allow_zero=True)
+    if port is None:
+        return None
+    out["port"] = port
+    return out

@@ -39,6 +39,11 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Tuple
 
 from src.common.atomic_write import atomic_write_json as _atomic_write_json
+from src.common.upgrade_value import (
+    clean_commit_marker, clean_journal_data, clean_request,
+    judged_path_text, judged_port, judged_required_text,
+)
+from src.common.sanitize_value import judged_text
 
 from src.common.instance_lock import (
     InstanceGuardUnavailable,
@@ -94,8 +99,11 @@ class OrchestratorBusy(RuntimeError):
     """已经有一次升级编排未结束，拒绝叠加新的请求。"""
 
     def __init__(self, phase: str, message: str = "") -> None:
-        super().__init__(message or f"已有升级正在进行（阶段：{phase or '未知'}）")
-        self.phase = phase
+        text = judged_text(phase)
+        self.phase = text.strip() if text and text.strip() else "未知"
+        msg = judged_text(message)
+        super().__init__((msg if msg and msg.strip() else "")
+                         or f"已有升级正在进行（阶段：{self.phase}）")
         self.message = str(super().__str__())
 
 
@@ -111,7 +119,10 @@ def _now() -> str:
 
 
 def orchestration_dir(data_dir: str | os.PathLike[str]) -> Path:
-    return Path(data_dir).expanduser().resolve() / "upgrade-state"
+    text = judged_path_text(data_dir)
+    if text is None:
+        raise ValueError("data_dir 形状不合法")
+    return Path(text).expanduser().resolve() / "upgrade-state"
 
 
 def journal_path(data_dir: str | os.PathLike[str]) -> Path:
@@ -138,10 +149,11 @@ def write_commit_marker(
     「应用途中中断」（回滚）。标记与 journal 同在数据目录，不进程序目录。
     """
     path = commit_path(data_dir)
-    _atomic_write_json(
-        path,
-        {"schema": "jarvis.upgrade-commit/1", "committed_at": _now(), **payload},
-    )
+    cleaned = clean_commit_marker(
+        {**(payload if isinstance(payload, dict) else {}),
+         "schema": "jarvis.upgrade-commit/1", "committed_at": _now()},
+        "jarvis.upgrade-commit/1") or {}
+    _atomic_write_json(path, cleaned)
     return path
 
 
@@ -152,7 +164,7 @@ def load_commit_marker(
         data = json.loads(commit_path(data_dir).read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return None
-    return data if isinstance(data, dict) else None
+    return clean_commit_marker(data, "jarvis.upgrade-commit/1")
 
 
 class Journal:
@@ -164,9 +176,12 @@ class Journal:
         *,
         data: Optional[Dict[str, Any]] = None,
     ) -> None:
-        self.data_dir = Path(data_dir).expanduser().resolve()
+        text = judged_path_text(data_dir)
+        if text is None:
+            raise ValueError("data_dir 形状不合法")
+        self.data_dir = Path(text).expanduser().resolve()
         self.path = journal_path(self.data_dir)
-        self.data: Dict[str, Any] = data or {
+        self.data: Dict[str, Any] = clean_journal_data(data, JOURNAL_SCHEMA) if data else {
             "schema": JOURNAL_SCHEMA,
             "request_id": "",
             "attempt": 0,
@@ -191,18 +206,21 @@ class Journal:
             return None
         if not isinstance(data, dict) or data.get("schema") != JOURNAL_SCHEMA:
             return None
-        return cls(data_dir, data=data)
+        return cls(data_dir, data=clean_journal_data(data, JOURNAL_SCHEMA))
 
     def update(self, phase: str, *, message: str = "", **fields: Any) -> "Journal":
+        phase_text = judged_required_text(phase)
+        if phase_text is None:
+            raise ValueError("phase 形状不合法")
+        message_text = judged_text(message) or ""
+        merged = {**self.data, **fields, "phase": phase_text,
+                  "message": message_text}
+        self.data = clean_journal_data(merged, JOURNAL_SCHEMA)
         if not self.data.get("started_at"):
             self.data["started_at"] = _now()
-        self.data["phase"] = phase
-        self.data["message"] = message
-        for key, value in fields.items():
-            self.data[key] = value
         self.data["updated_at"] = _now()
         events = self.data.setdefault("events", [])
-        events.append({"at": self.data["updated_at"], "phase": phase, "message": message})
+        events.append({"at": self.data["updated_at"], "phase": phase_text, "message": message_text})
         # journal 只在一次编排的生命周期内增长；留最近 200 条足够诊断。
         del events[:-200]
         self.save()
@@ -245,9 +263,10 @@ def orchestration_summary(data_dir: str | os.PathLike[str]) -> Optional[Dict[str
 
 
 def needs_recovery(journal: Optional[Dict[str, Any]]) -> bool:
-    if not journal:
+    if not isinstance(journal, dict):
         return False
-    return journal.get("phase") in INTERRUPTED_PHASES
+    phase = judged_text(journal.get("phase"))
+    return phase is not None and phase.strip() in INTERRUPTED_PHASES
 
 
 # ----------------------------------------------------------------------
@@ -262,13 +281,21 @@ def write_request(
     request_id: Optional[str] = None,
     python: Optional[str] = None,
 ) -> Dict[str, Any]:
+    version_text = judged_required_text(version)
+    app_text = judged_path_text(app_root)
+    port_value = judged_port(0 if port is None else port, allow_zero=True)
+    python_text = judged_required_text(sys.executable if python is None else python)
+    request_text = judged_required_text(
+        uuid.uuid4().hex if request_id is None else request_id)
+    if None in (version_text, app_text, port_value, python_text, request_text):
+        raise ValueError("升级请求形状不合法")
     payload = {
         "schema": REQUEST_SCHEMA,
-        "request_id": request_id or uuid.uuid4().hex,
-        "version": version,
-        "app_root": str(Path(app_root).expanduser().resolve()),
-        "port": int(port or 0),
-        "python": python or sys.executable,
+        "request_id": request_text,
+        "version": version_text,
+        "app_root": str(Path(app_text).expanduser().resolve()),
+        "port": port_value,
+        "python": python_text,
         "created_at": _now(),
     }
     _atomic_write_json(request_path(data_dir), payload)
@@ -280,9 +307,7 @@ def read_request(data_dir: str | os.PathLike[str]) -> Optional[Dict[str, Any]]:
         payload = json.loads(request_path(data_dir).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if not isinstance(payload, dict) or payload.get("schema") != REQUEST_SCHEMA:
-        return None
-    return payload
+    return clean_request(payload, REQUEST_SCHEMA)
 
 
 def recorded_gateway_port(data_dir: str | os.PathLike[str]) -> int:
@@ -293,15 +318,12 @@ def recorded_gateway_port(data_dir: str | os.PathLike[str]) -> int:
                 encoding="utf-8"
             )
         )
-        port = int(instance.get("port") or 0)
+        port = judged_port(instance.get("port")) if isinstance(instance, dict) else None
         if port:
             return port
     except (OSError, ValueError):
         pass
-    try:
-        return int(os.environ.get("PORT") or 0) or 8080
-    except ValueError:
-        return 8080
+    return judged_port(os.environ.get("PORT")) or 8080
 
 
 def consume_request(data_dir: str | os.PathLike[str]) -> None:

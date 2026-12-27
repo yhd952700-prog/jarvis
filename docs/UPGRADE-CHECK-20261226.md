@@ -32,3 +32,27 @@ api/cli 回归 37 passed、8 红为本机缺 Go 引擎二进制环境红
 ## 残留
 存量坏行不回写（删数据待 Hughes 批）；manager/orchestrator
 内部编排形状归各自批次；真升级/真签名/Windows 真机未验。
+
+## 续批 b（orchestrator 编排残留面）
+判定扩唯一权威 `src/common/upgrade_value.py`
+（judged_port/judged_path_text/clean_journal_data/
+clean_commit_marker/clean_request/clean_mapping），探针先实证。
+1. **journal 垃圾崩/骑行**：events 裸串 update 崩、phase 容器、
+   gateway_pid/port/attempt 垃圾、token 字段原样落盘回显。
+   现白名单清洗（已知字段判定、events 逐行清洗、敏感键不留），
+   update 字段同判定，summary 只出清洗值。
+2. **commit 标记假冒**：load 不查 schema，evil 标记照认；
+   write payload 可覆盖 schema/committed_at 并骑行 token。
+   现 schema 必须精确、权威字段后写覆盖、只留版本/备份/health 清洗。
+3. **请求文件垃圾**：read 只查 schema，version/port/python/app_root
+   垃圾照进编排；write 容器 version/python 照落盘、port bool/99999
+   照收、NaN 崩。现读写同判定，垃圾读 None、写 ValueError。
+4. **端口垃圾**：recorded_gateway_port True→1、99999、3.9→3、-1、
+   env 99999 照回。现只认 1-65535 真整数/数字串，垃圾回退 8080。
+5. **needs_recovery/Busy 崩与 repr**：非 dict 崩、phase 容器 repr
+   进错误。现判定读 False/未知，不回吐。
+
+验证：守卫先红 5 后绿 5；orchestrator+upgrade-check 前批+本批
+23 passed（--noconftest 高载如实，终态以 CI 为准）；ruff F,E9 净。
+残留：存量坏行读面清洗不回写（删数据待 Hughes 批）；manager
+内部编排归各自批次；真升级/Windows 真机未验。
