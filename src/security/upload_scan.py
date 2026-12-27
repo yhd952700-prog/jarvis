@@ -37,10 +37,18 @@ def _bad_member(name) -> bool:
     return bad_member_name(name)
 
 
-def _judge(params):
+def _judge(params, finding_count=None):
+    from src.common.upload_value import scan_verdict_or_none
     from src.dual_engine import upload_scan_judgement as contract
 
-    return contract.judge("scan", contract.GLOBAL_SPACE, params)
+    verdict = scan_verdict_or_none(
+        params.get("phase"),
+        contract.judge("scan", contract.GLOBAL_SPACE, params),
+        finding_count=finding_count)
+    if verdict is None:
+        raise RuntimeError(
+            "upload scan core returned a malformed verdict")
+    return verdict
 
 
 def scan_bytes(data, filename: str = "") -> ScanResult:
@@ -108,8 +116,8 @@ def scan_bytes(data, filename: str = "") -> ScanResult:
         "clamav_ran": ran,
         "clamav_error": error,
         "clamav_returncode": returncode,
-    })
+    }, finding_count=len(findings))
     if final["append"]:
         findings.append(final["append"])
-    return ScanResult(ok=bool(final["ok"]), findings=findings,
-                      scanner=str(final["scanner"]))
+    return ScanResult(ok=final["ok"], findings=findings,
+                      scanner=final["scanner"])

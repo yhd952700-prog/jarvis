@@ -26,9 +26,24 @@ from typing import Any
 
 
 def _judge(envelope: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.common.upload_value import resumable_verdict_or_none
     from src.dual_engine.resumable_upload_judgement import judge
 
-    return judge("resumable_upload", envelope, params)
+    expected = None
+    if params.get("phase") == "append_commit":
+        try:
+            expected = int(params["offset_text"]) \
+                + int(params["chunk_length_text"])
+        except (KeyError, TypeError, ValueError):
+            expected = -1
+    verdict = resumable_verdict_or_none(
+        params.get("phase"),
+        judge("resumable_upload", envelope, params),
+        expected_new_offset=expected)
+    if verdict is None:
+        raise RuntimeError(
+            "resumable upload core returned a malformed verdict")
+    return verdict
 
 
 def _envelope(space_id: Any) -> str:
@@ -65,7 +80,8 @@ class UploadLedger:
                     if not total_lt_zero:
                         total_gt_max = bool(total_bytes > self._max)
                         if not total_gt_max:
-                            filename_truthy = bool(filename)
+                            filename_truthy = bool(filename) \
+                                and type(filename) is str
                             if filename_truthy:
                                 filename_has_slash = bool("/" in filename)
                                 if not filename_has_slash:
@@ -101,7 +117,8 @@ class UploadLedger:
         return sid
 
     def _session_facts(self, sid: str, space_id: str):
-        sess = self._sessions.get(sid)
+        sess = self._sessions.get(sid) \
+            if type(sid) is str else None
         session_found = sess is not None
         space_mismatch: bool | None = None
         if session_found:
@@ -149,11 +166,11 @@ class UploadLedger:
                 f"offset mismatch: expected {sess['offset']}, got {offset}")
         if action == "refuse_exceeds":
             raise ValueError("chunk exceeds declared total_bytes")
-        sess["hasher"].update(chunk)
         commit = _judge(_envelope(space_id), {
             "phase": "append_commit",
             "offset_text": offset_text,
             "chunk_length_text": str(len(chunk))})
+        sess["hasher"].update(chunk)
         sess["offset"] = int(commit["new_offset_text"])
         return sess["offset"]
 

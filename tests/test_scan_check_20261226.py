@@ -37,9 +37,9 @@ def test_omitted_shapes_no_injection_no_crash():
 def test_upload_scan_facts(monkeypatch):
     from src.security import upload_scan as U
     facts=[]
-    def fake(p):
+    def fake(p, finding_count=None):
         facts.append(p)
-        return {"findings":[],"run_clamav":False} if p["phase"]=="preliminary" else {"append":None,"ok":True,"scanner":"x"}
+        return {"findings":[],"run_clamav":True} if p["phase"]=="preliminary" else {"append":None,"ok":True,"scanner":"builtin-archive"}
     monkeypatch.setattr(U,"_judge",fake)
     buf=io.BytesIO()
     with tarfile.open(fileobj=buf,mode="w") as t:

@@ -15,6 +15,13 @@ from .computer import (
     node_oneshot_transport,
     require_space_id,
 )
+from src.common.upload_value import (
+    judged_upload_method,
+    judged_upload_params,
+    judged_upload_space,
+    scan_verdict_or_none,
+    upload_error_parts,
+)
 
 #: Envelope bucket for explicitly unbound calls; mirrors
 #: src.ai.runtime_scope.GLOBAL_SPACE without importing the AI layer.
@@ -46,8 +53,7 @@ class UploadScanRefusalError(UploadScanContractError):
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    return judged_upload_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -56,27 +62,34 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    judged = judged_upload_method(method, METHODS)
+    if judged is None:
         raise UploadScanContractError(
-            f"unknown upload scan method: {method}")
+            "unknown upload scan method")
+    cleaned = judged_upload_params(params)
+    if cleaned is None:
+        raise UploadScanContractError(
+            "upload scan params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged,
+        "space_id": require_space_id(
+            judged_upload_space(space_id)),
+        "params": cleaned,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if type(response) is not dict:
+        raise UploadScanContractError(
+            "upload scan core returned a malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "upload scan core refused")
-    reason = error.get("reason")
-    if name == "UploadScanCoreError" \
-            and isinstance(reason, str) and reason:
-        raise UploadScanRefusalError(reason, message, error.get("params"))
-    raise UploadScanContractError(f"{name}: {message}")
+    parts = upload_error_parts(response.get("error"), "upload scan")
+    if parts["name"] == "UploadScanCoreError" and parts["reason"]:
+        raise UploadScanRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise UploadScanContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class UploadScanClient:
@@ -97,9 +110,16 @@ class UploadScanClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"upload scan sidecar unavailable: {exc}"
-            ) from exc
-        return unwrap_response(response)
+                "upload scan sidecar unavailable: "
+                f"{type(exc).__name__}"
+            ) from None
+        result = unwrap_response(response)
+        verdict = scan_verdict_or_none(
+            request["params"].get("phase"), result)
+        if verdict is None:
+            raise UploadScanContractError(
+                "upload scan core returned a malformed verdict")
+        return verdict
 
 
 def sidecar_transport(sidecar: Any) -> Transport:
@@ -110,7 +130,9 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        space_id = judged_upload_space(
+            request.get("space_id") if type(request) is dict
+            else None) or ""
         if not space_id:
             raise SidecarUnavailableError(
                 "upload scan op has no IPC envelope "
@@ -121,8 +143,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "security.upload_scan",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": judged_upload_method(
+                        request.get("method"), METHODS),
+                    "payload": judged_upload_params(
+                        request.get("params")) or {},
                 },
                 space_id=space_id,
             )
@@ -138,7 +162,11 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "upload scan sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from None
+        if type(outcome) is not dict or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "upload scan sidecar returned a "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -254,4 +282,4 @@ def judge(
     refuse). Fail closed; no verdict is fabricated
     locally."""
     return default_client().call(
-        method, space_id, dict(params or {}))
+        method, space_id, params)

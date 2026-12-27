@@ -150,3 +150,159 @@ def judged_tus_record(record: Any, upload_id: Any,
         "created_at": created,
         "expires_at": expires,
     }
+
+
+# --- upload dual-adapter judgement (upload-check-b 20261227) ---
+# Envelope/method/params/error delegate failure_value; verdicts
+# only accept each TS core's real shapes. Probe-proven before:
+# container space repr (secret) into IPC, unhashable method and
+# bare-string params crashed build, secret params rode, non-
+# mapping response/error crashed unwrap, container error repr
+# echoed, transport/sidecar exceptions echoed raw text, garbage
+# resumable action created a session and committed a negative
+# offset, tampered scan ok="false" read ok=True, multipart
+# raise source crashed / garbage check echoed.
+
+def judged_upload_space(value):
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_upload_method(value, methods):
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_upload_params(value):
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def upload_error_parts(error, core_label):
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = f"{core_label} core refused"
+    return parts
+
+
+_RESUMABLE_ACTIONS = {
+    "create": {"create_ok", "refuse_space", "refuse_total",
+               "refuse_filename"},
+    "append": {"append_ok", "refuse_not_found", "refuse_complete",
+               "refuse_offset", "refuse_exceeds"},
+    "complete": {"complete_ok", "refuse_not_found",
+                 "refuse_incomplete"},
+}
+
+
+def resumable_verdict_or_none(phase, verdict,
+                             expected_new_offset=None):
+    """Only the TS resumable core's real verdict shape per phase."""
+    if type(verdict) is not dict:
+        return None
+    if phase == "append_commit":
+        if set(verdict) != {"action", "new_offset_text"}:
+            return None
+        if verdict["action"] != "append_commit":
+            return None
+        text = verdict["new_offset_text"]
+        if type(text) is not str or not re.fullmatch(
+                r"0|[1-9][0-9]{0,18}", text):
+            return None
+        if expected_new_offset is not None \
+                and int(text) != expected_new_offset:
+            return None
+        return {"action": "append_commit", "new_offset_text": text}
+    actions = _RESUMABLE_ACTIONS.get(phase)
+    if actions is None or set(verdict) != {"action"}:
+        return None
+    if type(verdict["action"]) is not str \
+            or verdict["action"] not in actions:
+        return None
+    return {"action": verdict["action"]}
+
+
+_SCAN_FINDINGS = frozenset({
+    "eicar_test_signature", "archive_corrupt",
+    "archive_too_many_entries", "archive_uncompressed_too_large",
+    "archive_bomb_ratio", "archive_path_traversal",
+    "office_macro_present", "ole_compound_legacy_office",
+})
+
+
+def scan_verdict_or_none(phase, verdict, finding_count=None):
+    """Only the TS upload-scan core's real verdict shape; a
+    tampered ok/findings never reads as a clean scan."""
+    if type(verdict) is not dict:
+        return None
+    if phase == "preliminary":
+        if set(verdict) != {"findings", "run_clamav"}:
+            return None
+        findings = verdict["findings"]
+        if type(findings) is not list or len(findings) > 16 \
+                or any(type(f) is not str
+                       or f not in _SCAN_FINDINGS for f in findings) \
+                or len(set(findings)) != len(findings):
+            return None
+        if type(verdict["run_clamav"]) is not bool \
+                or verdict["run_clamav"] != (len(findings) == 0):
+            return None
+        return {"findings": list(findings),
+                "run_clamav": verdict["run_clamav"]}
+    if phase == "final":
+        if set(verdict) != {"append", "scanner", "ok"}:
+            return None
+        append = verdict["append"]
+        if append not in (None, "clamav_unavailable",
+                          "clamav_infected"):
+            return None
+        scanner = verdict["scanner"]
+        if scanner not in ("builtin-archive",
+                           "clamav+builtin-archive"):
+            return None
+        if type(verdict["ok"]) is not bool:
+            return None
+        # Consistency with the TS core: ok only when nothing was
+        # found before and ClamAV appended no finding.
+        if verdict["ok"] and (append is not None
+                              or (finding_count or 0) > 0):
+            return None
+        if append == "clamav_infected" \
+                and scanner != "clamav+builtin-archive":
+            return None
+        return {"append": append, "scanner": scanner,
+                "ok": verdict["ok"]}
+    return None
+
+
+_MULTIPART_CHECKS = {
+    "form_gate": {"empty"},
+    "field_gate": {"name", "value", "filename", "content_type"},
+    "disposition_gate": {"disposition_filename"},
+}
+
+
+def multipart_verdict_or_none(phase, verdict, error_sources=None):
+    """Only the TS multipart core's real verdict shape; raise
+    source must be a probed error source the caller holds
+    (adapter level: a bounded token, caller re-judges)."""
+    if type(verdict) is not dict:
+        return None
+    action = verdict.get("action")
+    if action == "ok" and set(verdict) == {"action"}:
+        return {"action": "ok"}
+    if action == "raise" and set(verdict) == {"action", "source"}:
+        source = verdict["source"]
+        if type(source) is str and (
+                re.fullmatch(r"[a-z_]{1,32}", source)
+                if error_sources is None
+                else source in error_sources):
+            return {"action": "raise", "source": source}
+        return None
+    if action == "refuse" and set(verdict) == {"action", "check"}:
+        if type(verdict["check"]) is str and verdict["check"] \
+                in _MULTIPART_CHECKS.get(phase, set()):
+            return {"action": "refuse", "check": verdict["check"]}
+        return None
+    return None

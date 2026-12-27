@@ -98,9 +98,15 @@ def _skeleton(text: str) -> str:
 
 def _judge(facts: dict[str, Any],
            errors: dict[str, BaseException]) -> dict[str, Any]:
+    from src.common.upload_value import multipart_verdict_or_none
     from src.dual_engine.multipart_form_judgement import judge
 
-    verdict = judge("multipart_form_judgement", facts)
+    verdict = multipart_verdict_or_none(
+        facts.get("phase"),
+        judge("multipart_form_judgement", facts),
+        error_sources=set(errors))
+    if verdict is None:
+        raise ValueError("multipart 校验判定形状异常")
     if verdict.get("action") == "raise":
         raise errors[verdict["source"]]
     return verdict
