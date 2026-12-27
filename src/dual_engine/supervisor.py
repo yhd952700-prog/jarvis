@@ -15434,6 +15434,39 @@ class SidecarSupervisor:
                                     candidate):
                                 standing = True
                                 break
+                        if not standing:
+                            # Spawning held (343B): confirm
+                            # verdict judged only the
+                            # confirm read; a live ownerless
+                            # spawning registering during
+                            # it was never judged and no
+                            # successor stood (342B reap
+                            # twins). Late outside
+                            # first-plus-confirm known set
+                            # judged here on the same terms
+                            # (fence re-checked); dead late
+                            # doubts nothing.
+                            known = {
+                                id(c) for c in candidates
+                                if c} | {
+                                id(c) for c in confirm if c}
+                            with self._lock:
+                                if (generation
+                                        != self._generation
+                                        or self._monitor
+                                        is not current):
+                                    late = []
+                                else:
+                                    late = [
+                                        c for c in [
+                                            self._child,
+                                            self._spawning_child,
+                                            *self._survivors]
+                                        if c is not None
+                                        and id(c) not in known]
+                            standing = any(
+                                self._survivor_alive(c)
+                                for c in late)
                 except Exception:
                     # A transient verdict failure must not
                     # retire the handoff either (164B twin):
@@ -18000,6 +18033,53 @@ class SidecarSupervisor:
                             survivor = True
                             survivor_pid = c.proc.pid
                             break
+                    if not survivor:
+                        # Spawning held (343B): confirm
+                        # verdict judged only the confirm
+                        # read; a live ownerless spawning
+                        # registering during it was never
+                        # judged and the attempt loop
+                        # respawned beside it (342B reap
+                        # twins). Late outside
+                        # held-plus-confirm known set
+                        # judged here on the same terms
+                        # (fence/serving exclusions);
+                        # dead late doubts nothing.
+                        known = {
+                            id(c) for c in held_candidates
+                            if c} | {
+                            id(c) for c in confirm if c}
+                        if dead is not None:
+                            known.add(id(dead))
+                        with self._lock:
+                            if (generation
+                                    != self._generation
+                                    or self._state
+                                    is SupervisorState
+                                    .STOPPING):
+                                late = []
+                                late_serving = None
+                            else:
+                                late_serving = (
+                                    self._child
+                                    if self._child is not None
+                                    and self._child is not dead
+                                    and self._child
+                                    is not candidate
+                                    else None)
+                                late = [
+                                    c for c in [
+                                        self._child,
+                                        self._spawning_child,
+                                        *self._survivors]
+                                    if c is not None
+                                    and id(c) not in known
+                                    and c is not late_serving]
+                        for c in late:
+                            if self._survivor_standing(c):
+                                survivor = True
+                                survivor_pid = c.proc.pid
+                                break
                 logger.warning(
                     "dual-engine sidecar restart attempt %s failed: %s",
                     attempt,

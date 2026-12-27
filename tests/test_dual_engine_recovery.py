@@ -57201,3 +57201,191 @@ def test_reap_passes_known_check_spawning_held(monkeypatch):
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_successor_restart_known_check_spawning_held(monkeypatch):
+    # 343B: successor FAILED-face / restart spawn-failure
+    # confirm verdicts judged only the confirm read; a live
+    # ownerless _spawning_child registering during that
+    # confirm verdict was never judged (342B reap twins):
+    # no successor stood / the attempt loop respawned beside
+    # it. Late outside known set judged; dead late doubts
+    # nothing.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        SidecarSupervisor._pin_root_identity(proc)
+        return proc
+
+    def dead_child():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return _Child(proc=proc, token="")
+
+    def make_successor_sup():
+        sup = SidecarSupervisor(FAST)
+        sups.append(sup)
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.FAILED
+            sup._child = dead_child()
+            sup._survivors = [dead_child()]
+            sup._spawning_child = None
+            sup._spawning_owner = None
+            sup._monitor = threading.current_thread()
+        return sup
+
+    def arm_successor(sup, late):
+        # held_sets snapshots: 2 calls (child+survivor);
+        # confirm loop snapshot is the next: register then,
+        # after the confirm read was taken.
+        real = sup._descendant_snapshot
+        calls = {"n": 0}
+
+        def hooked(proc):
+            calls["n"] += 1
+            if calls["n"] == 3:
+                with sup._lock:
+                    sup._spawning_child = late
+                    sup._spawning_owner = None
+            return real(proc)
+
+        monkeypatch.setattr(
+            sup, "_descendant_snapshot", hooked)
+        return calls
+
+    class SnapshotLock:
+        def __init__(self):
+            self._real = threading.RLock()
+            self.armed = False
+            self.script = None
+
+        def __enter__(self):
+            self._real.acquire()
+            return self
+
+        def __exit__(self, *exc):
+            self._real.release()
+            if self.armed and self.script:
+                self.armed = False
+                script, self.script = self.script, None
+                script()
+            return False
+
+    def make_restart_sup():
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=0.01, shutdown_grace_s=0.01,
+            request_timeout_s=5.0, max_restarts=1,
+            restart_window_s=30.0, backoff_base_s=0.01,
+            backoff_max_s=0.01,
+            health_probe_interval_s=5.0,
+            health_probe_timeout_s=2.0))
+        sups.append(sup)
+        dead = dead_child()
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.RESTARTING
+            sup._child = dead
+            sup._survivors = []
+            sup._spawning_child = None
+            sup._spawning_owner = None
+            sup._monitor = threading.current_thread()
+            sup._recovery_blocked_by_survivor = False
+            generation = sup._generation
+        sup._capture_supervised_trees = lambda: None
+        sup._lock = SnapshotLock()
+
+        def fail_spawn():
+            sup._lock.armed = True
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                "injected spawn failure")
+
+        sup._spawn_and_handshake = fail_spawn
+        return sup, dead, generation
+
+    def arm_restart(sup, late):
+        # A dead survivor lands after the candidate
+        # snapshot so confirm judges it; registering the
+        # late spawning during that confirm judgement is
+        # after the confirm read.
+        confirm_dead = dead_child()
+
+        def land():
+            with sup._lock:
+                sup._survivors.append(confirm_dead)
+
+        sup._lock.script = land
+        real = sup._survivor_standing
+        fired = {"done": False}
+
+        def hooked(candidate):
+            if (candidate is confirm_dead
+                    and not fired["done"]):
+                fired["done"] = True
+                with sup._lock:
+                    sup._spawning_child = late
+                    sup._spawning_owner = None
+            return real(candidate)
+
+        monkeypatch.setattr(
+            sup, "_survivor_standing", hooked)
+        return fired
+
+    try:
+        sup = make_successor_sup()
+        live = _Child(proc=spawn(), token="")
+        arm_successor(sup, live)
+        assert sup._stand_monitor_successor(
+            sup._generation) is True, (
+            "successor stand retired over a spawning "
+            "tree registered during confirm")
+        assert wait_until(
+            lambda: live.proc.poll() is not None,
+            timeout_s=10.0), (
+            "successor did not reap the late spawning")
+        sup = make_successor_sup()
+        arm_successor(sup, dead_child())
+        assert sup._stand_monitor_successor(
+            sup._generation) is False
+        sup, dead, generation = make_restart_sup()
+        live = _Child(proc=spawn(), token="")
+        fired = arm_restart(sup, live)
+        assert sup._restart(dead, generation) is False
+        assert fired["done"]
+        assert sup._recovery_blocked_by_survivor, (
+            "restart verdict read clean over a spawning "
+            "tree registered during confirm")
+        assert wait_until(
+            lambda: live.proc.poll() is not None,
+            timeout_s=10.0), (
+            "blocked FAILED successor left the late "
+            "spawning unreaped")
+        sup, dead, generation = make_restart_sup()
+        arm_restart(sup, dead_child())
+        assert sup._restart(dead, generation) is False
+        assert not sup._recovery_blocked_by_survivor
+    finally:
+        monkeypatch.undo()
+        for proc in procs:
+            with contextlib.suppress(Exception):
+                proc.kill()
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()
