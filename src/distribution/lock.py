@@ -38,6 +38,14 @@ from src.distribution.coordination import (
     parse_token,
 )
 
+from src.common.lock_value import (
+    lock_key_or_none,
+    lock_root_or_none,
+    node_addrs_or_none,
+    single_line_or_none,
+    timeout_ms_or_none,
+)
+
 logger = logging.getLogger(__name__)
 
 #: 协调后端不可用是本 API 的合法失败模式（fail-closed），调用方需要能捕获它。
@@ -77,12 +85,31 @@ class DistributedLock:
             backend: ``"file"`` / ``"redis"``；None 时读环境变量。
             directory: file 后端的状态目录（测试隔离用）。
         """
-        self.node_addrs = list(node_addrs or [])
-        self.lock_timeout = lock_timeout
+        judged_addrs = node_addrs_or_none(node_addrs)
+        judged_timeout = timeout_ms_or_none(lock_timeout)
+        judged_delay = 0.0 if retry_delay == 0 and not isinstance(retry_delay, bool) else timeout_ms_or_none(retry_delay)
+        judged_backend = single_line_or_none(
+            backend or os.environ.get(BACKEND_ENV) or DEFAULT_BACKEND, 64
+        )
+        judged_directory = (
+            None if directory is None else lock_root_or_none(directory)
+        )
+        if (
+            judged_addrs is None or judged_timeout is None
+            or judged_delay is None or judged_backend is None
+            or (directory is not None and judged_directory is None)
+            or isinstance(retry_count, bool)
+            or not isinstance(retry_count, int) or retry_count < 0
+        ):
+            raise ValueError("invalid distributed lock configuration")
+        self.node_addrs = judged_addrs
+        self.lock_timeout = judged_timeout
         self.retry_count = retry_count
-        self.retry_delay = retry_delay / 1000.0
-        self._backend = (backend or os.environ.get(BACKEND_ENV) or DEFAULT_BACKEND).strip().lower()
-        self._directory = directory
+        self.retry_delay = judged_delay / 1000.0
+        self._backend = judged_backend.strip().lower()
+        self._directory = (
+            str(judged_directory) if judged_directory is not None else None
+        )
 
         # 本客户端的持有者身份。每个实例一个，因此每个进程（默认单例）一个。
         self._owner = f"lock-{uuid.uuid4().hex}"
@@ -100,8 +127,11 @@ class DistributedLock:
             config={"directory": self._directory},
         )
 
-    def _ttl_sec(self, timeout: Optional[int]) -> float:
-        return (self.lock_timeout if timeout is None else timeout) / 1000.0
+    def _ttl_sec(self, timeout: Optional[int]) -> Optional[float]:
+        judged = timeout_ms_or_none(
+            self.lock_timeout if timeout is None else timeout
+        )
+        return None if judged is None else judged / 1000.0
 
     # --- 公开 API ------------------------------------------------------
     def acquire(self, lock_key: str, timeout: Optional[int] = None) -> Tuple[bool, Optional[str]]:
@@ -109,12 +139,17 @@ class DistributedLock:
 
         ``lock_id`` 是围栏令牌的十进制字符串——**单调可比较**，不是随机 UUID。
         """
+        judged_key = lock_key_or_none(lock_key)
+        ttl = self._ttl_sec(timeout)
+        if judged_key is None or ttl is None:
+            return False, None
+        lock_key = judged_key
         with self._guard:
             if lock_key in self._held:
                 # 本客户端已持有：再 acquire 不产生第二个持有者。
                 return False, None
             lease = self._lease_for(lock_key)
-            ok, token = lease.acquire(self._owner, self._ttl_sec(timeout))
+            ok, token = lease.acquire(self._owner, ttl)
             if not ok or token is None:
                 return False, None
             self._held[lock_key] = FencingToken(token)
@@ -127,8 +162,10 @@ class DistributedLock:
         令牌不匹配就返回 ``False`` 且不动任何状态。
         """
         token = parse_token(lock_id)
-        if token is None:
+        judged_key = lock_key_or_none(lock_key)
+        if token is None or judged_key is None:
             return False
+        lock_key = judged_key
         with self._guard:
             lease = self._lease_for(lock_key)
             if not lease.release(self._owner, token):
@@ -140,13 +177,16 @@ class DistributedLock:
     def renew(self, lock_id: str, lock_key: str, extra_time: int) -> bool:
         """续锁（``extra_time`` 毫秒）。令牌不对则失败。"""
         token = parse_token(lock_id)
-        if token is None:
+        judged_key = lock_key_or_none(lock_key)
+        judged_extra = timeout_ms_or_none(extra_time)
+        if token is None or judged_key is None or judged_extra is None:
             return False
+        lock_key = judged_key
         with self._guard:
             if self._held.get(lock_key) != token:
                 return False
             lease = self._lease_for(lock_key)
-            new = lease.renew(self._owner, token, float(extra_time) / 1000.0)
+            new = lease.renew(self._owner, token, judged_extra / 1000.0)
             if new is None:
                 self._held.pop(lock_key, None)
                 return False
@@ -159,7 +199,10 @@ class DistributedLock:
         旧实现在锁已过期时仍返回 ``(True, status)``，调用方因此会把"锁没了"
         读成"锁还在"。
         """
-        view = self._lease_for(lock_key).current()
+        judged_key = lock_key_or_none(lock_key)
+        if judged_key is None:
+            return False, None
+        view = self._lease_for(judged_key).current()
         if view.state != "held":
             return False, None
         return True, self._status(view)

@@ -30,6 +30,14 @@ from typing import Any, Dict, Optional
 import portalocker
 
 from .env_compat import get_env
+from .lock_value import (
+    holder_or_empty,
+    lock_name_or_none,
+    lock_root_or_none,
+    lock_subdir_or_none,
+    pid_or_none,
+    single_line_or_none,
+)
 
 #: 显式指定实例根（启动器会把它指向数据目录）。
 INSTANCE_ROOT_ENV = "JARVIS_INSTANCE_ROOT"
@@ -49,7 +57,10 @@ def instance_root(default: str | os.PathLike[str]) -> Path:
         raw = (get_env(name) or "").strip()
         if raw:
             return Path(raw).expanduser().resolve()
-    return Path(default).expanduser().resolve()
+    judged = lock_root_or_none(default)
+    if judged is None:
+        raise ValueError("invalid instance root")
+    return judged.resolve()
 
 
 class InstanceLockBusy(Exception):
@@ -61,10 +72,15 @@ class InstanceLockBusy(Exception):
 
     def describe(self) -> str:
         """给用户看的一句话（不暴露内部实现）。"""
-        holder = self.holder
-        pid = holder.get("pid")
-        url = holder.get("url")
-        started = holder.get("started_at")
+        holder = holder_or_empty(self.holder)
+        pid = pid_or_none(holder.get("pid"))
+        url = single_line_or_none(holder.get("url"))
+        started = single_line_or_none(holder.get("started_at")) or (
+            holder.get("started_at")
+            if isinstance(holder.get("started_at"), (int, float))
+            and not isinstance(holder.get("started_at"), bool)
+            else None
+        )
         bits = []
         if pid:
             bits.append(f"pid={pid}")
@@ -98,10 +114,15 @@ class InstanceLock:
         name: str = "instance",
     ) -> None:
         override = (os.environ.get(INSTANCE_DIR_ENV) or "").strip()
-        base = Path(override).expanduser().resolve() if override else Path(root)
-        self._dir = base / subdir if subdir else base
-        self._lock_path = self._dir / f"{name}.lock"
-        self._meta_path = self._dir / f"{name}.json"
+        judged_root = lock_root_or_none(override or root)
+        judged_subdir = lock_subdir_or_none(subdir)
+        judged_name = lock_name_or_none(name)
+        if judged_root is None or judged_subdir is None or judged_name is None:
+            raise ValueError("invalid instance lock path")
+        base = judged_root.resolve() if override else judged_root
+        self._dir = base / judged_subdir if judged_subdir else base
+        self._lock_path = self._dir / f"{judged_name}.lock"
+        self._meta_path = self._dir / f"{judged_name}.json"
         self._fd: Optional[int] = None
 
     # ------------------------------------------------------------------
@@ -168,15 +189,17 @@ class InstanceLock:
     # ------------------------------------------------------------------
     def publish(self, **info: Any) -> None:
         """把持有者信息写成 JSON；失败不影响锁本身（提示不是安全边界）。"""
-        payload = {k: v for k, v in info.items() if v is not None}
+        payload = holder_or_empty(
+            {k: v for k, v in info.items() if v is not None}
+        )
         try:
             self._dir.mkdir(parents=True, exist_ok=True)
             tmp = self._meta_path.with_suffix(".json.tmp")
             tmp.write_text(
-                json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+                json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8"
             )
             os.replace(tmp, self._meta_path)
-        except OSError:
+        except (OSError, ValueError):
             pass
 
     def clear_metadata(self) -> None:
@@ -187,7 +210,9 @@ class InstanceLock:
 
     def read_holder(self) -> Dict[str, Any]:
         try:
-            return json.loads(self._meta_path.read_text(encoding="utf-8"))
+            return holder_or_empty(
+                json.loads(self._meta_path.read_text(encoding="utf-8"))
+            )
         except (OSError, ValueError):
             return {}
 

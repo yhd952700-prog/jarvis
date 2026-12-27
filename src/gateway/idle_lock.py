@@ -93,7 +93,7 @@ def _clamp_timeout(value: int) -> int:
 def _parse_timeout(raw: str) -> Optional[int]:
     try:
         return _clamp_timeout(int(float(str(raw).strip())))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 

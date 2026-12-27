@@ -30,6 +30,8 @@ from typing import Any, Callable, Dict, Iterator
 
 import portalocker
 
+from .lock_value import lock_root_or_none, single_line_or_none, timeout_seconds_or_none
+
 #: ``os.replace`` 在 Windows 上会因目标文件正被别的句柄打开而失败
 #: （WinError 5 / sharing violation）。这是**瞬态**冲突，短重试即可跨过；
 #: 重试耗尽后仍然抛出，绝不把"没写进去"伪装成成功。
@@ -247,7 +249,13 @@ def exclusive_file_lock(
     Windows region lock 需要一个可锁的字节，空文件先写占位字节；锁冲突
     不是错误，而是在 ``timeout`` 内轮询重试。
     """
-    lock_path = os.fspath(lock_path)
+    judged_path = lock_root_or_none(lock_path)
+    judged_timeout = timeout_seconds_or_none(timeout)
+    if judged_path is None or judged_timeout is None:
+        raise ValueError("invalid file lock path/timeout")
+    timeout = judged_timeout
+    description = single_line_or_none(description, 64) or "文件"
+    lock_path = os.fspath(judged_path)
     directory = os.path.dirname(os.path.abspath(lock_path))
     try:
         if directory:

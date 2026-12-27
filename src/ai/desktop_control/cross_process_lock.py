@@ -40,6 +40,7 @@ from ...common.instance_lock import (
     InstanceLockBusy,
     instance_root,
 )
+from ...common.lock_value import holder_or_empty, pid_or_none, single_line_or_none
 from .models import LockBusyError
 
 LOCK_NAME = "desktop_control"
@@ -47,11 +48,8 @@ LOCK_NAME = "desktop_control"
 
 def is_pid_alive(pid: Any) -> Optional[bool]:
     """True/False when decidable on this host, None when unverifiable."""
-    try:
-        pid = int(pid)
-    except (TypeError, ValueError):
-        return None
-    if pid <= 0:
+    pid = pid_or_none(pid)
+    if pid is None:
         return None
     if pid == os.getpid():
         return True
@@ -103,7 +101,7 @@ class DesktopCrossProcessLock:
         Probing briefly acquires/releases a free lock; a contended lock
         proves a live holder regardless of what metadata claims.
         """
-        holder = self.read_holder() if holder is None else holder
+        holder = self.read_holder() if holder is None else holder_or_empty(holder)
         if not holder:
             return False
         alive = is_pid_alive(holder.get("pid"))
@@ -117,6 +115,10 @@ class DesktopCrossProcessLock:
         Returns reclaim info: {"reclaimed_stale": holder|None} so the
         caller can audit a stale-lock takeover.
         """
+        judged_task = single_line_or_none(task_id, 256)
+        judged_actor = single_line_or_none(actor, 256) if actor else ""
+        if judged_task is None or judged_actor is None:
+            raise ValueError("invalid desktop lock task/actor")
         previous = self.read_holder()
         try:
             self._lock.acquire()
@@ -124,7 +126,7 @@ class DesktopCrossProcessLock:
             holder = exc.holder or self.read_holder()
             raise LockBusyError(
                 f"desktop cross-process lock held by {holder!r}; "
-                f"task {task_id!r} refused (only one gateway process may drive the desktop)"
+                f"task {judged_task!r} refused (only one gateway process may drive the desktop)"
             ) from exc
         except InstanceGuardUnavailable as exc:
             # Fail-closed: a lock we cannot even create must not degrade
@@ -135,8 +137,8 @@ class DesktopCrossProcessLock:
             reclaimed = dict(previous)
         info = {
             "pid": os.getpid(),
-            "task_id": str(task_id),
-            "actor": str(actor or ""),
+            "task_id": judged_task,
+            "actor": judged_actor,
             "started_at": time.time(),
         }
         self._holder_info = info

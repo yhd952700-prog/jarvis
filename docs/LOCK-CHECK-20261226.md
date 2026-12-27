@@ -37,3 +37,13 @@ pyproject 对齐、无锁面确为零依赖。`--noconftest` 主机高载如实�
 终态以 CI 为准。
 
 如实未验：外部注册表存活、npm ci 全量安装、CI 终态、全量 conftest。
+
+## 续批 b：锁机制残留形状（2026-12-26）
+判定归新唯一权威 `src/common/lock_value.py`（敏感键剥离委托 memory_value）。
+1. InstanceLock name/subdir 路径穿越（`../../evil` 逃 run 目录）、容器 name repr 成文件名、容器 root 崩。现单段/相对子目录/根判定 ValueError。
+2. publish 敏感键/NaN/容器 pid 照写 holder JSON；read_holder 非 dict 原样出、describe 容器 repr/换行伪造。现清洗+严格 JSON、非 dict 读 {}、描述判定。
+3. is_pid_alive bool/float 强转、巨 pid OverflowError 崩。现只认有界整数/数字串，垃圾 None。
+4. 桌面 acquire 容器 task/actor str() repr 落盘。现单行判定拒绝。
+5. DistributedLock 裸串 node_addrs 逐字拆、NaN/负/bool 超时、容器 key/backend/directory 崩。现构造判定、垃圾 key/超时 fail-closed 回 False。
+6. exclusive_file_lock NaN/inf/字符串超时（inf 挂死）；idle _parse_timeout("inf") OverflowError 崩。现判定拒绝/回落。
+守卫 tests/test_lock_check_b_20261226.py 先红 6 后绿 6（--noconftest 高载，CI 终态为准）；atomic+instance 回归 5 passed，idle 子集 4 passed（2 error 稀疏树缺 sidecar 既有）；desktop s3_4 5 红同为稀疏树缺 sidecar。
