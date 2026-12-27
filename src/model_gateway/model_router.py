@@ -375,8 +375,14 @@ class ModelRouter:
         # Rough estimation based on model capabilities
         # In production, this would use actual profiling data
         base_latency = 500  # 500ms base
-        # Larger context windows tend to be slightly slower
-        context_bonus = min(model.capabilities.max_context_tokens / 100000.0, 200)  # up to 200ms
+        # Larger context windows tend to be slightly slower.
+        # estimate-check: garbage/tampered context judged
+        # (estimate_value), bonus bounded [0, 200], never negative.
+        from src.common.estimate_value import context_tokens_or_zero
+
+        caps = getattr(model, "capabilities", None)
+        context = context_tokens_or_zero(getattr(caps, "max_context_tokens", None))
+        context_bonus = min(context / 100000.0, 200)
         return int(base_latency + context_bonus)
 
     def get_routing_history(self, limit: Optional[int] = None) -> List[RouteResult]:

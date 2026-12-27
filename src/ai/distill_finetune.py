@@ -321,12 +321,25 @@ def estimate_training_cost_usd(
 
     通道未定价返回 None（未知不许当 0：服务层按未核实拒绝）。
     """
+    # estimate-check: garbage snapshot/epochs/channel reads
+    # unknown (None, service refuses), never crashes and never
+    # echoes a channel exception (secret riding) to the caller.
+    from src.common.estimate_value import epochs_or_none, snapshot_jsonl_or_none
     from src.common.price_value import token_price_or_none
-    price = token_price_or_none(channel.price_per_1k_tokens())
+
+    jsonl = snapshot_jsonl_or_none(snapshot)
+    judged_epochs = epochs_or_none(epochs)
+    if jsonl is None or judged_epochs is None:
+        return None
+    try:
+        raw_price = channel.price_per_1k_tokens()
+    except Exception:
+        return None
+    price = token_price_or_none(raw_price)
     if price is None:
         return None
-    tokens = estimate_tokens(snapshot.get("jsonl", ""))
-    return round(tokens * max(1, int(epochs)) / 1000.0 * price, 4)
+    tokens = estimate_tokens(jsonl)
+    return round(tokens * judged_epochs / 1000.0 * price, 4)
 
 
 # ── 任务登记（SQLite） ───────────────────────────────────────────

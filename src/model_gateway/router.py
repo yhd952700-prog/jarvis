@@ -501,11 +501,20 @@ class SmartRouter(ModelDictMixin):
         Returns:
             Estimated cost in dollars
         """
-        input_tokens = max(request.estimated_input_tokens, 1)
-        output_tokens = max(request.estimated_output_tokens, 1)
+        # estimate-check: tampered token/price fields judged
+        # (estimate_value sole authority); NaN/negative/bool
+        # price or garbage tokens never poison routing scores.
+        from src.common.estimate_value import price_or_zero, token_estimate_or_zero
+
+        input_tokens = max(token_estimate_or_zero(
+            getattr(request, "estimated_input_tokens", None)), 1)
+        output_tokens = max(token_estimate_or_zero(
+            getattr(request, "estimated_output_tokens", None)), 1)
         return (
-            input_tokens / 1000.0 * model.cost_per_1k_input
-            + output_tokens / 1000.0 * model.cost_per_1k_output
+            input_tokens / 1000.0 * price_or_zero(
+                getattr(model, "cost_per_1k_input", None))
+            + output_tokens / 1000.0 * price_or_zero(
+                getattr(model, "cost_per_1k_output", None))
         )
 
     def _estimate_latency(
@@ -520,9 +529,17 @@ class SmartRouter(ModelDictMixin):
         Returns:
             Estimated latency in milliseconds
         """
-        base_latency = model.avg_latency_ms
+        from src.common.estimate_value import (
+            latency_base_or_default, token_estimate_or_zero)
+
+        try:
+            raw_base = model.avg_latency_ms
+        except Exception:
+            raw_base = None
+        base_latency = latency_base_or_default(raw_base)
         token_factor = (
-            request.estimated_input_tokens + request.estimated_output_tokens
+            token_estimate_or_zero(getattr(request, "estimated_input_tokens", None))
+            + token_estimate_or_zero(getattr(request, "estimated_output_tokens", None))
         ) / 1000.0
         return base_latency * (1.0 + token_factor * 0.1)
 
