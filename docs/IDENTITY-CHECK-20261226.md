@@ -139,3 +139,51 @@ account_row_text_or_default，_accounts 同步委托删副本）：
 passed（--noconftest 高载标注，终态 CI）；ruff F,E9 净。
 残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+
 CI 绿轮）；CI/全量 conftest/常驻旧树/Windows/真账号未验。
+
+## 续批 d（identity-check-d，2026-12-27）残留面：启动回填编排 + identity20 姿态/会话/硬件
+
+前轮本体/解析映射/账号行未重做。本批查
+`workbench/identity_startup`（gateway lifespan 真接）与
+`security/identity20`（security_cluster 真接），探针只临时目录
+先实证。判定扩唯一权威 `identity_value`
+（plain_identity_mapping/identity_epoch_or_none/
+identity_timeout_or_default/backfill_step_changed/
+fingerprint_or_none/issuer_or_none，行/权限集合改 exact 容器
+unbound 访问，profile judge_single_line exact 拷贝钩子不跑）。
+
+真缺陷与修复：
+1. **回填计数垃圾崩启动**：step `updated="x"` 时
+   `int()` 在步外崩整个 run；bots 裸串逐字拆、employees
+   dict 拆键成假身份；step 异常原文（含 secret）进结果。
+   现计数判定垃圾读 0、行判定、错误只留类型名。
+2. **retention env/源/dry_run**：days=inf、count=999999999
+   照收永不清理；source_paths 裸串逐字拆；垃圾 dry_run
+   读真删。现有限有界（垃圾回出厂 90/5）、裸串是一个源、
+   只有 exact False 才真删。
+3. **零信任 NaN/容器放行**：token_age=NaN 比较恒假读新鲜、
+   容器 space 两边相等放行、max_age 垃圾照用。现 exact
+   有限年龄、space 文本判定、limit 垃圾拒绝。
+4. **硬件密钥**：容器 id unhashable 崩、label/fingerprint
+   str() 化 secret repr 落台账、重复 register 静默覆盖并
+   复活已撤销密钥、restore str() 化容器行。现全判定、
+   重复拒绝、restore 坏行跳过、台账封顶。
+5. **SSO issuer**：userinfo/换行/超长 issuer 照启用、
+   容器 client_id 照收。现 https+host+无 userinfo/碎片
+   有界判定。
+6. **会话**：inf/NaN 超时与 NaN 时钟永不过期、容器
+   subject/space 照存、validate 过去时刻把 last_seen
+   倒拨、restore inf/bool 时间戳与容器主体照收。现超时
+   判定回默认、时钟 exact epoch、倒拨拒绝、restore 只认
+   sha256 键+判定行、台账封顶。
+7. **异常登录/姿态面**：bool ts 计失败爆发、容器 device
+   骑行、evil dict 子类钩子崩且 secret 外抛（biometric/
+   zero/mfa/session-policy）。现 epoch/文本判定、exact
+   dict 判定 fail-closed；MFA sms 只认真 True。
+
+验证：守卫 tests/test_identity_check_d_20261227.py 先红 8
+后绿 8；窄回归 identity 四批+candidate20+principal-e
+53 passed（--noconftest 高载标注，终态 CI）；retention/
+converge startup/profile 红为稀疏树缺 sidecar/conftest
+既有环境（stash 对照同红）；ruff F,E9 净。
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+
+CI 绿轮）；CI/全量 conftest/常驻旧树/Windows/真账号未验。

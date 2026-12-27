@@ -20,7 +20,10 @@ never character-split.
 """
 from __future__ import annotations
 
+import math
 import unicodedata
+from enum import Enum
+from urllib.parse import urlparse
 from typing import Any, Dict, Optional, Set
 
 from src.common.profile_value import judge_single_line
@@ -57,11 +60,8 @@ def permissions_or_none(value: Any) -> Optional[Set[str]]:
     """
     if value is None:
         return set()
-    if isinstance(value, (str, bytes, dict)):
-        return None
-    try:
-        items = list(value)
-    except TypeError:
+    items = _exact_items(value)
+    if items is None:
         return None
     if len(items) > MAX_PERMISSIONS:
         return None
@@ -81,12 +81,10 @@ def permissions_or_empty(value: Any) -> Set[str]:
     guessed single grant); non-string entries are dropped, not
     str()-ified into repr permissions.
     """
-    if value is None or isinstance(value, (str, bytes, dict)):
+    items = _exact_items(value)
+    if items is None:
         return set()
-    try:
-        items = list(value)[:MAX_PERMISSIONS]
-    except TypeError:
-        return set()
+    items = items[:MAX_PERMISSIONS]
     out: Set[str] = set()
     for item in items:
         judged = permission_or_none(item)
@@ -102,7 +100,7 @@ def scope_name_or_none(value: Any) -> Optional[str]:
     spellings of the name. Anything else -- ``"L9"``, ``3``,
     ``True`` -- is invalid, never defaulted to a wider scope.
     """
-    raw = getattr(value, "value", value)
+    raw = value.value if isinstance(value, Enum) else value
     if not isinstance(raw, str):
         return None
     name = raw.strip().upper()
@@ -119,9 +117,9 @@ def metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
     """
     if value is None:
         return {}
-    if not isinstance(value, dict) or len(value) > MAX_METADATA_KEYS:
+    if type(value) is not dict or len(value) > MAX_METADATA_KEYS:
         return None
-    for key in value:
+    for key in list(dict.keys(value)):
         if judge_single_line(key, MAX_METADATA_KEY_CHARS) in (None, ""):
             return None
         if any(unicodedata.category(ch) in ("Cf", "Cs")
@@ -155,12 +153,10 @@ def identity_rows_or_empty(value: Any) -> list:
     A bare string used to iterate character rows and a dict its
     keys; neither is a record collection.
     """
-    if value is None or isinstance(value, (str, bytes, dict)):
+    items = _exact_items(value)
+    if items is None:
         return []
-    try:
-        return list(value)[:MAX_IDENTITY_ROWS]
-    except TypeError:
-        return []
+    return items[:MAX_IDENTITY_ROWS]
 
 
 def principals_or_empty(value: Any) -> list:
@@ -185,3 +181,120 @@ def account_row_text_or_default(value: Any, default: str = "") -> str:
     """
     judged = judge_single_line(value, 64)
     return judged if judged else default
+
+
+def _exact_items(value: Any) -> Optional[list]:
+    """List/tuple/set contents via unbound access, else None.
+
+    Evil subclass __iter__/__len__ hooks never run; a bare
+    string/dict/generator is not a record collection
+    (identity-check-d)."""
+    if type(value) is list:
+        return list(value)
+    if type(value) is tuple:
+        return list(value)
+    if isinstance(value, list):
+        return list(list.__getitem__(value, slice(None)))
+    if isinstance(value, tuple):
+        return list(tuple.__getitem__(value, slice(None)))
+    if isinstance(value, (set, frozenset)):
+        return list(set.__iter__(value)) if isinstance(value, set) \
+            else list(frozenset.__iter__(value))
+    return None
+
+
+def plain_identity_mapping(value: Any,
+                           max_keys: int = 256) -> Optional[Dict[str, Any]]:
+    """Exact dict with exact str keys (<=256), else None.
+
+    Posture faces used isinstance(dict) + .get, so an evil dict
+    subclass hook crashed the face and threw its secret
+    (identity-check-d)."""
+    if type(value) is not dict or len(value) > max_keys:
+        return None
+    out: Dict[str, Any] = {}
+    for key in list(dict.keys(value)):
+        if type(key) is not str:
+            return None
+        out[key] = dict.__getitem__(value, key)
+    return out
+
+
+#: Session/login epochs past 2100 are garbage, not freshness.
+MAX_IDENTITY_EPOCH = 4102444800.0
+
+
+def identity_epoch_or_none(value: Any) -> Optional[float]:
+    """Finite exact-number epoch in [0, 2100], else None.
+
+    bool/NaN/inf/container timestamps used to count as login
+    events or never-expiring sessions (identity-check-d)."""
+    if type(value) not in (int, float):
+        return None
+    epoch = float(value)
+    if not math.isfinite(epoch) or not 0.0 <= epoch <= MAX_IDENTITY_EPOCH:
+        return None
+    return epoch
+
+
+def identity_timeout_or_default(value: Any, default: float,
+                                low: float, high: float) -> float:
+    """Exact finite timeout inside [low, high], else the default.
+
+    inf/NaN session timeouts meant sessions never expired."""
+    if type(value) not in (int, float):
+        return default
+    timeout = float(value)
+    if not math.isfinite(timeout) or not low <= timeout <= high:
+        return default
+    return timeout
+
+
+def backfill_step_changed(step: Any) -> int:
+    """Changed count of one backfill step, garbage reads 0.
+
+    int(step["updated"]) on a garbage count crashed the whole
+    startup backfill run (identity-check-d)."""
+    mapping = plain_identity_mapping(step)
+    if mapping is None:
+        return 0
+    updated = mapping.get("updated")
+    if type(updated) is int and 0 <= updated <= 10_000_000:
+        return updated
+    filled = _exact_items(mapping.get("filled"))
+    return len(filled) if filled is not None else 0
+
+
+def fingerprint_or_none(value: Any) -> Optional[str]:
+    """Public-key fingerprint text, else None.
+
+    A container/int fingerprint used to str()-ify into the
+    ledger; private-key material is refused in any case."""
+    judged = judge_single_line(value, 512)
+    if not judged or len(judged) < 32:
+        return None
+    if "PRIVATE KEY" in judged.upper():
+        return None
+    return judged
+
+
+def issuer_or_none(value: Any) -> Optional[str]:
+    """OIDC issuer: bounded https URL, host, no userinfo.
+
+    https://user:pass@host and newline-bearing issuers used to
+    enable SSO (identity-check-d)."""
+    judged = judge_single_line(value, 256)
+    if not judged or any(ch.isspace() for ch in judged):
+        return None
+    try:
+        parsed = urlparse(judged)
+        port = parsed.port
+    except ValueError:
+        return None
+    if parsed.scheme != "https" or not parsed.hostname:
+        return None
+    if parsed.username or parsed.password or parsed.fragment:
+        return None
+    if port is not None and not 1 <= port <= 65535:
+        return None
+    return judged

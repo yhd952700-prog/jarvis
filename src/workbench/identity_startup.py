@@ -61,7 +61,9 @@ def run_identity_backfills(
             logger.warning(
                 "identity backfill step %s failed", name, exc_info=True
             )
-            steps[name] = {"error": f"{type(exc).__name__}: {exc}"}
+            # Type name only: exception text can carry secrets
+            # into the startup result/log (identity-check-d).
+            steps[name] = {"error": type(exc).__name__}
 
     # 1. employee JSON：补 employee_id + 二级索引。
     if employee_store is None:
@@ -99,8 +101,12 @@ def run_identity_backfills(
                 "identity backfill: employees unavailable", exc_info=True
             )
             employees = []
-    bots = list(bots or ())
-    employees = list(employees or ())
+    # Bare-string/dict rows character/key-split into fake
+    # identities (identity-check-d); judged rows only.
+    from src.common.identity_value import identity_rows_or_empty
+
+    bots = identity_rows_or_empty(bots)
+    employees = identity_rows_or_empty(employees)
 
     # 2. 技能绑定 employee_id。
     def _skill_step() -> Dict[str, Any]:
@@ -174,11 +180,9 @@ def run_identity_backfills(
 
     _step("memory_tags", _memory_step)
 
-    changed = sum(
-        int(step.get("updated") or len(step.get("filled") or ()))
-        for step in steps.values()
-        if isinstance(step, dict)
-    )
+    from src.common.identity_value import backfill_step_changed
+
+    changed = sum(backfill_step_changed(step) for step in steps.values())
     if changed:
         # 只记计数/步数/耗时，不记员工名/id（o-observ）。
         logger.info(
@@ -248,7 +252,7 @@ def known_backfill_backup_sources() -> list:
                 "backfill backup source resolve failed: %s",
                 getter.__name__, exc_info=True)
             continue
-        if path and path not in sources:
+        if type(path) is str and path and path not in sources:
             sources.append(path)
     return sources
 
@@ -267,6 +271,12 @@ def backfill_backup_retention_days() -> float:
                  else DEFAULT_BACKFILL_BACKUP_RETENTION_DAYS)
     except ValueError:
         return DEFAULT_BACKFILL_BACKUP_RETENTION_DAYS
+    # inf/nan/huge env must not disable retention forever
+    # (identity-check-d); garbage reads the factory default.
+    import math
+
+    if not math.isfinite(value) or value > 3650.0:
+        return DEFAULT_BACKFILL_BACKUP_RETENTION_DAYS
     # 下限 7 天：与 prune 的回滚宽限窗一致，误设 0 不删新备份。
     return max(7.0, value)
 
@@ -279,6 +289,8 @@ def backfill_backup_retention_max_count() -> int:
         value = (int(raw) if raw
                  else DEFAULT_BACKFILL_BACKUP_MAX_COUNT)
     except ValueError:
+        return DEFAULT_BACKFILL_BACKUP_MAX_COUNT
+    if value > 1000:
         return DEFAULT_BACKFILL_BACKUP_MAX_COUNT
     # 下限 1：最新一份永不删，份数上限再小也保底一份。
     return max(1, value)
@@ -300,8 +312,17 @@ def run_backfill_backup_retention(
     started = time.monotonic()
     from src.workbench.agent_identity import prune_backfill_backups
 
-    sources = (known_backfill_backup_sources()
-               if source_paths is None else list(source_paths))
+    if source_paths is None:
+        sources = known_backfill_backup_sources()
+    elif type(source_paths) is str:
+        sources = [source_paths]
+    else:
+        from src.common.identity_value import identity_rows_or_empty
+
+        sources = identity_rows_or_empty(source_paths)
+    # Garbage dry_run must never delete for real: only an exact
+    # False deletes (identity-check-d).
+    dry_run = dry_run is not False
     result = prune_backfill_backups(
         sources,
         retention_days=backfill_backup_retention_days(),

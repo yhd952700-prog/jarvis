@@ -66,7 +66,9 @@ def judge_single_line(value: Any, max_chars: int) -> Optional[str]:
         return ""
     if not isinstance(value, str):
         return None
-    trimmed = value.strip()
+    # Exact copy first: an evil str subclass strip() hook must
+    # never run (identity-check-d).
+    trimmed = str.__str__(value).strip()
     if len(trimmed) > max_chars:
         return None
     for char in trimmed:
@@ -172,7 +174,7 @@ def system_prompt_or_none(value: Any) -> Optional[str]:
         return ""
     if not isinstance(value, str):
         return None
-    trimmed = value.strip()
+    trimmed = str.__str__(value).strip()
     if len(trimmed) > SYSTEM_PROMPT_CAP:
         return None
     for char in trimmed:
