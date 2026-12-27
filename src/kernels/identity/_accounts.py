@@ -55,6 +55,7 @@ from src.common.invite_value import (
 )
 from src.common.iso_time import parse_iso_datetime
 from src.common.principal_names import principal_or_none
+from src.common.profile_value import judge_single_line
 
 # --------------------------------------------------------------------------- #
 # 作用域白名单（账号层面的 permission，与既有 RBAC/ABAC 词表共存）
@@ -642,11 +643,19 @@ def public_member(node: AccountNode) -> Dict[str, object]:
     Key 不共用（Hughes 2026-11-14 亲口定，2026-11-15 彻底移除开关）：
     不再返回任何 Key 共享授权字段；每个账号的 Key 归属只体现在模型配置层。
     """
+    # owner-check-c: tampered node fields never ride this public
+    # projection -- container principal/status/created_at repr
+    # (secret included), bare-string permissions character-split,
+    # container permission entries sorted/riding.  Judged read face:
+    # invalid principal/status/created_at read empty, permissions
+    # keep valid entries only (identity_value authority).
     payload: Dict[str, object] = {
-        "principal": node.principal,
-        "permissions": sorted(node.permissions),
-        "status": node.status,
-        "created_at": node.created_at,
+        "principal": principal_or_none(getattr(node, "principal", None)) or "",
+        "permissions": sorted(
+            permissions_or_empty(getattr(node, "permissions", None))),
+        "status": judge_single_line(getattr(node, "status", None), 64) or "",
+        "created_at": judge_single_line(
+            getattr(node, "created_at", None), 64) or "",
     }
     return payload
 

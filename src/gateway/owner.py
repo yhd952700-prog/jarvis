@@ -69,6 +69,15 @@ from ..common.goal_value import (
     goal_rows,
     goal_title,
 )
+from ..common.log_value import judged_jsonable
+from ..common.owner_value import (
+    owner_count,
+    owner_flag,
+    owner_label,
+    owner_principal_or_none,
+    owner_subtree,
+    owner_warnings,
+)
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import AccountContext, deny, require_account_principal
 
@@ -91,18 +100,21 @@ def require_owner(
     403 —— 能建自己的下级不等于能看全站。拒绝本身写审计（"谁试过进
     Owner 面"），审计失败不改变拒绝结果。
     """
-    if context.is_root:
+    # owner-check-c: only the true bool root flag grants; a tampered
+    # is_root="false"/container read truthy and cleared the gate.
+    if owner_flag(getattr(context, "is_root", None)):
         return context
+    actor = owner_principal_or_none(getattr(context, "principal", None)) or ""
     try:
         get_identity_manager().record_event(
             action="owner.access.denied",
-            actor=context.principal,
-            target=context.principal,
+            actor=actor,
+            target=actor,
             outcome="denied",
             details={"error_code": CODE_OWNER_REQUIRED.lower()},
         )
     except Exception:  # noqa: BLE001 - 审计失败不能把 403 变成 500
-        logger.warning("owner denial audit failed for %s", context.principal)
+        logger.warning("owner denial audit failed for %s", actor)
     raise deny(403, CODE_OWNER_REQUIRED, "无权执行该操作")
 
 
@@ -116,31 +128,46 @@ def describe_owner_origin(manager) -> Dict[str, Any]:
       独立根（即 Owner）；
     * ``none`` —— 尚未初始化（无任何账号），本次请求不该走到这里。
     """
-    nodes = manager.account_nodes()
-    root = manager.account_root()
+    # owner-check-c: tampered manager/root/warnings shapes judged --
+    # container principal/created_at repr rode the owner face, a
+    # bare-string warnings value character-split, container warning
+    # entries rode unbounded, a non-node root crashed the face.
+    try:
+        nodes = manager.account_nodes()
+    except Exception:  # noqa: BLE001
+        nodes = {}
+    if not isinstance(nodes, dict):
+        nodes = {}
+    try:
+        root = manager.account_root()
+    except Exception:  # noqa: BLE001
+        root = None
     warnings: List[str] = []
     try:
-        warnings = list(
-            manager.describe_identity_namespaces().get("account_warnings") or []
-        )
+        described = manager.describe_identity_namespaces()
+        if isinstance(described, dict):
+            warnings = owner_warnings(described.get("account_warnings"))
     except Exception:  # noqa: BLE001 - 告警读不到不影响"谁是 Owner"的结论
         warnings = []
-    if root is None:
+    root_principal = owner_principal_or_none(
+        getattr(root, "principal", None)) if root is not None else None
+    if root is None or root_principal is None:
         return {
             "owner_principal": None,
             "origin": "none",
             "migration_notes": warnings,
         }
-    if not nodes:
-        origin = "standalone_single_user"
-    elif getattr(root, "source", "") == "migration":
+    if owner_label(getattr(root, "source", ""), 64) == "migration":
         origin = "legacy_migration"
+    elif not nodes:
+        origin = "standalone_single_user"
     else:
         origin = "first_registration"
     return {
-        "owner_principal": root.principal,
+        "owner_principal": root_principal,
         "origin": origin,
-        "owner_created_at": root.created_at or None,
+        "owner_created_at": owner_label(
+            getattr(root, "created_at", None), 64) or None,
         "migration_notes": warnings,
     }
 
@@ -148,7 +175,7 @@ def describe_owner_origin(manager) -> Dict[str, Any]:
 def _member_entry(node: _accounts.AccountNode) -> Dict[str, Any]:
     """Owner 视角的成员条目：不含 parent/depth/root 等结构字段。"""
     entry = _accounts.public_member(node)
-    entry["is_owner"] = bool(node.is_root)
+    entry["is_owner"] = owner_flag(getattr(node, "is_root", None))
     return entry
 
 
@@ -156,18 +183,26 @@ def _audit_owner(
     action: str, actor: str, target: str, outcome: str, details: Dict[str, Any]
 ) -> bool:
     """Owner 写操作 / 拒绝的审计；失败只记日志，调用方如实报告。"""
+    # owner-check-c: container actor/target/details rode the audit
+    # chain and record_event returning "false" read as audit success.
+    judged_actor = owner_principal_or_none(actor) or ""
+    judged_target = owner_principal_or_none(target) or ""
+    judged_details = judged_jsonable(details)
+    if not isinstance(judged_details, dict):
+        judged_details = {}
     try:
-        return bool(
+        return owner_flag(
             get_identity_manager().record_event(
-                action=action,
-                actor=actor,
-                target=target,
-                outcome=outcome,
-                details=details,
+                action=owner_label(action, 128),
+                actor=judged_actor,
+                target=judged_target,
+                outcome=owner_label(outcome, 64),
+                details=judged_details,
             )
         )
     except Exception:  # noqa: BLE001 - 审计失败不改变业务结果
-        logger.warning("owner audit failed action=%s actor=%s", action, actor)
+        logger.warning("owner audit failed action=%s actor=%s",
+                       owner_label(action, 128), judged_actor)
         return False
 
 
@@ -183,16 +218,17 @@ def _goals_snapshot(context: AccountContext) -> List[Dict[str, Any]]:
 
         manager = AIStateManager()
         viewer = GoalViewer(
-            principal=context.principal,
-            subtree=tuple(context.subtree),
+            principal=owner_principal_or_none(
+                getattr(context, "principal", None)) or "",
+            subtree=owner_subtree(getattr(context, "subtree", None)),
             is_root=True,
-            standalone=context.standalone,
+            standalone=owner_flag(getattr(context, "standalone", None)),
         )
         with manager._goal_lock:
             goals = [dict(goal) for goal in list(manager._goals.values())[:MAX_SNAPSHOT_GOALS]
                      if isinstance(goal, dict)]
     except Exception as exc:  # noqa: BLE001 - 读不到任务库时调用方如实标注
-        logger.warning("owner tasks snapshot unavailable: %s", exc)
+        logger.warning("owner tasks snapshot unavailable: %s", type(exc).__name__)
         return []
     visible: List[Dict[str, Any]] = []
     for goal in goals[:MAX_SNAPSHOT_GOALS]:
@@ -227,6 +263,7 @@ def _goals_snapshot(context: AccountContext) -> List[Dict[str, Any]]:
 
 def _audit_count(principals: List[str]) -> Optional[int]:
     """Owner 子树内审计事件总数；读不到返回 None（调用方如实标注）。"""
+    principals = list(owner_subtree(principals))
     if not principals:
         return 0
     try:
@@ -240,11 +277,11 @@ def _audit_count(principals: List[str]) -> Optional[int]:
                 f"SELECT COUNT(*) FROM audit_events WHERE principal_id IN ({placeholders})",
                 tuple(principals),
             ).fetchone()
-            return int(row[0]) if row else 0
+            return owner_count(row[0]) if row else 0
 
         return store._read_only(_run)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("owner audit count unavailable: %s", exc)
+        logger.warning("owner audit count unavailable: %s", type(exc).__name__)
         return None
 
 
@@ -258,12 +295,14 @@ def owner_me(context: AccountContext = Depends(require_owner)) -> Dict[str, Any]
     """当前登录者是否为 Owner，以及 Owner 是谁、怎么来的。"""
     manager = get_identity_manager()
     origin = describe_owner_origin(manager)
+    subtree = owner_subtree(getattr(context, "subtree", None))
     return {
-        "is_owner": True,
-        "principal": context.principal,
-        "standalone": bool(context.standalone),
-        "member_count": max(0, len(context.subtree) - 1),
         **origin,
+        "is_owner": True,
+        "principal": owner_principal_or_none(
+            getattr(context, "principal", None)) or "",
+        "standalone": owner_flag(getattr(context, "standalone", None)),
+        "member_count": max(0, len(subtree) - 1),
     }
 
 
@@ -275,34 +314,55 @@ def owner_overview(context: AccountContext = Depends(require_owner)) -> Dict[str
     不把"查不到"报成 0。
     """
     manager = get_identity_manager()
-    nodes = manager.account_nodes()
-    members = [_member_entry(node) for node in sorted(nodes.values(), key=lambda n: n.principal)]
+    # owner-check-c: tampered nodes crashed the overview sort /
+    # by_status unhashable key; usage summary secret keys rode.
+    try:
+        raw_nodes = manager.account_nodes()
+    except Exception:  # noqa: BLE001
+        raw_nodes = {}
+    node_list = list(raw_nodes.values())[:1000] if isinstance(
+        raw_nodes, dict) else []
+    members = [_member_entry(node) for node in node_list]
+    members.sort(key=lambda entry: entry["principal"])
     by_status: Dict[str, int] = {}
-    for node in nodes.values():
-        by_status[node.status] = by_status.get(node.status, 0) + 1
+    for entry in members:
+        status = entry["status"] or "unknown"
+        by_status[status] = by_status.get(status, 0) + 1
     goals = _goals_snapshot(context)
-    tasks_total = sum(len(goal["tasks"]) for goal in goals)
+    if not isinstance(goals, list):
+        goals = []
+    goals = [goal for goal in goals if isinstance(goal, dict)][:1000]
+    def _task_len(goal):
+        tasks = goal.get("tasks")
+        return len(tasks) if isinstance(tasks, list) else 0
+    tasks_total = sum(_task_len(goal) for goal in goals)
     tasks_by_owner: Dict[str, int] = {}
     for goal in goals:
-        owner = str(goal["owner_account_id"])
-        tasks_by_owner[owner] = tasks_by_owner.get(owner, 0) + len(goal["tasks"])
+        owner = owner_label(goal.get("owner_account_id")) or "unknown"
+        tasks_by_owner[owner] = tasks_by_owner.get(owner, 0) + _task_len(goal)
+    principal = owner_principal_or_none(
+        getattr(context, "principal", None)) or ""
+    subtree = owner_subtree(getattr(context, "subtree", None))
     usage: Dict[str, Any] = {"checked": False, "reason": "用量库暂时读不到"}
     try:
         from .account_usage import usage_summary
 
         summary = usage_summary(
-            context.principal,
+            principal,
             include_callers=True,
-            owners=tuple(context.subtree),
+            owners=subtree,
         )
-        usage = {"checked": True, **summary}
+        judged_summary = judged_jsonable(summary)
+        if not isinstance(judged_summary, dict):
+            raise ValueError("usage summary shape")
+        usage = {"checked": True, **judged_summary}
     except Exception as exc:  # noqa: BLE001 - 用量失败不影响总览其余部分
-        logger.warning("owner overview usage unavailable: %s", exc)
+        logger.warning("owner overview usage unavailable: %s", type(exc).__name__)
         usage = {"checked": False, "reason": f"用量库暂时读不到（{type(exc).__name__}）"}
-    audit_total = _audit_count(list(context.subtree))
+    audit_total = _audit_count(list(subtree))
     # Owner 读总览本身记一条审计（"谁看了什么"）；读失败不影响本次返回。
     _audit_owner(
-        "owner.overview.read", context.principal, context.principal, "allowed", {}
+        "owner.overview.read", principal, principal, "allowed", {}
     )
     return {
         "owner": describe_owner_origin(manager),
@@ -329,16 +389,25 @@ def owner_overview(context: AccountContext = Depends(require_owner)) -> Dict[str
 def owner_tasks(context: AccountContext = Depends(require_owner)) -> Dict[str, Any]:
     """全部任务：Owner 子树内所有账号的目标与任务；没有任务时为空列表。"""
     goals = _goals_snapshot(context)
+    if not isinstance(goals, list):
+        goals = []
+    goals = [goal for goal in goals if isinstance(goal, dict)][:1000]
+    principal = owner_principal_or_none(
+        getattr(context, "principal", None)) or ""
     # Owner 读全部任务记一条审计（"谁看了什么"）；读失败不影响本次返回。
     _audit_owner(
-        "owner.tasks.read", context.principal, context.principal, "allowed", {}
+        "owner.tasks.read", principal, principal, "allowed", {}
     )
     return {
         "goals": goals,
         "goal_count": len(goals),
-        "task_count": sum(len(goal["tasks"]) for goal in goals),
+        "task_count": sum(
+            len(goal["tasks"]) if isinstance(goal.get("tasks"), list) else 0
+            for goal in goals),
         "scope": "subtree",
-        "owners": sorted({str(goal["owner_account_id"]) for goal in goals}),
+        "owners": sorted({
+            owner_label(goal.get("owner_account_id"))
+            for goal in goals if owner_label(goal.get("owner_account_id"))}),
     }
 
 
@@ -357,39 +426,65 @@ def owner_audit(
     """
     from .audit import _read_events
 
-    if principal and principal not in context.subtree:
+    # owner-check-c: a bare-string subtree substring-matched the
+    # requested principal and character-split into the scope;
+    # tampered event rows crashed / secret keys rode.
+    subtree = owner_subtree(getattr(context, "subtree", None))
+    judged_principal = owner_principal_or_none(principal) if principal else None
+    if principal and (judged_principal is None
+                      or judged_principal not in subtree):
         raise deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
-    principals = [principal] if principal else list(context.subtree)
+    principals = [judged_principal] if judged_principal else list(subtree)
+    judged_action = owner_label(action, 128) or None
+    judged_outcome = owner_label(outcome, 64) or None
+    judged_limit = owner_count(limit)
+    if judged_limit is None or judged_limit < 1:
+        judged_limit = 100
+    judged_limit = min(judged_limit, 1000)
+    judged_reverse = owner_flag(reverse)
     try:
-        events = _read_events(
+        raw_events = _read_events(
             principals=principals,
-            action=action,
-            outcome=outcome,
-            limit=limit,
-            reverse=reverse,
+            action=judged_action,
+            outcome=judged_outcome,
+            limit=judged_limit,
+            reverse=judged_reverse,
         )
     except Exception as exc:  # noqa: BLE001 - 读失败必须如实说出来
-        logger.warning("owner audit query failed: %s", exc, exc_info=True)
+        logger.warning("owner audit query failed: %s", type(exc).__name__)
         from fastapi import HTTPException
 
         raise HTTPException(
             status_code=503,
             detail="审计记录暂时读不到。请确认数据目录完整且对服务可读。",
         )
-    for event in events:
-        event["is_self"] = str(event.get("principal_id") or "") == context.principal
+    events: List[Dict[str, Any]] = []
+    if isinstance(raw_events, list):
+        for raw in raw_events[:judged_limit]:
+            if not isinstance(raw, dict):
+                continue
+            judged = judged_jsonable(raw)
+            if not isinstance(judged, dict):
+                continue
+            judged["is_self"] = (
+                owner_principal_or_none(raw.get("principal_id"))
+                == owner_principal_or_none(
+                    getattr(context, "principal", None))
+                and owner_principal_or_none(raw.get("principal_id")) is not None
+            )
+            events.append(judged)
     return {
         "events": events,
         "count": len(events),
         "read_scope": {"mode": "subtree", "principals": principals, "root_view": True},
         "filters": {
-            "principal": principal,
-            "action": action,
-            "outcome": outcome,
-            "limit": limit,
-            "reverse": reverse,
+            "principal": judged_principal,
+            "action": judged_action,
+            "outcome": judged_outcome,
+            "limit": judged_limit,
+            "reverse": judged_reverse,
         },
-        "truncated": len(events) >= limit,
+        "truncated": len(events) >= judged_limit,
     }
 
 
@@ -405,7 +500,7 @@ def _refuse_owner_target(context: AccountContext, target: str, action: str) -> N
     """针对 Owner 本人的改动：403 + 审计，不走到内核。"""
     _audit_owner(
         action,
-        context.principal,
+        getattr(context, "principal", None),
         target,
         "denied",
         {"error_code": CODE_OWNER_PROTECTED.lower()},

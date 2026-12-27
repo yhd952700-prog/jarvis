@@ -12,10 +12,12 @@ so stock ``None`` became whitelist member ``"None"``.
 from __future__ import annotations
 
 import re
-from typing import Any, FrozenSet, Optional
+from typing import Any, FrozenSet, List, Optional, Tuple
 
 from .principal_names import (  # noqa: F401
-    MAX_PRINCIPAL_CHARS, normalize_principal, principal_or_none)
+    MAX_PRINCIPAL_CHARS, MAX_PRINCIPALS, normalize_principal,
+    principal_or_none)
+from .profile_value import judge_single_line
 
 #: Human principal names: the owner deciding a same-named bot's
 #: request is not self-approval (approver comes from the viewer
@@ -146,3 +148,74 @@ def stored_flag(value: Any, *, garbage: bool = False) -> bool:
     if value is False or value is None or (type(value) is int and value == 0):
         return False
     return garbage
+
+
+#: Migration warnings shown on the owner face; a longer stock list
+#: is truncated fail-closed, never rendered whole.
+MAX_OWNER_WARNINGS = 50
+MAX_OWNER_WARNING_CHARS = 500
+
+
+def owner_label(value: Any, max_len: int = 128) -> str:
+    """Bounded single-line label; garbage/container reads empty.
+
+    Delegates to profile_value.judge_single_line (control/bidi/
+    surrogate rejection); overlong reads empty, never truncated
+    into a lookalike identity/status.
+    """
+    judged = judge_single_line(value, max_len)
+    return judged or ""
+
+
+def owner_subtree(value: Any) -> Tuple[str, ...]:
+    """Owner subtree judgement: a collection of valid principals.
+
+    A bare string is NOT a subtree -- ``"alice" in "alicebob"``
+    substring membership let a tampered subtree pass the audit
+    scope check and ``list(subtree)`` character-split it
+    (owner-check-c).  Invalid entries drop, duplicates collapse,
+    order is preserved, capped at MAX_PRINCIPALS.
+    """
+    if not isinstance(value, (list, tuple, set, frozenset)):
+        return ()
+    out: List[str] = []
+    seen = set()
+    for item in value:
+        canonical = principal_or_none(item)
+        if canonical is None or canonical in seen:
+            continue
+        seen.add(canonical)
+        out.append(canonical)
+        if len(out) >= MAX_PRINCIPALS:
+            break
+    return tuple(out)
+
+
+def owner_warnings(value: Any) -> List[str]:
+    """Migration warnings judgement: list of bounded single lines.
+
+    A bare string character-split into one-letter warnings and
+    container entries rode repr (secret included) onto the owner
+    face, unbounded (owner-check-c).
+    """
+    if not isinstance(value, (list, tuple)):
+        return []
+    out: List[str] = []
+    for item in value:
+        judged = judge_single_line(item, MAX_OWNER_WARNING_CHARS)
+        if judged:
+            out.append(judged)
+        if len(out) >= MAX_OWNER_WARNINGS:
+            break
+    return out
+
+
+def owner_count(value: Any) -> Optional[int]:
+    """Non-negative bounded count, or None when garbage.
+
+    bool/text/container/negative/astronomical counts from a
+    tampered store row never read as a real total.
+    """
+    if type(value) is not int or value < 0 or value > 10 ** 12:
+        return None
+    return value
