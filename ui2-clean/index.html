@@ -1772,6 +1772,15 @@ body.mobile .jc-npanel{bottom:calc(var(--ctl-lg) + var(--sp-8));left:var(--sp-3)
 .jc-skill-cats .chip{background:var(--raised);border-color:var(--line);color:var(--ink2)}
 .jc-skill-cats .chip.chip-ok{background:var(--surface-selected);border-color:var(--amber2);color:var(--amber)}
 .jc-comp-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-4);text-align:center;padding:var(--sp-8) var(--sp-4);min-height:280px}.jc-comp-empty-line{color:var(--ink2);font-size:var(--fs-14);line-height:var(--lh-relaxed);margin:0}
+
+/* beauty6-b74 no-employee right zone collapse (Hughes nodded
+   2026-12-27 06:37 PST): whole computer zone gone, centre centred;
+   with employees it expands, screen fills, tabs below. */
+body.no-emp .comp{display:none}
+body.no-emp #view-chat.on{grid-template-columns:minmax(0,1fr)}
+body.no-emp .empty-create{margin-inline:auto;text-align:center}
+.comp{display:flex;flex-direction:column;min-height:0}
+.comp .screen{flex:1;min-height:0}
 @media(prefers-reduced-motion:reduce){.jc-crumb-back{transition:none}}
 
 </style><script>
