@@ -21,6 +21,12 @@ import uuid
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set
 
 from src.common.limit_value import clamped_limit
+from src.common.planner_value import (
+    MAX_ROSTER,
+    capabilities_or_none,
+    roster_employee_or_none,
+    space_ref_or_invalid,
+)
 from src.kernels.execution import Goal, Task
 
 from .llm_support import (
@@ -71,14 +77,16 @@ MAX_TASKS = 8
 #: 日志里出现的密钥形态。拒绝路径要把模型 raw 留痕，但绝不能把 Key 写进
 #: 日志——诊断价值不能换来一次凭据泄露。
 _SECRET_PATTERN = re.compile(
-    r"(sk-[A-Za-z0-9_\-]{4,}|Bearer\s+[A-Za-z0-9._\-]+)",
+    r"(sk-[A-Za-z0-9_\-]{4,}|Bearer\s+[A-Za-z0-9._\-]+"
+    r"|(?:api[_-]?key|password|passwd|secret|token|credential)"
+    r"['\"]?\s*[:=]\s*['\"]?[^\s'\",}]+)",
     re.IGNORECASE,
 )
 
 
 def _redact_raw(raw: Any, limit_bytes: int = 4096) -> str:
     """把模型原始产出压成单行日志片段：先脱敏，再按 UTF-8 截断到 ≤4KB。"""
-    text = str(raw or "")
+    text = raw if isinstance(raw, str) else ""
     text = _SECRET_PATTERN.sub("[REDACTED]", text)
     encoded = text.encode("utf-8")
     if len(encoded) > limit_bytes:
@@ -122,7 +130,7 @@ class LLMTaskDecomposer:
         self._employee_provider = employee_provider
         #: 本拆解器服务的 Space（空 = 运行时从已绑定 scope 取，再空 =
         #: global_legacy 桶）。计划 spec 自带不符的归属字段即拒绝。
-        self._space_id = str(space_id or "").strip()
+        self._space_id = space_ref_or_invalid(space_id)
         # Decomposition is deterministic per (goal id, text); caching it keeps a
         # retry on the *same* goal using the *same* task names, which is what
         # the gateway's single-task retry matches on. Bounded to avoid growth.
@@ -157,15 +165,31 @@ class LLMTaskDecomposer:
         """替换真实员工花名册（雇佣/停用后由网关刷新）。"""
         self._employee_provider = provider
 
+    @staticmethod
+    def _set_source(goal: Any, source: str) -> None:
+        metadata = getattr(goal, "metadata", None)
+        if isinstance(metadata, dict):
+            metadata["decomposition_source"] = source
+
     # -- decomposition -------------------------------------------------------
     def decompose(self, goal: Goal) -> List[Task]:
-        key = (str(getattr(goal, "id", "")), str(getattr(goal, "natural_language", "")))
+        goal_id = getattr(goal, "id", "")
+        goal_text = getattr(goal, "natural_language", "")
+        key = (
+            goal_id if isinstance(goal_id, str) else "",
+            goal_text if isinstance(goal_text, str) else "",
+        )
+        if not isinstance(getattr(goal, "metadata", None), dict):
+            try:
+                goal.metadata = {}
+            except Exception:  # noqa: BLE001 - read-only goal shape
+                pass
 
         cached = self._cache.get(key)
         if cached is not None:
             source = self._cache_source.get(key)
             if source:
-                goal.metadata["decomposition_source"] = source
+                self._set_source(goal, source)
             return self._apply_forced_assignment(
                 goal, self._materialize(goal, cached)
             )
@@ -187,7 +211,7 @@ class LLMTaskDecomposer:
         fallback = self._inner.decompose(goal)
         allowed = self._allowed_capabilities()
         if self._deterministic_plan_is_executable(fallback, allowed):
-            goal.metadata["decomposition_source"] = "keyword"
+            self._set_source(goal, "keyword")
             return self._apply_forced_assignment(goal, fallback)
 
         try:
@@ -220,13 +244,13 @@ class LLMTaskDecomposer:
                     type(retry_exc).__name__,
                     retry_exc,
                 )
-                goal.metadata["decomposition_source"] = "keyword"
+                self._set_source(goal, "keyword")
                 return self._apply_forced_assignment(goal, fallback)
             logger.info(
                 "evt=decompose.retry_succeeded attempt=2 goal=%s",
                 getattr(goal, "id", ""),
             )
-            goal.metadata["decomposition_source"] = "model_retry"
+            self._set_source(goal, "model_retry")
         except Exception as exc:  # noqa: BLE001 - fallback is the contract
             # Timeout / no model / transport error: retrying costs another full
             # prose budget, so degrade immediately.
@@ -235,14 +259,16 @@ class LLMTaskDecomposer:
                 type(exc).__name__,
                 exc,
             )
-            goal.metadata["decomposition_source"] = "keyword"
+            self._set_source(goal, "keyword")
             return self._apply_forced_assignment(goal, fallback)
         else:
-            goal.metadata["decomposition_source"] = "model"
+            self._set_source(goal, "model")
 
         snapshot = [self._snapshot(task) for task in tasks]
         self._store_cache(
-            key, snapshot, goal.metadata.get("decomposition_source") or "model"
+            key, snapshot, (goal.metadata.get("decomposition_source")
+                           if isinstance(getattr(goal, "metadata", None), dict)
+                           else None) or "model"
         )
         return self._apply_forced_assignment(
             goal, self._materialize(goal, snapshot)
@@ -270,14 +296,19 @@ class LLMTaskDecomposer:
         if not tasks:
             return False
         for task in tasks:
-            capability = str(task.capability_id)
-            if capability not in allowed:
+            capability = getattr(task, "capability_id", None)
+            if not isinstance(capability, str) \
+                    or capability not in allowed:
                 return False
             required = CAPABILITY_INPUT_CONTRACT.get(capability) or ()
-            inputs = getattr(task, "inputs", None) or {}
+            inputs = getattr(task, "inputs", None)
+            if not isinstance(inputs, dict):
+                inputs = {}
             if required and not any(inputs.get(key) for key in required):
                 return False
-        return any(str(task.capability_id) not in PROSE_CAPABILITIES for task in tasks)
+        return any(
+            getattr(task, "capability_id", None)
+            not in PROSE_CAPABILITIES for task in tasks)
 
     def _plan_with_model(
         self,
@@ -321,10 +352,14 @@ class LLMTaskDecomposer:
         if self._capability_provider is None:
             return set(KNOWN_CAPABILITIES)
         try:
-            available = set(self._capability_provider() or ())
+            judged = capabilities_or_none(
+                self._capability_provider())
         except Exception as exc:  # noqa: BLE001 - introspection failure
-            logger.warning("capability introspection failed: %s", exc)
-            available = set()
+            logger.warning(
+                "capability introspection failed: %s",
+                type(exc).__name__)
+            judged = None
+        available = set(judged or ())
         # The registry is authoritative when non-empty; otherwise fall back to
         # the capabilities this local tool set is shipped with.
         return available or set(KNOWN_CAPABILITIES)
@@ -424,35 +459,21 @@ class LLMTaskDecomposer:
         try:
             raw = self._employee_provider() or ()
         except Exception as exc:  # noqa: BLE001 - 花名册不可用时不指派
-            logger.warning("employee roster unavailable: %s", exc)
+            logger.warning("employee roster unavailable: %s", type(exc).__name__)
+            return []
+        if not isinstance(raw, (list, tuple)):
             return []
         roster: List[Dict[str, Any]] = []
-        for item in raw:
-            if not isinstance(item, dict):
-                continue
-            name = str(item.get("name") or "").strip()
-            agents = [
-                str(agent) for agent in (item.get("agent_ids") or []) if str(agent).strip()
-            ]
-            if not name or not agents:
-                continue
-            roster.append(
-                {
-                    "name": name,
-                    "role": str(item.get("role") or "").strip()[:60],
-                    "capabilities": [
-                        str(cap)
-                        for cap in (item.get("capabilities") or [])
-                        if str(cap).strip()
-                    ],
-                    "agent_ids": agents,
-                }
-            )
+        for item in raw[:MAX_ROSTER]:
+            employee = roster_employee_or_none(item)
+            if employee is not None:
+                roster.append(employee)
         return roster
 
     @staticmethod
     def _clean_reason(reason: str) -> str:
-        cleaned = " ".join(str(reason or "").split()).strip().strip("。；;")
+        cleaned = " ".join(reason.split()).strip().strip("。；;") \
+            if isinstance(reason, str) else ""
         return cleaned[:120]
 
     @classmethod
@@ -471,7 +492,8 @@ class LLMTaskDecomposer:
         if not roster:
             return None
         by_name = {employee["name"]: employee for employee in roster}
-        requested = by_name.get(str(requested_name or "").strip())
+        requested = by_name.get(requested_name.strip()) \
+            if isinstance(requested_name, str) else None
         if requested is not None and (
             not requested["capabilities"] or capability in requested["capabilities"]
         ):
@@ -510,7 +532,7 @@ class LLMTaskDecomposer:
         事拆给五个人。只在恰好一个名字出现时生效；出现两个名字说明用户没有
         说"全交给他"，不强派。
         """
-        text = str(goal_text or "")
+        text = goal_text if isinstance(goal_text, str) else ""
         named = [
             employee
             for employee in roster
@@ -542,7 +564,8 @@ class LLMTaskDecomposer:
         if self._space_id:
             return self._space_id
         scope = current_scope()
-        return str(scope.space).strip() if scope is not None else ""
+        return space_ref_or_invalid(scope.space) \
+            if scope is not None else ""
 
     def _build_tasks(
         self,

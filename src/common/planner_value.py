@@ -304,3 +304,60 @@ def audit_event_view_or_none(event: Any) -> Optional[Dict[str, Any]]:
         "action": action,
         "details": cleaned if isinstance(cleaned, dict) else {},
     }
+
+
+# ── plan-check-b 20261227 LLM decomposer residual faces ──────
+# Roster / capability-provider / space shapes feeding the model
+# prompt and assignment.  Bare strings are ONE entry, containers
+# never repr into the prompt, garbage rows drop whole (a garbage
+# capability list must not read as a generalist).
+
+MAX_ROSTER = 256
+
+
+def roster_employee_or_none(item: Any) -> Optional[Dict[str, Any]]:
+    """One judged roster employee, or None to drop the row."""
+    if not isinstance(item, dict):
+        return None
+    name = required_text_or_none(item.get("name"), MAX_LABEL)
+    role = optional_text_or_none(item.get("role"), MAX_LABEL)
+    caps_raw = item.get("capabilities")
+    agents_raw = item.get("agent_ids")
+    caps = [] if caps_raw is None else labels_or_none(caps_raw)
+    agents = [] if agents_raw is None else labels_or_none(agents_raw)
+    if name is None or role is None or caps is None \
+            or not agents:
+        return None
+    return {
+        "name": name,
+        "role": role[:60],
+        "capabilities": caps,
+        "agent_ids": agents,
+    }
+
+
+def capabilities_or_none(value: Any) -> Optional[List[str]]:
+    """Capability-provider output: bare str one entry, garbage
+    entries dropped, wholly garbage reads None."""
+    if isinstance(value, str):
+        items: List[Any] = [value]
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        items = list(value)
+    else:
+        return None
+    if len(items) > MAX_CAPABILITIES:
+        return None
+    out: List[str] = []
+    for item in items:
+        text = required_text_or_none(item, MAX_LABEL)
+        if text is not None and text not in out:
+            out.append(text)
+    return out or None
+
+
+def space_ref_or_invalid(value: Any) -> str:
+    """Judged space ref; garbage reads an invalid sentinel the
+    structured-output validator refuses (fail-closed), never a
+    repr and never blank-means-unchecked."""
+    judged = bot_ref_or_none(value)
+    return judged if judged is not None else "\n"
