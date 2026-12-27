@@ -17,6 +17,13 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from src.common.tool_value import (
+    tool_audit_text,
+    tool_label_or_none,
+    tool_timeout_or_none,
+    tool_top_k_or_none,
+)
+
 from .base import (
     BaseTool,
     ToolRegistry,
@@ -38,6 +45,23 @@ class ToolCandidate:
     score: float  # 0.0 - 1.0
     reason: str
     matched_keywords: List[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if tool_label_or_none(self.tool_name) is None:
+            raise ValueError("candidate tool_name shape invalid")
+        if isinstance(self.score, bool) or not isinstance(
+                self.score, (int, float)) \
+                or not math.isfinite(float(self.score)) \
+                or not 0.0 <= float(self.score) <= 1.0:
+            raise ValueError("candidate score shape invalid")
+        self.score = float(self.score)
+        if not isinstance(self.reason, str):
+            raise ValueError("candidate reason shape invalid")
+        self.reason = self.reason[:1000]
+        if not isinstance(self.matched_keywords, (list, tuple)):
+            raise ValueError("candidate keywords shape invalid")
+        self.matched_keywords = [
+            k for k in self.matched_keywords if isinstance(k, str)][:32]
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -62,6 +86,26 @@ class ToolCallStats:
     input_size: int
     output_size: int
     error: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        if tool_label_or_none(self.tool_name) is None:
+            raise ValueError("call stats tool_name shape invalid")
+        if not isinstance(self.status, ResultStatus):
+            raise ValueError("call stats status shape invalid")
+        if isinstance(self.execution_time_ms, bool) or not isinstance(
+                self.execution_time_ms, (int, float)) \
+                or not math.isfinite(float(self.execution_time_ms)) \
+                or self.execution_time_ms < 0:
+            raise ValueError("call stats time shape invalid")
+        for attr in ("input_size", "output_size"):
+            value = getattr(self, attr)
+            if isinstance(value, bool) or not isinstance(value, int) \
+                    or value < 0:
+                raise ValueError(f"call stats {attr} shape invalid")
+        if self.error is not None and not isinstance(self.error, str):
+            raise ValueError("call stats error shape invalid")
+        if isinstance(self.error, str):
+            self.error = self.error[:2000]
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -182,8 +226,13 @@ class ToolExecutor:
             registry: Tool registry to use. Creates a new one if None.
             default_timeout: Default execution timeout in seconds.
         """
+        if registry is not None and not isinstance(registry, ToolRegistry):
+            raise ValueError("tool registry shape invalid")
         self.registry = registry or ToolRegistry()
-        self.default_timeout = default_timeout
+        judged_timeout = tool_timeout_or_none(default_timeout)
+        if judged_timeout is None:
+            raise ValueError("tool timeout shape invalid")
+        self.default_timeout = judged_timeout
         self._stats = ToolExecutorStats()
         self._keyword_map: Dict[str, List[str]] = {}
         self._build_keyword_map()
@@ -208,7 +257,13 @@ class ToolExecutor:
         Returns:
             List of ToolCandidate objects, sorted by relevance score.
         """
-        task_lower = task_description.lower()
+        if not isinstance(task_description, str):
+            return []
+        judged_top_k = tool_top_k_or_none(top_k)
+        if judged_top_k is None:
+            return []
+        top_k = judged_top_k
+        task_lower = task_description[:10000].lower()
         task_words = set(task_lower.split())
         candidates: List[ToolCandidate] = []
 
@@ -256,6 +311,9 @@ class ToolExecutor:
         reasons: List[str] = []
 
         # Check tool name
+        if tool_label_or_none(tool.name) is None or not isinstance(
+                tool.description, str):
+            return 0.0, [], "invalid tool shape"
         tool_name_lower = tool.name.lower()
         if tool_name_lower in task_lower:
             score += 0.5
@@ -263,7 +321,7 @@ class ToolExecutor:
             reasons.append(f"tool name '{tool.name}' mentioned")
 
         # Check description keywords
-        desc_words = set(tool.description.lower().split())
+        desc_words = set(tool.description[:4000].lower().split())
         desc_matches = task_words & desc_words
         if desc_matches:
             match_score = min(0.3, len(desc_matches) * 0.05)
@@ -330,6 +388,14 @@ class ToolExecutor:
         Returns:
             ToolResult with the execution outcome.
         """
+        judged_name = tool_label_or_none(tool_name)
+        if judged_name is None:
+            return ToolResult.failure("Tool not found")
+        tool_name = judged_name
+        if timeout is not None and tool_timeout_or_none(timeout) is None:
+            result = ToolResult.failure("tool timeout shape invalid")
+            self._record_call(tool_name, result, params)
+            return result
         tool = self.registry.get(tool_name)
         if tool is None:
             result = ToolResult.failure(f"Tool not found: {tool_name}")
@@ -344,7 +410,8 @@ class ToolExecutor:
             return result
 
         # Execute with timeout
-        timeout_val = timeout if timeout is not None else self.default_timeout
+        timeout_val = tool_timeout_or_none(timeout) \
+            if timeout is not None else self.default_timeout
         result = self._execute_with_timeout(tool, params, timeout_val)
 
         self._record_call(tool_name, result, params)
@@ -374,6 +441,10 @@ class ToolExecutor:
             except Exception as e:
                 exception_container[0] = e
 
+        judged_timeout = tool_timeout_or_none(timeout)
+        if judged_timeout is None:
+            return ToolResult.failure("tool timeout shape invalid")
+        timeout = judged_timeout
         thread = threading.Thread(target=run_tool, daemon=True)
         thread.start()
         thread.join(timeout=timeout)
@@ -384,7 +455,9 @@ class ToolExecutor:
             )
 
         if exception_container[0] is not None:
-            return ToolResult.failure(str(exception_container[0]))
+            return ToolResult.failure(
+                tool_audit_text(str(exception_container[0]), 2000)
+                or type(exception_container[0]).__name__)
 
         if result_container[0] is not None:
             return result_container[0]
@@ -454,6 +527,8 @@ class ToolExecutor:
         Returns:
             Formatted string representation.
         """
+        if not isinstance(result, ToolResult):
+            return "[FAILED] invalid tool result"
         if style == "json":
             import json
             return json.dumps(result.to_dict(), indent=2, default=str)
@@ -524,9 +599,14 @@ class ToolExecutor:
             ts["failures"] += 1
         ts["total_time_ms"] += result.execution_time_ms
 
-        # Call history
-        output_size = len(str(result.output)) if result.output is not None else 0
-        input_size = len(str(params))
+        # Call history (sizes only; never str() an unbounded payload)
+        output_size = len(result.output) \
+            if isinstance(result.output, (str, bytes, list, dict)) else 0
+        input_size = sum(
+            len(k) + (len(v) if isinstance(v, (str, bytes, list, dict))
+                      else 0)
+            for k, v in params.items() if isinstance(k, str)) \
+            if isinstance(params, dict) else 0
         self._stats.call_history.append(ToolCallStats(
             tool_name=tool_name,
             status=result.status,
@@ -548,6 +628,8 @@ class ToolExecutor:
         """Build a keyword-to-tools map for faster selection."""
         self._keyword_map.clear()
         for tool in self.registry.list_all():
+            if tool_label_or_none(tool.name) is None:
+                continue
             keywords = self._extract_keywords(tool)
             for kw in keywords:
                 if kw not in self._keyword_map:
@@ -557,7 +639,9 @@ class ToolExecutor:
     def _extract_keywords(self, tool: BaseTool) -> List[str]:
         """Extract keywords from a tool's name and description."""
         keywords = [tool.name.lower()]
-        keywords.extend(tool.description.lower().split())
+        description = tool.description \
+            if isinstance(tool.description, str) else ""
+        keywords.extend(description[:4000].lower().split())
         # Filter short words and common words
         common = {"the", "a", "an", "to", "for", "of", "in", "and", "with",
                   "is", "on", "from", "by", "at", "this", "that", "it",
@@ -580,7 +664,7 @@ class ToolExecutor:
 
     def tool_info(self, tool_name: str) -> Optional[Dict[str, Any]]:
         """Get information about a tool."""
-        tool = self.registry.get(tool_name)
+        tool = self.registry.get(tool_label_or_none(tool_name) or "")
         if tool is None:
             return None
         return tool.info()

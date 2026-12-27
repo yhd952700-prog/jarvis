@@ -12,10 +12,18 @@ Design principles:
 """
 from __future__ import annotations
 
+import math
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, Type
+
+from src.common.tool_value import (
+    tool_audit_text,
+    tool_label_or_none,
+    tool_text_or_none,
+)
 
 
 # ======================================================================
@@ -24,11 +32,17 @@ from typing import Any, Dict, List, Optional, Type
 
 def tool_fail(status: str, error: str) -> Dict[str, Any]:
     """工具失败信封唯一权威（backend-five17 收四处逐字 _fail）。"""
-    return {"success": False, "status": status, "error": error}
+    return {
+        "success": False,
+        "status": tool_label_or_none(status) or "failed",
+        "error": error if isinstance(error, str) else "tool failed",
+    }
 
 
 def tool_ok(payload: Dict[str, Any]) -> Dict[str, Any]:
     """工具成功信封唯一权威：{"success": True, **payload}（payload 可覆写）。"""
+    if not isinstance(payload, dict):
+        raise ValueError("tool payload shape invalid")
     out = {"success": True}
     out.update(payload)
     return out
@@ -139,6 +153,56 @@ class ParameterSchema:
     pattern: Optional[str] = None
     nested_schema: Optional[List["ParameterSchema"]] = None
 
+    def __post_init__(self) -> None:
+        name = tool_label_or_none(self.name)
+        if name is None:
+            raise ValueError("parameter name shape invalid")
+        self.name = name
+        if not isinstance(self.type, type):
+            raise ValueError("parameter type shape invalid")
+        if not isinstance(self.description, str):
+            raise ValueError("parameter description shape invalid")
+        self.description = self.description.strip()[:2000]
+        if not isinstance(self.required, bool):
+            raise ValueError("parameter required shape invalid")
+        if self.choices is not None:
+            if not isinstance(self.choices, (list, tuple)) \
+                    or len(self.choices) > 1000:
+                raise ValueError("parameter choices shape invalid")
+            self.choices = list(self.choices)
+        for attr in ("min_value", "max_value"):
+            value = getattr(self, attr)
+            if value is not None and (
+                    isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    or not math.isfinite(float(value))):
+                raise ValueError(f"parameter {attr} shape invalid")
+        if self.min_value is not None and self.max_value is not None \
+                and self.min_value > self.max_value:
+            raise ValueError("parameter bounds shape invalid")
+        for attr in ("min_length", "max_length"):
+            value = getattr(self, attr)
+            if value is not None and (
+                    isinstance(value, bool) or not isinstance(value, int)
+                    or value < 0 or value > 10 ** 7):
+                raise ValueError(f"parameter {attr} shape invalid")
+        if self.min_length is not None and self.max_length is not None \
+                and self.min_length > self.max_length:
+            raise ValueError("parameter length bounds shape invalid")
+        if self.pattern is not None:
+            if not isinstance(self.pattern, str) or len(self.pattern) > 2000:
+                raise ValueError("parameter pattern shape invalid")
+            try:
+                re.compile(self.pattern)
+            except re.error as exc:
+                raise ValueError("parameter pattern shape invalid") from exc
+        if self.nested_schema is not None:
+            if not isinstance(self.nested_schema, (list, tuple)) or any(
+                    not isinstance(item, ParameterSchema)
+                    for item in self.nested_schema):
+                raise ValueError("parameter nested_schema shape invalid")
+            self.nested_schema = list(self.nested_schema)
+
     def validate(self, value: Any) -> tuple[bool, Optional[str]]:
         """Validate a value against this schema.
 
@@ -158,13 +222,17 @@ class ParameterSchema:
                 f"got {type(value).__name__}"
             )
 
-        # Check choices
-        if self.choices is not None and value not in self.choices:
+        # Check choices (strict type: 1 is not True)
+        if self.choices is not None and not any(
+                value is item or (type(value) is type(item)
+                                   and value == item)
+                for item in self.choices):
             return False, (
-                f"Parameter '{self.name}' must be one of {self.choices}, "
-                f"got {value!r}"
+                f"Parameter '{self.name}' must be one of the allowed values"
             )
 
+        if isinstance(value, float) and not math.isfinite(value):
+            return False, f"Parameter '{self.name}' must be finite"
         # Check numeric bounds
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             if self.min_value is not None and value < self.min_value:
@@ -194,7 +262,6 @@ class ParameterSchema:
 
         # Check pattern (for strings)
         if isinstance(value, str) and self.pattern is not None:
-            import re
             if not re.match(self.pattern, value):
                 return False, (
                     f"Parameter '{self.name}' does not match pattern {self.pattern}"
@@ -227,7 +294,7 @@ class ParameterSchema:
             "description": self.description,
             "required": self.required,
             "default": self.default,
-            "choices": list(self.choices) if self.choices else None,
+            "choices": list(self.choices) if self.choices is not None else None,
             "min_value": self.min_value,
             "max_value": self.max_value,
             "min_length": self.min_length,
@@ -262,6 +329,22 @@ class ToolResult:
     metadata: Dict[str, Any] = field(default_factory=dict)
     execution_time_ms: float = 0.0
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.status, ResultStatus):
+            raise ValueError("tool result status shape invalid")
+        if self.error is not None and not isinstance(self.error, str):
+            raise ValueError("tool result error shape invalid")
+        if not isinstance(self.metadata, dict) or any(
+                not isinstance(k, str) for k in self.metadata):
+            raise ValueError("tool result metadata shape invalid")
+        self.metadata = dict(self.metadata)
+        if isinstance(self.execution_time_ms, bool) or not isinstance(
+                self.execution_time_ms, (int, float)) \
+                or not math.isfinite(float(self.execution_time_ms)) \
+                or self.execution_time_ms < 0:
+            raise ValueError("tool result execution_time_ms shape invalid")
+        self.execution_time_ms = float(self.execution_time_ms)
+
     @classmethod
     def success(
         cls,
@@ -272,7 +355,7 @@ class ToolResult:
         return cls(
             status=ResultStatus.SUCCESS,
             output=output,
-            metadata=metadata or {},
+            metadata=metadata if metadata is not None else {},
         )
 
     @classmethod
@@ -286,7 +369,7 @@ class ToolResult:
             status=ResultStatus.FAILED,
             output=None,
             error=error,
-            metadata=metadata or {},
+            metadata=metadata if metadata is not None else {},
         )
 
     @classmethod
@@ -380,10 +463,21 @@ class BaseTool(ABC):
 
             # Execute
             output = self._execute(**params)
-            result = ToolResult.success(output)
+            if isinstance(output, ToolResult):
+                result = output
+            elif isinstance(output, dict) and "success" in output \
+                    and output.get("success") is not True:
+                result = ToolResult.failure(
+                    output.get("error")
+                    if isinstance(output.get("error"), str)
+                    else "tool reported failure")
+                result.output = output
+            else:
+                result = ToolResult.success(output)
 
         except Exception as e:
-            result = ToolResult.failure(str(e))
+            result = ToolResult.failure(
+                tool_audit_text(str(e), 2000) or type(e).__name__)
 
         result.execution_time_ms = round((time.time() - start_time) * 1000, 3)
         self._total_time_ms += result.execution_time_ms
@@ -398,6 +492,12 @@ class BaseTool(ABC):
         Returns:
             Tuple of (is_valid, error_message or None).
         """
+        if not isinstance(params, dict) or any(
+                not isinstance(k, str) for k in params):
+            return False, "parameters must be an object"
+        if not isinstance(self.parameters, (list, tuple)) or any(
+                not isinstance(p, ParameterSchema) for p in self.parameters):
+            return False, "tool parameter schema invalid"
         schema_map = {p.name: p for p in self.parameters}
 
         # Check required parameters
@@ -461,11 +561,15 @@ class BaseTool(ABC):
     def info(self) -> Dict[str, Any]:
         """Get tool metadata as a dictionary."""
         return {
-            "name": self.name,
-            "description": self.description,
-            "category": self.category.value,
-            "parameters": [p.to_dict() for p in self.parameters],
-            "status": self._status.value,
+            "name": tool_label_or_none(self.name) or "",
+            "description": tool_text_or_none(self.description) or "",
+            "category": self.category.value
+            if isinstance(self.category, ToolCategory) else "utility",
+            "parameters": [p.to_dict() for p in self.parameters
+                           if isinstance(p, ParameterSchema)]
+            if isinstance(self.parameters, (list, tuple)) else [],
+            "status": self._status.value
+            if isinstance(self._status, ToolStatus) else "error",
             "call_count": self._call_count,
             "avg_time_ms": round(self.avg_time_ms, 3),
         }
@@ -522,21 +626,29 @@ class ToolRegistry:
         Raises:
             ValueError: If a tool with the same name is already registered.
         """
-        if not tool.name:
+        if not isinstance(tool, BaseTool):
+            raise ValueError("tool shape invalid")
+        name = tool_label_or_none(tool.name)
+        if name is None:
             raise ValueError("Tool must have a name")
+        if not isinstance(tool.category, ToolCategory):
+            raise ValueError("tool category shape invalid")
+        if not isinstance(tool.description, str):
+            raise ValueError("tool description shape invalid")
+        if name in self._tools:
+            raise ValueError(f"Tool '{name}' is already registered")
+        if len(self._tools) >= 10000:
+            raise ValueError("tool registry full")
 
-        if tool.name in self._tools:
-            raise ValueError(f"Tool '{tool.name}' is already registered")
-
-        self._tools[tool.name] = tool
+        self._tools[name] = tool
         tool._status = ToolStatus.VALID
 
         # Add to category index
         if tool.category not in self._categories:
             self._categories[tool.category] = []
-        self._categories[tool.category].append(tool.name)
+        self._categories[tool.category].append(name)
 
-        return tool.name
+        return name
 
     def unregister(self, tool_name: str) -> bool:
         """Unregister a tool.
@@ -547,6 +659,7 @@ class ToolRegistry:
         Returns:
             True if the tool was found and removed.
         """
+        tool_name = tool_label_or_none(tool_name) or ""
         tool = self._tools.pop(tool_name, None)
         if tool is None:
             return False
@@ -571,14 +684,16 @@ class ToolRegistry:
         Returns:
             The tool instance, or None if not found.
         """
-        return self._tools.get(tool_name)
+        return self._tools.get(tool_label_or_none(tool_name) or "")
 
     def has(self, tool_name: str) -> bool:
         """Check if a tool is registered."""
-        return tool_name in self._tools
+        return (tool_label_or_none(tool_name) or "") in self._tools
 
     def by_category(self, category: ToolCategory) -> List[BaseTool]:
         """Get all tools in a category."""
+        if not isinstance(category, ToolCategory):
+            return []
         names = self._categories.get(category, [])
         return [self._tools[name] for name in names if name in self._tools]
 
@@ -609,8 +724,12 @@ class ToolRegistry:
         category_counts = {
             cat.value: len(names)
             for cat, names in self._categories.items()
+            if isinstance(cat, ToolCategory)
         }
-        total_calls = sum(t.call_count for t in self._tools.values())
+        total_calls = sum(
+            t.call_count for t in self._tools.values()
+            if isinstance(t.call_count, int)
+            and not isinstance(t.call_count, bool) and t.call_count >= 0)
         return {
             "total_tools": len(self._tools),
             "categories": category_counts,

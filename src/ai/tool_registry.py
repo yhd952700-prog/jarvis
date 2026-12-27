@@ -22,14 +22,25 @@ from functools import partial
 import contextvars
 import json
 import logging
+import math
 import os
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
+from ..common.tool_value import (
+    tool_dependencies_or_none,
+    tool_gate_true,
+    tool_label_or_none,
+    tool_reported_failure,
+    tool_risk_or_none,
+    tool_schema_copy,
+    tool_sensitive_keys,
+    tool_timeout_or_none,
+)
 from ..integrations.hermes.arg_coercion import coerce_tool_args
 from ..kernels.execution import ActionResult
 from .observability import observe
@@ -76,6 +87,8 @@ def tool_timeout_seconds() -> float:
         value = float(raw) if raw else DEFAULT_TOOL_TIMEOUT_SECONDS
     except ValueError:
         value = DEFAULT_TOOL_TIMEOUT_SECONDS
+    if not math.isfinite(value):
+        value = DEFAULT_TOOL_TIMEOUT_SECONDS
     return max(1.0, min(600.0, value))
 
 
@@ -88,25 +101,41 @@ def _param_digest(value: Any) -> Any:
         return {"type": "string", "len": len(value), "sha256": _sha256_text(value)}
     if isinstance(value, bool):
         return {"type": "boolean", "value": value}
-    if isinstance(value, (int, float)):
-        return {"type": type(value).__name__, "value": value}
+    if isinstance(value, int):
+        if abs(value) > 10 ** 18:
+            return {"type": "int", "digits": len(str(abs(value)))}
+        return {"type": "int", "value": value}
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            return {"type": "float", "value": None}
+        return {"type": "float", "value": value}
     if isinstance(value, Mapping):
-        payload = json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
-        return {"type": "object", "keys": len(value), "sha256": _sha256_text(payload)}
-    if isinstance(value, (list, tuple, set)):
-        payload = json.dumps(list(value), ensure_ascii=False, sort_keys=True, default=str)
-        return {"type": "array", "items": len(value), "sha256": _sha256_text(payload)}
-    return {"type": type(value).__name__, "sha256": _sha256_text(str(value))}
+        try:
+            payload = json.dumps(
+                value, ensure_ascii=False, sort_keys=True, default=str)
+        except (TypeError, ValueError, RecursionError):
+            return {"type": "object", "keys": len(value)}
+        return {"type": "object", "keys": len(value),
+                "sha256": _sha256_text(payload)}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        try:
+            payload = json.dumps(
+                list(value), ensure_ascii=False, sort_keys=True, default=str)
+        except (TypeError, ValueError, RecursionError):
+            return {"type": "array", "items": len(value)}
+        return {"type": "array", "items": len(value),
+                "sha256": _sha256_text(payload)}
+    return {"type": type(value).__name__}
 
 
 def _scrub_sensitive(text: str, inputs: Optional[Mapping[str, Any]],
                      sensitive_keys: Optional[Any]) -> str:
     """把敏感参数明文从错误/审计文本中抹掉（工具异常可能回显入参）。"""
-    out = str(text or "")
+    out = text if isinstance(text, str) else ""
     if not isinstance(inputs, Mapping):
         return out
-    for key in sensitive_keys or ():
-        value = inputs.get(str(key))
+    for key in tool_sensitive_keys(sensitive_keys):
+        value = inputs.get(key)
         if isinstance(value, str) and value:
             out = out.replace(value, "••••••••")
     return out
@@ -118,13 +147,15 @@ def _summarize_inputs(
 ) -> Dict[str, Any]:
     if not isinstance(inputs, Mapping):
         return {}
-    sensitive = {str(k) for k in (sensitive_keys or ())}
-    items = sorted(inputs.items(), key=lambda item: str(item[0]))
+    sensitive = set(tool_sensitive_keys(sensitive_keys))
+    items = sorted(
+        ((k, v) for k, v in inputs.items() if isinstance(k, str)),
+        key=lambda item: item[0])
     # 敏感参数（保险库注入明文）只记 redacted：连 sha256 摘要都不记，
     # 弱口令摘要可离线爆破。
     summary = {
-        str(k): ({"type": "string", "redacted": True}
-                 if str(k) in sensitive else _param_digest(v))
+        k[:200]: ({"type": "string", "redacted": True}
+                  if k in sensitive else _param_digest(v))
         for k, v in items[:MAX_AUDIT_PARAM_KEYS]
     }
     if len(items) > MAX_AUDIT_PARAM_KEYS:
@@ -134,15 +165,16 @@ def _summarize_inputs(
 
 def _current_correlation_id(explicit: Optional[str] = None) -> str:
     """复用调用链 correlation/trace id；没有则生成一个。"""
-    if explicit:
-        return explicit
+    judged = tool_label_or_none(explicit)
+    if judged:
+        return judged
     try:
         from .observability import TraceContext
 
         ctx = TraceContext.current()
-        if ctx.correlation_id:
+        if tool_label_or_none(ctx.correlation_id):
             return ctx.correlation_id
-        if ctx.trace_id:
+        if tool_label_or_none(ctx.trace_id):
             return ctx.trace_id
     except Exception:  # pragma: no cover - 观测模块不可用时的降级
         pass
@@ -156,14 +188,17 @@ def normalize_tool_schema(schema: Optional[Mapping[str, Any]]) -> Dict[str, Any]
     ``src/ai/tools/kernel_tools.py`` 用的是标准 JSON Schema。注册表统一成后者，
     这样校验器、审计和未来的外部消费者只需要理解一种格式。
     """
-    if not isinstance(schema, Mapping) or not schema:
+    copied = tool_schema_copy(schema)
+    if copied is None or not copied:
         return {"type": "object", "properties": {}}
-    if "type" in schema or "properties" in schema or "required" in schema:
-        return dict(schema)
+    if "type" in copied or "properties" in copied or "required" in copied:
+        return copied
 
     properties: Dict[str, Any] = {}
-    for key, value in schema.items():
-        name = str(key)
+    for key, value in copied.items():
+        name = tool_label_or_none(key)
+        if name is None:
+            continue
         if isinstance(value, str):
             spec: Dict[str, Any] = {}
             mapped = _LEGACY_TYPE_MAP.get(value.strip().lower(), None)
@@ -178,7 +213,9 @@ def normalize_tool_schema(schema: Optional[Mapping[str, Any]]) -> Dict[str, Any]
 
 
 def _type_matches(value: Any, expected: Any) -> bool:
-    expected = _LEGACY_TYPE_MAP.get(str(expected).strip().lower(), expected)
+    if not isinstance(expected, str):
+        return False
+    expected = _LEGACY_TYPE_MAP.get(expected.strip().lower(), expected)
     if expected is None:
         return True
     if expected == "string":
@@ -186,14 +223,15 @@ def _type_matches(value: Any, expected: Any) -> bool:
     if expected == "integer":
         return isinstance(value, int) and not isinstance(value, bool)
     if expected == "number":
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
+        return isinstance(value, (int, float)) and not isinstance(value, bool) \
+            and math.isfinite(float(value))
     if expected == "boolean":
         return isinstance(value, bool)
     if expected == "object":
         return isinstance(value, Mapping)
     if expected == "array":
         return isinstance(value, (list, tuple))
-    return True
+    return False
 
 
 def validate_tool_inputs(
@@ -206,39 +244,63 @@ def validate_tool_inputs(
     """
     if not isinstance(inputs, Mapping):
         return ["参数必须是 JSON 对象（键值对）"]
+    if any(not isinstance(k, str) for k in inputs):
+        return ["参数名必须是文字"]
+    if tool_schema_copy(schema) is None:
+        return ["工具参数定义不合法"]
 
     schema = normalize_tool_schema(schema)
     errors: List[str] = []
 
     required = schema.get("required")
-    if isinstance(required, (list, tuple)):
+    if required is not None:
+        if not isinstance(required, (list, tuple)) or any(
+                tool_label_or_none(k) is None for k in required):
+            errors.append("工具参数定义不合法：required")
+            required = []
         for key in required:
             if key not in inputs or inputs.get(key) is None:
                 errors.append(f"缺少必填参数 {key}")
 
+    additional = schema.get("additionalProperties")
+    if additional is not None and not isinstance(additional, bool):
+        errors.append("工具参数定义不合法：additionalProperties")
+        additional = False
     properties = schema.get("properties")
+    if properties is not None and not isinstance(properties, Mapping):
+        errors.append("工具参数定义不合法：properties")
+        properties = {}
     if isinstance(properties, Mapping):
         for key, value in inputs.items():
             spec = properties.get(key)
-            if not isinstance(spec, Mapping):
-                if schema.get("additionalProperties") is False:
+            if spec is None and key not in properties:
+                if additional is False:
                     errors.append(f"不支持参数 {key}")
+                continue
+            if not isinstance(spec, Mapping):
+                errors.append(f"工具参数定义不合法：{key}")
                 continue
             if value is None:
                 continue
             expected = spec.get("type")
             if expected is not None:
-                types = expected if isinstance(expected, (list, tuple)) else [expected]
-                if not any(_type_matches(value, t) for t in types):
+                types = expected if isinstance(expected, (list, tuple)) \
+                    else [expected]
+                if not types or not any(
+                        _type_matches(value, t) for t in types):
                     errors.append(
                         f"参数 {key} 类型错误：期望 {expected}，实际 {type(value).__name__}"
                     )
                     continue
             enum = spec.get("enum")
-            if isinstance(enum, (list, tuple)) and value not in enum:
-                errors.append(f"参数 {key} 取值不在允许范围 {list(enum)}")
+            if enum is not None:
+                if not isinstance(enum, (list, tuple)):
+                    errors.append(f"工具参数定义不合法：{key} enum")
+                elif not any(value is item or (
+                        type(value) is type(item) and value == item)
+                        for item in enum):
+                    errors.append(f"参数 {key} 取值不在允许范围")
     return errors
-
 
 class ToolExecutionTimeout(Exception):
     """工具执行超过允许时间（执行线程被放弃等待，服务不随之挂死）。"""
@@ -319,6 +381,61 @@ class Tool:
     health: str = "UNKNOWN"
     audit_policy: Optional[str] = None
 
+    def __post_init__(self) -> None:
+        # Shape judgement (tool-check): identity must be a bounded
+        # label; garbage types raise instead of riding into the
+        # registry as repr identities.  Empty name/description/
+        # capability and fn=None stay constructible -- the lifecycle
+        # validate() step is where incompleteness is refused.
+        tool_id = tool_label_or_none(self.tool_id)
+        if tool_id is None:
+            raise ValueError("tool_id shape invalid")
+        self.tool_id = tool_id
+        for attr in ("name", "version", "capability"):
+            value = getattr(self, attr)
+            if not isinstance(value, str):
+                raise ValueError(f"tool {attr} shape invalid")
+            if value.strip():
+                judged = tool_label_or_none(value)
+                if judged is None:
+                    raise ValueError(f"tool {attr} shape invalid")
+                setattr(self, attr, judged)
+            else:
+                setattr(self, attr, "")
+        if not isinstance(self.description, str):
+            raise ValueError("tool description shape invalid")
+        self.description = self.description.strip()[:4000]
+        schema = tool_schema_copy(self.schema)
+        if schema is None:
+            raise ValueError("tool schema shape invalid")
+        self.schema = normalize_tool_schema(schema)
+        if self.fn is not None and not callable(self.fn):
+            raise ValueError("tool fn shape invalid")
+        risk = tool_risk_or_none(self.risk)
+        if risk is None:
+            raise ValueError("tool risk shape invalid")
+        self.risk = risk
+        if self.permission is not None:
+            permission = tool_label_or_none(self.permission)
+            if permission is None:
+                raise ValueError("tool permission shape invalid")
+            self.permission = permission
+        dependencies = tool_dependencies_or_none(self.dependencies)
+        if dependencies is None:
+            raise ValueError("tool dependencies shape invalid")
+        self.dependencies = dependencies
+        for attr in ("sandbox_policy", "audit_policy"):
+            value = getattr(self, attr)
+            if value is not None:
+                judged = tool_label_or_none(value)
+                if judged is None:
+                    raise ValueError(f"tool {attr} shape invalid")
+                setattr(self, attr, judged)
+        health = tool_label_or_none(self.health)
+        if health is None:
+            raise ValueError("tool health shape invalid")
+        self.health = health
+
 
 class ToolRegistry:
     """§40 registry enforcing the tool lifecycle."""
@@ -331,19 +448,30 @@ class ToolRegistry:
     ) -> None:
         self._tools: Dict[str, Tool] = {}
         self._status: Dict[str, ToolStatus] = {}
-        self.timeout_seconds = (
-            float(timeout_seconds) if timeout_seconds is not None
-            else tool_timeout_seconds()
-        )
+        if timeout_seconds is None:
+            self.timeout_seconds = tool_timeout_seconds()
+        else:
+            judged_timeout = tool_timeout_or_none(timeout_seconds)
+            if judged_timeout is None:
+                raise ValueError("tool timeout shape invalid")
+            self.timeout_seconds = judged_timeout
+        if permission_checker is not None and not callable(permission_checker):
+            raise ValueError("permission_checker shape invalid")
         self._permission_checker = permission_checker or _default_permission_check
 
     # -------------------------------------------------------------- lifecycle
     @observe("tool_registry.register")
     @audited("p9.tool.register", module="src.ai.tool_registry")
     def register(self, tool: Tool) -> str:
+        if not isinstance(tool, Tool):
+            raise ValueError("tool shape invalid")
+        # Judged copy: the caller's object stays a live alias it could
+        # mutate (fn/permission) after approval; the registry only
+        # ever executes its own copy.  Re-registering refreshes the
+        # definition and resets lifecycle to REGISTERED (re-approve).
+        tool = replace(tool)
         # 统一 schema 格式（旧版 ``{"path": "str"}`` → JSON Schema），并检测
         # 能力名冲突：同能力多工具会让路由结果依赖注册顺序，这里至少留痕。
-        tool.schema = normalize_tool_schema(getattr(tool, "schema", None) or {})
         if tool.tool_id in self._tools:
             logger.warning(
                 "工具 %s 被重复注册，旧定义将被覆盖（name=%s）",
@@ -363,16 +491,23 @@ class ToolRegistry:
         return tool.tool_id
 
     def validate(self, tool_id: str) -> bool:
+        tool_id = tool_label_or_none(tool_id) or ""
         if self._status.get(tool_id) != ToolStatus.REGISTERED:
             return False
         tool = self._tools[tool_id]
-        if not (tool.name and tool.description and tool.capability and callable(tool.fn)):
+        if not (tool.name and tool.description and tool.capability
+                and callable(tool.fn)):
+            return False
+        try:
+            replace(tool)
+        except ValueError:
             return False
         self._status[tool_id] = ToolStatus.VALIDATED
         return True
 
     @audited("p9.tool.approve", module="src.ai.tool_registry")
     def approve(self, tool_id: str) -> bool:
+        tool_id = tool_label_or_none(tool_id) or ""
         if self._status.get(tool_id) != ToolStatus.VALIDATED:
             return False
         self._status[tool_id] = ToolStatus.APPROVED
@@ -380,6 +515,7 @@ class ToolRegistry:
 
     @audited("p9.tool.activate", module="src.ai.tool_registry")
     def activate(self, tool_id: str) -> bool:
+        tool_id = tool_label_or_none(tool_id) or ""
         if self._status.get(tool_id) != ToolStatus.APPROVED:
             return False
         self._status[tool_id] = ToolStatus.ACTIVE
@@ -387,6 +523,7 @@ class ToolRegistry:
 
     @audited("p9.tool.suspend", module="src.ai.tool_registry")
     def suspend(self, tool_id: str) -> bool:
+        tool_id = tool_label_or_none(tool_id) or ""
         if tool_id not in self._tools:
             return False
         self._status[tool_id] = ToolStatus.SUSPENDED
@@ -394,6 +531,7 @@ class ToolRegistry:
 
     @audited("p9.tool.revoke", module="src.ai.tool_registry")
     def revoke(self, tool_id: str) -> bool:
+        tool_id = tool_label_or_none(tool_id) or ""
         if tool_id not in self._tools:
             return False
         self._status[tool_id] = ToolStatus.REVOKED
@@ -401,15 +539,20 @@ class ToolRegistry:
 
     # ---------------------------------------------------------------- queries
     def get(self, tool_id: str) -> Optional[Tool]:
-        return self._tools.get(tool_id)
+        tool = self._tools.get(tool_label_or_none(tool_id) or "")
+        return replace(tool) if tool is not None else None
 
     def status(self, tool_id: str) -> Optional[ToolStatus]:
-        return self._status.get(tool_id)
+        return self._status.get(tool_label_or_none(tool_id) or "")
 
     def list_active_by_capability(self, capability: str) -> List[Tool]:
+        judged = tool_label_or_none(capability)
+        if judged is None:
+            return []
         return [
-            t for t in self._tools.values()
-            if t.capability == capability and self._status[t.tool_id] == ToolStatus.ACTIVE
+            replace(t) for t in self._tools.values()
+            if t.capability == judged
+            and self._status.get(t.tool_id) is ToolStatus.ACTIVE
         ]
 
     # -------------------------------------------------------------- execution
@@ -440,20 +583,24 @@ class ToolRegistry:
         except Exception:  # pragma: no cover - 审计模块不可用时的降级
             return
         action = (
-            tool.audit_policy
-            if tool is not None and tool.audit_policy
-            else DEFAULT_TOOL_AUDIT_ACTION
-        )
+            tool_label_or_none(tool.audit_policy)
+            if tool is not None else None
+        ) or DEFAULT_TOOL_AUDIT_ACTION
         details: Dict[str, Any] = {
             "tool_id": tool_id,
             "capability": tool.capability if tool is not None else None,
             "risk": tool.risk if tool is not None else None,
             "params": _summarize_inputs(inputs, sensitive_input_keys),
-            "param_keys": sorted(str(k) for k in (inputs or {}))[:MAX_AUDIT_PARAM_KEYS],
+            "param_keys": sorted(
+                k[:200] for k in (inputs or {}) if isinstance(k, str)
+            )[:MAX_AUDIT_PARAM_KEYS],
             "error_class": error_class,
             "error_summary": _scrub_sensitive(
                 reason or "", inputs, sensitive_input_keys)[:200],
-            "duration_ms": round(duration_ms, 3),
+            "duration_ms": round(duration_ms, 3)
+            if isinstance(duration_ms, (int, float))
+            and not isinstance(duration_ms, bool)
+            and math.isfinite(float(duration_ms)) else 0.0,
             "permission": tool.permission if tool is not None else None,
             "permission_checked": permission_checked,
             "permission_allowed": permission_allowed,
@@ -497,9 +644,13 @@ class ToolRegistry:
         闸拒绝时 hook 未触发、调用方 release 恢复批准不烧单。
         """
         started = time.perf_counter()
-        principal = principal_id or "unknown"
+        principal = tool_label_or_none(principal_id) or "unknown"
         cid = _current_correlation_id(correlation_id)
-        safe_inputs: Dict[str, Any] = dict(inputs) if isinstance(inputs, Mapping) else {}
+        sensitive_input_keys = tool_sensitive_keys(sensitive_input_keys)
+        tool_id = tool_label_or_none(tool_id) or ""
+        inputs_ok = isinstance(inputs, Mapping) and all(
+            isinstance(k, str) for k in inputs)
+        safe_inputs: Dict[str, Any] = dict(inputs) if inputs_ok else {}
 
         def elapsed() -> float:
             return (time.perf_counter() - started) * 1000.0
@@ -516,7 +667,7 @@ class ToolRegistry:
             )
             return ActionResult(action_id=tool_id, success=False, error=error)
 
-        if self._status[tool_id] != ToolStatus.ACTIVE:
+        if self._status.get(tool_id) is not ToolStatus.ACTIVE:
             error = f"tool {tool_id} is not active"
             self._audit_execution(
                 tool=tool, tool_id=tool_id, principal=principal,
@@ -526,6 +677,23 @@ class ToolRegistry:
                 sensitive_input_keys=sensitive_input_keys,
             )
             return ActionResult(action_id=tool_id, success=False, error=error)
+
+        if not inputs_ok:
+            # Non-mapping inputs used to read {} and the tool ran
+            # anyway; shape garbage never executes.
+            error = "参数必须是 JSON 对象（键值对）"
+            self._audit_execution(
+                tool=tool, tool_id=tool_id, principal=principal,
+                correlation_id=cid, outcome="failure", reason=error,
+                error_class="SchemaValidationError", duration_ms=elapsed(),
+                inputs={},
+                sensitive_input_keys=sensitive_input_keys,
+            )
+            return ActionResult(
+                action_id=tool_id, success=False, error=error,
+                output={"success": False, "status": "invalid_args",
+                        "error": error},
+            )
 
         # Hermes 参数强制转换（core fusion 2026-12-19）：schema 引导修复
         # 模型发出的字符串型参数（"42"->42 等），只修无歧义项；聊天路径
@@ -566,7 +734,7 @@ class ToolRegistry:
         if tool.permission:
             permission_checked = True
             try:
-                permission_allowed = bool(
+                permission_allowed = tool_gate_true(
                     self._permission_checker(principal, tool.permission)
                 )
             except Exception as exc:  # 判定器故障 → fail-closed
@@ -613,6 +781,8 @@ class ToolRegistry:
 
         if pre_execute_hook is not None:
             try:
+                if not callable(pre_execute_hook):
+                    raise TypeError("pre_execute_hook shape invalid")
                 hook_error = pre_execute_hook()
             except Exception as exc:  # noqa: BLE001 - hook 故障 fail-closed
                 hook_error = {
@@ -673,7 +843,7 @@ class ToolRegistry:
             # 结构化失败（code/retryable，如未连模型）必须原样带出：
             # 只剩 error 文本时内核会盲目重试并用「重试耗尽」覆盖
             # 真正原因。未连模型文案直达「连接模型」。
-            code = str(getattr(exc, "code", "") or "")
+            code = tool_label_or_none(getattr(exc, "code", None)) or ""
             retryable = getattr(exc, "retryable", None)
             if code == "model_unavailable" and retryable is False \
                     and "连接模型" not in error:
@@ -711,14 +881,17 @@ class ToolRegistry:
             from .vault_runtime import scrub_secrets
 
             _secret_values = [
-                str(safe_inputs[k]) for k in sensitive_input_keys
-                if isinstance(safe_inputs.get(str(k)), str)
-                and safe_inputs.get(str(k))
+                safe_inputs[k] for k in sensitive_input_keys
+                if isinstance(safe_inputs.get(k), str)
+                and safe_inputs.get(k)
             ]
             output = scrub_secrets(output, _secret_values)
-        if isinstance(output, Mapping) and output.get("success", True) is False:
-            reason = output.get("error") or output.get("status") or "tool reported failure"
-            if output.get("code") == "model_unavailable" \
+        if tool_reported_failure(output):
+            raw_reason = output.get("error") or output.get("status") \
+                or "tool reported failure"
+            reason = raw_reason if isinstance(raw_reason, str) \
+                else "tool reported failure"
+            if tool_label_or_none(output.get("code")) == "model_unavailable" \
                     and output.get("retryable") is False \
                     and "连接模型" not in str(reason):
                 reason = f"{reason}请到「连接模型」添加供应商并选择模型后再重试。"
@@ -752,6 +925,7 @@ class ToolRouter:
         self.registry = registry
 
     def route(self, capability_id: str) -> Optional[Tool]:
+        capability_id = tool_label_or_none(capability_id) or ""
         # 同能力多工具时不能依赖 dict 插入顺序（注册顺序会随加载顺序漂移），
         # 按 tool_id 排序取第一个，并在有歧义时留一条 warning。
         tools = sorted(
@@ -777,10 +951,20 @@ class ToolRouter:
         agent_id: Optional[str] = None,
         space_id: Optional[str] = None,
     ) -> ActionResult:
+        capability_id = tool_label_or_none(capability_id) or ""
+        space_id = tool_label_or_none(space_id)
         tool = self.route(capability_id)
         if tool is None:
-            return ActionResult(action_id="", success=False,
-                                error=f"no active tool for capability {capability_id}")
+            return ActionResult(
+                action_id="", success=False,
+                error=f"no active tool for capability {capability_id}")
+        if not isinstance(inputs, Mapping) or any(
+                not isinstance(k, str) for k in inputs):
+            error = "参数必须是 JSON 对象（键值对）"
+            return ActionResult(
+                action_id=tool.tool_id, success=False, error=error,
+                output={"success": False, "status": "invalid_args",
+                        "error": error})
         # 保险库旁路（vault-bypass-claim）：本面直达注册表、不经
         # JarvisAssistant._execute_tool，vault_ref 须在此 claim
         # 解析——绑条目+Space 只认领不烧；注册表全部闸通过后、
@@ -797,8 +981,9 @@ class ToolRouter:
             scrub_secrets,
         )
 
-        vault_agent = agent_id if agent_id is not None \
-            else (principal_id or "")
+        vault_agent = tool_label_or_none(agent_id) \
+            if agent_id is not None \
+            else (tool_label_or_none(principal_id) or "")
         exec_inputs, secret_values, sensitive_keys, vault_error, \
             claim_ids = prepare_vault_execution_claimed(
                 inputs,
@@ -820,7 +1005,7 @@ class ToolRouter:
         # fails closed instead of trusting inputs.
         from .runtime_scope import resolve_space_id
 
-        resolved_space = resolve_space_id(space_id)
+        resolved_space = resolve_space_id(tool_label_or_none(space_id))
         if isinstance(exec_inputs, dict):
             exec_inputs = dict(exec_inputs)
             if resolved_space:
@@ -969,7 +1154,8 @@ def executable_capabilities(registry: ToolRegistry) -> Callable[[], set]:
             return {
                 t.capability
                 for t in registry._tools.values()
-                if registry._status.get(t.tool_id) == ToolStatus.ACTIVE
+                if registry._status.get(t.tool_id) is ToolStatus.ACTIVE
+                and tool_label_or_none(t.capability)
             }
         except Exception:  # noqa: BLE001
             return set()
