@@ -15,8 +15,8 @@ import logging
 import sys
 
 from src.common.worker_value import (
-    MAX_SCAN_REPORT, clean_checkpoint, clean_execution_id, clean_flag,
-    clean_found, clean_rc, error_label)
+    MAX_SCAN_REPORT, clean_argv, clean_checkpoint, clean_flag,
+    clean_found, clean_rc, clean_scan_ids, clean_verified, error_label)
 from src.tasks.journal import get_execution_journal
 from src.tasks.local_scheduler import local_scheduler_enabled
 from src.workers._support import (
@@ -35,12 +35,9 @@ def _startup_execution_scan() -> int:
     """
     try:
         journal = get_execution_journal()
-        raw = journal.incomplete_executions()
-        scanned = []
-        for item in raw if isinstance(raw, (list, tuple)) else []:
-            judged = clean_execution_id(getattr(item, "execution_id", None))
-            if judged is not None:
-                scanned.append(judged)
+        scanned = clean_scan_ids(journal.incomplete_executions())
+        if scanned is None:
+            raise TypeError("incomplete executions is not a row iterable")
         checkpoints = []
         for execution_id in scanned[:MAX_SCAN_REPORT]:
             entry: dict = {"execution_id": execution_id}
@@ -54,8 +51,10 @@ def _startup_execution_scan() -> int:
                         raise TypeError("checkpoint is not a mapping")
                     entry["checkpoint"] = rendered
                     try:
-                        journal.verify_checkpoint(execution_id, cp)
-                        entry["verified"] = True
+                        verdict = journal.verify_checkpoint(execution_id, cp)
+                        entry["verified"] = clean_verified(verdict, cp)
+                        if not entry["verified"]:
+                            entry["verify_error"] = "unverified"
                     except Exception as exc:  # noqa: BLE001 - 只读上报，不阻断启动
                         entry["verified"] = False
                         entry["verify_error"] = error_label(exc)
@@ -102,7 +101,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--no-local-scheduler", action="store_true",
         help="do not start the in-process local scheduler (default: start it)")
-    args = parser.parse_args(argv)
+    judged_argv = clean_argv(argv)
+    if judged_argv is False:
+        parser.error("argv must be a list of strings")
+    args = parser.parse_args(judged_argv)
     logging.basicConfig(level=logging.INFO)
     with_local_scheduler = local_scheduler_enabled() and not args.no_local_scheduler
     return asyncio.run(_run(with_local_scheduler=with_local_scheduler))

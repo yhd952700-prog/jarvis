@@ -110,35 +110,44 @@ async def run_local_scheduler_host(
     local: Optional[LocalScheduler] = None
     local_task: Optional[asyncio.Task] = None
     guard: Optional[object] = None
-    if enabled:
-        from src.tasks.scheduler_host import (
-            claim_local_scheduler_owner, host_lease_busy_reason)
-
-        guard = claim_local_scheduler_owner()
-        if guard is not None:
-            local = build_local_scheduler(
-                audit_sink=lambda action, outcome, details: audit(
-                    action, outcome, details))
-            if host_lease_busy_reason(local):
-                logger.info("local scheduler yields: another host owns "
-                            "the lease")
-                local.close()
-                local = None
-                guard.release()
-                guard = None
-            else:
-                local_task = asyncio.create_task(local.run())
-    if local_task is None:
-        logger.warning(
-            "system jobs have no delivery backend in this process: "
-            "local scheduler disabled or another host owns it")
-    audit("local_scheduler.host_start", "started", {
-        "hosting": local_task is not None,
-        "local_scheduler_db": clean_detail_value(
-            local.db_path) if local else None,
-    })
     error: Optional[BaseException] = None
+
+    def _safe(label, fn):
+        # 清理步失败只报类型，绝不泄漏 guard/掩盖原错误（worker-check-c）。
+        try:
+            return fn()
+        except Exception as exc:  # noqa: BLE001
+            logger.error("%s failed: %s", label, error_label(exc))
+            return None
+
     try:
+        if enabled:
+            from src.tasks.scheduler_host import (
+                claim_local_scheduler_owner, host_lease_busy_reason)
+
+            guard = claim_local_scheduler_owner()
+            if guard is not None:
+                local = build_local_scheduler(
+                    audit_sink=lambda action, outcome, details: audit(
+                        action, outcome, details))
+                if host_lease_busy_reason(local):
+                    logger.info("local scheduler yields: another host owns "
+                                "the lease")
+                    _safe("local scheduler close", local.close)
+                    local = None
+                    _safe("local scheduler lock release", guard.release)
+                    guard = None
+                else:
+                    local_task = asyncio.create_task(local.run())
+        if local_task is None:
+            logger.warning(
+                "system jobs have no delivery backend in this process: "
+                "local scheduler disabled or another host owns it")
+        audit("local_scheduler.host_start", "started", {
+            "hosting": local_task is not None,
+            "local_scheduler_db": clean_detail_value(
+                local.db_path) if local else None,
+        })
         while not stop.is_set():
             if local_task is not None and local_task.done():
                 exc = local_task.exception()
@@ -151,26 +160,27 @@ async def run_local_scheduler_host(
         error = exc
     finally:
         if local is not None:
-            local.stop()
+            _safe("local scheduler stop", local.stop)
         if local_task is not None:
             try:
                 await asyncio.gather(local_task, return_exceptions=True)
-            except Exception:  # noqa: BLE001
-                logger.exception("local scheduler shutdown failed")
+            except Exception as exc:  # noqa: BLE001
+                logger.error("local scheduler shutdown failed: %s",
+                             error_label(exc))
         if local is not None:
-            audit("local_scheduler.stop",
-                  "attention" if (local.dead_letter_count() or error)
-                  else "success",
-                  {"stats": clean_detail_value(local.stats()),
-                   "dead_letters": clean_detail_value(
-                       local.dead_letter_count()),
-                   "error": error_label(error) if error else None})
-            local.close()
+            def _stop_audit():
+                dead = local.dead_letter_count()
+                judged_dead = dead if isinstance(dead, int) and not \
+                    isinstance(dead, bool) and dead > 0 else 0
+                audit("local_scheduler.stop",
+                      "attention" if (judged_dead or error) else "success",
+                      {"stats": clean_detail_value(local.stats()),
+                       "dead_letters": clean_detail_value(dead),
+                       "error": error_label(error) if error else None})
+            _safe("local scheduler stop audit", _stop_audit)
+            _safe("local scheduler close", local.close)
         if guard is not None:
-            try:
-                guard.release()
-            except Exception:  # noqa: BLE001
-                logger.exception("local scheduler lock release failed")
+            _safe("local scheduler lock release", guard.release)
     if error is not None:
         logger.error("local scheduler host stopped with error: %s",
                      error_label(error))

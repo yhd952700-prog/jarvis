@@ -16,7 +16,8 @@ import asyncio
 import logging
 import sys
 
-from src.common.worker_value import clean_flag, clean_poll_interval, clean_rc
+from src.common.worker_value import (
+    clean_argv, clean_flag, clean_poll_interval, clean_rc)
 from src.tasks.local_scheduler import local_scheduler_enabled
 from src.workers._support import (
     audit, require_audit_env, run_local_scheduler_host)
@@ -47,7 +48,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--no-local-scheduler", action="store_true",
         help="do not start the in-process local scheduler (default: start it)")
-    args = parser.parse_args(argv)
+    judged_argv = clean_argv(argv)
+    if judged_argv is False:
+        parser.error("argv must be a list of strings")
+    args = parser.parse_args(judged_argv)
     if clean_poll_interval(args.poll_interval) is None:
         parser.error("--poll-interval must be a finite number > 0")
     logging.basicConfig(level=logging.INFO)

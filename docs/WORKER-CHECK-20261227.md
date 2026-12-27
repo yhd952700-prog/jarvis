@@ -25,3 +25,13 @@
 5. 扫描计数垃圾骑行、宿主 stop error 原文进审计/日志、stats/dead_letters/db_path 未判定。现 clean_found/error_label/clean_detail_value。
 验证：守卫 `tests/test_worker_check_b_guards.py` 先红 5 后绿 5；首批守卫同跑绿（--noconftest 高载标注）；entrypoints 1 红为 sparse 树缺 config/supervisor.conf 既有环境。ruff F,E9 净。
 如实未验：CI 终态、全量 conftest、常驻旧树、Windows 真机。存量坏行不回写（删数据待 Hughes 批）。
+
+## 续批 c（2026-12-27）
+范围：verify 结果/扫描坏行/敏感键变体/main argv/宿主清理残留，探针先实证，判定扩唯一权威 `worker_value.py`。
+1. 假验证：verify 返回 False/None/垃圾照报 verified=True。现 clean_verified 只认真 True 或 checkpoint 本体（真契约），余读未验证。
+2. 扫描坏行/假空表：属性爆炸存量行拖垮整表 -1、生成器读空表假成功、重复 id 重复计数。现 clean_scan_ids 可迭代有界逐行清洗去重，坏行跳过，垃圾容器读失败不读空。
+3. 敏感键变体骑行：bearer/cookie/session/auth/x-api-key 原样进审计，detail 文本控制字符、天文 float 照收。现按段判定脱敏，控制字符剥除，float 有界。
+4. main argv 垃圾裸崩：42/[42]/裸串 TypeError。现 clean_argv 判定，parser 人话报错 exit 2。
+5. 宿主清理泄漏/掩盖：build 抛错 guard 不释放、lease 忙 close 抛错 guard 泄漏、finally stats/stop/close 抛错掩盖原错误且 guard 永不释放、错误原文含密钥上抛。现 setup+清理全步安全收敛只报类型，guard 必释放，原错误定 rc。
+验证：守卫 `tests/test_worker_check_c_guards.py` 先红 6 后绿 6；a+b+c 共 17 passed（--noconftest 高载标注）；entrypoints 2 红 stash 前后同红为 sparse 缺 sidecar 既有环境。
+如实未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。存量坏行只跳过不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。
