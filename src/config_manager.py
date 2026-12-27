@@ -8,9 +8,7 @@
 4. 默认值
 """
 
-import copy
 import os
-import json
 from pathlib import Path
 from typing import Any, Dict
 
@@ -19,7 +17,9 @@ from typing import Any, Dict
 # pyyaml>=6.0.1、锁 6.0.3、oss-registry used:yes，logging_config/
 # skill_import/gateway 等处同为此权威）。只用 safe_load，绝不 load。
 
-from .common.config_value import key_or_none
+from .common.config_value import (
+    judged_config_mapping, key_or_none,
+    parse_json_config_mapping)
 from .common.env_compat import resolve_config_key
 from .common.env_file import parse_env_text
 from .common.singleton import SingletonMixin
@@ -100,7 +100,7 @@ class ConfigManager(SingletonMixin):
 
     def _load_env_file(self):
         """加载 .env 文件（python-dotenv 唯一解析权威，见 common.env_file）"""
-        if ENV_FILE.exists():
+        if ENV_FILE.exists() and ENV_FILE.stat().st_size <= 1_048_576:
             with open(ENV_FILE, 'r', encoding='utf-8') as f:
                 self._env_configs.update(parse_env_text(f.read()))
 
@@ -127,15 +127,15 @@ class ConfigManager(SingletonMixin):
         # 加载所有.yml和.json配置文件
         for config_file in sorted(CONFIG_DIR.glob("*.yml")) + sorted(CONFIG_DIR.glob("*.yaml")) + sorted(CONFIG_DIR.glob("*.json")):
             try:
+                if config_file.stat().st_size > 1_048_576:
+                    continue
                 with open(config_file, 'r', encoding='utf-8') as f:
                     content = f.read()
 
                 if config_file.suffix == '.json':
-                    file_config = json.loads(content)
-                    if not isinstance(file_config, dict):
-                        raise ValueError(
-                            "JSON 配置顶层必须是映射，实际为 "
-                            f"{type(file_config).__name__}")
+                    file_config = parse_json_config_mapping(content)
+                    if file_config is None:
+                        raise ValueError("JSON 配置判定不通过")
                 elif config_file.suffix in ('.yml', '.yaml'):
                     # yaml_value 唯一解析权威：有界/拒别名/拒重复键，
                     # 非映射 fail-closed 跳过该文件，不猜。
@@ -208,11 +208,14 @@ class ConfigManager(SingletonMixin):
         """获取配置值（新键优先，旧键 ``liuhao.*`` 回退）。"""
         if key_or_none(key) is None:
             return default
-        return resolve_config_key(self._final_config, key, default)
+        # Judged mapping is already a plain copy with evil values
+        # dropped, so the result cannot alias the live config.
+        return resolve_config_key(
+            judged_config_mapping(self._final_config), key, default)
 
     def get_all(self) -> Dict[str, Any]:
         """获取所有配置"""
-        return copy.deepcopy(self._final_config)
+        return judged_config_mapping(self._final_config)
 
     def _load_defaults(self):
         """最小化默认配置（加载/校验失败回落，reload-check 补齐）。"""
@@ -229,7 +232,7 @@ class ConfigManager(SingletonMixin):
         return self.get(key)
 
     def __contains__(self, key: str) -> bool:
-        return key_or_none(key) is not None and key in self._final_config
+        return key_or_none(key) is not None and key in judged_config_mapping(self._final_config)
 
 
 # 全局单例实例

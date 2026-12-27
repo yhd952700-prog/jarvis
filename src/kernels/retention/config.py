@@ -57,6 +57,34 @@ class RetentionConfig:
     #: Optional human-readable note recorded for auditability of the chosen policy.
     note: str = ""
 
+    def __post_init__(self) -> None:
+        # Direct construction is judged like the parsed verdict:
+        # garbage fails closed as NO_DELETE, never crashes as_dict,
+        # never echoes containers, and "false" never unprotects
+        # immutable originals.
+        from src.common.config_value import text_or_none
+        from src.common.policy_value import single_line_text
+
+        mode = self.mode if isinstance(self.mode, RetentionMode) \
+            else RetentionMode.NO_DELETE
+        object.__setattr__(self, "mode", mode)
+        days = self.delete_after_days
+        if mode is not RetentionMode.DELETE_AFTER_DAYS \
+                or isinstance(days, bool) or not isinstance(days, int) \
+                or not 0 <= days <= 36500:
+            object.__setattr__(self, "delete_after_days", None)
+            if mode is RetentionMode.DELETE_AFTER_DAYS:
+                object.__setattr__(self, "mode", RetentionMode.NO_DELETE)
+        root = text_or_none(self.cold_storage_root, 1024)
+        object.__setattr__(
+            self, "cold_storage_root", root or ".retention_cold")
+        object.__setattr__(
+            self, "protect_immutable_originals",
+            self.protect_immutable_originals
+            if isinstance(self.protect_immutable_originals, bool) else True)
+        object.__setattr__(
+            self, "note", single_line_text(self.note, 512))
+
     def as_dict(self) -> Dict[str, Any]:
         return {
             "mode": self.mode.value,

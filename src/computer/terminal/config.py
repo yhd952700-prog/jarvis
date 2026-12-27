@@ -48,7 +48,7 @@ class TerminalConfig:
     def __post_init__(self):
         if self.backend != LOCAL_BACKEND:
             raise ValueError(
-                f"terminal backend not enabled: {self.backend!r} "
+                "terminal backend not enabled "
                 "(cloud/docker/ssh backends require a separate ruling)")
         from src.common.terminal_value import (
             config_output_bytes_or_none, config_timeout_or_none)

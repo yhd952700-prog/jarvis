@@ -30,21 +30,30 @@ from typing import Dict, Optional, Tuple
 
 from dotenv import dotenv_values
 
+from .config_value import judged_env_entries, judged_env_text
+
 
 def parse_env_line(body: str) -> Optional[Tuple[str, str]]:
     """解析单行 ``KEY=value``；无值/注释/畸形返回 ``None``。"""
-    values = dotenv_values(stream=io.StringIO(body), interpolate=False)
-    for key, value in values.items():
-        if value is None:
-            return None
+    judged = judged_env_text(body, line=True)
+    if judged is None:
+        return None
+    values = dotenv_values(stream=io.StringIO(judged), interpolate=False)
+    entries = judged_env_entries(
+        {k: v for k, v in values.items() if v is not None})
+    for key, value in entries.items():
         return key, value
     return None
 
 
 def parse_env_text(text: str) -> Dict[str, str]:
     """解析整份 env 文本为 dict；裸键/畸形行跳过，重复键后者胜。"""
-    values = dotenv_values(stream=io.StringIO(text), interpolate=False)
-    return {key: value for key, value in values.items() if value is not None}
+    judged = judged_env_text(text)
+    if judged is None:
+        return {}
+    values = dotenv_values(stream=io.StringIO(judged), interpolate=False)
+    return judged_env_entries(
+        {key: value for key, value in values.items() if value is not None})
 
 
 __all__ = ["parse_env_line", "parse_env_text"]
