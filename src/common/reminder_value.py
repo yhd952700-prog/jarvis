@@ -209,6 +209,14 @@ def reminder_error_parts(error: Any) -> Dict[str, Any]:
     return parts
 
 
+def reminder_cli_error_parts(error: Any) -> Dict[str, Any]:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "reminders cli core refused"
+    return parts
+
+
 def judged_reminder_outcome(outcome: Any) -> Optional[Dict[str, Any]]:
     """TS parse outcome judged fail-closed; garbage reads None.
 

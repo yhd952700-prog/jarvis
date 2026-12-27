@@ -101,9 +101,11 @@ class RemindersCliRefusalError(RemindersCliContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: only bounded single-token honoured,
+    container/unbounded reads global bucket (no repr riding)."""
+    from src.common.reminder_value import (
+        judged_reminder_contract_space)
+    return judged_reminder_contract_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -112,27 +114,38 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    from src.common.reminder_value import (
+        judged_reminder_contract_space, judged_reminder_method,
+        judged_reminder_params)
+    judged_method = judged_reminder_method(method, METHODS)
+    if judged_method is None:
         raise RemindersCliContractError(
-            f"unknown reminders cli method: {method}")
+            "unknown reminders cli method")
+    judged_params = judged_reminder_params(params)
+    if judged_params is None:
+        raise RemindersCliContractError(
+            "reminders cli params malformed")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": require_space_id(
+            judged_reminder_contract_space(space_id)),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    from src.common.reminder_value import reminder_cli_error_parts
+    if not isinstance(response, Mapping):
+        raise RemindersCliContractError(
+            "reminders cli response malformed")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "reminders cli core refused")
-    reason = error.get("reason")
-    if name == "RemindersCliCoreError" \
-            and isinstance(reason, str) and reason:
-        raise RemindersCliRefusalError(reason, message, error.get("params"))
-    raise RemindersCliContractError(f"{name}: {message}")
+    parts = reminder_cli_error_parts(response.get("error"))
+    if parts["name"] == "RemindersCliCoreError" and parts["reason"]:
+        raise RemindersCliRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise RemindersCliContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class RemindersCliClient:
@@ -153,7 +166,8 @@ class RemindersCliClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"reminders cli sidecar unavailable: {exc}"
+                "reminders cli sidecar unavailable: "
+                f"{type(exc).__name__}"
             ) from exc
         return unwrap_response(response)
 
@@ -166,19 +180,26 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        from src.common.reminder_value import (
+            judged_reminder_contract_space, judged_reminder_method,
+            judged_reminder_params, reminder_cli_error_parts)
+        if not isinstance(request, Mapping):
             raise SidecarUnavailableError(
-                "reminders cli op has no IPC envelope "
-                "without a Space"
-            )
+                "reminders cli envelope malformed")
+        space_id = judged_reminder_contract_space(
+            request.get("space_id"))
+        method = judged_reminder_method(request.get("method"), METHODS)
+        params = judged_reminder_params(request.get("params"))
+        if not space_id or method is None or params is None:
+            raise SidecarUnavailableError(
+                "reminders cli envelope malformed")
         try:
             outcome = sidecar.call(
                 "reminders.cli",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -188,13 +209,20 @@ def sidecar_transport(sidecar: Any) -> Transport:
                              message, re.S)
             if match and match.group(1) == \
                     "RemindersCliCoreError":
-                return {"ok": False, "error": {
+                parts = reminder_cli_error_parts({
                     "name": "RemindersCliCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": match.group(3)})
+                return {"ok": False, "error": {
+                    "name": "RemindersCliCoreError",
+                    "reason": parts["reason"],
+                    "message": parts["message"]}}
             raise SidecarUnavailableError(
                 "reminders cli sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "reminders cli sidecar outcome malformed")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -306,5 +334,10 @@ def judge(
 ) -> dict[str, Any]:
     """One judgement call to the TS core. Fail closed;
     no verdict is fabricated locally."""
+    from src.common.reminder_value import judged_reminder_params
+    judged = judged_reminder_params(params)
+    if judged is None:
+        raise RemindersCliContractError(
+            "reminders cli params malformed")
     return default_client().call(
-        method, envelope_space_id(space_id), dict(params or {}))
+        method, envelope_space_id(space_id), judged)
