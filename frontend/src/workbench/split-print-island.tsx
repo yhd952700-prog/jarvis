@@ -109,6 +109,7 @@ export function SplitPrintView({ snap, bridge }:
   { snap: SplitPrintSnapshot; bridge: SplitPrintBridge }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.repeat) return; // b56
       if (e.key === "Escape") bridge.onClose();
     };
     document.addEventListener("keydown", onKey);

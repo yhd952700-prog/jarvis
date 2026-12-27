@@ -77,9 +77,11 @@ export function mountGlobalSearch(el: HTMLElement,
         onKeyDownCapture={(e) => {
           // IME composition: Enter/arrows confirm the candidate,
           // they must not pick or move the palette selection.
-          if (e.nativeEvent.isComposing &&
-              (e.key === "Enter" || e.key === "ArrowDown" ||
-               e.key === "ArrowUp")) {
+          if ((e.nativeEvent.isComposing &&
+               (e.key === "Enter" || e.key === "Escape" ||
+                e.key === "ArrowDown" || e.key === "ArrowUp")) ||
+              (e.repeat &&
+               (e.key === "Enter" || e.key === "Escape"))) { // b56
             e.stopPropagation();
             return;
           }

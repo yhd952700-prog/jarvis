@@ -118,6 +118,7 @@ export function MobileMenuView({ snap, bridge }: { snap: MobileSnapshot; bridge:
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.repeat) return; // b56
       if (e.key === "Escape") bridge.onMenuToggle();
     };
     document.addEventListener("keydown", onKey);

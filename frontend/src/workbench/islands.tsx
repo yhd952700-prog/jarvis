@@ -223,6 +223,7 @@ function MsgActions({ index, bridge }: { index: number; bridge: Bridge }) {
   useEffect(() => {
     if (!react) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.repeat) return; // b56
       if (e.key === "Escape") { setReact(false); setFull(false); }
     };
     const onDown = (e: MouseEvent) => {

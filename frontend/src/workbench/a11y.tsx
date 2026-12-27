@@ -46,6 +46,10 @@ export function menuKeyDown(
   e: React.KeyboardEvent, onClose?: () => void,
 ): boolean {
   const root = e.currentTarget as HTMLElement;
+  // b56: IME-composing Escape cancels the candidate only;
+  // auto-repeat must not re-fire close.
+  if ((e.nativeEvent.isComposing || e.repeat) &&
+      (e.key === "Escape" || e.key === "Tab")) return false;
   if (e.key === "Escape" || e.key === "Tab") {
     if (onClose) { onClose(); return true; }
     return false;
@@ -104,6 +108,7 @@ function ShortcutsView({ onClose }: { onClose: () => void }) {
   useFocusTrap(ref);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.repeat) return; // b56
       if (e.key === "Escape") onClose();
     };
     document.addEventListener("keydown", onKey, true);

@@ -636,6 +636,7 @@ export function mountInlineConfirm(el: HTMLElement,
     });
     useEffect(() => {
       function onKey(e: KeyboardEvent) {
+        if (e.isComposing || e.repeat) return; // b56
         if (e.key === "Escape") {
           e.preventDefault(); e.stopPropagation(); done(false);
         } else if (e.key === "Enter" && !snap.danger

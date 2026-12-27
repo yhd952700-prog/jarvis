@@ -334,3 +334,8 @@ NO-VISUAL-CHANGE: beauty6-b40 owner-eye work/calendar routing status badge colla
 - [x] 真缺陷修（30类 快捷键/无障碍，b54 残留）：三处宿主 Esc 处理（菜单/抽屉/弹窗一并收、分屏打印关闭、返回上一级）无 isComposing/repeat 守卫，中文输入法组字按 Esc 取消选词会误关界面/误返回丢输入上下文。修三处跳组字与长按重复；守卫 test_beauty6_b55_esc_ime 先红3后绿4，b50-b55 共23 passed --noconftest（高载标注，终态 CI）；双入口 md5 一致+build:sw；形状不动。
 - [ ] 未验如实：真浏览器截图/真 IME 实测（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；岛侧 Esc 处理（React 岛内）未在本批改，如实标残留；Windows/GPU；Hughes 视觉验收。
 NO-VISUAL-CHANGE: beauty6-b55 host Escape IME/repeat guards only, shape unchanged.
+
+## 第二十八批 beauty6-b56 岛侧 Esc IME 守卫（2026-12-27）
+- [x] 真缺陷修（30类 快捷键/无障碍，b55 残留）：七处岛侧 Esc 处理（a11y 菜单/快捷键窗、命令面板、composer 队列/@提及、消息反应、手机菜单、确认弹窗、分屏打印）无 isComposing/repeat 守卫，中文输入法组字按 Esc 取消选词会误关岛丢输入上下文。修七处跳组字与长按重复（菜单/面板/@提及方向键长按移动保留）；守卫 test_beauty6_b56_island_esc_ime 先红2后绿，b50-b56 共26 passed --noconftest（高载标注，终态 CI）；islands 重建注入+双入口 md5 一致+build:sw；形状不动。
+- [ ] 未验如实：真浏览器截图/真 IME 实测（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes 视觉验收。
+NO-VISUAL-CHANGE: beauty6-b56 island Escape IME/repeat guards only, shape unchanged.

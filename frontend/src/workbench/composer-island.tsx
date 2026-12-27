@@ -122,6 +122,7 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued, re
       }
     };
     const onKey = (ev: KeyboardEvent) => {
+      if (ev.isComposing || ev.repeat) return; // b56
       if (ev.key === "Escape") setQueueOpen(false);
     };
     document.addEventListener("mousedown", onDocDown);
@@ -186,6 +187,7 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued, re
     const onKey = (ev: KeyboardEvent) => {
       const m = mentionRef.current;
       if (!m || ev.isComposing) return;
+      if (ev.repeat && ev.key === "Escape") return; // b56
       if (ev.key === "Escape") { setMentionBoth(null); return; }
       if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
         ev.preventDefault();
