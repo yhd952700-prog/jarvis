@@ -31,6 +31,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional
 
 from src._time import local_now_iso_ms as _now_iso
+from src.common import web_value as _wv
 
 from .workspace import WorkspaceViolation, is_inside, resolve_in_workspace
 
@@ -45,11 +46,8 @@ _MAX_CHECK_BYTES = 4 * 1024 * 1024
 
 
 def _idle_seconds() -> float:
-    raw = (os.environ.get(_IDLE_ENV) or "").strip()
-    try:
-        return float(raw) if raw else DEFAULT_IDLE_SECONDS
-    except (TypeError, ValueError):
-        return DEFAULT_IDLE_SECONDS
+    return _wv.env_idle_or_default(
+        os.environ.get(_IDLE_ENV), DEFAULT_IDLE_SECONDS)
 
 
 def _has_parent_segment(raw: str) -> bool:
@@ -58,7 +56,10 @@ def _has_parent_segment(raw: str) -> bool:
     即使 ``realpath`` 之后仍落在工作区内，例如 ``a/../todo.html``，也按要求
     直接拒绝 —— 预览入口不接受任何带 ``..`` 的路径写法。
     """
-    return any(part == ".." for part in str(raw).replace("\\", "/").split("/"))
+    text = _wv.web_text_or_none(raw)
+    if text is None:
+        return True
+    return any(part == ".." for part in text.replace("\\", "/").split("/"))
 
 
 def _reject(message: str) -> Dict[str, Any]:
@@ -68,6 +69,17 @@ def _reject(message: str) -> Dict[str, Any]:
 def _self_check(url: str, timeout: float = 3.0) -> Dict[str, Any]:
     """对本地预览地址做一次真实 HTTP GET（只访问 127.0.0.1）。"""
     started = time.time()
+    judged_url = _wv.local_check_url_or_none(url)
+    if judged_url is None:
+        return {
+            "reachable": False,
+            "url": "",
+            "error": "self-check target rejected: local http only",
+            "latency_ms": int((time.time() - started) * 1000),
+            "checked_at": _now_iso(),
+        }
+    url = judged_url
+    timeout = _wv.check_timeout_or_default(timeout)
     try:
         with urllib.request.urlopen(url, timeout=timeout) as response:
             body = response.read(_MAX_CHECK_BYTES)
@@ -77,7 +89,7 @@ def _self_check(url: str, timeout: float = 3.0) -> Dict[str, Any]:
         return {
             "reachable": False,
             "url": url,
-            "error": f"{type(exc).__name__}: {exc}",
+            "error": type(exc).__name__,
             "latency_ms": int((time.time() - started) * 1000),
             "checked_at": _now_iso(),
         }
@@ -111,8 +123,13 @@ class PreviewServerManager:
         self._watchdog_scheduler: Any = None
 
     def _touch(self, preview_id: str) -> None:
+        judged_id = _wv.preview_id_or_none(preview_id)
+        if judged_id is None:
+            return
         with self._lock:
-            record = self._servers.get(preview_id)
+            record = self._servers.get(judged_id)
+            if not isinstance(record, dict):
+                record = None
             if record is not None:
                 record["last_access"] = time.time()
 
@@ -123,7 +140,13 @@ class PreviewServerManager:
         idle_seconds: Optional[float] = None,
     ) -> Dict[str, Any]:
         """在 ``root``（必须是调用方固定好的工作区）上启动一个静态服务。"""
-        root_text = os.path.abspath(str(root or ""))
+        judged_root = _wv.path_or_none(root)
+        if judged_root is None:
+            return _reject("预览根目录不合法")
+        if idle_seconds is not None and \
+                _wv.idle_seconds_or_none(idle_seconds) is None:
+            return _reject("预览空闲超时不合法")
+        root_text = os.path.abspath(judged_root)
         if not os.path.isdir(root_text):
             return {
                 "success": False,
@@ -134,7 +157,9 @@ class PreviewServerManager:
 
         entry_path: Optional[str] = None
         entry_rel = ""
-        raw_entry = str(entry or "").strip()
+        if entry not in (None, "") and _wv.path_or_none(entry) is None:
+            return _reject("预览入口路径不合法")
+        raw_entry = (_wv.path_or_none(entry) or "").strip()
         if raw_entry:
             if _has_parent_segment(raw_entry):
                 return _reject(f"预览入口路径不允许包含 '..'：{raw_entry!r}")
@@ -208,7 +233,8 @@ class PreviewServerManager:
             name=f"jarvis-preview-{preview_id}",
             daemon=True,
         )
-        idle = _idle_seconds() if idle_seconds is None else float(idle_seconds)
+        idle = _idle_seconds() if idle_seconds is None else float(
+            _wv.idle_seconds_or_none(idle_seconds))
         record = {
             "preview_id": preview_id,
             "server": httpd,
@@ -255,21 +281,26 @@ class PreviewServerManager:
 
     @staticmethod
     def _html_files(root: str, limit: int = 30) -> List[str]:
+        judged_root = _wv.path_or_none(root)
+        if judged_root is None:
+            return []
         try:
             return sorted(
-                name for name in os.listdir(root)
+                name for name in os.listdir(judged_root)
                 if name.lower().endswith((".html", ".htm"))
-            )[:limit]
+            )[:_wv.file_limit_or_default(limit)]
         except OSError:
             return []
 
     def stop(self, preview_id: Optional[str] = None, reason: str = "") -> List[str]:
         """停止指定预览（``None`` = 全部）。返回真正停掉的 handle 列表。"""
+        reason = _wv.reason_or_default(reason)
         with self._lock:
             if preview_id is None:
                 ids = list(self._servers)
             else:
-                ids = [preview_id] if preview_id in self._servers else []
+                judged_id = _wv.preview_id_or_none(preview_id)
+                ids = [judged_id] if judged_id in self._servers else []
             records = [self._servers.pop(item) for item in ids]
         stopped: List[str] = []
         for record in records:
@@ -285,27 +316,43 @@ class PreviewServerManager:
                 record["thread"].join(2.0)
             except Exception:  # noqa: BLE001
                 pass
-            stopped.append(str(record["preview_id"]))
+            judged_id = _wv.preview_id_or_none(
+                record.get("preview_id") if isinstance(record, dict)
+                else None)
+            if judged_id is not None:
+                stopped.append(judged_id)
             logger.info(
                 "evt=preview_stopped preview_id=%s port=%s reason=%s",
-                record["preview_id"],
-                record.get("port"),
-                reason or "unspecified",
+                judged_id or "",
+                _wv.port_or_none(
+                    record.get("port") if isinstance(record, dict)
+                    else None),
+                reason,
             )
         return stopped
 
     def active(self) -> List[Dict[str, Any]]:
+        rows: List[Dict[str, Any]] = []
         with self._lock:
-            return [
-                {
-                    "preview_id": record["preview_id"],
-                    "url": f"http://127.0.0.1:{record['port']}/",
-                    "port": record["port"],
-                    "root": record["root"],
-                    "started_at": record["started_at"],
-                }
-                for record in self._servers.values()
-            ]
+            records = list(self._servers.values())
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            preview_id = _wv.preview_id_or_none(record.get("preview_id"))
+            port = _wv.port_or_none(record.get("port"))
+            root = _wv.path_or_none(record.get("root"))
+            started_at = _wv.web_text_or_none(
+                record.get("started_at"), 64)
+            if preview_id is None or port is None or root is None:
+                continue
+            rows.append({
+                "preview_id": preview_id,
+                "url": f"http://127.0.0.1:{port}/",
+                "port": port,
+                "root": root,
+                "started_at": started_at or "",
+            })
+        return rows
 
     # -- 空闲 watchdog（OpenMausBot adaptive_poll 真接线，F 线）----------
     # 旧实现固定每 5 秒醒一次扫过期；接线后用 AdaptiveScheduler 按
@@ -325,7 +372,9 @@ class PreviewServerManager:
             return self._WATCHDOG_IDLE_DELAY_MS
         with self._lock:
             last_access = [
-                float(record.get("last_access") or 0)
+                _wv.last_access_or_zero(
+                    record.get("last_access")
+                    if isinstance(record, dict) else None)
                 for record in self._servers.values()
             ]
         if not last_access:
@@ -344,7 +393,9 @@ class PreviewServerManager:
                     expired = [
                         preview_id
                         for preview_id, record in self._servers.items()
-                        if now - float(record.get("last_access") or 0) > idle
+                        if now - _wv.last_access_or_zero(
+                            record.get("last_access")
+                            if isinstance(record, dict) else None) > idle
                     ]
                 for preview_id in expired:
                     logger.info(
