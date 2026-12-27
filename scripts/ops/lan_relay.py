@@ -28,7 +28,9 @@
 from __future__ import annotations
 
 import argparse
+import html
 import http.client
+import ipaddress
 import json
 import os
 import re
@@ -43,9 +45,30 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from src.common.relay_value import (  # noqa: E402
+    MAX_FORM_BYTES,
+    MAX_HEADER_COUNT,
+    clean_device_id,
+    clean_device_record,
+    clean_session,
+    clean_token,
+    connection_tokens,
+    content_length_or_none,
+    normalized_path,
+    path_at_or_under,
+    port_or_none,
+    revoked_ids_or_empty,
+    safe_header as _safe_header,
+    secret_equal,
+    session_fresh,
+    strip_response_header,
+    strip_upstream_header,
+)
 
 #: 中继写入的数据（设备表、管理令牌、运行状态）。开发态落在平台数据目录，
 #: 不往仓库里写文件。
@@ -84,40 +107,21 @@ ACCESS_LOG_MAX_BYTES = 2 * 1024 * 1024
 #: 配对页 / 管理面的最小触控尺寸。
 MIN_TOUCH_PX = 44
 
-_HOP_BY_HOP = {
-    "connection",
-    "keep-alive",
-    "proxy-authenticate",
-    "proxy-authorization",
-    "te",
-    "trailers",
-    "transfer-encoding",
-    "upgrade",
-    "host",
-    "origin",
-    "referer",
-    "cookie",
-    "content-length",
-}
-
-#: 对局域网一律不存在的开发接口。
+#: 对局域网一律不存在的开发接口（段边界判定，见 _is_blocked_path）。
 _BLOCKED_PREFIXES = ("/docs", "/redoc", "/openapi.json")
 _BLOCKED_EXACT = {"/v1/ready"}
 
+
+def _is_blocked_path(path: str) -> bool:
+    normalized = normalized_path(path)
+    if normalized is None:
+        return True
+    if normalized in _BLOCKED_EXACT:
+        return True
+    return any(path_at_or_under(path, prefix) for prefix in _BLOCKED_PREFIXES)
+
+
 COOKIE_NAME = "jarvis_relay_device"
-
-#: 头名只允许 RFC 7230 token；头值禁止 CR/LF/NUL 及其余控制字符（tab 除外）。
-#: BaseHTTPRequestHandler.send_header 不做校验，上游头原样转发前必须过这一关，
-#: 否则含 CRLF 的值会把响应拆成两段（http-response-splitting）。
-_HEADER_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
-_HEADER_VALUE_BAD_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
-
-
-def _safe_header(name: str, value: str) -> bool:
-    return bool(_HEADER_NAME_RE.match(name or "")) and not _HEADER_VALUE_BAD_RE.search(
-        value or ""
-    )
-
 
 def _data_dir() -> Path:
     """与网关 device_sessions 共用同一出口（两处必须指向同一目录）。
@@ -148,8 +152,13 @@ def _write_private(path: Path, content: str) -> None:
     不至于把一次正常的页面请求变成 500。
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
+    # 唯一 tmp 名：固定名并发写（touch/remember）会互相覆盖/抢 replace。
+    tmp = path.with_suffix(path.suffix + f".{secrets.token_hex(6)}.tmp")
     tmp.write_text(content, encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
     for attempt in range(6):
         try:
             os.replace(tmp, path)
@@ -172,7 +181,11 @@ def _write_private(path: Path, content: str) -> None:
 def _admin_token() -> str:
     path = _relay_dir() / ADMIN_TOKEN_FILE
     if path.is_file():
-        value = (path.read_text(encoding="utf-8") or "").strip()
+        try:
+            value = clean_token(
+                (path.read_text(encoding="utf-8") or "").strip())
+        except OSError:
+            value = None
         if value:
             return value
     value = secrets.token_urlsafe(32)
@@ -187,7 +200,8 @@ def _relay_secret() -> str:
     """
     path = _relay_dir() / "relay.secret"
     try:
-        value = (path.read_text(encoding="utf-8") or "").strip()
+        value = clean_token(
+            (path.read_text(encoding="utf-8") or "").strip()) or ""
     except OSError:
         value = ""
     if not value:
@@ -217,11 +231,23 @@ def _lan_ipv4_addresses() -> List[str]:
                 found.append(candidate)
         except OSError:
             pass
-    return [item for item in found if not item.startswith("169.254.")]
+    out = []
+    for item in found:
+        try:
+            addr = ipaddress.ip_address(item)
+        except ValueError:
+            continue
+        if (addr.is_private and not addr.is_loopback
+                and not addr.is_link_local and not addr.is_multicast
+                and not addr.is_unspecified) or (
+                addr in ipaddress.ip_network("100.64.0.0/10")):
+            if item not in out:
+                out.append(item)
+    return out
 
 
-def _device_name(user_agent: str) -> str:
-    ua = user_agent or ""
+def _device_name(user_agent: Any) -> str:
+    ua = user_agent[:500] if isinstance(user_agent, str) else ""
     if "iPhone" in ua:
         return "iPhone"
     if "iPad" in ua:
@@ -251,112 +277,142 @@ class DeviceStore:
 
     def _load(self) -> None:
         try:
-            raw = json.loads(self._path.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                for key, value in raw.items():
-                    if isinstance(value, dict) and value.get("secret"):
-                        self._devices[str(key)] = value
-                    else:
-                        self._foreign_keys[str(key)] = value
+            raw_text = self._path.read_text(encoding="utf-8")
         except FileNotFoundError:
-            pass
-        except (OSError, ValueError):
-            # 设备表损坏不能拖垮中继；保留空表并让用户重新配对。
+            return
+        except OSError:
             self._devices = {}
+            return
+        try:
+            raw = json.loads(raw_text)
+        except ValueError:
+            raw = None
+        if not isinstance(raw, dict):
+            # 损坏表不拖垮中继，但原文件先隔离保留，保存时不静默覆盖证据。
+            try:
+                quarantine = self._path.with_suffix(
+                    self._path.suffix + f".corrupt-{int(time.time())}")
+                if not quarantine.exists():
+                    quarantine.write_text(raw_text, encoding="utf-8")
+            except OSError:
+                pass
+            self._devices = {}
+            return
+        for key, value in raw.items():
+            cleaned = clean_device_record(key, value)
+            if cleaned is not None:
+                self._devices[cleaned["id"]] = cleaned
+            elif isinstance(value, dict) and value.get("secret"):
+                # 形似设备但垃圾的行不冒充设备、也不当外键原样回写。
+                continue
+            else:
+                self._foreign_keys[str(key)] = value
 
     def _save(self) -> None:
         merged = {**self._foreign_keys, **self._devices}
         payload = json.dumps(merged, ensure_ascii=False, indent=2, sort_keys=True)
         _write_private(self._path, payload)
 
-    def has(self, device_id: str) -> bool:
+    def has(self, device_id: Any) -> bool:
         with self._lock:
-            return device_id in self._devices
+            return isinstance(device_id, str) and device_id in self._devices
 
     def add(self, *, name: str, ip: str) -> Dict[str, Any]:
         with self._lock:
             device_id = secrets.token_hex(8)
-            record = {
-                "id": device_id,
+            while device_id in self._devices:
+                device_id = secrets.token_hex(8)
+            record = clean_device_record(device_id, {
                 "secret": secrets.token_urlsafe(32),
-                "name": name,
-                "ip": ip,
-                "paired_at": time.time(),
-                "last_seen_at": time.time(),
+                "name": name, "ip": ip,
+                "paired_at": time.time(), "last_seen_at": time.time(),
                 "tokens": [],
-            }
+            })
             self._devices[device_id] = record
             self._save()
             return dict(record)
 
-    def identify(self, device_id: str, secret: str) -> Optional[Dict[str, Any]]:
+    def identify(self, device_id: Any, secret: Any) -> Optional[Dict[str, Any]]:
         with self._lock:
-            record = self._devices.get(device_id)
-            if not record:
+            if not isinstance(device_id, str):
                 return None
-            if not secrets.compare_digest(str(record.get("secret") or ""), secret):
+            record = clean_device_record(
+                device_id, self._devices.get(device_id))
+            if record is None or not secret_equal(secret, record["secret"]):
                 return None
-            return dict(record)
+            return record
 
     def touch(self, device_id: str, ip: str) -> None:
         with self._lock:
-            record = self._devices.get(device_id)
+            record = self._devices.get(device_id) if isinstance(device_id, str) else None
             if not record:
                 return
+            if not isinstance(ip, str) or len(ip) > 100:
+                ip = ""
             now = time.time()
             moved = bool(ip) and ip != record.get("ip")
             # 一次页面加载会打十几个请求；每 15 秒落一次盘足够"最近连接时间"用，
             # 也避免高频 os.replace 与杀毒/索引器抢文件。
-            if not moved and now - float(record.get("last_seen_at") or 0) < 15:
+            last = record.get("last_seen_at")
+            last = last if isinstance(last, (int, float)) and not isinstance(last, bool) else 0
+            if not moved and now - float(last) < 15:
                 return
             record["last_seen_at"] = now
             if ip:
                 record["ip"] = ip
             self._save()
 
-    def remember_token(self, device_id: str, token: str) -> None:
-        if not token:
+    def remember_token(self, device_id: Any, token: Any) -> None:
+        cleaned = clean_token(token)
+        if cleaned is None or not isinstance(device_id, str):
             return
         with self._lock:
             record = self._devices.get(device_id)
             if not record:
                 return
-            tokens = [str(item) for item in (record.get("tokens") or [])]
-            if token in tokens:
-                tokens.remove(token)
-            tokens.append(token)
+            tokens = [item for item in (record.get("tokens") or [])
+                      if clean_token(item)]
+            if cleaned in tokens:
+                tokens.remove(cleaned)
+            tokens.append(cleaned)
             record["tokens"] = tokens[-10:]
             self._save()
 
-    def remember_session(self, device_id: str, session: Dict[str, Any]) -> None:
+    def remember_session(self, device_id: Any, session: Any) -> None:
         """记住这台设备换到的会话（令牌 + 展示字段），避免每次加载都换一次。"""
-        token = str(session.get("access_token") or "")
-        if not token:
+        cleaned = clean_session(session)
+        if cleaned is None or not isinstance(device_id, str):
             return
         with self._lock:
             record = self._devices.get(device_id)
             if not record:
                 return
-            record["session"] = session
-            tokens = [str(item) for item in (record.get("tokens") or [])]
+            record["session"] = cleaned
+            token = cleaned["access_token"]
+            tokens = [item for item in (record.get("tokens") or [])
+                      if clean_token(item)]
             if token in tokens:
                 tokens.remove(token)
             tokens.append(token)
             record["tokens"] = tokens[-10:]
             self._save()
 
-    def session(self, device_id: str) -> Optional[Dict[str, Any]]:
+    def session(self, device_id: Any) -> Optional[Dict[str, Any]]:
         with self._lock:
+            if not isinstance(device_id, str):
+                return None
             record = self._devices.get(device_id)
             if not record:
                 return None
-            session = record.get("session")
-            return dict(session) if isinstance(session, dict) else None
+            return clean_session(record.get("session"))
 
     def list(self) -> List[Dict[str, Any]]:
         with self._lock:
             items = []
-            for record in self._devices.values():
+            for key, raw in list(self._devices.items()):
+                record = clean_device_record(key, raw)
+                if record is None:
+                    continue
                 items.append(
                     {
                         "id": record.get("id"),
@@ -364,21 +420,24 @@ class DeviceStore:
                         "ip": record.get("ip"),
                         "paired_at": record.get("paired_at"),
                         "last_seen_at": record.get("last_seen_at"),
-                        "tokens": len(record.get("tokens") or []),
+                        "tokens": len(record["tokens"]),
                     }
                 )
-            return sorted(items, key=lambda item: item.get("last_seen_at") or 0, reverse=True)
+            return sorted(items, key=lambda item: item["last_seen_at"], reverse=True)
 
-    def pop(self, device_id: str) -> Optional[Dict[str, Any]]:
+    def pop(self, device_id: Any) -> Optional[Dict[str, Any]]:
         with self._lock:
+            if not isinstance(device_id, str):
+                return None
             record = self._devices.pop(device_id, None)
             if record is not None:
                 self._save()
-            return dict(record) if record else None
+            return clean_device_record(device_id, record) if record else None
 
     def clear(self) -> List[Dict[str, Any]]:
         with self._lock:
-            records = [dict(item) for item in self._devices.values()]
+            records = [cleaned for key, item in self._devices.items()
+                       if (cleaned := clean_device_record(key, item))]
             self._devices = {}
             self._save()
             return records
@@ -393,8 +452,20 @@ class LoginGuard:
         self._blocked_until: Dict[str, float] = {}
 
     @staticmethod
-    def _key(device_id: str, ip: str) -> str:
-        return f"{device_id}|{ip}"
+    def _key(device_id: Any, ip: Any) -> str:
+        device = device_id[:128] if isinstance(device_id, str) else "?"
+        addr = ip[:100] if isinstance(ip, str) else "?"
+        return f"{device}|{addr}"
+
+    def _prune(self, now: float) -> None:
+        for key in [k for k, v in self._blocked_until.items() if v <= now]:
+            self._blocked_until.pop(key, None)
+        for key in [k for k, v in self._failures.items() if not v]:
+            self._failures.pop(key, None)
+        while len(self._failures) > 10000:
+            self._failures.pop(next(iter(self._failures)), None)
+        while len(self._blocked_until) > 10000:
+            self._blocked_until.pop(next(iter(self._blocked_until)), None)
 
     def blocked_for(self, device_id: str, ip: str) -> int:
         key = self._key(device_id, ip)
@@ -409,6 +480,7 @@ class LoginGuard:
         key = self._key(device_id, ip)
         now = time.time()
         with self._lock:
+            self._prune(now)
             recent = self._failures.setdefault(key, deque())
             while recent and now - recent[0] > FAIL_WINDOW_SECONDS:
                 recent.popleft()
@@ -442,7 +514,8 @@ class PairGuard:
         self._locked_until: Dict[str, float] = {}
         self._global_failures = 0
 
-    def blocked_for(self, ip: str) -> int:
+    def blocked_for(self, ip: Any) -> int:
+        ip = ip[:100] if isinstance(ip, str) else "?"
         with self._lock:
             until = self._locked_until.get(ip, 0.0)
             if until <= time.time():
@@ -450,9 +523,14 @@ class PairGuard:
                 return 0
             return int(until - time.time()) + 1
 
-    def register_failure(self, ip: str) -> None:
+    def register_failure(self, ip: Any) -> None:
+        ip = ip[:100] if isinstance(ip, str) else "?"
         now = time.time()
         with self._lock:
+            for key in [k for k, v in self._locked_until.items() if v <= now]:
+                self._locked_until.pop(key, None)
+            while len(self._failures) > 10000:
+                self._failures.pop(next(iter(self._failures)), None)
             recent = self._failures.setdefault(ip, deque())
             while recent and now - recent[0] > PAIR_FAIL_WINDOW_SECONDS:
                 recent.popleft()
@@ -485,6 +563,17 @@ class RelayState:
         devices: DeviceStore,
         admin_token: str,
     ) -> None:
+        # 后端只认回环（中继共享密钥只发给本机网关）；端口真整数判定。
+        if backend_host not in ("127.0.0.1", "::1", "localhost"):
+            raise ValueError("backend_host 只允许回环地址")
+        if port_or_none(backend_port) is None:
+            raise ValueError("backend_port 不合法")
+        if port_or_none(lan_port, allow_zero=True) is None:
+            raise ValueError("lan_port 不合法")
+        if port_or_none(admin_port, allow_zero=True) is None:
+            raise ValueError("admin_port 不合法")
+        if not isinstance(lan_host, str) or len(lan_host) > 255:
+            raise ValueError("lan_host 不合法")
         self.backend_host = backend_host
         self.backend_port = backend_port
         self.lan_host = lan_host
@@ -531,7 +620,10 @@ class RelayState:
         with self._lock:
             self.pair_code = self._new_code()
             self.pair_expires_at = time.time() + PAIR_TTL_SECONDS
-            return self.pair_snapshot()
+            snapshot = self.pair_snapshot()
+        # 新码新计数：旧码的全局失败不牵连新码（此前手动轮换后仍被判耗尽）。
+        self.pair_guard.reset()
+        return snapshot
 
     def pair_snapshot(self) -> Dict[str, Any]:
         with self._lock:
@@ -541,11 +633,12 @@ class RelayState:
                 "pair_expires_in": remaining,
             }
 
-    def consume_code(self, code: str) -> bool:
+    def consume_code(self, code: Any) -> bool:
         with self._lock:
             if time.time() > self.pair_expires_at:
                 return False
-            if not code or not secrets.compare_digest(str(code).strip(), self.pair_code):
+            supplied = code.strip() if isinstance(code, str) else None
+            if not secret_equal(supplied, self.pair_code):
                 return False
             # 一次性：无论后续绑定是否成功，这个码都不再可用。
             self.pair_code = self._new_code()
@@ -594,7 +687,9 @@ class RelayState:
         online = set()
         for record in self.devices.list():
             last = record.get("last_seen_at")
-            if isinstance(last, (int, float)) and now - float(last) <= 60:
+            if (isinstance(last, (int, float))
+                    and not isinstance(last, bool)
+                    and 0 <= now - float(last) <= 60):
                 online.add(str(record.get("id")))
         with self._lock:
             online |= set(self.connections.keys())
@@ -630,11 +725,12 @@ class RelayState:
         try:
             connection.request(method, path, body=raw, headers=headers)
             response = connection.getresponse()
-            payload = response.read()
-            if response.status >= 400:
+            payload = response.read(1024 * 1024 + 1)
+            if len(payload) > 1024 * 1024 or response.status >= 400:
                 return None
             return json.loads(payload.decode("utf-8")) if payload else {}
-        except (OSError, ValueError, UnicodeDecodeError):
+        except (OSError, ValueError, UnicodeDecodeError,
+                http.client.HTTPException):
             return None
         finally:
             connection.close()
@@ -654,11 +750,7 @@ class RelayState:
         if not isinstance(payload, dict):
             with self._revoked_lock:
                 return set(self._revoked_cache)
-        revoked = {
-            str(item)
-            for item in (payload.get("revoked_relay_device_ids") or [])
-            if item
-        }
+        revoked = revoked_ids_or_empty(payload)
         with self._revoked_lock:
             self._revoked_cache = revoked
         for device_id in revoked:
@@ -666,22 +758,26 @@ class RelayState:
                 self.close_device_connections(device_id)
         return revoked
 
-    def register_with_gateway(self, record: Dict[str, Any]) -> None:
+    def register_with_gateway(self, record: Any) -> None:
         """配对成功后向网关注册表登记（尽力而为；换令牌时还会自动登记）。"""
+        cleaned = clean_device_record(
+            record.get("id") if isinstance(record, dict) else None, record)
+        if cleaned is None:
+            return
         self._gateway_call(
             "POST",
             "/v1/cross-device/relay-devices",
-            {
-                "relay_device_id": str(record.get("id") or ""),
-                "device_name": str(record.get("name") or "手机"),
-            },
+            {"relay_device_id": cleaned["id"],
+             "device_name": cleaned["name"]},
         )
 
     def notify_gateway_revoked(self, device_id: str) -> None:
         """管理面撤销设备时同步网关注册表（标记 + 吊销已发令牌）。"""
         if device_id:
             self._gateway_call(
-                "POST", f"/v1/cross-device/relay-devices/{device_id}/revoke", {}
+                "POST",
+                f"/v1/cross-device/relay-devices/{quote(str(device_id), safe='')}/revoke",
+                {},
             )
 
     def status(self) -> Dict[str, Any]:
@@ -711,6 +807,7 @@ class RelayState:
 class AdminHandler(BaseHTTPRequestHandler):
     server_version = "JarvisRelayAdmin/1.0"
     protocol_version = "HTTP/1.1"
+    timeout = 30
 
     def log_message(self, *args) -> None:  # 静默
         pass
@@ -720,15 +817,26 @@ class AdminHandler(BaseHTTPRequestHandler):
         return self.server.relay  # type: ignore[attr-defined]
 
     def _authorized(self) -> bool:
-        header = self.headers.get("authorization", "")
+        values = self.headers.get_all("authorization") or []
+        if len(values) != 1:
+            return False
+        header = values[0] if isinstance(values[0], str) else ""
         supplied = header[7:].strip() if header.lower().startswith("bearer ") else ""
-        return bool(supplied) and secrets.compare_digest(supplied, self.relay.admin_token)
+        return secret_equal(supplied, self.relay.admin_token)
 
     def _json(self, status: int, payload: Any) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        # 管理请求 body 从不消费：带 body 的请求后关连接防脱节。
+        length = content_length_or_none(
+            self.headers.get_all("content-length"))
+        close = length is None or length > 0 or bool(
+            self.headers.get_all("transfer-encoding"))
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        if close:
+            self.send_header("Connection", "close")
+            self.close_connection = True
         self.end_headers()
         self.wfile.write(body)
 
@@ -737,7 +845,7 @@ class AdminHandler(BaseHTTPRequestHandler):
             self._json(403, {"detail": "需要本机管理令牌"})
             return
         parsed = urlsplit(self.path)
-        path = parsed.path.rstrip("/") or "/"
+        path = (normalized_path(parsed.path) or "/__invalid__").rstrip("/") or "/"
         method = self.command.upper()
 
         if path == "/status" and method == "GET":
@@ -797,26 +905,43 @@ def _shutdown_sockets(sockets) -> int:
     return closed
 
 
+_LOG_LOCK = threading.Lock()
+
+
 def _log_access(record: Dict[str, Any]) -> None:
     """把一条手机请求写进本机明细日志；写不进去也不能影响请求本身。"""
+    bounded = {}
+    for key, value in list(record.items())[:20]:
+        if isinstance(value, str):
+            bounded[str(key)[:50]] = value[:500]
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            bounded[str(key)[:50]] = value
     try:
-        path = _relay_dir() / ACCESS_LOG_FILE
-        try:
-            if path.stat().st_size > ACCESS_LOG_MAX_BYTES:
-                backup = path.with_suffix(".jsonl.1")
-                os.replace(path, backup)
-        except OSError:
-            pass
-        line = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
-        with open(path, "a", encoding="utf-8") as handle:
-            handle.write(line + "\n")
+        with _LOG_LOCK:
+            path = _relay_dir() / ACCESS_LOG_FILE
+            try:
+                if path.stat().st_size > ACCESS_LOG_MAX_BYTES:
+                    backup = path.with_suffix(".jsonl.1")
+                    os.replace(path, backup)
+            except OSError:
+                pass
+            line = json.dumps(bounded, ensure_ascii=False, separators=(",", ":"))
+            with open(path, "a", encoding="utf-8") as handle:
+                handle.write(line + "\n")
     except OSError:
         pass
 
 
-def _revoke_tokens(relay: RelayState, record: Dict[str, Any]) -> None:
+def _revoke_tokens(relay: RelayState, record: Any) -> None:
     """在网关侧撤销该设备拿到的每一个令牌；中继删记录后手机立即回登录页。"""
-    for token in record.get("tokens") or []:
+    cleaned = clean_device_record(
+        record.get("id") if isinstance(record, dict) else None, record)
+    tokens = cleaned["tokens"] if cleaned else []
+    session = cleaned.get("session") if cleaned else None
+    if session and session["access_token"] not in tokens:
+        tokens = [*tokens, session["access_token"]]
+    for token in tokens:
+        connection = None
         try:
             connection = http.client.HTTPConnection(
                 relay.backend_host, relay.backend_port, timeout=3
@@ -831,11 +956,13 @@ def _revoke_tokens(relay: RelayState, record: Dict[str, Any]) -> None:
                     "X-Jarvis-Token": f"Bearer {token}",
                 },
             )
-            connection.getresponse().read()
-            connection.close()
-        except OSError:
+            connection.getresponse().read(65536)
+        except (OSError, ValueError, http.client.HTTPException):
             # 单个令牌撤销失败不阻断其它设备；记录是否清掉由调用方决定。
             pass
+        finally:
+            if connection is not None:
+                connection.close()
 
 
 # ---------------------------------------------------------------------------
@@ -894,6 +1021,27 @@ class QuietHTTPServer(ThreadingHTTPServer):
     """手机断网/被踢时客户端会直接断开（WinError 10053/10054），不该刷一整页堆栈。"""
 
     daemon_threads = True
+    request_queue_size = 64
+    _thread_slots = threading.BoundedSemaphore(64)
+
+    def process_request(self, request, client_address) -> None:
+        if not self._thread_slots.acquire(blocking=False):
+            try:
+                request.close()
+            except OSError:
+                pass
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._thread_slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._thread_slots.release()
 
     def handle_error(self, request, client_address) -> None:
         exc = sys.exc_info()[1]
@@ -905,6 +1053,7 @@ class QuietHTTPServer(ThreadingHTTPServer):
 class RelayHandler(BaseHTTPRequestHandler):
     server_version = "JarvisRelay/1.0"
     protocol_version = "HTTP/1.1"
+    timeout = 60
 
     def log_message(self, *args) -> None:  # 静默，避免把配对码写进日志
         pass
@@ -914,29 +1063,52 @@ class RelayHandler(BaseHTTPRequestHandler):
         return self.server.relay  # type: ignore[attr-defined]
 
     # ---- 小工具 -----------------------------------------------------------
+    def _must_close(self) -> bool:
+        """请求 body 未消费/形状垃圾时响应后关连接，防 keep-alive 脱节。"""
+        if getattr(self, "_body_consumed", False):
+            return False
+        if self.headers.get_all("transfer-encoding"):
+            return True
+        length = content_length_or_none(
+            self.headers.get_all("content-length"))
+        return length is None or length > 0
+
     def _json(self, status: int, payload: Any) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        close = self._must_close()
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        if close:
+            self.send_header("Connection", "close")
+            self.close_connection = True
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def _html(self, status: int, body: str, extra: Optional[Dict[str, str]] = None) -> None:
         raw = body.encode("utf-8")
+        close = self._must_close()
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         for key, value in (extra or {}).items():
             if _safe_header(key, value):
                 self.send_header(key, value)
+        if close:
+            self.send_header("Connection", "close")
+            self.close_connection = True
         self.end_headers()
-        self.wfile.write(raw)
+        if self.command != "HEAD":
+            self.wfile.write(raw)
 
     def _pair_page(self, code: str = "", hint: str = "") -> None:
         self._html(
             200,
-            _PAIR_PAGE.format(touch=MIN_TOUCH_PX, code=code, hint=hint),
+            _PAIR_PAGE.format(
+                touch=MIN_TOUCH_PX,
+                code=html.escape(code[:20], quote=True),
+                hint=html.escape(hint[:500])),
         )
 
     def _client_ip(self) -> str:
@@ -946,6 +1118,7 @@ class RelayHandler(BaseHTTPRequestHandler):
     def setup(self) -> None:
         super().setup()
         self._device_key = ""
+        self._body_consumed = False
 
     def finish(self) -> None:
         try:
@@ -964,12 +1137,15 @@ class RelayHandler(BaseHTTPRequestHandler):
         self.relay.register_connection(device_id, self.connection)
 
     def _cookie_device(self) -> Optional[Dict[str, Any]]:
-        raw = self.headers.get("cookie", "")
+        values = self.headers.get_all("cookie") or []
+        raw = "; ".join(v for v in values if isinstance(v, str))[:8192]
         for part in raw.split(";"):
             name, _, value = part.strip().partition("=")
             if name != COOKIE_NAME or not value:
                 continue
             device_id, _, secret = value.partition(":")
+            if len(device_id) > 128 or len(secret) > 4096:
+                continue
             record = self.relay.devices.identify(device_id, secret)
             if record:
                 return record
@@ -1005,21 +1181,40 @@ class RelayHandler(BaseHTTPRequestHandler):
         self._handle()
 
     def _handle(self) -> None:
+        self._body_consumed = False
+        if not isinstance(self.path, str) or len(self.path) > 8192:
+            self._json(414, {"detail": "请求地址过长。"})
+            return
         parsed = urlsplit(self.path)
         path = parsed.path or "/"
+        normalized = normalized_path(path)
+        if normalized is None:
+            self._json(400, {"detail": "请求地址不合法。"})
+            return
+        # 转发目标只留 path+query：绝对形/fragment 不原样送网关。
+        self.path = path + (f"?{parsed.query}" if parsed.query else "")
+        if self.headers.get_all("transfer-encoding"):
+            self._json(400, {"detail": "中继不支持分块请求体。"})
+            return
+        if content_length_or_none(
+                self.headers.get_all("content-length")) is None:
+            self._json(413, {"detail": "请求体过大或长度不合法。"})
+            return
 
-        if path.startswith("/__relay/"):
-            self._relay_route(path, parsed.query)
+        if normalized.startswith("/__relay/"):
+            self._relay_route(normalized, parsed.query)
             return
 
         # 开发接口对局域网一律「不存在」：未配对也不能通过 401/404 的差异探测出它们。
-        if path in _BLOCKED_EXACT or any(path.startswith(prefix) for prefix in _BLOCKED_PREFIXES):
+        if _is_blocked_path(path):
             self._json(404, {"detail": "局域网访问不提供开发接口。"})
             return
 
         ip = self._client_ip()
         # 拿着无效 Cookie 反复试：同一 IP 1 分钟 10 次 → 429（防止在配对页之外爆破设备 secret）。
-        had_cookie = COOKIE_NAME in (self.headers.get("cookie") or "")
+        had_cookie = COOKIE_NAME in "; ".join(
+            v for v in (self.headers.get_all("cookie") or [])
+            if isinstance(v, str))
         device = self._cookie_device()
         if device is None and had_cookie:
             blocked = self.relay.token_guard.blocked_for("cookie", ip)
@@ -1055,7 +1250,7 @@ class RelayHandler(BaseHTTPRequestHandler):
                 had_cookie = True
 
         if device is None:
-            if self.command in ("GET", "HEAD") and path in ("/", "/index.html"):
+            if self.command in ("GET", "HEAD") and normalized in ("/", "/index.html"):
                 # 带着已失效的设备 Cookie 回来，多半是电脑端刚把它踢了。
                 hint = (
                     "这台设备已经被电脑端移除，请让电脑重新生成配对码后再配对。"
@@ -1076,8 +1271,8 @@ class RelayHandler(BaseHTTPRequestHandler):
             self._json(403, {"detail": "跨站写请求被中继拒绝：来源与当前地址不同。"})
             return
 
-        if path == "/v1/health" and self.command in ("GET", "HEAD"):
-            self._forward_health()
+        if normalized == "/v1/health" and self.command in ("GET", "HEAD"):
+            self._forward_health(device)
             return
 
         session = self._ensure_session(device)
@@ -1103,30 +1298,25 @@ class RelayHandler(BaseHTTPRequestHandler):
                 "device": device.get("name"),
                 "ip": ip,
                 "method": self.command,
-                "path": path,
+                "path": normalized[:500],
                 "query": parsed.query[:200],
                 "ua": (self.headers.get("user-agent") or "")[:200],
             }
         )
 
-        if self.command in ("GET", "HEAD") and path in ("/", "/index.html"):
+        if self.command in ("GET", "HEAD") and normalized in ("/", "/index.html"):
             self._forward_index(device, session)
             return
 
         self._forward(device, session)
 
     def _blocked_for_lan(self, path: str) -> bool:
-        if path.startswith("/v1/auth/login"):
-            return True
-        if path.startswith("/v1/auth/device"):
-            return True
-        if path.startswith("/v1/auth/recovery"):
-            return True
-        if path.startswith("/v1/accounts"):
-            return True
-        # 手机不能自己开关局域网访问、重新配对或吊销设备 —— 那是电脑端的主权。
-        if path.startswith("/v1/lan-access"):
-            return True
+        # 规范路径段边界判定：编码/双斜杠/点段形同封锁，子串形不误伤。
+        for prefix in ("/v1/auth/login", "/v1/auth/device",
+                       "/v1/auth/recovery", "/v1/accounts",
+                       "/v1/lan-access"):
+            if path_at_or_under(path, prefix):
+                return True
         return False
 
     # ---- 配对 -------------------------------------------------------------
@@ -1177,17 +1367,14 @@ class RelayHandler(BaseHTTPRequestHandler):
         )
         self.relay.register_with_gateway(record)
         cookie = self._set_device_cookie(record)
-        if self.command == "HEAD":
-            self.send_response(303)
-            self.send_header("Location", "/")
-            self.send_header("Set-Cookie", cookie)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return
+        close = self._must_close()
         self.send_response(303)
         self.send_header("Location", "/")
         self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Length", "0")
+        if close:
+            self.send_header("Connection", "close")
+            self.close_connection = True
         self.end_headers()
 
     def _relay_session(self) -> None:
@@ -1207,15 +1394,17 @@ class RelayHandler(BaseHTTPRequestHandler):
         self._json(200, _session_payload(session))
 
     def _read_form_code(self) -> str:
-        try:
-            length = int(self.headers.get("Content-Length", 0) or 0)
-        except ValueError:
-            return ""
-        if length <= 0 or length > 4096:
+        length = content_length_or_none(
+            self.headers.get_all("content-length"))
+        if length is None or length <= 0 or length > MAX_FORM_BYTES:
+            # 未消费 body：响应后关连接（_must_close），不脱节。
+            self.close_connection = True
             return ""
         raw = self.rfile.read(length).decode("utf-8", "replace")
+        self._body_consumed = True
         values = parse_qs(raw)
-        return str((values.get("code") or [""])[0]).strip()
+        code = (values.get("code") or [""])[0]
+        return code.strip()[:64] if isinstance(code, str) else ""
 
     # ---- 转发 -------------------------------------------------------------
     def _upstream_headers(
@@ -1224,27 +1413,36 @@ class RelayHandler(BaseHTTPRequestHandler):
         device: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, str]:
         headers: Dict[str, str] = {}
+        seen = set()
+        conn_tokens = connection_tokens(
+            self.headers.get_all("connection") or [])
         for name in self.headers.keys():
-            lowered = name.lower()
-            if lowered in _HOP_BY_HOP:
+            if len(headers) >= MAX_HEADER_COUNT:
+                break
+            lowered = name.lower() if isinstance(name, str) else ""
+            if lowered in seen or strip_upstream_header(name, conn_tokens):
                 continue
-            headers[name] = self.headers[name]
+            value = self.headers[name]
+            if not _safe_header(name, value):
+                continue
+            seen.add(lowered)
+            headers[name] = value
         port = self.relay.backend_port
-        # 关键：让网关看到「本机回环来源」。Origin 已在入口校验后剥掉——
-        # 安装版网关是 production 模式，回环放行依赖 JARVIS_LISTEN_PORT，
-        # 而该变量在桌面壳里不一定存在；不带 Origin 的写请求不会被守卫拦。
+        # 关键：让网关看到「本机回环来源」。Origin 已在入口校验后剥掉；
         # 跨站写已经在 _origin_is_own 处拒绝，这一层就是新的信任边界。
+        # 手机自带身份/鉴权/转发头已全剥（大小写变体同剥），下面只写真值。
         headers["Host"] = f"127.0.0.1:{port}"
-        if session is not None:
-            token = str(session.get("access_token") or "")
-            if token:
-                # 覆盖手机自己带的令牌：手机只持有设备 Cookie，业务令牌由中继代持。
-                # 两个头都按 ``Bearer <token>`` 写：网关私有头优先，格式不对会退回标准头。
-                headers["X-Jarvis-Token"] = f"Bearer {token}"
-                headers["Authorization"] = f"Bearer {token}"
-        if device is not None:
+        cleaned_session = clean_session(session) if session else None
+        if cleaned_session is not None:
+            token = cleaned_session["access_token"]
+            # 手机只持有设备 Cookie，业务令牌由中继代持。
+            headers["X-Jarvis-Token"] = f"Bearer {token}"
+            headers["Authorization"] = f"Bearer {token}"
+        device_id = clean_device_id(
+            device.get("id") if isinstance(device, dict) else None)
+        if device_id is not None:
             headers["X-Jarvis-Channel"] = "lan"
-            headers["X-Jarvis-Device"] = str(device.get("id") or "")
+            headers["X-Jarvis-Device"] = device_id
             headers["X-Jarvis-Client-IP"] = self._client_ip()
         # 共享密钥：网关只在「回环 + 密钥匹配」时采信上面的来源头。
         headers["X-Jarvis-Relay"] = _relay_secret()
@@ -1257,21 +1455,23 @@ class RelayHandler(BaseHTTPRequestHandler):
         手机上不会出现密码输入框：换令牌靠的是「设备 ID + 中继共享密钥」，
         两者都只在本机流转（Cookie 里的 secret 由中继校验，共享密钥手机没有）。
         """
-        cached = self.relay.devices.session(str(device.get("id")))
-        if cached and cached.get("access_token"):
-            return cached
-        payload = self._mint_session(device)
+        device_id = device.get("id") if isinstance(device, dict) else None
+        cached = self.relay.devices.session(device_id)
+        if session_fresh(cached):
+            return clean_session(cached)
+        payload = clean_session(self._mint_session(device))
         if payload is None:
             return None
-        self.relay.devices.remember_session(str(device.get("id")), payload)
+        self.relay.devices.remember_session(device_id, payload)
         return payload
 
     def _mint_session(self, device: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        cleaned = clean_device_record(
+            device.get("id") if isinstance(device, dict) else None, device)
+        if cleaned is None:
+            return None
         body = json.dumps(
-            {
-                "device_id": str(device.get("id") or ""),
-                "device_name": str(device.get("name") or "手机"),
-            },
+            {"device_id": cleaned["id"], "device_name": cleaned["name"]},
             ensure_ascii=False,
         ).encode("utf-8")
         connection = self._connect()
@@ -1288,8 +1488,10 @@ class RelayHandler(BaseHTTPRequestHandler):
                 },
             )
             response = connection.getresponse()
-            raw = response.read()
-        except OSError:
+            raw = response.read(1024 * 1024 + 1)
+            if len(raw) > 1024 * 1024:
+                return None
+        except (OSError, ValueError, http.client.HTTPException):
             return None
         finally:
             connection.close()
@@ -1309,37 +1511,79 @@ class RelayHandler(BaseHTTPRequestHandler):
                 if not code and isinstance(detail, dict):
                     code = str(detail.get("code") or "")
             if code == "device_revoked":
-                device_id = str(device.get("id") or "")
+                device_id = cleaned["id"]
                 # 只 pop 不掐连接：当前这条连接还要回 401，掐了客户端只看到断开；
                 # 其它连接在下一次撤销名单同步时被掐。
                 self.relay.devices.pop(device_id)
             return None
-        return payload if isinstance(payload, dict) else None
+        return clean_session(payload)
 
     def _origin_is_own(self) -> bool:
         """拒绝跨站写：Origin 必须与手机当前访问的中继地址同源。"""
-        origin = (self.headers.get("origin") or "").strip()
+        origins = self.headers.get_all("origin") or []
+        if not origins:
+            return True
+        if len(origins) != 1 or not isinstance(origins[0], str):
+            return False
+        origin = origins[0].strip()
         if not origin:
             return True
-        host = (self.headers.get("host") or "").strip()
-        if not host:
+        hosts = self.headers.get_all("host") or []
+        if len(hosts) != 1 or not isinstance(hosts[0], str):
             return False
-        expected = f"http://{host}"
-        return origin.rstrip("/").lower() == expected.rstrip("/").lower()
+        host = hosts[0].strip().lower()
+        if not host or any(ch in host for ch in " \t\r\n/@"):
+            return False
+        parsed = urlsplit(origin)
+        return (
+            parsed.scheme.lower() == "http"
+            and parsed.netloc.lower() == host
+            and not parsed.username and not parsed.password
+            and parsed.path in ("", "/")
+            and not parsed.query and not parsed.fragment)
 
     def _read_body(self) -> Optional[bytes]:
-        try:
-            length = int(self.headers.get("Content-Length", 0) or 0)
-        except ValueError:
+        """读请求体：长度垃圾/超限抛 ValueError（调用方回 413 并关连接）。"""
+        length = content_length_or_none(
+            self.headers.get_all("content-length"))
+        if length is None:
+            self.close_connection = True
+            raise ValueError("content-length 不合法或请求体过大")
+        if length == 0:
+            self._body_consumed = True
             return None
-        if length <= 0:
-            return None
-        return self.rfile.read(length)
+        body = self.rfile.read(length)
+        self._body_consumed = True
+        if len(body) != length:
+            self.close_connection = True
+            raise ValueError("请求体不完整")
+        return body
 
     def _connect(self) -> http.client.HTTPConnection:
         return http.client.HTTPConnection(
             self.relay.backend_host, self.relay.backend_port, timeout=60
         )
+
+    def _send_response_headers(self, response, *, skip_length: bool = False) -> None:
+        conn_tokens = connection_tokens(
+            [v for k, v in response.getheaders() if k.lower() == "connection"])
+        seen = set()
+        count = 0
+        for name, value in response.getheaders():
+            if count >= MAX_HEADER_COUNT:
+                break
+            lowered = name.lower()
+            # Set-Cookie 可多条；其余同名只发第一条，防重复头歧义。
+            if lowered != "set-cookie" and lowered in seen:
+                continue
+            if strip_response_header(name, value, conn_tokens, COOKIE_NAME):
+                continue
+            if skip_length and lowered == "content-length":
+                continue
+            if _safe_header(name, value):
+                seen.add(lowered)
+                count += 1
+                self.send_header(name, value)
 
     def _forward_index(self, device: Dict[str, Any], session: Dict[str, Any]) -> None:
         """首页 HTML 在发出去之前注入会话：手机不再看到登录页，也不需要输密码。
@@ -1352,9 +1596,12 @@ class RelayHandler(BaseHTTPRequestHandler):
         try:
             connection.request("GET", self.path, headers=self._upstream_headers(session, device))
             response = connection.getresponse()
-            raw = response.read()
-        except OSError as exc:
-            self._json(502, {"detail": f"本地服务没有响应：{exc}"})
+            raw = response.read(16 * 1024 * 1024 + 1)
+            if len(raw) > 16 * 1024 * 1024:
+                self._json(502, {"detail": "本地服务首页过大。"})
+                return
+        except (OSError, ValueError, http.client.HTTPException):
+            self._json(502, {"detail": "本地服务没有响应。"})
             return
         finally:
             connection.close()
@@ -1362,15 +1609,11 @@ class RelayHandler(BaseHTTPRequestHandler):
         status = response.status
         content_type = (response.getheader("Content-Type") or "").lower()
         if status == 200 and "html" in content_type:
-            html = raw.decode("utf-8", "replace")
-            raw = self._inject_bootstrap(html, session).encode("utf-8")
+            page = raw.decode("utf-8", "replace")
+            raw = self._inject_bootstrap(page, session).encode("utf-8")
 
         self.send_response(status)
-        for name, value in response.getheaders():
-            if name.lower() in _HOP_BY_HOP or name.lower() == "content-length":
-                continue
-            if _safe_header(name, value):
-                self.send_header(name, value)
+        self._send_response_headers(response, skip_length=True)
         # 页面里带着设备令牌：不允许缓存，换设备/踢掉后不能从缓存里恢复。
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(raw)))
@@ -1378,7 +1621,7 @@ class RelayHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(raw)
 
-    def _inject_bootstrap(self, html: str, session: Dict[str, Any]) -> str:
+    def _inject_bootstrap(self, page: str, session: Dict[str, Any]) -> str:
         payload = json.dumps(_session_payload(session), ensure_ascii=False)
         # 防止账号昵称里出现 "</script>" 把注入脚本提前闭合。
         payload = payload.replace("<", "\\u003c")
@@ -1389,22 +1632,28 @@ class RelayHandler(BaseHTTPRequestHandler):
             "sessionStorage.setItem('jarvis.session',JSON.stringify(s));"
             "}catch(e){}</script>"
         )
-        lowered = html.lower()
+        lowered = page.lower()
         index = lowered.find('<script type="module"')
         if index < 0:
             index = lowered.find("</body>")
         if index < 0:
-            return html + script
-        return html[:index] + script + html[index:]
+            return page + script
+        return page[:index] + script + page[index:]
 
-    def _forward_health(self) -> None:
+    def _forward_health(
+            self, device: Optional[Dict[str, Any]] = None) -> None:
         connection = self._connect()
         try:
-            connection.request("GET", "/v1/health", headers=self._upstream_headers())
+            connection.request(
+                "GET", "/v1/health",
+                headers=self._upstream_headers(None, device))
             response = connection.getresponse()
-            raw = response.read()
-        except OSError as exc:
-            self._json(502, {"detail": f"本地服务没有响应：{exc}"})
+            raw = response.read(1024 * 1024 + 1)
+            if len(raw) > 1024 * 1024:
+                self._json(502, {"detail": "本地服务的健康探针返回过大。"})
+                return
+        except (OSError, ValueError, http.client.HTTPException):
+            self._json(502, {"detail": "本地服务没有响应。"})
             return
         finally:
             connection.close()
@@ -1412,46 +1661,56 @@ class RelayHandler(BaseHTTPRequestHandler):
         try:
             payload = json.loads(raw.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
+            payload = None
+        if not isinstance(payload, dict):
             self._json(502, {"detail": "本地服务的健康探针返回了无法解析的内容。"})
             return
 
         # 只留必要字段：版本、AI provider、trace 回显一律不给局域网。
+        status_value = payload.get("status")
+        timestamp = payload.get("timestamp")
         minimal = {
-            "status": payload.get("status"),
-            "timestamp": payload.get("timestamp"),
+            "status": status_value[:50] if isinstance(status_value, str) else None,
+            "timestamp": timestamp if isinstance(timestamp, (int, float))
+            and not isinstance(timestamp, bool) else None,
         }
         body = json.dumps(minimal, ensure_ascii=False).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def _forward(self, device: Dict[str, Any], session: Dict[str, Any]) -> None:
-        body = self._read_body()
+        try:
+            body = self._read_body()
+        except ValueError:
+            self._json(413, {"detail": "请求体过大或长度不合法。"})
+            return
+        headers = self._upstream_headers(session, device)
+        if body is not None:
+            headers["Content-Length"] = str(len(body))
         connection = self._connect()
         try:
             connection.request(
-                self.command,
-                self.path,
-                body=body,
-                headers=self._upstream_headers(session, device),
-            )
+                self.command, self.path, body=body, headers=headers)
             response = connection.getresponse()
-        except OSError as exc:
-            self._json(502, {"detail": f"本地服务没有响应：{exc}"})
+        except (OSError, ValueError, http.client.HTTPException):
+            connection.close()
+            self._json(502, {"detail": "本地服务没有响应。"})
             return
 
         status = response.status
+        lengths = [v for k, v in response.getheaders()
+                   if k.lower() == "content-length"]
+        length = content_length_or_none(lengths) if lengths else None
+        if lengths and length is None:
+            connection.close()
+            self._json(502, {"detail": "本地服务返回了不合法的长度。"})
+            return
         self.send_response(status)
-        length_header = response.getheader("Content-Length")
-        if length_header is not None and not length_header.strip().isdigit():
-            length_header = None
-        for name, value in response.getheaders():
-            if name.lower() in _HOP_BY_HOP:
-                continue
-            if _safe_header(name, value):
-                self.send_header(name, value)
+        self._send_response_headers(response, skip_length=True)
 
         if self.command == "HEAD" or status in (204, 304):
             self.send_header("Content-Length", "0")
@@ -1459,50 +1718,52 @@ class RelayHandler(BaseHTTPRequestHandler):
             connection.close()
             return
 
-        if length_header is not None:
-            self.send_header("Content-Length", length_header)
-            self.end_headers()
-            while True:
-                chunk = response.read(4096)
-                if not chunk:
-                    break
-                self.wfile.write(chunk)
-                self.wfile.flush()
-        else:
-            # 未知长度（SSE / 流式回复）：分块写回，避免整段缓冲后一直不显示。
-            self.send_header("Transfer-Encoding", "chunked")
-            self.end_headers()
-            while True:
-                chunk = response.read(4096)
-                if not chunk:
-                    break
-                self.wfile.write(b"%x\r\n" % len(chunk))
-                self.wfile.write(chunk)
-                self.wfile.write(b"\r\n")
-                try:
+        try:
+            if length is not None:
+                self.send_header("Content-Length", str(length))
+                self.end_headers()
+                remaining = length
+                while remaining > 0:
+                    chunk = response.read(min(4096, remaining))
+                    if not chunk:
+                        self.close_connection = True
+                        break
+                    remaining -= len(chunk)
+                    self.wfile.write(chunk)
                     self.wfile.flush()
-                except OSError:
-                    break
-            try:
+            else:
+                # 未知长度（SSE / 流式回复）：分块写回，避免整段缓冲。
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                while True:
+                    chunk = response.read(4096)
+                    if not chunk:
+                        break
+                    self.wfile.write(b"%x\r\n" % len(chunk))
+                    self.wfile.write(chunk)
+                    self.wfile.write(b"\r\n")
+                    self.wfile.flush()
                 self.wfile.write(b"0\r\n\r\n")
                 self.wfile.flush()
-            except OSError:
-                pass
-        connection.close()
+        except (OSError, http.client.HTTPException):
+            self.close_connection = True
+        finally:
+            connection.close()
 
 
-def _session_payload(session: Dict[str, Any]) -> Dict[str, Any]:
+def _session_payload(session: Any) -> Dict[str, Any]:
     """网关令牌响应 → 前端 ``parseSession`` 认识的形状（字段名必须完全对上）。"""
+    cleaned = clean_session(session) or {}
     return {
-        "token": str(session.get("access_token") or ""),
-        "principal": session.get("principal"),
-        "displayName": session.get("display_name") or session.get("displayName"),
-        "scope": session.get("scope"),
-        "permissions": session.get("permissions") or [],
-        "expiresAt": session.get("expires_at") or session.get("expiresAt"),
+        "token": cleaned.get("access_token") or "",
+        "principal": cleaned.get("principal"),
+        "displayName": cleaned.get("display_name"),
+        "scope": cleaned.get("scope"),
+        "permissions": cleaned.get("permissions") or [],
+        "expiresAt": cleaned.get("expires_at"),
         "client": "mobile",
-        "isRoot": bool(session.get("is_root", session.get("isRoot", False))),
-        "canRotateRecovery": session.get("can_rotate_recovery"),
+        "isRoot": cleaned.get("is_root") is True,
+        "canRotateRecovery": cleaned.get("can_rotate_recovery"),
     }
 
 
@@ -1677,15 +1938,23 @@ def _serve(relay: RelayState, lan_host: str, lan_port: int, admin_port: int) -> 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="贾维斯局域网手机中继（默认关闭，显式运行才开启）")
     parser.add_argument("--lan-host", default="0.0.0.0", help="局域网监听地址（默认 0.0.0.0）")
-    parser.add_argument("--lan-port", type=int, default=8090, help="局域网监听端口（默认 8090）")
+    def _port(text: str) -> int:
+        value = port_or_none(int(text)) if text.isdigit() else None
+        if value is None:
+            raise argparse.ArgumentTypeError("端口须为 1..65535")
+        return value
+
+    parser.add_argument("--lan-port", type=_port, default=8090, help="局域网监听端口（默认 8090）")
     parser.add_argument(
-        "--admin-port", type=int, default=8091, help="管理面端口（只绑 127.0.0.1，默认 8091）"
+        "--admin-port", type=_port, default=8091, help="管理面端口（只绑 127.0.0.1，默认 8091）"
     )
     parser.add_argument(
         "--backend-host", default="127.0.0.1", help="回环网关地址（默认 127.0.0.1）"
     )
-    parser.add_argument("--backend-port", type=int, default=8080, help="回环网关端口（默认 8080）")
+    parser.add_argument("--backend-port", type=_port, default=8080, help="回环网关端口（默认 8080）")
     args = parser.parse_args(argv)
+    if args.backend_host not in ("127.0.0.1", "::1", "localhost"):
+        parser.error("--backend-host 只允许回环地址")
 
     devices = DeviceStore(_relay_dir() / DEVICE_FILE)
     relay = RelayState(
