@@ -10,6 +10,8 @@ None/False 由调用方按各自口径拒绝。
 """
 from __future__ import annotations
 
+import json
+import math
 from datetime import date, datetime, timezone
 from typing import Any, Optional, Tuple
 
@@ -18,6 +20,9 @@ from src.common.upgrade_value import judged_flag, judged_required_text
 
 __all__ = [
     "clean_archive_data", "clean_drill_record", "clean_trash_record",
+    "judged_drill_evidence_ok", "judged_drill_history",
+    "judged_drill_status", "judged_drill_cache_hit",
+    "parse_drill_evidence",
     "in_window", "parse_archive_json",
     "judged_collection", "judged_entry_path", "judged_entry_size",
     "judged_restore_id", "judged_sources",
@@ -116,11 +121,13 @@ def judged_collection(value: Any) -> Optional[str]:
 
 
 def clean_drill_record(outcome: Any, *, at: str) -> dict:
-    row = outcome if isinstance(outcome, dict) else {}
+    row = outcome if type(outcome) is dict else {}
+    stamp = judged_required_text(at)
+    stamp = stamp.strip() if stamp and len(stamp.strip()) <= 64 else ""
 
     def _count(key: str) -> Optional[int]:
         value = row.get(key)
-        if isinstance(value, bool) or not isinstance(value, int):
+        if type(value) is not int:
             return None
         return value if 0 <= value <= 2**63 - 1 else None
 
@@ -133,7 +140,7 @@ def clean_drill_record(outcome: Any, *, at: str) -> dict:
 
     message = _text("message")
     return {
-        "at": at,
+        "at": stamp,
         "ok": judged_flag(row.get("ok")),
         "backup_id": judged_backup_id(row.get("backup_id")),
         "encryption_format": _text("encryption_format"),
@@ -141,6 +148,107 @@ def clean_drill_record(outcome: Any, *, at: str) -> dict:
         "restored_bytes": _count("restored_bytes"),
         "message": message or "",
     }
+
+
+# --- drill-check 20261227: 备份演练证据/状态/台账形状 ---
+# 证据 ok="false"、垃圾 check 被忽略、重复键后者胜都曾读成
+# last_drill_ok=True（假演练通过）；篡改缓存崩或编造计数；
+# drills 台账非 list 崩且无界增长。判定只认真形状。
+
+DRILL_HISTORY_CAP = 100
+DRILL_BACKUP_FILES_CAP = 10000
+DRILL_DATABASES_CAP = 32
+
+
+def judged_drill_evidence_ok(payload: Any) -> bool:
+    """证据只认 exact dict + 非空 checks，每项 exact dict 且
+    ok 恰为 True；任一垃圾/假值整份读 False，绝不忽略坏项。"""
+    if type(payload) is not dict:
+        return False
+    checks = payload.get("checks")
+    if type(checks) is not dict or not checks or len(checks) > 1000:
+        return False
+    for name, check in checks.items():
+        if type(name) is not str or not name or len(name) > 256:
+            return False
+        if type(check) is not dict or check.get("ok") is not True:
+            return False
+    return True
+
+
+def parse_drill_evidence(raw: Any) -> bool:
+    """有界证据字节判定：重复键/NaN/Infinity 拒绝，垃圾 False。"""
+    if type(raw) is not bytes or len(raw) > 1024 * 1024:
+        return False
+
+    def _no_dup(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError("duplicate key")
+            out[key] = value
+        return out
+
+    def _no_const(_value):
+        raise ValueError("non-finite constant")
+
+    try:
+        payload = json.loads(raw.decode("utf-8"),
+                             object_pairs_hook=_no_dup,
+                             parse_constant=_no_const)
+    except Exception:
+        return False
+    return judged_drill_evidence_ok(payload)
+
+
+def judged_drill_status(value: Any) -> Optional[dict]:
+    """演练状态计数 exact 形状；篡改缓存垃圾读 None 重算。"""
+    if type(value) is not dict or set(value) != {
+            "backup_files", "databases", "integrity_ok", "last_drill_ok"}:
+        return None
+    counts = {}
+    for key, cap in (("backup_files", DRILL_BACKUP_FILES_CAP),
+                     ("databases", DRILL_DATABASES_CAP),
+                     ("integrity_ok", DRILL_DATABASES_CAP)):
+        item = value.get(key)
+        if type(item) is not int or not 0 <= item <= cap:
+            return None
+        counts[key] = item
+    if counts["integrity_ok"] > counts["databases"]:
+        return None
+    last = value.get("last_drill_ok")
+    if last is not None and type(last) is not bool:
+        return None
+    return {**counts, "last_drill_ok": last}
+
+
+def judged_drill_cache_hit(hit: Any, now: Any) -> Optional[dict]:
+    """缓存命中须 (有限单调戳, 判定状态) 且未过期/不在未来。"""
+    if type(hit) not in (tuple, list) or len(hit) != 2:
+        return None
+    stamp, result = hit
+    if type(stamp) not in (int, float) or type(now) not in (int, float):
+        return None
+    if not math.isfinite(stamp) or not math.isfinite(now):
+        return None
+    if not 0 <= now - stamp < 60.0:
+        return None
+    return judged_drill_status(result)
+
+
+def judged_drill_history(value: Any) -> list:
+    """drills 台账读面：只留判定行、封顶最新 100，垃圾行跳过。"""
+    if type(value) is not list:
+        return []
+    out = []
+    for row in value[-1000:]:
+        if type(row) is not dict:
+            continue
+        at = row.get("at")
+        if type(at) is not str or not at.strip() or len(at.strip()) > 64:
+            continue
+        out.append(clean_drill_record(row, at=at.strip()))
+    return out[-DRILL_HISTORY_CAP:]
 
 
 # --- restore-check-b: CLI 计划/回收站记录/项目恢复形状 ---

@@ -2163,12 +2163,24 @@ def run_restore_drill() -> Dict[str, Any]:
     """恢复演练：真恢复最近备份到临时目录并对账，跑通/跑不通都如实记一条。"""
     from ..backup.auto_backup import run_temp_restore_drill
 
-    from src.common.restore_value import clean_drill_record
+    from src.common.restore_value import (
+        clean_drill_record, judged_drill_history)
 
-    outcome = run_temp_restore_drill(_data_dir())
+    try:
+        outcome = run_temp_restore_drill(_data_dir())
+    except Exception:
+        # 演练跑不起来也是失败记录，绝不 500、绝不回吐原文。
+        outcome = {"ok": False, "backup_id": None,
+                   "message": "恢复演练没跑起来：备份或数据目录不对。"}
     record = clean_drill_record(outcome, at=_now_iso())
     state = load_state()
-    state.setdefault("drills", []).append(record)
+    if type(state) is not dict:
+        state = _default_state()
+    # drill-check 20261227: tampered non-list drills crashed the
+    # append and the ledger grew without bound; judged history
+    # keeps only clean rows, capped at the newest 100.
+    state["drills"] = (judged_drill_history(state.get("drills"))
+                       + [record])[-100:]
     save_state(state)
     return record
 

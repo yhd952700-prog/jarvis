@@ -43,7 +43,8 @@ from src.backup.backup_manager import (
     RetentionPolicyType,
 )
 from src.common.backup_value import (
-    clean_backup_metadata, judged_backup_path, judged_flag, judged_size,
+    clean_backup_metadata, judged_backup_id, judged_backup_path,
+    judged_flag, judged_size,
     judged_text_or_empty, judged_timestamp,
 )
 from src.security.encryption import (
@@ -412,54 +413,106 @@ def run_temp_restore_drill(data_dir: Path | str) -> dict:
     """恢复演练：把最近一份自动备份真恢复到临时目录并逐项对账。
 
     只写临时目录（演练完即删），不动真实数据。没有备份/解不开
-    如实返回 ok=False，钥匙错误明确报错。
+    如实返回 ok=False。drill-check 20261227：verify/success
+    只有恰为 True 才算过（"false" 真值曾假报演练通过），
+    backup_id/计数判定后才回吐，钥匙与恢复错误中性文案
+    不回吐原文，落盘对账不跟符号链接数外部文件。
     """
     import tempfile
 
     data_dir = _judged_data_dir(data_dir)
     manager = BackupManager(backup_dir=data_dir / "backups" / AUTO_BACKUP_SUBDIR)
     usable = (BackupStatus.COMPLETED, BackupStatus.VERIFIED)
-    latest = next((m for m in manager.list_backups() if m.status in usable), None)
+    latest = None
+    try:
+        rows = manager.list_backups()
+    except Exception:
+        rows = None
+    if type(rows) is list:
+        for row in rows[:10000]:
+            try:
+                status = row.status
+            except Exception:
+                continue
+            if status in usable:
+                latest = row
+                break
     if latest is None:
         return {"ok": False, "backup_id": None,
                 "message": "没有可演练的备份：先跑一次自动备份。"}
     try:
-        key = load_backup_key(data_dir) if latest.encrypted else None
-    except ValueError as exc:
-        return {"ok": False, "backup_id": latest.backup_id, "message": str(exc)}
+        backup_id = judged_backup_id(latest.backup_id)
+        encrypted = judged_flag(latest.encrypted)
+        metadata = latest.metadata
+    except Exception:
+        backup_id, encrypted, metadata = None, False, None
+    if backup_id is None:
+        return {"ok": False, "backup_id": None,
+                "message": "演练备份记录不完整：备份编号不对，备份不可信。"}
+    try:
+        key = load_backup_key(data_dir) if encrypted else None
+    except Exception:
+        return {"ok": False, "backup_id": backup_id,
+                "message": "演练钥匙读取失败：钥匙文件不对或已损坏。"}
     restore_manager = BackupManager(
         backup_dir=data_dir / "backups" / AUTO_BACKUP_SUBDIR,
         source_paths=auto_backup_source_paths(data_dir),
-        encryption_enabled=judged_flag(latest.encrypted),
+        encryption_enabled=encrypted,
         encryption_key=key,
         exclude_names=AUTO_BACKUP_EXCLUDE_NAMES,
     )
-    if not restore_manager.verify_backup(latest.backup_id):
-        return {"ok": False, "backup_id": latest.backup_id,
+    try:
+        verified = restore_manager.verify_backup(backup_id)
+    except Exception:
+        verified = None
+    if verified is not True:
+        return {"ok": False, "backup_id": backup_id,
                 "message": "演练校验没通过：备份文件不完整或解不开（钥匙不对/已损坏）。"}
     with tempfile.TemporaryDirectory(prefix="jarvis_restore_drill_") as tmp:
-        result = restore_manager.restore_backup(latest.backup_id, target_dir=Path(tmp))
-        if not result.success:
-            return {"ok": False, "backup_id": latest.backup_id,
-                    "message": f"演练恢复失败：{result.error_message}"}
-        restored_files = [f for f in Path(tmp).rglob("*") if f.is_file()]
-        disk_bytes = sum(f.stat().st_size for f in restored_files)
-        ok = (result.total_files_restored > 0
-              and len(restored_files) == result.total_files_restored
-              and disk_bytes == result.total_bytes_restored)
+        try:
+            result = restore_manager.restore_backup(
+                backup_id, target_dir=Path(tmp))
+            success = result.success
+            total_files = result.total_files_restored
+            total_bytes = result.total_bytes_restored
+        except Exception:
+            success, total_files, total_bytes = None, None, None
+        if success is not True:
+            return {"ok": False, "backup_id": backup_id,
+                    "message": "演练恢复失败：备份恢复没跑通，备份不可信。"}
+        if type(total_files) is not int or type(total_bytes) is not int:
+            total_files = total_bytes = None
+        else:
+            total_files = judged_size(total_files)
+            total_bytes = judged_size(total_bytes)
+        disk_files = 0
+        disk_bytes = 0
+        try:
+            for path in Path(tmp).rglob("*"):
+                if path.is_symlink() or not path.is_file():
+                    continue
+                disk_files += 1
+                disk_bytes += path.stat().st_size
+        except OSError:
+            disk_files = disk_bytes = -1
+        ok = (total_files is not None and total_bytes is not None
+              and total_files > 0
+              and disk_files == total_files
+              and disk_bytes == total_bytes)
+        fmt = clean_backup_metadata(metadata).get("encryption_format")
+        if type(fmt) is not str or not fmt:
+            fmt = "legacy-lhbak" if encrypted else "plain"
         return {
             "ok": bool(ok),
-            "backup_id": latest.backup_id,
-            "encryption_format": clean_backup_metadata(latest.metadata).get(
-                "encryption_format",
-                "legacy-lhbak" if judged_flag(latest.encrypted) else "plain"),
-            "restored_files": result.total_files_restored,
-            "restored_bytes": result.total_bytes_restored,
-            "disk_files": len(restored_files),
-            "disk_bytes": disk_bytes,
+            "backup_id": backup_id,
+            "encryption_format": fmt,
+            "restored_files": total_files,
+            "restored_bytes": total_bytes,
+            "disk_files": disk_files if disk_files >= 0 else None,
+            "disk_bytes": disk_bytes if disk_bytes >= 0 else None,
             "message": (
-                f"恢复演练通过：恢复到临时目录 {result.total_files_restored} 个文件、"
-                f"{result.total_bytes_restored} 字节，与落盘逐项对账一致。"
+                f"恢复演练通过：恢复到临时目录 {total_files} 个文件、"
+                f"{total_bytes} 字节，与落盘逐项对账一致。"
                 if ok else
                 "恢复演练对账不一致：报告与临时目录落盘不符，备份不可信。"),
         }

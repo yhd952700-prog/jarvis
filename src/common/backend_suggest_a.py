@@ -132,45 +132,90 @@ _DRILL_CACHE: Dict[str, Any] = {}
 
 
 def backup_drill_status(data_dir: Path) -> Dict[str, Any]:
-    """Counts-only drill/backup status; never exposes paths or content."""
-    key = str(Path(data_dir).resolve())
+    """Counts-only drill/backup status; never exposes paths or content.
+
+    drill-check 20261227: garbage data_dir is a neutral ValueError
+    (never a TypeError echo), a tampered cache entry recomputes
+    instead of crashing or fabricating counts, and the cache is
+    capped so health polling cannot grow it without bound.
+    """
+    from .backup_value import judged_backup_path
+    from .restore_value import judged_drill_cache_hit
+
+    judged = judged_backup_path(data_dir)
+    if judged is None:
+        raise ValueError("invalid data directory")
+    key = str(judged.resolve())
     now = time.monotonic()
-    hit = _DRILL_CACHE.get(key)
-    if hit is not None and now - hit[0] < _DRILL_CACHE_TTL_S:
-        return dict(hit[1])
-    result = _backup_drill_status_uncached(data_dir)
+    hit = judged_drill_cache_hit(_DRILL_CACHE.get(key), now)
+    if hit is not None:
+        return hit
+    result = _backup_drill_status_uncached(judged)
+    if len(_DRILL_CACHE) >= 64:
+        _DRILL_CACHE.clear()
     _DRILL_CACHE[key] = (now, result)
     return dict(result)
 
 
 def _backup_drill_status_uncached(data_dir: Path) -> Dict[str, Any]:
+    from .restore_value import (
+        DRILL_BACKUP_FILES_CAP, DRILL_DATABASES_CAP, parse_drill_evidence)
+
     backups = 0
     for sub in ("backups", "backup"):
         root = data_dir / sub
-        if root.is_dir():
-            backups += sum(1 for p in root.rglob("*") if p.is_file())
+        # A symlinked backup root counts files outside the data dir;
+        # symlinked files likewise. Neither is drill evidence.
+        if root.is_symlink() or not root.is_dir():
+            continue
+        try:
+            for path in root.rglob("*"):
+                if backups >= DRILL_BACKUP_FILES_CAP:
+                    break
+                try:
+                    if path.is_file() and not path.is_symlink():
+                        backups += 1
+                except OSError:
+                    continue
+        except OSError:
+            continue
     dbs = ok = 0
-    for db in sorted(data_dir.glob("*.db"))[:32]:
+    try:
+        candidates = sorted(data_dir.glob("*.db"))
+    except OSError:
+        candidates = []
+    for db in candidates:
+        if dbs >= DRILL_DATABASES_CAP:
+            break
+        if db.is_symlink() or not db.is_file():
+            continue
         dbs += 1
         try:
-            conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
+            # as_uri escapes ?/# in filenames; a raw f-string URI
+            # misread such a db (integrity false negative).
+            conn = sqlite3.connect(
+                db.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
             try:
                 row = conn.execute("PRAGMA integrity_check").fetchone()
                 ok += 1 if row and row[0] == "ok" else 0
             finally:
                 conn.close()
-        except sqlite3.Error:
+        except (sqlite3.Error, OSError, ValueError):
             pass
     evidence = data_dir / "backup-drill-evidence.json"
     last_ok = None
-    if evidence.is_file():
-        try:
-            payload = json.loads(evidence.read_text(encoding="utf-8"))
-            checks = payload.get("checks") or {}
-            last_ok = bool(checks) and all(
-                bool(v.get("ok")) for v in checks.values() if isinstance(v, Mapping))
-        except Exception:
-            last_ok = False
+    if evidence.is_symlink() or evidence.exists():
+        # Present but symlinked / not a regular file / oversized /
+        # garbage shape is a failed drill, never a pass and never
+        # an unbounded read.
+        last_ok = False
+        if not evidence.is_symlink() and evidence.is_file():
+            try:
+                with evidence.open("rb") as fh:
+                    raw = fh.read(1024 * 1024 + 1)
+                last_ok = parse_drill_evidence(raw)
+            except OSError:
+                last_ok = False
     return {"backup_files": backups, "databases": dbs,
             "integrity_ok": ok, "last_drill_ok": last_ok}
 
