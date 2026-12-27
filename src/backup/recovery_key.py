@@ -39,6 +39,7 @@ from src.backup.auto_backup import (
 from src.backup.backup_manager import derive_backup_key
 from src.security.encryption import wrap_machine_bound
 from src.common.base64_codec import b64_decode
+from src.common.crypto_value import judged_passphrase_text, judged_recovery_payload
 
 RECOVERY_KEY_FORMAT = "jarvis-recovery-key-v1"
 _PBKDF2_ITERATIONS = 600_000
@@ -47,7 +48,7 @@ _FOOTER = "-----END JARVIS RECOVERY KEY-----"
 
 
 def _require_passphrase(passphrase: str) -> None:
-    if not passphrase or len(passphrase) < 8:
+    if judged_passphrase_text(passphrase, min_len=8) is None:
         raise ValueError("恢复口令至少 8 个字符；请用一句只有你知道的话，手写保管。")
 
 
@@ -58,6 +59,8 @@ def export_recovery_key(data_dir: Path | str, passphrase: str) -> str:
     就没有可恢复的东西）。返回可打印手抄的文本块。
     """
     _require_passphrase(passphrase)
+    if not isinstance(data_dir, (str, Path)):
+        raise ValueError("数据目录格式不对。")
     key = load_backup_key(Path(data_dir))
     salt = secrets.token_bytes(16)
     seed = derive_backup_key(passphrase, salt, iterations=_PBKDF2_ITERATIONS)
@@ -77,6 +80,8 @@ def export_recovery_key(data_dir: Path | str, passphrase: str) -> str:
 
 
 def _parse_recovery_key(text: str) -> dict:
+    if not isinstance(text, str):
+        raise ValueError("恢复钥匙文本损坏或抄错了，无法解析；请核对手写副本。")
     cleaned = "".join(
         line.strip()
         for line in text.splitlines()
@@ -88,6 +93,8 @@ def _parse_recovery_key(text: str) -> dict:
         raise ValueError("恢复钥匙文本损坏或抄错了，无法解析；请核对手写副本。") from exc
     if not isinstance(payload, dict) or payload.get("format") != RECOVERY_KEY_FORMAT:
         raise ValueError("这不是 JARVIS 恢复钥匙文本（格式标记不对）。")
+    if judged_recovery_payload(payload) is None:
+        raise ValueError("恢复钥匙文本损坏或抄错了，无法解析；请核对手写副本。")
     return payload
 
 
@@ -98,7 +105,9 @@ def decrypt_recovery_key(text: str, passphrase: str) -> bytes:
     try:
         salt = b64_decode(payload["salt"])
         blob = b64_decode(payload["blob"])
-        iterations = int(payload.get("iterations") or _PBKDF2_ITERATIONS)
+        iterations = payload["iterations"]
+        if not 16 <= len(salt) <= 64:
+            raise ValueError("salt length")
     except Exception as exc:
         raise ValueError("恢复钥匙文本损坏或抄错了，无法解析；请核对手写副本。") from exc
     seed = derive_backup_key(passphrase, salt, iterations=iterations)
@@ -123,6 +132,10 @@ def import_recovery_key(
     已有 ``backup.key`` 且与恢复钥匙不同时默认拒绝（覆盖会让本机
     现有备份作废），须显式 ``overwrite=True``；相同则幂等成功。
     """
+    if not isinstance(overwrite, bool):
+        raise ValueError("overwrite 必须是真假值。")
+    if not isinstance(data_dir, (str, Path)):
+        raise ValueError("数据目录格式不对。")
     data_dir = Path(data_dir)
     key = decrypt_recovery_key(text, passphrase)
     key_path = data_dir / BACKUP_KEY_FILENAME

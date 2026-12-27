@@ -21,6 +21,8 @@ from __future__ import annotations
 import struct
 from typing import BinaryIO
 
+from src.common.crypto_value import judged_age_text, judged_crypto_bytes, judged_seed
+
 AGE_MAGIC = b"LHAGE1"
 _CHUNK_PLAIN = 1024 * 1024
 _CHUNK_HEADER = struct.Struct(">QB")
@@ -39,8 +41,11 @@ def recipient_of(identity: str) -> str:
     """身份对应的公开收件人（age1...）；身份格式不对抛 ValueError。"""
     from pyrage import x25519
 
+    text = judged_age_text(identity)
+    if text is None:
+        raise ValueError("age 身份格式不对（应为 AGE-SECRET-KEY-...）")
     try:
-        return str(x25519.Identity.from_str(identity.strip()).to_public())
+        return str(x25519.Identity.from_str(text).to_public())
     except Exception as exc:
         raise ValueError("age 身份格式不对（应为 AGE-SECRET-KEY-...）") from exc
 
@@ -48,7 +53,9 @@ def recipient_of(identity: str) -> str:
 def _recipient(identity_or_recipient: str):
     from pyrage import x25519
 
-    text = identity_or_recipient.strip()
+    text = judged_age_text(identity_or_recipient)
+    if text is None:
+        raise ValueError("age 身份/收件人格式不对")
     try:
         if text.startswith("AGE-SECRET-KEY-"):
             return x25519.Identity.from_str(text).to_public()
@@ -60,8 +67,11 @@ def _recipient(identity_or_recipient: str):
 def _identity(identity: str):
     from pyrage import x25519
 
+    text = judged_age_text(identity)
+    if text is None:
+        raise ValueError("age 身份格式不对（应为 AGE-SECRET-KEY-...）")
     try:
-        return x25519.Identity.from_str(identity.strip())
+        return x25519.Identity.from_str(text)
     except Exception as exc:
         raise ValueError("age 身份格式不对（应为 AGE-SECRET-KEY-...）") from exc
 
@@ -70,8 +80,11 @@ def encrypt_age_bytes(plaintext: bytes, identity_or_recipient: str) -> bytes:
     """整段 age 加密（小数据面；大归档走 encrypt_age_stream）。"""
     import io
 
+    data = judged_crypto_bytes(plaintext)
+    if data is None:
+        raise ValueError("age 明文必须是字节")
     out = io.BytesIO()
-    encrypt_age_stream(io.BytesIO(plaintext), identity_or_recipient, out)
+    encrypt_age_stream(io.BytesIO(data), identity_or_recipient, out)
     return out.getvalue()
 
 
@@ -83,9 +96,13 @@ def encrypt_age_stream(src: BinaryIO, identity_or_recipient: str, dest: BinaryIO
     dest.write(AGE_MAGIC)
     total = len(AGE_MAGIC)
     index = 0
-    pending = src.read(_CHUNK_PLAIN)
+    pending = judged_crypto_bytes(src.read(_CHUNK_PLAIN))
+    if pending is None:
+        raise ValueError("age 明文流必须是字节")
     while True:
-        following = src.read(_CHUNK_PLAIN)
+        following = judged_crypto_bytes(src.read(_CHUNK_PLAIN))
+        if following is None:
+            raise ValueError("age 明文流必须是字节")
         final = not following
         block = _CHUNK_HEADER.pack(index, 1 if final else 0) + pending
         ciphertext = encrypt(block, [recipient])
@@ -102,7 +119,8 @@ def decrypt_age_bytes(blob: bytes, identity: str) -> bytes:
     """encrypt_age_* 的逆操作。错钥/截断/重排/拼接一律 ValueError 人话。"""
     from pyrage import decrypt
 
-    if not blob.startswith(AGE_MAGIC):
+    blob = judged_crypto_bytes(blob)
+    if blob is None or not blob.startswith(AGE_MAGIC):
         raise ValueError("不是 age 加密备份（魔数不对）")
     ident = _identity(identity)
     pos = len(AGE_MAGIC)
@@ -142,7 +160,8 @@ def decrypt_age_bytes(blob: bytes, identity: str) -> bytes:
 
 
 def is_age_blob(blob: bytes) -> bool:
-    return blob.startswith(AGE_MAGIC)
+    data = judged_crypto_bytes(blob)
+    return data is not None and data.startswith(AGE_MAGIC)
 
 
 _BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
@@ -156,7 +175,8 @@ def identity_from_seed(seed: bytes) -> str:
     种子只读解密，不换钥匙文件、不丢旧备份。bech32 只是编码，
     不是密码原语；身份合法性由 pyrage 解析时校验。
     """
-    if len(seed) != 32:
+    seed = judged_seed(seed)
+    if seed is None:
         raise ValueError("age 种子必须是 32 字节")
     hrp = "age-secret-key-"
     # 8-bit -> 5-bit 分组

@@ -88,10 +88,17 @@ def derive_backup_key(
     同一口令 + 同一 salt 才能解开。迭代次数 600k 是 OWASP 对 PBKDF2-HMAC-SHA256
     的建议值。``cryptography`` 是 pyproject 已声明的依赖，不引入新依赖。
     """
-    if not passphrase:
+    from src.common.crypto_value import (
+        judged_crypto_bytes, judged_derive_iterations, judged_passphrase_text,
+    )
+
+    if judged_passphrase_text(passphrase) is None:
         raise ValueError("derive_backup_key requires a non-empty passphrase")
-    if not salt:
+    salt = judged_crypto_bytes(salt)
+    if salt is None or not salt:
         raise ValueError("derive_backup_key requires a non-empty salt")
+    if judged_derive_iterations(iterations) is None:
+        raise ValueError("derive_backup_key iterations out of range")
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
