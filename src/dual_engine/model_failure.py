@@ -49,6 +49,14 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.failure_value import (
+    failure_error_parts,
+    failure_method_or_none,
+    failure_params_or_none,
+    failure_space_or_none,
+    failure_text_or_empty,
+)
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
@@ -80,15 +88,15 @@ class ModelFailureRefusalError(ModelFailureContractError):
 
     def __init__(self, reason: str, message: str,
                  params: Mapping[str, Any] | None = None):
-        self.reason = reason
-        self.params = dict(params or {})
-        super().__init__(message or reason)
+        self.reason = failure_text_or_empty(reason, 128) or "refused"
+        self.params = failure_params_or_none(params) or {}
+        super().__init__(
+            failure_text_or_empty(message) or self.reason)
 
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    return failure_space_or_none(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -97,27 +105,34 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    judged_method = failure_method_or_none(method, METHODS)
+    if judged_method is None:
         raise ModelFailureContractError(
-            f"unknown model failure method: {method}")
+            "unknown model failure method")
+    judged_params = failure_params_or_none(params)
+    if judged_params is None:
+        raise ModelFailureContractError(
+            "model failure params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": require_space_id(
+            failure_space_or_none(space_id)),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise ModelFailureContractError(
+            "model failure core returned a malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "model failure core refused")
-    reason = error.get("reason")
-    if name == "ModelFailureCoreError" \
-            and isinstance(reason, str) and reason:
-        raise ModelFailureRefusalError(reason, message, error.get("params"))
-    raise ModelFailureContractError(f"{name}: {message}")
+    parts = failure_error_parts(response.get("error"))
+    if parts["name"] == "ModelFailureCoreError" and parts["reason"]:
+        raise ModelFailureRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise ModelFailureContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class ModelFailureClient:
@@ -132,13 +147,17 @@ class ModelFailureClient:
         params: Mapping[str, Any] | None = None,
     ) -> Any:
         request = build_request(method, space_id, params)
+        if not callable(self._transport):
+            raise SidecarUnavailableError(
+                "model failure sidecar unavailable: no transport")
         try:
             response = self._transport(request)
         except ComputerContractError:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"model failure sidecar unavailable: {exc}"
+                "model failure sidecar unavailable: "
+                f"{type(exc).__name__}"
             ) from exc
         return unwrap_response(response)
 
@@ -151,24 +170,37 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        if not isinstance(request, Mapping):
+            raise SidecarUnavailableError(
+                "model failure op has no IPC envelope "
+                "without a Space"
+            )
+        space_id = failure_space_or_none(request.get("space_id"))
         if not space_id:
             raise SidecarUnavailableError(
                 "model failure op has no IPC envelope "
                 "without a Space"
             )
+        judged_method = failure_method_or_none(
+            request.get("method"), METHODS)
+        judged_params = failure_params_or_none(request.get("params"))
+        if judged_method is None or judged_params is None:
+            raise SidecarUnavailableError(
+                "model failure op is malformed")
         try:
             outcome = sidecar.call(
                 "model.failure",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": judged_method,
+                    "payload": judged_params,
                 },
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
+            raw_message = getattr(exc, "message", exc)
+            message = raw_message if isinstance(raw_message, str) \
+                else type(exc).__name__
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
                              message, re.S)
             if match and match.group(1) == \
@@ -179,7 +211,11 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "model failure sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "model failure sidecar returned a malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -292,4 +328,4 @@ def judge(
     """One judgement call to the TS core. Fail closed;
     no verdict is fabricated locally."""
     return default_client().call(
-        method, envelope_space_id(space_id), dict(params or {}))
+        method, envelope_space_id(space_id), params)

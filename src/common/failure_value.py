@@ -1,0 +1,102 @@
+"""Failure shape judgement sole authority (failure-check 2026-12-27).
+
+Residual model-failure surfaces took tampered shapes straight
+through: a container space id stringified (secret fields
+included) into the IPC envelope, an unhashable method crashed
+``build_request``, bare-string params crashed, secret-named
+params rode into the request, non-mapping responses/errors
+crashed ``unwrap_response`` while container error name/message
+rode repr into the raised error, transport/sidecar exceptions
+echoed their raw text (secrets included), a non-mapping
+sidecar outcome crashed, and the llm_support adapters returned
+container label/advice reprs to the user, crashed on a
+non-mapping verdict or missing label, echoed the whole drifted
+verdict, and char-split a bare-string ``failed`` list (one bad
+row also poisoned the transient fact). Garbage now fails
+closed: only bounded real text, real mappings and judged
+params cross; nothing echoes. Params cleaning delegates to
+``log_value.judged_jsonable`` (secret-named keys drop).
+Gateway-failure classification (exit-check), error shapes
+(error-check) and failover (failover-check) are not redone.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any, Dict, Optional
+
+from src.common.log_value import judged_jsonable
+
+__all__ = [
+    "failure_error_parts",
+    "failure_method_or_none",
+    "failure_params_or_none",
+    "failure_space_or_none",
+    "failure_text_or_empty",
+    "failure_verdict_text",
+]
+
+_MAX_SPACE_CHARS = 128
+_MAX_TEXT_CHARS = 2000
+
+
+def failure_text_or_empty(value: Any,
+                          limit: int = _MAX_TEXT_CHARS) -> str:
+    """Bounded single-line real text only; garbage reads empty."""
+    if not isinstance(value, str) or not value.strip() \
+            or len(value) > limit \
+            or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
+        return ""
+    return value.strip()
+
+
+def failure_space_or_none(value: Any) -> Optional[str]:
+    """Bounded single-token Space id only; garbage reads None."""
+    text = failure_text_or_empty(value, _MAX_SPACE_CHARS)
+    if not text or any(c.isspace() for c in text):
+        return None
+    return text
+
+
+def failure_method_or_none(value: Any, methods: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    try:
+        return value if value in methods else None
+    except TypeError:
+        return None
+
+
+def failure_params_or_none(value: Any) -> Optional[Dict[str, Any]]:
+    """Real mapping params, secret-named keys dropped; else None.
+
+    ``None`` params read as the empty mapping (existing contract);
+    a bare string or container is garbage, never char-split.
+    """
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        return None
+    cleaned = judged_jsonable(dict(value))
+    return cleaned if isinstance(cleaned, dict) else None
+
+
+def failure_error_parts(error: Any) -> Dict[str, Any]:
+    """Judged error envelope parts; garbage reads neutral defaults."""
+    if not isinstance(error, Mapping):
+        return {"name": "Error",
+                "message": "model failure core refused",
+                "reason": None, "params": {}}
+    return {
+        "name": failure_text_or_empty(error.get("name"), 128) or "Error",
+        "message": failure_text_or_empty(error.get("message"))
+        or "model failure core refused",
+        "reason": failure_text_or_empty(error.get("reason"), 128) or None,
+        "params": failure_params_or_none(error.get("params")) or {},
+    }
+
+
+def failure_verdict_text(verdict: Any, key: str) -> str:
+    """Bounded label/advice text from a judged verdict; else empty."""
+    if not isinstance(verdict, Mapping):
+        return ""
+    return failure_text_or_empty(verdict.get(key))

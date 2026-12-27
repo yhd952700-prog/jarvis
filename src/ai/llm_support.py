@@ -25,6 +25,7 @@ import threading
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from src.common.excerpt_value import shorten_excerpt as _shorten_excerpt
+from src.common.failure_value import failure_verdict_text
 
 logger = logging.getLogger("jarvis.ai.llm_support")
 
@@ -843,25 +844,34 @@ def _retry_advice(failed: Sequence[Dict[str, Any]]) -> str:
     from src.dual_engine import model_failure as _contract
 
     text_error: BaseException | None = None
-    try:
-        text = " ".join(
-            str(record.get("error") or "") for record in failed
-        ).lower()
-    except BaseException as err:  # noqa: BLE001 - error outcome fact
-        text = ""
-        text_error = err
+    rows = failed if isinstance(failed, (list, tuple)) else []
+    parts: list[str] = []
+    for record in rows:
+        if not isinstance(record, dict):
+            continue
+        error_value = record.get("error")
+        if isinstance(error_value, str):
+            parts.append(error_value)
+        elif isinstance(error_value, BaseException):
+            try:
+                parts.append(str(error_value))
+            except BaseException as err:  # noqa: BLE001 - outcome fact
+                text_error = err
+    text = " ".join(parts).lower()
     verdict = _contract.judge("retry_advice", _contract.GLOBAL_SPACE, {
         "transient_hit": bool(
             text_error is None
             and any(marker in text for marker in _TRANSIENT_ERROR_MARKERS)),
         "text_error": text_error is not None,
     })
-    if verdict.get("source") == "error":
+    if isinstance(verdict, dict) and verdict.get("source") == "error":
         assert text_error is not None
         raise text_error
-    if verdict.get("source") == "judged":
-        return str(verdict["advice"])
-    raise RuntimeError(f"model failure core verdict drift: {verdict!r}")
+    advice = failure_verdict_text(verdict, "advice")
+    if isinstance(verdict, dict) \
+            and verdict.get("source") == "judged" and advice:
+        return advice
+    raise RuntimeError("model failure core verdict drift")
 
 
 #: 模型层故障的分型标记目录（typed-fact 提取用，键序即 TS 核心
@@ -904,12 +914,15 @@ def describe_model_failure(error: Any) -> tuple[str, str]:
         },
         "text_error": text_error is not None,
     })
-    if verdict.get("source") == "error":
+    if isinstance(verdict, dict) and verdict.get("source") == "error":
         assert text_error is not None
         raise text_error
-    if verdict.get("source") == "judged":
-        return str(verdict["label"]), str(verdict["advice"])
-    raise RuntimeError(f"model failure core verdict drift: {verdict!r}")
+    label = failure_verdict_text(verdict, "label")
+    advice = failure_verdict_text(verdict, "advice")
+    if isinstance(verdict, dict) \
+            and verdict.get("source") == "judged" and label and advice:
+        return label, advice
+    raise RuntimeError("model failure core verdict drift")
 
 
 def failure_summary(error: Any) -> str:
