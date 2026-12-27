@@ -25,6 +25,13 @@ _ID_RE = re.compile(r"^[0-9a-f]{32}$")
 MAX_METADATA_PAIRS = 32
 MAX_METADATA_KEY = 64
 MAX_METADATA_VALUE = 4096
+# Raw header bound checked before splitting: 32 pairs of a 64-char
+# key plus a base64 4096-byte value fit well under this.
+MAX_METADATA_RAW = 200_000
+# On-disk session record bound checked before json parsing.
+MAX_RECORD_BYTES = 65_536
+# Clock skew tolerated when judging session timestamps against now.
+MAX_CLOCK_SKEW = 300.0
 
 # 2100-01-01 UTC; session timestamps beyond this are tampering.
 _MAX_EPOCH = 4_102_444_800.0
@@ -56,8 +63,43 @@ def _epoch(value: Any) -> Optional[float]:
     return parsed
 
 
+def judged_metadata_key(value: Any) -> Optional[str]:
+    """Metadata keys are printable ASCII tokens, never controls."""
+    if not isinstance(value, str) or not value \
+            or len(value) > MAX_METADATA_KEY:
+        return None
+    if any(not 0x21 <= ord(c) <= 0x7E or c == "," for c in value):
+        return None
+    return value
+
+
+def judged_metadata_value(value: Any) -> Optional[str]:
+    """Decoded metadata values carry no control characters.
+
+    A NUL/newline filename or path must be refused at the protocol
+    edge, not ride into routing and filesystem calls.
+    """
+    if not isinstance(value, str) or len(value) > MAX_METADATA_VALUE:
+        return None
+    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
+        return None
+    return value
+
+
+def judged_part_offset(size: Any, length: Any) -> Optional[int]:
+    """A .part size is a true offset only within the declared length."""
+    if isinstance(size, bool) or not isinstance(size, int):
+        return None
+    if isinstance(length, bool) or not isinstance(length, int):
+        return None
+    if not 0 <= size <= length:
+        return None
+    return size
+
+
 def judged_tus_record(record: Any, upload_id: Any,
-                      max_length: int) -> Optional[Dict[str, Any]]:
+                      max_length: int, *, now: Any = None,
+                      max_ttl: Any = None) -> Optional[Dict[str, Any]]:
     """Judge an on-disk tus session record; garbage reads None."""
     judged_id = judged_upload_id(upload_id)
     if judged_id is None or not isinstance(record, dict):
@@ -83,6 +125,20 @@ def judged_tus_record(record: Any, upload_id: Any,
     expires = _epoch(record.get("expires_at"))
     if created is None or expires is None:
         return None
+    # tus-check: a tampered expires_at at the 2100 cap never expired
+    # and pinned its .part forever. When the caller supplies now and
+    # the session TTL, expiry may lead now by at most TTL + skew
+    # (sliding refresh rewrites expires_at, so this never rejects a
+    # live session) and creation may not sit in the future.
+    if isinstance(now, (int, float)) and not isinstance(now, bool) \
+            and math.isfinite(float(now)):
+        if created > float(now) + MAX_CLOCK_SKEW:
+            return None
+        if isinstance(max_ttl, (int, float)) \
+                and not isinstance(max_ttl, bool) \
+                and math.isfinite(float(max_ttl)) and float(max_ttl) > 0 \
+                and expires > float(now) + float(max_ttl) + MAX_CLOCK_SKEW:
+            return None
     return {
         "id": judged_id,
         "principal": principal,

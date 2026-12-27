@@ -49,6 +49,7 @@ import binascii
 import json
 import logging
 import os
+import stat
 import threading
 import time
 import uuid
@@ -69,9 +70,12 @@ from .account_context import (
 )
 from src.common.base64_codec import b64_decode
 from src.common.upload_value import (
-    MAX_METADATA_KEY,
     MAX_METADATA_PAIRS,
-    MAX_METADATA_VALUE,
+    MAX_METADATA_RAW,
+    MAX_RECORD_BYTES,
+    judged_metadata_key,
+    judged_metadata_value,
+    judged_part_offset,
     judged_tus_record,
     judged_upload_id,
 )
@@ -152,7 +156,7 @@ def _parse_metadata(raw: Optional[str]) -> Dict[str, str]:
     meta: Dict[str, str] = {}
     if raw is None or raw == "":
         return meta
-    if not isinstance(raw, str):
+    if not isinstance(raw, str) or len(raw) > MAX_METADATA_RAW:
         raise HTTPException(
             status_code=400, detail="Upload-Metadata 格式无效")
     pairs = [pair.strip() for pair in raw.split(",") if pair.strip()]
@@ -161,8 +165,8 @@ def _parse_metadata(raw: Optional[str]) -> Dict[str, str]:
             status_code=400, detail="Upload-Metadata 格式无效")
     for pair in pairs:
         parts = pair.split(None, 1)
-        key = parts[0]
-        if len(key) > MAX_METADATA_KEY or key in meta:
+        key = judged_metadata_key(parts[0])
+        if key is None or key in meta:
             raise HTTPException(
                 status_code=400, detail="Upload-Metadata 格式无效")
         if len(parts) == 1:
@@ -173,10 +177,11 @@ def _parse_metadata(raw: Optional[str]) -> Dict[str, str]:
         except (binascii.Error, UnicodeDecodeError, ValueError):
             raise HTTPException(
                 status_code=400, detail="Upload-Metadata 格式无效")
-        if len(value) > MAX_METADATA_VALUE:
+        judged = judged_metadata_value(value)
+        if judged is None:
             raise HTTPException(
                 status_code=400, detail="Upload-Metadata 格式无效")
-        meta[key] = value
+        meta[key] = judged
     return meta
 
 
@@ -186,19 +191,32 @@ def _load_record(upload_id: str) -> Optional[Dict[str, Any]]:
     # text, finite times); tampered records read as absent.
     if judged_upload_id(upload_id) is None:
         return None
+    # tus-check: bound the record before parsing (a multi-MB pad
+    # field was read whole, then dropped as an unknown key) and
+    # judge expiry against now+TTL so a tampered far-future
+    # expires_at cannot pin its .part forever.
     try:
-        with open(_record_path(upload_id), "r", encoding="utf-8") as fh:
-            record = json.load(fh)
+        info = os.lstat(_record_path(upload_id))
+        if not stat.S_ISREG(info.st_mode) \
+                or info.st_size > MAX_RECORD_BYTES:
+            return None
+        with open(_record_path(upload_id), "rb") as fh:
+            raw = fh.read(MAX_RECORD_BYTES + 1)
+        if len(raw) > MAX_RECORD_BYTES:
+            return None
+        record = json.loads(raw.decode("utf-8"))
     except (OSError, ValueError):
         return None
     return judged_tus_record(
-        record, upload_id, files_mod._MAX_UPLOAD_BYTES)
+        record, upload_id, files_mod._MAX_UPLOAD_BYTES,
+        now=time.time(), max_ttl=_TUS_TTL_SECONDS)
 
 
 def _save_record(record: Dict[str, Any]) -> None:
     judged = judged_tus_record(
         record, record.get("id") if isinstance(record, dict) else None,
-        files_mod._MAX_UPLOAD_BYTES)
+        files_mod._MAX_UPLOAD_BYTES,
+        now=time.time(), max_ttl=_TUS_TTL_SECONDS)
     if judged is None:
         raise ValueError("invalid upload record")
     record = judged
@@ -222,11 +240,20 @@ def _discard(upload_id: str) -> None:
         _locks.pop(upload_id, None)
 
 
-def _offset_of(upload_id: str) -> int:
+def _offset_of(upload_id: str) -> Optional[int]:
+    # tus-check: a missing .part is a resumable offset 0, but a
+    # directory/symlink .part reported a fake offset (directory
+    # size / link target size) and later crashed or wrote through
+    # the link. Non-regular parts read None (tampered session).
     try:
-        return os.path.getsize(_part_path(upload_id))
-    except OSError:
+        info = os.lstat(_part_path(upload_id))
+    except FileNotFoundError:
         return 0
+    except OSError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        return None
+    return info.st_size
 
 
 def _expires_header(record: Dict[str, Any]) -> str:
@@ -288,7 +315,15 @@ def _check_not_expired(record: Dict[str, Any]) -> None:
 
 
 def cleanup_expired_tus_uploads(now: Optional[float] = None) -> int:
-    """清扫过期未完成上传（分片 + 记录），返回清除数。幂等。"""
+    """清扫过期未完成上传（分片 + 记录），返回清除数。幂等。
+
+    tus-check: garbage-named .json files were counted as removed
+    on every sweep while staying on disk (fake count), and orphan
+    .part files with no record were never reaped. Only sessions
+    actually gone are counted; an orphan .part is reaped only
+    once older than the TTL, because creation writes the .part
+    before its record and a fresh orphan may be in flight.
+    """
     if isinstance(now, bool) or not isinstance(now, (int, float)) \
             or now != now or now in (float("inf"), float("-inf")):
         now = time.time()
@@ -297,19 +332,45 @@ def cleanup_expired_tus_uploads(now: Optional[float] = None) -> int:
         names = os.listdir(_tus_dir())
     except OSError:
         return 0
+    record_ids = set()
     for name in names:
         if not name.endswith(".json"):
             continue
-        upload_id = name[:-5]
+        upload_id = judged_upload_id(name[:-5])
+        if upload_id is None:
+            continue  # not a session file; never counted, not ours
+        record_ids.add(upload_id)
         record = _load_record(upload_id)
         if record is None:
             # 损坏记录连同分片一并回收，不留孤儿占盘。
-            _discard(upload_id)
-            removed += 1
+            with _lock_for(upload_id):
+                _discard(upload_id)
+            if not os.path.exists(_record_path(upload_id)):
+                removed += 1
             continue
         if epoch_expired(record.get("expires_at") or 0, now=now):
             with _lock_for(upload_id):
                 _discard(upload_id)
+            if not os.path.exists(_record_path(upload_id)):
+                removed += 1
+    for name in names:
+        if not name.endswith(".part"):
+            continue
+        upload_id = judged_upload_id(name[:-5])
+        if upload_id is None or upload_id in record_ids:
+            continue
+        try:
+            age = now - os.lstat(_part_path(upload_id)).st_mtime
+        except OSError:
+            continue
+        if age <= _TUS_TTL_SECONDS:
+            continue
+        with _lock_for(upload_id):
+            # A record may have landed while we waited for the lock.
+            if _load_record(upload_id) is not None:
+                continue
+            _discard(upload_id)
+        if not os.path.lexists(_part_path(upload_id)):
             removed += 1
     return removed
 
@@ -321,9 +382,32 @@ def _finalize(context: AccountContext, record: Dict[str, Any],
     与 upload 同口径：``upload_scan`` 不过 → 422 且会话销毁，
     不留半截文件在目标区。
     """
+    # tus-check: the .part must be a regular file of exactly the
+    # declared length. An oversize/tampered part was read whole
+    # (unbounded) and replaced the target past the declared
+    # length and the upload cap; a missing/directory part crashed
+    # as a bare 500. Mismatch is a neutral 409, target untouched.
     part = _part_path(record["id"])
-    with open(part, "rb") as fh:
-        content = fh.read()
+    offset = _offset_of(record["id"])
+    if judged_part_offset(offset, record.get("length")) is None \
+            or offset != record.get("length"):
+        if offset is not None and isinstance(record.get("length"), int) \
+                and offset > record["length"]:
+            _discard(record["id"])
+        raise HTTPException(
+            status_code=409, detail="upload incomplete",
+            headers=_tus_headers())
+    try:
+        with open(part, "rb") as fh:
+            content = fh.read(int(record["length"]) + 1)
+    except OSError:
+        raise HTTPException(
+            status_code=409, detail="upload incomplete",
+            headers=_tus_headers())
+    if len(content) != int(record["length"]):
+        raise HTTPException(
+            status_code=409, detail="upload incomplete",
+            headers=_tus_headers())
     from src.security.upload_scan import scan_bytes
     scan = scan_bytes(content, record["filename"])
     if not scan.ok:
@@ -332,8 +416,14 @@ def _finalize(context: AccountContext, record: Dict[str, Any],
             status_code=422,
             detail="upload scan failed: " + ",".join(scan.findings),
             headers=_tus_headers())
-    os.makedirs(os.path.dirname(abs_path) or ".", exist_ok=True)
-    os.replace(part, abs_path)
+    try:
+        os.makedirs(os.path.dirname(abs_path) or ".", exist_ok=True)
+        os.replace(part, abs_path)
+    except OSError:
+        # Session kept so the client can retry; no path leaks.
+        raise HTTPException(
+            status_code=500, detail="upload finalize failed",
+            headers=_tus_headers())
     _discard(record["id"])
     logger.info("tus: completed %s (%d bytes) by %s",
                 record.get("logical_path"), len(content),
@@ -355,6 +445,15 @@ def tus_create(
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Response:
     _check_version(request)
+    # tus-check: unadvertised extensions were silently ignored --
+    # a checksum client believed integrity was verified and a
+    # concat client believed parts would merge. Refuse instead.
+    if request.headers.get("upload-concat") is not None \
+            or request.headers.get("upload-checksum") is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="tus extension not supported",
+            headers=_tus_headers())
     if request.headers.get("upload-defer-length") is not None:
         raise HTTPException(
             status_code=400,
@@ -428,8 +527,12 @@ def tus_head(
     with _lock_for(upload_id):
         record, _ = _owned_record(context, upload_id)
         _check_not_expired(record)
+        offset = judged_part_offset(_offset_of(upload_id), record["length"])
+        if offset is None:
+            _discard(upload_id)
+            raise files_mod._neutral_not_found()
         return Response(status_code=200, headers=_tus_headers({
-            "Upload-Offset": str(_offset_of(upload_id)),
+            "Upload-Offset": str(offset),
             "Upload-Length": str(record["length"]),
             "Upload-Expires": _expires_header(record),
             "Cache-Control": "no-store",
@@ -465,6 +568,11 @@ async def tus_patch(
     _check_version(request)
     if judged_upload_id(upload_id) is None:
         raise files_mod._neutral_not_found()
+    if request.headers.get("upload-checksum") is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="tus extension not supported",
+            headers=_tus_headers())
     content_type = (request.headers.get("content-type") or "") \
         .split(";")[0].strip().lower()
     if content_type != "application/offset+octet-stream":
@@ -486,7 +594,10 @@ async def tus_patch(
     with _lock_for(upload_id):
         record, _ = _owned_record(context, upload_id)
         _check_not_expired(record)
-        current = _offset_of(upload_id)
+        current = judged_part_offset(_offset_of(upload_id), record["length"])
+        if current is None:
+            _discard(upload_id)
+            raise files_mod._neutral_not_found()
         if offset != current:
             # 规范：offset 不符 409 且不得改写已收字节。
             raise HTTPException(
@@ -502,7 +613,10 @@ async def tus_patch(
     with _lock_for(upload_id):
         record, abs_path = _owned_record(context, upload_id)
         _check_not_expired(record)
-        current = _offset_of(upload_id)
+        current = judged_part_offset(_offset_of(upload_id), record["length"])
+        if current is None:
+            _discard(upload_id)
+            raise files_mod._neutral_not_found()
         if offset != current:
             raise HTTPException(
                 status_code=409, detail="Upload-Offset mismatch",
