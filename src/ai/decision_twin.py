@@ -28,10 +28,11 @@ from __future__ import annotations
 import uuid
 from typing import Any, Dict, List, Optional
 
+from ..common.decision_value import decision_verdict_or_none
 from ..common.scenario_value import (
     MAX_TWIN_ROWS, count_or_none, kept_indices_or_none,
     space_id_or_none, twin_id_or_none, twin_rows_or_empty,
-    twin_text_or_none, verdict_or_none,
+    twin_text_or_none,
 )
 from ..kernels.memory import MemoryTier, get_memory_kernel
 
@@ -91,11 +92,11 @@ def add_entry(kind: str, text: str, *, consent: bool = False,
 
     space_id = _space(space_id)
     clean = twin_text_or_none(text)
-    verdict = verdict_or_none(_judge("add", space_id, {
+    verdict = decision_verdict_or_none(_judge("add", space_id, {
         "consent_is_true": consent is True,
         "kind": kind_fact(kind),
         "clean_length": len(clean) if clean else 0,
-    }))
+    }), "add")
     if verdict is None:
         raise DecisionTwinError("决策孪生判定形状非法，不记录")
     if verdict.get("ok") is not True:
@@ -108,11 +109,12 @@ def add_entry(kind: str, text: str, *, consent: bool = False,
             raise DecisionTwinError("条目内容不能为空")
         if reason == "text_too_long":
             raise DecisionTwinError(f"条目超过 {_MAX_TEXT} 字")
-        raise DecisionTwinError(f"决策孪生判定拒绝：{reason}")
+        raise DecisionTwinError("决策孪生判定拒绝")
     if clean is None:
         raise DecisionTwinError("条目内容须为文字")
-    kind_value = kind.value if hasattr(kind, "value") else kind
-    if kind_value not in KINDS:
+    from enum import Enum as _Enum
+    kind_value = kind.value if isinstance(kind, _Enum) else kind
+    if type(kind_value) is not str or kind_value not in KINDS:
         raise DecisionTwinError("决策孪生判定形状非法，不记录")
     k = _kernel(kernel)
     rows = _load(k, space_id)
@@ -138,9 +140,9 @@ def delete_entry(entry_id: str, *, space_id: Optional[str] = None,
         return False
     k = _kernel(kernel)
     rows = _load(k, space_id)
-    verdict = verdict_or_none(_judge("delete", space_id, {
+    verdict = decision_verdict_or_none(_judge("delete", space_id, {
         "rows": [{"id_matches": r.get("id") == clean_id} for r in rows],
-    }))
+    }), "delete")
     expected = [i for i, r in enumerate(rows)
                 if r.get("id") != clean_id]
     if verdict is None:
@@ -168,8 +170,8 @@ def clear_entries(*, space_id: Optional[str] = None,
     space_id = _space(space_id)
     k = _kernel(kernel)
     rows = _load(k, space_id)
-    verdict = verdict_or_none(
-        _judge("clear", space_id, {"row_count": len(rows)}))
+    verdict = decision_verdict_or_none(
+        _judge("clear", space_id, {"row_count": len(rows)}), "clear")
     count = count_or_none(verdict.get("count")) if verdict else None
     if verdict is None or count is None or count != len(rows) \
             or verdict.get("clear_key") is not (count > 0):
@@ -189,9 +191,9 @@ def summary(*, space_id: Optional[str] = None,
     space_id = _space(space_id)
     rows = list_entries(space_id=space_id, kernel=kernel)
     try:
-        verdict = verdict_or_none(_judge("summary", space_id, {
+        verdict = decision_verdict_or_none(_judge("summary", space_id, {
             "rows": [{"kind": kind_fact(r.get("kind"))} for r in rows],
-        }))
+        }), "summary")
     except DecisionTwinRefusalError as exc:
         if exc.reason == "unhashable_kind":
             bad = next(
