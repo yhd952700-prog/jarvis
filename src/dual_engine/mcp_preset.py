@@ -58,12 +58,19 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.preset_value import (
+    judged_preset_method,
+    judged_preset_params,
+    judged_preset_space,
+    preset_error_parts,
+)
+
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -90,14 +97,17 @@ class McpPresetRefusalError(McpPresetContractError):
     def __init__(self, reason: str, message: str,
                  params: Mapping[str, Any] | None = None):
         self.reason = reason
-        self.params = dict(params or {})
+        self.params = judged_preset_params(params) or {}
         super().__init__(message or reason)
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: judged explicit space, else global bucket.
+
+    preset-check-b: a container space stringified (secret
+    fields included) into the envelope and a huge space
+    rode; garbage now reads the global bucket."""
+    return judged_preset_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -105,28 +115,41 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    preset-check-b: unhashable method crashed, unknown
+    method echoed, bare-string params crashed, secret
+    params rode, huge space rode. All judged fail-closed,
+    nothing echoes."""
+    judged_method = judged_preset_method(method, METHODS)
+    if judged_method is None:
+        raise McpPresetContractError("unknown mcp preset method")
+    judged_space = judged_preset_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_preset_params(params)
+    if judged_params is None:
         raise McpPresetContractError(
-            f"unknown mcp preset method: {method}")
+            "mcp preset params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise McpPresetContractError(
+            "mcp preset core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "mcp preset core refused")
-    reason = error.get("reason")
-    if name == "McpPresetCoreError" \
-            and isinstance(reason, str) and reason:
-        raise McpPresetRefusalError(reason, message, error.get("params"))
-    raise McpPresetContractError(f"{name}: {message}")
+    parts = preset_error_parts(response.get("error"), "mcp preset")
+    if parts["name"] == "McpPresetCoreError" and parts["reason"]:
+        raise McpPresetRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise McpPresetContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class McpPresetClient:
@@ -147,7 +170,8 @@ class McpPresetClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"mcp preset sidecar unavailable: {exc}"
+                "mcp preset sidecar unavailable: "
+                f"{type(exc).__name__}"
             ) from exc
         return unwrap_response(response)
 
@@ -160,19 +184,30 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # preset-check-b: garbage envelope fields rode IPC
+        # (secret included), a non-mapping outcome crashed,
+        # sidecar exceptions echoed raw. Garbage raises
+        # before the call (zero sidecar touch); exceptions
+        # keep only the type name, typed TS refusal maps
+        # to envelope.
+        if not isinstance(request, Mapping):
             raise SidecarUnavailableError(
                 "mcp preset op has no IPC envelope "
-                "without a Space"
-            )
+                "without a Space")
+        space_id = judged_preset_space(request.get("space_id"))
+        method = judged_preset_method(request.get("method"), METHODS)
+        params = judged_preset_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "mcp preset op has no IPC envelope "
+                "without a Space")
         try:
             outcome = sidecar.call(
                 "mcp.presets",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -188,7 +223,11 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "mcp preset sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "mcp preset sidecar unavailable: malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -299,6 +338,11 @@ def judge(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """One judgement call to the TS core. Fail closed;
-    no verdict is fabricated locally."""
+    no verdict is fabricated locally.
+
+    preset-check-b: params are judged here too, never
+    bare-dict()ed; garbage space reads the global bucket."""
+    request = build_request(
+        method, envelope_space_id(space_id), params)
     return default_client().call(
-        method, envelope_space_id(space_id), dict(params or {}))
+        request["method"], request["space_id"], request["params"])
