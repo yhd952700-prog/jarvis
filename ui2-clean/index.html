@@ -1,6 +1,6 @@
 <!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>JARVIS 贾维斯工作台</title><link rel="manifest" href="manifest.webmanifest"><script>if("serviceWorker" in navigator){navigator.serviceWorker.register("/ui2/sw.js",{scope:"/ui2/"}).catch(function(){})}</script>
-<script>try{var _mq=matchMedia("(prefers-color-scheme: dark)");var _applyTheme=function(){var _t=localStorage.getItem("jarvis-theme");if(_t==="dark"||(_t!=="light"&&_mq.matches))document.documentElement.dataset.theme="dark";else delete document.documentElement.dataset.theme};_applyTheme();_mq.addEventListener("change",_applyTheme);if(localStorage.getItem("jarvis-lang")==="en")document.documentElement.lang="en"}catch(e){}</script><style>
+<script>try{var _mq=matchMedia("(prefers-color-scheme: dark)");var _applyTheme=function(){var _t=localStorage.getItem("jarvis-theme");if(_t==="dark"||(_t!=="light"&&_mq.matches))document.documentElement.dataset.theme="dark";else delete document.documentElement.dataset.theme};_applyTheme();_mq.onchange=_applyTheme;if(localStorage.getItem("jarvis-lang")==="en")document.documentElement.lang="en"}catch(e){}</script><style>
 @layer workbench,guarantees;
 @layer workbench{
 :root{
@@ -791,7 +791,7 @@ body.reduce-motion *,body.perf-reduced *{animation:none;transition:none}
 .jc-cal .fc-list-day-cushion{background:var(--panel)}
 .jc-cal .fc-list-event{cursor:pointer}.jc-cal .fc-list-event-title a,.jc-cal .fc-list-day-text,.jc-cal .fc-list-day-side-text{display:inline-flex;align-items:center;min-height:var(--ctl)}.jc-cal .fc-list-event td{padding-top:var(--sp-3);padding-bottom:var(--sp-3)}.jc-cal .fc-list-event:hover td{background:var(--surface-hover)}.jc-cal .fc-list-day-cushion{padding-top:var(--sp-3);padding-bottom:var(--sp-3)}.jc-cal .set-row .tx{flex:1 1 220px}.jc-cal .jc-inline-acts{flex:2 1 320px}.jc-cal .jc-inline-acts input{flex:1 1 160px;min-width:0}details.adv>summary{min-height:var(--ctl);display:flex;align-items:center}.jc-verify-basis>summary{min-height:var(--ctl);display:flex;align-items:center;cursor:pointer}
 .jc-cal .fc-header-toolbar{flex-wrap:wrap;gap:var(--sp-2)}
-.jc-cal .fc-toolbar-title{font-size:var(--fs-15)} .jc-cal .fc .fc-toolbar-title{font-size:var(--fs-20)!important}
+.jc-cal .fc-toolbar-title{font-size:var(--fs-15)} .jc-cal .fc .fc-toolbar-title{font-size:var(--fs-20)}
 .work-form input{flex:1;min-width:160px}.jc-card-mb{margin-bottom:var(--sp-3)}.jc-card-mt{margin-top:var(--sp-3)}.jc-wrap-flex{flex-wrap:wrap}
 .roster .empty-create{display:none}
 /* ===== [2] id="hughes-1218-fix" CHECK根治（详见 programme 日志） ===== */
@@ -814,7 +814,7 @@ body.mobile .roster-empty-brand{display:block;width:72px;height:72px;object-fit:
 .org-empty-guide p{color:var(--ink2);font-size:var(--fs-14);line-height:var(--lh-relaxed);margin:var(--sp-4) 0}
 .org-empty-guide .btn-p{min-height:var(--ctl-modal);padding:0 var(--sp-5);border-radius:var(--rd-12)}
 .set-line .set-switch-wrap{display:inline-flex;align-items:center;gap:var(--sp-3);min-height:var(--ctl);flex:none}
-.set-line button.jc-switch{width:46px;height:44px;min-height:var(--ctl)!important;flex:none}.set-line .jc-switch span{top:12px}
+.set-line button.jc-switch{width:46px;height:44px;min-height:var(--ctl);flex:none}.set-line .jc-switch span{top:12px}
 .set-line .set-state-badge{display:inline-block;font-size:var(--fs-12);font-weight:var(--fw-med);color:var(--ink3);background:var(--surface-chip);border-radius:var(--rd-pill);padding:0 var(--sp-3);cursor:default;user-select:none}
 .set-state-badge.on{color:var(--amber-strong)}
 body.mobile .ph-foot button.ph-brand::after{content:none}
@@ -1785,15 +1785,15 @@ body.no-emp .empty-create{margin-inline:auto;text-align:center}
 .app{grid-template-columns:248px minmax(0,1fr)}
 #view-chat.on{grid-template-columns:minmax(0,1fr) 320px}
 body.comp-expanded #view-chat.on{grid-template-columns:minmax(0,1fr) 380px}
-.page h2{font-size:var(--fs-24);font-weight:700}
+.page h2{font-size:var(--fs-24);font-weight:var(--fw-bold)}
 .page .sub{color:var(--ink3);font-size:var(--fs-13)}
 .page .cards{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
 .menu-pop,.modal,.jc-npanel{border-radius:var(--rd-16);box-shadow:var(--shadow-float)}
 .card,.page .cards>*{border-radius:var(--rd-16);box-shadow:var(--shadow-card)}
 .av,.avatar{border-radius:var(--rd-12)}
-#menuPop .nav button.on{background:var(--surface-selected);color:var(--ink);font-weight:600}
+#menuPop .nav button.on{background:var(--surface-selected);color:var(--ink);font-weight:var(--fw-med)}
 #menuPop .nav .nav-cur{margin-left:auto;color:var(--amber)}
-.jc-crumb-path b{color:var(--ink);font-weight:600}
+.jc-crumb-path b{color:var(--ink);font-weight:var(--fw-med)}
 .jc-crumb-path a{color:var(--ink3);text-decoration:none}
 @media(max-width:1100px){#view-chat.on{grid-template-columns:minmax(0,1fr)}}
 .side-foot{min-height:72px;padding-bottom:var(--sp-2)}
@@ -1815,11 +1815,11 @@ body.mobile .roster-empty-note p{display:none}
 
 /*beauty6-b77 page header compact nine pages Hughes red-box*/
 .page{padding:var(--sp-4) var(--sp-6) var(--sp-6);max-width:1180px;margin:0 auto;width:100%}
-.page h2{font-size:22px;line-height:var(--lh-tight);margin:0 0 var(--sp-2)}
+.page h2{line-height:var(--lh-tight);margin:0 0 var(--sp-2)}
 .page .sub{margin:0 0 var(--sp-3);line-height:var(--lh-normal)}
 .page .jc-sec-h{margin:var(--sp-4) 0 var(--sp-2)}
 .ph-page{padding:var(--sp-3) var(--sp-4) var(--sp-5)}
-.ph-page h2{font-size:20px;margin:0 0 var(--sp-1)}
+.ph-page h2{font-size:var(--fs-20);margin:0 0 var(--sp-1)}
 
 .ph-sheet .nav .nav-cur{margin-left:auto;color:var(--amber)}
 @media(hover:none){.nav button:hover{background:transparent}.nav button.on:hover{background:var(--surface-selected)}}
@@ -1829,7 +1829,7 @@ body.mobile .roster-empty-note p{display:none}
 
 /*beauty6-b78 Hughes: no header box/big title, one-line crumb row*/
 .jc-crumb{margin:0;padding:var(--sp-2) var(--sp-6) 0;min-height:32px;box-sizing:border-box;max-width:1180px;width:100%;margin-left:auto;margin-right:auto}
-.jc-crumb-path b{color:var(--ink);font-weight:600}
+.jc-crumb-path b{color:var(--ink);font-weight:var(--fw-med)}
 .jc-crumb-act{margin-left:auto;flex:none}.jc-crumb-act .chip{min-height:32px}
 .jc-crumb-act:empty{display:none}
 .page{padding-top:var(--sp-2)}
@@ -1875,7 +1875,7 @@ body.mobile .roster-empty-note p{display:none}
 #ph-detail .jc-crumb{display:flex!important}
 .roster-empty-note{min-height:calc(100vh - 260px)}
 .cards>*:nth-child(3n+1):last-child{grid-column:span 2}
-.jc-tool-id{color:var(--ink3);font-weight:400;font-size:var(--fs-11)}
+.jc-tool-id{color:var(--ink3);font-weight:var(--fw-normal);font-size:var(--fs-11)}
 /*beauty6-b82*/
 @media(max-width:640px){
 .jc-crumb-back{min-height:40px;padding:0 var(--sp-2)}
@@ -1890,11 +1890,11 @@ body.mobile .roster-empty-note p{display:none}
 .toast{bottom:96px;max-width:calc(100vw - 32px);box-sizing:border-box}
 }
 html[lang=en] .side-head .space-sel{min-width:112px}
-html[lang=en] .side-foot .jc-bell::after,html[lang=en] .ph-foot .jc-bell::after{font-size:10px;white-space:nowrap}
+html[lang=en] .side-foot .jc-bell::after,html[lang=en] .ph-foot .jc-bell::after{font-size:var(--fs-10);white-space:nowrap}
 .set-row{flex-wrap:wrap}
 #channelsWrap .app-card,#phChannelsWrap .app-card{display:flex;flex-direction:column}
 .jc-chan-conn{margin-top:auto}
-html[lang=en] #notifyBellDesk::after{font-size:10px;white-space:nowrap}
+html[lang=en] #notifyBellDesk::after{font-size:var(--fs-10);white-space:nowrap}
 .set-line{flex-wrap:wrap}
 @media(max-width:640px){.toast{top:auto}.jc-builtin-card p{flex:none}.jc-builtin-card .jc-builtin-foot{margin-top:var(--sp-2)}}
 /*beauty6-b83*/
@@ -1912,7 +1912,7 @@ body:has(.scrim.on) #toast{top:auto;bottom:18px}
 .jc-apps-tools .chip{flex:1 1 0;min-height:44px}
 .comp-in{gap:var(--sp-1)}
 .comp-in .chip{padding:0 var(--sp-2);flex:none}
-#phInput{font-size:16px}
+#phInput{font-size:calc(var(--fs-15) + 1px)}
 .ph-view .jc-crumb{padding-right:52px;box-sizing:border-box}
 .jc-crumb-act{flex:none}
 }
@@ -11288,18 +11288,7 @@ window.JarvisLivingSpace={
  refresh:refreshSpace,
  perf:window.JarvisPerf||null
 };
-/* ===== 3D Living 办公室二级视图（Hughes 2026-12-21 批准室内版+
-   每空间全新办公室隔离/名字牌/颜色主题/按人数大小/总览点进）=====
-   懒加载 assets/living-3d.js（Three.js MIT+rogue 场景 MIT），只在
-   用户打开时加载；每空间独立挂载、切换先 dispose 全新办公室，
-   演员只来自该空间 companySnapshot 真实状态；关闭回 2D Living。
-   v4 外壳吸收（Hughes 上传 jarvis-living-office-v4.html）：顶栏/
-   THE TEAM 员工面板/SPACE OVERVIEW/SELECTED EMPLOYEE/楼层·剖切·
-   昼夜·重置视角/FPS 与诚实状态/加载屏/WebGL 回退文案，适配进
-   二级视图不改三区定版；员工面板用真实员工数据，点选聚焦，
-   画布点员工与选中卡按钮进真实员工工作空间 goBot。未吸收：
-   v4 本地预览员工与模拟会议事件（生产绝不造状态）、
-   其无后端状态——这里 live 与否如实标注。 */
+/* ===== 3D Living 办公室二级视图（Hughes 2026-12-21 批准室内版+ */
 (function(){
  if(window.__jcLiving3DEntry)return;window.__jcLiving3DEntry=true;
  var PALETTE=["#4f7cff","#ff7a59","#2fbf71","#9b59d0","#f5a623","#00a8a8","#e84a7f","#5b8c5a"];
@@ -14621,74 +14610,7 @@ function createBody(){
   card.appendChild(wkRow(main,acts))});
  card.appendChild(wkEl("div","k","批量修图（转换缩放，坏图逐项如实失败）"));
  card.appendChild(wkForm(
-  f16File("data-wk-create-images","选择图片","image/*",true),
-  wkInput("data-wk-create-format","格式 JPEG/PNG/WEBP","目标格式","JPEG"),
-  wkInput("data-wk-create-maxw","最大宽，如 1200","最大宽"),
-  wkInput("data-wk-create-maxh","最大高，如 1200","最大高"),
-  wkBtn("create-image-batch","开始转换")));
- card.appendChild(wkEl("div","k","SEO 文章检查（结构与密度，不冒充排名）"));
- card.appendChild(wkForm(
-  wkInput("data-wk-create-seo-title","文章标题","SEO 标题"),
-  wkInput("data-wk-create-seo-keywords","关键词，逗号分隔","SEO 关键词"),
-  wkInput("data-wk-create-seo-meta","摘要说明","SEO 摘要")));
- card.appendChild(officeTa("data-wk-create-seo-body",
-  "粘贴文章正文（Markdown）","SEO 正文",4));
- card.appendChild(wkForm(wkBtn("create-seo-check","检查文章"),
-  wkBtn("create-seo-reports","看检查报告")));
- card.appendChild(wkEl("div","k","还没建好（如实标注，不假装可用）"));
- f16Unbuilt(card,"短视频剪辑",
-  "未建：剪辑面暂缓；触发条件为剪辑引擎选型与许可核清后另行立项。");
- f16Unbuilt(card,"直播助手",
-  "未建：等 Hughes 给出直播需求与平台账号后触发。");
- f16Detail(card,"create");
- return card}
-function musicBody(){
- var mu=st.music;
- var card=wkCard([wkEl("div","k","音乐工具（当前空间）")],
-  "margin-top:12px");
- f16Head(card,"music");
- card.appendChild(wkEl("div","k","歌单"));
- card.appendChild(wkForm(
-  wkInput("data-wk-music-playlist-name","歌单名","歌单名"),
-  wkBtn("music-playlist-create","建歌单"),
-  wkBtn("music-playlist-list","刷新歌单")));
- (mu.playlists||[]).forEach(function(pl){
-  var main=wkEl("div");
-  main.appendChild(wkEl("b",null,pl.name||"未命名歌单"));
-  main.appendChild(wkEl("small",null,"歌单 ID "+(pl.id||"")));
-  card.appendChild(wkRow(main,[
-   wkBtn("music-track-list","看曲目",pl.id),
-   wkBtn("music-playlist-delete","删除歌单",pl.id)]))});
- card.appendChild(wkEl("div","k","曲目与版权素材（许可说明随曲目保留）"));
- card.appendChild(wkForm(
-  wkInput("data-wk-music-track-playlist","歌单 ID","曲目歌单 ID",mu.playlistId),
-  wkInput("data-wk-music-track-title","曲名","曲名"),
-  wkInput("data-wk-music-track-artist","艺人","艺人"),
-  wkInput("data-wk-music-track-license","许可说明，如 CC-BY-4.0","许可说明"),
-  wkBtn("music-track-add","加曲目")));
- (mu.tracks||[]).forEach(function(t){
-  var main=wkEl("div");
-  main.appendChild(wkEl("b",null,t.title||"未命名曲目"));
-  main.appendChild(wkEl("small",null,(t.artist||"")+
-   " · 许可 "+(t.license_note||"未填")));
-  card.appendChild(wkRow(main,[]))});
- card.appendChild(wkForm(
-  f16File("data-wk-music-audio","选择音频文件",".wav,.mp3",false),
-  wkBtn("music-metadata","解析音频元数据")));
- card.appendChild(wkEl("div","k","编曲（MIDI 分析与移调，不生成新曲）"));
- card.appendChild(wkForm(
-  f16File("data-wk-music-midi","选择 MIDI 文件",".mid,.midi",false),
-  wkInput("data-wk-music-semitones","移调半音，如 2","移调半音","2"),
-  wkBtn("music-midi-analyze","分析 MIDI"),
-  wkBtn("music-midi-transpose","移调")));
- card.appendChild(wkEl("div","k","还没建好（如实标注，不假装可用）"));
- f16Unbuilt(card,"作曲",
-  "未建：生成式作曲权重许可未核清、未集成；许可核清后触发。");
- f16Unbuilt(card,"混音",
-  "未建：候选混音库许可不合规、拒绝嵌入；有合规引擎后触发。");
- f16Detail(card,"music");
- return card}
-/* 安全簇6项宿主卡（2026-12-24）：不新增一级入口，进工作页 任务内页（经营工具之后）；全经 JarvisAdapter 真调 /v1/security/* 状态面，当前空间由服务端验成员、Owner 专属。 未连接时入口照常可见并如实标注，按钮只报未执行、不显示 假数据；后端入口未接通（404）同样如实显示未连接。撤销类 危险操作危险色 + 二次确认 */
+  f16File("data-wk-create-images","选择图片","image/*",true), */
 function sec6DangerBtn(act,label,id){
  var b=wkBtn(act,label,id);b.className="chip chip-danger";return b}
 function securityBody(){

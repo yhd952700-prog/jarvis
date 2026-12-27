@@ -124,8 +124,8 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/menus-island.tsx",
         "workbench/mobile-island.tsx",
         "workbench/modal-island.tsx",
-        "workbench/nav-island.tsx",  # ci22 b76 NAV sole authority
         "workbench/model-usage-island.tsx",
+        "workbench/nav-island.tsx",  # ci22 b76 NAV sole authority
         "workbench/notify-island.tsx",
         "workbench/org-flow-chunk.tsx",
         "workbench/org-layout.ts",
@@ -1166,14 +1166,13 @@ def test_fe11_buttons_steer_reset_wired():
     # Dark / English connected (fe-dark-i18n): real optional theme + i18next.
     settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
         encoding="utf-8")
-    assert "浅色为默认，深色可选，也可跟随系统自动切换" in settings
+    assert "默认跟随系统自动切换，也可固定浅色或深色" in settings
     assert '<option value="en">English</option>' in settings
     assert '<option value="system">跟随系统</option>' in settings
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     # beauty5批22 Hughes批准跟随系统: 仅 system 显式选项才读系统偏好, 默认浅色
-    assert ('(_t==="system"'
-            '&&matchMedia("(prefers-color-scheme: dark)").matches)') in author
+    assert '(_t!=="light"&&_mq.matches)' in author  # ci22 b84 default system
     assert 'html[data-theme="dark"]' in author  # optional dark theme (fe-dark-i18n)
     assert author.count("innerHTML") == 7
     assert author.count("data-act") == 0
@@ -1210,7 +1209,7 @@ def test_fe12_buttons_gaps_wired():
     # The two formerly disabled fake buttons are gone; dark/English stay.
     assert settings.count("未接通") == 2  # 同一诚实句两份：搜索索引 + 渲染 sub
     assert settings.count("收件箱未接通时后端如实返回未连接") == 2
-    assert "浅色为默认，深色可选，也可跟随系统自动切换" in settings and '<option value="en">English</option>' in settings
+    assert "默认跟随系统自动切换，也可固定浅色或深色" in settings and '<option value="en">English</option>' in settings
     # Host import: live createEmployee into current space, dedupe, counts.
     assert "await JarvisAdapter.createEmployee({" in HTML
     assert "companyId:companyId,spaceId:spaceId" in HTML

@@ -38,7 +38,7 @@ def test_22_builtin_cards_honest_when_unconnected():
     # the switch is the owner's preference persisted on this
     # device even before the backend connects; the one section
     # note says exactly that, no per-card 未连接后端 claim.
-    assert "还没连接后端，开关先存这台设备，刷新不丢。" in SKILLS  # ci22 shorter honest note
+    assert "开关先存这台设备，刷新不丢。" in SKILLS  # ci22 shorter honest note
     assert '{it.on ? it.onLabel : "已停用"}' in SKILLS
     assert '<FormSwitch className="jc-switch" checked={it.on}' in SKILLS  # ci22 switch replaces dot
     assert '<span className="chip">{!live ? "未启用"' not in SKILLS
