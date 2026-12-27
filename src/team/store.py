@@ -21,6 +21,24 @@ from src.common.member_value import (
     member_text_or_none,
     squad_member_row_out,
 )
+from src.common.squad_value import (
+    SQUAD_DETAIL_MAX,
+    SQUAD_MESSAGE_MAX,
+    SQUAD_SUBTASK_STATUSES,
+    SQUAD_TASK_STATUSES,
+    squad_event_row_out,
+    squad_id_or_none,
+    squad_kind_or_none,
+    squad_limit,
+    squad_optional_id,
+    squad_owner_or_none,
+    squad_progress_or_none,
+    squad_status_or_none,
+    squad_subtask_row_out,
+    squad_task_row_out,
+    squad_text_or_none,
+    squad_title_or_none,
+)
 from src.common.sqlite_store import SqlitePathConnectMixin
 
 _SCHEMA = """
@@ -69,16 +87,8 @@ CREATE INDEX IF NOT EXISTS idx_team_members_owner ON team_members(owner);
 CREATE INDEX IF NOT EXISTS idx_team_members_kind ON team_members(owner, kind);
 """
 
-#: 子任务状态：queued → running → done；需要拍板时 needs_decision；
-#: 批了但对应能力还没接线时 approved_waiting；失败 failed。
-SUBTASK_STATUSES = (
-    "queued",
-    "running",
-    "done",
-    "needs_decision",
-    "approved_waiting",
-    "failed",
-)
+#: 子任务状态唯一权威在 src/common/squad_value.py，此处再导出兼容。
+SUBTASK_STATUSES = SQUAD_SUBTASK_STATUSES
 
 
 def _default_db_path() -> str:
@@ -118,6 +128,10 @@ class SquadTaskStore(SqlitePathConnectMixin):
 
     # ------------------------------------------------------------------ 任务
     def create_task(self, title: str, created_by: str) -> Dict[str, Any]:
+        title = squad_title_or_none(title)
+        created_by = squad_owner_or_none(created_by)
+        if title is None or created_by is None:
+            raise ValueError("任务标题和创建者都不能为空")
         task_id = f"team-{uuid.uuid4().hex[:12]}"
         now = time.time()
         with self._lock, self._connect() as conn:
@@ -131,9 +145,22 @@ class SquadTaskStore(SqlitePathConnectMixin):
     def add_subtask(
         self, task_id: str, kind: str, title: str, status: str = "queued"
     ) -> Dict[str, Any]:
+        task_id = squad_id_or_none(task_id)
+        kind = squad_kind_or_none(kind)
+        title = squad_title_or_none(title)
+        status = squad_status_or_none(status, SQUAD_SUBTASK_STATUSES)
+        if task_id is None or kind is None or title is None \
+                or status is None:
+            raise ValueError("子任务类型、标题和状态都不能为空")
         subtask_id = f"sub-{uuid.uuid4().hex[:12]}"
         now = time.time()
         with self._lock, self._connect() as conn:
+            parent = conn.execute(
+                "SELECT task_id FROM team_tasks WHERE task_id=?",
+                (task_id,),
+            ).fetchone()
+            if parent is None:
+                raise ValueError("子任务所属任务不存在")
             conn.execute(
                 "INSERT INTO team_subtasks(subtask_id, task_id, kind, title,"
                 " status, progress, detail, created_at, updated_at)"
@@ -143,21 +170,32 @@ class SquadTaskStore(SqlitePathConnectMixin):
         return self.get_subtask(subtask_id) or {"subtask_id": subtask_id}
 
     def get_task(self, task_id: str) -> Optional[Dict[str, Any]]:
+        task_id = squad_id_or_none(task_id)
+        if task_id is None:
+            return None
         with self._lock, self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM team_tasks WHERE task_id=?", (task_id,)
             ).fetchone()
             if row is None:
                 return None
-            task = dict(row)
+            task = squad_task_row_out(dict(row))
+            if task is None:
+                return None
             subs = conn.execute(
                 "SELECT * FROM team_subtasks WHERE task_id=? ORDER BY created_at",
                 (task_id,),
             ).fetchall()
-            task["subtasks"] = [dict(item) for item in subs]
+            cleaned = [squad_subtask_row_out(dict(item)) for item in subs]
+            task["subtasks"] = [item for item in cleaned if item is not None]
             return task
 
     def list_tasks(self, *, created_by: Optional[str] = None, limit: int = 20) -> List[Dict[str, Any]]:
+        limit = squad_limit(limit)
+        if created_by is not None:
+            created_by = squad_owner_or_none(created_by)
+            if created_by is None:
+                return []
         with self._lock, self._connect() as conn:
             if created_by:
                 rows = conn.execute(
@@ -171,18 +209,48 @@ class SquadTaskStore(SqlitePathConnectMixin):
                 ).fetchall()
             tasks = []
             for row in rows:
-                task = dict(row)
+                task = squad_task_row_out(dict(row))
+                if task is None:
+                    continue
                 subs = conn.execute(
                     "SELECT * FROM team_subtasks WHERE task_id=? ORDER BY created_at",
                     (task["task_id"],),
                 ).fetchall()
-                task["subtasks"] = [dict(item) for item in subs]
+                cleaned = [
+                    squad_subtask_row_out(dict(item)) for item in subs]
+                task["subtasks"] = [
+                    item for item in cleaned if item is not None]
                 tasks.append(task)
             return tasks
 
     def update_subtask(self, subtask_id: str, **fields: Any) -> None:
-        allowed = {"status", "progress", "detail", "approval_id", "run_id"}
-        updates = {key: value for key, value in fields.items() if key in allowed}
+        subtask_id = squad_id_or_none(subtask_id)
+        if subtask_id is None:
+            return
+        updates: Dict[str, Any] = {}
+        if "status" in fields:
+            status = squad_status_or_none(
+                fields["status"], SQUAD_SUBTASK_STATUSES)
+            if status is None:
+                raise ValueError("子任务状态不合法")
+            updates["status"] = status
+        if "progress" in fields:
+            progress = squad_progress_or_none(fields["progress"])
+            if progress is None:
+                raise ValueError("子任务进度不合法")
+            updates["progress"] = progress
+        if "detail" in fields:
+            detail = squad_text_or_none(
+                fields["detail"], SQUAD_DETAIL_MAX)
+            if detail is None:
+                raise ValueError("子任务详情不合法")
+            updates["detail"] = detail
+        for key in ("approval_id", "run_id"):
+            if key in fields:
+                judged = squad_optional_id(fields[key])
+                if judged == "":
+                    raise ValueError("子任务标识不合法")
+                updates[key] = judged
         if not updates:
             return
         updates["updated_at"] = time.time()
@@ -194,6 +262,12 @@ class SquadTaskStore(SqlitePathConnectMixin):
             )
 
     def update_task_status(self, task_id: str, status: str) -> None:
+        task_id = squad_id_or_none(task_id)
+        if task_id is None:
+            return
+        status = squad_status_or_none(status, SQUAD_TASK_STATUSES)
+        if status is None:
+            raise ValueError("任务状态不合法")
         with self._lock, self._connect() as conn:
             conn.execute(
                 "UPDATE team_tasks SET status=?, updated_at=? WHERE task_id=?",
@@ -201,11 +275,14 @@ class SquadTaskStore(SqlitePathConnectMixin):
             )
 
     def get_subtask(self, subtask_id: str) -> Optional[Dict[str, Any]]:
+        subtask_id = squad_id_or_none(subtask_id)
+        if subtask_id is None:
+            return None
         with self._lock, self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM team_subtasks WHERE subtask_id=?", (subtask_id,)
             ).fetchone()
-            return dict(row) if row else None
+            return squad_subtask_row_out(dict(row)) if row else None
 
     # ------------------------------------------------------------------ 成员
     #: 4 种小队角色（查资料/整理文件/管提醒/写代码）：只是“派活时按需建记录”
@@ -478,7 +555,18 @@ class SquadTaskStore(SqlitePathConnectMixin):
 
     # ------------------------------------------------------------------ 事件
     def add_event(self, task_id: str, kind: str, message: str) -> None:
+        task_id = squad_id_or_none(task_id)
+        kind = squad_kind_or_none(kind)
+        message = squad_text_or_none(message, SQUAD_MESSAGE_MAX)
+        if task_id is None or kind is None or message is None:
+            raise ValueError("事件类型和内容都不能为空")
         with self._lock, self._connect() as conn:
+            parent = conn.execute(
+                "SELECT task_id FROM team_tasks WHERE task_id=?",
+                (task_id,),
+            ).fetchone()
+            if parent is None:
+                raise ValueError("事件所属任务不存在")
             conn.execute(
                 "INSERT INTO team_events(event_id, task_id, kind, message, created_at)"
                 " VALUES(?,?,?,?,?)",
@@ -486,12 +574,17 @@ class SquadTaskStore(SqlitePathConnectMixin):
             )
 
     def list_events(self, task_id: str, *, limit: int = 50) -> List[Dict[str, Any]]:
+        task_id = squad_id_or_none(task_id)
+        if task_id is None:
+            return []
+        limit = squad_limit(limit, fallback=50)
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM team_events WHERE task_id=? ORDER BY created_at DESC LIMIT ?",
                 (task_id, limit),
             ).fetchall()
-            return [dict(row) for row in rows]
+            cleaned = [squad_event_row_out(dict(row)) for row in rows]
+            return [row for row in cleaned if row is not None]
 
 
 _team_store: Optional[SquadTaskStore] = None
