@@ -13,13 +13,13 @@ HOST = (ROOT / "ui2-clean/assets/host-settings.js").read_text(encoding="utf-8")
 
 def _sync_fn():
     start = HOST.index("function jcPrefStorageSync")
-    end = HOST.index('addEventListener("storage",jcPrefStorageSync)', start)
+    end = HOST.index('JarvisClean.on(window,"storage",jcPrefStorageSync)', start)
     return HOST[start:end]
 
 
 def test_pref_sync_listener_registered():
     assert "function jcPrefStorageSync" in HOST
-    assert 'addEventListener("storage",jcPrefStorageSync)' in HOST
+    assert 'JarvisClean.on(window,"storage",jcPrefStorageSync)' in HOST
 
 
 def test_pref_sync_covers_theme_and_language():

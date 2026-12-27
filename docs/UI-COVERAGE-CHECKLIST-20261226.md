@@ -384,3 +384,9 @@ NO-VISUAL-CHANGE: beauty6-b64 approval/session/room mutating-act in-flight guard
 - [x] 真缺陷修（30类 连接模型，b59-b64 残留同类）：供应商卡片十余键（编辑/添加模型/启停模型/删除模型/测试连接/发现模型/启停供应商/删除供应商/设默认/设备用/保存归属/刷新订阅授权）岛无禁用、宿主无在途检查，双击重复变更（重复模型、双删除、启停与默认竞态）；删除供应商无确认（删除模型有）。修宿主唯一权威 mhOnce 按动作+目标重入丢弃+人话提示、settle 双路释放，删除/归属先查 busy 再确认，供应商删除补确认；新文案 en.json/en-dict 配套；守卫 test_beauty6_b65_model_busy 先红4后绿，b5x+b6x 守卫共75 passed --noconftest（高载标注，终态 CI）；内联脚本 node --check 38 段全过；sync 双入口 md5 6ad3468c 一致+build:sw+build:en-dict（借 fix-b2 node_modules symlink 已撤）；形状不动。
 - [ ] 未验如实：真浏览器双击实测/截图（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes 视觉验收。
 NO-VISUAL-CHANGE: beauty6-b65 connect-model mutating-act in-flight guards + provider-delete confirm only, shape unchanged.
+
+## 第三十八批 beauty6-b67 186样总清单登记+确认框单例防双击叠框（2026-12-27）
+- [x] 登记：Hughes批准186样总清单定版（美化70+逻辑58+功能43+底子15）docs/MASTER-186-CHECKLIST-20261227.md逐样打勾，美化001-006[~]对比待点头、其余[ ]未核销，无一冒充已做；b66为70样登记批（无界面改动）。
+- [x] 真缺陷修（逻辑不合理#2双击重复/#15手滑连点）：window.inlineConfirm无单例守卫，双击设置变更键叠两层确认框，先后确认可重复执行（备份/例行手动跑等确认后才查busy）。修唯一权威单例：已开确认时第二次直接resolve(false)，done/挂载抛错双路清旗；形状不动。守卫test_beauty6_b67_master186先红1后绿（--noconftest高载标注，终态CI）。
+- [ ] 未验如实：真浏览器双击实测/截图（本地无浏览器二进制/Chromium策略拦，待CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes对按钮第一梯队对比点头未到，未全站换。
+NO-VISUAL-CHANGE: beauty6-b67 master-186 registry + single-instance inline confirm only, shape unchanged.

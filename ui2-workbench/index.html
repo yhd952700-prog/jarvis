@@ -9960,20 +9960,22 @@ let p35eState={busy:"",text:"",lists:{},forms:{}};
 let p35fLockText=""; /* 操作台锁状态真读文案（不含任何密码） */
 let p35fHealthTimer=null,p35fHealthText="尚未读取（连接后端后每 30 秒自动刷新）";
 /* pages35 卡（2026-12-18 第二批 D 组）：旧 ui2-workbench 实现移植， 挂设置·通用组；全部经 JarvisAdapter 单接缝，未连接时明示， 危险动作页内二次确认，失败诚实报错。依赖助手同批移植： inlineConfirm（页内确认框，替代原生 confirm）、lsLoadJSON/ lsSaveJSON/_isOb */
-window.inlineConfirm=function(msg){
+window.inlineConfirm=function(msg){/* beauty6-b67: single-instance confirm; double-click stacked two dialogs that could both confirm into duplicate mutating acts */
  return new Promise(function(resolve){
+  if(window.__icOpen){resolve(false);return}
   var danger=/删除|撤销|不可撤销|紧急|重置|恢复最近|遗忘|回滚|合入|锁定|停止|暂停全部|解除/.test(String(msg||""));
   var boot=window.JarvisIslandsBoot;
   if(!boot||!boot.mountInlineConfirm){resolve(false);return}
+  window.__icOpen=true;
   var scrim=document.createElement("div");scrim.className="scrim on ic-scrim";scrim.setAttribute("role","alertdialog");scrim.setAttribute("aria-modal","true");
   var prevFocus=document.activeElement;
   var unmount=null;
-  function done(v){if(unmount)unmount();scrim.remove();
+  function done(v){window.__icOpen=false;if(unmount)unmount();scrim.remove();
    if(prevFocus&&prevFocus.focus)try{prevFocus.focus()}catch(e){}resolve(v)}
   JarvisClean.on(scrim,"mousedown",function(e){if(e.target===scrim)done(false)});
   document.body.appendChild(scrim);
-  unmount=boot.mountInlineConfirm(scrim,{msg:String(msg||"确认继续？"),danger:danger},
-   {onDone:done});
+  try{unmount=boot.mountInlineConfirm(scrim,{msg:String(msg||"确认继续？"),danger:danger},
+   {onDone:done})}catch(e){window.__icOpen=false;scrim.remove();resolve(false)}
  });
 };
 const _lsSaveFailAt={};
