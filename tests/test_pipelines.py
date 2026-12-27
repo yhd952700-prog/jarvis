@@ -322,7 +322,9 @@ class TestPipelineStage:
         ctx = PipelineContext()
         with pytest.raises(PipelineError) as exc_info:
             stage(None, ctx)
-        assert "bad value" in str(exc_info.value)
+        assert "ValueError" in str(exc_info.value)
+        assert "bad value" not in str(exc_info.value)
+        assert isinstance(exc_info.value.original_error, ValueError)
         assert exc_info.value.stage_name == "bad"
         assert stage.status == PipelineStatus.FAILED
 

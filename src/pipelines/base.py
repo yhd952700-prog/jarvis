@@ -32,6 +32,15 @@ from typing import (
     TypeVar,
 )
 
+from src.common.pipeline_value import (
+    pipeline_count_or_none,
+    pipeline_duration_or_zero,
+    pipeline_error_text,
+    pipeline_name_or_default,
+    pipeline_node_id_or_none,
+    pipeline_node_refs_or_none,
+    pipeline_started_at_or_none,
+)
 from src.common.topo_sort import TopoCycleError, topological_order
 
 logger = logging.getLogger(__name__)
@@ -67,11 +76,13 @@ class PipelineError(Exception):
         pipeline_name: Optional[str] = None,
         original_error: Optional[BaseException] = None,
     ) -> None:
-        super().__init__(message)
-        self.message = message
-        self.stage_name = stage_name
-        self.pipeline_name = pipeline_name
-        self.original_error = original_error
+        self.message = pipeline_error_text(message)
+        super().__init__(self.message)
+        self.stage_name = pipeline_node_id_or_none(stage_name)
+        self.pipeline_name = pipeline_node_id_or_none(pipeline_name)
+        self.original_error = (
+            original_error if isinstance(original_error, BaseException)
+            else None)
 
     def __str__(self) -> str:
         parts = [self.message]
@@ -89,14 +100,14 @@ def validate_text_encoding(encoding: Any, stage_name: str) -> str:
     bare LookupError; a configured encoding is user input and must
     be judged where it enters.
     """
-    name = str(encoding or "").strip()
+    name = pipeline_node_id_or_none(encoding) or ""
     try:
         codecs.lookup(name)
         "".encode(name)
         b"".decode(name)
     except (LookupError, UnicodeError) as exc:
         raise PipelineError(
-            f"Unsupported text encoding: {encoding!r}",
+            "Unsupported text encoding",
             stage_name=stage_name,
             original_error=exc,
         ) from exc
@@ -129,6 +140,25 @@ class PipelineContext:
     variables: Dict[str, Any] = field(default_factory=dict)
     _pipeline_id: str = field(default_factory=lambda: str(uuid.uuid4()))
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.metadata, dict):
+            self.metadata = {}
+        if not isinstance(self.variables, dict):
+            self.variables = {}
+        history = pipeline_node_refs_or_none(self.stage_history)
+        self.stage_history = history if history is not None else []
+        self.errors = ([e for e in self.errors
+                        if isinstance(e, PipelineError)]
+                       if isinstance(self.errors, list) else [])
+        self.warnings = ([w for w in
+                          (pipeline_node_id_or_none(w)
+                           for w in self.warnings) if w]
+                         if isinstance(self.warnings, list) else [])
+        started = pipeline_started_at_or_none(self.started_at)
+        self.started_at = started if started is not None else time.time()
+        if pipeline_node_id_or_none(self._pipeline_id) is None:
+            self._pipeline_id = str(uuid.uuid4())
+
     @property
     def pipeline_id(self) -> str:
         """Unique identifier for this pipeline execution."""
@@ -137,7 +167,8 @@ class PipelineContext:
     @property
     def elapsed(self) -> float:
         """Elapsed time since pipeline start in seconds."""
-        return time.time() - self.started_at
+        started = pipeline_started_at_or_none(self.started_at)
+        return time.time() - started if started is not None else 0.0
 
     def mark_stage(self, stage_name: str) -> None:
         """Record that a stage has been executed.
@@ -145,7 +176,11 @@ class PipelineContext:
         Args:
             stage_name: Name of the completed stage.
         """
-        self.stage_history.append(stage_name)
+        judged = pipeline_node_id_or_none(stage_name)
+        if judged is not None:
+            if not isinstance(self.stage_history, list):
+                self.stage_history = []
+            self.stage_history.append(judged)
 
     def add_error(self, error: PipelineError) -> None:
         """Add an error to the context.
@@ -153,7 +188,10 @@ class PipelineContext:
         Args:
             error: The pipeline error to record.
         """
-        self.errors.append(error)
+        if not isinstance(self.errors, list):
+            self.errors = []
+        self.errors.append(error if isinstance(error, PipelineError)
+                           else PipelineError("pipeline error"))
 
     def add_warning(self, warning: str) -> None:
         """Add a warning message to the context.
@@ -161,11 +199,15 @@ class PipelineContext:
         Args:
             warning: The warning message to record.
         """
-        self.warnings.append(warning)
+        judged = pipeline_node_id_or_none(warning)
+        if judged is not None:
+            if not isinstance(self.warnings, list):
+                self.warnings = []
+            self.warnings.append(judged)
 
     def has_errors(self) -> bool:
         """Check if any errors have been recorded."""
-        return len(self.errors) > 0
+        return isinstance(self.errors, list) and len(self.errors) > 0
 
     def set_variable(self, key: str, value: Any) -> None:
         """Set a variable in the context.
@@ -174,7 +216,11 @@ class PipelineContext:
             key: Variable name.
             value: Variable value.
         """
-        self.variables[key] = value
+        judged = pipeline_node_id_or_none(key)
+        if judged is not None:
+            if not isinstance(self.variables, dict):
+                self.variables = {}
+            self.variables[judged] = value
 
     def get_variable(self, key: str, default: Any = None) -> Any:
         """Get a variable from the context.
@@ -186,7 +232,10 @@ class PipelineContext:
         Returns:
             The variable value, or default if not found.
         """
-        return self.variables.get(key, default)
+        judged = pipeline_node_id_or_none(key)
+        if judged is None or not isinstance(self.variables, dict):
+            return default
+        return self.variables.get(judged, default)
 
 
 @dataclass
@@ -213,6 +262,18 @@ class PipelineResult:
     total_stages: int = 0
     duration_seconds: float = 0.0
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.status, PipelineStatus):
+            self.status = PipelineStatus.FAILED
+        errors = pipeline_count_or_none(self.error_count)
+        # Garbage error count fails closed: never fake success.
+        self.error_count = errors if errors is not None else 1
+        for attr in ("warning_count", "stages_completed", "total_stages"):
+            judged = pipeline_count_or_none(getattr(self, attr))
+            setattr(self, attr, judged if judged is not None else 0)
+        self.duration_seconds = pipeline_duration_or_zero(
+            self.duration_seconds)
+
     @property
     def success(self) -> bool:
         """Whether the pipeline completed successfully."""
@@ -236,8 +297,13 @@ class PipelineStage(ABC, Generic[T, R]):
     """
 
     def __init__(self, name: Optional[str] = None, description: Optional[str] = None) -> None:
-        self.name = name or self.__class__.__name__
-        self.description = description or ""
+        self.name = pipeline_name_or_default(
+            name, self.__class__.__name__)
+        self.description = (
+            pipeline_error_text(description)
+            if isinstance(description, str) and description.strip()
+            and pipeline_error_text(description) != "pipeline error"
+            else "")
         self._status: PipelineStatus = PipelineStatus.IDLE
 
     @property
@@ -312,7 +378,7 @@ class PipelineStage(ABC, Generic[T, R]):
         except Exception as e:
             self._status = PipelineStatus.FAILED
             raise PipelineError(
-                f"Stage '{self.name}' failed: {e}",
+                f"Stage '{self.name}' failed: {type(e).__name__}",
                 stage_name=self.name,
                 original_error=e,
             ) from e
@@ -320,7 +386,9 @@ class PipelineStage(ABC, Generic[T, R]):
             try:
                 self.teardown(context)
             except Exception as te:
-                logger.warning(f"Teardown failed for stage '{self.name}': {te}")
+                logger.warning(
+                    "Teardown failed for stage '%s': %s",
+                    self.name, type(te).__name__)
 
     def __repr__(self) -> str:
         return f"<{self.__class__.__name__}(name={self.name!r})>"
@@ -364,10 +432,12 @@ class PipelineHooks:
         Raises:
             ValueError: If hook_name is not a recognized hook.
         """
-        if hook_name not in self._hooks:
+        if pipeline_node_id_or_none(hook_name) not in self._hooks:
             raise ValueError(
-                f"Unknown hook '{hook_name}'. Valid hooks: {list(self._hooks.keys())}"
+                f"Unknown hook. Valid hooks: {list(self._hooks.keys())}"
             )
+        if not callable(callback):
+            raise ValueError("Hook callback must be callable")
         self._hooks[hook_name].append(callback)
 
     def unregister(self, hook_name: str, callback: Callable[..., None]) -> bool:
@@ -380,7 +450,7 @@ class PipelineHooks:
         Returns:
             True if the callback was found and removed, False otherwise.
         """
-        if hook_name not in self._hooks:
+        if pipeline_node_id_or_none(hook_name) not in self._hooks:
             return False
         try:
             self._hooks[hook_name].remove(callback)
@@ -398,13 +468,14 @@ class PipelineHooks:
             *args: Positional arguments to pass to callbacks.
             **kwargs: Keyword arguments to pass to callbacks.
         """
-        if hook_name not in self._hooks:
+        if pipeline_node_id_or_none(hook_name) not in self._hooks:
             return
-        for callback in self._hooks[hook_name]:
+        for callback in list(self._hooks[hook_name]):
             try:
                 callback(*args, **kwargs)
             except Exception as e:
-                logger.error(f"Hook callback '{hook_name}' failed: {e}")
+                logger.error("Hook callback '%s' failed: %s",
+                             hook_name, type(e).__name__)
 
     def _fluent(self, hook_name: str, callback) -> "PipelineHooks":
         """on_* 流式注册唯一判定（backend-five23）：五处此前逐字
@@ -449,7 +520,10 @@ class DAGNode:
     """
 
     def __init__(self, node_id: str, stage: PipelineStage) -> None:
-        self.node_id = node_id
+        judged = pipeline_node_id_or_none(node_id)
+        if judged is None or not isinstance(stage, PipelineStage):
+            raise ValueError("Invalid pipeline node")
+        self.node_id = judged
         self.stage = stage
         self.predecessors: List[str] = []
         self.successors: List[str] = []
@@ -476,9 +550,10 @@ class Pipeline:
         name: str = "pipeline",
         hooks: Optional[PipelineHooks] = None,
     ) -> None:
-        self.name = name
+        self.name = pipeline_name_or_default(name, "pipeline")
         self.status: PipelineStatus = PipelineStatus.IDLE
-        self.hooks = hooks or PipelineHooks()
+        self.hooks = hooks if isinstance(hooks, PipelineHooks) \
+            else PipelineHooks()
         self._nodes: Dict[str, DAGNode] = {}
         self._entry_points: List[str] = []
         self._exit_points: List[str] = []
@@ -507,33 +582,47 @@ class Pipeline:
         Raises:
             ValueError: If node_id already exists or would create a cycle.
         """
-        nid = node_id or stage.name
+        if not isinstance(stage, PipelineStage):
+            raise ValueError("Pipeline stage must be a PipelineStage")
+        nid = (pipeline_node_id_or_none(node_id) if node_id is not None
+               else pipeline_node_id_or_none(stage.name))
+        if nid is None:
+            raise ValueError("Invalid pipeline node id")
         if nid in self._nodes:
             raise ValueError(f"Node '{nid}' already exists in pipeline '{self.name}'")
-
+        preds = pipeline_node_refs_or_none(after)
+        succs = pipeline_node_refs_or_none(before)
+        if preds is None or succs is None:
+            raise ValueError("Invalid pipeline node references")
+        for pred_id in preds:
+            if pred_id == nid or pred_id not in self._nodes:
+                raise ValueError(
+                    f"Cannot add '{nid}' after '{pred_id}': node does not exist")
+        for succ_id in succs:
+            if succ_id == nid or succ_id not in self._nodes:
+                raise ValueError(
+                    f"Cannot add '{nid}' before '{succ_id}': node does not exist")
+        # All validation before any mutation: a failed add must
+        # leave no node or partial edges registered.
         node = DAGNode(nid, stage)
+        node.predecessors = list(preds)
+        node.successors = list(succs)
         self._nodes[nid] = node
-
-        if after:
-            for pred_id in after:
-                if pred_id not in self._nodes:
-                    raise ValueError(
-                        f"Cannot add '{nid}' after '{pred_id}': node does not exist"
-                    )
-                node.predecessors.append(pred_id)
-                self._nodes[pred_id].successors.append(nid)
-
-        if before:
-            for succ_id in before:
-                if succ_id not in self._nodes:
-                    raise ValueError(
-                        f"Cannot add '{nid}' before '{succ_id}': node does not exist"
-                    )
-                node.successors.append(succ_id)
-                self._nodes[succ_id].predecessors.append(nid)
-
+        for pred_id in preds:
+            self._nodes[pred_id].successors.append(nid)
+        for succ_id in succs:
+            self._nodes[succ_id].predecessors.append(nid)
+        try:
+            self._validate_no_cycles()
+        except ValueError:
+            for pred_id in preds:
+                self._nodes[pred_id].successors.remove(nid)
+            for succ_id in succs:
+                self._nodes[succ_id].predecessors.remove(nid)
+            del self._nodes[nid]
+            self._recompute_entry_exit()
+            raise
         self._recompute_entry_exit()
-        self._validate_no_cycles()
         return nid
 
     def connect(self, from_node: str, to_node: str) -> None:
@@ -546,22 +635,24 @@ class Pipeline:
         Raises:
             ValueError: If either node doesn't exist or connection would create a cycle.
         """
-        if from_node not in self._nodes:
-            raise ValueError(f"Source node '{from_node}' not found")
-        if to_node not in self._nodes:
-            raise ValueError(f"Target node '{to_node}' not found")
-
-        self._nodes[from_node].successors.append(to_node)
-        self._nodes[to_node].predecessors.append(from_node)
-
+        src = pipeline_node_id_or_none(from_node)
+        dst = pipeline_node_id_or_none(to_node)
+        if src is None or src not in self._nodes:
+            raise ValueError("Source node not found")
+        if dst is None or dst not in self._nodes:
+            raise ValueError("Target node not found")
+        if src == dst:
+            raise ValueError("Cannot connect a node to itself")
+        if dst in self._nodes[src].successors:
+            return  # already connected: no duplicate edges
+        self._nodes[src].successors.append(dst)
+        self._nodes[dst].predecessors.append(src)
         try:
             self._validate_no_cycles()
         except ValueError:
-            # Rollback
-            self._nodes[from_node].successors.remove(to_node)
-            self._nodes[to_node].predecessors.remove(from_node)
+            self._nodes[src].successors.remove(dst)
+            self._nodes[dst].predecessors.remove(src)
             raise
-
         self._recompute_entry_exit()
 
     def _recompute_entry_exit(self) -> None:
@@ -586,7 +677,7 @@ class Pipeline:
         try:
             topological_order(
                 list(self._nodes),
-                {nid: list(node.predecessors) for nid, node in self._nodes.items()},
+                {nid: [r for r in (pipeline_node_refs_or_none(node.predecessors) or []) if r in self._nodes] for nid, node in self._nodes.items()},
             )
         except TopoCycleError as exc:
             raise ValueError(
@@ -608,7 +699,7 @@ class Pipeline:
         try:
             return topological_order(
                 list(self._nodes),
-                {nid: list(node.predecessors) for nid, node in self._nodes.items()},
+                {nid: [r for r in (pipeline_node_refs_or_none(node.predecessors) or []) if r in self._nodes] for nid, node in self._nodes.items()},
             )
         except TopoCycleError as exc:
             raise ValueError(
@@ -706,7 +797,7 @@ class Pipeline:
         except Exception as e:
             self.status = PipelineStatus.FAILED
             pe = PipelineError(
-                f"Pipeline '{self.name}' failed unexpectedly: {e}",
+                f"Pipeline '{self.name}' failed unexpectedly: {type(e).__name__}",
                 pipeline_name=self.name,
                 original_error=e,
             )
@@ -756,6 +847,8 @@ class Pipeline:
         Returns:
             A new Pipeline instance with the stages connected linearly.
         """
+        if not isinstance(stages, (list, tuple)):
+            raise ValueError("Pipeline stages must be a list of stages")
         pipeline = cls(name=name, hooks=hooks)
         prev_id: Optional[str] = None
         for stage in stages:

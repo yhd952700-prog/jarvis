@@ -98,6 +98,8 @@ class _BranchBuilder:
                    name: Optional[str] = None) -> "_BranchBuilder":
         """分支 stage 添加唯一判定（backend-five23）：transform/
         validate/aggregate/sink 此前四份逐字复制。"""
+        if not isinstance(stage, PipelineStage):
+            raise ValueError("Pipeline stage must be a PipelineStage")
         node_id = name or f"{self._branch_name}_{stage.name}"
         after = [self._last_node] if self._last_node else [self._from_node]
         self._builder._pipeline.add_stage(stage, node_id=node_id, after=after)
@@ -149,8 +151,8 @@ class PipelineBuilder:
     """
 
     def __init__(self, name: str = "pipeline") -> None:
-        self.name = name
         self._pipeline = Pipeline(name=name)
+        self.name = self._pipeline.name
         self._source_node: Optional[str] = None
         self._last_node: Optional[str] = None
         self._pending_merges: List[str] = []
@@ -174,6 +176,8 @@ class PipelineBuilder:
         if self._source_node is not None:
             raise ValueError("Pipeline already has a source stage")
 
+        if not isinstance(source, PipelineStage):
+            raise ValueError("Pipeline stage must be a PipelineStage")
         node_id = name or f"source_{source.name}"
         self._pipeline.add_stage(source, node_id=node_id)
         self._source_node = node_id
@@ -185,6 +189,8 @@ class PipelineBuilder:
         """主线 stage 添加唯一判定（backend-five23）：transform/
         validate/aggregate/sink/stage 此前五份逐字复制，仅 node_id
         前缀不同，由 kind 绑定。"""
+        if not isinstance(stage, PipelineStage):
+            raise ValueError("Pipeline stage must be a PipelineStage")
         node_id = name or f"{kind}_{stage.name}_{self._count_stages()}"
         after = [self._last_node] if self._last_node else None
         self._pipeline.add_stage(stage, node_id=node_id, after=after)
