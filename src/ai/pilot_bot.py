@@ -10,12 +10,18 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
+from src.common.bot_value import bot_name_or_none, owner_judged, role_or_none, spec_or_none
+
 
 def pilot_bot_spec(name: str, role_description: str) -> Dict[str, Any]:
     """返回试点 Bot 的登记规格副本（调用方修改不污染全局）。"""
+    judged_name = bot_name_or_none(name)
+    judged_role = role_or_none(role_description)
+    if judged_name is None or judged_role is None:
+        raise ValueError("invalid pilot bot name or role_description")
     return {
-        "name": name,
-        "role_description": role_description,
+        "name": judged_name,
+        "role_description": judged_role,
         "agent_count": 1,
         "agent_types": ["general"],
         "enable_observability": False,
@@ -35,12 +41,15 @@ def ensure_pilot_bot(
     create = getattr(store, "create_employee", None)
     if not callable(create):
         raise TypeError("employee store does not support create_employee")
+    judged = spec_or_none(spec)
+    if judged is None:
+        raise ValueError("invalid pilot bot spec")
     return create(
-        name=spec["name"],
-        agent_count=spec["agent_count"],
-        agent_types=spec["agent_types"],
-        enable_observability=spec["enable_observability"],
-        role_description=spec["role_description"],
-        default_capabilities=spec["default_capabilities"],
-        owner_account_id=str(owner_account_id or ""),
+        name=judged["name"],
+        agent_count=judged["agent_count"],
+        agent_types=judged["agent_types"],
+        enable_observability=judged["enable_observability"],
+        role_description=judged["role_description"],
+        default_capabilities=judged["default_capabilities"],
+        owner_account_id=owner_judged(owner_account_id),
     )

@@ -22,6 +22,15 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable, Dict, List, Optional
 
+from src.common.bot_value import (
+    agent_ids_of,
+    bot_name_or_none,
+    created_names,
+    employee_rows,
+    owner_judged,
+    roster_row,
+)
+
 from .employee import Employee
 
 logger = logging.getLogger("jarvis.ai.builtin_employees")
@@ -69,7 +78,7 @@ def ensure_builtin_employees(store: Any, owner_account_id: str = "") -> List[str
     ensure = getattr(store, "ensure_builtin_employees", None)
     if not callable(ensure):
         raise TypeError("employee store does not support ensure_builtin_employees")
-    return list(ensure(owner_account_id=owner_account_id) or [])
+    return created_names(ensure(owner_account_id=owner_judged(owner_account_id)))
 
 
 def _active_employees(
@@ -77,22 +86,23 @@ def _active_employees(
 ) -> List[Employee]:
     load_many = getattr(store, "load_many", None)
     if callable(load_many):
-        employees = list(load_many())
+        employees = employee_rows(load_many())
     else:
-        employees = [
-            store.load(name) for name in store.list_employees()
-        ]
+        names = employee_rows(store.list_employees())
+        employees = [store.load(name) for name in names
+                     if bot_name_or_none(name) is not None]
+    if owner_account_id is not None and not isinstance(owner_account_id, str):
+        return []
     result = []
     for employee in employees:
-        if employee is None:
+        if employee is None or isinstance(employee, (str, bytes, dict, list)):
+            continue
+        if bot_name_or_none(getattr(employee, "name", None)) is None:
             continue
         if getattr(employee, "employment_status", Employee.ACTIVE) != Employee.ACTIVE:
             continue
-        if (
-            owner_account_id is not None
-            and str(getattr(employee, "owner_account_id", "") or "")
-            != str(owner_account_id)
-        ):
+        if owner_account_id is not None and owner_judged(
+                getattr(employee, "owner_account_id", "")) != owner_judged(owner_account_id):
             continue
         result.append(employee)
     return result
@@ -104,13 +114,10 @@ def employee_roster(
     """给 LLM 拆解器的花名册（只含真实在职员工与其 agent id）。"""
     rows: List[Dict[str, Any]] = []
     for employee in _active_employees(store, owner_account_id):
-        rows.append({
-            "name": employee.name,
-            "role": getattr(employee, "role_description", "") or "",
-            "capabilities": list(getattr(employee, "default_capabilities", []) or []),
+        row = roster_row(employee)
+        if row is not None:
             # 与 LLMTaskDecomposer 的花名册契约一致：必须叫 ``agent_ids``。
-            "agent_ids": list(employee.agents.keys()),
-        })
+            rows.append(row)
     return rows
 
 
@@ -127,13 +134,16 @@ def build_agent_executor_resolver(
     这里每个已知 agent id 都绑定到同一个真实执行器（本地工具注册表的
     ``capability_executor``），未知 id 返回 ``None``（引擎会回退到默认路径）。
     """
+    if not callable(shared_executor):
+        raise TypeError("shared_executor must be callable")
     agent_to_employee: Dict[str, str] = {}
     for employee in _active_employees(store, owner_account_id):
-        for agent_id in employee.agents.keys():
-            agent_to_employee[str(agent_id)] = employee.name
+        for agent_id in agent_ids_of(employee):
+            agent_to_employee[agent_id] = bot_name_or_none(employee.name) or ""
 
     def resolve(agent_id: str) -> Optional[Callable[[str, Dict[str, Any]], Any]]:
-        who = agent_to_employee.get(str(agent_id))
+        judged_id = bot_name_or_none(agent_id)
+        who = agent_to_employee.get(judged_id) if judged_id else None
         if who is None:
             return None
 
@@ -153,9 +163,14 @@ def build_agent_name_resolver(store: Any) -> Callable[[str], Optional[str]]:
     """agent id → 员工名，供汇总/归属展示使用。"""
     mapping: Dict[str, str] = {}
     for employee in _active_employees(store):
-        for agent_id in employee.agents.keys():
-            mapping[str(agent_id)] = employee.name
-    return lambda agent_id: mapping.get(str(agent_id))
+        for agent_id in agent_ids_of(employee):
+            mapping[agent_id] = bot_name_or_none(employee.name) or ""
+
+    def _name_of(agent_id: str) -> Optional[str]:
+        judged_id = bot_name_or_none(agent_id)
+        return mapping.get(judged_id) if judged_id else None
+
+    return _name_of
 
 
 __all__ = [
