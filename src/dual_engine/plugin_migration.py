@@ -46,6 +46,13 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.migration_value import (
+    error_parts,
+    method_or_none,
+    params_or_none,
+    space_or_none,
+)
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
@@ -82,8 +89,7 @@ class PluginMigrationRefusalError(PluginMigrationContractError):
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    return space_or_none(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -92,24 +98,32 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    judged = method_or_none(method, METHODS)
+    if judged is None:
         raise PluginMigrationContractError(
-            f"unknown plugin migration method: {method}")
+            "unknown plugin migration method")
+    judged_params = params_or_none(params)
+    if judged_params is None:
+        raise PluginMigrationContractError(
+            "plugin migration params must be an object")
+    if space_or_none(space_id) is None:
+        raise PluginMigrationContractError(
+            "plugin migration space_id is required")
     return {
-        "method": method,
+        "method": judged,
         "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise PluginMigrationContractError(
+            "plugin migration core returned a malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "plugin migration core refused")
-    reason = error.get("reason")
-    if name == "PluginMigrationCoreError" and isinstance(reason, str) and reason:
+    name, message, reason = error_parts(response.get("error"))
+    if name == "PluginMigrationCoreError" and reason:
         raise PluginMigrationRefusalError(reason, message)
     raise PluginMigrationContractError(f"{name}: {message}")
 
@@ -143,7 +157,13 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        if not isinstance(request, Mapping):
+            raise SidecarUnavailableError(
+                "plugin migration op has no IPC envelope")
+        space_id = space_or_none(request.get("space_id")) or ""
+        if params_or_none(request.get("params")) is None:
+            raise SidecarUnavailableError(
+                "plugin migration params must be an object")
         if not space_id:
             raise SidecarUnavailableError(
                 "plugin migration op has no IPC envelope without a Space"
@@ -154,7 +174,7 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 {
                     "space_id": space_id,
                     "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "payload": params_or_none(request.get("params")) or {},
                 },
                 space_id=space_id,
             )
@@ -168,6 +188,9 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 f"plugin migration sidecar unavailable: {message}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "plugin migration sidecar returned a malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport

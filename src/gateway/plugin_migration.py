@@ -37,6 +37,16 @@ import shutil
 import sys
 from typing import Any, Dict, List, Optional
 
+from src.common.migration_value import (
+    analysis_or_empty,
+    flag as _flag,
+    meta_label as _meta_label,
+    meta_text as _meta_text,
+    name_list as _name_list,
+    presence as _presence,
+    verdict_or_none as _verdict_or_none,
+)
+
 _NETWORK_MODULES = {"requests", "urllib", "socket", "http", "ftplib", "smtplib"}
 _WRITE_CALLS = {"os.remove", "os.unlink", "os.rename", "os.makedirs", "shutil.rmtree",
                 "shutil.move", "shutil.copy", "shutil.copy2"}
@@ -86,7 +96,7 @@ def _capabilities(tree: ast.Module) -> List[str]:
                 if isinstance(sub, ast.Return):
                     value = _literal(sub.value)
                     if isinstance(value, list):
-                        return [str(v) for v in value]
+                        return _name_list(value)
     return []
 
 
@@ -403,18 +413,19 @@ def _classify_facts(analysis: dict[str, Any]) -> dict[str, bool]:
     selection are the TS core's judgement, not reimplemented
     here.
     """
-    meta = analysis["meta"]
-    detail = analysis.get("stateful_detail") or {}
+    analysis = analysis_or_empty(analysis)
+    meta = analysis_or_empty(analysis.get("meta"))
+    detail = analysis_or_empty(analysis.get("stateful_detail"))
     return {
-        "requires_internet": bool(meta.get("requires_internet")),
-        "has_network_calls": bool(analysis["network_calls"]),
-        "credential_gated": bool(analysis["credential_gated"]),
-        "has_third_party": bool(analysis["third_party_imports"]),
-        "has_optional": bool(analysis["optional_imports"]),
-        "subprocess": bool(analysis["subprocess"]),
-        "has_fixed_write": bool(analysis["fixed_write_calls"]),
-        "has_param_write": bool(
-            analysis["write_calls"] or analysis["open_write"]),
+        "requires_internet": _flag(meta.get("requires_internet")),
+        "has_network_calls": _presence(analysis.get("network_calls")),
+        "credential_gated": _presence(analysis.get("credential_gated")),
+        "has_third_party": _presence(analysis.get("third_party_imports")),
+        "has_optional": _presence(analysis.get("optional_imports")),
+        "subprocess": _presence(analysis.get("subprocess")),
+        "has_fixed_write": _presence(analysis.get("fixed_write_calls")),
+        "has_param_write": _presence(analysis.get("write_calls"))
+        or _presence(analysis.get("open_write")),
         "has_data_state": any(c == "data" for c in detail.values()),
         "has_soft_state": any(
             c in ("cache", "derived", "config") for c in detail.values()),
@@ -429,7 +440,9 @@ def _classify_reason(
     Wording only: which blocker/note applies was decided by
     the TS core; the joined names never crossed IPC.
     """
-    kind = verdict["reason_kind"]
+    analysis = analysis_or_empty(analysis)
+    verdict = _verdict_or_none(verdict) or {}
+    kind = verdict.get("reason_kind")
     if kind == "blocked_network":
         return (
             "声明联网且核心能力需 initialize(config) 注入凭据"
@@ -440,7 +453,7 @@ def _classify_reason(
     if kind == "blocked_third_party_deps":
         return (
             "模块级硬依赖非标准库模块 "
-            + ", ".join(analysis["third_party_imports"])
+            + ", ".join(_name_list(analysis.get("third_party_imports")))
             + "；导入失败即整包不可用，沙箱环境不保证这些包存在，需先解决依赖打包。"
         )
     if kind == "blocked_subprocess":
@@ -452,10 +465,10 @@ def _classify_reason(
     if kind == "blocked_fixed_write":
         return (
             "有写向插件自算固定位置的文件调用（"
-            + ", ".join(analysis["fixed_write_calls"])
+            + ", ".join(_name_list(analysis.get("fixed_write_calls")))
             + "）；超出运行目录写权的沙箱口径，需改造成只写运行目录后再迁。"
         )
-    detail = analysis.get("stateful_detail") or {}
+    detail = analysis_or_empty(analysis.get("stateful_detail"))
     if kind == "blocked_stateful":
         data_attrs = sorted(a for a, c in detail.items() if c == "data")
         return (
@@ -475,7 +488,7 @@ def _classify_reason(
         elif note == "optional":
             notes.append(
                 "可选依赖 "
-                + ", ".join(analysis["optional_imports"])
+                + ", ".join(_name_list(analysis.get("optional_imports")))
                 + " 为守卫式导入，缺席时走插件自带降级路径（原始语义）"
             )
         elif note == "param_write":
@@ -530,20 +543,25 @@ def classify(
     from src.dual_engine import plugin_migration as contract
 
     core = client or contract.default_client()
-    verdict = core.call(
+    raw = core.call(
         "classify",
         contract.envelope_space_id(space_id),
         _classify_facts(analysis),
     )
+    verdict = _verdict_or_none(raw)
+    if verdict is None:
+        raise ValueError("plugin migration core returned a malformed verdict")
     return {
         "status": verdict["status"],
-        "needs_network": bool(verdict["needs_network"]),
+        "needs_network": verdict["needs_network"],
         "reason": _classify_reason(analysis, verdict),
     }
 
 
 def inventory(plugins_dir: str) -> List[Dict[str, Any]]:
     """全量盘点：plugins_dir 下每个插件目录一行，含可迁性与原因。"""
+    if not isinstance(plugins_dir, (str, os.PathLike)):
+        raise ValueError("plugins_dir must be a path")
     rows: List[Dict[str, Any]] = []
     for name in sorted(os.listdir(plugins_dir)):
         subdir = os.path.join(plugins_dir, name)
@@ -576,19 +594,19 @@ def inventory(plugins_dir: str) -> List[Dict[str, Any]]:
             )
             continue
         verdict = classify(analysis)
-        meta = analysis["meta"]
+        meta = analysis_or_empty(analysis.get("meta"))
         rows.append(
             {
                 "plugin": name,
                 "file": files[0],
                 "class": analysis["class_name"],
-                "version": meta.get("version") or "",
-                "description": meta.get("description") or "",
-                "author": meta.get("author") or "",
-                "categories": meta.get("categories") or [],
-                "keywords": meta.get("keywords") or [],
-                "requires_internet": bool(meta.get("requires_internet")),
-                "dependencies": meta.get("dependencies") or [],
+                "version": _meta_label(meta.get("version")),
+                "description": _meta_text(meta.get("description")),
+                "author": _meta_label(meta.get("author"), 200),
+                "categories": _name_list(meta.get("categories")),
+                "keywords": _name_list(meta.get("keywords")),
+                "requires_internet": _flag(meta.get("requires_internet")),
+                "dependencies": _name_list(meta.get("dependencies")),
                 "capabilities": analysis["capabilities"],
                 "imports": analysis["imports"],
                 "status": verdict["status"],
@@ -680,6 +698,8 @@ if __name__ == "__main__":
 def convert_plugin(plugins_dir: str, plugin_name: str, out_root: str) -> Dict[str, Any]:
     """把一个旧插件转成 V7 技能包目录，返回 {package_dir, row}。"""
     rows = {row["plugin"]: row for row in inventory(plugins_dir)}
+    if not isinstance(plugin_name, str) or plugin_name not in rows:
+        raise ValueError("unknown plugin")
     row = rows[plugin_name]
     if row["status"] != "migratable":
         raise ValueError(f"插件 {plugin_name} 不可迁：{row['reason']}")
@@ -699,14 +719,14 @@ def convert_plugin(plugins_dir: str, plugin_name: str, out_root: str) -> Dict[st
     )
     with open(os.path.join(package_dir, "run.py"), "w", encoding="utf-8") as fh:
         fh.write(_RUNNER)
-    categories = row["categories"] or []
+    categories = _name_list(row.get("categories"))
     category = categories[0] if categories else "utility"
-    caps = row["capabilities"]
+    caps = _name_list(row.get("capabilities"))
     frontmatter = [
         "---",
         f"name: {plugin_name}",
         f"description: {json.dumps(row['description'] or plugin_name, ensure_ascii=False)}",
-        f"version: {row['version'] or '1.0.0'}",
+        f"version: {_meta_label(row.get('version')) or '1.0.0'}",
         f"author: {json.dumps(row['author'] or 'Jarvis AI OS Team', ensure_ascii=False)}",
         "source_tier: official",
         "migrated_from: legacy-plugin",
