@@ -36,13 +36,13 @@ ROOT = GoalViewer(principal="boss", subtree=("boss",), is_root=True)
 MEMBER = GoalViewer(principal="m1", subtree=("m1",), is_root=False)
 
 
-def test_catalog_six_presets_honest_not_added():
+def test_catalog_seven_presets_honest_not_added():
     items = presets.list_presets()
     assert [i["id"] for i in items] == [
         "filesystem", "memory", "fetch", "time",
-        "sequential-thinking", "github"]
+        "sequential-thinking", "git", "github"]
     assert [i["title"] for i in items] == [
-        "文件系统", "记忆", "网页抓取", "时间", "顺序思考", "GitHub"]
+        "文件系统", "记忆", "网页抓取", "时间", "顺序思考", "Git 仓库", "GitHub"]
     assert all(i["status"] == "not_added" and not i["added"]
                for i in items)
     gh = items[-1]
@@ -98,7 +98,7 @@ def test_gateway_presets_owner_only_and_install_flow():
     root = _client(ROOT)
     r = root.get("/v1/mcp/presets")
     assert r.status_code == 200
-    assert r.json()["count"] == 6
+    assert r.json()["count"] == 7
     assert root.post(
         "/v1/mcp/presets/nope/install").status_code == 404
     r = root.post("/v1/mcp/presets/github/install")

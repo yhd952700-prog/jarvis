@@ -426,3 +426,9 @@ subprocess for semantic desktop observation/actions; not bundled.
 See oss-registry.yaml entry agent-desktop.
 
 OpenMausBot ACP driver design semantics (Apache License 2.0, 2026-12-26): `src/ai/tools/acp_driver.py` adapts the drivers/acp registry/capabilities/approval-matrix design face (enterprise/ not read or used); switch-off core subset.
+
+Tesseract OCR (Apache License 2.0) and FFmpeg (LGPL-2.1-or-later
+builds): optional external processes invoked on the user's own
+machine when installed (src/ai/tools/oss_tools.py); neither binary
+is bundled or redistributed. GPL FFmpeg builds are not shipped;
+users who install one do so under that build's own licence.

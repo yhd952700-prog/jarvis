@@ -63,6 +63,7 @@ from .browser_tools import (
     browser_wait,
 )
 from .media_tools import image_generate, video_generate
+from .oss_tools import media_convert_ffmpeg, ocr_tesseract
 from .voice_tools import voice_speak, voice_transcribe
 from .deep_research_tools import deep_research
 from src.common.data_paths import legacy_plugins_dir
@@ -380,6 +381,30 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "source": "src/ai/tools/media_tools.py:video_generate",
         "description": "提示词/图片 -> 一段推镜视频（本机 ffmpeg Ken Burns；不是逐帧文生视频）",
         "permission": "只写数据目录 media/videos/；默认关闭，需用户在设置里打开",
+        "available": True,
+        "grade": "B",
+        "permissions": ["exec"],
+        "confirm": "none",
+        "source_kind": "plugin",
+    },
+    {
+        "id": "jarvis.tools.ocr",
+        "name": "ocr_tesseract",
+        "source": "src/ai/tools/oss_tools.py:ocr_tesseract",
+        "description": "图片 -> 文字（本机 Tesseract 外部进程 Apache-2.0；未装如实报，首选 RapidOCR 不变）",
+        "permission": "只读本机图片；默认关闭，需用户在设置里打开",
+        "available": True,
+        "grade": "B",
+        "permissions": ["exec"],
+        "confirm": "none",
+        "source_kind": "plugin",
+    },
+    {
+        "id": "jarvis.tools.convert",
+        "name": "media_convert_ffmpeg",
+        "source": "src/ai/tools/oss_tools.py:media_convert_ffmpeg",
+        "description": "音视频/图片格式转换（本机 FFmpeg 外部进程 LGPL 构建；只写数据目录）",
+        "permission": "只写数据目录；默认关闭，需用户在设置里打开",
         "available": True,
         "grade": "B",
         "permissions": ["exec"],
@@ -1256,6 +1281,27 @@ def build_plugin_tools() -> List[Tool]:
             }, "required": []},
             video_generate,
         ),
+        (
+            "jarvis.tools.ocr", "ocr_tesseract", "1.0.0",
+            "图片 -> 文字（本机 Tesseract 外部进程）",
+            "tools.ocr",
+            {"type": "object", "properties": {
+                "image_path": {"type": "string"},
+                "lang": {"type": "string", "default": "eng"},
+            }, "required": ["image_path"]},
+            ocr_tesseract,
+        ),
+        (
+            "jarvis.tools.convert", "media_convert_ffmpeg", "1.0.0",
+            "音视频/图片格式转换（本机 FFmpeg 外部进程）",
+            "tools.convert",
+            {"type": "object", "properties": {
+                "input_path": {"type": "string"},
+                "out_format": {"type": "string", "default": "mp3"},
+                "out_path": {"type": "string", "default": ""},
+            }, "required": ["input_path"]},
+            media_convert_ffmpeg,
+        ),
     ]
     return [
         Tool(
@@ -1298,4 +1344,6 @@ __all__ = [
     "voice_speak",
     "image_generate",
     "video_generate",
+    "ocr_tesseract",
+    "media_convert_ffmpeg",
 ]

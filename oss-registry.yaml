@@ -3977,3 +3977,18 @@ non_python_components:
     source: https://github.com/spotbugs/spotbugs
     acknowledged: "LGPL-2.1 external CI tool only: downloaded pinned + sha256-checked inside the CI job, run as a separate process over sdk/java classes, never vendored, never a Maven dependency, never linked, never shipped. No LGPL code enters the MIT tree or the product."
     evidence: "whitehat trigger-73 slice A 2026-12-25; trigger (JVM component exists) met - sdk/java 20 .java + sdk/kotlin in tree, no CI coverage. .github/workflows/whitehat-trigger73.yml spotbugs job: mvn compile sdk/java, SpotBugs 4.10.5 tgz sha256 cce3244900cc215ccd9f5a8db29ed9468fc47824faf662f4fad005343d96007e (recorded 2026-12-25, verify on first CI run), textui baseline continue-on-error. Find Security Bugs (LGPL-3.0) not added. CI run not yet verified."
+  - name: tesseract
+    license: Apache-2.0
+    category: tool
+    used: "external-process"
+    risk: low
+    action: 保持；可选外部进程 OCR 第二引擎，不打包二进制，未装如实 unavailable。
+  - name: ffmpeg
+    license: LGPL-2.1-or-later
+    category: tool
+    used: "external-process"
+    risk: medium
+    acknowledged: >
+      只调用用户本机已装 ffmpeg 外部进程做媒体转换/推镜，不链接、
+      不打包、不分发二进制；GPL 构建不随包，NOTICE 已登记。
+    action: 保持；外部进程，默认关工具面。

@@ -453,6 +453,14 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "plugin",
         "default_enabled": False,
     },
+    "jarvis.tools.ocr": {
+        "grade": "B", "permissions": ["exec"], "confirm": "none",
+        "source_kind": "plugin", "default_enabled": False,
+    },
+    "jarvis.tools.convert": {
+        "grade": "B", "permissions": ["exec"], "confirm": "none",
+        "source_kind": "plugin", "default_enabled": False,
+    },
     # 派给一队（7-3 Step 2）：触发队员模型调用与下游动作，B 档默认关，
     # Owner 在技能页开了才进聊天工具集。
     "jarvis.team.delegate": {
