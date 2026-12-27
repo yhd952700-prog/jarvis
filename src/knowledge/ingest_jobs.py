@@ -54,6 +54,10 @@ from .extractors import ExtractionCancelled, ExtractionError, LowQualityText
 from .extractors import extract_document
 from src._time import utc_now_iso_aware_seconds as _now
 from src.common.pool_bounds import bounded_workers
+from src.common.queue_value import (
+    clean_queue_mapping, judged_queue_cap, judged_queue_count,
+    judged_queue_flag, judged_queue_id, judged_queue_text,
+    judged_queue_timeout)
 
 logger = logging.getLogger("jarvis.knowledge.ingest_jobs")
 
@@ -273,23 +277,23 @@ class _Job:
                 "progress",
                 {"phase": "succeeded", "status_succeeded": True})
             return float(verdict["percent_text"])
-        total_pages = self.total_pages
+        total_pages = judged_queue_count(self.total_pages)
         if total_pages > 0:
             params = {"phase": "paged", "status_succeeded": False}
-            params["extracted_pages"] = self.extracted_pages
-            params["embedded_pages"] = self.embedded_pages
-            params["total_pages"] = self.total_pages
+            params["extracted_pages"] = judged_queue_count(self.extracted_pages)
+            params["embedded_pages"] = judged_queue_count(self.embedded_pages)
+            params["total_pages"] = total_pages
             verdict = _judge_ingest("progress", params)
             if verdict.get("zero_division"):
                 raise ZeroDivisionError("float division by zero")
             return float(verdict["percent_text"])
-        total_chunks = self.total_chunks
+        total_chunks = judged_queue_count(self.total_chunks)
         if total_chunks > 0:
             params = {"phase": "chunked",
                       "status_succeeded": False,
                       "total_pages": total_pages}
-            params["processed_chunks"] = self.processed_chunks
-            params["total_chunks"] = self.total_chunks
+            params["processed_chunks"] = judged_queue_count(self.processed_chunks)
+            params["total_chunks"] = total_chunks
             verdict = _judge_ingest("progress", params)
             if verdict.get("zero_division"):
                 raise ZeroDivisionError("float division by zero")
@@ -302,32 +306,34 @@ class _Job:
         return float(verdict["percent_text"])
 
     def snapshot(self) -> Dict[str, Any]:
+        # 读面清洗（queue-check）：变异垃圾不骑行，敏感键剥离。
         return {
-            "job_id": self.job_id,
-            "document_id": self.document_id,
-            "owner_account_id": self.owner_account_id,
-            "space_id": self.space_id,
-            "source": self.source,
-            "file_name": self.file_name,
-            "file_type": self.file_type,
-            "status": self.status,
-            "phase": self.phase,
-            "total_chunks": self.total_chunks,
-            "processed_chunks": self.processed_chunks,
-            "total_pages": self.total_pages,
-            "extracted_pages": self.extracted_pages,
-            "embedded_pages": self.embedded_pages,
-            "processed_pages": self.extracted_pages + self.embedded_pages,
+            "job_id": judged_queue_id(self.job_id),
+            "document_id": judged_queue_text(self.document_id, 4096),
+            "owner_account_id": judged_queue_text(self.owner_account_id),
+            "space_id": judged_queue_text(self.space_id),
+            "source": judged_queue_text(self.source) or "text",
+            "file_name": judged_queue_text(self.file_name) or None,
+            "file_type": judged_queue_text(self.file_type) or None,
+            "status": judged_queue_text(self.status) or "queued",
+            "phase": judged_queue_text(self.phase) or "queued",
+            "total_chunks": judged_queue_count(self.total_chunks),
+            "processed_chunks": judged_queue_count(self.processed_chunks),
+            "total_pages": judged_queue_count(self.total_pages),
+            "extracted_pages": judged_queue_count(self.extracted_pages),
+            "embedded_pages": judged_queue_count(self.embedded_pages),
+            "processed_pages": judged_queue_count(self.extracted_pages)
+            + judged_queue_count(self.embedded_pages),
             "progress_percent": self.progress_percent(),
-            "quality": self.quality,
-            "allow_low_quality": self.allow_low_quality,
-            "cancel_requested": self.cancel_requested,
+            "quality": clean_queue_mapping(self.quality),
+            "allow_low_quality": judged_queue_flag(self.allow_low_quality),
+            "cancel_requested": judged_queue_flag(self.cancel_requested),
             "created_at": self.created_at,
             "started_at": self.started_at,
             "finished_at": self.finished_at,
             "error": self.error,
             "error_code": self.error_code,
-            "result": self.result,
+            "result": clean_queue_mapping(self.result),
             "note": self.note,
             "partial_commit_policy": _PARTIAL_POLICY,
         }
@@ -347,7 +353,8 @@ class IngestJobManager:
         self._jobs: Dict[str, _Job] = {}
         self._cancel_events: Dict[str, threading.Event] = {}
         self._done_events: Dict[str, threading.Event] = {}
-        self._max_queued = max(1, int(max_queued)) if max_queued else _max_queued_jobs()
+        self._max_queued = (judged_queue_cap(max_queued, _MAX_QUEUED_JOBS)
+                            if max_queued is not None else _max_queued_jobs())
         # 入库是 CPU/IO 重活且 store 单例：worker 钳 [1,8]，配置天文数字不拉爆线程。
         self._max_workers = bounded_workers(max_workers, default=2, cap=8)
         self._executor: Optional[ThreadPoolExecutor] = ThreadPoolExecutor(
@@ -422,8 +429,11 @@ class IngestJobManager:
         owner_account_id: str = "",
         space_id: str = "",
     ) -> Dict[str, Any]:
-        owner = str(owner_account_id or "").strip()
-        space = str(space_id or "").strip()
+        owner = judged_queue_text(owner_account_id)
+        space = judged_queue_text(space_id)
+        filename = judged_queue_text(filename) or None
+        doc_id = judged_queue_text(doc_id) or None
+        allow_low_quality = judged_queue_flag(allow_low_quality)
         job = _Job(
             job_id=uuid.uuid4().hex,
             document_id=scoped_document_id(
@@ -455,7 +465,7 @@ class IngestJobManager:
                     job.job_id,
                     payload,
                     filename,
-                    dict(metadata or {}),
+                    clean_queue_mapping(metadata) or {},
                     allow_low_quality,
                     owner,
                     space,
@@ -472,8 +482,11 @@ class IngestJobManager:
     def get(
         self, job_id: str, scope: Optional[KnowledgeScope] = None
     ) -> Optional[Dict[str, Any]]:
+        judged_id = judged_queue_id(job_id)
+        if not judged_id:
+            return None
         with self._lock:
-            job = self._jobs.get(job_id)
+            job = self._jobs.get(judged_id)
             if job is None:
                 return None
             if scope is not None and not scope.covers(
@@ -486,8 +499,11 @@ class IngestJobManager:
         self, job_id: str, scope: Optional[KnowledgeScope] = None
     ) -> Optional[Dict[str, Any]]:
         """Request cancellation; it lands at the next chunk boundary."""
+        judged_id = judged_queue_id(job_id)
+        if not judged_id:
+            return None
         with self._lock:
-            job = self._jobs.get(job_id)
+            job = self._jobs.get(judged_id)
             if job is None:
                 return None
             if scope is not None and not scope.may_write(
@@ -500,7 +516,7 @@ class IngestJobManager:
                     "cancel_accepted": False,
                     "reason": "任务已结束，取消请求未生效",
                 }
-            event = self._cancel_events.get(job_id)
+            event = self._cancel_events.get(judged_id)
             if event is not None:
                 event.set()
             job.cancel_requested = True
@@ -521,11 +537,14 @@ class IngestJobManager:
         scope: Optional[KnowledgeScope] = None,
     ) -> Optional[Dict[str, Any]]:
         """Block until the job leaves the running state (tests / callers)."""
+        judged_id = judged_queue_id(job_id)
+        if not judged_id:
+            return None
         with self._lock:
-            done = self._done_events.get(job_id)
+            done = self._done_events.get(judged_id)
         if done is not None:
-            done.wait(timeout)
-        return self.get(job_id, scope)
+            done.wait(judged_queue_timeout(timeout, 30.0))
+        return self.get(judged_id, scope)
 
     def shutdown(self) -> None:
         with self._lock:

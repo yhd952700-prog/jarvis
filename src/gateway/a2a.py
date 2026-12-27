@@ -65,6 +65,7 @@ from src.common.markdown_structure import categorized_bullet_items
 from src.common.token_value import (
     invite_role_or_raise, invite_row_clean, invite_ttl_days_or_raise,
     subject_or_none, token_text_or_none)
+from src.common.queue_value import judged_queue_path, judged_queue_timeout
 from src.common.dispatch_value import (
     clean_dispatch_item, clean_overflow, judged_cap,
     judged_dispatch_id, judged_now)
@@ -1092,31 +1093,39 @@ class FileWriteQueue:
     """
 
     def __init__(self, timeout_seconds: float = FILE_WRITE_TIMEOUT_SECONDS) -> None:
-        self.timeout_seconds = float(timeout_seconds)
+        self.timeout_seconds = judged_queue_timeout(
+            timeout_seconds, FILE_WRITE_TIMEOUT_SECONDS)
         self._guard = threading.Lock()
         self._locks: Dict[str, threading.Lock] = {}
         self._waiting: Dict[str, int] = {}
 
     def _lock_for(self, path: str) -> threading.Lock:
         with self._guard:
-            return self._locks.setdefault(str(path), threading.Lock())
+            return self._locks.setdefault(path, threading.Lock())
 
     def waiting_count(self, path: str) -> int:
+        judged = judged_queue_path(path)
+        if not judged:
+            return 0
         with self._guard:
-            return int(self._waiting.get(str(path), 0))
+            return int(self._waiting.get(judged, 0))
 
     def write_queued(self, path: str, writer: Callable[[], Any], *,
                      owner: str = "") -> Dict[str, Any]:
         """排队写一次。返回 {ok, waited_seconds, message}；超时返回 ok=False。"""
-        lock = self._lock_for(path)
+        judged_path = judged_queue_path(path)
+        if not judged_path or not callable(writer):
+            return {"ok": False, "waited_seconds": 0.0,
+                    "message": "文件路径或写入动作不合法，没有写入。"}
+        lock = self._lock_for(judged_path)
         with self._guard:
-            self._waiting[str(path)] = self._waiting.get(str(path), 0) + 1
+            self._waiting[judged_path] = self._waiting.get(judged_path, 0) + 1
         started = time.monotonic()
         try:
             acquired = lock.acquire(timeout=self.timeout_seconds)
         finally:
             with self._guard:
-                self._waiting[str(path)] = max(0, self._waiting.get(str(path), 0) - 1)
+                self._waiting[judged_path] = max(0, self._waiting.get(judged_path, 0) - 1)
         if not acquired:
             return {
                 "ok": False,
