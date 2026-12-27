@@ -121,3 +121,47 @@ def clean_node_version(value: Any) -> tuple[int, int, int] | None:
         return None
     return (int(match.group(1)), int(match.group(2)),
             int(match.group(3)))
+
+
+MAX_PATH_LEN = 4096
+MAX_BUDGET_COUNT = 1000
+
+
+def _clean_path_text(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    if not value.strip() or len(value) > MAX_PATH_LEN:
+        return None
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        return None
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return value
+
+
+def clean_executable(value: Any) -> str | None:
+    """Node 可执行身份：真文本、无控制字符；容器/bytes/空一律 None。"""
+    return _clean_path_text(value)
+
+
+def clean_fs_path(value: Any) -> str | None:
+    """配置路径文本：str 或 PathLike（__fspath__ 真 str），其余 None。"""
+    if isinstance(value, str):
+        return _clean_path_text(value)
+    fspath = getattr(value, "__fspath__", None)
+    if fspath is None:
+        return None
+    try:
+        raw = fspath()
+    except Exception:
+        return None
+    return _clean_path_text(raw)
+
+
+def clean_budget_count(value: Any, minimum: int) -> int | None:
+    """重启/探针预算计数：真 int 且有界，天文值不读合法预算。"""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if minimum <= value <= MAX_BUDGET_COUNT else None

@@ -32,6 +32,13 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from src.common.dual_engine_value import (
+    clean_budget_count,
+    clean_executable,
+    clean_fs_path,
+    clean_message,
+)
+
 from .client import SidecarCancelled, SidecarClient, SidecarTimeout
 from .protocol import (
     METHOD_SCHEMAS,
@@ -234,15 +241,33 @@ class SidecarConfig:
                 raise ValueError(
                     f"{name} must be a finite positive number "
                     f"<= {_MAX_DURATION_S:g}")
-        if isinstance(self.max_restarts, bool) \
-                or not isinstance(self.max_restarts, int) \
-                or self.max_restarts < 0:
-            raise ValueError("max_restarts must be an int >= 0")
-        if isinstance(self.health_probe_max_failures, bool) \
-                or not isinstance(self.health_probe_max_failures, int) \
-                or self.health_probe_max_failures < 1:
+        # Identity/path shapes (sidecar-check): a container
+        # node_executable was stored and returned as the explicit
+        # executable, and container roots crashed only later at
+        # resolve time with a bare TypeError. Judge at this one
+        # surface, normalize paths to Path, never echo garbage.
+        if self.node_executable is not None:
+            cleaned = clean_executable(self.node_executable)
+            if cleaned is None:
+                raise ValueError(
+                    "node_executable must be a non-empty path string")
+            object.__setattr__(self, "node_executable", cleaned)
+        for name in ("program_root", "server_entry"):
+            raw = getattr(self, name)
+            if raw is not None:
+                cleaned_path = clean_fs_path(raw)
+                if cleaned_path is None:
+                    raise ValueError(
+                        f"{name} must be a non-empty path")
+                object.__setattr__(self, name, Path(cleaned_path))
+        if clean_budget_count(self.max_restarts, 0) is None:
             raise ValueError(
-                "health_probe_max_failures must be an int >= 1")
+                "max_restarts must be an int in [0, 1000]")
+        if clean_budget_count(
+                self.health_probe_max_failures, 1) is None:
+            raise ValueError(
+                "health_probe_max_failures must be an int "
+                "in [1, 1000]")
         if self.backoff_max_s < self.backoff_base_s:
             raise ValueError("backoff_max_s must be >= backoff_base_s")
 
@@ -342,7 +367,18 @@ class SidecarSupervisor:
         on_state_change: Callable[[SupervisorState], None] | None = None,
         global_estop_check: Callable[[], bool] | None = None,
     ) -> None:
-        self._config = config or SidecarConfig()
+        # A garbage config/callback was stored verbatim (False
+        # silently read as defaults, a container config crashed
+        # only deep in status/spawn, a string estop check would
+        # crash the call fence). Judge shapes at entry.
+        if config is not None and not isinstance(config, SidecarConfig):
+            raise TypeError("config must be a SidecarConfig or None")
+        for name, callback in (
+                ("on_state_change", on_state_change),
+                ("global_estop_check", global_estop_check)):
+            if callback is not None and not callable(callback):
+                raise TypeError(f"{name} must be callable or None")
+        self._config = config if config is not None else SidecarConfig()
         self._on_state_change = on_state_change
         # Process-wide emergency stop, wired only for the default
         # supervisor (an explicitly owned supervisor is its owner's
@@ -951,19 +987,30 @@ class SidecarSupervisor:
 
     @cold_start_ms.setter
     def cold_start_ms(self, value: float | None) -> None:
-        self._cold_start_ms = value
+        if value is not None and (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value) or value < 0):
+            raise ValueError(
+                "cold_start_ms must be a finite number >= 0 or None")
+        self._cold_start_ms = (
+            None if value is None else float(value))
 
     def diagnostics(self) -> list[str]:
         """Recent sidecar stdout/stderr lines, token-redacted."""
         with self._lock:
-            return [line for _seq, line in self._diagnostics]
+            # Tampered rows never ride out as repr/containers:
+            # only true text lines are diagnostics.
+            return [line for _seq, line in self._diagnostics
+                    if isinstance(line, str)]
 
     def _diagnostics_for(self, child: _Child) -> list[str]:
         """Only ``child``'s own diagnostic lines (startup errors
         must not quote a previous child's residual output)."""
         with self._lock:
             return [line for seq, line in self._diagnostics
-                    if seq == child.diagnostic_seq]
+                    if seq == child.diagnostic_seq
+                    and isinstance(line, str)]
 
     @property
     def emergency_stopped(self) -> bool:
@@ -1398,7 +1445,7 @@ class SidecarSupervisor:
                 "restarts_in_window": in_window,
                 "max_restarts": self._config.max_restarts,
                 "restart_window_s": self._config.restart_window_s,
-                "last_error": self._last_error,
+                "last_error": clean_message(self._last_error),
                 # cold_start_ms describes the installed live
                 # child only (49B): no live child, no value --
                 # the crash window and a monitor-death FAILED
