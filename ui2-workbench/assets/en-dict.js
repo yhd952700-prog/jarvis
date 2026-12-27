@@ -7961,7 +7961,29 @@ const e = {
   靠不靠谱还没判断: "Reliability not judged yet",
   "连接后，这里会列出每条结论的来源和原文里的话；现在没有假证据。": "Once connected, each conclusion's sources and original wording are listed here; no fake evidence for now.",
   证据暂时读不到: "Evidence can't be read right now",
-  文件指纹: "File fingerprint"
+  文件指纹: "File fingerprint",
+  "· 全员电脑状态 · 点成员看个人电脑": " · everyone's computer status · tap a member to see their computer",
+  "· 待批准": " · pending approval",
+  "· 职责：": " · duty: ",
+  "」列今天的工作计划": "\" and list today's work plan",
+  "个任务，这里先显示 8 个；点右上展开看全部。": " tasks; showing the first 8 here — expand at top right to see all.",
+  "件 · 受阻": " · blocked ",
+  "先选择当前空间再看证据；没选时不读取、不显示假证据。": "Select the current Space first to view evidence; without a selection nothing is read and no fake evidence is shown.",
+  "刷新当前状态": "Refresh current status",
+  "可能是证据功能还没接通，或你不在当前空间里。这不是查不到，结论先按没核实看待。": "The evidence feature may not be connected yet, or you may not be in the current Space. This is not 'not found' — treat conclusions as unverified for now.",
+  "已切到": "Switched to ",
+  "按我的职责「": "Based on my duty \"",
+  "本机暂停这位员工": "Pause this employee on this device",
+  "本空间任务：等待输入": "This Space's tasks: waiting for input ",
+  "正在读取证据…": "Reading evidence…",
+  "派活给": "Assign work to ",
+  "点开看日志说明": "Open to see the log notes",
+  "的聊天，有拿不准的事在这里请示": "'s chat — ask here when unsure",
+  "还没连接后端：可以先选文件，选好后会显示在输入框上方，连接后随消息发送": "Backend not connected yet: you can pick files first; they will show above the input box and send with your message once connected",
+  "这位员工共": "This employee has ",
+  "连接后显示成果，点开看成果区": "Results show once connected; open the results area to view",
+  "连接后端后才能交还": "Connect the backend before handing back",
+  "（还没连接后端，无真数据）": "(backend not connected yet, no real data)"
 }, t = e;
 export {
   t as dict

@@ -50,15 +50,18 @@ def test_perm_sync_settles_after_roster_load():
     boot = s[s.index("async function liveBoot()"):]
     boot = boot[: boot.index("async function liveLoadHistory")]
     assert "if(window.permSyncAll)permSyncAll();" in boot
-    assert "未连接后端，权限未同步" in s
-    assert "未连接后端，审批未同步" in s
-    # placeholder only as the initial mapBot value, settled by sync
-    assert s.count('permProfile: "同步中…"') == 1
+    # ci8: fix J 降噪后现行未同步诚实文案 (连接后同步)
+    assert "权限未同步（连接后同步）" in s
+    assert "审批未同步（连接后同步）" in s
+    # placeholder only as the initial mapBot value (last-known
+    # first, ci8), settled by sync
+    assert s.count('permProfile: (permLastKnown[String(bot.id)]||{})'
+                   '.permProfile||"同步中…"') == 1
 
 
 def test_right_zone_task_copy_scope_and_error():
     cards = (WB / "cards-island.tsx").read_text(encoding="utf-8")
-    assert "这位员工还没有被指派任务。全部任务（含未指派）点右上「全部任务」看。" in cards
+    assert "这位员工还没有被指派任务。派一个任务后，这里只显示这位员工的任务。" in cards
     assert "还没有任务。派出的任务会显示在这里。" not in cards
     assert 'title="任务读取失败"' in cards and "text={snap.error}" in cards  # beauty4批2 ErrorRetry统一
     assert 'error:c.err||""' in _index()
@@ -99,8 +102,8 @@ def test_failed_row_status_error_split():
 def test_i18n_new_copy_present():
     en = json.loads((WB / "locales" / "en.json").read_text(encoding="utf-8"))
     for key in (
-        "这位员工还没有被指派任务。全部任务（含未指派）点右上「全部任务」看。",
-        "恢复码", "在本机取码", "未连接后端，权限未同步",
-        "未连接后端，审批未同步",
+        "这位员工还没有被指派任务。派一个任务后，这里只显示这位员工的任务。",
+        "恢复码", "在本机取码", "权限未同步（连接后同步）",
+        "审批未同步（连接后同步）",
     ):
         assert en.get(key), key

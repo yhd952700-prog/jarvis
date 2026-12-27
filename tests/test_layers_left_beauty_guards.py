@@ -112,7 +112,9 @@ def test_top_bottom_bars_equal_size():
 def test_terminal_entry_and_search_routing_honest():
     assert "data-jc-term-entry" in COMPUTER
     assert "未启用 · 后端开关默认关" in COMPUTER
-    assert "未连接后端" in COMPUTER
+    # ci8: fix J 降噪后终端未连接诚实态 (入口连接后可用+展开明示)
+    assert "连接后可用" in COMPUTER
+    assert 'title="终端未连接"' in COMPUTER
     assert "JARVIS_BOT_TERMINAL_ENABLED 默认关" in COMPUTER
     # 逐命令审批通道不变：提交/批准后执行仍走 term-cmd/term-exec
     assert 'bridge.onAction("term-cmd", cmd)' in COMPUTER

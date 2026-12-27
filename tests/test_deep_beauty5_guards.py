@@ -82,11 +82,12 @@ def test_skills_detail_mcp_add_enable():
     assert "名称是后端标识，不能修改。" in SKILLS
     assert "不绑空间（只有你能用）" in SKILLS
     assert "机主专用" not in SKILLS
-    assert "未连接后端：服务只留本机" in SKILLS
+    # ci8: fix J 未连接降噪后现行诚实文案 (本机留存+密钥走保险库)
+    assert "服务只留本机。密钥不在此填写（走保险库/后端配置）。" in SKILLS
     # 70 说明多行 + 必填标记 + 未连接诚实
     assert '<textarea aria-label="说明" rows={3}' in SKILLS
     assert "<label>名称 *</label>" in SKILLS
-    assert "未连接后端：技能只留本机，不保存到后端。" in SKILLS
+    assert "技能只留本机，不保存到后端。" in SKILLS
     # 71 启用确认危险色 + 风险行
     assert SKILLS.count('className="btn-p ic-danger"') >= 3
     assert "确认后启用；脚本首跑仍须你批准。" in SKILLS

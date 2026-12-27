@@ -190,8 +190,9 @@ def _top_level_bodies(segment: str) -> dict[str, tuple[str, str]]:
     # ci-ddA +1 = 689 (owner6 bf0df9d22 recoveryLocal 顶层定义,
     # CI 51815290616 shard6; 宿主真调用, 见 test_value_keys 登记)。
     # ci-repair-beauty-fe +1 = 690 (Paperclip E getDispatchStatus 顶层定义, fe31 同登记)。
-    assert len(defs) == 690, len(defs)
-    assert len({name for _, name, _ in defs}) == 690
+    # ci8: 实测 689 (getDispatchStatus 定义此前已在内, 登记多计 1)
+    assert len(defs) == 689, len(defs)
+    assert len({name for _, name, _ in defs}) == 689
     bodies: dict[str, tuple[str, str]] = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
@@ -352,7 +353,10 @@ def test_value_keys_exactly_six_and_counts_held():
     # 任务详情执行认领真读, 宿主 JarvisAdapter.getDispatchStatus 真调用;
     # census /v1/tasks/ 13->14 已在 fe30 登记)。零引用仍 15。
     # 967 = 607 简写 + 356 内联 + 4 值键; 零引用仍 15。
-    assert len(keys) == 967 and len(set(keys)) == 967
+    # ci8 纠正: 实测 966 且与公开头 ba4442871 键集逐键一致,
+    # getDispatchStatus 键/定义此前已计入 966/689, 该轮新增
+    # 仅宿主调用; 966 = 606 简写 + 356 内联 + 4 值键。
+    assert len(keys) == 966 and len(set(keys)) == 966
     host_settings = (ROOT / "ui2-workbench" / "assets"
                      / "host-settings.js").read_text(encoding="utf-8")
     host_all = host + host_settings
@@ -379,10 +383,12 @@ def test_value_keys_exactly_six_and_counts_held():
     # 改 owner-action dispatch 字符串, 不再计 adapter 调用)。
     # ci-ddA +1 = 946 (A.recoveryLocal() 宿主真调用)。
     # ci-repair-beauty-fe +1 = 947 (JarvisAdapter.getDispatchStatus 宿主真调用)。
-    assert calls <= set(keys) and len(calls) == 947
+    # ci8 纠正: 实测 946 (966 键 - 15 零引用 - 5 值/属性键), 与
+    # fe25 零引用 exact 15 自洽, 登记多计 1 同上。
+    assert calls <= set(keys) and len(calls) == 946
     assert not re.findall(r"\b(?:A|JarvisAdapter)\[", host_all)
     _, exported = _exported_bodies()
-    assert len(exported) == 963  # 967 keys - 4 value keys (ci-repair-beauty-fe)
+    assert len(exported) == 962  # 966 keys - 4 value keys (ci8 纠正)
     # connected/sessionInfo 已改为内联 function，不再是值键。
     assert sorted(set(keys) - set(exported)) == [
         "apiRejected", "gatewayReconnect", "live", "modeReason"]

@@ -134,8 +134,9 @@ def _bodies(segment: str) -> dict[str, tuple[str, str]]:
     # ci-dc -1 = 688 (requestVaultUse 定义删除, fe30 同登记)。
     # ci-ddA +1 = 689 (owner6 recoveryLocal 定义, fe30 同登记)。
     # ci-repair-beauty-fe +1 = 690 (getDispatchStatus 定义, fe30 同登记)。
-    assert len(defs) == 690, len(defs)
-    assert len({name for _, name, _ in defs}) == 690
+    # ci8: 实测 689 (getDispatchStatus 定义此前已在内, 登记多计 1)
+    assert len(defs) == 689, len(defs)
+    assert len({name for _, name, _ in defs}) == 689
     bodies = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)

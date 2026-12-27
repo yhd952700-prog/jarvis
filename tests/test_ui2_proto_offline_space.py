@@ -63,7 +63,9 @@ def test_proto_create_space_and_bot_paths_exist():
     # 空间同走本地 createCompanyByName。
     assert "function spaceLive(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}" in src
     assert "JarvisAdapter.createCompany(name).then(function(rc){" in src
-    assert 'var c={id:"co-"+Date.now().toString(36),name:name,members:members' in src
+    # ci8: 本地建空间先建空成员再 assignSpaceMembers 真归属
+    assert 'var c={id:"co-"+Date.now().toString(36),name:name,members:[],tasks:[]' in src
+    assert "companies.push(c);assignSpaceMembers(c,members);" in src
     assert "已创建（本地保存）" in src
     assert "window.createCompanyByName=function(name)" in src
     # 原型标识与本地保存（save 在 live 时 no-op，原型落 localStorage）

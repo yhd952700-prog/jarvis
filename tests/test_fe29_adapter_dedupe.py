@@ -164,8 +164,11 @@ def test_host_properties_exactly_equal_exported_keys():
     # Paperclip E getDispatchStatus 简写键 (GET /v1/tasks/{id}/dispatch
     # 任务详情执行认领真读, 宿主 JarvisAdapter.getDispatchStatus 真调用;
     # census /v1/tasks/ 13->14 已在 fe30 登记)。零引用仍 15。
-    assert len(keys) == 967, len(keys)
-    assert len(set(keys)) == 967
+    # ci8: 实测 966 且与公开头 ba4442871 键集逐键一致,
+    # ci-repair-beauty-fe 登记 967 多计 1 (getDispatchStatus 键
+    # 此前已在 966 内, 该轮新增的是宿主调用); exact 锁改 966。
+    assert len(keys) == 966, len(keys)
+    assert len(set(keys)) == 966
     host_all = host + (ROOT / "ui2-workbench" / "assets"
                        / "host-settings.js").read_text(encoding="utf-8")
     props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host_all))

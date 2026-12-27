@@ -77,6 +77,9 @@ def test_employee_item_with_chief_master_avatar_does_not_raise():
     item = _employee_item({
         "id": "bot-chief", "name": "总负责人",
         "avatar_id": "jarvis-family-00", "avatar_url": "",
+        # chief 身份以 role 配置为准 (mascot-check: 成员持 00 读面
+        # 剥离, 按名判 chief 已废); 本测钉合法 chief 持 00 不抛错。
+        "advanced_config": {"identity": {"collaboration_role": "chief"}},
     })
     assert item["avatar_id"] == "jarvis-family-00"
     assert item["avatar_asset_url"] is None
