@@ -214,7 +214,7 @@ def bootstrap_lines_or_none(value: Any) -> Optional[int]:
 
 def epoch_or_none(value: Any) -> Optional[float]:
     """Finite epoch seconds in a sane band (2000..2100 UTC)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    return number if math.isfinite(number) and 946684800.0 <= number <= 4102444800.0 else None
+    from .timestamp_value import judged_epoch
+
+    return judged_epoch(value, minimum=946684800.0,
+                        maximum=4102444800.0)

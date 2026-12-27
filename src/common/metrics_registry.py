@@ -273,9 +273,11 @@ def compute_metrics(tasks: Sequence[Dict[str, Any]],
     for task in tasks:
         if task.get("status") != _COMPLETED:
             continue
-        epoch = task.get("completed_at_epoch")
-        if isinstance(epoch, (int, float)) and not isinstance(epoch, bool) \
-                and math.isfinite(epoch):
+        from .timestamp_value import judged_epoch
+
+        epoch = judged_epoch(task.get("completed_at_epoch"),
+                             minimum=0.0)
+        if epoch is not None:
             from datetime import datetime, timezone
             day = datetime.fromtimestamp(epoch, tz=timezone.utc).date().isoformat()
             completed_by_day[day] = completed_by_day.get(day, 0) + 1

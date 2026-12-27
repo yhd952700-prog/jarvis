@@ -46,7 +46,6 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
@@ -110,12 +109,10 @@ class CheckRequest(BaseModel):
 
 
 def _iso(ts: Optional[float]) -> Optional[str]:
-    if ts is None:
-        return None
-    try:
-        return datetime.fromtimestamp(float(ts)).isoformat()
-    except (TypeError, ValueError, OSError):
-        return None
+    # 判定归 timestamp_value：inf/天文/bool 读 None 不崩清单。
+    from src.common.timestamp_value import epoch_local_iso_or_none
+
+    return epoch_local_iso_or_none(ts, allow_str=True)
 
 
 def _audit_events(run_id: str) -> List[Dict[str, Any]]:

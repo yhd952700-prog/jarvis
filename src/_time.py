@@ -33,7 +33,9 @@ from datetime import datetime, timezone
 
 #: 系统墙钟与单调时钟偏差超过这个阈值，就认定为「时间跳变」（手动改时间、
 #: 虚拟机恢复快照、NTP 大幅校正），此后按单调时钟推进，不再跟随墙钟。
-CLOCK_JUMP_THRESHOLD_SECONDS = float(
+from src.common.timestamp_value import clock_jump_threshold as _threshold
+
+CLOCK_JUMP_THRESHOLD_SECONDS = _threshold(
     os.environ.get("JARVIS_CLOCK_JUMP_THRESHOLD_SECONDS", "60")
 )
 
@@ -120,8 +122,9 @@ def local_now_iso_ms() -> str:
     tools_local ``_now_iso`` copies. Local-time format differs from
     every UTC variant above; do not mix.
     """
-    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()) + (
-        f".{int(time.time() * 1000) % 1000:03d}"
+    now = time.time()
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now)) + (
+        f".{int(now * 1000) % 1000:03d}"
     )
 
 
@@ -165,9 +168,8 @@ def epoch_local_text_or_none(value) -> str | None:
     复制：None/空串/非法一律回 None，合法值按本地时区格式化
     （与 UTC 版 iso 出口口径不同，不可混用）。
     """
-    if value in (None, ""):
-        return None
-    try:
-        return datetime.fromtimestamp(float(value)).strftime("%Y-%m-%d %H:%M:%S")
-    except (TypeError, ValueError, OSError):
-        return None
+    from src.common.timestamp_value import (
+        epoch_local_text_or_none as _judged,
+    )
+
+    return _judged(value)

@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from ..common.iso_time import iso_epoch_or_none, iso_order_key
@@ -36,9 +35,11 @@ def _scrub_credentials(value: Any) -> Any:
 
 
 def _iso_from_epoch(value: float) -> str:
-    if not value:
-        return ""
-    return datetime.fromtimestamp(float(value), tz=timezone.utc).isoformat()
+    # 判定归 timestamp_value：存量 inf/天文/bool 读空（最旧），
+    # 绝不 OverflowError 崩整批同步、bool 绝不读成 1970。
+    from ..common.timestamp_value import epoch_utc_iso_or_empty
+
+    return epoch_utc_iso_or_empty(value)
 
 
 def _bot_payload(row: Dict[str, Any]) -> Dict[str, Any]:

@@ -20,7 +20,6 @@ never match a real grant.
 """
 from __future__ import annotations
 
-import math
 from typing import Any, FrozenSet, List, Optional, Tuple
 
 from .shell_value import (
@@ -108,10 +107,9 @@ def string_items_or_none(value: Any) -> Optional[List[str]]:
 
 
 def finite_epoch_or_none(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    return number if math.isfinite(number) else None
+    from .timestamp_value import judged_finite_number
+
+    return judged_finite_number(value)
 
 
 def ttl_or_none(value: Any, max_seconds: float) -> Optional[float]:

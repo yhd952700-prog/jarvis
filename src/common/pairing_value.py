@@ -14,7 +14,6 @@ fail-closed and never str()-ify containers into repr ids.
 """
 from __future__ import annotations
 
-import math
 import re
 from typing import Any, Dict, Optional
 
@@ -46,10 +45,9 @@ def device_name_or_default(value: Any) -> str:
 
 def epoch_or_none(value: Any) -> Optional[float]:
     """Stored epoch: true finite non-negative number only."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    return number if math.isfinite(number) and number >= 0 else None
+    from .timestamp_value import judged_epoch
+
+    return judged_epoch(value, minimum=0.0, maximum=None)
 
 
 def code_alive(entry: Any, *, now: float) -> bool:

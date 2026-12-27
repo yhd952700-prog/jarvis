@@ -4571,13 +4571,9 @@ class AIStateManager(SingletonMixin):
         outcome = str(record.get("outcome") or "").strip().lower()
         at_raw = record.get("at")
         at_text: Optional[str] = None
-        try:
-            from datetime import datetime, timezone
+        from src.common.timestamp_value import epoch_utc_iso_or_none
 
-            if isinstance(at_raw, (int, float)):
-                at_text = datetime.fromtimestamp(float(at_raw), tz=timezone.utc).isoformat()
-        except (TypeError, ValueError, OSError):
-            at_text = None
+        at_text = epoch_utc_iso_or_none(at_raw)
         return {
             "description": description,
             "outcome": outcome or None,

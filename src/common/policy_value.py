@@ -123,12 +123,9 @@ def bounded_value_ok(value: Any, _depth: int = 0, _budget=None,
 
 def finite_number(value: Any):
     """Finite real number (never bool/str/NaN/Inf), else None."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    out = float(value)
-    if out != out or out in (float("inf"), float("-inf")):
-        return None
-    return out
+    from .timestamp_value import judged_finite_number
+
+    return judged_finite_number(value)
 
 
 def canonical_rel_path(value: Any, *, allow_parent: bool = False):

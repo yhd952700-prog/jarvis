@@ -26,7 +26,6 @@ as invalid/unknown -- never coerced, never truncated into validity.
 """
 from __future__ import annotations
 
-import math
 from typing import Any, Optional
 
 #: Gateway create contract (RoutineCreateRequest.schedule).
@@ -61,12 +60,11 @@ def epoch_or_none(value: Any) -> Optional[float]:
     stored shape (REAL column) and read invalid, so a garbage row
     is skipped and surfaced instead of crashing or firing.
     """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    moment = float(value)
-    if not math.isfinite(moment):
-        return None
-    if not MIN_EPOCH_SECONDS <= moment <= MAX_EPOCH_SECONDS:
+    from .timestamp_value import judged_epoch
+
+    moment = judged_epoch(
+        value, minimum=MIN_EPOCH_SECONDS, maximum=MAX_EPOCH_SECONDS)
+    if moment is None:
         return None
     return moment
 
