@@ -25,7 +25,13 @@ import threading
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from src.common.excerpt_value import shorten_excerpt as _shorten_excerpt
-from src.common.failure_value import failure_verdict_text
+from src.common.failure_value import (
+    failure_multiline_text_or_empty,
+    failure_record_rows,
+    failure_record_text,
+    failure_text_or_empty,
+    failure_verdict_text,
+)
 from src.common.retry_value import judged_text_or_default, retryable_flag
 
 logger = logging.getLogger("jarvis.ai.llm_support")
@@ -365,7 +371,7 @@ _ARTIFACT_REQUEST_PATTERN = re.compile(
 
 
 def goal_requires_artifact(goal_text: str) -> bool:
-    text = str(goal_text or "")
+    text = failure_multiline_text_or_empty(goal_text, 4000)
     return bool(_ARTIFACT_REQUEST_PATTERN.search(text))
 
 
@@ -451,13 +457,16 @@ def compose_execution_summary(
     """
     # 任务名也是模型写的：它同样可能把活儿记到没参与的人头上。汇总里的
     # 每一处人名（任务名、确定性兜底、模型结论）都走同一份白名单。
-    records = _sanitize_record_names(records)
+    goal_text = failure_multiline_text_or_empty(goal_text, 4000)
+    records = _sanitize_record_names(failure_record_rows(records))
     completed = [
         r for r in records
-        if str(r.get("status") or "") in _SUMMARY_STATUS_OK
+        if failure_record_text(r, "status", limit=64) in _SUMMARY_STATUS_OK
     ]
-    failed = [r for r in records if str(r.get("status") or "") == "failed"]
-    skipped = [r for r in records if str(r.get("status") or "") == "skipped"]
+    failed = [r for r in records
+              if failure_record_text(r, "status", limit=64) == "failed"]
+    skipped = [r for r in records
+               if failure_record_text(r, "status", limit=64) == "skipped"]
     requires_artifact = goal_requires_artifact(goal_text)
     produced = [
         r for r in completed
@@ -482,10 +491,10 @@ def compose_execution_summary(
 
     lines: List[str] = []
     for record in records:
-        status = str(record.get("status") or "")
-        name = str(record.get("name") or "未命名任务")
-        capability = str(record.get("capability") or "")
-        who = str(record.get("assigned_employee") or "").strip()
+        status = failure_record_text(record, "status", limit=64)
+        name = failure_record_text(record, "name", "未命名任务")
+        capability = failure_record_text(record, "capability", limit=64)
+        who = failure_record_text(record, "assigned_employee", limit=64)
         reason = _shorten_text(record.get("assignment_reason") or "", limit=120)
         meta = [capability]
         if who:
@@ -510,7 +519,7 @@ def compose_execution_summary(
             lines.append(line)
         elif status == "failed":
             lines.append(
-                f"{label}失败：{str(record.get('error') or '未知错误')[:300]}"
+                f"{label}失败：{_shorten_text(record.get('error') or '未知错误', limit=300)}"
             )
         elif status == "skipped":
             lines.append(f"{label}未执行（跳过）")
@@ -586,7 +595,7 @@ def compose_execution_summary(
         # 没有真实来源：模型必须明说"未检索到来源"，不能只字不提。
         # 检索任务失败（外网不可用）同样算"没有来源"。
         if any(
-            str(r.get("capability") or "") == "network_bus"
+            failure_record_text(r, "capability", limit=64) == "network_bus"
             for r in list(completed) + list(failed)
         ):
             if "未检索到来源" not in summary and "没有来源" not in summary:
@@ -639,7 +648,10 @@ def _ensure_failure_visibility(
     summary: str, failed: Sequence[Dict[str, Any]]
 ) -> str:
     """Append an evidence-only failure note when the model's summary hides it."""
-    names = [str(record.get("name") or "未命名任务") for record in failed]
+    summary = failure_multiline_text_or_empty(summary)
+    failed = failure_record_rows(failed)
+    names = [failure_record_text(record, "name", "未命名任务")
+             for record in failed]
     missing = [name for name in names if name not in summary]
     claims_all_done = "全部完成" in summary and not any(
         word in summary for word in ("部分完成", "未完成", "失败")
@@ -648,7 +660,7 @@ def _ensure_failure_visibility(
         return summary
     details = []
     for record in failed[:5]:
-        name = str(record.get("name") or "未命名任务")
+        name = failure_record_text(record, "name", "未命名任务")
         error = _shorten_text(record.get("error") or "未知错误", limit=120)
         details.append(f"{name}（{error}）")
     footer = (
@@ -671,7 +683,9 @@ def _ensure_empty_output_visibility(
     """
     if not empty_completed:
         return summary
-    names = [str(record.get("name") or "未命名任务") for record in empty_completed]
+    empty_completed = failure_record_rows(empty_completed)
+    names = [failure_record_text(record, "name", "未命名任务")
+             for record in empty_completed]
     missing = [name for name in names if name not in summary]
     if not missing:
         return summary
@@ -705,7 +719,8 @@ _STAFF_MENTION_STOPWORDS = {
 
 def _known_staff_names(records: Sequence[Dict[str, Any]]) -> set:
     known = {
-        str(record.get("assigned_employee") or "").strip() for record in records
+        failure_record_text(record, "assigned_employee", limit=64)
+        for record in failure_record_rows(records)
     }
     known.discard("")
     return known
@@ -726,8 +741,11 @@ def scrub_unverified_staff_mentions(
     "who did the work". The unknown name is replaced with 「某位员工」 rather
     than deleting the sentence, so the remaining claim stays readable.
     """
-    raw = str(text or "")
-    known = {str(name).strip() for name in known_names if str(name).strip()}
+    raw = failure_multiline_text_or_empty(text)
+    known = {failure_text_or_empty(name, 64)
+             for name in (known_names if isinstance(
+                 known_names, (list, tuple, set, frozenset)) else [])}
+    known.discard("")
     if not raw or not known:
         return raw
 
@@ -777,7 +795,8 @@ def _unverified_staff_mentions(
     citation for the user. Unknown names => reject the model summary.
     """
     known = {
-        str(record.get("assigned_employee") or "").strip() for record in records
+        failure_record_text(record, "assigned_employee", limit=64)
+        for record in failure_record_rows(records)
     }
     known.discard("")
     if not known:
@@ -973,7 +992,7 @@ def _trusted_compute_values(completed: Sequence[Dict[str, Any]]) -> set:
     """Numbers the dedicated compute task really produced (never prose)."""
     values = set()
     for record in completed:
-        if str(record.get("capability") or "") != "python_compute":
+        if failure_record_text(record, "capability", limit=64) != "python_compute":
             continue
         for match in re.finditer(r"-?\d+(?:\.\d+)?", _output_text(record.get("result"))):
             try:
@@ -1028,6 +1047,10 @@ def _deterministic_summary(
     completed count; a goal that asked for a file but produced none is led by
     「未完成」. Links come only from sources the executor really returned.
     """
+    completed = failure_record_rows(completed)
+    failed = failure_record_rows(failed)
+    skipped = failure_record_rows(skipped)
+    goal_text = failure_multiline_text_or_empty(goal_text, 4000)
     parts: List[str] = []
     trusted = _trusted_compute_values(completed)
     requires_artifact = goal_requires_artifact(goal_text)
@@ -1056,7 +1079,7 @@ def _deterministic_summary(
             "也没有可交付的文件路径）。"
         )
     if produced:
-        names = "、".join(str(r.get("name") or "未命名任务") for r in produced[:5])
+        names = "、".join(failure_record_text(r, "name", "未命名任务") for r in produced[:5])
         with_files = sum(
             1 for r in produced if task_output_facts(r.get("result"))[1]
         )
@@ -1071,7 +1094,7 @@ def _deterministic_summary(
         parts.append(f"已完成 {len(produced)} 项任务{basis}：{names}。")
     if empty_completed:
         names = "、".join(
-            str(r.get("name") or "未命名任务") for r in empty_completed[:5]
+            failure_record_text(r, "name", "未命名任务") for r in empty_completed[:5]
         )
         parts.append(
             f"已完成 {len(empty_completed)} 项任务但无产出：{names}"
@@ -1079,11 +1102,11 @@ def _deterministic_summary(
         )
     assignments = []
     for record in completed:
-        who = str(record.get("assigned_employee") or "").strip()
+        who = failure_record_text(record, "assigned_employee", limit=64)
         if not who:
             continue
         reason = _shorten_text(record.get("assignment_reason") or "", limit=80)
-        line = f"{str(record.get('name') or '任务')}由{who}负责"
+        line = f"{failure_record_text(record, "name", "任务")}由{who}负责"
         if reason:
             line += f"（{reason}）"
         assignments.append(line)
@@ -1097,14 +1120,14 @@ def _deterministic_summary(
         )
         if not text:
             continue
-        parts.append(f"{str(record.get('name') or '任务')}：{_shorten_text(text)}")
+        parts.append(f"{failure_record_text(record, "name", "任务")}：{_shorten_text(text)}")
         shown += 1
         if shown >= 3:
             break
     if artifacts:
         parts.append("产物：" + "、".join(artifacts[:5]) + "。")
     if failed:
-        names = "、".join(str(r.get("name") or "未命名任务") for r in failed[:5])
+        names = "、".join(failure_record_text(r, "name", "未命名任务") for r in failed[:5])
         first_error = _shorten_text(
             failed[0].get("error") or "未知错误", limit=200
         ).rstrip("。.;；")
@@ -1113,14 +1136,14 @@ def _deterministic_summary(
             + _retry_advice(failed)
         )
     if skipped:
-        names = "、".join(str(r.get("name") or "未命名任务") for r in skipped[:5])
+        names = "、".join(failure_record_text(r, "name", "未命名任务") for r in skipped[:5])
         parts.append(f"另有 {len(skipped)} 项任务未执行：{names}。")
     citations, fetched_at = _collect_citations(completed)
     if citations:
         stamp = f"（抓取时间 {fetched_at}）" if fetched_at else ""
         parts.append(f"来源{stamp}：" + "；".join(citations))
     elif any(
-        str(r.get("capability") or "") == "network_bus"
+        failure_record_text(r, "capability", limit=64) == "network_bus"
         for r in list(completed) + list(failed)
     ):
         # 检索类任务跑过（或失败）却没有任何可引用来源：必须明说，不能留白。

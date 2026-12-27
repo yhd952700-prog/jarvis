@@ -35,3 +35,32 @@ premerge-gate 见 journal。
 残留：存量坏行只清洗不回写（删数据待 Hughes 批）。
 如实未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、
 真 sidecar 判定（sparse 树缺入口）。
+
+## 续批 b（同日）
+
+范围：llm_support 失败汇总面——compose_execution_summary
+记录行/字段、_ensure_failure_visibility、确定性兜底、
+scrub_unverified_staff_mentions。model_failure 契约与
+describe/retry 适配（首批）未重做，探针先实证。
+
+真缺陷与修复（扩唯一权威 `src/common/failure_value.py`：
+failure_record_rows/record_text/multiline_text）：
+1. 非 dict 行/裸串 records 崩整表。现只认真映射行，坏行
+   跳过好行照判，裸串/容器读无行。
+2. 容器 assigned_employee repr（含 secret）上屏并进人名
+   白名单；容器 name/capability/assigned/error repr 进模型
+   prompt。现全字段判定有界文本，垃圾读默认/空。
+3. 容器 goal_text repr 进 prompt。现判定有界多行文本。
+4. _ensure_failure_visibility 非 dict 行崩、容器 name/error
+   repr。现行/字段判定，summary 判定多行。
+5. scrub 容器文本 repr 原样返回、天文长度照收、容器
+   known_names repr 进白名单。现判定多行有界，垃圾读空。
+
+验证：守卫先红 4 后绿 4 passed；回归 failure 首批+本批+
+butler 汇总 25 passed，11 红为 --noconftest 缺 conftest
+AUDIT_DB_PATH 既有环境（高载标注，终态以 CI 为准）；
+ruff F,E9 净。
+
+残留：存量坏行只跳过/清洗不回写不删（Hughes 已批删，
+须备份+清单+CI 绿轮，本线未删）。
+如实未验：CI 终态、全量 conftest、常驻旧树、Windows 真机。

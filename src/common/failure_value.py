@@ -28,6 +28,9 @@ from src.common.log_value import judged_jsonable
 
 __all__ = [
     "failure_error_parts",
+    "failure_multiline_text_or_empty",
+    "failure_record_rows",
+    "failure_record_text",
     "failure_method_or_none",
     "failure_params_or_none",
     "failure_space_or_none",
@@ -100,3 +103,30 @@ def failure_verdict_text(verdict: Any, key: str) -> str:
     if not isinstance(verdict, Mapping):
         return ""
     return failure_text_or_empty(verdict.get(key))
+
+
+def failure_multiline_text_or_empty(value: Any,
+                                    limit: int = 10000) -> str:
+    """Bounded real prose (newlines kept); garbage reads empty."""
+    if not isinstance(value, str) or not value.strip() \
+            or len(value) > limit \
+            or any((ord(c) < 0x20 and c not in "\n\t")
+                   or ord(c) == 0x7F for c in value):
+        return ""
+    return value.strip()
+
+
+def failure_record_rows(records: Any) -> list:
+    """Only real mapping rows survive; a bare string/dict/container
+    is garbage and reads as no rows, one bad row never poisons."""
+    if not isinstance(records, (list, tuple)):
+        return []
+    return [dict(r) for r in records if isinstance(r, Mapping)]
+
+
+def failure_record_text(record: Any, key: str, default: str = "",
+                        limit: int = 200) -> str:
+    """Judged bounded text field of a record; garbage reads default."""
+    if not isinstance(record, Mapping):
+        return default
+    return failure_text_or_empty(record.get(key), limit) or default
