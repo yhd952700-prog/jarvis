@@ -28,6 +28,11 @@ from __future__ import annotations
 import uuid
 from typing import Any, Dict, List, Optional
 
+from ..common.scenario_value import (
+    MAX_TWIN_ROWS, count_or_none, kept_indices_or_none,
+    space_id_or_none, twin_id_or_none, twin_rows_or_empty,
+    twin_text_or_none, verdict_or_none,
+)
 from ..kernels.memory import MemoryTier, get_memory_kernel
 
 __all__ = ["DecisionTwinError", "KINDS", "add_entry", "list_entries",
@@ -46,12 +51,19 @@ def _kernel(kernel: Any = None) -> Any:
     return kernel if kernel is not None else get_memory_kernel()
 
 
+def _space(space_id: Any) -> Optional[str]:
+    ok, clean = space_id_or_none(space_id)
+    if not ok:
+        raise DecisionTwinError("space_id 形状非法")
+    return clean
+
+
 def _load(kernel: Any, space_id: Optional[str]) -> List[Dict[str, Any]]:
     entry = kernel.recall(
         _KEY, tier_filter=[MemoryTier.PERSISTENT], space_id=space_id)
-    if entry is None or not isinstance(entry.value, list):
+    if entry is None:
         return []
-    return [dict(e) for e in entry.value if isinstance(e, dict)]
+    return twin_rows_or_empty(entry.value, KINDS)
 
 
 def _save(kernel: Any, rows: List[Dict[str, Any]],
@@ -77,13 +89,16 @@ def add_entry(kind: str, text: str, *, consent: bool = False,
     """记一条；无 Hughes 同意（consent=True）拒绝落盘。"""
     from src.dual_engine.decision_twin import kind_fact
 
-    clean = str(text or "").strip()
-    verdict = _judge("add", space_id, {
+    space_id = _space(space_id)
+    clean = twin_text_or_none(text)
+    verdict = verdict_or_none(_judge("add", space_id, {
         "consent_is_true": consent is True,
         "kind": kind_fact(kind),
-        "clean_length": len(clean),
-    })
-    if not verdict.get("ok"):
+        "clean_length": len(clean) if clean else 0,
+    }))
+    if verdict is None:
+        raise DecisionTwinError("决策孪生判定形状非法，不记录")
+    if verdict.get("ok") is not True:
         reason = verdict.get("reason")
         if reason == "consent_required":
             raise DecisionTwinError("未获 Hughes 同意，不记录决策风格/关系")
@@ -94,8 +109,12 @@ def add_entry(kind: str, text: str, *, consent: bool = False,
         if reason == "text_too_long":
             raise DecisionTwinError(f"条目超过 {_MAX_TEXT} 字")
         raise DecisionTwinError(f"决策孪生判定拒绝：{reason}")
+    if clean is None:
+        raise DecisionTwinError("条目内容须为文字")
     k = _kernel(kernel)
     rows = _load(k, space_id)
+    if len(rows) >= MAX_TWIN_ROWS:
+        raise DecisionTwinError(f"条目已达上限 {MAX_TWIN_ROWS} 条")
     row = {"id": uuid.uuid4().hex[:12], "kind": kind, "text": clean}
     rows.append(row)
     _save(k, rows, space_id)
@@ -104,20 +123,28 @@ def add_entry(kind: str, text: str, *, consent: bool = False,
 
 def list_entries(*, space_id: Optional[str] = None,
                  kernel: Any = None) -> List[Dict[str, Any]]:
-    return _load(_kernel(kernel), space_id)
+    return _load(_kernel(kernel), _space(space_id))
 
 
 def delete_entry(entry_id: str, *, space_id: Optional[str] = None,
                  kernel: Any = None) -> bool:
+    space_id = _space(space_id)
+    clean_id = twin_id_or_none(entry_id)
+    if clean_id is None:
+        return False
     k = _kernel(kernel)
     rows = _load(k, space_id)
-    verdict = _judge("delete", space_id, {
-        "rows": [{"id_matches": r.get("id") == entry_id} for r in rows],
-    })
-    if not verdict.get("deleted"):
+    verdict = verdict_or_none(_judge("delete", space_id, {
+        "rows": [{"id_matches": r.get("id") == clean_id} for r in rows],
+    }))
+    if verdict is None or verdict.get("deleted") is not True:
         return False
-    kept = [rows[i] for i in verdict.get("kept_indices") or []]
-    if verdict.get("clear_key"):
+    indices = kept_indices_or_none(
+        verdict.get("kept_indices"), len(rows))
+    if indices is None or not isinstance(verdict.get("clear_key"), bool):
+        raise DecisionTwinError("决策孪生判定形状非法，不删除")
+    kept = [rows[i] for i in indices]
+    if verdict.get("clear_key") is True:
         k.delete_by_key(_KEY, space_id=space_id)
     else:
         _save(k, kept, space_id)
@@ -126,12 +153,19 @@ def delete_entry(entry_id: str, *, space_id: Optional[str] = None,
 
 def clear_entries(*, space_id: Optional[str] = None,
                   kernel: Any = None) -> int:
+    space_id = _space(space_id)
     k = _kernel(kernel)
     rows = _load(k, space_id)
-    verdict = _judge("clear", space_id, {"row_count": len(rows)})
-    if verdict.get("clear_key"):
+    verdict = verdict_or_none(
+        _judge("clear", space_id, {"row_count": len(rows)}))
+    count = count_or_none(verdict.get("count")) if verdict else None
+    if verdict is None or count is None \
+            or not isinstance(verdict.get("clear_key"), bool) \
+            or (count > 0) != (verdict.get("clear_key") is True):
+        raise DecisionTwinError("决策孪生判定形状非法，不清除")
+    if verdict.get("clear_key") is True:
         k.delete_by_key(_KEY, space_id=space_id)
-    return int(verdict.get("count") or 0)
+    return count
 
 
 def summary(*, space_id: Optional[str] = None,
@@ -141,11 +175,12 @@ def summary(*, space_id: Optional[str] = None,
         kind_fact,
     )
 
+    space_id = _space(space_id)
     rows = list_entries(space_id=space_id, kernel=kernel)
     try:
-        verdict = _judge("summary", space_id, {
+        verdict = verdict_or_none(_judge("summary", space_id, {
             "rows": [{"kind": kind_fact(r.get("kind"))} for r in rows],
-        })
+        }))
     except DecisionTwinRefusalError as exc:
         if exc.reason == "unhashable_kind":
             bad = next(
@@ -154,11 +189,23 @@ def summary(*, space_id: Optional[str] = None,
             raise TypeError(
                 f"unhashable type: '{type(bad).__name__}'") from exc
         raise
+    if verdict is None:
+        raise DecisionTwinError("决策孪生判定形状非法")
+    total = count_or_none(verdict.get("total"))
+    raw_counts = verdict.get("counts")
+    if total is None or not isinstance(raw_counts, dict) \
+            or not isinstance(verdict.get("consent_required"), bool):
+        raise DecisionTwinError("决策孪生判定形状非法")
+    counts = {}
+    for kind in KINDS:
+        number = count_or_none(raw_counts.get(kind, 0))
+        if number is None:
+            raise DecisionTwinError("决策孪生判定形状非法")
+        counts[kind] = number
+    if sum(counts.values()) > total:
+        raise DecisionTwinError("决策孪生判定形状非法")
     return {
-        "total": int(verdict.get("total") or 0),
-        "counts": {
-            kind: int((verdict.get("counts") or {}).get(kind) or 0)
-            for kind in KINDS
-        },
-        "consent_required": bool(verdict.get("consent_required")),
+        "total": total,
+        "counts": counts,
+        "consent_required": verdict.get("consent_required") is True,
     }

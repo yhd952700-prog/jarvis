@@ -10,12 +10,17 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import (
+    BaseModel, ConfigDict, Field, StrictBool, StrictInt,
+    field_validator,
+)
 
 from ..ai import decision_twin
+from ..common.causal_value import MAX_SEED, scenario_name_or_none
 from ..common.scenario_sim import (
     ScenarioError, ScenarioOption, result_to_dict, simulate_scenarios,
 )
+from ..common.scenario_value import space_id_or_none, twin_text_or_none
 from .policy import require_admin_principal
 
 router = APIRouter(prefix="/v1/simulation", tags=["simulation"],
@@ -23,28 +28,92 @@ router = APIRouter(prefix="/v1/simulation", tags=["simulation"],
 
 
 class OptionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str = Field(min_length=1, max_length=128)
-    unit_cost: float
-    quantity: float = 1.0
-    fixed_cost: float = 0.0
-    lead_days: float = 0.0
-    lead_std_days: float = 0.0
-    defect_rate: float = 0.0
-    volatility: float = 0.0
+    unit_cost: float = Field(allow_inf_nan=False)
+    quantity: float = Field(default=1.0, allow_inf_nan=False)
+    fixed_cost: float = Field(default=0.0, allow_inf_nan=False)
+    lead_days: float = Field(default=0.0, allow_inf_nan=False)
+    lead_std_days: float = Field(default=0.0, allow_inf_nan=False)
+    defect_rate: float = Field(default=0.0, allow_inf_nan=False)
+    volatility: float = Field(default=0.0, allow_inf_nan=False)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _name_shape(cls, value):
+        clean = scenario_name_or_none(value)
+        if clean is None:
+            raise ValueError("方案名须为单行文字")
+        return clean
+
+    @field_validator(
+        "unit_cost", "quantity", "fixed_cost", "lead_days",
+        "lead_std_days", "defect_rate", "volatility", mode="before")
+    @classmethod
+    def _number_shape(cls, value):
+        if isinstance(value, bool) or not isinstance(
+                value, (int, float)):
+            raise ValueError("数值须为真数值")
+        return value
 
 
 class SimulateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     options: List[OptionBody] = Field(max_length=64)
-    trials: int = 10_000
-    seed: int = 42
-    deadline_days: Optional[float] = None
+    trials: StrictInt = 10_000
+    seed: StrictInt = 42
+    deadline_days: Optional[float] = Field(
+        default=None, allow_inf_nan=False)
+
+    @field_validator("trials")
+    @classmethod
+    def _trials_bound(cls, value):
+        if value < 1 or value > 200_000:
+            raise ValueError("抽样次数须 1..200000 整数")
+        return value
+
+    @field_validator("seed")
+    @classmethod
+    def _seed_bound(cls, value):
+        if value < 0 or value > MAX_SEED:
+            raise ValueError("seed 须非负整数且不超 2^63-1")
+        return value
+
+    @field_validator("deadline_days", mode="before")
+    @classmethod
+    def _deadline_shape(cls, value):
+        if value is not None and (isinstance(value, bool)
+                                  or not isinstance(value, (int, float))
+                                  or value < 0):
+            raise ValueError("交期期限须为非负真数值")
+        return value
 
 
 class TwinEntryBody(BaseModel):
-    kind: str
-    text: str
-    consent: bool = False
-    space_id: Optional[str] = None
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str = Field(max_length=64)
+    text: str = Field(max_length=500)
+    consent: StrictBool = False
+    space_id: Optional[str] = Field(default=None, max_length=128)
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _text_shape(cls, value):
+        clean = twin_text_or_none(value)
+        if clean is None:
+            raise ValueError("条目内容须为 500 字内文字")
+        return clean
+
+    @field_validator("space_id", mode="before")
+    @classmethod
+    def _space_shape(cls, value):
+        ok, clean = space_id_or_none(value)
+        if not ok:
+            raise ValueError("space_id 形状非法")
+        return clean
 
 
 @router.post("/scenarios")
