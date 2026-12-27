@@ -26,11 +26,16 @@
 from __future__ import annotations
 
 import time
-from pathlib import Path
 from typing import Any, Dict
 
 from src.common.engines import data_dir
 from src.voice.providers import TtsBudgetExceededError, get_tts_provider
+from src.common.voice_shape_value import (
+    bounded_text_or_empty,
+    cost_or_zero,
+    sample_rate_or_zero,
+    voice_path_or_none,
+)
 from src.voice.stt import transcribe_audio
 from src.ai.tools.base import tool_fail as _fail, tool_ok as _ok
 
@@ -39,24 +44,29 @@ def voice_transcribe(
     audio_path: str = "", language: str = "zh", **kwargs: Any
 ) -> Dict[str, Any]:
     """音频文件 -> 文字（本机 faster-whisper，离线；引擎缺失诚实报错）。"""
-    path = Path(audio_path or "")
-    if not path.is_file():
-        return _fail("failed", f"找不到录音文件：{audio_path or '（空）'}。")
+    path = voice_path_or_none(audio_path)
+    if path is None or not path.is_file():
+        return _fail("failed", "找不到录音文件，请确认路径再试。")
+    language = bounded_text_or_empty(language, 32) or "zh"
     try:
         data = path.read_bytes()
     except OSError as exc:
-        return _fail("failed", f"读录音文件失败：{exc}")
+        return _fail("failed", f"读录音文件失败（{type(exc).__name__}）。")
     try:
         result = transcribe_audio(data, path.name, language)
     except Exception as exc:  # noqa: BLE001 - 诚实失败，不编结果
-        return _fail("failed", str(exc)[:300])
+        return _fail("failed", f"转写失败（{type(exc).__name__}）。")
     return _ok(
         {
             "status": "ok",
-            "text": result.text,
-            "language": result.language,
-            "engine": result.engine,
-            "model": result.model,
+            "text": bounded_text_or_empty(
+                getattr(result, "text", ""), 100_000),
+            "language": bounded_text_or_empty(
+                getattr(result, "language", ""), 32),
+            "engine": bounded_text_or_empty(
+                getattr(result, "engine", "")),
+            "model": bounded_text_or_empty(
+                getattr(result, "model", "")),
         }
     )
 
@@ -72,9 +82,18 @@ def voice_speak(
     走云端合成、带成本上限；缺失诚实报错，不静默出声）。"""
     from src.common.ratio_value import bounded_ratio
 
+    if type(text) is not str or not text.strip():
+        return _fail("failed", "要读的文字是空的，请先给我一段文字。")
+    if voice and type(voice) is not str:
+        return _fail("failed", "音色不对，请换一个音色再试。")
+    out_target = None
+    if out_path:
+        out_target = voice_path_or_none(out_path)
+        if out_target is None:
+            return _fail("failed", "out_path 不对，请确认路径再试。")
     speed_value = bounded_ratio(speed, low=0.5, high=2.0)
     if speed_value is None:
-        return _fail("failed", f"语速须是 0.5–2.0 的数字，收到 {speed!r}。")
+        return _fail("failed", "语速须是 0.5–2.0 的数字。")
     # Space 只认服务端上下文（runtime 绑定的 contextvar，kernel_tools
     # 同先例）；调用方自报 space_id 不作数，防冒充他 Space 归属。
     # 判定 observed 恒账户总额，归属只影响拆分记账、不影响拦截。
@@ -96,14 +115,14 @@ def voice_speak(
             )
         else:
             result = get_tts_provider().synthesize(text, voice or "", speed_value)
-    except TtsBudgetExceededError as exc:
-        return _fail("budget_exceeded", str(exc))
+    except TtsBudgetExceededError:
+        return _fail("budget_exceeded", "语音合成已达成本上限，已拒绝。")
     except Exception as exc:  # noqa: BLE001 - 诚实失败，不编结果
-        return _fail("failed", str(exc)[:300])
+        return _fail("failed", f"语音合成失败（{type(exc).__name__}）。")
     base = data_dir()
     out_dir = base / "voice" / "out"
-    if out_path:
-        target = Path(out_path)
+    if out_target is not None:
+        target = out_target
         try:
             target.resolve().relative_to(base.resolve())
         except ValueError:
@@ -111,28 +130,32 @@ def voice_speak(
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
-            return _fail("failed", f"建输出目录失败：{exc}")
+            return _fail("failed", f"建输出目录失败（{type(exc).__name__}）。")
     else:
         try:
             out_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
-            return _fail("failed", f"建输出目录失败：{exc}")
+            return _fail("failed", f"建输出目录失败（{type(exc).__name__}）。")
         target = out_dir / f"voice-{int(time.time())}.wav"
+    wav_bytes = getattr(result, "wav_bytes", b"")
+    if not isinstance(wav_bytes, (bytes, bytearray, memoryview)):
+        return _fail("failed", "语音合成结果不对，请重试。")
     try:
-        target.write_bytes(result.wav_bytes)
+        target.write_bytes(bytes(wav_bytes))
     except OSError as exc:
-        return _fail("failed", f"写 wav 文件失败：{exc}")
+        return _fail("failed", f"写 wav 文件失败（{type(exc).__name__}）。")
     return _ok(
         {
             "status": "ok",
             "path": str(target),
-            "voice": result.voice,
-            "engine": result.engine,
-            "sample_rate": result.sample_rate,
-            "chars": len((text or "").strip()),
+            "voice": bounded_text_or_empty(getattr(result, "voice", "")),
+            "engine": bounded_text_or_empty(getattr(result, "engine", "")),
+            "sample_rate": sample_rate_or_zero(
+                getattr(result, "sample_rate", 0)),
+            "chars": len(text.strip()),
             # 本次预估成本（USD；本机引擎为 0.0，云端按字符计价）：调用
             # 方不用再猜这句花了多少钱。
-            "estimated_cost_usd": result.estimated_cost_usd,
+            "estimated_cost_usd": cost_or_zero(getattr(result, "estimated_cost_usd", 0)),
             "space_id": space_id,
         }
     )

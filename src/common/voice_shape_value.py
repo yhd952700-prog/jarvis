@@ -17,7 +17,8 @@ import math
 import os
 from typing import Any
 
-from src.common.audio_value import wav_samples_or_raise
+from src.common.audio_value import audio_path_or_raise, wav_samples_or_raise
+from src.common.restart_value import judged_flag
 
 #: 注册句数上限：建议 2-3 句，超量只会堆内存提特征。
 MAX_ENROLL_CLIPS = 10
@@ -127,3 +128,58 @@ def segments_container_or_raise(segments: Any) -> list:
     if isinstance(segments, (list, tuple)):
         return list(segments)
     raise ValueError("字幕段格式不对。")
+
+
+def wake_text_or_empty(value: Any) -> str:
+    """唤醒识别文本须真文本；容器/数字读空不崩不骑行。"""
+    return value if type(value) is str else ""
+
+
+def listening_flag(value: Any) -> bool:
+    """常驻监听开关只认真 True；"false"/容器绝不假开监听。"""
+    return judged_flag(value)
+
+
+def source_label_or_default(value: Any) -> str:
+    """唤醒事件来源须有界真文本；垃圾读 mic 不骑行进面板。"""
+    if type(value) is str and value.strip():
+        return value.strip()[:64]
+    return "mic"
+
+
+def samples_or_none(value: Any) -> Any:
+    """唤醒采样须一维真数字（委托 audio_value）；垃圾读 None。"""
+    try:
+        return wav_samples_or_raise(value)
+    except (ValueError, TypeError):
+        return None
+
+
+def voice_path_or_none(value: Any):
+    """语音文件路径须真路径；容器/数字读 None 不崩不回吐。"""
+    if value is None or value == "":
+        return None
+    try:
+        return audio_path_or_raise(value)
+    except (ValueError, TypeError):
+        return None
+
+
+def bounded_text_or_empty(value: Any, cap: int = 256) -> str:
+    """结果面文本（音色/引擎/语言）须有界真文本；垃圾读空。"""
+    return value.strip()[:cap] if type(value) is str else ""
+
+
+def sample_rate_or_zero(value: Any) -> int:
+    """结果采样率须真整数有界；垃圾读 0 不骑行。"""
+    if type(value) is int and 0 < value <= 768_000:
+        return value
+    return 0
+
+
+def cost_or_zero(value: Any) -> float:
+    """预估成本须有限非负真数字；垃圾读 0.0。"""
+    if type(value) is bool or not isinstance(value, (int, float)):
+        return 0.0
+    number = float(value)
+    return number if math.isfinite(number) and number >= 0 else 0.0

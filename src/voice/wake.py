@@ -55,6 +55,15 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from src.common.engines import EngineUnavailableError, data_dir
 from src.common.rate_value import sample_rate_or_default
+from src.common.voice_shape_value import (
+    listening_flag,
+    recording_bytes_or_raise,
+    recording_filename_or_default,
+    samples_or_none,
+    source_label_or_default,
+    voice_path_or_none,
+    wake_text_or_empty,
+)
 from src.voice.sherpa_probe import sherpa_available as _sherpa_available
 from src._time import utc_now_iso_z as _now_iso
 
@@ -169,7 +178,7 @@ def _mic_available() -> bool:
 
 def contains_wake_word(text: str) -> bool:
     """一段识别文字里有没有“贾维斯”（去空格后子串匹配；纯逻辑，可单测）。"""
-    return WAKE_WORD in (text or "").replace(" ", "").replace("　", "")
+    return WAKE_WORD in wake_text_or_empty(text).replace(" ", "").replace("　", "")
 
 
 def spot_in_result(result_json: str) -> bool:
@@ -673,14 +682,18 @@ def _spot_stream(spotter: Any, samples: Any, sample_rate: int) -> bool:
 
 def spot_samples(samples: Any, sample_rate: int = 16000) -> bool:
     """采样数组里有没有“贾维斯”（调用方保证已是单声道 float32，采样率随传随用）。"""
-    if samples is None or len(samples) == 0:
+    judged = samples_or_none(samples)
+    if judged is None or len(judged) == 0:
         return False
-    return _spot_stream(_get_spotter(), samples, sample_rate)
+    return _spot_stream(_get_spotter(), judged, sample_rate)
 
 
 def spot_wav_file(path: Path) -> bool:
     """一个 wav 文件里有没有“贾维斯”（测试与自检用；非 wav 直接报原因）。"""
-    path = Path(path)
+    judged_path = voice_path_or_none(path)
+    if judged_path is None:
+        raise ValueError("自检只认 wav 文件，请传 wav 格式的录音。")
+    path = judged_path
     if path.suffix.lower() != ".wav":
         raise ValueError("自检只认 wav 文件，请传 wav 格式的录音。")
     from src.voice.audio_decode import decode_to_16k_mono
@@ -694,13 +707,15 @@ def check_recording(data: bytes, filename: str = "recording.wav") -> Dict[str, A
     录音太短/太长/太轻直接报原因；没引擎/没模型报 503（由调用方转）。
     返回 detected + 时长 + 一句人话说明（不报分数：spots 只给有/没有）。
     """
+    data = recording_bytes_or_raise(data)
+    filename = recording_filename_or_default(filename)
     _require_kws_available()
     _require_numpy()
     if not data:
         raise ValueError("录音是空的，请重新录一段再发。")
     if len(data) > CHECK_MAX_AUDIO_BYTES:
         raise ValueError(f"录音太大（{len(data) // (1024 * 1024)}MB），单条上限 25MB，请分段发。")
-    suffix = Path(filename or "recording.wav").suffix.lower()
+    suffix = Path(filename).suffix.lower()
     if suffix not in {".wav", ".mp3", ".m4a", ".ogg", ".webm", ".flac", ".aac", ".opus"}:
         raise ValueError(f"不支持的录音格式：{suffix or '（没写后缀）'}；请传 wav / mp3 / m4a / webm / ogg / flac。")
     # 解码唯一权威 src.voice.audio_decode（PyAV）；不再按后缀分路、
@@ -761,7 +776,7 @@ def _save_wake_settings(data: Dict[str, Any]) -> None:
 
 def get_listening_enabled() -> bool:
     """常驻监听开关（默认关；只读设置文件，不启动监听）。"""
-    return bool(_load_wake_settings().get("listening_enabled", False))
+    return listening_flag(_load_wake_settings().get("listening_enabled", False))
 
 
 def is_listening() -> bool:
@@ -782,7 +797,7 @@ _LAST_WAKE_AT: Optional[str] = None
 def _record_wake(source_label: str) -> None:
     """记一笔唤醒事件（上次时间 + 列表，面板可见；只记时间与来源，不存音频）。"""
     global _LAST_WAKE_AT
-    event = {"at": _now_iso(), "source": source_label}
+    event = {"at": _now_iso(), "source": source_label_or_default(source_label)}
     with _LISTENER_LOCK:
         _LAST_WAKE_AT = event["at"]
         _WAKE_EVENTS.append(event)
@@ -827,7 +842,7 @@ def _listener_loop(audio_source: Optional[Iterable[Any]], source_label: str) -> 
         spotter = _get_spotter()
     except Exception as exc:  # noqa: BLE001 - 引擎/模型问题记进状态，不炸网关
         with _LISTENER_LOCK:
-            _LISTENER_ERROR = str(exc)
+            _LISTENER_ERROR = type(exc).__name__
         return
     stream = spotter.create_stream()
     try:
@@ -846,7 +861,7 @@ def _listener_loop(audio_source: Optional[Iterable[Any]], source_label: str) -> 
                     break
     except Exception as exc:  # noqa: BLE001 - 麦克风断了等运行时错误记进状态
         with _LISTENER_LOCK:
-            _LISTENER_ERROR = str(exc) or repr(exc)
+            _LISTENER_ERROR = type(exc).__name__
         logger.warning("常驻监听停了：%s", exc)
 
 
@@ -891,7 +906,7 @@ def stop_listener() -> bool:
 def set_listening_enabled(enabled: bool) -> Dict[str, Any]:
     """常驻监听开关：开要先有引擎与模型（没有就拒绝并说清缺什么，不瞎开）；
     关就停线程。返回开关实际状态 + 报错（开起来但麦克风起不来时 error 里写原因）。"""
-    enabled = bool(enabled)
+    enabled = listening_flag(enabled)
     if enabled:
         try:
             _require_kws_available()
