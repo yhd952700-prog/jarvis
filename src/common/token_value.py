@@ -378,3 +378,94 @@ def mint_bytes_or_raise(value: Any) -> int:
             or not MIN_MINT_BYTES <= value <= MAX_MINT_BYTES:
         raise ValueError("token size out of range")
     return value
+
+
+# --- token-check-e: ops token report contract shapes ---
+# Residual face: dual ops-token-report contract envelope/build/
+# unwrap/transport/sidecar echoed container reprs (secrets),
+# crashed on unhashable method / bare params / non-mapping
+# response or sidecar outcome. Delegates failure_value.
+
+def judged_token_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_token_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+_TOKEN_COUNT_KEYS = frozenset({
+    "total_tokens", "tokens_in", "tokens_out", "token_count",
+    "input_tokens", "output_tokens", "prompt_tokens",
+    "completion_tokens", "cached_tokens", "reasoning_tokens",
+})
+_TOKEN_SECRET_PARTS = ("secret", "password", "passwd", "api_key",
+                       "apikey", "credential", "private_key", "auth")
+
+
+def _token_param_clean(value: Any, depth: int = 0) -> Any:
+    """Bounded JSON-safe copy for ops token report params.
+
+    The generic secret-key cleaner drops every ``*token*`` key,
+    which would delete this domain's own ``total_tokens`` facts;
+    token-count keys with numeric/None values survive, every
+    other secret-named key drops.  Cycles/deep/NaN read None.
+    """
+    if depth > 6:
+        return None
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, str):
+        return value if len(value) <= 10000 else None
+    if isinstance(value, (list, tuple)):
+        return [_token_param_clean(v, depth + 1) for v in value[:1000]]
+    if isinstance(value, dict):
+        out: Dict[str, Any] = {}
+        for key, item in list(value.items())[:1000]:
+            if not isinstance(key, str) or len(key) > 128:
+                continue
+            lowered = key.lower()
+            if lowered in _TOKEN_COUNT_KEYS or lowered.endswith("_tokens"):
+                # Numeric fact, or the adapter's encoded fact dict
+                # {"t": "number"|"none"|..., "v": <number>}.
+                if item is None or (isinstance(item, (int, float))
+                                     and not isinstance(item, bool)):
+                    out[key] = _token_param_clean(item, depth + 1)
+                elif isinstance(item, dict) and set(item) <= {"t", "v"} \
+                        and isinstance(item.get("t"), str):
+                    out[key] = _token_param_clean(item, depth + 1)
+                continue
+            if "token" in lowered or any(
+                    part in lowered for part in _TOKEN_SECRET_PARTS):
+                continue
+            out[key] = _token_param_clean(item, depth + 1)
+        return out
+    return None
+
+
+def judged_token_params(value: Any) -> Optional[Dict[str, Any]]:
+    """Real mapping params only; bare/container garbage reads None."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        # Mapping subclasses still count; anything else is garbage.
+        from collections.abc import Mapping
+        if not isinstance(value, Mapping):
+            return None
+        value = dict(value)
+    cleaned = _token_param_clean(value)
+    return cleaned if isinstance(cleaned, dict) else None
+
+
+def token_error_parts(error: Any, fallback: str) -> Dict[str, Any]:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = fallback
+    return parts
