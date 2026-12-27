@@ -164,7 +164,7 @@ def test_cost_manager_and_tracker_use_engine():
     assert policy.check_budget(1.0) is True   # at limit: within (legacy <=)
     assert policy.check_budget(1.000001) is False
     mgr = CostManager(budget_policies={"p": policy})
-    mgr.track(UsageRecord(provider=Provider.OPENAI, model="m",
+    mgr.track(UsageRecord(provider=Provider.OPENAI, model="gpt-4",
                           input_tokens=1000, output_tokens=0))
     status = mgr.budget_status("p")
     assert status["space_id"] == "space-a"

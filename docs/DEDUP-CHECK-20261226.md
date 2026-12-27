@@ -18,10 +18,12 @@ Hughes 问「代码没有重叠跟补丁吧」。实查四组同名双份，本�
   （生命周期登记唯一 `ai.tool_registry.ToolRegistry`）。
 
 ## 如实剩余（不报零）
-- 跟踪型 `CostManager` 仍两份：`src/cost`（Paperclip 预算裁决+扁平价）
-  与 `src/sre/cost`（按模型价表+未知价）。语义冲突（总量预算 vs
-  按 provider 预算、扁平价 vs 模型价），合并须先定价/预算口径，
-  属下一替换批；守卫测钉住恰好这两份，防再增。
+- 跟踪型 `CostManager` 两份已于 dedup-check-b 合并：唯一权威
+  `src/cost/cost_manager.py`，`src/sre/cost/cost_manager.py` 删除。
+  口径：按模型 in/out 价表定价、未知模型=None 不入总（扁平价退役）、
+  free=self_host/mock/opensource 已知 0、预算按 provider 归属成本+
+  Paperclip 裁决（space 作用域）、未知价 unknown_price 不放行、
+  usage_by_model 键 provider/model。守卫钉恰好一份。
 - `BaseToolRegistry` 与生命周期 `ToolRegistry` 仍是两套工具面
   （BaseTool/执行器仅测试消费），整面退役属能力处置批。
 - 补丁重叠总账 A57/B1/C44 不因本批清零；B15 仍在。

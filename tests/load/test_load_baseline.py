@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src', 'sre'))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src', 'cost'))
 
 from sre.scaling.scaling import ScalingPolicy, ScalingDecision, ResourceSample, ResourceType
-from sre.cost.cost_manager import CostManager, UsageRecord, BudgetPolicy, Provider
+from cost.cost_manager import CostManager, UsageRecord, BudgetPolicy, Provider
 
 
 def test_scaling_policy_decide():

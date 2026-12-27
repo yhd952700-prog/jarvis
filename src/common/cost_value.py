@@ -1,8 +1,8 @@
 """Cost-record shape judgement (cost check 2026-12-26).
 
-Single authority for the twin in-memory CostManagers
-(``src/cost/cost_manager.py`` and
-``src/sre/cost/cost_manager.py``).  The twins disagreed on
+Single authority for the sole in-memory CostManager
+(``src/cost/cost_manager.py``; the sre twin was merged
+into it in dedup-check-b).  The former twins disagreed on
 the failure mode that matters most: an unknown (typo)
 budget policy read "within budget" in one and refused in
 the other.  Bool/float/string token counts were summed,

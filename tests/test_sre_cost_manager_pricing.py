@@ -8,7 +8,7 @@
 
 import pytest
 
-from src.sre.cost.cost_manager import (
+from src.cost.cost_manager import (
     UNKNOWN_COST_MESSAGE,
     BudgetPolicy,
     CostManager,

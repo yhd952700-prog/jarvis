@@ -26,7 +26,7 @@ def _legacy():
 
 
 def _sre():
-    from src.sre.cost.cost_manager import (
+    from src.cost.cost_manager import (
         BudgetPolicy, CostManager, Provider, UsageRecord)
     return BudgetPolicy, CostManager, Provider, UsageRecord
 
@@ -37,10 +37,10 @@ def test_unknown_policy_never_within_budget_and_status_honest():
     mgr.track(UR(P.OPENAI, "gpt", 1000, 0))
     assert mgr.apply_budget_policy("typo") is False
     status = mgr.budget_status("typo")
-    assert status["status"] == "no_policy"
+    assert status["status"] == "unknown"
     assert status["current_cost"] == pytest.approx(mgr.total_cost)
     assert mgr.apply_budget_policy(["x"]) is False
-    assert mgr.budget_status(["x"])["status"] == "no_policy"
+    assert mgr.budget_status(["x"])["status"] == "unknown"
 
     BP2, CM2, P2, UR2 = _sre()
     mgr2 = CM2()
@@ -78,7 +78,7 @@ def test_unknown_provider_unknown_price_not_free():
     mgr = CM()
     mgr.track(UR("acme", "m", 1000, 0))
     assert mgr.total_cost == 0.0
-    entry = mgr.usage_by_model()["m"]
+    entry = mgr.usage_by_model()["acme/m"]
     assert entry["cost_usd"] is None
     assert entry["cost_complete"] is False
 

@@ -32,8 +32,8 @@ def test_acp_charge_bad_amount_or_cap_never_poisons_or_opens():
     assert s2.state == "closed"
 
 
-def test_sre_budget_policy_bad_cap_raises_and_tokens_nonnegative():
-    from src.sre.cost.cost_manager import (
+def test_budget_policy_bad_cap_raises_and_tokens_nonnegative():
+    from src.cost.cost_manager import (
         BudgetPolicy, CostManager, Provider, UsageRecord)
 
     for bad in (NAN, INF, -1.0, True):

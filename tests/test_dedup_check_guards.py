@@ -42,9 +42,9 @@ def test_cost_and_tool_names_unambiguous():
     assert _classes("CostReportManager") == ["src/cli/cost_commands.py"]
     assert _classes("BaseToolRegistry") == ["src/ai/tools/base.py"]
     assert _classes("ToolRegistry") == ["src/ai/tool_registry.py"]
-    # Remaining twin tracking CostManagers are registered, not hidden:
-    assert sorted(_classes("CostManager")) == [
-        "src/cost/cost_manager.py", "src/sre/cost/cost_manager.py"]
+    # Sole tracking CostManager (dedup-check-b merged the twins):
+    assert _classes("CostManager") == ["src/cost/cost_manager.py"]
+    assert not (ROOT / "src/sre/cost/cost_manager.py").exists()
 
 
 def test_kernel_registry_stale_instance_merges(tmp_path, monkeypatch):

@@ -707,8 +707,8 @@ class TestByModelBreakdown:
         manager.track(LegacyUsageRecord(LegacyProvider.OPENAI, "gpt-4", 1000, 0))
 
         by_model = manager.usage_by_model()
-        assert by_model["gpt-4"]["input_tokens"] == 2000
-        assert by_model["gpt-4"]["output_tokens"] == 500
-        assert by_model["gpt-4"]["total_tokens"] == 2500
-        # OPENAI flat pricing 0.002/1k tokens: 2500 * 0.002 / 1000 = 0.005
-        assert by_model["gpt-4"]["cost_usd"] == pytest.approx(0.005)
+        assert by_model["openai/gpt-4"]["input_tokens"] == 2000
+        assert by_model["openai/gpt-4"]["output_tokens"] == 500
+        assert by_model["openai/gpt-4"]["total_tokens"] == 2500
+        # Per-model pricing gpt-4 (0.03 in / 0.06 out per 1k): 0.09
+        assert by_model["openai/gpt-4"]["cost_usd"] == pytest.approx(0.09)
