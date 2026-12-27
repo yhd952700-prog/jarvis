@@ -256,3 +256,8 @@ governing permissions and limitations under the License. 上游逐技能
   回归台账（`ai-regression-testing` 管缺陷回归测试本身）；`opensource-pipeline`
   管私有项目公开前脱敏打包（发布仍用户批准）；`prompt-caching-strategy` 管
   缓存命中率。执行权不因技能转移。
+| webapp-testing | anthropics/skills | 719bc4d770751e89b8937629f83a2f87bcdef070 | skills/webapp-testing/SKILL.md | Apache-2.0 © Anthropic | 2026-12-26 skills-connect；只文档剥脚本，装包改审批，超8000移references/overflow.md |
+| pdf | anthropics/skills | 719bc4d770751e89b8937629f83a2f87bcdef070 | skills/pdf/SKILL.md | Apache-2.0 © Anthropic | 2026-12-26 skills-connect；只文档剥脚本，装包改审批，超8000移references/overflow.md |
+| docx | anthropics/skills | 719bc4d770751e89b8937629f83a2f87bcdef070 | skills/docx/SKILL.md | Apache-2.0 © Anthropic | 2026-12-26 skills-connect；只文档剥脚本，装包改审批，超8000移references/overflow.md |
+| pptx | anthropics/skills | 719bc4d770751e89b8937629f83a2f87bcdef070 | skills/pptx/SKILL.md | Apache-2.0 © Anthropic | 2026-12-26 skills-connect；只文档剥脚本，装包改审批，超8000移references/overflow.md |
+| xlsx | anthropics/skills | 719bc4d770751e89b8937629f83a2f87bcdef070 | skills/xlsx/SKILL.md | Apache-2.0 © Anthropic | 2026-12-26 skills-connect；只文档剥脚本，装包改审批，超8000移references/overflow.md |

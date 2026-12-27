@@ -121,6 +121,12 @@ EXTRACTED = {
     "skill-stocktake": "MIT",
     "token-budget-advisor": "MIT",
     "web-perimeter-owasp-2025-audit": "MIT",
+    # 2026-12-26 skills-connect: anthropics document/testing skills.
+    "webapp-testing": "Apache-2.0",
+    "pdf": "Apache-2.0",
+    "docx": "Apache-2.0",
+    "pptx": "Apache-2.0",
+    "xlsx": "Apache-2.0",
 }
 
 SUPERPOWERS = {
