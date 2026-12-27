@@ -456,6 +456,17 @@ EXTRACTED = {
     "pulumi-best-practices": "Apache-2.0",
     "pulumi-debug-failed-operation": "Apache-2.0",
     "pulumi-component": "Apache-2.0",
+    # 2026-12-26 skills-connect-ag: airtable/mondaycom/n8n suitable batch.
+    "airtable-overview": "MIT",
+    "airtable-filters": "MIT",
+    "agent-activity-log": "MIT",
+    "board-setup": "MIT",
+    "task-management": "MIT",
+    "project-status-report": "MIT",
+    "docs-collaborator": "MIT",
+    "n8n-debugging-official": "Apache-2.0",
+    "n8n-error-handling-official": "Apache-2.0",
+    "n8n-credentials-and-security-official": "Apache-2.0",
 }
 
 SUPERPOWERS = {

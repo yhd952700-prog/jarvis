@@ -7,6 +7,10 @@
   "给 dbt 模型加单元测试",
   "用模拟上游数据验证 dbt 模型输出对不对。"
  ],
+ "agent-activity-log": [
+  "员工活动日志表",
+  "在 Airtable 建一张日志表，记员工做了什么、卡在哪。"
+ ],
  "agent-architecture-audit": [
   "智能体架构审计",
   "全面检查智能体和大模型应用的十二层架构，找出套壳和隐患。"
@@ -46,6 +50,14 @@
  "ai-regression-testing": [
   "AI 回归测试",
   "为 AI 辅助开发做回归测试，含不用数据库的沙箱接口测试。"
+ ],
+ "airtable-filters": [
+  "Airtable 筛选条件",
+  "按字段类型拼对 Airtable 的筛选、日期范围和与或条件。"
+ ],
+ "airtable-overview": [
+  "Airtable 数据模型",
+  "讲清 Airtable 的库、表、字段、记录、视图怎么组织。"
  ],
  "algolia-audit": [
   "Algolia 搜索审计",
@@ -146,6 +158,10 @@
  "blueprint": [
   "工程蓝图规划",
   "把一句话目标拆成多轮、多智能体协作的逐步施工计划。"
+ ],
+ "board-setup": [
+  "搭建 monday 看板",
+  "给项目、客户或内容排期搭结构清楚的 monday 看板。"
  ],
  "brainstorming": [
   "头脑风暴",
@@ -498,6 +514,10 @@
  "docker-project-foundations": [
   "Docker项目起步",
   "把项目初始化并配好Docker，搭稳起步基础。"
+ ],
+ "docs-collaborator": [
+  "monday 文档协作",
+  "写会议纪要、方案和周报，并嵌看板实时数据。"
  ],
  "docs-governance": [
   "文档治理分流",
@@ -991,6 +1011,18 @@
   "MySQL使用规范",
   "管MySQL和MariaDB的结构、查询、索引与事务等。"
  ],
+ "n8n-credentials-and-security-official": [
+  "n8n 凭证与安全",
+  "工作流里管好密钥、令牌和授权，不泄漏不硬编码。"
+ ],
+ "n8n-debugging-official": [
+  "排查 n8n 工作流",
+  "工作流报错或结果不对时，按证据一步步定位。"
+ ],
+ "n8n-error-handling-official": [
+  "n8n 错误处理",
+  "给工作流加错误出口和告警，失败不静默丢活。"
+ ],
  "nemotron-customize": [
   "Nemotron 模型定制",
   "规划 Nemotron 定制，选托管或本地路线并准备数据训练适配。"
@@ -1190,6 +1222,10 @@
  "project-flow-ops": [
   "项目流程运营",
   "在GitHub和Linear间分诊问题与PR，串起执行流程。"
+ ],
+ "project-status-report": [
+  "项目状态报告",
+  "从 monday 看板汇总逾期、卡点和工作量，做状态报告。"
  ],
  "prompt-caching-strategy": [
   "提示词缓存策略",
@@ -1522,6 +1558,10 @@
  "tailwind-best-practices": [
   "Tailwind 写法",
   "用易维护的方式编写 Tailwind CSS 样式。"
+ ],
+ "task-management": [
+  "管理 monday 任务",
+  "在 monday 看板上建任务、改状态、派人、改截止日。"
  ],
  "taste": [
   "音乐视频创意指导",
