@@ -137,3 +137,177 @@ def meta_text_or_none(value: Any) -> Optional[str]:
     if value is None:
         return ""
     return browser_text_or_none(value, MAX_LABEL_CHARS)
+
+
+# --- browser-check-b: page/download/storage/summary exit shapes ---
+MAX_TITLE_CHARS = 512
+MAX_FAILURE_CHARS = 200
+MAX_SCREENSHOT_BYTES = 32 * 1024 * 1024
+MAX_STORAGE_STATE_BYTES = 16 * 1024 * 1024
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+
+def page_url_or_empty(value: Any) -> str:
+    """Page-reported URL: bounded text or empty, never container repr."""
+    return url_or_none(value) or ""
+
+
+def page_title_or_empty(value: Any) -> str:
+    text = browser_text_or_none(value, MAX_TITLE_CHARS)
+    if text is None or any(ord(c) < 32 or ord(c) == 127 for c in text):
+        return ""
+    return text
+
+
+def http_status_or_none(value: Any) -> Optional[int]:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 100 <= value <= 599 else None
+
+
+def list_len_or_zero(value: Any) -> int:
+    return len(value) if isinstance(value, list) else 0
+
+
+def failure_text_or_empty(value: Any) -> str:
+    """Bounded first-line failure text; garbage reads empty."""
+    if not isinstance(value, str):
+        return ""
+    first = value.splitlines()[0] if value.splitlines() else ""
+    text = browser_text_or_none(first.strip(), MAX_FAILURE_CHARS)
+    return text or ""
+
+
+def judged_links(value: Any) -> Optional[list]:
+    """Link list from page JS; non-list reads None (fail-closed)."""
+    if not isinstance(value, list):
+        return None
+    out = []
+    for item in value[:50]:
+        if not isinstance(item, dict):
+            continue
+        out.append({
+            "text": page_title_or_empty(item.get("text"))[:120],
+            "href": page_url_or_empty(item.get("href")),
+        })
+    return out
+
+
+_ELEMENT_TEXT_FIELDS = (
+    "tag", "type", "text", "label", "role", "name", "placeholder",
+    "autocomplete", "name_attr", "id_attr",
+)
+
+
+def judged_elements(value: Any) -> Optional[list]:
+    """Element snapshot from page JS; non-list reads None."""
+    if not isinstance(value, list):
+        return None
+    out = []
+    for pos, item in enumerate(value[:100]):
+        if not isinstance(item, dict):
+            continue
+        entry = {f: page_title_or_empty(item.get(f))[:512]
+                 for f in _ELEMENT_TEXT_FIELDS}
+        entry["index"] = index_or_none(item.get("index"))
+        if entry["index"] is None:
+            entry["index"] = pos
+        entry["href"] = page_url_or_empty(item.get("href"))
+        entry["selector"] = selector_or_none(item.get("selector")) or ""
+        entry["submit"] = item.get("submit") is True
+        entry["disabled"] = item.get("disabled") is True
+        out.append(entry)
+    return out
+
+
+def download_record_or_none(value: Any) -> Optional[dict]:
+    if not isinstance(value, dict):
+        return None
+    size = value.get("size_bytes")
+    if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+        size = None
+    return {
+        "filename": label_or_none(value.get("filename")) or "download",
+        "url": page_url_or_empty(value.get("url")),
+        "saved": value.get("saved") is True,
+        "path": browser_text_or_none(value.get("path"), MAX_PATH_CHARS) or "",
+        "size_bytes": size,
+        "failure": failure_text_or_empty(value.get("failure")),
+    }
+
+
+def judged_downloads(value: Any) -> list:
+    if not isinstance(value, list):
+        return []
+    return [r for r in (download_record_or_none(v) for v in value[-50:])
+            if r is not None]
+
+
+def evidence_entry_or_none(value: Any) -> Optional[dict]:
+    if not isinstance(value, dict):
+        return None
+    ts = value.get("ts")
+    if isinstance(ts, bool) or not isinstance(ts, (int, float)) \
+            or (isinstance(ts, float) and not math.isfinite(ts)):
+        ts = 0
+    entry = {"ts": ts,
+             "action": label_or_none(value.get("action"), 64) or "",
+             "ok": value.get("ok") is True}
+    for key, val in list(value.items())[:20]:
+        if key in entry or label_or_none(key, 64) is None:
+            continue
+        if isinstance(val, bool) or val is None:
+            entry[key] = val
+        elif isinstance(val, int) and abs(val) <= 10 ** 12:
+            entry[key] = val
+        elif isinstance(val, str):
+            text = browser_text_or_none(val, MAX_URL_CHARS)
+            if text is not None:
+                entry[key] = text
+    return entry
+
+
+def judged_evidence(value: Any) -> list:
+    if not isinstance(value, list):
+        return []
+    return [e for e in (evidence_entry_or_none(v) for v in value[-200:])
+            if e is not None]
+
+
+def screenshot_png_or_none(value: Any) -> Optional[bytes]:
+    if not isinstance(value, (bytes, bytearray)):
+        return None
+    data = bytes(value)
+    if not (len(_PNG_MAGIC) <= len(data) <= MAX_SCREENSHOT_BYTES):
+        return None
+    return data if data.startswith(_PNG_MAGIC) else None
+
+
+def run_timeout_or_none(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return max(0.1, min(float(value), 300.0))
+
+
+def chosen_values(value: Any) -> list:
+    if not isinstance(value, list):
+        return []
+    return [t for t in (browser_text_or_none(v, 4096) for v in value[:20])
+            if t is not None]
+
+
+def page_like_or_none(value: Any) -> Any:
+    """Page-factory result must look like a page, not fake started."""
+    if value is None or isinstance(value, (str, bytes, bytearray,
+                                           list, tuple, dict, set,
+                                           int, float, bool)):
+        return None
+    if not callable(getattr(value, "title", None)):
+        return None
+    if not callable(getattr(value, "locator", None)):
+        return None
+    if not hasattr(value, "url"):
+        return None
+    return value
