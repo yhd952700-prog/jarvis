@@ -577,10 +577,13 @@ class IngestJobManager:
         return self.get(judged_id, scope)
 
     def shutdown(self) -> None:
+        from src.common.halt_value import callable_attr_or_none
+
         with self._lock:
             executor, self._executor = self._executor, None
-        if executor is not None:
-            executor.shutdown(wait=False)
+        halt = callable_attr_or_none(executor, "shutdown")
+        if halt is not None:
+            halt(wait=False)
 
     # -- worker ------------------------------------------------------------
     def _run(

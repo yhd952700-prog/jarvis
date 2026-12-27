@@ -31,6 +31,7 @@ import queue
 import threading
 from typing import Any, Callable
 
+from src.common import halt_value as _hv
 from src.common import semaphore_value as _sv
 
 logger = logging.getLogger(__name__)
@@ -129,7 +130,7 @@ class ExportPool:
         self._max_queue = _sv.queue_bound_or_raise(self._max_queue)
         future: concurrent.futures.Future = concurrent.futures.Future()
         with self._lock:
-            if self._shutdown:
+            if _hv.halted_flag(self._shutdown):
                 raise RuntimeError("export pool is shut down")
             if (
                 self._max_queue is not None
@@ -226,12 +227,14 @@ class ExportPool:
     def shutdown(self, *, wait: bool = True) -> None:
         """停池（测试/关停用；生产网关随进程退出，不调它）。"""
         with self._lock:
-            if self._shutdown:
+            if _hv.halted_flag(self._shutdown):
                 return
             self._shutdown = True
-            workers = list(self._workers)
-            for _ in workers:
-                self._tasks.put(_SHUTDOWN)
+            workers = _hv.thread_rows(self._workers)
+            tasks = _hv.queue_or_none(self._tasks)
+            if tasks is not None:
+                for _ in workers:
+                    tasks.put(_SHUTDOWN)
         if wait is True:
             for thread in workers:
                 thread.join(timeout=10)

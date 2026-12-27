@@ -295,13 +295,26 @@ class PreviewServerManager:
     def stop(self, preview_id: Optional[str] = None, reason: str = "") -> List[str]:
         """停止指定预览（``None`` = 全部）。返回真正停掉的 handle 列表。"""
         reason = _wv.reason_or_default(reason)
+        from src.common.halt_value import (
+            callable_attr_or_none, registry_dict_or_empty)
+
         with self._lock:
+            self._servers = registry_dict_or_empty(self._servers)
             if preview_id is None:
                 ids = list(self._servers)
             else:
                 judged_id = _wv.preview_id_or_none(preview_id)
                 ids = [judged_id] if judged_id in self._servers else []
-            records = [self._servers.pop(item) for item in ids]
+            # Garbage records are never popped as if halted: only a
+            # record with a true server shutdown callable leaves.
+            records = []
+            for item in ids:
+                record = self._servers.get(item)
+                server = (record.get("server")
+                          if isinstance(record, dict) else None)
+                if callable_attr_or_none(server, "shutdown") is None:
+                    continue
+                records.append(self._servers.pop(item))
         stopped: List[str] = []
         for record in records:
             try:

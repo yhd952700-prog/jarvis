@@ -601,11 +601,13 @@ def shutdown_tracing() -> None:
     OTel 全局 provider 一经 set 不可 unset；清掉本模块引用后 get_tracer
     回落全局 provider，不崩。
     """
-    global _tracer_provider, _meter_provider
+    global _tracer_provider, _meter_provider, _instrumented_apps
     global _env_tracing_attempted, _env_metrics_attempted
+    from ..common.halt_value import registry_items
+
     with _setup_lock:
-        apps = list(_instrumented_apps)
-        _instrumented_apps.clear()
+        apps = registry_items(_instrumented_apps)
+        _instrumented_apps = weakref.WeakSet()
         tracer_provider, _tracer_provider = _tracer_provider, None
         meter_provider, _meter_provider = _meter_provider, None
         _env_tracing_attempted = False

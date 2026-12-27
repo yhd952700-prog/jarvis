@@ -531,13 +531,20 @@ class _SegmentRunner:
         self._workflow_fn = None
         self._set_workflow_id = None
         self._db_dir = None
-        self._bodies.clear()
-        if dbos is not None:
-            dbos.destroy()
+        if isinstance(self._bodies, dict):
+            self._bodies.clear()
+        from src.common.halt_value import callable_attr_or_none
+
+        destroy = callable_attr_or_none(dbos, "destroy")
+        if destroy is not None:
+            destroy()
 
     def shutdown(self) -> None:
+        from src.common.halt_value import active_count_or_none
+
         with self._lock:
-            if self._active:
+            active = active_count_or_none(self._active)
+            if active is None or active > 0:
                 raise DurableUnavailableError("有在途 durable 分段，拒绝 shutdown")
             self._destroy_locked()
 
