@@ -33,6 +33,9 @@ from .embedding import (
     build_embedding_provider_with_local_fallback,
 )
 from ..common.pagination import clamp_limit, clamp_offset
+from src.common.ingest_value import (
+    clean_ingest_mapping, judged_ingest_count, judged_ingest_pages,
+    judged_ingest_text, judged_ingest_vectors)
 from src.common.knowledge_value import clean_metadata, judged_owners, judged_page, judged_scope_flag, judged_scope_text, scope_text_or_raise
 from .vector_store import get_vector_store
 
@@ -652,17 +655,27 @@ class KnowledgeDocumentService:
         服务端校验的 Space 上下文：写入条目带该 Space，id/去重再收一层
         Space 命名空间；省略 = global_legacy（``space_id=""``），不猜归属。
         """
+        if not isinstance(text, str):
+            raise TypeError(f"text 须字符串：{type(text).__name__}")
         embedder = self._embedding()
         store = self._store()
-        owner = str(owner_account_id or "").strip()
-        space = str(space_id or "").strip()
-        document_id = scoped_document_id(owner, doc_id, space or None)
+        owner = judged_ingest_text(owner_account_id) or ""
+        space = judged_ingest_text(space_id) or ""
+        document_id = scoped_document_id(
+            owner, judged_ingest_text(doc_id, 4096), space or None)
+        pages = judged_ingest_pages(pages)
+        if not callable(on_progress):
+            on_progress = None
+        if not callable(on_page_progress):
+            on_page_progress = None
+        if not callable(getattr(cancel_event, "is_set", None)):
+            cancel_event = None
         if pages:
             chunks = chunk_paged_document(list(pages))
         else:
             chunks = chunk_document_structured(text)
 
-        static_metadata = dict(metadata or {})
+        static_metadata = clean_ingest_mapping(metadata)
         # The heading breadcrumb is embedded together with the body so a chunk
         # that starts with "如下所示" still carries its section topic.
         if pages and on_page_progress is not None:
@@ -693,6 +706,11 @@ class KnowledgeDocumentService:
         # in one call also drops tail chunks from a longer prior version -- the
         # old implementation only overwrote ``doc#0..n`` and stale tail chunks
         # kept leaking into retrieval.
+        try:
+            vectors = judged_ingest_vectors(vectors, len(chunks))
+        except ValueError as exc:
+            raise EmbeddingUnavailableError(
+                "嵌入服务返回的向量形状异常，文件没有入库。") from exc
         dimension = len(vectors[0]) if vectors else 0
         self._ensure_embedding_compatible(store, embedder, dimension)
         items = [
@@ -725,14 +743,15 @@ class KnowledgeDocumentService:
             )
             for index, (chunk, vector) in enumerate(zip(chunks, vectors))
         ]
-        outcome = store.upsert_document(
+        outcome = clean_ingest_mapping(store.upsert_document(
             f"{document_id}#",
             items,
             scoped_content_hash(text, owner, space or None),
             document_id,
-        )
-        if outcome.get("deduplicated"):
-            matched = outcome.get("matched_document_id")
+        ))
+        if outcome.get("deduplicated") is True:
+            matched = judged_ingest_text(
+                outcome.get("matched_document_id"), 4096)
             logger.info(
                 "knowledge ingest: document=%s skipped (duplicate of %s)",
                 document_id,
@@ -741,7 +760,7 @@ class KnowledgeDocumentService:
             return {
                 "document_id": document_id,
                 "chunks": 0,
-                "vectors": store.count(),
+                "vectors": judged_ingest_count(store.count()),
                 "deduplicated": True,
                 "matched_document_id": matched,
             }
@@ -756,11 +775,11 @@ class KnowledgeDocumentService:
         # ``removed`` 是本次替换掉的旧分块数：>0 说明同名文档的上一版本被
         # 本次上传整体替换。把它显式回给调用方，用户至少能知道"旧版本不在了"
         # （MEM-015：不再静默覆盖）。
-        previous_chunks = int(outcome.get("removed") or 0)
+        previous_chunks = judged_ingest_count(outcome.get("removed"))
         return {
             "document_id": document_id,
             "chunks": len(chunks),
-            "vectors": store.count(),
+            "vectors": judged_ingest_count(store.count()),
             "deduplicated": False,
             "matched_document_id": None,
             "overwritten": previous_chunks > 0,

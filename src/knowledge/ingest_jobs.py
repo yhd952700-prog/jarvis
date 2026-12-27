@@ -54,6 +54,10 @@ from .extractors import ExtractionCancelled, ExtractionError, LowQualityText
 from .extractors import extract_document
 from src._time import utc_now_iso_aware_seconds as _now
 from src.common.pool_bounds import bounded_workers
+from src.common.ingest_value import (
+    clean_ingest_mapping, clean_ingest_outcome, judged_ingest_count,
+    judged_ingest_error_code, judged_ingest_pages, judged_ingest_source,
+    judged_ingest_text)
 from src.common.queue_value import (
     clean_queue_mapping, judged_queue_cap, judged_queue_count,
     judged_queue_flag, judged_queue_id, judged_queue_text,
@@ -122,11 +126,12 @@ class IngestQueueFull(RuntimeError):
 
 def _cleanup_source(source: Any) -> None:
     """删除上传临时文件；bytes 输入没有文件可删。失败只记日志。"""
-    if isinstance(source, (bytes, bytearray)) or source is None:
+    judged = judged_ingest_source(source)
+    if judged is None or isinstance(judged, bytes):
         return
     try:
-        Path(source).unlink(missing_ok=True)
-    except OSError:
+        Path(judged).unlink(missing_ok=True)
+    except (OSError, TypeError, ValueError):
         logger.warning("knowledge ingest temp file could not be removed: %s", source)
 
 
@@ -174,9 +179,9 @@ def _classify_ingest_error(exc: Exception) -> dict[str, Any]:
     code text (``local_code``, only for the code branch);
     exception/code text never crosses IPC.
     """
-    code = getattr(exc, "code", None)
-    if isinstance(code, str) and code.strip():
-        local_code = code.strip()
+    code = judged_ingest_error_code(getattr(exc, "code", None))
+    if code:
+        local_code = code
         verdict = _judge_ingest(
             "classify",
             {"phase": "code", "code_taken": True,
@@ -235,6 +240,24 @@ def _friendly_ingest_error(exc: Exception) -> dict[str, str]:
     else:
         message = _INGEST_ERROR_MESSAGES["ingest_failed"]
     return {"code": code, "message": message}
+
+
+def _safe_quality_summary(quality: Any) -> Optional[Dict[str, Any]]:
+    if quality is None:
+        return None
+    try:
+        summary = quality.summary()
+    except Exception:  # noqa: BLE001 - 质量摘要坏不拖死入库终态
+        return None
+    return clean_queue_mapping(summary)
+
+
+def _safe_extraction_summary(extracted: Any) -> Dict[str, Any]:
+    try:
+        summary = extracted.summary()
+    except Exception:  # noqa: BLE001 - 摘要坏不否决已入库
+        return {}
+    return clean_ingest_mapping(summary)
 
 
 @dataclass
@@ -328,13 +351,13 @@ class _Job:
             "quality": clean_queue_mapping(self.quality),
             "allow_low_quality": judged_queue_flag(self.allow_low_quality),
             "cancel_requested": judged_queue_flag(self.cancel_requested),
-            "created_at": self.created_at,
-            "started_at": self.started_at,
-            "finished_at": self.finished_at,
-            "error": self.error,
-            "error_code": self.error_code,
+            "created_at": judged_ingest_text(self.created_at, 128) or "",
+            "started_at": judged_ingest_text(self.started_at, 128),
+            "finished_at": judged_ingest_text(self.finished_at, 128),
+            "error": judged_ingest_text(self.error, 4096),
+            "error_code": judged_ingest_error_code(self.error_code),
             "result": clean_queue_mapping(self.result),
-            "note": self.note,
+            "note": judged_ingest_text(self.note, 4096),
             "partial_commit_policy": _PARTIAL_POLICY,
         }
 
@@ -429,6 +452,13 @@ class IngestJobManager:
         owner_account_id: str = "",
         space_id: str = "",
     ) -> Dict[str, Any]:
+        if source == "text":
+            if not isinstance(payload, str):
+                raise ValueError("invalid ingest text")
+        else:
+            payload = judged_ingest_source(payload)
+            if payload is None:
+                raise ValueError("invalid ingest source")
         owner = judged_queue_text(owner_account_id)
         space = judged_queue_text(space_id)
         filename = judged_queue_text(filename) or None
@@ -572,6 +602,8 @@ class IngestJobManager:
             job.started_at = _now()
 
         def on_progress(processed: int, total: int) -> None:
+            processed = judged_ingest_count(processed)
+            total = judged_ingest_count(total)
             with self._lock:
                 job.total_chunks = total
                 job.processed_chunks = processed
@@ -579,7 +611,7 @@ class IngestJobManager:
 
         try:
             service = self._service_factory()
-            outcome = service.ingest(
+            outcome = clean_ingest_outcome(service.ingest(
                 text,
                 doc_id=job.document_id,
                 metadata=metadata,
@@ -587,13 +619,13 @@ class IngestJobManager:
                 cancel_event=cancel_event,
                 owner_account_id=owner_account_id,
                 space_id=space_id or None,
-            )
+            ))
         except IngestCancelled as exc:
             with self._lock:
                 job.status = "cancelled"
                 job.phase = "cancelled"
-                job.total_chunks = exc.total
-                job.processed_chunks = exc.processed
+                job.total_chunks = judged_ingest_count(exc.total)
+                job.processed_chunks = judged_ingest_count(exc.processed)
                 job.finished_at = _now()
                 job.result = {
                     "committed_chunks": 0,
@@ -603,8 +635,8 @@ class IngestJobManager:
             logger.info(
                 "knowledge ingest job %s cancelled at chunk boundary %d/%d",
                 job_id,
-                exc.processed,
-                exc.total,
+                judged_ingest_count(exc.processed),
+                judged_ingest_count(exc.total),
             )
         except Exception as exc:  # noqa: BLE001 - reported to the caller
             error = _friendly_ingest_error(exc)
@@ -625,9 +657,10 @@ class IngestJobManager:
                 job.result = outcome
                 if job.total_chunks:
                     job.processed_chunks = job.total_chunks
-                    job.total_chunks = max(job.total_chunks, int(outcome.get("chunks", 0)))
+                    job.total_chunks = max(
+                        job.total_chunks, outcome["chunks"])
                 else:
-                    job.total_chunks = int(outcome.get("chunks", 0))
+                    job.total_chunks = outcome["chunks"]
                     job.processed_chunks = job.total_chunks
                 if job.cancel_requested:
                     job.note = (
@@ -698,17 +731,21 @@ class IngestJobManager:
 
         def on_page(processed: int, total: int) -> None:
             with self._lock:
-                job.total_pages = total
-                job.extracted_pages = processed
+                job.total_pages = judged_ingest_count(total)
+                job.extracted_pages = judged_ingest_count(processed)
                 job.phase = "extracting"
 
         def on_progress(processed: int, total: int) -> None:
+            processed = judged_ingest_count(processed)
+            total = judged_ingest_count(total)
             with self._lock:
                 job.total_chunks = total
                 job.processed_chunks = processed
                 job.phase = "embedding" if processed < total else "committing"
 
         def on_page_progress(processed: int, total: int) -> None:
+            processed = judged_ingest_count(processed)
+            total = judged_ingest_count(total)
             with self._lock:
                 job.total_pages = job.total_pages or total
                 job.embedded_pages = processed
@@ -733,7 +770,8 @@ class IngestJobManager:
             )
             return
         except LowQualityText as exc:
-            self._mark_failed(job, exc, quality=exc.quality.summary())
+            self._mark_failed(
+                job, exc, quality=_safe_quality_summary(exc.quality))
             logger.error("knowledge file job %s refused low-quality text", job_id)
             return
         except ExtractionError as exc:
@@ -745,36 +783,47 @@ class IngestJobManager:
             logger.error("knowledge file job %s failed: %s", job_id, exc)
             return
 
+        if not isinstance(getattr(extracted, "text", None), str):
+            self._mark_failed(
+                job, ExtractionError("extracted text is not text"))
+            return
+        page_count = judged_ingest_count(
+            getattr(extracted, "page_count", 0))
+        file_type = judged_ingest_text(
+            getattr(extracted, "file_type", None), 128)
         with self._lock:
-            job.file_type = extracted.file_type
-            job.quality = extracted.quality.summary() if extracted.quality else None
-            job.extracted_pages = extracted.page_count or job.extracted_pages
-            job.total_pages = extracted.page_count or job.total_pages
+            job.file_type = file_type
+            job.quality = _safe_quality_summary(
+                getattr(extracted, "quality", None))
+            job.extracted_pages = page_count or job.extracted_pages
+            job.total_pages = page_count or job.total_pages
             job.phase = "embedding"
 
         document_metadata: Dict[str, Any] = {
             "source": name,
             "filename": name,
-            "file_type": extracted.file_type,
-            **extracted.metadata,
+            "file_type": file_type,
+            **clean_ingest_mapping(getattr(extracted, "metadata", None)),
         }
-        if extracted.title:
-            document_metadata["title"] = extracted.title
-        document_metadata.update(metadata)
+        title = judged_ingest_text(getattr(extracted, "title", None), 512)
+        if title:
+            document_metadata["title"] = title
+        document_metadata.update(clean_ingest_mapping(metadata))
 
         try:
             service = self._service_factory()
-            outcome = service.ingest(
+            outcome = clean_ingest_outcome(service.ingest(
                 extracted.text,
                 doc_id=job.document_id,
                 metadata=document_metadata,
-                pages=extracted.pages or None,
+                pages=judged_ingest_pages(
+                    getattr(extracted, "pages", None)),
                 on_progress=on_progress,
                 on_page_progress=on_page_progress,
                 cancel_event=cancel_event,
                 owner_account_id=owner_account_id,
                 space_id=space_id or None,
-            )
+            ))
         except IngestCancelled as exc:
             self._mark_cancelled(
                 job,
@@ -794,12 +843,14 @@ class IngestJobManager:
                 job.status = "succeeded"
                 job.phase = "done"
                 job.finished_at = _now()
-                job.total_chunks = int(outcome.get("chunks", 0))
+                job.total_chunks = outcome["chunks"]
                 job.processed_chunks = job.total_chunks
                 if job.total_pages:
                     job.extracted_pages = job.total_pages
                     job.embedded_pages = job.total_pages
-                job.result = {**outcome, "extraction": extracted.summary()}
+                job.result = {
+                    **outcome,
+                    "extraction": _safe_extraction_summary(extracted)}
                 if job.cancel_requested:
                     job.note = (
                         "取消请求到达时已越过最后一个边界，入库已完成；"
@@ -823,10 +874,14 @@ class IngestJobManager:
         with self._lock:
             job.status = "cancelled"
             job.phase = "cancelled"
-            job.extracted_pages = processed_pages or job.extracted_pages
-            job.total_pages = total_pages or job.total_pages
-            job.processed_chunks = processed_chunks
-            job.total_chunks = total_chunks or job.total_chunks
+            job.extracted_pages = (
+                judged_ingest_count(processed_pages)
+                or job.extracted_pages)
+            job.total_pages = (
+                judged_ingest_count(total_pages) or job.total_pages)
+            job.processed_chunks = judged_ingest_count(processed_chunks)
+            job.total_chunks = (
+                judged_ingest_count(total_chunks) or job.total_chunks)
             job.finished_at = _now()
             job.result = {
                 "committed_chunks": 0,
@@ -849,22 +904,21 @@ class IngestJobManager:
             job.error = error["message"]
             job.error_code = error["code"]
             if quality is not None:
-                job.quality = quality
+                job.quality = clean_ingest_mapping(quality)
                 job.note = (
                     "提取质量差，未入库；确认要走这一步请用 allow_low_quality=true 重新提交"
                 )
 
     def _prune_locked(self) -> None:
         """Drop the oldest finished job record when the ledger grows too large."""
-        if len(self._jobs) < _MAX_RETAINED_JOBS:
-            return
         for job_id in list(self._jobs):
+            if len(self._jobs) < _MAX_RETAINED_JOBS:
+                return
             job = self._jobs[job_id]
             if job.status in _TERMINAL:
                 del self._jobs[job_id]
                 self._cancel_events.pop(job_id, None)
                 self._done_events.pop(job_id, None)
-                break
 
 
 _MANAGER: Optional[IngestJobManager] = None
