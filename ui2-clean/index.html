@@ -9668,6 +9668,7 @@ function openProfile(id,mode){
   modelGroups:modelOptionGroups([snap.model,snap.backupModel]),
   hasApiModels:hasApiModels(),
   allSkills:ALL_SKILLS,
+  allApps:(typeof APPS!=="undefined"?APPS:[]).map(a=>({id:a[0],name:a[1]})),
   approvalOptions:[JCOPY.approvalAskRisky,"全部动作先经你批准",APPROVAL_OPEN],
   live:!!LIVE,
   loadSections:()=>loadProfileSections(emp(id)||e),

@@ -8153,7 +8153,20 @@ const e = {
   "全部技能与工具默认可用，创建后在技能页、工具页按员工关闭；工具类别（浏览器/电脑/终端/文件等）与关闭的技能、连接应用名单也在员工资料里逐项设。": "All skills and tools are available by default; turn them off per employee on the Skills/Tools pages after creation. Tool categories (browser/computer/terminal/files) and disabled skills/apps are also set item by item in the employee profile.",
   "成员的插件与外部工具接口默认先关闭，需要时再开。": "Plugins and the external tool interface start off for members; turn them on when needed.",
   "协作名单创建后在员工资料里勾选具体对象；通知（任务完成/受阻/等待审批/预算提醒）也在员工资料里逐项开关，默认全开。CEO 和空间负责人可提创建草稿，你确认后才真创建。": "Pick collaboration partners in the employee profile after creation; notifications (completed/blocked/approval/budget) are also toggled there, all on by default. The CEO and space leads may propose creation drafts; nothing is created until you confirm.",
-  "这里只是每月提醒，不中断运行；美元软上限与提醒比例创建后在员工资料里设。花费上限在设置里统一管（默认每位员工每天 5 美元、每任务 1 美元，超限自动停）。": "This is only a monthly reminder and never interrupts work; the USD soft limit and warning ratio are set in the employee profile after creation. Spend caps live in Settings (default $5/day and $1/task per employee, auto-stop over the cap)."
+  "这里只是每月提醒，不中断运行；美元软上限与提醒比例创建后在员工资料里设。花费上限在设置里统一管（默认每位员工每天 5 美元、每任务 1 美元，超限自动停）。": "This is only a monthly reminder and never interrupts work; the USD soft limit and warning ratio are set in the employee profile after creation. Spend caps live in Settings (default $5/day and $1/task per employee, auto-stop over the cap).",
+  不逐项: "item by item",
+  "例如 80": "e.g. 80",
+  "例如：优先用已连接的订阅额度": "e.g. prefer the connected subscription quota",
+  "全部连接应用默认可用（还须应用已连接）。": "All connected apps are available by default (the app must also be connected).",
+  公司知识: "Company knowledge",
+  "关闭个别连接应用（可选）": "Turn off individual connected apps (optional)",
+  工具类别: "Tool categories",
+  "应用目录未提供，已关闭名单保留不丢。": "App catalogue not provided; the disabled list is kept.",
+  "提醒比例（达到软上限的百分之几时提醒）": "Warning ratio (percent of the soft limit that triggers a reminder)",
+  "模型资源说明（可选）": "Model resource note (optional)",
+  "私有记忆恒开。部门共享须先归属部门，空间/公司知识须先归属空间，后端会校验，不会静默降级。": "Private memory is always on. Department sharing needs a department; space/company knowledge needs a space. The backend validates and never silently downgrades.",
+  空间知识: "Space knowledge",
+  "记忆开关（逐项）": "Memory switches (item by item)"
 }, t = e;
 export {
   t as dict

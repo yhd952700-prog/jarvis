@@ -36,6 +36,7 @@
 | 技能目录自动追平守卫 | ✓ | ✓ | ✓ | ✓ | b14：scripts/generate_skill_catalog.py 唯一生成器+--check 守卫，目录与 skills 源逐件对账，空/折叠描述清零 |
 | 工具/连接应用/聊天渠道/社媒目录自动追平守卫 | ✓ | ✓ | ✓ | ✓ | b15：scripts/generate_catalogs.py 唯一生成器+--check 守卫；工具 26→34 追平后端（OCR/FFmpeg/下载/地图/TTS/图表/CalDAV/翻译原来看不见），聊天渠道官方16+自托管4+非官方桥4 全列，社媒12 按后端顺序小红书最后，连接应用106 与后端服务/接线对账 |
 | 创建Bot高级设置逐项对后端 | ✓ | ✓ | ✓ | ✓ | b16：后端六组+草稿白名单逐项对账；补权限档位/审批全部先批/备用模型/插件与外部接口分开四项（后端草稿链已通、表单原缺）；工具类别/通知/美元软上限/协作名单/汇报对象等创建后设的在表单写明去向；双端真点六组全开 overflow0 pageerror0 |
+| 员工资料逐项对后端 | ✓ | ✓ | ✓ | ✓ | b17：后端六组逐项对账；修 editInit 不读 advanced_config 保存覆盖协作名单/通知/软上限/关闭名单/权限审批真值；补关闭应用名单/插件与外部接口分开/工具类别六类/记忆开关逐项/提醒比例/模型资源说明；通知移回协作组、权限档标签与创建四档一致；双端真点员工资料编辑六组全开 overflow0 pageerror0 |
 | 连后端真数据/慢网断网/多标签/键盘/手势/打印导出/通知/长开/权限/时区 | ☐ | ☐ | ☐ | ☐ | 需连后端与真机，逐项排 |
 
 NO-VISUAL-CHANGE: beauty6-b11 sections/catalog only, shape unchanged.
@@ -48,3 +49,4 @@ NO-VISUAL-CHANGE: beauty6-b14 skill catalog generator/guard + catalog data only,
 NO-VISUAL-CHANGE: beauty6-b15 catalog generator/guard + catalog data only, shape unchanged.
 
 NO-VISUAL-CHANGE: beauty6-b16 create advanced fields/hints only, shape unchanged.
+NO-VISUAL-CHANGE: beauty6-b17 profile edit fields/grouping only, shape unchanged.

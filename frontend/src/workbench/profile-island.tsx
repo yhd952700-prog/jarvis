@@ -62,6 +62,7 @@ export interface ProfileBridge {
   modelGroups: { label: string; options: string[] }[];
   hasApiModels: boolean;
   allSkills: string[];
+  allApps?: { id: string; name: string }[];
   approvalOptions: string[];
   live: boolean;
   loadSections(): Promise<ProfileSections>;
@@ -410,19 +411,50 @@ interface EditState {
   companyId: string; companyNewName: string; parentAgentId: string;
   avatarId: string | null; customAvatar: string | null;
   model: string; backupModel: string; memoryScope: string; providerId: string;
-  disabledSkills: string[]; permProfile: string; approval: string;
+  disabledSkills: string[]; disabledApps: string[];
+  plugins: boolean; mcp: boolean;
+  toolCategories: Record<string, boolean>;
+  memDept: boolean; memSpace: boolean; memCompany: boolean;
+  permProfile: string; approval: string;
   collaborators: string[]; collabScope: string;
   monthlyToken: string; notifyEvents: string[]; budgetAlert: string;
+  warnRatio: string; modelNote: string;
 }
+const PERM_LABELS: Record<string, string> = {
+  inherit_global: "继承全局默认", readonly: "只读与拟稿",
+  custom: "自定义（创建后在员工资料细调）",
+  all_open: "全部开放（权限范围；保留边界审批不变）",
+};
 function editInit(d: ProfileData): EditState {
+  // Same source as the view: advanced_config truth. Snapshot label
+  // fields (collaborators/notifyEvents/budgetAlertUSD/permProfile/
+  // approval) are not derived from the config by the host, so
+  // deriving the edit form from them alone overwrote the backend
+  // peer list / notifications / soft limit / disabled lists /
+  // security codes on save (beauty6-b17).
   const c = advCfgOf(d);
-  let approval = d.approval || COPY.approvalAskRisky;
-  if (approval.indexOf("全部开放") === 0)
+  const hasCfg = isObj(d.advancedConfig);
+  let approval = hasCfg
+    ? ({ ask_all: COPY.approvalAskAll, ask_risky: COPY.approvalAskRisky,
+        auto_all: "全部开放（不逐项审批；付款 / 购买 / 合同 / 支出 / API Key 仍需 Hughes 确认）" } as Record<string, string>)
+        [c.security.approval_policy] || COPY.approvalAskRisky
+    : (d.approval || COPY.approvalAskRisky);
+  if (approval.indexOf("全部开放") === 0 && approval.indexOf("不逐项") < 0)
     approval = "全部开放（不逐项审批；付款 / 购买 / 合同 / 支出 / API Key 仍需 Hughes 确认）";
-  else if (approval.indexOf("全部动作") !== 0)
+  else if (approval.indexOf("全部开放") !== 0 &&
+           approval.indexOf("全部动作") !== 0)
     approval = COPY.approvalAskRisky;
-  let permProfile = d.permProfile || "安全默认";
-  if (permProfile === "全部开放") permProfile = "全部开放（权限范围；保留边界审批不变）";
+  let permProfile = hasCfg
+    ? (PERM_LABELS[c.security.permission_profile] || "继承全局默认")
+    : (d.permProfile || "继承全局默认");
+  if (permProfile === "全部开放") permProfile = PERM_LABELS.all_open;
+  if (permProfile === "安全默认") permProfile = "继承全局默认";
+  if (/开发|运营/.test(permProfile)) permProfile = PERM_LABELS.custom;
+  const mem = c.model_memory.memory;
+  const ntf = c.collaboration.notifications || {};
+  const notifyFromCfg = ([["completed", "completed"], ["blocked", "blocked"],
+    ["approval", "awaiting_approval"], ["budget", "budget_alert"]] as [string, string][])
+    .filter(([k]) => ntf[k] !== false).map(([, v]) => v);
   return {
     name: d.name, desc: d.desc, role: d.role,
     dept: d.dept && d.dept !== "未分部门" ? d.dept : "",
@@ -430,23 +462,40 @@ function editInit(d: ProfileData): EditState {
     avatarId: d.avatarId, customAvatar: d.customAvatar,
     model: d.model || "继承全局默认", backupModel: d.backupModel || "继承全局默认",
     memoryScope: d.memoryScope || "private", providerId: d.providerId || "",
-    disabledSkills: skillsDisabled(d.skills), permProfile, approval,
-    collaborators: [...d.collaborators],
+    disabledSkills: [...new Set([...(c.skills_tools.disabled_skills || []),
+      ...skillsDisabled(d.skills)])],
+    disabledApps: [...(c.skills_tools.disabled_apps || [])],
+    plugins: c.skills_tools.plugins_enabled !== false,
+    mcp: c.skills_tools.mcp_enabled !== false,
+    toolCategories: { ...(c.skills_tools.tool_categories || {}) },
+    memDept: !!mem.department_shared, memSpace: !!mem.space_knowledge,
+    memCompany: !!mem.company_knowledge,
+    permProfile, approval,
+    collaborators: hasCfg ? [...(c.collaboration.peer_agent_ids || [])]
+      : [...d.collaborators],
     collabScope: c.collaboration.mode || "same_space",
     monthlyToken: c.budget.monthly_token_limit == null ? "" : String(c.budget.monthly_token_limit),
-    notifyEvents: d.notifyEvents.length ? [...d.notifyEvents]
+    notifyEvents: hasCfg ? notifyFromCfg
+      : d.notifyEvents.length ? [...d.notifyEvents]
       : ["completed", "blocked", "awaiting_approval", "budget_alert"],
-    budgetAlert: d.budgetAlertUSD == null ? "" : String(d.budgetAlertUSD),
+    budgetAlert: c.budget.soft_limit_usd != null
+      ? String(c.budget.soft_limit_usd)
+      : d.budgetAlertUSD == null ? "" : String(d.budgetAlertUSD),
+    warnRatio: String(Math.round((c.budget.warn_at_ratio || 0.8) * 100)),
+    modelNote: c.budget.model_resource_note || "",
   };
 }
 function buildForm(d: ProfileData, f: EditState): ProfileForm {
   const prev: Record<string, any> = isObj(d.advancedConfig) ? (d.advancedConfig as Record<string, any>) : {};
   const permCode = /全部开放/.test(f.permProfile) ? "all_open"
     : /只读/.test(f.permProfile) ? "readonly"
-    : /开发|运营/.test(f.permProfile) ? "custom" : "inherit_global";
+    : /自定义/.test(f.permProfile) ? "custom" : "inherit_global";
   const apprCode = /全部动作/.test(f.approval) ? "ask_all"
     : /全部开放/.test(f.approval) ? "auto_all" : "ask_risky";
   const mt = f.monthlyToken !== "" ? Number(f.monthlyToken) : null;
+  const warnPct = Number(f.warnRatio);
+  const warnRatio = Number.isFinite(warnPct) && warnPct > 0 && warnPct <= 100
+    ? warnPct / 100 : 0.8;
   const notify = (k: string) => f.notifyEvents.includes(k);
   const advancedConfig = {
     version: 1,
@@ -454,17 +503,16 @@ function buildForm(d: ProfileData, f: EditState): ProfileForm {
       collaboration_role: (prev.identity || {}).collaboration_role || "member",
       is_chief: (prev.identity || {}).collaboration_role === "chief" },
     model_memory: { provider_id: f.providerId.trim(),
-      memory: { private: f.memoryScope === "private",
-        department_shared: f.memoryScope === "department",
-        space_knowledge: f.memoryScope === "global",
-        company_knowledge: !!(((prev.model_memory || {}).memory || {}).company_knowledge) } },
+      memory: { private: true,
+        department_shared: f.memDept,
+        space_knowledge: f.memSpace,
+        company_knowledge: f.memCompany } },
     skills_tools: { ...(prev.skills_tools || {}),
       disabled_skills: f.disabledSkills,
-      disabled_apps: (prev.skills_tools || {}).disabled_apps || [],
-      plugins_enabled: (prev.skills_tools || {}).plugins_enabled !== false,
-      mcp_enabled: (prev.skills_tools || {}).mcp_enabled !== false,
-      tool_categories: (prev.skills_tools || {}).tool_categories ||
-        { browser: true, computer: true, terminal: false, files: true, mcp: true, plugins: true } },
+      disabled_apps: f.disabledApps,
+      plugins_enabled: f.plugins,
+      mcp_enabled: f.mcp,
+      tool_categories: f.toolCategories },
     security: { permission_profile: permCode, approval_policy: apprCode,
       reserved_boundary: (prev.security || {}).reserved_boundary ||
         ["payment", "purchase", "contract", "spending", "credential"] },
@@ -473,9 +521,9 @@ function buildForm(d: ProfileData, f: EditState): ProfileForm {
       notifications: { completed: notify("completed"), blocked: notify("blocked"),
         approval: notify("awaiting_approval"), budget: notify("budget_alert") } },
     budget: { soft_limit_usd: f.budgetAlert !== "" ? Number(f.budgetAlert) : null,
-      warn_at_ratio: (prev.budget || {}).warn_at_ratio || 0.8,
+      warn_at_ratio: warnRatio,
       monthly_token_limit: mt != null && Number.isFinite(mt) ? mt : null,
-      model_resource_note: (prev.budget || {}).model_resource_note || "",
+      model_resource_note: f.modelNote.trim(),
       soft_only: true },
   };
   return {
@@ -483,7 +531,9 @@ function buildForm(d: ProfileData, f: EditState): ProfileForm {
     name: f.name.trim(), desc: f.desc.trim(), role: f.role.trim(),
     dept: (f.dept.trim() === "未分部门" ? "" : f.dept.trim()) || "未分部门",
     parentAgentId: f.parentAgentId, model: f.model, backupModel: f.backupModel,
-    memoryScope: f.memoryScope, providerId: f.providerId.trim(),
+    memoryScope: f.memCompany || f.memSpace ? "global"
+      : f.memDept ? "department" : "private",
+    providerId: f.providerId.trim(),
     skills: skillsValue(f.disabledSkills),
     // Birthday is immutable and personality is never fabricated: both are
     // carried through unchanged from the snapshot.
@@ -709,12 +759,25 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
           </div>
           <label>记忆范围
             <FormSelect id="fMemoryScope" value={f.memoryScope}
-              onValueChange={(v) => set({ memoryScope: v })} aria-label="记忆范围">
+              onValueChange={(v) => set({ memoryScope: v,
+                memDept: v !== "private", memSpace: v === "global",
+                memCompany: false })} aria-label="记忆范围">
               <option value="private">私有：只属于它自己</option>
               <option value="department">部门：与同部门共享</option>
               <option value="global">全局：全团队共享</option>
             </FormSelect>
           </label>
+          <label>记忆开关（逐项）</label>
+          <div className="skill-chips" id="fMemorySwitches">
+            {([["memDept", "部门共享"], ["memSpace", "空间知识"],
+              ["memCompany", "公司知识"]] as [keyof EditState, string][])
+              .map(([k, label]) => (
+                <button key={k} type="button"
+                  aria-pressed={f[k] ? "true" : "false"}
+                  onClick={() => set({ [k]: !f[k] } as Partial<EditState>)}>{label}</button>
+              ))}
+          </div>
+          <div className="mh-note">私有记忆恒开。部门共享须先归属部门，空间/公司知识须先归属空间，后端会校验，不会静默降级。</div>
           <label>供应商标识（可选）
             <input id="fProviderId" value={f.providerId} placeholder="可空，创建后不可改" readOnly />
           </label>
@@ -733,13 +796,55 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
               ))}
             </div>
           </details>
+          <label>连接应用</label>
+          <div className="field-hint jc-field-strong">全部连接应用默认可用（还须应用已连接）。</div>
+          <details className="adv jc-field-gap">
+            <summary>关闭个别连接应用（可选）</summary>
+            <div className="skill-chips">
+              {(bridge.allApps || []).length
+                ? (bridge.allApps || []).map((a) => (
+                  <button key={a.id} type="button"
+                    aria-pressed={f.disabledApps.includes(a.id) ? "false" : "true"}
+                    onClick={() => set({ disabledApps: toggleIn(f.disabledApps, a.id) })}>{a.name}</button>
+                ))
+                : <span className="field-hint">应用目录未提供，已关闭名单保留不丢。</span>}
+            </div>
+          </details>
+          <label>插件
+            <FormSelect id="fPlugins" aria-label="插件"
+              value={f.plugins ? "on" : "off"}
+              onValueChange={(v) => set({ plugins: v === "on" })}>
+              <option value="on">开启</option>
+              <option value="off">关闭</option>
+            </FormSelect>
+          </label>
+          <label>外部工具接口（MCP）
+            <FormSelect id="fMcp" aria-label="外部工具接口"
+              value={f.mcp ? "on" : "off"}
+              onValueChange={(v) => set({ mcp: v === "on" })}>
+              <option value="on">开启</option>
+              <option value="off">关闭</option>
+            </FormSelect>
+          </label>
+          <label>工具类别</label>
+          <div className="skill-chips" id="fToolCategories">
+            {([["browser", "浏览器"], ["computer", "电脑"],
+              ["terminal", "终端"], ["files", "文件"],
+              ["mcp", "扩展"], ["plugins", "插件"]] as [string, string][])
+              .map(([k, label]) => (
+                <button key={k} type="button"
+                  aria-pressed={f.toolCategories[k] !== false ? "true" : "false"}
+                  onClick={() => set({ toolCategories: {
+                    ...f.toolCategories,
+                    [k]: f.toolCategories[k] === false } })}>{label}</button>
+              ))}
+          </div>
         </>)}
         {sub(3, "安全与审批", <>
           <label>权限（它能做什么）
             <FormSelect id="fPermProfile" value={f.permProfile}
               onValueChange={(v) => set({ permProfile: v })} aria-label="权限档位">
-              {["安全默认", "只读与拟稿", "开发工程师", "运营执行",
-                "全部开放（权限范围；保留边界审批不变）"]
+              {Object.values(PERM_LABELS)
                 .map((p) => <option key={p} value={p}>{p}</option>)}
             </FormSelect>
           </label>
@@ -770,14 +875,6 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
               <option value="none">不协作</option>
             </FormSelect>
           </label>
-        </>)}
-        {sub(5, "预算与限制", <>
-          <label>月 Token 软上限（只提醒不中断，留空不设）
-            <input id="fMonthlyToken" type="number" min="0" value={f.monthlyToken}
-              placeholder="例如 1000000"
-              onChange={(e) => set({ monthlyToken: e.target.value })} />
-          </label>
-          <div className="mh-note">配置生效：保存即落库，新消息/新任务起生效；运行中任务不热更新，按启动时配置跑完。</div>
           <label>通知方式</label>
           <div className="skill-chips" id="fNotify">
             {([["completed", "任务完成"], ["blocked", "受阻等待"],
@@ -788,6 +885,14 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
                   onClick={() => set({ notifyEvents: toggleIn(f.notifyEvents, k) })}>{label}</button>
               ))}
           </div>
+        </>)}
+        {sub(5, "预算与限制", <>
+          <label>月 Token 软上限（只提醒不中断，留空不设）
+            <input id="fMonthlyToken" type="number" min="0" value={f.monthlyToken}
+              placeholder="例如 1000000"
+              onChange={(e) => set({ monthlyToken: e.target.value })} />
+          </label>
+          <div className="mh-note">配置生效：保存即落库，新消息/新任务起生效；运行中任务不热更新，按启动时配置跑完。</div>
           <label>预算提醒（每月，只提醒不暂停）
             <FormSelect id="fBudgetAlert" value={f.budgetAlert}
               onValueChange={(v) => set({ budgetAlert: v })} aria-label="预算提醒">
@@ -799,6 +904,16 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
               <option value="50">$50</option>
               <option value="100">$100</option>
             </FormSelect>
+          </label>
+          <label>提醒比例（达到软上限的百分之几时提醒）
+            <input id="fWarnRatio" type="number" min="1" max="100"
+              value={f.warnRatio} placeholder="例如 80"
+              onChange={(e) => set({ warnRatio: e.target.value })} />
+          </label>
+          <label>模型资源说明（可选）
+            <input id="fModelNote" value={f.modelNote}
+              placeholder="例如：优先用已连接的订阅额度"
+              onChange={(e) => set({ modelNote: e.target.value })} />
           </label>
         </>)}
       </details>
