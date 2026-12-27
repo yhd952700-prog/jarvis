@@ -38,6 +38,8 @@ import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
+from src.common.icon_value import ico_file_valid
+
 from ._platform import no_window_flags as _no_window_flags
 from . import REPO_ROOT
 
@@ -113,13 +115,13 @@ def icon_path(app_root: Path | None = None) -> Path | None:
     """快捷方式的图标：小铁桌宠 ICO，缺失退回品牌 ICO，再缺失返回 None。"""
     root = Path(app_root) if app_root is not None else REPO_ROOT
     xiaotie = root / XIAOTIE_ICON
-    if xiaotie.is_file():
+    if ico_file_valid(xiaotie):
         return xiaotie
     fallback = root / FALLBACK_ICON
-    if fallback.is_file():
-        logger.warning("小铁图标 %s 缺失，快捷方式退回品牌图标 %s", xiaotie, fallback)
+    if ico_file_valid(fallback):
+        logger.warning("小铁图标 %s 缺失或损坏，快捷方式退回品牌图标 %s", xiaotie, fallback)
         return fallback
-    logger.warning("小铁图标与品牌图标都不在，快捷方式将没有自定义图标")
+    logger.warning("小铁图标与品牌图标都不在或已损坏，快捷方式将没有自定义图标")
     return None
 
 
