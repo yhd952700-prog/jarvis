@@ -16,15 +16,56 @@ kernels/execution、knowledge/ingest_jobs。
 """
 from __future__ import annotations
 
+import queue as _queue
+from typing import Any, Optional
+
 MAX_POOL_WORKERS = 32
+
+
+class BoundedDropOldestQueue(_queue.Queue):
+    """有界 UI 事件队列：满时丢最旧、留最新，生产者永不阻塞。
+
+    桌面/修复面板事件（status/tray_state 等）是最新态覆盖语义，
+    消费端停摆时无界攒积只吃内存；丢最旧保最新与 voice inbox
+    同口径。maxsize<=0 读 256，绝不无界。
+    """
+
+    def __init__(self, maxsize: int = 256):
+        try:
+            size = int(maxsize)
+        except (TypeError, ValueError, OverflowError):
+            size = 256
+        super().__init__(maxsize=size if size > 0 else 256)
+
+    def put(self, item, block=True, timeout=None):  # noqa: ARG002
+        while True:
+            try:
+                _queue.Queue.put(self, item, block=False)
+                return
+            except _queue.Full:
+                try:
+                    _queue.Queue.get(self, block=False)
+                except _queue.Empty:
+                    pass
+
+    def put_nowait(self, item):
+        self.put(item)
 
 
 def bounded_workers(value, *, default: int = 4,
                     cap: int = MAX_POOL_WORKERS) -> int:
-    # 探针：cap/default 的 int() 转换与旧口径一致（畸形照旧抛，
-    # 调用方传的都是字面量）；判定（钳制/回落）在 TS。
-    cap_fact = str(int(cap))
-    default_fact = str(int(default))
+    # 探针：cap/default 只认有界真整数（pool-check 2026-12-27：
+    # 容器/inf/<=0 的 cap/default 曾崩或铸无界池）；垃圾 fail-closed 1。
+    if isinstance(cap, bool) or isinstance(default, bool):
+        return 1
+    try:
+        cap_int, default_int = int(cap), int(default)
+    except (TypeError, ValueError, OverflowError):
+        return 1
+    if cap_int < 1 or default_int < 1:
+        return 1
+    cap_fact = str(cap_int)
+    default_fact = str(default_int)
     if value is None:
         kind, workers_fact = "none", None
     elif isinstance(value, bool):
@@ -33,7 +74,7 @@ def bounded_workers(value, *, default: int = 4,
         try:
             workers_fact = str(int(value))
             kind = "value"
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             kind, workers_fact = "invalid", None
     try:
         from src.dual_engine.pool_bounds_judgement import judge
@@ -51,11 +92,41 @@ def bounded_workers(value, *, default: int = 4,
 
             time.sleep(0.2)
             verdict = judge("bound", "global_legacy", facts)
-        workers = verdict.get("workers")
+        workers = verdict.get("workers") if isinstance(verdict, dict) else None
+        # 篡改 verdict 超 cap 曾铸无界池；只认 [1, cap] 内判定。
         if isinstance(workers, str) and workers.isdigit() \
-                and int(workers) >= 1:
+                and len(workers) <= 18 \
+                and 1 <= int(workers) <= cap_int:
             return int(workers)
     except Exception:
         pass
     # 核心不可用/判定畸形：1 个 worker fail-closed，不无界。
     return 1
+
+
+# --- pool-check 2026-12-27: contract envelope shapes ---
+# Judged in this sole authority, delegating failure_value;
+# no second copy. Garbage never rides IPC / errors.
+
+
+def judged_pool_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_pool_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_pool_params(value: Any) -> Optional[dict]:
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def pool_error_parts(error: Any, fallback: str) -> dict:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = fallback
+    return parts

@@ -40,14 +40,15 @@ class PoolBoundsRefusalError(PoolBoundsContractError):
     def __init__(self, reason: str, message: str,
                  params: Mapping[str, Any] | None = None):
         self.reason = reason
-        self.params = dict(params or {})
+        from src.common.pool_bounds import judged_pool_params
+        self.params = judged_pool_params(params) or {}
         super().__init__(message or reason)
 
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    from src.common.pool_bounds import judged_pool_space
+    return judged_pool_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -56,27 +57,34 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    from src.common.pool_bounds import (
+        judged_pool_method, judged_pool_params)
+    judged_method = judged_pool_method(method, METHODS)
+    if judged_method is None:
         raise PoolBoundsContractError(
-            f"unknown pool bounds method: {method}")
+            "unknown pool bounds method")
+    judged_params = judged_pool_params(params)
+    if judged_params is None:
+        raise PoolBoundsContractError(
+            "pool bounds params must be a mapping")
     return {
-        "method": method,
+        "method": judged_method,
         "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
+    from src.common.pool_bounds import pool_error_parts
+    if isinstance(response, Mapping) and response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "pool bounds core refused")
-    reason = error.get("reason")
-    if name == "PoolBoundsCoreError" \
-            and isinstance(reason, str) and reason:
-        raise PoolBoundsRefusalError(reason, message, error.get("params"))
-    raise PoolBoundsContractError(f"{name}: {message}")
+    error = response.get("error") if isinstance(response, Mapping) else None
+    parts = pool_error_parts(error, "pool bounds core refused")
+    if parts["name"] == "PoolBoundsCoreError" and parts["reason"]:
+        raise PoolBoundsRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise PoolBoundsContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class PoolBoundsClient:
@@ -97,8 +105,8 @@ class PoolBoundsClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"pool bounds sidecar unavailable: {exc}"
-            ) from exc
+                "pool bounds sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -110,7 +118,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        from src.common.pool_bounds import (
+            judged_pool_method, judged_pool_params, judged_pool_space,
+            pool_error_parts)
+        space_id = judged_pool_space(
+            request.get("space_id")) if isinstance(request, Mapping) else None
+        space_id = space_id or ""
         if not space_id:
             raise SidecarUnavailableError(
                 "pool bounds op has no IPC envelope "
@@ -121,8 +134,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "pool.bounds",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": judged_pool_method(
+                        request.get("method"), METHODS) or "",
+                    "payload": judged_pool_params(
+                        request.get("params")) or {},
                 },
                 space_id=space_id,
             )
@@ -132,13 +147,17 @@ def sidecar_transport(sidecar: Any) -> Transport:
                              message, re.S)
             if match and match.group(1) == \
                     "PoolBoundsCoreError":
-                return {"ok": False, "error": {
+                return {"ok": False, "error": pool_error_parts({
                     "name": "PoolBoundsCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": match.group(3)},
+                    "pool bounds core refused")}
             raise SidecarUnavailableError(
                 "pool bounds sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "pool bounds sidecar unavailable: malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport

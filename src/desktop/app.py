@@ -46,6 +46,7 @@ from tkinter import messagebox
 from typing import Any
 
 from ..common.open_value import judged_base_url, judged_open_url, open_result_ok
+from ..common.pool_bounds import BoundedDropOldestQueue
 from ..common.quit_value import (
     call_quietly,
     join_thread_quietly,
@@ -491,7 +492,8 @@ class DesktopApp:
         #: 只有显式自动恢复模式（``allow_port_fallback``）才会换端口。
         #: 与 ``GatewayService`` 同一优先级：显式 > 环境变量 > 持久化配置 > 8080。
         self._requested_port = effective_port(port)
-        self.events: queue.Queue[tuple[str, Any]] = queue.Queue()
+        # pool-check: 有界丢最旧，消费停摆不无界攒 status/tray 事件。
+        self.events: BoundedDropOldestQueue = BoundedDropOldestQueue(maxsize=256)
         self._stop_event = threading.Event()
         self._closing = False
         self._stopping = False

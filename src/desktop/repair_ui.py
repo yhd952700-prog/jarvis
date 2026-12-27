@@ -18,6 +18,7 @@ from tkinter import filedialog, messagebox
 from typing import Any
 
 from ..common.open_value import judged_open_url, judged_text
+from ..common.pool_bounds import BoundedDropOldestQueue
 from . import dpi, repair
 
 _ROW_SPECS = (
@@ -70,7 +71,7 @@ class RepairDialog:
 
     def __init__(self, app: Any) -> None:
         self._app = app
-        self._queue: queue.Queue[tuple[str, Any]] = queue.Queue()
+        self._queue: BoundedDropOldestQueue = BoundedDropOldestQueue(maxsize=64)
         self._rows: dict[str, dict[str, Any]] = {}
         self._status: dict[str, Any] = {}
         self._closed = False
