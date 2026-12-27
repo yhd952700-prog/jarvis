@@ -349,8 +349,19 @@ def curated_patch(kernel, *, space_id, scope, old_text, content,
     with _kernel_lock(kernel):
         entries = _read_entries(kernel, space, scope, employee_id, project_id)
         idx = _resolve_unique(entries, scope, old_text)
-        entries[idx] = entries[idx].replace(
+        result = entries[idx].replace(
             judged_text_or_none(old_text), replacement, 1)
+        # Patch-boundary shapes: the *resulting* entry is what persists,
+        # so delimiter / injection scan / duplicate all judge the result,
+        # not only the replacement fragment.
+        if ENTRY_DELIMITER in result:
+            raise ValueError("content must not contain the entry delimiter")
+        reason = scan_memory_content(result)
+        if reason:
+            raise ValueError(f"rejected: {reason}")
+        if result in entries[:idx] + entries[idx + 1:]:
+            raise ValueError("duplicate entry")
+        entries[idx] = result
         _check_bound(entries, scope, char_limits)
         _write_entries(kernel, space, scope, employee_id, project_id, entries)
         return tuple(entries)

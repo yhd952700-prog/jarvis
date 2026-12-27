@@ -2222,7 +2222,9 @@ def bot_activity(
 
 
 def _curated_space_or_422(bot: Dict[str, Any]) -> str:
-    space = str(bot.get("space_id") or "").strip()
+    from ..common.curated_value import curated_space_id
+
+    space = curated_space_id(bot)
     if not space:
         raise HTTPException(status_code=422, detail={
             "code": "curated_memory_space_required",
@@ -2231,13 +2233,11 @@ def _curated_space_or_422(bot: Dict[str, Any]) -> str:
 
 
 def _curated_view(bot_id: str, space: str, entries) -> Dict[str, Any]:
+    from ..common.curated_value import curated_view
     from ..integrations.hermes.bounded_memory import DEFAULT_CHAR_LIMITS
 
-    used = len("\n§\n".join(entries)) if entries else 0
-    return {"bot_id": bot_id, "space_id": space, "scope": "agent",
-            "entries": list(entries), "count": len(entries),
-            "used_chars": used,
-            "char_limit": DEFAULT_CHAR_LIMITS["agent"]}
+    return curated_view(bot_id, space, entries,
+                        DEFAULT_CHAR_LIMITS["agent"])
 
 
 @router.get("/bots/{bot_id}/curated-memory")
@@ -2253,9 +2253,12 @@ def get_curated_memory(
         HermesMemoryScope, curated_entries)
     from ..kernels.memory import get_memory_kernel
 
-    entries = curated_entries(get_memory_kernel(), space_id=space,
-                              scope=HermesMemoryScope.AGENT,
-                              employee_id=bot_id)
+    try:
+        entries = curated_entries(get_memory_kernel(), space_id=space,
+                                  scope=HermesMemoryScope.AGENT,
+                                  employee_id=bot_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _curated_view(bot_id, space, entries)
 
 
