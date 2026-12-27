@@ -882,7 +882,7 @@ def make_tools(
                     "notice": result.get("notice") or "恢复完成。",
                 })
             if verb == "set_retention":
-                value = _cb.set_retention(int(retention or 0))
+                value = _cb.set_retention(retention)
                 return _serialize({
                     "status": "ok",
                     "retention": value,

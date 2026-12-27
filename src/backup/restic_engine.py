@@ -69,9 +69,9 @@ def incremental_engine_status() -> dict:
 
 
 def _password_from_seed(seed: bytes) -> str:
-    if len(seed) != 32:
+    if not isinstance(seed, (bytes, bytearray)) or len(seed) != 32:
         raise ValueError("restic 仓库密码种子必须是 32 字节")
-    return hashlib.sha256(b"jarvis-restic-v1:" + seed).hexdigest()
+    return hashlib.sha256(b"jarvis-restic-v1:" + bytes(seed)).hexdigest()
 
 
 def _run(binary: str, repo: Path, seed: bytes, args: list[str]) -> subprocess.CompletedProcess:
@@ -103,8 +103,10 @@ def restic_backup(repo: Path, seed: bytes, sources: list[Path]) -> dict:
             obj = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if obj.get("message_type") == "summary":
-            snapshot_id = obj.get("snapshot_id")
+        if isinstance(obj, dict) and obj.get("message_type") == "summary":
+            from src.common.upgrade_value import judged_required_text
+
+            snapshot_id = judged_required_text(obj.get("snapshot_id"))
     if not snapshot_id:
         raise RuntimeError("restic backup 未返回 snapshot_id，清单不登记")
     return {"snapshot_id": snapshot_id, "engine": "restic",
@@ -114,6 +116,17 @@ def restic_backup(repo: Path, seed: bytes, sources: list[Path]) -> dict:
 def restic_restore_verify(repo: Path, seed: bytes, snapshot_id: str,
                           target: Path, manifest: dict[str, str]) -> dict:
     """恢复并逐文件 SHA-256 对账；对不上如实 ok=False。"""
+    from src.common.upgrade_value import judged_required_text
+
+    if judged_required_text(snapshot_id) is None \
+            or snapshot_id.strip() != snapshot_id \
+            or snapshot_id.startswith("-"):
+        raise ValueError("restic snapshot_id 无效")
+    if not isinstance(manifest, dict) or any(
+            judged_required_text(k) is None
+            or judged_required_text(v) is None
+            for k, v in manifest.items()):
+        raise ValueError("restic manifest 无效")
     binary = restic_binary()
     if binary is None:
         raise RuntimeError("restic 二进制未安装，无法恢复增量快照")

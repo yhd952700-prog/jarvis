@@ -141,20 +141,17 @@ def effective_retention() -> int:
             value = None
     if value is None:
         value = _read_settings().get("retention")
-    try:
-        number = int(value)
-    except (TypeError, ValueError):
-        number = DEFAULT_RETENTION
-    return max(MIN_RETENTION, min(MAX_RETENTION, number))
+    from src.common.snapshot_value import judged_retention
+
+    return judged_retention(value, default=DEFAULT_RETENTION,
+                            low=MIN_RETENTION, high=MAX_RETENTION)
 
 
 def set_retention(count: int) -> int:
     """把保留份数写入 settings（聊天/设置页共用这一条路径）。"""
-    try:
-        number = int(count)
-    except (TypeError, ValueError):
+    if isinstance(count, bool) or not isinstance(count, int):
         raise _error(400, "CLOUD_BACKUP_RETENTION_INVALID", "保留份数必须是整数")
-    number = max(MIN_RETENTION, min(MAX_RETENTION, number))
+    number = max(MIN_RETENTION, min(MAX_RETENTION, count))
     with _lock:
         settings = _read_settings()
         settings["retention"] = number
@@ -164,7 +161,10 @@ def set_retention(count: int) -> int:
 
 def cloud_upload_enabled() -> bool:
     """云端上传开关（默认关）。开启也只是允许调用上传接口，不代表已接通。"""
-    return bool(_read_settings().get("cloud_upload_enabled", False))
+    from src.common.snapshot_value import judged_upload_enabled
+
+    return judged_upload_enabled(
+        _read_settings().get("cloud_upload_enabled", False))
 
 
 # --------------------------------------------------------------------------- #
@@ -181,11 +181,10 @@ def _bundle_path(snapshot_id: str) -> Path:
 
 
 def _check_snapshot_id(snapshot_id: str) -> str:
-    from src.common.upgrade_value import judged_required_text
+    from src.common.snapshot_value import judged_snapshot_id
 
-    judged = judged_required_text(snapshot_id)
-    text = judged.strip() if judged else ""
-    if not _SNAPSHOT_ID_RE.match(text):
+    text = judged_snapshot_id(snapshot_id)
+    if text is None:
         raise _error(400, "CLOUD_BACKUP_SNAPSHOT_INVALID", "快照编号无效")
     return text
 
@@ -208,9 +207,9 @@ def _snapshot_visible(meta: Dict[str, Any], actor: Optional[str],
     """快照归属门（backend-five22）：actor=None 是内部调用
     （修剪/状态聚合）全集；对外面 root 全见，成员只见自己
     exported_by 的快照，无归属 legacy 只给 root。"""
-    if actor is None or is_root:
-        return True
-    return str(meta.get("exported_by") or "") == str(actor or "")
+    from src.common.snapshot_value import meta_visible
+
+    return meta_visible(meta, actor, is_root)
 
 
 def list_snapshots(actor: Optional[str] = None,
@@ -229,22 +228,17 @@ def list_snapshots(actor: Optional[str] = None,
             continue
         if isinstance(raw, dict) and raw.get("format") == SNAPSHOT_META_FORMAT:
             metas.append(raw)
-    metas.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
+    from src.common.snapshot_value import meta_sort_key
+
+    metas.sort(key=meta_sort_key, reverse=True)
     return [m for m in metas if _snapshot_visible(m, actor, is_root)]
 
 
 def _public_meta(meta: Dict[str, Any]) -> Dict[str, Any]:
-    """对外清单项：只给人看得懂的字段。"""
-    return {
-        "snapshot_id": meta.get("snapshot_id"),
-        "created_at": meta.get("created_at"),
-        "label": meta.get("label") or "",
-        "scope": meta.get("scope"),
-        "members": meta.get("members", 0),
-        "files": meta.get("files", 0),
-        "bytes": meta.get("bytes", 0),
-        "bundle_bytes": meta.get("bundle_bytes", 0),
-    }
+    """对外清单项：只给人看得懂的字段（形状判定 snapshot_value）。"""
+    from src.common.snapshot_value import clean_public_meta
+
+    return clean_public_meta(meta)
 
 
 def cloud_backup_status(actor: Optional[str] = None,
@@ -252,7 +246,9 @@ def cloud_backup_status(actor: Optional[str] = None,
     """云备份现状：几份快照、保留几份、云上传开没开。
     actor 给定时计数/latest 只数本人可见快照。"""
     metas = list_snapshots(actor=actor, is_root=is_root)
-    total = sum(int(meta.get("bundle_bytes") or 0) for meta in metas)
+    from src.common.snapshot_value import clean_public_meta
+
+    total = sum(clean_public_meta(meta)["bundle_bytes"] for meta in metas)
     return {
         "snapshots_dir": str(snapshots_dir()),
         "count": len(metas),
@@ -312,17 +308,19 @@ def create_snapshot(
         stamp = _now().strftime("%Y%m%dT%H%M%SZ")
         snapshot_id = f"snap-{stamp}-{uuid.uuid4().hex[:6]}"
         manifest = result.get("manifest") or {}
+        from src.common.snapshot_value import clean_public_meta
+
         meta = {
             "format": SNAPSHOT_META_FORMAT,
             "snapshot_id": snapshot_id,
             "bundle_id": result.get("bundle_id"),
             "created_at": _now_iso(),
-            "label": str(label or "")[:80],
+            "label": clean_public_meta({"label": label})["label"],
             "scope": result.get("scope"),
             "exported_by": actor,
-            "members": result.get("members", 0),
-            "files": manifest.get("files", 0),
-            "bytes": manifest.get("bytes", 0),
+            "members": clean_public_meta(result)["members"],
+            "files": clean_public_meta(manifest)["files"],
+            "bytes": clean_public_meta(manifest)["bytes"],
             "bundle_bytes": bundle_bytes,
             "bundle_sha256": "",
         }
@@ -372,8 +370,10 @@ def _prune_locked() -> List[str]:
     metas = list_snapshots()
     pruned: List[str] = []
     for meta in metas[retention:]:
-        snapshot_id = str(meta.get("snapshot_id") or "")
-        if not _SNAPSHOT_ID_RE.match(snapshot_id):
+        from src.common.snapshot_value import judged_snapshot_id
+
+        snapshot_id = judged_snapshot_id(meta.get("snapshot_id"))
+        if snapshot_id is None:
             continue
         for path in (_bundle_path(snapshot_id), _meta_path(snapshot_id)):
             try:
@@ -422,8 +422,10 @@ def load_snapshot_bundle(snapshot_id: str) -> Dict[str, Any]:
         raw = _bundle_path(snapshot_id).read_bytes()
     except FileNotFoundError:
         raise _error(404, "CLOUD_BACKUP_SNAPSHOT_NOT_FOUND", "快照文件不见了")
+    from src.common.snapshot_value import meta_matches
+
     digest = hashlib.sha256(raw).hexdigest()
-    if meta.get("bundle_sha256") and digest != meta["bundle_sha256"]:
+    if not meta_matches(meta, snapshot_id) or digest != meta["bundle_sha256"]:
         raise _error(
             400,
             "CLOUD_BACKUP_SNAPSHOT_CORRUPT",
