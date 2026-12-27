@@ -1172,7 +1172,7 @@ def test_fe11_buttons_steer_reset_wired():
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     # beauty5批22 Hughes批准跟随系统: 仅 system 显式选项才读系统偏好, 默认浅色
-    assert '(_t!=="light"&&_mq.matches)' in author  # ci22 b84 default system
+    assert '((_t==="system"||!_t)&&_mq.matches)' in author  # ci22 b84 default system, ci23 explicit form
     assert 'html[data-theme="dark"]' in author  # optional dark theme (fe-dark-i18n)
     assert author.count("innerHTML") == 7
     assert author.count("data-act") == 0
@@ -1348,7 +1348,7 @@ def test_fe14_buttons_remaining_wired():
     assert "官方授权 · 授权后自动回本页" in connect
     settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
         encoding="utf-8")
-    assert "设锁/改密码" in settings  # fe15: lock flow wired
+    assert "设置/修改主人凭据" in settings  # fe15: lock flow wired (主人凭据 copy)
     assert "操作台设锁密码（防锁死，待专门" not in settings
     assert "保险库卡/联系人条目表单与条目编辑、例行分享/导入与月历" not in settings
     assert settings.count("未接通") == 2  # 同一诚实句两份：搜索索引 + 渲染 sub

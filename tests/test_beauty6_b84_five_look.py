@@ -14,7 +14,7 @@ def test_b84_block_both_copies_identical():
 def test_theme_default_follows_system():
     # Hughes定版: 未改设置默认跟随系统; 改过(light/dark)尊重选择
     head=A.split('jarvis-theme')[1][:300]
-    assert '_t!=="light"' in head and '_mq.matches' in head
+    assert '(_t==="system"||!_t)&&_mq.matches' in head  # ci23 explicit system form, exact-locked
     assert 'return t==="dark"||t==="light"?t:"system"' in HS
     assert 'if(localStorage.getItem("jarvis-theme")!=="light"&&localStorage.getItem("jarvis-theme")!=="dark")' in HS
     assert '默认跟随系统' in SET and '浅色为默认' not in SET

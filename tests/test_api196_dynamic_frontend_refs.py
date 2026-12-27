@@ -119,14 +119,13 @@ def test_dynamic_frontend_templates_all_registered():
                      if not _covered(t)
                      and not t.startswith("/v1/ready"))
     # ci-i: exactly these frontend calls have no registered backend
-    # route in openapi (ops lock password set/clear, member-email
-    # check) -- UI/backend owner gaps listed in JOURNAL-ci-f I片C.
+    # route in openapi (member-email check) -- UI/backend owner gap
+    # listed in JOURNAL-ci-f I片C.
     # ci8: /v1/federation/status 已登记进 openapi, 从 exact 清单
-    # 移除 (登记面扩大, 非放宽); any new unregistered template
+    # 移除 (登记面扩大, 非放宽); ci24: ops lock set/clear-password
+    # 已登记进 openapi, 同样移除; any new unregistered template
     # still fails.
-    assert missing == ["/v1/companies/{id}/member-email/check",
-                       "/v1/ops/lock/clear-password",
-                       "/v1/ops/lock/set-password"], missing
+    assert missing == ["/v1/companies/{id}/member-email/check"], missing
 
 
 def test_api196_remaining7_disposition():

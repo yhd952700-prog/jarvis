@@ -42,10 +42,10 @@ def _blocks():
 
 def test_dark_veil_err_tint_values():
     _, dark = _blocks()
-    assert dark["--veil-3"].strip() == "rgba(232,160,76,.25)"
-    assert dark["--err-tint-04"].strip() == "rgba(255,138,122,.06)"
-    assert dark["--err-tint-08"].strip() == "rgba(255,138,122,.12)"
-    assert dark["--err-tint-25"].strip() == "rgba(255,138,122,.45)"
+    assert dark["--veil-3"].strip() == "rgba(226,166,90,.25)"  # ci24: harmonized to dark amber #e2a65a, exact-locked
+    assert dark["--err-tint-04"].strip() == "rgba(255,147,133,.06)"
+    assert dark["--err-tint-08"].strip() == "rgba(255,147,133,.12)"
+    assert dark["--err-tint-25"].strip() == "rgba(255,147,133,.45)"
 
 
 def test_uncovered_colour_tokens_are_only_registered_fixed():
