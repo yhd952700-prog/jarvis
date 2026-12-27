@@ -18,7 +18,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
-from src.common.sandbox_value import str_list, true_flag
+from src.common.sandbox_value import (
+    sandbox_blocked_reason_or_invalid,
+    sandbox_env_mapping_or_none,
+    sandbox_mount_rows_or_none,
+    sandbox_parsed_bind_or_none,
+    str_list,
+    true_flag,
+)
 from src.dual_engine.computer import (
     MissingSpaceError,
     SidecarUnavailableError,
@@ -92,11 +99,9 @@ def split_bind_spec(spec: str, *, space_id: str,
         "allow_windows_container_path": true_flag(
             allow_windows_container_path),
     }, space_id=space_id)
-    parsed = result.get("parsed")
-    if isinstance(parsed, (list, tuple)) and all(
-            isinstance(item, str) for item in parsed):
-        return tuple(parsed)
-    return None
+    if not isinstance(result, Mapping):
+        return None
+    return sandbox_parsed_bind_or_none(result.get("parsed"))
 
 
 def blocked_bind_reason(bind: str, *, space_id: str,
@@ -109,24 +114,17 @@ def blocked_bind_reason(bind: str, *, space_id: str,
     result = _call("blocked_bind_reason",
                    {"bind": bind, "home_dir": home_dir},
                    space_id=space_id)
-    reason = result.get("reason")
-    return reason if isinstance(reason, str) and reason else None
+    # Garbage/missing verdict is blocked, never safe (sandbox-check-b).
+    return sandbox_blocked_reason_or_invalid(result)
 
 
-def _mounts(rows: Sequence[Mapping[str, object]]) -> List[BindMount]:
-    mounts = []
-    for row in rows or []:
-        if not isinstance(row, Mapping):
-            continue
-        host, container = row.get("host_path"), row.get("container_path")
-        if not isinstance(host, str) or not isinstance(container, str):
-            continue
-        # Only a real False makes a mount writable; a stored "false"
-        # string must never flip a mount to rw (policy-check).
-        mounts.append(BindMount(
-            host_path=host, container_path=container,
-            read_only=row.get("read_only") is not False))
-    return mounts
+def _mounts(rows) -> List[BindMount]:
+    judged = sandbox_mount_rows_or_none(rows)
+    if judged is None:
+        raise SandboxPolicyError("invalid_verdict")
+    return [BindMount(host_path=row["host_path"],
+                      container_path=row["container_path"],
+                      read_only=row["read_only"]) for row in judged]
 
 
 def plan_mounts(binds: Sequence[str], *,
@@ -144,7 +142,7 @@ def plan_mounts(binds: Sequence[str], *,
         "allowed_roots": str_entries(allowed_roots),
         "home_dir": home_dir,
     }, space_id=space_id)
-    return _mounts(result.get("mounts") or [])
+    return _mounts(result.get("mounts") if isinstance(result, Mapping) else None)
 
 
 def sanitize_env_vars(env: Mapping[str, Optional[str]], *,
@@ -161,11 +159,13 @@ def sanitize_env_vars(env: Mapping[str, Optional[str]], *,
         "env": dict(env or {}),
         "strict": true_flag(strict),
     }, space_id=space_id)
-    allowed = result.get("allowed")
+    if not isinstance(result, Mapping):
+        raise SandboxPolicyError("invalid_verdict")
+    allowed = sandbox_env_mapping_or_none(result.get("allowed"))
+    if allowed is None:
+        raise SandboxPolicyError("invalid_verdict")
     return EnvSanitization(
-        allowed={k: v for k, v in allowed.items()
-                 if isinstance(k, str) and isinstance(v, str)}
-        if isinstance(allowed, Mapping) else {},
+        allowed=allowed,
         blocked=str_list(result.get("blocked"), max_len=512),
         warnings=str_list(result.get("warnings"), max_len=512),
     )
@@ -216,12 +216,14 @@ def validate_sandbox_security(config: Mapping[str, object], *,
     if home_dir is not None:
         cfg["home_dir"] = home_dir
     result = _call("sandbox_validate", cfg, space_id=space_id)
-    env = result.get("env")
+    if not isinstance(result, Mapping):
+        raise SandboxPolicyError("invalid_verdict")
+    env = sandbox_env_mapping_or_none(result.get("env"))
+    if env is None:
+        raise SandboxPolicyError("invalid_verdict")
     return {
-        "mounts": _mounts(result.get("mounts") or []),
-        "env": {k: v for k, v in env.items()
-                if isinstance(k, str) and isinstance(v, str)}
-        if isinstance(env, Mapping) else {},
+        "mounts": _mounts(result.get("mounts")),
+        "env": env,
         "blocked_env": str_list(result.get("blocked_env"), max_len=512),
         "env_warnings": str_list(result.get("env_warnings"), max_len=512),
     }

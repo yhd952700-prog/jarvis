@@ -189,3 +189,112 @@ def finite_nonneg_number_or_none(value: Any) -> Optional[float]:
     if not math.isfinite(number) or number < 0:
         return None
     return number
+
+
+# --- sandbox-check-b: dual-engine security adapter + verdict refill ---
+# The TS security core decides; Python only judges shapes crossing the
+# envelope both ways. A garbage verdict must never refill as "safe":
+# a missing/garbage blocked-bind reason is a refusal, a garbage
+# validate result is an error, secret-named env never rides allowed.
+
+def judged_sandbox_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_sandbox_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_sandbox_params(value: Any) -> Optional[dict]:
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def sandbox_error_parts(error: Any) -> dict:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "security core refused"
+    return parts
+
+
+def _bounded_path(value: Any) -> Optional[str]:
+    if not isinstance(value, str) or not value or len(value) > 4096 \
+            or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
+        return None
+    return value
+
+
+def sandbox_parsed_bind_or_none(value: Any) -> Optional[tuple]:
+    """TS split_bind_spec verdict: exactly [host, container, options]."""
+    if not isinstance(value, (list, tuple)) or len(value) != 3:
+        return None
+    host, container, options = value
+    if _bounded_path(host) is None or _bounded_path(container) is None:
+        return None
+    if not isinstance(options, str) or len(options) > 128 \
+            or any(ord(c) < 0x20 or ord(c) == 0x7F for c in options):
+        return None
+    return (host, container, options)
+
+
+def sandbox_blocked_reason_or_invalid(result: Any) -> Optional[str]:
+    """Blocked-bind verdict: None only for the real null reason.
+
+    Missing/garbage reason reads ``invalid_verdict`` (blocked),
+    never safe.
+    """
+    if not isinstance(result, dict) or "reason" not in result:
+        return "invalid_verdict"
+    reason = result["reason"]
+    if reason is None:
+        return None
+    if isinstance(reason, str) and reason and len(reason) <= 4096 \
+            and not any(ord(c) < 0x20 or ord(c) == 0x7F for c in reason):
+        return reason
+    return "invalid_verdict"
+
+
+def sandbox_mount_rows_or_none(value: Any) -> Optional[list]:
+    """Mount-plan verdict rows; garbage container reads None.
+
+    Garbage rows are skipped (less access, fail-closed); only a
+    real False makes a mount writable.
+    """
+    if not isinstance(value, (list, tuple)):
+        return None
+    rows = []
+    for row in value[:1000]:
+        if not isinstance(row, dict):
+            continue
+        host = _bounded_path(row.get("host_path"))
+        container = _bounded_path(row.get("container_path"))
+        if host is None or container is None:
+            continue
+        rows.append({"host_path": host, "container_path": container,
+                     "read_only": row.get("read_only") is not False})
+    return rows
+
+
+def sandbox_env_mapping_or_none(value: Any) -> Optional[dict]:
+    """Sanitized-env verdict; secret-named keys never ride allowed."""
+    if not isinstance(value, dict):
+        return None
+    from src.common.log_value import judged_jsonable
+    cleaned = judged_jsonable(value)
+    if not isinstance(cleaned, dict):
+        return None
+    return {k: v for k, v in cleaned.items()
+            if isinstance(k, str) and isinstance(v, str)}
+
+
+def sandbox_refusal_reason_or_none(value: Any) -> Optional[str]:
+    """Machine refusal reason: bounded snake_case token only."""
+    if not isinstance(value, str) or not value or len(value) > 128:
+        return None
+    if not value[0].islower() or not all(
+            c.islower() or c.isdigit() or c == "_" for c in value):
+        return None
+    return value

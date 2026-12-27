@@ -31,11 +31,19 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.sandbox_value import (
+    judged_sandbox_method,
+    judged_sandbox_params,
+    judged_sandbox_space,
+    sandbox_error_parts,
+    sandbox_refusal_reason_or_none,
+)
+
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
-    require_space_id,
 )
 
 METHODS = frozenset(
@@ -72,28 +80,39 @@ class SecurityRefusalError(SecurityContractError):
 def build_request(
     method: str, space_id: str, params: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
-        raise SecurityContractError(f"unknown security method: {method}")
-    return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
-    }
+    """Structural contract validation only; semantics are the TS core's.
+
+    Shapes judged by sandbox_value (sandbox-check-b): garbage method
+    never echoes, garbage space is missing, bare/secret params never
+    ride the envelope.
+    """
+    judged_method = judged_sandbox_method(method, METHODS)
+    if judged_method is None:
+        raise SecurityContractError("unknown security method")
+    judged_space = judged_sandbox_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_sandbox_params(params)
+    if judged_params is None:
+        raise SecurityContractError("invalid security params")
+    return {"method": judged_method, "space_id": judged_space,
+            "params": judged_params}
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
+    if isinstance(response, Mapping) and response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "security core refused")
-    reason = error.get("reason")
-    if name == "SandboxSecurityError" and isinstance(reason, str) and reason:
-        kind = error.get("kind")
+    error = response.get("error") if isinstance(response, Mapping) else None
+    parts = sandbox_error_parts(error)
+    # Only a bounded machine reason crosses; a secret-shaped reason
+    # reads as a plain contract error, never a refusal echo.
+    reason = sandbox_refusal_reason_or_none(parts["reason"])
+    if parts["name"] == "SandboxSecurityError" and reason:
+        kind = error.get("kind") if isinstance(error, Mapping) else None
         raise SecurityRefusalError(
-            reason, message, kind if isinstance(kind, str) else None)
-    raise SecurityContractError(f"{name}: {message}")
+            reason, parts["message"],
+            kind if isinstance(kind, str) and len(kind) <= 128 else None)
+    raise SecurityContractError(f"{parts['name']}: {parts['message']}")
 
 
 class SecurityClient:
@@ -113,13 +132,14 @@ class SecurityClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"security sidecar unavailable: {exc}") from exc
+                "security sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
     def sandbox_validate(
         self, space_id: str, config: Mapping[str, Any]
     ) -> dict[str, Any]:
-        return self.call("sandbox_validate", space_id, dict(config))
+        return self.call("sandbox_validate", space_id, config)
 
     def tool_policy_decide(
         self, space_id: str, tool: str, **policy: Any
@@ -138,15 +158,20 @@ def sidecar_transport(sidecar: Any) -> Transport:
     import re
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        method = str(request["method"])
-        space_id = str(request.get("space_id") or "")
+        # Garbage envelope never reaches the sidecar (sandbox-check-b).
+        if not isinstance(request, Mapping):
+            raise SidecarUnavailableError("security sidecar unavailable")
+        method = judged_sandbox_method(request.get("method"), METHODS)
+        space_id = judged_sandbox_space(request.get("space_id"))
+        params = judged_sandbox_params(request.get("params"))
+        if method is None or space_id is None or params is None:
+            raise SidecarUnavailableError("security sidecar unavailable")
         ipc = ("security.sandbox_validate" if method in _SANDBOX_OPS
                else "security.tool_policy")
         try:
             outcome = sidecar.call(
                 ipc,
-                {"space_id": space_id, "op": method,
-                 "payload": dict(request.get("params") or {})},
+                {"space_id": space_id, "op": method, "payload": params},
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
@@ -158,7 +183,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
-                f"security sidecar unavailable: {message}") from exc
+                "security sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError("security sidecar unavailable")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
