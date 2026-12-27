@@ -8728,7 +8728,8 @@ function renderChat(){let e=emp(sel);if(!e&&state.employees.length){sel=state.em
   if(state.employees.length<2){bc.disabled=true;bc.title="至少要有两位员工才能分屏对比，先创建第二位员工"}
   bc.onclick=()=>{if(window.jcSplitPrint)jcSplitPrint.openCompare(e.id,"")};_ca.appendChild(bc);
   const bp=document.createElement("button");bp.className="chip";bp.textContent="打印";
-  bp.onclick=()=>{if(window.jcSplitPrint)jcSplitPrint.openPrint(e.id)};_ca.appendChild(bp);if(_bt)_ca.appendChild(_bt)}
+  bp.onclick=()=>{if(window.jcSplitPrint)jcSplitPrint.openPrint(e.id)};_ca.appendChild(bp)}
+ if(_bt)_ca.appendChild(_bt)/* beauty6-b7: 无员工时收起键也进聊天头，不落 main 网格底部整宽 */
  renderChatIsland("col",e);
  if(window.jcMountTools)try{window.jcMountTools()}catch(_){}
  renderComp(e);
@@ -8892,7 +8893,7 @@ function compSnapshot(e){
   employee:e?{id:e.id,name:e.name,status:statusOf(e),statusLabel:STATES[statusOf(e)].n,
    avatarSrc:avatarAsset(e).src,avatarAlt:avatarAsset(e).alt,
    permProfile:e.permProfile||"安全默认",approval:e.approval||e.perm||JCOPY.approvalAskRisky}:null,
-  team:team,ceoRollup:(e&&(e.identity==="chief"||e.role==="CEO"))?{spaces:(state.companies||[]).length,leads:state.employees.filter(x=>x.identity==="lead"||x.role==="空间负责人").length,members:state.employees.filter(x=>x.identity==="member"||x.role==="成员").length,unassignedLeads:state.employees.filter(x=>(x.identity==="lead"||x.role==="空间负责人")&&!x.companyId).length,unassignedMembers:state.employees.filter(x=>(x.identity==="member"||x.role==="成员")&&!x.companyId).length,pending:window.permApprovalCards?window.permApprovalCards().length:0}:null,leadRollup:(e&&(e.identity==="lead"||e.role==="空间负责人"))?(()=>{const mem=state.employees.filter(x=>x.id!==e.id&&(x.parentAgentId===e.id||(e.companyId&&x.companyId===e.companyId&&(x.identity==="member"||x.role==="成员"))));const sp=e.companyId?(window.companyOptions?companyOptions().filter(c=>c.id===e.companyId)[0]:null):null;const crew=[e].concat(mem);return{spaceLabel:sp?sp.name:(e.companyId?"已归属空间":""),members:mem.map(x=>({id:x.id,name:x.name,statusLabel:STATES[statusOf(x)].n})),waiting:crew.reduce((n,x)=>n+((x.waitingTasks||[]).length),0),blocked:crew.reduce((n,x)=>n+((x.blockedTasks||[]).length),0)}})():null,memberRollup:(e&&e.identity!=="chief"&&e.role!=="CEO"&&e.identity!=="lead"&&e.role!=="空间负责人")?(()=>{const boss=memberBoss(e);return{bossName:boss?boss.name:"",duty:e.desc||""}})():null,loading:!!c.loading,error:c.err||"",
+  team:team,ceoRollup:(e&&(e.identity==="chief"||e.role==="CEO"))?{spaces:((state.companies&&state.companies.length)?state.companies:((typeof window!=="undefined"&&window.companyOptions)?window.companyOptions():[])).length/* beauty6-b8 offline spaces fallback */,leads:state.employees.filter(x=>x.identity==="lead"||x.role==="空间负责人").length,members:state.employees.filter(x=>x.identity==="member"||x.role==="成员").length,unassignedLeads:state.employees.filter(x=>(x.identity==="lead"||x.role==="空间负责人")&&!x.companyId).length,unassignedMembers:state.employees.filter(x=>(x.identity==="member"||x.role==="成员")&&!x.companyId).length,pending:window.permApprovalCards?window.permApprovalCards().length:0}:null,leadRollup:(e&&(e.identity==="lead"||e.role==="空间负责人"))?(()=>{const mem=state.employees.filter(x=>x.id!==e.id&&(x.parentAgentId===e.id||(e.companyId&&x.companyId===e.companyId&&(x.identity==="member"||x.role==="成员"))));const sp=e.companyId?(window.companyOptions?companyOptions().filter(c=>c.id===e.companyId)[0]:null):null;const crew=[e].concat(mem);return{spaceLabel:sp?sp.name:(e.companyId?"已归属空间":""),members:mem.map(x=>({id:x.id,name:x.name,statusLabel:STATES[statusOf(x)].n})),waiting:crew.reduce((n,x)=>n+((x.waitingTasks||[]).length),0),blocked:crew.reduce((n,x)=>n+((x.blockedTasks||[]).length),0)}})():null,memberRollup:(e&&e.identity!=="chief"&&e.role!=="CEO"&&e.identity!=="lead"&&e.role!=="空间负责人")?(()=>{const boss=memberBoss(e);return{bossName:boss?boss.name:"",duty:e.desc||""}})():null,loading:!!c.loading,error:c.err||"",
   status:sum.status||null,
   browser:c.sum?{started:!!br.started,title:br.title||"",url:br.url||""}:null,
   desktop:c.sum?{active:!!act,paused:!!(act&&act.paused),
@@ -11794,6 +11795,13 @@ function vaultAct(act,id,vals){
 }
 function vaultTool(act,vals){
  if(act==="gen-clear"){st.gen="";st.genStrength="";render();return}
+ if(act==="generate"&&!live()){/* beauty6-b8 local gen, no backend needed */
+  var _cs="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%^&*";
+  var _b=new Uint8Array(20);crypto.getRandomValues(_b);
+  st.gen=[].map.call(_b,function(x){return _cs[x%_cs.length]}).join("");
+  st.genStrength="";
+  st.msg="已生成 20 位强密码（本机生成、不保存；只在下方一次显示，用完点清除）";
+  render();return}
  if(!live()){st.msg=JCOPY.offlineNoFakeSuccess;render();return}
  var A=JarvisAdapter,own=(typeof ownFromPick==="function")
   ?ownFromPick("vault-conn-space"):{spaceId:"",companyId:""};

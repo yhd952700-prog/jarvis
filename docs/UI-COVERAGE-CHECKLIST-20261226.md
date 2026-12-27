@@ -26,3 +26,5 @@
 | 真数据量种子（31员工/6空间/长名/长消息） | ✓ | ✓ | ✓ | ✓ | b8 种子格式修正（identity/companyId/companies 键）；修右区空间数离线恒0 |
 | 键盘焦点/断网提示/多标签 storage | ✓ | ✓ | ✓ | ✓ | b7：Tab 焦点环 2px 可见、offline 有未连接提示、storage 事件不崩 |
 | 连后端真数据/慢网断网/多标签/键盘/手势/打印导出/通知/长开/权限/时区 | ☐ | ☐ | ☐ | ☐ | 需连后端与真机，逐项排 |
+
+NO-VISUAL-CHANGE: beauty6-b8 logic/count fixes only, shape unchanged, dual-end screenshots in journal.
