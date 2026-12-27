@@ -95,20 +95,27 @@ def turn_bounds_or_raise(start: Any, end: Any) -> tuple:
     return start_f, end_f
 
 
+def _safe_attr(seg: Any, field: str) -> Any:
+    try:
+        return getattr(seg, field, None)
+    except Exception:  # exploding attribute reads as missing
+        return None
+
+
 def segment_shape_or_raise(seg: Any) -> None:
     """字幕/转写段形状：文本真文本、时间真数字、说话人真编号。
 
     空文本段由调用方先跳过（不验时间，旧口径）；本判定只在
     文本在位时调用。时间合法性（0 <= start < end）仍归 TS 核。
     """
-    text = getattr(seg, "text", None)
+    text = _safe_attr(seg, "text")
     if type(text) is not str:
         raise ValueError("字幕段文本不对。")
     for field in ("start", "end"):
-        value = getattr(seg, field, None)
+        value = _safe_attr(seg, field)
         if type(value) is bool or not isinstance(value, (int, float)):
             raise ValueError("字幕段时间不对。")
-    speaker = getattr(seg, "speaker", None)
+    speaker = _safe_attr(seg, "speaker")
     if speaker is not None and speaker_index_or_none(speaker) is None:
         raise ValueError("字幕段说话人编号不对。")
 

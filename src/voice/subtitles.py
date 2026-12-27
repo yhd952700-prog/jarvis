@@ -25,6 +25,9 @@ from collections.abc import Iterable
 from typing import Any
 
 from src.common.engines import EngineUnavailableError
+from src.common.subtitle_value import (
+    MAX_SEGMENTS, subtitle_text_or_raise, verdict_index_or_raise,
+    verdict_rows_or_raise)
 from src.common.voice_shape_value import (
     segment_shape_or_raise, segments_container_or_raise)
 from src.voice.stt import TranscriptSegment
@@ -54,13 +57,18 @@ def _time_fact(value: float) -> dict[str, Any]:
 
 def _clean_rows(segments: Iterable[TranscriptSegment]) -> list[dict[str, Any]]:
     """提取 typed facts 交 TS 核心判定，回清洗后行（本地回填）。"""
+    segments = segments_container_or_raise(segments)
+    if len(segments) > MAX_SEGMENTS:
+        raise ValueError("字幕段太多了。")
     facts: list[dict[str, Any]] = []
     local: list[dict[str, Any]] = []
-    for index, seg in enumerate(segments_container_or_raise(segments)):
+    for index, seg in enumerate(segments):
         # Shape gate (voice-check): container text must not repr
         # into subtitles, bool/float/negative speaker must not
         # become a wrong label, bool/str times must not coerce.
         # Empty-text segments keep the old skip-without-time-check.
+        # subtitle-check: exploding attributes / surrogates /
+        # blank-line cue forgery / unbounded text fail human.
         try:
             _raw_text = getattr(seg, "text", None)
         except Exception:
@@ -69,12 +77,8 @@ def _clean_rows(segments: Iterable[TranscriptSegment]) -> list[dict[str, Any]]:
             segment_shape_or_raise(seg)
         fact: dict[str, Any] = {"index": index}
         entry: dict[str, Any] = {"errors": {}}
-        try:
-            text = str(getattr(seg, "text", "") or "").strip()
-        except Exception as exc:  # noqa: BLE001 - 回码后本地复现旧异常
-            fact["text_error"] = True
-            entry["errors"]["text"] = exc
-            text = ""
+        text = subtitle_text_or_raise(_raw_text) \
+            if type(_raw_text) is str else ""
         fact["text_present"] = bool(text)
         entry["text"] = text
         for field in ("start", "end"):
@@ -89,7 +93,10 @@ def _clean_rows(segments: Iterable[TranscriptSegment]) -> list[dict[str, Any]]:
             fact[f"{field}_kind"] = tf["kind"]
             if "value" in tf:
                 fact[field] = tf["value"]
-        speaker = getattr(seg, "speaker", None)
+        try:
+            speaker = getattr(seg, "speaker", None)
+        except Exception:
+            speaker = None
         if speaker is None:
             fact["speaker_present"] = False
         else:
@@ -117,9 +124,18 @@ def _clean_rows(segments: Iterable[TranscriptSegment]) -> list[dict[str, Any]]:
         raise RuntimeError("subtitle segments core unavailable: bad verdict")
     code = verdict.get("code")
     if code is not None:
-        entry = local[int(verdict.get("index") or 0)]
+        if code not in ("field_error", "invalid_time",
+                        "ms_nan", "ms_overflow"):
+            raise RuntimeError(
+                "subtitle segments core unavailable: bad verdict")
+        entry = local[verdict_index_or_raise(
+            verdict.get("index"), len(local))]
         if code == "field_error":
-            raise entry["errors"][str(verdict.get("field"))]
+            field = verdict.get("field")
+            if type(field) is not str or field not in entry["errors"]:
+                raise RuntimeError(
+                    "subtitle segments core unavailable: bad verdict")
+            raise entry["errors"][field]
         if code == "invalid_time":
             raise ValueError(
                 f"字幕段时间不合法（start={entry['start']}, "
@@ -127,19 +143,16 @@ def _clean_rows(segments: Iterable[TranscriptSegment]) -> list[dict[str, Any]]:
             )
         if code == "ms_nan":
             raise ValueError("cannot convert float NaN to integer")
-        if code == "ms_overflow":
-            raise OverflowError(
-                "cannot convert float infinity to integer")
-        raise RuntimeError(
-            f"subtitle segments core unavailable: unknown code {code}")
+        raise OverflowError(
+            "cannot convert float infinity to integer")
     rows = []
-    for row in verdict.get("rows") or []:
-        entry = local[int(row["index"])]
+    for row in verdict_rows_or_raise(verdict, len(local)):
+        entry = local[row["index"]]
         rows.append({
             "text": entry["text"],
-            "start_ms": int(row["start_ms"]),
-            "end_ms": int(row["end_ms"]),
-            "speaker_label": row.get("speaker_label"),
+            "start_ms": row["start_ms"],
+            "end_ms": row["end_ms"],
+            "speaker_label": row["speaker_label"],
         })
     return rows
 

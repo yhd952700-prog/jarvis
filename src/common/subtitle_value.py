@@ -1,0 +1,142 @@
+"""字幕残留面形状判定唯一权威（subtitle-check 2026-12-26）。
+
+只判形状，不判业务：TS 清洗核回的 verdict 行/code 须真形状
+（index 越界/负/bool/字符串原错段或 IndexError、ms bool/float/
+负/天文原照收、speaker_label 容器原 repr 进字幕、code 容器原
+repr 回吐）；字幕文本须真文本有界（exploding 属性原漏原文、
+surrogate 原照收下游编码崩、空行原可伪造 SRT/VTT 新 cue）；
+双行字幕 indices/已提交行须真形状（越界崩、负数错行、容器
+文本原 repr 进字幕）。清洗/排序/纳入等业务判定仍归 TS 核，
+说话人编号委托 voice_shape_value、space 委托 contract_value。
+"""
+from __future__ import annotations
+
+import math
+from typing import Any
+
+from src.common.contract_value import space_id_or_empty
+from src.common.voice_shape_value import speaker_index_or_none
+
+MAX_SEGMENTS = 100_000
+MAX_TEXT_CHARS = 100_000
+#: 一年毫秒封顶：天文 ms 进 pysubs2/SRT 只会产出假时间轴。
+MAX_MS = 366 * 24 * 3600 * 1000
+
+_BAD_VERDICT = "subtitle segments core unavailable: bad verdict"
+
+
+def space_or_global(value: Any, global_space: str) -> str:
+    """真文本 space 去空白；容器/垃圾读全局桶不 repr。"""
+    return space_id_or_empty(value) or global_space
+
+
+def subtitle_text_or_raise(value: Any) -> str:
+    """字幕文本：真文本有界，空行折叠防伪造新 cue。
+
+    多行字幕保留（单换行），空行是 SRT/VTT cue 分隔符必须
+    折掉；surrogate 拒绝（下游编码必崩）；其余控制字符折空格。
+    """
+    if type(value) is not str:
+        raise ValueError("字幕段文本不对。")
+    if len(value) > MAX_TEXT_CHARS:
+        raise ValueError("字幕段文本太长。")
+    if any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
+        raise ValueError("字幕段文本不对。")
+    cleaned = "".join(
+        ch if ch in "\n\t" or (ord(ch) >= 0x20 and ord(ch) != 0x7F)
+        else " "
+        for ch in value.replace("\r\n", "\n").replace("\r", "\n"))
+    lines = [line.strip() for line in cleaned.split("\n")]
+    return "\n".join(line for line in lines if line)
+
+
+def plain_text_or_empty(value: Any) -> str:
+    """真文本去空白；容器/垃圾读空不 repr（同传 partial/译文）。"""
+    if type(value) is not str or len(value) > MAX_TEXT_CHARS:
+        return ""
+    try:
+        return subtitle_text_or_raise(value)
+    except ValueError:
+        return ""
+
+
+def _index_or_none(value: Any, count: int) -> int | None:
+    if type(value) is int and 0 <= value < count:
+        return value
+    return None
+
+
+def verdict_index_or_raise(value: Any, count: int) -> int:
+    index = _index_or_none(value, count)
+    if index is None:
+        raise RuntimeError(_BAD_VERDICT)
+    return index
+
+
+def _ms_or_none(value: Any) -> int | None:
+    if type(value) is int and 0 <= value <= MAX_MS:
+        return value
+    return None
+
+
+def verdict_rows_or_raise(verdict: Any, count: int) -> list[dict]:
+    """TS verdict rows 白名单清洗；垃圾 fail-closed 不错段。"""
+    if not isinstance(verdict, dict):
+        raise RuntimeError(_BAD_VERDICT)
+    rows = verdict.get("rows")
+    if rows is None:
+        rows = []
+    if not isinstance(rows, list) or len(rows) > count:
+        raise RuntimeError(_BAD_VERDICT)
+    out, seen = [], set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise RuntimeError(_BAD_VERDICT)
+        index = _index_or_none(row.get("index"), count)
+        start_ms = _ms_or_none(row.get("start_ms"))
+        end_ms = _ms_or_none(row.get("end_ms"))
+        label = row.get("speaker_label")
+        if index is None or index in seen \
+                or start_ms is None or end_ms is None \
+                or not start_ms < end_ms:
+            raise RuntimeError(_BAD_VERDICT)
+        if label is not None and (
+                type(label) is not int
+                or speaker_index_or_none(label - 1) is None):
+            raise RuntimeError(_BAD_VERDICT)
+        seen.add(index)
+        out.append({"index": index, "start_ms": start_ms,
+                    "end_ms": end_ms, "speaker_label": label})
+    return out
+
+
+def indices_or_raise(value: Any, count: int) -> list[int]:
+    """双行字幕纳入 indices：真整数在界内不重复。"""
+    if not isinstance(value, list) or len(value) > count:
+        raise ValueError("字幕判定不可用。")
+    out, seen = [], set()
+    for item in value:
+        index = _index_or_none(item, count)
+        if index is None or index in seen:
+            raise ValueError("字幕判定不可用。")
+        seen.add(index)
+        out.append(index)
+    return out
+
+
+def dual_entry_or_raise(entry: Any) -> dict:
+    """已提交双行字幕行白名单；垃圾行 fail-closed 不骑行。"""
+    if not isinstance(entry, dict):
+        raise ValueError("字幕判定不可用。")
+    start, end = entry.get("start"), entry.get("end")
+    for value in (start, end):
+        if type(value) is bool or not isinstance(value, (int, float)) \
+                or not math.isfinite(float(value)):
+            raise ValueError("字幕判定不可用。")
+    source = entry.get("source")
+    translated = entry.get("translated")
+    if type(source) is not str or type(translated) is not str:
+        raise ValueError("字幕判定不可用。")
+    return {"start": float(start), "end": float(end),
+            "source": plain_text_or_empty(source),
+            "translated": plain_text_or_empty(translated)}

@@ -61,14 +61,18 @@ class SentenceInterpreter:
 
     def feed_partial(self, text: str) -> Dict[str, Any]:
         """partial 只显示，永不翻译播报。"""
-        self.partial = str(text or "")
+        from src.common.subtitle_value import plain_text_or_empty
+
+        self.partial = plain_text_or_empty(text)
         verdict = _judge("partial", {})
         return {"display": self.partial,
                 "committed": bool(verdict.get("committed"))}
 
     def commit_sentence(self, *, text: str, start: float,
                         end: float) -> Dict[str, Any]:
-        src = str(text or "").strip()
+        from src.common.subtitle_value import plain_text_or_empty
+
+        src = plain_text_or_empty(text)
         # 段界比较探针（旧序：空句先于段界，空句时不探针）：
         # 0 有序、1 end<start、2 不可比（旧 TypeError 回填）。
         bound_state = 0
@@ -96,13 +100,18 @@ class SentenceInterpreter:
             # 本地回填旧 TypeError（原文与类型不变）。
             end < start  # noqa: B015
         result = self._translate(src, self.target)
-        translated = str(getattr(result, "text", result) or "").strip()
+        from src.common.subtitle_value import plain_text_or_empty
+
+        raw_translated = getattr(result, "text", result)
+        translated = plain_text_or_empty(raw_translated)
         verdict = _judge("translated", {
             "translated_len": len(translated),
             "speak_present": self._speak is not None})
         if verdict.get("action") == "raise_empty_translation":
             raise SimultaneousError("译文为空，不播报不入字幕")
-        tier = str(getattr(result, "tier", "injected"))
+        raw_tier = getattr(result, "tier", "injected")
+        tier = raw_tier if type(raw_tier) is str and raw_tier \
+            and len(raw_tier) <= 128 else "injected"
         entry = {"source": src, "translated": translated,
                  "start": float(start), "end": float(end),
                  "tier": tier, "spoken": False}
@@ -114,13 +123,22 @@ class SentenceInterpreter:
         return dict(entry)
 
     def dual_subtitles(self) -> List[Dict[str, Any]]:
+        from src.common.subtitle_value import (
+            dual_entry_or_raise, indices_or_raise)
+
+        if not isinstance(self.committed, list):
+            raise SimultaneousError("字幕判定不可用。")
         verdict = _judge("subtitles", {
             "committed_count": len(self.committed)})
-        return [{"start": self.committed[i]["start"],
-                 "end": self.committed[i]["end"],
-                 "source": self.committed[i]["source"],
-                 "translated": self.committed[i]["translated"]}
-                for i in verdict.get("indices", [])]
+        if not isinstance(verdict, dict):
+            raise SimultaneousError("字幕判定不可用。")
+        try:
+            indices = indices_or_raise(
+                verdict.get("indices"), len(self.committed))
+            return [dual_entry_or_raise(self.committed[i])
+                    for i in indices]
+        except ValueError as exc:
+            raise SimultaneousError(str(exc)) from exc
 
     def stats(self) -> Dict[str, Any]:
         verdict = _judge("stats", {

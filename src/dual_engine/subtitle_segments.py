@@ -47,6 +47,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.subtitle_value import space_or_global
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
@@ -83,8 +85,7 @@ class SubtitleSegmentsRefusalError(SubtitleSegmentsContractError):
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    return space_or_global(space_id, GLOBAL_SPACE)
 
 
 def build_request(
@@ -93,23 +94,40 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    if type(method) is not str or method not in METHODS:
         raise SubtitleSegmentsContractError(
-            f"unknown subtitle segments method: {method}")
+            "unknown subtitle segments method")
+    if params is not None and not isinstance(params, Mapping):
+        raise SubtitleSegmentsContractError(
+            "subtitle segments params must be a mapping")
+    clean_params = dict(params or {})
+    if any(type(key) is not str for key in clean_params):
+        raise SubtitleSegmentsContractError(
+            "subtitle segments params must be a mapping")
     return {
         "method": method,
         "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "params": clean_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise SubtitleSegmentsContractError(
+            "subtitle segments core unavailable: bad response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(
-        error.get("message") or "subtitle segments core refused")
+    error = response.get("error")
+    if not isinstance(error, Mapping):
+        raise SubtitleSegmentsContractError(
+            "subtitle segments core unavailable: bad response")
+    raw_name = error.get("name")
+    name = raw_name if type(raw_name) is str and raw_name \
+        and len(raw_name) <= 128 else "Error"
+    raw_message = error.get("message")
+    message = raw_message if type(raw_message) is str \
+        and raw_message and len(raw_message) <= 2000 \
+        else "subtitle segments core refused"
     reason = error.get("reason")
     if name == "SubtitleSegmentsCoreError" \
             and isinstance(reason, str) and reason:
@@ -158,7 +176,9 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 {
                     "space_id": space_id,
                     "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "payload": dict(request.get("params"))
+                    if isinstance(request.get("params"), Mapping)
+                    else {},
                 },
                 space_id=space_id,
             )
@@ -172,6 +192,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 f"subtitle segments sidecar unavailable: {message}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "subtitle segments sidecar unavailable: bad outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
