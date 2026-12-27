@@ -22,7 +22,7 @@ __all__ = [
     "MAX_DATASET_BATCH", "MAX_DATASET_TEXT",
     "dataset_batch_or_none", "dataset_fields_or_none",
     "dataset_id_or_none", "feedback_fields_or_none",
-    "sample_fields_or_none",
+    "sample_batch_or_none", "sample_fields_or_none",
 ]
 
 MAX_DATASET_TEXT = 20000
@@ -194,3 +194,12 @@ def dataset_batch_or_none(value: Any) -> Optional[list]:
     if len(value) > MAX_DATASET_BATCH:
         return None
     return list(value)
+
+
+def sample_batch_or_none(value: Any) -> Optional[list]:
+    """Sample batch: same bounded list/tuple judgement.
+
+    add_many previously accepted unbounded batches while the
+    feedback path capped at MAX_DATASET_BATCH (sample-check).
+    """
+    return dataset_batch_or_none(value)

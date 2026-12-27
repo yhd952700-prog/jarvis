@@ -13,26 +13,23 @@ class DatasetBuilder:
     """Builder for creating datasets from feedback records."""
 
     def __init__(self, dataset_service: Optional[DatasetService] = None):
-        if dataset_service is not None and self._add_fn(
-                dataset_service) is None:
+        if dataset_service is not None and \
+                type(dataset_service) is not DatasetService:
             raise ValueError("invalid dataset service")
         self._dataset_service = dataset_service or DatasetService()
 
-    @staticmethod
-    def _add_fn(service):
-        """Callable add_many/add_sample off a service, else None.
+    def _service(self) -> DatasetService:
+        """Exact DatasetService, re-judged at build time.
 
-        Re-judged at build time: a service tampered after
-        construction refuses neutrally instead of crashing.
+        A custom duck-typed service could fake success, mutate
+        the sample list, add partially then fail, or echo a
+        secret through ValueError (sample-check probe). Only
+        the real service's atomic add_many is trusted.
         """
-        for name in ("add_many", "add_sample"):
-            try:
-                fn = getattr(service, name, None)
-            except Exception:  # noqa: BLE001 - fail-closed
-                return None
-            if callable(fn):
-                return name, fn
-        return None
+        service = self._dataset_service
+        if type(service) is not DatasetService:
+            raise ValueError("invalid dataset service")
+        return service
 
     def build_from_feedback(self, feedback_samples: List[...]) -> List[DatasetSample]:
         """Build dataset samples from a list of feedback records.
@@ -50,17 +47,9 @@ class DatasetBuilder:
             if fields is None:
                 raise ValueError("invalid feedback record")
             samples.append(DatasetSample(**fields))
-        service = self._dataset_service
-        found = self._add_fn(service)
-        if found is None:
-            raise ValueError("invalid dataset service")
-        name, add = found
+        service = self._service()
         try:
-            if name == "add_many":
-                add(samples)
-            else:
-                for sample in samples:
-                    add(sample)
+            service.add_many(samples)
         except ValueError:
             raise
         except Exception as exc:  # noqa: BLE001 - neutral, no echo

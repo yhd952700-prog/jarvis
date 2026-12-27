@@ -4,7 +4,8 @@ from typing import List
 from uuid import UUID
 
 from src.common.data_value import (
-    feedback_fields_or_none, sample_fields_or_none)
+    feedback_fields_or_none, sample_batch_or_none,
+    sample_fields_or_none)
 
 from .dataset_model import DatasetSample
 
@@ -34,14 +35,17 @@ class DatasetService:
         """Add a batch atomically: judge all, check duplicates
         within the batch and against the table, then insert all.
         A bad or duplicate row adds nothing (dataset-check)."""
-        if not isinstance(samples, (list, tuple)):
+        batch = sample_batch_or_none(samples)
+        if batch is None:
             raise ValueError("invalid dataset sample")
         judged = []
         seen = set()
         table = self._table()
-        for sample in samples:
+        for sample in batch:
+            # Exact type: a subclass can override __setattr__/
+            # __eq__ and bypass judged storage (sample-check).
             fields = (sample_fields_or_none(sample)
-                      if isinstance(sample, DatasetSample) else None)
+                      if type(sample) is DatasetSample else None)
             if fields is None:
                 raise ValueError("invalid dataset sample")
             key = UUID(fields["sample_id"])
@@ -50,9 +54,10 @@ class DatasetService:
             seen.add(key)
             judged.append((key, sample, fields))
         for key, sample, fields in judged:
-            for name, value in fields.items():
-                object.__setattr__(sample, name, value)
-            table[key] = sample
+            # Store a judged copy: caller tampering with the
+            # original afterwards must not poison the table
+            # or make the stored row vanish (sample-check).
+            table[key] = DatasetSample(**fields)
 
     def from_feedback(self, feedback: ...) -> DatasetSample:
         """Convert a feedback object into a training sample."""
@@ -67,14 +72,13 @@ class DatasetService:
         """Return judged samples; tampered rows are skipped."""
         out = []
         for key, sample in list(self._table().items()):
-            if not isinstance(sample, DatasetSample):
+            if type(sample) is not DatasetSample:
                 continue
             fields = sample_fields_or_none(sample)
             if fields is None or str(key) != fields["sample_id"]:
                 continue
-            # Normalise tampered-but-judged fields (upper-case id,
-            # int quality) so readers never see non-canonical rows.
-            for name, value in fields.items():
-                object.__setattr__(sample, name, value)
-            out.append(sample)
+            # Return a judged copy (normalised fields); a
+            # caller mutating a returned row must not poison
+            # the stored table (sample-check).
+            out.append(DatasetSample(**fields))
         return out

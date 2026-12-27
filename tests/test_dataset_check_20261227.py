@@ -90,8 +90,11 @@ def test_tampered_rows_normalized_or_skipped_missing_field():
     svc = DatasetService()
     s = DatasetSample(input="x", quality_score=0.5)
     svc.add_sample(s)
-    s.sample_id = s.sample_id.upper()
-    s.quality_score = 1
+    # sample-check: stored row is a copy; tamper the stored
+    # row itself to keep proving read normalisation.
+    stored = next(iter(svc._samples.values()))
+    stored.sample_id = stored.sample_id.upper()
+    stored.quality_score = 1
     rows = svc.all_samples()
     assert len(rows) == 1
     assert rows[0].sample_id == rows[0].sample_id.lower()
@@ -101,7 +104,7 @@ def test_tampered_rows_normalized_or_skipped_missing_field():
     svc2 = DatasetService()
     s2 = DatasetSample(input="x")
     svc2.add_sample(s2)
-    del s2.input
+    del next(iter(svc2._samples.values())).input
     assert svc2.all_samples() == []
     s3 = DatasetSample(input="y")
     del s3.input
