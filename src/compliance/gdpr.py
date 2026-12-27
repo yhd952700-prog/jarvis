@@ -20,6 +20,12 @@ from enum import Enum
 from typing import Any, ClassVar, Optional
 
 from .breach import BreachDeadlineMixin, BreachWindowMixin
+from src.common.compliance_value import (
+    compliance_count, compliance_details, compliance_enum,
+    compliance_enum_list, compliance_epoch, compliance_flag, compliance_id,
+    compliance_optional_text, compliance_str_list,
+    compliance_text, valid_enum_member,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -254,16 +260,17 @@ class DataSubjectRightsManager:
         """
         request = DataSubjectRequest(
             request_id=str(uuid.uuid4()),
-            user_id=user_id,
-            right=right,
-            details=details or {},
+            user_id=compliance_text(user_id, "user id"),
+            right=compliance_enum(right, DataSubjectRight, "right"),
+            details=compliance_details(details),
         )
         self._requests[request.request_id] = request
         return request
 
     def get_request(self, request_id: str) -> Optional[DataSubjectRequest]:
         """Get a request by ID."""
-        return self._requests.get(request_id)
+        rid = compliance_id(request_id)
+        return self._requests.get(rid) if rid else None
 
     def list_requests(
         self,
@@ -273,21 +280,35 @@ class DataSubjectRightsManager:
     ) -> list[DataSubjectRequest]:
         """List data subject requests with optional filters."""
         requests = list(self._requests.values())
-        if user_id:
-            requests = [r for r in requests if r.user_id == user_id]
-        if status:
-            requests = [r for r in requests if r.status == status]
-        if right:
-            requests = [r for r in requests if r.right == right]
+        if user_id is not None:
+            uid = compliance_id(user_id)
+            if uid is None:
+                return []
+            requests = [r for r in requests if r.user_id == uid]
+        if status is not None:
+            text = compliance_id(status)
+            if text is None:
+                return []
+            requests = [r for r in requests if r.status == text]
+        if right is not None:
+            try:
+                member = compliance_enum(right, DataSubjectRight, "right")
+            except ValueError:
+                return []
+            requests = [r for r in requests if r.right is member]
         return requests
 
     def process_request(self, request_id: str, handler: str) -> bool:
         """Mark a request as being processed."""
-        request = self._requests.get(request_id)
+        request = self.get_request(request_id)
         if request is None:
             return False
+        try:
+            text = compliance_text(handler, "handler")
+        except ValueError:
+            return False
         request.status = "processing"
-        request.handler = handler
+        request.handler = text
         return True
 
     def complete_request(
@@ -306,14 +327,21 @@ class DataSubjectRightsManager:
         Returns:
             True if the request was found and completed.
         """
-        request = self._requests.get(request_id)
+        request = self.get_request(request_id)
         if request is None:
+            return False
+        try:
+            text = compliance_optional_text(response, "response")
+        except ValueError:
             return False
         request.status = "completed"
         request.completed_at = time.time()
-        request.response = response
+        request.response = text
         if data is not None:
-            request.details["exported_data"] = data
+            if not isinstance(request.details, dict):
+                request.details = {}
+            request.details["exported_data"] = compliance_details(
+                {"exported_data": data}).get("exported_data")
         return True
 
     def reject_request(
@@ -324,12 +352,16 @@ class DataSubjectRightsManager:
         Under GDPR, requests can be rejected if they are manifestly
         unfounded or excessive.
         """
-        request = self._requests.get(request_id)
+        request = self.get_request(request_id)
         if request is None:
+            return False
+        try:
+            text = compliance_text(reason, "rejection reason")
+        except ValueError:
             return False
         request.status = "rejected"
         request.completed_at = time.time()
-        request.rejection_reason = reason
+        request.rejection_reason = text
         return True
 
     # ---- Right-specific operations ----
@@ -340,10 +372,13 @@ class DataSubjectRightsManager:
         Returns a structured dictionary of all data categories held
         about the user.
         """
-        user_data = self._user_data.get(user_id, {})
+        uid = compliance_id(user_id)
+        user_data = self._user_data.get(uid, {}) if uid else {}
+        if not isinstance(user_data, dict):
+            user_data = {}
         return {
-            "user_id": user_id,
-            "data_categories": list(user_data.keys()),
+            "user_id": uid,
+            "data_categories": [k for k in user_data if isinstance(k, str)],
             "data": user_data,
             "generated_at": time.time(),
             "format": "json",
@@ -355,13 +390,20 @@ class DataSubjectRightsManager:
         Includes data the user has provided and data derived from
         their activities.
         """
-        user_data = self._user_data.get(user_id, {})
+        uid = compliance_id(user_id)
+        user_data = self._user_data.get(uid, {}) if uid else {}
+        if not isinstance(user_data, dict):
+            user_data = {}
+        try:
+            fmt = compliance_optional_text(format, "format") or "json"
+        except ValueError:
+            fmt = "json"
         return {
-            "user_id": user_id,
-            "export_format": format,
+            "user_id": uid,
+            "export_format": fmt,
             "exported_at": time.time(),
             "data": user_data,
-            "portable_fields": list(user_data.keys()),
+            "portable_fields": [k for k in user_data if isinstance(k, str)],
         }
 
     def erase_data(
@@ -377,12 +419,18 @@ class DataSubjectRightsManager:
             Dictionary with counts of erased items per category.
         """
         erased: dict[str, int] = {}
-        if user_id not in self._user_data:
+        uid = compliance_id(user_id)
+        if uid is None or uid not in self._user_data:
             return erased
-
+        user_id = uid
         user_data = self._user_data[user_id]
-        if scope:
-            for category in scope:
+        if not isinstance(user_data, dict):
+            return erased
+        judged_scope = compliance_str_list(scope) if scope is not None else []
+        if scope is not None and scope != [] and scope != "" and not judged_scope:
+            return erased  # garbage scope must never widen to erase-all
+        if judged_scope:
+            for category in judged_scope:
                 if category in user_data:
                     erased[category] = len(user_data[category]) if hasattr(user_data[category], '__len__') else 1
                     del user_data[category]
@@ -404,9 +452,12 @@ class DataSubjectRightsManager:
 
     def register_user_data(self, user_id: str, data: dict[str, Any]) -> None:
         """Register user data for access/erasure operations."""
-        if user_id not in self._user_data:
-            self._user_data[user_id] = {}
-        self._user_data[user_id].update(data)
+        uid = compliance_text(user_id, "user id")
+        if not isinstance(data, dict):
+            raise ValueError("invalid compliance user data")
+        if uid not in self._user_data or not isinstance(self._user_data[uid], dict):
+            self._user_data[uid] = {}
+        self._user_data[uid].update(data)
 
 
 # ---------------------------------------------------------------------------
@@ -622,21 +673,24 @@ class ProcessingRecordsManager:
         """Add a new processing activity record."""
         record = DataProcessingRecord(
             record_id=str(uuid.uuid4()),
-            controller=controller,
-            processor=processor,
-            activity_type=activity_type,
-            data_categories=data_categories,
-            data_subjects=data_subjects,
-            purposes=purposes,
-            legal_basis=legal_basis,
-            description=description,
+            controller=compliance_text(controller, "controller"),
+            processor=(compliance_optional_text(processor, "processor") or None)
+            if processor is not None else None,
+            activity_type=compliance_enum(
+                activity_type, ProcessingActivityType, "activity type"),
+            data_categories=compliance_enum_list(data_categories, DataCategory),
+            data_subjects=compliance_str_list(data_subjects),
+            purposes=compliance_str_list(purposes),
+            legal_basis=compliance_optional_text(legal_basis, "legal basis"),
+            description=compliance_optional_text(description, "description"),
         )
         self._records[record.record_id] = record
         return record
 
     def get_record(self, record_id: str) -> Optional[DataProcessingRecord]:
         """Get a processing record by ID."""
-        return self._records.get(record_id)
+        rid = compliance_id(record_id)
+        return self._records.get(rid) if rid else None
 
     def list_records(
         self,
@@ -646,27 +700,71 @@ class ProcessingRecordsManager:
     ) -> list[DataProcessingRecord]:
         """List processing records with optional filters."""
         records = list(self._records.values())
-        if controller:
-            records = [r for r in records if r.controller == controller]
-        if activity_type:
-            records = [r for r in records if r.activity_type == activity_type]
-        if data_category:
-            records = [r for r in records if data_category in r.data_categories]
+        if controller is not None:
+            text = compliance_id(controller)
+            if text is None:
+                return []
+            records = [r for r in records if r.controller == text]
+        if activity_type is not None:
+            try:
+                member = compliance_enum(
+                    activity_type, ProcessingActivityType, "activity type")
+            except ValueError:
+                return []
+            records = [r for r in records if r.activity_type is member]
+        if data_category is not None:
+            try:
+                cat = compliance_enum(data_category, DataCategory, "data category")
+            except ValueError:
+                return []
+            records = [
+                r for r in records
+                if isinstance(r.data_categories, (list, tuple))
+                and cat in r.data_categories
+            ]
         return records
 
     def update_record(self, record_id: str, **kwargs: Any) -> Optional[DataProcessingRecord]:
         """Update a processing record."""
-        record = self._records.get(record_id)
+        record = self.get_record(record_id)
         if record is None:
             return None
         for key, value in kwargs.items():
-            if hasattr(record, key):
-                setattr(record, key, value)
+            try:
+                if key == "controller":
+                    record.controller = compliance_text(value, "controller")
+                elif key == "processor":
+                    record.processor = (
+                        compliance_optional_text(value, "processor") or None
+                    ) if value is not None else None
+                elif key == "activity_type":
+                    record.activity_type = compliance_enum(
+                        value, ProcessingActivityType, "activity type")
+                elif key == "data_categories":
+                    record.data_categories = compliance_enum_list(value, DataCategory)
+                elif key in ("data_subjects", "purposes", "recipients",
+                             "transfers_to_third_countries", "security_measures"):
+                    setattr(record, key, compliance_str_list(value))
+                elif key == "retention_period":
+                    record.retention_period = (
+                        compliance_optional_text(value, "retention") or None
+                    ) if value is not None else None
+                elif key in ("legal_basis", "description"):
+                    setattr(record, key, compliance_optional_text(value, key))
+                elif key == "risk_level":
+                    if value in ("low", "medium", "high"):
+                        record.risk_level = value
+                elif key == "ended_at":
+                    record.ended_at = (
+                        compliance_epoch(value) if value is not None else None)
+                # unknown/identity fields are ignored, never smuggled
+            except ValueError:
+                continue
         return record
 
     def end_processing(self, record_id: str) -> bool:
         """Mark a processing activity as ended."""
-        record = self._records.get(record_id)
+        record = self.get_record(record_id)
         if record is None:
             return False
         record.ended_at = time.time()
@@ -677,7 +775,12 @@ class ProcessingRecordsManager:
 
         Returns a structured report suitable for regulatory review.
         """
-        active = [r for r in self._records.values() if r.ended_at is None]
+        active = [
+            r for r in self._records.values()
+            if r.ended_at is None
+            and valid_enum_member(r.activity_type, ProcessingActivityType)
+            and isinstance(r.data_categories, (list, tuple))
+        ]
         by_type: dict[str, int] = {}
         by_category: dict[str, int] = {}
 
@@ -685,8 +788,8 @@ class ProcessingRecordsManager:
             type_name = r.activity_type.value
             by_type[type_name] = by_type.get(type_name, 0) + 1
             for cat in r.data_categories:
-                cat_name = cat.value
-                by_category[cat_name] = by_category.get(cat_name, 0) + 1
+                if valid_enum_member(cat, DataCategory):
+                    by_category[cat.value] = by_category.get(cat.value, 0) + 1
 
         return {
             "total_records": len(self._records),
@@ -719,23 +822,28 @@ class DpiaManager:
         """Create a new DPIA."""
         dpia = DpiaAssessment(
             dpia_id=str(uuid.uuid4()),
-            project_name=project_name,
+            project_name=compliance_text(project_name, "project name"),
             status=DpiaStatus.DRAFT,
-            description=description,
-            data_categories=data_categories or [],
-            processing_purposes=processing_purposes or [],
+            description=compliance_optional_text(description, "description"),
+            data_categories=compliance_enum_list(data_categories, DataCategory),
+            processing_purposes=compliance_str_list(processing_purposes),
         )
         self._dpias[dpia.dpia_id] = dpia
         return dpia
 
     def get_dpia(self, dpia_id: str) -> Optional[DpiaAssessment]:
         """Get a DPIA by ID."""
-        return self._dpias.get(dpia_id)
+        did = compliance_id(dpia_id)
+        return self._dpias.get(did) if did else None
 
     def update_status(self, dpia_id: str, status: DpiaStatus) -> bool:
         """Update DPIA status."""
-        dpia = self._dpias.get(dpia_id)
+        dpia = self.get_dpia(dpia_id)
         if dpia is None:
+            return False
+        try:
+            status = compliance_enum(status, DpiaStatus, "status")
+        except ValueError:
             return False
         dpia.status = status
         if status == DpiaStatus.COMPLETED:
@@ -751,23 +859,33 @@ class DpiaManager:
         notes: str = "",
     ) -> bool:
         """Record risk assessment results."""
-        dpia = self._dpias.get(dpia_id)
+        dpia = self.get_dpia(dpia_id)
         if dpia is None:
             return False
-        dpia.risk_assessment = {
-            "likelihood": likelihood,
-            "severity": severity,
-            "overall": overall,
-            "notes": notes,
-        }
+        try:
+            judged = {
+                "likelihood": compliance_text(likelihood, "likelihood"),
+                "severity": compliance_text(severity, "severity"),
+                "overall": compliance_text(overall, "overall"),
+                "notes": compliance_optional_text(notes, "notes"),
+            }
+        except ValueError:
+            return False
+        dpia.risk_assessment = judged
         return True
 
     def add_mitigation(self, dpia_id: str, measure: str) -> bool:
         """Add a risk mitigation measure."""
-        dpia = self._dpias.get(dpia_id)
+        dpia = self.get_dpia(dpia_id)
         if dpia is None:
             return False
-        dpia.mitigation_measures.append(measure)
+        try:
+            text = compliance_text(measure, "mitigation measure")
+        except ValueError:
+            return False
+        if not isinstance(dpia.mitigation_measures, list):
+            dpia.mitigation_measures = []
+        dpia.mitigation_measures.append(text)
         return True
 
     def list_dpias(
@@ -775,8 +893,12 @@ class DpiaManager:
     ) -> list[DpiaAssessment]:
         """List DPIAs with optional status filter."""
         dpias = list(self._dpias.values())
-        if status:
-            dpias = [d for d in dpias if d.status == status]
+        if status is not None:
+            try:
+                member = compliance_enum(status, DpiaStatus, "status")
+            except ValueError:
+                return []
+            dpias = [d for d in dpias if d.status is member]
         return dpias
 
     def is_dpia_required(
@@ -793,6 +915,9 @@ class DpiaManager:
         A DPIA is required when processing is likely to result in
         high risk to the rights and freedoms of natural persons.
         """
+        data_categories = compliance_enum_list(data_categories, DataCategory)
+        processing_types = compliance_enum_list(
+            processing_types, ProcessingActivityType)
         high_risk_indicators = 0
 
         # Special category data
@@ -805,19 +930,19 @@ class DpiaManager:
             high_risk_indicators += 2
 
         # Systematic monitoring
-        if systematic_monitoring:
+        if compliance_flag(systematic_monitoring):
             high_risk_indicators += 2
 
         # Processing at large scale
-        if at_scale:
+        if compliance_flag(at_scale):
             high_risk_indicators += 1
 
         # New technology
-        if new_technology:
+        if compliance_flag(new_technology):
             high_risk_indicators += 1
 
         # Vulnerable data subjects
-        if vulnerable_subjects:
+        if compliance_flag(vulnerable_subjects):
             high_risk_indicators += 1
 
         # Profiling or automated decision-making
@@ -853,19 +978,24 @@ class DataBreachManager(BreachWindowMixin):
         """Record a detected data breach."""
         breach = DataBreachRecord(
             breach_id=str(uuid.uuid4()),
-            detected_at=detected_at or time.time(),
+            detected_at=(compliance_epoch(detected_at)
+                         if compliance_epoch(detected_at) is not None
+                         else time.time()),
             status=BreachStatus.DETECTED,
-            description=description,
-            nature_of_breach=nature_of_breach,
-            categories_of_data=categories_of_data or [],
-            approx_data_subjects=approx_data_subjects,
+            description=compliance_text(description, "breach description"),
+            nature_of_breach=compliance_optional_text(
+                nature_of_breach, "nature of breach"),
+            categories_of_data=compliance_enum_list(
+                categories_of_data, DataCategory),
+            approx_data_subjects=compliance_count(approx_data_subjects),
         )
         self._breaches[breach.breach_id] = breach
         return breach
 
     def get_breach(self, breach_id: str) -> Optional[DataBreachRecord]:
         """Get a breach record by ID."""
-        return self._breaches.get(breach_id)
+        bid = compliance_id(breach_id)
+        return self._breaches.get(bid) if bid else None
 
     def assess_breach(
         self,
@@ -875,13 +1005,20 @@ class DataBreachManager(BreachWindowMixin):
         measures: list[str],
     ) -> bool:
         """Record breach assessment results."""
-        breach = self._breaches.get(breach_id)
-        if breach is None:
+        breach = self.get_breach(breach_id)
+        if breach is None or risk_level not in ("low", "medium", "high"):
+            return False
+        try:
+            text = compliance_optional_text(
+                likely_consequences, "likely consequences")
+        except ValueError:
             return False
         breach.status = BreachStatus.ASSESSING
         breach.risk_level = risk_level
-        breach.likely_consequences = likely_consequences
-        breach.measures_taken.extend(measures)
+        breach.likely_consequences = text
+        if not isinstance(breach.measures_taken, list):
+            breach.measures_taken = []
+        breach.measures_taken.extend(compliance_str_list(measures))
         return True
 
     def notify_supervisory_authority(self, breach_id: str) -> bool:
@@ -891,7 +1028,7 @@ class DataBreachManager(BreachWindowMixin):
         of becoming aware of the breach, unless unlikely to result
         in risk to rights and freedoms.
         """
-        breach = self._breaches.get(breach_id)
+        breach = self.get_breach(breach_id)
         if breach is None:
             return False
         breach.supervisory_authority_notified = True
@@ -906,7 +1043,7 @@ class DataBreachManager(BreachWindowMixin):
         Per Article 34, required when the breach is likely to result
         in high risk to the rights and freedoms of natural persons.
         """
-        breach = self._breaches.get(breach_id)
+        breach = self.get_breach(breach_id)
         if breach is None:
             return False
         breach.subjects_notified = True
@@ -915,7 +1052,7 @@ class DataBreachManager(BreachWindowMixin):
 
     def resolve_breach(self, breach_id: str) -> bool:
         """Mark a breach as resolved."""
-        breach = self._breaches.get(breach_id)
+        breach = self.get_breach(breach_id)
         if breach is None:
             return False
         breach.status = BreachStatus.RESOLVED
@@ -923,7 +1060,7 @@ class DataBreachManager(BreachWindowMixin):
 
     def close_breach(self, breach_id: str) -> bool:
         """Close a breach case."""
-        breach = self._breaches.get(breach_id)
+        breach = self.get_breach(breach_id)
         if breach is None:
             return False
         breach.status = BreachStatus.CLOSED
@@ -933,7 +1070,8 @@ class DataBreachManager(BreachWindowMixin):
         """Get breaches that may require supervisory authority notification."""
         return [
             b for b in self._breaches.values()
-            if not b.supervisory_authority_notified
+            if b.supervisory_authority_notified is not True
+            and valid_enum_member(b.status, BreachStatus)
             and b.status in (BreachStatus.DETECTED, BreachStatus.ASSESSING)
             and b.risk_level in ("medium", "high")
         ]
@@ -971,7 +1109,7 @@ class PrivacyByDesignChecker:
         items = {key: False for key in self._REQUIRED_ITEMS}
         checklist = PrivacyByDesignChecklist(
             checklist_id=str(uuid.uuid4()),
-            project_name=project_name,
+            project_name=compliance_text(project_name, "project name"),
             items=items,
         )
         return checklist
@@ -980,23 +1118,29 @@ class PrivacyByDesignChecker:
         self, checklist: PrivacyByDesignChecklist, item_key: str, completed: bool
     ) -> bool:
         """Mark a checklist item as completed or not."""
-        if item_key not in checklist.items:
+        if not isinstance(getattr(checklist, "items", None), dict):
             return False
-        checklist.items[item_key] = completed
-        checklist.completed = all(checklist.items.values())
+        if not isinstance(completed, bool):
+            return False
+        key = compliance_id(item_key)
+        if key is None or key not in checklist.items:
+            return False
+        checklist.items[key] = completed
+        checklist.completed = all(v is True for v in checklist.items.values())
         checklist.last_reviewed_at = time.time()
         return True
 
     def get_completion_percentage(self, checklist: PrivacyByDesignChecklist) -> float:
         """Calculate checklist completion percentage."""
-        if not checklist.items:
+        if not isinstance(getattr(checklist, "items", None), dict) or not checklist.items:
             return 0.0
-        completed = sum(1 for v in checklist.items.values() if v)
+        completed = sum(1 for v in checklist.items.values() if v is True)
         return (completed / len(checklist.items)) * 100
 
     def get_item_description(self, item_key: str) -> Optional[str]:
         """Get the description for a checklist item."""
-        return self._REQUIRED_ITEMS.get(item_key)
+        key = compliance_id(item_key)
+        return self._REQUIRED_ITEMS.get(key) if key else None
 
     def list_all_items(self) -> dict[str, str]:
         """List all required privacy by design items."""
@@ -1007,5 +1151,6 @@ class PrivacyByDesignChecker:
         return [
             (key, desc)
             for key, desc in self._REQUIRED_ITEMS.items()
-            if not checklist.items.get(key, False)
+            if not isinstance(getattr(checklist, "items", None), dict)
+            or checklist.items.get(key, False) is not True
         ]

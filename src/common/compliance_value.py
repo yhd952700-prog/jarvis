@@ -2,7 +2,7 @@
 
 evidence-check 已判定证据链 source/claim 形状，evidence-check-b
 已判定 HD-05 bundle 形状；残留面是合规 registry 证据
-（add/review/list/report）与框架 mark-implemented 证据追加：
+（add/review/list/report）与框架 mark-implemented 证据追加，及 GDPR/SOC2/ISO 残留面（compliance-check）：
 裸串 control_ids 绝不逐字拆后误升单字控件、"false" 绝不批准
 证据、容器绝不以 repr 骑行进证据/活动日志、篡改行绝不崩报告
 或虚增分数。通用判定委托 memory_value，不另造第二权威。
@@ -12,17 +12,28 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from src.common.memory_value import (
+    clean_context,
+    judged_count,
     judged_enum,
     judged_flag,
     judged_id,
     judged_limit,
     judged_str_list,
     judged_text,
+    judged_timestamp,
     judged_text_or_none,
 )
 
 __all__ = [
     "compliance_approved",
+    "compliance_count",
+    "compliance_details",
+    "compliance_enum_list",
+    "compliance_epoch",
+    "compliance_flag",
+    "compliance_scale",
+    "compliance_str_list",
+    "compliance_text_dict",
     "compliance_control_ids",
     "compliance_enum",
     "compliance_id",
@@ -85,3 +96,71 @@ def compliance_priority(value: Any) -> str:
 
 def compliance_limit(value: Any, default: int = 50) -> int:
     return judged_limit(value, default=default, cap=10000)
+
+
+def compliance_flag(value: Any) -> bool:
+    """Only exactly True is true ("false" never reads true)."""
+    return judged_flag(value)
+
+
+def compliance_count(value: Any, default: int = 0) -> int:
+    """True int count clamped [0, 10_000_000]; garbage reads default."""
+    return judged_count(value, default, lo=0, hi=10_000_000)
+
+
+def compliance_scale(value: Any, default: int = 3) -> int:
+    """1-5 likelihood/impact scale; garbage reads default."""
+    return judged_count(value, default, lo=1, hi=5)
+
+
+def compliance_epoch(value: Any) -> Optional[float]:
+    """Finite non-negative epoch, else None (NaN/container never rides)."""
+    number = judged_timestamp(value, default=-1.0)
+    return number if number >= 0 else None
+
+
+def compliance_str_list(value: Any) -> list:
+    """Bare string is one entry, never char-split; garbage dropped."""
+    return judged_str_list(value, cap=200)
+
+
+def compliance_enum_list(value: Any, enum_cls: Any) -> list:
+    """Bare string/enum is one member; garbage entries dropped, deduped."""
+    if value is None:
+        return []
+    items = [value] if isinstance(value, (str, enum_cls)) else value
+    if isinstance(items, (set, frozenset)):
+        items = sorted(items, key=lambda v: v.value if isinstance(v, enum_cls) else str(v))
+    if not isinstance(items, (list, tuple)):
+        return []
+    out: list = []
+    for item in items[:200]:
+        try:
+            member = judged_enum(item, enum_cls, "enum")
+        except ValueError:
+            continue
+        if member not in out:
+            out.append(member)
+    return out
+
+
+def compliance_text_dict(value: Any) -> dict:
+    """Only true-text key/value pairs survive; containers never ride."""
+    if not isinstance(value, dict):
+        return {}
+    out = {}
+    for key, item in list(value.items())[:200]:
+        k = judged_text_or_none(key)
+        v = judged_text_or_none(item)
+        if k and v:
+            out[k] = v
+    return out
+
+
+def compliance_details(value: Any) -> dict:
+    """Details mapping: None reads {}, non-dict refused, secrets stripped."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError("invalid compliance details")
+    return clean_context(value)

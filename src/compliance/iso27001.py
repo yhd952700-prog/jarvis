@@ -15,6 +15,13 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
+from src.common.compliance_value import (
+    compliance_count, compliance_details, compliance_enum, compliance_epoch,
+    compliance_flag, compliance_id, compliance_optional_text,
+    compliance_scale, compliance_str_list, compliance_text,
+    compliance_text_dict, valid_enum_member,
+)
+
 
 # ---------------------------------------------------------------------------
 # Enums
@@ -429,7 +436,8 @@ class AnnexAFramework:
 
     def get_control(self, control_id: str) -> Optional[AnnexAControl]:
         """Get a control by ID."""
-        return self._controls.get(control_id)
+        cid = compliance_id(control_id)
+        return self._controls.get(cid) if cid else None
 
     def list_controls(
         self,
@@ -439,24 +447,36 @@ class AnnexAFramework:
     ) -> list[AnnexAControl]:
         """List controls with optional filters."""
         controls = list(self._controls.values())
-        if category:
-            controls = [c for c in controls if c.category == category]
-        if status:
-            controls = [c for c in controls if c.status == status]
-        if applicable_only:
-            controls = [c for c in controls if c.applicable]
+        if category is not None:
+            cat = compliance_id(category)
+            if cat is None:
+                return []
+            controls = [c for c in controls if c.category == cat]
+        if status is not None:
+            try:
+                member = compliance_enum(status, ControlImplementationStatus, "status")
+            except ValueError:
+                return []
+            controls = [c for c in controls if c.status is member]
+        if compliance_flag(applicable_only):
+            controls = [c for c in controls if c.applicable is True]
         return controls
 
     def update_status(
         self, control_id: str, status: ControlImplementationStatus, method: str = ""
     ) -> bool:
         """Update a control's implementation status."""
-        control = self._controls.get(control_id)
+        control = self.get_control(control_id)
         if control is None:
             return False
-        control.status = status
-        if method:
-            control.implementation_method = method
+        try:
+            member = compliance_enum(status, ControlImplementationStatus, "status")
+            text = compliance_optional_text(method, "method")
+        except ValueError:
+            return False
+        control.status = member
+        if text:
+            control.implementation_method = text
         control.last_reviewed_at = time.time()
         return True
 
@@ -464,11 +484,15 @@ class AnnexAFramework:
         self, control_id: str, applicable: bool, justification: str
     ) -> bool:
         """Set whether a control is applicable (for SoA)."""
-        control = self._controls.get(control_id)
-        if control is None:
+        control = self.get_control(control_id)
+        if control is None or not isinstance(applicable, bool):
+            return False
+        try:
+            text = compliance_optional_text(justification, "justification")
+        except ValueError:
             return False
         control.applicable = applicable
-        control.justification = justification
+        control.justification = text
         return True
 
 
@@ -528,17 +552,19 @@ class RiskAssessmentManager:
         owner: Optional[str] = None,
     ) -> Risk:
         """Identify and register a new risk."""
-        risk_level = self._calculate_risk_level(likelihood, impact)
+        likelihood = compliance_scale(likelihood)
+        impact = compliance_scale(impact)
         risk = Risk(
             risk_id=str(uuid.uuid4()),
-            description=description,
-            asset=asset,
-            threat=threat,
-            vulnerability=vulnerability,
+            description=compliance_text(description, "risk description"),
+            asset=compliance_text(asset, "asset"),
+            threat=compliance_text(threat, "threat"),
+            vulnerability=compliance_text(vulnerability, "vulnerability"),
             likelihood=likelihood,
             impact=impact,
-            risk_level=risk_level,
-            owner=owner,
+            risk_level=self._calculate_risk_level(likelihood, impact),
+            owner=(compliance_optional_text(owner, "owner") or None)
+            if owner is not None else None,
         )
         self._risks[risk.risk_id] = risk
         return risk
@@ -547,12 +573,12 @@ class RiskAssessmentManager:
         self, risk_id: str, likelihood: int, impact: int
     ) -> Optional[Risk]:
         """Reassess a risk's likelihood and impact."""
-        risk = self._risks.get(risk_id)
+        risk = self.get_risk(risk_id)
         if risk is None:
             return None
-        risk.likelihood = likelihood
-        risk.impact = impact
-        risk.risk_level = self._calculate_risk_level(likelihood, impact)
+        risk.likelihood = compliance_scale(likelihood)
+        risk.impact = compliance_scale(impact)
+        risk.risk_level = self._calculate_risk_level(risk.likelihood, risk.impact)
         risk.last_assessed_at = time.time()
         return risk
 
@@ -564,27 +590,36 @@ class RiskAssessmentManager:
         justification: str = "",
     ) -> Optional[Risk]:
         """Set the risk treatment strategy."""
-        risk = self._risks.get(risk_id)
+        risk = self.get_risk(risk_id)
         if risk is None:
             return None
-        risk.treatment = treatment
-        if controls:
-            risk.controls = controls
-        if justification:
-            risk.acceptance_justification = justification
+        try:
+            member = compliance_enum(treatment, RiskTreatment, "treatment")
+            text = compliance_optional_text(justification, "justification")
+        except ValueError:
+            return None
+        risk.treatment = member
+        if controls is not None:
+            risk.controls = compliance_str_list(controls)
+        if text:
+            risk.acceptance_justification = text
         return risk
 
     def set_residual_risk(self, risk_id: str, level: RiskLevel) -> Optional[Risk]:
         """Set the residual risk level after treatment."""
-        risk = self._risks.get(risk_id)
+        risk = self.get_risk(risk_id)
         if risk is None:
             return None
-        risk.residual_risk_level = level
+        try:
+            risk.residual_risk_level = compliance_enum(level, RiskLevel, "level")
+        except ValueError:
+            return None
         return risk
 
     def get_risk(self, risk_id: str) -> Optional[Risk]:
         """Get a risk by ID."""
-        return self._risks.get(risk_id)
+        rid = compliance_id(risk_id)
+        return self._risks.get(rid) if rid else None
 
     def list_risks(
         self,
@@ -594,12 +629,21 @@ class RiskAssessmentManager:
     ) -> list[Risk]:
         """List risks with optional filters."""
         risks = list(self._risks.values())
-        if level:
-            risks = [r for r in risks if r.risk_level == level]
-        if treatment:
-            risks = [r for r in risks if r.treatment == treatment]
-        if status:
-            risks = [r for r in risks if r.status == status]
+        for value, enum_cls, attr in (
+            (level, RiskLevel, "risk_level"),
+            (treatment, RiskTreatment, "treatment"),
+        ):
+            if value is not None:
+                try:
+                    member = compliance_enum(value, enum_cls, attr)
+                except ValueError:
+                    return []
+                risks = [r for r in risks if getattr(r, attr) is member]
+        if status is not None:
+            text = compliance_id(status)
+            if text is None:
+                return []
+            risks = [r for r in risks if r.status == text]
         return risks
 
     def create_assessment(
@@ -613,29 +657,34 @@ class RiskAssessmentManager:
         """Create a new risk assessment cycle."""
         assessment = RiskAssessment(
             assessment_id=str(uuid.uuid4()),
-            title=title,
-            description=description,
-            methodology=methodology,
-            scope=scope,
-            assessor=assessor,
+            title=compliance_text(title, "assessment title"),
+            description=compliance_optional_text(description, "description"),
+            methodology=compliance_optional_text(methodology, "methodology"),
+            scope=compliance_optional_text(scope, "scope"),
+            assessor=compliance_optional_text(assessor, "assessor") or None,
         )
         self._assessments[assessment.assessment_id] = assessment
         return assessment
 
     def close_assessment(self, assessment_id: str, summary: str) -> bool:
         """Close a risk assessment cycle."""
-        assessment = self._assessments.get(assessment_id)
+        aid = compliance_id(assessment_id)
+        assessment = self._assessments.get(aid) if aid else None
         if assessment is None:
+            return False
+        try:
+            text = compliance_optional_text(summary, "summary")
+        except ValueError:
             return False
         assessment.end_date = time.time()
         assessment.status = "completed"
-        assessment.summary = summary
+        assessment.summary = text
         return True
 
     def _calculate_risk_level(self, likelihood: int, impact: int) -> RiskLevel:
         """Calculate risk level from likelihood and impact."""
-        likelihood = max(1, min(5, likelihood))
-        impact = max(1, min(5, impact))
+        likelihood = compliance_scale(likelihood)
+        impact = compliance_scale(impact)
         return self._RISK_MATRIX.get((likelihood, impact), RiskLevel.MEDIUM)
 
     def get_risk_summary(self) -> dict[str, Any]:
@@ -644,6 +693,10 @@ class RiskAssessmentManager:
         by_treatment: dict[str, int] = {}
 
         for risk in self._risks.values():
+            if not valid_enum_member(risk.risk_level, RiskLevel):
+                continue
+            if not valid_enum_member(risk.treatment, RiskTreatment):
+                continue
             level = risk.risk_level.value
             by_level[level] = by_level.get(level, 0) + 1
             treatment = risk.treatment.value
@@ -655,7 +708,8 @@ class RiskAssessmentManager:
             "by_treatment": by_treatment,
             "high_and_above": sum(
                 1 for r in self._risks.values()
-                if r.risk_level in (RiskLevel.HIGH, RiskLevel.VERY_HIGH)
+                if valid_enum_member(r.risk_level, RiskLevel)
+                and r.risk_level in (RiskLevel.HIGH, RiskLevel.VERY_HIGH)
             ),
         }
 
@@ -697,21 +751,30 @@ class IsmsManager:
     ) -> StatementOfApplicability:
         """Generate the Statement of Applicability (SoA)."""
         controls = self._annex_a.list_controls()
-        applicable = [c for c in controls if c.applicable]
-        not_applicable = [c for c in controls if not c.applicable]
+        applicable = [c for c in controls if c.applicable is True]
+        not_applicable = [c for c in controls if c.applicable is False]
         fully_implemented = [
             c for c in applicable
-            if c.status == ControlImplementationStatus.FULLY_IMPLEMENTED
+            if valid_enum_member(c.status, ControlImplementationStatus)
+            and c.status == ControlImplementationStatus.FULLY_IMPLEMENTED
         ]
         partially_implemented = [
             c for c in applicable
-            if c.status == ControlImplementationStatus.PARTIALLY_IMPLEMENTED
+            if valid_enum_member(c.status, ControlImplementationStatus)
+            and c.status == ControlImplementationStatus.PARTIALLY_IMPLEMENTED
         ]
         not_started = [
             c for c in applicable
-            if c.status == ControlImplementationStatus.NOT_STARTED
+            if valid_enum_member(c.status, ControlImplementationStatus)
+            and c.status == ControlImplementationStatus.NOT_STARTED
         ]
 
+        try:
+            approved_text = (
+                compliance_optional_text(approved_by, "approved by") or None
+            ) if approved_by is not None else None
+        except ValueError:
+            approved_text = None
         self._soa = StatementOfApplicability(
             soa_id=str(uuid.uuid4()),
             total_controls=len(controls),
@@ -721,8 +784,8 @@ class IsmsManager:
             partially_implemented=len(partially_implemented),
             not_started=len(not_started),
             last_updated_at=time.time(),
-            approved_by=approved_by,
-            approved_at=time.time() if approved_by else None,
+            approved_by=approved_text,
+            approved_at=time.time() if approved_text else None,
         )
         return self._soa
 
@@ -741,13 +804,17 @@ class IsmsManager:
         scope: str = "",
     ) -> InternalAudit:
         """Schedule a new internal audit."""
+        start = compliance_epoch(start_date)
+        end = compliance_epoch(end_date)
+        if start is None or end is None:
+            raise ValueError("invalid compliance audit dates")
         audit = InternalAudit(
             audit_id=str(uuid.uuid4()),
-            title=title,
-            start_date=start_date,
-            end_date=end_date,
-            lead_auditor=lead_auditor,
-            scope=scope,
+            title=compliance_text(title, "audit title"),
+            start_date=start,
+            end_date=end,
+            lead_auditor=compliance_optional_text(lead_auditor, "lead auditor"),
+            scope=compliance_optional_text(scope, "scope"),
         )
         self._audits[audit.audit_id] = audit
         return audit
@@ -761,29 +828,42 @@ class IsmsManager:
         observations: int = 0,
     ) -> bool:
         """Complete an audit with findings."""
-        audit = self._audits.get(audit_id)
-        if audit is None:
+        audit = self.get_audit(audit_id)
+        if audit is None or not isinstance(findings, (list, tuple)):
             return False
-        audit.findings = findings
-        audit.major_nonconformities = major_nc
-        audit.minor_nonconformities = minor_nc
-        audit.observations = observations
-        audit.nonconformities = major_nc + minor_nc
+        judged_findings = []
+        for item in findings[:200]:
+            if isinstance(item, dict):
+                cleaned = compliance_details(item)
+                if cleaned:
+                    judged_findings.append(cleaned)
+        major = compliance_count(major_nc)
+        minor = compliance_count(minor_nc)
+        audit.findings = judged_findings
+        audit.major_nonconformities = major
+        audit.minor_nonconformities = minor
+        audit.observations = compliance_count(observations)
+        audit.nonconformities = major + minor
         audit.status = (
-            AuditStatus.FOLLOW_UP_REQUIRED if (major_nc + minor_nc) > 0
+            AuditStatus.FOLLOW_UP_REQUIRED if (major + minor) > 0
             else AuditStatus.COMPLETED
         )
         return True
 
     def get_audit(self, audit_id: str) -> Optional[InternalAudit]:
         """Get an audit by ID."""
-        return self._audits.get(audit_id)
+        aid = compliance_id(audit_id)
+        return self._audits.get(aid) if aid else None
 
     def list_audits(self, status: Optional[AuditStatus] = None) -> list[InternalAudit]:
         """List audits with optional status filter."""
         audits = list(self._audits.values())
-        if status:
-            audits = [a for a in audits if a.status == status]
+        if status is not None:
+            try:
+                member = compliance_enum(status, AuditStatus, "status")
+            except ValueError:
+                return []
+            audits = [a for a in audits if a.status is member]
         return audits
 
     # ---- Corrective Actions ----
@@ -799,11 +879,12 @@ class IsmsManager:
         """Create a new corrective action."""
         action = CorrectiveAction(
             action_id=str(uuid.uuid4()),
-            title=title,
-            description=description,
-            source=source,
-            owner=owner,
-            due_date=due_date,
+            title=compliance_text(title, "action title"),
+            description=compliance_text(description, "action description"),
+            source=compliance_optional_text(source, "source"),
+            owner=(compliance_optional_text(owner, "owner") or None)
+            if owner is not None else None,
+            due_date=compliance_epoch(due_date) if due_date is not None else None,
         )
         self._corrective_actions[action.action_id] = action
         return action
@@ -812,8 +893,12 @@ class IsmsManager:
         self, action_id: str, status: CorrectiveActionStatus
     ) -> bool:
         """Update corrective action status."""
-        action = self._corrective_actions.get(action_id)
+        action = self.get_corrective_action(action_id)
         if action is None:
+            return False
+        try:
+            status = compliance_enum(status, CorrectiveActionStatus, "status")
+        except ValueError:
             return False
         action.status = status
         if status == CorrectiveActionStatus.VERIFIED:
@@ -825,15 +910,20 @@ class IsmsManager:
 
     def get_corrective_action(self, action_id: str) -> Optional[CorrectiveAction]:
         """Get a corrective action by ID."""
-        return self._corrective_actions.get(action_id)
+        aid = compliance_id(action_id)
+        return self._corrective_actions.get(aid) if aid else None
 
     def list_corrective_actions(
         self, status: Optional[CorrectiveActionStatus] = None
     ) -> list[CorrectiveAction]:
         """List corrective actions with optional filter."""
         actions = list(self._corrective_actions.values())
-        if status:
-            actions = [a for a in actions if a.status == status]
+        if status is not None:
+            try:
+                member = compliance_enum(status, CorrectiveActionStatus, "status")
+            except ValueError:
+                return []
+            actions = [a for a in actions if a.status is member]
         return actions
 
     # ---- Management Review ----
@@ -847,9 +937,9 @@ class IsmsManager:
         """Create a new management review record."""
         review = ManagementReview(
             review_id=str(uuid.uuid4()),
-            title=title,
-            attendees=attendees,
-            topics=topics,
+            title=compliance_text(title, "review title"),
+            attendees=compliance_str_list(attendees),
+            topics=compliance_text_dict(topics),
         )
         self._reviews[review.review_id] = review
         return review
@@ -862,14 +952,18 @@ class IsmsManager:
         next_review_date: Optional[float] = None,
     ) -> bool:
         """Complete a management review."""
-        review = self._reviews.get(review_id)
+        review = self.get_review(review_id)
         if review is None:
             return False
-        review.decisions = decisions
-        review.action_items = action_items
-        review.next_review_date = next_review_date
+        review.decisions = compliance_str_list(decisions)
+        review.action_items = compliance_str_list(action_items)
+        review.next_review_date = (
+            compliance_epoch(next_review_date)
+            if next_review_date is not None else None
+        )
         return True
 
     def get_review(self, review_id: str) -> Optional[ManagementReview]:
         """Get a management review by ID."""
-        return self._reviews.get(review_id)
+        rid = compliance_id(review_id)
+        return self._reviews.get(rid) if rid else None
