@@ -102,7 +102,7 @@ def test_chips_tags_space_connect():
     assert ("#view-work .chip,#phone .chip,#view-org .chip,"
             "#view-models .chip,"
             ".jc-profile .chip{font-size:var(--fs-13);"
-            "box-sizing:border-box}") in b
+            "font-weight:var(--fw-med);box-sizing:border-box}") in b  # beauty6 chip unify
     assert ("#view-work .set-tag,#phone .set-tag{display:inline-flex;"
             "align-items:center;"
             "min-height:var(--ctl-sm);padding:0 var(--sp-3);"

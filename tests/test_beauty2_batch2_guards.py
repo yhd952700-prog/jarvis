@@ -56,7 +56,10 @@ def test_control_font_and_disabled_tiers():
     b = _block()
     assert (".set-wrap input,.set-wrap select,.set-wrap textarea"
             "{font-size:var(--fs-14)}") in b
-    assert ".set-wrap .chip{font-size:var(--fs-13)}" in b
+    # beauty6 b1/b4 chip unify supersedes: fs-13 + fw-med + nowrap
+    assert (".set-wrap .chip{font-size:var(--fs-13);"
+            "font-weight:var(--fw-med);box-sizing:border-box;"
+            "white-space:nowrap;flex:none}") in b
     assert ".set-wrap .set-btn:disabled{opacity:var(--op-disabled)}" in b  # beauty5批27 opacity档
     assert (".set-wrap .jc-adv-run{height:var(--ctl);"
             "min-height:var(--ctl);padding:0 var(--sp-5);"

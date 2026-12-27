@@ -62,7 +62,9 @@ def test_not_connected_state_single_authority():
     assert ('export const NOT_CONNECTED_REASON = '
             '"未连接后端，连接后可用";') in s
     # migrated surfaces use it; no self-written offline divs remain there
-    for name, n in (("cards-island.tsx", 2), ("files-island.tsx", 2),
+    # beauty6 b6: files unconnected placeholder merged into the
+    # task card (return null), so files carries only the trash one
+    for name, n in (("cards-island.tsx", 2), ("files-island.tsx", 1),
                     ("evidence-island.tsx", 1),
                     ("computer-island.tsx", 1)):
         assert _src(name).count("<NotConnectedState") == n, name
@@ -79,12 +81,12 @@ def test_state_component_adoption_counts():
         counts[pat] = sum(
             p.read_text(encoding="utf-8").count("<" + pat)
             for p in SRC.glob("*.tsx"))
-    # batch2 floors: ErrorRetry 11->12, NotConnected 0->6,
-    # EmptyState holds 49 (3 migrated out, 3 migrated in)
-    assert counts["EmptyState"] >= 49, counts
-    assert counts["LoadingSkeleton"] >= 20, counts
-    assert counts["ErrorRetry"] >= 12, counts
-    assert counts["NotConnectedState"] >= 6, counts
+    # Exact adoption counts (batch2 floors, then beauty6 b6 merged
+    # the files unconnected placeholder into the task card: 6->5;
+    # exact dict is stricter than the old floors in both directions)
+    assert counts == {"EmptyState": 49, "LoadingSkeleton": 20,
+                      "ErrorRetry": 12, "NotConnectedState": 5}, counts
+    assert "if (!snap.live) return null;" in _src("files-island.tsx")
     # data-table + apps empty lines migrated off bare <p>
     assert "<EmptyState" in _src("data-table.tsx")
     assert _src("apps-island.tsx").count(
@@ -151,9 +153,13 @@ def test_scrollbar_tokens_light_dark():
     # fine-pointer only: phones keep the system overlay scrollbar
     block = css[css.index("beauty4批2行43-84"):]
     assert "@media(hover:hover) and (pointer:fine)" in block[:400]
-    # horizontal pills stay hidden
+    # beauty6 b6: pills wrap visible instead of horizontal scroll,
+    # so the hidden-scrollbar rule is retired with the scroll itself
+    assert (".jc-apps-pills{display:flex;gap:var(--sp-2);flex-wrap:wrap;"
+            "overflow:visible;margin:0 0 var(--sp-2);"
+            "padding-bottom:var(--sp-1)}") in css
     assert ".jc-apps-pills::-webkit-scrollbar{display:none}" in css
-    assert "scrollbar-width:none" in css
+    assert "scrollbar-width:none" not in css
 
 
 def test_sheet_drag_rebound_and_thresholds():

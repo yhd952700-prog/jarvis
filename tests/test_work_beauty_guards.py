@@ -81,7 +81,11 @@ def test_right_zone_two_cards_no_triple_repeat():
     # U1 右区任务空态按员工口径，旧全部任务跳转文案退役
     assert "这位员工还没有被指派任务。派一个任务后，这里只显示这位员工的任务。" in CARDS
     assert "还没有任务。派出的任务会显示在这里。" not in CARDS
-    assert 'text="任务连接后显示。"' in CARDS  # beauty4批2 NotConnectedState标题默认未连接后端
+    # beauty6 b6: task+results unconnected placeholder merged here,
+    # files island returns null unconnected (no second empty card)
+    assert 'text="任务和成果连接后端后显示在这里，不显示假任务、假成果。"' in CARDS
+    assert 'text="任务连接后显示。"' not in CARDS
+    assert "if (!snap.live) return null;" in FILES
     # 成果卡口径：任务/成果两卡，交付文件标题退役
     assert "<h4>成果</h4>" in FILES
     assert "<h4>交付文件</h4>" not in FILES

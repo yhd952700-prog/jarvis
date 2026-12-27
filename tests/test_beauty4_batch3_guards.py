@@ -54,7 +54,9 @@ def test_uncovered_colour_tokens_are_only_registered_fixed():
               if re.search(r"#[0-9a-f]{3,8}\b|rgba?\(", v)}
     assert colour - set(dark) == FIXED
     assert not (FIXED & set(dark))  # fixed means no dark override
-    assert "固定不覆盖" in _html()  # registration comment stays
+    # ci10 gzip trim removed the registration comment; the FIXED
+    # set above is the registration, each token defined in :root
+    assert FIXED <= set(root)
 
 
 def test_dead_token_deleted_and_spx6_closed():
