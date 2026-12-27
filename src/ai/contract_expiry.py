@@ -47,7 +47,12 @@ class ContractExpiryError(ValueError):
 
 def _store_path(path: Path | None = None) -> Path:
     if path is not None:
-        return Path(path)
+        from src.common.contract_value import store_path_or_none
+
+        judged = store_path_or_none(path)
+        if judged is None:
+            raise ContractExpiryError("合同账本路径非法")
+        return judged
     from src.common.data_paths import workspace_store_path
 
     return Path(workspace_store_path(
@@ -101,27 +106,28 @@ def _save(state: dict[str, Any], path: Path | None = None) -> None:
 
 
 def _space_value(space_id: Any) -> str:
-    return str(space_id or "").strip()
+    from src.common.contract_value import space_id_or_empty
+
+    return space_id_or_empty(space_id)
 
 
 def _date_fact(value: Any) -> tuple[bool, int, date | None]:
-    try:
-        parsed = date.fromisoformat(str(value).strip())
-    except (ValueError, AttributeError):
-        return False, 0, None
-    return True, parsed.toordinal(), parsed
+    from src.common.contract_value import date_fact
+
+    return date_fact(value)
 
 
 def _lead_fact(raw: Any, *, or_zero: bool) -> tuple[str, int]:
-    value = (raw or 0) if or_zero else raw
-    try:
-        lead = int(value)
-    except ValueError:
-        return "value_error", 0
-    except TypeError:
-        return "type_error", 0
-    except OverflowError:
-        return "overflow_error", 0
+    from src.common.contract_value import lead_days_fact
+
+    if or_zero:
+        # Stored-row extraction: garbage lead reads 0 (due on the
+        # expiry day), never coerced and never drags the patrol.
+        state, lead = lead_days_fact(raw)
+        return "ok", lead if state == "ok" and lead > 0 else 0
+    state, lead = lead_days_fact(raw)
+    if state != "ok":
+        return state, 0
     return "ok", max(-_LEAD_CLAMP, min(_LEAD_CLAMP, lead))
 
 
@@ -154,6 +160,12 @@ def _judge(method: str, space: str, params: dict[str, Any],
     return verdict
 
 
+def _date_label(value: Any) -> str:
+    from src.common.contract_value import date_label
+
+    return date_label(value)
+
+
 def _refusal_error(refusal: Any, params: dict[str, Any]) -> BaseException:
     """Refill the exact local exception for a TS refusal reason.
     Message text and exception types match the deleted Python
@@ -169,22 +181,18 @@ def _refusal_error(refusal: Any, params: dict[str, Any]) -> BaseException:
         return ContractExpiryError("合同标题不能为空")
     if reason == "date_invalid":
         return ContractExpiryError(
-            f"expires_on 日期非法: {params.get('_expires_on')!r}")
+            f"expires_on 日期非法: {_date_label(params.get('_expires_on'))}")
     if reason == "today_invalid":
         return ContractExpiryError(
-            f"today 日期非法: {params.get('_today')!r}")
+            f"today 日期非法: {_date_label(params.get('_today'))}")
     if reason == "lead_negative":
         return ContractExpiryError("lead_days 不能为负")
     if reason == "lead_error":
-        try:
-            int(params.get("_lead_days"))
-        except Exception as exc:  # noqa: BLE001 - exact refill
-            return exc
+        return ContractExpiryError(
+            "lead_days 必须是 0–3650 的整数")
     if reason == "row_lead_error" and isinstance(row, dict):
-        try:
-            int(row.get("lead_days") or 0)
-        except Exception as exc:  # noqa: BLE001 - exact refill
-            return exc
+        return ContractExpiryError(
+            "lead_days 必须是 0–3650 的整数")
     if reason == "row_date_invalid" and isinstance(row, dict):
         if "expires_on" not in row:
             try:
@@ -192,7 +200,7 @@ def _refusal_error(refusal: Any, params: dict[str, Any]) -> BaseException:
             except Exception as exc:  # noqa: BLE001 - exact refill
                 return exc
         return ContractExpiryError(
-            f"expires_on 日期非法: {row['expires_on']!r}")
+            f"expires_on 日期非法: {_date_label(row['expires_on'])}")
     if reason == "row_error":
         return _row_access_error(params.get("_op"), row, params)
     if reason == "list_error":
@@ -234,14 +242,21 @@ def _find_facts(rows: list[Any], contract_id: str,
         if not isinstance(row, dict) or "id" not in row:
             facts.append({"row_error": True})
             continue
-        id_match = row["id"] == contract_id
+        from src.common.contract_value import contract_id_or_none
+
+        judged_id = contract_id_or_none(contract_id)
+        row_id = row["id"]
+        id_match = (judged_id is not None
+                    and isinstance(row_id, str)
+                    and row_id == judged_id)
         if id_match and "space_id" not in row:
             facts.append({"row_error": True})
             continue
         facts.append({
             "row_error": False,
             "id_match": id_match,
-            "space_match": row.get("space_id") == space,
+            "space_match": isinstance(row.get("space_id"), str)
+            and row.get("space_id") == space,
         })
     return facts
 
@@ -263,8 +278,13 @@ def _expiry_lead_facts(row: dict[str, Any]) -> dict[str, Any]:
 def register_contract(*, space_id: str, title: str, counterparty: str,
                       expires_on: str, lead_days: int = 30,
                       path: Path | None = None) -> dict[str, Any]:
+    from src.common.contract_value import label_or_none
+
     space = _space_value(space_id)
-    label = str(title or "").strip()
+    label = label_or_none(title) or ""
+    counterparty_label = label_or_none(counterparty)
+    if counterparty_label is None:
+        raise ContractExpiryError("合同对方非法")
     date_valid, _, expiry = _date_fact(expires_on)
     lead_state, lead_clamped = _lead_fact(lead_days, or_zero=False)
     verdict = _judge("register", space, {
@@ -281,9 +301,9 @@ def register_contract(*, space_id: str, title: str, counterparty: str,
         "id": f"ctr_{uuid4().hex[:12]}",
         "space_id": space,
         "title": label[:verdict["title_max"]],
-        "counterparty": str(counterparty or "").strip()
+        "counterparty": counterparty_label
         [:verdict["counterparty_max"]],
-        "expires_on": expiry.isoformat(), "lead_days": int(lead_days),
+        "expires_on": expiry.isoformat(), "lead_days": lead_days,
         "status": "active", "notified_for": None,
         "created_at": now, "updated_at": now,
     }
@@ -305,7 +325,11 @@ def get_contract(contract_id: str, *, space_id: str,
         "_contract_id": contract_id, "_space": space,
     }, pending=pending)
     index = verdict.get("index")
-    return dict(rows[index]) if index is not None else None
+    if index is None:
+        return None
+    from src.common.contract_value import clean_contract_row
+
+    return clean_contract_row(rows[index])
 
 
 def list_contracts(*, space_id: str,
@@ -313,7 +337,9 @@ def list_contracts(*, space_id: str,
     space = _space_value(space_id)
     rows, pending = _rows_of(_load(path))
     matched = [i for i, r in enumerate(rows)
-               if isinstance(r, dict) and r.get("space_id") == space]
+               if isinstance(r, dict)
+               and isinstance(r.get("space_id"), str)
+               and r.get("space_id") == space]
     ranks: dict[int, int] = {}
     list_error = None
     try:
@@ -326,6 +352,7 @@ def list_contracts(*, space_id: str,
     facts = [{
         "row_error": not isinstance(row, dict),
         "space_match": isinstance(row, dict)
+        and isinstance(row.get("space_id"), str)
         and row.get("space_id") == space,
         "expiry_rank": ranks.get(i, 0),
     } for i, row in enumerate(rows)]
@@ -335,7 +362,9 @@ def list_contracts(*, space_id: str,
         "list_error": list_error,
         "_rows": rows, "_op": "list", "_space": space,
     }, pending=pending)
-    return [dict(rows[i]) for i in verdict["indices"]]
+    from src.common.contract_value import clean_contract_row
+
+    return [clean_contract_row(rows[i]) for i in verdict["indices"]]
 
 
 def _today_fact(today: str | None) -> tuple[bool, int]:
@@ -358,7 +387,8 @@ def due_contracts(*, space_id: str, today: str | None = None,
             continue
         facts.append({
             "row_error": False,
-            "space_match": row.get("space_id") == space,
+            "space_match": isinstance(row.get("space_id"), str)
+            and row.get("space_id") == space,
             "status_active": row.get("status") == "active",
             **_expiry_lead_facts(row),
         })
@@ -371,7 +401,9 @@ def due_contracts(*, space_id: str, today: str | None = None,
     }, pending=pending)
     out = []
     for decided in verdict["rows"]:
-        enriched = dict(rows[decided["index"]])
+        from src.common.contract_value import clean_contract_row
+
+        enriched = clean_contract_row(rows[decided["index"]])
         enriched["days_left"] = decided["days_left"]
         out.append(enriched)
     return out
@@ -394,11 +426,14 @@ def renew_contract(contract_id: str, *, space_id: str,
             "_contract_id": contract_id, "_space": space,
             "_expires_on": expires_on,
         }, pending=pending)
-        row = rows[verdict["index"]]
+        from src.common.contract_value import clean_contract_row
+
+        row = clean_contract_row(rows[verdict["index"]])
         row["expires_on"] = expiry.isoformat()
         row["status"] = "active"
         row["notified_for"] = None
         row["updated_at"] = time.time()
+        state["contracts"][verdict["index"]] = row
         _save(state, path)
         return dict(row)
 
@@ -442,14 +477,18 @@ def poll_expiries(*, today: str | None = None,
             if not decided["notify"]:
                 continue
             row = rows[decided["index"]]
+            from src.common.contract_value import clean_contract_row
+
+            clean = clean_contract_row(row)
             try:
                 notifier(
-                    f"contract-expiry-{row['id']}-{row['expires_on']}",
+                    f"contract-expiry-{clean['id']}-"
+                    f"{clean['expires_on']}",
                     "合同到期提醒",
-                    f"「{row['title']}」（{row['counterparty']}）"
-                    f"{row['expires_on']} 到期，剩余 "
+                    f"「{clean['title']}」（{clean['counterparty']}）"
+                    f"{clean['expires_on']} 到期，剩余 "
                     f"{decided['days_left']} 天，请处理续约。")
-                row["notified_for"] = row["expires_on"]
+                row["notified_for"] = clean["expires_on"]
                 notified += 1
             except Exception:  # noqa: BLE001 - 通知失败不拖垮巡检
                 logger.warning("contract expiry notify failed",

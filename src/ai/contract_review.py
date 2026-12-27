@@ -56,7 +56,14 @@ def _judge(phase: str, params: dict) -> dict:
 
 
 def review_contract(*, text: str, title: str = "") -> Dict[str, Any]:
-    body = str(text or "")
+    from src.common.contract_value import label_or_none, review_text_or_none
+
+    body = review_text_or_none(text)
+    if body is None:
+        raise ContractError("合同文本非法，无法审查")
+    title_label = label_or_none(title)
+    if title_label is None:
+        raise ContractError("合同标题非法，无法审查")
     gate = _judge("gate", {"stripped_len": len(body.strip())})
     if gate.get("action") == "raise_short":
         raise ContractError("合同文本过短，无法审查")
@@ -68,7 +75,7 @@ def review_contract(*, text: str, title: str = "") -> Dict[str, Any]:
             "hits": [lower.find(needle.lower()) for needle in needles],
             "needle_lens": [len(needle) for needle in needles],
         })
-    title_text = str(title or "")
+    title_text = title_label
     verdict = _judge("review", {
         "title_len": len(title_text),
         "categories": categories,
