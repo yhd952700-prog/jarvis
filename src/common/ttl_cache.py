@@ -56,6 +56,11 @@ class BoundedTtlDict(dict):
             super().pop(key, None)
 
     def _is_live(self, key: Any) -> bool:
+        try:
+            hash(key)
+        except TypeError:
+            # Unhashable key is absent, not a crash (cache-check).
+            return False
         at = self._stamps.get(key)
         if monotonic_or_none(at) is None:
             self._stamps.pop(key, None)
@@ -89,6 +94,8 @@ class BoundedTtlDict(dict):
         self._stamps.clear()
 
     def pop(self, key: Any, *default: Any) -> Any:
+        if len(default) > 1:
+            raise TypeError("pop expected at most 2 arguments")
         if not self._is_live(key):
             if default:
                 return default[0]

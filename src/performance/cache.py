@@ -24,6 +24,7 @@ docstring 宣称 ``memory -> redis -> disk``，但 ``put(tier=REDIS/DISK)`` **�
 Batch/MultiTier 契约仍是本模块产品语义，不建第二 LRU 实现。
 """
 
+import dataclasses
 import hashlib
 import json
 import os
@@ -34,6 +35,15 @@ from typing import Any, Dict, List, Optional
 from cachetools import Cache as _CachetoolsCache
 from cachetools import LRUCache as _CachetoolsLRUCache
 
+from src.common.cache_value import (
+    batch_keys_or_raise,
+    cache_dir_or_raise,
+    cache_key_or_none,
+    cache_key_or_raise,
+    cache_max_size,
+    redis_flag,
+    redis_keys_or_empty,
+)
 from src.common.expiry import epoch_expired, finite_epoch
 from src.common.ttl_value import judged_ttl, ttl_or_raise
 
@@ -74,7 +84,10 @@ class LRUCache:
     """
 
     def __init__(self, max_size: int = 128):
-        self.max_size = max_size
+        # cache-check: bool/float/string/huge caps fail closed;
+        # zero keeps its shipped meaning (put rejects).
+        self.max_size = cache_max_size(max_size)
+        max_size = self.max_size
         # ValueError on negative max_size (fail-closed at construction;
         # the hand-written version only failed later, inside put).
         self._store: _CachetoolsLRUCache = _CachetoolsLRUCache(maxsize=max_size)
@@ -110,6 +123,8 @@ class LRUCache:
 
     def get(self, key: str) -> Optional[Any]:
         """Get a value from the cache."""
+        if cache_key_or_none(key) is None:
+            return None
         with self._lock:
             if key in self._store:
                 entry = self._peek(key)
@@ -139,6 +154,7 @@ class LRUCache:
         cachetools' decision. ``max_size=0`` raises ``ValueError``
         (cachetools: value too large) instead of the old ``IndexError``.
         """
+        key = cache_key_or_raise(key)
         ttl = _checked_ttl(ttl)
         with self._lock:
             now = time.time()
@@ -159,6 +175,8 @@ class LRUCache:
 
     def delete(self, key: str) -> bool:
         """Delete a key from the cache."""
+        if cache_key_or_none(key) is None:
+            return False
         with self._lock:
             if key in self._store:
                 del self._store[key]
@@ -167,6 +185,8 @@ class LRUCache:
 
     def contains(self, key: str) -> bool:
         """Check if key exists and is not expired."""
+        if cache_key_or_none(key) is None:
+            return False
         with self._lock:
             if key in self._store:
                 return not self._peek(key).is_expired()
@@ -187,7 +207,8 @@ class LRUCache:
         """Get cache statistics."""
         with self._lock:
             self.stats.current_size = len(self._store)
-            return self.stats
+            # Copy: a live stats object lets callers poison counters.
+            return dataclasses.replace(self.stats)
 
 
 def _redact_url(url: Optional[str]) -> str:
@@ -219,7 +240,7 @@ class DiskCache:
     """
 
     def __init__(self, directory: str, default_ttl: Optional[int] = None):
-        self.directory = os.path.abspath(directory)
+        self.directory = os.path.abspath(cache_dir_or_raise(directory))
         os.makedirs(self.directory, exist_ok=True)
         self.default_ttl = _checked_ttl(default_ttl)
         self._lock = threading.Lock()
@@ -234,9 +255,9 @@ class DiskCache:
         try:
             with open(path, "r", encoding="utf-8") as fh:
                 data = json.load(fh)
-        except (FileNotFoundError, json.JSONDecodeError):
-            # A corrupt file is treated as a miss, not as a crash; the caller
-            # re-populates it on the next put.
+        except (OSError, ValueError):
+            # Corrupt/unreadable/bad-UTF8/directory-as-file is a miss,
+            # not a crash; the caller re-populates on the next put.
             return None
         return data if isinstance(data, dict) else None
 
@@ -244,11 +265,12 @@ class DiskCache:
         try:
             os.remove(path)
             return True
-        except FileNotFoundError:
+        except OSError:
             return False
 
     # -- tier interface ----------------------------------------------------
     def put(self, key: str, value: Any, ttl: Optional[int] = None) -> None:
+        key = cache_key_or_raise(key)
         ttl = _checked_ttl(ttl if ttl is not None else self.default_ttl)
         now = time.time()
         entry = {
@@ -262,8 +284,8 @@ class DiskCache:
             blob = json.dumps(entry, ensure_ascii=False)
         except TypeError as exc:
             raise ValueError(
-                f"value for key {key!r} is not JSON-serialisable, so the disk "
-                f"tier cannot store it: {exc}"
+                "value is not JSON-serialisable, so the disk tier "
+                "cannot store it"
             ) from exc
         path = self._path(key)
         tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
@@ -275,6 +297,8 @@ class DiskCache:
             os.replace(tmp, path)
 
     def get(self, key: str) -> Optional[Any]:
+        if cache_key_or_none(key) is None:
+            return None
         path = self._path(key)
         with self._lock:
             self.stats.total_requests += 1
@@ -293,6 +317,8 @@ class DiskCache:
 
     def ttl(self, key: str) -> Optional[int]:
         """Remaining seconds for ``key``; ``None`` means "no expiry"."""
+        if cache_key_or_none(key) is None:
+            return None
         data = self._read(self._path(key))
         if not data:
             return None
@@ -305,10 +331,14 @@ class DiskCache:
         return max(0, int(parsed - time.time()))
 
     def delete(self, key: str) -> bool:
+        if cache_key_or_none(key) is None:
+            return False
         with self._lock:
             return self._unlink(self._path(key))
 
     def contains(self, key: str) -> bool:
+        if cache_key_or_none(key) is None:
+            return False
         path = self._path(key)
         with self._lock:
             data = self._read(path)
@@ -323,33 +353,45 @@ class DiskCache:
     def cleanup(self) -> int:
         with self._lock:
             removed = 0
-            for name in os.listdir(self.directory):
+            try:
+                names = os.listdir(self.directory)
+            except OSError:
+                return 0
+            for name in names:
                 if not name.endswith(".json"):
                     continue
                 path = os.path.join(self.directory, name)
                 data = self._read(path)
                 if data is None:
-                    self._unlink(path)
-                    removed += 1
+                    if self._unlink(path):
+                        removed += 1
                     continue
                 expiry = data.get("expiry")
                 if epoch_expired(expiry):
-                    self._unlink(path)
-                    self.stats.expired_count += 1
-                    removed += 1
+                    if self._unlink(path):
+                        self.stats.expired_count += 1
+                        removed += 1
             return removed
 
     def clear(self) -> None:
         with self._lock:
-            for name in os.listdir(self.directory):
+            try:
+                names = os.listdir(self.directory)
+            except OSError:
+                return
+            for name in names:
                 if name.endswith(".json"):
                     self._unlink(os.path.join(self.directory, name))
 
     def stats_snapshot(self) -> CacheStats:
+        try:
+            names = os.listdir(self.directory)
+        except OSError:
+            names = []
         self.stats.current_size = sum(
-            1 for n in os.listdir(self.directory) if n.endswith(".json")
+            1 for n in names if n.endswith(".json")
         )
-        return self.stats
+        return dataclasses.replace(self.stats)
 
     def close(self) -> None:
         """No open handles are held between calls; present for symmetry."""
@@ -372,6 +414,8 @@ class RedisCacheTier:
         prefix: str = "jarvis:cache:",
         connect_timeout: float = 1.0,
     ):
+        if not isinstance(prefix, str):
+            raise ValueError("redis cache prefix must be text")
         self.prefix = prefix
         self.stats = CacheStats()
         self._url = url
@@ -426,13 +470,14 @@ class RedisCacheTier:
         return raw
 
     def put(self, key: str, value: Any, ttl: Optional[int] = None) -> None:
+        key = cache_key_or_raise(key)
         ttl = _checked_ttl(ttl)
         try:
             blob = json.dumps(value, ensure_ascii=False)
         except TypeError as exc:
             raise ValueError(
-                f"value for key {key!r} is not JSON-serialisable, so the redis "
-                f"tier cannot store it: {exc}"
+                "value is not JSON-serialisable, so the redis tier "
+                "cannot store it"
             ) from exc
         if ttl is None:
             self._require_client().set(self._k(key), blob)
@@ -446,16 +491,26 @@ class RedisCacheTier:
                 self._k(key), max(1, math.ceil(ttl)), blob)
 
     def get(self, key: str) -> Optional[Any]:
+        if cache_key_or_none(key) is None:
+            return None
         self.stats.total_requests += 1
         raw = self._require_client().get(self._k(key))
         if raw is None:
             self.stats.cache_misses += 1
             return None
+        try:
+            value = json.loads(self._decode(raw))
+        except (ValueError, TypeError):
+            # Corrupt payload is a miss, never a crash or a hit.
+            self.stats.cache_misses += 1
+            return None
         self.stats.cache_hits += 1
-        return json.loads(self._decode(raw))
+        return value
 
     def ttl(self, key: str) -> Optional[int]:
         """Remaining seconds; ``None`` when the key has no expiry."""
+        if cache_key_or_none(key) is None:
+            return None
         try:
             remaining = self._require_client().ttl(self._k(key))
         except Exception:  # noqa: BLE001 - TTL is advisory
@@ -466,26 +521,32 @@ class RedisCacheTier:
         return None
 
     def delete(self, key: str) -> bool:
-        return bool(self._require_client().delete(self._k(key)))
+        if cache_key_or_none(key) is None:
+            return False
+        return redis_flag(self._require_client().delete(self._k(key)))
 
     def contains(self, key: str) -> bool:
-        return bool(self._require_client().exists(self._k(key)))
+        if cache_key_or_none(key) is None:
+            return False
+        return redis_flag(self._require_client().exists(self._k(key)))
 
     def cleanup(self) -> int:
         """Redis expires keys itself; nothing to sweep here."""
         return 0
 
     def clear(self) -> None:
-        keys = self._require_client().keys(self.prefix + "*")
+        keys = redis_keys_or_empty(
+            self._require_client().keys(self.prefix + "*"))
         if keys:
             self._require_client().delete(*keys)
 
     def stats_snapshot(self) -> CacheStats:
         try:
-            self.stats.current_size = len(self._require_client().keys(self.prefix + "*"))
+            self.stats.current_size = len(redis_keys_or_empty(
+                self._require_client().keys(self.prefix + "*")))
         except Exception:  # noqa: BLE001
             self.stats.current_size = 0
-        return self.stats
+        return dataclasses.replace(self.stats)
 
     def close(self) -> None:
         # 先丢引用再关：后续使用走 _require_client 重建/诚实报错，
@@ -527,7 +588,7 @@ class MultiTierCache:
                 url=redis_url, client=redis_client, prefix=redis_prefix
             )
         if disk_dir:
-            self.disk_cache = DiskCache(disk_dir)
+            self.disk_cache = DiskCache(cache_dir_or_raise(disk_dir))
         # Construction now really performs setup, so this is honest.
         self.initialized = True
 
@@ -597,7 +658,7 @@ class MultiTierCache:
                 )
             self.disk_cache.put(key, value, ttl)
             return
-        raise ValueError(f"unknown cache tier: {tier!r}")
+        raise ValueError("unknown cache tier")
 
     def delete(self, key: str) -> bool:
         deleted = self.memory_cache.delete(key)
@@ -714,6 +775,7 @@ class BatchCache:
 
     def get_batch(self, keys: List[str]) -> Dict[str, Optional[Any]]:
         """Get multiple values at once."""
+        keys = batch_keys_or_raise(keys)
         results: Dict[str, Optional[Any]] = {}
         with self.cache._lock:
             # First pass: check which keys exist and are not expired.
@@ -737,6 +799,10 @@ class BatchCache:
 
     def put_batch(self, items: Dict[str, Any], ttl: Optional[int] = None) -> None:
         """Put multiple values at once."""
+        if not isinstance(items, dict):
+            raise ValueError("items must be a mapping of cache keys")
+        for item_key in items:
+            cache_key_or_raise(item_key)
         with self.cache._lock:
             for key, value in items.items():
                 self.cache.put(key, value, ttl)
