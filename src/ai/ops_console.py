@@ -1433,15 +1433,21 @@ def replay_task(task_id: str, *, audit_events: Optional[List[Dict[str, Any]]] = 
 
     from src.dual_engine.ops_activity import GLOBAL_SPACE, default_client
 
+    from src.common.replay_value import (
+        clean_label, clean_timestamp, identity_or_none,
+        judged_history, judged_verdict_steps,
+    )
+
+    task_id = identity_or_none(task_id) or ""
     events = audit_events
     if events is None:
         try:
             from src.kernels.audit import audit_query
 
-            events = list(audit_query(correlation_id=str(task_id), limit=1000))
+            events = list(audit_query(correlation_id=task_id, limit=1000))
         except Exception:  # noqa: BLE001
             events = []
-    event_list = list(events)
+    event_list = judged_history(events)
     codes: dict[str, int] = {}
 
     def code_of(text: str) -> int:
@@ -1449,7 +1455,7 @@ def replay_task(task_id: str, *, audit_events: Optional[List[Dict[str, Any]]] = 
             codes[text] = len(codes)
         return codes[text]
 
-    task_code = code_of(str(task_id))
+    task_code = code_of(task_id)
     event_facts: list[dict[str, Any]] = []
     for e in event_list:
         if not isinstance(e, Mapping):
@@ -1457,7 +1463,8 @@ def replay_task(task_id: str, *, audit_events: Optional[List[Dict[str, Any]]] = 
             continue
         event_facts.append({
             "bad": None,
-            "correlation_code": code_of(str(e.get("correlation_id") or "")),
+            "correlation_code": code_of(
+                identity_or_none(e.get("correlation_id")) or ""),
             "timestamp": _activity_stamp_fact(e.get("timestamp")),
         })
     verdict = default_client().call("replay", GLOBAL_SPACE, {
@@ -1466,16 +1473,21 @@ def replay_task(task_id: str, *, audit_events: Optional[List[Dict[str, Any]]] = 
         "events": event_facts,
     })
     _activity_raise(verdict)
-    steps = [
-        {"step": kept["step"],
-         "event_type": event_list[kept["index"]].get("event_type"),
-         "outcome": event_list[kept["index"]].get("outcome"),
-         "timestamp": event_list[kept["index"]].get("timestamp"),
-         "principal": event_list[kept["index"]].get("principal_id")}
-        for kept in verdict["steps"]
-    ]
-    return {"task_id": str(task_id), "mode": "replay", "read_only": True,
-            "steps": steps, "count": verdict["count"]}
+    steps = []
+    for step_no, index in judged_verdict_steps(
+            verdict.get("steps"), len(event_list)):
+        row = event_list[index]
+        if not isinstance(row, Mapping):
+            continue
+        steps.append({
+            "step": step_no,
+            "event_type": clean_label(row.get("event_type"), 64),
+            "outcome": clean_label(row.get("outcome"), 64),
+            "timestamp": clean_timestamp(row.get("timestamp")),
+            "principal": identity_or_none(
+                row.get("principal_id")) or ""})
+    return {"task_id": task_id, "mode": "replay", "read_only": True,
+            "steps": steps, "count": len(steps)}
 
 
 # ---------------------------------------------------------------------------

@@ -54,6 +54,9 @@ from .observability import observe
 from .audit import audited
 from ..common.rate_judgement import judge_rate
 from src.common.bool_value import parse_bool
+from src.common.replay_value import (
+    identity_or_none, judged_history, judged_metric_or_none,
+)
 
 
 class ExperimentStatus(Enum):
@@ -303,17 +306,18 @@ class EvolutionEngine:
                                     "observed_metric": None,
                                     "rehearsed": False}
         prev = ""
-        for i, rec in enumerate(exp.history):
-            if "hash" not in rec:
+        history = judged_history(exp.history)
+        for i, rec in enumerate(history):
+            if not isinstance(rec, dict) or "hash" not in rec:
                 return {"id": exp.id, "ok": False, "legacy": True,
-                        "events": len(exp.history), "state": state}
+                        "events": len(history), "state": state}
             if rec.get("seq") != i or rec.get("prev_hash") != prev:
                 return {"id": exp.id, "ok": False, "legacy": False,
-                        "broken_at": i, "events": len(exp.history),
+                        "broken_at": i, "events": len(history),
                         "state": state}
             if self._chain_hash(prev, rec) != rec["hash"]:
                 return {"id": exp.id, "ok": False, "legacy": False,
-                        "broken_at": i, "events": len(exp.history),
+                        "broken_at": i, "events": len(history),
                         "state": state}
             prev = str(rec["hash"])
             ev = rec.get("event")
@@ -322,12 +326,14 @@ class EvolutionEngine:
             elif ev in ("benchmarked", "benchmarked_counts"):
                 state["status"] = "RUNNING"
                 if "observed_metric" in rec:
-                    state["observed_metric"] = rec["observed_metric"]
+                    state["observed_metric"] = judged_metric_or_none(
+                        rec["observed_metric"])
             elif ev == "rehearsed":
                 state["rehearsed"] = parse_bool(rec.get("passed"))
             elif ev == "approved":
                 state["status"] = "APPROVED"
-                state["approver"] = rec.get("approver")
+                state["approver"] = identity_or_none(
+                    rec.get("approver"))
             elif ev == "deployed":
                 state["status"] = "APPLIED"
             elif ev == "rolled_back":
@@ -335,12 +341,14 @@ class EvolutionEngine:
             elif ev == "rejected":
                 state["status"] = "REJECTED"
         ok = (state["status"] == exp.status.value
-              and state["approver"] == exp.approver
+              and state["approver"] == identity_or_none(exp.approver)
+              and (state["status"] not in ("APPROVED", "APPLIED")
+                   or state["approver"] is not None)
               and state["rehearsed"] == (
                   bool(exp.rehearsal)
                   and parse_bool(exp.rehearsal.get("passed"))))
         return {"id": exp.id, "ok": ok, "legacy": False,
-                "events": len(exp.history), "state": state,
+                "events": len(history), "state": state,
                 "head_hash": prev}
 
     def rehearse(self, experiment_id: str, command, cwd: str,

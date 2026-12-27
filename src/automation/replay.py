@@ -11,9 +11,11 @@
 """
 
 from __future__ import annotations
-from src.common.automation_value import (
-    clean_count_or_zero, clean_label, clean_params,
-    clean_timestamp, identity_or_none, verdict_flag,
+from src.common.replay_value import (
+    clean_count_or_zero, clean_label, clean_replay_params,
+    clean_timestamp, identity_or_none, judged_limit_or_none,
+    judged_result, judged_reversibility, judged_sha256,
+    judged_str_tuple, judged_warnings, verdict_flag,
 )
 from src.common.hash_chain import sha256_text as _sha256_text
 
@@ -25,9 +27,7 @@ from .contracts import CONSECUTIVE_FAILURE_LIMIT
 
 
 def _digest_sha256(value: Any) -> Optional[str]:
-    if isinstance(value, dict):
-        value = value.get("sha256")
-    return identity_or_none(value)
+    return judged_sha256(value)
 
 
 def _details(event: Any) -> Dict[str, Any]:
@@ -56,22 +56,74 @@ class ReplayStep:
     first_seen_at: float
     last_seen_at: float
 
+    def __post_init__(self) -> None:
+        # Direct construction meets the same judgement as the
+        # rebuild path (replay-check 20261226).
+        object.__setattr__(
+            self, "step_no", clean_count_or_zero(self.step_no))
+        object.__setattr__(
+            self, "action", clean_label(self.action, 160))
+        object.__setattr__(
+            self, "target", clean_label(self.target, 64))
+        object.__setattr__(
+            self, "target_ref_sha256",
+            judged_sha256(self.target_ref_sha256))
+        object.__setattr__(
+            self, "expected_focus_sha256",
+            judged_sha256(self.expected_focus_sha256))
+        object.__setattr__(
+            self, "action_fingerprint",
+            clean_label(self.action_fingerprint))
+        object.__setattr__(
+            self, "reversibility",
+            judged_reversibility(self.reversibility))
+        object.__setattr__(
+            self, "params", clean_replay_params(self.params))
+        object.__setattr__(
+            self, "stages", judged_str_tuple(self.stages))
+        object.__setattr__(
+            self, "outcomes", judged_str_tuple(self.outcomes))
+        object.__setattr__(
+            self, "errors", tuple(
+                sha for sha in (
+                    judged_sha256(e) for e in (
+                        self.errors if isinstance(
+                            self.errors, (list, tuple)) else ()))
+                if sha))
+        object.__setattr__(
+            self, "result", judged_result(self.result))
+        object.__setattr__(
+            self, "first_seen_at",
+            clean_timestamp(self.first_seen_at))
+        object.__setattr__(
+            self, "last_seen_at",
+            clean_timestamp(self.last_seen_at))
+
     def to_dict(self) -> Dict[str, Any]:
+        # Mutated garbage cleaned on read too.
         return {
-            "step_no": self.step_no,
-            "action": self.action,
-            "target": self.target,
-            "target_ref_sha256": self.target_ref_sha256,
-            "expected_focus_sha256": self.expected_focus_sha256,
-            "action_fingerprint": self.action_fingerprint,
-            "reversibility": self.reversibility,
-            "params": self.params,
-            "stages": list(self.stages),
-            "outcomes": list(self.outcomes),
-            "errors": list(self.errors),
-            "result": self.result,
-            "first_seen_at": self.first_seen_at,
-            "last_seen_at": self.last_seen_at,
+            "step_no": clean_count_or_zero(self.step_no),
+            "action": clean_label(self.action, 160),
+            "target": clean_label(self.target, 64),
+            "target_ref_sha256": judged_sha256(
+                self.target_ref_sha256),
+            "expected_focus_sha256": judged_sha256(
+                self.expected_focus_sha256),
+            "action_fingerprint": clean_label(
+                self.action_fingerprint),
+            "reversibility": judged_reversibility(
+                self.reversibility),
+            "params": clean_replay_params(self.params),
+            "stages": list(judged_str_tuple(self.stages)),
+            "outcomes": list(judged_str_tuple(self.outcomes)),
+            "errors": [sha for sha in (
+                judged_sha256(e) for e in (
+                    self.errors if isinstance(
+                        self.errors, (list, tuple)) else ()))
+                if sha],
+            "result": judged_result(self.result),
+            "first_seen_at": clean_timestamp(self.first_seen_at),
+            "last_seen_at": clean_timestamp(self.last_seen_at),
         }
 
 
@@ -90,11 +142,42 @@ class SessionReplay:
     first_seen_at: Optional[float] = None
     last_seen_at: Optional[float] = None
 
+    def __post_init__(self) -> None:
+        self.principal = identity_or_none(self.principal) or ""
+        self.session_id = identity_or_none(self.session_id) or ""
+        self.session_sha256 = (
+            judged_sha256(self.session_sha256)
+            or _sha256_text(self.session_id))
+        self.chain_verified = verdict_flag(self.chain_verified)
+        self.events = clean_count_or_zero(self.events)
+        self.truncated = verdict_flag(self.truncated)
+        self.steps = [
+            step for step in (
+                self.steps if isinstance(
+                    self.steps, (list, tuple)) else ())
+            if isinstance(step, ReplayStep)]
+        self.warnings = judged_warnings(self.warnings)
+        self.first_seen_at = (
+            clean_timestamp(self.first_seen_at)
+            if self.first_seen_at is not None
+            and clean_timestamp(self.first_seen_at) > 0 else None)
+        self.last_seen_at = (
+            clean_timestamp(self.last_seen_at)
+            if self.last_seen_at is not None
+            and clean_timestamp(self.last_seen_at) > 0 else None)
+
+    def _clean_steps(self) -> List[ReplayStep]:
+        return [step for step in (
+            self.steps if isinstance(
+                self.steps, (list, tuple)) else ())
+            if isinstance(step, ReplayStep)]
+
     def _outcomes(self) -> List[str]:
         return [
-            step.result
-            for step in self.steps
-            if step.result in ("executed", "failed", "rolled_back")
+            judged_result(step.result)
+            for step in self._clean_steps()
+            if judged_result(step.result) in (
+                "executed", "failed", "rolled_back")
         ]
 
     def derive_state(self) -> Dict[str, Any]:
@@ -108,33 +191,45 @@ class SessionReplay:
                 max_consecutive = max(max_consecutive, consecutive)
             elif result == "executed":
                 consecutive = 0
+        steps = self._clean_steps()
+        results = [judged_result(step.result) for step in steps]
         return {
-            "steps": len(self.steps),
-            "executed": sum(1 for step in self.steps if step.result == "executed"),
-            "failed": sum(1 for step in self.steps if step.result == "failed"),
-            "rejected": sum(1 for step in self.steps if step.result == "rejected"),
-            "pending": sum(1 for step in self.steps if step.result == "pending"),
-            "rolled_back": sum(1 for step in self.steps if step.result == "rolled_back"),
-            "rollback_failed": sum(
-                1 for step in self.steps if step.result == "rollback_failed"
-            ),
+            "steps": len(steps),
+            "executed": results.count("executed"),
+            "failed": results.count("failed"),
+            "rejected": results.count("rejected"),
+            "pending": results.count("pending"),
+            "rolled_back": results.count("rolled_back"),
+            "rollback_failed": results.count("rollback_failed"),
             "max_consecutive_failures": max_consecutive,
             "frozen": max_consecutive >= CONSECUTIVE_FAILURE_LIMIT,
         }
 
     def to_dict(self) -> Dict[str, Any]:
+        session_id = identity_or_none(self.session_id) or ""
         return {
-            "principal": self.principal,
-            "session_id": self.session_id,
-            "session_sha256": self.session_sha256,
-            "chain_verified": self.chain_verified,
-            "events": self.events,
-            "truncated": self.truncated,
-            "first_seen_at": self.first_seen_at,
-            "last_seen_at": self.last_seen_at,
+            "principal": identity_or_none(self.principal) or "",
+            "session_id": session_id,
+            "session_sha256": (
+                judged_sha256(self.session_sha256)
+                or _sha256_text(session_id)),
+            "chain_verified": verdict_flag(self.chain_verified),
+            "events": clean_count_or_zero(self.events),
+            "truncated": verdict_flag(self.truncated),
+            "first_seen_at": (
+                clean_timestamp(self.first_seen_at)
+                if self.first_seen_at is not None
+                and clean_timestamp(self.first_seen_at) > 0
+                else None),
+            "last_seen_at": (
+                clean_timestamp(self.last_seen_at)
+                if self.last_seen_at is not None
+                and clean_timestamp(self.last_seen_at) > 0
+                else None),
             "state": self.derive_state(),
-            "steps": [step.to_dict() for step in self.steps],
-            "warnings": list(self.warnings),
+            "steps": [step.to_dict()
+                      for step in self._clean_steps()],
+            "warnings": judged_warnings(self.warnings),
         }
 
 
@@ -164,7 +259,7 @@ class AuditReplay:
         events = self._store.query_events(
             principal_id=principal,
             event_type=AuditEventType.AUTOMATION_ACTION,
-            limit=limit,
+            limit=judged_limit_or_none(limit),
         )
         events = events if isinstance(events, list) else []
         matching = [
@@ -187,7 +282,7 @@ class AuditReplay:
             events=len(matching),
             truncated=truncated,
         )
-        if not verified:
+        if not verdict_flag(verified):
             replay.warnings.append("audit_hash_chain_verification_failed")
         if truncated:
             replay.warnings.append("audit_query_truncated")
@@ -250,7 +345,7 @@ def _build_step(step_no: int, events: List[Dict[str, Any]]) -> ReplayStep:
         expected_focus_sha256=_digest_sha256(details.get("expected_focus")),
         action_fingerprint=clean_label(details.get("action_fingerprint")),
         reversibility=(details.get("reversibility") if details.get("reversibility") in ("reversible", "irreversible") else None),
-        params=clean_params(details.get("params")),
+        params=clean_replay_params(details.get("params")),
         stages=tuple(stages),
         outcomes=tuple(outcomes),
         errors=tuple(errors),
