@@ -164,9 +164,9 @@ def test_busy_member_scales_out_until_cap_then_rejected(tmp_path):
 
 def test_team_route_multi_subtask_advance(tmp_path):
     from src.gateway.team import advance_task, create_team_task
-    from src.team.store import TeamStore
+    from src.team.store import SquadTaskStore
 
-    store = TeamStore(str(tmp_path / "route.db"))
+    store = SquadTaskStore(str(tmp_path / "route.db"))
     task = create_team_task(store, "整理文件并查资料", "principal-1")
     result = advance_task(store, task["task_id"], "principal-1")
     by_kind = {s["kind"]: s for s in result["subtasks"]}

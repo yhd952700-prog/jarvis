@@ -264,7 +264,7 @@ class ComplianceReport:
 # ---------------------------------------------------------------------------
 
 
-class AuditStore(ABC):
+class AuditTrailStore(ABC):
     """Abstract base class for audit log storage backends."""
 
     @abstractmethod
@@ -326,7 +326,7 @@ class AuditStore(ABC):
         ...
 
 
-class InMemoryAuditStore(AuditStore):
+class InMemoryAuditStore(AuditTrailStore):
     """In-memory audit store for testing and development.
 
     NOT suitable for production - logs are lost on restart and not
@@ -492,7 +492,7 @@ class HashChainAuditor:
     Hash format: SHA-256 of (previous_hash + event_data)
     """
 
-    def __init__(self, store: AuditStore, secret_key: Optional[bytes] = None) -> None:
+    def __init__(self, store: AuditTrailStore, secret_key: Optional[bytes] = None) -> None:
         """Initialize hash chain auditor.
 
         Args:
@@ -835,7 +835,7 @@ class AuditTrailManager:
 
     def __init__(
         self,
-        store: Optional[AuditStore] = None,
+        store: Optional[AuditTrailStore] = None,
         hash_chain: Optional[HashChainAuditor] = None,
         detector: Optional[SuspiciousActivityDetector] = None,
         retention_policy: Optional[AuditRetentionPolicy] = None,

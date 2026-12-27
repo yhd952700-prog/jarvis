@@ -18,7 +18,7 @@ Events emitted through this layer carry no tamper-evident chain.
 import warnings
 
 from .models import AuditEvent, EventType, EventStatus, Severity, auth_event, system_event, security_violation_event  # noqa: F401
-from .store import AuditStore, emit, emit_simple, get_audit_store  # noqa: F401
+from .store import LegacyJsonAuditStore, emit, emit_simple, get_legacy_json_audit_store  # noqa: F401
 
 warnings.warn(
     "src.audit is a deprecated legacy compatibility layer and is NOT the "

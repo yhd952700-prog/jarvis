@@ -23,7 +23,7 @@ import pytest
 import src._time as time_mod
 from src.ai.model_config import ModelConfigStore
 from src.audit.models import AuditEvent
-from src.audit.store import AuditStore
+from src.audit.store import LegacyJsonAuditStore
 from src.kernels.memory import MemoryKernel, MemoryTier
 from src.kernels.memory.store import MemoryStore, MemoryStoreError
 from src.upgrade.errors import ApplyError
@@ -155,7 +155,7 @@ def test_token_bucket_never_goes_negative_on_clock_rollback(monkeypatch):
 
 
 def test_audit_chain_survives_clock_rollback(tmp_path, clock):
-    store = AuditStore(str(tmp_path / "events.json"))
+    store = LegacyJsonAuditStore(str(tmp_path / "events.json"))
     store.emit(AuditEvent(event_id="evt-1", event_type="test", source="tester", timestamp=1000.0))
     clock["mono"] = 5.0
     clock["wall"] = 1005.0
@@ -176,7 +176,7 @@ def _event(event_id: str) -> AuditEvent:
 
 def test_audit_write_failure_keeps_previous_file_and_rolls_back(tmp_path, monkeypatch):
     path = tmp_path / "events.json"
-    store = AuditStore(str(path))
+    store = LegacyJsonAuditStore(str(path))
     store.emit(_event("evt-1"))
     before = path.read_text(encoding="utf-8")
 
@@ -184,7 +184,7 @@ def test_audit_write_failure_keeps_previous_file_and_rolls_back(tmp_path, monkey
         raise OSError(errno.ENOSPC, "No space left on device (simulated)")
 
     with monkeypatch.context() as m:
-        # 打补丁到 AuditStore 方法实际持有的 globals 字典。tests/test_audit_single_source_of_truth.py
+        # 打补丁到 LegacyJsonAuditStore 方法实际持有的 globals 字典。tests/test_audit_single_source_of_truth.py
         # 会 pop 该模块再重新 import，之后 sys.modules 里是新模块对象，而旧类的方法
         # 仍解析旧字典 —— 按模块名打补丁会静默失效（全量套件里 DID NOT RAISE，
         # 单跑却是绿的）。

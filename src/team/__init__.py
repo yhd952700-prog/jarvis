@@ -26,9 +26,9 @@ from __future__ import annotations
 # 拆分/推进/审批同步已于 2026-12-19 后端融合第七批迁入真路由
 # src/gateway/team.py 并经 TeamOrchestrator 唯一权威执行；
 # src/team/dispatcher.py 已删除，本包只剩任务账 store。
-from .store import TeamStore, get_team_store
+from .store import SquadTaskStore, get_squad_task_store
 
 __all__ = [
-    "TeamStore",
-    "get_team_store",
+    "SquadTaskStore",
+    "get_squad_task_store",
 ]

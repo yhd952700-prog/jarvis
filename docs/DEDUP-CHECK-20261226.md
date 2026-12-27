@@ -54,3 +54,21 @@ Hughes 问「代码没有重叠跟补丁吧」。实查四组同名双份，本�
 复审）、IdentityManager 两面（identity/kernels）、TeamStore 两面
 （ai/team）、ModelRegistry 两面（models/model_gateway）、
 A57/B1/C44 不清零，B15 真门不变。
+
+## dedup-check-e 复审四组（2026-12-26）
+同名不同职责改域名，规范名各恰一份：
+- AuditStore 唯一 `src/kernels/audit`（权威审计链）；旧 JSON 兼容层
+  `src/audit/store.AuditStore`→`LegacyJsonAuditStore`
+  （`get_legacy_json_audit_store`），安全审计轨迹 ABC
+  `src/security/audit_trail.AuditStore`→`AuditTrailStore`。
+- IdentityManager 唯一 `src/kernels/identity`；归档零引用副本
+  `src/identity.IdentityManager`→`ArchivedIdentityManager`
+  （F29 档案保留不删，只去同名）。
+- TeamStore 唯一 `src/ai/team_store`（队员/消息）；小队任务账
+  `src/team/store.TeamStore`→`SquadTaskStore`
+  （`get_squad_task_store`），生产调用方全迁。
+- ModelRegistry 唯一 `src/models/registry`（版本/定价）；
+  网关登记 `src/model_gateway.ModelRegistry/RegisteredModel`
+  →`GatewayModelRegistry/GatewayRegisteredModel`，调用方全迁。
+守卫 `tests/test_dedup_check_e_guards.py`（先红 2 后绿）。
+剩余如实：A57/B1/C44 不清零，B15 真门不变。

@@ -100,9 +100,9 @@ def test_org_subject_agent_id_input_and_mismatch(tmp_path, monkeypatch):
 
 
 def test_team_member_agent_id_backfill_rollback(tmp_path):
-    from src.team.store import TeamStore
+    from src.team.store import SquadTaskStore
 
-    store = TeamStore(str(tmp_path / "team.db"))
+    store = SquadTaskStore(str(tmp_path / "team.db"))
     member = store.create_member("alice", "researcher", "分析师")
     assert member["agent_id"] == ""
     dup = store.create_member("alice", "writer", "同名")
@@ -144,9 +144,9 @@ def test_team_member_legacy_db_column_migration(tmp_path):
     )
     conn.commit()
     conn.close()
-    from src.team.store import TeamStore
+    from src.team.store import SquadTaskStore
 
-    store = TeamStore(path)
+    store = SquadTaskStore(path)
     assert store.get_member("m1")["agent_id"] == ""
 
 
@@ -292,7 +292,7 @@ def test_startup_backfills_all_steps_idempotent(tmp_path, monkeypatch):
     from src.ai.employee_store import EmployeeStore
     from src.gateway.skill_bindings import SkillBindingStore
     from src.gateway.task_ledger import TaskLedger
-    from src.team.store import TeamStore
+    from src.team.store import SquadTaskStore
     from src.workbench.identity_startup import run_identity_backfills
     from src.workbench.store import WorkbenchStore
 
@@ -327,7 +327,7 @@ def test_startup_backfills_all_steps_idempotent(tmp_path, monkeypatch):
             " is_primary, reports_to_assignment_id, created_at, updated_at)"
             " VALUES ('a1','alice','n1','employee','分析师','分析师','',0,0,'',1,1)"
         )
-    team = TeamStore(str(tmp_path / "team.db"))
+    team = SquadTaskStore(str(tmp_path / "team.db"))
     team.create_member("alice", "researcher", "分析师")
     budget_path = str(tmp_path / "budgets.json")
     _write_json(budget_path, {"version": 1, "employees": {

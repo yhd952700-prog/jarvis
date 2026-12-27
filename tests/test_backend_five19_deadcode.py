@@ -34,13 +34,13 @@ def _cfg(name="x"):
 
 # ---------------------------------------------------------- hash chain
 def test_hash_chain_store_mixin_single_authority(tmp_path):
-    from src.audit.store import AuditStore
+    from src.audit.store import LegacyJsonAuditStore
     from src.common.hash_chain import HashChainStoreMixin
     from src.observability.store import ObservabilityStore
     from src.plugins.sandbox.store import PluginSandboxStore
     from src.storage.backends import JSONFileBackend, StorageEntry
 
-    for cls in (AuditStore, ObservabilityStore,
+    for cls in (LegacyJsonAuditStore, ObservabilityStore,
                 PluginSandboxStore, JSONFileBackend):
         assert issubclass(cls, HashChainStoreMixin), cls
         assert cls._build_hash_chain is HashChainStoreMixin._build_hash_chain, cls
@@ -62,7 +62,7 @@ def test_hash_chain_store_mixin_single_authority(tmp_path):
     backend._entries["k1"].value = {"a": 2}
     assert backend.verify_integrity() is False
 
-    assert AuditStore(str(tmp_path / "audit.json")).verify_integrity() is True
+    assert LegacyJsonAuditStore(str(tmp_path / "audit.json")).verify_integrity() is True
     assert ObservabilityStore(str(tmp_path / "obs.json")).verify_integrity() is True
     assert PluginSandboxStore(
         str(tmp_path / "sandbox.json")).verify_integrity() is True

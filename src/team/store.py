@@ -79,7 +79,7 @@ def _default_db_path() -> str:
     )
 
 
-class TeamStore(SqlitePathConnectMixin):
+class SquadTaskStore(SqlitePathConnectMixin):
     """小队任务库（线程安全、单文件 SQLite）。"""
 
     def __init__(self, path: Optional[str] = None) -> None:
@@ -445,18 +445,18 @@ class TeamStore(SqlitePathConnectMixin):
             return [dict(row) for row in rows]
 
 
-_team_store: Optional[TeamStore] = None
+_team_store: Optional[SquadTaskStore] = None
 _team_lock = threading.Lock()
 
 
-def get_team_store() -> TeamStore:
-    """进程级单例（测试可直接构造 ``TeamStore(path)`` 绕开它）。"""
+def get_squad_task_store() -> SquadTaskStore:
+    """进程级单例（测试可直接构造 ``SquadTaskStore(path)`` 绕开它）。"""
     global _team_store
     if _team_store is None:
         with _team_lock:
             if _team_store is None:
-                _team_store = TeamStore()
+                _team_store = SquadTaskStore()
     return _team_store
 
 
-__all__ = ["SUBTASK_STATUSES", "TeamStore", "get_team_store"]
+__all__ = ["SUBTASK_STATUSES", "SquadTaskStore", "get_squad_task_store"]

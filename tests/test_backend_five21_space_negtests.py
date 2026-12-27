@@ -44,7 +44,7 @@ from src.gateway.account_context import (
 )
 from src.gateway.task_ledger import get_task_ledger, reset_task_ledger_instances
 from src.kernels.identity import get_identity_manager
-from src.team import get_team_store
+from src.team import get_squad_task_store
 from src.workbench.store import _reset_workbench_store, get_workbench_store
 
 BOSS = ("boss", ("boss", "manager", "alice", "dave"))
@@ -89,7 +89,7 @@ def env(tmp_path, monkeypatch):
     wb = get_workbench_store()
     wb.create_bot("alice", {"id": "bot-a", "name": "甲公司机密员工",
                             "job": "研究", "model_id": "model-x"})
-    team = get_team_store()
+    team = get_squad_task_store()
     team.create_member("alice", "research", "甲小队机密成员")
     team.create_member("dave", "research", "乙小队机密成员")
     team.create_member("manager", "research", "经理小队成员")

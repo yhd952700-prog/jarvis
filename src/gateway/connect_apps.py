@@ -658,13 +658,13 @@ def test_field_run(body: TestFieldIn,
     """账号面测试场只读运行（B28 缺口处置，旧 test-field
     等价；写/发类 403 硬拒，未连接/未分配如实 blocked）。"""
     from src.integrations.test_field import run_account_test_field
-    from src.team.store import TeamStore
+    from src.team.store import SquadTaskStore
     _own_account(context, body.account_id)
     run = run_account_test_field(
         get_service(), account_id=body.account_id,
         operation=body.operation, bot_id=body.bot_id,
         query=body.query, file_id=body.file_id,
-        team_store=TeamStore(), actor=context.principal,
+        team_store=SquadTaskStore(), actor=context.principal,
         principal=context.principal, is_root=context.is_root)
     if run["status"] == "refused":
         raise HTTPException(status_code=403, detail={

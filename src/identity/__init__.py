@@ -160,7 +160,7 @@ class IdentityAuditEntry:
     error: Optional[str] = None
 
 
-class IdentityManager:
+class ArchivedIdentityManager:
     """Identity Authority — Single source of truth for identities."""
 
     def __init__(self):
@@ -651,17 +651,17 @@ class IdentityManager:
 
 
 # Global identity manager instance
-_global_manager: Optional[IdentityManager] = None
+_global_manager: Optional[ArchivedIdentityManager] = None
 _global_lock = threading.Lock()
 
 
-def get_identity_manager() -> IdentityManager:
+def get_archived_identity_manager() -> ArchivedIdentityManager:
     """Get or create the global identity manager."""
     global _global_manager
     if _global_manager is None:
         with _global_lock:
             if _global_manager is None:
-                _global_manager = IdentityManager()
+                _global_manager = ArchivedIdentityManager()
     return _global_manager
 
 
@@ -673,7 +673,7 @@ def create_principal(
     metadata: Optional[Dict[str, Any]] = None
 ) -> Principal:
     """Create a principal."""
-    return get_identity_manager().create_principal(name, type, email, metadata)
+    return get_archived_identity_manager().create_principal(name, type, email, metadata)
 
 
 def create_identity(
@@ -688,7 +688,7 @@ def create_identity(
     metadata: Optional[Dict[str, Any]] = None
 ) -> AgentIdentity:
     """Create an agent identity."""
-    return get_identity_manager().create_identity(
+    return get_archived_identity_manager().create_identity(
         principal_id, name, description, scope, permissions, capabilities,
         trust_score, expires_in_days, metadata
     )
@@ -701,7 +701,7 @@ def grant_permission(
     correlation_id: Optional[str] = None
 ) -> bool:
     """Grant permission to identity."""
-    return get_identity_manager().grant_permission(identity_id, permission_id, actor, correlation_id)
+    return get_archived_identity_manager().grant_permission(identity_id, permission_id, actor, correlation_id)
 
 
 def check_capability(
@@ -710,7 +710,7 @@ def check_capability(
     correlation_id: Optional[str] = None
 ) -> bool:
     """Check if identity has capability."""
-    return get_identity_manager().check_capability(identity_id, capability_id, correlation_id)
+    return get_archived_identity_manager().check_capability(identity_id, capability_id, correlation_id)
 
 
 def revoke_identity(
@@ -720,7 +720,7 @@ def revoke_identity(
     correlation_id: Optional[str] = None
 ) -> bool:
     """Revoke an identity."""
-    return get_identity_manager().revoke_identity(identity_id, actor, reason, correlation_id)
+    return get_archived_identity_manager().revoke_identity(identity_id, actor, reason, correlation_id)
 
 
 def audit_identity(
@@ -731,4 +731,4 @@ def audit_identity(
     limit: int = 100
 ) -> List[IdentityAuditEntry]:
     """Query identity audit trail."""
-    return get_identity_manager().audit_trail(identity_id, principal_id, operation, since, limit)
+    return get_archived_identity_manager().audit_trail(identity_id, principal_id, operation, since, limit)

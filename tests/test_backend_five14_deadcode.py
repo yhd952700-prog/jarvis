@@ -96,7 +96,7 @@ def test_sqlite_close_tx_connect_single_authority(tmp_path):
     from src.integrations.task_drafts import TaskDraftStore
     from src.tasks.routines import RoutineStore
     from src.tasks.teach import TeachStore
-    from src.team.store import TeamStore
+    from src.team.store import SquadTaskStore
     from src.workflow.store import WorkflowStore
 
     for cls in (AiTeamStore, RoutineStore, TeachStore):
@@ -104,7 +104,7 @@ def test_sqlite_close_tx_connect_single_authority(tmp_path):
     for cls in (TaskLedger, WorkflowStore):
         assert cls.close is SqliteCloseMixin.close, cls
         assert cls._tx is SqliteTxMixin._tx, cls
-    for cls in (WrapupStore, TaskDraftStore, TeamStore, ConnectAppsService):
+    for cls in (WrapupStore, TaskDraftStore, SquadTaskStore, ConnectAppsService):
         assert cls._connect is SqlitePathConnectMixin._connect, cls
         assert cls._conn is SqlitePathConnectMixin._connect, cls
 

@@ -3,7 +3,7 @@
 为什么要有草稿这一层：邮件和别人发来的消息都是**数据、不是指令**。
 规则命中、Owner 在 WhatsApp 里说“任务：……”时，只记一条草稿
 （``status=draft``），由 Hughes 在操作台点确认后才变成真正的
-小队任务（``src.team.store.TeamStore``）。不确认、不自动建任务、
+小队任务（``src.team.store.SquadTaskStore``）。不确认、不自动建任务、
 不自动执行；草稿本身也可以驳回（``dismissed``）。
 
 存储：本机 SQLite（``task_drafts.db``），不落仓库、不上云。

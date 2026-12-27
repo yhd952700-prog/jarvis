@@ -22,7 +22,7 @@ from .models import AuditEvent
 from ..ai.observability import observe
 
 
-class AuditStore(HashChainStoreMixin):
+class LegacyJsonAuditStore(HashChainStoreMixin):
     """
     Audit event storage with integrity verification.
 
@@ -300,23 +300,23 @@ class AuditStore(HashChainStoreMixin):
 
 
 # Module-level convenience functions
-_default_store: Optional[AuditStore] = None
+_default_store: Optional[LegacyJsonAuditStore] = None
 
 
-@observe("audit.store.get_audit_store")
-def get_audit_store() -> AuditStore:
+@observe("audit.store.get_legacy_json_audit_store")
+def get_legacy_json_audit_store() -> LegacyJsonAuditStore:
     """Get the default audit store instance."""
     global _default_store
     if _default_store is None:
-        _default_store = AuditStore()
+        _default_store = LegacyJsonAuditStore()
     return _default_store
 
 
 def emit(event: AuditEvent) -> str:
     """Emit (store) an audit event using the default store."""
-    return get_audit_store().emit(event)
+    return get_legacy_json_audit_store().emit(event)
 
 
 def emit_simple(event_type: str, source: str, **kwargs) -> str:
     """Simple event emission using the default store."""
-    return get_audit_store().emit_simple(event_type, source, **kwargs)
+    return get_legacy_json_audit_store().emit_simple(event_type, source, **kwargs)

@@ -24,14 +24,14 @@ from typing import (
 
 from src.common import fallback_value as _fv
 
-from .model_registry import ModelRegistry, RegisteredModel
+from .model_registry import GatewayModelRegistry, GatewayRegisteredModel
 
 
 class RouteResult:
     """Result of a model routing decision.
 
     Attributes:
-        selected_model: The selected RegisteredModel
+        selected_model: The selected GatewayRegisteredModel
         reason: Human-readable reason for selection
         fallback_models: List of fallback model IDs
         estimated_cost: Estimated cost in tokens
@@ -42,7 +42,7 @@ class RouteResult:
     def __init__(
         self,
         *,
-        selected_model: RegisteredModel,
+        selected_model: GatewayRegisteredModel,
         reason: str,
         fallback_models: Optional[List[str]] = None,
         estimated_cost: Optional[float] = None,
@@ -125,7 +125,7 @@ class ModelRouter:
     - Fallback chain management
     """
 
-    def __init__(self, registry: ModelRegistry, rules: Optional[List[RoutingRule]] = None):
+    def __init__(self, registry: GatewayModelRegistry, rules: Optional[List[RoutingRule]] = None):
         if not callable(getattr(registry, "list_active", None)):
             raise ValueError("registry must provide list_active()")
         self.registry = registry
@@ -252,7 +252,7 @@ class ModelRouter:
         max_latency_ms: Optional[int] = None,
         exclude_models: Optional[List[str]] = None,
         prefer_recent: bool = True,
-    ) -> List[RegisteredModel]:
+    ) -> List[GatewayRegisteredModel]:
         """Get candidate models matching the criteria."""
 
         # Get active models
@@ -294,8 +294,8 @@ class ModelRouter:
         return filtered
 
     def _sort_candidates(
-        self, candidates: List[RegisteredModel], prefer_recent: bool = True
-    ) -> List[RegisteredModel]:
+        self, candidates: List[GatewayRegisteredModel], prefer_recent: bool = True
+    ) -> List[GatewayRegisteredModel]:
         """Sort candidates by preference.
 
         Priority order:
@@ -305,7 +305,7 @@ class ModelRouter:
         4. Lower cost
         5. Lower latency
         """
-        def score_model(model: RegisteredModel) -> float:
+        def score_model(model: GatewayRegisteredModel) -> float:
             score = 0.0
             # Recent usage bonus
             if prefer_recent:
@@ -331,7 +331,7 @@ class ModelRouter:
         return sorted(candidates, key=score_model, reverse=True)
 
     def _build_reason(
-        self, selected: RegisteredModel, candidates: List[RegisteredModel]
+        self, selected: GatewayRegisteredModel, candidates: List[GatewayRegisteredModel]
     ) -> str:
         """Build human-readable reason for the routing decision."""
         reasons = [
@@ -346,7 +346,7 @@ class ModelRouter:
         return " | ".join(reasons)
 
     def _select_fallbacks(
-        self, selected: RegisteredModel, all_candidates: List[RegisteredModel],
+        self, selected: GatewayRegisteredModel, all_candidates: List[GatewayRegisteredModel],
         required_capabilities: Optional[List[str]],
     ) -> List[str]:
         """Select fallback model IDs."""
@@ -370,7 +370,7 @@ class ModelRouter:
 
         return fallbacks
 
-    def _estimate_latency(self, model: RegisteredModel) -> int:
+    def _estimate_latency(self, model: GatewayRegisteredModel) -> int:
         """Estimate latency for a model (in ms)."""
         # Rough estimation based on model capabilities
         # In production, this would use actual profiling data

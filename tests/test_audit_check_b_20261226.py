@@ -13,7 +13,7 @@ import pytest
 
 from src.audit.export import export_jsonl
 from src.audit.models import AuditEvent, auth_event
-from src.audit.store import AuditStore
+from src.audit.store import LegacyJsonAuditStore
 from src.security.audit_logger import CryptoAuditLogger, CryptoOperation
 from src.security.audit_policy import AuditEventType as PolicyType
 from src.security.audit_policy import AuditKernel
@@ -54,7 +54,7 @@ def test_legacy_event_shape_and_success_flag():
 
 def test_legacy_store_duplicate_corrupt_and_filters(tmp_path):
     path = tmp_path / "events.json"
-    store = AuditStore(str(path))
+    store = LegacyJsonAuditStore(str(path))
     store.emit(_legacy(status="failure", message="original"))
     with pytest.raises(ValueError):
         store.emit(_legacy(status="success", message="rewritten"))
@@ -73,7 +73,7 @@ def test_legacy_store_duplicate_corrupt_and_filters(tmp_path):
     # overwrite the prior audit file on the next emit.
     path.write_text("{corrupt", encoding="utf-8")
     with pytest.raises(ValueError):
-        AuditStore(str(path))
+        LegacyJsonAuditStore(str(path))
     assert path.read_text(encoding="utf-8") == "{corrupt"
 
 

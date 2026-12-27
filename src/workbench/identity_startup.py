@@ -142,11 +142,11 @@ def run_identity_backfills(
     def _team_step() -> Dict[str, Any]:
         store = team_store
         if store is None:
-            from src.team.store import TeamStore, _default_db_path
+            from src.team.store import SquadTaskStore, _default_db_path
 
             if not os.path.exists(_default_db_path()):
                 return {"skipped": "missing"}
-            store = TeamStore()
+            store = SquadTaskStore()
         return store.backfill_agent_ids(bots=bots, employees=employees)
 
     _step("team_members", _team_step)

@@ -1157,12 +1157,12 @@ def build_migration_export(owner: str, *, context: Any = None) -> Dict[str, Any]
         payload["notes"].append(f"聊天没导出来（{exc}），这一路是空的。")
     # Bot：小队成员（含模型配置 id，不含 Key）。
     try:
-        from src.team import get_team_store
+        from src.team import get_squad_task_store
 
         payload["bots"] = [
             {"kind": str(m.get("kind") or ""), "name": str(m.get("name") or ""),
              "model_id": m.get("model_id"), "active": bool(m.get("active"))}
-            for m in get_team_store().list_members(str(owner))
+            for m in get_squad_task_store().list_members(str(owner))
         ]
     except Exception as exc:  # noqa: BLE001
         payload["notes"].append(f"Bot 没导出来（{exc}），这一路是空的。")
@@ -1238,9 +1238,9 @@ def import_migration(payload: Dict[str, Any], owner: str) -> Dict[str, Any]:
         result["imported"]["memories"] = 0
     # Bot：小队成员，同名冲突重命名，不覆盖。
     try:
-        from src.team import get_team_store
+        from src.team import get_squad_task_store
 
-        store = get_team_store()
+        store = get_squad_task_store()
         existing_names = {(str(m.get("kind") or ""), str(m.get("name") or ""))
                           for m in store.list_members(str(owner))}
         added = 0
@@ -1595,10 +1595,10 @@ def collect_team(owner: str) -> Dict[str, Any]:
     """小队真实状态：小队成员表＋本批记的 Bot 干活状态叠加。"""
     members: List[Dict[str, Any]] = []
     try:
-        from src.team import get_team_store
+        from src.team import get_squad_task_store
 
         status_map = load_state().get("bot_status", {})
-        for member in get_team_store().list_members(str(owner)):
+        for member in get_squad_task_store().list_members(str(owner)):
             member_id = str(member.get("member_id") or "")
             item = {"member_id": member_id, "kind": str(member.get("kind") or ""),
                     "name": str(member.get("name") or ""),

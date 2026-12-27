@@ -118,7 +118,7 @@ def _draft_env(tmp_path, monkeypatch, source="gmail"):
             created.append((title, created_by))
             return {"task_id": f"team-{len(created)}"}
 
-    monkeypatch.setattr("src.team.store.TeamStore", FakeTeam)
+    monkeypatch.setattr("src.team.store.SquadTaskStore", FakeTeam)
     return store, draft, created
 
 
@@ -158,7 +158,7 @@ def test_confirm_create_failure_reverts_to_draft(tmp_path, monkeypatch):
         def create_task(self, title, created_by):
             raise RuntimeError("team db down")
 
-    monkeypatch.setattr("src.team.store.TeamStore", BoomTeam)
+    monkeypatch.setattr("src.team.store.SquadTaskStore", BoomTeam)
     with pytest.raises(RuntimeError):
         conn_mod.confirm_gmail_draft(draft["draft_id"], _ctx())
     # 不卡死在 confirmed：回 draft 可重试

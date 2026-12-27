@@ -115,9 +115,9 @@ def test_collaboration_dispatch_registers_delegation():
 
 def test_dispatcher_cross_space_subtask_rejected_not_executed(tmp_path):
     from src.gateway.team import advance_task, create_team_task
-    from src.team.store import TeamStore
+    from src.team.store import SquadTaskStore
 
-    store = TeamStore(str(tmp_path / "team.db"))
+    store = SquadTaskStore(str(tmp_path / "team.db"))
     task = create_team_task(store, "整理文件", "principal-1")
     result = advance_task(
         store, task["task_id"], "principal-1",
@@ -130,9 +130,9 @@ def test_dispatcher_cross_space_subtask_rejected_not_executed(tmp_path):
 
 def test_dispatcher_cycle_subtask_rejected_not_executed(tmp_path):
     from src.gateway.team import advance_task, create_team_task
-    from src.team.store import TeamStore
+    from src.team.store import SquadTaskStore
 
-    store = TeamStore(str(tmp_path / "team.db"))
+    store = SquadTaskStore(str(tmp_path / "team.db"))
     task = create_team_task(store, "整理文件", "principal-1")
     result = run_with_chain(
         ("team:files",),
@@ -145,9 +145,9 @@ def test_dispatcher_cycle_subtask_rejected_not_executed(tmp_path):
 
 def test_dispatcher_depth_subtask_rejected_not_executed(tmp_path):
     from src.gateway.team import advance_task, create_team_task
-    from src.team.store import TeamStore
+    from src.team.store import SquadTaskStore
 
-    store = TeamStore(str(tmp_path / "team.db"))
+    store = SquadTaskStore(str(tmp_path / "team.db"))
     task = create_team_task(store, "整理文件", "principal-1")
     chain = tuple(f"bot-{i}" for i in range(9))
     result = run_with_chain(
@@ -161,9 +161,9 @@ def test_dispatcher_depth_subtask_rejected_not_executed(tmp_path):
 
 def test_dispatcher_advance_registers_delegation(tmp_path):
     from src.gateway.team import advance_task, create_team_task
-    from src.team.store import TeamStore
+    from src.team.store import SquadTaskStore
 
-    store = TeamStore(str(tmp_path / "team.db"))
+    store = SquadTaskStore(str(tmp_path / "team.db"))
     task = create_team_task(store, "整理文件", "principal-1")
     result = advance_task(store, task["task_id"], "principal-1")
     assert result["subtasks"][0]["status"] == "done"

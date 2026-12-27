@@ -43,10 +43,10 @@ from src.ai.providers import (
 )
 from src.ai.model_config import vendor_for
 from src.model_gateway import (
-    ModelRegistry,
+    GatewayModelRegistry,
     ModelRouter,
     ProviderCapabilities,
-    RegisteredModel,
+    GatewayRegisteredModel,
     RouteResult,
 )
 from src.models.registry import registry_price_per_1k as _registry_price
@@ -255,7 +255,7 @@ class JarvisModelRouter(ModelRouter):
     """A ``ModelRouter`` that actually enforces cost/latency and prefers a tier."""
 
     def __init__(
-        self, registry: ModelRegistry, profiles: Dict[str, ModelProfile]
+        self, registry: GatewayModelRegistry, profiles: Dict[str, ModelProfile]
     ) -> None:
         super().__init__(registry)
         # router-check: 档案表形状先判定，垃圾值不迟崩排序/过滤。
@@ -304,9 +304,9 @@ class JarvisModelRouter(ModelRouter):
         max_latency_ms: Optional[int] = None,
         exclude_models: Optional[List[str]] = None,
         prefer_recent: bool = True,
-    ) -> List[RegisteredModel]:
+    ) -> List[GatewayRegisteredModel]:
         """Filter candidates with REAL cost/latency enforcement + cap normalization."""
-        out: List[RegisteredModel] = []
+        out: List[GatewayRegisteredModel] = []
         for model in self.registry.list_active():
             if exclude_models and model.model_id in exclude_models:
                 continue
@@ -327,8 +327,8 @@ class JarvisModelRouter(ModelRouter):
         return out
 
     def _sort_candidates(  # type: ignore[override]
-        self, candidates: List[RegisteredModel], prefer_recent: bool = True
-    ) -> List[RegisteredModel]:
+        self, candidates: List[GatewayRegisteredModel], prefer_recent: bool = True
+    ) -> List[GatewayRegisteredModel]:
         ordered = super()._sort_candidates(candidates, prefer_recent=prefer_recent)
         if self._prefer_tier is not None:
             # Stable sort: preferred tier first, base ordering preserved within tiers.
@@ -341,11 +341,11 @@ class JarvisModelRouter(ModelRouter):
         return ordered
 
 
-def build_default_registry() -> ModelRegistry:
-    registry = ModelRegistry()
+def build_default_registry() -> GatewayModelRegistry:
+    registry = GatewayModelRegistry()
     for prof in DEFAULT_CATALOG:
         registry.register(
-            RegisteredModel(
+            GatewayRegisteredModel(
                 model_id=prof.model_id,
                 provider=prof.provider,
                 model_name=prof.model_name,
@@ -575,10 +575,10 @@ def catalog_from_store(
 
 
 def _router_for(profiles: Dict[str, ModelProfile]) -> JarvisModelRouter:
-    registry = ModelRegistry()
+    registry = GatewayModelRegistry()
     for profile in profiles.values():
         registry.register(
-            RegisteredModel(
+            GatewayRegisteredModel(
                 model_id=profile.model_id,
                 provider=profile.provider,
                 model_name=profile.model_name,

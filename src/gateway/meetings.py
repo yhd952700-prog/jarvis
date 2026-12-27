@@ -425,9 +425,9 @@ def wrap_up_meeting(
     event = _calendar_store().get(event_id)
     if event is None or event.account_id not in _visible_accounts(context):
         raise HTTPException(status_code=404, detail="没有这场会议")
-    from src.team.store import TeamStore
+    from src.team.store import SquadTaskStore
 
-    team = TeamStore()
+    team = SquadTaskStore()
     task_ids: List[str] = []
     follow_ups: List[Dict[str, Any]] = []
     for item in body.follow_ups:

@@ -8,8 +8,8 @@ import json
 import os
 import threading
 
-from src.model_gateway.model_registry import ModelRegistry as GatewayModelRegistry
-from src.model_gateway.model_registry import RegisteredModel
+from src.model_gateway.model_registry import GatewayModelRegistry
+from src.model_gateway.model_registry import GatewayRegisteredModel
 from src.models.registry import ModelRegistry
 from src.observability.models import Span
 from src.observability.store import ObservabilityStore
@@ -71,7 +71,7 @@ def test_gateway_model_registry_concurrent_persist_keeps_all(tmp_path):
         def run():
             registry = GatewayModelRegistry(storage_path=path)
             registry.register(
-                RegisteredModel(
+                GatewayRegisteredModel(
                     model_id=f"gw-{index}",
                     provider="openai",
                     model_name=f"gw-model-{index}",

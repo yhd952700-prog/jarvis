@@ -443,9 +443,9 @@ def _read_team_members(
     """只读 team members：按 owner 逐个 list_members（网关成员
     接口同数据源 ``src/team/store.py``），按 member_id 去重。"""
     if store is None:
-        from src.team.store import get_team_store
+        from src.team.store import get_squad_task_store
 
-        store = get_team_store()
+        store = get_squad_task_store()
     seen: Dict[str, Dict[str, Any]] = {}
     for principal in principals:
         for member in identity_rows_or_empty(

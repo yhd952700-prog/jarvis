@@ -10,7 +10,7 @@ from src.integrations.connection_center import (
     ConnectionCenter, InMemoryCredentialVault)
 from src.integrations.google_drive import DriveClient, drive_status
 from src.integrations.test_field import list_runs, run_account_test_field
-from src.team.store import TeamStore
+from src.team.store import SquadTaskStore
 
 
 def _center(tmp_path):
@@ -100,7 +100,7 @@ def test_testfield_allocation_fail_closed_then_completed(tmp_path):
     assert run["status"] == "blocked"  # 未分配员工不可用
     svc.set_visible_bots(account["account_id"], ["bot-eng"],
                          actor="hughes")
-    team = TeamStore(str(tmp_path / "team.db"))
+    team = SquadTaskStore(str(tmp_path / "team.db"))
     run = run_account_test_field(
         svc, account_id=account["account_id"], operation="list_files",
         bot_id="bot-eng", drive_client_factory=_fake_drive,

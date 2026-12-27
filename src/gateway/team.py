@@ -22,7 +22,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from ..team import get_team_store
+from ..team import get_squad_task_store
 from .account_context import (
     require_account_principal,
     require_write_account_principal,
@@ -86,7 +86,7 @@ def _push_refresh(principal: str) -> None:
 @router.get("/members", response_model=Dict[str, Any])
 def list_members(principal: str = Depends(require_human_principal)) -> Dict[str, Any]:
     """我的小队成员（空白开局：全新状态下是空列表；成员只在派活时按需建记录，或手动新增）。"""
-    store = get_team_store()
+    store = get_squad_task_store()
     return {"members": [_public_member(item) for item in store.list_members(principal)]}
 
 
@@ -96,7 +96,7 @@ def create_member(
     req: TeamMemberRequest, principal: str = Depends(require_write_principal)
 ) -> Dict[str, Any]:
     """新增一个小队成员（类型 + 名字 + 可选模型）。"""
-    store = get_team_store()
+    store = get_squad_task_store()
     try:
         member = store.create_member(
             principal, req.kind, req.name, model_id=req.model_id
@@ -114,7 +114,7 @@ def update_member(
     principal: str = Depends(require_write_principal),
 ) -> Dict[str, Any]:
     """改成员：改名、换模型、停用/启用。只能改自己的成员。"""
-    store = get_team_store()
+    store = get_squad_task_store()
     changes: Dict[str, Any] = {}
     if req.name is not None:
         changes["name"] = req.name
@@ -168,7 +168,7 @@ def create_task(
     req: TeamTaskRequest, principal: str = Depends(require_write_principal)
 ) -> Dict[str, Any]:
     """交任务给 Jarvis：拆分子任务，派给内部 worker。"""
-    store = get_team_store()
+    store = get_squad_task_store()
     try:
         task = create_team_task(store, req.title, principal)
     except ValueError as exc:
@@ -185,7 +185,7 @@ def list_tasks(
     limit: int = 20, principal: str = Depends(require_human_principal)
 ) -> Dict[str, Any]:
     """我的小队任务列表（只看自己的）。"""
-    store = get_team_store()
+    store = get_squad_task_store()
     tasks = store.list_tasks(created_by=principal, limit=max(1, min(100, limit)))
     for _t in tasks:  # 存量团队任务幂等迁入台账
         _sync_team_task_to_ledger(_t)
@@ -197,7 +197,7 @@ def get_task(
     task_id: str, principal: str = Depends(require_human_principal)
 ) -> Dict[str, Any]:
     """一单的详情 + 子任务进度（先同步审批中心的结论）。"""
-    store = get_team_store()
+    store = get_squad_task_store()
     task = store.get_task(task_id)
     if task is None or str(task.get("created_by")) != principal:
         raise HTTPException(status_code=404, detail="任务不存在")
@@ -211,7 +211,7 @@ def get_task_events(
     task_id: str, principal: str = Depends(require_human_principal)
 ) -> Dict[str, Any]:
     """一单的进度事件流（聊天页轮询它来显示子任务进度）。"""
-    store = get_team_store()
+    store = get_squad_task_store()
     task = store.get_task(task_id)
     if task is None or str(task.get("created_by")) != principal:
         raise HTTPException(status_code=404, detail="任务不存在")
@@ -223,7 +223,7 @@ def advance(
     task_id: str, principal: str = Depends(require_write_principal)
 ) -> Dict[str, Any]:
     """再推进一次（只跑还排队的子任务；已拍板 / 已完成的不会重跑）。"""
-    store = get_team_store()
+    store = get_squad_task_store()
     task = store.get_task(task_id)
     if task is None or str(task.get("created_by")) != principal:
         raise HTTPException(status_code=404, detail="任务不存在")

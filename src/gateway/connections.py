@@ -208,7 +208,7 @@ def _confirm_draft(draft_id: str, context: AccountContext,
     """草稿确认唯一路径（Gmail/WhatsApp 共用）：来源不符中性
     404 零建任务；只有 CAS 赢家建小队任务（重复/并发确认不
     重复建）；建任务失败回退 draft 可重试，不卡死 confirmed。"""
-    from src.team.store import TeamStore
+    from src.team.store import SquadTaskStore
 
     store = _draft_store()
     existing = store.get(draft_id)
@@ -222,7 +222,7 @@ def _confirm_draft(draft_id: str, context: AccountContext,
         return {"draft": draft_out(draft), "task_id": None,
                 "note": "这条草稿已经处理过了。"}
     try:
-        task = TeamStore().create_task(
+        task = SquadTaskStore().create_task(
             f"{prefix} {draft['title']}", context.principal
         )
     except Exception:

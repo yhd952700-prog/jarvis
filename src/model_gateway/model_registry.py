@@ -89,7 +89,7 @@ def _token(tokens, value):
     return tokens[value]
 
 
-class RegisteredModel:
+class GatewayRegisteredModel:
     """A registered model in the Model Registry.
 
     Attributes:
@@ -150,7 +150,7 @@ class RegisteredModel:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> RegisteredModel:
+    def from_dict(cls, data: Dict[str, Any]) -> GatewayRegisteredModel:
         """Create from dictionary."""
         caps_data = data.get("capabilities", {})
         from .provider_adapter import ProviderCapabilities
@@ -187,10 +187,10 @@ class RegisteredModel:
         return model
 
     def __repr__(self) -> str:
-        return f"RegisteredModel(model_id={self.model_id}, provider={self.provider}, status={self.status})"
+        return f"GatewayRegisteredModel(model_id={self.model_id}, provider={self.provider}, status={self.status})"
 
 
-class ModelRegistry:
+class GatewayModelRegistry:
     """Registry for tracking all registered models.
 
     Supports:
@@ -203,7 +203,7 @@ class ModelRegistry:
     """
 
     def __init__(self, storage_path: Optional[str] = None):
-        self._models: Dict[str, RegisteredModel] = {}
+        self._models: Dict[str, GatewayRegisteredModel] = {}
         self._by_provider: Dict[str, Set[str]] = {}  # provider -> set of model_ids
         self._by_status: Dict[str, Set[str]] = {}  # status -> set of model_ids
         self._storage_path = storage_path
@@ -212,7 +212,7 @@ class ModelRegistry:
         # 旧快照复活。
         self._deleted_ids: Set[str] = set()
 
-    def register(self, model: RegisteredModel) -> None:
+    def register(self, model: GatewayRegisteredModel) -> None:
         """Register a new model."""
         self._models[model.model_id] = model
         if model.provider not in self._by_provider:
@@ -223,7 +223,7 @@ class ModelRegistry:
         self._by_status[model.status].add(model.model_id)
         self._dirty = True
 
-    def unregister(self, model_id: str) -> Optional[RegisteredModel]:
+    def unregister(self, model_id: str) -> Optional[GatewayRegisteredModel]:
         """Unregister a model. Returns the model if found, None otherwise."""
         if model_id not in self._models:
             return None
@@ -238,7 +238,7 @@ class ModelRegistry:
         self._dirty = True
         return model
 
-    def get(self, model_id: str) -> Optional[RegisteredModel]:
+    def get(self, model_id: str) -> Optional[GatewayRegisteredModel]:
         """Get a model by model_id."""
         return self._models.get(model_id)
 
@@ -256,37 +256,37 @@ class ModelRegistry:
 
     def get_by_provider(
         self, provider: str
-    ) -> List[RegisteredModel]:
+    ) -> List[GatewayRegisteredModel]:
         """Get all models from a specific provider."""
         model_ids = self._by_provider.get(provider, [])
         return self._select_index(model_ids)
 
     def get_by_status(
         self, status: str
-    ) -> List[RegisteredModel]:
+    ) -> List[GatewayRegisteredModel]:
         """Get all models with a specific status."""
         model_ids = self._by_status.get(status, set())
         return self._select_index(model_ids)
 
-    def list_all(self) -> List[RegisteredModel]:
+    def list_all(self) -> List[GatewayRegisteredModel]:
         """List all registered models."""
         return list(self._models.values())
 
-    def list_active(self) -> List[RegisteredModel]:
+    def list_active(self) -> List[GatewayRegisteredModel]:
         """List all active models."""
         return self.get_by_status("active")
 
-    def list_deprecated(self) -> List[RegisteredModel]:
+    def list_deprecated(self) -> List[GatewayRegisteredModel]:
         """List all deprecated models."""
         return self.get_by_status("deprecated")
 
-    def list_disabled(self) -> List[RegisteredModel]:
+    def list_disabled(self) -> List[GatewayRegisteredModel]:
         """List all disabled models."""
         return self.get_by_status("disabled")
 
     def update_status(
         self, model_id: str, status: str
-    ) -> Optional[RegisteredModel]:
+    ) -> Optional[GatewayRegisteredModel]:
         """Update a model's status."""
         model = self.get(model_id)
         if model is None:
@@ -296,7 +296,7 @@ class ModelRegistry:
         self._dirty = True
         return model
 
-    def update_last_seen(self, model_id: str) -> Optional[RegisteredModel]:
+    def update_last_seen(self, model_id: str) -> Optional[GatewayRegisteredModel]:
         """Update the last_seen timestamp for a model."""
         model = self.get(model_id)
         if model is None:
@@ -310,7 +310,7 @@ class ModelRegistry:
         capability: str,
         min_context: Optional[int] = None,
         max_context: Optional[int] = None,
-    ) -> List[RegisteredModel]:
+    ) -> List[GatewayRegisteredModel]:
         """Find models supporting a specific capability.
 
         Args:
@@ -396,7 +396,7 @@ class ModelRegistry:
             "model_ids": [m.model_id for m in self._models.values()],
             "models": {m.model_id: m.to_dict() for m in self._models.values()},
             # ``_by_provider`` / ``_by_status`` hold model-id strings, not
-            # RegisteredModel objects (this used to raise AttributeError on
+            # GatewayRegisteredModel objects (this used to raise AttributeError on
             # every persist() with a non-empty registry).
             "by_provider": {
                 provider: sorted(model_ids)
@@ -409,15 +409,15 @@ class ModelRegistry:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> ModelRegistry:
+    def from_dict(cls, data: Dict[str, Any]) -> GatewayModelRegistry:
         """Create registry from dictionary."""
-        registry = ModelRegistry()
+        registry = GatewayModelRegistry()
 
         raw_models = data.get("models") or {}
         if isinstance(raw_models, dict):
             raw_models = list(raw_models.values())
         for md in raw_models:
-            model = RegisteredModel.from_dict(md)
+            model = GatewayRegisteredModel.from_dict(md)
             registry._models[model.model_id] = model
             if model.provider not in registry._by_provider:
                 registry._by_provider[model.provider] = set()
@@ -572,7 +572,7 @@ class ModelRegistry:
         )
 
     @classmethod
-    def load(cls, storage_path: str) -> ModelRegistry:
+    def load(cls, storage_path: str) -> GatewayModelRegistry:
         """Load registry from disk."""
         data = json.loads(read_text_with_retry(storage_path))
         return cls.from_dict(data)
@@ -584,8 +584,8 @@ class ModelRegistry:
         return model_id in self._models
 
     def __repr__(self) -> str:
-        return f"ModelRegistry(num_models={len(self._models)}, active={len(self.get_active())})"
+        return f"GatewayModelRegistry(num_models={len(self._models)}, active={len(self.get_active())})"
 
-    def get_active(self) -> List[RegisteredModel]:
+    def get_active(self) -> List[GatewayRegisteredModel]:
         """Convenience: get active models list."""
         return self.get_by_status("active")

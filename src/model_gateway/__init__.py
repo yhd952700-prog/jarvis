@@ -21,15 +21,15 @@ from .provider_normalization import (
     estimate_cost,
     normalize_provider_id,
 )
-from .model_registry import ModelRegistry, RegisteredModel
+from .model_registry import GatewayModelRegistry, GatewayRegisteredModel
 from .model_router import ModelRouter, RoutingRule, RouteResult
 
 __all__ = [
     "ProviderAdapter",
     "ProviderType",
     "ProviderCapabilities",
-    "ModelRegistry",
-    "RegisteredModel",
+    "GatewayModelRegistry",
+    "GatewayRegisteredModel",
     "ModelRouter",
     "RoutingRule",
     "RouteResult",

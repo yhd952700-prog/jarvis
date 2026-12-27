@@ -405,9 +405,9 @@ def test_collect_identity_mapping_read_only_with_stubs(store, tmp_path):
     before = employees_file.read_bytes()
 
     from src.ai.employee_store import EmployeeStore
-    from src.team.store import TeamStore
+    from src.team.store import SquadTaskStore
 
-    team_store = TeamStore(str(tmp_path / "team_tasks.db"))
+    team_store = SquadTaskStore(str(tmp_path / "team_tasks.db"))
     member = team_store.create_member("alice", "research", "研究员")
     team_db_before = (tmp_path / "team_tasks.db").read_bytes()
 
