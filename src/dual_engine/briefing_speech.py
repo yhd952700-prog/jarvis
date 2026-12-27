@@ -48,12 +48,19 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.brief_value import (
+    brief_error_parts,
+    judged_brief_method,
+    judged_brief_params,
+    judged_brief_space,
+)
+
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -83,9 +90,13 @@ class BriefingSpeechRefusalError(BriefingSpeechContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space for a call: explicit space, else global bucket.
+
+    brief-check: a container space stringified (secret fields
+    included) into the IPC envelope and a huge space rode;
+    garbage reads the global bucket, never repr.
+    """
+    return judged_brief_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -93,29 +104,42 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    brief-check: unhashable method crashed, unknown method
+    echoed, bare-string params crashed, secret params rode,
+    huge space rode. All judged fail-closed, nothing echoes.
+    """
+    judged_method = judged_brief_method(method, METHODS)
+    if judged_method is None:
         raise BriefingSpeechContractError(
-            f"unknown briefing speech method: {method}")
+            "unknown briefing speech method")
+    judged_space = judged_brief_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_brief_params(params)
+    if judged_params is None:
+        raise BriefingSpeechContractError(
+            "briefing speech params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise BriefingSpeechContractError(
+            "briefing speech core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(
-        error.get("message") or "briefing speech core refused")
-    reason = error.get("reason")
-    if name == "BriefingSpeechCoreError" \
-            and isinstance(reason, str) and reason:
-        raise BriefingSpeechRefusalError(reason, message)
-    raise BriefingSpeechContractError(f"{name}: {message}")
+    parts = brief_error_parts(response.get("error"))
+    if parts["name"] == "BriefingSpeechCoreError" and parts["reason"]:
+        raise BriefingSpeechRefusalError(
+            parts["reason"], parts["message"])
+    raise BriefingSpeechContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class BriefingSpeechClient:
@@ -136,7 +160,8 @@ class BriefingSpeechClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"briefing speech sidecar unavailable: {exc}") from exc
+                "briefing speech sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -148,18 +173,27 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # brief-check: garbage envelope fields rode IPC (secret
+        # included), a non-mapping outcome crashed, and sidecar
+        # exceptions echoed raw. Garbage raises before the call
+        # (zero sidecar touch); exceptions keep only the type
+        # name, except a typed TS refusal mapped to envelope.
+        if not isinstance(request, Mapping):
             raise SidecarUnavailableError(
-                "briefing speech op has no IPC envelope without a Space"
-            )
+                "briefing speech op has no IPC envelope without a Space")
+        space_id = judged_brief_space(request.get("space_id"))
+        method = judged_brief_method(request.get("method"), METHODS)
+        params = judged_brief_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "briefing speech op has no IPC envelope without a Space")
         try:
             outcome = sidecar.call(
                 "briefing.speech",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -172,7 +206,13 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
-                f"briefing speech sidecar unavailable: {message}") from exc
+                "briefing speech sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "briefing speech sidecar unavailable: "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport

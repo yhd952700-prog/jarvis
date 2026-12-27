@@ -80,12 +80,23 @@ def _call(method: str, params: dict[str, Any]) -> dict[str, Any]:
 
 
 def _refill(value: str, units: Any) -> str:
-    return "".join(" " if unit == -1 else value[unit] for unit in units)
+    # brief-check: tampered verdict units crashed (IndexError /
+    # TypeError) or wrapped negatives; judged fail-closed.
+    from src.common.brief_value import judged_brief_units
+
+    judged = judged_brief_units(units, len(value))
+    if judged is None:
+        raise RuntimeError(
+            "briefing speech core unavailable: bad verdict")
+    return "".join(
+        " " if unit == -1 else value[unit] for unit in judged)
 
 
 def speech_text(raw: str) -> str:
     """把简报的 Markdown 文本清洗成适合朗读的纯文本。"""
-    value = str(raw or "")
+    # brief-check: container raw stringified (secret included)
+    # for speech; only real text is spoken, garbage reads empty.
+    value = raw if isinstance(raw, str) else ""
     verdict = _call("clean", {"classes": _classes(value)})
     if "units" not in verdict:
         raise RuntimeError("briefing speech core unavailable: bad verdict")
@@ -94,7 +105,7 @@ def speech_text(raw: str) -> str:
 
 def split_speech_chunks(text: str, max_chars: int = _MAX_CHUNK_CHARS) -> list[str]:
     """按句末标点切段，每段不超过 max_chars（长句硬切）。"""
-    value = str(text or "")
+    value = text if isinstance(text, str) else ""
     max_kind, max_text, max_type = _max_facts(max_chars)
     verdict = _call("split", {
         "classes": _classes(value),
@@ -115,7 +126,11 @@ def split_speech_chunks(text: str, max_chars: int = _MAX_CHUNK_CHARS) -> list[st
             "an __index__ method")
     if error == "max_nonpositive":
         raise ValueError("max_chars must be >= 1")
-    return [_refill(value, units) for units in verdict["chunks"]]
+    chunks = verdict["chunks"]
+    if not isinstance(chunks, list):
+        raise RuntimeError(
+            "briefing speech core unavailable: bad verdict")
+    return [_refill(value, units) for units in chunks]
 
 
 class _Broadcast:
@@ -161,8 +176,21 @@ class BriefingSpeechService:
         return get_tts_provider().synthesize(text)
 
     # -- 对外 -------------------------------------------------------------
+    @staticmethod
+    def _owner(owner: Any) -> Optional[str]:
+        # brief-check: container owner crashed dict lookup /
+        # rode as a key; garbage reads no owner, fail-closed.
+        from src.common.brief_value import judged_brief_owner
+
+        return judged_brief_owner(owner)
+
     def start(self, owner: str) -> Dict[str, Any]:
         """生成简报并开始合成；立即返回，合成进度用 status 查。"""
+        judged_owner = self._owner(owner)
+        if judged_owner is None:
+            return {"status": "failed",
+                    "error": "简报是空的，没有可播报的内容。"}
+        owner = judged_owner
         raw = self._build_text(owner)
         chunks = split_speech_chunks(raw)
         if not chunks:
@@ -196,6 +224,7 @@ class BriefingSpeechService:
             broadcast.error = human_voice_error(exc, stage="speak")
 
     def stop(self, owner: str) -> Dict[str, Any]:
+        owner = self._owner(owner) or ""
         with self._lock:
             broadcast = self._by_owner.get(owner)
             if broadcast is not None and broadcast.status in ("preparing", "ready"):
@@ -203,6 +232,7 @@ class BriefingSpeechService:
         return self.status(owner)
 
     def status(self, owner: str) -> Dict[str, Any]:
+        owner = self._owner(owner) or ""
         with self._lock:
             broadcast = self._by_owner.get(owner)
         if broadcast is None:
@@ -220,6 +250,7 @@ class BriefingSpeechService:
 
     def pending(self, owner: str) -> Optional[Dict[str, Any]]:
         """主题层轮询用：有 ready 的待播就返回清单，没有返回 None。"""
+        owner = self._owner(owner) or ""
         with self._lock:
             broadcast = self._by_owner.get(owner)
         if broadcast is None or broadcast.status != "ready":
@@ -231,21 +262,27 @@ class BriefingSpeechService:
         }
 
     def chunk_audio(self, owner: str, broadcast_id: str, index: int) -> Optional[bytes]:
+        # brief-check: container owner crashed, garbage index
+        # crashed or bool-read another chunk; all judged.
+        from src.common.brief_value import judged_brief_index
+
+        owner = self._owner(owner) or ""
         with self._lock:
             broadcast = self._by_owner.get(owner)
-        if broadcast is None or broadcast.id != broadcast_id:
+        if broadcast is None or broadcast.id != self._owner(broadcast_id):
             return None
         if broadcast.status == "stopped":
             return None
-        if 0 <= index < len(broadcast.audio):
-            return broadcast.audio[index]
-        return None
+        judged = judged_brief_index(index, len(broadcast.audio))
+        return broadcast.audio[judged] if judged is not None else None
 
     def mark_played(self, owner: str, broadcast_id: str) -> Dict[str, Any]:
         """前端播完（或用户关掉）后回执，避免重复播同一条。"""
+        owner = self._owner(owner) or ""
         with self._lock:
             broadcast = self._by_owner.get(owner)
-            if broadcast is not None and broadcast.id == broadcast_id:
+            if broadcast is not None \
+                    and broadcast.id == self._owner(broadcast_id):
                 broadcast.status = "done"
         return self.status(owner)
 
