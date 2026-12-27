@@ -20,6 +20,7 @@ from src.common.clock_value import monotonic_reading
 from src.common.duration_value import clamped_duration
 from src.common.interval_value import interval_seconds_or_default
 from src.common.env_parse import env_int
+from src.common.timeout_value import timeout_seconds_or_default
 from functools import partial
 import hashlib
 import os
@@ -1856,8 +1857,12 @@ def _iter_sse_text(
     """
     import time
 
-    idle = max(0.5, float(idle_timeout or 0.0))
-    first_wait = max(idle, float(first_token_timeout or idle))
+    # timeout-check-b: garbage idle crashed float(); inf never
+    # idle-timed-out. Judged via timeout_value, floor preserved.
+    idle = max(0.5, timeout_seconds_or_default(
+        idle_timeout, 120.0, high=3600.0))
+    first_wait = max(idle, timeout_seconds_or_default(
+        first_token_timeout, idle, high=3600.0))
     last_valid = time.monotonic()
     usage = None
     saw_done = False
@@ -2055,8 +2060,12 @@ def _iter_ndjson_text(
     """
     import time
 
-    idle = max(0.5, float(idle_timeout or 0.0))
-    first_wait = max(idle, float(first_token_timeout or idle))
+    # timeout-check-b: garbage idle crashed float(); inf never
+    # idle-timed-out. Judged via timeout_value, floor preserved.
+    idle = max(0.5, timeout_seconds_or_default(
+        idle_timeout, 120.0, high=3600.0))
+    first_wait = max(idle, timeout_seconds_or_default(
+        first_token_timeout, idle, high=3600.0))
     last_valid = time.monotonic()
     saw_done = False
     content_chars = 0

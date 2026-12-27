@@ -28,6 +28,7 @@ from src.common.goal_value import (
 )
 from src.common.limit_value import clamped_limit
 from src.common.pool_bounds import bounded_workers
+from src.common.timeout_value import timeout_seconds_or_none
 from src.common.topo_sort import has_cycle as _topo_has_cycle
 from src.common.topo_sort import topological_order_best_effort
 
@@ -726,6 +727,14 @@ Example output format:
         import concurrent.futures
         import contextvars
 
+        # timeout-check-b: garbage task timeout crashed
+        # as_completed / int() in the timeout-failure path; inf
+        # never timed out; 0 read unbounded. None stays None
+        # (opt-in), garbage reads the orchestration default.
+        if task_timeout_seconds is not None:
+            task_timeout_seconds = timeout_seconds_or_none(
+                task_timeout_seconds, high=86400.0) or 300.0
+
         tasks = self.get_tasks_for_goal(goal_id)
         if not tasks:
             return {"goal_id": goal_id, "status": "no_tasks", "results": {}}
@@ -864,7 +873,8 @@ Example output format:
         置 ``_timed_out`` 标记后，迟到线程无论成功失败都不许改写本任务的
         状态/结果（守卫在 ``_execute_task_audited`` 的写回路径上）。
         """
-        limit = int(timeout_seconds) if timeout_seconds else 0
+        limit = int(timeout_seconds_or_none(
+            timeout_seconds, high=86400.0) or 0)
         # R2：定案在状态锁内完成，与执行入口/回写的 check-and-set 互斥，
         # 杜绝「定案与 RUNNING 迁移交错」的残余窗口。
         with self._state_lock():

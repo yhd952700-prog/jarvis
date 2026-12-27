@@ -873,20 +873,27 @@ def uvicorn_timeout_kwargs(runtime: Dict[str, Any]) -> Dict[str, Any]:
     layer. :func:`unenforced_timeouts` names them so startup can say so out
     loud instead of leaving them looking active.
     """
-    timeouts = runtime.get("timeouts") or {}
+    # timeout-check-b: non-dict timeouts crashed .get(); idle
+    # inf crashed int() at startup; huge/bool read as keep-alive.
+    # Judged via timeout_value, garbage reads unconfigured.
+    from ..common.timeout_value import timeout_seconds_or_none
+
+    timeouts = runtime.get("timeouts") if isinstance(runtime, dict) else None
+    if not isinstance(timeouts, dict):
+        timeouts = {}
     kwargs: Dict[str, Any] = {}
-    try:
-        idle = float(timeouts.get("idle_seconds") or 0)
-    except (TypeError, ValueError):
-        idle = 0
-    if idle > 0:
+    idle = timeout_seconds_or_none(
+        timeouts.get("idle_seconds"), high=86400.0)
+    if idle is not None:
         kwargs["timeout_keep_alive"] = max(1, int(idle))
     return kwargs
 
 
 def unenforced_timeouts(runtime: Dict[str, Any]) -> list:
     """``server.timeouts.*`` keys configured but not enforceable in-app."""
-    timeouts = runtime.get("timeouts") or {}
+    timeouts = runtime.get("timeouts") if isinstance(runtime, dict) else None
+    if not isinstance(timeouts, dict):
+        return []
     return [name for name in ("read_seconds", "write_seconds") if timeouts.get(name)]
 
 

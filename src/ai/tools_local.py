@@ -39,6 +39,7 @@ from .workspace import sanitize_workspace_path, workspace_root, WorkspaceViolati
 from .world_interface import FilesystemAdapter, WorldInterface, WorldRequest
 from . import web_research
 from src.common.retry_value import error_code_or_default, retryable_flag
+from src.common.timeout_value import timeout_seconds_judged
 
 from .llm_support import (
     ModelUnavailable,
@@ -112,10 +113,10 @@ def python_compute(**inputs: Any) -> Dict[str, Any]:
             "error": reason,
         }
 
-    try:
-        timeout = int(inputs.get("timeout", 10))
-    except (TypeError, ValueError):
-        timeout = 10
+    # timeout-check-b: int(inf) raised OverflowError uncaught;
+    # bool read 1s. Judged via timeout_value (numeric text kept).
+    timeout = int(timeout_seconds_judged(
+        inputs.get("timeout", 10), 10.0, high=600.0))
 
     from .runtime_scope import resolve_space_id
 

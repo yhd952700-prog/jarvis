@@ -32,6 +32,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .display import model_display_name, model_display_status, provider_label
 from ..common.input_guard import normalize_required_name
+from ..common.timeout_value import timeout_seconds_judged
 from .policy import admin_claim_ok, optional_bearer_payload, require_bearer_payload
 from .account_context import (
     NEUTRAL_DENIED,
@@ -1237,7 +1238,10 @@ def test_saved_model(
         stored_url=cfg.get("base_url"),
         has_api_key=bool(cfg.get("api_key")),
     )
-    cfg["timeout"] = min(float(cfg.get("timeout") or 30.0), 20.0)
+    # timeout-check-b: stored garbage timeout crashed float();
+    # nan/negative/bool rode into the probe. Judged, cap 20s.
+    cfg["timeout"] = timeout_seconds_judged(
+        cfg.get("timeout"), 20.0, high=20.0)
     result = _probe(cfg)
     # 把结果落库：只有最近一次真正测通的模型才允许被设为默认。
     # 记录失败不阻断测试结果本身（用户至少能看到这次为什么不通）。

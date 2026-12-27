@@ -15,7 +15,12 @@ from __future__ import annotations
 import math
 from typing import Any
 
-__all__ = ["retry_allowed", "timeout_seconds_or_default"]
+__all__ = [
+    "retry_allowed",
+    "timeout_seconds_judged",
+    "timeout_seconds_or_default",
+    "timeout_seconds_or_none",
+]
 
 #: No single wait in Jarvis legitimately exceeds a day; beyond
 #: that the value is malformed (and overflows platform timers).
@@ -39,6 +44,34 @@ def timeout_seconds_or_default(
 ) -> float:
     """Judged timeout seconds, else the caller's safe ``default``."""
     judged = _usable(value, high)
+    if judged is not None:
+        return judged
+    fallback = _usable(default, high)
+    return fallback if fallback is not None else 10.0
+
+
+def timeout_seconds_or_none(
+    value: Any, *, high: float = MAX_TIMEOUT_SECONDS
+) -> float | None:
+    """Judged timeout seconds or ``None`` (absent/garbage).
+
+    Numeric text (env/config/stored rows) is parsed, then judged
+    by the same rule: ``"inf"``/``"nan"``/huge/bool/container
+    never read as a usable wait.
+    """
+    if isinstance(value, str):
+        try:
+            value = float(value.strip())
+        except (TypeError, ValueError, OverflowError):
+            return None
+    return _usable(value, high)
+
+
+def timeout_seconds_judged(
+    value: Any, default: float, *, high: float = MAX_TIMEOUT_SECONDS
+) -> float:
+    """Judged timeout (numeric text allowed), else ``default``."""
+    judged = timeout_seconds_or_none(value, high=high)
     if judged is not None:
         return judged
     fallback = _usable(default, high)

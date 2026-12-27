@@ -65,6 +65,7 @@ from ..security.encryption import (
 from src._time import utc_now_iso_aware_seconds as _now_iso
 from src.common.singleton import LazySingleton
 from src.common.base64_codec import b64_decode
+from src.common.timeout_value import timeout_seconds_judged
 
 logger = logging.getLogger("jarvis.ai.model_config")
 
@@ -2078,9 +2079,13 @@ def migrate_env_config_to_store(
             timeout = 120.0
             timeout_raw = _legacy_env("AI_PROVIDER_TIMEOUT")
             if timeout_raw:
-                try:
-                    timeout = float(timeout_raw)
-                except ValueError:
+                # timeout-check-b: "inf"/"nan"/negative/huge parsed
+                # fine via float() and rode into the stored record;
+                # judged via timeout_value, garbage reads default.
+                timeout = timeout_seconds_judged(
+                    timeout_raw, 120.0, high=3600.0)
+                if timeout == 120.0 and timeout_raw.strip() not in (
+                        "120", "120.0"):
                     logger.warning(
                         "invalid AI_PROVIDER_TIMEOUT=%r; using default",
                         timeout_raw)

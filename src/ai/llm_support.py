@@ -33,6 +33,10 @@ from src.common.failure_value import (
     failure_verdict_text,
 )
 from src.common.retry_value import judged_text_or_default, retryable_flag
+from src.common.timeout_value import (
+    timeout_seconds_judged,
+    timeout_seconds_or_default,
+)
 
 logger = logging.getLogger("jarvis.ai.llm_support")
 
@@ -72,10 +76,12 @@ class ModelUnavailable(RuntimeError):
 
 def model_timeout_seconds() -> float:
     raw = os.environ.get("JARVIS_LLM_TIMEOUT_SECONDS", "")
-    try:
-        value = float(raw) if raw else DEFAULT_TIMEOUT_SECONDS
-    except (TypeError, ValueError):
-        value = DEFAULT_TIMEOUT_SECONDS
+    # timeout-check-b: env "inf"/"1e308" used to read as an
+    # unbounded budget (join(inf) hangs forever); judged via
+    # timeout_value, garbage reads the default.
+    value = timeout_seconds_judged(
+        raw, DEFAULT_TIMEOUT_SECONDS, high=3600.0) if raw \
+        else DEFAULT_TIMEOUT_SECONDS
     # Never allow a zero/negative budget: that would turn every call into a
     # guaranteed timeout and make the fallback look like a model outage.
     return max(5.0, value)
@@ -91,10 +97,9 @@ def tool_timeout_seconds() -> float:
     raw = os.environ.get("JARVIS_LLM_TOOL_TIMEOUT_SECONDS", "")
     if not raw:
         raw = os.environ.get("JARVIS_LLM_TIMEOUT_SECONDS", "")
-    try:
-        value = float(raw) if raw else DEFAULT_TOOL_TIMEOUT_SECONDS
-    except (TypeError, ValueError):
-        value = DEFAULT_TOOL_TIMEOUT_SECONDS
+    value = timeout_seconds_judged(
+        raw, DEFAULT_TOOL_TIMEOUT_SECONDS, high=3600.0) if raw \
+        else DEFAULT_TOOL_TIMEOUT_SECONDS
     return max(10.0, value)
 
 
@@ -157,7 +162,11 @@ def generate_with_timeout(
     timeout still bounds the orphaned worker; this layer only guarantees the
     *caller* regains control and can fall back.
     """
-    budget = timeout if timeout is not None else model_timeout_seconds()
+    # timeout-check-b: garbage budget crashed join(); inf hung
+    # forever; bool read 1s. Judged, garbage reads the default.
+    budget = timeout_seconds_or_default(
+        timeout, DEFAULT_TIMEOUT_SECONDS, high=3600.0) \
+        if timeout is not None else model_timeout_seconds()
     box: Dict[str, Any] = {}
 
     def _worker() -> None:
