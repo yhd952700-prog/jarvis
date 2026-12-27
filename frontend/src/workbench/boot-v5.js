@@ -69,8 +69,39 @@
     var COLORS = ["#e8b4b8", "#a8c3a0", "#9db8d2", "#e6c98a", "#c3aed6",
       "#f2a65a", "#8ecae6", "#b5d99c", "#ffb4a2", "#a2d2ff", "#ffc8dd",
       "#cdb4db", "#90e0a8", "#ffd6a5"];
-    var SCENES = [["晨会角 · 一起定今天的事", 0, 5],
-      ["工位区 · 各干各的", 5, 12], ["茶水间旁 · 抱着文件跑", 12, 14]];
+    // Mascot family registry (Hughes 2026-12-27): the family is
+    // extensible. window.__JARVIS_MASCOT_FAMILY__ (host registry,
+    // see mascot-family.ts) is the sole source when present; the
+    // embedded records above are the single-file fallback. Count,
+    // scenes, colours, timing and layout all derive from the
+    // registry — never hardcode the member count. New members
+    // need only a registry entry; missing role/work/motion get
+    // decent defaults.
+    var registry = (typeof window !== "undefined" &&
+      Array.isArray(window.__JARVIS_MASCOT_FAMILY__) &&
+      window.__JARVIS_MASCOT_FAMILY__.length)
+      ? window.__JARVIS_MASCOT_FAMILY__ : null;
+    var FAMILY = (registry || mascotRecords).map(function (m, i) {
+      var base = mascotRecords[i] || {};
+      return {
+        name: m.name || base.name || ("吉祥物 " + (i + 1)),
+        src: m.src || base.src || "",
+        role: m.role || (ROLES[i] && ROLES[i][0]) || "新成员",
+        work: m.work || (ROLES[i] && ROLES[i][1]) || "熟悉工作",
+        color: m.color || COLORS[i % COLORS.length],
+        scene: m.scene || (i < 5 ? "晨会角 · 一起定今天的事"
+          : i < (registry || mascotRecords).length - 2
+            ? "工位区 · 各干各的" : "茶水间旁 · 抱着文件跑"),
+        motion: m.motion || (i % 3 === 2 ? "sway" : "bob")
+      };
+    });
+    var COUNT = FAMILY.length;
+    var SCENES = [];
+    FAMILY.forEach(function (m, i) {
+      var last = SCENES[SCENES.length - 1];
+      if (last && last[0] === m.scene) last[2] = i + 1;
+      else SCENES.push([m.scene, i, i + 1]);
+    });
 
     var style = document.getElementById("jarvis-boot-v5-style");
     if (!style) {
@@ -132,8 +163,11 @@
         #jarvis-boot.jb5-boot .jb5-row.jb5-two{
           grid-template-columns:repeat(2,1fr);width:30%;margin:0 auto}
         @media(max-width:640px){
-          #jarvis-boot.jb5-boot .jb5-greet{top:1.5vmin}
-          #jarvis-boot.jb5-boot .jb5-bands{top:48%;gap:1vmin}
+          #jarvis-boot.jb5-boot .jb5-greet{top:10px;font-size:15px}
+          #jarvis-boot.jb5-boot .jb5-bands{top:54%;gap:8px;width:96vw}
+          #jarvis-boot.jb5-boot .jb5-card img{max-height:12vh;margin:0 auto}
+          #jarvis-boot.jb5-boot .jb5-work{display:none}
+          #jarvis-boot.jb5-boot .jb5-caption{font-size:24px}
           #jarvis-boot.jb5-boot .jb5-band{padding:1vmin 1.2vmin}
           #jarvis-boot.jb5-boot .jb5-row{
             grid-template-columns:repeat(4,1fr);gap:.8vmin}
@@ -207,6 +241,24 @@
         #jarvis-boot.jb5-boot.jb5-simple *:before,
         #jarvis-boot.jb5-boot.jb5-simple *:after{
           animation:none;transition:none}
+        #jarvis-boot.jb5-boot.jb5-dark{
+          background:radial-gradient(120vmin 90vmin at 50% 30%,#3a2f22,#2a2118 55%,#1f1811);
+          color:#f3e9d7}
+        #jarvis-boot.jb5-boot.jb5-dark .jb5-band:nth-child(1){background:linear-gradient(90deg,#43331f,#3d2f1e)}
+        #jarvis-boot.jb5-boot.jb5-dark .jb5-band:nth-child(2){background:linear-gradient(90deg,#2e3a28,#2b3526)}
+        #jarvis-boot.jb5-boot.jb5-dark .jb5-band:nth-child(3){background:linear-gradient(90deg,#28303f,#262d3a)}
+        #jarvis-boot.jb5-boot.jb5-dark .jb5-skip{background:#33291c;color:#f3e9d7;border-color:#5a4a33}
+        #jarvis-boot.jb5-boot.jb5-dark .jb5-card img{mix-blend-mode:normal}
+        #jarvis-boot.jb5-boot.jb5-en .jb5-work{min-height:2.4em}
+        #jarvis-boot.jb5-boot .jb5-hint{position:absolute;right:18px;bottom:72px;z-index:5;font-size:12px;color:var(--jb5-muted);opacity:.75}
+        #jarvis-boot.jb5-boot .jb5-ceo{position:absolute;left:0;right:0;bottom:3.2vmin;text-align:center;font-size:13px;color:var(--jb5-muted)}
+        #jarvis-boot.jb5-boot.jb5-festive .jb5-caption{color:#b3402e}
+        #jarvis-boot.jb5-boot.jb5-festive .jb5-greet{color:#b3402e}
+        #jarvis-boot.jb5-boot.jb5-many .jb5-card img{max-height:11vh;margin:0 auto}
+        #jarvis-boot.jb5-boot.jb5-many .jb5-bands{width:min(110vmin,98vw)}
+        @media(max-width:640px){
+          #jarvis-boot.jb5-boot.jb5-many .jb5-card img{max-height:7.5vh}
+          #jarvis-boot.jb5-boot.jb5-many .jb5-role{font-size:11px}}
         @media(prefers-reduced-motion:reduce){
           #jarvis-boot.jb5-boot .jb5-card img,
           #jarvis-boot.jb5-boot .jb5-dots i{animation:none}
@@ -220,21 +272,71 @@
     overlay.setAttribute("role", "status");
     overlay.setAttribute("aria-label", "JARVIS 正在启动");
     overlay.setAttribute("aria-live", "polite");
-    var hour = new Date().getHours();
-    var greeting = (hour < 6 ? "夜深了" : hour < 12 ? "早上好"
-      : hour < 18 ? "下午好" : "晚上好") + "，今天也一起干活";
+    var dark = document.documentElement.getAttribute("data-theme") === "dark";
+    if (dark) overlay.classList.add("jb5-dark");
+    if (COUNT > 14) overlay.classList.add("jb5-many");
+    var en = false;
+    try { en = (localStorage.getItem("jarvis-lang") || "") === "en"; } catch (_) {}
+    var now = new Date(), hour = now.getHours();
+    try {
+      var tz = localStorage.getItem("jarvis-timezone");
+      if (tz) hour = Number(new Intl.DateTimeFormat("en-US",
+        { hour: "numeric", hour12: false, timeZone: tz }).format(now)) % 24;
+    } catch (_) {}
+    // Seasonal easter egg (Hughes taste 2): Lunar New Year week or
+    // the owner's birthday (date supplied by Hughes later, stored
+    // as MM-DD; never guessed). Quiet the rest of the year.
+    var festive = "";
+    try {
+      var lunar = new Intl.DateTimeFormat("zh-u-ca-chinese",
+        { month: "numeric", day: "numeric" }).format(now);
+      if (/^1月[1-7]日$/.test(lunar.replace(/\s/g, "")) ||
+          lunar.indexOf("正月") === 0) festive = "cny";
+      var bd = localStorage.getItem("jarvis-birthday") || "";
+      var md = String(now.getMonth() + 1).padStart(2, "0") + "-" +
+        String(now.getDate()).padStart(2, "0");
+      if (bd && bd === md) festive = "birthday";
+    } catch (_) {}
+    if (festive) overlay.classList.add("jb5-festive");
+    var greeting = en
+      ? (hour < 6 ? "Up late" : hour < 12 ? "Good morning"
+        : hour < 18 ? "Good afternoon" : "Good evening") + " — let's get to work"
+      : (hour < 6 ? "夜深了" : hour < 12 ? "早上好"
+        : hour < 18 ? "下午好" : "晚上好") + "，今天也一起干活";
     overlay.innerHTML =
       '<div class="jb5-sun" aria-hidden="true"></div>' +
       '<canvas class="jb5-cv" aria-hidden="true"></canvas>' +
       '<div class="jb5-greet"></div>' +
       '<div class="jb5-bands"></div>' +
       '<div class="jb5-caption">J A R V I S</div>' +
-      '<div class="jb5-sub">14 家族 · 各就各位 · 开工</div>' +
+      '<div class="jb5-sub">吉祥物家族陪你开工 · 员工在工作台里创建</div>' +
       '<div class="jb5-status" data-state="checking">' +
       '<span class="jb5-status-dot"></span>' +
       '<span class="jb5-status-text">正在唤醒 JARVIS 核心…</span></div>' +
+      '<div class="jb5-ceo"></div>' +
+      '<div class="jb5-hint">点任意处跳过</div>' +
       '<button class="jb5-skip" type="button">跳过动画</button>';
-    overlay.querySelector(".jb5-greet").textContent = greeting;
+    overlay.querySelector(".jb5-greet").textContent = greeting +
+      (festive === "cny" ? " · 新年好" : festive === "birthday" ? " · 生日快乐" : "");
+    // CEO one-liner rotates daily (Hughes taste 5).
+    var ceoLines = en
+      ? ["Team, let's make today count.", "Small steps, steady wins.",
+         "Focus first, celebrate later.", "Good work starts on time.",
+         "One thing at a time, done well."]
+      : ["大家开工，今天也要稳稳推进。", "小步快跑，件件有着落。",
+         "先专注，后庆祝。", "好活从准时开始。", "一次做好一件事。"];
+    var dayOfYear = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 864e5);
+    overlay.querySelector(".jb5-ceo").textContent =
+      "CEO：" + ceoLines[dayOfYear % ceoLines.length];
+    if (en) overlay.querySelector(".jb5-hint").textContent = "Tap anywhere to skip";
+    if (en) {
+      overlay.classList.add("jb5-en");
+      overlay.querySelector(".jb5-sub").textContent =
+        "The mascot family is here — create your staff inside";
+      overlay.querySelector(".jb5-skip").textContent = "Skip";
+      overlay.querySelector(".jb5-status-text").textContent = "Waking JARVIS…";
+      overlay.setAttribute("aria-label", "JARVIS is starting");
+    }
 
     var bandsEl = overlay.querySelector(".jb5-bands");
     var cards = [];
@@ -253,21 +355,21 @@
         var card = document.createElement("div");
         card.className = "jb5-card";
         var img = document.createElement("img");
-        img.alt = mascotRecords[i] ? mascotRecords[i].name : ROLES[i][0];
+        img.alt = FAMILY[i].name;
         img.decoding = "async";
         img.loading = "eager";
         img.addEventListener("error", function () {
           this.style.visibility = "hidden";
         });
-        if (mascotRecords[i]) img.src = mascotRecords[i].src;
+        if (FAMILY[i].src) img.src = FAMILY[i].src;
         card.appendChild(img);
         var role = document.createElement("div");
         role.className = "jb5-role";
-        role.textContent = ROLES[i][0];
+        role.textContent = FAMILY[i].role;
         card.appendChild(role);
         var work = document.createElement("div");
         work.className = "jb5-work";
-        work.textContent = ROLES[i][1] + " ";
+        work.textContent = FAMILY[i].work + " ";
         var dots = document.createElement("span");
         dots.className = "jb5-dots";
         dots.innerHTML = "<i></i><i></i><i></i>";
@@ -280,6 +382,9 @@
             el.classList.add("jb5-jump");
           });
         })(card);
+        if (FAMILY[i].motion === "sway") card.classList.add("jb5-sway");
+        if (scene[1] === 0) { var mid = window.innerWidth < 640 ? 1 : Math.floor(count / 2);
+          card.style.order = String(i === 0 ? mid : i <= mid ? i - 1 : i); }
         row.appendChild(card);
         cards[i] = card;
       }
@@ -306,7 +411,7 @@
           a: Math.random() * Math.PI * 2,
           r: Math.min(W, H) * (0.16 + Math.random() * 0.24),
           sp: 0.005 + Math.random() * 0.011,
-          c: COLORS[i % 14], s: 1 + Math.random() * 2.6,
+          c: FAMILY[i % COUNT].color, s: 1 + Math.random() * 2.6,
           ph: Math.random() * 6.28
         });
       }
@@ -359,6 +464,17 @@
     function finish() {
       if (done) return;
       done = true;
+      try {
+        if (localStorage.getItem("jarvis-boot-sound") === "on" &&
+            window.AudioContext) {
+          var ac = new window.AudioContext(), osc = ac.createOscillator(),
+            gain = ac.createGain();
+          osc.frequency.value = 880; gain.gain.value = 0.04;
+          osc.connect(gain); gain.connect(ac.destination);
+          osc.start(); gain.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.5);
+          osc.stop(ac.currentTime + 0.55);
+        }
+      } catch (_) {}
       timers.forEach(function (id) { window.clearTimeout(id); });
       timers = [];
       if (raf) window.cancelAnimationFrame(raf);
@@ -380,6 +496,8 @@
     }
     overlay.querySelector(".jb5-skip")
       .addEventListener("click", finish, { once: true });
+    overlay.addEventListener("click", finish);
+    try { overlay.querySelector(".jb5-skip").focus({ preventScroll: true }); } catch (_) {}
     document.addEventListener("keydown", onKeydown, true);
 
     // Only report the actual health endpoint response.
@@ -398,17 +516,17 @@
           }
           if (done) return;
           status.dataset.state = "ok";
-          statusText.textContent = "已准备好 · 正在进入工作台";
+          statusText.textContent = en ? "Ready — opening your workbench" : "已准备好 · 正在进入工作台";
         }).catch(function () {
           if (done) return;
           status.dataset.state = "offline";
-          statusText.textContent = "正在打开工作台";
+          statusText.textContent = en ? "Backend not connected yet — opening anyway" : "后端还没连上，先进工作台看看";
         }).finally(function () {
           if (healthTimer) window.clearTimeout(healthTimer);
         });
       } catch (_) {
         status.dataset.state = "offline";
-        statusText.textContent = "正在打开工作台";
+        statusText.textContent = en ? "Backend not connected yet — opening anyway" : "后端还没连上，先进工作台看看";
       }
     }
 
@@ -418,7 +536,7 @@
       overlay.classList.add("jb5-simple", "jb5-visible");
       showAll();
       statusText.textContent = "JARVIS 正在打开工作台…";
-      timers.push(window.setTimeout(finish, 1050));
+      timers.push(window.setTimeout(finish, 800));
     } else {
       window.requestAnimationFrame(function () {
         if (!done) overlay.classList.add("jb5-visible");
@@ -433,19 +551,19 @@
         timers.push(window.setTimeout(function () {
           overlay.querySelectorAll(".jb5-band")[bi]
             .classList.add("jb5-in");
-        }, 650 + bi * 950));
+        }, 420 + bi * 560));
       });
       cards.forEach(function (card, i) {
         timers.push(window.setTimeout(function () {
-          burst(card, COLORS[i]);
+          burst(card, FAMILY[i].color);
           if (card) card.classList.add("jb5-in");
-        }, 800 + i * 150));
+        }, 480 + i * 85));
       });
       timers.push(window.setTimeout(function () {
         parts.forEach(function (p) { p.sp *= 0.15; });
-      }, 800 + 14 * 150));
-      timers.push(window.setTimeout(showAll, 800 + 14 * 150 + 1000));
-      timers.push(window.setTimeout(finish, 800 + 14 * 150 + 1600));
+      }, 480 + COUNT * 85));
+      timers.push(window.setTimeout(showAll, 480 + COUNT * 85 + 650));
+      timers.push(window.setTimeout(finish, 480 + COUNT * 85 + 1250));
     }
     return finish;
   };

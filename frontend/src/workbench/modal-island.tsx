@@ -253,7 +253,7 @@ function DraftCreateModal({ snap, bridge }:
     <label>吉祥物头像
       <FormSelect id="jcDraftAvatar" value={avatarId}
         onValueChange={(v) => setAvatarId(v)} searchable aria-label="吉祥物头像">
-        {Array.from({ length: 14 }, (_, i) => {
+        {Array.from({ length: ((window as any).__JARVIS_MASCOT_FAMILY__?.length || 14) }, (_, i) => {
           const n = String(i + 1).padStart(2, "0");
           return (
             <option key={n} value={"jarvis-family-" + n}>吉祥物 {n}</option>

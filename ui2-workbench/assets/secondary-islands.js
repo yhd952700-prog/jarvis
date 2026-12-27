@@ -8446,7 +8446,7 @@ var EN = Object.defineProperty, Nr = (e, t) => EN(e, "name", { value: t, configu
     Qe(() => {
       W && (te == null || te());
     }, [W, te]);
-    const Y = (ae = F.arrow) == null ? void 0 : ae.x, le = (ie = F.arrow) == null ? void 0 : ie.y, Me = ((oe = F.arrow) == null ? void 0 : oe.centerOffset) !== 0, [Q, se] = m.useState();
+    const X = (ae = F.arrow) == null ? void 0 : ae.x, le = (ie = F.arrow) == null ? void 0 : ie.y, Me = ((oe = F.arrow) == null ? void 0 : oe.centerOffset) !== 0, [Q, se] = m.useState();
     return Qe(() => {
       C && se(window.getComputedStyle(C).zIndex);
     }, [C]), /* @__PURE__ */ i.jsx(
@@ -8480,7 +8480,7 @@ var EN = Object.defineProperty, Nr = (e, t) => EN(e, "name", { value: t, configu
             placedSide: B,
             placedAlign: U,
             onArrowChange: L,
-            arrowX: Y,
+            arrowX: X,
             arrowY: le,
             shouldHideArrow: Me,
             children: /* @__PURE__ */ i.jsx(
@@ -9885,7 +9885,7 @@ var VE = /* @__PURE__ */ ge((e) => {
         k.value !== void 0 && k.value === se || oe ? (L(Q), oe && (V.current = !0)) : ie && L(Q);
       },
       [k.value]
-    ), te = m.useCallback(() => S == null ? void 0 : S.focus(), [S]), Y = m.useCallback(
+    ), te = m.useCallback(() => S == null ? void 0 : S.focus(), [S]), X = m.useCallback(
       (Q, se, ae) => {
         if (!Q) return;
         const ie = !_.current;
@@ -9917,7 +9917,7 @@ var VE = /* @__PURE__ */ ge((e) => {
         itemRefCallback: U,
         selectedItem: D,
         onItemLeave: te,
-        itemTextRefCallback: Y,
+        itemTextRefCallback: X,
         focusSelectedItem: O,
         selectedItemText: T,
         position: o,
@@ -10006,15 +10006,15 @@ var VE = /* @__PURE__ */ ge((e) => {
         ]);
         c.style.minWidth = ie + "px", c.style.right = mt + "px";
       }
-      const T = f(), R = window.innerHeight - nn * 2, I = w.scrollHeight, E = window.getComputedStyle(d), z = parseInt(E.borderTopWidth, 10), V = parseInt(E.paddingTop, 10), P = parseInt(E.borderBottomWidth, 10), _ = parseInt(E.paddingBottom, 10), M = z + V + I + _ + P, H = Math.min(v.offsetHeight * 5, M), O = window.getComputedStyle(w), W = parseInt(O.paddingTop, 10), F = parseInt(O.paddingBottom, 10), $ = j.top + j.height / 2 - nn, B = R - $, U = v.offsetHeight / 2, te = v.offsetTop + U, Y = z + V + te, le = M - Y;
-      if (Y <= $) {
+      const T = f(), R = window.innerHeight - nn * 2, I = w.scrollHeight, E = window.getComputedStyle(d), z = parseInt(E.borderTopWidth, 10), V = parseInt(E.paddingTop, 10), P = parseInt(E.borderBottomWidth, 10), _ = parseInt(E.paddingBottom, 10), M = z + V + I + _ + P, H = Math.min(v.offsetHeight * 5, M), O = window.getComputedStyle(w), W = parseInt(O.paddingTop, 10), F = parseInt(O.paddingBottom, 10), $ = j.top + j.height / 2 - nn, B = R - $, U = v.offsetHeight / 2, te = v.offsetTop + U, X = z + V + te, le = M - X;
+      if (X <= $) {
         const Q = T.length > 0 && v === T[T.length - 1].ref.current;
         c.style.bottom = "0px";
         const se = d.clientHeight - w.offsetTop - w.offsetHeight, ae = Math.max(
           B,
           U + // viewport might have padding bottom, include it to avoid a scrollable viewport
           (Q ? F : 0) + se + P
-        ), ie = Y + ae;
+        ), ie = X + ae;
         c.style.height = ie + "px";
       } else {
         const Q = T.length > 0 && v === T[0].ref.current;
@@ -10024,7 +10024,7 @@ var VE = /* @__PURE__ */ ge((e) => {
           z + w.offsetTop + // viewport might have padding top, include it to avoid a scrollable viewport
           (Q ? W : 0) + U
         ) + le;
-        c.style.height = ae + "px", w.scrollTop = Y - $ + w.offsetTop;
+        c.style.height = ae + "px", w.scrollTop = X - $ + w.offsetTop;
       }
       c.style.margin = `${nn}px 0`, c.style.minHeight = H + "px", c.style.maxHeight = R + "px", o == null || o(), requestAnimationFrame(() => y.current = !0);
     }
@@ -11100,15 +11100,15 @@ var To = '[cmdk-group=""]', Bu = '[cmdk-group-items=""]', oP = '[cmdk-group-head
       if (n.current[O] = W, O === "search") T(), D(), N(1, L);
       else if (O === "value") {
         if (document.activeElement.hasAttribute("cmdk-input") || document.activeElement.hasAttribute("cmdk-root")) {
-          let Y = document.getElementById(k);
-          Y ? Y.focus() : ($ = document.getElementById(g)) == null || $.focus();
+          let X = document.getElementById(k);
+          X ? X.focus() : ($ = document.getElementById(g)) == null || $.focus();
         }
         if (N(7, () => {
-          var Y;
-          n.current.selectedItemId = (Y = I()) == null ? void 0 : Y.id, C.emit();
+          var X;
+          n.current.selectedItemId = (X = I()) == null ? void 0 : X.id, C.emit();
         }), F || N(5, R), ((B = a.current) == null ? void 0 : B.value) !== void 0) {
-          let Y = W ?? "";
-          (te = (U = a.current).onValueChange) == null || te.call(U, Y);
+          let X = W ?? "";
+          (te = (U = a.current).onValueChange) == null || te.call(U, X);
           return;
         }
       }
@@ -11143,15 +11143,15 @@ var To = '[cmdk-group=""]', Bu = '[cmdk-group-items=""]', oP = '[cmdk-group-head
     n.current.filtered.groups.forEach(($) => {
       let B = o.current.get($), U = 0;
       B.forEach((te) => {
-        let Y = O.get(te);
-        U = Math.max(Y, U);
+        let X = O.get(te);
+        U = Math.max(X, U);
       }), W.push([$, U]);
     });
     let F = S.current;
     E().sort(($, B) => {
       var U, te;
-      let Y = $.getAttribute("id"), le = B.getAttribute("id");
-      return ((U = O.get(le)) != null ? U : 0) - ((te = O.get(Y)) != null ? te : 0);
+      let X = $.getAttribute("id"), le = B.getAttribute("id");
+      return ((U = O.get(le)) != null ? U : 0) - ((te = O.get(X)) != null ? te : 0);
     }).forEach(($) => {
       let B = $.closest(Bu);
       B ? B.appendChild($.parentElement === B ? $ : $.closest(`${Bu} > *`)) : F.appendChild($.parentElement === F ? $ : $.closest(`${Bu} > *`));
@@ -11174,10 +11174,10 @@ var To = '[cmdk-group=""]', Bu = '[cmdk-group-items=""]', oP = '[cmdk-group-head
     n.current.filtered.groups = /* @__PURE__ */ new Set();
     let B = 0;
     for (let U of r.current) {
-      let te = (W = (O = s.current.get(U)) == null ? void 0 : O.value) != null ? W : "", Y = ($ = (F = s.current.get(U)) == null ? void 0 : F.keywords) != null ? $ : [], le = A(te, Y);
+      let te = (W = (O = s.current.get(U)) == null ? void 0 : O.value) != null ? W : "", X = ($ = (F = s.current.get(U)) == null ? void 0 : F.keywords) != null ? $ : [], le = A(te, X);
       n.current.filtered.items.set(U, le), le > 0 && B++;
     }
-    for (let [U, te] of o.current) for (let Y of te) if (n.current.filtered.items.get(Y) > 0) {
+    for (let [U, te] of o.current) for (let X of te) if (n.current.filtered.items.get(X) > 0) {
       n.current.filtered.groups.add(U);
       break;
     }
@@ -11395,7 +11395,7 @@ function wP(e) {
   };
   return n(e), t;
 }
-function X(e) {
+function Y(e) {
   const t = m.useMemo(
     () => wP(e.children),
     [e.children]
@@ -11573,7 +11573,7 @@ function jP({
     /* @__PURE__ */ i.jsxs("label", { children: [
       "派给谁 *",
       /* @__PURE__ */ i.jsx(
-        X,
+        Y,
         {
           "aria-label": "选择员工",
           value: y,
@@ -16112,14 +16112,14 @@ const ik = /* @__PURE__ */ m.memo(function(t) {
     dragging: N,
     dependencies: [A.x, A.y],
     config: O.droppable
-  }), B = w1(j, C), U = m.useMemo(() => V ? Ka(V) : null, [V]), te = uS(), Y = S1(B, O.draggable.measure);
+  }), B = w1(j, C), U = m.useMemo(() => V ? Ka(V) : null, [V]), te = uS(), X = S1(B, O.draggable.measure);
   V1({
     activeNode: C != null ? j.get(C) : null,
     config: te.layoutShiftCompensation,
-    initialRect: Y,
+    initialRect: X,
     measure: O.draggable.measure
   });
-  const le = Sv(B, O.draggable.measure, Y), Me = Sv(B ? B.parentElement : null), Q = m.useRef({
+  const le = Sv(B, O.draggable.measure, X), Me = Sv(B ? B.parentElement : null), Q = m.useRef({
     activatorEvent: null,
     active: null,
     activeNode: B,
@@ -16896,7 +16896,7 @@ const ck = "按空格或回车拿起，用方向键移动，再按空格或回�
 };
 function Pv({ snap: e }) {
   return /* @__PURE__ */ i.jsx(
-    X,
+    Y,
     {
       className: e.cls + " set-sel jc-mw230 jc-ctl-h",
       "aria-label": e.label,
@@ -18122,7 +18122,7 @@ function He({
       /* @__PURE__ */ i.jsxs("label", { children: [
         "操作",
         /* @__PURE__ */ i.jsx(
-          X,
+          Y,
           {
             value: S.id,
             "aria-label": e + "操作",
@@ -18166,7 +18166,7 @@ function He({
             E.req ? /* @__PURE__ */ i.jsx("span", { className: "jc-adv-req", "aria-hidden": "true", children: " *" }) : null
           ] }),
           /* @__PURE__ */ i.jsxs(
-            X,
+            Y,
             {
               value: T(E),
               "aria-label": E.label,
@@ -18184,7 +18184,7 @@ function He({
             E.req ? /* @__PURE__ */ i.jsx("span", { className: "jc-adv-req", "aria-hidden": "true", children: " *" }) : null
           ] }),
           /* @__PURE__ */ i.jsx(
-            X,
+            Y,
             {
               value: T(E),
               "aria-label": E.label,
@@ -19379,7 +19379,7 @@ function M_({ snap: e, bridge: t }) {
                       "认领到",
                       " ",
                       /* @__PURE__ */ i.jsx(
-                        X,
+                        Y,
                         {
                           className: "set-sel",
                           "aria-label": "认领到的空间",
@@ -19470,7 +19470,7 @@ function O_({ snap: e, bridge: t }) {
                     "认领给",
                     " ",
                     /* @__PURE__ */ i.jsx(
-                      X,
+                      Y,
                       {
                         className: "set-sel",
                         "aria-label": "认领给的账号",
@@ -20243,7 +20243,7 @@ function z_({ snap: e, bridge: t }) {
         ] }),
         /* @__PURE__ */ i.jsxs("span", { style: { display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }, children: [
           /* @__PURE__ */ i.jsxs(
-            X,
+            Y,
             {
               className: "set-sel",
               style: { maxWidth: 210 },
@@ -20305,7 +20305,7 @@ function z_({ snap: e, bridge: t }) {
       ] }),
       /* @__PURE__ */ i.jsxs("span", { style: { display: "flex", gap: "var(--sp-2)", alignItems: "center" }, children: [
         /* @__PURE__ */ i.jsx(
-          X,
+          Y,
           {
             className: "set-sel",
             style: { maxWidth: 170 },
@@ -20498,7 +20498,7 @@ function B_({ snap: e, bridge: t }) {
     /* @__PURE__ */ i.jsxs("div", { className: "card", children: [
       /* @__PURE__ */ i.jsx("div", { className: "k", children: "外观" }),
       /* @__PURE__ */ i.jsx(q, { t: "主题", d: "浅色为默认，深色可选，也可跟随系统自动切换", children: /* @__PURE__ */ i.jsxs(
-        X,
+        Y,
         {
           className: "set-sel",
           "aria-label": "主题",
@@ -20512,7 +20512,7 @@ function B_({ snap: e, bridge: t }) {
         }
       ) }),
       /* @__PURE__ */ i.jsx(q, { t: "语言", d: "界面语言", children: /* @__PURE__ */ i.jsxs(
-        X,
+        Y,
         {
           className: "set-sel",
           "aria-label": "语言",
@@ -20525,7 +20525,7 @@ function B_({ snap: e, bridge: t }) {
         }
       ) }),
       /* @__PURE__ */ i.jsx(q, { t: "日期格式", d: "通知、生日等日期按此显示", children: /* @__PURE__ */ i.jsxs(
-        X,
+        Y,
         {
           className: "set-sel",
           "aria-label": "日期格式",
@@ -20560,7 +20560,7 @@ function B_({ snap: e, bridge: t }) {
         }
       ) }),
       /* @__PURE__ */ i.jsx(q, { t: "时区", d: "排期与提醒使用的时区", children: /* @__PURE__ */ i.jsx(
-        X,
+        Y,
         {
           className: "set-sel",
           "aria-label": "时区",
@@ -20598,7 +20598,7 @@ function B_({ snap: e, bridge: t }) {
         ] }),
         children: /* @__PURE__ */ i.jsxs("div", { className: "card", children: [
           /* @__PURE__ */ i.jsx(q, { t: "开机动画", d: "冷启动时播放，热重开不重复；简化为静态短显", children: /* @__PURE__ */ i.jsxs(
-            X,
+            Y,
             {
               className: "set-sel",
               "aria-label": "开机动画",
@@ -20611,6 +20611,24 @@ function B_({ snap: e, bridge: t }) {
               ]
             }
           ) }),
+          /* @__PURE__ */ i.jsx(q, { t: "开机音效", d: "可选轻音效，默认关，夜里不吵", children: /* @__PURE__ */ i.jsxs(
+            Y,
+            {
+              className: "set-sel",
+              "aria-label": "开机音效",
+              value: typeof localStorage < "u" && localStorage.getItem("jarvis-boot-sound") === "on" ? "on" : "off",
+              onValueChange: (u) => {
+                try {
+                  localStorage.setItem("jarvis-boot-sound", u);
+                } catch {
+                }
+              },
+              children: [
+                /* @__PURE__ */ i.jsx("option", { value: "off", children: "关（默认）" }),
+                /* @__PURE__ */ i.jsx("option", { value: "on", children: "开（轻音效）" })
+              ]
+            }
+          ) }),
           /* @__PURE__ */ i.jsx(q, { t: "吉祥物全动态", d: n.perfTier === "static" ? "减少动画已生效（系统或手动），全动态不覆盖" : n.perfFull ? "已强制全动态，低配也不降帧率/阴影" : n.perfTier === "low" ? "自动分级：当前低配，只降帧率/阴影，不改形象与状态" : "自动分级：当前全动态；开启可强制全动态", children: c("jarvis-perf-full", n.perfFull) })
         ] })
       }
@@ -20618,7 +20636,7 @@ function B_({ snap: e, bridge: t }) {
     /* @__PURE__ */ i.jsx(cn, { id: "point", summary: "指点聊天", snap: e, bridge: t, children: /* @__PURE__ */ i.jsxs("div", { className: "card", children: [
       /* @__PURE__ */ i.jsx(q, { t: "键盘快捷键唤起", d: "指向屏幕内容时，无需动手即可与员工对话", children: c("jarvis-point-chat", n.pointChat) }),
       /* @__PURE__ */ i.jsx(q, { t: "快捷键组合", d: "唤起后点击任意内容带入聊天框", children: /* @__PURE__ */ i.jsxs(
-        X,
+        Y,
         {
           className: "set-sel",
           "aria-label": "指点聊天快捷键",
@@ -21105,7 +21123,7 @@ function K_({ snap: e, bridge: t }) {
         ) }),
         /* @__PURE__ */ i.jsx(q, { t: "例外名单", d: "对外发送与发布、付款、购买、合同、支出、API Key，无论哪一档都先经你批准", children: /* @__PURE__ */ i.jsx("span", { className: "set-state-badge on", children: "始终先问你" }) }),
         /* @__PURE__ */ i.jsx(q, { t: "离席锁", d: e.live ? e.prefs.acctErr ? "后端账号设置读取失败：" + e.prefs.acctErr : "没人操作超过这个时间就自动锁定，要解锁才能继续（后端保存）" : "还没连接后端：连接后在这里设置离席锁", children: e.live && e.prefs.idleLock != null ? /* @__PURE__ */ i.jsxs(
-          X,
+          Y,
           {
             className: "set-sel",
             "aria-label": "离席锁",
@@ -21128,6 +21146,10 @@ function K_({ snap: e, bridge: t }) {
             ]
           }
         ) : /* @__PURE__ */ i.jsx(Z, { t: e.live ? "读取中" : ue.unconnected }) }),
+        /* @__PURE__ */ i.jsx(q, { t: "离席锁（本机）", d: "可选：设 PIN 后一键锁或闲置自动锁，锁定时只显有新消息不显内容；不设则打开直达", children: /* @__PURE__ */ i.jsxs("span", { className: "row2", children: [
+          /* @__PURE__ */ i.jsx("button", { className: "set-btn", onClick: () => window.dispatchEvent(new CustomEvent("jarvis-away-lock", { detail: { action: "set-pin" } })), children: "设置 PIN" }),
+          /* @__PURE__ */ i.jsx("button", { className: "set-btn", onClick: () => window.dispatchEvent(new CustomEvent("jarvis-away-lock", { detail: { action: "lock-now" } })), children: "立即锁定" })
+        ] }) }),
         /* @__PURE__ */ i.jsx(q, { t: "应用权限", d: "已连接应用能访问什么、能做到哪一步", children: /* @__PURE__ */ i.jsx("button", { className: "set-btn", onClick: () => t.onGo("apps"), children: "连接应用" }) }),
         e.live && t.onOwnerAction ? /* @__PURE__ */ i.jsx(
           He,
@@ -22658,7 +22680,7 @@ function zT({ bridge: e, data: t, onSaved: n, onCancel: r }) {
   ), [b, k] = m.useState(""), S = (j, A) => {
     const D = !!A && j === A && j !== "继承全局默认";
     return /* @__PURE__ */ i.jsx("option", { value: j, disabled: D, children: j }, j);
-  }, N = (j, A, D, L) => /* @__PURE__ */ i.jsx(X, { id: j, value: A, onValueChange: (T) => D(T), searchable: !0, "aria-label": "模型", children: e.modelGroups.map((T) => T.label ? /* @__PURE__ */ i.jsx("optgroup", { label: T.label, children: T.options.map((R) => S(R, L)) }, T.label) : T.options.map((R) => S(R, L))) }), C = (j) => {
+  }, N = (j, A, D, L) => /* @__PURE__ */ i.jsx(Y, { id: j, value: A, onValueChange: (T) => D(T), searchable: !0, "aria-label": "模型", children: e.modelGroups.map((T) => T.label ? /* @__PURE__ */ i.jsx("optgroup", { label: T.label, children: T.options.map((R) => S(R, L)) }, T.label) : T.options.map((R) => S(R, L))) }), C = (j) => {
     j !== "继承全局默认" && o.backupModel === j ? (y({ model: j, backupModel: "继承全局默认" }), k("备用模型不能与主模型相同，已改回继承全局默认。")) : (y({ model: j }), k(""));
   };
   return /* @__PURE__ */ i.jsxs("div", { className: "jc-profile-edit", children: [
@@ -22806,7 +22828,7 @@ function zT({ bridge: e, data: t, onSaved: n, onCancel: r }) {
         /* @__PURE__ */ i.jsxs("label", { children: [
           "所属空间",
           /* @__PURE__ */ i.jsxs(
-            X,
+            Y,
             {
               id: "fCompany",
               value: o.companyId,
@@ -22854,7 +22876,7 @@ function zT({ bridge: e, data: t, onSaved: n, onCancel: r }) {
         /* @__PURE__ */ i.jsxs("label", { children: [
           "汇报对象",
           /* @__PURE__ */ i.jsxs(
-            X,
+            Y,
             {
               id: "fBoss",
               value: o.parentAgentId,
@@ -22910,7 +22932,7 @@ function zT({ bridge: e, data: t, onSaved: n, onCancel: r }) {
         /* @__PURE__ */ i.jsxs("label", { children: [
           "记忆范围",
           /* @__PURE__ */ i.jsxs(
-            X,
+            Y,
             {
               id: "fMemoryScope",
               value: o.memoryScope,
@@ -22985,7 +23007,7 @@ function zT({ bridge: e, data: t, onSaved: n, onCancel: r }) {
         /* @__PURE__ */ i.jsxs("label", { children: [
           "插件",
           /* @__PURE__ */ i.jsxs(
-            X,
+            Y,
             {
               id: "fPlugins",
               "aria-label": "插件",
@@ -23001,7 +23023,7 @@ function zT({ bridge: e, data: t, onSaved: n, onCancel: r }) {
         /* @__PURE__ */ i.jsxs("label", { children: [
           "外部工具接口（MCP）",
           /* @__PURE__ */ i.jsxs(
-            X,
+            Y,
             {
               id: "fMcp",
               "aria-label": "外部工具接口",
@@ -23040,7 +23062,7 @@ function zT({ bridge: e, data: t, onSaved: n, onCancel: r }) {
         /* @__PURE__ */ i.jsxs("label", { children: [
           "权限（它能做什么）",
           /* @__PURE__ */ i.jsx(
-            X,
+            Y,
             {
               id: "fPermProfile",
               value: o.permProfile,
@@ -23053,7 +23075,7 @@ function zT({ bridge: e, data: t, onSaved: n, onCancel: r }) {
         /* @__PURE__ */ i.jsxs("label", { children: [
           "审批（做之前要不要等你批准）",
           /* @__PURE__ */ i.jsx(
-            X,
+            Y,
             {
               id: "fApproval",
               value: o.approval,
@@ -23080,7 +23102,7 @@ function zT({ bridge: e, data: t, onSaved: n, onCancel: r }) {
         /* @__PURE__ */ i.jsxs("label", { children: [
           "协作范围（只同空间，禁跨空间）",
           /* @__PURE__ */ i.jsxs(
-            X,
+            Y,
             {
               id: "fCollabScope",
               value: o.collabScope,
@@ -23130,7 +23152,7 @@ function zT({ bridge: e, data: t, onSaved: n, onCancel: r }) {
         /* @__PURE__ */ i.jsxs("label", { children: [
           "预算提醒（每月，只提醒不暂停）",
           /* @__PURE__ */ i.jsxs(
-            X,
+            Y,
             {
               id: "fBudgetAlert",
               value: o.budgetAlert,
@@ -23825,24 +23847,24 @@ var $o = /* @__PURE__ */ new WeakMap(), pr = /* @__PURE__ */ new WeakMap(), ld =
       if (M < 0)
         P ? _ = l.tabbableGroups[l.tabbableGroups.length - 1].lastTabbableNode : _ = l.tabbableGroups[0].firstTabbableNode;
       else if (P) {
-        var O = l.tabbableGroups.findIndex(function(Y) {
-          var le = Y.firstTabbableNode;
+        var O = l.tabbableGroups.findIndex(function(X) {
+          var le = X.firstTabbableNode;
           return E === le;
         });
-        if (O < 0 && (H.container === E || sd(E, s.tabbableOptions) && !Ni(E, s.tabbableOptions) && !H.nextTabbableNode(E, !1)) && (O = Math.max(0, l.tabbableGroups.findIndex(function(Y) {
-          return l.containerGroups.indexOf(Y) >= M;
+        if (O < 0 && (H.container === E || sd(E, s.tabbableOptions) && !Ni(E, s.tabbableOptions) && !H.nextTabbableNode(E, !1)) && (O = Math.max(0, l.tabbableGroups.findIndex(function(X) {
+          return l.containerGroups.indexOf(X) >= M;
         }))), O >= 0) {
           var W = O === 0 ? l.tabbableGroups.length - 1 : O - 1, F = l.tabbableGroups[W];
           _ = Gr(E) >= 0 ? F.lastTabbableNode : F.lastDomTabbableNode;
         } else cs(z) || (_ = H.nextTabbableNode(E, !1));
       } else {
-        var $ = l.tabbableGroups.findIndex(function(Y) {
-          var le = Y.lastTabbableNode;
+        var $ = l.tabbableGroups.findIndex(function(X) {
+          var le = X.lastTabbableNode;
           return E === le;
         });
         if ($ < 0 && (H.container === E || sd(E, s.tabbableOptions) && !Ni(E, s.tabbableOptions) && !H.nextTabbableNode(E))) {
-          var B = l.tabbableGroups.findIndex(function(Y) {
-            return l.containerGroups.indexOf(Y) > M;
+          var B = l.tabbableGroups.findIndex(function(X) {
+            return l.containerGroups.indexOf(X) > M;
           });
           $ = B > 0 ? B - 1 : l.tabbableGroups.length - 1;
         }
@@ -24073,8 +24095,8 @@ var $o = /* @__PURE__ */ new WeakMap(), pr = /* @__PURE__ */ new WeakMap(), ld =
       });
       var B = function() {
         if ($ && l.activation === V && $o.get(r) === P) {
-          var Y = x(l.nodeFocusedBeforeActivation);
-          l.activation === V && $o.get(r) === P && y(Y);
+          var X = x(l.nodeFocusedBeforeActivation);
+          l.activation === V && $o.get(r) === P && y(X);
         }
         O == null || O({
           trap: a
@@ -24356,7 +24378,7 @@ function yA({ k: e, snap: t, bridge: n }) {
           ),
           t.employees.length ? /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
             /* @__PURE__ */ i.jsx(
-              X,
+              Y,
               {
                 "aria-label": "绑定员工",
                 value: l,
@@ -25227,7 +25249,7 @@ function wA({ modal: e, live: t, bridge: n }) {
         ),
         r ? /* @__PURE__ */ i.jsx("p", { className: "sub jc-modal-sub", children: "名称是后端标识，不能修改。" }) : null,
         /* @__PURE__ */ i.jsx("label", { children: "方式" }),
-        /* @__PURE__ */ i.jsxs(X, { value: d, onValueChange: (j) => h(j), "aria-label": "传输方式", children: [
+        /* @__PURE__ */ i.jsxs(Y, { value: d, onValueChange: (j) => h(j), "aria-label": "传输方式", children: [
           /* @__PURE__ */ i.jsx("option", { value: "stdio", children: "本机命令" }),
           /* @__PURE__ */ i.jsx("option", { value: "http", children: "网络地址" })
         ] }),
@@ -25258,7 +25280,7 @@ function wA({ modal: e, live: t, bridge: n }) {
         ] }),
         C.length ? /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
           /* @__PURE__ */ i.jsx("label", { children: "绑定空间（可选）" }),
-          /* @__PURE__ */ i.jsxs(X, { value: w, onValueChange: (j) => v(j), searchable: !0, "aria-label": "绑定空间", children: [
+          /* @__PURE__ */ i.jsxs(Y, { value: w, onValueChange: (j) => v(j), searchable: !0, "aria-label": "绑定空间", children: [
             /* @__PURE__ */ i.jsx("option", { value: "", children: "不绑空间（只有你能用）" }),
             C.map((j) => /* @__PURE__ */ i.jsx("option", { value: j.spaceId, children: j.name }, j.spaceId))
           ] })
@@ -25311,7 +25333,7 @@ function jA({ row: e, bridge: t }) {
     e.ownSpaceId != null ? /* @__PURE__ */ i.jsxs("div", { className: "jc-card-acts", children: [
       /* @__PURE__ */ i.jsx("span", { children: "归属空间" }),
       /* @__PURE__ */ i.jsxs(
-        X,
+        Y,
         {
           className: "set-sel jc-own-sel",
           "aria-label": "连接归属空间",
@@ -25625,7 +25647,7 @@ function SA({ modal: e, live: t, bridge: n }) {
       ] }),
       /* @__PURE__ */ i.jsx("label", { children: "服务" }),
       /* @__PURE__ */ i.jsxs(
-        X,
+        Y,
         {
           value: s,
           onValueChange: (F) => l(F),
@@ -25662,7 +25684,7 @@ function SA({ modal: e, live: t, bridge: n }) {
         }
       ),
       /* @__PURE__ */ i.jsx("label", { children: "绑定空间（可选）" }),
-      /* @__PURE__ */ i.jsxs(X, { value: h, onValueChange: (F) => p(F), searchable: !0, "aria-label": "绑定空间", children: [
+      /* @__PURE__ */ i.jsxs(Y, { value: h, onValueChange: (F) => p(F), searchable: !0, "aria-label": "绑定空间", children: [
         /* @__PURE__ */ i.jsx("option", { value: "", children: "不绑空间（所有空间可见）" }),
         e.spaces.map((F) => /* @__PURE__ */ i.jsx("option", { value: F.spaceId, children: F.name }, F.spaceId))
       ] })
@@ -25676,8 +25698,8 @@ function SA({ modal: e, live: t, bridge: n }) {
     return /* @__PURE__ */ i.jsxs(Ho, { title: "连接 · " + e.title, err: r, acts: /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
       O,
       /* @__PURE__ */ i.jsx("button", { className: "btn-p", onClick: () => {
-        const Y = te();
-        y(""), w(""), g(""), H(n.onKeySave(e.id, Y));
+        const X = te();
+        y(""), w(""), g(""), H(n.onKeySave(e.id, X));
       }, children: "连接" })
     ] }), children: [
       /* @__PURE__ */ i.jsx("p", { className: "sub jc-modal-sub", children: $ ? "这个服务要成对填写下面几项，只填一个 Key 连不上。凭据只进后端加密存储，输入后立即清空，员工看不到。真验通过才显示已连接，无法确认显示已保存待验证。" : "Key 只进后端加密存储，输入后立即清空，员工看不到。真验通过才显示已连接，无法确认显示已保存待验证。" }),
@@ -25690,7 +25712,7 @@ function SA({ modal: e, live: t, bridge: n }) {
             type: "text",
             autoComplete: "off",
             value: x,
-            onChange: (Y) => w(Y.target.value)
+            onChange: (X) => w(X.target.value)
           }
         ),
         /* @__PURE__ */ i.jsx("label", { children: U[1] }),
@@ -25701,7 +25723,7 @@ function SA({ modal: e, live: t, bridge: n }) {
             type: F === "wordpress" ? "text" : "password",
             autoComplete: "off",
             value: v,
-            onChange: (Y) => g(Y.target.value)
+            onChange: (X) => g(X.target.value)
           }
         ),
         U[2] ? /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
@@ -25713,7 +25735,7 @@ function SA({ modal: e, live: t, bridge: n }) {
               type: "password",
               autoComplete: "off",
               value: f,
-              onChange: (Y) => y(Y.target.value)
+              onChange: (X) => y(X.target.value)
             }
           )
         ] }) : null
@@ -25727,7 +25749,7 @@ function SA({ modal: e, live: t, bridge: n }) {
             autoComplete: "off",
             placeholder: "粘贴 Key",
             value: f,
-            onChange: (Y) => y(Y.target.value)
+            onChange: (X) => y(X.target.value)
           }
         )
       ] })
@@ -25768,9 +25790,9 @@ function SA({ modal: e, live: t, bridge: n }) {
     ] }, $)) }) : /* @__PURE__ */ i.jsx(me, { className: "jc-empty-line", text: "暂无空间授权。" }),
     e.spaces.length ? /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
       /* @__PURE__ */ i.jsx("label", { children: "空间" }),
-      /* @__PURE__ */ i.jsx(X, { value: b, onValueChange: (F) => k(F), searchable: !0, "aria-label": "空间", children: e.spaces.map((F) => /* @__PURE__ */ i.jsx("option", { value: F.spaceId, children: F.name }, F.spaceId)) }),
+      /* @__PURE__ */ i.jsx(Y, { value: b, onValueChange: (F) => k(F), searchable: !0, "aria-label": "空间", children: e.spaces.map((F) => /* @__PURE__ */ i.jsx("option", { value: F.spaceId, children: F.name }, F.spaceId)) }),
       /* @__PURE__ */ i.jsx("label", { children: "上限" }),
-      /* @__PURE__ */ i.jsxs(X, { value: S, onValueChange: (F) => N(F), "aria-label": "最高权限", children: [
+      /* @__PURE__ */ i.jsxs(Y, { value: S, onValueChange: (F) => N(F), "aria-label": "最高权限", children: [
         /* @__PURE__ */ i.jsx("option", { value: "read", children: "只读" }),
         /* @__PURE__ */ i.jsx("option", { value: "write", children: "可写" }),
         /* @__PURE__ */ i.jsx("option", { value: "none", children: "禁止" })
@@ -25786,7 +25808,7 @@ function SA({ modal: e, live: t, bridge: n }) {
     ] }, $)) }) : /* @__PURE__ */ i.jsx(me, { className: "jc-empty-line", text: "暂无员工授权（没勾选的员工不能用）。" }),
     e.employees.length ? /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
       /* @__PURE__ */ i.jsx("label", { children: "员工" }),
-      /* @__PURE__ */ i.jsx(X, { value: C, onValueChange: (F) => j(F), searchable: !0, "aria-label": "员工", children: e.employees.map((F) => /* @__PURE__ */ i.jsx("option", { value: F.id, children: F.name }, F.id)) }),
+      /* @__PURE__ */ i.jsx(Y, { value: C, onValueChange: (F) => j(F), searchable: !0, "aria-label": "员工", children: e.employees.map((F) => /* @__PURE__ */ i.jsx("option", { value: F.id, children: F.name }, F.id)) }),
       /* @__PURE__ */ i.jsx("label", { children: "工具 ID（* 为全部）" }),
       /* @__PURE__ */ i.jsx(
         "input",
@@ -25798,12 +25820,12 @@ function SA({ modal: e, live: t, bridge: n }) {
         }
       ),
       /* @__PURE__ */ i.jsx("label", { children: "读写" }),
-      /* @__PURE__ */ i.jsxs(X, { value: L, onValueChange: (F) => T(F), "aria-label": "访问级别", children: [
+      /* @__PURE__ */ i.jsxs(Y, { value: L, onValueChange: (F) => T(F), "aria-label": "访问级别", children: [
         /* @__PURE__ */ i.jsx("option", { value: "read", children: "只读" }),
         /* @__PURE__ */ i.jsx("option", { value: "write", children: "可写" })
       ] }),
       /* @__PURE__ */ i.jsx("label", { children: "策略" }),
-      /* @__PURE__ */ i.jsxs(X, { value: R, onValueChange: (F) => I(F), "aria-label": "审批策略", children: [
+      /* @__PURE__ */ i.jsxs(Y, { value: R, onValueChange: (F) => I(F), "aria-label": "审批策略", children: [
         /* @__PURE__ */ i.jsx("option", { value: "allow", children: "允许" }),
         /* @__PURE__ */ i.jsx("option", { value: "ask_each_time", children: "每次询问你" }),
         /* @__PURE__ */ i.jsx("option", { value: "read_only", children: "只读" }),
@@ -25814,9 +25836,9 @@ function SA({ modal: e, live: t, bridge: n }) {
       ), children: "保存员工授权" }),
       /* @__PURE__ */ i.jsx("h4", { className: "jc-modal-h4", children: "试一下能不能用" }),
       /* @__PURE__ */ i.jsx("label", { children: "员工" }),
-      /* @__PURE__ */ i.jsx(X, { value: E, onValueChange: (F) => z(F), searchable: !0, "aria-label": "员工", children: e.employees.map((F) => /* @__PURE__ */ i.jsx("option", { value: F.id, children: F.name }, F.id)) }),
+      /* @__PURE__ */ i.jsx(Y, { value: E, onValueChange: (F) => z(F), searchable: !0, "aria-label": "员工", children: e.employees.map((F) => /* @__PURE__ */ i.jsx("option", { value: F.id, children: F.name }, F.id)) }),
       /* @__PURE__ */ i.jsx("label", { children: "操作" }),
-      /* @__PURE__ */ i.jsxs(X, { value: V, onValueChange: (F) => P(F), "aria-label": "操作", children: [
+      /* @__PURE__ */ i.jsxs(Y, { value: V, onValueChange: (F) => P(F), "aria-label": "操作", children: [
         /* @__PURE__ */ i.jsx("option", { value: "read", children: "读" }),
         /* @__PURE__ */ i.jsx("option", { value: "write", children: "写" })
       ] }),
@@ -25848,7 +25870,7 @@ function CA(e, t) {
 }
 function ua({ id: e, label: t, value: n, spaces: r, onChange: o }) {
   return /* @__PURE__ */ i.jsxs(
-    X,
+    Y,
     {
       id: e,
       className: "set-sel jc-space-sel",
@@ -26000,7 +26022,7 @@ function IA({ p: e, snap: t, bridge: n }) {
         /* @__PURE__ */ i.jsxs("div", { children: [
           /* @__PURE__ */ i.jsx("label", { children: "接口协议" }),
           /* @__PURE__ */ i.jsxs(
-            X,
+            Y,
             {
               value: s.protocol,
               "aria-label": "供应商协议",
@@ -26124,7 +26146,7 @@ function NA({ snap: e, bridge: t }) {
         /* @__PURE__ */ i.jsxs("div", { children: [
           /* @__PURE__ */ i.jsx("label", { children: "员工" }),
           /* @__PURE__ */ i.jsxs(
-            X,
+            Y,
             {
               value: n.agentId,
               onValueChange: (v) => r((g) => ({ ...g, agentId: v })),
@@ -26140,7 +26162,7 @@ function NA({ snap: e, bridge: t }) {
         /* @__PURE__ */ i.jsxs("div", { children: [
           /* @__PURE__ */ i.jsx("label", { children: "绑定模型（空=继承全局）" }),
           /* @__PURE__ */ i.jsxs(
-            X,
+            Y,
             {
               value: n.modelPk,
               onValueChange: (v) => r((g) => ({ ...g, modelPk: v })),
@@ -26156,7 +26178,7 @@ function NA({ snap: e, bridge: t }) {
         /* @__PURE__ */ i.jsxs("div", { children: [
           /* @__PURE__ */ i.jsx("label", { children: "备用模型（可选）" }),
           /* @__PURE__ */ i.jsxs(
-            X,
+            Y,
             {
               value: n.fallbackPk,
               onValueChange: (v) => r((g) => ({ ...g, fallbackPk: v })),
@@ -26173,7 +26195,7 @@ function NA({ snap: e, bridge: t }) {
         /* @__PURE__ */ i.jsxs("div", { children: [
           /* @__PURE__ */ i.jsx("label", { children: "备用触发（保存绑定时生效）" }),
           /* @__PURE__ */ i.jsxs(
-            X,
+            Y,
             {
               value: n.fallbackPolicy,
               onValueChange: (v) => r((g) => ({ ...g, fallbackPolicy: v })),
@@ -26191,7 +26213,7 @@ function NA({ snap: e, bridge: t }) {
         /* @__PURE__ */ i.jsxs("div", { children: [
           /* @__PURE__ */ i.jsx("label", { children: "自动选模型开关" }),
           /* @__PURE__ */ i.jsxs(
-            X,
+            Y,
             {
               value: n.autoEnabled,
               onValueChange: (v) => r((g) => ({ ...g, autoEnabled: v })),
@@ -26226,7 +26248,7 @@ function NA({ snap: e, bridge: t }) {
         /* @__PURE__ */ i.jsxs("div", { children: [
           /* @__PURE__ */ i.jsx("label", { children: "供应商（加账号/看模型）" }),
           /* @__PURE__ */ i.jsxs(
-            X,
+            Y,
             {
               value: n.providerId,
               onValueChange: (v) => r((g) => ({ ...g, providerId: v })),
@@ -26262,7 +26284,7 @@ function NA({ snap: e, bridge: t }) {
         /* @__PURE__ */ i.jsxs("div", { children: [
           /* @__PURE__ */ i.jsx("label", { children: "更新时启用状态" }),
           /* @__PURE__ */ i.jsxs(
-            X,
+            Y,
             {
               value: n.catEnabled,
               onValueChange: (v) => r((g) => ({ ...g, catEnabled: v })),
@@ -26379,7 +26401,7 @@ function EA({ snap: e, bridge: t }) {
           "选供应商"
         ] }),
         /* @__PURE__ */ i.jsxs(
-          X,
+          Y,
           {
             value: b.type,
             onValueChange: (T) => {
@@ -26487,7 +26509,7 @@ function EA({ snap: e, bridge: t }) {
           ] }),
           /* @__PURE__ */ i.jsxs("div", { children: [
             /* @__PURE__ */ i.jsx("label", { children: "接口协议" }),
-            /* @__PURE__ */ i.jsxs(X, { value: b.protocol, onValueChange: (T) => k((R) => ({ ...R, protocol: T })), "aria-label": "协议", children: [
+            /* @__PURE__ */ i.jsxs(Y, { value: b.protocol, onValueChange: (T) => k((R) => ({ ...R, protocol: T })), "aria-label": "协议", children: [
               /* @__PURE__ */ i.jsx("option", { children: "openai-compatible" }),
               /* @__PURE__ */ i.jsx("option", { children: "anthropic" }),
               /* @__PURE__ */ i.jsx("option", { children: "gemini" }),
@@ -26623,7 +26645,7 @@ function EA({ snap: e, bridge: t }) {
             ] }),
             /* @__PURE__ */ i.jsxs("div", { children: [
               /* @__PURE__ */ i.jsx("label", { children: "模型协议" }),
-              /* @__PURE__ */ i.jsxs(X, { value: w.protocol, onValueChange: (T) => v((R) => ({ ...R, protocol: T })), "aria-label": "协议", children: [
+              /* @__PURE__ */ i.jsxs(Y, { value: w.protocol, onValueChange: (T) => v((R) => ({ ...R, protocol: T })), "aria-label": "协议", children: [
                 /* @__PURE__ */ i.jsx("option", { value: "openai_chat", children: "OpenAI 兼容" }),
                 /* @__PURE__ */ i.jsx("option", { value: "anthropic_messages", children: "Anthropic" }),
                 /* @__PURE__ */ i.jsx("option", { value: "gemini_generate", children: "Gemini" })
@@ -26836,7 +26858,7 @@ function Lk({ snap: e, bridge: t }) {
     /* @__PURE__ */ i.jsxs("label", { className: "usage-soft-label", children: [
       "提醒阈值（每月）",
       /* @__PURE__ */ i.jsx(
-        X,
+        Y,
         {
           value: String(n),
           onValueChange: (r) => t.onSoftThreshold(Number(r)),
@@ -26888,7 +26910,7 @@ function PA({ snap: e, bridge: t }) {
         a
       )),
       e.live && e.companies.length > 0 && /* @__PURE__ */ i.jsxs(
-        X,
+        Y,
         {
           className: "chip jc-ctl-h",
           "aria-label": "按空间筛选",
@@ -27108,7 +27130,7 @@ function DA({ snap: e, bridge: t }) {
   const n = e.live && (!e.loaded || e.busy);
   return /* @__PURE__ */ i.jsxs("span", { className: "appr-tier-wrap", children: [
     /* @__PURE__ */ i.jsx(
-      X,
+      Y,
       {
         className: "set-sel",
         "aria-label": "审批档位",
@@ -27399,7 +27421,7 @@ function VA({ snap: e, bridge: t }) {
       n || "all"
     )),
     /* @__PURE__ */ i.jsx(
-      X,
+      Y,
       {
         "aria-label": "任务排序",
         value: e.sort,
@@ -27449,7 +27471,7 @@ function HA({ snap: e, bridge: t }) {
       o.openTasks.length ? /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
         /* @__PURE__ */ i.jsxs("div", { className: "work-form", children: [
           /* @__PURE__ */ i.jsx(
-            X,
+            Y,
             {
               searchable: !0,
               "aria-label": "认领员工",
@@ -27665,7 +27687,7 @@ function WA({
         e.error && /* @__PURE__ */ i.jsx("small", { children: e.error }),
         (da.includes(e.status) || h.length > 0) && /* @__PURE__ */ i.jsxs("div", { className: "dnd-card-acts", children: [
           da.includes(e.status) && t.employees.length > 0 && /* @__PURE__ */ i.jsxs(
-            X,
+            Y,
             {
               searchable: !0,
               "aria-label": "改派任务「" + e.title + "」",
@@ -27681,7 +27703,7 @@ function WA({
             }
           ),
           h.length > 0 && /* @__PURE__ */ i.jsxs(
-            X,
+            Y,
             {
               "aria-label": "改任务「" + e.title + "」状态",
               value: "",
@@ -28044,7 +28066,7 @@ function JA({ snap: e, bridge: t }) {
         G.open ? /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
           /* @__PURE__ */ i.jsxs("div", { className: "work-form jc-wrap-flex", role: "group", "aria-label": "流程图编辑", children: [
             /* @__PURE__ */ i.jsx(
-              X,
+              Y,
               {
                 "aria-label": "选择流程定义",
                 value: G.selectedId,
@@ -28851,12 +28873,12 @@ const ny = (e) => typeof e == "object" && e != null && e.nodeType === 1, ry = (e
     if (b >= 0 && N >= 0 && S <= y && k <= f && (I === d && !Ol(I) || b >= V && S <= _ && N >= M && k <= P)) return T;
     const H = getComputedStyle(I), O = parseInt(H.borderLeftWidth, 10), W = parseInt(H.borderTopWidth, 10), F = parseInt(H.borderRightWidth, 10), $ = parseInt(H.borderBottomWidth, 10);
     let B = 0, U = 0;
-    const te = "offsetWidth" in I ? I.offsetWidth - I.clientWidth - O - F : 0, Y = "offsetHeight" in I ? I.offsetHeight - I.clientHeight - W - $ : 0, le = "offsetWidth" in I ? I.offsetWidth === 0 ? 0 : z / I.offsetWidth : 0, Me = "offsetHeight" in I ? I.offsetHeight === 0 ? 0 : E / I.offsetHeight : 0;
+    const te = "offsetWidth" in I ? I.offsetWidth - I.clientWidth - O - F : 0, X = "offsetHeight" in I ? I.offsetHeight - I.clientHeight - W - $ : 0, le = "offsetWidth" in I ? I.offsetWidth === 0 ? 0 : z / I.offsetWidth : 0, Me = "offsetHeight" in I ? I.offsetHeight === 0 ? 0 : E / I.offsetHeight : 0;
     if (d === I) B = Fl(w, w + y, y, W, $, w + D, w + D + v, v), U = l === "start" ? L : l === "center" ? L - f / 2 : l === "end" ? L - f : Fl(x, x + f, f, O, F, x + L, x + L + g, g), B = Math.max(0, B + w), U = Math.max(0, U + x);
     else {
-      B = Fl(V, _, E, W, $ + Y, D, D + v, v), U = l === "start" ? L - M - O : l === "center" ? L - (M + z / 2) + te / 2 : l === "end" ? L - P + F + te : Fl(M, P, z, O, F + te, L, L + g, g);
+      B = Fl(V, _, E, W, $ + X, D, D + v, v), U = l === "start" ? L - M - O : l === "center" ? L - (M + z / 2) + te / 2 : l === "end" ? L - P + F + te : Fl(M, P, z, O, F + te, L, L + g, g);
       const { scrollLeft: Q, scrollTop: se } = I;
-      B = Me === 0 ? 0 : Math.max(0, Math.min(se + B / Me, I.scrollHeight - E / Me + Y)), U = le === 0 ? 0 : Math.max(0, Math.min(Q + U / le, I.scrollWidth - z / le + te)), D += se - B, L += Q - U;
+      B = Me === 0 ? 0 : Math.max(0, Math.min(se + B / Me, I.scrollHeight - E / Me + X)), U = le === 0 ? 0 : Math.max(0, Math.min(Q + U / le, I.scrollWidth - z / le + te)), D += se - B, L += Q - U;
     }
     T.push({ el: I, top: B, left: U });
   }
@@ -29529,7 +29551,7 @@ function BM(e) {
       htmlFor: b.inputId
     }, F);
   }, [b]), R = m.useCallback(function(F, $) {
-    var B, U = F ?? {}, te = U.onMouseLeave, Y = U.refKey, le = Y === void 0 ? "ref" : Y, Me = U.ref, Q = U["aria-label"], se = Ml(U, LM), ae = $ ?? {};
+    var B, U = F ?? {}, te = U.onMouseLeave, X = U.refKey, le = X === void 0 ? "ref" : X, Me = U.ref, Q = U["aria-label"], se = Ml(U, LM), ae = $ ?? {};
     return ae.suppressRefError, De((B = {}, B[le] = Ll(Me, function(ie) {
       y.current = ie;
     }), B.id = b.menuId, B.role = "listbox", B["aria-label"] = Q, B["aria-labelledby"] = Q ? void 0 : "" + b.labelId, B.onMouseLeave = On(te, function() {
@@ -29538,11 +29560,11 @@ function BM(e) {
       });
     }), B), se);
   }, [u, D, b]), I = m.useCallback(function(F) {
-    var $, B, U = F ?? {}, te = U.item, Y = U.index, le = U.refKey, Me = le === void 0 ? "ref" : le, Q = U.ref, se = U.onMouseMove, ae = U.onMouseDown, ie = U.onClick;
+    var $, B, U = F ?? {}, te = U.item, X = U.index, le = U.refKey, Me = le === void 0 ? "ref" : le, Q = U.ref, se = U.onMouseMove, ae = U.onMouseDown, ie = U.onClick;
     U.onPress;
     var oe = U.disabled, fe = Ml(U, zM);
     oe !== void 0 && console.warn('Passing "disabled" as an argument to getItemProps is not supported anymore. Please use the isItemDisabled prop from useCombobox.');
-    var mt = jM(te, Y, n, "Pass either item or index to getItemProps!"), yn = mt[0], Oe = mt[1], gt = r(yn, Oe), Xt = "onClick", er = ie, Tn = function() {
+    var mt = jM(te, X, n, "Pass either item or index to getItemProps!"), yn = mt[0], Oe = mt[1], gt = r(yn, Oe), Xt = "onClick", er = ie, Tn = function() {
       A.current.isTouchEnd || Oe === S.current.highlightedIndex || (N(), u({
         type: Jk,
         index: Oe,
@@ -29565,18 +29587,18 @@ function BM(e) {
   }, [u, b, n, r, h, A, N, S]), E = m.useCallback(function(F) {
     var $, B = F ?? {}, U = B.onClick;
     B.onPress;
-    var te = B.refKey, Y = te === void 0 ? "ref" : te, le = B.ref, Me = Ml(B, $M), Q = function() {
+    var te = B.refKey, X = te === void 0 ? "ref" : te, le = B.ref, Me = Ml(B, $M), Q = function() {
       u({
         type: Yk
       });
     };
-    return De(($ = {}, $[Y] = Ll(le, function(se) {
+    return De(($ = {}, $[X] = Ll(le, function(se) {
       v.current = se;
     }), $["aria-controls"] = b.menuId, $["aria-expanded"] = d, $.id = b.toggleButtonId, $.tabIndex = -1, $), !Me.disabled && De({}, {
       onClick: On(U, Q)
     }), Me);
   }, [u, d, b]), z = m.useCallback(function(F, $) {
-    var B, U = F ?? {}, te = U["aria-label"], Y = U.onKeyDown, le = U.onChange, Me = U.onInput, Q = U.onBlur;
+    var B, U = F ?? {}, te = U["aria-label"], X = U.onKeyDown, le = U.onChange, Me = U.onInput, Q = U.onBlur;
     U.onChangeText;
     var se = U.onClick, ae = U.refKey, ie = ae === void 0 ? "ref" : ae, oe = U.ref, fe = Ml(U, VM), mt = $ ?? {};
     mt.suppressRefError;
@@ -29606,7 +29628,7 @@ function BM(e) {
     }, er = "onChange", Tn = {};
     if (!fe.disabled) {
       var Lt;
-      Tn = (Lt = {}, Lt[er] = On(le, Me, Oe), Lt.onKeyDown = On(Y, yn), Lt.onBlur = On(Q, gt), Lt.onClick = On(se, Xt), Lt);
+      Tn = (Lt = {}, Lt[er] = On(le, Me, Oe), Lt.onKeyDown = On(X, yn), Lt.onBlur = On(Q, gt), Lt.onClick = On(se, Xt), Lt);
     }
     return De((B = {}, B[ie] = Ll(oe, function(Zt) {
       w.current = Zt;

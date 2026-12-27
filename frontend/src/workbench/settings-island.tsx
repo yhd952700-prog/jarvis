@@ -1811,6 +1811,14 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
             <option value="on">开启</option><option value="simple">简化</option><option value="off">关闭</option>
           </FormSelect>
         </Line>
+        <Line t="开机音效" d="可选轻音效，默认关，夜里不吵">
+          <FormSelect className="set-sel" aria-label="开机音效"
+            value={typeof localStorage !== "undefined" && localStorage.getItem("jarvis-boot-sound") === "on" ? "on" : "off"}
+            onValueChange={(v) => { try { localStorage.setItem("jarvis-boot-sound", v); } catch {} }}>
+            <option value="off">关（默认）</option>
+            <option value="on">开（轻音效）</option>
+          </FormSelect>
+        </Line>
         <Line t="吉祥物全动态" d={p.perfTier === "static"
           ? "减少动画已生效（系统或手动），全动态不覆盖"
           : p.perfFull ? "已强制全动态，低配也不降帧率/阴影"
@@ -2380,6 +2388,12 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
                       {Math.round(snap.prefs.idleLock / 60)} 分钟（当前）</option>)}
                 </FormSelect>
               ) : <Tag t={snap.live ? "读取中" : COPY.unconnected} />}
+            </Line>
+            <Line t="离席锁（本机）" d="可选：设 PIN 后一键锁或闲置自动锁，锁定时只显有新消息不显内容；不设则打开直达">
+              <span className="row2">
+                <button className="set-btn" onClick={() => window.dispatchEvent(new CustomEvent("jarvis-away-lock", { detail: { action: "set-pin" } }))}>设置 PIN</button>
+                <button className="set-btn" onClick={() => window.dispatchEvent(new CustomEvent("jarvis-away-lock", { detail: { action: "lock-now" } }))}>立即锁定</button>
+              </span>
             </Line>
             <Line t="应用权限" d="已连接应用能访问什么、能做到哪一步">
               <button className="set-btn" onClick={() => bridge.onGo("apps")}>连接应用</button>
