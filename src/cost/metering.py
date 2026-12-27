@@ -54,12 +54,18 @@ def _prefix_probe(model: Any) -> tuple[dict[str, Any],
 
 def _raise_selected(outcome: dict[str, Any],
                     errors: dict[str, BaseException | None]) -> None:
-    source = outcome.get("error_source")
+    # metering-check: a tampered error_source echoed raw
+    # (secret included); only known sources name a probe.
+    from src.common.billing_value import METERING_ERROR_SOURCES
+
+    source = outcome.get("error_source") \
+        if type(outcome) is dict else None
     if source:
-        exc = errors.get(str(source))
-        if exc is not None:
-            raise exc
-        raise RuntimeError(f"cost metering probe failed: {source}")
+        if type(source) is str and source in METERING_ERROR_SOURCES:
+            exc = errors.get(source)
+            if exc is not None:
+                raise exc
+        raise RuntimeError("cost metering probe failed")
 
 
 def mock_metering_enabled() -> bool:
@@ -102,12 +108,25 @@ def record_mock_usage(
     })
     _raise_selected(outcome, {"tin_cmp": tin_exc, "tout_cmp": tout_exc,
                               "model": model_exc})
-    if outcome.get("failure") == "disabled":
+    # metering-check: unknown tampered failure wrote anyway.
+    from src.common.billing_value import metering_gate_failure
+
+    failure = metering_gate_failure(outcome)
+    if failure == "disabled":
         raise PermissionError(
             "mock 计量未开启（JARVIS_MOCK_METERING=1 才允许写入 mock 用量）"
         )
-    if outcome.get("failure") == "negative":
+    if failure == "negative":
         raise ValueError("token 数不能为负")
+    # metering-check: bool/float/huge tokens wrote mock
+    # usage (True->1, 1.9->1, 10**18 as-is); judged first.
+    from src.common.billing_value import judged_metering_tokens
+
+    judged_in = judged_metering_tokens(tokens_in)
+    judged_out = judged_metering_tokens(tokens_out)
+    if judged_in is None or judged_out is None:
+        raise ValueError("token 数不合法")
+    tokens_in, tokens_out = judged_in, judged_out
     mock_model = model if outcome.get("prefix_action") == "keep" \
         else MOCK_MODEL_PREFIX + model
     actor = str(bot_id)
@@ -126,6 +145,19 @@ def record_mock_usage(
                     {"tin_int": tin_int, "tout_int": tout_int})
     _raise_selected(tokens, {"tin_int": tin_int_exc,
                              "tout_int": tout_int_exc})
+    # metering-check: tampered tokens verdict (negative/
+    # huge/container) wrote or crashed int(); judged, and
+    # must match the judged input counts.
+    from src.common.billing_value import (
+        judged_metering_verdict_tokens, metering_gate_failure)
+
+    metering_gate_failure(tokens)
+    verdict_in = judged_metering_verdict_tokens(
+        tokens.get("tokens_in"))
+    verdict_out = judged_metering_verdict_tokens(
+        tokens.get("tokens_out"))
+    if verdict_in != tokens_in or verdict_out != tokens_out:
+        raise RuntimeError("cost metering verdict malformed")
     from src.gateway.account_usage import _default_space_resolver, record_usage
 
     session_id = f"workbench-{bot_id}"
@@ -134,8 +166,8 @@ def record_mock_usage(
         actor=actor,
         key_owner=key_owner,
         model=mock_model,
-        tokens_in=int(tokens["tokens_in"]),
-        tokens_out=int(tokens["tokens_out"]),
+        tokens_in=verdict_in,
+        tokens_out=verdict_out,
         session_id=session_id,
         correlation_id=correlation_id,
         estimated=True,
@@ -146,8 +178,8 @@ def record_mock_usage(
         "recorded": bool(ok),
         "bot_id": str(bot_id),
         "model": mock_model,
-        "tokens_in": int(tokens["tokens_in"]),
-        "tokens_out": int(tokens["tokens_out"]),
+        "tokens_in": verdict_in,
+        "tokens_out": verdict_out,
         "note": "mock 计量（非真实模型调用）；费用未知价，不计入真实花费",
     }
 
@@ -214,6 +246,7 @@ def savings_estimate(
         unknown.append(baseline_model)
     # savings-check: tampered outcome numbers read unknown,
     # never NaN/inf savings or a container crash.
+    from src.common.billing_value import judged_pricing_status
     from src.common.savings_value import judged_savings
 
     return {
@@ -223,7 +256,9 @@ def savings_estimate(
         "actual_cost": judged_savings(outcome.get("actual_cost")),
         "baseline_cost": judged_savings(outcome.get("baseline_cost")),
         "savings": judged_savings(outcome.get("savings")),
-        "pricing_status": outcome.get("pricing_status"),
+        # metering-check: tampered pricing_status rode raw.
+        "pricing_status": judged_pricing_status(
+            outcome.get("pricing_status")),
         "unknown_models": unknown,
         "message": "未知价：价格表没有该模型，节省无法计算（不报 0）"
         if outcome.get("message_kind") == "unknown" else "",
@@ -232,9 +267,19 @@ def savings_estimate(
 
 def cap_fuse_check(bot_id: str) -> dict[str, Any]:
     """额度上限熔断判定（与聊天热路径 bot_cap_status 同一口径）。"""
+    # metering-check: container/huge bot_id stringified
+    # (secret included) into the reply and status lookup.
+    from src.common.billing_value import judged_billing_identity
+
+    judged_bot = judged_billing_identity(bot_id)
+    if judged_bot is None:
+        raise ValueError("bot_id 身份不合法")
+    bot_id = judged_bot
     from src.gateway.a2a import bot_cap_status
 
     status = bot_cap_status(bot_id)
+    if type(status) is not dict:
+        status = {}
     errors: dict[str, BaseException | None] = {}
     params: dict[str, Any] = {}
     values: dict[str, Any] = {}
@@ -262,11 +307,20 @@ def cap_fuse_check(bot_id: str) -> dict[str, Any]:
         truthy = False
         truthy_error = False
         if needs_truthy:
-            try:
-                truthy = bool(value)
-            except Exception as exc:  # noqa: BLE001 - outcome fact
-                truthy_error = True
-                errors[f"{name}_truthy"] = exc
+            # metering-check: "false"/1 read capped/warning/
+            # complete; only true True counts, unknown models
+            # only a judged non-empty list.
+            if name == "unknown_models":
+                from src.common.billing_value import (
+                    judged_metering_models)
+
+                values[name] = judged_metering_models(value)
+                truthy = bool(values[name])
+            else:
+                from src.common.billing_value import (
+                    judged_metering_flag)
+
+                truthy = judged_metering_flag(value)
         params[name] = {"get_error": False, "truthy": truthy,
                         "truthy_error": truthy_error}
 
@@ -280,16 +334,24 @@ def cap_fuse_check(bot_id: str) -> dict[str, Any]:
     _field("cost_complete_again", "cost_complete", True)
     outcome = _judge("cap_fuse", params)
     _raise_selected(outcome, errors)
+    # metering-check: status amounts/flags rode raw
+    # (secret container cap, NaN cost, inf ratio).
+    from src.common.billing_value import (
+        judged_metering_amount, judged_metering_flag,
+        judged_metering_ratio)
+
     return {
         "bot_id": bot_id_text,
         "capped": outcome.get("capped") is True,
         "warning": outcome.get("warning") is True,
-        "cap_usd": values["cap_usd"],
-        "cost": values["cost"],
-        "cost_complete": values["cost_complete"],
+        "cap_usd": judged_metering_amount(values["cap_usd"]),
+        "cost": judged_metering_amount(values["cost"]),
+        "cost_complete": judged_metering_flag(
+            values["cost_complete"]),
         "unknown_models": values["unknown_models"]
         if outcome.get("unknown_source") == "status" else [],
-        "usage_ratio": values["usage_ratio"],
+        "usage_ratio": judged_metering_ratio(
+            values["usage_ratio"]),
         "note": (
             "未定价模型只统计用量、不参与预算拦截（费用未知，既不按 0 元放行，"
             "也不因缺价拒绝）"
