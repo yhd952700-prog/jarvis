@@ -629,6 +629,13 @@ _SECRET_KEY_SUBSTRINGS = (
 def _is_secret_key(key: str) -> bool:
     """字段名是否凭据字段：按词元判定，``monkey`` 不因含 key 子串误伤。"""
     tokens = [t for t in re.split(r"[^a-z0-9]+", key.lower()) if t]
+    # Identifier metadata about a key (key_owner_account_id,
+    # api_key_id) is not the credential itself; masking it breaks
+    # audit/ledger correlation. Only the bare "key" token is
+    # exempted -- password/token/secret ids stay masked.
+    if tokens and tokens[-1] in ("id", "ids") and \
+            {t for t in tokens if t in _SECRET_KEY_TOKENS} <= {"key"}:
+        return False
     if any(t in _SECRET_KEY_TOKENS for t in tokens):
         return True
     norm = "".join(tokens)

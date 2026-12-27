@@ -23,7 +23,8 @@ from src.common.atomic_write import (
 from src.common.data_paths import workspace_store_path
 from src.common.goal_value import (
     depends_on_list, goal_epoch, goal_flag, goal_id_or_none,
-    goal_metadata, goal_priority, goal_result, goal_status_name,
+    goal_error_text, goal_metadata, goal_priority, goal_result,
+    goal_status_name,
     goal_text_or_none, task_priority, task_status_name, task_type_name,
 )
 from src.common.limit_value import clamped_limit
@@ -393,10 +394,10 @@ Example output format:
             if span:
                 end_span(span, error=e)
 
-            # goal-check: provider error text may carry secrets;
-            # only the type name rides.
+            # Provider error text may carry secrets: redacted real
+            # reason rides, never raw, never class-name-only.
             raise RuntimeError(
-                f"Goal decomposition failed: {type(e).__name__}") from None
+                f"Goal decomposition failed: {goal_error_text(e)}") from None
 
     def _parse_decomposition_response(self, response: str) -> List[Dict[str, Any]]:
         """Parse AI response into task list.
@@ -667,7 +668,7 @@ Example output format:
                         "error": task.error or "任务超时，迟到结果已丢弃",
                         "late_result_discarded": True,
                     }
-                task.error = type(e).__name__
+                task.error = goal_error_text(e)
                 task.status = GraphTaskStatus.FAILED
                 task.completed_at = time.time()
                 self.failed_tasks.add(task_id)
@@ -684,7 +685,7 @@ Example output format:
                     importance=0.8,
                     tags=["task", task.task_type, "failed"],
                     metadata={"task_id": task_id,
-                              "error": type(e).__name__}
+                              "error": goal_error_text(e)}
                 )
 
             if span:
@@ -693,7 +694,7 @@ Example output format:
             return {
                 "task_id": task_id,
                 "status": "failed",
-                "error": type(e).__name__,
+                "error": goal_error_text(e),
                 "latency_ms": latency_ms,
             }
 
@@ -817,7 +818,7 @@ Example output format:
                             results[tid] = result
                         except Exception as e:
                             results[tid] = {"task_id": tid, "status": "failed",
-                                            "error": type(e).__name__}
+                                            "error": goal_error_text(e)}
                 except concurrent.futures.TimeoutError:
                     for future, tid in future_to_task.items():
                         if tid in collected:

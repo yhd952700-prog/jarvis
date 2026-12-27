@@ -80,6 +80,16 @@ def _spawn() -> subprocess.Popen:
     return _proc
 
 
+def _proc_alive(proc: Any) -> bool:
+    """Live engine process (real Popen or test seam with the
+    same stdin/stdout/poll shape); garbage reads not-alive."""
+    try:
+        return proc is not None and proc.poll() is None \
+            and proc.stdin is not None and proc.stdout is not None
+    except Exception:
+        return False
+
+
 def call(method: str, params: dict[str, Any], *, space_id: str = "system") -> Any:
     """One JSON-RPC round trip; Space envelope always present."""
     global _next_id, _hello
@@ -89,8 +99,7 @@ def call(method: str, params: dict[str, Any], *, space_id: str = "system") -> An
     if judged_method is None or judged_params is None or judged_space is None:
         raise GoEngineUnavailable("Go 引擎请求形状不合法，fail-closed。")
     with _lock:
-        proc = _proc if (isinstance(_proc, subprocess.Popen)
-                         and _proc.poll() is None) else _spawn()
+        proc = _proc if _proc_alive(_proc) else _spawn()
         _next_id = judged_spawn_seq(_next_id) + 1
         req_id = _next_id
         req = {"id": req_id, "method": judged_method,
@@ -126,7 +135,7 @@ def call(method: str, params: dict[str, Any], *, space_id: str = "system") -> An
 def status() -> dict[str, Any]:
     """Health surface snapshot; never spawns just to report."""
     binary = _binary()
-    running = isinstance(_proc, subprocess.Popen) and _proc.poll() is None
+    running = _proc_alive(_proc)
     go_version, methods = engine_status_hello(_hello)
     return {
         "engine": "go",

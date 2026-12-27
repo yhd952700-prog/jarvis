@@ -130,6 +130,26 @@ def goal_flag(value: Any) -> bool:
     return judged_flag(value)
 
 
+def goal_error_text(error: Any) -> str:
+    """Owner-visible failure reason: real message, secret-redacted.
+
+    Class-name-only errors ("DelegationRejected") hide why a task
+    failed (cycle/depth/cap) from the owner; raw text may carry
+    secrets. Redact via the redaction authority, bound length,
+    fall back to the type name when no safe text remains.
+    """
+    name = type(error).__name__ if isinstance(error, BaseException) else "Error"
+    try:
+        text = str(error) if isinstance(error, BaseException) else ""
+    except Exception:
+        text = ""
+    if not text.strip():
+        return name
+    from src.common.redaction import redact_text
+    cleaned = redact_text(text[:4000]).strip()
+    return cleaned[:2000] if cleaned else name
+
+
 def goal_count(value: Any) -> int:
     """True non-negative count, else 0 (never bool/str/NaN)."""
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:

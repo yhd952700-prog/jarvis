@@ -653,11 +653,13 @@ def assess_file(
         "hinted": hinted,
     })
     verdict_code = _outcome_code(outcome, "verdict_code", range(-1, 3))
-    plan_code = _outcome_code(outcome, "plan_code", range(0, 3))
-    if verdict_code is None or plan_code is None:
+    if verdict_code is None:
         raise RadarError("雷达判定结果形状非法")
     if verdict_code < 0:
         return None
+    plan_code = _outcome_code(outcome, "plan_code", range(0, 3))
+    if plan_code is None:
+        raise RadarError("雷达判定结果形状非法")
     label = signal.get("label")
     if plan_code == 0:
         return _finding(

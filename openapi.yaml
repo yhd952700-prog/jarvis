@@ -698,13 +698,15 @@ components:
           type: boolean
         mode:
           anyOf:
-          - type: string
+          - maxLength: 32
+            type: string
           - type: 'null'
           description: 缺省=synchronous（只装不重启，保持原语义）；orchestrated=写请求文件并返回 202，由独立 supervisor 停服、安装、重启并做健康复核。
           title: Mode
         version:
           anyOf:
-          - type: string
+          - maxLength: 128
+            type: string
           - type: 'null'
           description: 必须明确指定要安装的版本号；与当前可升级版本不一致时返回 400。
           title: Version
@@ -1164,17 +1166,20 @@ components:
           type: string
         assignee_id:
           anyOf:
-          - type: string
+          - maxLength: 128
+            type: string
           - type: 'null'
           title: Assignee Id
         assignee_name:
           anyOf:
-          - type: string
+          - maxLength: 128
+            type: string
           - type: 'null'
           title: Assignee Name
         assignee_type:
           anyOf:
-          - type: string
+          - maxLength: 32
+            type: string
           - type: 'null'
           description: assign 用：human/employee/agent
           title: Assignee Type
@@ -1193,7 +1198,8 @@ components:
           title: Priority
         status:
           anyOf:
-          - type: string
+          - maxLength: 64
+            type: string
           - type: 'null'
           description: set_status 用：七态之一
           title: Status
@@ -3133,6 +3139,7 @@ components:
         status:
           default: pending
           description: 七态之一，默认待执行
+          maxLength: 64
           title: Status
           type: string
       required:
@@ -8600,7 +8607,8 @@ components:
       properties:
         backup_id:
           anyOf:
-          - type: string
+          - maxLength: 128
+            type: string
           - type: 'null'
           description: 可选；不传时回滚到最近一次成功升级前的备份。
           title: Backup Id
@@ -9944,6 +9952,7 @@ components:
     TaskMigrationRollbackRequest:
       properties:
         migration_id:
+          maxLength: 256
           minLength: 1
           title: Migration Id
           type: string
@@ -11015,7 +11024,8 @@ components:
           title: Name
         status:
           anyOf:
-          - type: string
+          - maxLength: 64
+            type: string
           - type: 'null'
           description: 七态之一
           title: Status
@@ -54695,7 +54705,18 @@ paths:
       tags:
       - profile
     put:
-      description: 写入**当前主体**的画像项（真实落盘 + 写穿 Memory Kernel）。
+      description: '写入**当前主体**的画像项（真实落盘 + 写穿 Memory Kernel）。
+
+
+        profile-check 2026-12-27: every present field is judged before any
+
+        write (container keys used to str()-ify into stored reprs, secret
+
+        included; empty/keyless entries silently "succeeded"; store
+
+        ValueErrors escaped as 500s; written labels echoed unbounded
+
+        input).  Invalid present field -> neutral 422, zero writes.'
       operationId: update_profile_v1_profile_put
       parameters:
       - in: header

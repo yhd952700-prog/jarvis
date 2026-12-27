@@ -96,9 +96,13 @@ def judged_jsonable(
     redact: Callable[[str], str] = lambda s: s,
     _depth: int = 0,
     _seen: Optional[set] = None,
+    stringify: bool = False,
 ) -> Any:
     """JSON-safe bounded copy: cycles/deep/NaN/garbage read None,
-    secret-named keys drop, non-token keys drop, strings redacted."""
+    secret-named keys drop, non-token keys drop, strings redacted.
+    Log surfaces pass stringify=True: a non-JSON object field is
+    rendered as its redacted str() (the log contract), never
+    silently nulled; metadata surfaces keep the None default."""
     if value is None or isinstance(value, bool):
         return value
     if isinstance(value, int):
@@ -116,7 +120,7 @@ def judged_jsonable(
         seen.add(id(value))
         try:
             return [
-                judged_jsonable(item, redact, _depth + 1, seen)
+                judged_jsonable(item, redact, _depth + 1, seen, stringify)
                 for item in list(value)[:MAX_JSON_ITEMS]
             ]
         finally:
@@ -129,10 +133,17 @@ def judged_jsonable(
                 judged = log_field_key_or_none(key)
                 if judged is None or _secret_key(judged):
                     continue
-                out[judged] = judged_jsonable(item, redact, _depth + 1, seen)
+                out[judged] = judged_jsonable(
+                    item, redact, _depth + 1, seen, stringify)
             return out
         finally:
             seen.discard(id(value))
+    if stringify:
+        try:
+            text = str(value)
+        except Exception:
+            return None
+        return redact(text[:MAX_LOG_MESSAGE_CHARS]) if text else None
     return None
 
 

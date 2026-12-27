@@ -130,7 +130,10 @@ class Viewer:
         object.__setattr__(self, "is_root",
                            judged_scope_flag(self.is_root))
         if self.space_id is not None:
-            judged = judged_scope_text(self.space_id)
+            # "" is the explicit global_legacy scope, not garbage.
+            judged = ("" if isinstance(self.space_id, str)
+                      and not self.space_id.strip()
+                      else judged_scope_text(self.space_id))
             object.__setattr__(
                 self, "space_id",
                 judged if judged is not None else "\x00invalid-space")
@@ -932,6 +935,10 @@ def _tantivy_candidates(
     except FullTextUnavailable as exc:
         logger.warning("enterprise kb: tantivy unavailable, FTS5 fallback: %s", exc)
         return None
+    except ValueError:
+        # Unreachable judged space (invalid-scope sentinel): no
+        # index exists for it; SQLite visibility still filters.
+        return []
 
 
 def _sync_tantivy_document(document_id: str) -> None:

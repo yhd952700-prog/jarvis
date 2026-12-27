@@ -93,11 +93,17 @@ class StructuredLogger:
         if judged_message_or_none(msg) is None:
             raise ValueError("invalid structured log message")
         clean = {
-            k: judged_jsonable(v, log_field_text)
+            k: judged_jsonable(v, log_field_text, stringify=True)
             for k, v in fields.items()
             if v is not None and log_field_key_or_none(k) is not None
-            and k not in ("msg", "ts", "level", "logger", "event")
+            and k not in ("msg", "ts", "level", "logger", "event",
+                          "exc_info")
         }
+        # exc_info is rendered by _legacy_fields under "exc"; it
+        # must reach the processor unjudged (a tuple of types
+        # would otherwise be nulled by JSON cleaning).
+        if fields.get("exc_info") is not None:
+            clean["exc_info"] = fields["exc_info"]
         getattr(self._bound, method)(log_field_text(msg), **clean)
 
     def debug(self, msg: str, **fields: Any) -> None:

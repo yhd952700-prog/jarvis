@@ -106,8 +106,9 @@ def test_inmemory_search_garbage(tmp_path, monkeypatch):
                           space_id=["s1"]) == []
     assert backend.search("hello", user_id="alice",
                           tier="semantic") == []
-    bad = MemoryItem(id="g", content=["hello"], user_id="alice",
-                     access_count="x")
+    bad = MemoryItem(id="g", content="hello", user_id="alice")
+    bad.content = ["hello"]  # tampered stock row, read face judged
+    bad.access_count = "x"
     backend._store["g"] = bad
     assert len(backend.search("hello", user_id="alice")) == 3
 

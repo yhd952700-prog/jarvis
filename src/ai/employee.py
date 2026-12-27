@@ -495,7 +495,12 @@ class Employee:
         if self.enable_observability:
             from ..knowledge.memory import create_memory_manager
 
-            self._memory = create_memory_manager(user_id=f"employee_{name}", use_mem0=False)
+            # 员工名可含空格（"AI 全栈工程师"）；memory user_id 是
+            # 无空白身份键，空格折叠为下划线，无空格名保持原键不变
+            # （存量记忆归属不断线），超长名截断防越 256 上限。
+            memory_user = "employee_" + "_".join(self.name.split())
+            self._memory = create_memory_manager(
+                user_id=memory_user[:256], use_mem0=False)
         else:
             self._memory = None
 

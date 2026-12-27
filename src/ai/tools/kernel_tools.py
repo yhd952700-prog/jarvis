@@ -164,17 +164,27 @@ def make_tools(
         # 只看 global_legacy 桶，跨 Space 条目一律不进结果。
         entries = filter_memory(MemoryScope.L1)
         q = q_text.lower()
+        def _value_text(value: Any) -> str:
+            # Turn memories store {"user": ..., "assistant": ...};
+            # match their text fields, never a container repr.
+            if isinstance(value, str):
+                return value
+            if isinstance(value, dict):
+                return " ".join(
+                    v for v in value.values() if isinstance(v, str))
+            return ""
+
         matches = [
             e for e in entries
             if _memory_visible_to(e, accounts, subtree)
             and (
-                (isinstance(e.value, str) and q in e.value.lower())
+                q in _value_text(e.value).lower()
                 or any(q in t.lower() for t in search_tags_clean(e.tags))
             )
         ]
         items = [
             {"key": search_identity_or_none(e.key) or "",
-             "value": e.value if isinstance(e.value, str) else "",
+             "value": _value_text(e.value),
              "tags": sorted(search_tags_clean(e.tags))}
             for e in matches[:5]
         ]

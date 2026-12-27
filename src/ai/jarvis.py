@@ -1229,11 +1229,11 @@ class JarvisAssistant:
         # close-check: garbage retired list/lock crashed close.
         from src.common.close_value import items_list, lock_or_new
         self._provider_lock = lock_or_new(
-            getattr(self, "_provider_lock", None))
+            self._self_field("_provider_lock"))
         with self._provider_lock:
-            retired = items_list(getattr(self, "_retired_providers", None))
+            retired = items_list(self._self_field("_retired_providers"))
             self._retired_providers = []
-            providers = [getattr(self, "provider", None)] + retired
+            providers = [self._self_field("provider")] + retired
         seen: set = set()
         for provider in providers:
             if provider is None or id(provider) in seen:

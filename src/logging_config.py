@@ -349,7 +349,7 @@ class StructuredJsonFormatter(logging.Formatter):
 
 def _jsonable(value: Any) -> Any:
     """把 extra 值转成 JSON 安全值（判定归 log_value，绝不抛错）。"""
-    return judged_jsonable(value, redact_log_text)
+    return judged_jsonable(value, redact_log_text, stringify=True)
 
 
 def log_event(

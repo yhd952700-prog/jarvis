@@ -18,6 +18,8 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from src._time import epoch_local_text_or_none
+
+_text_time = epoch_local_text_or_none
 from src.common.filter_value import enum_filter, normalize_filter_text
 from src.common.query_value import query_offset
 from src.common.owner_value import approvers_or_none, owner_principal_or_none
@@ -523,7 +525,7 @@ def audit_trail_projection(events: Any) -> List[Dict[str, Any]]:
             "timestamp": event.get("timestamp")
             if isinstance(event.get("timestamp"), (int, float))
             and not isinstance(event.get("timestamp"), bool) else None,
-            "timestamp_text": epoch_local_text_or_none(event.get("timestamp")),
+            "timestamp_text": _text_time(event.get("timestamp")),
             "event_type": token_or_none(event.get("event_type"), 256),
             "principal_id": token_or_none(event.get("principal_id"), 256),
             "outcome": token_or_none(event.get("outcome"), 64),

@@ -29,7 +29,10 @@ __all__ = [
 
 
 def _is_text(raw: Any, max_len: int = 4096) -> bool:
-    return bounded_text(raw, max_len) is not None or raw == ""
+    # Whitespace-only is semantic emptiness for the TS core to
+    # judge with its field-specific message, not shape garbage.
+    return bounded_text(raw, max_len) is not None or (
+        isinstance(raw, str) and not raw.strip())
 
 
 def ingest_shape_error(

@@ -198,7 +198,7 @@ def notify_event(
     kind = alert_text_or_empty(kind)
     event_id = alert_text_or_empty(event_id)
     if not kind or not event_id:
-        return {"status": "skipped", "sent": 0, "failed": 0,
+        return {"status": "skipped_no_id", "sent": 0, "failed": 0,
                 "reason": "invalid_event"}
     return _notify_once(
         lock=_LOCK, attempted=_ATTEMPTED,

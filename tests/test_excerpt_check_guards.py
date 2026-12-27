@@ -15,7 +15,9 @@ def test_shorten_no_repr_and_limit_judged():
 
 def test_orchestration_excerpt_no_repr():
     dep = TaskNode(id="t2", description="d", status=GraphTaskStatus.COMPLETED, result={"secret":1})
-    task = TaskNode(id="t1", description={"x":1}); task.depends_on=["t2"]
+    task = TaskNode(id="t1", description="d")
+    task.description = {"x":1}  # tampered stock row, read face judged
+    task.depends_on=["t2"]
     brief = build_brief({"t2":dep}, task, handover={"from_name":["A"],"error":{"e":1}})
     assert "secret" not in brief and "{'x'" not in brief and "['A']" not in brief
     synth = build_synthesis_brief(["goal"], [dep])
