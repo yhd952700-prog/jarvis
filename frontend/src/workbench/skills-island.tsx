@@ -399,7 +399,6 @@ function SkillsPage({ snap, bridge }:
       <BuiltinCards title="常用能力" items={snap.builtinSkills}
         live={snap.live} bridge={bridge} />
       <h3 className="jc-sec-h">全部技能（{SKILL_CATALOG.length} 个）</h3>
-      <p className="sub">按分类或搜索找技能。</p>
       <div className="jc-skill-cats" role="tablist" aria-label="技能分类">
         <button className={"chip" + (cat === "all" ? " chip-ok" : "")}
           aria-pressed={cat === "all"}

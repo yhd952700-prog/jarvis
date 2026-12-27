@@ -1844,6 +1844,20 @@ body.mobile .roster-empty-note p{display:none}
 @media(max-width:640px){.jc-apps-pills{flex-wrap:nowrap;overflow-x:auto;padding-right:var(--sp-6);mask-image:linear-gradient(90deg,var(--ink) 92%,transparent)}}
 .jc-skill-card{min-height:0;height:auto}
 #appsWrap section{margin-bottom:var(--sp-3)}
+/*beauty6-b80*/
+@media(max-width:640px){.jc-apps-pills{flex-wrap:wrap;overflow:visible;mask-image:none;padding-right:0}.jc-apps-pills .chip{min-height:32px;padding:0 var(--sp-2);font-size:var(--fs-12)}}
+.cards{align-items:start}
+.app-card{height:auto;min-height:0}
+.jc-builtin-status{margin-top:0}
+.jc-sec-row{margin:var(--sp-3) 0 var(--sp-2)}
+#phAppsWrap section{margin-bottom:var(--sp-3)}
+#view-models .page .card,#view-org .page .card{max-width:none;width:100%}
+#channelsWrap .app-card,#phChannelsWrap .app-card,#templatesWrap .app-card,#phTemplatesWrap .app-card,#experimentsWrap .app-card,#phExperimentsWrap .app-card{height:auto}
+.jc-chan-conn{margin-top:var(--sp-2)}
+#view-models .mh,#ph-models .mh{max-width:none}
+.org-empty-guide,.jc-adv-org{max-width:none;width:100%}
+.jc-sec-h{margin:var(--sp-3) 0 var(--sp-2)}
+@media(max-width:640px){.jc-apps-pills .chip{min-height:36px}}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
@@ -18611,6 +18625,8 @@ var LABELS={chat:"聊天",work:"工作","work-tasks":"工作",calendar:"日历",
  skills:"技能",tools:"工具",channels:"聊天渠道",vault:"保险库",
  space:"空间",detail:"详情"};
 var stack=[],cur="chat",goingBack=false,scrolls={};
+/*beauty6-b80 logical parent only, no fake history hierarchy*/
+var PARENTS={calendar:"work-tasks"};
 function label(v){return LABELS[v]||v}
 function containers(){
  return document.querySelectorAll(".view,.ph-view")}
@@ -18631,15 +18647,14 @@ function visibleView(){
  var c=[...document.querySelectorAll(".view.on,.ph-view.on")].find(e=>e.getClientRects().length);
  if(!c)return cur;
  var id=(c.id||"").replace(/^view-/,"").replace(/^ph-/,"");
- if(id==="work"&&c.querySelector(".work-tabs-cal"))return "calendar";
+ if(id==="work")return c.querySelector(".work-tabs-cal")?"calendar":"work-tasks";
  return id==="detail"?"chat":id}
-var ACTIONS={work:["\uff0b \u521b\u5efa\u5458\u5de5",null],org:["\uff0b \u521b\u5efa\u5458\u5de5",null]};
+var ACTIONS={"work-tasks":["\uff0b \u521b\u5efa\u5458\u5de5",null],org:["\uff0b \u521b\u5efa\u5458\u5de5",null]};
 function paint(){
  ensureBars();
  var vis=visibleView(); if(vis)cur=vis;
  if(cur==="chat")stack=[];
- var parent=stack.length?stack[stack.length-1]:null;
- if(parent===cur)parent=null;
+ var parent=PARENTS[cur]||null;
  containers().forEach(function(c){
   var bar=c.querySelector(":scope > .jc-crumb");if(!bar)return;
   var on=c.classList.contains("on");
@@ -18647,7 +18662,13 @@ function paint(){
   var bk=bar.querySelector(".jc-crumb-back");if(bk)bk.style.display=stack.length?"":"none";
   var path=bar.querySelector(".jc-crumb-path");
   if(path){path.textContent="";
-   if(parent)path.appendChild(document.createTextNode(label(parent)+" \u203a "));
+   if(parent){var pa=document.createElement("a");pa.href="#";
+    pa.textContent=label(parent);pa.setAttribute("aria-label","回到"+label(parent));
+    JarvisClean.on(pa,"click",function(e){e.preventDefault();
+     if(document.body.classList.contains("mobile")&&window.phShow)phShow(parent);
+     else if(window.show)show(parent)});
+    path.appendChild(pa);
+    path.appendChild(document.createTextNode(" \u203a "))}
    var b=document.createElement("b");b.textContent=label(cur);path.appendChild(b)}
   var act=bar.querySelector(".jc-crumb-act");
   if(act&&on){act.textContent="";
@@ -18666,7 +18687,9 @@ function wrap(name){
   var target=v==="calendar"?"calendar":v;
   if(!goingBack&&cur&&target!==cur){
    scrolls[cur]=window.scrollY||0;
-   if(stack[stack.length-1]!==cur)stack.push(cur);
+   var ix=stack.indexOf(target);
+   if(ix>=0)stack=stack.slice(0,ix);
+   else if(stack[stack.length-1]!==cur)stack.push(cur);
    if(stack.length>20)stack.shift()}
   var r=orig.apply(this,arguments);
   cur=target;

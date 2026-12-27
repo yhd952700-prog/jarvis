@@ -24589,7 +24589,6 @@ function gA({ snap: e, bridge: t }) {
         Dl.length,
         " 个）"
       ] }),
-      /* @__PURE__ */ i.jsx("p", { className: "sub", children: "按分类或搜索找技能。" }),
       /* @__PURE__ */ i.jsxs("div", { className: "jc-skill-cats", role: "tablist", "aria-label": "技能分类", children: [
         /* @__PURE__ */ i.jsxs(
           "button",
@@ -25321,7 +25320,7 @@ function bA({ snap: e, bridge: t }) {
   const [n, r] = m.useState(e.q), [o, s] = m.useState({}), l = (a) => n || e.cat !== "全部" || e.filter !== "all" ? !0 : o[a.key] ?? a.key === "__rec";
   return /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
     e.err ? /* @__PURE__ */ i.jsx("p", { role: "alert", children: e.err }) : null,
-    e.live ? null : /* @__PURE__ */ i.jsx("p", { className: "sub", children: "这里管账号连接（含社媒）；聊天渠道页管对话，技能页管本事，工具页管干活的家伙。还没连接后端：连接状态以连接后为准，不显示假连接。" }),
+    e.live ? null : /* @__PURE__ */ i.jsx("p", { className: "sub", children: "这里管账号连接（含社媒）。还没连接后端，不显示假连接。" }),
     /* @__PURE__ */ i.jsxs("div", { className: "jc-card-acts jc-mb jc-apps-tools", children: [
       /* @__PURE__ */ i.jsx(
         "input",
@@ -25384,11 +25383,6 @@ function bA({ snap: e, bridge: t }) {
         a.name
       ))
     ] }),
-    e.cat === "全部" && !n && e.filter === "all" ? /* @__PURE__ */ i.jsxs("p", { className: "sub", children: [
-      "先连推荐的几个；下面是全部 ",
-      e.totalApps,
-      " 个应用，也可以搜索或选分类找。"
-    ] }) : null,
     e.sections.some((a) => a.rows.length) ? null : /* @__PURE__ */ i.jsx(
       me,
       {
