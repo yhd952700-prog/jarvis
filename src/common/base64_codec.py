@@ -18,19 +18,26 @@ import base64
 import binascii
 import re
 
+from .codec_value import codec_b64_compact_or_none, codec_b64_raw_or_none
+
 _URLSAFE_RE = re.compile(r"^[A-Za-z0-9_-]*={0,2}$")
 
 
 def b64_encode(raw: bytes) -> str:
-    return base64.b64encode(raw).decode("ascii")
+    judged = codec_b64_raw_or_none(raw)
+    if judged is None:
+        raise TypeError("a bytes-like object is required")
+    return base64.b64encode(judged).decode("ascii")
 
 
 def _compact(text: str | bytes) -> str:
-    if isinstance(text, (bytes, bytearray)):
-        text = bytes(text).decode("ascii")
-    # ASCII whitespace (wrapped values) is stripped first; anything
-    # else junk is refused by validate=True below.
-    return "".join(str(text).split())
+    # codec-check 20261227: exact text/bytes only, ASCII whitespace
+    # only stripped; garbage (None/int/container, unicode
+    # whitespace) is refused, never stringified into decodable text.
+    compact = codec_b64_compact_or_none(text)
+    if compact is None:
+        raise binascii.Error("Only base64 data is allowed")
+    return compact
 
 
 def b64_decode(text: str | bytes) -> bytes:
