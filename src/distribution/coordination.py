@@ -61,6 +61,7 @@ from src.common.mutex_value import mutex_name_stem, mutex_root_or_none, mutex_st
 from src.common.fence_value import (
     boot_gen_or_none, correlation_or_none, identity_or_none,
     last_token_or_sentinel, token_or_none)
+from src.common.version_value import judged_counter_version
 from src.common.grant_value import (
     lease_grant_id_or_none, lease_grant_ttl_or_none)
 from src.common.lease_value import (
@@ -1520,10 +1521,24 @@ class _EtcdHttpAdapter:
 
     def version(self, key: str) -> int:
         data = self._post("/kv/range", {"key": self._enc(self._as_bytes(key))})
-        kvs = data.get("kvs") or []
-        if not kvs:
+        # version-check-c: 垃圾响应形状/version 绝不 int() 强转
+        # 崩或回吐原文；判定唯一权威 version_value，fail-closed。
+        kvs = data.get("kvs") if isinstance(data, dict) else None
+        if kvs is None:
             return 0
-        return int(kvs[0].get("version", "0") or 0)
+        if not isinstance(kvs, list) or not kvs:
+            if isinstance(kvs, list):
+                return 0
+            raise CoordinationUnavailableError(
+                "etcd range returned invalid kvs")
+        first = kvs[0]
+        judged = judged_counter_version(
+            first.get("version") if isinstance(first, dict) else None,
+            allow_text=True)
+        if judged is None:
+            raise CoordinationUnavailableError(
+                "etcd range returned invalid version")
+        return judged
 
     def grant_ttl(self, ttl_sec: float) -> int:
         # grant-check-b: garbage TTL/ID fail closed as backend
@@ -1548,7 +1563,11 @@ class _EtcdHttpAdapter:
             "value": self._enc(self._as_bytes(value)),
         }
         if lease_id is not None:
-            payload["lease"] = str(int(lease_id))
+            judged_lease = lease_grant_id_or_none(lease_id)
+            if judged_lease is None:
+                raise CoordinationUnavailableError(
+                    "etcd put lease id invalid")
+            payload["lease"] = str(judged_lease)
         self._post("/kv/put", payload)
 
     def delete(self, key: str) -> None:
@@ -1559,20 +1578,34 @@ class _EtcdHttpAdapter:
         lease_id: Optional[int] = None,
     ) -> bool:
         """compare-on-version + success-put 事务；返回 etcd 的 ``succeeded``。"""
+        # version-check-c: expected/lease 垃圾（True/1.9 截断成 1）
+        # 绝不强转发送；succeeded 只认真 bool，假值串不读成功。
+        judged_expected = judged_counter_version(expected_version)
+        if judged_expected is None:
+            raise CoordinationUnavailableError(
+                "etcd cas expected version invalid")
         k = self._enc(self._as_bytes(key))
         put_req: Dict[str, Any] = {"key": k, "value": self._enc(self._as_bytes(value))}
         if lease_id is not None:
-            put_req["lease"] = str(int(lease_id))
+            judged_lease = lease_grant_id_or_none(lease_id)
+            if judged_lease is None:
+                raise CoordinationUnavailableError(
+                    "etcd cas lease id invalid")
+            put_req["lease"] = str(judged_lease)
         data = self._post("/kv/txn", {
             "compare": [{
                 "key": k,
                 "target": "VERSION",
                 "result": "EQUAL",
-                "version": str(int(expected_version)),
+                "version": str(judged_expected),
             }],
             "success": [{"request_put": put_req}],
         })
-        return bool(data.get("succeeded"))
+        succeeded = data.get("succeeded") if isinstance(data, dict) else None
+        if type(succeeded) is not bool:
+            raise CoordinationUnavailableError(
+                "etcd txn returned invalid succeeded")
+        return succeeded
 
     def cas_version(
         self, key: str, expected_version: int, value: bytes,

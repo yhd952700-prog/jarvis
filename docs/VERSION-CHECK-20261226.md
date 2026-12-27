@@ -76,3 +76,36 @@ version_ge/version_eq/judged_strict_version_text/latest_version_name，
 回归 version/sort/skill_share 21 passed、7 红为 sparse 树缺
 .python-version/uv.lock/ui2-clean 等既有环境（--noconftest
 高载标注，终态以 CI 为准）。存量坏行不回写（删数据待 Hughes 批）。
+
+## 续批 c：版本计数/乐观锁残留面（2026-12-27）
+
+范围：设置/同步乐观锁整数版本、org schema_version 落盘文本、
+etcd KV version/CAS expected、version_value 子类钩子。前批
+产品版/标记/比较声明面未重做，探针只临时目录先实证。
+判定扩唯一权威 `src/common/version_value.py`
+（judged_counter_version/judged_schema_version_text，文本底层
+拷贝钩子不跑，schema 只认真 int）。
+
+真缺陷与修复：
+1. 设置乐观锁 `expected_version=0.9` int() 截断成 0 放行覆盖；
+   存量垃圾版本 get 崩且回吐原文。现垃圾 expected 中性拒绝
+   不写、存量垃圾读 0 且带 expected 时冲突、合法锁照常。
+2. 同步 `base_version=0.9` 截断读无冲突、存量垃圾版本崩。
+   现垃圾 base/存量中性拒绝不写。
+3. org `schema_version=999999` 静默跳过全部迁移不建表；
+   `" 2 "`/`+2` 解析跳中间迁移崩缺表。现规范十进制且不超
+   已知最高版，未来/垃圾 fail-closed 不回吐。
+4. etcd version 垃圾崩回吐、True/1.9 读 1、负数照收、kvs
+   垃圾形状崩；CAS expected True/1.9 截断成 1 照发、负数/
+   天文照发、`succeeded="false"` 读成功。现全判定，
+   垃圾 CoordinationUnavailableError 零发送。
+5. version_value evil str 子类 strip 钩子崩且 secret 外抛、
+   int 子类冒充 schema。现底层拷贝、真 int 才认。
+
+验证：守卫先红（collection）后绿 5
+（tests/test_version_check_c_guards.py）；窄回归 version
+b/c+grant-b+org+a2a 55 passed / 5 红为 sparse 树缺 sidecar
+既有环境（stash 对照同红，--noconftest 高载标注，终态以
+CI 为准）。存量坏行不回写不删（Hughes 已批删，须备份+
+清单+CI 绿轮）。未验：CI 终态、全量 conftest、常驻旧树、
+Windows 真机、真 etcd/账号。

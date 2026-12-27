@@ -73,6 +73,7 @@ from src.common.queue_value import (
 from src.common.dispatch_value import (
     clean_dispatch_item, clean_overflow, judged_cap,
     judged_dispatch_id, judged_now)
+from src.common.version_value import judged_counter_version
 from src.common.task_priority import (
     DEFAULT_PRIORITY, normalize_priority, priority_sort_key)
 from src._time import utc_now_iso_aware as _now_iso
@@ -348,7 +349,8 @@ def get_account_settings(account_id: str) -> Dict[str, Any]:
         "cost_routing_enabled": bool(stored.get("cost_routing_enabled", True)),
         "theme": theme if theme in ("light", "dark") else None,
         "notifications_read": _clean_read_keys(stored.get("notifications_read")),
-        "version": int(stored.get("version") or 0),
+        "version": judged_counter_version(
+            stored.get("version")) or 0,
         "updated_at": stored.get("updated_at"),
     }
 
@@ -360,7 +362,14 @@ def set_account_settings(account_id: str, **fields: Any) -> Dict[str, Any]:
     # 这次一个字段都不写，调用方拿 current 回去合并/重做，别谎报已同步。
     expected = fields.get("expected_version")
     if expected is not None:
-        if int(current.get("version") or 0) != int(expected):
+        # version-check-c: 垃圾 expected（0.9 截断/bool/串）绝不
+        # 强转放行乐观锁；存量垃圾版本同样冲突，不静默覆盖。
+        judged_expected = judged_counter_version(expected)
+        if judged_expected is None:
+            raise ValueError("expected_version 必须是整数版本号")
+        if judged_counter_version(current.get("version")) != judged_expected \
+                and not (current.get("version") is None
+                         and judged_expected == 0):
             raise SettingsConflictError(get_account_settings(account_id))
     if "language" in fields and fields["language"] is not None:
         from src.common.locale_value import ui_language_or_none
@@ -395,7 +404,8 @@ def set_account_settings(account_id: str, **fields: Any) -> Dict[str, Any]:
         if not isinstance(fields["notifications_read"], list):
             raise ValueError("notifications_read 必须是一个列表")
         current["notifications_read"] = _clean_read_keys(fields["notifications_read"])
-    current["version"] = int(current.get("version") or 0) + 1
+    current["version"] = (
+        judged_counter_version(current.get("version")) or 0) + 1
     current["updated_at"] = _now_iso()
     state.setdefault("settings", {})[str(account_id)] = current
     save_state(state)
@@ -2222,15 +2232,26 @@ def record_sync(account_id: str, device_id: str, *, base_version: Optional[int] 
     state = load_state()
     sync = state.setdefault("sync", {})
     record = sync.get(account, {"version": 0, "conflicts": [], "devices": []})
+    if not isinstance(record, dict):
+        raise ValueError("同步记录已损坏，版本号无法判定")
+    current_version = judged_counter_version(record.get("version", 0))
+    if current_version is None:
+        raise ValueError("同步记录已损坏，版本号无法判定")
+    judged_base = None
+    if base_version is not None:
+        judged_base = judged_counter_version(base_version)
+        if judged_base is None:
+            raise ValueError("base_version 必须是整数版本号")
     conflict = None
-    if base_version is not None and int(base_version) != int(record.get("version", 0)):
+    if judged_base is not None and judged_base != current_version:
         conflict = {
-            "at": _now_iso(), "device_id": device, "base_version": int(base_version),
-            "current_version": int(record.get("version", 0)),
+            "at": _now_iso(), "device_id": device,
+            "base_version": judged_base,
+            "current_version": current_version,
             "resolution": "后到的为准（last-write-wins），先到的那份被覆盖了",
         }
         record.setdefault("conflicts", []).append(conflict)
-    record["version"] = int(record.get("version", 0)) + 1
+    record["version"] = current_version + 1
     record["last_device"] = device
     record["last_at"] = _now_iso()
     if device not in record.setdefault("devices", []):

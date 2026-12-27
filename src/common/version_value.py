@@ -25,11 +25,20 @@ _VERSION_TEXT_CAP = 128
 _STRICT_VERSION_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)*$")
 _SEGMENT_CAP = 10
 _SEGMENTS_CAP = 8
+_COUNTER_CAP = 2**63 - 1
+_COUNTER_TEXT_RE = re.compile(r"(0|[1-9][0-9]*)")
+
+
+def _plain_text(value: Any) -> Optional[str]:
+    """真文本底层拷贝：str 子类钩子（strip 等）绝不跑。"""
+    if not isinstance(value, str):
+        return None
+    return str.__getitem__(value, slice(None))
 
 
 def judged_schema_version(value: Any) -> Optional[int]:
     """数据 schema 版本：真 int 且 1..cap，其余读 None。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     if value < 1 or value > _SCHEMA_CAP:
         return None
@@ -46,9 +55,10 @@ def judged_marker_text(value: Any) -> Optional[str]:
 
 def judged_version_text(value: Any) -> Optional[str]:
     """PEP 440 版本：只认真文本（strip 后），垃圾读 None 不强转。"""
-    if not isinstance(value, str):
+    plain = _plain_text(value)
+    if plain is None:
         return None
-    text = value.strip()
+    text = plain.strip()
     if not text or len(text) > _VERSION_TEXT_CAP:
         return None
     if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
@@ -80,9 +90,10 @@ def version_eq(a: Any, b: Any) -> bool:
 
 def judged_strict_version_text(value: Any) -> Optional[str]:
     """技能严格版本：数字点分真文本，float/int/容器读 None。"""
-    if not isinstance(value, str):
+    plain = _plain_text(value)
+    if plain is None:
         return None
-    text = value.strip()
+    text = plain.strip()
     if not text or len(text) > _VERSION_TEXT_CAP:
         return None
     if not _STRICT_VERSION_RE.match(text):
@@ -94,9 +105,10 @@ def judged_strict_version_text(value: Any) -> Optional[str]:
 
 def judged_dotted_name(value: Any) -> Optional[tuple]:
     """版本目录名：ASCII 数字段元组，垃圾/天文段读 None。"""
-    if not isinstance(value, str) or not value or len(value) > 64:
+    plain = _plain_text(value)
+    if plain is None or not plain or len(plain) > 64:
         return None
-    parts = value.split(".")
+    parts = plain.split(".")
     if len(parts) > _SEGMENTS_CAP:
         return None
     out = []
@@ -121,13 +133,46 @@ def latest_version_name(names: Any) -> Optional[str]:
             continue
         padded = key + (0,) * (_SEGMENTS_CAP - len(key))
         if best_key is None or padded > best_key:
-            best, best_key = name, padded
+            best, best_key = _plain_text(name), padded
     return best
 
 
+def judged_counter_version(value: Any, *,
+                           allow_text: bool = False) -> Optional[int]:
+    """整数版本计数（乐观锁/KV version）：真 int 或规范十进制文本。
+
+    bool/float 截断、字符串空格/符号/前导零、负数、天文值、
+    容器一律读 None，绝不 int() 强转放行（0.9 截断成 0 曾
+    绕过乐观锁）。上限 int64（etcd version 语义）。"""
+    if type(value) is int:
+        return value if 0 <= value <= _COUNTER_CAP else None
+    if not allow_text:
+        return None
+    plain = _plain_text(value)
+    if plain is None or len(plain) > 19:
+        return None
+    if not _COUNTER_TEXT_RE.fullmatch(plain):
+        return None
+    number = int(plain)
+    return number if number <= _COUNTER_CAP else None
+
+
+def judged_schema_version_text(value: Any,
+                               maximum: int) -> Optional[int]:
+    """落盘 schema_version 文本：规范十进制且不超已知最高版。
+
+    未来版/垃圾读 None（调用方 fail-closed，绝不静默跳过
+    迁移、也不 int() 解析空格/符号形跳过中间迁移）。"""
+    number = judged_counter_version(value, allow_text=True)
+    if number is None or number > maximum:
+        return None
+    return number
+
+
 __all__ = [
-    "judged_dotted_name", "judged_flag", "judged_marker_text",
-    "judged_required_text", "judged_schema_version",
+    "judged_counter_version", "judged_dotted_name",
+    "judged_flag", "judged_marker_text",
+    "judged_required_text", "judged_schema_version", "judged_schema_version_text",
     "judged_strict_version_text", "judged_version_text",
     "latest_version_name", "version_eq", "version_ge",
 ]

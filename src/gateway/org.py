@@ -49,6 +49,7 @@ from pydantic import BaseModel, Field, StrictBool, field_validator
 
 from ..common.data_paths import data_store_path
 from ..common.input_guard import validate_description_field, validate_name_field
+from ..common.version_value import judged_schema_version_text
 from ..common.org_value import (
     org_epoch, org_flag, org_id, org_kind, org_label_or_none, org_seq,
     org_sort_order, org_subject_type, org_text, org_title_or_none,
@@ -253,10 +254,14 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
     ).fetchone()
     current = 0
     if row is not None:
-        try:
-            current = int(row["value"])
-        except (TypeError, ValueError):
-            current = 0
+        # version-check-c: 未来版/垃圾/空格符号形绝不 int() 解析
+        # 跳过迁移（曾静默不建表、或跳中间迁移崩缺表）；判定
+        # 唯一权威 version_value，垃圾 fail-closed 不回吐原值。
+        judged = judged_schema_version_text(
+            row["value"], max(_MIGRATIONS))
+        if judged is None:
+            raise ValueError("组织库 schema_version 无法判定")
+        current = judged
     for version in sorted(_MIGRATIONS):
         if version <= current:
             continue
