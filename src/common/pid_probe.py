@@ -45,21 +45,28 @@ def _judge(params: dict[str, Any],
         judge,
     )
 
-    verdict = judge("pid_probe", GLOBAL_SPACE, params)
-    if verdict.get("action") == "raise":
-        source = str(verdict.get("source"))
+    from src.common.probe_value import pid_probe_verdict_or_none
+
+    verdict = pid_probe_verdict_or_none(
+        judge("pid_probe", GLOBAL_SPACE, params), params)
+    if verdict is None:
+        raise TypeError("pid_probe verdict unexpected: malformed")
+    if verdict["action"] == "raise":
+        source = verdict["source"]
         if source in errors:
             raise errors[source]
         raise TypeError(
-            f"pid_probe probe {source} failed "
-            "without a captured error")
+            "pid_probe probe failed without a captured error")
     return verdict
 
 
 def _unexpected(phase: str, verdict: dict[str, Any]) -> TypeError:
+    action = verdict.get("action") if isinstance(verdict, dict) \
+        else None
+    if type(action) is not str or len(action) > 32:
+        action = "malformed"
     return TypeError(
-        f"pid_probe {phase} verdict unexpected: "
-        f"{verdict.get('action')!r}")
+        f"pid_probe {phase} verdict unexpected: {action}")
 
 
 def _int_text(value: int) -> str:
@@ -134,7 +141,7 @@ def _windows_alive(pid: int) -> bool:
         # 语义是「按存活处理（宁可不删）」的 fail-closed
         # 保守默认，只有能证明退出才允许把 pid 当垃圾。
         logger.debug("进程存活探测失败（pid=%s）：%s",
-                     pid, errors["probe"])
+                     pid, errors.get("probe"))
         return True
     if action == "alive":
         return True

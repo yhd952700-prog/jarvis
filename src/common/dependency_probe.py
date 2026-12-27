@@ -48,39 +48,39 @@ _PROBED_DEPENDENCIES = (
 
 
 def _judge(params, errors):
-    from src.common.dependency_value import (
-        dependency_verdict_action,
+    from src.common.probe_value import (
+        dependency_probe_verdict_or_none,
     )
-    from src.common.failure_value import failure_verdict_text
     from src.dual_engine.dependency_probe_judgement import (
         GLOBAL_SPACE,
         judge,
     )
 
-    verdict = judge("dependency_probe", GLOBAL_SPACE, params)
-    # dependency-check: a non-mapping verdict crashed here
-    # and container action/source reprs echoed; judged
-    # labels only, garbage fails closed, nothing echoes.
-    action = dependency_verdict_action(verdict)
-    if action == "raise":
-        source = failure_verdict_text(verdict, "source")
+    # probe-check-b: only the exact TS verdict shape
+    # consistent with the staged facts is accepted; a
+    # tampered missing/present/healthy/no_block verdict,
+    # non-mapping verdict and container action/source
+    # reprs fail closed, nothing echoes.
+    verdict = dependency_probe_verdict_or_none(
+        judge("dependency_probe", GLOBAL_SPACE, params), params)
+    if verdict is None:
+        raise TypeError(
+            "dependency_probe verdict unexpected: malformed")
+    if verdict["action"] == "raise":
+        source = verdict["source"]
         if source in errors:
             raise errors[source]
         raise TypeError(
             "dependency_probe probe failed "
             "without a captured error")
-    if not action:
-        raise TypeError(
-            "dependency_probe verdict unexpected: malformed")
     return verdict
 
 
 def _unexpected(phase, verdict):
-    from src.common.dependency_value import (
-        dependency_verdict_action,
-    )
-
-    action = dependency_verdict_action(verdict) or "malformed"
+    action = verdict.get("action") if isinstance(verdict, dict) \
+        else None
+    if type(action) is not str or len(action) > 32:
+        action = "malformed"
     return TypeError(
         f"dependency_probe {phase} verdict unexpected: "
         f"{action}")

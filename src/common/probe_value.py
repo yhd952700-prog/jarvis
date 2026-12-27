@@ -35,6 +35,8 @@ __all__ = [
     "probe_timeout",
     "probe_error_parts",
     "probe_url_or_none",
+    "dependency_probe_verdict_or_none",
+    "pid_probe_verdict_or_none",
 ]
 
 _MAX_URL = 2048
@@ -173,3 +175,206 @@ def probe_error_parts(error, label):
     if parts["message"] == "model failure core refused":
         parts["message"] = f"{label} core refused"
     return parts
+
+
+# --- probe-check-b: verdict backfill judgement ---
+# The pid/dependency probe callers took the verdict straight
+# back: a tampered "dead" for a positive pid read as proven
+# exited (its temp files become garbage), a tampered
+# "missing"/"present"/"healthy"/"no_block" fabricated or hid
+# missing core dependencies, a non-mapping verdict crashed,
+# and container action/source reprs (secret included) echoed.
+# Only the exact shape the TS core emits, consistent with the
+# staged facts, is accepted; garbage reads None, fail-closed.
+
+def _exact_verdict(verdict, expected):
+    """Exact TS verdict shape matching the expected action."""
+    if type(verdict) is not dict or expected is None:
+        return None
+    action, source = expected
+    if source is None:
+        if set(verdict) != {"action"}:
+            return None
+    elif set(verdict) != {"action", "source"} \
+            or verdict.get("source") != source \
+            or type(verdict.get("source")) is not str:
+        return None
+    if type(verdict.get("action")) is not str \
+            or verdict["action"] != action:
+        return None
+    return {"action": action} if source is None \
+        else {"action": action, "source": source}
+
+
+def _bool_fact(params, name):
+    value = params.get(name)
+    return value if type(value) is bool else None
+
+
+def _int_text_fact(params, name):
+    value = params.get(name)
+    if type(value) is not str or not value or len(value) > 20:
+        return None
+    text = value[1:] if value.startswith("-") else value
+    if not text.isdigit():
+        return None
+    return int(value)
+
+
+def _error_source(params):
+    value = params.get("error_source")
+    if value is None:
+        return None
+    if type(value) is not str or not value or len(value) > 64:
+        return ""
+    return value
+
+
+def pid_probe_verdict_or_none(verdict, params):
+    """Judged pid-probe verdict consistent with staged facts."""
+    if type(params) is not dict:
+        return None
+    phase = params.get("phase")
+    source = _error_source(params)
+    if source == "":
+        return None
+    expected = None
+    if phase in ("le", "self", "platform") and source:
+        expected = ("raise", source)
+    elif phase == "le":
+        exact = _bool_fact(params, "is_exact_int")
+        if exact is None:
+            return None
+        if exact:
+            pid = _int_text_fact(params, "pid_text")
+            if pid is None:
+                return None
+            dead = pid <= 0
+        else:
+            dead = _bool_fact(params, "le_result")
+            if dead is None:
+                return None
+        expected = ("dead" if dead else "continue", None)
+    elif phase == "self":
+        both = _bool_fact(params, "both_exact_int")
+        if both is None:
+            return None
+        if both:
+            pid = _int_text_fact(params, "pid_text")
+            own = _int_text_fact(params, "self_text")
+            if pid is None or own is None:
+                return None
+            alive = pid == own
+        else:
+            alive = _bool_fact(params, "eq_result")
+            if alive is None:
+                return None
+        expected = ("alive" if alive else "continue", None)
+    elif phase == "platform":
+        exact = _bool_fact(params, "name_is_exact_str")
+        if exact is None:
+            return None
+        if exact:
+            name = params.get("name_text")
+            if type(name) is not str or len(name) > 64:
+                return None
+            windows = name == "nt"
+        else:
+            windows = _bool_fact(params, "eq_result")
+            if windows is None:
+                return None
+        expected = ("windows" if windows else "posix", None)
+    elif phase == "posix":
+        outcome = params.get("outcome")
+        if outcome == "ok":
+            expected = ("alive", None)
+        elif outcome == "error":
+            lookup = _bool_fact(params, "is_lookup")
+            os_error = _bool_fact(params, "is_os_error")
+            if lookup is None or os_error is None:
+                return None
+            if lookup:
+                expected = ("dead", None)
+            elif os_error:
+                expected = ("alive", None)
+            elif source:
+                expected = ("raise", source)
+            else:
+                return None
+        else:
+            return None
+    elif phase == "windows":
+        outcome = params.get("outcome")
+        if outcome == "exception":
+            expected = ("alive_log", None)
+        elif outcome == "exit_query_failed":
+            expected = ("alive", None)
+        elif outcome in ("no_handle", "exit_code"):
+            exact = _bool_fact(params, "value_is_exact_int")
+            if exact is None:
+                return None
+            if exact:
+                value = _int_text_fact(params, "value_text")
+                if value is None:
+                    return None
+                alive = value != 87 if outcome == "no_handle" \
+                    else value == 259
+            else:
+                alive = _bool_fact(params, "cmp_result")
+                if alive is None:
+                    return None
+            expected = ("alive" if alive else "dead", None)
+        else:
+            return None
+    else:
+        return None
+    return _exact_verdict(verdict, expected)
+
+
+def dependency_probe_verdict_or_none(verdict, params):
+    """Judged dependency-probe verdict consistent with facts."""
+    if type(params) is not dict:
+        return None
+    phase = params.get("phase")
+    source = _error_source(params)
+    if source == "":
+        return None
+    expected = None
+    if phase == "probe" and source:
+        swallowed = _bool_fact(params, "is_swallowed_error")
+        if swallowed is None:
+            return None
+        expected = ("missing", None) if swallowed \
+            else ("raise", source)
+    elif phase == "probe":
+        spec_none = _bool_fact(params, "spec_is_none")
+        if spec_none is None:
+            return None
+        expected = ("missing" if spec_none else "present", None)
+    elif phase in ("health_missing", "health_names",
+                   "health_blocking") and source:
+        expected = ("raise", source)
+    elif phase == "health_missing":
+        truthy = _bool_fact(params, "missing_truthy")
+        if truthy is None:
+            return None
+        expected = ("degraded" if truthy else "healthy", None)
+    elif phase == "health_names":
+        expected = ("continue", None)
+    elif phase == "health_blocking":
+        index = params.get("index")
+        if type(index) is not int or not 0 <= index <= 100000:
+            return None
+        blocking = _bool_fact(params, "blocking_truthy")
+        is_last = _bool_fact(params, "is_last")
+        if blocking is None or is_last is None:
+            return None
+        if blocking:
+            expected = ("blocks", None)
+        elif is_last:
+            expected = ("no_block", None)
+        else:
+            expected = ("continue", None)
+    else:
+        return None
+    return _exact_verdict(verdict, expected)
