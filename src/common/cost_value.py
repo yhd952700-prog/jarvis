@@ -364,3 +364,183 @@ def cost_anomaly_verdict_or_none(value: Any) -> Optional[dict]:
             entry["judgement_basis"] = basis
         cleaned[index] = entry
     return {"tier": tier, "bots": cleaned}
+
+
+#: CostTracker faces (cost-check-c 2026-12-27): tracker
+#: metadata kept secret-named keys and unbounded/object
+#: values (exported to JSON); tampered records poisoned
+#: totals (NaN/negative) or crashed CSV/aggregate/export
+#: (junk category, inf timestamp, container provider with
+#: secret repr); suggestion/forecast shapes were unjudged;
+#: tampered budget spend crashed verdict properties.
+MAX_COST_TRACKER_AMOUNT = 1_000_000_000_000.0
+COST_TRACKER_CATEGORIES = (
+    "api_calls", "compute", "storage", "network",
+    "third_party")
+COST_PRIORITIES = ("low", "medium", "high")
+COST_TRENDS = ("increasing", "decreasing", "stable")
+MAX_COST_DESCRIPTION_CHARS = 2000
+MAX_COST_ACTION_ITEMS = 50
+
+
+def cost_tracker_amount_or_none(value: Any) -> Optional[float]:
+    """Bounded finite non-negative tracker amount."""
+    amount = cost_money_or_none(value)
+    if amount is None or amount > MAX_COST_TRACKER_AMOUNT:
+        return None
+    return amount
+
+
+def _cost_text_or_none(value: Any, cap: int) -> Optional[str]:
+    if not isinstance(value, str) or len(value) > cap:
+        return None
+    if any(ord(ch) < 32 and ch not in "\n\t" for ch in value):
+        return None
+    return value
+
+
+def cost_record_view_or_none(record: Any) -> Optional[dict]:
+    """Cleaned tracker record view, else None (skip row).
+
+    Read faces use only judged rows: a record mutated after
+    construction (NaN/negative amount, junk category, inf
+    timestamp, container provider) must not poison totals
+    or crash/ride into CSV/JSON export."""
+    from .usage_value import (
+        MAX_USAGE_ID_CHARS, MAX_USAGE_MODEL_CHARS)
+
+    category = getattr(
+        getattr(record, "category", None), "value",
+        getattr(record, "category", None))
+    if category not in COST_TRACKER_CATEGORIES:
+        return None
+    amount = cost_tracker_amount_or_none(
+        getattr(record, "amount", None))
+    provider = cost_label_or_none(
+        getattr(record, "provider", None),
+        MAX_USAGE_MODEL_CHARS)
+    stamp = cost_timestamp_or_none(
+        getattr(record, "timestamp", None))
+    resource = cost_label_or_none(
+        getattr(record, "resource_id", None),
+        MAX_USAGE_ID_CHARS, required=False)
+    description = _cost_text_or_none(
+        getattr(record, "description", None),
+        MAX_COST_DESCRIPTION_CHARS)
+    record_id = cost_label_or_none(
+        getattr(record, "record_id", None), MAX_USAGE_ID_CHARS)
+    metadata = getattr(record, "metadata", None)
+    if (amount is None or provider is None or stamp is None
+            or resource is None or description is None
+            or record_id is None
+            or not isinstance(metadata, dict)):
+        return None
+    return {
+        "record_id": record_id, "timestamp": stamp,
+        "category": category, "amount": amount,
+        "provider": provider,
+        "resource_id": resource or None,
+        "description": description,
+        "metadata": cost_metadata_or_empty(metadata)}
+
+
+def cost_suggestion_view_or_none(item: Any) -> Optional[dict]:
+    """Cleaned optimization-suggestion view, else None."""
+    title = cost_label_or_none(
+        getattr(item, "title", None), MAX_COST_MODEL_CHARS)
+    description = _cost_text_or_none(
+        getattr(item, "description", None),
+        MAX_COST_DESCRIPTION_CHARS)
+    savings = cost_tracker_amount_or_none(
+        getattr(item, "estimated_savings", None))
+    category = getattr(
+        getattr(item, "category", None), "value",
+        getattr(item, "category", None))
+    priority = getattr(item, "priority", None)
+    actions = getattr(item, "action_items", None)
+    if (title is None or description is None
+            or savings is None
+            or category not in COST_TRACKER_CATEGORIES
+            or priority not in COST_PRIORITIES
+            or not isinstance(actions, (list, tuple))
+            or len(actions) > MAX_COST_ACTION_ITEMS):
+        return None
+    cleaned = []
+    for action in actions:
+        label = _cost_text_or_none(
+            action, MAX_COST_DESCRIPTION_CHARS)
+        if label is None:
+            return None
+        cleaned.append(label)
+    return {
+        "title": title, "description": description,
+        "estimated_savings": savings, "category": category,
+        "priority": priority, "action_items": cleaned}
+
+
+def cost_forecast_view_or_none(item: Any) -> Optional[dict]:
+    """Cleaned cost-forecast view, else None."""
+    period = cost_period_or_none(
+        getattr(getattr(item, "period", None), "value",
+                getattr(item, "period", None)))
+    projected = cost_tracker_amount_or_none(
+        getattr(item, "projected_cost", None))
+    historical = cost_tracker_amount_or_none(
+        getattr(item, "historical_avg", None))
+    trend = getattr(item, "trend", None)
+    confidence = cost_threshold_or_none(
+        getattr(item, "confidence", None))
+    basis = cost_count_or_none(
+        getattr(item, "basis_points", None))
+    if (period is None or projected is None
+            or historical is None or trend not in COST_TRENDS
+            or confidence is None or basis is None):
+        return None
+    return {
+        "period": period, "projected_cost": projected,
+        "historical_avg": historical, "trend": trend,
+        "confidence": confidence, "basis_points": basis}
+
+
+def cost_budget_view_or_none(budget: Any) -> Optional[dict]:
+    """Cleaned tracker budget view, else None (fail closed).
+
+    Tampered spend/limit/alerts must read over-budget with
+    zero remaining, never crash the verdict properties or
+    record_cost after the record was appended."""
+    from .ratio_value import bounded_ratio
+    from .usage_value import MAX_USAGE_MODEL_CHARS
+
+    name = cost_label_or_none(
+        getattr(budget, "name", None), MAX_USAGE_MODEL_CHARS)
+    limit = cost_tracker_amount_or_none(
+        getattr(budget, "limit", None))
+    spend = cost_money_or_none(
+        getattr(budget, "current_spend", None))
+    period = cost_period_or_none(
+        getattr(getattr(budget, "period", None), "value",
+                getattr(budget, "period", None)))
+    category_raw = getattr(budget, "category", None)
+    category = getattr(category_raw, "value", category_raw)
+    space = cost_label_or_none(
+        getattr(budget, "space_id", None),
+        MAX_COST_SPACE_CHARS, required=False)
+    fired_raw = getattr(budget, "alerts_fired", None)
+    if (name is None or limit is None or spend is None
+            or period is None or space is None
+            or (category is not None
+                and category not in COST_TRACKER_CATEGORIES)
+            or not isinstance(fired_raw, (set, list, tuple))):
+        return None
+    fired = set()
+    for raw in fired_raw:
+        if isinstance(raw, bool):
+            return None
+        ratio = bounded_ratio(raw, low=0.0, high=1.0)
+        if ratio is None or ratio == 0:
+            return None
+        fired.add(ratio)
+    return {
+        "name": name, "limit": limit, "current_spend": spend,
+        "period": period, "category": category,
+        "space_id": space, "alerts_fired": fired}

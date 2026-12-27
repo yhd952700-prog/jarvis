@@ -80,3 +80,34 @@ insufficient_data、无判定 median 的 anomaly 不暂停；
 ruff F,E9 净。未验：CI 终态、全量 conftest、常驻旧树、
 Windows 真机、真 sidecar 分档（本地缺 portalocker，
 守卫 mock 判定面）。
+
+## 续批 c（同日）
+
+范围：`CostTracker`（`src/cost/cost_tracker.py`）残留形状；
+CostOptimizer/异常适配/CostManager/预算/提醒/账本已判定面
+未重做，探针先实证。
+
+真缺陷：metadata 密钥名原样存入并导出 JSON、object/巨型
+metadata 照收、`metadata=[]` 静默读空；篡改 amount
+NaN/负数毒化 total/aggregate 并崩 JSON、垃圾 category 崩
+CSV、inf timestamp 崩聚合、容器 provider 崩 by_provider
+且 secret repr 进 CSV；建议/预测形状未判定 to_dict 崩；
+篡改 budget spend 崩 remaining/utilization/is_over；
+垃圾 aggregate period 静默读 monthly；垃圾行崩
+total/JSON；垃圾 alerts_fired/NaN spend 在 record_cost
+已 append 后崩；导出容器路径 TypeError。
+
+修复：判定扩唯一权威 `src/common/cost_value.py`
+（record/suggestion/forecast/budget 视图，metadata 委托
+log_value、金额委托 money_amount、比率委托 ratio_value）；
+写面 metadata 清洗、形状垃圾 ValueError 零回吐；读面只认
+判定行，垃圾/篡改行跳过不回写不删；篡改预算
+fail-closed（over True、remaining 0、utilization 1），
+record_cost 跳过篡改预算不崩；导出只出判定视图。
+
+验证：守卫 `tests/test_cost_check_c_20261227.py` 先红 6
+后绿 6；回归 cost 20261226/27/b+comprehensive+residual
+78 passed（--noconftest 高载标注，终态以 CI 为准）；
+ruff F,E9 净。存量坏行只跳过不回写不删（Hughes 已批删，
+须备份+清单+CI 绿轮，本线未删数据）。未验：CI 终态、
+全量 conftest、常驻旧树、Windows 真机、真模型结算。

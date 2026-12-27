@@ -156,6 +156,11 @@ class CostRecord:
         if not isinstance(self.metadata, dict) or any(
                 not isinstance(k, str) for k in self.metadata):
             raise ValueError("Cost metadata must be a dict")
+        from src.common.cost_value import cost_metadata_or_empty
+
+        # Secret-named keys drop, object/huge values bounded:
+        # metadata was stored raw and exported to JSON.
+        self.metadata = cost_metadata_or_empty(self.metadata)
 
     @property
     def datetime(self) -> datetime:
@@ -163,16 +168,18 @@ class CostRecord:
         return datetime.fromtimestamp(self.timestamp)
 
     def to_dict(self) -> Dict[str, Any]:
-        """Convert to a serialisable dictionary."""
+        """Convert to a serialisable dictionary (tamper-safe)."""
+        from src.common.cost_value import cost_record_view_or_none
+
+        view = cost_record_view_or_none(self)
+        if view is not None:
+            return view
         return {
-            "record_id": self.record_id,
-            "timestamp": self.timestamp,
-            "category": self.category.value,
-            "amount": self.amount,
-            "provider": self.provider,
-            "resource_id": self.resource_id,
-            "description": self.description,
-            "metadata": self.metadata,
+            "record_id": "", "timestamp": 0.0,
+            "category": CostCategory.API_CALLS.value,
+            "amount": 0.0, "provider": "",
+            "resource_id": None, "description": "",
+            "metadata": {},
         }
 
 
@@ -247,33 +254,47 @@ class Budget:
         percent = percent_value(warn_percent)
         if percent is None:
             raise ValueError("warn_percent must be a finite percent in [0, 100]")
-        space = self.space_id
+        from src.common.cost_value import cost_budget_view_or_none
+
+        view = cost_budget_view_or_none(self)
+        if view is None:
+            raise ValueError("budget shape is invalid")
+        space = view["space_id"]
         return evaluate_usd_budget(
-            limit_usd=float(self.limit),
-            observed_usd=float(self.current_spend),
+            limit_usd=view["limit"],
+            observed_usd=view["current_spend"],
             scope_type=(BudgetScopeType.SPACE if space
                         else BudgetScopeType.AGENT),
-            scope_id=space or self.name, space_id=space,
+            scope_id=space or view["name"], space_id=space,
             warn_percent=max(1, min(99, round(percent))),
             window_kind=BudgetWindowKind.LIFETIME)
 
     @property
     def remaining(self) -> float:
-        """Remaining budget (engine remaining, micro-USD -> USD)."""
-        return self.evaluate().remaining_amount / 1_000_000
+        """Remaining budget; tampered shape reads 0."""
+        try:
+            return self.evaluate().remaining_amount / 1_000_000
+        except Exception:
+            return 0.0
 
     @property
     def utilization(self) -> float:
-        """Ratio of spent to limit (0.0 - 1.0+)."""
-        result = self.evaluate()
+        """Ratio of spent to limit; tampered shape reads 1."""
+        try:
+            result = self.evaluate()
+        except Exception:
+            return 1.0
         if result.utilization_percent is None:
             return 0.0
         return result.utilization_percent / 100.0
 
     @property
     def is_over_budget(self) -> bool:
-        """True if current spend exceeds the limit (strictly over)."""
-        return self.evaluate().remaining_amount < 0
+        """True if over limit; tampered shape fails closed."""
+        try:
+            return self.evaluate().remaining_amount < 0
+        except Exception:
+            return True
 
     def reset(self) -> None:
         """Reset spend and alerts for a new period."""
@@ -352,15 +373,33 @@ class OptimizationSuggestion:
     priority: str = "medium"  # "low", "medium", "high"
     action_items: List[str] = field(default_factory=list)
 
+    def __post_init__(self) -> None:
+        from src.common.cost_value import (
+            cost_suggestion_view_or_none)
+
+        view = cost_suggestion_view_or_none(self)
+        if view is None:
+            raise ValueError("optimization suggestion is invalid")
+        self.title = view["title"]
+        self.description = view["description"]
+        self.estimated_savings = view["estimated_savings"]
+        self.category = CostCategory(view["category"])
+        self.priority = view["priority"]
+        self.action_items = view["action_items"]
+
     def to_dict(self) -> Dict[str, Any]:
-        """Convert to a serialisable dictionary."""
+        """Convert to a serialisable dictionary (tamper-safe)."""
+        from src.common.cost_value import (
+            cost_suggestion_view_or_none)
+
+        view = cost_suggestion_view_or_none(self)
+        if view is not None:
+            return view
         return {
-            "title": self.title,
-            "description": self.description,
-            "estimated_savings": self.estimated_savings,
-            "category": self.category.value,
-            "priority": self.priority,
-            "action_items": self.action_items,
+            "title": "", "description": "",
+            "estimated_savings": 0.0,
+            "category": CostCategory.API_CALLS.value,
+            "priority": "medium", "action_items": [],
         }
 
 
@@ -375,15 +414,33 @@ class CostForecast:
     confidence: float  # 0.0 - 1.0
     basis_points: int  # number of historical periods used
 
+    def __post_init__(self) -> None:
+        from src.common.cost_value import (
+            cost_forecast_view_or_none)
+
+        view = cost_forecast_view_or_none(self)
+        if view is None:
+            raise ValueError("cost forecast is invalid")
+        self.period = AggregationPeriod(view["period"])
+        self.projected_cost = view["projected_cost"]
+        self.historical_avg = view["historical_avg"]
+        self.trend = view["trend"]
+        self.confidence = view["confidence"]
+        self.basis_points = view["basis_points"]
+
     def to_dict(self) -> Dict[str, Any]:
-        """Convert to a serialisable dictionary."""
+        """Convert to a serialisable dictionary (tamper-safe)."""
+        from src.common.cost_value import (
+            cost_forecast_view_or_none)
+
+        view = cost_forecast_view_or_none(self)
+        if view is not None:
+            return view
         return {
-            "period": self.period.value,
-            "projected_cost": self.projected_cost,
-            "historical_avg": self.historical_avg,
-            "trend": self.trend,
-            "confidence": self.confidence,
-            "basis_points": self.basis_points,
+            "period": AggregationPeriod.MONTHLY.value,
+            "projected_cost": 0.0, "historical_avg": 0.0,
+            "trend": "stable", "confidence": 0.0,
+            "basis_points": 0,
         }
 
 
@@ -438,8 +495,11 @@ class CostTracker:
                 not isinstance(a, CostAlert)
                 for a in self.alerts):
             raise ValueError("alerts must be CostAlert list")
+        if not isinstance(self.alert_thresholds, (list, tuple)):
+            raise ValueError(
+                "alert_thresholds must be finite ratios in (0, 1]")
         thresholds: List[float] = []
-        for raw in list(self.alert_thresholds or []):
+        for raw in list(self.alert_thresholds):
             threshold = bounded_ratio(raw, low=0.0, high=1.0)
             if threshold is None or threshold == 0:
                 raise ValueError(
@@ -451,6 +511,21 @@ class CostTracker:
     # ------------------------------------------------------------------
     # Recording
     # ------------------------------------------------------------------
+
+    def _clean_views(self):
+        """Judged record views; junk/tampered rows skipped."""
+        from src.common.cost_value import cost_record_view_or_none
+
+        rows = self.records if isinstance(self.records, list) else []
+        views = []
+        for record in rows:
+            if not isinstance(record, CostRecord):
+                continue
+            view = cost_record_view_or_none(record)
+            if view is not None:
+                views.append(view)
+        return views
+
 
     def record_cost(
         self,
@@ -482,7 +557,7 @@ class CostTracker:
             provider=provider,
             resource_id=resource_id,
             description=description,
-            metadata=metadata or {},
+            metadata={} if metadata is None else metadata,
             timestamp=timestamp if timestamp is not None else time.time(),
         )
         self.records.append(record)
@@ -490,11 +565,26 @@ class CostTracker:
         return record
 
     def _update_budgets(self, record: CostRecord) -> None:
-        """Update all applicable budgets and fire alerts if needed."""
-        for budget in self.budgets.values():
-            if budget.category is not None and budget.category != record.category:
+        """Update applicable budgets; tampered budgets skipped.
+
+        A tampered spend/alerts shape must not crash
+        record_cost after the record was appended."""
+        from src.common.cost_value import cost_budget_view_or_none
+
+        budgets = self.budgets if isinstance(
+            self.budgets, dict) else {}
+        for budget in list(budgets.values()):
+            if not isinstance(budget, Budget):
                 continue
-            budget.current_spend += record.amount
+            view = cost_budget_view_or_none(budget)
+            if view is None:
+                continue
+            if view["category"] is not None and \
+                    view["category"] != record.category.value:
+                continue
+            budget.current_spend = (
+                view["current_spend"] + record.amount)
+            budget.alerts_fired = set(view["alerts_fired"])
             self._check_budget_alerts(budget)
 
     # ------------------------------------------------------------------
@@ -566,9 +656,20 @@ class CostTracker:
         100% threshold fires on remaining <= 0 (at/over limit),
         lower thresholds on engine warning status.
         """
-        if budget.limit <= 0:
+        from src.common.cost_value import cost_budget_view_or_none
+        from src.common.ratio_value import bounded_ratio
+
+        view = cost_budget_view_or_none(budget)
+        if view is None or view["limit"] <= 0:
             return
-        for threshold in sorted(self.alert_thresholds):
+        raw_thresholds = self.alert_thresholds if isinstance(
+            self.alert_thresholds, (list, tuple)) else []
+        thresholds = sorted({
+            ratio for raw in raw_thresholds
+            if not isinstance(raw, bool)
+            and (ratio := bounded_ratio(
+                raw, low=0.0, high=1.0)) not in (None, 0.0)})
+        for threshold in thresholds:
             if threshold in budget.alerts_fired:
                 continue
             if threshold >= 1.0:
@@ -579,7 +680,9 @@ class CostTracker:
                 fired = result.status.value == "warning"
             if not fired:
                 continue
+            budget.alerts_fired = set(view["alerts_fired"])
             budget.alerts_fired.add(threshold)
+            view["alerts_fired"] = set(budget.alerts_fired)
             if threshold < 0.75:
                 level = AlertLevel.INFO
             elif threshold < 1.0:
@@ -661,15 +764,20 @@ class CostTracker:
         Returns:
             Dict mapping period key string to total cost.
         """
+        period_value = _enum_or_none(AggregationPeriod, period)
+        if period_value is None:
+            raise ValueError("aggregation period is invalid")
         category_value = _enum_or_none(CostCategory, category) \
             if category is not None else None
         result: Dict[str, float] = defaultdict(float)
-        for record in self.records:
+        for view in self._clean_views():
             if category is not None and \
-                    record.category != category_value:
+                    view["category"] != (
+                        category_value.value
+                        if category_value else None):
                 continue
-            key = self._period_key(record.timestamp, period)
-            result[key] += record.amount
+            key = self._period_key(view["timestamp"], period_value)
+            result[key] += view["amount"]
         return dict(sorted(result.items()))
 
     def total_cost(
@@ -689,27 +797,29 @@ class CostTracker:
         category_value = _enum_or_none(CostCategory, category) \
             if category is not None else None
         total = 0.0
-        for record in self.records:
+        for view in self._clean_views():
             if category is not None and \
-                    record.category != category_value:
+                    view["category"] != (
+                        category_value.value
+                        if category_value else None):
                 continue
-            if provider is not None and record.provider != provider:
+            if provider is not None and view["provider"] != provider:
                 continue
-            total += record.amount
+            total += view["amount"]
         return total
 
     def by_category(self) -> Dict[CostCategory, float]:
         """Return total cost broken down by category."""
         result: Dict[CostCategory, float] = defaultdict(float)
-        for record in self.records:
-            result[record.category] += record.amount
+        for view in self._clean_views():
+            result[CostCategory(view["category"])] += view["amount"]
         return dict(result)
 
     def by_provider(self) -> Dict[str, float]:
         """Return total cost broken down by provider."""
         result: Dict[str, float] = defaultdict(float)
-        for record in self.records:
-            result[record.provider] += record.amount
+        for view in self._clean_views():
+            result[view["provider"]] += view["amount"]
         return dict(result)
 
     def by_model(self) -> Dict[str, float]:
@@ -724,13 +834,13 @@ class CostTracker:
             MAX_USAGE_MODEL_CHARS, usage_label_or_none)
 
         result: Dict[str, float] = defaultdict(float)
-        for record in self.records:
+        for view in self._clean_views():
             model = usage_label_or_none(
-                (record.metadata or {}).get("model"),
+                view["metadata"].get("model"),
                 MAX_USAGE_MODEL_CHARS)
             if not model:
                 continue
-            result[model] += record.amount
+            result[model] += view["amount"]
         return dict(result)
 
     # ------------------------------------------------------------------
@@ -807,8 +917,18 @@ class CostTracker:
                 ],
             ))
 
-        # Budget-based suggestions
-        for budget in self.budgets.values():
+        # Budget-based suggestions (tampered budgets skipped:
+        # fail-closed over-read must not fabricate savings)
+        from src.common.cost_value import cost_budget_view_or_none
+
+        budgets = self.budgets if isinstance(
+            self.budgets, dict) else {}
+        for budget in list(budgets.values()):
+            if not isinstance(budget, Budget):
+                continue
+            view = cost_budget_view_or_none(budget)
+            if view is None:
+                continue
             if budget.is_over_budget:
                 suggestions.append(OptimizationSuggestion(
                     title=f"Budget exceeded: {budget.name}",
@@ -817,8 +937,12 @@ class CostTracker:
                         f"{budget.period.value} limit by "
                         f"${budget.current_spend - budget.limit:.2f}."
                     ),
-                    estimated_savings=budget.current_spend - budget.limit,
-                    category=budget.category or CostCategory.API_CALLS,
+                    estimated_savings=(
+                        view["current_spend"] - view["limit"]),
+                    category=(
+                        CostCategory(view["category"])
+                        if view["category"]
+                        else CostCategory.API_CALLS),
                     priority="high",
                     action_items=[
                         "Review recent cost spikes",
@@ -888,15 +1012,15 @@ class CostTracker:
                 return "'" + text
             return text
 
-        for record in self.records:
+        for view in self._clean_views():
             writer.writerow([
-                _cell(record.record_id),
-                record.timestamp,
-                record.category.value,
-                record.amount,
-                _cell(record.provider),
-                _cell(record.resource_id or ""),
-                _cell(record.description),
+                _cell(view["record_id"]),
+                view["timestamp"],
+                view["category"],
+                view["amount"],
+                _cell(view["provider"]),
+                _cell(view["resource_id"] or ""),
+                _cell(view["description"]),
             ])
         return output.getvalue()
 
@@ -911,24 +1035,38 @@ class CostTracker:
         Returns:
             JSON string.
         """
+        from src.common.cost_value import cost_budget_view_or_none
+        from src.common.locale_value import currency_code_or_none
+
+        views = self._clean_views()
+        budgets = self.budgets if isinstance(
+            self.budgets, dict) else {}
+        budget_data = {}
+        for name, budget in budgets.items():
+            if not isinstance(budget, Budget):
+                continue
+            view = cost_budget_view_or_none(budget)
+            if view is None:
+                continue
+            budget_data[view["name"]] = {
+                "limit": view["limit"],
+                "period": view["period"],
+                "category": view["category"],
+                "current_spend": view["current_spend"],
+                "remaining": budget.remaining,
+                "utilization": budget.utilization,
+                "is_over_budget": budget.is_over_budget,
+            }
+        alerts = self.alerts if isinstance(self.alerts, list) else []
         data = {
-            "currency": self.currency,
-            "total_records": len(self.records),
+            "currency": currency_code_or_none(
+                self.currency) or "USD",
+            "total_records": len(views),
             "total_cost": self.total_cost(),
-            "records": [r.to_dict() for r in self.records],
-            "budgets": {
-                name: {
-                    "limit": b.limit,
-                    "period": b.period.value,
-                    "category": b.category.value if b.category else None,
-                    "current_spend": b.current_spend,
-                    "remaining": b.remaining,
-                    "utilization": b.utilization,
-                    "is_over_budget": b.is_over_budget,
-                }
-                for name, b in self.budgets.items()
-            },
-            "alerts": [a.to_dict() for a in self.alerts],
+            "records": views,
+            "budgets": budget_data,
+            "alerts": [a.to_dict() for a in alerts
+                       if isinstance(a, CostAlert)],
             "by_category": {
                 cat.value: amt for cat, amt in self.by_category().items()
             },
@@ -951,6 +1089,10 @@ class CostTracker:
         Returns:
             The path to the written file.
         """
+        if not isinstance(filepath, (str, Path)) or (
+                isinstance(filepath, str)
+                and not filepath.strip()):
+            raise ValueError("export filepath is invalid")
         filepath = Path(filepath)
         filepath.parent.mkdir(parents=True, exist_ok=True)
 
