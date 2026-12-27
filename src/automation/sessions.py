@@ -243,7 +243,7 @@ class AutomationSession:
             if plan.step_no != self._step_no + 1:
                 return self._reject(plan, "step_out_of_order")
 
-            observation = self.backend.observe(plan.target)
+            observation = self._observe(plan)
             decision = self.guard.check(plan, observation)
             if not decision.allowed:
                 return self._reject(
@@ -261,8 +261,8 @@ class AutomationSession:
                 step_no=plan.step_no,
                 action_fingerprint=plan.fingerprint(),
             )
-            if not consumed.ok:
-                return self._reject(plan, f"ticket_{consumed.reason}", observation)
+            if getattr(consumed, "ok", None) is not True:
+                return self._reject(plan, f"ticket_{getattr(consumed, 'reason', '') or 'invalid'}", observation)
 
             self.guard.record_attempt()
             capability = self._capability(plan)
@@ -282,8 +282,19 @@ class AutomationSession:
                 reversibility=capability.reversibility.value,
             )
 
-            result = self.backend.execute(plan)
-            if result.ok:
+            try:
+                result = self.backend.execute(plan)
+            except Exception as exc:  # noqa: BLE001 - honest failure
+                result = ActionResult(
+                    status="failed", action=plan.action, ok=False,
+                    error=f"backend_exception:{type(exc).__name__}")
+            if not isinstance(result, ActionResult):
+                # Garbage backend result (ok="false", None, a string)
+                # is unconfirmed, never bool()-read as success.
+                result = ActionResult(
+                    status="failed", action=plan.action, ok=False,
+                    error="invalid_backend_result")
+            if result.ok is True:
                 self.guard.record_success()
             else:
                 self.guard.record_failure()
@@ -301,7 +312,7 @@ class AutomationSession:
                 expected_focus=plan.expected_focus,
                 params=plan.params,
                 fingerprint=plan.fingerprint(),
-                outcome="allow" if result.ok else "failed",
+                outcome="allow" if result.ok is True else "failed",
                 stage="result",
                 error=result.error,
                 reversibility=capability.reversibility.value,
@@ -323,9 +334,9 @@ class AutomationSession:
         # result must not verify (session-check-b).
         if getattr(result, "ok", None) is not True:
             return False
-        observation: Optional[Observation] = result.observation
-        if observation is None:
-            observation = self.backend.observe(plan.target)
+        observation = getattr(result, "observation", None)
+        if not isinstance(observation, Observation):
+            observation = self._observe(plan)
         if observation is None:
             return False
         if plan.expected_focus is not None:
@@ -383,7 +394,7 @@ class AutomationSession:
                 step_no=plan.step_no,
                 action_fingerprint=rollback_plan.fingerprint(),
             )
-            if not consumed.ok:
+            if getattr(consumed, "ok", None) is not True:
                 return self._rollback_reject(
                     plan,
                     f"ticket_{consumed.reason}",
@@ -480,16 +491,29 @@ class AutomationSession:
             )
 
     # ---------------------------------------------------------------- 内部
+    def _observe(self, plan: ActionRequest) -> Optional[Observation]:
+        try:
+            observation = self.backend.observe(plan.target)
+        except Exception:  # noqa: BLE001 - garbage reads unobserved
+            return None
+        return observation if isinstance(observation, Observation) else None
+
     def _capability(self, plan: ActionRequest) -> ActionCapability:
         declare = getattr(self.backend, "capability", None)
-        if declare is None:
-            # 后端未声明能力时按不可逆处理：宁可不回滚，也不假装能撤。
-            return ActionCapability(
-                action=str(plan.action),
-                reversibility=Reversibility.IRREVERSIBLE,
-                reason="capability_unavailable",
-            )
-        return declare(plan)
+        if declare is not None:
+            try:
+                capability = declare(plan)
+            except Exception:  # noqa: BLE001 - fail closed below
+                capability = None
+            if isinstance(capability, ActionCapability):
+                return capability
+        # 未声明/垃圾能力一律按不可逆处理：宁可不回滚，也不假装能撤，
+        # 也不让垃圾 reversibility 在 describe/审计里崩 .value。
+        return ActionCapability(
+            action=plan.action,
+            reversibility=Reversibility.IRREVERSIBLE,
+            reason="capability_unavailable",
+        )
 
     def _rollback_plan(
         self,

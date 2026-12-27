@@ -7,6 +7,11 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 
+from src.common.action_value import (
+    action_label_or_none, detail_or_none, finite_time_or_none,
+    optional_text_or_none, params_or_none, strict_flag_or_none,
+)
+
 RECORD_KINDS = frozenset({"mouse_click", "mouse_move", "key_press", "key_text", "scroll",
                           "browser_navigate", "browser_click", "browser_type", "wait"})
 
@@ -44,6 +49,20 @@ class ActionResult:
     detail: Dict[str, Any] = field(default_factory=dict)
     ts: float = field(default_factory=time.time)
 
+    def __post_init__(self) -> None:
+        # Only true True is ok/verified (action-check): "false"
+        # must never bool()-read as a successful desktop action.
+        kind = action_label_or_none(self.kind)
+        ok = strict_flag_or_none(self.ok)
+        verified = strict_flag_or_none(self.verified)
+        detail = detail_or_none(self.detail)
+        ts = finite_time_or_none(self.ts)
+        if not kind or ok is None or verified is None \
+                or detail is None or ts is None:
+            raise ValueError("invalid_desktop_action_result_shape")
+        self.kind, self.ok, self.verified = kind, ok, verified
+        self.detail, self.ts = detail, ts
+
 
 @dataclass
 class AuditEntry:
@@ -55,7 +74,27 @@ class AuditEntry:
     actor: str = ""
     ts: float = field(default_factory=time.time)
 
+    def __post_init__(self) -> None:
+        kind = action_label_or_none(self.kind)
+        params = params_or_none(self.params)
+        ok = strict_flag_or_none(self.ok)
+        verified = strict_flag_or_none(self.verified)
+        error = optional_text_or_none(self.error)
+        actor = action_label_or_none(self.actor, 512)
+        ts = finite_time_or_none(self.ts)
+        if not kind or params is None or ok is None \
+                or verified is None or actor is None or ts is None \
+                or (self.error is not None and error is None):
+            raise ValueError("invalid_desktop_audit_entry_shape")
+        self.kind, self.params = kind, params
+        self.ok, self.verified = ok, verified
+        self.error, self.actor, self.ts = error, actor, ts
+
 
 def make_record_event(kind: str, params: Dict[str, Any]) -> Dict[str, Any]:
-    assert kind in RECORD_KINDS, kind
-    return {"kind": kind, "params": dict(params), "ts": time.time()}
+    # Judged params, deep-copied: a list-of-pairs must not become
+    # params and later mutation must not rewrite the recording.
+    judged = params_or_none(params)
+    if not isinstance(kind, str) or kind not in RECORD_KINDS or judged is None:
+        raise ValueError("invalid_record_event_shape")
+    return {"kind": kind, "params": judged, "ts": time.time()}

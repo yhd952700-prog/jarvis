@@ -14,6 +14,13 @@
 """
 
 from __future__ import annotations
+from src.common.action_value import (
+    MAX_REF, action_label_or_none, clean_bounds, clean_count,
+    clean_handle, clean_optional_int, clean_summary, clean_text,
+    detail_or_none, enum_member_or_none, finite_time_or_none,
+    flag_or_false, optional_text_or_none, params_or_none,
+    status_or_none, step_or_none, strict_flag_or_none, text_or_none,
+)
 from src.common.hash_chain import canonical_json_text
 from functools import partial
 
@@ -106,6 +113,20 @@ class ActionCapability:
     reversibility: Reversibility = Reversibility.IRREVERSIBLE
     reason: str = ""
 
+    def __post_init__(self) -> None:
+        # Shape judgement (action-check): exact enum strings
+        # normalize, garbage refuses here instead of crashing
+        # to_dict()/audit on .value or repr-riding the reason.
+        action = action_label_or_none(self.action, 160)
+        reversibility = enum_member_or_none(
+            self.reversibility, Reversibility)
+        reason = text_or_none(self.reason)
+        if not action or reversibility is None or reason is None:
+            raise ValueError("invalid_action_capability_shape")
+        object.__setattr__(self, "action", action)
+        object.__setattr__(self, "reversibility", reversibility)
+        object.__setattr__(self, "reason", reason)
+
     @property
     def reversible(self) -> bool:
         return self.reversibility is Reversibility.REVERSIBLE
@@ -137,6 +158,34 @@ class ActionRequest:
     target_ref: str = ""
     params: Mapping[str, Any] = field(default_factory=dict)
     expected_focus: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        # Direct construction meets the same shape gate as
+        # session.plan() (action-check): garbage refuses here,
+        # params are judged JSON-native and deep-copied so the
+        # confirmation fingerprint cannot change after issue.
+        session_id = action_label_or_none(self.session_id, MAX_REF)
+        step_no = step_or_none(self.step_no)
+        action = action_label_or_none(self.action, 160)
+        target = enum_member_or_none(self.target, TargetScope)
+        target_ref = action_label_or_none(self.target_ref, MAX_REF)
+        params = params_or_none(
+            dict(self.params) if isinstance(self.params, Mapping)
+            and not isinstance(self.params, dict) else self.params)
+        focus = (None if self.expected_focus is None else
+                 action_label_or_none(self.expected_focus, MAX_REF))
+        if not session_id or step_no is None or not action \
+                or target is None or target_ref is None \
+                or params is None \
+                or (self.expected_focus is not None and not focus):
+            raise ValueError("invalid_action_request_shape")
+        object.__setattr__(self, "session_id", session_id)
+        object.__setattr__(self, "step_no", step_no)
+        object.__setattr__(self, "action", action)
+        object.__setattr__(self, "target", target)
+        object.__setattr__(self, "target_ref", target_ref)
+        object.__setattr__(self, "params", params)
+        object.__setattr__(self, "expected_focus", focus)
 
     def fingerprint(self) -> str:
         payload = {
@@ -181,6 +230,31 @@ class WindowInfo:
     process_error: str = ""
     fullscreen_error: str = ""
 
+    def __post_init__(self) -> None:
+        # Read surface (action-check): garbage cleans to
+        # empty/unknown, flags only true True, unsupported element
+        # count reads 0 -- never crash, never invent facts.
+        supported = flag_or_false(self.elements_supported)
+        object.__setattr__(self, "handle", clean_handle(self.handle))
+        object.__setattr__(self, "title", clean_text(self.title, MAX_REF))
+        object.__setattr__(self, "process_name",
+                           clean_text(self.process_name, MAX_REF))
+        object.__setattr__(self, "executable_path",
+                           clean_text(self.executable_path, 4096))
+        object.__setattr__(self, "pid", clean_optional_int(self.pid))
+        for name in ("foreground", "fullscreen", "visible", "minimized"):
+            object.__setattr__(self, name,
+                               flag_or_false(getattr(self, name)))
+        object.__setattr__(self, "bounds", clean_bounds(self.bounds))
+        object.__setattr__(self, "elements_supported", supported)
+        object.__setattr__(self, "element_count",
+                           clean_count(self.element_count,
+                                       supported=supported))
+        object.__setattr__(self, "process_error",
+                           clean_text(self.process_error))
+        object.__setattr__(self, "fullscreen_error",
+                           clean_text(self.fullscreen_error))
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "handle": self.handle,
@@ -215,6 +289,16 @@ class ElementInfo:
     visible: bool = True
     bounds: Optional[Tuple[int, int, int, int]] = None
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "handle", clean_handle(self.handle))
+        object.__setattr__(self, "class_name",
+                           clean_text(self.class_name, MAX_REF))
+        object.__setattr__(self, "control_id",
+                           clean_optional_int(self.control_id))
+        object.__setattr__(self, "enabled", flag_or_false(self.enabled))
+        object.__setattr__(self, "visible", flag_or_false(self.visible))
+        object.__setattr__(self, "bounds", clean_bounds(self.bounds))
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "handle": self.handle,
@@ -246,6 +330,42 @@ class Observation:
     elements_supported: bool = False
     elements_reason: str = ""
     truncated: bool = False
+
+    def __post_init__(self) -> None:
+        # Read surface: garbage scope reads screen, non-window /
+        # non-element rows drop, summary deep-copies -- digest and
+        # to_dict never crash on a backend's garbage observation.
+        scope = enum_member_or_none(self.scope, TargetScope)
+        captured = finite_time_or_none(self.captured_at)
+        object.__setattr__(self, "focus",
+                           clean_text(self.focus, MAX_REF) or None)
+        object.__setattr__(self, "scope",
+                           scope if scope is not None
+                           else TargetScope.SCREEN)
+        object.__setattr__(self, "captured_at",
+                           captured if captured is not None
+                           else time.time())
+        object.__setattr__(self, "summary", clean_summary(self.summary))
+        object.__setattr__(self, "backend",
+                           clean_text(self.backend, MAX_REF))
+        object.__setattr__(
+            self, "foreground",
+            self.foreground if isinstance(self.foreground, WindowInfo)
+            else None)
+        windows = self.windows if isinstance(
+            self.windows, (list, tuple)) else ()
+        object.__setattr__(self, "windows", tuple(
+            item for item in windows if isinstance(item, WindowInfo)))
+        elements = self.elements if isinstance(
+            self.elements, (list, tuple)) else ()
+        object.__setattr__(self, "elements", tuple(
+            item for item in elements if isinstance(item, ElementInfo)))
+        object.__setattr__(self, "elements_supported",
+                           flag_or_false(self.elements_supported))
+        object.__setattr__(self, "elements_reason",
+                           clean_text(self.elements_reason))
+        object.__setattr__(self, "truncated",
+                           flag_or_false(self.truncated))
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -290,6 +410,29 @@ class ActionResult:
     detail: Dict[str, Any] = field(default_factory=dict)
     executed_at: float = field(default_factory=time.time)
 
+    def __post_init__(self) -> None:
+        # Only true True is success (action-check): ok="false"/1
+        # refuses here, and session.execute turns a garbage backend
+        # result into an honest failure instead of recording success.
+        status = status_or_none(self.status)
+        action = action_label_or_none(self.action, 160)
+        ok = strict_flag_or_none(self.ok)
+        error = optional_text_or_none(self.error)
+        detail = detail_or_none(self.detail)
+        executed = finite_time_or_none(self.executed_at)
+        if status is None or not action or ok is None \
+                or (self.error is not None and error is None) \
+                or detail is None or executed is None \
+                or (self.observation is not None and not isinstance(
+                    self.observation, Observation)):
+            raise ValueError("invalid_action_result_shape")
+        self.status = status
+        self.action = action
+        self.ok = ok
+        self.error = error
+        self.detail = detail
+        self.executed_at = executed
+
 
 class AutomationBackend(Protocol):
     """自动化后端协议。实现方只允许在明确授权范围内操作。"""
@@ -321,6 +464,27 @@ class ConfirmationTicket:
     preview: str
     expires_at: float
 
+    def __post_init__(self) -> None:
+        ticket = action_label_or_none(self.ticket, MAX_REF)
+        principal = action_label_or_none(self.principal, MAX_REF)
+        session_id = action_label_or_none(self.session_id, MAX_REF)
+        step_no = step_or_none(self.step_no)
+        fingerprint = action_label_or_none(
+            self.action_fingerprint, MAX_REF)
+        preview = text_or_none(self.preview)
+        expires = finite_time_or_none(self.expires_at)
+        if not ticket or not principal or not session_id \
+                or step_no is None or not fingerprint \
+                or preview is None or expires is None:
+            raise ValueError("invalid_confirmation_ticket_shape")
+        object.__setattr__(self, "ticket", ticket)
+        object.__setattr__(self, "principal", principal)
+        object.__setattr__(self, "session_id", session_id)
+        object.__setattr__(self, "step_no", step_no)
+        object.__setattr__(self, "action_fingerprint", fingerprint)
+        object.__setattr__(self, "preview", preview)
+        object.__setattr__(self, "expires_at", expires)
+
 
 @dataclass(frozen=True)
 class TicketConsumeResult:
@@ -329,6 +493,16 @@ class TicketConsumeResult:
     ok: bool
     reason: str = ""
     ticket: Optional[ConfirmationTicket] = None
+
+    def __post_init__(self) -> None:
+        ok = strict_flag_or_none(self.ok)
+        reason = text_or_none(self.reason)
+        if ok is None or reason is None or (
+                self.ticket is not None and not isinstance(
+                    self.ticket, ConfirmationTicket)):
+            raise ValueError("invalid_ticket_consume_shape")
+        object.__setattr__(self, "ok", ok)
+        object.__setattr__(self, "reason", reason)
 
 
 class GuardProtocol(Protocol):
