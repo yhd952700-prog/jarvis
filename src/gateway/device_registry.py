@@ -39,7 +39,13 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from ..common.token_value import jti_or_none
+from ..common.pairing_value import (
+    clean_public_device,
+    device_id_or_none,
+    device_name_or_default,
+    epoch_or_none,
+)
+from ..common.token_value import jti_or_none, subject_or_none
 from .device_sessions import relay_dir
 
 STORE_FILE = "gateway_devices.json"
@@ -58,6 +64,8 @@ def _legacy_path() -> Path:
 
 
 def hash_value(value: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError("hash input must be text")
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
@@ -87,15 +95,37 @@ def _empty() -> Dict[str, Any]:
     return {"pairing_codes": [], "devices": []}
 
 
+def _isolate_corrupt(path: Path) -> None:
+    """损坏注册表先隔离保留再空表，绝不静默覆盖证据/设备。"""
+    try:
+        if path.is_file() and path.stat().st_size:
+            path.replace(path.with_name(
+                f"{path.name}.corrupt-{int(time.time())}"))
+    except OSError:
+        pass
+
+
 def _load_locked() -> Dict[str, Any]:
     path = store_path()
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        raw = path.read_text(encoding="utf-8")
+        data = json.loads(raw)
+    except FileNotFoundError:
         data = None
-    if isinstance(data, dict) and isinstance(data.get("devices"), list):
-        data.setdefault("pairing_codes", [])
+    except (OSError, ValueError):
+        _isolate_corrupt(path)
+        data = None
+    if isinstance(data, dict):
+        # 形状清洗只在内存读面：devices 垃圾不连带丢有效配对码，
+        # pairing_codes 垃圾读空；存量坏行不回写（mutate 落盘时
+        # 才随整表保存，垃圾行在各读面已被过滤）。
+        if not isinstance(data.get("devices"), list):
+            data["devices"] = []
+        if not isinstance(data.get("pairing_codes"), list):
+            data["pairing_codes"] = []
         return data
+    if data is not None:
+        _isolate_corrupt(path)
     # 一次性迁移：旧版网关注册表与 relay 共用 devices.json，
     # 只取网关自己的两个键，relay 设备键不动。
     try:
@@ -141,48 +171,38 @@ def mutate(fn):
 
 
 def public_device(d: Dict[str, Any]) -> Dict[str, Any]:
-    return {
-        "device_id": d["device_id"],
-        "name": d.get("name") or "",
-        "principal": d.get("principal") or "",
-        "source": d.get("source") or "pairing-code",
-        "relay_device_id": d.get("relay_device_id") or None,
-        "registered": True,
-        "created_at": d.get("created_at"),
-        "last_seen_at": d.get("last_seen_at"),
-        "revoked": bool(d.get("revoked_at")),
-        "revoked_at": d.get("revoked_at"),
-        # 设备-员工绑定（device-disconnect 加法字段）：只透出
-        # Agent ID 与 Space 快照，永不带 secret/哈希。
-        "employee_bindings": [
-            {
-                "agent_id": str(b.get("agent_id") or ""),
-                "space_id": str(b.get("space_id") or ""),
-                "bound_at": b.get("bound_at"),
-            }
-            for b in (d.get("employee_bindings") or [])
-            if isinstance(b, dict) and b.get("agent_id")
-        ],
-        "connection_state": str(d.get("connection_state") or "unknown"),
-        "disconnect_reason": d.get("disconnect_reason"),
-    }
+    # 形状判定归 pairing_value 唯一权威：存量垃圾行清洗
+    # fail-closed，容器名字/主体/时间戳不骑行、不崩列表。
+    return clean_public_device(d)
+
+
+def _device_rows(data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    rows = data.get("devices") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        return []
+    return [d for d in rows
+            if isinstance(d, dict) and device_id_or_none(d.get("device_id"))]
 
 
 def find_device(data: Dict[str, Any], device_id: str) -> Optional[Dict[str, Any]]:
+    judged = device_id_or_none(device_id)
+    if judged is None:
+        return None
     return next(
-        (d for d in data["devices"] if d.get("device_id") == device_id), None
+        (d for d in _device_rows(data) if d.get("device_id") == judged), None
     )
 
 
 def find_by_relay_id(data: Dict[str, Any], relay_device_id: str) -> Optional[Dict[str, Any]]:
-    if not relay_device_id:
+    judged = device_id_or_none(relay_device_id)
+    if judged is None:
         return None
     return next(
         (
             d
-            for d in data["devices"]
-            if d.get("relay_device_id") == relay_device_id
-            or d.get("device_id") == relay_device_id
+            for d in _device_rows(data)
+            if d.get("relay_device_id") == judged
+            or d.get("device_id") == judged
         ),
         None,
     )
@@ -198,12 +218,19 @@ def register_relay_device(
 ) -> Dict[str, Any]:
     """relay 配对/换令牌时登记设备；已撤销的 tombstone 不复活。"""
     now = time.time() if now is None else now
+    if device_id_or_none(relay_device_id) is None:
+        raise ValueError("relay_device_id must be a bounded id")
+    judged_principal = subject_or_none(principal)
+    if judged_principal is None:
+        raise ValueError("device principal must be a bounded label")
+    principal = judged_principal
+    name = device_name_or_default(name)
     existing = find_by_relay_id(data, relay_device_id)
     if existing is not None:
         if not existing.get("revoked_at"):
             existing["last_seen_at"] = now
             if name and not existing.get("name"):
-                existing["name"] = name[:64]
+                existing["name"] = name
             # 配对码 claim 先行绑定的记录被 relay 登记/换令牌复用时，
             # 来源升级为双入口同一条（撤销任一入口都作用于这条）。
             if existing.get("secret_hash"):
@@ -213,7 +240,7 @@ def register_relay_device(
         return existing
     device = {
         "device_id": "dev-" + secrets.token_hex(8),
-        "name": (name or "手机").strip()[:64] or "手机",
+        "name": name,
         "principal": principal,
         "source": "relay",
         "relay_device_id": relay_device_id,
@@ -262,8 +289,15 @@ def bind_pairing_claim(
       设备任何信息（跨主体不可见口径保持）。
     """
     now = time.time() if now is None else now
+    if device_id_or_none(relay_device_id) is None:
+        raise ValueError("relay_device_id must be a bounded id")
+    judged_principal = subject_or_none(principal)
+    if judged_principal is None:
+        raise ValueError("device principal must be a bounded label")
+    principal = judged_principal
+    name = device_name_or_default(name)
     matches = [
-        d for d in data["devices"]
+        d for d in _device_rows(data)
         if d.get("relay_device_id") == relay_device_id
         or d.get("device_id") == relay_device_id
     ]
@@ -276,7 +310,7 @@ def bind_pairing_claim(
             return None, "pairing_principal_mismatch"
         device = {
             "device_id": "dev-" + secrets.token_hex(8),
-            "name": (name or "手机").strip()[:64] or "手机",
+            "name": name,
             "principal": principal,
             "source": "pairing-code+relay",
             "relay_device_id": relay_device_id,
@@ -293,7 +327,9 @@ def bind_pairing_claim(
         }
         data["devices"].append(device)
         return device, None
-    matches.sort(key=lambda d: d.get("created_at") or 0)
+    matches.sort(key=lambda d: epoch_or_none(d.get("created_at"))
+                 if epoch_or_none(d.get("created_at")) is not None
+                 else float("inf"))
     device = matches[0]
     merged_jtis = _clean_token_jtis(device.get("token_jtis"))
     for dup in matches[1:]:
@@ -306,7 +342,7 @@ def bind_pairing_claim(
     device["secret_hash"] = secret_hash
     device["source"] = "pairing-code+relay"
     if name and not device.get("name"):
-        device["name"] = name.strip()[:64]
+        device["name"] = name
     device["last_seen_at"] = now
     return device, None
 
@@ -377,9 +413,11 @@ def revoke_device_record(device: Dict[str, Any], now: Optional[float] = None) ->
 def revoked_relay_ids(data: Dict[str, Any]) -> List[str]:
     return sorted(
         {
-            str(d["relay_device_id"])
-            for d in data["devices"]
-            if d.get("revoked_at") and d.get("relay_device_id")
+            judged
+            for d in _device_rows(data)
+            if d.get("revoked_at")
+            for judged in [device_id_or_none(d.get("relay_device_id"))]
+            if judged
         }
     )
 
@@ -401,15 +439,22 @@ def relay_store_devices() -> List[Dict[str, Any]]:
         if key in ("pairing_codes", "devices"):
             continue
         if isinstance(value, dict) and value.get("secret"):
+            relay_id = device_id_or_none(value.get("id")) or \
+                device_id_or_none(key)
+            if relay_id is None:
+                continue
+            tokens = value.get("tokens")
             out.append(
                 {
-                    "relay_device_id": str(value.get("id") or key),
-                    "name": str(value.get("name") or "手机"),
-                    "paired_at": value.get("paired_at"),
-                    "last_seen_at": value.get("last_seen_at"),
+                    "relay_device_id": relay_id,
+                    "name": device_name_or_default(value.get("name")),
+                    "paired_at": epoch_or_none(value.get("paired_at")),
+                    "last_seen_at": epoch_or_none(value.get("last_seen_at")),
+                    # 裸串 tokens 绝不逐字拆成单字符令牌。
                     "tokens": [
-                        str(t) for t in (value.get("tokens") or []) if t
-                    ],
+                        t for t in tokens
+                        if isinstance(t, str) and t.strip()
+                    ] if isinstance(tokens, list) else [],
                 }
             )
     return out

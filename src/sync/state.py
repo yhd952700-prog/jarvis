@@ -22,6 +22,11 @@ from typing import Any, Dict, List, Optional
 
 from ..common.atomic_write import exclusive_file_lock
 from ..common.iso_time import iso_order_key
+from ..common.pairing_value import (
+    peer_name_or_raise,
+    peer_token_or_raise,
+    peer_url_or_raise,
+)
 from ..common.token_value import hash_hex_or_none, subject_or_none, token_text_or_none
 
 _LOCK = threading.RLock()
@@ -78,7 +83,10 @@ def peer_token(peer: Dict[str, Any]) -> str:
     """对端令牌明文（仅内存）：解包装形态；旧明文形态兼容读一次，
     下一次 save_state 即迁移删除。解不开抛 ValueError（fail-closed，
     不把包装文本当令牌用）。"""
-    wrapped = str(peer.get("token_wrapped") or "")
+    if not isinstance(peer, dict):
+        raise ValueError("对端记录形状不对，请重新登记该对端")
+    wrapped = peer.get("token_wrapped")
+    wrapped = wrapped if isinstance(wrapped, str) else ""
     if wrapped:
         from ..security.encryption import (
             MachineBoundKeyError, unwrap_machine_bound,
@@ -92,15 +100,30 @@ def peer_token(peer: Dict[str, Any]) -> str:
                 "对端令牌在本机解不开（可能换了机器或用户），"
                 "请重新登记该对端") from exc
         return plain.decode("utf-8")
-    return str(peer.get("token") or "")
+    plain = peer.get("token")
+    return plain if isinstance(plain, str) else ""
+
+
+def _peer_rows(state: Dict[str, Any]) -> List[Dict[str, Any]]:
+    rows = state.get("peers") if isinstance(state, dict) else None
+    if not isinstance(rows, list):
+        return []
+    return [p for p in rows if isinstance(p, dict)]
 
 
 def _migrate_peer_tokens(state: Dict[str, Any]) -> None:
-    """保存前把旧明文 token 迁移为 token_wrapped 并删明文字段。"""
-    for peer in state.get("peers") or []:
+    """保存前把旧明文 token 迁移为 token_wrapped 并删明文字段。
+
+    垃圾行跳过不崩保存；非字符串/带空白的旧 token 不包装
+    冒充凭据，删明文后该对端须重新登记（fail-closed）。"""
+    for peer in _peer_rows(state):
         plain = peer.pop("token", None)
         if plain and not peer.get("token_wrapped"):
-            peer["token_wrapped"] = _wrap_peer_token(str(plain))
+            try:
+                judged = peer_token_or_raise(plain)
+            except ValueError:
+                continue
+            peer["token_wrapped"] = _wrap_peer_token(judged)
 
 
 def load_state() -> Dict[str, Any]:
@@ -175,20 +198,23 @@ def verify_pairing_token(token: str) -> bool:
 
 def set_enabled(enabled: bool) -> Dict[str, Any]:
     state = load_state()
-    state["enabled"] = bool(enabled)
+    # 只有真 True 开同步："false" 等假值字符串绝不读开。
+    state["enabled"] = enabled is True
     save_state(state)
     return state
 
 
 def add_peer(name: str, base_url: str, token: str) -> Dict[str, Any]:
+    judged_name = peer_name_or_raise(name)
+    judged_url = peer_url_or_raise(base_url)
+    judged_token = peer_token_or_raise(token)
     state = load_state()
-    peers = [p for p in state.get("peers") or [] if p.get("name") != name]
+    peers = [p for p in _peer_rows(state) if p.get("name") != judged_name]
     peers.append(
         {
-            "name": str(name or "peer"),
-            "base_url": str(base_url or "").rstrip("/"),
-            "token_wrapped": _wrap_peer_token(str(token or ""))
-            if token else "",
+            "name": judged_name,
+            "base_url": judged_url,
+            "token_wrapped": _wrap_peer_token(judged_token),
             "last_sync_at": "",
             "watermark": "",
         }
@@ -199,17 +225,38 @@ def add_peer(name: str, base_url: str, token: str) -> Dict[str, Any]:
 
 
 def get_peer(name: str) -> Optional[Dict[str, Any]]:
-    for peer in load_state().get("peers") or []:
-        if peer.get("name") == name:
+    judged = peer_name_or_raise(name) if isinstance(name, str) else None
+    if judged is None:
+        return None
+    for peer in _peer_rows(load_state()):
+        if peer.get("name") == judged:
             return peer
     return None
 
 
+# update_peer 只许同步进度字段：token/name/base_url 等身份
+# 字段不经此面改（明文 token 更不落盘，登记走 add_peer）。
+_PEER_UPDATE_FIELDS = ("last_sync_at", "watermark", "sent_shas")
+
+
 def update_peer(name: str, **fields: Any) -> None:
+    judged = peer_name_or_raise(name)
+    updates = {}
+    for key in _PEER_UPDATE_FIELDS:
+        if key not in fields:
+            continue
+        value = fields[key]
+        if key == "sent_shas":
+            if isinstance(value, dict) and all(
+                    isinstance(k, str) and isinstance(v, str)
+                    for k, v in value.items()):
+                updates[key] = dict(value)
+        elif isinstance(value, str) and len(value) <= 128:
+            updates[key] = value
     state = load_state()
-    for peer in state.get("peers") or []:
-        if peer.get("name") == name:
-            peer.update(fields)
+    for peer in _peer_rows(state):
+        if peer.get("name") == judged:
+            peer.update(updates)
     save_state(state)
 
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..sync import service as sync_service
 from ..sync import state as sync_state
@@ -27,9 +27,9 @@ peer_router = APIRouter(prefix="/v1/sync/peer", tags=["sync-peer"])
 
 
 class PeerIn(BaseModel):
-    name: str
-    base_url: str
-    token: str
+    name: str = Field(min_length=1, max_length=64)
+    base_url: str = Field(min_length=1, max_length=2048)
+    token: str = Field(min_length=1, max_length=512)
 
 
 class EnableIn(BaseModel):
@@ -60,7 +60,10 @@ def add_peer(body: PeerIn, context: AccountContext = Depends(require_write_accou
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not body.token.strip():
         raise HTTPException(status_code=400, detail="配对令牌不能为空")
-    sync_state.add_peer(body.name, base_url, body.token)
+    try:
+        sync_state.add_peer(body.name, base_url, body.token)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"ok": True, "status": sync_service.sync_status(context.principal)}
 
 

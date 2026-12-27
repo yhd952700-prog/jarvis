@@ -80,9 +80,14 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-from src.common.expiry import epoch_expired
+from src.common.pairing_value import (
+    code_alive,
+    device_id_or_none,
+    device_name_or_default,
+    epoch_or_none,
+)
 from src.common.token_value import attempts_or_max, subject_or_none
 
 from . import device_connection, device_registry
@@ -225,15 +230,49 @@ class PairClaim(BaseModel):
     code: str = Field(min_length=4, max_length=32)
     device_name: str = Field(default="手机", max_length=64)
 
+    @field_validator("code")
+    @classmethod
+    def _code_shape(cls, value: str) -> str:
+        text = value.strip()
+        if not text.isdigit() or not 4 <= len(text) <= 32:
+            raise ValueError("配对码是数字")
+        return text
+
+    @field_validator("device_name")
+    @classmethod
+    def _name_shape(cls, value: str) -> str:
+        return device_name_or_default(value)
+
 
 class DeviceVerify(BaseModel):
     device_id: str = Field(min_length=4, max_length=64)
     device_secret: str = Field(min_length=8, max_length=256)
 
+    @field_validator("device_id")
+    @classmethod
+    def _id_shape(cls, value: str) -> str:
+        judged = device_id_or_none(value)
+        if judged is None:
+            raise ValueError("device_id 形状不对")
+        return judged
+
 
 class RelayDeviceRegister(BaseModel):
     relay_device_id: str = Field(min_length=4, max_length=64)
     device_name: str = Field(default="手机", max_length=64)
+
+    @field_validator("relay_device_id")
+    @classmethod
+    def _id_shape(cls, value: str) -> str:
+        judged = device_id_or_none(value)
+        if judged is None:
+            raise ValueError("relay_device_id 形状不对")
+        return judged
+
+    @field_validator("device_name")
+    @classmethod
+    def _name_shape(cls, value: str) -> str:
+        return device_name_or_default(value)
 
 
 @router.post("/pairing-codes", status_code=201)
@@ -252,7 +291,7 @@ def create_pairing_code(
             c for c in data["pairing_codes"]
             if isinstance(c, dict)
             and c.get("principal") != ctx.principal
-            and not epoch_expired(c.get("expires_at"), now=now)
+            and code_alive(c, now=now)
         ]
         data["pairing_codes"].append({
             "code_hash": device_registry.hash_value(code),
@@ -314,28 +353,25 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
             # 存量坏行（非 dict / attempts 垃圾）不崩 claim：
             # attempts 垃圾读作已耗尽并被剪掉（fail-closed）。
             alive = [c for c in data["pairing_codes"]
-                     if isinstance(c, dict)
-                     and not epoch_expired(c.get("expires_at"), now=now)]
+                     if code_alive(c, now=now)]
             for c in alive:
                 c["attempts"] = attempts_or_max(
                     c.get("attempts"), PAIR_CODE_MAX_ATTEMPTS) + 1
             data["pairing_codes"] = [
                 c for c in data["pairing_codes"]
-                if isinstance(c, dict)
+                if code_alive(c, now=now)
                 and attempts_or_max(
                     c.get("attempts"), PAIR_CODE_MAX_ATTEMPTS)
                 < PAIR_CODE_MAX_ATTEMPTS
-                and not epoch_expired(c.get("expires_at"), now=now)
             ]
             outcome["error"] = "pairing_code_invalid"
             return
-        if entry.get("used_at") or epoch_expired(
-                entry.get("expires_at"), now=now):
+        if not code_alive(entry, now=now):
             outcome["error"] = "pairing_code_invalid"
             return
         device_secret = secrets.token_urlsafe(32)
         secret_hash = device_registry.hash_value(device_secret)
-        name = (body.device_name or "手机").strip()[:64] or "手机"
+        name = device_name_or_default(body.device_name)
         if relay_device_id:
             device, error = device_registry.bind_pairing_claim(
                 data,
@@ -478,9 +514,10 @@ def list_devices(
     data = device_registry.load()
     visible = [
         d for d in data["devices"]
-        if owner or d.get("principal") == ctx.principal
+        if isinstance(d, dict) and device_id_or_none(d.get("device_id"))
+        and (owner or d.get("principal") == ctx.principal)
     ]
-    visible.sort(key=lambda d: d.get("created_at") or 0)
+    visible.sort(key=lambda d: epoch_or_none(d.get("created_at")) or 0)
     devices = []
     for d in visible:
         pub = device_registry.public_device(d)
@@ -492,7 +529,9 @@ def list_devices(
         return {"devices": devices, "count": len(devices),
                 "can_revoke_devices": owner}
     known_relay_ids = {
-        str(d.get("relay_device_id")) for d in data["devices"] if d.get("relay_device_id")
+        judged for d in data["devices"] if isinstance(d, dict)
+        for judged in [device_id_or_none(d.get("relay_device_id"))]
+        if judged
     }
     for entry in device_registry.relay_store_devices():
         if entry["relay_device_id"] in known_relay_ids:
