@@ -22,6 +22,8 @@
 
 from __future__ import annotations
 from src.common.env_parse import truthy_in
+from src.common.startup_value import (
+    clean_stage_extra, clean_text, flag_true, millis_or_zero, text_or)
 from functools import partial
 
 import json
@@ -75,9 +77,9 @@ def begin_run() -> int:
     with _LOCK:
         _RUNS += 1
         if _RUNS == 1:
-            _BASELINE.extend(_MARKS)
+            _BASELINE.extend(dict(m) for m in _MARKS)
         else:
-            _MARKS[:] = list(_BASELINE)
+            _MARKS[:] = [dict(m) for m in _BASELINE]
         _READY = False
         _LAST = time.perf_counter()
         _BACKGROUND.update(
@@ -103,7 +105,12 @@ def enable_from_env() -> None:
 def enable_from_argv(argv: Optional[List[str]] = None) -> None:
     """支持 ``--profile-startup``（它是本进程的开关，不会传给 uvicorn）。"""
     global _ENABLED
-    args = list(argv if argv is not None else [])
+    if isinstance(argv, str):
+        args = [argv]
+    elif isinstance(argv, (list, tuple)):
+        args = [a for a in argv if isinstance(a, str)]
+    else:
+        args = []
     if "--profile-startup" in args:
         _ENABLED = True
 
@@ -120,19 +127,19 @@ def mark(name: str, **extra: Any) -> None:
         delta = now - _LAST
         _LAST = now
         entry = {
-            "name": name,
+            "name": text_or(name, "未知阶段"),
             "elapsed_ms": round((now - T0) * 1000, 1),
             "delta_ms": round(delta * 1000, 1),
         }
         if extra:
-            entry.update(extra)
+            entry.update(clean_stage_extra(extra))
         _MARKS.append(entry)
     if _ENABLED:
         # 走到这里说明用户要的是"看得见的阶段"，所以这里用 INFO；
         # logging.yaml 里 root=INFO 会同时进控制台（只 WARNING+）与日志文件。
         logger.info(
             "[startup] %7.1f ms (+%6.1f ms) %s",
-            entry["elapsed_ms"], entry["delta_ms"], name,
+            entry["elapsed_ms"], entry["delta_ms"], entry["name"],
         )
 
 
@@ -153,7 +160,7 @@ def ready() -> bool:
 
 def _is_current_run(run_id: Optional[int]) -> bool:
     """调用方必须已持有 ``_LOCK``。``run_id=None`` 是旧调用方的兼容路径。"""
-    return run_id is None or run_id == _RUNS
+    return run_id is None or (type(run_id) is int and run_id == _RUNS)
 
 
 def background_started(run_id: Optional[int] = None) -> None:
@@ -175,16 +182,20 @@ def background_step(
     with _LOCK:
         if not _is_current_run(run_id):
             return
+        ok = flag_true(ok)
+        step_name = text_or(name, "未知步骤")
+        step_error = clean_text(error) or ""
         _BACKGROUND["steps"].append(
             {
-                "name": name,
+                "name": step_name,
                 "ok": ok,
-                "elapsed_ms": round(elapsed_ms, 1),
-                "error": error,
+                "elapsed_ms": round(millis_or_zero(elapsed_ms), 1),
+                "error": step_error,
             }
         )
         if not ok:
-            _BACKGROUND["errors"].append({"step": name, "error": error})
+            _BACKGROUND["errors"].append(
+                {"step": step_name, "error": step_error})
             # 后台步骤可能在 ``background_finished()`` 之后才失败：排程器要等
             # 首屏渲染完再启动（默认延后 8s），那时预热线程已经收尾并写过 done。
             # 失败必须把状态改回 failed，否则 /v1/startup 会一直显示正常。
@@ -205,7 +216,7 @@ def background_state() -> Dict[str, Any]:
             "status": _BACKGROUND["status"],
             "started_at_ms": _BACKGROUND["started_at"],
             "finished_at_ms": _BACKGROUND["finished_at"],
-            "errors": list(_BACKGROUND["errors"]),
+            "errors": [dict(e) for e in _BACKGROUND["errors"]],
             "steps": [dict(step) for step in _BACKGROUND["steps"]],
         }
 
@@ -247,7 +258,7 @@ def report(path: Optional[str] = None) -> str:
         # 想在终端立刻看到这张表，因此额外直接打印一份（flush 保证顺序）。
         print(text, flush=True)
 
-    out = path or os.environ.get("JARVIS_STARTUP_PROFILE_OUT")
+    out = clean_text(path) or clean_text(os.environ.get("JARVIS_STARTUP_PROFILE_OUT"))
     if out:
         try:
             payload = snapshot()

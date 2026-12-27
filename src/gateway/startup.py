@@ -68,6 +68,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from ..common.redaction import redact_log_text
+from ..common.startup_value import clean_plugins, sanitize_payload
 from ..version import APP_VERSION
 from . import startup_profile
 
@@ -113,22 +114,12 @@ def _is_local_client(request: Request) -> bool:
 
 
 def _sanitize(value):
-    """公开启动页的结构化脱敏：去掉绝对路径/用户名，并遮蔽非回环监听地址。"""
-    if isinstance(value, str):
-        # 免鉴权接口用更严的日志级脱敏：任意绝对路径都折叠成 <本地路径>/文件名。
-        return redact_log_text(value)
-    if isinstance(value, list):
-        return [_sanitize(item) for item in value]
-    if isinstance(value, dict):
-        result = {key: _sanitize(item) for key, item in value.items()}
-        host = str(result.get("host") or "")
-        if host and host not in _LOOPBACK_HOSTS:
-            result["host"] = "<本机地址>"
-        if result.get("key_fp"):
-            # 密钥指纹没有必要出现在免鉴权的启动页上。
-            result["key_fp"] = "<已省略>"
-        return result
-    return value
+    """公开启动页的结构化脱敏：去掉绝对路径/用户名，并遮蔽非回环监听地址。
+
+    形状判定唯一权威 startup_value.sanitize_payload：敏感键剔除、
+    循环/深嵌套截断、容器不 repr 骑行。
+    """
+    return sanitize_payload(value, redact_log_text)
 
 
 @router.get("/startup", include_in_schema=False)
@@ -157,12 +148,13 @@ def get_startup_status(request: Request) -> JSONResponse:
     state = snapshot["state"]
     if state == "ready" and snapshot["background"]["status"] == "failed":
         state = "degraded"
-    plugins = _plugin_auto_start_status()
+    plugins = clean_plugins(_plugin_auto_start_status()) or {
+        "status": "unknown", "failed": 0, "discover": {"failed": 0}}
     discover = plugins.get("discover") or {}
     if state == "ready" and (
         plugins.get("status") in ("failed", "unknown")
         or plugins.get("failed", 0) > 0
-        or (isinstance(discover, dict) and discover.get("failed", 0) > 0)
+        or discover.get("failed", 0) > 0
     ):
         # 插件发现/激活失败是非关键后台组件失败：核心可用，但不许报全就绪。
         state = "degraded"
