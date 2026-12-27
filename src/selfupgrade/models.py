@@ -1,9 +1,15 @@
-"""自升级用到的数据结构与三态退出码。"""
+"""自升级用到的数据结构与三态退出码。
+
+形状判定归 ``src.common.drift_value``（drift-check 20261226）：
+直构垃圾不崩不骑行，假值串不读真，裸串不逐字拆。
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
+
+from src.common import drift_value as _dv
 
 # 三态口径（沿用发布门禁）
 EXIT_PASS = 0
@@ -22,7 +28,18 @@ class FileFailure:
     changed_lines: list[str] = field(default_factory=list)
     diff_unavailable: bool = False
 
+    def __post_init__(self) -> None:
+        self.target = _dv.text_or_empty(self.target, 1024)
+        self.expected_sha256 = _dv.judged_sha256(self.expected_sha256) or ""
+        self.actual_sha256 = _dv.judged_sha256(self.actual_sha256) or ""
+        self.added = _dv.judged_count(self.added) or 0
+        self.removed = _dv.judged_count(self.removed) or 0
+        self.changed_lines = _dv.clean_text_list(
+            self.changed_lines, cap=100, item_cap=2000)
+        self.diff_unavailable = _dv.judged_flag(self.diff_unavailable)
+
     def to_dict(self) -> dict[str, Any]:
+        self.__post_init__()
         return {
             "target": self.target,
             "expected_sha256": self.expected_sha256,
@@ -45,7 +62,23 @@ class SelfUpgradeVerifyResult:
     source_drift: list[str] = field(default_factory=list)
     checked_at: str = ""
 
+    def __post_init__(self) -> None:
+        self.ok = _dv.judged_flag(self.ok)
+        self.exit_code = _dv.judged_exit_code(self.exit_code)
+        self.seq = _dv.judged_seq(self.seq)
+        self.manifest_sha256 = _dv.judged_sha256(self.manifest_sha256)
+        self.problems = _dv.clean_text_list(self.problems)
+        raw = self.failures if isinstance(
+            self.failures, (list, tuple)) else []
+        self.failures = [f for f in raw[:500]
+                         if isinstance(f, FileFailure)]
+        for failure in self.failures:
+            failure.__post_init__()
+        self.source_drift = _dv.clean_text_list(self.source_drift)
+        self.checked_at = _dv.text_or_empty(self.checked_at, 128)
+
     def to_dict(self) -> dict[str, Any]:
+        self.__post_init__()
         return {
             "ok": self.ok,
             "exit_code": self.exit_code,
@@ -67,7 +100,17 @@ class SelfUpgradeGateResult:
     duration_seconds: float
     output_tail: str = ""
 
+    def __post_init__(self) -> None:
+        self.name = _dv.text_or_empty(self.name, 256)
+        self.command = _dv.clean_text_list(
+            self.command, cap=64, item_cap=1024)
+        self.exit_code = _dv.judged_gate_exit(self.exit_code)
+        self.status = _dv.judged_gate_status(self.status)
+        self.duration_seconds = _dv.judged_duration(self.duration_seconds)
+        self.output_tail = _dv.text_or_empty(self.output_tail, 8000)
+
     def to_dict(self) -> dict[str, Any]:
+        self.__post_init__()
         return {
             "name": self.name,
             "command": " ".join(self.command),
@@ -86,7 +129,15 @@ class SmokeResult:
     detail: str = ""
     evidence: str = ""
 
+    def __post_init__(self) -> None:
+        self.ok = _dv.judged_flag(self.ok)
+        self.exit_code = _dv.judged_exit_code(self.exit_code)
+        self.installed = _dv.judged_flag(self.installed)
+        self.detail = _dv.text_or_empty(self.detail)
+        self.evidence = _dv.text_or_empty(self.evidence, 1024)
+
     def to_dict(self) -> dict[str, Any]:
+        self.__post_init__()
         return {
             "ok": self.ok,
             "exit_code": self.exit_code,
