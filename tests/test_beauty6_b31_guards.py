@@ -33,5 +33,5 @@ def test_b31_notify_panel_width_and_item_keys_unified():
 def test_b31_profile_adv_fold_and_avatar_unified():
     assert (".jc-profile-edit details.adv>summary{min-height:var(--ctl-lg);"
             "font-size:var(--fs-14)}") in INDEX
-    assert ".jc-profile-av{width:96px;height:96px}" in INDEX
-    assert ".jc-profile-av img{width:96px;height:96px}" in INDEX
+    assert ".jc-profile-av{width:calc(var(--ctl)*2 + var(--sp-2));height:calc(var(--ctl)*2 + var(--sp-2))}" in INDEX
+    assert ".jc-profile-av img{width:calc(var(--ctl)*2 + var(--sp-2));height:calc(var(--ctl)*2 + var(--sp-2))}" in INDEX

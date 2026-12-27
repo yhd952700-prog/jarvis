@@ -198,3 +198,10 @@ NO-VISUAL-CHANGE: beauty6-b30 Hughes screenshot symmetry fixes only, shape uncha
 - 量到不对称二：员工资料高级折叠 summary ctl 44px，其余 adv 折叠 ctl-lg 52px/fs-14（b29）；资料头像 92px 与吉祥物档 96px 不齐；修折叠 ctl-lg/fs-14、头像 96px。无员工时资料弹窗不渲染，CSS 档位对齐、渲染态待连后端有员工后真点。
 - 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：通知真到达与条目动作真生效、审计真记录筛选导出、员工资料有员工态真改保存、CI 终态。
 NO-VISUAL-CHANGE: beauty6-b31 two symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b31-20261226.md.
+
+### 逐页审第七批（b32：消息气泡 / 输入框 / 弹窗，设计规范横比）
+- 横比量测：弹窗真点创建第一位员工，桌面 560px/手机 358px、h3 fs-20、label fs-12、input 44px/fs-14、取消/确认等宽 260x48 fs-15、关闭键 44px，对齐不改；气泡 fs-15、输入框 comp-in 62px/input 44px fs-15/加号与发送键 44px/派任务 chip 44px fs-13，对齐。无员工态气泡与输入框不渲染，用真实 class fixture 量 CSS 档位，如实标注。
+- 量到不对称一：桌面消息反应键高 19px、快捷键 37px、排队动作键 27px/fs-12，手机全 44px（全局规则），桌面低于 ctl 档；修三处统一 min-height ctl、排队键 fs-13。
+- 量到不对称二：技能 chip 与 @提及键继承 fs-16，与 chip fs-13/菜单 fs-14 档不齐；修技能 chip fs-13、提及键 fs-14。
+- 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：有员工态气泡真渲染与反应真生效、输入框真发送与派任务、弹窗真创建保存、通知真到达、CI 终态。
+NO-VISUAL-CHANGE: beauty6-b32 two symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b32-20261226.md.

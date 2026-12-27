@@ -21,7 +21,7 @@ def test_b30_screenshot_defects_recorded():
 
 
 def test_b30_welcome_steps_equal_mascot_present():
-    assert ".empty-brand{width:96px;height:96px" in INDEX
+    assert ".empty-brand{width:calc(var(--ctl)*2 + var(--sp-2));height:calc(var(--ctl)*2 + var(--sp-2))" in INDEX
     assert (".empty-create .empty-steps{display:grid;grid-template-columns:repeat(3,1fr);"
             "width:min(640px,100%);margin-inline:auto}") in INDEX
 
