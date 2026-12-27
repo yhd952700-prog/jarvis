@@ -127,7 +127,7 @@ function Row({ row, bridge }: { row: AppRow; bridge: AppsBridge }) {
           {row.ownershipLabel}</span>
       ) : null}
       {row.isDrive ? (
-        <span className="jc-apps-st">先不连</span>
+        <span className="chip" title="按你的裁定先不连 Google Drive，要连时再开通">先不连</span>
       ) : row.connected ? (
         <span className="jc-apps-st">已连接</span>
       ) : (
@@ -158,21 +158,11 @@ function AppsPage({ snap, bridge }:
   { snap: AppsSnapshot; bridge: AppsBridge }) {
   const [q, setQ] = useState(snap.q);
   return (<>
-    <div className="jc-card-acts jc-mb" role="tablist" aria-label="能力中心">
-      <button type="button" role="tab" aria-selected={true}
-        className="chip on">连接应用</button>
-      <button type="button" role="tab" aria-selected={false}
-        className="chip" onClick={() => bridge.onGoSkills?.()}>技能</button>
-      <button type="button" role="tab" aria-selected={false}
-        className="chip" onClick={() => bridge.onGoTools?.()}>聊天工具</button>
-      <button type="button" role="tab" aria-selected={false}
-        className="chip" onClick={() => bridge.onGoMcp?.()}>外部工具接口</button>
-    </div>
     {snap.err ? <p role="alert">{snap.err}</p> : null}
     {!snap.live ? (
-      <p className="sub">还没连接后端：连接状态以连接后为准，不显示假连接。</p>
+      <p className="sub">这里管账号连接（含社媒）；聊天工具页管对话，技能页管本事。还没连接后端：连接状态以连接后为准，不显示假连接。</p>
     ) : null}
-    <div className="jc-card-acts jc-mb">
+    <div className="jc-card-acts jc-mb jc-apps-tools">
       <input className="jc-apps-q" type="search" placeholder="在应用中搜索"
         aria-label="搜索应用" value={q}
         onChange={(e) => { setQ(e.target.value);

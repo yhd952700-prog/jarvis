@@ -160,8 +160,7 @@ function BuiltinCards({ title, items, live, bridge }:
           </div>
           <p>{it.description}</p>
           {it.category ? <span className="chip">{it.category}</span> : null}{" "}
-          <span className="chip">{!live ? "未启用"
-            : it.on ? it.onLabel : "已停用"}</span>{" "}
+          {live ? <span className="chip">{it.on ? it.onLabel : "已停用"}</span> : null}{" "}
           <span className="chip tap-main" aria-hidden="true">查看详情 ›</span>
         </div>
       ))}
@@ -321,18 +320,8 @@ function SkillsPage({ snap, bridge }:
   const [q, setQ] = useState(snap.q);
   const [libStats, setLibStats] = useState("");
   return (<>
-    <div className="jc-card-acts jc-mb" role="tablist" aria-label="能力中心">
-      <button type="button" role="tab" aria-selected={false}
-        className="chip" onClick={() => bridge.onGoApps?.()}>连接应用</button>
-      {[["skills", "技能"], ["tools", "聊天工具"],
-        ["mcp", "外部工具接口"]].map((t) => (
-        <button key={t[0]} type="button" role="tab"
-          aria-selected={snap.tab === t[0]}
-          className={"chip" + (snap.tab === t[0] ? " on" : "")}
-          onClick={() => bridge.onTab(t[0])}>{t[1]}</button>
-      ))}
-    </div>
     {snap.err ? <p role="alert">{snap.err}</p> : null}
+    <p className="sub">{snap.tab === "skills" ? "技能管本事：员工会什么在这里开关。" : "聊天工具管对话：聊天里能用的工具和外部接口在这里。"}</p>
     {snap.tab === "skills" && snap.drafts
       ? <Drafts d={snap.drafts} bridge={bridge} /> : null}
     {snap.tab === "skills" ? (<>
@@ -341,7 +330,7 @@ function SkillsPage({ snap, bridge }:
           aria-label="搜索技能" value={q}
           onChange={(e) => { setQ(e.target.value);
             bridge.onSearch(e.target.value); }} />
-        <button className="btn-p" onClick={() => bridge.onSkillAdd()}>
+        <button className="btn-p" title={snap.live ? "新建一个技能" : "还没连接后端：可以先写草稿，连接后才能启用"} onClick={() => bridge.onSkillAdd()}>
           ＋ 新建技能</button>
         <button className="chip" onClick={() => {
           setLibStats("正在读取技能库分类与用量…");
@@ -431,7 +420,8 @@ function SkillsPage({ snap, bridge }:
       ) : null}
       <BuiltinCards title="内置工具" items={snap.builtinTools}
         live={snap.live} bridge={bridge} />
-    </>) : (<>
+      <h3 className="jc-sec-h">外部工具接口</h3>
+      <p className="sub">给聊天工具接外部服务用的接口（MCP）：未绑定的服务只有你能用，员工看不到。</p>
       <div className="jc-mb">
         <button className="btn-p" onClick={() => bridge.onMcpAdd()}>
           ＋ 添加外部工具接口</button>
@@ -509,33 +499,23 @@ function SkillsPage({ snap, bridge }:
         </div>
       </>) : snap.live ? null : (
         <p className="sub">还没连接后端，常用服务目录不显示假数据。</p>)}
-    </>)}
+    </>) : null}
     {snap.live && bridge.onFAction ? (
       <ActionPanel title={COPY.externalPluginsMcp}
-        sub="外部插件与 MCP 调用都走后端真调用；删除与停用类动作执行前先确认。"
+        sub="外部插件与外部工具接口（MCP）调用都走后端真调用；删除与停用类动作执行前先确认。"
         actions={F_SKILLS_ACTIONS} onAction={bridge.onFAction} />
-    ) : (
-      <div className="card jc-honest">
-        <b className="jc-card-title">{COPY.externalPluginsMcp}</b>
-        <p className="sub jc-card-sub">{snap.live
-          ? "外部插件与 MCP 管理入口暂未接通。"
-          : "还没连接后端：外部插件与 MCP 状态连接后在这里显示，不显示假数据。"}</p>
-        <span className="chip">{COPY.unconnected}</span>
-      </div>
-    )}
+    ) : null}
     {snap.live && bridge.onGAction ? (
       <ActionPanel title="技能库管理"
         sub="技能库的安装、更新与审核都走后端真调用；删除类动作执行前先确认。"
         actions={G_SKILLS_ACTIONS} onAction={bridge.onGAction} />
-    ) : (
+    ) : null}
+    {!snap.live ? (
       <div className="card jc-honest">
-        <b className="jc-card-title">技能库管理</b>
-        <p className="sub jc-card-sub">{snap.live
-          ? "技能库管理入口暂未接通。"
-          : "还没连接后端：技能库状态连接后在这里显示，不显示假数据。"}</p>
-        <span className="chip">{COPY.unconnected}</span>
+        <b className="jc-card-title">外部插件、外部工具接口（MCP）与技能库管理</b>
+        <p className="sub jc-card-sub">还没连接后端：连接后在这里管理外部插件、外部工具接口和技能库，现在不显示假数据。上面开关也一样，连接后才能打开。</p>
       </div>
-    )}
+    ) : null}
   </>);
 }
 

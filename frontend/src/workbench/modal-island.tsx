@@ -28,7 +28,9 @@ export type ModalSnap =
       confirmLabel: string; cancelLabel?: string; danger?: boolean }
   | { kind: "dispatch"; name: string; employees?: { id: string; name: string }[];
       employeeId?: string; spaceLabel?: string; initialText?: string }
-  | { kind: "space-create"; members: { id: string; name: string }[] }
+  | { kind: "space-create"; existingNames?: string[];
+      members: { id: string; name: string; identity?: string;
+        role?: string }[] }
   | { kind: "draft-create"; leaderName: string; desc: string;
       lockedSpaceName?: string; spaces: { id: string; name: string }[] }
   | { kind: "staged-confirm"; name: string; desc: string;
@@ -137,33 +139,62 @@ function SpaceCreateModal({ snap, bridge }:
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const { err, setErr, busy, run } = useSubmit();
+  // CEO manages every space and is never a space member; listing
+  // the CEO as pickable put the CEO inside one space (Hughes
+  // 2026-12-26 space page showed the CEO as a member).
+  const pickable = snap.members.filter((m) => m.identity !== "chief"
+    && m.role !== "CEO");
+  const dup = !!name.trim()
+    && (snap.existingNames ?? []).includes(name.trim());
+  const leaderPicked = pickable.some((m) => picked.includes(m.id)
+    && (m.identity === "lead" || /负责人/.test(m.role ?? "")));
   function go() {
     const n = name.trim();
     if (!n) { setErr("先填空间名称"); return; }
+    if (dup) { setErr("已经有这个空间了，换个名字"); return; }
     void run(async () =>
       bridge.onCreateSpace ? bridge.onCreateSpace(n, picked) : "");
   }
   return (<>
     <h3>创建空间</h3>
-    <p className="sub">空间把员工、任务与记录分开，互不串扰。</p>
-    <label>空间名称
-      <input id="coName" value={name} placeholder="例如：市场部"
-        onChange={(e) => setName(e.target.value)} />
+    <p className="sub">空间把员工、任务与记录分开，互不串扰。贾维斯管全部空间，不用放进来。</p>
+    <label>空间名称 *
+      <input id="coName" value={name} maxLength={32}
+        placeholder="例如：市场空间"
+        onChange={(e) => { setName(e.target.value); setErr(""); }} />
     </label>
-    <label>哪些员工在这个空间</label>
+    <label>哪些员工在这个空间（可不选，之后再加）
+      {picked.length ? " · 已选 " + picked.length + " 位" : ""}</label>
     <div id="coMembers">
-      {snap.members.length ? snap.members.map((m) => (
+      {pickable.length ? pickable.map((m) => (
         <button key={m.id} type="button" data-mid={m.id}
           aria-pressed={picked.includes(m.id)}
           className={"sp-chip" + (picked.includes(m.id) ? " on" : "")}
           onClick={() => setPicked(picked.includes(m.id)
             ? picked.filter((x) => x !== m.id) : [...picked, m.id])}>
-          {m.name}
+          {picked.includes(m.id) ? "✓ " : ""}{m.name}
+          {m.role ? " · " + m.role : ""}
         </button>
-      )) : <span className="sub">还没有员工，可先建空间，之后再加成员。</span>}
+      )) : <span className="sub">还没有可加入的员工，可先建空间，之后创建员工时选这个空间。</span>}
     </div>
-    <div id="coErr" className="jc-modal-err" role="alert">{err}</div>
-    <Foot bridge={bridge} confirmLabel="创建空间" busy={busy} onConfirm={go} />
+    {pickable.length && !leaderPicked
+      ? <p className="sub">还没有空间负责人也没关系：可先建空间，之后创建负责人时选这个空间。</p>
+      : null}
+    {dup && !err
+      ? <div className="jc-modal-err" role="alert">已经有这个空间了，换个名字</div>
+      : null}
+    {err && <div className="jc-modal-err" role="alert">{err}</div>}
+    <div className="modal-foot">
+      <button type="button" className="btn-g"
+        onClick={() => bridge.onClose()}>取消</button>
+      <button type="button" className="btn-p"
+        disabled={busy || !name.trim() || dup}
+        title={!name.trim() ? "先填空间名称"
+          : dup ? "已经有这个空间了，换个名字" : undefined}
+        onClick={go}>
+        {busy ? "处理中…" : "创建空间"}
+      </button>
+    </div>
   </>);
 }
 

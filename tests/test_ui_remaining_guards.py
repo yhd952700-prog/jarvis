@@ -34,28 +34,14 @@ def test_copy_constants_single_source():
 
 def test_capability_tabs_both_surfaces():
     skills = read(WB / "skills-island.tsx")
-    assert 'aria-label="能力中心"' in skills
     assert "onGoApps" in skills
     assert 'snap.tab !== "skills"' not in skills
     apps = read(WB / "apps-island.tsx")
-    assert 'aria-label="能力中心"' in apps
-    assert "onGoSkills" in apps and "onGoTools" in apps
-    # 两面同为四页签（连接应用/技能/聊天工具/外部工具接口），只用
-    # aria-selected 不叠 aria-pressed；apps 四按钮逐个写，skills
-    # 一个直写 + 三个 map 渲染
-    for src, literal_tabs in ((skills, 2), (apps, 4)):
-        seg = src.split('aria-label="能力中心"', 1)[1].split("</div>", 1)[0]
-        assert seg.count('role="tab"') == literal_tabs, seg
-        assert "aria-pressed" not in seg, seg
-        for label in ("连接应用", "技能", "聊天工具", "外部工具接口"):
-            assert label in seg, label
-    assert '[["skills", "技能"], ["tools", "聊天工具"],' in skills
-    assert '["mcp", "外部工具接口"]]' in skills
-    # apps 第 4 页签接线点：宿主 onGoMcp 双端 show/phShow("skills")
-    # 后 JarvisSkills.openTab("mcp")（与 onGoSkills/onGoTools 同写法）
-    assert "onGoMcp" in apps
-    # 弹层统一叫「聊天工具」；复合 aria-label 同步改名
-    # 「连接应用、技能与聊天工具」（batch B 页签序 apps/skills/tools；menus/mobile/宿主静态处 + en 词条）
+    # Hughes 2026-12-26 17:31: separate pages, no duplicate top
+    # tabs (dead-tab root cause); MCP merged into chat-tools page.
+    assert 'aria-label="能力中心"' not in apps
+    assert 'aria-label="能力中心"' not in skills
+    assert "外部工具接口" in skills
     menus = read(WB / "menus-island.tsx")
     assert '["tools", "聊天工具"' in menus
     assert '["tools", "工具"' not in menus
@@ -70,8 +56,7 @@ def test_capability_tabs_both_surfaces():
     assert "onGoSkills:function" in host
     assert "onGoTools:function" in host
     assert 'onGoMcp:function(){if(document.body.classList.contains("mobile"))' \
-        'phShow("skills");else show("skills");' \
-        'if(window.JarvisSkills)JarvisSkills.openTab("mcp")}' in host
+        'phShow("tools");else show("tools")}' in host
     author = _host_author(host)
     assert 'aria-label="连接应用、技能与聊天工具"' in author
     assert "连接应用、工具与技能" not in author

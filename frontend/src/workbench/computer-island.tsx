@@ -49,6 +49,7 @@ export interface ComputerSnapshot {
   team: TeamMember[];
   // T2 CEO roll-up: real roster counts, CEO only (null otherwise).
   ceoRollup: { spaces: number; leads: number; members: number;
+    unassignedLeads?: number; unassignedMembers?: number;
     pending: number } | null;
   // T3 lead workspace: member list + Space task roll-up, lead only.
   leadRollup: { spaceLabel: string;
@@ -129,12 +130,12 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
                 onClick={() => bridge.onPickPersonal(x.id)}>
                 <span className="face"><img loading="lazy" decoding="async"
                   src={x.avatarSrc} alt={x.avatarAlt} /></span>
-                <span><b>{x.name}</b><small>{x.role} · {x.dept}</small></span>
+                <span><b>{x.name}</b><small>{x.dept ? x.role + " · " + x.dept : x.role}</small></span>
                 <span className="st">{x.statusLabel}{snap.live ? "" : " · 电脑未连接"}</span>
               </button>
             ))}
-            <p className="st">点一位成员，进入他的个人电脑区。
-              {snap.live ? "" : "连接后端后显示各自真实画面。"}</p>
+            <p className="st">点一位成员，进入他的个人电脑区。每位员工的电脑互相隔离，只能看自己的。
+              {snap.live ? "" : "还没连接后端，所以每台都显示未连接；连接后显示各自真实画面。"}</p>
           </>
         )}
       </>
@@ -176,10 +177,20 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
         <section className="bc-sec" aria-label="全空间总览">
           <h4>全空间总览</h4>
           <div className="st">
-            空间 {snap.ceoRollup.spaces} 个 · 空间负责人 {snap.ceoRollup.leads} 位
-            · 成员 {snap.ceoRollup.members} 位
+            {snap.ceoRollup.spaces === 0
+              ? "还没有空间"
+              : "空间 " + snap.ceoRollup.spaces + " 个"}
+            {" · 空间负责人 " + snap.ceoRollup.leads + " 位"
+              + (snap.ceoRollup.unassignedLeads
+                ? "（未归属 " + snap.ceoRollup.unassignedLeads + " 位）" : "")
+              + " · 成员 " + snap.ceoRollup.members + " 位"
+              + (snap.ceoRollup.unassignedMembers
+                ? "（未归属 " + snap.ceoRollup.unassignedMembers + " 位）" : "")}
             {snap.live ? " · 待批准 " + snap.ceoRollup.pending + " 件" : ""}
           </div>
+          {(snap.ceoRollup.unassignedLeads || snap.ceoRollup.unassignedMembers) ? (
+            <div className="bc-note">未归属就是还没放进任何空间；建空间时选上他们，就完成归属。</div>
+          ) : null}
           {!snap.live && (
             <div className="bc-note">连接后端后显示各空间待批准与任务汇总；现在只数本机名册，不显示假数。</div>
           )}

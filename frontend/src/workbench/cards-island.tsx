@@ -769,7 +769,7 @@ function BcTasks({ snap, bridge }: { snap: BcTasksSnapshot; bridge: CardBridge }
       </div>
       <VerificationLine snap={snap.verification} />
       {!snap.live ? (
-        <NotConnectedState className="bc-note" text="任务连接后显示。" />
+        <NotConnectedState className="bc-note" text="任务和成果连接后端后显示在这里，不显示假任务、假成果。" />
       ) : snap.loading && !snap.tasks.length ? (
         <LoadingSkeleton label="正在读取任务…" rows={2} className="bc-note" />
       ) : snap.error && !snap.tasks.length ? (

@@ -96,8 +96,20 @@ const ZONE: Record<string, { slot: string; purpose: string }> = {
 interface Slot { pos: [number, number]; activity: string; room: string; floor: string }
 interface Fixture { type: string; pos: [number, number]; rot?: number; floor: string }
 
+// Single-file form embeds the living3d assets as blob URLs in
+// window.__JARVIS_LIVING3D_ASSETS__ (build-standalone.py); the
+// served form has no registry and keeps assetBase paths. One
+// resolver, no second asset authority.
+function livingAsset(assetBase: string, rel: string): string {
+  const reg = (window as unknown as {
+    __JARVIS_LIVING3D_ASSETS__?: Record<string, string>;
+  }).__JARVIS_LIVING3D_ASSETS__;
+  return (reg && reg[rel]) || assetBase + rel;
+}
+
 export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHandle> {
   const { container, assetBase } = opts;
+  const asset = (rel: string) => livingAsset(assetBase, rel);
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
     || document.body.classList.contains("reduce-motion");
   // WebGL unavailable -> honest failure, host keeps 2D Living.
@@ -155,7 +167,7 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
 
   const loader = new GLTFLoader();
   opts.onProgress?.(20, "正在载入办公室布局…");
-  const world = await (await fetch(assetBase + "world/world.json")).json();
+  const world = await (await fetch(asset("world/world.json"))).json();
   // v4 shell controls, adapted: floor (all/L1/L2) x cutaway are
   // independent view switches over the SAME world (36 rooms / 201
   // fixtures / 118 slots / 2 floors unchanged). Default stays the
@@ -167,7 +179,7 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
   let floorMode: Living3DFloor = "L1";
   let night = false;
   for (const f of ["building-L1", "building-L2"]) {
-    const g = await loader.loadAsync(assetBase + "building/" + f + ".glb");
+    const g = await loader.loadAsync(asset("building/" + f + ".glb"));
     buildingRoots[f.slice(-2)] = g.scene;
     root.add(g.scene);
     g.scene.traverse((o) => {
@@ -186,7 +198,7 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
   // Parallel furniture-type loads (mobile first-open latency).
   const types = [...new Set((world.fixtures as Fixture[]).map((f) => f.type))];
   await Promise.all(types.map(async (t) => {
-    try { cache.set(t, (await loader.loadAsync(assetBase + "furniture/" + t + ".glb")).scene); }
+    try { cache.set(t, (await loader.loadAsync(asset("furniture/" + t + ".glb"))).scene); }
     catch { cache.set(t, null); }
   }));
   for (const fx of world.fixtures as Fixture[]) {

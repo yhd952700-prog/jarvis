@@ -22,7 +22,7 @@ loader 唯一入口 frontend/src/workbench/lazy-chunk.ts 与 index
 
 用法：python3 build-standalone.py <输出路径>
 """
-import hashlib, importlib.util, json, pathlib, re, sys
+import base64, hashlib, importlib.util, json, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent
 BOOT_V5_SRC = (ROOT.parent / "frontend" / "src" / "workbench"
@@ -57,6 +57,30 @@ def lazy_registry(chunks: dict[str, str]) -> str:
             "new Blob([s],{type:\"text/javascript\"}));\n</script>\n")
 
 
+def living3d_registry() -> str:
+    """Embed living3d assets (world.json + glb, ~2.3MB) as blob
+    URLs so the single file can truly enter a space office;
+    without them the card click died on Failed to fetch
+    (Hughes 2026-12-26). Served form keeps assetBase paths."""
+    base = ROOT / "assets" / "living3d"
+    files = {}
+    for path in sorted(base.rglob("*")):
+        if path.is_file() and path.suffix in (".json", ".glb"):
+            rel = path.relative_to(base).as_posix()
+            files[rel] = base64.b64encode(path.read_bytes()).decode()
+    assert "world/world.json" in files, "living3d world.json 缺失"
+    assert any(k.startswith("building/") for k in files), \
+        "living3d building glb 缺失"
+    payload = json.dumps(files)
+    return ("<script>\nwindow.__JARVIS_LIVING3D_ASSETS__={};\n"
+            "for(const [n,s] of Object.entries(" + payload + ")){"
+            "const b=Uint8Array.from(atob(s),c=>c.charCodeAt(0));"
+            "window.__JARVIS_LIVING3D_ASSETS__[n]=URL.createObjectURL("
+            "new Blob([b],{type:n.endsWith('.json')"
+            "?\"application/json\":\"model/gltf-binary\"}))}\n"
+            "</script>\n")
+
+
 def build(src: str, boot_asset: str, boot_v5: str,
           chunks: dict[str, str]) -> str:
     # 兜底 chunk 必须是自包含模块：只有 mountBootAnimation 一个导出。
@@ -72,7 +96,7 @@ def build(src: str, boot_asset: str, boot_v5: str,
     assert "</script" not in chunk and "</script" not in boot_v5, \
         "内联代码含 </script>，会截断 script 标签"
     assert "__JARVIS_LAZY__" in src, "index 缺懒加载注册表入口"
-    inline = (lazy_registry(chunks)
+    inline = (living3d_registry() + lazy_registry(chunks)
               + "<script type=\"module\">\n" + chunk.rstrip() + "\n"
               f"window.__JARVIS_BOOT_MOUNT__={m.group(1)};\n"
               + boot_v5.rstrip() + "\n</script>\n")

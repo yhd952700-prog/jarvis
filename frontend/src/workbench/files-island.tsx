@@ -670,6 +670,8 @@ export function FilesIslandView({
 }) {
   const artifacts = normalizeArtifacts(snap.sources);
   const resultText = snap.outcome?.resultText;
+  // 未连接时成果占位与任务占位收成一处（任务卡已说明），不再堆两张空卡。
+  if (!snap.live) return null;
   return (
     <section className="bc-sec" data-bc-zone="results">
       <div className="bc-sec-head"><h4>成果</h4></div>
@@ -688,10 +690,7 @@ export function FilesIslandView({
           )}
         </>
       )}
-      {!snap.live ? (
-        <NotConnectedState className="bc-note"
-          text="成果连接后显示在这里，不显示假成果。" />
-      ) : snap.loading && artifacts.length === 0 && !resultText ? (
+      {snap.loading && artifacts.length === 0 && !resultText ? (
         <LoadingSkeleton label="正在读取成果…" rows={2} className="bc-note" />
       ) : artifacts.length === 0 && !resultText ? (
         <EmptyState className="bc-note" title="还没有成果"
