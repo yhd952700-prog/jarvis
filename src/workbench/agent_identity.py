@@ -27,6 +27,11 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from src.common.identity_value import (
+    identity_rows_or_empty,
+    identity_text_or_empty,
+)
+
 JARVIS_ID = "jarvis"
 
 #: 旧 reportsTo / 旧引用里指贾维斯本人的别名（规范化后比较）。
@@ -34,8 +39,12 @@ _JARVIS_ALIASES = {"jarvis", "贾维斯"}
 
 
 def normalize_name(value: Any) -> str:
-    """名字规范化：去首尾空白、内部空白折叠、casefold。"""
-    return " ".join(str(value or "").split()).casefold()
+    """名字规范化：去首尾空白、内部空白折叠、casefold。
+
+    非字符串（容器/bool/int）读空，绝不 str() 化成 repr 名字
+    去匹配真人（identity-check-b）。
+    """
+    return " ".join(identity_text_or_empty(value).split()).casefold()
 
 
 def is_jarvis_ref(value: Any) -> bool:
@@ -53,33 +62,42 @@ class AgentResolution:
     candidate_ids: Tuple[str, ...] = field(default_factory=tuple)
 
 
+def _field_text(record: Any, *keys: str) -> str:
+    """First valid identity text among candidate fields, else ""."""
+    for key in keys:
+        raw = record.get(key) if isinstance(record, dict) else getattr(
+            record, key, None)
+        judged = identity_text_or_empty(raw)
+        if judged:
+            return judged
+    return ""
+
+
 def _bot_id(bot: Any) -> str:
-    if isinstance(bot, dict):
-        return str(bot.get("id") or bot.get("bot_id") or "").strip()
-    return str(getattr(bot, "id", "") or getattr(bot, "bot_id", "") or "").strip()
+    return _field_text(bot, "id", "bot_id")
 
 
 def _bot_name(bot: Any) -> str:
-    if isinstance(bot, dict):
-        return str(bot.get("name") or "").strip()
-    return str(getattr(bot, "name", "") or "").strip()
+    return _field_text(bot, "name")
 
 
 def resolve_agent_ref(ref: Any, bots: Iterable[Any]) -> AgentResolution:
     """把旧引用（id / 唯一名 / 贾维斯别名）解析为不可变 Agent ID。"""
-    text = str(ref or "").strip()
+    text = identity_text_or_empty(ref)
     if not text:
         return AgentResolution(None)
     if is_jarvis_ref(text):
         return AgentResolution(JARVIS_ID, matched_by="jarvis")
-    rows = [bot for bot in bots or () if _bot_id(bot)]
+    rows = [bot for bot in identity_rows_or_empty(bots) if _bot_id(bot)]
     for bot in rows:
         if _bot_id(bot) == text:
             return AgentResolution(text, matched_by="id")
     wanted = normalize_name(text)
-    candidates = tuple(
-        _bot_id(bot) for bot in rows if normalize_name(_bot_name(bot)) == wanted
-    )
+    # Same id repeated is one candidate, not name ambiguity.
+    candidates = tuple(dict.fromkeys(
+        _bot_id(bot) for bot in rows
+        if wanted and normalize_name(_bot_name(bot)) == wanted
+    ))
     if len(candidates) == 1:
         return AgentResolution(candidates[0], matched_by="unique_name")
     if len(candidates) > 1:
@@ -98,26 +116,24 @@ def resolve_employee_ref(
     唯一名命中也返回 None（没有不可变 id 可给，调用方走回填），
     但 matched_by 标 ``unique_name_no_id`` 以便区分无此人。
     """
-    text = str(ref or "").strip()
+    text = identity_text_or_empty(ref)
     if not text:
         return AgentResolution(None)
     if is_jarvis_ref(text):
         return AgentResolution(JARVIS_ID, matched_by="jarvis")
     rows: List[Tuple[str, str]] = []
-    for record in employees or ():
-        if isinstance(record, dict):
-            name = str(record.get("name") or "").strip()
-            emp_id = str(record.get("employee_id") or record.get("id") or "").strip()
-        else:
-            name = str(getattr(record, "name", "") or "").strip()
-            emp_id = str(getattr(record, "employee_id", "") or "").strip()
+    for record in identity_rows_or_empty(employees):
+        name = _field_text(record, "name")
+        emp_id = _field_text(record, "employee_id", "id")
         if name or emp_id:
             rows.append((name, emp_id))
     for _name, emp_id in rows:
         if emp_id and emp_id == text:
             return AgentResolution(emp_id, matched_by="id")
     wanted = normalize_name(text)
-    candidates = [(n, i) for n, i in rows if normalize_name(n) == wanted]
+    candidates = list(dict.fromkeys(
+        (n, i) for n, i in rows
+        if wanted and normalize_name(n) == wanted))
     if len(candidates) == 1:
         emp_id = candidates[0][1]
         if emp_id:
@@ -216,13 +232,29 @@ def prune_backfill_backups(
     一律不删。双实例并发：unlink 竞态下 FileNotFound 视为
     已被对方删，不双计、不报错。dry_run 只报数不删。
     """
-    now = time.time() if now is None else float(now)
-    retention_days = max(0.0, float(retention_days))
-    max_count = max(1, int(max_count))
+    # Garbage params fall back to the Hughes-ruled defaults,
+    # never crash and never widen deletion (identity-check-b).
+    def _finite(value: Any) -> Optional[float]:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        number = float(value)
+        return number if number == number and abs(number) != float("inf") else None
+
+    judged_now = _finite(now)
+    now = time.time() if judged_now is None else judged_now
+    judged_retention = _finite(retention_days)
+    retention_days = (
+        DEFAULT_BACKFILL_BACKUP_RETENTION_DAYS
+        if judged_retention is None else max(0.0, judged_retention))
+    judged_count = _finite(max_count)
+    max_count = (
+        DEFAULT_BACKFILL_BACKUP_MAX_COUNT
+        if judged_count is None else max(1, int(judged_count)))
+    dry_run = dry_run is True
     groups: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
     scanned = 0
-    for source in source_paths or ():
-        if not source:
+    for source in identity_rows_or_empty(source_paths):
+        if not isinstance(source, str) or not source:
             continue
         directory = os.path.dirname(os.path.abspath(source))
         base = os.path.basename(source)
@@ -278,7 +310,7 @@ def prune_backfill_backups(
                 "age_days": round(age_days, 3), "reason": reason})
     return {"scanned": scanned, "purged": purged,
             "kept": scanned - len(purged), "errors": errors,
-            "dry_run": bool(dry_run),
+            "dry_run": dry_run,
             "retention_days": retention_days,
             "max_count": max_count}
 

@@ -68,6 +68,12 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, Iterable, List, Sequence
 
+from src.common.identity_value import (
+    identity_rows_or_empty,
+    identity_text_or_empty,
+    principals_or_empty,
+)
+
 _log = logging.getLogger(__name__)
 
 #: 三套身份的来源标识（输出里原样出现，前端/审计据此区分）。
@@ -84,7 +90,18 @@ WRITE_POLICY = (
 
 
 def _text(value: Any) -> str:
-    return str(value or "").strip()
+    # Container/bool/int fields read empty, never str()-ify into
+    # a repr identity that matches a real record (identity-check-b).
+    return identity_text_or_empty(value)
+
+
+def _field_text(record: Any, *keys: str) -> str:
+    """First valid identity text among candidate fields, else ""."""
+    for key in keys:
+        judged = _text(_get(record, key))
+        if judged:
+            return judged
+    return ""
 
 
 def _norm_name(value: Any) -> str:
@@ -111,17 +128,17 @@ def _get(record: Any, *keys: str) -> Any:
 
 def _bot_summary(bot: Any) -> Dict[str, Any]:
     return {
-        "id": _text(_get(bot, "id", "bot_id")),
-        "name": _text(_get(bot, "name")),
-        "owner": _text(_get(bot, "owner", "owner_principal")),
-        "department": _text(_get(bot, "department")),
-        "parent_agent_id": _text(_get(bot, "parent_agent_id")),
+        "id": _field_text(bot, "id", "bot_id"),
+        "name": _field_text(bot, "name"),
+        "owner": _field_text(bot, "owner", "owner_principal"),
+        "department": _field_text(bot, "department"),
+        "parent_agent_id": _field_text(bot, "parent_agent_id"),
     }
 
 
 def _employee_summary(record: Any) -> Dict[str, Any]:
-    name = _text(_get(record, "name"))
-    employee_id = _text(_get(record, "employee_id", "id"))
+    name = _field_text(record, "name")
+    employee_id = _field_text(record, "employee_id", "id")
     return {
         # 旧 ID 保留：有稳定 employee_id 用它，老数据退回名字键
         # （与 Employee.stable_id() 同口径）。
@@ -129,21 +146,25 @@ def _employee_summary(record: Any) -> Dict[str, Any]:
         "employee_id": employee_id,
         "legacy_name_key": name,
         "name": name,
-        "owner": _text(
-            _get(record, "owner_account_id", "owner", "owner_principal")
+        "owner": _field_text(
+            record, "owner_account_id", "owner", "owner_principal"
         ),
-        "employment_status": _text(_get(record, "employment_status")),
-        "role_description": _text(_get(record, "role_description")),
+        "employment_status": _field_text(record, "employment_status"),
+        "role_description": _field_text(record, "role_description"),
     }
 
 
 def _team_member_summary(record: Any) -> Dict[str, Any]:
     return {
-        "id": _text(_get(record, "member_id", "id")),
-        "name": _text(_get(record, "name", "display_name")),
-        "owner": _text(_get(record, "owner", "owner_principal")),
-        "kind": _text(_get(record, "kind", "role")),
-        "active": _get(record, "active"),
+        "id": _field_text(record, "member_id", "id"),
+        "name": _field_text(record, "name", "display_name"),
+        "owner": _field_text(record, "owner", "owner_principal"),
+        "kind": _field_text(record, "kind", "role"),
+        # Only a real bool rides out; "false"/garbage reads None.
+        "active": (
+            _get(record, "active")
+            if isinstance(_get(record, "active"), bool) else None
+        ),
     }
 
 
@@ -166,15 +187,15 @@ def build_identity_mapping(
     ``bots`` / ``employees`` / ``team_members`` 接受 dict 或带
     同名字段的对象（Employee 实例等）。匹配规则见模块 docstring。
     """
-    bot_rows = [_bot_summary(bot) for bot in bots or ()]
+    bot_rows = [_bot_summary(bot) for bot in identity_rows_or_empty(bots)]
     bot_rows = [row for row in bot_rows if row["id"]]
     legacy_rows: List[Dict[str, Any]] = []
-    for record in employees or ():
+    for record in identity_rows_or_empty(employees):
         summary = _employee_summary(record)
         if summary["id"] or summary["name"]:
             summary["_source"] = SOURCE_EMPLOYEES
             legacy_rows.append(summary)
-    for record in team_members or ():
+    for record in identity_rows_or_empty(team_members):
         summary = _team_member_summary(record)
         if summary["id"] or summary["name"]:
             summary["_source"] = SOURCE_TEAM_MEMBERS
@@ -202,6 +223,15 @@ def build_identity_mapping(
         }
         entries.append(entry)
         by_bot_id[bot["id"]] = entry
+
+    # 重复 canonical id：同一 id 两条权威记录是冲突，不静默覆盖。
+    id_groups: Dict[str, List[Dict[str, Any]]] = {}
+    for entry in entries:
+        id_groups.setdefault(entry["canonical_id"], []).append(entry)
+    for group in id_groups.values():
+        if len(group) > 1:
+            for entry in group:
+                entry["conflicts"].append("duplicate_workbench_id")
 
     # 同 owner 同名多 Bot：名字匹配天然歧义，先在 Bot 条目上标记。
     name_groups: Dict[str, List[Dict[str, Any]]] = {}
@@ -254,6 +284,7 @@ def build_identity_mapping(
                 entry
                 for entry in entries
                 if entry["canonical_id"] is not None
+                and _norm_name(row["name"])
                 and _norm_name(entry["display_name"]) == _norm_name(row["name"])
                 and _owner_compatible(row["owner"], entry["owner"])
             ]
@@ -290,7 +321,7 @@ def build_identity_mapping(
         else:
             # 同名但 owner 不同：不是同一个人，标 owner_mismatch
             # 提醒对照者别按名字误认。
-            same_name_other_owner = any(
+            same_name_other_owner = bool(_norm_name(row["name"])) and any(
                 entry["canonical_id"] is not None
                 and _norm_name(entry["display_name"]) == _norm_name(row["name"])
                 for entry in entries
@@ -383,9 +414,14 @@ def _read_employees(store: Any = None) -> List[Dict[str, Any]]:
         store = EmployeeStore()
     load_store = getattr(store, "_load_store", None)
     if callable(load_store):
-        document = load_store() or {}
+        document = load_store()
+        if not isinstance(document, dict):
+            return []
+        employees_doc = document.get("employees")
+        if not isinstance(employees_doc, dict):
+            return []
         records = []
-        for name, data in (document.get("employees") or {}).items():
+        for name, data in employees_doc.items():
             if isinstance(data, dict):
                 record = dict(data)
                 record.setdefault("name", name)
@@ -396,7 +432,8 @@ def _read_employees(store: Any = None) -> List[Dict[str, Any]]:
         return list(load_many())
     list_employees = getattr(store, "list_employees", None)
     if callable(list_employees):
-        return [{"name": str(name)} for name in list_employees()]
+        return [{"name": name} for name in identity_rows_or_empty(
+            list_employees()) if _text(name)]
     return []
 
 
@@ -411,8 +448,9 @@ def _read_team_members(
         store = get_team_store()
     seen: Dict[str, Dict[str, Any]] = {}
     for principal in principals:
-        for member in store.list_members(str(principal)) or ():
-            member_id = _text(_get(member, "member_id", "id"))
+        for member in identity_rows_or_empty(
+                store.list_members(principal)):
+            member_id = _field_text(member, "member_id", "id")
             if member_id and member_id not in seen:
                 seen[member_id] = member
     return list(seen.values())
@@ -435,7 +473,7 @@ def collect_identity_mapping(
     任一旧数据源读失败只记日志、该套按空处理并在结果
     ``source_errors`` 里如实标注，绝不编造、绝不写旧库重试。
     """
-    principals = [str(p) for p in principals if str(p or "").strip()]
+    principals = principals_or_empty(principals)
     errors: Dict[str, str] = {}
 
     def _guarded(source: str, reader: Any) -> List[Any]:

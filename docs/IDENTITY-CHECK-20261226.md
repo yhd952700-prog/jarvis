@@ -71,3 +71,38 @@ fail-closed、账号树防提权 grant_decision、suspend 召回授权。
   节点已判定，存量行 principal 判定在 seed/from_record 面）；
   存量坏 principal 行不回写清洗，清理待 Hughes 数据批。
 - src/identity/__init__.py 为已登记非权威档案（零导入），未动。
+
+## 续批 b（identity-check-b，同日）残留面：解析/映射
+
+前轮本体字段未重做。本批查 agent_identity 解析与
+identity_mapping 三套对照，探针先实证。
+
+真缺陷与修复（判定归 identity_value 唯一权威新增
+identity_text_or_empty / identity_rows_or_empty /
+principals_or_empty）：
+1. **容器/bool/int str() 化铸身份**：ref 123/True/["x"] 与
+   bot id 123/True/["x"]、name 123、owner ["o"] 全 str() 化
+   后按 repr 匹配真人（"['x']"/"True"/"123"）。现非字符串
+   读空不匹配，候选字段逐个判定取首个合法文本。
+2. **同 id 重复行误判重名歧义**：同 id 同名两行 candidates
+   重复计。现按 id 去重，一人一候选。
+3. **空名误配**：空名旧记录与空名 Bot 按名字 matched。
+   现空名永不按名字匹配。
+4. **重复 canonical id 静默覆盖**：by_bot_id 后行盖前行、
+   无冲突标记。现 duplicate_workbench_id 冲突标两行。
+5. **active 垃圾骑行**：team active="false" 原样输出。
+   现只认真 bool，其余 None。
+6. **principals 裸串逐字拆**："alice" 拆 a/l/i/c/e 五个
+   主体查库；容器主体 str() 化。现 principals_or_empty
+   只认合法文本去重，裸串读空。
+7. **prune 参数垃圾崩**：retention/max_count 字符串崩、
+   now NaN、dry_run="false" 读真、source_paths 裸串逐字。
+   现垃圾回 Hughes 定版默认 90 天/5 份、dry_run 只认真
+   True、裸串不拆。employees 文档非 dict 形状读空不崩。
+
+验证：守卫 tests/test_identity_check_b_20261226.py 先红
+5 后绿 5；回归 identity 本体/unify/retention 共 40
+passed、mapping supplement -k identity 4 passed
+（--noconftest 高载，终态 CI）；ruff F,E9 净。
+残留：存量坏行不回写待 Hughes 批；CI/全量 conftest/
+常驻旧树未验。

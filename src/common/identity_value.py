@@ -133,3 +133,45 @@ def metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
 def display_name_or_none(value: Any) -> Optional[str]:
     """Human display name: trimmed single line, "" unset, None bad."""
     return judge_single_line(value, MAX_DISPLAY_NAME_CHARS)
+
+
+#: Resolution/mapping faces (identity-check-b): ids, names,
+#: owners and refs are bounded single-line text. A container /
+#: bool / int used to str()-ify into an identity ("['x']",
+#: "True", "123") and match a real record by repr.
+MAX_IDENTITY_TEXT_CHARS = 256
+MAX_IDENTITY_ROWS = 10000
+
+
+def identity_text_or_empty(value: Any) -> str:
+    """Valid identity text trimmed, garbage reads "" (no match)."""
+    judged = judge_single_line(value, MAX_IDENTITY_TEXT_CHARS)
+    return judged if judged is not None else ""
+
+
+def identity_rows_or_empty(value: Any) -> list:
+    """Record collection, or [] for bare string/dict/garbage.
+
+    A bare string used to iterate character rows and a dict its
+    keys; neither is a record collection.
+    """
+    if value is None or isinstance(value, (str, bytes, dict)):
+        return []
+    try:
+        return list(value)[:MAX_IDENTITY_ROWS]
+    except TypeError:
+        return []
+
+
+def principals_or_empty(value: Any) -> list:
+    """Visible-principal list: valid text only, deduped in order.
+
+    A bare string used to character-split into one-letter
+    principals ("alice" -> a/l/i/c/e).
+    """
+    out: list = []
+    for item in identity_rows_or_empty(value):
+        judged = identity_text_or_empty(item)
+        if judged and judged not in out:
+            out.append(judged)
+    return out
