@@ -266,6 +266,16 @@ EXTRACTED = {
     "orch-pipeline": "MIT",
     "remotion-video-creation": "MIT",
     "terminal-opener": "MIT",
+    "orch-add-feature": "MIT",
+    "orch-build-mvp": "MIT",
+    "orch-change-feature": "MIT",
+    "orch-fix-defect": "MIT",
+    "orch-refine-code": "MIT",
+    "prediction-market-oracle-research": "MIT",
+    "prediction-market-risk-review": "MIT",
+    "security-bounty-hunter": "MIT",
+    "ralphinho-rfc-pipeline": "MIT",
+    "agent-runtime-gateway-smoke-test": "MIT",
 }
 
 SUPERPOWERS = {
