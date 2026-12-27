@@ -76,14 +76,33 @@ def test_fe15_gateway_lock_without_password_400(store):
 
 # --- 批3: 独立锁密码退役 ---------------------------------------------------
 
-def test_batch3_set_clear_password_endpoints_deleted(store):
+def test_b85_set_clear_password_connect_owner_credential(store, tmp_path, monkeypatch):
+    # b85: buttons connect to unified owner credential (no second store)
+    monkeypatch.setenv("JARVIS_AUTH_SECRETS_FILE", str(tmp_path / "auth.json"))
     client = _client(store)
     assert client.post("/v1/ops/lock/set-password",
-                       json={"password": "first-pw-1"}).status_code == 404
+                       json={"password": "first-pw-1"}).status_code == 200
+    status = client.get("/v1/ops/lock/status").json()
+    assert status["password_set"] is True
+    assert status["credential_source"] == "owner"
+    # change requires current
+    assert client.post("/v1/ops/lock/set-password",
+                       json={"password": "second-pw-2"}).status_code == 403
+    assert client.post("/v1/ops/lock/set-password", json={
+        "password": "second-pw-2",
+        "current_password": "first-pw-1"}).status_code == 200
+    # lock + unlock with the same credential, clear requires current
+    assert client.post("/v1/ops/lock").status_code == 200
     assert client.post("/v1/ops/lock/clear-password",
-                       json={"password": "first-pw-1"}).status_code == 404
-    assert not hasattr(ops, "set_lock_password")
-    assert not hasattr(ops, "clear_lock_password")
+                       json={"password": "second-pw-2"}).status_code == 423
+    assert client.post("/v1/ops/unlock",
+                       json={"password": "second-pw-2"}).status_code == 200
+    assert client.post("/v1/ops/lock/clear-password",
+                       json={"password": "wrong-pw"}).status_code == 403
+    assert client.post("/v1/ops/lock/clear-password",
+                       json={"password": "second-pw-2"}).status_code == 200
+    assert client.get("/v1/ops/lock/status").json()["password_set"] is False
+    assert not hasattr(ops, "set_lock_password")  # no independent store revived
 
 
 def test_batch3_unlock_with_owner_credential_verifier(store):
@@ -165,7 +184,7 @@ def test_fe15_frontend_lock_flow_wired():
         encoding="utf-8")
     for needle in ('sec("opsCurrentPw"', 'sec("opsNewPw"',
                    'sec("opsNewPw2"', '"ops-set-password"',
-                   '"ops-clear-password"', "设锁/改密码", "解除锁密码",
+                   '"ops-clear-password"', "设置/修改主人凭据", "解除主人凭据",
                    "lockText"):
         assert needle in settings, needle
     # Deferred honest text retired: the flow now exists.

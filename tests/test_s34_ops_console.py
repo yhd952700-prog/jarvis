@@ -306,7 +306,7 @@ def test_gateway_lock_blocks_endpoints(store, monkeypatch):
     _salt = _secrets.token_hex(16)
     _digest = hashlib.pbkdf2_hmac("sha256", b"hunter2x", bytes.fromhex(_salt), 120_000).hex()
     store._mutate(lambda d: d.update({"lock": {"salt": _salt, "hash": _digest, "locked": False}}))
-    assert client.post("/v1/ops/lock/set-password", json={"password": "hunter2x"}).status_code == 404
+    # b85: set-password now connects owner credential (see fe15); legacy seed still locks/unlocks once
     assert client.post("/v1/ops/lock").status_code == 200
     assert client.get("/v1/ops/fleet").status_code == 423
     assert client.get("/v1/ops/lock/status").status_code == 200

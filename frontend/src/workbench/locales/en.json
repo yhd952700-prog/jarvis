@@ -8427,5 +8427,10 @@
  "导入归属": "Import owner",
  "默认跟随系统自动切换，也可固定浅色或深色": "Follows the system by default; you can also fix light or dark",
  "开关先存这台设备，刷新不丢。": "Switches are saved on this device first and survive refresh.",
- "员工建好了，已进入他的独立聊天（还没连后端，先存这台设备）": "Employee created and in their own chat (backend not connected yet; saved on this device)"
+ "员工建好了，已进入他的独立聊天（还没连后端，先存这台设备）": "Employee created and in their own chat (backend not connected yet; saved on this device)",
+ "主人凭据": "Owner credential",
+ "登录与操作台解锁共用一份；改/解除先填当前凭据": "Shared by sign-in and console unlock; enter the current credential to change or clear it",
+ "主人凭据已设置（后端已确认，只存哈希；登录与解锁共用）。": "Owner credential set (confirmed by backend, hash only; shared by sign-in and unlock).",
+ "主人凭据已解除（后端已确认）。": "Owner credential cleared (confirmed by backend).",
+ "记住我": "Remember me"
 }

@@ -284,15 +284,15 @@
         { hour: "numeric", hour12: false, timeZone: tz }).format(now)) % 24;
     } catch (_) {}
     // Seasonal easter egg (Hughes taste 2): Lunar New Year week or
-    // the owner's birthday (date supplied by Hughes later, stored
-    // as MM-DD; never guessed). Quiet the rest of the year.
+    // the owner's birthday: Hughes 1996-06-11 Gregorian (lunar
+    // 1996-04-26), default MM-DD 06-11, overridable. Quiet otherwise.
     var festive = "";
     try {
       var lunar = new Intl.DateTimeFormat("zh-u-ca-chinese",
         { month: "numeric", day: "numeric" }).format(now);
       if (/^1月[1-7]日$/.test(lunar.replace(/\s/g, "")) ||
           lunar.indexOf("正月") === 0) festive = "cny";
-      var bd = localStorage.getItem("jarvis-birthday") || "";
+      var bd = localStorage.getItem("jarvis-birthday") || "06-11"; // Hughes birthday, Gregorian Jun 11 (lunar 1996-04-26)
       var md = String(now.getMonth() + 1).padStart(2, "0") + "-" +
         String(now.getDate()).padStart(2, "0");
       if (bd && bd === md) festive = "birthday";
@@ -317,7 +317,7 @@
       '<div class="jb5-hint">点任意处跳过</div>' +
       '<button class="jb5-skip" type="button">跳过动画</button>';
     overlay.querySelector(".jb5-greet").textContent = greeting +
-      (festive === "cny" ? " · 新年好" : festive === "birthday" ? " · 生日快乐" : "");
+      (festive === "cny" ? " · 新年好" : festive === "birthday" ? (en ? " · Happy birthday" : " · 生日快乐") : "");
     // CEO one-liner rotates daily (Hughes taste 5).
     var ceoLines = en
       ? ["Team, let's make today count.", "Small steps, steady wins.",

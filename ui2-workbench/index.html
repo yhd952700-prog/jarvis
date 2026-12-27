@@ -28,22 +28,22 @@
 --surface-hover:#edf1f5;--amber-strong:#8a5a12;--danger-bright:#d33;--err-tint-04:rgba(192,57,43,.04);--err-tint-08:rgba(192,57,43,.08);--err-tint-25:rgba(192,57,43,.25);--spx-1:1px;--spx-2:2px;--fs-14:14px;--pure-white:#fff;--near-black:#1c1a17;--print-line:#ddd;--print-muted:#666;/* 设计系统收敛档位（2026-12-24）：控件高/窗口宽/阴影/z层/图标/字重命名档，变体数守卫只许减 */--ctl-sm:36px;--ctl:44px;--ctl-modal:48px;--ctl-lg:52px;--win-sm:420px;--win-md:560px;--win-lg:720px;--z-base:1;--z-raised:20;--z-sticky:50;--z-pop:90;--z-overlay:200;--z-modal:400;--z-toast:500;--fw-normal:400;--fw-med:650;--fw-bold:700;--layout-roster-inset:182px;--ls-tight:-.02em;--ls-fold:.04em;--ls-label:.08em;--ls-sec:.12em;--ls-brand:.14em;--ls-wide:.2em;--ls-logo:.35em;--op-shadow:.35;--op-faint:.45;--op-disabled:.55;--op-dim:.75;--op-soft:.85;--z-l1:2;--z-l2:4;--z-l3:6;--z-l4:8;--z-living:9000;--z-boot:9999;}
 html{color-scheme:light}
 html[data-theme="dark"]{color-scheme:dark;
---paper:#171410;--panel:#211d17;--raised:#2a251e;
---surface-selected:#3a2f1e;--surface-chip:#2e2820;--bubble-me:#453a28;--on-ink:#26231c;--on-accent:#26231c;
---ink:#f0e9da;--ink2:#c9bfa9;--ink3:#b3a78d;--line:#3a342a;--border-strong:#574c39;
---amber:#e8a04c;--focus-ring:#f0b269;--amber2:#e8a04c;--green:#4cc38a;--blue:#6cb2e4;--red:#ff8a7a;
---status-neutral:#a2987f;--status-tool:#a79bdb;
---kind-approval-bg:#33270f;--kind-error-bg:#3a1d18;--kind-result-bg:#17301f;
---comp-bg:#211d17;--comp-ink:#f0e9da;
---comp-screen-a:#2a251e;--comp-screen-b:#211d17;--comp-danger:#e0655a;
---comp-overlay:rgba(240,233,218,.06);--comp-overlay-soft:rgba(240,233,218,.04);
---comp-overlay-strong:rgba(240,233,218,.07);--comp-line:rgba(240,233,218,.08);
---err-ink:#ff8a7a;--note-ink:#b7a6e8;
---conn-neutral:#8a8f98;--conn-testing:#e8a04c;
---panel-glass:rgba(33,29,23,.94);
+--paper:#0f141b;--panel:#161e28;--raised:#1d2733;
+--surface-selected:#24364e;--surface-chip:#1b2634;--bubble-me:#223a55;--on-ink:#16202c;--on-accent:#16202c;
+--ink:#e9eff6;--ink2:#b9c6d4;--ink3:#96a7ba;--line:#2a3747;--border-strong:#46586d;
+--amber:#e2a65a;--focus-ring:#eec27f;--amber2:#e2a65a;--green:#4cc38a;--blue:#74b8e8;--red:#ff9385;
+--status-neutral:#93a4b6;--status-tool:#a79bdb;
+--kind-approval-bg:#2a3040;--kind-error-bg:#2a2028;--kind-result-bg:#17301f;
+--comp-bg:#161e28;--comp-ink:#e9eff6;
+--comp-screen-a:#1d2733;--comp-screen-b:#161e28;--comp-danger:#ff9385;
+--comp-overlay:rgba(233,239,246,.06);--comp-overlay-soft:rgba(233,239,246,.04);
+--comp-overlay-strong:rgba(233,239,246,.07);--comp-line:rgba(233,239,246,.08);
+--err-ink:#ff9385;--note-ink:#b7a6e8;
+--conn-neutral:#93a4b6;--conn-testing:#e2a65a;
+--panel-glass:rgba(22,30,40,.94);
 --scrim:rgba(0,0,0,.55);
 --shadow-float:0 18px 50px var(--veil-1);--shadow-card:0 8px 24px rgba(0,0,0,.35);
---surface-hover:#332b20;--amber-strong:#e8a04c;--danger-bright:#e0655a;--veil-3:rgba(232,160,76,.25);--err-tint-04:rgba(255,138,122,.06);--err-tint-08:rgba(255,138,122,.12);--err-tint-25:rgba(255,138,122,.45);}
+--surface-hover:#222f3f;--amber-strong:#e2a65a;--danger-bright:#ff9385;--veil-3:rgba(226,166,90,.25);--err-tint-04:rgba(255,147,133,.06);--err-tint-08:rgba(255,147,133,.12);--err-tint-25:rgba(255,147,133,.45);}
 *{box-sizing:border-box;margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
 body{background:var(--paper);color:var(--ink)}
 button{border:0;background:none;color:inherit;font:inherit}
@@ -10372,8 +10372,8 @@ async function p35fDo(kind){
   else if(kind==="allowlist-rollback"){const v=p35eVal("allowVersion");if(!need(v,"回滚白名单失败：先填旧版本名（刷新列表可看可回滚版本数）。"))return;if(await p35eConfirm("把白名单回滚到旧版本「"+v+"」？当前条目会被旧版本替换（回滚留审计）。")&&await p35eConfirm("再次确认：真的回滚白名单？")&&await p35eRun("回滚白名单",A=>A.rollbackHostAllowlist(v,true),"白名单已回滚到「"+v+"」（后端已确认）。"))await p35fLoad("allowlist")}
   else if(kind==="ops-lock"){if(LIVE&&window.JarvisAdapter){try{const st=await JarvisAdapter.opsLockStatus();if(!st.password_set){p35eState.text="尚未设锁密码：先在下方填新锁密码点「设锁/改密码」，设好再锁定（防锁死，未锁定）。";renderSettings();return}if(st.locked){p35eState.text="操作台已经是锁定状态，填解锁密码点「解锁」。";renderSettings();return}}catch(e){p35eState.text="锁定操作台失败：读锁状态没成（"+p35eErr(e)+"），未锁定。";renderSettings();return}}if(await p35eConfirm("锁定操作台？锁定后操作台控制动作会被挡住，需要锁密码解锁（连续输错 5 次冷却 60 秒）。")&&await p35eRun("锁定操作台",A=>A.opsLock({}),"操作台已锁定（后端已确认）。"))await p35fLoad("ops")}
   else if(kind==="ops-unlock"){const pw=p35fSecret("opsUnlockPw");if(!need(pw,"解锁操作台失败：先填解锁密码。"))return;const ok=await p35eRun("解锁操作台",A=>A.opsUnlock({password:pw}),"操作台已解锁（后端已确认）。");p35fClearSecrets();if(ok)await p35fLoad("ops")}
-  else if(kind==="ops-set-password"){const cur=p35fSecret("opsCurrentPw"),nw=p35fSecret("opsNewPw"),nw2=p35fSecret("opsNewPw2");if(!need(nw.length>=6,"设锁/改密码失败：新锁密码至少 6 位，建议用更长的口令。"))return;if(!need(nw===nw2,"设锁/改密码失败：两次输入的新密码不一致，重新填（输入已清空）。")){p35fClearSecrets();return}const body={password:nw};if(cur)body.current_password=cur;const ok=await p35eConfirm(cur?"修改操作台锁密码？改后旧密码立即失效，解锁要用新密码。":"设置操作台锁密码？设好后才能锁定操作台，解锁时要用这个密码，请记牢（后端只存哈希，忘密码无法找回）。")&&await p35eRun("设锁/改密码",A=>A.opsSetLockPassword(body),"操作台锁密码已设置（后端已确认，只存哈希）。");p35fClearSecrets();if(ok)await p35fLoad("ops")}
-  else if(kind==="ops-clear-password"){const cur=p35fSecret("opsCurrentPw");if(!need(cur,"解除锁密码失败：先在「当前锁密码」填对现在的密码。"))return;const ok=await p35eConfirm("解除操作台锁密码？解除后不能再锁定操作台，直到重新设密码。")&&await p35eConfirm("再次确认：真的解除锁密码？")&&await p35eRun("解除锁密码",A=>A.opsClearLockPassword({password:cur}),"操作台锁密码已解除（后端已确认）。");p35fClearSecrets();if(ok)await p35fLoad("ops")}
+  else if(kind==="ops-set-password"){const cur=p35fSecret("opsCurrentPw"),nw=p35fSecret("opsNewPw"),nw2=p35fSecret("opsNewPw2");if(!need(nw.length>=6,"设锁/改密码失败：新锁密码至少 6 位，建议用更长的口令。"))return;if(!need(nw===nw2,"设锁/改密码失败：两次输入的新密码不一致，重新填（输入已清空）。")){p35fClearSecrets();return}const body={password:nw};if(cur)body.current_password=cur;const ok=await p35eConfirm(cur?"修改操作台锁密码？改后旧密码立即失效，解锁要用新密码。":"设置操作台锁密码？设好后才能锁定操作台，解锁时要用这个密码，请记牢（后端只存哈希，忘密码无法找回）。")&&await p35eRun("设锁/改密码",A=>A.opsSetLockPassword(body),"主人凭据已设置（后端已确认，只存哈希；登录与解锁共用）。");p35fClearSecrets();if(ok)await p35fLoad("ops")}
+  else if(kind==="ops-clear-password"){const cur=p35fSecret("opsCurrentPw");if(!need(cur,"解除锁密码失败：先在「当前锁密码」填对现在的密码。"))return;const ok=await p35eConfirm("解除操作台锁密码？解除后不能再锁定操作台，直到重新设密码。")&&await p35eConfirm("再次确认：真的解除锁密码？")&&await p35eRun("解除锁密码",A=>A.opsClearLockPassword({password:cur}),"主人凭据已解除（后端已确认）。");p35fClearSecrets();if(ok)await p35fLoad("ops")}
   else if(kind==="ops-budget"){const emp=p35eVal("budgetEmp"),cost=parseFloat(p35eVal("budgetCost"));if(!need(emp&&isFinite(cost)&&cost>=0,"设置预算失败：先填员工名和费用上限（数字，0=不许花）。"))return;if(await p35eConfirm("把员工「"+emp+"」的费用上限设为 "+cost+"（周期 day）？超限后下一次派活会被后端挡住。")&&await p35eRun("设置员工预算",A=>A.setEmployeeBudget(emp,{enabled:true,cost_limit:cost,period:"day"}),"员工「"+emp+"」预算已设置（后端已确认）。")){}}
   else if(kind==="ops-control"){const emp=p35eVal("budgetEmp"),act=p35eVal("opsControlAction")||"pause";if(!need(emp,"操作台控制失败：先填员工名/ID。"))return;if(await p35eConfirm("对员工「"+emp+"」执行操作台动作「"+act+"」？")&&await p35eRun("操作台控制",A=>A.opsControl(emp,act,null),"已对「"+emp+"」执行「"+act+"」（后端已确认）。")){}}
   else if(kind==="gov-tool-list"){const bot=p35eVal("govBot");if(!need(bot,"查工具名单失败：先填员工标识。"))return;await p35eRun("查工具名单",A=>A.toolWhitelist(bot),d=>"员工「"+bot+"」工具名单："+(d.explicit?("显式白名单，只允许所列 "+((d.tools||[]).length)+" 个工具"+((d.tools||[]).length?"："+d.tools.join("、"):"（空名单）")):"未设显式白名单，默认通用工具可用、高危工具默认拒绝")+"（后端已确认，只读不改名单）。")}
@@ -14610,7 +14610,8 @@ function createBody(){
   card.appendChild(wkRow(main,acts))});
  card.appendChild(wkEl("div","k","批量修图（转换缩放，坏图逐项如实失败）"));
  card.appendChild(wkForm(
-  f16File("data-wk-create-images","选择图片","image/*",true), */
+  f16File("data-wk-create-images","选择图片","image/*",true)));
+ return card}
 function sec6DangerBtn(act,label,id){
  var b=wkBtn(act,label,id);b.className="chip chip-danger";return b}
 function securityBody(){

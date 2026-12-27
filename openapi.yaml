@@ -7253,6 +7253,24 @@ components:
       - password
       title: PasswordIn
       type: object
+    SetPasswordIn:
+      properties:
+        password:
+          maxLength: 256
+          minLength: 6
+          title: Password
+          type: string
+        current_password:
+          anyOf:
+          - maxLength: 256
+            type: string
+          - type: 'null'
+          default: null
+          title: Current Password
+      required:
+      - password
+      title: SetPasswordIn
+      type: object
     PasswordStrengthRequest:
       description: 'E24: typed body (was untyped Dict payload).'
       properties:
@@ -49516,6 +49534,60 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Get Lock Status
+      tags:
+      - ops-console
+  /v1/ops/lock/set-password:
+    post:
+      operationId: post_set_lock_password
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetPasswordIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Set Lock Password
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post Set Lock Password
+      tags:
+      - ops-console
+  /v1/ops/lock/clear-password:
+    post:
+      operationId: post_clear_lock_password
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Clear Lock Password
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post Clear Lock Password
       tags:
       - ops-console
   /v1/ops/replay/{task_id}:

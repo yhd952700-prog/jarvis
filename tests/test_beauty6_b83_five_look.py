@@ -21,7 +21,9 @@ def test_placeholder_not_truncated():
     assert '$("#phInput").placeholder="跟"+curName()+"说…"' in A
 def test_mobile_dark_system_live():
     assert 'prefers-color-scheme: dark' in A
-    assert 'addEventListener("change"' in A.split('jarvis-theme')[1][:600]
+    # b85: theme listener lives in host-settings (b84), assert there
+    hs=(ROOT/'ui2-clean/assets/host-settings.js').read_text(encoding='utf-8')
+    assert 'addEventListener("change"' in hs or "addEventListener('change'" in hs
 def test_discover_chip_not_heavy():
     b=block(A)
     assert '.jc-apps-tools .chip.on{background:var(--surface-selected)' in b

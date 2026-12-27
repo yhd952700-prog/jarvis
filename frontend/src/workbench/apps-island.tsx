@@ -577,7 +577,7 @@ function AppsModalView({ modal, live, bridge }:
         </FormSelect>
         <button className="btn-g jc-block-btn" onClick={() => {
           void bridge.onAuthorize(modal.id, aEmp, aOp).then(setAuthResult);
-        }}>裁定</button>
+        }}>批准</button>
         {authResult
           ? <p className="jc-detail-line" role="status">{authResult}</p> : null}
       </>) : <p className="jc-empty-line">先创建员工再勾选授权。</p>}

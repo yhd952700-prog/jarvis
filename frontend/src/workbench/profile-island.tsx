@@ -379,7 +379,7 @@ function ProfileView({ bridge, data, onEdit }: {
                     onChange={(e) => setCurInput(e.target.value)} />
                 </label>
                 <button type="button" className="chip" disabled={curBusy || !curInput.trim()}
-                  onClick={() => void curatedAct(() => bridge.addCurated(curInput.trim()))}>记住</button>
+                  onClick={() => void curatedAct(() => bridge.addCurated(curInput.trim()))}>记住我</button>
               </>
             )}
       </Group>

@@ -36,6 +36,11 @@ class PasswordIn(BaseModel):
     password: str = Field(..., min_length=1, max_length=200)
 
 
+class SetPasswordIn(BaseModel):
+    password: str = Field(..., min_length=6, max_length=256)
+    current_password: Optional[str] = Field(default=None, max_length=256)
+
+
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
                  store: Optional[ops.OpsStateStore] = None) -> APIRouter:
     from .approvals import _is_root, _no_viewer
@@ -223,6 +228,70 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             raise HTTPException(status_code=403, detail={
                 "code": "ops_lock_bad_password",
                 "message": "主人凭据不正确"}) from exc
+
+    # b85: settings set/clear buttons connect to the unified owner
+    # credential (batch3 retirement of the independent ops password
+    # left these buttons calling deleted routes -> 404). Setting here
+    # sets the owner credential itself (login + unlock share it);
+    # no second password store is revived.
+    @router.post("/lock/set-password")
+    def post_set_lock_password(body: SetPasswordIn,
+                               viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)  # root + not locked
+        actor = _actor(viewer)
+        if _owner_credential_exists(actor):
+            if not body.current_password or not _verify_owner_credential(
+                    actor, body.current_password):
+                raise HTTPException(status_code=403, detail={
+                    "code": "ops_lock_bad_password",
+                    "message": "当前主人凭据不正确，未修改"})
+        from .auth import resolve_secret_store
+        if not resolve_secret_store().set_credential(actor, body.password):
+            raise HTTPException(status_code=500, detail={
+                "code": "credential_store_failed",
+                "message": "主人凭据保存失败，未生效"})
+        _get_store().clear_legacy_password()
+        ops._audit("ops.lock.set_password", actor)
+        return {"ok": True, "credential_source": "owner",
+                "password_set": True}
+
+    @router.post("/lock/clear-password")
+    def post_clear_lock_password(body: PasswordIn,
+                                 viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)  # root + not locked: cannot clear while locked
+        actor = _actor(viewer)
+        if _owner_credential_exists(actor):
+            if not _verify_owner_credential(actor, body.password):
+                raise HTTPException(status_code=403, detail={
+                    "code": "ops_lock_bad_password",
+                    "message": "当前主人凭据不正确，未解除"})
+            from .auth import resolve_secret_store
+            if not resolve_secret_store().remove_credential(actor):
+                raise HTTPException(status_code=500, detail={
+                    "code": "credential_store_failed",
+                    "message": "主人凭据解除失败，未生效"})
+        elif not ops.lock_status(store=_get_store())["password_set"]:
+            raise HTTPException(status_code=400, detail={
+                "code": "ops_lock_no_password",
+                "message": "尚未设置主人凭据，无可解除"})
+        else:
+            # Legacy-only hash: verify via unlock path semantics.
+            try:
+                ops.unlock_console(body.password, actor=actor,
+                                   store=_get_store())
+            except PermissionError as exc:
+                raise HTTPException(status_code=403, detail={
+                    "code": "ops_lock_bad_password",
+                    "message": "当前锁密码不正确，未解除"}) from exc
+            except ops.OpsLockRateLimited as exc:
+                raise HTTPException(status_code=429, detail={
+                    "code": "ops_lock_rate_limited",
+                    "message": "失败次数太多，请约 %d 秒后再试"
+                               % exc.retry_after_seconds}) from exc
+        _get_store().clear_legacy_password()
+        ops._audit("ops.lock.clear_password", actor)
+        return {"ok": True, "credential_source": "none",
+                "password_set": False}
 
     @router.get("/daily-summary")
     def get_daily(day: Optional[str] = Query(default=None),

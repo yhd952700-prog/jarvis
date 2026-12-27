@@ -19896,12 +19896,12 @@ function Av({ group: e, snap: t, bridge: n }) {
           x("opsUnlockPw", "解锁密码", 150),
           f("解锁", "fdo", "ops-unlock")
         ] })),
-        g("设锁密码", "改/解除先填当前密码", /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
-          x("opsCurrentPw", "当前锁密码", 150),
-          x("opsNewPw", "新锁密码（至少6位）", 150),
+        g("主人凭据", "登录与操作台解锁共用一份；改/解除先填当前凭据", /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
+          x("opsCurrentPw", "当前主人凭据", 150),
+          x("opsNewPw", "新主人凭据（至少6位）", 150),
           x("opsNewPw2", "再输一次新密码", 150),
-          f("设锁/改密码", "fdo", "ops-set-password"),
-          f("解除锁密码", "fdo", "ops-clear-password")
+          f("设置/修改主人凭据", "fdo", "ops-set-password"),
+          f("解除主人凭据", "fdo", "ops-clear-password")
         ] })),
         g("预算/控制", "成本真读；预算超限派活被挡", /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
           y("budgetEmp", "员工名/ID", 130),
@@ -20693,7 +20693,7 @@ const bk = [
   { label: "连接与数据", kw: "连接 操作台 白名单 共享 我的数据 主机命令白名单 共享话题 反馈与支持 运行概况 总览 自改审查", group: "general", fold: "p35c" },
   { label: "系统类", kw: "时区 全局搜索 主机健康 桌面版 时区与账号设置 全局搜索 主机健康 恢复码 桌面版下载 本机偏好与版本", group: "general", fold: "p35d" },
   { label: "日常操作", kw: "例行跳过下次 通知 反馈 治理 连接 全部通知 收件箱 反馈与支持 提交反馈 备份与恢复 时区同步到后端 权限试算 安全簇总览 钓鱼检查 PII 脱敏 安全判定 技术簇总览 功能开关 时区货币 技术判定 成员邮箱检查 按任务用量 吉祥物状态快照 治理 技能启停 记忆 / 知识 / 文件搜索 共享话题 新建话题 发言 连接中心", group: "general", fold: "p35e" },
-  { label: "高级操作", kw: "白名单 自改审查 我的数据 连接表单 验证清单逐条打勾 共享话题交接 技能绑定/解绑/导入 主机命令白名单 操作台锁 设锁密码 预算/控制 余额告警设置 治理认领/工具名单 自改批准链 我的数据导出/下载 删除我的数据（两段） 备份迁移包 工单状态 运行概况真读 全局搜索（历史/收藏本机）", group: "general", fold: "p35f" },
+  { label: "高级操作", kw: "白名单 自改审查 我的数据 连接表单 验证清单逐条打勾 共享话题交接 技能绑定/解绑/导入 主机命令白名单 操作台锁 主人凭据 预算/控制 余额告警设置 治理认领/工具名单 自改批准链 我的数据导出/下载 删除我的数据（两段） 备份迁移包 工单状态 运行概况真读 全局搜索（历史/收藏本机）", group: "general", fold: "p35f" },
   { label: "后端能力全体现", kw: "后端能力全体现 图片理解 多端同步 登记对端 技术运维 接口调试 数据库只读查询 信任状态 工作区名字 结果", group: "general", sel: '[data-set-card="backend-all"]' },
   { label: "未归属记忆认领", kw: "未归属 记忆 认领", group: "general", fold: "legacy" },
   { label: "未归属目标/员工认领", kw: "未归属 目标 员工 认领", group: "general", fold: "export-claim" }
@@ -22414,7 +22414,7 @@ function TT({ bridge: e, data: t, onEdit: n }) {
           className: "chip",
           disabled: u || !a.trim(),
           onClick: () => void D(() => e.addCurated(a.trim())),
-          children: "记住"
+          children: "记住我"
         }
       )
     ] }) : /* @__PURE__ */ i.jsx("p", { className: "sub", children: "还没连接后端，精选记忆连接后在这里显示，不显示假数据。" }) }),
@@ -25837,7 +25837,7 @@ function wA({ modal: e, live: t, bridge: n }) {
       ] }),
       /* @__PURE__ */ i.jsx("button", { className: "btn-g jc-block-btn", onClick: () => {
         n.onAuthorize(e.id, E, V).then(O);
-      }, children: "裁定" }),
+      }, children: "批准" }),
       T ? /* @__PURE__ */ i.jsx("p", { className: "jc-detail-line", role: "status", children: T }) : null
     ] }) : /* @__PURE__ */ i.jsx("p", { className: "jc-empty-line", children: "先创建员工再勾选授权。" })
   ] });
