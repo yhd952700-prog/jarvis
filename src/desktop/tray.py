@@ -37,6 +37,7 @@ from typing import Any
 
 from ..brand import BRAND_LOCKUP
 from ..common.quit_value import join_thread_quietly, menu_id_or_none, menu_items_clean
+from ..common.retry_value import delay_ms_or_default
 from ..common.show_value import display_text
 from ..common.tray_value import (
     count_or_none,
@@ -658,12 +659,16 @@ class SystemTray:
             self._ready.set()
             return
         _, _, win32gui = self._w32
+        # retry-check-b: tampered delay rode straight into SetTimer
+        # and crashed the doubling; judge before use, bounded.
+        delay = delay_ms_or_default(
+            self._retry_delay_ms, _RETRY_INITIAL_MS, _RETRY_MAX_MS)
         try:
-            win32gui.SetTimer(self._hwnd, _ADD_TIMER_ID, self._retry_delay_ms, None)
+            win32gui.SetTimer(self._hwnd, _ADD_TIMER_ID, delay, None)
         except Exception:  # noqa: BLE001 - 定时器都起不来就别让 start() 干等
             self._ready.set()
             return
-        self._retry_delay_ms = min(self._retry_delay_ms * 2, _RETRY_MAX_MS)
+        self._retry_delay_ms = min(delay * 2, _RETRY_MAX_MS)
 
     def _retry_icon(self) -> None:
         """定时器回调：任务栏还没准备好就继续退避重试，直到成功。"""

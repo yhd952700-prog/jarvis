@@ -31,6 +31,7 @@ from typing import Any, Callable, Dict, Iterator
 import portalocker
 
 from .lock_value import lock_root_or_none, single_line_or_none, timeout_seconds_or_none
+from .retry_value import read_attempts_or_default
 
 #: ``os.replace`` 在 Windows 上会因目标文件正被别的句柄打开而失败
 #: （WinError 5 / sharing violation）。这是**瞬态**冲突，短重试即可跨过；
@@ -599,7 +600,8 @@ class JsonDocumentStoreMixin:
         if not os.path.exists(self.path):
             return self._empty_document()
         last_error: BaseException | None = None
-        for _ in range(self._document_read_attempts):
+        # retry-check-b: tampered attempts crashed range() / skipped read.
+        for _ in range(read_attempts_or_default(self._document_read_attempts)):
             try:
                 with open(self.path, "r", encoding="utf-8") as handle:
                     raw = json.load(handle)

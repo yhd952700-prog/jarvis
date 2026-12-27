@@ -26,6 +26,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from src.common.excerpt_value import shorten_excerpt as _shorten_excerpt
 from src.common.failure_value import failure_verdict_text
+from src.common.retry_value import judged_text_or_default, retryable_flag
 
 logger = logging.getLogger("jarvis.ai.llm_support")
 
@@ -56,9 +57,11 @@ class ModelUnavailable(RuntimeError):
     retryable = False
 
     def __init__(self, message: str = "", *, retryable: bool = False):
-        super().__init__(message)
+        # retry-check-b: container message repr / retryable="false"
+        # used to ride through (bool("false") is True = retry forever).
+        super().__init__(judged_text_or_default(message, "模型不可用"))
         # 空内容等瞬时形态可重试；未配置/未连接恒不可重试。
-        self.retryable = bool(retryable)
+        self.retryable = retryable_flag(retryable)
 
 
 def model_timeout_seconds() -> float:

@@ -38,6 +38,8 @@ from .tool_registry import Tool, ToolRegistry
 from .workspace import sanitize_workspace_path, workspace_root, WorkspaceViolation
 from .world_interface import FilesystemAdapter, WorldInterface, WorldRequest
 from . import web_research
+from src.common.retry_value import error_code_or_default, retryable_flag
+
 from .llm_support import (
     ModelUnavailable,
     default_generate,
@@ -178,11 +180,15 @@ def _model_failure(exc: BaseException) -> Dict[str, Any]:
     """
     if isinstance(exc, ModelUnavailable):
         error = str(exc)
-        if not exc.retryable and "连接模型" not in error:
+        # retry-check-b: tampered retryable/code must not ride out.
+        retryable = retryable_flag(getattr(exc, "retryable", None))
+        if not retryable and "连接模型" not in error:
             error = f"{error}请到「连接模型」添加供应商并选择模型后再重试。"
         return {
             "success": False, "status": "failed", "error": error,
-            "code": exc.code, "retryable": bool(exc.retryable),
+            "code": error_code_or_default(getattr(exc, "code", None),
+                                          "model_unavailable"),
+            "retryable": retryable,
         }
     if isinstance(exc, TimeoutError):
         error = (

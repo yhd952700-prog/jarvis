@@ -42,6 +42,7 @@ from src.common.ratio_value import ratio_or_default, unit_ratio
 from src.common.singleton import LazySingleton
 from src.common.bool_value import parse_bool
 from src.common.owner_value import owner_actor_or_empty, owner_flag, stored_flag
+from src.common.retry_value import retry_after_seconds_or_default
 
 logger = logging.getLogger("jarvis.ai.ops_console")
 
@@ -1507,7 +1508,9 @@ class OpsLockRateLimited(PermissionError):
 
     def __init__(self, retry_after_seconds: int) -> None:
         super().__init__("ops-console unlock rate limited")
-        self.retry_after_seconds = int(retry_after_seconds)
+        # retry-check-b: int() crashed on garbage / negative / huge.
+        self.retry_after_seconds = retry_after_seconds_or_default(
+            retry_after_seconds, UNLOCK_COOLDOWN_SECONDS)
 
 
 def lock_status(*, store: Optional[OpsStateStore] = None) -> Dict[str, Any]:

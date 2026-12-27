@@ -65,6 +65,7 @@ from pydantic import BaseModel, Field
 
 from src.common.base64_codec import b64_decode as _unb64, b64_encode as _b64
 from src.common.env_parse import env_int as _env_int
+from src.common.retry_value import retry_after_seconds_or_default
 from src.common.credential_value import (
     clean_credential_record, iterations_or_none, principal_or_empty,
     salt_or_none, secret_or_empty,
@@ -768,8 +769,14 @@ def _recent_failures(key: str) -> List[float]:
 
 
 def _throttled_error(key: str, recent: List[float], limit: int) -> AuthError:
-    wait = FAILURE_WINDOW_SECONDS - (time.time() - recent[0])
-    retry_after = max(1, int(wait))
+    # retry-check-b: stock garbage timestamps (inf/NaN/text) crashed
+    # int(wait); judge the wait, bounded, never crash the 429 path.
+    stamps = [s for s in (recent or [])
+              if isinstance(s, (int, float)) and not isinstance(s, bool)
+              and s == s and abs(s) != float("inf")]
+    wait = (FAILURE_WINDOW_SECONDS - (time.time() - stamps[0])
+            if stamps else FAILURE_WINDOW_SECONDS)
+    retry_after = retry_after_seconds_or_default(wait, FAILURE_WINDOW_SECONDS)
     _audit(
         "login_throttled",
         key,

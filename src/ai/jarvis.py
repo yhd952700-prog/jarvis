@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 from src.common.env_parse import env_int
+from src.common.retry_value import notice_text_or_none
 from functools import partial
 
 import ast
@@ -1334,9 +1335,11 @@ class JarvisAssistant:
 
     def _on_retry_notice(self, notice: str) -> None:
         """provider 重试回调（非流式路径）：记录本轮正在重试，供网关外发。"""
-        self.last_turn_retry_notice = _text(notice) or None
+        # retry-check-b: container notice repr rode into state/log.
+        judged = notice_text_or_none(notice)
+        self.last_turn_retry_notice = judged
         self._log.info(
-            "chat retry notice turn=%s notice=%s", self.turn, notice
+            "chat retry notice turn=%s notice=%s", self.turn, judged
         )
 
     def _authorize_chat(self, message: str, *, phase: str) -> Optional[Dict[str, Any]]:
