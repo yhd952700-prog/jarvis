@@ -14,6 +14,10 @@ from typing import Any
 
 __all__ = [
     "MAX_BATCH_SIZE",
+    "chunking_error_parts",
+    "judged_chunking_method",
+    "judged_chunking_params",
+    "judged_chunking_space",
     "excerpt_limit_or_raise",
     "heading_path_or_raise",
     "index_or_raise",
@@ -85,3 +89,31 @@ def paged_input_or_raise(
         page, text = item
         out.append((page_or_raise(page), text_or_raise(text, "page_text")))
     return out
+
+
+# chunk-check 2026-12-27: dual-engine batch chunking adapter
+# envelope judgement delegates failure_value, no second copy.
+def judged_chunking_space(value):
+    """Bounded single-token envelope Space; garbage reads None."""
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_chunking_method(value, methods):
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_chunking_params(value):
+    """Real mapping params, secret-named keys dropped; else None."""
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def chunking_error_parts(error, label):
+    """Judged error parts; neutral message carries the core label."""
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = f"{label} core refused"
+    return parts

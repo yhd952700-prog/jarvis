@@ -52,12 +52,19 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.chunking_value import (
+    chunking_error_parts,
+    judged_chunking_method,
+    judged_chunking_params,
+    judged_chunking_space,
+)
+
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -84,14 +91,18 @@ class ChunkingRefusalError(ChunkingContractError):
     def __init__(self, reason: str, message: str,
                  params: Mapping[str, Any] | None = None):
         self.reason = reason
-        self.params = dict(params or {})
+        self.params = judged_chunking_params(params) or {}
         super().__init__(message or reason)
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: explicit space, else global bucket.
+
+    chunk-check 2026-12-27: container space stringified
+    (secret included) into the envelope and huge space
+    rode; garbage reads the global bucket, never repr.
+    """
+    return judged_chunking_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -99,28 +110,43 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    chunk-check 2026-12-27: unhashable method crashed,
+    unknown method echoed, bare params crashed, secret
+    params and huge space rode. All judged fail-closed.
+    """
+    judged_method = judged_chunking_method(method, METHODS)
+    if judged_method is None:
         raise ChunkingContractError(
-            f"unknown batch chunking method: {method}")
+            "unknown batch chunking method")
+    judged_space = judged_chunking_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_chunking_params(params)
+    if judged_params is None:
+        raise ChunkingContractError(
+            "batch chunking params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise ChunkingContractError(
+            "batch chunking core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "batch chunking core refused")
-    reason = error.get("reason")
-    if name == "ChunkingCoreError" \
-            and isinstance(reason, str) and reason:
-        raise ChunkingRefusalError(reason, message, error.get("params"))
-    raise ChunkingContractError(f"{name}: {message}")
+    parts = chunking_error_parts(
+        response.get("error"), "batch chunking")
+    if parts["name"] == "ChunkingCoreError" and parts["reason"]:
+        raise ChunkingRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise ChunkingContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class ChunkingClient:
@@ -141,7 +167,8 @@ class ChunkingClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"batch chunking sidecar unavailable: {exc}"
+                "batch chunking sidecar unavailable: "
+                f"{type(exc).__name__}"
             ) from exc
         return unwrap_response(response)
 
@@ -154,23 +181,31 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # chunk-check 2026-12-27: garbage envelope rode IPC
+        # and touched the sidecar; judge first, zero touch.
+        if not isinstance(request, Mapping):
             raise SidecarUnavailableError(
                 "batch chunking op has no IPC envelope "
-                "without a Space"
-            )
+                "without a Space")
+        space_id = judged_chunking_space(request.get("space_id"))
+        method = judged_chunking_method(
+            request.get("method"), METHODS)
+        params = judged_chunking_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "batch chunking op has no IPC envelope "
+                "without a Space")
         try:
             outcome = sidecar.call(
                 "batch.chunked",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
-        except Exception as exc:  # map typed refusal back to envelope
+        except Exception as exc:  # map typed refusal back
             message = str(getattr(exc, "message", exc))
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
                              message, re.S)
@@ -182,7 +217,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "batch chunking sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "batch chunking sidecar unavailable: "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -296,4 +336,4 @@ def judge(
     given envelope Space. Fail closed; no verdict
     is fabricated locally."""
     return default_client().call(
-        method, space_id, dict(params or {}))
+        method, envelope_space_id(space_id), params)
