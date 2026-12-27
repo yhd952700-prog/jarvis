@@ -22,7 +22,10 @@ from src.common.upgrade_value import judged_count, judged_flag
 __all__ = [
     "clean_export_value",
     "judged_content",
+    "judged_export_accounts",
     "judged_export_count",
+    "judged_export_reason",
+    "judged_export_rows_lenient",
     "judged_files_pair",
     "judged_include_files",
     "judged_mapping",
@@ -175,6 +178,59 @@ def judged_payloads(value: Any) -> Dict[str, bytes]:
             raise ValueError("导出产物路径重复")
         out[rel] = judged_content(data)
     return out
+
+
+def judged_export_accounts(
+    accounts: Any, subtree: Any
+) -> Tuple[List[str], List[str]]:
+    """组织导出范围：裸串是一个账号绝不逐字拆、重复去重、
+    容器账号绝不 repr 成身份；请求含垃圾条目判 ValueError
+    绝不静默扩大到子树全部。子树垃圾条目丢弃。"""
+    raw_subtree = [subtree] if isinstance(subtree, str) else subtree
+    clean_subtree: List[str] = []
+    if isinstance(raw_subtree, (list, tuple)):
+        for entry in raw_subtree[:10000]:
+            judged = judged_principal(entry)
+            if judged and judged not in clean_subtree:
+                clean_subtree.append(judged)
+    if accounts is None:
+        return clean_subtree, list(clean_subtree)
+    raw = [accounts] if isinstance(accounts, str) else accounts
+    if not isinstance(raw, (list, tuple)):
+        raise ValueError("导出账号范围形状无效")
+    if not raw:
+        return clean_subtree, list(clean_subtree)
+    targets: List[str] = []
+    for entry in raw[:10000]:
+        judged = judged_principal(entry)
+        if not judged:
+            raise ValueError("导出账号范围形状无效")
+        if judged not in targets:
+            targets.append(judged)
+    return clean_subtree, targets
+
+
+def judged_export_reason(value: Any) -> str:
+    """导出理由：只认文本，控制字符折成空格单行有界，
+    容器绝不 repr 进 README/manifest/审计。"""
+    if not isinstance(value, str):
+        return ""
+    cleaned = "".join(
+        ch if ord(ch) >= 0x20 and ord(ch) != 0x7F else " "
+        for ch in value
+    )
+    return " ".join(cleaned.split())[:500]
+
+
+def judged_export_rows_lenient(value: Any) -> List[Dict[str, Any]]:
+    """存量行表宽容读：只留 dict 行并清洗，垃圾行跳过
+    绝不拖垮整账号有效行；裸串/容器读空绝不逐字拆。"""
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [
+        clean_export_value(row)
+        for row in value[:10000] if isinstance(row, dict)
+    ]
 
 
 def judged_stamp(value: Any) -> Optional[str]:

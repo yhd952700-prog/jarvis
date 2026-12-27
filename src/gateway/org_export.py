@@ -51,6 +51,14 @@ from .export_authorization import (
     revoke_grant,
 )
 from src._time import utc_now_iso as _now_iso
+from src.common.export_value import (
+    judged_export_accounts,
+    judged_export_count,
+    judged_export_reason,
+    judged_export_rows_lenient,
+    judged_principal,
+    text_or_empty,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -98,10 +106,12 @@ def create_export_grant(
         offset = 0
         while not found:
             page = service.list_documents(limit=200, offset=offset, scope=scope)
-            rows = page.get("documents") or []
-            total = int(page.get("total") or 0)
+            if not isinstance(page, dict):
+                break
+            rows = judged_export_rows_lenient(page.get("documents"))
+            total = judged_export_count(page.get("total"))
             for row in rows:
-                doc_id = str(row.get("document_id") or "")
+                doc_id = judged_principal(row.get("document_id"))
                 if payload.document_id in (
                     doc_id, _strip_owner_prefix(doc_id, context.principal)
                 ):
@@ -174,9 +184,16 @@ def build_org_export_archive(
     from .ai_management import AIStateManager, GoalViewer
     from .data_portability import _json_bytes, _safe_name, _strip_owner_prefix
 
-    subtree = [str(p) for p in context.subtree]
-    requested = [str(a).strip() for a in (accounts or []) if str(a).strip()]
-    targets = requested or subtree
+    try:
+        subtree, targets = judged_export_accounts(
+            accounts, context.subtree)
+    except ValueError:
+        raise deny(
+            403, "ORG_EXPORT_SCOPE_DENIED",
+            "组织导出范围超出你的管理范围",
+        ) from None
+    operator = judged_principal(context.principal)
+    reason = judged_export_reason(reason)
     outside = [a for a in targets if a not in subtree]
     if outside:
         raise deny(
@@ -194,19 +211,20 @@ def build_org_export_archive(
                               entity_space_member_ok,
                               goal_space_member_ok)
 
-    _exporter_root = bool(context.is_root or context.standalone)
+    _exporter_root = context.is_root is True or context.standalone is True
 
     def _employee_ok(row: Dict[str, Any]) -> bool:
-        employee_id = str(row.get("employee_id") or "").strip()
+        employee_id = judged_principal(row.get("employee_id"))
         if employee_id:
             return agent_space_member_ok(
-                context.principal, employee_id, is_root=_exporter_root)
+                operator, employee_id, is_root=_exporter_root)
         return agent_name_space_member_ok(
-            context.principal, row.get("name"), is_root=_exporter_root)
+            operator, judged_principal(row.get("name")) or None,
+            is_root=_exporter_root)
 
     def _goal_ok(row: Dict[str, Any]) -> bool:
         return goal_space_member_ok(
-            context.principal, row, is_root=_exporter_root,
+            operator, row, is_root=_exporter_root,
             employee_id_for_agent=getattr(
                 manager, "_employee_id_for_agent", None),
             employee_name_for_agent=getattr(
@@ -223,24 +241,28 @@ def build_org_export_archive(
             offset = 0
             while True:
                 page = service.list_documents(limit=200, offset=offset, scope=scope)
-                rows = page.get("documents") or []
-                total = int(page.get("total") or 0)
+                if not isinstance(page, dict):
+                    break
+                rows = judged_export_rows_lenient(page.get("documents"))
+                total = judged_export_count(page.get("total"))
                 for row in rows:
-                    document_id = str(row.get("document_id") or "")
+                    document_id = judged_principal(row.get("document_id"))
                     if not document_id:
                         continue
                     if not entity_space_member_ok(
-                            context.principal, row.get("space_id"),
+                            operator, row.get("space_id"),
                             is_root=_exporter_root):
                         continue
-                    chunks = service.document_chunks(
-                        document_id, scope=scope
-                    ).get("chunks") or []
-                    texts = [str(c.get("text") or "") for c in chunks]
+                    chunk_page = service.document_chunks(
+                        document_id, scope=scope)
+                    chunks = judged_export_rows_lenient(
+                        chunk_page.get("chunks")
+                        if isinstance(chunk_page, dict) else None)
+                    texts = [text_or_empty(c.get("text")) for c in chunks]
                     docs.append({
                         "document_id": _strip_owner_prefix(document_id, account),
-                        "title": str(row.get("title") or ""),
-                        "source": str(row.get("source") or ""),
+                        "title": text_or_empty(row.get("title")),
+                        "source": text_or_empty(row.get("source")),
                         "owner_account_id": account,
                         "chunks": len(chunks),
                         "text": "\n\n".join(p for p in texts if p.strip()),
@@ -256,18 +278,20 @@ def build_org_export_archive(
         )
         try:
             employees = [
-                r for r in manager.list_all_employees(viewer)
-                if str(r.get("owner_account_id") or "") == account
+                r for r in judged_export_rows_lenient(
+                    manager.list_all_employees(viewer))
+                if judged_principal(r.get("owner_account_id")) == account
                 and r.get("owner_explicit") is True
-                and str(r.get("name") or "") != "jarvis-default"
+                and judged_principal(r.get("name")) != "jarvis-default"
                 and _employee_ok(r)
             ]
         except Exception:  # noqa: BLE001
             employees = []
         try:
             goals = [
-                r for r in manager.list_goals(viewer)
-                if str(r.get("owner_account_id") or "") == account
+                r for r in judged_export_rows_lenient(
+                    manager.list_goals(viewer))
+                if judged_principal(r.get("owner_account_id")) == account
                 and r.get("owner_explicit") is True
                 and _goal_ok(r)
             ]
@@ -285,7 +309,7 @@ def build_org_export_archive(
     manifest: Dict[str, Any] = {
         "format": "jarvis.org-data.export.v1",
         "exported_at": _now_iso(),
-        "operator": context.principal,
+        "operator": operator,
         "authorization_source": {
             "type": "org_export_permission",
             "permission": _accounts.SCOPE_ORG_EXPORT,
@@ -318,15 +342,21 @@ def build_org_export_archive(
             "README.md",
             (
                 "# 组织级导出\n\n"
-                f"- 操作者：{context.principal}\n"
+                f"- 操作者：{operator}\n"
                 f"- 理由：{reason}\n"
                 f"- 范围账号：{', '.join(targets)}\n"
                 "- 含各账号知识库/员工/目标（保留原始所有者）；"
                 "不含私人会话/记忆/文件/凭据。\n"
             ).encode("utf-8"),
         )
+        used_safe = set()
         for account, data in per_account.items():
             safe = _safe_name(account, "account")
+            base_safe, suffix = safe, 2
+            while safe in used_safe:
+                safe = f"{base_safe}-{suffix}"
+                suffix += 1
+            used_safe.add(safe)
             archive.writestr(
                 f"accounts/{safe}/employees.json",
                 _json_bytes({"owner_account_id": account, "employees": data["_employees"]}),
@@ -344,7 +374,7 @@ def build_org_export_archive(
         )
     get_identity_manager().record_event(
         action="account.org_export",
-        actor=context.principal,
+        actor=operator,
         target=",".join(targets),
         outcome="allowed",
         details={
@@ -380,9 +410,11 @@ def _require_claim_root(context: AccountContext) -> None:
 def _claim_viewer(context: AccountContext):
     from .ai_management import GoalViewer
 
+    subtree, _targets = judged_export_accounts(None, context.subtree)
     return GoalViewer(
-        principal=context.principal, subtree=tuple(context.subtree),
-        is_root=True, standalone=bool(context.standalone),
+        principal=judged_principal(context.principal),
+        subtree=tuple(subtree),
+        is_root=True, standalone=context.standalone is True,
     )
 
 
@@ -403,16 +435,18 @@ def _item_space_id(kind: str, row: Dict[str, Any]) -> str:
                       row.get("assigned_employee"),
                       row.get("avatar_bot_id")]
         names = row.get("assigned_employees")
-        if isinstance(names, list):
+        if isinstance(names, (list, tuple)):
             candidates.extend(names)
+        elif isinstance(names, str):
+            candidates.append(names)
     spaces = set()
     try:
         for candidate in candidates:
-            cleaned = str(candidate or "").strip()
+            cleaned = judged_principal(candidate)
             if cleaned:
-                space_id = resolve_bot_space(cleaned)
+                space_id = judged_principal(resolve_bot_space(cleaned))
                 if space_id:
-                    spaces.add(str(space_id))
+                    spaces.add(space_id)
     except Exception:  # noqa: BLE001 - fail-closed
         return "__unresolved__"
     if len(spaces) > 1:
@@ -425,12 +459,14 @@ def _unassigned_rows(context: AccountContext):
 
     manager = AIStateManager()
     viewer = _claim_viewer(context)
-    goals = [r for r in manager.list_goals(viewer)
+    goals = [r for r in judged_export_rows_lenient(
+                 manager.list_goals(viewer))
              if r.get("owner_explicit") is not True]
     employees = [
-        r for r in manager.list_all_employees(viewer)
+        r for r in judged_export_rows_lenient(
+            manager.list_all_employees(viewer))
         if r.get("owner_explicit") is not True
-        and str(r.get("name") or "") != "jarvis-default"
+        and judged_principal(r.get("name")) != "jarvis-default"
     ]
     return manager, goals, employees
 
@@ -446,24 +482,27 @@ def list_export_claim_items(context: AccountContext) -> Dict[str, Any]:
     _require_claim_root(context)
     _manager, goal_rows, employee_rows = _unassigned_rows(context)
     goals = [
-        {"kind": "goal", "item_id": r.get("goal_id"),
-         "goal_id": r.get("goal_id"), "state": r.get("state"),
-         "created_at": r.get("created_at"),
+        {"kind": "goal", "item_id": judged_principal(r.get("goal_id")),
+         "goal_id": judged_principal(r.get("goal_id")),
+         "state": judged_principal(r.get("state")) or None,
+         "created_at": judged_principal(r.get("created_at")) or None,
          "space_id": _item_space_id("goal", r)}
-        for r in goal_rows
+        for r in goal_rows if judged_principal(r.get("goal_id"))
     ]
     employees = [
-        {"kind": "employee", "item_id": r.get("name"),
-         "name": r.get("name"), "display_name": r.get("display_name"),
-         "employee_id": r.get("employee_id"),
+        {"kind": "employee", "item_id": judged_principal(r.get("name")),
+         "name": judged_principal(r.get("name")),
+         "display_name": text_or_empty(r.get("display_name")) or None,
+         "employee_id": judged_principal(r.get("employee_id")) or None,
          "space_id": _item_space_id("employee", r)}
-        for r in employee_rows
+        for r in employee_rows if judged_principal(r.get("name"))
     ]
+    subtree, _targets = judged_export_accounts(None, context.subtree)
     return {
         "goals": goals, "employees": employees,
         "counts": {"goals": len(goals), "employees": len(employees)},
         "total": len(goals) + len(employees),
-        "accounts": [{"principal": str(p)} for p in context.subtree],
+        "accounts": [{"principal": p} for p in subtree],
         "claim_window_days": LEGACY_CLAIM_WINDOW_DAYS,
         "note": "登记满 30 天未认领默认不可见；数据保留，认领后恢复，"
                 "绝不自动删除。",
@@ -492,12 +531,12 @@ def _find_claim_row(manager, context: AccountContext, kind: str,
                     item_id: str) -> Optional[Dict[str, Any]]:
     viewer = _claim_viewer(context)
     if kind == "goal":
-        rows = manager.list_goals(viewer)
+        rows = judged_export_rows_lenient(manager.list_goals(viewer))
         return next((r for r in rows
-                     if str(r.get("goal_id") or "") == item_id), None)
-    rows = manager.list_all_employees(viewer)
+                     if judged_principal(r.get("goal_id")) == item_id), None)
+    rows = judged_export_rows_lenient(manager.list_all_employees(viewer))
     return next((r for r in rows
-                 if str(r.get("name") or "") == item_id), None)
+                 if judged_principal(r.get("name")) == item_id), None)
 
 
 def claim_unassigned_item(context: AccountContext, *, kind: str,
@@ -510,12 +549,14 @@ def claim_unassigned_item(context: AccountContext, *, kind: str,
     现成员（非成员/被移出拒绝且零副作用）。审计只写 identity
     ``record_event`` 单账本，成功首笔一记。
     """
-    kind = str(kind or "").strip()
-    item_id = str(item_id or "").strip()
-    owner = str(owner or "").strip()
+    kind = judged_principal(kind)
+    item_id = judged_principal(item_id)
+    owner = judged_principal(owner)
+    surface = judged_principal(surface)
     if kind not in ("goal", "employee"):
         raise deny(400, "UNASSIGNED_KIND_INVALID", "kind 必须是 goal 或 employee")
-    if owner not in context.subtree:
+    subtree, _targets = judged_export_accounts(None, context.subtree)
+    if not item_id or owner not in subtree:
         raise deny(403, "UNASSIGNED_ASSIGN_DENIED", "认领目标不在你的管理范围")
     from .ai_management import AIStateManager
 
@@ -530,7 +571,7 @@ def claim_unassigned_item(context: AccountContext, *, kind: str,
             )
         space_id = _item_space_id(kind, row)
         if row.get("owner_explicit") is True:
-            if str(row.get("owner_account_id") or "") == owner:
+            if judged_principal(row.get("owner_account_id")) == owner:
                 return {"ok": True, "kind": kind, "item_id": item_id,
                         "owner": owner, "space_id": space_id,
                         "idempotent": True}
@@ -551,7 +592,7 @@ def claim_unassigned_item(context: AccountContext, *, kind: str,
             # 锁外直写竞态兜底：复查归属，同 owner 幂等、他人 409。
             row = _find_claim_row(manager, context, kind, item_id)
             if row is not None and row.get("owner_explicit") is True:
-                if str(row.get("owner_account_id") or "") == owner:
+                if judged_principal(row.get("owner_account_id")) == owner:
                     return {"ok": True, "kind": kind, "item_id": item_id,
                             "owner": owner, "space_id": space_id,
                             "idempotent": True}
@@ -562,7 +603,7 @@ def claim_unassigned_item(context: AccountContext, *, kind: str,
             )
         get_identity_manager().record_event(
             action="account.unassigned.assign",
-            actor=context.principal,
+            actor=judged_principal(context.principal),
             target=owner,
             outcome="allowed",
             details={"kind": kind, "item_id": item_id,
