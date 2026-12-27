@@ -42,3 +42,18 @@ shadow-migrate 影子拼写分类已查安全未重做。
 - principal 大小写敏感为既有口径未改。
 - actor/subject 令牌面（policy sub、审批 actor）仍归既有归一，
   本批只收紧写面与可见集。
+
+## 续批 b（actor/decider 残留面）
+
+1. **垃圾 approver 照决**：decider_allowed 只 normalize，
+   `role:admin`/换行/双向控制/超长 approver 可决定审批并落
+   decided_by。现严格 principal_or_none，垃圾永不决定。
+2. **approval/host decided_by 原样**：` human:hughes ` 等拼写
+   原样落盘审计。现两面先归一 canonical，垃圾留 pending。
+3. **可见集 dict 键成主体**：principals_or_empty({"alice":1})
+   读出 alice。现 dict/bytes 读空 fail-closed。
+4. **idle_lock 容器 sub str() 化**：list sub 变 repr 主体。
+   现 principal_or_none，垃圾读空。
+
+验证：守卫先红 4 后绿 4（--noconftest 高载，CI 终态）；
+principal sweep 3 红为父提交既有（stash 对照同红）。

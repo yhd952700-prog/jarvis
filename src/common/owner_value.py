@@ -48,11 +48,13 @@ def decider_allowed(requester: Any, approver: Any) -> bool:
     approver equal to requester (normalized, case-insensitive)
     never decides unless that name is the human owner principal.
     """
-    if not isinstance(approver, str):
+    # principal-check-b: garbage approver (role: reserved name,
+    # newline/bidi, overlong) never decides -- same strict judgement
+    # as every principal write surface, not normalize-only.
+    canonical = principal_or_none(approver)
+    if canonical is None:
         return False
-    decider = normalize_principal(approver).casefold()
-    if not decider:
-        return False
+    decider = canonical.casefold()
     if isinstance(requester, str):
         owner = normalize_principal(requester).casefold()
         if decider == owner and decider not in HUMAN_PRINCIPALS:

@@ -28,7 +28,7 @@ from src.common.approval_value import (
     subject_or_none)
 from src.common.owner_value import decider_allowed
 from src.common.principal_names import (
-    normalize_principal, principal_or_none, principals_or_empty)
+    principal_or_none, principals_or_empty)
 from src.common.reason_value import decision_reason_or_none
 
 from .observability import observe
@@ -528,7 +528,12 @@ class ApprovalWorkflow:
         if judged_id is None:
             return None  # 坏 id 读缺失，绝不 unhashable 崩决定面
         request_id = judged_id
-        approver = normalize_principal(approver)
+        # principal-check-b: garbage approver never decides and
+        # never lands in decided_by/audit; canonical principal only.
+        judged_approver = principal_or_none(approver)
+        if judged_approver is None:
+            return None
+        approver = judged_approver
         # 理由核查 2026-12-26：非字符串/超长理由拒绝决定、
         # 留 pending 可重试，不静默截断人类证据；合法理由
         # 去空白后审计与台账存同一份。网关面 cap 1000，

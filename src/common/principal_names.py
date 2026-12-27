@@ -88,7 +88,9 @@ def principals_or_empty(value: Any) -> FrozenSet[str]:
     if isinstance(value, str):
         one = principal_or_none(value)
         return frozenset({one}) if one else frozenset()
-    if value is None:
+    if value is None or isinstance(value, (dict, bytes, bytearray)):
+        # principal-check-b: a mapping is not a visibility set
+        # (its keys silently became principals); bytes likewise.
         return frozenset()
     try:
         items = list(value)[:MAX_PRINCIPALS]

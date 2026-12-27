@@ -81,6 +81,7 @@ from typing import Any, Callable, Dict, FrozenSet, Optional
 
 from src.common.duration_value import bounded_duration
 from src.common.owner_value import decider_allowed
+from src.common.principal_names import principal_or_none
 from src.common.shell_value import (
     actor_or_none, capabilities_or_none, command_or_none, id_or_none,
     max_seconds_or_none, optional_id_or_none, secret_names_judged,
@@ -633,6 +634,12 @@ class ApprovalInterface:
             return ar
 
     def grant(self, approval_id: str, by: str = "human") -> bool:
+        # principal-check-b: canonical decider only; garbage by
+        # never transitions and never lands in decided_by/audit.
+        judged_by = principal_or_none(by)
+        if judged_by is None:
+            return False
+        by = judged_by
         with self._lock:
             self._refresh_locked()
             if id_or_none(approval_id) is None:
@@ -652,6 +659,12 @@ class ApprovalInterface:
             )
 
     def deny(self, approval_id: str, by: str = "human") -> bool:
+        # principal-check-b: canonical decider only; garbage by
+        # never transitions and never lands in decided_by/audit.
+        judged_by = principal_or_none(by)
+        if judged_by is None:
+            return False
+        by = judged_by
         with self._lock:
             self._refresh_locked()
             if id_or_none(approval_id) is None:

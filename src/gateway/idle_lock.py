@@ -375,7 +375,11 @@ def reset_for_tests() -> None:
 
 
 def _principal_of(payload: Any) -> str:
-    return str(getattr(payload, "sub", "") or "").strip()
+    # principal-check-b: container sub never str()-ifies into a
+    # repr principal that could collide with a lock record.
+    from ..common.principal_names import principal_or_none
+
+    return principal_or_none(getattr(payload, "sub", "")) or ""
 
 
 def _audit_notice(snapshot: int, operation: str) -> Dict[str, Any]:
