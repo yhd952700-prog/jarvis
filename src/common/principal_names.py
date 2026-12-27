@@ -104,6 +104,30 @@ def principals_or_empty(value: Any) -> FrozenSet[str]:
     return frozenset(out)
 
 
+def principals_list_or_none(value: Any) -> Optional[list]:
+    """Strict principals-list judgement for write surfaces, or None.
+
+    A bare string is ONE principal, never its characters
+    (principal-check-d: ``approvers="alice"`` landed as
+    ``['a', 'l', 'i', 'c', 'e']``).  Every entry must judge valid
+    via :func:`principal_or_none` -- one garbage/reserved entry
+    refuses the whole list, never silently dropped on a write
+    face; duplicates fold canonical.  Empty reads None.
+    """
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)) or len(value) > MAX_PRINCIPALS:
+        return None
+    out: list = []
+    for item in value:
+        canonical = principal_or_none(item)
+        if canonical is None:
+            return None
+        if canonical not in out:
+            out.append(canonical)
+    return out or None
+
+
 def is_reserved_role_principal(principal: object) -> bool:
     """True iff ``principal`` 以保留的 ``role:`` 前缀开头。
 

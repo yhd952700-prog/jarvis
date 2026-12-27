@@ -25,6 +25,11 @@ from src.common.coded_error import CodedError
 from src.common.data_paths import repo_root, resolve_store_path
 from src.common.json_codec import loads_or as _loads
 from src.common.pagination import clamp_page
+from src.common.principal_names import (
+    principal_or_none as _principal_or_none,
+    principals_list_or_none as _principals_list_or_none,
+    principals_or_empty as _principals_or_empty,
+)
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteTxMixin
 from src.common.ttl_value import approval_timeout_or_raise
@@ -98,6 +103,28 @@ TERMINAL_APPROVAL_STATUSES = frozenset(
 
 class StoreError(CodedError):
     """存储层稳定错误（API 层翻译成 HTTP）。"""
+
+
+def _principal_or_raise(value: Any, field: str) -> str:
+    """Principal write-face judgement (principal-check-d): canonical
+    via the single authority, garbage/reserved refused neutrally --
+    never str()-ified into a repr principal riding the row/audit."""
+    judged = _principal_or_none(value)
+    if judged is None:
+        raise StoreError(400, "invalid_principal",
+                         f"{field} 不是有效主体")
+    return judged
+
+
+def _optional_principal_or_raise(value: Any, field: str) -> str:
+    if value is None or value == "":
+        return ""
+    return _principal_or_raise(value, field)
+
+
+def _reason_text(value: Any) -> str:
+    judged = _workflow_text(value)
+    return judged if judged is not None else ""
 
 
 def default_workflow_path() -> str:
@@ -1219,6 +1246,15 @@ class WorkflowStore(SqliteTxMixin):
         judged_timeout = approval_timeout_or_raise(timeout_seconds)
         expires_at = (now + judged_timeout
                       if judged_timeout is not None else None)
+        judged_approvers = _principals_list_or_none(approvers)
+        if judged_approvers is None:
+            raise StoreError(400, "invalid_principal",
+                             "approvers 不是有效主体名单")
+        submitted_by = _optional_principal_or_raise(
+            submitted_by, "submitted_by")
+        owner_account_id = _principal_or_raise(
+            owner_account_id, "owner_account_id")
+        proposer = _optional_principal_or_raise(proposer, "proposer")
         with self._tx() as conn:
             conn.execute(
                 "INSERT INTO workflow_approvals(approval_id, run_id, step_id, node_id, def_id,"
@@ -1236,7 +1272,7 @@ class WorkflowStore(SqliteTxMixin):
                     title,
                     operation,
                     reason,
-                    _dumps(list(approvers)),
+                    _dumps(judged_approvers),
                     submitted_by,
                     owner_account_id,
                     now,
@@ -1311,6 +1347,14 @@ class WorkflowStore(SqliteTxMixin):
         judged_timeout = approval_timeout_or_raise(timeout_seconds)
         expires_at = (now + judged_timeout
                       if judged_timeout is not None else None)
+        judged_approvers = _principals_list_or_none(approvers)
+        if judged_approvers is None:
+            raise StoreError(400, "invalid_principal",
+                             "approvers 不是有效主体名单")
+        submitted_by = _optional_principal_or_raise(
+            submitted_by, "submitted_by")
+        owner_account_id = _principal_or_raise(
+            owner_account_id, "owner_account_id")
         with self._tx() as conn:
             if reusable_matcher is not None:
                 rows = conn.execute(
@@ -1381,7 +1425,7 @@ class WorkflowStore(SqliteTxMixin):
                 " VALUES(?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,"
                 "?,?,?,?,?,?,?)",
                 (approval_id, run_id, step_id, node_id, def_id, title,
-                 operation, reason, _dumps(list(approvers)), submitted_by,
+                 operation, reason, _dumps(judged_approvers), submitted_by,
                  owner_account_id, now, expires_at, now, "workflow", "",
                  "", "", _dumps([]), "", "user_said", "",
                  str(space_id or ""), str(agent_id or ""), None),
@@ -1468,30 +1512,38 @@ class WorkflowStore(SqliteTxMixin):
         if status:
             clauses.append("status = ?")
             params.append(status)
+        # principal-check-d: owners bare string is ONE owner, never
+        # its characters (owner "a" leaked to owners="alice");
+        # approver canonicalises (human:alice == alice); garbage
+        # reads empty, fail-closed.
+        judged_approver = _principal_or_none(approver) if approver else None
         if owners is not None:
-            if not owners and not approver:
+            judged_owners = sorted(_principals_or_empty(owners))
+            if not judged_owners and not judged_approver:
                 return []
             # 可见性 OR：owner 在子树内，或本人是 approvers 名单成员。
             # approver 命中必须在 SQL 里与 owner 同级参与（旧写法先按
             # owner 过滤、再在 Python 里筛 approver，approver 非 owner
             # 时整行根本查不出来——审批人看不见要自己批的单）。
             visibility = []
-            if owners:
-                placeholders = ",".join("?" for _ in owners)
+            if judged_owners:
+                placeholders = ",".join("?" for _ in judged_owners)
                 visibility.append(
                     f"owner_account_id IN ({placeholders})")
-                params.extend(owners)
-            if approver:
+                params.extend(judged_owners)
+            if judged_approver:
                 visibility.append(
                     "EXISTS (SELECT 1 FROM json_each(approvers_json) "
                     "WHERE value = ?)")
-                params.append(str(approver))
+                params.append(judged_approver)
             clauses.append(f"({' OR '.join(visibility)})")
         elif approver:
+            if not judged_approver:
+                return []
             clauses.append(
                 "EXISTS (SELECT 1 FROM json_each(approvers_json) "
                 "WHERE value = ?)")
-            params.append(str(approver))
+            params.append(judged_approver)
         if run_id:
             clauses.append("run_id = ?")
             params.append(run_id)
@@ -1522,6 +1574,8 @@ class WorkflowStore(SqliteTxMixin):
         """原子地把待办置为通过/拒绝；已决定或已过期一律拒绝（幂等安全）。"""
         if decision not in ("approved", "rejected"):
             raise StoreError(400, "invalid_decision", "审批结论只能是 approved 或 rejected")
+        decided_by = _principal_or_raise(decided_by, "decided_by")
+        comment = _reason_text(comment)
         now = time.time()
         expired = False
         with self._tx() as conn:
@@ -1686,7 +1740,8 @@ class WorkflowStore(SqliteTxMixin):
           运行走 cancel_pending_approvals）；plan 卡 → 409（删了计划
           永远停在 pending_approval）。
         """
-        if not str(actor or "").strip():
+        judged_actor = _principal_or_none(actor)
+        if judged_actor is None:
             raise StoreError(403, "approval_actor_required",
                              "删除/失效审批必须有明确操作者")
         row = conn.execute(
@@ -1695,8 +1750,8 @@ class WorkflowStore(SqliteTxMixin):
         ).fetchone()
         if row is None or (
             owners is not None
-            and str(row["owner_account_id"] or "") not in {
-                str(owner) for owner in owners}
+            and _principal_or_none(row["owner_account_id"])
+            not in _principals_or_empty(owners)
         ) or (
             space_id is not None
             and str(row["space_id"] or "") != str(space_id or "")
@@ -1715,7 +1770,7 @@ class WorkflowStore(SqliteTxMixin):
             raise StoreError(
                 409, "approval_bound_to_plan",
                 "该审批绑定计划，不能单独删除或失效；请处理计划本身")
-        return row
+        return row, judged_actor
 
     def delete_approval(
         self,
@@ -1734,7 +1789,7 @@ class WorkflowStore(SqliteTxMixin):
         口径）；本方法只做状态事务，不写审计链。
         """
         with self._tx() as conn:
-            row = self._disposable_approval_row(
+            row, judged_actor = self._disposable_approval_row(
                 conn, approval_id, actor=actor, owners=owners,
                 space_id=space_id)
             snapshot = dict(row)
@@ -1748,8 +1803,8 @@ class WorkflowStore(SqliteTxMixin):
             if int(cursor.rowcount or 0) != 1:
                 raise StoreError(409, "approval_already_decided",
                                  "该审批状态已变化，不能删除")
-        snapshot["deleted_by"] = str(actor)
-        snapshot["delete_reason"] = str(reason or "")
+        snapshot["deleted_by"] = judged_actor
+        snapshot["delete_reason"] = _reason_text(reason)
         return snapshot
 
     def invalidate_approval(
@@ -1769,14 +1824,14 @@ class WorkflowStore(SqliteTxMixin):
         """
         now = time.time()
         with self._tx() as conn:
-            self._disposable_approval_row(
+            _row, judged_actor = self._disposable_approval_row(
                 conn, approval_id, actor=actor, owners=owners,
                 space_id=space_id)
             cursor = conn.execute(
                 "UPDATE workflow_approvals SET status='invalidated',"
                 " decided_by=?, comment=?, decided_at=?, updated_at=?"
                 " WHERE approval_id=? AND status='pending'",
-                (str(actor), str(reason or ""), now, now, approval_id),
+                (judged_actor, _reason_text(reason), now, now, approval_id),
             )
             if int(cursor.rowcount or 0) != 1:
                 raise StoreError(409, "approval_already_decided",

@@ -45,6 +45,7 @@ from ..common.policy_value import (
     text_or_empty,
     true_bool,
 )
+from ..common.principal_names import principal_or_none
 from ..common.request_context import current_origin
 from ..common.token_value import bearer_token_or_none
 from ..kernels._enforcement import describe as describe_enforcement
@@ -401,7 +402,10 @@ def _claim_set(value) -> set:
 
 def _human_claims(payload) -> tuple[str, dict]:
     """Return ``(subject, metadata)`` for a human token or raise 401/403."""
-    subject = getattr(payload, "sub", None)
+    # principal-check-d: token sub judged by the single authority;
+    # a container/role:/garbage sub never becomes a repr principal,
+    # human: spellings canonicalise.
+    subject = principal_or_none(getattr(payload, "sub", None))
     if not subject:
         raise HTTPException(
             status_code=401,
@@ -417,7 +421,7 @@ def _human_claims(payload) -> tuple[str, dict]:
                 "请改用管理员为你创建的个人账号登录后重试。"
             ),
         )
-    return str(subject), metadata
+    return subject, metadata
 
 
 def _is_admin_claim(payload, metadata: dict) -> bool:
@@ -450,7 +454,8 @@ def admin_claim_ok(payload) -> bool:
         return False
     from .space_guard import principal_is_root
 
-    return principal_is_root(str(getattr(payload, "sub", "") or ""))
+    subject = principal_or_none(getattr(payload, "sub", None))
+    return bool(subject) and principal_is_root(subject)
 
 
 def require_human_principal(payload=Depends(require_bearer_payload)) -> str:
