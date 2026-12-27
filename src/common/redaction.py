@@ -64,7 +64,11 @@ from typing import Any, Dict, List, Tuple
 #: 标注 otp/pin/totp/seed phrase/mnemonic/SSN、%3D 与 \u003d 编码
 #: 分隔符、全角字母与零宽字符规避此前三面全漏；evil 子类钩子崩且
 #: secret 外抛。升版触发旧日志按新规则重扫一轮。
-REDACTION_VERSION = "14"
+#: v15（2026-12-27 pii-check）：座机/括号区号/国际电话、SSN 无冒号
+#: 标注、车牌/通行证/港澳证件/医保社保公积金/生日/微信 QQ/GPS/VIN/
+#: 标注姓名、强形状中文地址、[at] 混淆邮箱此前日志/知识两面全漏；
+#: 升版触发旧日志按新规则重扫一轮。
+REDACTION_VERSION = "15"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -463,7 +467,7 @@ def redact_log_text(text: str) -> str:
 _BENIGN_VALUE = (
     r"(?![\"']?(?:[A-Za-z0-9_-]*\*\*\*[A-Z-]*REDACTED\*\*\*|"
     r"\[REDACTED\]|\*{3,}|"
-    r"<(?:redacted|邮箱|用户|环境变量|程序文件|程序目录|层级字段|电话|身份证|银行卡|护照|地址)>)"
+    r"<(?:redacted|邮箱|用户|环境变量|程序文件|程序目录|层级字段|电话|身份证|银行卡|护照|地址|证件|姓名)>)"
     r"(?![A-Za-z0-9]))"
 )
 
@@ -804,11 +808,83 @@ ID_CARD_PLACEHOLDER = "<身份证>"
 BANK_CARD_PLACEHOLDER = "<银行卡>"
 PASSPORT_PLACEHOLDER = "<护照>"
 ADDRESS_PLACEHOLDER = "<地址>"
+LABELLED_PLACEHOLDER = "<证件>"
+NAME_PLACEHOLDER = "<姓名>"
 
-# 间隔写法（138 0013 8000 / +86 138-0013-8000）同样是手机号。
+# 间隔写法（138 0013 8000 / +86 138-0013-8000）同样是手机号；括号
+# 区号 (138)…、大陆座机 0xxx-xxxxxxx 与国际 +<国码> 分隔形同判
+# （知识面此前已覆盖座机/国际，日志面补齐，pii-check 20261227）。
 _PHONE_RE = re.compile(
     r"(?<![0-9])(?:(?:(?:\+|00)?86[-\s.]?)?1[3-9]\d[-\s.]?\d{4}[-\s.]?\d{4}"
-    r"|\+?852[-\s.]?[2-9]\d{3}[-\s.]?\d{4})(?![0-9])")
+    r"|\(\+?86\)[-\s.]?1[3-9]\d[-\s.]?\d{4}[-\s.]?\d{4}"
+    r"|\(1[3-9]\d\)[-\s.]?\d{4}[-\s.]?\d{4}"
+    r"|\+?852[-\s.]?[2-9]\d{3}[-\s.]?\d{4}"
+    r"|0\d{2,3}[-\s.]\d{7,8}"
+    r"|0\d{2,3}\d{7,8}"
+    r"|\+\d{1,3}[-\s]\d{2,4}[-\s]\d{3,4}[-\s]\d{3,4})(?![0-9])")
+# 标注式 SSN：标签后冒号可缺（SSN 123-45-6789）；无标注九位串不判。
+_SSN_LABEL_RE = re.compile(
+    r"(?i)(ssn|social[ _-]?security(?:[ _-]?number)?)"
+    r"\s*[\"']?\s*[=:：]?\s*(\d{3}[-\s]\d{2}[-\s]\d{4})(?![0-9])")
+# 标注式证件/账号/联系方式：无标注裸串歧义大，只认明确标签后的值；
+# 值形状逐类收紧，良性同词散文（plate tectonics / qq music）不误伤。
+# 每项 (正则, 占位符)，正则 group1=标签、group2=值。
+_LABELLED_PII_RES: Tuple[Tuple[re.Pattern[str], str], ...] = (
+    (re.compile(
+        r"(车牌(?:号码|号)?|行驶证(?:号码|号)?)"
+        r"\s*[:：]?\s*([一-龥][A-Za-z][·.\-\s]?[A-Za-z0-9]{5,6})"
+        r"(?![A-Za-z0-9])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(港澳通行证|台湾通行证|回乡证|台胞证|通行证)(?:号码|号)?"
+        r"\s*[:：]?\s*(?=[A-Za-z0-9]*\d)([A-Za-z0-9]{7,11})"
+        r"(?![A-Za-z0-9])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(?i)(香港身份证|hkid)\s*[:：]?\s*"
+        r"([A-Za-z]{1,2}\d{6}\(?[\dA-Za-z]\)?)(?![A-Za-z0-9])"),
+     ID_CARD_PLACEHOLDER),
+    (re.compile(
+        r"(医保卡|医保|社保|公积金|驾驶证)(?:号码|号|账号|账户)?"
+        r"\s*[:：]?\s*(?=[A-Za-z0-9]*\d)([A-Za-z0-9]{6,20})"
+        r"(?![A-Za-z0-9])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(?i)(出生日期|出生年月|生日|date\s+of\s+birth|dob|birth\s*date)"
+        r"\s*[:：]?\s*(\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?"
+        r"|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})(?![0-9])"),
+     LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(?i)(微信号|微信\s*id|wechat\s*id)\s*[:：]?\s*"
+        r"([A-Za-z0-9_\-]{5,32})(?![A-Za-z0-9_\-])"),
+     LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(?i)(微信|wechat)\s*[:：]\s*([A-Za-z0-9_\-]{5,32})"
+        r"(?![A-Za-z0-9_\-])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(?i)(qq号|qq)\s*[:：]?\s*(\d{5,12})(?![0-9])"),
+     LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(?i)(gps|坐标|经纬度|latitude|longitude)"
+        r"\s*[:：]?\s*(-?\d{1,3}\.\d{4,}\s*[,，]\s*-?\d{1,3}\.\d{4,})"
+        r"(?![0-9])"), ADDRESS_PLACEHOLDER),
+    (re.compile(
+        r"(?i)(vin|车架(?:号码|号)?)\s*[:：]?\s*"
+        r"(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])"
+        r"([A-Za-z0-9]{11,17})(?![A-Za-z0-9])"),
+     LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(姓名|联系人|收件人|申请人)\s*[:：]\s*([一-龥·]{2,6})"),
+     NAME_PLACEHOLDER),
+)
+# 强形状无标注中文地址：省+市+区/县+路/街+号全链，或市+区+路+号+
+# 栋/单元/室；裸区名提及（广东省深圳市南山区）不判。
+_CN_ADDRESS_STRONG_RE = re.compile(
+    r"(?:[一-龥]{2,}(?:省|自治区))?[一-龥]{2,}市[一-龥]{1,}(?:区|县)"
+    r"[一-龥A-Za-z0-9]{1,}(?:路|街|大道|巷)\d+号"
+    r"(?:[一-龥A-Za-z0-9]{0,12}(?:栋|幢|单元|室|楼|层|座)"
+    r"[一-龥A-Za-z0-9]{0,8})?")
+# [at]/(dot) 混淆邮箱。
+_EMAIL_OBFUSCATED_RE = re.compile(
+    r"(?i)[\w.+\-]+\s*(?:\[at\]|\(at\)|\{at\})\s*[\w\-]+"
+    r"(?:\s*(?:\[dot\]|\(dot\)|\{dot\}|\.)\s*[\w\-]+)+")
 _ID_CARD_RE = re.compile(
     r"(?<![0-9A-Za-z])\d{6}(?:[ \t\r\n.-]?\d{4}){2}"
     r"[ \t\r\n.-]?\d{3}[\dXx](?![0-9A-Za-z])")
@@ -907,10 +983,31 @@ def find_valid_ibans(text: str) -> List[Tuple[int, int]]:
             if _valid_iban(m.group(0))]
 
 
+def find_labelled_pii_spans(text: str) -> List[Tuple[int, int]]:
+    """标注式 PII 值 span（唯一判定权威，知识摄入面共用）。
+
+    全角先等长归一，span 仍指原文偏移；非文本读空。含标注
+    SSN/证件/账号/生日/微信 QQ/GPS/VIN/姓名、强形状中文地址与
+    [at] 混淆邮箱的值段。
+    """
+    body = _text_or_none(text)
+    if not body:
+        return []
+    normalized = body.translate(_FULLWIDTH_TABLE)
+    spans: List[Tuple[int, int]] = []
+    for pattern, _placeholder in _LABELLED_PII_RES:
+        spans.extend(m.span(2) for m in pattern.finditer(normalized))
+    spans.extend(m.span(2) for m in _SSN_LABEL_RE.finditer(normalized))
+    spans.extend(m.span(0) for m in _CN_ADDRESS_STRONG_RE.finditer(normalized))
+    spans.extend(
+        m.span(0) for m in _EMAIL_OBFUSCATED_RE.finditer(normalized))
+    return spans
+
+
 def redact_pii_with_report(text: str) -> Tuple[str, Dict[str, int]]:
     """PII 脱敏 + 计数报告（可审计：只记类别计数，不记原文）。"""
     counts = {"phone": 0, "id_card": 0, "bank_card": 0,
-              "passport": 0, "address": 0, "email": 0}
+              "passport": 0, "address": 0, "email": 0, "labelled": 0}
     out = _text_or_none(text)
     if not out:
         return "", counts
@@ -950,12 +1047,19 @@ def redact_pii_with_report(text: str) -> Tuple[str, Dict[str, int]]:
     out = _ID_CARD_RE.sub(_id_sub, out)
     out = _IBAN_LABEL_RE.sub(_iban_label_sub, out)
     out = _IBAN_RE.sub(_iban_sub, out)
+    out = _SSN_LABEL_RE.sub(_label_sub(ID_CARD_PLACEHOLDER, "id_card"), out)
+    for pattern, placeholder in _LABELLED_PII_RES:
+        out = pattern.sub(_label_sub(placeholder, "labelled"), out)
+    out, n = _CN_ADDRESS_STRONG_RE.subn(ADDRESS_PLACEHOLDER, out)
+    counts["address"] += n
+    out, n = _EMAIL_OBFUSCATED_RE.subn(EMAIL_PLACEHOLDER, out)
+    counts["email"] += n
     out = _BANK_CARD_RE.sub(_bank_sub, out)
     out, n = _PHONE_RE.subn(PHONE_PLACEHOLDER, out)
     counts["phone"] = n
     out = _PASSPORT_RE.sub(_label_sub(PASSPORT_PLACEHOLDER, "passport"), out)
     out = _ADDRESS_LABEL_RE.sub(_label_sub(ADDRESS_PLACEHOLDER, "address"), out)
-    counts["email"] = len(_EMAIL_PATTERN.findall(out))
+    counts["email"] += len(_EMAIL_PATTERN.findall(out))
     return redact_text(out), counts
 
 
@@ -985,10 +1089,39 @@ def pii_violations(text: str) -> List[str]:
         found.append("银行卡")
     if _PHONE_RE.search(text):
         found.append("电话")
-    # 标注式 SSN（无标注九位串歧义大，只认标签后的值）。
-    if re.search(r"(?i)(?:ssn|social[_-]?security(?:[_-]?number)?)"
-                 r"\s*[\"']?\s*[=:：]\s*\d{3}-\d{2}-\d{4}", text):
+    # 标注式 SSN（无标注九位串歧义大，只认标签后的值，冒号可缺）。
+    if re.search(r"(?i)(?:ssn|social[ _-]?security(?:[ _-]?number)?)"
+                 r"\s*[\"']?\s*[=:：]?\s*\d{3}[-\s]\d{2}[-\s]\d{4}", text):
         found.append("身份证")
+    # 标注式证件/账号/联系方式与强地址/[at] 邮箱（独立形态复核）。
+    if re.search(
+            r"(?:车牌|行驶证)\s*(?:号码|号)?\s*[:：]?\s*"
+            r"[一-龥][A-Za-z][·.\-\s]?[A-Za-z0-9]{5,6}"
+            r"|(?:港澳通行证|台湾通行证|回乡证|台胞证|通行证|医保卡?|社保|"
+            r"公积金|驾驶证)\s*(?:号码|号|账号)?\s*[:：]?\s*"
+            r"(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{6,20}"
+            r"|(?i:香港身份证|hkid)\s*[:：]?\s*[A-Za-z]{1,2}\d{6}"
+            r"|(?:出生日期|出生年月|生日|(?i:date\s+of\s+birth|dob))"
+            r"\s*[:：]?\s*(?:\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}"
+            r"|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})"
+            r"|(?i:微信号|微信\s*id|wechat\s*id)\s*[:：]?\s*[\w\-]{5,32}"
+            r"|(?i:微信|wechat)\s*[:：]\s*[\w\-]{5,32}"
+            r"|(?i:qq号|qq)\s*[:：]?\s*\d{5,12}"
+            r"|(?i:gps|坐标|经纬度)\s*[:：]?\s*-?\d+\.\d{4,}\s*[,，]"
+            r"\s*-?\d+\.\d{4,}"
+            r"|(?i:vin|车架(?:号码|号)?)\s*[:：]?\s*[A-Za-z0-9]{11,17}"
+            r"|(?:姓名|联系人|收件人|申请人)\s*[:：]\s*[一-龥·]{2,6}",
+            text):
+        found.append("证件")
+    if re.search(
+            r"(?:[一-龥]{2,}(?:省|自治区))?[一-龥]{2,}市[一-龥]+(?:区|县)"
+            r"[一-龥A-Za-z0-9]+(?:路|街|大道|巷)\d+号", text):
+        if "地址" not in found:
+            found.append("地址")
+    if re.search(r"(?i)[\w.+\-]+\s*(?:\[at\]|\(at\)|\{at\})\s*[\w\-]+"
+                 r"(?:\s*(?:\[dot\]|\(dot\)|\{dot\}|\.)\s*[\w\-]+)+", text):
+        if "邮箱" not in found:
+            found.append("邮箱")
     # 自检独立编写：邮箱/护照/地址不复用脱敏正则，只认同类形态。
     if re.search(r"[\w.+-]+[\t\r\n]*@[\t\r\n]*[A-Za-z0-9.-]+"
                  r"[\t\r\n]*\.[\t\r\n]*[A-Za-z]{2,}", text):
@@ -1009,9 +1142,13 @@ def pii_violations(text: str) -> List[str]:
 _PII_KEY_TOKENS = frozenset({
     "phone", "telephone", "mobile", "idcard", "bankcard", "card",
     "passport", "address", "email", "ssn", "username", "iban",
+    "plate", "wechat", "qq", "dob", "vin", "gps", "landline",
+    "hkid", "license", "licence", "birth",
 })
 _PII_KEY_CN = ("身份证", "银行卡", "银行账号", "银行帐号", "电话", "手机",
-               "护照", "地址", "住址", "姓名", "邮箱")
+               "护照", "地址", "住址", "姓名", "邮箱", "车牌", "微信",
+               "通行证", "医保", "社保", "公积金", "驾驶证", "行驶证",
+               "出生", "生日", "车架", "坐标", "经纬度")
 # name 词元只在人名语境掩码：file_name/model_name 等不是人名。
 _NAME_KEY_EXEMPT_PREFIX = frozenset({
     "file", "dir", "path", "model", "tool", "skill", "app", "product",

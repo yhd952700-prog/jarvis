@@ -38,6 +38,7 @@ class PIIType(str, Enum):
     ID_CARD = "id_card"
     PASSPORT = "passport"
     IBAN = "iban"
+    LABELLED = "labelled"
 
 
 @dataclass
@@ -69,9 +70,12 @@ _EMAIL_RE = re.compile(
     r"@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
 )
 
-# Mainland China mobile numbers, optionally prefixed by +86 / 0086 / 86.
+# Mainland China mobile numbers, optionally prefixed by +86 / 0086 / 86;
+# bracket area-code shapes (138)… / (+86)… same judgement as log surface.
 _CN_MOBILE_RE = re.compile(
-    r"(?<!\d)(?:(?:\+|00)?86[- .]?)?1[3-9]\d[- .]?\d{4}[- .]?\d{4}(?!\d)"
+    r"(?<!\d)(?:(?:(?:\+|00)?86[- .]?)?1[3-9]\d[- .]?\d{4}[- .]?\d{4}"
+    r"|\(\+?86\)[- .]?1[3-9]\d[- .]?\d{4}[- .]?\d{4}"
+    r"|\(1[3-9]\d\)[- .]?\d{4}[- .]?\d{4})(?!\d)"
 )
 # Mainland landline numbers (area code 0xx + 7/8 digit local number).
 _CN_LANDLINE_RE = re.compile(r"(?<!\d)0\d{2,3}[- ]?\d{7,8}(?!\d)")
@@ -101,7 +105,7 @@ _ADDRESS_RE = re.compile(
 # Only extract the *name* part after an explicit label / honorific.
 _CN_NAME_LABEL_RE = re.compile(
     r"(?:姓名|联系人|作者|收件人|申请人|负责人|审核人|签到人)\s*[:：]\s*"
-    r"([\u4e00-\u9fa5·]{2,4})"
+    r"([\u4e00-\u9fa5·]{2,6})"
 )
 _EN_NAME_PART = r"[A-Z][a-z]+(?:-[A-Z][a-z]+)?"
 _EN_NAME_LABEL_RE = re.compile(
@@ -225,6 +229,7 @@ class KnowledgePiiPolicy:
             (PIIType.ADDRESS, self._detect_address),
             (PIIType.NAME, self._detect_name),
             (PIIType.PASSPORT, self._detect_passport),
+            (PIIType.LABELLED, self._detect_labelled),
         ):
             found = detector(text)
             if found.matches:
@@ -320,6 +325,20 @@ class KnowledgePiiPolicy:
             detected=bool(matches),
             matches=matches,
             positions=positions,
+        )
+
+    def _detect_labelled(self, text: str) -> PIIMatch:
+        """标注式证件/账号/生日/微信 QQ/GPS/VIN/姓名、强地址与
+        [at] 邮箱 span（判定唯一权威 redaction.find_labelled_pii_spans，
+        与日志面同轮对齐，不另写一份）。"""
+        from src.common.redaction import find_labelled_pii_spans
+
+        spans = find_labelled_pii_spans(text)
+        return PIIMatch(
+            pii_type=PIIType.LABELLED,
+            detected=bool(spans),
+            matches=[text[start:end] for start, end in spans],
+            positions=spans,
         )
 
     def _detect_name(self, text: str) -> PIIMatch:
