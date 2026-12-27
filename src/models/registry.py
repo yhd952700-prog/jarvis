@@ -519,14 +519,39 @@ class ModelRegistry:
         self._apply_pricing_config()
 
     def export_registry(self, path: Optional[str] = None) -> str:
-        """Export registry to JSON file path."""
-        export_path = Path(path) if path else self.storage_path
+        """Export registry to JSON file path.
+
+        Export face judged (export-check-f): tampered rows are
+        cleaned through clean_model_row (the import authority),
+        garbage rows skipped, secrets/NaN never reach the file,
+        container paths rejected neutrally, write is atomic.
+        """
+        from src.common.export_value import judged_export_path_or_none
+
+        judged = judged_export_path_or_none(
+            path if path is not None else self.storage_path)
+        if judged is None:
+            raise ValueError("export path is invalid")
+        export_path = Path(judged)
+        models = self._models if isinstance(self._models, dict) else {}
+        rows = []
+        for model in list(models.values())[:100000]:
+            if type(model) is not ModelMetadata:
+                continue
+            raw = vars(model)
+            if not isinstance(raw, dict):
+                continue
+            cleaned = clean_model_row(dict(raw))
+            if cleaned is not None:
+                rows.append(cleaned)
         data = {
             "version": 1,
             "exported_at": time.time(),
-            "models": [asdict(m) for m in self._models.values()],
+            "models": rows,
         }
-        export_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        atomic_write_text(
+            export_path,
+            json.dumps(data, indent=2, allow_nan=False))
         return str(export_path)
 
     def import_registry(self, path: str) -> int:

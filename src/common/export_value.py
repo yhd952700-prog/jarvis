@@ -34,6 +34,7 @@ __all__ = [
     "judged_export_rows_lenient",
     "judged_files_pair",
     "judged_include_files",
+    "judged_export_path_or_none",
     "judged_mapping",
     "judged_payloads",
     "judged_principal",
@@ -318,3 +319,12 @@ def judged_heldout_every(value: Any) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         return 5
     return min(100000, max(2, value))
+
+
+def judged_export_path_or_none(value: Any) -> Optional[str]:
+    """导出落盘路径：有界单行 str/PathLike 才收，容器/垃圾
+    读 None 绝不 str() repr 成文件名（secret 骑行路径）。
+    判定委托 mascot_value.persist_path_or_none，不另立副本。"""
+    from src.common.mascot_value import persist_path_or_none
+
+    return persist_path_or_none(value)

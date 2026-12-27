@@ -79,6 +79,7 @@ from src.common.mascot_value import (
     epoch_or_none,
     mascot_id_or_none,
     payload_or_none,
+    seen_ids_or_empty,
     seq_or_none,
 )
 
@@ -1156,42 +1157,99 @@ class AvatarStateEngine:
     # 恢复：导出/导入全量状态（进程重启、断线重连对齐）
     # ------------------------------------------------------------------ #
     def export_state(self) -> dict:
+        """导出全量状态；读面判定与 import_state 同一权威
+        （export-check-f）：篡改行跳过/清洗，detail 敏感键
+        剥离且深拷贝，垃圾形状读空绝不崩、绝不 repr 骑行。"""
+        from src.common.export_value import clean_export_value
+
+        def _detail(value: object) -> dict:
+            return clean_export_value(detail_or_empty(value))
+
+        def _enum_value(value: object, enum_cls) -> Optional[str]:
+            if isinstance(value, enum_cls):
+                return value.value
+            if isinstance(value, str):
+                try:
+                    return enum_cls(value).value
+                except ValueError:
+                    return None
+            return None
+
         with self._lock:
+            next_seq = seq_or_none(self._next_seq)
+            seen_raw = self._seen_event_ids
+            seen = seen_ids_or_empty(
+                list(seen_raw)[:MAX_SEEN_EVENT_IDS]
+                if isinstance(seen_raw, dict) else [])
+            agents_raw = self._agents
+            agents: Dict[str, dict] = {}
+            if isinstance(agents_raw, dict):
+                for agent_id, agent in list(
+                        agents_raw.items())[:100000]:
+                    judged_id = mascot_id_or_none(agent_id)
+                    if judged_id is None or type(agent) is not _Agent:
+                        continue
+                    last_seq = seq_or_none(agent.last_seq)
+                    scopes = []
+                    if isinstance(agent.scopes, dict):
+                        for key, scope in list(
+                                agent.scopes.items())[:100000]:
+                            if type(scope) is not _Scope:
+                                continue
+                            state = _enum_value(scope.state, AvatarState)
+                            if state is None:
+                                continue
+                            task_id = None
+                            if key is not None:
+                                task_id = mascot_id_or_none(key)
+                                if task_id is None:
+                                    continue
+                            scopes.append({
+                                "task_id": task_id,
+                                "state": state,
+                                "completed_deadline": epoch_or_none(
+                                    scope.completed_deadline),
+                                "detail": _detail(scope.detail),
+                                "activity": activity_or_none(
+                                    scope.activity),
+                            })
+                    tasks = []
+                    if isinstance(agent.tasks, dict):
+                        for task_id_raw, task in list(
+                                agent.tasks.items())[:100000]:
+                            if type(task) is not _Task:
+                                continue
+                            task_id = mascot_id_or_none(task_id_raw)
+                            status = _enum_value(
+                                task.status, AvatarTaskStatus)
+                            if task_id is None or status is None:
+                                continue
+                            task_seq = seq_or_none(task.last_seq)
+                            tasks.append({
+                                "task_id": task_id,
+                                "status": status,
+                                "run_id": mascot_id_or_none(task.run_id),
+                                "detail": _detail(task.detail),
+                                "last_seq": task_seq
+                                if task_seq is not None else -1,
+                                "updated_at": epoch_or_none(
+                                    task.updated_at),
+                            })
+                    agents[judged_id] = {
+                        "last_seq": last_seq
+                        if last_seq is not None else -1,
+                        "last_event_id": mascot_id_or_none(
+                            agent.last_event_id),
+                        "updated_at": epoch_or_none(agent.updated_at),
+                        "scopes": scopes,
+                        "tasks": tasks,
+                    }
             return {
                 "version": 2,
-                "next_seq": self._next_seq,
-                "seen_event_ids": sorted(self._seen_event_ids),
-                "agents": {
-                    agent_id: {
-                        "last_seq": agent.last_seq,
-                        "last_event_id": agent.last_event_id,
-                        "updated_at": agent.updated_at,
-                        "scopes": [
-                            {
-                                "task_id": key,
-                                "state": scope.state.value,
-                                "completed_deadline": scope.completed_deadline,
-                                "detail": dict(scope.detail),
-                                "activity": dict(scope.activity)
-                                if scope.activity
-                                else None,
-                            }
-                            for key, scope in agent.scopes.items()
-                        ],
-                        "tasks": [
-                            {
-                                "task_id": task_id,
-                                "status": task.status.value,
-                                "run_id": task.run_id,
-                                "detail": dict(task.detail),
-                                "last_seq": task.last_seq,
-                                "updated_at": task.updated_at,
-                            }
-                            for task_id, task in agent.tasks.items()
-                        ],
-                    }
-                    for agent_id, agent in self._agents.items()
-                },
+                "next_seq": next_seq
+                if next_seq is not None and next_seq >= 1 else 1,
+                "seen_event_ids": sorted(seen),
+                "agents": agents,
             }
 
     @classmethod
