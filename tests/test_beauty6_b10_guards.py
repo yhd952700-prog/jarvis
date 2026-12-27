@@ -11,7 +11,8 @@ def test_b10_menu_rename_and_channels():
     assert '["channels", "聊天渠道"' in MENUS
     assert "聊天工具" not in MENUS and "聊天工具" not in SKILLS
 def test_b10_tools_copy():
-    assert "工具管干活的家伙" in SKILLS
+    # b75 taste: one explanation once, long copy gone
+    assert "工具管干活的家伙" not in SKILLS
 def test_b10_channels_views():
     assert 'id="view-channels"' in HOST and 'id="ph-channels"' in HOST
     assert "聊天渠道管对话" in HOST and '"官方渠道"' in HOST  # b15: count computed from backend registry (16 official, guard b15)

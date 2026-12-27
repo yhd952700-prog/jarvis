@@ -31,10 +31,10 @@ def test_b37_audit_batch_recorded():
 
 
 def test_b37_skills_usage_explained_in_human_words():
-    assert "技能是员工的工作手册，已经装好" in SKILLS
-    assert "派活时员工会自动调用，不用逐个点" in SKILLS
-    assert "「常用能力」是开关，「全部技能」是目录" in SKILLS
-    assert "不用在这里逐个启用" in SKILLS
+    # b73/b75 taste: explanations once, repeated long copy removed
+    assert "技能是员工的工作手册，已经装好" not in SKILLS
+    assert "派活时员工会自动调用，不用逐个点" not in SKILLS
+    assert "常用能力" in SKILLS and "全部技能" in SKILLS
 
 
 def test_b37_card_body_and_skill_chip_tiers():

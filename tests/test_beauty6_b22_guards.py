@@ -28,7 +28,8 @@ def test_b22_skills_page_structure():
     assert "SKILL_PAGE" in ISLAND
     # Chinese name big, English small, Chinese one-liner.
     assert "jc-skill-zh" in ISLAND
-    assert "jc-skill-en" in ISLAND
+    # b73/b75 taste: English slug line removed, Chinese only
+    assert "jc-skill-en" not in ISLAND
     assert "c[3]" in ISLAND and "c[4]" in ISLAND
     # Search matches Chinese too.
     assert "c[3] + c[4]" in ISLAND

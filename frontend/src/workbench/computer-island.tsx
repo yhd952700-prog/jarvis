@@ -134,8 +134,6 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
                 <span className="st">{x.statusLabel}{snap.live ? "" : " · 电脑未连接"}</span>
               </button>
             ))}
-            <p className="st">点一位成员，进入他的个人电脑区。每位员工的电脑互相隔离，只能看自己的。
-              {snap.live ? "" : "还没连接后端，所以每台都显示未连接；连接后显示各自真实画面。"}</p>
           </>
         )}
       </>
