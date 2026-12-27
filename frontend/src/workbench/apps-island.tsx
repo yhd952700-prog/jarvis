@@ -161,6 +161,11 @@ function Row({ row, bridge }: { row: AppRow; bridge: AppsBridge }) {
 function AppsPage({ snap, bridge }:
   { snap: AppsSnapshot; bridge: AppsBridge }) {
   const [q, setQ] = useState(snap.q);
+  const [openSec, setOpenSec] = useState<Record<string, boolean>>({});
+  const secOpen = (sec: AppSection) =>
+    q || snap.cat !== "全部" || snap.filter !== "all"
+      ? true
+      : (openSec[sec.key] ?? sec.key === "__rec");
   return (<>
     {snap.err ? <p role="alert">{snap.err}</p> : null}
     {!snap.live ? (
@@ -210,15 +215,14 @@ function AppsPage({ snap, bridge }:
     ) : null}
     {snap.sections.map((sec) => (
       <React.Fragment key={sec.key}>
-        <div className="jc-sec-row">
-          <h3 className="jc-sec-h">{sec.title}</h3>
-          {sec.total > 6 ? (
-            <button className="jc-apps-all" aria-expanded={sec.open}
-              onClick={() => bridge.onExpand(sec.key)}>
-              {sec.open ? "收起" : "查看全部"}</button>
-          ) : null}
+        <div className="jc-sec-row jc-sec-fold">
+          <h3 className="jc-sec-h">{sec.title}（{sec.total}）</h3>
+          <button className="jc-apps-all" aria-expanded={secOpen(sec)}
+            onClick={() => setOpenSec((m) => ({
+              ...m, [sec.key]: !secOpen(sec) }))}>
+            {secOpen(sec) ? "收起" : "展开"}</button>
         </div>
-        <div className="jc-apps-grid">
+        <div className="jc-apps-grid" hidden={!secOpen(sec)}>
           {sec.rows.map((r) => (
             <Row key={sec.key + ":" + r.id} row={r} bridge={bridge} />))}
         </div>

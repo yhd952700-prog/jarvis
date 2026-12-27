@@ -8306,7 +8306,13 @@ const e = {
   "课程、作业与成绩（官方访问令牌）": "Courses, assignments and grades (official access token)",
   "活动、心率与睡眠（官方 OAuth）": "Activity, heart rate and sleep (official OAuth)",
   "智能家居状态与控制（自托管开源，长期令牌）": "Smart home states and control (self-hosted open source, long-lived token)",
-  "账户与流水只读（官方 API 令牌）": "Accounts and transactions, read-only (official API token)"
+  "账户与流水只读（官方 API 令牌）": "Accounts and transactions, read-only (official API token)",
+  展开: "Expand",
+  "后端还没连上，推送暂时开不了，连上后点右边开启。": "Backend isn't connected yet, so push can't be turned on. Connect it, then tap Enable on the right.",
+  "后端还没连上，这项暂时用不了，连上后重试": "Backend isn't connected yet; this is unavailable for now. Connect it and retry.",
+  "后端还没连上，连上后才能开启": "Backend isn't connected yet; connect it first to enable this.",
+  "已连接 · 8 项，点开看": "Connected · 8 items, tap to open",
+  "未连接 · 8 项，点开看": "Not connected · 8 items, tap to open"
 }, t = e;
 export {
   t as dict

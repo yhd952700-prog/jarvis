@@ -1674,9 +1674,11 @@ function B23Card({ snap, bridge }: {
       onClick={() => act(a, payload)}>{label}</button>
   );
   return (
-    <div className="card" data-set-card="backend-all">
-      <div className="k">后端能力全体现</div>
-      <Line t="图片理解" d={snap.live
+    <details className="card adv-group jc-backend-all" data-set-card="backend-all">
+      <summary><span className="k">后端能力全体现</span>
+        <span className={"set-state-badge" + (snap.live ? " on" : "")}>
+          {snap.live ? "已连接" : "未连接"} · 8 项，点开看</span></summary>
+      <details className="adv-group jc-backend-fold"><summary>{"图片理解"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : "未连接"}</span></summary><Line t="图片理解" d={snap.live
         ? (b && b.multimodal) || "正在读取本机识别引擎状态…"
         : "还没连接后端：连接后选图片、音频或视频在这里理解，本机识别不送上云"}>
         <input className="set-in" type="file" aria-label="选择要理解的文件"
@@ -1684,50 +1686,50 @@ function B23Card({ snap, bridge }: {
           onChange={(e) => setFile(
             e.target.files && e.target.files[0] || null)} />
         {btn("perceive", "理解这个文件", { file })}
-      </Line>
-      <Line t="多端同步" d={snap.live
+      </Line></details>
+      <details className="adv-group jc-backend-fold"><summary>{"多端同步"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : "未连接"}</span></summary><Line t="多端同步" d={snap.live
         ? (b && b.sync) || "正在读取同步状态…"
         : "还没连接后端：连接后在这里开关多端同步、生成配对令牌、登记对端"}>
         {btn("sync-toggle", b && b.syncEnabled ? "关闭同步" : "开启同步", {})}
         {btn("sync-token", "生成配对令牌", {})}
         {btn("sync-run", "立即同步", {})}
-      </Line>
-      <Line t="登记对端" d="把另一台设备生成的配对令牌填进来登记">
+      </Line></details>
+      <details className="adv-group jc-backend-fold"><summary>{"登记对端"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : "未连接"}</span></summary><Line t="登记对端" d="把另一台设备生成的配对令牌填进来登记">
         {inp(peerName, setPeerName, "对端名字", "对端名字")}
         {inp(peerUrl, setPeerUrl, "对端地址", "对端地址")}
         {inp(peerToken, setPeerToken, "配对令牌", "配对令牌")}
         {btn("sync-peer", "登记", {
           name: peerName, url: peerUrl, token: peerToken })}
-      </Line>
-      <Line t="技术运维" d={snap.live
+      </Line></details>
+      <details className="adv-group jc-backend-fold"><summary>{"技术运维"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : "未连接"}</span></summary><Line t="技术运维" d={snap.live
         ? "日志分析、接口调试（外发目标需批准，后端会拒绝未批准的）、数据库只读查询，都按当前空间"
         : "还没连接后端：连接后在这里做日志分析、接口调试和只读查询"}>
         {inp(logLines, setLogLines, "粘贴日志行", "日志行")}
         {btn("tech-log", "分析日志", { lines: logLines })}
-      </Line>
-      <Line t="接口调试" d="只调本机回环地址，外发目标需批准">
+      </Line></details>
+      <details className="adv-group jc-backend-fold"><summary>{"接口调试"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : "未连接"}</span></summary><Line t="接口调试" d="只调本机回环地址，外发目标需批准">
         {inp(apiUrl, setApiUrl, "接口地址", "接口地址")}
         {btn("tech-api", "调试接口", { method: "GET", url: apiUrl })}
-      </Line>
-      <Line t="数据库只读查询" d="只读查询当前空间的数据库，不改数据">
+      </Line></details>
+      <details className="adv-group jc-backend-fold"><summary>{"数据库只读查询"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : "未连接"}</span></summary><Line t="数据库只读查询" d="只读查询当前空间的数据库，不改数据">
         {inp(dbName, setDbName, "数据库名", "数据库名")}
         {inp(dbSql, setDbSql, "只读查询语句", "只读查询语句")}
         {btn("tech-db", "只读查询", { db: dbName, sql: dbSql })}
-      </Line>
-      <Line t="信任状态" d={snap.live
+      </Line></details>
+      <details className="adv-group jc-backend-fold"><summary>{"信任状态"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : "未连接"}</span></summary><Line t="信任状态" d={snap.live
         ? "查某个实体（员工或账号）的信任分与是否被撤销，只读"
         : "还没连接后端：连接后在这里查信任分与撤销状态"}>
         {inp(entity, setEntity, "实体名", "实体名")}
         {btn("trust", "查询信任", { entity })}
-      </Line>
-      <Line t="工作区名字" d={snap.live
+      </Line></details>
+      <details className="adv-group jc-backend-fold"><summary>{"工作区名字"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : "未连接"}</span></summary><Line t="工作区名字" d={snap.live
         ? (b && b.workspace) || "正在读取当前名字…"
         : "还没连接后端：连接后在这里看和改工作台名字（最高权限账号才能改）"}>
         {inp(wsName, setWsName, "新中文名", "新中文名")}
         {btn("workspace-name", "保存名字", { nameZh: wsName })}
-      </Line>
+      </Line></details>
       {b && b.msg && <Line t="结果" d={b.msg} />}
-    </div>
+    </details>
   );
 }
 

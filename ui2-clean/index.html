@@ -1630,6 +1630,41 @@ body.mobile #appsExtra .grid2,body.mobile #phAppsExtra .grid2{grid-template-colu
 .jc-adv-hint{display:block;font-size:var(--fs-12);color:var(--ink3);margin-top:var(--sp-1)}
 .jc-log-plain{white-space:pre-wrap;font-size:var(--fs-13);line-height:var(--lh-relaxed)}
 .set-wrap button.chip{min-height:var(--ctl)}
+
+/* beauty6-b40 owner-eye: unified status badge (dot+soft tint, same
+   height/font, centred, not a button) + owner card + chip centre */
+.set-state-badge,.set-tag{display:inline-flex;align-items:center;justify-content:center;gap:var(--sp-2);min-height:var(--ctl-sm);padding:0 var(--sp-3);font-size:var(--fs-13);font-weight:var(--fw-med);line-height:var(--lh-flat);text-align:center;vertical-align:middle;border-radius:var(--rd-pill);background:var(--surface-chip);color:var(--ink2);cursor:default;user-select:none;box-sizing:border-box;flex:none}
+.set-state-badge::before,.set-tag::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ink3);flex:none}
+.set-state-badge.on,.set-tag.on{background:var(--kind-ok-bg,var(--surface-selected));color:var(--green-strong,var(--green))}
+.set-state-badge.on::before,.set-tag.on::before{background:var(--green)}
+.set-state-badge.warn,.set-tag.warn{background:var(--kind-warn-bg,var(--surface-selected));color:var(--amber-strong)}
+.set-state-badge.warn::before,.set-tag.warn::before{background:var(--amber)}
+.set-state-badge.err,.set-tag.err{background:var(--kind-error-bg);color:var(--red)}
+.set-state-badge.err::before,.set-tag.err::before{background:var(--red)}
+.chip{text-align:center;justify-content:center}
+.org-owner{border:1px solid var(--border-strong);border-radius:var(--rd-16);padding:var(--sp-4);gap:var(--sp-4);box-shadow:var(--shadow-card)}
+.org-owner-face{width:48px;height:48px;background:linear-gradient(135deg,var(--amber),var(--amber-strong));color:var(--raised);box-shadow:var(--shadow-card);font-size:var(--fs-20)}
+.org-owner-main b{font-size:var(--fs-17);line-height:var(--lh-tight)}
+.org-owner-main span{font-size:var(--fs-13);line-height:var(--lh-normal)}
+.work-tabs-cal{display:none}
+.jc-sec-fold{cursor:pointer}
+
+#toast{top:auto;bottom:calc(var(--ctl-lg) + var(--sp-6));transform:translateX(-50%) translateY(8px)}
+#toast.on{transform:translateX(-50%)}
+
+.jc-apps-grid[hidden]{display:none!important}
+
+.jc-crumb{display:flex;align-items:center;gap:var(--sp-3);margin:0 0 var(--sp-3);font-size:var(--fs-13);color:var(--ink3)}
+.jc-crumb-back{display:inline-flex;align-items:center;justify-content:center;gap:var(--sp-1);min-height:var(--ctl);padding:0 var(--sp-3);border:1px solid var(--border-strong);border-radius:var(--rd-pill);background:var(--panel);color:var(--ink2);font-size:var(--fs-13);font-weight:var(--fw-med);text-align:center;cursor:pointer}
+.jc-crumb-path{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* beauty6-b40 chat three-role polish */
+.work-empty{margin-top:clamp(var(--sp-4),8vh,80px);padding:var(--sp-5)}
+.work-empty-suggest{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--sp-2)}
+.work-empty-suggest .suggest-chip{height:var(--ctl-lg);min-height:var(--ctl-lg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--fs-13);padding:0 var(--sp-2)}
+.chat-top .pill span{font-size:var(--fs-13);color:var(--ink2)}
+.chat-top{gap:var(--sp-2)}
+@media(max-width:760px){.work-empty-suggest{grid-template-columns:1fr}.work-empty{margin-top:var(--sp-4)}}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
@@ -3019,6 +3054,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
   }
   /* ops 423/403 英文原始错误改中文友好提示：按 code 映射，不把英文原样抛给 Hughes */
   var ZH_ERR_BY_CODE = {
+    http_501: "后端还没连上，这项暂时用不了，连上后重试",
     ops_locked: "操作台已锁定，先到设置里解锁操作台再接管或操作",
     not_owner: "只有 Hughes（Owner）能用操作台和接管功能",
     vault_locked: "保险库已锁定，先解锁再操作"
@@ -3028,11 +3064,11 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     if (e.code && ZH_ERR_BY_CODE[e.code]) return ZH_ERR_BY_CODE[e.code];
     var msg = e.message || String(e);
     if (!/[\u4e00-\u9fff]/.test(msg)) msg = "操作未成功，请重试；细节已记入控制台";
-    return msg + (e.code ? "（" + e.code + "）" : "");
+    return msg + (e.code && !/^http_\d+$/.test(e.code) ? "（" + e.code + "）" : "");
   }
   /* 后端错误信封：detail 可为 {code,message} / 字符串 / 数组（422 校验） */
   function parseError(status, bodyText) {
-    var code = "http_" + status, message = "后端返回 HTTP " + status;
+    var code = "http_" + status, message = status === 501 ? "后端还没连上，这项暂时用不了，连上后重试" : "后端暂时没处理好，请重试";
     try {
       var body = JSON.parse(bodyText);
       var d = body && body.detail;
@@ -8620,7 +8656,7 @@ function renderAll(){
  if(window.jcMountTools)try{window.jcMountTools()}catch(_){}
  JarvisClean.runEnhancers();
 }
-function phShow(v){if(v==="calendar"){if(window.JarvisWork&&JarvisWork.openTab)return JarvisWork.openTab("calendar");v="work-tasks"}if(v==="work")v="chat";if(v==="work-tasks")v="work";phView=v;if(window.jcClosePops)jcClosePops();toggleMobileMenu(false);document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-"+v||(v==="chat"&&x.id==="ph-chat")));
+function phShow(v){if(v==="calendar"){if(window.JarvisWork&&JarvisWork.openTab)return JarvisWork.openTab("calendar");v="work-tasks"}if(v==="work-tasks"&&window.JarvisWork&&JarvisWork.openTab&&!window.__jcWorkNav){window.__jcWorkNav=1;try{return JarvisWork.openTab("tasks")}finally{window.__jcWorkNav=0}}if(v==="work")v="chat";if(v==="work-tasks")v="work";phView=v;if(window.jcClosePops)jcClosePops();toggleMobileMenu(false);document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-"+v||(v==="chat"&&x.id==="ph-chat")));
 if(v==="org")renderOrg();renderPhone();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps")jcOpenModule("JarvisApps","apps",true);if(v==="skills"&&window.JarvisSkills)JarvisSkills.openTab("skills");if(v==="tools"&&window.JarvisSkills)JarvisSkills.openTab("tools");if(v==="usage"){if(document.body.classList.contains("mobile"))phShow("settings");else show("settings");if(window.setGroup)setGroup("usage");return}if(v==="work"&&window.JarvisWork)JarvisWork.open();if(v==="space"&&window.renderSpacePage)renderSpacePage();if(v==="settings"&&window.renderSettings)renderSettings();if(v==="models"){renderModels();if(window.mhSyncLive)mhSyncLive()}JarvisClean.runEnhancers()}
 function renderPhone(){const n=state.employees.length;
  if(typeof phView!=="undefined"&&phView==="models")renderModels();
@@ -9080,7 +9116,7 @@ function jcOpenModule(mod,v,mob){var m=window[mod];if(m&&m.open){m.open();return
   if(n>50){clearInterval(t);
    if(wrap&&(mob?phView:view)===v)
     wrap.replaceChildren(emptyState("连接应用没打开","请点下面重试。",true))}},200)}
-function show(v){if(v==="calendar"){if(window.JarvisWork&&JarvisWork.openTab)return JarvisWork.openTab("calendar");v="work-tasks"}if(v==="work")v="chat";if(v==="work-tasks")v="work";view=v;jcClosePops();toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));renderNav();if(v==="org")renderOrg();if(v==="models"){renderModels();if(window.mhSyncLive)mhSyncLive()}if(v==="space"&&window.renderSpacePage)renderSpacePage();if(v==="settings"&&window.renderSettings)renderSettings();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps")jcOpenModule("JarvisApps","apps",false);if(v==="skills"&&window.JarvisSkills)JarvisSkills.openTab("skills");if(v==="tools"&&window.JarvisSkills)JarvisSkills.openTab("tools");if(v==="usage"){if(document.body.classList.contains("mobile"))phShow("settings");else show("settings");if(window.setGroup)setGroup("usage");return}if(v==="work"&&window.JarvisWork)JarvisWork.open();if(v==="space"&&window.renderSpacePage)renderSpacePage();JarvisClean.runRenderHooks("show",v);JarvisClean.runEnhancers()}
+function show(v){if(v==="calendar"){if(window.JarvisWork&&JarvisWork.openTab)return JarvisWork.openTab("calendar");v="work-tasks"}if(v==="work-tasks"&&window.JarvisWork&&JarvisWork.openTab&&!window.__jcWorkNav){window.__jcWorkNav=1;try{return JarvisWork.openTab("tasks")}finally{window.__jcWorkNav=0}}if(v==="work")v="chat";if(v==="work-tasks")v="work";view=v;jcClosePops();toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));renderNav();if(v==="org")renderOrg();if(v==="models"){renderModels();if(window.mhSyncLive)mhSyncLive()}if(v==="space"&&window.renderSpacePage)renderSpacePage();if(v==="settings"&&window.renderSettings)renderSettings();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps")jcOpenModule("JarvisApps","apps",false);if(v==="skills"&&window.JarvisSkills)JarvisSkills.openTab("skills");if(v==="tools"&&window.JarvisSkills)JarvisSkills.openTab("tools");if(v==="usage"){if(document.body.classList.contains("mobile"))phShow("settings");else show("settings");if(window.setGroup)setGroup("usage");return}if(v==="work"&&window.JarvisWork)JarvisWork.open();if(v==="space"&&window.renderSpacePage)renderSpacePage();JarvisClean.runRenderHooks("show",v);JarvisClean.runEnhancers()}
 /* D 线 Model Hub 连接面板并入 UI8（未真实连接档）： 连接状态机对齐 D 线规格 not_connected→testing→connected/failed（+disabled）， 但原型绝不置 connected：形状校验通过只置 simulated_prototype 并明示未真实连接。 凭证 write-only：API Key 只读一 */
 const MH_KEY="jarvis-ui8-modelhub-v1";
 const PROVIDER_TYPES=[["openai","OpenAI"],["anthropic","Anthropic"],["gemini","Gemini"],["openrouter","OpenRouter"],["deepseek","DeepSeek"],["nvidia","NVIDIA"],["ollama","Ollama（本地）"],["lmstudio","LM Studio（本地）"],["vllm","vLLM"],["openai_compatible","OpenAI 兼容"],["custom","自定义接口地址"]];
@@ -9538,7 +9574,7 @@ function openCreate(prefill){try{
          memory_scope:adv.memoryScope||"private",approval:adv.approval||"ask_risky",budget:adv.budget||"",security:{permission_profile:adv.permProfile||"inherit_global",approval_policy:adv.approval||"ask_risky"},budget_group:{monthly_token_limit:adv.budget?Number(adv.budget):null},collaboration:{mode:adv.collabMode||"same_space"},skills_tools:{plugins_enabled:adv.plugins!=="off",mcp_enabled:adv.mcp!=="off"}}};
      state.employees.push(e);state.chats[e.id]=[];save();
      unmountIsland();closeModal();pick(e.id);
-     toast("已创建员工「"+e.name+"」（本地保存，未写入后端），已进入它的独立聊天");
+     toast("员工「"+e.name+"」建好了，已进入他的独立聊天（还没连后端，先存这台设备）");
    }
   }},!state.employees.some(x=>!x.archived&&((x.identity||((x.advancedConfig||{}).identity||{}).collaboration_role||(x.role==="CEO"?"chief":""))==="chief")));
  unmountIsland=(()=>{let gone=false;return()=>{if(!gone){gone=true;unmount()}}})();
@@ -12981,6 +13017,7 @@ function wkCard(rows,style){var c=wkEl("div","card");
  rows.forEach(function(x){c.appendChild(x)});return c}
 function tabs(){
  /* Hughes 2026-12-27 duplicate: calendar only as menu first-level entry; work page tabs manage tasks only (menu calendar still routes here via openTab). */
+ if(st.tab==="calendar")return wkEl("div","work-tabs work-tabs-cal");
  var t=[["tasks","任务"],["routines","例行"],["memory","记忆"],["knowledge","知识"],["files","文件与成果"]];
  var box=wkEl("div","work-tabs");
  t.forEach(function(x){var b=wkBtn("tab",x[1],x[0]);
@@ -17347,7 +17384,7 @@ async function pushSendTest(){
  }catch(e){pushState.error="测试推送失败："+_b2Err(e)}
  pushState.busy="";renderSettings()}
 function pushStatusLabel(){
- if(!_b2Live())return ["未连接后端","连接后端后在这里订阅系统推送，不显示假状态。"];
+ if(!_b2Live())return ["未连接","后端还没连上，推送暂时开不了，连上后点右边开启。"];
  if(pushState.busy==="load"&&!pushState.loaded)return ["读取中…","正在向后端读取推送状态…"];
  if(pushState.supported===false)return ["浏览器不支持推送",pushState.supportNote+"。"];
  if(pushState.permission==="denied")return ["已被浏览器拒绝","浏览器已拒绝本站通知权限；在浏览器站点设置里允许通知后点「重新检查」。"];
@@ -18018,7 +18055,7 @@ window.pairUnbind=pairUnbind;
   if(updateReady){showBanner("ok",
    "JARVIS 新版本外壳已就绪，刷新后使用新版（后端数据不受影响）。",
    "刷新","reload",0);return}
-  if(healthBad){showBanner("bad",healthText,"重试核对","check",0);return}
+  if(healthBad&&healthText.indexOf("还没连上")<0){showBanner("bad",healthText,"重试核对","check",0);return}
   showBanner("","","","",0)}
  function healthCheck(manual,recovered){
   var A=window.JarvisAdapter;
@@ -18297,4 +18334,81 @@ window.jcChannelConnect=function(name,grp){
 var t='<h3 class="jc-sec-h">模板库</h3><p class="sub">现成套路存这里，套用前先预览。还没连接后端：连接后在这里管，不显示假模板。</p>'+cards([["组织模板","一键搭好空间与员工结构"],["办公室模板","3D 办公室布局套用"],["流程模板","常用工作流套用"],["权限模板","员工权限套装"]]);
 var e='<h3 class="jc-sec-h">实验</h3><p class="sub">新想法先小范围试，跑基准、你批准才部署，可回滚。还没连接后端：连接后在这里管，不显示假实验。</p>'+cards([["新建实验","提出一个改进想法"],["跑基准","新旧对比打分"],["批准与部署","你点头才上线"],["回滚与演练","出问题退回、提前演练"],["回放与历史","看每次实验记录"]]);
 [["templatesWrap",t],["phTemplatesWrap",t],["experimentsWrap",e],["phExperimentsWrap",e]].forEach(function(x){var el=document.getElementById(x[0]);if(el)el.innerHTML=x[1]})})();</script>
+
+<script>
+/* beauty6-b40 owner-eye: unified back + breadcrumb + Esc.
+   Menu pages (work/org/calendar/models/settings) and app/skill/
+   tool/channel detail surfaces all get 返回上一级; Esc closes menu
+   first, then modal (existing handlers), else goes back. Scroll
+   position per view is saved and restored on back; filters live in
+   island state and are untouched by navigation. */
+(function(){
+var LABELS={chat:"聊天",work:"工作","work-tasks":"工作",calendar:"日历",
+ org:"组织架构",models:"连接模型",settings:"设置",apps:"连接应用",
+ skills:"技能",tools:"工具",channels:"聊天渠道",vault:"保险库",
+ space:"空间",detail:"详情"};
+var stack=[],cur=null,goingBack=false,scrolls={};
+function label(v){return LABELS[v]||v}
+function containers(){
+ return document.querySelectorAll(".view,.ph-view")}
+function ensureBars(){
+ containers().forEach(function(c){
+  if(c.querySelector(":scope > .jc-crumb"))return;
+  var bar=document.createElement("nav");bar.className="jc-crumb";
+  bar.setAttribute("aria-label","面包屑");
+  var btn=document.createElement("button");btn.type="button";
+  btn.className="jc-crumb-back";btn.textContent="‹ 返回上一级";
+  btn.addEventListener("click",function(){window.jcGoBack()});
+  var path=document.createElement("span");path.className="jc-crumb-path";
+  bar.appendChild(btn);bar.appendChild(path);
+  c.insertBefore(bar,c.firstChild)})}
+function paint(){
+ ensureBars();
+ var trail=stack.concat(cur?[cur]:[]).map(label).join(" › ");
+ containers().forEach(function(c){
+  var bar=c.querySelector(":scope > .jc-crumb");if(!bar)return;
+  var on=c.classList.contains("on");
+  bar.style.display=(on&&stack.length)?"flex":"none";
+  var path=bar.querySelector(".jc-crumb-path");
+  if(path)path.textContent=trail})}
+function wrap(name){
+ var orig=window[name];if(typeof orig!=="function")return;
+ window[name]=function(v){
+  var target=v==="calendar"?"calendar":v;
+  if(!goingBack&&cur&&target!==cur){
+   scrolls[cur]=window.scrollY||0;
+   if(stack[stack.length-1]!==cur)stack.push(cur);
+   if(stack.length>20)stack.shift()}
+  var r=orig.apply(this,arguments);
+  cur=target==="work"?"chat":target;
+  setTimeout(paint,60);
+  return r}}
+window.jcGoBack=function(){
+ if(!stack.length)return false;
+ var prev=stack.pop();goingBack=true;
+ try{
+  var mob=document.body.classList.contains("mobile");
+  if(mob&&window.phShow)phShow(prev);else if(window.show)show(prev);
+ }finally{goingBack=false}
+ cur=prev;setTimeout(function(){paint();
+  if(scrolls[prev]!=null)window.scrollTo(0,scrolls[prev])},80);
+ return true};
+document.addEventListener("keydown",function(e){
+ if(e.key!=="Escape")return;
+ var menu=document.querySelector("#menuPop.on,.ph-sheet.on");
+ if(menu){if(window.toggleMenu)toggleMenu(false);
+  if(window.toggleMobileMenu)toggleMobileMenu(false);return}
+ var modal=document.querySelector(".modal.on,[role=dialog][aria-modal=true]");
+ if(modal)return; /* existing modal Esc handlers own this */
+ if(stack.length)window.jcGoBack()});
+document.addEventListener("click",function(e){
+ var menu=document.querySelector("#menuPop.on");
+ if(menu&&!menu.contains(e.target)&&
+    !e.target.closest("[aria-label='菜单'],.menu-btn,.side-brand")){
+  if(window.toggleMenu)toggleMenu(false)}});
+wrap("show");wrap("phShow");
+if(document.readyState==="loading")
+ document.addEventListener("DOMContentLoaded",paint);else paint();
+})();
+</script>
 </body></html>

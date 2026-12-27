@@ -269,13 +269,18 @@ function PushRow({ snap, bridge }: { snap: PushSnapshot; bridge: CardBridge }) {
     <>
       <div className="set-line jc-wrap">
         <div>
-          <b>系统推送（这台设备）</b> <span className="set-state-badge">{snap.label}</span>
+          <b>系统推送（这台设备）</b> <span className={"set-state-badge" +
+            (snap.label === "已订阅" ? " on"
+              : snap.label.indexOf("拒绝") >= 0 ? " err"
+              : snap.label.indexOf("未接通") >= 0 ? " warn" : "")}>{snap.label}</span>
           <span>{snap.detail}{snap.counts ? " " + snap.counts : ""}</span>
         </div>
         <div className="set-ctl">
           {snap.actions.map((a) => (
             <button key={a.act + a.text} className="set-btn"
               disabled={a.disabled || snap.busy}
+              title={a.disabled ? "后端还没连上，连上后才能开启" : undefined}
+              aria-label={a.disabled ? a.text + "（后端还没连上，连上后才能开启）" : a.text}
               onClick={() => bridge.onAct(a.act)}>
               {snap.busy ? "处理中…" : a.text}
             </button>
