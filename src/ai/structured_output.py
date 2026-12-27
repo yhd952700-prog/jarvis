@@ -76,7 +76,8 @@ class PlanTaskSpec(BaseModel):
     （模型多写无害字段不整单拒绝），但归属范围字段单独捕获校验。
     """
 
-    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+    model_config = ConfigDict(extra="ignore", populate_by_name=True,
+                              validate_assignment=True)
 
     name: str = Field(validation_alias=AliasChoices("name", "title"))
     description: str = ""
@@ -160,6 +161,7 @@ class PlanTaskSpec(BaseModel):
             expected = judged
         for field in SCOPE_FIELDS:
             _check_scope_value(field, getattr(self, field), expected)
+            object.__setattr__(self, field, None)
         # Nested inputs.x.space_id is the same cross-Space claim;
         # matching fields are stripped at any depth, never propagated.
         bad = _vv.strip_scope_fields(self.inputs, SCOPE_FIELDS, expected)
@@ -169,14 +171,15 @@ class PlanTaskSpec(BaseModel):
             )
         self._description_from_model = bool(self.description)
         if not self.description:
-            self.description = self.name
+            object.__setattr__(self, "description", self.name)
         return self
 
 
 class TaskPlan(BaseModel):
     """整份计划：Pydantic AI ``output_type`` 与 JSON 路径共用同一契约。"""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore",
+                              validate_assignment=True)
 
     tasks: list[PlanTaskSpec] = Field(default_factory=list)
 
@@ -233,17 +236,8 @@ def validate_plan_payload(
 
 
 def classify_model(model: Any) -> str:
-    """如实标注模型种类：Mock 替身绝不冒充真外部模型。"""
-    if model is None:
-        return "none"
-    # A same-named local class must not spoof the mock label.
-    module = type(model).__module__ or ""
-    name = type(model).__name__
-    if module.startswith("pydantic_ai") and name == "FunctionModel":
-        return "mock:function"
-    if module.startswith("pydantic_ai") and name == "TestModel":
-        return "mock:test"
-    return "external:caller-supplied"
+    """如实标注模型种类：Mock/垃圾绝不冒充真外部模型。"""
+    return _pv.plan_model_kind(model)
 
 
 def build_plan_agent(model: Any, *, system_prompt: str | None = None) -> Any:
@@ -255,6 +249,8 @@ def build_plan_agent(model: Any, *, system_prompt: str | None = None) -> Any:
     """
     if model is None:
         raise ValueError("model 必填：正式模块不内置 Mock 模型冒充真调用")
+    if _pv.plan_model_kind(model) == "invalid":
+        raise ValueError("model 形状不合法：须为模型对象或有界模型名")
     if system_prompt is not None:
         system_prompt = _pv.plan_prompt_or_none(system_prompt)
         if system_prompt is None:
@@ -294,6 +290,10 @@ def run_plan_agent(
     judged_prompt = _pv.plan_prompt_or_none(prompt)
     if judged_prompt is None:
         raise PlanValidationError("prompt 不是有界文本")
+    if _vv.expected_space_or_none(expected_space_id) is None:
+        raise PlanValidationError("expected_space_id 形状不合法")
+    if _pv.plan_model_kind(model) in ("none", "invalid"):
+        raise ValueError("model 必填且形状须合法")
     agent = build_plan_agent(model, system_prompt=system_prompt)
     try:
         result = agent.run_sync(judged_prompt)
@@ -302,9 +302,16 @@ def run_plan_agent(
         if isinstance(cause, ValidationError):
             raise PlanValidationError(
                 f"模型计划未过结构化校验：{_readable_errors(cause)}"
-            ) from exc
-        raise
-    plan = result.output
+            ) from None
+        raise RuntimeError(
+            f"结构化计划调用失败（{type(exc).__name__}）") from None
+    plan = getattr(result, "output", None)
+    if type(plan) is not TaskPlan:
+        raise PlanValidationError("模型输出不是结构化计划")
+    usage = _pv.plan_usage_requests_or_none(
+        getattr(getattr(result, "usage", None), "requests", None))
+    if usage is None:
+        raise PlanValidationError("模型用量形状不合法")
     specs = validate_plan_payload(
         [task.model_dump() for task in plan.tasks],
         max_tasks=max(1, len(plan.tasks)),
@@ -313,7 +320,7 @@ def run_plan_agent(
     return {
         "tasks": specs,
         "model_kind": classify_model(model),
-        "usage_requests": result.usage.requests,
+        "usage_requests": usage,
     }
 
 

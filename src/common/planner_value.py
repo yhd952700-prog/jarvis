@@ -463,3 +463,37 @@ def plan_prompt_or_none(value: Any) -> Optional[str]:
     """Bounded multiline prompt text; garbage reads None."""
     return optional_text_or_none(
         value, MAX_PLAN_PROMPT, multiline=True) or None
+
+
+# structured-check (2026-12-27): garbage models classified
+# external, agent usage/result garbage rode back verbatim.
+MAX_MODEL_NAME = 200
+MAX_USAGE_REQUESTS = 1000000
+
+
+def plan_model_kind(value: Any) -> str:
+    """none / mock:* / external / invalid; garbage never external."""
+    if value is None:
+        return "none"
+    if type(value) is str:
+        text = required_text_or_none(value, MAX_MODEL_NAME)
+        if text is None or any(c.isspace() for c in text):
+            return "invalid"
+        return "external:caller-supplied"
+    if isinstance(value, (bool, int, float, complex, bytes, bytearray,
+                          list, tuple, dict, set, frozenset)):
+        return "invalid"
+    module = type(value).__module__ or ""
+    name = type(value).__name__
+    if module.startswith("pydantic_ai") and name == "FunctionModel":
+        return "mock:function"
+    if module.startswith("pydantic_ai") and name == "TestModel":
+        return "mock:test"
+    return "external:caller-supplied"
+
+
+def plan_usage_requests_or_none(value: Any) -> Optional[int]:
+    """True bounded request count only; bool/str/negative refuse."""
+    if type(value) is not int or not 0 <= value <= MAX_USAGE_REQUESTS:
+        return None
+    return value
