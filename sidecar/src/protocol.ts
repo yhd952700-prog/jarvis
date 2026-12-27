@@ -472,6 +472,7 @@ export const METHOD_SCHEMAS: Record<
   "budget.value": opMethod(1),
   "cost.value": opMethod(1),
   "checkpoint.value": opMethod(1),
+  "usage.value": opMethod(1),
   "remote.value": opMethod(1),
   "circuit.value": opMethod(1),
   "warning.value": opMethod(1),

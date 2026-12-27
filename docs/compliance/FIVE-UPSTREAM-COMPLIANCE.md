@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `704a4a77dfd45f21dd8e05b181bf4220`, 235871 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `d0468dac2c62ed7fa0b71e53f8324443`, 236417 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5621,6 +5621,17 @@ SOFTWARE.
   refused); JARVIS checkpoint-value-judgement
   criteria preserved (5337-case differential vs legacy logic,
   0 mismatches).
+- sidecar/src/usage-value-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC usage.value
+  under the global_legacy envelope (payload
+  space_id/usage_value_space_id cross-space claim
+  refused); JARVIS usage-value-judgement
+  criteria preserved (4729-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/remote-value-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -6351,7 +6362,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `a577166d2d4128cb1d4615795dd22588`, 608559 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `12a035768ae3c862e31702f9d9339c89`, 610360 bytes, verbatim)
 
 ````json
 {
@@ -12598,6 +12609,29 @@ SOFTWARE.
         "src/common/checkpoint_value.py"
       ],
       "wiring_status": "wired default on: checkpoint value judgement (reliability checkpointer, tasks checkpoint production callers)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable cache legs read 0,0, days refuse, stored reads 0, estimated reads False, fail closed, no fabricated usage verdict)",
+      "jarvis_path": "src/dual_engine/usage_value_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/usage_value_judgement.py",
+        "sidecar/src/usage-value-judgement.ts",
+        "src/common/usage_value.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 346th batch A (2026-12-26): usage numeric verdicts (cache_within_input cache read+write legs clamped to total input, usage_days integral window 0..36500 with huge clamp and negative/garbage refuse, stored_tokens cleaned 0..1e12 garbage 0, stored_estimated only true True/int 1; bool/NaN/Inf/huge/junk never pass) moved to TS sole authority; Python probes typed facts only (kind plus int/float repr and string codepoints), label/id-set/text shape never crosses IPC and stays local; core unavailable cache legs 0,0, days refuse, stored 0, estimated False, fail closed; 4729-case differential vs legacy logic, 0 mismatches; former Python numeric verdicts deleted",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/usage-value-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/usage_value.py"
+      ],
+      "wiring_status": "wired default on: usage value judgement (usage meter, account usage ledger production callers)"
     },
     {
       "dependencies_introduced": [],

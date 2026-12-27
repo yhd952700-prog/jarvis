@@ -18,10 +18,19 @@ cache invariant and stored-row cleaning.  Invalid writes read
 None so the caller refuses fail-closed; stored garbage is
 cleaned on read, never str()-ified into the record and never
 allowed to poison totals.
+
+Numeric verdicts (cache_within_input/usage_days/
+stored_tokens/stored_estimated) live in the TS core
+``usage.value`` (sidecar/src/usage-value-judgement.ts,
+dual346 A); this module keeps probes only (kind plus
+int/float repr, string codepoints). Label/id-set/text
+shape stays local. Core unavailable: cache legs read
+(0, 0), days read None, stored reads 0, estimated
+reads False, fail closed. Former Python numeric
+verdicts deleted.
 """
 from __future__ import annotations
 
-import math
 import unicodedata
 from typing import Any, Optional
 
@@ -42,6 +51,55 @@ _SPOOF_FORMAT = frozenset(
     "\u200b\u200e\u200f\u061c\ufeff"
     "\u202a\u202b\u202c\u202d\u202e"
     "\u2066\u2067\u2068\u2069")
+
+
+def _fact(value: Any) -> dict:
+    """Probe: kind + int/float repr / codepoints.
+
+    Bool carries its truth as int 1/0 so the core
+    can tell stored True from stored False."""
+    if value is None:
+        return {"kind": "none", "int": None,
+                "float": None, "text": None}
+    if isinstance(value, bool):
+        return {"kind": "bool",
+                "int": "1" if value else "0",
+                "float": None, "text": None}
+    if isinstance(value, int):
+        text = str(value)
+        int_fact = text if len(text.lstrip("-")) <= 19 else (
+            "overflow_neg" if value < 0 else "overflow_pos")
+        try:
+            float_fact = repr(float(value))
+        except OverflowError:
+            float_fact = "overflow"
+        return {"kind": "int", "int": int_fact,
+                "float": float_fact, "text": None}
+    if isinstance(value, float):
+        return {"kind": "float", "int": None,
+                "float": repr(value), "text": None}
+    if isinstance(value, str):
+        stripped = value.strip()
+        points = [ord(ch) for ch in stripped] \
+            if len(stripped) <= 1024 else None
+        return {"kind": "str", "int": None,
+                "float": None, "text": points}
+    return {"kind": "invalid", "int": None,
+            "float": None, "text": None}
+
+
+def _judge(method: str, params: dict):
+    from src.dual_engine.usage_value_judgement import judge
+
+    try:
+        verdict = judge(method, "global_legacy", params)
+    except Exception:
+        return None
+    if not isinstance(verdict, dict) \
+            or verdict.get("ok") is not True:
+        return None
+    raw = verdict.get("value")
+    return raw if isinstance(raw, str) else None
 
 
 def usage_label_or_none(value: Any, cap: int) -> Optional[str]:
@@ -100,32 +158,28 @@ def cache_within_input(tokens_in: int, cache_read: int,
     """Cache legs clamped so read+write never exceeds input.
 
     ``tokens_in`` is total input including cache (meter
-   口径); uncached = in - read - write must not go negative
-    and bill as a negative leg.
-    """
-    read = min(cache_read, tokens_in)
-    write = min(cache_write, tokens_in - read)
-    return read, write
+    口径); uncached = in - read - write must not go negative
+    and bill as a negative leg. Judgement in the TS core;
+    core unavailable reads (0, 0), fail closed."""
+    raw = _judge("cache_within_input", {
+        "tokens_in": _fact(tokens_in),
+        "cache_read": _fact(cache_read),
+        "cache_write": _fact(cache_write)})
+    if raw is None:
+        return 0, 0
+    read, _, write = raw.partition(",")
+    return int(read), int(write)
 
 
 def usage_days_or_none(value: Any) -> Optional[int]:
-    """Key-usage window days: integral in [0, MAX], else None."""
-    if isinstance(value, bool) or value is None:
-        return None
-    if isinstance(value, float) and (
-            not math.isfinite(value) or not value.is_integer()):
-        return None
-    if isinstance(value, str):
-        text = value.strip()
-        if not text.lstrip("+-").isdigit():
-            return None
-        value = int(text)
-    if not isinstance(value, (int, float)):
-        return None
-    days = int(value)
-    # Huge windows clamp to the ceiling (all-time intent),
-    # never timedelta-overflow; negative/garbage refuse.
-    return min(days, MAX_USAGE_DAYS) if days >= 0 else None
+    """Key-usage window days: integral in [0, MAX], else None.
+
+    Huge windows clamp to the ceiling (all-time intent),
+    never timedelta-overflow; negative/garbage refuse.
+    Judgement in the TS core; core unavailable reads
+    None, fail closed."""
+    raw = _judge("usage_days", {"value": _fact(value)})
+    return None if raw is None else int(raw)
 
 
 def stored_tokens(value: Any) -> int:
@@ -134,14 +188,9 @@ def stored_tokens(value: Any) -> int:
     Text/blob rows crashed ``int()`` on every read; negative
     rows subtracted from totals; huge rows overflowed SQL
     SUM.  Only true numbers count, truncated toward zero.
-    """
-    if isinstance(value, bool) or value is None:
-        return 0
-    if isinstance(value, int):
-        return min(max(value, 0), MAX_STORED_TOKENS)
-    if isinstance(value, float) and math.isfinite(value):
-        return min(max(int(value), 0), MAX_STORED_TOKENS)
-    return 0
+    Judgement in the TS core; core unavailable reads 0."""
+    raw = _judge("stored_tokens", {"value": _fact(value)})
+    return 0 if raw is None else int(raw)
 
 
 def stored_usage_text(value: Any) -> str:
@@ -164,6 +213,7 @@ def stored_estimated(value: Any) -> bool:
     """Only the canonical stored 1 reads estimated.
 
     ``estimated="false"`` (text affinity) bool()-read as True,
-    marking a real-usage row as an estimate.
-    """
-    return value is True or (type(value) is int and value == 1)
+    marking a real-usage row as an estimate. Judgement in
+    the TS core; core unavailable reads False."""
+    raw = _judge("stored_estimated", {"value": _fact(value)})
+    return raw == "1"

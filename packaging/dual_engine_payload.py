@@ -1169,6 +1169,7 @@ _REGISTERED_COMPONENTS = {
     ('paperclip-budget-value-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-budget-value-judgement'),
     ('paperclip-cost-value-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-cost-value-judgement'),
     ('paperclip-checkpoint-value-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-checkpoint-value-judgement'),
+    ('paperclip-usage-value-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-usage-value-judgement'),
     ('paperclip-remote-value-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-remote-value-judgement'),
     ('paperclip-circuit-value-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-circuit-value-judgement'),
     ('paperclip-voice-value-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-voice-value-judgement'),

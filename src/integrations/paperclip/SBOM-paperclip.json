@@ -6245,6 +6245,29 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable cache legs read 0,0, days refuse, stored reads 0, estimated reads False, fail closed, no fabricated usage verdict)",
+      "jarvis_path": "src/dual_engine/usage_value_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/usage_value_judgement.py",
+        "sidecar/src/usage-value-judgement.ts",
+        "src/common/usage_value.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 346th batch A (2026-12-26): usage numeric verdicts (cache_within_input cache read+write legs clamped to total input, usage_days integral window 0..36500 with huge clamp and negative/garbage refuse, stored_tokens cleaned 0..1e12 garbage 0, stored_estimated only true True/int 1; bool/NaN/Inf/huge/junk never pass) moved to TS sole authority; Python probes typed facts only (kind plus int/float repr and string codepoints), label/id-set/text shape never crosses IPC and stays local; core unavailable cache legs 0,0, days refuse, stored 0, estimated False, fail closed; 4729-case differential vs legacy logic, 0 mismatches; former Python numeric verdicts deleted",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/usage-value-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/usage_value.py"
+      ],
+      "wiring_status": "wired default on: usage value judgement (usage meter, account usage ledger production callers)"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable port reads None, timeout reads caller default, fail closed, no fabricated remote verdict)",
       "jarvis_path": "src/dual_engine/remote_value_judgement.py",
       "jarvis_paths": [

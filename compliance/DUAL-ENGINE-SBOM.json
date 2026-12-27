@@ -4494,6 +4494,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/usage_value.py Python numeric verdicts deleted (cache_within_input cache legs clamped to total input, usage_days integral 0..36500 huge clamps negative/garbage refuse, stored_tokens cleaned 0..1e12 garbage 0, stored_estimated only true True/int 1 moved to TS sole authority; adapter probes typed facts only, kind plus int/float repr and string codepoints; label/id-set/text shape never crosses IPC)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-usage-value-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS usage value judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/usage-value-judgement.ts (IPC usage.value; Python adapter src/dual_engine/usage_value_judgement.py + src/common/usage_value.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-usage-value-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/remote_value.py Python numeric verdicts deleted (listen_port true int or pure digit string 1..65535, probe_timeout finite >0 clamped 0.1..30s moved to TS sole authority; adapter probes typed facts only, kind plus int/float repr and string codepoints; mode/IP/host text never crosses IPC)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

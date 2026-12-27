@@ -3750,6 +3750,17 @@ SOFTWARE.
   refused); JARVIS checkpoint-value-judgement
   criteria preserved (5337-case differential vs legacy logic,
   0 mismatches).
+- sidecar/src/usage-value-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC usage.value
+  under the global_legacy envelope (payload
+  space_id/usage_value_space_id cross-space claim
+  refused); JARVIS usage-value-judgement
+  criteria preserved (4729-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/remote-value-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared

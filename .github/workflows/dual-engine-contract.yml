@@ -123,6 +123,7 @@ on:
       - "src/common/budget_value.py"
       - "src/common/cost_value.py"
       - "src/common/checkpoint_value.py"
+      - "src/common/usage_value.py"
       - "src/common/remote_value.py"
       - "src/common/circuit_value.py"
       - "src/common/warning_value.py"
@@ -537,6 +538,7 @@ on:
       - "src/common/budget_value.py"
       - "src/common/cost_value.py"
       - "src/common/checkpoint_value.py"
+      - "src/common/usage_value.py"
       - "src/common/remote_value.py"
       - "src/common/circuit_value.py"
       - "src/common/warning_value.py"
@@ -1184,6 +1186,7 @@ jobs:
             tests/test_dual_engine_budget_value.py \
             tests/test_dual_engine_cost_value.py \
             tests/test_dual_engine_checkpoint_value.py \
+            tests/test_dual_engine_usage_value.py \
             tests/test_dual_engine_remote_value.py \
             tests/test_dual_engine_circuit_value.py \
             tests/test_dual_engine_warning_value.py \
