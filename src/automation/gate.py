@@ -23,6 +23,8 @@ import os
 from dataclasses import dataclass
 from typing import Callable, Mapping, Optional, Sequence, Tuple
 
+from src.common.automation_value import identity_or_none, kind_or_unknown, verdict_flag
+
 from .contracts import BackendKind
 
 ASSEMBLY_ENV = "JARVIS_AUTOMATION_ENABLED"
@@ -88,7 +90,7 @@ class AutomationGate:
         space_member_checker: Optional[Callable[[str, str], bool]] = None,
     ) -> None:
         self._env = env
-        self._backend_kinds = tuple(str(k) for k in backend_kinds)
+        self._backend_kinds = tuple(k for k in (identity_or_none(k) for k in backend_kinds) if k) if isinstance(backend_kinds,(list,tuple)) else ()
         self._resolver = principal_kind_resolver
         self._space_checker = space_desktop_checker
         self._member_checker = space_member_checker
@@ -109,7 +111,7 @@ class AutomationGate:
         # principal kind always resolves; member check runs only
         # with a Space, desktop check only after member passes.
         principal_kind = self._principal_kind(principal, metadata)
-        space = str(space_id or "").strip()
+        space = identity_or_none(space_id) or ""
         member_ok: bool | None = None
         desktop_open: bool | None = None
         if space:
@@ -127,34 +129,35 @@ class AutomationGate:
                 GLOBAL_SPACE,
                 {
                     "assembly_value": self._get(ASSEMBLY_ENV),
-                    "backend_value": str(
+                    "backend_value": identity_or_none(
                         self._get(BACKEND_ENV)
-                        or self._get(BACKEND_KIND_ENV)
-                        or ""
-                    ),
+                        or self._get(BACKEND_KIND_ENV)) or "",
                     "backend_kinds": list(self._backend_kinds),
                     "principal_present": bool(
-                        str(principal or "").strip()),
+                        identity_or_none(principal)),
                     "principal_kind": principal_kind,
                     "space_present": bool(space),
                     "member_ok": member_ok,
                     "desktop_open": desktop_open,
                 },
             )
+            if not isinstance(verdict, Mapping):
+                raise ValueError("garbage_verdict")
             backend_kind = (
                 BackendKind(verdict["backend_kind"])
-                if verdict.get("backend_kind")
+                if verdict.get("backend_kind") in
+                tuple(k.value for k in BackendKind)
                 else None
             )
             return GateDecision(
-                allowed=bool(verdict["allowed"]),
-                reason=str(verdict["reason"]),
-                assembly_open=bool(verdict["assembly_open"]),
-                backend_open=bool(verdict["backend_open"]),
-                principal_open=bool(verdict["principal_open"]),
+                allowed=verdict_flag(verdict.get("allowed")),
+                reason=identity_or_none(verdict.get("reason")) or "core_unavailable",
+                assembly_open=verdict_flag(verdict.get("assembly_open")),
+                backend_open=verdict_flag(verdict.get("backend_open")),
+                principal_open=verdict_flag(verdict.get("principal_open")),
                 backend_kind=backend_kind,
-                principal_kind=str(verdict["principal_kind"]),
-                space_open=bool(verdict["space_open"]),
+                principal_kind=kind_or_unknown(verdict.get("principal_kind")),
+                space_open=verdict_flag(verdict.get("space_open")),
                 space_id=space,
             )
         except Exception:  # noqa: BLE001 - core down: fail closed
@@ -181,7 +184,7 @@ class AutomationGate:
     def _space_member_ok(self, principal: str, space_id: str) -> bool:
         try:
             if self._member_checker is not None:
-                return bool(self._member_checker(principal, space_id))
+                return verdict_flag(self._member_checker(principal, space_id))
             from ..gateway.space_guard import (
                 entity_space_member_ok, principal_is_root)
 
@@ -194,7 +197,7 @@ class AutomationGate:
     def _space_desktop_open(self, space_id: str) -> bool:
         try:
             if self._space_checker is not None:
-                return bool(self._space_checker(space_id))
+                return verdict_flag(self._space_checker(space_id))
             from ..computer.lease import get_default_registry
 
             return get_default_registry().is_space_desktop_enabled(space_id)
@@ -207,14 +210,15 @@ class AutomationGate:
         metadata: Optional[Mapping[str, object]],
     ) -> str:
         if metadata is not None:
-            kind = str(metadata.get("kind") or "").strip().lower()
-            return kind or "unknown"
+            if not isinstance(metadata, Mapping):
+                return "unknown"
+            return kind_or_unknown(metadata.get("kind"))
         if self._resolver is not None:
             try:
                 kind = self._resolver(principal)
             except Exception:  # noqa: BLE001 - 解析失败即关闭，绝不失败开放
                 return "unknown"
-            return str(kind or "").strip().lower() or "unknown"
+            return kind_or_unknown(kind)
         return self._kernel_principal_kind(principal)
 
     @staticmethod
@@ -230,6 +234,7 @@ class AutomationGate:
             )
             if identity is None:
                 return "unknown"
-            return str((identity.metadata or {}).get("kind") or "").strip().lower() or "unknown"
+            meta = identity.metadata if isinstance(identity.metadata, Mapping) else {}
+            return kind_or_unknown(meta.get("kind"))
         except Exception:  # noqa: BLE001
             return "unknown"

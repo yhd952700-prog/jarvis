@@ -11,6 +11,10 @@
 """
 
 from __future__ import annotations
+from src.common.automation_value import (
+    clean_count_or_zero, clean_label, clean_params,
+    clean_timestamp, identity_or_none, verdict_flag,
+)
 from src.common.hash_chain import sha256_text as _sha256_text
 
 from dataclasses import dataclass, field
@@ -23,7 +27,14 @@ from .contracts import CONSECUTIVE_FAILURE_LIMIT
 def _digest_sha256(value: Any) -> Optional[str]:
     if isinstance(value, dict):
         value = value.get("sha256")
-    return str(value) if value else None
+    return identity_or_none(value)
+
+
+def _details(event: Any) -> Dict[str, Any]:
+    if not isinstance(event, dict):
+        return {}
+    details = event.get("details")
+    return details if isinstance(details, dict) else {}
 
 
 @dataclass(frozen=True)
@@ -145,30 +156,34 @@ class AuditReplay:
         session_id: str,
         limit: Optional[int] = None,
     ) -> SessionReplay:
-        session_sha = _sha256_text(str(session_id))
+        session_id = identity_or_none(session_id) or ""
+        principal = identity_or_none(principal) or ""
+        session_sha = _sha256_text(session_id)
         verified, _total = self._store.verify_integrity()
 
         events = self._store.query_events(
-            principal_id=str(principal),
+            principal_id=principal,
             event_type=AuditEventType.AUTOMATION_ACTION,
             limit=limit,
         )
+        events = events if isinstance(events, list) else []
         matching = [
             event
             for event in events
-            if (event.get("details") or {}).get("session", {}).get("sha256") == session_sha
+            if isinstance(_details(event).get("session"), dict)
+            and _details(event)["session"].get("sha256") == session_sha
         ]
         total_matching = self._store.count_events(
-            principal_id=str(principal),
+            principal_id=principal,
             event_type=AuditEventType.AUTOMATION_ACTION,
         )
-        truncated = total_matching > len(events)
+        truncated = clean_count_or_zero(total_matching) > len(events)
 
         replay = SessionReplay(
-            principal=str(principal),
-            session_id=str(session_id),
+            principal=principal,
+            session_id=session_id,
             session_sha256=session_sha,
-            chain_verified=bool(verified),
+            chain_verified=verdict_flag(verified),
             events=len(matching),
             truncated=truncated,
         )
@@ -179,10 +194,10 @@ class AuditReplay:
 
         step_events: Dict[int, List[Dict[str, Any]]] = {}
         for event in matching:
-            details = event.get("details") or {}
-            step_no = int(details.get("step_no") or 0)
+            details = _details(event)
+            step_no = clean_count_or_zero(details.get("step_no"))
             step_events.setdefault(step_no, []).append(event)
-            timestamp = float(event.get("timestamp") or 0.0)
+            timestamp = clean_timestamp(event.get("timestamp"))
             replay.first_seen_at = (
                 timestamp
                 if replay.first_seen_at is None
@@ -200,15 +215,15 @@ class AuditReplay:
 
 
 def _build_step(step_no: int, events: List[Dict[str, Any]]) -> ReplayStep:
-    details = events[0].get("details") or {}
+    details = _details(events[0])
     stages: List[str] = []
     outcomes: List[str] = []
     errors: List[str] = []
     for event in events:
-        stage = str((event.get("details") or {}).get("stage") or "")
+        stage = clean_label(_details(event).get("stage"), 64)
         stages.append(stage)
-        outcomes.append(str(event.get("outcome") or ""))
-        error = _digest_sha256((event.get("details") or {}).get("error"))
+        outcomes.append(clean_label(event.get("outcome"), 64) if isinstance(event, dict) else "")
+        error = _digest_sha256(_details(event).get("error"))
         if error:
             errors.append(error)
 
@@ -226,16 +241,16 @@ def _build_step(step_no: int, events: List[Dict[str, Any]]) -> ReplayStep:
             else "rollback_failed"
         )
 
-    timestamps = [float(event.get("timestamp") or 0.0) for event in events]
+    timestamps = [clean_timestamp(event.get("timestamp")) if isinstance(event, dict) else 0.0 for event in events]
     return ReplayStep(
         step_no=step_no,
-        action=str(details.get("action") or ""),
-        target=str(details.get("target") or ""),
+        action=clean_label(details.get("action"), 160),
+        target=clean_label(details.get("target"), 64),
         target_ref_sha256=_digest_sha256(details.get("target_ref")),
         expected_focus_sha256=_digest_sha256(details.get("expected_focus")),
-        action_fingerprint=str(details.get("action_fingerprint") or ""),
-        reversibility=details.get("reversibility"),
-        params=dict(details.get("params") or {}),
+        action_fingerprint=clean_label(details.get("action_fingerprint")),
+        reversibility=(details.get("reversibility") if details.get("reversibility") in ("reversible", "irreversible") else None),
+        params=clean_params(details.get("params")),
         stages=tuple(stages),
         outcomes=tuple(outcomes),
         errors=tuple(errors),

@@ -13,6 +13,7 @@ import threading
 import time
 from typing import Callable
 
+from src.common.automation_value import identity_or_none, kind_or_unknown, preview_or_none, step_or_none
 from src.common.duration_value import clamped_duration
 from src.common.hash_chain import sha256_text as _sha256
 from src.common.principal_names import normalize_principal
@@ -85,21 +86,25 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
         preview: str,
         ttl_seconds: float = MAX_CONFIRMATION_TTL_SECONDS,
     ) -> ConfirmationTicket:
-        kind = str(principal_kind or "").strip().lower()
+        kind = kind_or_unknown(principal_kind)
         if kind != "human":
             # 服务身份永远不能确认任何动作。
             raise AutomationError("service_identity", "只有人类主体可以签发确认票据")
         principal = normalize_principal(principal)
         if not principal:
             raise AutomationError("principal_missing")
-        if not str(session_id or "").strip():
+        session_id = identity_or_none(session_id)
+        if not session_id:
             raise AutomationError("session_missing")
-        if not str(action_fingerprint or "").strip():
+        action_fingerprint = identity_or_none(action_fingerprint)
+        if not action_fingerprint:
             raise AutomationError("fingerprint_missing")
-        try:
-            step = int(step_no)
-        except (TypeError, ValueError) as exc:
-            raise AutomationError("invalid_step_no") from exc
+        step = step_or_none(step_no)
+        if step is None:
+            raise AutomationError("invalid_step_no")
+        preview_text = preview_or_none(preview, _PREVIEW_LIMIT)
+        if preview_text is None:
+            raise AutomationError("invalid_preview")
 
         # Invalid ttl gets a short safe window, never the longest:
         # max(1, min(max, nan)) used to return max (duration-sweep).
@@ -109,7 +114,6 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
         now = self._clock()
         token = secrets.token_urlsafe(32)
         ticket_id = _sha256(token)
-        preview_text = str(preview or "")[:_PREVIEW_LIMIT]
 
         with self._lock, self._conn:
             self._conn.execute(
@@ -120,9 +124,9 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
                 (
                     ticket_id,
                     principal,
-                    str(session_id),
+                    session_id,
                     step,
-                    str(action_fingerprint),
+                    action_fingerprint,
                     preview_text,
                     now,
                     now + ttl,
@@ -132,9 +136,9 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
         return ConfirmationTicket(
             ticket=token,
             principal=principal,
-            session_id=str(session_id),
+            session_id=session_id,
             step_no=step,
-            action_fingerprint=str(action_fingerprint),
+            action_fingerprint=action_fingerprint,
             preview=preview_text,
             expires_at=now + ttl,
         )
@@ -149,7 +153,14 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
         step_no: int,
         action_fingerprint: str,
     ) -> TicketConsumeResult:
-        ticket_id = _sha256(str(ticket or ""))
+        ticket = identity_or_none(ticket)
+        session_id = identity_or_none(session_id)
+        action_fingerprint = identity_or_none(action_fingerprint)
+        step = step_or_none(step_no)
+        if not ticket or not session_id or not action_fingerprint \
+                or step is None:
+            return TicketConsumeResult(ok=False, reason="binding_mismatch")
+        ticket_id = _sha256(ticket)
         principal = normalize_principal(principal)
         now = self._clock()
 
@@ -166,9 +177,9 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
 
                 if (
                     normalize_principal(row["principal"]) != principal
-                    or row["session_id"] != str(session_id)
-                    or int(row["step_no"]) != int(step_no)
-                    or row["action_fingerprint"] != str(action_fingerprint)
+                    or row["session_id"] != session_id
+                    or row["step_no"] != step
+                    or row["action_fingerprint"] != action_fingerprint
                 ):
                     self._conn.rollback()
                     return TicketConsumeResult(ok=False, reason="binding_mismatch")
@@ -187,9 +198,9 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
                         ticket_id,
                         # 存量行可能是旧拼写, UPDATE 按行内原值匹配
                         row["principal"],
-                        str(session_id),
-                        int(step_no),
-                        str(action_fingerprint),
+                        session_id,
+                        step,
+                        action_fingerprint,
                         now,
                     ),
                 )
@@ -209,12 +220,17 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
         return TicketConsumeResult(
             ok=True,
             ticket=ConfirmationTicket(
-                ticket=str(ticket),
+                ticket=ticket,
                 principal=principal,
-                session_id=str(session_id),
-                step_no=int(step_no),
-                action_fingerprint=str(action_fingerprint),
-                preview=str(row["preview"]),
-                expires_at=float(row["expires_at"]),
+                session_id=session_id,
+                step_no=step,
+                action_fingerprint=action_fingerprint,
+                preview=preview_or_none(row["preview"],
+                                        _PREVIEW_LIMIT) or "",
+                expires_at=(row["expires_at"]
+                            if isinstance(row["expires_at"],
+                                          (int, float))
+                            and not isinstance(row["expires_at"], bool)
+                            else now),
             ),
         )

@@ -44,7 +44,8 @@ def _is_owner(principal: str) -> bool:
     from .auth import _account_is_root
 
     try:
-        return bool(_account_is_root(principal).get("is_root"))
+        info = _account_is_root(principal)
+        return isinstance(info, dict) and info.get("is_root") is True
     except Exception:  # noqa: BLE001 - 查不到就按非 Owner 处理
         return False
 
@@ -204,7 +205,7 @@ def automation_action(
             lambda: backend.execute(action_request),
             timeout_seconds=OP_COMPUTER_TIMEOUT_SECONDS,
         )
-        if not outcome["ok"]:
+        if not isinstance(outcome, dict) or outcome.get("ok") is not True:
             raise AutomationError("execute_failed",
                                   str(outcome.get("message") or outcome.get("error") or "操作失败"))
         result = outcome["result"]
@@ -480,7 +481,10 @@ def automation_shell_execute_approved(
         )
     decided_at = approval.get("decided_at")
     decided_after = time.time() - SHELL_APPROVED_EXECUTE_TTL_SECONDS
-    if decided_at is None or float(decided_at) < decided_after:
+    if isinstance(decided_at, bool) or not isinstance(
+            decided_at, (int, float)) or decided_at != decided_at \
+            or decided_at in (float("inf"), float("-inf")) \
+            or float(decided_at) < decided_after:
         raise HTTPException(
             status_code=409,
             detail={
@@ -495,9 +499,15 @@ def automation_shell_execute_approved(
 
     store = get_workflow_store()
     run = store.get_run(str(approval.get("run_id") or ""))
-    inputs = (run or {}).get("inputs", {})
-    command = str(inputs.get("command") or "").strip()
-    space_id = str(inputs.get("space_id") or "").strip()
+    inputs = (run or {}).get("inputs", {}) if isinstance(run, dict) else {}
+    if not isinstance(inputs, dict):
+        inputs = {}
+    command = inputs.get("command") if isinstance(
+        inputs.get("command"), str) else ""
+    command = command.strip()
+    space_id = inputs.get("space_id") if isinstance(
+        inputs.get("space_id"), str) else ""
+    space_id = space_id.strip()
     if not space_id:
         raise HTTPException(
             status_code=403,

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import threading
 import time
+from src.common.automation_value import clean_hotkeys, clean_label, verdict_flag
 from dataclasses import dataclass
 from typing import Callable, Dict, Iterable, List, Optional, Protocol, Sequence, Tuple
 
@@ -76,7 +77,7 @@ class EmergencyStop:
     ) -> None:
         self._registrar = registrar
         self._releaser = modifier_releaser
-        self._hotkeys = tuple(tuple(str(k) for k in combo) for combo in hotkeys)
+        self._hotkeys = clean_hotkeys(hotkeys)
         self._event = threading.Event()
         self._lock = threading.Lock()
         self._registration: Optional[HotkeyRegistration] = None
@@ -89,7 +90,7 @@ class EmergencyStop:
         with self._lock:
             if registrar is self._registrar:
                 return True
-            if self._registration is not None and self._registration.registered and not replace:
+            if self._registration is not None and self._registration.registered and replace is not True:
                 return False
             self._registrar = registrar
             self._registration = None
@@ -98,8 +99,8 @@ class EmergencyStop:
     def _call_register(self, combo: Sequence[str]) -> bool:
         method = getattr(self._registrar, "register", None)
         if callable(method):
-            return bool(method(combo))
-        return bool(self._registrar(combo))  # type: ignore[operator]
+            return verdict_flag(method(combo))
+        return verdict_flag(self._registrar(combo))  # type: ignore[operator]
 
     def register(self) -> HotkeyRegistration:
         with self._lock:
@@ -200,7 +201,7 @@ class EmergencyStop:
                        "error": f"{type(exc).__name__}: {exc}"[:200]}
         return {
             "stopped": True,
-            "reason": str(reason),
+            "reason": clean_label(reason, 200) or "manual",
             "modifiers": self.clear_modifiers(),
             "triggered_at": self._triggered_at,
             "sidecar": sidecar,
