@@ -274,7 +274,7 @@ class HostCommandBroker:
                 DecisionOutcome.DENY,
                 "invalid host-command request shape; default DENY",
                 req if isinstance(req, HostCommandRequest)
-                else HostCommandRequest(command=""),
+                else HostCommandRequest(command="invalid"),
             )
             self._emit("host_command_decision", decision.as_dict())
             return decision

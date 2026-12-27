@@ -21,13 +21,14 @@ class FakeExecutor:
 
     def __init__(self, result: Optional[Dict[str, Any]] = None) -> None:
         self.calls: List[HostCommandRequest] = []
-        self.result: Dict[str, Any] = result if result is not None else {
+        # Copy in/out: caller mutation never rewrites scripted result.
+        self.result: Dict[str, Any] = dict(result) if result is not None else {
             "stdout": "", "stderr": "", "returncode": 0,
         }
 
     def __call__(self, req: HostCommandRequest) -> Dict[str, Any]:
         self.calls.append(req)
-        return self.result
+        return dict(self.result)
 
 
 def build_test_broker(
@@ -41,6 +42,11 @@ def build_test_broker(
     fail_closed_audit: bool = True,
 ) -> HostCommandBroker:
     """Build a broker for tests with explicit capabilities (bypasses env gate)."""
+    # Only real bools: "false" must not read as enabled/simulate.
+    for name, value in (("enabled", enabled), ("simulate", simulate),
+                        ("fail_closed_audit", fail_closed_audit)):
+        if not isinstance(value, bool):
+            raise ValueError(f"invalid harness {name} flag")
     catalog = CapabilityCatalog()
     for cap in capabilities:
         catalog.register(cap)

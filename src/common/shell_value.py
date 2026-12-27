@@ -209,15 +209,86 @@ def description_or_none(value: Any) -> Optional[str]:
     return value
 
 
+_RESERVED_METADATA = frozenset({
+    "approval_id", "token", "access_token", "secret", "password",
+    "dangerous", "big_action", "confirm_state",
+})
+
+
 def metadata_or_none(value: Any) -> Optional[dict]:
+    """Caller metadata: reserved/sensitive keys never ride in.
+
+    Broker-owned verdict keys (dangerous/big_action/confirm_state)
+    and credential/approval keys are stripped, nested included, so
+    a caller cannot forge a confirmed/safe state (shell-check-b).
+    """
     if value is None:
         return {}
     if not isinstance(value, dict) or len(value) > 64:
         return None
-    for key in value:
+    cleaned = {}
+    for key, item in value.items():
         if token_or_none(key) is None:
             return None
-    return dict(value)
+        if key.casefold() in _RESERVED_METADATA:
+            continue
+        if isinstance(item, dict):
+            nested = metadata_or_none(item)
+            if nested is None:
+                return None
+            item = nested
+        cleaned[key] = item
+    return cleaned
+
+
+def request_fields_or_none(fields: dict) -> Optional[dict]:
+    """Whole host-command request judged (shell-check-b).
+
+    Direct construction same judgement as broker entry: garbage
+    command/actor/flags/timeout never stores; bare strings are one
+    capability/secret name; metadata reserved keys stripped.
+    """
+    command = command_or_none(fields.get("command"))
+    if command is None or not command.strip():
+        return None
+    actor = actor_or_none(fields.get("actor"))
+    adapter = token_or_none(fields.get("adapter"), 64)
+    source = token_or_none(fields.get("source"), 64)
+    if actor is None or adapter is None or source is None:
+        return None
+    if not isinstance(fields.get("use_shell"), bool):
+        return None
+    cwd = fields.get("cwd")
+    if cwd is not None and cwd_or_none(cwd) is None:
+        return None
+    caps = capabilities_or_none(fields.get("capabilities_required"))
+    secrets = secret_names_judged(fields.get("secret_names"))
+    metadata = metadata_or_none(fields.get("metadata"))
+    space = optional_id_or_none(fields.get("space_id"))
+    bot = optional_id_or_none(fields.get("bot_key"))
+    if caps is None or secrets is None or metadata is None \
+            or space is None or bot is None:
+        return None
+    timeout = fields.get("timeout_seconds")
+    if timeout is not None:
+        timeout = max_seconds_or_none(timeout)
+        if timeout is None:
+            return None
+    correlation = fields.get("correlation_id")
+    if correlation not in (None, ""):
+        correlation = optional_token_or_none(correlation)
+        if correlation is None:
+            return None
+    else:
+        correlation = None
+    return {
+        "command": command, "actor": actor, "adapter": adapter,
+        "use_shell": fields["use_shell"], "cwd": cwd,
+        "capabilities_required": caps, "correlation_id": correlation,
+        "metadata": metadata, "source": source, "space_id": space,
+        "bot_key": bot, "secret_names": secrets,
+        "timeout_seconds": timeout,
+    }
 
 
 def cwd_or_none(value: Any) -> Optional[str]:

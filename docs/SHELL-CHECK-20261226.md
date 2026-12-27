@@ -80,3 +80,25 @@ broker/world/full-authority + terminal-check
 （`--noconftest` 主机高载如实标注，终态以 CI 为准；
 shell-gate 1 红为缺 AUDIT_DB_PATH 环境，带临时路径复跑绿）。
 CI 终态、全量 conftest、常驻旧树、Windows 真机未验。
+
+## 续批 b（残留面）
+
+前批已合 integration 为祖先，本批不重做，查残留：
+请求直构、metadata 伪造、harness 旗标。
+
+1. **请求直构照存**：list 命令、`use_shell="false"`、NaN 超时、
+   裸串 secret/capability、容器 actor/source/cwd/space 全存，
+   靠 broker 入口才拒。现 `request_fields_or_none` 唯一权威，
+   直构同判定、裸串一个名、垃圾 ValueError；broker 空命令
+   哨兵改 `invalid`。
+2. **metadata 伪造骑行**：`approval_id/token/dangerous/
+   confirm_state` 照进请求，危险/确认结论可由调用方预置。
+   现 `metadata_or_none` 剥保留/敏感键（嵌套同），space/bot
+   回落键保留。
+3. **harness 假旗标/结果别名**：`enabled/simulate/
+   fail_closed_audit="false"` 真值读；FakeExecutor 结果与
+   调用方同对象可变异。现只认真 bool、结果进出拷贝。
+
+守卫 `tests/test_shell_check_b_20261226.py` 先红 5 后绿 5；
+回归 shell-check+broker/capability/approval/full-authority
+62 passed（`--noconftest` 高载标注，CI 终态）。

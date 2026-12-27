@@ -14,8 +14,8 @@ from typing import Any, Dict, List, Optional
 
 from src.common.shell_value import (
     actor_or_none, command_or_none, optional_token_or_none, reason_or_none,
-    sandbox_dict_clean, sandbox_fields_or_none, secret_names_judged,
-    shell_flag, token_or_none)
+    request_fields_or_none, sandbox_dict_clean, sandbox_fields_or_none,
+    secret_names_judged, shell_flag, token_or_none)
 
 
 class DecisionOutcome(str, Enum):
@@ -86,6 +86,20 @@ class HostCommandRequest:
     bot_key: str = ""
     secret_names: List[str] = field(default_factory=list)
     timeout_seconds: Optional[float] = None
+
+    def __post_init__(self) -> None:
+        # Direct construction judged same as broker entry
+        # (shell-check-b): garbage never stores.
+        fields = request_fields_or_none({
+            name: getattr(self, name) for name in (
+                "command", "actor", "adapter", "use_shell", "cwd",
+                "capabilities_required", "correlation_id", "metadata",
+                "source", "space_id", "bot_key", "secret_names",
+                "timeout_seconds")})
+        if fields is None:
+            raise ValueError("invalid host-command request shape")
+        for key, value in fields.items():
+            setattr(self, key, value)
 
 
 @dataclass

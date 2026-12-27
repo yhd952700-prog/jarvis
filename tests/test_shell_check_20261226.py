@@ -41,10 +41,15 @@ def test_command_shape_never_crashes_or_repr_executes():
     with pytest.raises(ValueError):
         mark_external_content(["x"], "web")
     assert parse_enablement(["true"]) is False
-    assert _argv_for(HostCommandRequest(
-        command="echo hi", use_shell="false")) == ["echo", "hi"]
+    # Direct construction judged (shell-check-b); mutated garbage
+    # still never arms a shell at the executor face.
     with pytest.raises(ValueError):
-        _argv_for(HostCommandRequest(command=["echo", "hi"]))
+        HostCommandRequest(command="echo hi", use_shell="false")
+    mutated = HostCommandRequest(command="echo hi")
+    mutated.use_shell = "false"
+    assert _argv_for(mutated) == ["echo", "hi"]
+    with pytest.raises(ValueError):
+        HostCommandRequest(command=["echo", "hi"])
 
 
 def test_capability_grant_shape_fail_closed():
