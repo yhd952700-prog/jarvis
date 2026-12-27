@@ -19,6 +19,7 @@ from collections import Counter
 from typing import Any, Dict, List, Sequence
 
 from src.common.cosine import cosine_similarity
+from src.common.memory_value import judged_str_list, judged_text_or_none
 from src.common.search_tokens import segment_tokens
 
 __all__ = [
@@ -41,50 +42,58 @@ class SleepJudgementError(ValueError):
     """睡眠整理判定输入不合规（fail-closed，绝不猜）。"""
 
 
-def entry_text(value: Any) -> str:
+def entry_text(value: Any, _depth: int = 0) -> str:
     """从记忆值抽可比文本；抽不到返回空串（不参与聚类，不编造）。"""
-    if isinstance(value, str):
-        return value.strip()
+    if _depth > 6:
+        return ""
+    text = judged_text_or_none(value)
+    if text is not None:
+        return text
     if isinstance(value, dict):
         parts: List[str] = []
         for field_name in _TEXT_FIELDS:
-            item = value.get(field_name)
-            if isinstance(item, str) and item.strip():
-                parts.append(item.strip())
+            item = judged_text_or_none(value.get(field_name))
+            if item:
+                parts.append(item)
         items = value.get("items")
-        if isinstance(items, list):
-            for item in items:
+        if isinstance(items, (list, tuple)):
+            for item in items[:1000]:
                 if isinstance(item, dict):
-                    nested = entry_text(item.get("value"))
+                    nested = entry_text(item.get("value"), _depth + 1)
                     if nested:
                         parts.append(nested)
-        return " ".join(parts)
+        return " ".join(parts)[:100000]
     return ""
 
 
 def is_preference_or_decision(key: str, tags: Sequence[str]) -> bool:
     """偏好/决定条目识别：标签或 key 前缀任一命中。"""
-    if _PREFERENCE_TAGS.intersection({str(t).lower() for t in tags or []}):
+    if _PREFERENCE_TAGS.intersection(
+            {t.lower() for t in judged_str_list(tags)}):
         return True
-    lowered = str(key or "").lower()
-    return lowered.startswith(_PREFERENCE_KEY_PREFIXES)
+    text = judged_text_or_none(key)
+    return bool(text) and text.lower().startswith(_PREFERENCE_KEY_PREFIXES)
 
 
 def pack_items(items: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     """无损打包（compress 与睡眠整理共用单出口，删旧手写打包）。"""
-    return {
-        "kind": "consolidation",
-        "count": len(items),
-        "items": [
-            {
-                "key": item["key"],
-                "value": item["value"],
-                "scope": item["scope"],
-                "tags": sorted(item["tags"]),
-            }
-            for item in items
-        ],
-    }
+    if not isinstance(items, (list, tuple)) or len(items) > 10000:
+        raise SleepJudgementError("invalid consolidation items")
+    packed = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise SleepJudgementError("invalid consolidation item")
+        key = judged_text_or_none(item.get("key"))
+        scope = judged_text_or_none(item.get("scope"), cap=128)
+        if key is None or scope is None or "value" not in item:
+            raise SleepJudgementError("invalid consolidation item")
+        packed.append({
+            "key": key,
+            "value": item["value"],
+            "scope": scope,
+            "tags": sorted(judged_str_list(item.get("tags"))),
+        })
+    return {"kind": "consolidation", "count": len(packed), "items": packed}
 
 
 def _tf_vector(tokens: Sequence[str], vocab: List[str]) -> List[float]:

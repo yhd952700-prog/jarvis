@@ -36,6 +36,7 @@ from ..logging_config import log_event
 from ..common.env_parse import env_flag
 from ..common.env_parse import env_float as _env_float
 from ..common.env_parse import env_int as _env_mb
+from ..common.memory_value import judged_bytes, judged_interval, judged_timestamp
 from ..common.thread_stop import StoppableThreadMixin
 
 logger = logging.getLogger(__name__)
@@ -88,26 +89,25 @@ class MemoryWatchdog(StoppableThreadMixin):
         on_restart: Callable[[int], None] | None = None,
         marker_path: str | Path | None = None,
     ) -> None:
-        self.warn_bytes = (
-            warn_bytes if warn_bytes is not None
-            else _env_mb(WARN_MB_ENV, DEFAULT_WARN_MB) * 1024 * 1024
-        )
-        self.flush_bytes = (
-            flush_bytes if flush_bytes is not None
-            else _env_mb(FLUSH_MB_ENV, DEFAULT_FLUSH_MB) * 1024 * 1024
-        )
-        self.restart_bytes = (
-            restart_bytes if restart_bytes is not None
-            else _env_mb(RESTART_MB_ENV, DEFAULT_RESTART_MB) * 1024 * 1024
-        )
-        self.interval_s = (
-            interval_s if interval_s is not None
-            else _env_float(INTERVAL_ENV, DEFAULT_INTERVAL_S)
-        )
-        self._rss_fn = rss_fn or read_rss_bytes
-        self._on_flush = on_flush or self._default_flush
-        self._on_restart = on_restart or self._default_restart
-        self._marker_path = marker_path or os.environ.get(MARKER_ENV) or ""
+        self.warn_bytes = judged_bytes(warn_bytes, judged_bytes(
+            _env_mb(WARN_MB_ENV, DEFAULT_WARN_MB) * 1024 * 1024,
+            DEFAULT_WARN_MB * 1024 * 1024))
+        self.flush_bytes = judged_bytes(flush_bytes, judged_bytes(
+            _env_mb(FLUSH_MB_ENV, DEFAULT_FLUSH_MB) * 1024 * 1024,
+            DEFAULT_FLUSH_MB * 1024 * 1024))
+        self.restart_bytes = judged_bytes(restart_bytes, judged_bytes(
+            _env_mb(RESTART_MB_ENV, DEFAULT_RESTART_MB) * 1024 * 1024,
+            DEFAULT_RESTART_MB * 1024 * 1024))
+        self.interval_s = judged_interval(interval_s, judged_interval(
+            _env_float(INTERVAL_ENV, DEFAULT_INTERVAL_S), DEFAULT_INTERVAL_S))
+        self._rss_fn = rss_fn if callable(rss_fn) else read_rss_bytes
+        self._on_flush = on_flush if callable(on_flush) else self._default_flush
+        self._on_restart = (on_restart if callable(on_restart)
+                            else self._default_restart)
+        self._marker_path = (
+            str(marker_path) if isinstance(marker_path, (str, Path))
+            and str(marker_path).strip()
+            else (os.environ.get(MARKER_ENV) or ""))
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._last_flush_at = 0.0
@@ -190,8 +190,19 @@ class MemoryWatchdog(StoppableThreadMixin):
 
     def check_once(self, *, now: float | None = None) -> str:
         """采样一次并执行对应动作；返回动作名（测试用）。"""
-        now = time.time() if now is None else now
-        rss = self._rss_fn()
+        now = judged_timestamp(now, time.time()) if now is not None \
+            else time.time()
+        self.warn_bytes = judged_bytes(
+            self.warn_bytes, DEFAULT_WARN_MB * 1024 * 1024)
+        self.flush_bytes = judged_bytes(
+            self.flush_bytes, DEFAULT_FLUSH_MB * 1024 * 1024)
+        self.restart_bytes = judged_bytes(
+            self.restart_bytes, DEFAULT_RESTART_MB * 1024 * 1024)
+        try:
+            raw_rss = self._rss_fn()
+        except Exception:  # noqa: BLE001 - 读不到就不触发阈值动作
+            raw_rss = 0
+        rss = judged_bytes(raw_rss, 0) if raw_rss else 0
         self.last_rss_bytes = rss
         if rss <= 0:
             self.last_action = "ok"

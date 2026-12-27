@@ -61,3 +61,28 @@ context token riding. Guards `tests/test_memory_value_guards.py`
 red 6 -> green; enhanced-memory regression included.
 Unverified: CI terminal, full conftest, resident old tree, live
 model memory loop. Not pushed public, no tags.
+
+## Curated/sleep/watchdog residual check (memory-check c, 2026-12-26)
+Episodic/meta (b), account-memory sweep, import and vault surfaces
+not redone. Residual: Hermes bounded curated memory, kernel sleep
+judgement shapes, gateway memory watchdog thresholds. Judgement
+stays in `src/common/memory_value.py` (extended: identity, char
+limit, bytes, interval, text-or-none, surrogate rejection).
+Probe-proven defects fixed: scan/parse container crash, bare-string
+curated texts char-split, container items repr-riding into context
+(token field), garbage limit crash/NaN unbounded, snapshot/key
+garbage scope/owner repr, container content stored as repr, empty
+old_text patch insertion, delimiter-bearing entry splitting on
+read, container space_id / whitespace employee identity, garbage
+char_limits crash/negative bound, preference bare-string tags
+char-split (preference missed), pack_items bare/garbage/missing
+crash and tag char-split, cyclic entry_text recursion, watchdog
+garbage thresholds/interval/RSS/callbacks/marker (negative restart
+threshold confirmed restart, string RSS crash, NaN RSS read ok).
+Guards `tests/test_memory_check_c_20261226.py` red 6 -> green 6;
+narrow regression 16 passed (`--noconftest`, high load labelled).
+Sleep-consolidation full tests fail locally on missing `regex`
+module in tools venv (pre-existing environment, CI terminal).
+Unverified: CI terminal, full conftest, resident old tree, live
+model memory loop. Not pushed public, no tags. Stock bad rows are
+read-cleaned, not rewritten (deletion awaits Hughes approval).

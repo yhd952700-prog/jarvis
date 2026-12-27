@@ -10,24 +10,65 @@ import math
 from typing import Any, Optional
 from src.common.upgrade_value import judged_flag
 
-__all__ = ["clean_context","judged_count","judged_duration_ms","judged_enum","judged_flag","judged_id","judged_limit","judged_score","judged_str_list","judged_text","judged_timestamp"]
+__all__ = ["clean_context","judged_bytes","judged_char_limit","judged_count","judged_duration_ms","judged_enum","judged_flag","judged_id","judged_identity","judged_interval","judged_limit","judged_score","judged_str_list","judged_text","judged_text_or_none","judged_timestamp"]
 _SENSITIVE = {"token","approval_id","password","secret","api_key","apikey","authorization","credential","credentials","private_key","access_token","refresh_token"}
 
+def _has_surrogate(value: str) -> bool:
+    return any(0xD800 <= ord(ch) <= 0xDFFF for ch in value)
+
 def judged_text(value: Any, what: str, cap: int = 10000) -> str:
-    if not isinstance(value, str) or not value.strip() or len(value) > cap:
+    if (not isinstance(value, str) or not value.strip() or len(value) > cap
+            or _has_surrogate(value)):
         raise ValueError(f"invalid memory {what}")
     return value.strip()
 
+def judged_text_or_none(value: Any, cap: int = 100000) -> Optional[str]:
+    if not isinstance(value, str) or _has_surrogate(value) or len(value) > cap:
+        return None
+    text = value.strip()
+    return text or None
+
+def judged_identity(value: Any) -> Optional[str]:
+    """Space/employee/project identity: true text, no whitespace/control."""
+    text = judged_text_or_none(value, cap=256)
+    if text is None or any(ch.isspace() or ord(ch) < 32 for ch in text):
+        return None
+    return text
+
+def judged_char_limit(value: Any, default: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return default
+    return value if 1 <= value <= 1000000 else default
+
+def judged_bytes(value: Any, default: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    number = float(value)
+    if not math.isfinite(number) or number <= 0:
+        return default
+    return min(int(number), 1 << 62)
+
+def judged_interval(value: Any, default: float) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    number = float(value)
+    return number if math.isfinite(number) and 0 < number <= 86400 else default
+
 def judged_id(value: Any) -> Optional[str]:
-    return value.strip() if isinstance(value, str) and value.strip() else None
+    if not isinstance(value, str) or _has_surrogate(value):
+        return None
+    return value.strip() or None
 
 def judged_str_list(value: Any, cap: int = 200) -> list:
     if value is None: return []
     if isinstance(value, str): value = [value]
+    if isinstance(value, (set, frozenset)):
+        value = sorted(value, key=lambda v: v if isinstance(v, str) else "")
     if not isinstance(value, (list, tuple)): return []
     out = []
     for item in value[:cap]:
-        if isinstance(item, str) and item.strip(): out.append(item.strip())
+        text = judged_text_or_none(item)
+        if text: out.append(text)
     return out
 
 def judged_limit(value: Any, default: int = 10, cap: int = 10000) -> int:

@@ -56,6 +56,8 @@ Jarvis adaptations (modification record, core fusion 2026-12-19):
 from __future__ import annotations
 
 from src.common.env_parse import env_flag
+from src.common.memory_value import (
+    judged_char_limit, judged_identity, judged_str_list, judged_text_or_none)
 
 import contextlib
 import re
@@ -107,17 +109,24 @@ def scan_memory_content(content: str) -> Optional[str]:
 
     The reason never echoes the content (credential-leak guard).
     """
+    if isinstance(content, str) and not content.strip():
+        return None
+    text = judged_text_or_none(content)
+    if text is None:
+        return "content is not valid text"
     for pattern in _THREAT_PATTERNS:
-        if pattern.search(content):
+        if pattern.search(text):
             return "content matches an instruction-injection / exfiltration pattern"
     return None
 
 
 def parse_curated(text: str) -> list:
     """Split serialised curated memory back into entries (upstream delimiter)."""
-    if not text or not text.strip():
+    clean = judged_text_or_none(text, cap=1000000)
+    if clean is None:
         return []
-    return [part.strip() for part in text.split(ENTRY_DELIMITER) if part.strip()]
+    return [part.strip() for part in clean.split(ENTRY_DELIMITER)
+            if part.strip() and judged_text_or_none(part) is not None]
 
 
 def bound_curated_texts(texts: Iterable[str], *, limit: int = 2200) -> str:
@@ -130,8 +139,8 @@ def bound_curated_texts(texts: Iterable[str], *, limit: int = 2200) -> str:
     """
     admitted: list = []
     used = 0
-    for text in texts:
-        entry = str(text or "").strip()
+    limit = judged_char_limit(limit, 2200)
+    for entry in judged_str_list(texts, cap=10000):
         if not entry or entry in admitted:
             continue
         if scan_memory_content(entry):
@@ -152,6 +161,17 @@ class CuratedSnapshot:
     scope: HermesMemoryScope
     entries: tuple
 
+    def __post_init__(self):
+        object.__setattr__(self, "space_id",
+                           judged_identity(self.space_id) or "")
+        try:
+            scope = _judged_scope(self.scope)
+        except ValueError:
+            scope = HermesMemoryScope.GLOBAL
+        object.__setattr__(self, "scope", scope)
+        object.__setattr__(self, "entries",
+                           tuple(judged_str_list(self.entries, cap=10000)))
+
     def render(self) -> str:
         return bound_curated_texts(
             self.entries,
@@ -160,22 +180,44 @@ class CuratedSnapshot:
 
 
 # -- kernel-backed curated layer ------------------------------------------
-def _check_space_scope(space_id, scope, employee_id, project_id) -> str:
-    space = str(space_id or "").strip()
+def _judged_scope(scope) -> HermesMemoryScope:
+    if isinstance(scope, HermesMemoryScope):
+        return scope
+    text = judged_text_or_none(scope, cap=32)
+    if text is not None:
+        try:
+            return HermesMemoryScope(text.lower())
+        except ValueError:
+            pass
+    raise ValueError("invalid curated memory scope")
+
+
+def _check_space_scope(space_id, scope, employee_id, project_id):
+    """Return (space, scope, employee_id, project_id) all judged."""
+    space = judged_identity(space_id)
     if not space:
         raise ValueError(
             "space_id is required for curated memory (fail-closed: "
             "the global_legacy bucket is never used here)"
         )
-    if scope in (HermesMemoryScope.AGENT, HermesMemoryScope.USER) and not employee_id:
+    scope = _judged_scope(scope)
+    employee = judged_identity(employee_id)
+    project = judged_identity(project_id)
+    if scope in (HermesMemoryScope.AGENT, HermesMemoryScope.USER) and not employee:
         raise ValueError(f"{scope.value} scope requires employee_id")
-    if scope is HermesMemoryScope.PROJECT and not project_id:
+    if scope is HermesMemoryScope.PROJECT and not project:
         raise ValueError("project scope requires project_id")
-    return space
+    return space, scope, employee, project
 
 
-def curated_key(scope: HermesMemoryScope, employee_id=None, project_id=None) -> str:
-    owner = employee_id or project_id or "-"
+def curated_key(scope, employee_id=None, project_id=None) -> str:
+    scope = _judged_scope(scope)
+    if employee_id is not None or project_id is not None:
+        owner = judged_identity(employee_id) or judged_identity(project_id)
+        if owner is None:
+            raise ValueError("invalid curated memory owner")
+    else:
+        owner = "-"
     return f"hermes:curated:{scope.value}:{owner}"
 
 
@@ -207,8 +249,10 @@ def _write_entries(kernel, space, scope, employee_id, project_id, entries) -> No
 
 
 def _limit(scope, char_limits) -> int:
-    limits = char_limits or DEFAULT_CHAR_LIMITS
-    return int(limits[scope.value])
+    default = DEFAULT_CHAR_LIMITS[scope.value]
+    if not isinstance(char_limits, dict):
+        return default
+    return judged_char_limit(char_limits.get(scope.value), default)
 
 
 def _check_bound(entries, scope, char_limits) -> None:
@@ -223,14 +267,16 @@ def _check_bound(entries, scope, char_limits) -> None:
 
 def curated_entries(kernel, *, space_id, scope, employee_id=None,
                     project_id=None) -> tuple:
-    space = _check_space_scope(space_id, scope, employee_id, project_id)
+    space, scope, employee_id, project_id = _check_space_scope(
+        space_id, scope, employee_id, project_id)
     with _kernel_lock(kernel):
         return tuple(_read_entries(kernel, space, scope, employee_id, project_id))
 
 
 def curated_snapshot(kernel, *, space_id, scope, employee_id=None,
                      project_id=None) -> CuratedSnapshot:
-    space = _check_space_scope(space_id, scope, employee_id, project_id)
+    space, scope, employee_id, project_id = _check_space_scope(
+        space_id, scope, employee_id, project_id)
     return CuratedSnapshot(
         space_id=space,
         scope=scope,
@@ -253,10 +299,13 @@ def curated_render(kernel, *, space_id, scope, employee_id=None,
 def curated_add(kernel, *, space_id, scope, content, employee_id=None,
                 project_id=None, char_limits=None) -> tuple:
     _require_enabled()
-    space = _check_space_scope(space_id, scope, employee_id, project_id)
-    entry = str(content or "").strip()
+    space, scope, employee_id, project_id = _check_space_scope(
+        space_id, scope, employee_id, project_id)
+    entry = judged_text_or_none(content)
     if not entry:
         raise ValueError("content is required for curated add")
+    if ENTRY_DELIMITER in entry:
+        raise ValueError("content must not contain the entry delimiter")
     reason = scan_memory_content(entry)
     if reason:
         raise ValueError(f"rejected: {reason}")
@@ -271,6 +320,9 @@ def curated_add(kernel, *, space_id, scope, content, employee_id=None,
 
 
 def _resolve_unique(entries, scope, old_text) -> int:
+    old_text = judged_text_or_none(old_text)
+    if not old_text:
+        raise ValueError("old_text is required")
     matches = [i for i, e in enumerate(entries) if old_text in e]
     if not matches:
         raise ValueError(f"no entry in scope {scope.value} matches old_text")
@@ -284,17 +336,21 @@ def _resolve_unique(entries, scope, old_text) -> int:
 def curated_patch(kernel, *, space_id, scope, old_text, content,
                   employee_id=None, project_id=None, char_limits=None) -> tuple:
     _require_enabled()
-    space = _check_space_scope(space_id, scope, employee_id, project_id)
-    replacement = str(content or "").strip()
+    space, scope, employee_id, project_id = _check_space_scope(
+        space_id, scope, employee_id, project_id)
+    replacement = judged_text_or_none(content)
     if not replacement:
         raise ValueError("content is required for curated patch")
+    if ENTRY_DELIMITER in replacement:
+        raise ValueError("content must not contain the entry delimiter")
     reason = scan_memory_content(replacement)
     if reason:
         raise ValueError(f"rejected: {reason}")
     with _kernel_lock(kernel):
         entries = _read_entries(kernel, space, scope, employee_id, project_id)
         idx = _resolve_unique(entries, scope, old_text)
-        entries[idx] = entries[idx].replace(old_text, replacement, 1)
+        entries[idx] = entries[idx].replace(
+            judged_text_or_none(old_text), replacement, 1)
         _check_bound(entries, scope, char_limits)
         _write_entries(kernel, space, scope, employee_id, project_id, entries)
         return tuple(entries)
@@ -303,7 +359,8 @@ def curated_patch(kernel, *, space_id, scope, old_text, content,
 def curated_remove(kernel, *, space_id, scope, old_text, employee_id=None,
                    project_id=None) -> tuple:
     _require_enabled()
-    space = _check_space_scope(space_id, scope, employee_id, project_id)
+    space, scope, employee_id, project_id = _check_space_scope(
+        space_id, scope, employee_id, project_id)
     with _kernel_lock(kernel):
         entries = _read_entries(kernel, space, scope, employee_id, project_id)
         idx = _resolve_unique(entries, scope, old_text)
