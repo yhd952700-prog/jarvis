@@ -159,7 +159,7 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
           aria-invalid={err ? true : undefined}
           aria-describedby={err ? "fDesc-err" : undefined}
           onChange={(e) => setDesc(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") void confirm(); }} />
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) void confirm(); }} />
       </FormField>
       <div className="avgrid" id="avGrid" role="radiogroup" aria-label="吉祥物家族"
         onKeyDown={(e) => {

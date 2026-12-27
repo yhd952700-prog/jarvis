@@ -183,7 +183,7 @@ export function TerminalView({
         setRecall(next);
         setCmd(history[next]);
       }
-    } else if (ev.key === "Enter") {
+    } else if (ev.key === "Enter" && !ev.nativeEvent.isComposing) { /* b57 IME组字回车不提交命令 */
       ev.preventDefault();
       if (cmd.trim() && !snap.busy) bridge.onSubmit(cmd);
     }

@@ -1533,7 +1533,7 @@ function PairFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBr
                   aria-label="配对码" placeholder="8 位配对码" maxLength={32}
                   inputMode="numeric" autoComplete="one-time-code" value={p.claimCode}
                   onChange={(e) => bridge.onPair("claim-input", e.target.value, "")}
-                  onKeyDown={(e) => { if (e.key === "Enter") bridge.onPair("claim", "", ""); }} />
+                  onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) bridge.onPair("claim", "", ""); }} />
                 <button className="chip" disabled={busy}
                   onClick={() => bridge.onPair("claim", "", "")}>
                   {p.busy === "claim" ? "配对中…" : "配对"}</button></span>

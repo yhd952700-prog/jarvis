@@ -127,7 +127,7 @@ export function SessionIslandView({ snap, bridge }: { snap: SessionSnapshot; bri
       <input value={query} placeholder="搜索消息（中文至少 2 字）" aria-label="搜索消息"
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && query.trim() && !snap.busy) bridge.onSearch(query.trim());
+          if (e.key === "Enter" && !e.nativeEvent.isComposing && query.trim() && !snap.busy) bridge.onSearch(query.trim());
         }} />
       <button type="button" disabled={!query.trim() || snap.busy}
         onClick={() => bridge.onSearch(query.trim())}>搜索</button>

@@ -339,3 +339,8 @@ NO-VISUAL-CHANGE: beauty6-b55 host Escape IME/repeat guards only, shape unchange
 - [x] 真缺陷修（30类 快捷键/无障碍，b55 残留）：七处岛侧 Esc 处理（a11y 菜单/快捷键窗、命令面板、composer 队列/@提及、消息反应、手机菜单、确认弹窗、分屏打印）无 isComposing/repeat 守卫，中文输入法组字按 Esc 取消选词会误关岛丢输入上下文。修七处跳组字与长按重复（菜单/面板/@提及方向键长按移动保留）；守卫 test_beauty6_b56_island_esc_ime 先红2后绿，b50-b56 共26 passed --noconftest（高载标注，终态 CI）；islands 重建注入+双入口 md5 一致+build:sw；形状不动。
 - [ ] 未验如实：真浏览器截图/真 IME 实测（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes 视觉验收。
 NO-VISUAL-CHANGE: beauty6-b56 island Escape IME/repeat guards only, shape unchanged.
+
+## 第二十九批 beauty6-b57 输入回车 IME 守卫（2026-12-27）
+- [x] 真缺陷修（30类 快捷键/无障碍，b54-b56 残留）：八处文本输入回车提交（提醒编辑/文件改名/文件搜索/配对码/创建描述/房间发送/会话搜索/终端命令）无 isComposing 守卫，中文输入法组字按回车确认选词会误提交半截文本（org-stage 发送已有守卫为先例）。修八处跳组字、普通回车照常提交；守卫 test_beauty6_b57_enter_ime 先红1后绿3，b5x 守卫共35 passed --noconftest（高载标注，终态 CI）；islands 重建注入+双入口 md5 一致+build:sw；形状不动。
+- [ ] 未验如实：真浏览器截图/真 IME 实测（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes 视觉验收。
+NO-VISUAL-CHANGE: beauty6-b57 Enter-submit IME composing guards only, shape unchanged.

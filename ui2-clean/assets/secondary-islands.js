@@ -20182,7 +20182,7 @@ function z_({ snap: e, bridge: t }) {
           value: n.claimCode,
           onChange: (o) => t.onPair("claim-input", o.target.value, ""),
           onKeyDown: (o) => {
-            o.key === "Enter" && t.onPair("claim", "", "");
+            o.key === "Enter" && !o.nativeEvent.isComposing && t.onPair("claim", "", "");
           }
         }
       ),
@@ -29741,7 +29741,7 @@ function uO(e, t) {
           "aria-modal": "true",
           "aria-label": "全局搜索",
           onKeyDownCapture: (g) => {
-            if (g.nativeEvent.isComposing && (g.key === "Enter" || g.key === "ArrowDown" || g.key === "ArrowUp")) {
+            if (g.nativeEvent.isComposing && (g.key === "Enter" || g.key === "Escape" || g.key === "ArrowDown" || g.key === "ArrowUp") || g.repeat && (g.key === "Enter" || g.key === "Escape")) {
               g.stopPropagation();
               return;
             }

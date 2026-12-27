@@ -331,7 +331,7 @@ function ReminderList({ rows, kind, snap, bridge }:
                 placeholder="重说一遍，如「明天下午4点提醒我开会」"
                 value={editText}
                 onChange={(e) => setEditText(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") {
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { /* b57 IME组字回车只确认选词不提交 */
                   bridge.onAct("rrUpdateReminder", r.id, editText);
                   setEditId(""); } }} />
               <button className="chip" onClick={() => {
@@ -475,7 +475,7 @@ function FileRow({ row, busy, bridge }:
           <input className="set-sel jc-mw220 jc-ctl-h"
             aria-label="新名字（只要名，不要路径）" value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") {
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { /* b57 */
               bridge.onAct("fileRename", row.path, newName);
               setRenaming(false); } }} />
           <button className="chip" disabled={!!busy || !newName.trim()}
@@ -559,7 +559,7 @@ function FileCard({ snap, bridge }: { snap: FileSnapshot; bridge: CardBridge }) 
           <input className="set-sel jc-mw170 jc-ctl-h" aria-label="搜索文件"
             placeholder="文件名关键词" defaultValue={snap.searchQ}
             onInput={(e) => bridge.onFileSearchInput((e.target as HTMLInputElement).value)}
-            onKeyDown={(e) => { if (e.key === "Enter") bridge.onFileSearch(); }} />
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) bridge.onFileSearch(); }} />
           <button className="chip" disabled={!!busy} onClick={() => bridge.onFileSearch()}>
             搜索
           </button>

@@ -117,7 +117,7 @@ export function RoomIslandView({ snap, bridge }: { snap: RoomSnapshot; bridge: R
             aria-label="话题发言"
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && draft.trim() && !snap.busy) {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && draft.trim() && !snap.busy) {
                 bridge.onSend(draft.trim()); setDraft("");
               }
             }} />
