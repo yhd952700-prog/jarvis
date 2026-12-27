@@ -46,6 +46,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 from src.common import fallback_value as _fv
+from src.common import offline_value as _ov
 
 #: Env var carrying the GGUF model file for the llama_cpp backend.
 MODEL_PATH_ENV = "JARVIS_LOCAL_MODEL_PATH"
@@ -57,8 +58,8 @@ class LocalModelError(RuntimeError):
     """No usable local model backend (honest unavailability, not a fake)."""
 
     def __init__(self, message: str, *, code: str = "no_local_model") -> None:
-        super().__init__(message)
-        self.code = code
+        super().__init__(_ov.error_message(message))
+        self.code = _ov.error_code(code)
 
 
 def _local_model_call(method: str, facts: dict[str, Any]) -> dict[str, Any]:
@@ -191,9 +192,10 @@ class LocalModelHarness:
     def load(self, backend: str = "llama_cpp") -> Dict[str, Any]:
         """Load the local model for ``backend`` (llama_cpp only loads)."""
         if backend != "llama_cpp":
+            judged = _ov.backend_or_none(backend)
             raise LocalModelError(
-                f"backend {backend!r} has no load step (ollama is a daemon, "
-                "stub needs no model)",
+                f"backend {judged or 'unknown'} has no load step "
+                "(ollama is a daemon, stub needs no model)",
                 code="no_load_step",
             )
         with self._lock:
@@ -332,10 +334,10 @@ class LocalModelHarness:
         llm = self._llm
         try:
             out = llm(prompt, max_tokens=int(max_tokens), stop=["\n\n"])
-            text = str(out["choices"][0]["text"]).strip()
+            text = _ov.model_text(out["choices"][0]["text"]) or ""
         except Exception as exc:
             raise LocalModelError(
-                f"local llama_cpp generation failed: {exc}",
+                f"local llama_cpp generation failed: {_fv.detail(exc)}",
                 code="llama_cpp_failed",
             ) from exc
         if not text:

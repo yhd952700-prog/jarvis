@@ -34,7 +34,8 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
+from src.common import offline_value as _ov
 
 from src.ai.connectivity import get_connectivity_monitor
 from src.ai.local_model import (
@@ -64,17 +65,18 @@ def _status_payload(probe: Dict[str, Any]) -> Dict[str, Any]:
     """
     from src.dual_engine.offline_status import GLOBAL_SPACE, judge
 
+    probe = _ov.clean_probe(probe)
     harness = get_local_model_harness()
-    backends = harness.available_backends()
+    backends = _ov.clean_backends(harness.available_backends())
     plan = judge(
         "status",
         GLOBAL_SPACE,
         {
-            "online": bool(probe.get("online")),
+            "online": probe["online"],
             "backends": [
                 {
                     "backend": backend["backend"],
-                    "available": bool(backend["available"]),
+                    "available": backend["available"],
                 }
                 for backend in backends
             ],
@@ -82,7 +84,10 @@ def _status_payload(probe: Dict[str, Any]) -> Dict[str, Any]:
     )
     selected_index = plan["selected_index"]
     local_model = (
-        backends[selected_index] if selected_index >= 0 else None
+        backends[selected_index]
+        if isinstance(selected_index, int)
+        and not isinstance(selected_index, bool)
+        and 0 <= selected_index < len(backends) else None
     )
     local_capabilities = []
     for cap in plan["local_capabilities"]:
@@ -101,7 +106,7 @@ def _status_payload(probe: Dict[str, Any]) -> Dict[str, Any]:
                 {"name": "local_files", "available": cap["available"],
                  "detail": "local files and vault stay usable offline"}
             )
-        else:
+        elif cap["name"] == "local_scheduler":
             local_capabilities.append(
                 {"name": "local_scheduler",
                  "available": cap["available"],
@@ -139,12 +144,32 @@ def _status_payload(probe: Dict[str, Any]) -> Dict[str, Any]:
 class LocalGenerateRequest(BaseModel):
     """One local-model Q&A."""
 
+    model_config = ConfigDict(extra="forbid")
+
     prompt: str = Field(..., min_length=1, max_length=4000)
     backend: Optional[str] = Field(
         default=None,
         description="llama_cpp / ollama / stub (stub is a labelled test double)",
     )
-    max_tokens: int = Field(default=128, ge=1, le=1024)
+    max_tokens: StrictInt = Field(default=128, ge=1, le=1024)
+
+    @field_validator("prompt")
+    @classmethod
+    def _prompt(cls, value: Any) -> str:
+        judged = _ov.prompt_or_none(value)
+        if judged is None:
+            raise ValueError("prompt must be non-blank text up to 4000 chars")
+        return judged
+
+    @field_validator("backend")
+    @classmethod
+    def _backend(cls, value: Any) -> Optional[str]:
+        if value is None:
+            return None
+        judged = _ov.backend_or_none(value)
+        if judged is None:
+            raise ValueError("unknown local backend")
+        return judged
 
 
 @router.get("/status")
