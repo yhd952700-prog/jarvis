@@ -6925,6 +6925,7 @@
  "该模型是当前全局备用，先把备用改成别的模型再设默认": "This model is the current global fallback; change the fallback to another model before setting it as default",
  "该空间未绑定 Space 标识，任务按全部可见范围显示": "This space has no Space ID bound; tasks are shown across the full visible scope",
  "详情": "Details",
+ "员工聊天": "Employee chat",
  "详情/副本测试/合入（双确认）/回滚（双确认）；一次性令牌只在内存链式使用不显示": "Details / copy test / merge (double confirm) / rollback (double confirm); one-time token used only in-memory in chain, never shown",
  "详情/默认/测试/删除/吊销/限额用": "For details/default/test/delete/revoke/quota",
  "详情与授权": "Details and authorization",
