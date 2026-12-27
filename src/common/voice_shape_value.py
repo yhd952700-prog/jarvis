@@ -258,6 +258,44 @@ def interrupt_ms_or_default(value: Any, default: int) -> int:
     return default
 
 
+# --- engine entry residual (voice-check-d 2026-12-27) ---
+# 合成/转写引擎入口：容器文本原 AttributeError/KeyError 崩、
+# 容器音色 repr（含 secret）进报错、字符串语速 TypeError、
+# 语速 repr 回吐、字符串录音直达引擎、容器文件名/语言崩。
+# 入口先判定 fail-closed 中性报错，垃圾零触达引擎/云端。
+def speech_text_or_raise(value: Any) -> str:
+    """合成/切句文本须真文本有界；容器/数字人话拒绝不回吐。"""
+    if type(value) is str and len(value) <= 200_000:
+        return value
+    raise ValueError("要读的文字不对，请给我一段文字再试。")
+
+
+def voice_name_input_or_raise(value: Any) -> str:
+    """音色须真文本（空串走默认/可选判定）；容器不回吐。"""
+    if type(value) is str and len(value) <= 128:
+        return value
+    raise ValueError("音色不对，请换一个音色再试。")
+
+
+def speed_or_raise(value: Any) -> float:
+    """语速委托 ratio_value 唯一权威；垃圾中性拒绝不回吐。"""
+    from src.common.ratio_value import bounded_ratio
+
+    speed = bounded_ratio(value, low=0.5, high=2.0)
+    if speed is None:
+        raise ValueError("语速只能是 0.5–2.0 倍。")
+    return speed
+
+
+def language_input_or_raise(value: Any) -> str:
+    """转写语言须真文本/空；容器人话拒绝不进引擎。"""
+    if value is None or value == "":
+        return "zh"
+    if type(value) is str and len(value) <= 32:
+        return value
+    raise ValueError("转写语言不对，请换一种语言再试。")
+
+
 def timing_input_or_none(value: Any) -> float | None:
     """轮次计时输入委托 voice_value 唯一权威；bool/NaN 读无。"""
     if type(value) is bool or not isinstance(value, (int, float)):

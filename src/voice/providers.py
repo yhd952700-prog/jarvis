@@ -570,6 +570,12 @@ class OpenAiSttProvider:
     name = "openai"
 
     def transcribe(self, data: bytes, filename: str, language: str = "zh") -> TranscribeResult:
+        from src.common.voice_shape_value import (
+            language_input_or_raise, recording_bytes_or_raise,
+            recording_filename_or_default)
+        data = recording_bytes_or_raise(data)
+        filename = recording_filename_or_default(filename)
+        language = language_input_or_raise(language)
         config = _require_cloud_config()
         response = _cloud_post(
             "/audio/transcriptions",
@@ -627,6 +633,10 @@ class OpenAiTtsProvider:
     def synthesize(
         self, text: str, voice: str = "", speed: float = 1.0, space_id: str = ""
     ) -> SynthResult:
+        from src.common.voice_shape_value import (
+            speech_text_or_raise, speed_or_raise)
+        text = speech_text_or_raise(text)
+        speed = speed_or_raise(speed)
         config = _require_cloud_config()
         # 成本上限（调用前）：先算本次预估成本，超日/月上限即显性拒绝，
         # 不发请求、不花钱；拒绝理由里带上限与已花数，不只说“超了”。
@@ -640,7 +650,7 @@ class OpenAiTtsProvider:
 
         speed_value = bounded_ratio(speed, low=0.5, high=2.0)
         if speed_value is None:
-            raise ValueError(f"语速须是 0.5–2.0 的数字，收到 {speed!r}。")
+            raise ValueError("语速须是 0.5–2.0 的数字。")
         from src.common.timbre_value import cloud_voice_or_default
 
         chosen_voice = cloud_voice_or_default(voice, config["tts_voice"])

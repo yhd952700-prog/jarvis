@@ -62,6 +62,8 @@ def split_sentences(text: str) -> list:
     字符的码点 + 空白标志，原文不进 IPC）并按核心回的候选段
     本地切片 strip 回填。
     """
+    from src.common.voice_shape_value import speech_text_or_raise
+    text = speech_text_or_raise(text)
     errors: dict[str, Any] = {}
     chars: list = []
     try:
@@ -410,6 +412,11 @@ def synthesize_speech(
     放时变速，所以音调不变、只是说得快慢不同。语速门与引擎分派
     判定在 TS 核心。
     """
+    from src.common.voice_shape_value import (
+        speech_text_or_raise, speed_or_raise, voice_name_input_or_raise)
+    text = speech_text_or_raise(text)
+    voice = voice_name_input_or_raise(voice)
+    speed = speed_or_raise(speed)
     errors: dict[str, Any] = {}
     params: dict[str, Any] = {"phase": "speed"}
     speed_str = ""

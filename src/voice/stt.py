@@ -370,6 +370,12 @@ def stt_status() -> dict:
 
 def transcribe_audio(data: bytes, filename: str, language: str = "zh") -> TranscribeResult:
     """录音字节 -> 文字。引擎缺失时抛 :class:`EngineUnavailableError`。"""
+    from src.common.voice_shape_value import (
+        language_input_or_raise, recording_bytes_or_raise,
+        recording_filename_or_default)
+    data = recording_bytes_or_raise(data)
+    filename = recording_filename_or_default(filename)
+    language = language_input_or_raise(language)
     suffix = _check_audio(data, filename)
     lang = _normalize_language(language)
     errors: dict[str, Any] = {}
@@ -443,6 +449,12 @@ def transcribe_segments(
     当前以 ``--no-timestamps`` 调用、拿不到段界——诚实报不可用，
     绝不按字数均分时间冒充字幕段。
     """
+    from src.common.voice_shape_value import (
+        language_input_or_raise, recording_bytes_or_raise,
+        recording_filename_or_default)
+    data = recording_bytes_or_raise(data)
+    filename = recording_filename_or_default(filename)
+    language = language_input_or_raise(language)
     suffix = _check_audio(data, filename)
     lang = _normalize_language(language)
     errors: dict[str, Any] = {}
