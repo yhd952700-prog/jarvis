@@ -319,3 +319,119 @@ def port_or_none(value: Any, *, allow_zero: bool = False) -> Optional[int]:
         return None
     low = 0 if allow_zero else 1
     return value if low <= value <= 65535 else None
+
+
+def judged_upstream_status(value: Any) -> Optional[int]:
+    """上游状态判定：真整数 200..599 才转发，1xx/垃圾读 None。
+
+    中继不支持协议升级（101 WebSocket 无隧道实现），此前把 101
+    当普通响应分块写回，手机以为升级成功实则假转发。
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 200 <= value <= 599 else None
+
+
+def clean_health(payload: Any, upstream_status: Any):
+    """健康面清洗：上游非 200 不假报 200，时间戳只认有限数。
+
+    返回 (relay_status, minimal)；payload 非映射读 None。
+    """
+    if not isinstance(payload, dict):
+        return None
+    status = judged_upstream_status(upstream_status)
+    if status is None:
+        status = 502
+    minimal = {
+        "status": _single_line(payload.get("status"), 50),
+        "timestamp": _finite_number(payload.get("timestamp")),
+    }
+    return status, minimal
+
+
+def parse_device_cookie(values: Any, cookie_name: str):
+    """设备 Cookie 判定：精确名、只认一条，重复歧义 fail-closed。
+
+    返回 (had_cookie, device_id, secret)；无/垃圾/重复时后两项
+    读 None。had_cookie 只认精确名（此前子串匹配把
+    xjarvis_relay_device 也算带了 Cookie，误计失败限流）。
+    此前重复 Cookie 先错后对也放行，歧义不该靠逐条试。
+    """
+    had = False
+    found = []
+    if isinstance(values, str):
+        values = [values]
+    try:
+        items = list(values or ())
+    except TypeError:
+        return False, None, None
+    raw = "; ".join(v for v in items if isinstance(v, str))[:8192]
+    for part in raw.split(";"):
+        name, sep, value = part.strip().partition("=")
+        if name != cookie_name or not sep:
+            continue
+        had = True
+        if value:
+            found.append(value)
+    if len(found) != 1:
+        return had, None, None
+    device_id, sep, secret = found[0].partition(":")
+    if not sep or len(device_id) > 128 or len(secret) > 4096:
+        return had, None, None
+    if clean_device_id(device_id) is None or not secret:
+        return had, None, None
+    return had, device_id, secret
+
+
+def _one_header(values: Any) -> Optional[str]:
+    if isinstance(values, str):
+        values = [values]
+    try:
+        items = list(values or ())
+    except TypeError:
+        return None
+    if len(items) != 1 or not isinstance(items[0], str):
+        return None
+    return items[0].strip()
+
+
+def origin_is_own(origin_values: Any, host_values: Any,
+                  sec_fetch_site_values: Any = (),
+                  referer_values: Any = ()) -> bool:
+    """跨站写判定：Origin/Referer/Sec-Fetch-Site 任一说跨站即拒。
+
+    此前无 Origin 一律放行：跨站表单/请求只要不带 Origin，
+    哪怕 Sec-Fetch-Site: cross-site 或 Referer 是外站也照写。
+    """
+    fetch_site = _one_header(sec_fetch_site_values) \
+        if sec_fetch_site_values else ""
+    if fetch_site is None:
+        return False
+    if fetch_site and fetch_site.lower() not in ("same-origin", "none"):
+        return False
+    host = _one_header(host_values)
+    if host is None:
+        return False
+    host = host.lower()
+    if not host or any(ch in host for ch in " \t\r\n/@"):
+        return False
+    for values in (origin_values, referer_values):
+        if not values:
+            continue
+        text = _one_header(values)
+        if text is None:
+            return False
+        if not text:
+            continue
+        # Origin 形如 scheme://host；Referer 带路径，只核 scheme+host。
+        scheme, sep, rest = text.partition("://")
+        if not sep or scheme.lower() != "http":
+            return False
+        authority = rest.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+        if "@" in authority or authority.lower() != host:
+            return False
+        if values is origin_values:
+            tail = rest[len(authority):]
+            if tail not in ("", "/"):
+                return False
+    return True

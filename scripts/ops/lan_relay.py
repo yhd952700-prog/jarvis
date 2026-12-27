@@ -58,13 +58,17 @@ from src.common.relay_value import (  # noqa: E402
     MAX_HEADER_COUNT,
     clean_device_id,
     clean_device_record,
+    clean_health,
     clean_session,
     clean_token,
     connection_tokens,
     content_length_or_none,
     judged_count,
     judged_epoch,
+    judged_upstream_status,
     normalized_path,
+    origin_is_own as _origin_is_own_value,
+    parse_device_cookie,
     path_at_or_under,
     port_or_none,
     revoked_ids_or_empty,
@@ -713,11 +717,14 @@ class RelayState:
 
     def close_all_connections(self) -> int:
         with self._lock:
-            buckets = list(self.connections.values())
-            self.connections.clear()
+            buckets = list(self.connections.values()) \
+                if isinstance(self.connections, dict) else []
+            self.connections = {}
         closed = 0
         for bucket in buckets:
-            closed += _shutdown_sockets(list(bucket))
+            closed += _shutdown_sockets(
+                list(bucket) if isinstance(
+                    bucket, (list, tuple, set, frozenset)) else [])
         return closed
 
     def online_device_ids(self) -> set:
@@ -787,8 +794,11 @@ class RelayState:
         """
         now = time.time()
         with self._revoked_lock:
-            if now - self._revoked_cache_at < 3:
-                return set(self._revoked_cache)
+            cached_at = judged_epoch(self._revoked_cache_at)
+            if cached_at is not None and 0 <= now - cached_at < 3:
+                return set(self._revoked_cache) \
+                    if isinstance(self._revoked_cache, (set, list, tuple)) \
+                    else set()
             self._revoked_cache_at = now
         payload = self._gateway_call("GET", "/v1/cross-device/relay-revocations")
         if not isinstance(payload, dict):
@@ -834,14 +844,19 @@ class RelayState:
                 f"{base}/__relay/pair?code={snapshot['pair_code']}"
                 for base in self.lan_urls()
             ] if snapshot["pair_code"] else [],
-            "backend": f"{self.backend_host}:{self.backend_port}",
+            "backend": (
+                f"{self.backend_host}:{port_or_none(self.backend_port)}"
+                if self.backend_host in ("127.0.0.1", "::1", "localhost")
+                and port_or_none(self.backend_port) is not None else ""),
             "device_count": len(self.devices.list()),
             "online_count": len(self.online_device_ids()),
             "devices": self.devices_snapshot(),
-            "started_at": self.started_at,
-            "lan_host": self.lan_host,
-            "lan_port": self.lan_port,
-            "admin_port": self.admin_port,
+            "started_at": judged_epoch(self.started_at),
+            "lan_host": lan_host_or_none(
+                self.lan_host, allow_wildcard=True,
+                allow_loopback=True) or "",
+            "lan_port": port_or_none(self.lan_port, allow_zero=True),
+            "admin_port": port_or_none(self.admin_port, allow_zero=True),
         }
 
 
@@ -929,7 +944,8 @@ class AdminHandler(BaseHTTPRequestHandler):
             return
         self._json(404, {"detail": "未知的管理操作"})
 
-    do_GET = do_POST = _handle
+    do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = do_HEAD = \
+        do_OPTIONS = do_TRACE = do_CONNECT = _handle
 
 
 def _shutdown_sockets(sockets) -> int:
@@ -938,14 +954,19 @@ def _shutdown_sockets(sockets) -> int:
     只关监听端口不够 —— keep-alive 连接会继续复用，手机看起来"还连着"。
     """
     closed = 0
+    if not isinstance(sockets, (list, tuple, set, frozenset)):
+        return 0
     for sock in sockets:
+        if not callable(getattr(sock, "shutdown", None)) \
+                or not callable(getattr(sock, "close", None)):
+            continue
         try:
             sock.shutdown(socket.SHUT_RDWR)
-        except OSError:
+        except (OSError, AttributeError, TypeError, ValueError):
             pass
         try:
             sock.close()
-        except OSError:
+        except (OSError, AttributeError, TypeError, ValueError):
             pass
         closed += 1
     return closed
@@ -1183,19 +1204,11 @@ class RelayHandler(BaseHTTPRequestHandler):
         self.relay.register_connection(device_id, self.connection)
 
     def _cookie_device(self) -> Optional[Dict[str, Any]]:
-        values = self.headers.get_all("cookie") or []
-        raw = "; ".join(v for v in values if isinstance(v, str))[:8192]
-        for part in raw.split(";"):
-            name, _, value = part.strip().partition("=")
-            if name != COOKIE_NAME or not value:
-                continue
-            device_id, _, secret = value.partition(":")
-            if len(device_id) > 128 or len(secret) > 4096:
-                continue
-            record = self.relay.devices.identify(device_id, secret)
-            if record:
-                return record
-        return None
+        _had, device_id, secret = parse_device_cookie(
+            self.headers.get_all("cookie") or [], COOKIE_NAME)
+        if device_id is None:
+            return None
+        return self.relay.devices.identify(device_id, secret)
 
     def _set_device_cookie(self, record: Dict[str, Any]) -> str:
         value = f"{record['id']}:{record['secret']}"
@@ -1225,6 +1238,12 @@ class RelayHandler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self) -> None:
         self._handle()
+
+    def do_TRACE(self) -> None:
+        self._json(405, {"detail": "中继不支持该方法。"})
+
+    def do_CONNECT(self) -> None:
+        self._json(405, {"detail": "中继不支持该方法。"})
 
     def _handle(self) -> None:
         self._body_consumed = False
@@ -1258,9 +1277,8 @@ class RelayHandler(BaseHTTPRequestHandler):
 
         ip = self._client_ip()
         # 拿着无效 Cookie 反复试：同一 IP 1 分钟 10 次 → 429（防止在配对页之外爆破设备 secret）。
-        had_cookie = COOKIE_NAME in "; ".join(
-            v for v in (self.headers.get_all("cookie") or [])
-            if isinstance(v, str))
+        had_cookie = parse_device_cookie(
+            self.headers.get_all("cookie") or [], COOKIE_NAME)[0]
         device = self._cookie_device()
         if device is None and had_cookie:
             blocked = self.relay.token_guard.blocked_for("cookie", ip)
@@ -1565,28 +1583,12 @@ class RelayHandler(BaseHTTPRequestHandler):
         return clean_session(payload)
 
     def _origin_is_own(self) -> bool:
-        """拒绝跨站写：Origin 必须与手机当前访问的中继地址同源。"""
-        origins = self.headers.get_all("origin") or []
-        if not origins:
-            return True
-        if len(origins) != 1 or not isinstance(origins[0], str):
-            return False
-        origin = origins[0].strip()
-        if not origin:
-            return True
-        hosts = self.headers.get_all("host") or []
-        if len(hosts) != 1 or not isinstance(hosts[0], str):
-            return False
-        host = hosts[0].strip().lower()
-        if not host or any(ch in host for ch in " \t\r\n/@"):
-            return False
-        parsed = urlsplit(origin)
-        return (
-            parsed.scheme.lower() == "http"
-            and parsed.netloc.lower() == host
-            and not parsed.username and not parsed.password
-            and parsed.path in ("", "/")
-            and not parsed.query and not parsed.fragment)
+        """拒绝跨站写：判定归 relay_value（Origin/Referer/Sec-Fetch）。"""
+        return _origin_is_own_value(
+            self.headers.get_all("origin") or [],
+            self.headers.get_all("host") or [],
+            self.headers.get_all("sec-fetch-site") or [],
+            self.headers.get_all("referer") or [])
 
     def _read_body(self) -> Optional[bytes]:
         """读请求体：长度垃圾/超限抛 ValueError（调用方回 413 并关连接）。"""
@@ -1610,7 +1612,8 @@ class RelayHandler(BaseHTTPRequestHandler):
             self.relay.backend_host, self.relay.backend_port, timeout=60
         )
 
-    def _send_response_headers(self, response, *, skip_length: bool = False) -> None:
+    def _send_response_headers(self, response, *, skip_length: bool = False,
+                               skip_names=()) -> None:
         conn_tokens = connection_tokens(
             [v for k, v in response.getheaders() if k.lower() == "connection"])
         seen = set()
@@ -1625,6 +1628,8 @@ class RelayHandler(BaseHTTPRequestHandler):
             if strip_response_header(name, value, conn_tokens, COOKIE_NAME):
                 continue
             if skip_length and lowered == "content-length":
+                continue
+            if lowered in skip_names:
                 continue
             if _safe_header(name, value):
                 seen.add(lowered)
@@ -1652,17 +1657,25 @@ class RelayHandler(BaseHTTPRequestHandler):
         finally:
             connection.close()
 
-        status = response.status
+        status = judged_upstream_status(response.status)
+        if status is None:
+            self._json(502, {"detail": "本地服务返回了不合法的状态。"})
+            return
         content_type = (response.getheader("Content-Type") or "").lower()
         if status == 200 and "html" in content_type:
             page = raw.decode("utf-8", "replace")
             raw = self._inject_bootstrap(page, session).encode("utf-8")
 
         self.send_response(status)
-        self._send_response_headers(response, skip_length=True)
+        # 上游 Cache-Control 不与 no-store 双发（令牌页缓存歧义）。
+        self._send_response_headers(
+            response, skip_length=True, skip_names={"cache-control"})
         # 页面里带着设备令牌：不允许缓存，换设备/踢掉后不能从缓存里恢复。
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(raw)))
+        if self._must_close():
+            self.send_header("Connection", "close")
+            self.close_connection = True
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(raw)
@@ -1708,22 +1721,20 @@ class RelayHandler(BaseHTTPRequestHandler):
             payload = json.loads(raw.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             payload = None
-        if not isinstance(payload, dict):
+        cleaned = clean_health(payload, response.status)
+        if cleaned is None:
             self._json(502, {"detail": "本地服务的健康探针返回了无法解析的内容。"})
             return
-
-        # 只留必要字段：版本、AI provider、trace 回显一律不给局域网。
-        status_value = payload.get("status")
-        timestamp = payload.get("timestamp")
-        minimal = {
-            "status": status_value[:50] if isinstance(status_value, str) else None,
-            "timestamp": timestamp if isinstance(timestamp, (int, float))
-            and not isinstance(timestamp, bool) else None,
-        }
+        # 只留必要字段：版本、AI provider、trace 回显一律不给局域网；
+        # 上游非 200 不假报 200，时间戳只认有限数（不发 Infinity）。
+        status, minimal = cleaned
         body = json.dumps(minimal, ensure_ascii=False).encode("utf-8")
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        if self._must_close():
+            self.send_header("Connection", "close")
+            self.close_connection = True
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -1747,7 +1758,11 @@ class RelayHandler(BaseHTTPRequestHandler):
             self._json(502, {"detail": "本地服务没有响应。"})
             return
 
-        status = response.status
+        status = judged_upstream_status(response.status)
+        if status is None:
+            connection.close()
+            self._json(502, {"detail": "本地服务返回了不合法的状态。"})
+            return
         lengths = [v for k, v in response.getheaders()
                    if k.lower() == "content-length"]
         length = content_length_or_none(lengths) if lengths else None
