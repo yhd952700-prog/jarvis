@@ -150,7 +150,7 @@ export function MobileMenuView({ snap, bridge }: { snap: MobileSnapshot; bridge:
               aria-current={on ? "page" : undefined}
               className={on ? "on" : ""}
               onClick={() => bridge.onMenuGo(view)}>
-              <NavIcon view={view === "work-tasks" ? "work" : view} />{label}</button>
+              <NavIcon view={view === "work-tasks" ? "work" : view} />{label}{on ? <span className="nav-cur" aria-hidden="true">✓</span> : null}</button>
             );
           })}
         </nav>
