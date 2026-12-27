@@ -20,6 +20,7 @@ from typing import Dict, Iterable, List
 
 from src.common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC  # noqa: F401 - 旧名保留
 from src.common.sqlite_store import is_sqlite_file
+from src.common.tally_value import judged_busy_timeout_ms, judged_expected, judged_paths
 
 from .models import DataGuardIssue, DataGuardReport
 
@@ -28,8 +29,7 @@ _SQLITE_SIDECARS = ("-wal", "-shm", "-journal")
 
 def iter_files(paths: Iterable[Path]) -> Iterable[Path]:
     seen: set[str] = set()
-    for root in paths:
-        root = Path(root)
+    for root in judged_paths(paths):
         if not root.exists():
             continue
         candidates = [root] if root.is_file() else sorted(root.rglob("*"))
@@ -54,7 +54,7 @@ def check_sqlite(path: Path, busy_timeout_ms: int = 5000) -> List[str]:
     except sqlite3.Error as exc:
         return [f"无法打开 SQLite：{exc}"]
     try:
-        conn.execute(f"PRAGMA busy_timeout={busy_timeout_ms}")
+        conn.execute(f"PRAGMA busy_timeout={judged_busy_timeout_ms(busy_timeout_ms)}")
         rows = conn.execute("PRAGMA integrity_check").fetchall()
         messages = [str(row[0]) for row in rows if row]
         if not messages or any(message.lower() != "ok" for message in messages):
@@ -122,7 +122,7 @@ def sqlite_tables(path: Path, busy_timeout_ms: int = 5000) -> List[str]:
     """User tables present in a SQLite file (internal ``sqlite_*`` excluded)."""
     conn = sqlite3.connect(str(path))
     try:
-        conn.execute(f"PRAGMA busy_timeout={busy_timeout_ms}")
+        conn.execute(f"PRAGMA busy_timeout={judged_busy_timeout_ms(busy_timeout_ms)}")
         rows = conn.execute(
             "SELECT name FROM sqlite_master "
             "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
@@ -159,7 +159,13 @@ def verify_expected_tables(
     """Re-open every recorded DB and prove its recorded tables are readable."""
     issues: List[DataGuardIssue] = []
     current = {_path_key(path): path for path in iter_files(paths)}
-    for key, tables in (expected or {}).items():
+    judged = judged_expected(expected)
+    if judged is None:
+        return [DataGuardIssue('inventory', 'table', '清点记录形状无效，无法证明表未丢失')]
+    for key, tables in judged.items():
+        if tables is None:
+            issues.append(DataGuardIssue(key or 'inventory', 'table', '清点记录形状无效，无法证明表未丢失'))
+            continue
         path = current.get(key)
         if path is None or not path.is_file():
             issues.append(DataGuardIssue(key, "table", "升级后数据库文件不存在"))
@@ -167,7 +173,7 @@ def verify_expected_tables(
         try:
             present = set(sqlite_tables(path, busy_timeout_ms=busy_timeout_ms))
         except sqlite3.Error as exc:
-            issues.append(DataGuardIssue(str(path), "table", f"升级后数据库无法打开：{exc}"))
+            issues.append(DataGuardIssue(str(path), "table", f"升级后数据库无法打开：{type(exc).__name__}"))
             continue
         missing = [table for table in tables if table not in present]
         if missing:
@@ -180,12 +186,12 @@ def verify_expected_tables(
             try:
                 conn = sqlite3.connect(str(path))
                 try:
-                    conn.execute(f"PRAGMA busy_timeout={busy_timeout_ms}")
+                    conn.execute(f"PRAGMA busy_timeout={judged_busy_timeout_ms(busy_timeout_ms)}")
                     conn.execute(f"SELECT 1 FROM {quoted} LIMIT 1")
                 finally:
                     conn.close()
             except sqlite3.Error as exc:
                 issues.append(
-                    DataGuardIssue(str(path), "table", f"关键表 {table} 不可读：{exc}")
+                    DataGuardIssue(str(path), "table", f"关键表 {table} 不可读：{type(exc).__name__}")
                 )
     return issues

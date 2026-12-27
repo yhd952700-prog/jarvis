@@ -28,6 +28,7 @@ from .base_adapter import (
     RateLimitError,
 )
 from src.common.path_quote import quote_segment
+from src.common.tally_value import judged_adjustment, judged_available, judged_flag, judged_id_list, judged_limit, judged_positive_id
 
 
 class OrderStatus(str, Enum):
@@ -724,15 +725,13 @@ class ShopifyAdapter(BaseIntegrationAdapter):
                              page_info: Optional[str] = None
                              ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
         """Get inventory levels."""
-        params: Dict[str, Any] = {"limit": min(limit, 250)}
-        if inventory_item_ids:
-            params["inventory_item_ids"] = ",".join(
-                str(i) for i in inventory_item_ids
-            )
-        if location_ids:
-            params["location_ids"] = ",".join(
-                str(loc) for loc in location_ids
-            )
+        params: Dict[str, Any] = {"limit": judged_limit(limit)}
+        item_ids = judged_id_list(inventory_item_ids)
+        loc_ids = judged_id_list(location_ids)
+        if item_ids:
+            params["inventory_item_ids"] = ",".join(str(i) for i in item_ids)
+        if loc_ids:
+            params["location_ids"] = ",".join(str(loc) for loc in loc_ids)
         if page_info:
             params["page_info"] = page_info
 
@@ -747,10 +746,10 @@ class ShopifyAdapter(BaseIntegrationAdapter):
                             disconnect_if_necessary: bool = False) -> Dict[str, Any]:
         """Set inventory level for an item at a location."""
         payload = {
-            "inventory_item_id": inventory_item_id,
-            "location_id": location_id,
-            "available": available,
-            "disconnect_if_necessary": disconnect_if_necessary,
+            "inventory_item_id": judged_positive_id(inventory_item_id),
+            "location_id": judged_positive_id(location_id),
+            "available": judged_available(available),
+            "disconnect_if_necessary": judged_flag(disconnect_if_necessary),
         }
         data = self._api_call(
             "POST", "inventory_levels/set.json", json_body=payload,
@@ -762,9 +761,9 @@ class ShopifyAdapter(BaseIntegrationAdapter):
                          available_adjustment: int) -> Dict[str, Any]:
         """Adjust inventory level (relative change)."""
         payload = {
-            "inventory_item_id": inventory_item_id,
-            "location_id": location_id,
-            "available_adjustment": available_adjustment,
+            "inventory_item_id": judged_positive_id(inventory_item_id),
+            "location_id": judged_positive_id(location_id),
+            "available_adjustment": judged_adjustment(available_adjustment),
         }
         data = self._api_call(
             "POST", "inventory_levels/adjust.json", json_body=payload,
