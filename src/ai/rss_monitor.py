@@ -114,6 +114,12 @@ def _sub_judge(envelope: str, params: dict[str, Any],
     from src.dual_engine.rss_subscription_judgement import judge
 
     verdict = judge("rss_subscription", envelope, params)
+    from src.common.rss_value import (
+        rss_subscription_verdict_or_none)
+
+    if rss_subscription_verdict_or_none(verdict, params) is None:
+        raise RssError(
+            "RSS 订阅判定形状非法，已停止操作（fail-closed）。")
     if verdict.get("action") == "raise":
         source = str(verdict.get("source"))
         if source in errors:
@@ -642,9 +648,16 @@ def list_entries(*, space_id: str, limit: int = 50,
         limit_fact = {"truthy": False, "value": None, "error": None}
     from src.dual_engine.rss_status import default_client
 
-    verdict = default_client().call("entries", space, {
-        "space_code": space_code, "entries": facts, "limit": limit_fact,
-    })
+    params = {
+        "space_code": space_code, "entries": facts,
+        "limit": limit_fact}
+    verdict = default_client().call("entries", space, params)
+    from src.common.rss_value import rss_status_verdict_or_none
+
+    if rss_status_verdict_or_none(
+            verdict, "entries", params) is None:
+        raise RssError(
+            "RSS 条目判定形状非法，已停止操作（fail-closed）。")
     _rss_raise(verdict)
     return [dict(entries[index]) for index in verdict["kept"]]
 
@@ -671,13 +684,20 @@ def status(*, space_id: str,
                    for entry in state["entries"]]
     from src.dual_engine.rss_status import default_client
 
-    verdict = default_client().call("status", space, {
+    params = {
         "space_code": space_code,
         "failure_codes": failure_codes,
         "subs": subs,
         "entries": entry_facts,
         "first_entry_space_codes": first_codes,
-    })
+    }
+    verdict = default_client().call("status", space, params)
+    from src.common.rss_value import rss_status_verdict_or_none
+
+    if rss_status_verdict_or_none(
+            verdict, "status", params) is None:
+        raise RssError(
+            "RSS 状态判定形状非法，已停止操作（fail-closed）。")
     _rss_raise(verdict)
     latest_index = verdict["latest_index"]
     latest = (latest_entries[latest_index]

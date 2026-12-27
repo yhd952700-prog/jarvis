@@ -48,6 +48,14 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.failure_value import failure_space_or_none
+from src.common.rss_value import (
+    rss_envelope_space,
+    rss_error_parts,
+    rss_method_or_none,
+    rss_params_or_none,
+)
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
@@ -78,14 +86,15 @@ class RssStatusRefusalError(RssStatusContractError):
     """The TS rss status core refused; ``reason`` is readable."""
 
     def __init__(self, reason: str, message: str):
-        self.reason = reason
-        super().__init__(message or reason)
+        parts = rss_error_parts(
+            {"reason": reason, "message": message}, status=True)
+        self.reason = parts["reason"] or "unknown_method"
+        super().__init__(parts["message"])
 
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    return rss_envelope_space(space_id)
 
 
 def build_request(
@@ -94,26 +103,32 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    judged_method = rss_method_or_none(method, METHODS)
+    if judged_method is None:
         raise RssStatusContractError(
-            f"unknown rss status method: {method}")
+            "unknown rss status method")
+    judged_params = rss_params_or_none(params)
+    if judged_params is None:
+        raise RssStatusContractError(
+            "rss status params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": require_space_id(failure_space_or_none(space_id)),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise RssStatusContractError(
+            "rss status core returned a malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "rss status core refused")
-    reason = error.get("reason")
-    if name == "RssStatusCoreError" and isinstance(reason, str) and reason:
-        raise RssStatusRefusalError(reason, message)
-    raise RssStatusContractError(f"{name}: {message}")
+    parts = rss_error_parts(response.get("error"), status=True)
+    if parts["name"] == "RssStatusCoreError" and parts["reason"]:
+        raise RssStatusRefusalError(parts["reason"], parts["message"])
+    raise RssStatusContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class RssStatusClient:
@@ -127,13 +142,17 @@ class RssStatusClient:
         self, method: str, space_id: str, params: Mapping[str, Any] | None = None
     ) -> Any:
         request = build_request(method, space_id, params)
+        if not callable(self._transport):
+            raise SidecarUnavailableError(
+                "rss status sidecar unavailable: no transport")
         try:
             response = self._transport(request)
         except ComputerContractError:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"rss status sidecar unavailable: {exc}") from exc
+                "rss status sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -145,23 +164,35 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        if not isinstance(request, Mapping):
+            raise SidecarUnavailableError(
+                "rss status op has no IPC envelope without a Space"
+            )
+        space_id = failure_space_or_none(request.get("space_id"))
         if not space_id:
             raise SidecarUnavailableError(
                 "rss status op has no IPC envelope without a Space"
             )
+        judged_method = rss_method_or_none(
+            request.get("method"), METHODS)
+        judged_params = rss_params_or_none(request.get("params"))
+        if judged_method is None or judged_params is None:
+            raise SidecarUnavailableError(
+                "rss status op is malformed")
         try:
             outcome = sidecar.call(
                 "rss.status",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": judged_method,
+                    "payload": judged_params,
                 },
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
+            raw_message = getattr(exc, "message", exc)
+            message = raw_message if isinstance(raw_message, str) \
+                else type(exc).__name__
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
             if match and match.group(1) == "RssStatusCoreError":
                 return {"ok": False, "error": {
@@ -169,7 +200,11 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
-                f"rss status sidecar unavailable: {message}") from exc
+                "rss status sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "rss status sidecar returned a malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
