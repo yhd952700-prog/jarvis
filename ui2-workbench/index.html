@@ -2044,6 +2044,14 @@ body.mobile .roster-empty-note{padding-bottom:10vh}
 #jcLiving3DBtn{width:100%;text-align:center;background:var(--panel);border:1px solid var(--line);color:var(--ink)}
 @media(min-width:641px){body.no-emp:not(.mobile):has(.view.on:not(#view-chat)) .roster-empty-note b,body.no-emp:not(.mobile):has(.view.on:not(#view-chat)) .roster-empty-note p{display:none}body.no-emp:not(.mobile):has(.view.on:not(#view-chat)) .roster-empty-note .roster-empty-brand{display:block;width:72px;height:72px;margin:0 auto}body.no-emp:not(.mobile) .empty-create{min-height:min(440px,calc(100dvh - 240px));width:min(840px,calc(100% - 48px))}#orgWrap .org-empty-guide{flex:none;min-height:320px}}
 @media(max-width:640px){#phOrgWrap .org-empty-guide{flex:none;min-height:300px}}
+/*beauty6-b101 foot/org/roster/disabled*/
+.phone>.ph-foot{flex:none}
+body.mobile:has(#ph-detail.on) .phone>.ph-foot{display:none}
+#orgWrap,#phOrgWrap{min-height:0}
+@media(min-width:641px){body.no-emp:not(.mobile):has(.view.on:not(#view-chat)) .roster-empty-note{min-height:340px}body.no-emp:not(.mobile):has(#view-chat.on) .roster-empty-note{min-height:340px}body.no-emp:not(.mobile) .empty-create{min-height:min(380px,calc(100dvh - 240px));width:min(760px,calc(100% - 48px))}#workWrap .empty-state{flex:none;min-height:400px}}
+.btn-p:disabled{background:var(--surface-chip);color:var(--ink3);opacity:1}
+.jc-connect-step{display:flex;flex-direction:column}.jc-connect-hint{order:1;margin:0 0 var(--sp-2)}.jc-connect-actions{order:2}
+@media(max-width:640px){#phWorkWrap .empty-state{min-height:420px}}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
@@ -2226,7 +2234,6 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     <div class="ph-head" id="phHead"></div>
     <div class="owner-summary" id="ownerSummaryPh" role="region" aria-label="主人汇总"></div>
     <div class="ph-list" id="phList"></div>
-    <div class="side-foot ph-foot" id="phFoot"></div>
   </section>
   <section class="ph-view" id="ph-detail">
     <div class="ph-chat-top" id="phDetailHead"></div>
@@ -2245,6 +2252,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   <section class="ph-view" id="ph-tools"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div id="phToolsWrap"></div></div></section>
   <section class="ph-view" id="ph-channels"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div id="phChannelsWrap"></div></div></section>
   <section class="ph-view" id="ph-models"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div class="mh" id="phModels"></div></div></section>
+  <div class="side-foot ph-foot" id="phFoot"></div>
   <div id="phMenu"></div>
 </div>
 <div id="jcChatPanelMount"></div>
@@ -11619,11 +11627,10 @@ window.JarvisLivingSpace={
  }
  function close3D(){teardown();if(overlay)overlay.style.display="none"}
  window.jcOpenLiving3D=showOverview;
- /* 入口按钮批E(17):贴在它所属的组织/空间页里,不再浮在右下角
-    与上方折叠无关;页可见时把按钮挂进该页容器末尾。 */
+ /* 入口按钮贴组织/空间页容器末尾。 */
  var btn=document.createElement("button");btn.type="button";btn.id="jcLiving3DBtn";
  btn.textContent="3D 办公室总览";
- btn.style.cssText="display:none;border:0;border-radius:var(--rd-pill);padding:var(--sp-2) var(--sp-4);min-height:44px;background:var(--amber-strong);color:var(--on-accent);font-weight:var(--fw-med);cursor:pointer;margin:var(--sp-4) 0";
+ btn.style.cssText="display:none;border:1px solid var(--line);border-radius:var(--rd-12);padding:var(--sp-2) var(--sp-4);min-height:44px;background:var(--panel);color:var(--ink);font-weight:var(--fw-med);cursor:pointer;margin:var(--sp-4) 0";
  btn.onclick=showOverview;document.body.appendChild(btn);
  setInterval(function(){
   if(document.hidden)return;
