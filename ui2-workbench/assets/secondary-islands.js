@@ -20613,13 +20613,8 @@ function B_({ snap: e, bridge: t }) {
             {
               className: "set-sel",
               "aria-label": "开机音效",
-              value: typeof localStorage < "u" && localStorage.getItem("jarvis-boot-sound") === "on" ? "on" : "off",
-              onValueChange: (u) => {
-                try {
-                  localStorage.setItem("jarvis-boot-sound", u);
-                } catch {
-                }
-              },
+              value: n.bootSound === "on" ? "on" : "off",
+              onValueChange: (u) => t.onPref("jarvis-boot-sound", u),
               children: [
                 /* @__PURE__ */ i.jsx("option", { value: "off", children: "关（默认）" }),
                 /* @__PURE__ */ i.jsx("option", { value: "on", children: "开（轻音效）" })

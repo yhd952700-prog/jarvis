@@ -50,7 +50,7 @@ def test_no_native_select_or_handrolled_switch_tablist_left():
             assert "<select" not in src, f.name
             assert "</select>" not in src, f.name
         total += src.count("<FormSelect")
-    assert total == 72, total  # ci16: +8 FormSelect (backend-all settings)  # ci-repair-beauty-fe measured 64 (统一 DispatchForm 收进 form-island, 入口重复 FormSelect 消除; native <select> still zero outside org-flow)
+    assert total == 73, total  # ci20: +1 boot-sound select (settings)  # ci16: +8 FormSelect (backend-all settings)  # ci-repair-beauty-fe measured 64 (统一 DispatchForm 收进 form-island, 入口重复 FormSelect 消除; native <select> still zero outside org-flow)
     skills = (WB / "skills-island.tsx").read_text(encoding="utf-8")
     assert "<FormSwitch" in skills and 'role="switch"' not in skills
     settings = (WB / "settings-island.tsx").read_text(encoding="utf-8")

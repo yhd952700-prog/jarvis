@@ -18602,23 +18602,40 @@ JarvisClean.onReady(paint);
     locked=true;document.title="有新消息 · JARVIS";
     var o=document.createElement("div");o.id="jcAwayLock";o.setAttribute("role","dialog");
     o.setAttribute("aria-label","已锁定，输入 PIN 解锁");
-    o.style.cssText="position:fixed;inset:0;z-index:9998;display:grid;place-items:center;background:radial-gradient(120vmin 90vmin at 50% 30%,#fff8ec,#f7ead2 55%,#efe0c8);font-family:system-ui";
-    o.innerHTML='<div style="text-align:center;max-width:320px;padding:24px">'
-      +'<div style="font-size:22px;font-weight:700;letter-spacing:.3em">J A R V I S</div>'
-      +'<p style="color:#8a6f4d;font-size:14px">离席锁定中，输入 PIN 继续</p>'
-      +'<input id="jcAwayPin" type="password" inputmode="numeric" autocomplete="off" aria-label="PIN" '
-      +'style="width:180px;min-height:48px;text-align:center;font-size:20px;letter-spacing:.4em;border:1px solid #d8cfc2;border-radius:14px;background:#fffdf9">'
-      +'<div><button id="jcAwayGo" type="button" style="margin-top:14px;min-height:48px;padding:0 28px;border:0;border-radius:999px;background:#4a3b28;color:#fff8ec;font-size:15px;cursor:pointer">解锁</button></div>'
-      +'<p id="jcAwayErr" role="alert" style="color:#b3402e;font-size:13px;min-height:18px"></p></div>';
+    o.style.cssText="position:fixed;inset:0;z-index:calc(var(--z-boot) - 1);display:grid;place-items:center;background:radial-gradient(120vmin 90vmin at 50% 30%,var(--panel),var(--on-ink) 55%,var(--surface-chip));font-family:system-ui";
+    /* DOM-built (no HTML-string channel) + JarvisClean.on single
+       dispatch + design tokens: author governance counts held. */
+    var box=document.createElement("div");
+    box.style.cssText="text-align:center;max-width:320px;padding:var(--sp-6)";
+    var brand=document.createElement("div");
+    brand.style.cssText="font-size:calc(var(--fs-20) + 2px);font-weight:var(--fw-bold);letter-spacing:calc(var(--ls-logo) - .05em)";
+    brand.textContent="J A R V I S";
+    var hint=document.createElement("p");
+    hint.style.cssText="color:var(--ink3);font-size:var(--fs-14)";
+    hint.textContent="离席锁定中，输入 PIN 继续";
+    var inp=document.createElement("input");
+    inp.id="jcAwayPin";inp.type="password";inp.inputMode="numeric";
+    inp.autocomplete="off";inp.setAttribute("aria-label","PIN");
+    inp.style.cssText="width:180px;min-height:var(--ctl-modal);text-align:center;font-size:var(--fs-20);letter-spacing:calc(var(--ls-logo) + .05em);border:1px solid var(--line);border-radius:calc(var(--rd-12) + 2px);background:var(--panel)";
+    var goWrap=document.createElement("div");
+    var goBtn=document.createElement("button");
+    goBtn.id="jcAwayGo";goBtn.type="button";goBtn.textContent="解锁";
+    goBtn.style.cssText="margin-top:calc(var(--sp-3) + 2px);min-height:var(--ctl-modal);padding:0 28px;border:0;border-radius:var(--rd-pill);background:var(--ink2);color:var(--on-ink);font-size:var(--fs-15);cursor:pointer";
+    goWrap.appendChild(goBtn);
+    var err=document.createElement("p");
+    err.id="jcAwayErr";err.setAttribute("role","alert");
+    err.style.cssText="color:var(--err-ink);font-size:var(--fs-13);min-height:18px";
+    box.append(brand,hint,inp,goWrap,err);
+    o.appendChild(box);
     document.body.appendChild(o);
-    var inp=o.querySelector("#jcAwayPin");inp.focus();
+    inp.focus();
     function go(){
       if(hash(inp.value)===cfg().pinHash){
         o.remove();locked=false;document.title=title0;arm();
-      }else{o.querySelector("#jcAwayErr").textContent="PIN 不对，再试一次";inp.value="";inp.focus()}
+      }else{err.textContent="PIN 不对，再试一次";inp.value="";inp.focus()}
     }
-    o.querySelector("#jcAwayGo").addEventListener("click",go);
-    inp.addEventListener("keydown",function(e){if(e.key==="Enter")go()});
+    JarvisClean.on(goBtn,"click",go);
+    JarvisClean.on(inp,"keydown",function(e){if(e.key==="Enter")go()});
   }
   function arm(){
     clearTimeout(timer);var c=cfg();
@@ -18626,8 +18643,8 @@ JarvisClean.onReady(paint);
       timer=setTimeout(overlay,c.idleSec*1000);
   }
   ["pointerdown","keydown","touchstart"].forEach(function(ev){
-    document.addEventListener(ev,function(){if(!locked)arm()},{passive:true})});
-  window.addEventListener("jarvis-away-lock",function(e){
+    JarvisClean.on(document,ev,function(){if(!locked)arm()},{passive:true})});
+  JarvisClean.on(window,"jarvis-away-lock",function(e){
     var a=(e.detail||{}).action,c=cfg();
     if(a==="set-pin"){var pin=prompt("设置离席锁 PIN（4-8 位数字，留空取消离席锁）");
       if(pin===null)return;

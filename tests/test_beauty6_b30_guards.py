@@ -27,7 +27,7 @@ def test_b30_welcome_steps_equal_mascot_present():
 
 
 def test_b30_chat_card_centered_chips_equal_tools_unified():
-    assert ".stream .work-empty{margin-top:clamp(var(--sp-4),16vh,160px)}" in INDEX
+    assert ".stream .work-empty{margin-top:clamp(var(--sp-4),16vh,calc(var(--sp-10)*4))}" in INDEX
     assert (".stream .work-empty-suggest{display:grid;"
             "grid-template-columns:repeat(3,1fr);width:100%}") in INDEX
     assert ".jc-chat-tools .jc-tool-pill{min-height:var(--ctl)}" in INDEX

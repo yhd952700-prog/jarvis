@@ -188,10 +188,10 @@ function jcPrefStorageSync(e){
   document.documentElement.lang=v==="en"?"en":"zh-CN";
   if(window.JarvisI18n)JarvisI18n.setLanguage(v);
  }else if(e.key!=="jarvis-datefmt"&&e.key!=="jarvis-tz"
-  &&e.key!=="jarvis-boot-mode")return;
+  &&e.key!=="jarvis-boot-mode"&&e.key!=="jarvis-boot-sound")return;
  if(window.renderSettings)window.renderSettings();
 }
-window.addEventListener("storage",jcPrefStorageSync);
+JarvisClean.on(window,"storage",jcPrefStorageSync);
 /* 账号设置真状态（beauty6-b18）：每日摘要/成本路由/离席锁从后端
    读真值显示，开关写后端确认后才更新，不盲切换。 */
 var acctSet={loaded:false,loading:false,digest:null,cost:null,idle:null,err:"",busy:""};
@@ -306,6 +306,7 @@ function settingsSnapshot(){
    lang:localStorage.getItem("jarvis-lang")==="en"?"en":"zh-CN",
    bootMode:(function(){var b=localStorage.getItem("jarvis-boot-mode");
     return b==="simple"||b==="off"?b:"on"})(),
+   bootSound:localStorage.getItem("jarvis-boot-sound")==="on"?"on":"off",
    digest:acctSet.digest,costRouting:acctSet.cost,
    idleLock:acctSet.idle,acctErr:acctSet.err,acctBusy:acctSet.busy},
   modelDefaultDesc:(function(){
@@ -349,6 +350,7 @@ var settingsBridge={
   if(key==="jarvis-lang"){document.documentElement.lang=value==="en"?"en":"zh-CN";if(window.JarvisI18n)JarvisI18n.setLanguage(value);toast("语言已保存");window.renderSettings();
    if(window.JarvisAdapter&&JarvisAdapter.live)JarvisAdapter.updateAccountSettings({language:value==="en"?"en":"zh"}).catch(function(e){toast("语言同步后端失败："+JarvisAdapter.errorText(e)+"（本机选择已保存）")});return}
   if(key==="jarvis-boot-mode"){toast("开机动画已保存");window.renderSettings();return}
+  if(key==="jarvis-boot-sound"){toast("开机音效已保存");window.renderSettings();return}
   if(key==="jarvis-idle-lock"){
    if(!(window.JarvisAdapter&&JarvisAdapter.live&&JarvisAdapter.idleLockSet)){toast("还没连接后端，离席锁未保存");window.renderSettings();return}
    JarvisAdapter.idleLockSet(Number(value)).then(function(d){

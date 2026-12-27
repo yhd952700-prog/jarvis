@@ -2,10 +2,10 @@
   "$comment": "视觉回归常驻门基线清单（fe-suggest-d 分片A）。files 哈希由 --update-baseline --reason 登记写入，未登记改动被门阻断。阈值承 docs/visual-baseline-20261219.md §7。",
   "delta": 8,
   "files": {
-    "desktop1440-empty.png": "ee040ff698e1d665cc40af1f31c5a8ce99b8a31b34aea6d620f31cb49299f974",
-    "desktop1440-create.png": "97d36b0d4b16f159060dae8eb2c0199bf7b13bf6aa7c6ccb6fd1b8e499fcb235",
-    "mobile390-empty.png": "1b4b2eb68521f5b4f5004e7bdef609e97c315810a5c4c16a723eebdb113eb7ff",
-    "mobile390-create.png": "5be41997366d9e1927561813b7cae2276226c7ace78c45e403e4a0d81abc2cda"
+    "desktop1440-empty.png": "11b6a221141251010f13322690a4f37b570299ab45f3ff2754d32fc1a5834ae9",
+    "desktop1440-create.png": "d8a377dfdd2a2fc62578567541f71966278aee94abf9c2e58383a1237674d422",
+    "mobile390-empty.png": "fce66656cafed9948f51673bd0c7caa4cb57fb8d0841e2512f1c81d90e4b83f8",
+    "mobile390-create.png": "b35d3fe54b61499c5dd0f1e9666e19e16e66632e3bc7cdbda5a5264042f2673e"
   },
   "scenes": [
     {

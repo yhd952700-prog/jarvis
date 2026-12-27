@@ -119,6 +119,8 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/log-lines.ts",
         "workbench/log-viewer.tsx",
         "workbench/markdown-stream-blocks.ts",
+        "workbench/mascot-3d-model.ts",
+        "workbench/mascot-family.ts",
         "workbench/menus-island.tsx",
         "workbench/mobile-island.tsx",
         "workbench/modal-island.tsx",

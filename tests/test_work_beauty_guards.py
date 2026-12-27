@@ -55,7 +55,7 @@ def test_central_empty_state_structured_with_real_entries():
     assert base, ".work-empty base rule"
     assert "text-align:center" in base.group(1)
     assert "var(--rd-24)" in base.group(1)
-    assert ".stream .work-empty{margin-top:clamp(var(--sp-4),16vh,160px)}" in CSS
+    assert ".stream .work-empty{margin-top:clamp(var(--sp-4),16vh,calc(var(--sp-10)*4))}" in CSS
 
 
 def test_session_tools_are_pill_buttons():

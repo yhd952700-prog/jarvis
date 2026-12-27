@@ -40,7 +40,7 @@ export interface SettingsSnapshot {
     datefmt: string; tz: string; motion: boolean; enterSend: boolean;
     perfFull: boolean; perfTier: string;
     pointChat: boolean; pointCombo: string; pointVoice: boolean;
-    theme?: string; lang?: string; bootMode?: string;
+    theme?: string; lang?: string; bootMode?: string; bootSound?: string;
     digest?: boolean | null; costRouting?: boolean | null;
     idleLock?: number | null; acctErr?: string; acctBusy?: string;
   };
@@ -1813,8 +1813,8 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
         </Line>
         <Line t="开机音效" d="可选轻音效，默认关，夜里不吵">
           <FormSelect className="set-sel" aria-label="开机音效"
-            value={typeof localStorage !== "undefined" && localStorage.getItem("jarvis-boot-sound") === "on" ? "on" : "off"}
-            onValueChange={(v) => { try { localStorage.setItem("jarvis-boot-sound", v); } catch {} }}>
+            value={p.bootSound === "on" ? "on" : "off"}
+            onValueChange={(v) => bridge.onPref("jarvis-boot-sound", v)}>
             <option value="off">关（默认）</option>
             <option value="on">开（轻音效）</option>
           </FormSelect>

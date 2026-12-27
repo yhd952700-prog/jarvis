@@ -8335,6 +8335,7 @@ const e = {
   "设置 PIN": "Set PIN",
   立即锁定: "Lock now",
   开机音效: "Boot sound",
+  开机音效已保存: "Boot sound saved",
   "关（默认）": "Off (default)",
   "开（轻音效）": "On (soft chime)",
   "可选轻音效，默认关，夜里不吵": "Optional soft sound, off by default, quiet at night",
