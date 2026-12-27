@@ -132,7 +132,7 @@ function OrgNode({
     >
       <button type="button" className="node" onClick={() => bridge.onPick(e.id)}
         aria-label={`${e.name}，${e.role}，上级：${boss}，点开独立聊天`}>
-        <span className="face">
+        <span className={"face av-anim-" + e.status}>
           <img loading="lazy" decoding="async" src={e.avatarSrc} alt={e.avatarAlt} />
         </span>
         <span>
@@ -437,6 +437,9 @@ export interface CompanySnapshot {
   zones: StageZone[]; memberCount: number;
   groups: Array<{ dept: string; members: Array<{
     id: string; name: string; avatarSrc: string; avatarAlt: string;
+    // Real employee status for mascot motion; host fills it from
+    // the same statusOf authority as the badge (never guessed).
+    status?: string;
     badgeLabel: string; badgeColor: string }> }>;
   tasks: Array<{ text: string; done: boolean; ownerName: string }>;
   acts: Array<{ t: string; text: string }>;
@@ -588,7 +591,7 @@ export function CompanyView({ snap, bridge }:
                 <button type="button" className="sp-member" key={m.id}
                   aria-label={`${m.name}，点开独立聊天`}
                   onClick={() => bridge.onPick(m.id)}>
-                  <span className="face">
+                  <span className={"face av-anim-" + (m.status || "idle")}>
                     <img loading="lazy" decoding="async" src={m.avatarSrc} alt={m.avatarAlt} />
                   </span>
                   <span className="sp-member-name">{m.name}</span>

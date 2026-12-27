@@ -8325,7 +8325,12 @@ const e = {
   "关（默认）": "Off (default)",
   "开（轻音效）": "On (soft chime)",
   "可选轻音效，默认关，夜里不吵": "Optional soft sound, off by default, quiet at night",
-  "可选：设 PIN 后一键锁或闲置自动锁，锁定时只显有新消息不显内容；不设则打开直达": "Optional: set a PIN to lock in one tap or auto-lock when idle; locked screen shows only that there are new messages, not their content; without a PIN it opens straight in"
+  "可选：设 PIN 后一键锁或闲置自动锁，锁定时只显有新消息不显内容；不设则打开直达": "Optional: set a PIN to lock in one tap or auto-lock when idle; locked screen shows only that there are new messages, not their content; without a PIN it opens straight in",
+  思考中: "Thinking",
+  规划中: "Planning",
+  阻塞: "Blocked",
+  出错: "Error",
+  "3D 模型文件载入失败，已用程序化吉祥物": "3D model file failed to load; using the procedural mascot"
 }, t = e;
 export {
   t as dict

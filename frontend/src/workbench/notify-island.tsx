@@ -37,6 +37,9 @@ export interface NotifySnapshot {
 export interface NotifyToast {
   id: string; title: string; body: string;
   avatarSrc: string; avatarAlt: string;
+  // Sender's real status at toast time (host statusOf); absent
+  // means no employee state to show, mascot stays still.
+  status?: string;
   actionLabel: string; secondaryLabel: string; alert: boolean;
 }
 export interface NotifyBridge {
@@ -153,7 +156,10 @@ export function NotifyToastsView({ toasts, bridge }: { toasts: NotifyToast[]; br
     <>
       {toasts.map((t) => (
         <div className="notify-card" key={t.id} role={t.alert ? "alert" : undefined}>
-          {t.avatarSrc && <img src={t.avatarSrc} alt={t.avatarAlt} />}
+          {t.avatarSrc && (
+            <span className={"face av-anim-" + (t.status || "idle")}>
+              <img src={t.avatarSrc} alt={t.avatarAlt} />
+            </span>)}
           <div>
             <b>{t.title}</b>
             {t.body && <p>{t.body}</p>}

@@ -28,6 +28,8 @@ export interface ProfileData {
   avatarSrc: string; avatarAlt: string;
   birthday: string; personality: string[]; personalityDesc: string;
   statusLabel: string; spaceLabel: string; bossLabel: string;
+  // Real status for mascot motion (host statusOf authority).
+  status?: string;
   model: string; backupModel: string; memoryScope: string;
   providerId: string; skills: string; toolPerm: string;
   permProfile: string; approval: string;
@@ -298,7 +300,7 @@ function ProfileView({ bridge, data, onEdit }: {
       <button type="button" className="modal-close" aria-label="关闭"
         onClick={() => bridge.onClose()}>×</button>
       <div className="jc-profile-head">
-        <div className="jc-profile-av">
+        <div className={"jc-profile-av av-anim-" + (data.status || "idle")}>
           <img loading="lazy" decoding="async" src={data.avatarSrc} alt={data.avatarAlt} />
         </div>
         <h3 className="jc-profile-name">{data.name}</h3>

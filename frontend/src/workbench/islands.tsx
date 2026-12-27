@@ -393,7 +393,7 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
           return (
             <div className="work-empty">
               {e ? (
-                <span className="work-empty-av">
+                <span className={"work-empty-av av-anim-" + e.status}>
                   <img loading="lazy" decoding="async"
                     src={e.avatarSrc} alt={e.avatarAlt} />
                 </span>
@@ -456,7 +456,7 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
         return (
           <div className={"msg" + (cont ? " cont" : "")}>
             {cont ? <div className="mav-sp" /> : (
-              <div className="mav">
+              <div className={"mav av-anim-" + (e ? e.status : "idle")}>
                 {e && <img loading="lazy" decoding="async" src={e.avatarSrc} alt={e.avatarAlt} />}
               </div>
             )}

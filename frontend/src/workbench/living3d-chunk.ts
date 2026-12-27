@@ -8,8 +8,11 @@
 // host snapshot (real backend state via avatar SSE -> lsApplyState
 // -> companySnapshot); this chunk never invents state, movement
 // happens only when a real state change maps to another zone and
-// carries its purpose label. Mascots are the host 14定版 avatar
-// srcs (2.5D billboards, originals unchanged). Lazy-loaded only
+// carries its purpose label. Mascots are true 3D models
+// (mascot-3d-model.ts procedural soft-egg + accessory, posed by
+// real state; authored GLB + AnimationMixer clips when the host
+// supplies modelUrl). Hughes's original avatar artwork rides as
+// a badge sprite, never redrawn. Lazy-loaded only
 // when the user opens the 3D view; closing disposes everything
 // and returns to the 2D Living stage (never a runtime dependency).
 // Colyseus evaluated and NOT adopted: single-user local workbench
@@ -29,9 +32,19 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { Sky } from "three/addons/objects/Sky.js";
+import {
+  buildMascot3D, poseForState, specForMember,
+  type Mascot3DHandle, type MascotPose,
+  type MascotRegistryEntry,
+} from "./mascot-3d-model";
 
 export interface Living3DActor {
   id: string; name: string; state: string; avatarSrc: string;
+  // Optional authored GLB (Blender/Blockbench + Mesh2Motion
+  // clips); absent -> procedural mascot model. Optional registry
+  // identity overrides for colour/accessory.
+  modelUrl?: string;
+  mascot?: MascotRegistryEntry;
   bubble?: string; collaborating?: boolean;
   // Real backend event envelope (host avatar SSE single authority):
   // dedupe/out-of-order guard below; never fabricated here.
@@ -61,6 +74,7 @@ export interface Living3DOptions {
   assetBase: string; // e.g. "assets/living3d/"
   snapshot: Living3DSnapshot;
   onSelect?: (actor: Living3DActor) => void;
+  onHover?: (actor: Living3DActor | null) => void;
   onStatus?: (text: string) => void;
   onProgress?: (pct: number, text: string) => void;
   onStats?: (stats: Living3DStats) => void;
@@ -112,6 +126,11 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
   const asset = (rel: string) => livingAsset(assetBase, rel);
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
     || document.body.classList.contains("reduce-motion");
+  // Low-spec degradation (Hughes): frame rate / pixel ratio /
+  // shadows only — characters and states never degrade.
+  const lowSpec = reduced
+    || (navigator.hardwareConcurrency || 8) <= 4
+    || document.body.classList.contains("perf-low");
   // WebGL unavailable -> honest failure, host keeps 2D Living.
   const probe = document.createElement("canvas");
   if (!(probe.getContext("webgl2") || probe.getContext("webgl"))) {
@@ -127,8 +146,8 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
   renderer.domElement.addEventListener("webglcontextrestored", () => {
     contextLost = false; needsRender = true;
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.shadowMap.enabled = true;
+  renderer.setPixelRatio(lowSpec ? 1 : Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = !lowSpec;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.8;
   container.appendChild(renderer.domElement);
@@ -154,7 +173,7 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
   ctl.target.set(16, 0, -12); ctl.maxPolarAngle = 1.45;
   ctl.minDistance = 6; ctl.maxDistance = 110; ctl.enableDamping = !reduced;
   const sun = new THREE.DirectionalLight(0xffffff, 2);
-  sun.position.set(20, 30, 10); sun.castShadow = true; scene.add(sun);
+  sun.position.set(20, 30, 10); sun.castShadow = !lowSpec; scene.add(sun);
   const hemi = new THREE.HemisphereLight(0xffffff, 0x8a7a5f, 0.5);
   scene.add(hemi);
   let needsRender = true;
@@ -261,7 +280,7 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
         const cells: [number, number][] = []; let k: string | null = bestK;
         while (k) { const [x, y] = k.split(",").map(Number); cells.push([x, y]); k = seen.get(k) ?? null; }
         return cells.reverse().filter((_, i) => i % 2 === 0 || i === cells.length - 1)
-          .map(([x, y]) => new THREE.Vector3(x / 2, 1.25, -y / 2)).concat([to.clone()]);
+          .map(([x, y]) => new THREE.Vector3(x / 2, 0, -y / 2)).concat([to.clone()]);
       }
       for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]) {
         const nx = best.p[0] + dx, ny = best.p[1] + dy, nk = key(nx, ny);
@@ -274,13 +293,52 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
     }
     return [to.clone()]; // unreachable slot: direct, never stuck
   };
-  interface Agent { actor: Living3DActor; sprite: THREE.Sprite; path: THREE.Vector3[]; zone: string; seq: number; eventId: string }
+  interface Agent {
+    actor: Living3DActor; group: THREE.Group; model: Mascot3DHandle;
+    badge: THREE.Sprite; label: THREE.Sprite;
+    path: THREE.Vector3[]; zone: string; seq: number; eventId: string;
+    pose: MascotPose; facing: number;
+    mixer?: THREE.AnimationMixer;
+    actions?: Map<string, THREE.AnimationAction>; clip?: string;
+  }
+  const STATE_LABEL: Record<string, string> = {
+    working: "工作中", tool_running: "工具运行", thinking: "思考中",
+    planning: "规划中", listening: "聆听", awaiting_approval: "等你批准",
+    waiting_for_input: "等你输入", blocked: "阻塞", error: "出错",
+    completed: "已完成", idle: "待命", paused: "已暂停", offline: "离线",
+  };
+  const makeLabel = (actor: Living3DActor) => {
+    const c = document.createElement("canvas");
+    c.width = 512; c.height = 128;
+    const x = c.getContext("2d")!;
+    x.fillStyle = "rgba(43,38,32,0.88)";
+    x.beginPath(); x.roundRect(6, 18, 500, 92, 28); x.fill();
+    x.fillStyle = "#fff8ec"; x.textAlign = "center";
+    x.font = "bold 44px system-ui, sans-serif";
+    x.fillText(actor.name + " · "
+      + (STATE_LABEL[actor.state] || actor.state), 256, 78, 470);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: tex, transparent: true, depthTest: false }));
+    label.scale.set(2.6, 0.65, 1); label.position.y = 2.45;
+    label.renderOrder = 12; label.visible = false;
+    return label;
+  };
+  // Family registry (sole source): match by avatar src or name so
+  // colour/accessory follow the member; new members auto-enter.
+  const familyRegistry = (): MascotRegistryEntry[] => {
+    const reg = (window as unknown as {
+      __JARVIS_MASCOT_FAMILY__?: MascotRegistryEntry[];
+    }).__JARVIS_MASCOT_FAMILY__;
+    return Array.isArray(reg) ? reg : [];
+  };
   const agents = new Map<string, Agent>();
   const texLoader = new THREE.TextureLoader();
   const slotPos = (zone: string, idx: number) => {
     const list = zoneSlots[zone] || zoneSlots.desk;
     const s = list[idx % list.length];
-    return new THREE.Vector3(s.pos[0], 1.25, -s.pos[1]);
+    return new THREE.Vector3(s.pos[0], 0, -s.pos[1]);
   };
   const applySnapshot = (snap: Living3DSnapshot, first: boolean) => {
     const seen = new Set<string>();
@@ -291,15 +349,58 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
       const purpose = actor.collaborating ? "协作中" : (ZONE[actor.state]?.purpose || actor.state);
       let a = agents.get(actor.id);
       if (!a) {
+        const reg = familyRegistry();
+        const entry = actor.mascot
+          || reg.find((m) => m.src && m.src === actor.avatarSrc)
+          || reg[i % Math.max(reg.length, 1)];
+        const model = buildMascot3D(specForMember(entry, i), { lowSpec });
+        const group = new THREE.Group();
+        group.add(model.group);
+        group.position.copy(slotPos(zone, i));
+        group.traverse((o) => { o.userData.actorId = actor.id; });
+        // Original avatar artwork as badge, unchanged.
         const tex = texLoader.load(actor.avatarSrc);
         tex.colorSpace = THREE.SRGBColorSpace;
-        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
-        sprite.scale.set(1.5, 1.5, 1); sprite.renderOrder = 10;
-        sprite.position.copy(slotPos(zone, i));
-        sprite.userData.actorId = actor.id;
-        root.add(sprite);
-        a = { actor, sprite, path: [], zone, seq: actor.sequence || 0, eventId: actor.eventId || "" };
+        const badge = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: tex, transparent: true }));
+        badge.scale.set(0.52, 0.52, 1);
+        badge.position.set(0.62, 1.72, 0);
+        badge.renderOrder = 10; badge.userData.actorId = actor.id;
+        group.add(badge);
+        const label = makeLabel(actor);
+        label.userData.actorId = actor.id;
+        group.add(label);
+        root.add(group);
+        a = { actor, group, model, badge, label, path: [], zone,
+          seq: actor.sequence || 0, eventId: actor.eventId || "",
+          pose: poseForState(actor.state, actor.collaborating),
+          facing: 0 };
         agents.set(actor.id, a);
+        if (actor.modelUrl) {
+          // Authored GLB path: skeletal clips via AnimationMixer;
+          // procedural model stays until/unless the GLB loads.
+          const url = actor.modelUrl;
+          loader.loadAsync(url).then((gltf) => {
+            if (!agents.has(actor.id)) return;
+            gltf.scene.traverse((o) => {
+              o.userData.actorId = actor.id;
+              const m = o as THREE.Mesh;
+              if (m.isMesh) m.castShadow = !lowSpec;
+            });
+            a!.group.add(gltf.scene);
+            a!.model.group.visible = false;
+            if (gltf.animations.length) {
+              a!.mixer = new THREE.AnimationMixer(gltf.scene);
+              a!.actions = new Map(gltf.animations.map((clip) => [
+                clip.name.toLowerCase(),
+                a!.mixer!.clipAction(clip)]));
+            }
+            needsRender = true;
+          }).catch(() => {
+            opts.onStatus?.(actor.name
+              + " 3D 模型文件载入失败，已用程序化吉祥物");
+          });
+        }
       }
       // Duplicate / out-of-order event guard (per employee seq).
       if (actor.eventId && actor.eventId === a.eventId && !first) return;
@@ -307,19 +408,32 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
       a.seq = Math.max(a.seq, actor.sequence || 0);
       if (actor.eventId) a.eventId = actor.eventId;
       const moved = a.zone !== zone;
+      const stateChanged = a.actor.state !== actor.state
+        || a.actor.collaborating !== actor.collaborating;
       a.actor = actor; a.zone = zone;
+      a.pose = poseForState(actor.state, actor.collaborating);
+      a.model.setPose(a.pose);
+      if (stateChanged && !first) {
+        // Refresh hover label text with the real new state.
+        const fresh = makeLabel(actor);
+        (a.label.material as THREE.SpriteMaterial).map?.dispose();
+        a.label.material = fresh.material;
+        needsRender = true;
+      }
       if (moved && !first) {
         const dest = slotPos(zone, i);
-        if (reduced) { a.sprite.position.copy(dest); a.path = []; }
-        else a.path = findPath(a.sprite.position, dest);
+        if (reduced) { a.group.position.copy(dest); a.path = []; }
+        else a.path = findPath(a.group.position, dest);
         needsRender = true;
         opts.onStatus?.(actor.name + " " + actor.state + " → " + purpose);
       }
-      (a.sprite.material as THREE.SpriteMaterial).opacity =
+      a.model.setDimmed(actor.state === "offline"
+        || actor.state === "paused");
+      (a.badge.material as THREE.SpriteMaterial).opacity =
         actor.state === "offline" ? 0.45 : 1;
     });
     for (const [id, a] of agents) {
-      if (!seen.has(id)) { root.remove(a.sprite); agents.delete(id); }
+      if (!seen.has(id)) { root.remove(a.group); agents.delete(id); }
     }
     opts.onStatus?.((snap.live ? "后端真实事件" : "演示状态（本机）")
       + " · " + snap.spaceName + " · 员工 " + snap.actors.length
@@ -339,7 +453,7 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
     }
     // Actors live on L1 zones (real state zones); an L2-only view
     // honestly hides them instead of inventing upstairs employees.
-    for (const a of agents.values()) a.sprite.visible = floorMode !== "L2";
+    for (const a of agents.values()) a.group.visible = floorMode !== "L2";
     needsRender = true;
   };
   const frameCamera = () => {
@@ -358,17 +472,41 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
   opts.onProgress?.(100, "场景已载入");
 
   const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
-  const onClick = (e: MouseEvent) => {
+  const pickActor = (e: MouseEvent): Agent | null => {
     const r = renderer.domElement.getBoundingClientRect();
-    mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    mouse.set(((e.clientX - r.left) / r.width) * 2 - 1,
+      -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(mouse, cam);
-    const hit = ray.intersectObjects([...agents.values()].map((a) => a.sprite))[0];
-    if (hit) {
-      const a = agents.get(hit.object.userData.actorId as string);
-      if (a) opts.onSelect?.(a.actor);
-    }
+    // Recursive: model meshes, badge and label all carry actorId.
+    const hit = ray.intersectObjects(
+      [...agents.values()].map((a) => a.group), true)
+      .find((h) => h.object.userData.actorId);
+    return hit
+      ? agents.get(hit.object.userData.actorId as string) || null
+      : null;
+  };
+  const onClick = (e: MouseEvent) => {
+    const a = pickActor(e);
+    if (a) opts.onSelect?.(a.actor); // host opens the chat
   };
   renderer.domElement.addEventListener("click", onClick);
+  // Hover: name + real state label, pointer cursor, host hook.
+  let hovered: Agent | null = null;
+  let hoverAt = 0;
+  const onHoverMove = (e: MouseEvent) => {
+    const now = performance.now();
+    if (now - hoverAt < 60) return;
+    hoverAt = now;
+    const a = pickActor(e);
+    if (a === hovered) return;
+    if (hovered) hovered.label.visible = false;
+    hovered = a;
+    if (hovered) hovered.label.visible = true;
+    renderer.domElement.style.cursor = hovered ? "pointer" : "";
+    opts.onHover?.(hovered ? hovered.actor : null);
+    needsRender = true;
+  };
+  renderer.domElement.addEventListener("pointermove", onHoverMove);
   let disposed = false;
   ctl.addEventListener("change", () => { needsRender = true; });
   let lastRender = 0, lastT = performance.now();
@@ -386,20 +524,49 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
     const now = performance.now();
     const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
     let moving = false;
+    const tSec = now / 1000;
     for (const a of agents.values()) {
       const wp = a.path[0];
+      let walking = false;
       if (wp) {
-        moving = true;
-        const d = wp.clone().sub(a.sprite.position);
+        moving = true; walking = true;
+        const d = wp.clone().sub(a.group.position);
+        d.y = 0;
+        if (d.lengthSq() > 0.0001) {
+          // Face the real travel direction, eased.
+          const target = Math.atan2(d.x, d.z);
+          let diff = target - a.facing;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          a.facing += diff * Math.min(1, dt * 8);
+          a.group.rotation.y = a.facing;
+        }
         const step = 2.2 * dt; // constant walk speed m/s
-        if (d.length() <= step) { a.sprite.position.copy(wp); a.path.shift(); }
-        else a.sprite.position.add(d.normalize().multiplyScalar(step));
+        if (d.length() <= step) { a.group.position.copy(wp); a.path.shift(); }
+        else a.group.position.add(d.normalize().multiplyScalar(step));
+        if (!a.path.length) a.group.rotation.y = a.facing;
+      }
+      // Pose from real state; reduced motion freezes pose phase.
+      a.model.animate(reduced ? 0 : tSec, walking && !reduced);
+      if (a.mixer && a.actions) {
+        const want = walking ? "walk" : a.pose;
+        const action = [...a.actions.entries()]
+          .find(([name]) => name.includes(want))?.[1]
+          || a.actions.get("idle");
+        if (action && a.clip !== want) {
+          for (const other of a.actions.values()) other.stop();
+          action.reset().play();
+          a.clip = want;
+        }
+        a.mixer.update(reduced ? 0 : dt);
       }
     }
     ctl.update();
-    // Idle: no movement/interaction -> render at 1fps heartbeat
-    // only (GPU/memory saving); active -> full rate.
-    if (moving || needsRender || now - lastRender > 1000) {
+    // Mascots animate from real state while the office is open:
+    // render capped (low-spec 12fps, normal 30fps); hidden tab
+    // and context loss already return above. No fake progress.
+    const frameMs = lowSpec ? 84 : 34;
+    if (moving || needsRender || now - lastRender >= frameMs) {
       renderer.render(scene, cam); lastRender = now; needsRender = false;
       fpsFrames++;
     }
@@ -432,7 +599,7 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
       const a = agents.get(id); if (!a) return false;
       if (floorMode === "L2") { floorMode = "L1"; applyView(); }
       const p = new THREE.Vector3();
-      a.sprite.getWorldPosition(p);
+      a.group.getWorldPosition(p); p.y += 1;
       ctl.target.copy(p);
       cam.position.set(p.x + 7, p.y + 5.5, p.z + 8.5);
       ctl.update(); needsRender = true;
@@ -444,6 +611,7 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
       renderer.setAnimationLoop(null);
       ro.disconnect();
       renderer.domElement.removeEventListener("click", onClick);
+      renderer.domElement.removeEventListener("pointermove", onHoverMove);
       ctl.dispose();
       scene.traverse((o) => {
         if (o instanceof THREE.Mesh) o.geometry.dispose();

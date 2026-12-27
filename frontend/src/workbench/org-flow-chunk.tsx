@@ -102,7 +102,7 @@ function OrgNode({ data }: NodeProps<Node<OrgNodeData>>) {
       <Handle type="target" position={Position.Top} />
       <button type="button" className="node" onClick={() => data.onPick(e.id)}
         aria-label={`${e.name}，${e.role}，上级：${data.boss}，点开独立聊天`}>
-        <span className="face">
+        <span className={"face av-anim-" + e.status}>
           <img loading="lazy" decoding="async" src={e.avatarSrc} alt={e.avatarAlt} />
         </span>
         <span>
