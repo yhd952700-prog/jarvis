@@ -445,6 +445,17 @@ EXTRACTED = {
     "dd-audit-compliance-report": "MIT",
     "dd-audit-ai-activity": "MIT",
     "troubleshoot-otel": "MIT",
+    # 2026-12-26 skills-connect-af: kepano/dbt/pulumi suitable batch.
+    "obsidian-markdown": "MIT",
+    "json-canvas": "MIT",
+    "obsidian-bases": "MIT",
+    "adding-dbt-unit-test": "Apache-2.0",
+    "maintaining-dbt-documentation": "Apache-2.0",
+    "troubleshooting-dbt-job-errors": "Apache-2.0",
+    "using-dbt-state": "Apache-2.0",
+    "pulumi-best-practices": "Apache-2.0",
+    "pulumi-debug-failed-operation": "Apache-2.0",
+    "pulumi-component": "Apache-2.0",
 }
 
 SUPERPOWERS = {
