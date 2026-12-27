@@ -13,10 +13,14 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
+from .path_value import quote_value_or_none
+
 
 def quote_segment(value) -> str:
     """Quote one URL path segment (fail-closed on dot segments)."""
-    text = str(value)
+    text = quote_value_or_none(value)
+    if text is None:
+        raise ValueError("invalid URL path segment")
     if text in (".", ".."):
         return "%2E" * len(text)
     return quote(text, safe="")
@@ -24,4 +28,7 @@ def quote_segment(value) -> str:
 
 def quote_path_segments(value) -> str:
     """Quote a multi-segment path value, preserving '/' separators."""
-    return "/".join(quote_segment(part) for part in str(value).split("/"))
+    text = quote_value_or_none(value)
+    if text is None:
+        raise ValueError("invalid URL path")
+    return "/".join(quote_segment(part) for part in text.split("/"))

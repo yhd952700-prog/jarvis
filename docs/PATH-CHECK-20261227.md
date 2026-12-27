@@ -1,0 +1,43 @@
+# Path check 2026-12-27
+
+Scope: data_paths / path_glob / dot_path / path_quote residual
+shapes; path_guard/redirect_guard (guard-check) judged surfaces
+not redone. Probe only temp dirs, guard
+tests/test_path_check_20261227.py red 5 -> green 5.
+
+True defects fixed (sole authority src/common/path_value.py):
+1. Store filename `../../evil` and absolute paths escaped the
+   data/workspace root; container/None/evil/100k filenames
+   crashed or rode; `workspace="false"` read as workspace;
+   container env-var name silently ignored; container legacy
+   default crashed. Now exact bounded relative filename only
+   (no absolute/drive/backslash/`..`/empty segments), exact
+   bool flag, judged env name/path, neutral ValueError, no echo.
+2. Legacy migration read the old file whole unbounded and
+   logged paths/exception text; container paths crashed
+   migrate/effective. Now judged paths, 512MiB bounded read,
+   log carries only the exception type.
+3. Glob bare-string patterns split char by char into false
+   protection hits; patterns=None crashed; container/evil/
+   100k relpath/pattern str()-ified and read unprotected.
+   Now bare string is one pattern, garbage judgement reads
+   protected (fail-closed), `..` resolved lexically and
+   root escape reads protected.
+4. Dot-path evil dict/path hooks crashed with secret echoed;
+   allow_sequence/skip_empty="false" read as set; 100k
+   segments walked. Now exact bounded path, exact bool
+   flags, subclass containers copied via unbound access so
+   hooks never run (defaultdict missing stays unwritten).
+5. Quote container ID str()-quoted into URL with secret
+   riding; None read "None"; evil str rode; surrogate
+   crashed echoing; 100k accepted. Now exact bounded text
+   or exact int ID only, garbage neutral ValueError.
+
+Validation: guard 5 passed; narrow regression guard+guard-check
++path pilot+quote sweep+glob/dot-path equivalence+legacy data
++upgrade data guard 151 passed (--noconftest, high load,
+terminal CI authoritative); ruff F,E9 clean.
+Residual: stock bad rows not rewritten/deleted (Hughes
+approved deletion needs backup+list+CI-green round).
+Unverified: CI terminal, full conftest, resident old tree,
+Windows, real accounts.

@@ -30,6 +30,7 @@ from typing import Any
 
 from jsonpointer import EndOfList, JsonPointerException, escape, resolve_pointer
 
+from .path_value import exact_bool
 from .singleton import SingletonMixin
 
 __all__ = ["MISSING", "resolve_dot_path"]
@@ -58,17 +59,28 @@ def resolve_dot_path(
     skip_empty: bool = False,
 ) -> Any:
     """按点号路径取值；取不到回 :data:`MISSING`，绝不猜测。"""
-    if not isinstance(path, str):
+    if type(path) is not str or len(path) > 4096:
         return MISSING
     segments = path.split(".")
-    if skip_empty:
+    if len(segments) > 128:
+        return MISSING
+    if exact_bool(skip_empty):
         segments = [segment for segment in segments if segment]
     current = document
     for segment in segments:
         if isinstance(current, dict):
-            pass
-        elif allow_sequence and isinstance(current, (list, tuple)):
-            pass
+            # Plain shallow copy via unbound dict access: subclass
+            # hooks never run, defaultdict missing stays unwritten.
+            current = {
+                key: dict.__getitem__(current, key)
+                for key in dict.keys(current)
+            }
+        elif exact_bool(allow_sequence) and isinstance(current, (list, tuple)):
+            if type(current) is not tuple:
+                current = [
+                    list.__getitem__(current, i)
+                    for i in range(list.__len__(current))
+                ]
         else:
             # str/bytes/scalar/None 不遍历（裸 jsonpointer 会把
             # bytes 当序列回 int，出口在此 fail-closed 拦下）。

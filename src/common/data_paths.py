@@ -29,6 +29,12 @@ from typing import Optional, Union
 
 from .atomic_write import atomic_write_bytes
 from .env_compat import get_env
+from .path_value import (
+    env_name_or_none,
+    exact_bool,
+    path_text_or_none,
+    store_filename_or_none,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -65,13 +71,33 @@ def legacy_plugins_dir() -> Path:
 
 
 def _env_path(name: Optional[str]) -> Optional[Path]:
-    if not name:
+    if name is None:
         return None
+    judged = env_name_or_none(name)
+    if judged is None:
+        raise ValueError("invalid environment variable name")
     # 改名兼容：新名（JARVIS_*）优先，旧名（JARVIS_*）回退（见 env_compat）。
-    raw = (get_env(name) or "").strip()
-    if not raw:
+    raw = get_env(judged)
+    if raw is None or (type(raw) is str and not raw.strip()):
         return None
-    return Path(raw).expanduser().resolve()
+    text = path_text_or_none(raw.strip() if type(raw) is str else raw)
+    if text is None:
+        raise ValueError("invalid path in environment")
+    return Path(text).expanduser().resolve()
+
+
+def _judged_filename(filename: str) -> str:
+    judged = store_filename_or_none(filename)
+    if judged is None:
+        raise ValueError("invalid store filename")
+    return judged
+
+
+def _judged_path(value: PathLike) -> Path:
+    judged = path_text_or_none(value)
+    if judged is None:
+        raise ValueError("invalid store path")
+    return Path(judged).expanduser().resolve()
 
 
 def data_root() -> Optional[Path]:
@@ -88,12 +114,13 @@ def default_data_file(
     filename: str, legacy_default: Optional[PathLike] = None
 ) -> Optional[str]:
     """数据根下的文件路径；没有数据根时返回 ``legacy_default``（可为 ``None``）。"""
+    judged = _judged_filename(filename)
     root = data_root()
     if root is not None:
-        return str(root / filename)
+        return str(root / judged)
     if legacy_default is None:
         return None
-    return str(Path(legacy_default).expanduser().resolve())
+    return str(_judged_path(legacy_default))
 
 
 def resolve_store_path(
@@ -113,20 +140,23 @@ def resolve_store_path(
             为 ``True`` 时 ``JARVIS_WORKSPACE_ROOT`` 优先于 ``JARVIS_DATA_DIR``，
             与安装版启动器的既有行为保持一致。
     """
+    judged = _judged_filename(filename)
+    if type(workspace) is not bool:
+        raise ValueError("invalid workspace flag")
     explicit = _env_path(env_var)
     if explicit is not None:
         return str(explicit)
 
-    if workspace:
+    if exact_bool(workspace):
         workspace_root = _env_path(WORKSPACE_ROOT_ENV)
         if workspace_root is not None:
-            return str(workspace_root / filename)
+            return str(workspace_root / judged)
 
     data_root = _env_path(DATA_DIR_ENV)
     if data_root is not None:
-        return str(data_root / filename)
+        return str(data_root / judged)
 
-    return str(Path(legacy_default).expanduser().resolve())
+    return str(_judged_path(legacy_default))
 
 
 def workspace_store_path(
@@ -139,9 +169,10 @@ def workspace_store_path(
     本出口收敛该形状：显式 env > JARVIS_WORKSPACE_ROOT >
     JARVIS_DATA_DIR > 仓库根隐藏文件，口径与逐处手写版逐字一致。
     """
+    judged = _judged_filename(filename)
     return resolve_store_path(
-        filename,
-        repo_root() / f".{filename}",
+        judged,
+        repo_root() / f".{judged}",
         env_var=env_var,
         workspace=True,
     )
@@ -160,9 +191,10 @@ def data_store_path(
     优先级与逐处手写版逐字一致（显式 env > 工作区根（workspace
     时）> 数据根 > 相对 ``data/`` 默认）。
     """
+    judged = _judged_filename(filename)
     return resolve_store_path(
-        filename,
-        os.path.join("data", filename),
+        judged,
+        os.path.join("data", judged),
         env_var=env_var,
         workspace=workspace,
     )
@@ -178,9 +210,10 @@ def hidden_repo_store_path(
     口径不同，不可混用。permission_center 同形属审批核销面，
     本批不碰、保留其手写版。
     """
+    judged = _judged_filename(filename)
     return resolve_store_path(
-        filename,
-        repo_root() / f".jarvis_{filename}",
+        judged,
+        repo_root() / f".jarvis_{judged}",
         env_var=env_var,
     )
 
@@ -191,9 +224,10 @@ def legacy_store_filename(filename: str) -> str:
     改名只改了前缀，含义未变；非 ``jarvis_`` 开头的文件名原样返回
     （无旧名可回退）。
     """
-    if filename.startswith("jarvis_"):
-        return "liuhao_" + filename[len("jarvis_"):]
-    return filename
+    judged = _judged_filename(filename)
+    if judged.startswith("jarvis_"):
+        return "liuhao_" + judged[len("jarvis_"):]
+    return judged
 
 
 def migrate_legacy_store_file(new_path: str, legacy_path: str) -> bool:
@@ -204,19 +238,28 @@ def migrate_legacy_store_file(new_path: str, legacy_path: str) -> bool:
     迁移失败绝不能阻断启动。旧文件复制后保留在原处（不删除用户数据；
     新文件一旦存在即优先，旧文件不再被读）。
     """
-    if os.path.exists(new_path):
+    new_judged = path_text_or_none(new_path)
+    legacy_judged = path_text_or_none(legacy_path)
+    if new_judged is None or legacy_judged is None:
         return False
-    if not os.path.exists(legacy_path):
+    if os.path.exists(new_judged):
+        return False
+    if not os.path.exists(legacy_judged):
         return False
     try:
-        payload = Path(legacy_path).read_bytes()
-        atomic_write_bytes(new_path, payload)
+        # Bounded read: a tampered/huge legacy file must not be
+        # loaded whole into memory during startup migration.
+        if os.path.getsize(legacy_judged) > 512 * 1024 * 1024:
+            logger.warning("legacy store migration skipped: file too large")
+            return False
+        payload = Path(legacy_judged).read_bytes()
+        atomic_write_bytes(new_judged, payload)
     except Exception as exc:  # noqa: BLE001 - 迁移失败不阻断，只记日志
         logger.warning(
-            "legacy store migration failed %s -> %s: %s", legacy_path, new_path, exc
+            "legacy store migration failed (%s)", type(exc).__name__
         )
         return False
-    logger.info("legacy store migrated %s -> %s", legacy_path, new_path)
+    logger.info("legacy store migrated")
     return True
 
 
@@ -226,10 +269,15 @@ def effective_store_read_path(new_path: str, legacy_path: str | None) -> str:
     时读新文件（调用方按“空库”处理）。写路径永远是 ``new_path``，
     调用方不得把读到的旧路径当写路径。
     """
-    if os.path.exists(new_path):
-        return new_path
-    if legacy_path and legacy_path != new_path and os.path.exists(legacy_path):
-        if migrate_legacy_store_file(new_path, legacy_path):
-            return new_path
-        return legacy_path
-    return new_path
+    new_judged = path_text_or_none(new_path)
+    if new_judged is None:
+        raise ValueError("invalid store path")
+    if os.path.exists(new_judged):
+        return new_judged
+    legacy_judged = path_text_or_none(legacy_path) if legacy_path else None
+    if legacy_judged and legacy_judged != new_judged \
+            and os.path.exists(legacy_judged):
+        if migrate_legacy_store_file(new_judged, legacy_judged):
+            return new_judged
+        return legacy_judged
+    return new_judged

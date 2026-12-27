@@ -30,6 +30,8 @@ from __future__ import annotations
 
 from typing import Iterable
 
+from .path_value import glob_pattern_or_none, glob_relpath_or_none
+
 
 class PathGlobUnavailable(RuntimeError):
     """wcmatch 未安装或不可用：受保护路径判定 fail-closed。
@@ -51,26 +53,61 @@ def _load_wcmatch_glob():
     return wcmatch_glob
 
 
-def _normalise(value: object) -> str:
-    text = str(value).strip().replace("\\", "/")
+def _normalise(text: str) -> str:
+    text = text.strip().replace("\\", "/")
     while text.startswith("./"):
         text = text[2:]
     return text.strip("/")
 
 
+def _resolve_dotdot(parts):
+    """Lexically resolve ``..``; None when it escapes the root."""
+    out = []
+    for part in parts:
+        if part == "..":
+            if not out:
+                return None
+            out.pop()
+        elif part not in ("", "."):
+            out.append(part)
+    return out
+
+
 def protected_path_match(relpath: str, patterns: Iterable[str]) -> bool:
     """``relpath``（POSIX 相对路径）是否被任一受保护模式覆盖。"""
-    rel = _normalise(relpath)
+    judged_rel = glob_relpath_or_none(relpath)
+    if judged_rel is None:
+        return True  # garbage judgement reads protected
+    rel = _normalise(judged_rel)
     if not rel or rel == ".":
         return False
-    parts = [part for part in rel.split("/") if part not in ("", ".")]
+    parts = _resolve_dotdot(rel.split("/"))
+    if parts is None:
+        return True  # escapes the root: protected
     if not parts:
         return False
+    if type(patterns) is str:
+        patterns = [patterns]  # bare string is one pattern, not chars
+    elif type(patterns) in (list, tuple, set, frozenset):
+        patterns = list(patterns)
+    else:
+        return True
+    if len(patterns) > 10000:
+        return True
     ancestors = ["/".join(parts[: i + 1]) for i in range(len(parts))]
     wcmatch_glob = None
     flags = 0
     for pattern in patterns:
-        pat = _normalise(pattern)
+        judged_pat = glob_pattern_or_none(pattern)
+        if judged_pat is None:
+            return True  # garbage pattern reads protected
+        pat = _normalise(judged_pat)
+        if not pat:
+            continue
+        pat_parts = _resolve_dotdot(pat.split("/"))
+        if pat_parts is None:
+            return True
+        pat = "/".join(pat_parts)
         if not pat:
             continue
         if wcmatch_glob is None:
