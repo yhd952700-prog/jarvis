@@ -199,6 +199,10 @@
   "搭建 monday 看板",
   "给项目、客户或内容排期搭结构清楚的 monday 看板。"
  ],
+ "box-compare-documents": [
+  "Box 文档对比",
+  "并排对比多份 Box 文档，按重要性列出带引用的差异表。"
+ ],
  "brainstorming": [
   "头脑风暴",
   "在做新功能或改动前先发散想法、理清思路。"
@@ -495,9 +499,17 @@
   "海关贸易合规",
   "按海关规则做商品归类、税则判定等贸易合规工作。"
  ],
+ "dagster-expert": [
+  "Dagster 数据管道",
+  "用 Dagster 资产、组件与调度构建和排查数据管道。"
+ ],
  "dart-flutter-patterns": [
   "Dart 与 Flutter 写法",
   "生产级 Dart/Flutter 写法，含空安全、不可变状态与异步处理。"
+ ],
+ "dart-run-static-analysis": [
+  "Dart 静态分析",
+  "运行 dart analyze 并自动修复机械性 lint 问题。"
  ],
  "dashboard-builder": [
   "监控看板搭建",
@@ -815,6 +827,10 @@
   "Firestore 安全规则",
   "设计、编写、重构并加固生产级 Firestore 安全规则。"
  ],
+ "five-whys": [
+  "五问根因分析",
+  "为事故复盘构建经核实与对抗审查的五问因果链。"
+ ],
  "fix-layout-shift": [
   "修界面跳动",
   "修界面不该动的位移，如内容加载后把版面顶走。"
@@ -823,9 +839,17 @@
   "Flox 开发环境",
   "用 Flox 创建可在不同系统间复现的开发环境。"
  ],
+ "flutter-add-widget-test": [
+  "Flutter 组件测试",
+  "用 WidgetTester 写组件级渲染与交互测试。"
+ ],
  "flutter-dart-code-review": [
   "Flutter代码审查",
   "按清单审查Flutter和Dart代码的写法与状态管理。"
+ ],
+ "flutter-fix-layout-issues": [
+  "Flutter 布局修复",
+  "修复 Flutter 溢出与无界约束等布局错误。"
  ],
  "foundation-models-on-device": [
   "设备端大模型",
@@ -914,6 +938,14 @@
  "github-ops": [
   "GitHub仓库运营",
   "管GitHub仓库：分诊问题、管PR和持续集成等。"
+ ],
+ "gitops-cluster-debug": [
+  "GitOps 集群排障",
+  "排查 Flux 集群资源不就绪、对账错误与控制器问题。"
+ ],
+ "gitops-repo-audit": [
+  "GitOps 仓库审计",
+  "扫描本地 Flux GitOps 仓库，校验模式、废弃接口与多租户安全。"
  ],
  "godot-patterns": [
   "Godot 游戏写法",
@@ -1090,6 +1122,10 @@
  "langchain-eval-engineering": [
   "智能体评测工程",
   "检查智能体仓库和运行记录，访谈后写任务规格并建评测。"
+ ],
+ "langfuse": [
+  "Langfuse 可观测",
+  "用 Langfuse 做 AI 追踪、数据集、实验与评估。"
  ],
  "laravel-patterns": [
   "Laravel 架构写法",
@@ -1742,6 +1778,10 @@
  "secrets-management": [
   "密钥安全管理",
   "用Vault等工具安全管理流水线里的密钥和凭据。"
+ ],
+ "secure-github-actions": [
+  "GitHub Actions 加固",
+  "加固 GitHub Actions 工作流，防供应链与表达式注入攻击。"
  ],
  "secure-npm-package": [
   "npm 包安全发布",

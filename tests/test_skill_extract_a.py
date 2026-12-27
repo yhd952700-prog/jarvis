@@ -576,6 +576,17 @@ EXTRACTED = {
     "zoom-webhooks": "MIT",
     "zoom-oauth": "MIT",
     "zoom-rest-api": "MIT",
+    # 2026-12-26 skills-connect-ar: fluxcd/dagster/flutter/dart/intercom/langfuse/box suitable batch.
+    "gitops-repo-audit": "Apache-2.0",
+    "gitops-cluster-debug": "Apache-2.0",
+    "dagster-expert": "Apache-2.0",
+    "flutter-fix-layout-issues": "BSD-3-Clause",
+    "flutter-add-widget-test": "BSD-3-Clause",
+    "dart-run-static-analysis": "BSD-3-Clause",
+    "five-whys": "MIT",
+    "secure-github-actions": "MIT",
+    "langfuse": "MIT",
+    "box-compare-documents": "MIT",
 }
 
 SUPERPOWERS = {
