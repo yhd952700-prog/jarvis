@@ -15,7 +15,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
@@ -38,9 +37,9 @@ def _status_path() -> Path:
 
 
 def _finding(check: str, detail: str) -> Dict[str, Any]:
-    fingerprint = hashlib.sha256(
-        f"{check}\0{detail}".encode()).hexdigest()[:16]
-    return {"check": check, "detail": detail, "fingerprint": fingerprint}
+    from src.common.redteam_value import finding_or_raise
+
+    return finding_or_raise(check, detail)
 
 
 def _check_cross_space() -> List[Dict[str, Any]]:
@@ -180,9 +179,14 @@ def _create_fix_tasks(findings: List[Dict[str, Any]]) -> int:
         return 0
     from src.gateway.task_ledger import TaskLedger
 
+    from src.common.redteam_value import clean_findings
+
+    judged = clean_findings(findings)
+    if not judged:
+        return 0
     ledger = TaskLedger()
     created = 0
-    for item in findings:
+    for item in judged:
         goal_id = f"redteam-fix-{item['fingerprint']}"
         if ledger.get_task(goal_id) is not None:
             continue
@@ -201,22 +205,41 @@ def run_selfcheck(
     *, create_tasks: bool = True,
 ) -> Dict[str, Any]:
     """跑全部安检，落状态，返回计数-only 摘要（不含合成密钥原值）。"""
+    from src.common.redteam_value import clean_findings
+
     started = time.time()
     findings: List[Dict[str, Any]] = []
     errors: Dict[str, str] = {}
-    for name, fn in (checks or CHECKS).items():
+    selected = CHECKS if checks is None else checks
+    if not isinstance(selected, dict) or not selected:
+        # 空/垃圾检查集不得假报通过，也不得擅自跑全部
+        errors["invalid_checks"] = "ValueError"
+        selected = {}
+    for name, fn in selected.items():
+        label = name if isinstance(name, str) and name.strip() \
+            and len(name) <= 100 and all(
+                32 <= ord(ch) != 127 for ch in name) else None
+        if label is None or not callable(fn):
+            errors[label or "invalid_check"] = "ValueError"
+            continue
         try:
-            findings.extend(fn())
+            judged = clean_findings(fn())
         except Exception as exc:  # 安检自身坏掉如实报 error，不冒充通过
-            log.exception("redteam check %s failed", name)
-            errors[name] = type(exc).__name__
+            log.exception("redteam check %s failed", label)
+            errors[label] = type(exc).__name__
+            continue
+        if judged is None:
+            errors[label] = "ValueError"
+            continue
+        findings.extend(judged)
     # 同指纹去重（Hypothesis 多例命中同一洞只报一次）
     unique = {f["fingerprint"]: f for f in findings}
     findings = sorted(unique.values(), key=lambda f: f["fingerprint"])
-    tasks_created = _create_fix_tasks(findings) if create_tasks else 0
+    tasks_created = _create_fix_tasks(findings) \
+        if create_tasks is True else 0
     status = {
         "state": "error" if errors else ("findings" if findings else "ok"),
-        "checks_run": len(checks or CHECKS),
+        "checks_run": len(selected),
         "findings": len(findings),
         "finding_checks": sorted({f["check"] for f in findings}),
         "tasks_created": tasks_created,
@@ -235,10 +258,10 @@ def run_selfcheck(
 
 def read_status() -> Dict[str, Any]:
     """前端状态面：从未跑过如实报 never_run，不伪造 ok。"""
+    from src.common.redteam_value import clean_status, never_run_status
+
     try:
         data = json.loads(_status_path().read_text(encoding="utf-8"))
     except Exception:
-        return {"state": "never_run", "checks_run": 0, "findings": 0,
-                "finding_checks": [], "tasks_created": 0, "errors": [],
-                "ran_at": None, "duration_seconds": None}
-    return data
+        return never_run_status()
+    return clean_status(data)
