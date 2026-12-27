@@ -145,11 +145,24 @@ class CostManager:
     @staticmethod
     def _unit_prices(provider: Any, model: str
                      ) -> Optional[Tuple[float, float]]:
-        if provider in _FREE_PROVIDERS:
-            return (0.0, 0.0)
-        if not isinstance(provider, Provider):
+        # pricing-check: unhashable provider/model and a
+        # tampered pricing table read unknown, never crash
+        # and never a negative/NaN unit price.
+        try:
+            if provider in _FREE_PROVIDERS:
+                return (0.0, 0.0)
+        except TypeError:
             return None
-        return _DEFAULT_PRICING.get(provider, {}).get(model)
+        if not isinstance(provider, Provider) \
+                or type(model) is not str:
+            return None
+        if type(_DEFAULT_PRICING) is not dict:
+            return None
+        rows = _DEFAULT_PRICING.get(provider)
+        if type(rows) is not dict:
+            return None
+        from src.common.price_value import unit_prices_or_none
+        return unit_prices_or_none(rows.get(model))
 
     @staticmethod
     def estimate_cost(record: UsageRecord) -> Optional[float]:

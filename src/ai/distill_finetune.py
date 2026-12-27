@@ -578,20 +578,39 @@ def distill_savings(
     任一价格未知 → saved=None 如实标 unknown（与账本「未定价记
     unknown、不记 0 元」同一口径）。
     """
-    light = next(
-        (b for b in by_route if str(b.get("route_grade") or "") == "light"), None
-    )
+    # pricing-check: garbage rows/prices read unknown, never
+    # crash and never a NaN/negative/inf "ok" saving. Prices
+    # judged by the price authority, counts by cost tokens.
+    from src.common.cost_value import cost_tokens_or_none
+    from src.common.price_value import token_price_or_none
+
+    light = None
+    if type(by_route) in (list, tuple):
+        for row in by_route:
+            if type(row) is dict \
+                    and row.get("route_grade") == "light":
+                light = row
+                break
     if light is None:
         return {"light_calls": 0, "light_tokens": 0, "saved_usd": None,
                 "reason": "账本里还没有 light 档调用"}
-    tokens = int(light.get("tokens_in", 0)) + int(light.get("tokens_out", 0))
-    if student_price_per_1k is None or teacher_price_per_1k is None:
-        return {"light_calls": int(light.get("calls", 0)), "light_tokens": tokens,
+    calls = cost_tokens_or_none(light.get("calls", 0))
+    tokens_in = cost_tokens_or_none(light.get("tokens_in", 0))
+    tokens_out = cost_tokens_or_none(light.get("tokens_out", 0))
+    student_price = token_price_or_none(student_price_per_1k)
+    teacher_price = token_price_or_none(teacher_price_per_1k)
+    if calls is None or tokens_in is None or tokens_out is None:
+        return {"light_calls": 0, "light_tokens": 0,
+                "saved_usd": None,
+                "reason": "账本 light 档计数不合法，节省记 unknown 不记 0"}
+    tokens = tokens_in + tokens_out
+    if student_price is None or teacher_price is None:
+        return {"light_calls": calls, "light_tokens": tokens,
                 "saved_usd": None, "reason": "有模型未定价，节省记 unknown 不记 0"}
-    hypothetical = tokens / 1000.0 * teacher_price_per_1k
-    actual = tokens / 1000.0 * student_price_per_1k
+    hypothetical = tokens / 1000.0 * teacher_price
+    actual = tokens / 1000.0 * student_price
     return {
-        "light_calls": int(light.get("calls", 0)),
+        "light_calls": calls,
         "light_tokens": tokens,
         "actual_cost_usd": round(actual, 6),
         "hypothetical_teacher_cost_usd": round(hypothetical, 6),
