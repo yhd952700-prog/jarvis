@@ -24,6 +24,7 @@ import time
 from contextlib import contextmanager
 from typing import Any, Callable, Dict, Optional
 from src.computer import guard
+from src.common.clock_value import monotonic_or_none, monotonic_reading
 from src.common.owner_value import owner_actor_or_empty, owner_flag
 from .backend import BrowserBackend, DesktopBackend
 from .models import (RECORD_KINDS, DesktopActionResult, DesktopAuditEntry, BlockedError,
@@ -240,7 +241,7 @@ class DesktopController:
         self._observation_epoch += 1
         self._observation = {"epoch": self._observation_epoch,
                              "sha256": digest,
-                             "issued_at": self._clock()}
+                             "issued_at": monotonic_reading(self._clock)}
         # 371 retest: a screenshot used to return DesktopActionResult(kind="wait")
         # without logging anything, so the session audit trail had no
         # record of the read. Log it as its own kind via _done. The
@@ -280,7 +281,9 @@ class DesktopController:
                 "mouse_click", p,
                 "stale_observation: token is not the latest issued "
                 "observation (superseded, consumed, or forged)")
-        if self._clock() - issued["issued_at"] > \
+        issued_at = monotonic_or_none(issued.get("issued_at"))
+        if issued_at is None or \
+                monotonic_reading(self._clock) - issued_at > \
                 CLICK_OBSERVATION_TTL_SECONDS:
             self._fail_verify(
                 "mouse_click", p,

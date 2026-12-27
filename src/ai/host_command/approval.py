@@ -79,6 +79,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, FrozenSet, Optional
 
+from src.common.clock_value import wall_reading_or_none
 from src.common.duration_value import bounded_duration
 from src.common.owner_value import decider_allowed
 from src.common.principal_names import principal_or_none
@@ -272,7 +273,7 @@ class ApprovalInterface:
             raise ValueError(
                 'ttl_seconds must be finite, > 0 and <= 30 days')
         self._ttl = ttl
-        self._now = now_fn or time.time
+        self._now = now_fn if now_fn is not None else time.time
         if persist_path is not None and not isinstance(
                 persist_path, (str, Path)):
             raise ValueError("persist_path must be a path")
@@ -453,10 +454,19 @@ class ApprovalInterface:
                 f"host-command approval audit failed for {ar.approval_id}"
             ) from exc
 
+    def _now_or_none(self) -> Optional[float]:
+        # Security surface: garbage injected clock fails closed
+        # (clock-check-b; confirm.py precedent), never issues or
+        # grants on a NaN/negative/bool wall clock.
+        return wall_reading_or_none(self._now)
+
     def _is_expired(self, ar: HostCommandApprovalRequest) -> bool:
         from src.common.expiry import epoch_expired
 
-        return epoch_expired(ar.expires_at, now=self._now())
+        now = self._now_or_none()
+        if now is None:
+            return True
+        return epoch_expired(ar.expires_at, now=now)
 
     def _expire_overdue_locked(self) -> None:
         for ar in list(self._pending.values()):
@@ -469,7 +479,8 @@ class ApprovalInterface:
                                 " updated_at=?"
                                 " WHERE approval_id=? AND kind=?"
                                 " AND status IN ('pending','granted')",
-                                (self._now(), ar.approval_id,
+                                (self._now_or_none() or ar.expires_at,
+                                 ar.approval_id,
                                  HOST_COMMAND_KIND),
                             )
                             conn.commit()
@@ -509,7 +520,9 @@ class ApprovalInterface:
         if to_status in ("granted",) and self._is_expired(ar):
             self._expire_overdue_locked()
             return False
-        now = self._now()
+        now = self._now_or_none()
+        if now is None:
+            return False
         # Audit evidence before state (same order as ai gate).
         probe = HostCommandApprovalRequest(
             approval_id=ar.approval_id, reason=ar.reason,
@@ -584,7 +597,9 @@ class ApprovalInterface:
                 or not isinstance(reason, str) or len(reason) > 2000:
             raise ValueError("host-command approval request shape invalid")
         with self._lock:
-            now = self._now()
+            now = self._now_or_none()
+            if now is None:
+                raise ValueError("clock_invalid")
             ar = HostCommandApprovalRequest(
                 approval_id=f"approval-{uuid.uuid4().hex[:12]}",
                 reason=reason,

@@ -28,6 +28,7 @@ from .observe import (
     ELEMENTS_UNSUPPORTED_REASON,
 )
 from src.common.action_value import enum_member_or_none
+from src.common.clock_value import wall_reading
 from src.common.windows_value import (
     flag as _flag,
     handle_list as _handle_list,
@@ -310,7 +311,7 @@ class WindowsObserver:
                 (foreground.process_name or foreground.title) if foreground else None
             ),
             scope=scope,
-            captured_at=self._clock(),
+            captured_at=wall_reading(self._clock),
             summary=summary,
             backend=self.backend,
             foreground=foreground,

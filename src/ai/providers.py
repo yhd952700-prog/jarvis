@@ -16,6 +16,7 @@ from src.common import interrupt_value as _iv
 from src.common import multimodal_value as _mmv
 from src.common import provider_value as _pv
 from src.common import validator_value as _vv
+from src.common.clock_value import monotonic_reading
 from src.common.duration_value import clamped_duration
 from src.common.interval_value import interval_seconds_or_default
 from src.common.env_parse import env_int
@@ -2882,7 +2883,7 @@ class ProviderHealthRegistry:
         self._max_cooldown = clamped_duration(
             max_cooldown_seconds, default=600.0,
             low=self._base_cooldown, high=86400.0)
-        self._clock = clock if callable(clock) else time.monotonic
+        self._clock = clock if clock is not None else time.monotonic
         self._lock = threading.Lock()
         # key -> {failures, opens, opened_at, cooldown}
         self._state: Dict[str, Dict[str, float]] = {}
@@ -2896,7 +2897,7 @@ class ProviderHealthRegistry:
             state = self._state.get(key)
             if not state or state["failures"] < self._threshold:
                 return True
-            return (self._clock() - state["opened_at"]) >= state["cooldown"]
+            return (monotonic_reading(self._clock) - state["opened_at"]) >= state["cooldown"]
 
     def in_cooldown(self, key: str) -> bool:
         return not self.allow(key)
@@ -2923,7 +2924,7 @@ class ProviderHealthRegistry:
                 state["opens"] += 1
                 backoff = self._base_cooldown * (2 ** (state["opens"] - 1))
                 state["cooldown"] = min(self._max_cooldown, backoff)
-                state["opened_at"] = self._clock()
+                state["opened_at"] = monotonic_reading(self._clock)
                 logger.warning(
                     "model health: %s circuit OPEN (failures=%d, cooldown=%.0fs"
                     " reason=%s hints=%s)",
@@ -2965,7 +2966,7 @@ class ProviderHealthRegistry:
 
     def snapshot(self) -> List[Dict[str, Any]]:
         """当前熔断状态（供诊断/状态面展示，不含任何凭据）。"""
-        now = self._clock()
+        now = monotonic_reading(self._clock)
         with self._lock:
             out: List[Dict[str, Any]] = []
             for key, state in sorted(self._state.items()):

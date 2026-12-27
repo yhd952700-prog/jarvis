@@ -34,7 +34,8 @@ from .contracts import (
 from .gate import AutomationGate
 from src.common.automation_value import clean_label
 from src.common.bool_value import parse_bool
-from src.common.clock_value import monotonic_or_none, monotonic_reading
+from src.common.clock_value import (
+    monotonic_or_none, monotonic_reading, wall_reading)
 from src.common.duration_value import bounded_duration
 from src.common.limit_value import bounded_limit
 
@@ -462,7 +463,7 @@ class FakeWindowObserver:
             if foreground is not None
             else None,
             scope=scope,
-            captured_at=self._clock(),
+            captured_at=wall_reading(self._clock),
             summary=summary,
             backend=self.backend,
             foreground=foreground,

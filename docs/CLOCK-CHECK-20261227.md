@@ -33,3 +33,32 @@ groundwork/batch2/check 合跑 53 passed 20 红，抽单跑通过
 残留：存量坏行只跳过不回写（删数据待 Hughes 批）。
 未验：CI 终态、全量 conftest、常驻旧树、真账号
 （Hughes 安装后自己接通）、Windows 真机。
+
+## 续批 b（2026-12-27）
+
+范围：注入时钟残留面——桌面观察 TTL、host-command 审批墙钟、
+provider 熔断单调钟、观察 captured_at；首批已覆盖面未重做，
+探针先实证。判定全走唯一权威 `src/common/clock_value.py`
+（安全面 fail-closed、可用面回落真时钟）。
+
+真缺陷与修复：
+1. 桌面观察 NaN 时钟永不过期（坐标点击观察票据永久有效），
+   str/抛错时钟 verify 崩。现 issued_at/verify 走
+   monotonic_reading 回落真单调，篡改 issued_at 判定过期。
+2. host 审批 NaN 时钟签发 NaN created/expires、负/bool 时钟
+   签发 1970 票据仍可 grant、str/抛错崩 request。现
+   wall_reading_or_none fail-closed：request 拒 clock_invalid
+   零落账，时钟中途变垃圾不 grant，过期判定垃圾读过期。
+3. provider 熔断 NaN 时钟永久冷却且 snapshot 谎报未冷却，
+   str/抛错崩 allow/record。现 monotonic_reading 回落真单调。
+4. Fake/Windows 观察器抛错时钟崩 observe、负戳 captured_at
+   原样。现 wall_reading 回落真墙钟。
+
+验证：守卫先红 4 后绿 8；回归 click-verify/host-approval/
+observation 47 passed 1 skipped 1 红（AUDIT_DB_PATH
+--noconftest 环境）；failover-health 8 红 stash 前后同红既有
+（--noconftest 高载标注，终态以 CI 为准）；ruff F,E9 净。
+
+残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
+清单+CI 绿轮，本线未删数据）。
+未验：CI 终态、全量 conftest、常驻旧树、Windows 真机。
