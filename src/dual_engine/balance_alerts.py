@@ -53,7 +53,13 @@ from .computer import (
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
+    MissingSpaceError,
+)
+from src.common.alert_value import (
+    alert_error_parts,
+    judged_alert_method,
+    judged_alert_params,
+    judged_alert_space,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -83,9 +89,8 @@ class BalanceAlertsRefusalError(BalanceAlertsContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: judged explicit space, else global bucket."""
+    return judged_alert_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -93,27 +98,40 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    alert-check-d: unhashable method crashed, unknown method
+    echoed, bare-string params crashed, secret params rode,
+    huge space rode. All judged fail-closed, nothing echoes."""
+    judged_method = judged_alert_method(method, METHODS)
+    if judged_method is None:
+        raise BalanceAlertsContractError("unknown balance alerts method")
+    judged_space = judged_alert_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_alert_params(params)
+    if judged_params is None:
         raise BalanceAlertsContractError(
-            f"unknown balance alerts method: {method}")
+            "balance alerts params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise BalanceAlertsContractError(
+            "balance alerts core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "balance alerts core refused")
-    reason = error.get("reason")
-    if name == "BalanceAlertsCoreError" and isinstance(reason, str) and reason:
-        raise BalanceAlertsRefusalError(reason, message)
-    raise BalanceAlertsContractError(f"{name}: {message}")
+    parts = alert_error_parts(
+        response.get("error"), "balance alerts core refused")
+    if parts["name"] == "BalanceAlertsCoreError" and parts["reason"]:
+        raise BalanceAlertsRefusalError(parts["reason"], parts["message"])
+    raise BalanceAlertsContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class BalanceAlertsClient:
@@ -133,43 +151,65 @@ class BalanceAlertsClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"balance alerts sidecar unavailable: {exc}") from exc
+                "balance alerts sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
 def sidecar_transport(sidecar: Any) -> Transport:
     """Adapt the single sidecar supervisor/client to the envelope:
-    IPC ``ops.balance_alerts`` with op = judge method.
-    A TS refusal is mapped back to the envelope; transport
-    failure raises and the caller fails closed — never a local
-    decision."""
+    IPC ``ops.balance_alerts`` with op = judgement method. A TS
+    refusal is mapped back to the envelope; transport
+    failure raises and the caller fails closed — never a
+    local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # alert-check-d: garbage envelope fields rode IPC
+        # construction (secret included), a non-mapping
+        # outcome crashed, sidecar exceptions echoed raw.
+        # Garbage raises before the call (zero sidecar
+        # touch); exceptions keep only the type name, typed
+        # TS refusal maps to envelope.
+        if not isinstance(request, Mapping):
             raise SidecarUnavailableError(
-                "balance alerts op has no IPC envelope without a Space"
+                "balance alerts op has no IPC envelope "
+                "without a Space"
+            )
+        space_id = judged_alert_space(request.get("space_id"))
+        method = judged_alert_method(request.get("method"), METHODS)
+        params = judged_alert_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "balance alerts op has no IPC envelope "
+                "without a Space"
             )
         try:
             outcome = sidecar.call(
                 "ops.balance_alerts",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
             message = str(getattr(exc, "message", exc))
-            match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
+            match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
+                             message, re.S)
             if match and match.group(1) == "BalanceAlertsCoreError":
                 return {"ok": False, "error": {
                     "name": "BalanceAlertsCoreError",
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
-                f"balance alerts sidecar unavailable: {message}") from exc
+                "balance alerts sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "balance alerts sidecar unavailable: "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport

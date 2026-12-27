@@ -131,3 +131,33 @@ def alert_operator_fact(value: Any) -> str:
 def alert_metrics_or_empty(value: Any) -> dict:
     """指标快照：只认 dict，垃圾读空（缺指标跳过不触发）。"""
     return value if isinstance(value, dict) else {}
+
+
+def judged_alert_space(value: Any) -> Optional[str]:
+    """双引擎告警信封 Space：有界单 token，垃圾读 None。"""
+    from src.common.failure_value import failure_space_or_none
+
+    return failure_space_or_none(value)
+
+
+def judged_alert_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+
+    return failure_method_or_none(value, methods)
+
+
+def judged_alert_params(value: Any) -> Optional[dict]:
+    """真映射 params，secret 键丢弃；裸串/容器读 None。"""
+    from src.common.failure_value import failure_params_or_none
+
+    return failure_params_or_none(value)
+
+
+def alert_error_parts(error: Any, label: str) -> dict:
+    """判定错误部件；中性标签，容器不 repr 骑行。"""
+    from src.common.failure_value import failure_error_parts
+
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = label
+    return parts
