@@ -47,8 +47,12 @@ def _judge(cleaned_space: str, phase: str, params: dict) -> dict:
 def _space(space_id: Any) -> str:
     """Space gate verdict is the TS core's (IPC
     support.draft); Python only probes the
-    stripped length and refills the local text."""
-    space = str(space_id or "").strip()
+    stripped length and refills the local text.
+    support-check: a container space stringified (secret
+    included) and rode as identity; garbage refuses."""
+    from src.common.support_value import support_space_or_none
+
+    space = support_space_or_none(space_id) or ""
     verdict = _judge(space, "space", {"space_len": len(space)})
     if verdict.get("action") == "raise_space":
         raise SupportDraftError(
@@ -83,6 +87,12 @@ def _load(path):
     from src.common.atomic_write import read_text_with_retry
 
     target = _path(path)
+    try:
+        if target.stat().st_size > 16 * 1024 * 1024:
+            raise SupportDraftError(
+                "客服草稿账本过大，已停止操作，原文件保留。")
+    except OSError:
+        pass
     facts: Dict[str, Any] = {"file_state": 2, "json_ok": False,
                              "root_is_dict": False, "drafts_state": 2}
     text = None
@@ -145,17 +155,21 @@ def _save(state, path):
 def create_draft(*, space_id: str, channel: str, customer: str,
                  message: str, model_draft: Optional[Callable] = None,
                  path: Optional[Path] = None) -> Dict[str, Any]:
-    space = str(space_id or "").strip()
+    from src.common.support_value import (
+        support_len_or_none, support_space_or_none,
+        support_verdict_or_none)
+
+    space = support_space_or_none(space_id) or ""
     # Length probe only (old gate order: Space, empty message);
     # the text judgement itself runs after the gate, before any
     # model call, so a bad channel/customer burns no model.
     msg_probe = message.strip() if isinstance(message, str) \
         else str(message or "").strip()
-    verdict = _judge(space, "create_gate", {
+    verdict = support_verdict_or_none(_judge(space, "create_gate", {
         "space_len": len(space),
         "msg_len": len(msg_probe),
         "model_present": model_draft is not None,
-    })
+    })) or {}
     action = verdict.get("action")
     if action == "raise_space":
         raise SupportDraftError(
@@ -174,6 +188,8 @@ def create_draft(*, space_id: str, channel: str, customer: str,
         raise SupportDraftError(
             "草稿字段非法（须为安全文本，拒绝落盘）")
     if action == "model":
+        if not callable(model_draft):
+            raise SupportDraftError("模型草稿不可用，拒绝落盘")
         raw_text = model_draft(msg)
         text = draft_body_or_none(
             scrub_credentials(raw_text)[0]
@@ -187,7 +203,8 @@ def create_draft(*, space_id: str, channel: str, customer: str,
 
         clean_msg, _findings = scrub_credentials(msg)
         quote = greeting_quote_or_empty(
-            clean_msg, verdict["template_msg_len"])
+            clean_msg, support_len_or_none(
+                verdict.get("template_msg_len"), 100000) or 0)
         text = ("您好，感谢您的消息，我们已收到并会尽快回复。"
                 + (f"（您的问题：{quote}）"
                    if quote else ""))
@@ -196,23 +213,31 @@ def create_draft(*, space_id: str, channel: str, customer: str,
     # 默认值与截断长判定在 TS core，本地按判定回填切片。
     channel_candidate = channel_judged or "manual"
     customer_candidate = customer_judged
-    verdict = _judge(space, "create_final", {
+    verdict = support_verdict_or_none(_judge(space, "create_final", {
         "mode_code": mode_code,
         "text_len": len(text),
         "channel_present": bool(channel_judged),
         "channel_len": len(channel_candidate),
         "customer_len": len(customer_candidate),
         "msg_len": len(msg),
-    })
+    })) or {}
     if verdict.get("action") == "raise_empty_model":
         raise SupportDraftError("模型草稿为空，不落空草稿")
+    lens = [support_len_or_none(verdict.get(key), 100000)
+            for key in ("channel_len", "customer_len",
+                        "message_len", "draft_len")]
+    if (any(item is None for item in lens)
+            or not isinstance(verdict.get("channel_default"), bool)
+            or verdict.get("tier") not in ("template", "model-gateway")
+            or verdict.get("status") not in STATUSES):
+        raise SupportDraftError("客服草稿判定不可用，拒绝落盘")
     channel_text = ("manual" if verdict["channel_default"]
                     else channel_candidate)
     draft = {"id": uuid4().hex[:12], "space_id": space,
-             "channel": channel_text[:verdict["channel_len"]],
-             "customer": customer_candidate[:verdict["customer_len"]],
-             "message": msg[:verdict["message_len"]],
-             "draft": text[:verdict["draft_len"]],
+             "channel": channel_text[:lens[0]],
+             "customer": customer_candidate[:lens[1]],
+             "message": msg[:lens[2]],
+             "draft": text[:lens[3]],
              "tier": verdict["tier"],
              "status": verdict["status"]}
     with _txn(path):
@@ -224,43 +249,73 @@ def create_draft(*, space_id: str, channel: str, customer: str,
 
 def list_drafts(*, space_id: str, status: str = "",
                 path: Optional[Path] = None) -> List[Dict[str, Any]]:
+    from src.common.support_value import (
+        support_indices_or_none, support_row_or_none,
+        support_verdict_or_none)
+
     space = _space(space_id)
-    drafts = _load(path)["drafts"]
-    verdict = _judge(space, "list", {
+    if not isinstance(status, str) or len(status) > 64:
+        return []
+    raw = _load(path)["drafts"]
+    drafts = [support_row_or_none(d) for d in raw]
+    verdict = support_verdict_or_none(_judge(space, "list", {
         "space_len": len(space),
         "status_filter_present": bool(status),
-        "rows": [{"space_match": d.get("space_id") == space,
-                  "status_match": d.get("status") == status}
+        "rows": [{"space_match": d is not None
+                  and d["space_id"] == space,
+                  "status_match": d is not None
+                  and d["status"] == status}
                  for d in drafts],
-    })
-    return [dict(drafts[i]) for i in verdict["indices"]]
+    })) or {}
+    indices = support_indices_or_none(
+        verdict.get("indices"), len(drafts))
+    if indices is None:
+        raise SupportDraftError("客服草稿判定不可用")
+    return [dict(drafts[i]) for i in indices
+            if drafts[i] is not None]
 
 
 def _transition(draft_id, space_id, expect, target, path, edit=None):
+    from src.common.support_value import (
+        support_index_or_none, support_len_or_none,
+        support_row_or_none, support_verdict_or_none)
+
     space = _space(space_id)
     with _txn(path):
         state = _load(path)
         drafts = state["drafts"]
-        verdict = _judge(space, "transition", {
+        cleaned = [support_row_or_none(d) for d in drafts]
+        verdict = support_verdict_or_none(_judge(space, "transition", {
             "space_len": len(space),
             "expect_code": _STATUS_CODES[expect],
             "target_code": _STATUS_CODES[target],
             "edit_present": bool(edit),
-            "rows": [{"match": d.get("id") == draft_id
-                      and d.get("space_id") == space,
-                      "status_code": _status_code(d)}
-                     for d in drafts],
-        })
+            "rows": [{"match": d is not None
+                      and d["id"] == draft_id
+                      and d["space_id"] == space,
+                      "status_code": _status_code(d or {})}
+                     for d in cleaned],
+        })) or {}
         action = verdict.get("action")
-        if action == "raise_status":
-            bad = drafts[verdict["index"]]
+        index = support_index_or_none(
+            verdict.get("index"), len(drafts))
+        if action == "raise_status" and index is not None \
+                and cleaned[index] is not None:
             raise SupportDraftError(
-                f"状态 {bad.get('status')} 不能转 {target}")
-        if action == "transition":
-            d = drafts[verdict["index"]]
+                f"状态 {cleaned[index]['status']} 不能转 {target}")
+        if action == "transition" and index is not None \
+                and cleaned[index] is not None:
+            edit_len = support_len_or_none(
+                verdict.get("edit_len"), 100000)
+            if (not isinstance(verdict.get("apply_edit"), bool)
+                    or verdict.get("target_status") != target
+                    or (verdict["apply_edit"] and edit_len is None)):
+                raise SupportDraftError("客服草稿判定不可用")
+            d = cleaned[index]
             if verdict["apply_edit"]:
-                d["draft"] = str(edit)[:verdict["edit_len"]]
-            d["status"] = verdict["target_status"]
+                d["draft"] = str(edit)[:edit_len]
+            d["status"] = target
+            drafts[index] = d
             _save(state, path)
             return dict(d)
     raise SupportDraftError("草稿不存在或不属于本 Space")
@@ -292,29 +347,41 @@ def reject_draft(draft_id, *, space_id, path=None):
 def send_draft(draft_id, *, space_id, sender: Callable,
                path=None) -> Dict[str, Any]:
     """仅 approved 可发送；sender 为渠道适配器注入，无默认直发。"""
-    space = str(space_id or "").strip()
-    verdict = _judge(space, "send_gate", {
-        "sender_present": sender is not None,
+    from src.common.support_value import (
+        support_index_or_none, support_row_or_none,
+        support_space_or_none, support_verdict_or_none)
+
+    space = support_space_or_none(space_id) or ""
+    verdict = support_verdict_or_none(_judge(space, "send_gate", {
+        "sender_present": callable(sender),
         "space_len": len(space),
-    })
+    })) or {}
     action = verdict.get("action")
     if action == "raise_no_sender":
         raise SupportDraftError("无渠道发送器，不发送（不假装已发）")
     if action == "raise_space":
         raise SupportDraftError(
             "必须带 space_id（Space 隔离，fail-closed）")
-    drafts = _load(path)["drafts"]
-    verdict = _judge(space, "send_row", {
-        "rows": [{"match": d.get("id") == draft_id
-                  and d.get("space_id") == space,
-                  "status_code": _status_code(d)}
+    if not callable(sender):
+        raise SupportDraftError("无渠道发送器，不发送（不假装已发）")
+    raw = _load(path)["drafts"]
+    drafts = [support_row_or_none(d) for d in raw]
+    verdict = support_verdict_or_none(_judge(space, "send_row", {
+        "rows": [{"match": d is not None
+                  and d["id"] == draft_id
+                  and d["space_id"] == space,
+                  "status_code": _status_code(d or {})}
                  for d in drafts],
-    })
+    })) or {}
     action = verdict.get("action")
     if action == "raise_missing":
         raise SupportDraftError("草稿不存在或不属于本 Space")
     if action == "raise_not_approved":
         raise SupportDraftError("未批准禁止发送（自动直发永禁）")
-    draft = drafts[verdict["index"]]
+    index = support_index_or_none(verdict.get("index"), len(drafts))
+    if action != "send" or index is None or drafts[index] is None \
+            or drafts[index]["status"] != "approved":
+        raise SupportDraftError("草稿不存在或不属于本 Space")
+    draft = drafts[index]
     sender(draft["channel"], draft["customer"], draft["draft"])
     return _transition(draft_id, space_id, "approved", "sent", path)
