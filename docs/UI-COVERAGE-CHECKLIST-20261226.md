@@ -244,3 +244,11 @@ NO-VISUAL-CHANGE: beauty6-b36 left space search collapse create-advanced symmetr
 - 量到不对称二：全部技能卡分类 chip 高 28px，与工具/渠道标签 chip 44px ctl 档不齐；修 min-height ctl。
 - 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：技能真开关绑定员工、派活真自动调用技能、工具真执行、应用真连接、渠道真收发、CI 终态。
 NO-VISUAL-CHANGE: beauty6-b37 skills explanation tools apps channels symmetry, shape unchanged, baseline docs/visual-baseline-beauty6-b37-20261226.md.
+
+### 逐页审第十三批（b38：工作 / 组织 / 日历复审，设计规范横比）
+- 横比量测：双端真点菜单→工作/组织架构/日历，h2 桌面 fs-24/手机 fs-20、页签 chip 44px/fs-13、键全 44px 对齐，overflow0 pageerror0。无后端 501 诚实标注在位。
+- 量到不对称一：桌面左侧搜索键 x134 宽44 与收起键 x159 宽44 重叠 19px（b36 四键升 ctl 后行总宽超左栏，搜索 span 被压到固定按钮之下）；修搜索 span flex:none、空间选择 flex:1 min-width:0 width:auto 让位收缩。
+- 量到不对称二：组织页 3D 办公室总览 pill 贴页左 x304（手机 x17），与居中组织列 x597 宽518 不齐（b24 残留）；修 pill block + margin auto 居中对列。
+- 量到不对称三：工作/日历 empty-state 容器继承 fs-16，与卡正文 fs-14 档（b37）及其标题 fs-15 不齐；修 empty-state fs-14。
+- 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：真任务派活与详情、组织有员工图与拖拽、真日程新建保存与月列表、通知真达、CI 终态。
+NO-VISUAL-CHANGE: beauty6-b38 work org calendar symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b38-20261226.md.
