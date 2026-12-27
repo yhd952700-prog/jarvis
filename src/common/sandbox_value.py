@@ -109,13 +109,33 @@ def risk_tier(value: Any) -> str:
     return "CRITICAL"
 
 
-def text_or_empty(value: Any) -> str:
-    """Strings only; a container identity/output reads empty."""
-    return value if isinstance(value, str) else ""
+def text_or_empty(value: Any, high: Optional[int] = None) -> str:
+    """Strings only; a container identity/output reads empty.
+
+    ``high`` bounds identity text; output text stays unbounded
+    (callers opt into max_output_size separately).
+    """
+    if not isinstance(value, str):
+        return ""
+    return value[:high] if high is not None else value
 
 
 def dict_or_empty(value: Any) -> dict:
     return dict(value) if isinstance(value, dict) else {}
+
+
+def metadata_or_empty(value: Any) -> dict:
+    """Persisted metadata: secret-named keys never ride to disk.
+
+    Delegates the JSON-shape judgement to log_value (sole
+    authority for secret-key dropping / bounded copies).
+    """
+    if not isinstance(value, dict):
+        return {}
+    from src.common.log_value import judged_jsonable
+
+    cleaned = judged_jsonable(value)
+    return cleaned if isinstance(cleaned, dict) else {}
 
 
 def str_list(value: Any, *, max_items: int = 256,

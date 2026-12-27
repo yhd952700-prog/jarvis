@@ -32,6 +32,15 @@ class PluginSandboxStore(HashChainStoreMixin):
     _hash_chain_records_attr = "_contexts"
 
     def __init__(self, storage_path: str = "data/plugins/sandbox/executions.json"):
+        # Garbage path shape is refused, never str()-ified and
+        # never read as cwd (empty string) -- plugin-check-c.
+        if isinstance(storage_path, Path):
+            storage_path = str(storage_path)
+        if not isinstance(storage_path, str) \
+                or not storage_path.strip() \
+                or len(storage_path) > 4096 \
+                or "\x00" in storage_path:
+            raise ValueError("sandbox store path shape invalid")
         self.storage_path = Path(storage_path)
         self.storage_path.parent.mkdir(parents=True, exist_ok=True)
         self._contexts: Dict[str, SandboxExecutionContext] = {}

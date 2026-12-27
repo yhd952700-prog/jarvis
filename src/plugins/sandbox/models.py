@@ -6,8 +6,9 @@ from datetime import datetime
 import uuid
 from src._time import utc_now
 from src.common.sandbox_value import (
-    bounded_positive_int, bounded_positive_number, dict_or_empty,
-    exit_code_or_none, nonneg_int_or_zero, text_or_empty, true_flag)
+    bounded_positive_int, bounded_positive_number,
+    exit_code_or_none, metadata_or_empty, nonneg_int_or_zero,
+    text_or_empty, true_flag)
 
 
 class SandboxStatus(str, Enum):
@@ -83,17 +84,18 @@ class SandboxExecutionContext:
         output: Optional[str] = None,
         end_time: Optional[datetime] = None,
     ):
-        self.plugin_id = text_or_empty(plugin_id)
-        self.sandbox_id = text_or_empty(sandbox_id)
+        self.plugin_id = text_or_empty(plugin_id, high=200)
+        self.sandbox_id = text_or_empty(sandbox_id, high=200)
         self.limits = limits if isinstance(limits, ResourceLimits) \
             else ResourceLimits()
-        self.metadata = dict_or_empty(metadata)
+        self.metadata = metadata_or_empty(metadata)
         self.created_at = created_at if isinstance(created_at, datetime) \
             else utc_now()
         # Stable id for this execution. The store uses it as the dict key, so it
         # MUST be persisted and restored verbatim (a fresh uuid on reload would
         # break the on-disk -> reload hash-chain round-trip).
-        self.execution_id = (execution_id if isinstance(execution_id, str)
+        self.execution_id = (execution_id[:200]
+                             if isinstance(execution_id, str)
                              and execution_id else str(uuid.uuid4()))
         # Runtime outcome fields, populated by PluginSandboxStore.store_result.
         if isinstance(status, str):
@@ -172,7 +174,7 @@ class SandboxResult:
         metadata: Optional[Dict[str, Any]] = None,
         execution_id: Optional[str] = None,
     ):
-        self.sandbox_id = text_or_empty(sandbox_id)
+        self.sandbox_id = text_or_empty(sandbox_id, high=200)
         if isinstance(status, str):
             try:
                 status = SandboxStatus(status.strip().lower())
@@ -185,10 +187,11 @@ class SandboxResult:
         self.stderr = text_or_empty(stderr)
         self.exit_code = exit_code_or_none(exit_code)
         self.duration_ms = nonneg_int_or_zero(duration_ms)
-        self.metadata = dict_or_empty(metadata)
+        self.metadata = metadata_or_empty(metadata)
         # Stable execution id; the store keys results by this, so it must round
         # -trip through persistence just like SandboxExecutionContext.
-        self.execution_id = (execution_id if isinstance(execution_id, str)
+        self.execution_id = (execution_id[:200]
+                             if isinstance(execution_id, str)
                              and execution_id else str(uuid.uuid4()))
 
     @property

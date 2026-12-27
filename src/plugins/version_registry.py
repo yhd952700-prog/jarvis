@@ -102,7 +102,9 @@ class VersionRegistry:
             entry = next((e for e in self._rows(judged)
                           if Version(e.version) == target), None)
         if entry is None:
-            raise ValueError(f"unknown version {name}@{to_version}")
+            # Never echo caller shapes: a container name/version
+            # repr (secret included) must not ride the error.
+            raise ValueError("unknown version")
         self._active[judged] = entry.version
         return entry
 
