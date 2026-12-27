@@ -39,8 +39,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from src.common.chain_value import judged_chain_ids, judged_id, judged_paused, judged_text
 from src.common.spawn_value import judged_spawn_flag
 from src.common.delegate_value import (
-    judged_chain, judged_delegate_id, judged_delegate_text,
-    judged_status, judged_timestamp,
+    delegate_verdict_or_none, judged_chain, judged_delegate_id,
+    judged_delegate_text, judged_status, judged_timestamp,
 )
 from src.common.limit_value import clamped_limit
 
@@ -124,11 +124,14 @@ def _register_verdict(facts: dict[str, Any]) -> dict[str, Any]:
         raise DelegationRejected(
             "委派登记判定核心不可用，拒绝派活（fail-closed），活的继续。"
         ) from exc
-    if not isinstance(verdict, dict):
+    judged = delegate_verdict_or_none(verdict, facts)
+    if judged is None:
+        # 篡改 verdict（假 accept 绕暂停/环/跨 Space、额外 secret
+        # 键、垃圾 source/depth）绝不回填放行。
         raise DelegationRejected(
             "委派登记判定核心不可用，拒绝派活（fail-closed），活的继续。"
         )
-    return verdict
+    return judged
 
 
 def _rejection_message(
@@ -219,7 +222,7 @@ class DelegationRegistry:
             raise DelegationRejected("委派登记缺 parent/child 归属，拒绝派活。")
         # 准入判定唯一权威在 TS 核；锁内判定+入表保暂停原子性。
         with self._lock:
-            verdict = _register_verdict({
+            facts = {
                 "parent_present": bool(parent),
                 "child_present": bool(child),
                 "parent_space_present": bool(parent_space),
@@ -233,7 +236,14 @@ class DelegationRegistry:
                 "chain_length": len(base_chain),
                 "max_depth": self._max_depth,
                 "spawn_paused": judged_spawn_flag(self._spawn_paused),
-            })
+            }
+            # 回填判定：篡改 verdict 绝不绕暂停/环/跨 Space 放行。
+            verdict = delegate_verdict_or_none(
+                _register_verdict(facts), facts)
+            if verdict is None:
+                raise DelegationRejected(
+                    "委派登记判定核心不可用，拒绝派活"
+                    "（fail-closed），活的继续。")
             if verdict.get("decision") != "accept":
                 raise DelegationRejected(_rejection_message(
                     str(verdict.get("reason") or ""),

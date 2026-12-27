@@ -43,3 +43,28 @@ delegate_value（judged_principal/action/capabilities/trust/params/space_id）�
 network_gateway+team 17 passed（--noconftest 高载标注）。
 如实未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、
 真账号派活。存量坏行只清洗不回写不删。
+
+## 续批 c（20261227）
+残留面：双引擎 delegation_registry 适配 envelope/build/unwrap/
+client/sidecar + 调用方 verdict 回填。判定扩唯一权威
+delegate_value（信封委托 failure_value 不另立副本，TS 核不动）。
+
+真缺陷与修复：
+1. 容器 space repr（含 secret）进 IPC 信封、十万字照收；
+   unhashable method 崩、未知 method 回吐、裸串 params 崩、
+   secret 键 params 原样进请求。现全判定 fail-closed，secret
+   键丢弃，垃圾零触达 sidecar。
+2. 非映射 response/error 崩 unwrap、容器 error repr 回吐；
+   transport/sidecar 异常原文回吐、非映射 outcome 崩。现中性
+   判定，只留类型名，真 TS 拒绝仍 typed 带 reason。
+3. verdict 回填未判定：篡改 accept 绕暂停/环/跨 Space 放行、
+   额外 secret 键、垃圾 space_source/depth、假 reject reason。
+   现只认 TS 核真发精确形状且与事实一致（accept 须无任一拒绝
+   事实、reject reason 须在事实中成立、source/depth 对账），
+   垃圾中性拒绝零入表。
+
+验证：守卫先红 4 后绿 5，delegate 三批合计 13 passed；
+回归 dual+ai delegation_registry 14 passed（--noconftest
+高载标注，终态 CI 为准）；ruff F,E9 净。
+如实未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、
+真账号派活。存量坏行只清洗不回写不删。

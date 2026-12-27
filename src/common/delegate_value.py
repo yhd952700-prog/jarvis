@@ -153,3 +153,133 @@ def judged_params(value: Any) -> Optional[dict]:
 def judged_space_id(value: Any) -> str:
     """Space 归属判定：容器绝不 str() 化冒充同 Space，垃圾读空。"""
     return judged_principal(value)
+
+
+# --- delegate-check-c: dual adapter envelope + verdict refill ---
+from src.common.failure_value import (
+    failure_error_parts as _failure_error_parts,
+    failure_method_or_none as _failure_method_or_none,
+    failure_params_or_none as _failure_params_or_none,
+    failure_space_or_none as _failure_space_or_none,
+    failure_text_or_empty as _failure_text_or_empty,
+)
+
+__all__ += [
+    "delegate_envelope_space", "delegate_error_parts",
+    "delegate_method_or_none", "delegate_params_or_none",
+    "delegate_refusal_reason", "delegate_verdict_or_none",
+]
+
+DELEGATE_REJECT_REASONS = (
+    "missing_attribution", "parent_child_space_mismatch",
+    "parent_space_mismatch", "child_space_mismatch", "cycle",
+    "depth_exceeded", "spawn_paused",
+)
+_FACT_BOOLS = (
+    "parent_present", "child_present", "parent_space_present",
+    "child_space_present", "declared_space_present",
+    "parent_child_space_equal", "parent_declared_space_equal",
+    "child_declared_space_equal", "child_equals_parent",
+    "child_in_chain", "spawn_paused",
+)
+
+
+def delegate_envelope_space(value: Any) -> str:
+    """Bounded single-token envelope Space; garbage reads global bucket."""
+    return _failure_space_or_none(value) or "global_legacy"
+
+
+def delegate_method_or_none(value: Any, methods: Any) -> Optional[str]:
+    return _failure_method_or_none(value, methods)
+
+
+def delegate_params_or_none(value: Any) -> Optional[dict]:
+    """Real mapping params, secret-named keys dropped; else None."""
+    return _failure_params_or_none(value)
+
+
+def delegate_error_parts(error: Any) -> dict:
+    parts = _failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "delegation registry core refused"
+    return parts
+
+
+def delegate_refusal_reason(value: Any) -> str:
+    text = _failure_text_or_empty(value, 128)
+    return text or "refused"
+
+
+def _reject_fact_holds(reason: str, f: dict) -> bool:
+    if reason == "missing_attribution":
+        return not f["parent_present"] or not f["child_present"]
+    if reason == "parent_child_space_mismatch":
+        return (f["parent_space_present"] and f["child_space_present"]
+                and not f["parent_child_space_equal"])
+    if reason == "parent_space_mismatch":
+        return (f["declared_space_present"] and f["parent_space_present"]
+                and not f["parent_declared_space_equal"])
+    if reason == "child_space_mismatch":
+        return (f["declared_space_present"] and f["child_space_present"]
+                and not f["child_declared_space_equal"])
+    if reason == "cycle":
+        return f["child_equals_parent"] or f["child_in_chain"]
+    if reason == "depth_exceeded":
+        return f["chain_length"] + 1 > f["max_depth"]
+    if reason == "spawn_paused":
+        return f["spawn_paused"]
+    return False
+
+
+def delegate_verdict_or_none(verdict: Any, facts: Any) -> Optional[dict]:
+    """Only the TS core's true verdict shape, consistent with facts.
+
+    A tampered ``accept`` must never bypass a reject fact (pause,
+    cycle, Space mismatch, depth); a reject reason must hold in
+    the facts sent. Extra/secret keys, garbage source/depth and
+    non-mapping verdicts read None (caller fail-closed).
+    """
+    if type(verdict) is not dict or type(facts) is not dict:
+        return None
+    if set(dict.keys(verdict)) != {"decision", "reason",
+                                    "space_source", "depth"}:
+        return None
+    if set(dict.keys(facts)) != set(_FACT_BOOLS) | {
+            "chain_length", "max_depth"}:
+        return None
+    f = {k: dict.get(facts, k) for k in dict.keys(facts)}
+    if any(type(f[k]) is not bool for k in _FACT_BOOLS):
+        return None
+    if type(f["chain_length"]) is not int \
+            or not 0 <= f["chain_length"] <= 10000:
+        return None
+    if type(f["max_depth"]) is not int \
+            or not 1 <= f["max_depth"] <= 32:
+        return None
+    decision = dict.get(verdict, "decision")
+    reason = dict.get(verdict, "reason")
+    source = dict.get(verdict, "space_source")
+    depth = dict.get(verdict, "depth")
+    expected_source = (
+        "declared" if f["declared_space_present"]
+        else "parent" if f["parent_space_present"]
+        else "child" if f["child_space_present"] else "none")
+    if source != expected_source:
+        return None
+    if type(depth) is not int or depth != f["chain_length"] + 1:
+        return None
+    if decision == "accept":
+        if reason is not None:
+            return None
+        if any(_reject_fact_holds(r, f)
+               for r in DELEGATE_REJECT_REASONS):
+            return None
+    elif decision == "reject":
+        if reason not in DELEGATE_REJECT_REASONS:
+            return None
+        if not _reject_fact_holds(reason, f):
+            return None
+    else:
+        return None
+    return {"decision": decision, "reason": reason,
+            "space_source": source, "depth": depth}

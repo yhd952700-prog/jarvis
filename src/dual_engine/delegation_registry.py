@@ -50,6 +50,15 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.delegate_value import (
+    delegate_envelope_space,
+    delegate_error_parts,
+    delegate_method_or_none,
+    delegate_params_or_none,
+    delegate_refusal_reason,
+)
+from src.common.failure_value import failure_space_or_none
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
@@ -80,14 +89,16 @@ class DelegationRegistryRefusalError(DelegationRegistryContractError):
     """The TS delegation registry core refused; ``reason`` is readable."""
 
     def __init__(self, reason: str, message: str):
-        self.reason = reason
-        super().__init__(message or reason)
+        self.reason = delegate_refusal_reason(reason)
+        super().__init__(
+            delegate_error_parts({"message": message})["message"]
+            if isinstance(message, str) and message.strip()
+            else self.reason)
 
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    return delegate_envelope_space(space_id)
 
 
 def build_request(
@@ -96,26 +107,33 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    judged_method = delegate_method_or_none(method, METHODS)
+    if judged_method is None:
         raise DelegationRegistryContractError(
-            f"unknown delegation registry method: {method}")
+            "unknown delegation registry method")
+    judged_params = delegate_params_or_none(params)
+    if judged_params is None:
+        raise DelegationRegistryContractError(
+            "delegation registry params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": require_space_id(failure_space_or_none(space_id)),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise DelegationRegistryContractError(
+            "delegation registry core returned a malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "delegation registry core refused")
-    reason = error.get("reason")
-    if name == "DelegationRegistryCoreError" and isinstance(reason, str) and reason:
-        raise DelegationRegistryRefusalError(reason, message)
-    raise DelegationRegistryContractError(f"{name}: {message}")
+    parts = delegate_error_parts(response.get("error"))
+    if parts["name"] == "DelegationRegistryCoreError" and parts["reason"]:
+        raise DelegationRegistryRefusalError(
+            parts["reason"], parts["message"])
+    raise DelegationRegistryContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class DelegationRegistryClient:
@@ -129,13 +147,17 @@ class DelegationRegistryClient:
         self, method: str, space_id: str, params: Mapping[str, Any] | None = None
     ) -> Any:
         request = build_request(method, space_id, params)
+        if not callable(self._transport):
+            raise SidecarUnavailableError(
+                "delegation registry sidecar unavailable: no transport")
         try:
             response = self._transport(request)
         except ComputerContractError:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"delegation registry sidecar unavailable: {exc}") from exc
+                "delegation registry sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -147,23 +169,35 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        if not isinstance(request, Mapping):
+            raise SidecarUnavailableError(
+                "delegation registry op has no IPC envelope without a Space"
+            )
+        space_id = failure_space_or_none(request.get("space_id"))
         if not space_id:
             raise SidecarUnavailableError(
                 "delegation registry op has no IPC envelope without a Space"
             )
+        judged_method = delegate_method_or_none(
+            request.get("method"), METHODS)
+        judged_params = delegate_params_or_none(request.get("params"))
+        if judged_method is None or judged_params is None:
+            raise SidecarUnavailableError(
+                "delegation registry op is malformed")
         try:
             outcome = sidecar.call(
                 "delegation.registry",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": judged_method,
+                    "payload": judged_params,
                 },
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
+            raw_message = getattr(exc, "message", exc)
+            message = raw_message if isinstance(raw_message, str) \
+                else type(exc).__name__
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
             if match and match.group(1) == "DelegationRegistryCoreError":
                 return {"ok": False, "error": {
@@ -171,7 +205,11 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
-                f"delegation registry sidecar unavailable: {message}") from exc
+                "delegation registry sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "delegation registry sidecar returned a malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
