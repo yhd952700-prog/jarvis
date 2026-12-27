@@ -31,6 +31,12 @@ from typing import Any
 
 from src.common.atomic_write import atomic_write_json, load_json_state
 from src.common.data_paths import workspace_store_path
+from src.common.router_value import (
+    grade as _judged_grade,
+    outcome_flag,
+    savings_or_none,
+    state_path as _judged_state_path,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -41,9 +47,12 @@ QUALITY_BASELINE = 0.8
 
 
 def _state_path(path: str | None = None) -> str:
-    return path or os.environ.get(_STATE_ENV) or workspace_store_path(
-        "jarvis_routing_quality.json"
-    )
+    if path is not None:
+        return _judged_state_path(path)
+    return _judged_state_path(
+        os.environ.get(_STATE_ENV) or workspace_store_path(
+            "jarvis_routing_quality.json"
+        ))
 
 
 def _load(path: str | None = None) -> dict[str, Any]:
@@ -147,16 +156,20 @@ def record_outcome(
     path: str | None = None,
 ) -> dict[str, Any]:
     """记一轮路由结果。escalated（轻档被迫升档）按轻档失败计。"""
+    judged_grade = _judged_grade(grade)
+    judged_success = outcome_flag(success, "success")
+    judged_escalated = outcome_flag(escalated, "escalated")
+    judged_savings = savings_or_none(estimated_savings_usd)
     with _txn(path):
         state = _load(path)
         verdict = _quality_call("record", {
-            "grade_is_light": grade == "light",
-            "success": bool(success),
-            "escalated": bool(escalated),
+            "grade_is_light": judged_grade == "light",
+            "success": judged_success,
+            "escalated": judged_escalated,
             "light": _row_fact(state.get("light")),
             "hard": _row_fact(state.get("hard")),
-            "savings_present": estimated_savings_usd is not None,
-            "savings": _float_fact(estimated_savings_usd, or_zero=False),
+            "savings_present": judged_savings is not None,
+            "savings": _float_fact(judged_savings, or_zero=False),
             "state_savings": _float_fact(
                 state.get("estimated_savings_usd"), or_zero=True),
             "savings_known": _int_fact(state.get("savings_known_turns")),

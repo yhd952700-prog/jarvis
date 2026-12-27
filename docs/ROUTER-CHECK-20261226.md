@@ -81,3 +81,35 @@ openclaw ports/default-on/risk-fusion2 共 68 passed
 （`--noconftest` 高载如实标注，终态以 CI 为准）。
 残留：存量坏行不回写（删数据待 Hughes 批）；ToolRouter
 执行包面未重做。
+
+## 续批 c（路由质量账 + ToolRouter 残留面）
+
+前批登记 ToolRouter「已有判定」——复探路由质量账
+（`src/ai/routing_quality.py`）与 ToolRouter 构造/执行包仍有
+真缺陷，判定扩唯一权威 `src/common/router_value.py`
+（grade/outcome_flag/savings_or_none/state_path）：
+
+1. **假值旗标计成功/升档**：`success="false"` 真值计一次
+   成功、`escalated="false"` 计一次升档，质量线被假数据
+   污染。现只有真 bool，垃圾拒绝不入账。
+2. **垃圾 grade 落 hard 桶**：容器/`"LIGHT"`/`"banana"` 全
+   静默落 hard，轻档质量样本丢失。现 light/hard/pinned
+   归一判定，垃圾拒绝。
+3. **节省形状骑行**：bool/字符串节省照入账、NaN 节省入账
+   毒化累积。现 None=未知价、有限真数有界才入账。
+4. **账本路径容器崩**：list path 裸 TypeError。现真文本/
+   PathLike 判定 ValueError；light_allowed 既有 fail-open
+   聊天契约不变。
+5. **ToolRouter 垃圾注册表迟崩**：`ToolRouter(None).route`
+   AttributeError；执行包 action_id 容器照进返回包。现
+   构造判定注册表面，action_id 标签判定垃圾不进包。
+
+验证：守卫先红 5 后绿 5，见
+`tests/test_router_check_c_20261226.py`；回归 router 前批+
+tool_registry/tool_check 37 passed，dual routing-quality+
+cost-routing 9 passed（`--noconftest` 高载如实标注，终态
+以 CI 为准）；ruff F,E9 净。
+
+残留：存量坏行不回写（删数据待 Hughes 批）；质量判定
+本体仍归 TS 核心未动。未验：CI 终态、全量 conftest、
+常驻旧树、真模型路由。

@@ -922,6 +922,9 @@ class ToolRouter:
     """Maps a ``capability_id`` to an active tool and executes it."""
 
     def __init__(self, registry: ToolRegistry) -> None:
+        if not callable(getattr(registry, "list_active_by_capability", None)) \
+                or not callable(getattr(registry, "execute", None)):
+            raise ValueError("registry must be a tool registry")
         self.registry = registry
 
     def route(self, capability_id: str) -> Optional[Tool]:
@@ -1093,6 +1096,7 @@ class ToolRouter:
             space_id: Optional[str] = None,
             principal_id: Optional[str] = None,
         ) -> Any:
+            judged_action_id = tool_label_or_none(action_id)
             # 身份：单次调用覆盖 > 闭包绑定 > principal_id 缺省。
             # vault 未批时 execute 返回 awaiting_approval 结果，
             # 此处以带审批单号的 RuntimeError 暂停（内核记失败
@@ -1121,8 +1125,8 @@ class ToolRouter:
                     envelope = dict(output)
                     envelope["success"] = False
                     envelope.setdefault("error", result.error)
-                    if action_id:
-                        envelope.setdefault("action_id", action_id)
+                    if judged_action_id:
+                        envelope.setdefault("action_id", judged_action_id)
                     return envelope
                 raise RuntimeError(result.error)
             # 统一返回包：执行引擎按 ``success`` 判定成败，裸 dict 会被 fail-closed
@@ -1133,9 +1137,9 @@ class ToolRouter:
                 envelope.setdefault("success", True)
             else:
                 envelope = {"success": True, "data": output}
-            if action_id:
+            if judged_action_id:
                 # 显式字段，不塞进 inputs —— inputs 是业务参数，可能被工具覆盖。
-                envelope.setdefault("action_id", action_id)
+                envelope.setdefault("action_id", judged_action_id)
             return envelope
 
         return run

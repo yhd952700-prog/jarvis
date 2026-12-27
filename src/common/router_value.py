@@ -214,3 +214,48 @@ def max_seen(value: Any) -> int:
             or value < -1 or value > 1_000_000:
         raise ValueError("max_seen must be a bounded integer")
     return value
+
+
+# --- router-check 续批 c: quality outcome / savings / state path ---
+GRADES = ("light", "hard", "pinned")
+MAX_SAVINGS_USD = 1e9
+
+
+def grade(value: Any) -> str:
+    """成本路由分级：light/hard/pinned 归一，垃圾拒绝不落 hard 桶。"""
+    if isinstance(value, str):
+        key = value.strip().lower()
+        if key in GRADES:
+            return key
+    raise ValueError("grade must be light, hard or pinned")
+
+
+def outcome_flag(value: Any, field: str) -> bool:
+    """质量账旗标：只有真 bool，\"false\" 永不计成功/升档。"""
+    if not isinstance(value, bool):
+        raise ValueError(f"{field} must be a boolean")
+    return value
+
+
+def savings_or_none(value: Any) -> Optional[float]:
+    """节省估算：None=未知价，有限真数才入账，NaN/字符串拒绝。"""
+    if value is None:
+        return None
+    return _rv.number(value, "estimated_savings_usd",
+                      lo=-MAX_SAVINGS_USD, hi=MAX_SAVINGS_USD)
+
+
+def state_path(value: Any) -> str:
+    """质量账本路径：真文本/PathLike，容器绝不 repr 成路径。"""
+    import os
+
+    if isinstance(value, os.PathLike):
+        try:
+            value = os.fspath(value)
+        except Exception:
+            raise ValueError("path must be a filesystem path") from None
+    if not isinstance(value, str) or not value.strip() \
+            or "\x00" in value \
+            or any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
+        raise ValueError("path must be a filesystem path")
+    return value
