@@ -303,3 +303,94 @@ def timing_input_or_none(value: Any) -> float | None:
     from src.common.voice_value import timing_ms_or_none
 
     return timing_ms_or_none(value)
+
+
+# --- speech synthesis residual (speech-check-b 2026-12-27) ---
+# 云端合成预算/结果/台账：负预估原绕成本上限、容器/NaN 预估
+# 崩判定、容器模型 AttributeError、预算异常垃圾 format 崩且
+# 模型原样回吐、SynthResult 垃圾照收、台账控制符 Space 拖垮
+# 状态、垃圾 now 崩状态/记账、云端非字节音频照记账照返回。
+MAX_SYNTH_WAV_BYTES = 64 * 1024 * 1024
+
+
+def budget_estimate_or_raise(value: Any) -> float:
+    """预估成本须有限非负真数字；负数绝不抵已花绕上限。"""
+    if type(value) is bool or not isinstance(value, (int, float)):
+        raise ValueError("语音合成预估成本不对，本次未调用。")
+    number = float(value)
+    if not math.isfinite(number) or number < 0:
+        raise ValueError("语音合成预估成本不对，本次未调用。")
+    return number
+
+
+def moment_or_none(value: Any):
+    """时刻须真 datetime；垃圾读 None（调用方用当前时刻）。"""
+    from datetime import datetime
+
+    return value if isinstance(value, datetime) else None
+
+
+def evaluations_or_empty(value: Any) -> dict:
+    """预算判定视图只认映射的标量叶子；容器/secret 行丢弃。"""
+    if not isinstance(value, _Mapping):
+        return {}
+    out = {}
+    for key, item in value.items():
+        label = failure_text_or_empty(key, 64)
+        if not label or not isinstance(item, _Mapping):
+            continue
+        clean = {}
+        for sub_key, sub in item.items():
+            sub_label = failure_text_or_empty(sub_key, 64)
+            if not sub_label:
+                continue
+            if type(sub) is bool or sub is None:
+                clean[sub_label] = sub
+            elif type(sub) is int and abs(sub) <= 10**15:
+                clean[sub_label] = sub
+            elif isinstance(sub, float) and math.isfinite(sub):
+                clean[sub_label] = sub
+            elif sub_label in ("source", "status", "window_kind",
+                               "scope_type", "severity", "action"):
+                text = failure_text_or_empty(sub, 64)
+                if text:
+                    clean[sub_label] = text
+        out[label] = clean
+    return out
+
+
+def synth_wav_or_raise(value: Any) -> bytes:
+    """合成音频须真字节非空有界；文本/容器不冒充 wav。"""
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        raw = bytes(value)
+        if 0 < len(raw) <= MAX_SYNTH_WAV_BYTES:
+            return raw
+    raise ValueError("语音合成返回的音频不对，本次未采用。")
+
+
+def synth_fields_or_raise(wav_bytes: Any, sample_rate: Any,
+                          voice: Any, engine: Any,
+                          estimated_cost_usd: Any, chars: Any) -> tuple:
+    """SynthResult 全字段判定，返回规范化六元组。"""
+    rate = sample_rate_or_zero(sample_rate)
+    voice_label = label_or_empty(voice)
+    engine_label = label_or_empty(engine)
+    if not rate or not voice_label or not engine_label:
+        raise ValueError("语音合成结果不对，本次未采用。")
+    if type(chars) is not int or not 0 <= chars <= 10_000_000:
+        raise ValueError("语音合成结果不对，本次未采用。")
+    return (synth_wav_or_raise(wav_bytes), rate, voice_label,
+            engine_label, budget_estimate_or_raise(estimated_cost_usd),
+            chars)
+
+
+def voice_names_or_empty(value: Any) -> list:
+    """模型文件声音名只认有界真文本列表；坏名丢弃不骑行。"""
+    if not isinstance(value, (list, tuple)):
+        return []
+    out = []
+    for item in value[:512]:
+        label = label_or_empty(item)
+        if label:
+            out.append(label)
+    return out

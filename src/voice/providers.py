@@ -186,15 +186,27 @@ class TtsBudgetExceededError(RuntimeError):
         monthly_cap_usd: float,
         evaluations: Optional[Dict[str, Any]] = None,
     ) -> None:
-        self.estimated_cost_usd = estimated_cost_usd
-        self.chars = chars
-        self.model = model
-        self.daily_spent_usd = daily_spent_usd
-        self.daily_cap_usd = daily_cap_usd
-        self.monthly_spent_usd = monthly_spent_usd
-        self.monthly_cap_usd = monthly_cap_usd
+        # speech-check-b: direct garbage used to crash formatting
+        # and echo the model; normalize every field once.
+        from src.common.voice_shape_value import (
+            chars_or_zero, cost_or_zero, evaluations_or_empty,
+            label_or_empty)
+        self.estimated_cost_usd = cost_or_zero(estimated_cost_usd)
+        self.chars = chars_or_zero(chars)
+        self.model = label_or_empty(model) or "unknown"
+        self.daily_spent_usd = cost_or_zero(daily_spent_usd)
+        self.daily_cap_usd = cost_or_zero(daily_cap_usd)
+        self.monthly_spent_usd = cost_or_zero(monthly_spent_usd)
+        self.monthly_cap_usd = cost_or_zero(monthly_cap_usd)
         #: 引擎判定视图（daily/monthly evaluation_view），拒绝理由可溯源。
-        self.evaluations = evaluations or {}
+        self.evaluations = evaluations_or_empty(evaluations)
+        estimated_cost_usd = self.estimated_cost_usd
+        chars = self.chars
+        model = self.model
+        daily_spent_usd = self.daily_spent_usd
+        daily_cap_usd = self.daily_cap_usd
+        monthly_spent_usd = self.monthly_spent_usd
+        monthly_cap_usd = self.monthly_cap_usd
         super().__init__(
             "云端语音合成已超成本上限，本次未调用、未花钱："
             f"本次预估 ${estimated_cost_usd:.4f}（{chars} 字，{model}）；"
@@ -288,6 +300,9 @@ def _load_tts_spend() -> Dict[str, Any]:
     path = _tts_spend_path()
     empty = {"days": {}, "months": {}, "spaces": {}}
     try:
+        if path.stat().st_size > 4 * 1024 * 1024:
+            logger.warning("云端 TTS 台账过大，按空账处理：%s", path)
+            return empty
         loaded = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return empty
@@ -296,20 +311,32 @@ def _load_tts_spend() -> Dict[str, Any]:
         return empty
     if not isinstance(loaded, dict):
         return empty
-    days = loaded.get("days") if isinstance(loaded.get("days"), dict) else {}
-    months = loaded.get("months") if isinstance(loaded.get("months"), dict) else {}
+    def _window(raw, key_len):
+        if not isinstance(raw, dict):
+            return {}
+        from src.common.voice_value import spend_usd_or_zero
+        out = {}
+        for key, value in list(raw.items())[:10000]:
+            if type(key) is str and len(key) == key_len and \
+                    all(ch.isdigit() or ch == "-" for ch in key):
+                out[key] = spend_usd_or_zero(value)
+        return out
+
+    days = _window(loaded.get("days"), 10)
+    months = _window(loaded.get("months"), 7)
     spaces: Dict[str, Any] = {}
     raw_spaces = loaded.get("spaces")
     if isinstance(raw_spaces, dict):
-        for raw_id, entry in raw_spaces.items():
-            space = _normalize_space_id(str(raw_id))
+        for raw_id, entry in list(raw_spaces.items())[:10000]:
+            try:
+                space = _normalize_space_id(raw_id)
+            except ValueError:
+                continue  # bad stock row skipped, never crashes status
             if not space or not isinstance(entry, dict):
                 continue
             spaces[space] = {
-                "days": entry.get("days") if isinstance(entry.get("days"), dict) else {},
-                "months": (
-                    entry.get("months") if isinstance(entry.get("months"), dict) else {}
-                ),
+                "days": _window(entry.get("days"), 10),
+                "months": _window(entry.get("months"), 7),
             }
     return {"days": days, "months": months, "spaces": spaces}
 
@@ -337,7 +364,9 @@ def _save_tts_spend(ledger: Dict[str, Any]) -> None:
 
 
 def _today_month_keys(now: Optional[datetime] = None) -> tuple:
-    moment = now or datetime.now(timezone.utc)
+    from src.common.voice_shape_value import moment_or_none
+
+    moment = moment_or_none(now) or datetime.now(timezone.utc)
     return moment.strftime("%Y-%m-%d"), moment.strftime("%Y-%m")
 
 
@@ -368,6 +397,9 @@ def _tts_budget_evaluations(
         evaluation_view,
     )
 
+    from src.common.voice_shape_value import moment_or_none
+
+    now = moment_or_none(now)
     space = _normalize_space_id(space_id)
     scope_type = BudgetScopeType.SPACE if space else BudgetScopeType.AGENT
     scope_id = space or "voice:cloud-tts"
@@ -489,8 +521,14 @@ def check_tts_budget(
     以 unpriced_event_count 进引擎产软警告，不单独硬拦——保守
     回落估算仍参与 observed 守上限（绝不按 0）。
     """
+    from src.common.voice_shape_value import (
+        budget_estimate_or_raise, chars_or_zero, label_or_empty)
+
+    estimated_cost_usd = budget_estimate_or_raise(estimated_cost_usd)
+    chars = chars_or_zero(chars)
+    model = label_or_empty(model) or "unknown"
     status = tts_cloud_budget_status(space_id=space_id)
-    priced = (model or "").strip() in TTS_CHAR_PRICES_USD_PER_MILLION
+    priced = model in TTS_CHAR_PRICES_USD_PER_MILLION
     _space, daily, monthly, views = _tts_budget_evaluations(
         daily_observed_usd=status["spent_today_usd"] + estimated_cost_usd,
         monthly_observed_usd=status["spent_this_month_usd"] + estimated_cost_usd,
@@ -520,12 +558,13 @@ def record_tts_spend(
     总额与切片同写、总额权威；未绑（空/global）只写总额，拆分时
     以未绑余数呈现。失败调用不记账。"""
     from src.common.money_amount import finite_positive
-    if finite_positive(cost_usd) is None:
+    if type(cost_usd) is bool or finite_positive(cost_usd) is None:
         # NaN <= 0 is False: recording it would poison the
         # spend ledger and every later budget verdict.
         return
     # 读改写整段进跨进程写事务：并发记账后写者覆盖先写者会少记花费、
     # 预算上限被绕过（此前无任何锁）。
+    _normalize_space_id(space_id)
     from src.common.atomic_write import json_ledger_write_txn
 
     with json_ledger_write_txn(
@@ -611,7 +650,9 @@ class LocalTtsProvider:
         # 注意：测试会把 synthesize_speech 换成返回任意值的 fake，replace
         # 只对真正的 SynthResult 做，fake 原样透传（不断言成本字段）。
         from src.common.timbre_value import voice_name_or_default
+        from src.common.voice_shape_value import speech_text_or_raise
 
+        text = speech_text_or_raise(text)
         result = synthesize_speech(
             text, voice_name_or_default(voice, DEFAULT_VOICE), speed)
         if isinstance(result, SynthResult):
@@ -665,12 +706,17 @@ class OpenAiTtsProvider:
                 "speed": speed_value,
             },
         )
-        if not response.content:
-            raise RuntimeError("云端语音合成返回了空音频")
+        from src.common.voice_shape_value import synth_wav_or_raise
+
+        try:
+            wav = synth_wav_or_raise(
+                getattr(response, "content", None))
+        except ValueError as exc:
+            raise RuntimeError("云端语音合成返回的音频不对") from exc
         # 成功才记账：本次预估成本累进当日/当月台账（失败调用不记账）。
         record_tts_spend(estimate["estimated_cost_usd"], space_id=space_id)
         return SynthResult(
-            wav_bytes=response.content,
+            wav_bytes=wav,
             sample_rate=24000,
             voice=chosen_voice,
             engine="openai-audio",

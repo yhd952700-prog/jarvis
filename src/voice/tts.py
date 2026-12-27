@@ -152,6 +152,20 @@ class SynthResult:
     #: 调用方对账用。
     chars: int = 0
 
+    def __post_init__(self) -> None:
+        # speech-check-b: garbage result fields (text wav, container
+        # voice, NaN/negative cost, negative chars) used to ride to
+        # gateway headers/callers; judge once at construction.
+        from src.common.voice_shape_value import synth_fields_or_raise
+
+        fields = synth_fields_or_raise(
+            self.wav_bytes, self.sample_rate, self.voice, self.engine,
+            self.estimated_cost_usd, self.chars)
+        for name, value in zip(
+                ("wav_bytes", "sample_rate", "voice", "engine",
+                 "estimated_cost_usd", "chars"), fields):
+            object.__setattr__(self, name, value)
+
 
 def kokoro_dir() -> Path:
     return data_dir() / "voice" / "kokoro"
@@ -229,7 +243,9 @@ def _voices_in_file(voices_path: Path) -> list:
         import numpy as np
 
         with np.load(str(voices_path), allow_pickle=False) as data:
-            names = sorted(str(name) for name in data.files)
+            from src.common.voice_shape_value import voice_names_or_empty
+
+            names = sorted(voice_names_or_empty(list(data.files)))
     except Exception:  # noqa: BLE001 - TS selects empty fallback
         verdict = _judge({"phase": "voices_file", "error": True})
         if verdict.get("action") == "empty":
