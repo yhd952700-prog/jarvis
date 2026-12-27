@@ -29,6 +29,8 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.excerpt_value import (
+    clean_extra, excerpt_text, int_list, int_or_zero, rendered_text)
 from src.common.path_quote import quote_segment
 
 
@@ -92,6 +94,23 @@ class WPPost:
     template: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        # excerpt-check: direct construction judged same as parse.
+        self.id = int_or_zero(self.id)
+        self.title = rendered_text(self.title)
+        self.content = rendered_text(self.content)
+        self.excerpt = rendered_text(self.excerpt)
+        self.author_id = int_or_zero(self.author_id)
+        self.categories = int_list(self.categories)
+        self.tags = int_list(self.tags)
+        self.featured_media = int_or_zero(self.featured_media)
+        self.sticky = self.sticky is True
+        self.extra = clean_extra(self.extra)
+        for _f in ("status", "post_type", "slug", "link", "format",
+                   "comment_status", "ping_status", "date_gmt",
+                   "modified_gmt", "template"):
+            setattr(self, _f, excerpt_text(getattr(self, _f)))
+
 
 @dataclass
 class WPPage:
@@ -113,6 +132,20 @@ class WPPage:
     modified_gmt: str = ""
     template: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.id = int_or_zero(self.id)
+        self.title = rendered_text(self.title)
+        self.content = rendered_text(self.content)
+        self.excerpt = rendered_text(self.excerpt)
+        self.author_id = int_or_zero(self.author_id)
+        self.parent_id = int_or_zero(self.parent_id)
+        self.featured_media = int_or_zero(self.featured_media)
+        self.menu_order = int_or_zero(self.menu_order)
+        self.extra = clean_extra(self.extra)
+        for _f in ("status", "slug", "link", "comment_status",
+                   "ping_status", "date_gmt", "modified_gmt", "template"):
+            setattr(self, _f, excerpt_text(getattr(self, _f)))
 
 
 @dataclass
@@ -896,14 +929,13 @@ class WordPressAdapter(BaseIntegrationAdapter):
     # ------------------------------------------------------------------
 
     def _parse_post(self, data: Dict[str, Any]) -> WPPost:
-        title = data.get("title", {})
-        content = data.get("content", {})
-        excerpt = data.get("excerpt", {})
+        if not isinstance(data, dict):
+            data = {}
         return WPPost(
             id=data.get("id", 0),
-            title=title.get("rendered", title.get("raw", "")),
-            content=content.get("rendered", content.get("raw", "")),
-            excerpt=excerpt.get("rendered", excerpt.get("raw", "")),
+            title=rendered_text(data.get("title")),
+            content=rendered_text(data.get("content")),
+            excerpt=rendered_text(data.get("excerpt")),
             status=data.get("status", "draft"),
             post_type=data.get("type", "post"),
             slug=data.get("slug", ""),
@@ -923,14 +955,13 @@ class WordPressAdapter(BaseIntegrationAdapter):
         )
 
     def _parse_page(self, data: Dict[str, Any]) -> WPPage:
-        title = data.get("title", {})
-        content = data.get("content", {})
-        excerpt = data.get("excerpt", {})
+        if not isinstance(data, dict):
+            data = {}
         return WPPage(
             id=data.get("id", 0),
-            title=title.get("rendered", title.get("raw", "")),
-            content=content.get("rendered", content.get("raw", "")),
-            excerpt=excerpt.get("rendered", excerpt.get("raw", "")),
+            title=rendered_text(data.get("title")),
+            content=rendered_text(data.get("content")),
+            excerpt=rendered_text(data.get("excerpt")),
             status=data.get("status", "draft"),
             slug=data.get("slug", ""),
             link=data.get("link", ""),

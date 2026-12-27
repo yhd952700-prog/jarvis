@@ -32,6 +32,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 from src.ai.delegation_registry import REGISTRY as _DELEGATION_REGISTRY
 from src.ai.delegation_registry import DelegationRejected, current_chain, run_with_chain
 from src.ai.goal_task_graph import GoalDefinition, GoalTaskGraph, TaskNode, TaskStatus
+from src.common.excerpt_value import excerpt_text as _excerpt_text
 from src.workbench.store import JARVIS_ID
 
 #: 分解产物的 task_type 收敛域（设计 §3）。Contract mirror
@@ -334,17 +335,17 @@ def build_brief(
     handover: Optional[Dict[str, str]] = None,
 ) -> str:
     """任务简报 = 子任务描述 + 上游已完成结果摘录（设计 §4.3 第 3 点）。"""
-    parts: List[str] = [f"任务：{task.description}"]
+    parts: List[str] = [f"任务：{_excerpt_text(task.description)}"]
     if handover:
         parts.append(
-            f"（接手任务：原成员「{handover.get('from_name', '')}」执行失败，"
-            f"原因：{handover.get('error', '')}。请你接手完成。）"
+            f"（接手任务：原成员「{_excerpt_text(handover.get('from_name'))}」执行失败，"
+            f"原因：{_excerpt_text(handover.get('error'))}。请你接手完成。）"
         )
     for dep_id in task.depends_on:
         dep = tasks_by_id.get(dep_id)
         if dep is None or dep.status != TaskStatus.COMPLETED or dep.result is None:
             continue
-        excerpt = str(dep.result)[:_UPSTREAM_EXCERPT_CHARS]
+        excerpt = _excerpt_text(dep.result, _UPSTREAM_EXCERPT_CHARS)
         parts.append(f"上游结果（来自任务 {dep.id}）：{excerpt}")
     brief = "\n".join(parts)
     return brief[:_BRIEF_MAX_CHARS]
@@ -358,14 +359,14 @@ def build_synthesis_brief(
 ) -> str:
     """汇总简报：目标 + 每项子任务的结局（成功给摘录、失败给原因）。"""
     parts: List[str] = [
-        f"总目标：{goal_description}",
+        f"总目标：{_excerpt_text(goal_description)}",
         "请把下面各成员的子任务结果汇总成一份给用户的完整答复。",
     ]
     failed = [t for t in tasks if t.status != TaskStatus.COMPLETED]
     if failed:
         names = "、".join(
-            f"{t.id}（{t.metadata.get('bot_name') or t.metadata.get('bot_id') or '未派'}）："
-            f"{t.error or t.status.value}"
+            f"{_excerpt_text(t.id)}（{_excerpt_text(t.metadata.get('bot_name')) or _excerpt_text(t.metadata.get('bot_id')) or '未派'}）："
+            f"{_excerpt_text(t.error) or t.status.value}"
             for t in failed
         )
         parts.append(
@@ -373,13 +374,13 @@ def build_synthesis_brief(
             f"不许假装全部完成。未完成项：{names}"
         )
     for task in tasks:
-        who = task.metadata.get("bot_name") or task.metadata.get("bot_id") or "?"
+        who = _excerpt_text(task.metadata.get("bot_name")) or _excerpt_text(task.metadata.get("bot_id")) or "?"
         if task.status == TaskStatus.COMPLETED:
-            parts.append(f"[{task.id} · {who} · 已完成] {str(task.result)[:_UPSTREAM_EXCERPT_CHARS]}")
+            parts.append(f"[{_excerpt_text(task.id)} · {who} · 已完成] {_excerpt_text(task.result, _UPSTREAM_EXCERPT_CHARS)}")
         else:
-            parts.append(f"[{task.id} · {who} · {task.status.value}] 原因：{task.error or '无'}")
+            parts.append(f"[{_excerpt_text(task.id)} · {who} · {task.status.value}] 原因：{_excerpt_text(task.error) or '无'}")
     if lead_did:
-        parts.append(f"（其中 {', '.join(lead_did)} 是 Lead 自己完成的，汇总里要明示。）")
+        parts.append(f"（其中 {', '.join(_excerpt_text(x) for x in lead_did if _excerpt_text(x))} 是 Lead 自己完成的，汇总里要明示。）")
     return "\n".join(parts)[:_BRIEF_MAX_CHARS]
 
 

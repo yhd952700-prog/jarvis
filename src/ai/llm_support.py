@@ -26,6 +26,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 logger = logging.getLogger("jarvis.ai.llm_support")
 
+from src.common.excerpt_value import shorten_excerpt as _shorten_excerpt
+
 #: Default wall-clock budget for one *control* model call (planning / JSON).
 DEFAULT_TIMEOUT_SECONDS = 60.0
 
@@ -789,27 +791,12 @@ def _unverified_staff_mentions(
 
 
 def _shorten_text(text: Any, limit: int = 220) -> str:
-    """Cut an excerpt at a **sentence/clause boundary**, never mid-word.
+    """Cut an excerpt at a sentence/clause boundary, never mid-word.
 
-    A raw ``text[:220]`` used to leave half a word behind (``…功能与授``) and
-    the next part was then glued on with a space, producing
-    ``…功能与授 整理三条要点：``. Prefer the last sentence terminator, then the
-    last clause punctuation, then a whitespace boundary; only when the text has
-    no boundary at all do we hard-cut (character slicing never splits a CJK
-    character).
+    Shape judgement sole authority: src.common.excerpt_value
+    (excerpt-check 20261226) -- containers read empty, never repr.
     """
-    cleaned = re.sub(r"\s+", " ", str(text or "")).strip()
-    if len(cleaned) <= limit:
-        return cleaned
-    head = cleaned[:limit]
-    cut = max(head.rfind(ch) for ch in "。！？；!?;\n")
-    if cut > 0:
-        return head[:cut + 1].strip()
-    cut = max(head.rfind(ch) for ch in "，,、：: ")
-    if cut > 0:
-        return head[:cut].rstrip("，,、：: ") + "…"
-    return head.rstrip()
-
+    return _shorten_excerpt(text, limit)
 
 def _join_summary_parts(parts: Sequence[str]) -> str:
     """Join fallback parts without double spaces or an orphaned separator.

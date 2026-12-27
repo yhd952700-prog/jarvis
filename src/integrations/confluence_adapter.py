@@ -25,6 +25,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.excerpt_value import clean_extra, excerpt_text
 from src.common.path_quote import quote_segment
 
 
@@ -198,6 +199,15 @@ class ConfluenceSearchResult:
     result_type: str = ""
     result_global_container_title: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.title = excerpt_text(self.title)
+        self.excerpt = excerpt_text(self.excerpt)
+        self.url = excerpt_text(self.url)
+        self.result_type = excerpt_text(self.result_type)
+        self.result_global_container_title = excerpt_text(
+            self.result_global_container_title)
+        self.extra = clean_extra(self.extra)
 
 
 class ConfluenceAdapter(BaseIntegrationAdapter):
@@ -573,10 +583,18 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
         params.update(kwargs)
 
         result = self._api_call("content/search", params=params)
+        if not isinstance(result, dict):
+            result = {}
         results_data = result.get("results", [])
+        if not isinstance(results_data, list):
+            results_data = []
         search_results = []
         for r in results_data:
+            if not isinstance(r, dict):
+                continue
             content = r.get("content", r)
+            if not isinstance(content, dict):
+                continue
             if content.get("type") in ("page", "blogpost"):
                 page = self._parse_page(content)
                 search_results.append(ConfluenceSearchResult(

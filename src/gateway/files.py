@@ -63,6 +63,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from ..common.excerpt_value import excerpt_text as _excerpt_text
 from ..common.query_text import contains_folded, find_folded, fold_query
 from ..company_space.roles import SPACE_ADMIN_ROLES
 from ..kernels.identity import _accounts
@@ -1034,11 +1035,11 @@ def _search_knowledge_library(
         meta = hit.get("metadata") or {}
         if not isinstance(meta, dict):
             meta = {}
-        doc_id = str(hit.get("doc_id") or "")
-        title = str(
-            meta.get("title") or meta.get("source") or doc_id or "知识库文档"
-        )
-        text = str(hit.get("text") or "")
+        doc_id = _excerpt_text(hit.get("doc_id"))
+        title = (_excerpt_text(meta.get("title"))
+                 or _excerpt_text(meta.get("source")) or doc_id
+                 or "知识库文档")
+        text = _excerpt_text(hit.get("text"), 200)
         entries.append(
             {
                 "library": "knowledge",
@@ -1049,7 +1050,7 @@ def _search_knowledge_library(
                 "size": None,
                 "mtime": None,
                 "match": "知识库命中",
-                "snippet": text[:200] if text else None,
+                "snippet": text if text else None,
             }
         )
     return entries, ("ok" if entries else "empty"), None
@@ -1084,9 +1085,12 @@ def _search_enterprise_library(
     for hit in result.get("hits") or []:
         if not isinstance(hit, dict):
             continue
-        doc_id = str(hit.get("document_id") or "")
-        title = str(hit.get("title") or hit.get("origin_filename") or doc_id or "企业文档")
-        snippet = str(hit.get("excerpt") or hit.get("text") or "")[:200]
+        doc_id = _excerpt_text(hit.get("document_id"))
+        title = (_excerpt_text(hit.get("title"))
+                 or _excerpt_text(hit.get("origin_filename")) or doc_id
+                 or "企业文档")
+        snippet = (_excerpt_text(hit.get("excerpt"), 200)
+                   or _excerpt_text(hit.get("text"), 200))
         category_path = hit.get("category_path") or []
         entries.append(
             {
