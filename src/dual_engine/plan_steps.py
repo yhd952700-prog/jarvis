@@ -94,9 +94,12 @@ class PlanStepsRefusalError(PlanStepsContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: explicit judged space, else global bucket.
+
+    Container/overlong garbage reads the global bucket, never a
+    str() repr (secrets included) into the IPC envelope."""
+    from src.common.planner_value import judged_planner_space
+    return judged_planner_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -105,27 +108,32 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    from src.common.planner_value import (
+        judged_planner_method, judged_planner_params)
+    judged_method = judged_planner_method(method, METHODS)
+    if judged_method is None:
+        raise PlanStepsContractError("unknown plan steps method")
+    judged_params = judged_planner_params(params)
+    if judged_params is None:
         raise PlanStepsContractError(
-            f"unknown plan steps method: {method}")
+            "plan steps params must be a mapping")
     return {
-        "method": method,
+        "method": judged_method,
         "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
+    from src.common.planner_value import planner_error_parts
+    if isinstance(response, Mapping) and response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "plan steps core refused")
-    reason = error.get("reason")
-    if name == "PlanStepsCoreError" \
-            and isinstance(reason, str) and reason:
-        raise PlanStepsRefusalError(reason, message, error.get("params"))
-    raise PlanStepsContractError(f"{name}: {message}")
+    error = response.get("error") if isinstance(response, Mapping) else None
+    parts = planner_error_parts(error, "plan steps core refused")
+    if parts["name"] == "PlanStepsCoreError" and parts["reason"]:
+        raise PlanStepsRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise PlanStepsContractError(f"{parts['name']}: {parts['message']}")
 
 
 class PlanStepsClient:
@@ -146,7 +154,8 @@ class PlanStepsClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"plan steps sidecar unavailable: {exc}"
+                "plan steps sidecar unavailable: "
+                f"{type(exc).__name__}"
             ) from exc
         return unwrap_response(response)
 
@@ -159,7 +168,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        from src.common.planner_value import (
+            judged_planner_method, judged_planner_params,
+            judged_planner_space, planner_error_parts)
+        space_id = judged_planner_space(
+            request.get("space_id")) if isinstance(request, Mapping) else None
+        space_id = space_id or ""
         if not space_id:
             raise SidecarUnavailableError(
                 "plan steps op has no IPC envelope "
@@ -170,8 +184,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "plan.steps",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": judged_planner_method(
+                        request.get("method"), METHODS) or "",
+                    "payload": judged_planner_params(
+                        request.get("params")) or {},
                 },
                 space_id=space_id,
             )
@@ -181,13 +197,18 @@ def sidecar_transport(sidecar: Any) -> Transport:
                              message, re.S)
             if match and match.group(1) == \
                     "PlanStepsCoreError":
-                return {"ok": False, "error": {
+                parts = planner_error_parts({
                     "name": "PlanStepsCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": match.group(3)},
+                    "plan steps core refused")
+                return {"ok": False, "error": parts}
             raise SidecarUnavailableError(
                 "plan steps sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "plan steps sidecar unavailable: malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -299,5 +320,10 @@ def judge(
 ) -> dict[str, Any]:
     """One judgement call to the TS core. Fail closed;
     no verdict is fabricated locally."""
+    from src.common.planner_value import judged_planner_params
+    judged_params = judged_planner_params(params)
+    if judged_params is None:
+        raise PlanStepsContractError(
+            "plan steps params must be a mapping")
     return default_client().call(
-        method, envelope_space_id(space_id), dict(params or {}))
+        method, envelope_space_id(space_id), judged_params)

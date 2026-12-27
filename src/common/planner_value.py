@@ -361,3 +361,34 @@ def space_ref_or_invalid(value: Any) -> str:
     repr and never blank-means-unchecked."""
     judged = bot_ref_or_none(value)
     return judged if judged is not None else "\n"
+
+
+# ── planner-check-c 20261227 dual contract residual faces ───
+# Planner-contract + plan-steps envelope/build/unwrap/
+# transport/sidecar echoed container reprs (secrets included),
+# crashed on unhashable method / bare params / non-mapping
+# response, error or sidecar outcome, and echoed transport /
+# sidecar exception raw text. Judgement delegates to
+# failure_value; no second copy.
+
+def judged_planner_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_planner_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_planner_params(value: Any) -> Optional[Dict[str, Any]]:
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def planner_error_parts(error: Any, refused: str) -> Dict[str, Any]:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = refused
+    return parts

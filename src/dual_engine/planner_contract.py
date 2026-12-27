@@ -79,9 +79,12 @@ class PlannerContractRefusalError(PlannerContractContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: explicit judged space, else global bucket.
+
+    Container/overlong garbage reads the global bucket, never a
+    str() repr (secrets included) into the IPC envelope."""
+    from src.common.planner_value import judged_planner_space
+    return judged_planner_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -90,26 +93,33 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    from src.common.planner_value import (
+        judged_planner_method, judged_planner_params)
+    judged_method = judged_planner_method(method, METHODS)
+    if judged_method is None:
         raise PlannerContractContractError(
-            f"unknown planner contract method: {method}")
+            "unknown planner contract method")
+    judged_params = judged_planner_params(params)
+    if judged_params is None:
+        raise PlannerContractContractError(
+            "planner contract params must be a mapping")
     return {
-        "method": method,
+        "method": judged_method,
         "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
+    from src.common.planner_value import planner_error_parts
+    if isinstance(response, Mapping) and response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "planner contract core refused")
-    reason = error.get("reason")
-    if name == "PlannerContractCoreError" and isinstance(reason, str) and reason:
-        raise PlannerContractRefusalError(reason, message)
-    raise PlannerContractContractError(f"{name}: {message}")
+    error = response.get("error") if isinstance(response, Mapping) else None
+    parts = planner_error_parts(error, "planner contract core refused")
+    if parts["name"] == "PlannerContractCoreError" and parts["reason"]:
+        raise PlannerContractRefusalError(parts["reason"], parts["message"])
+    raise PlannerContractContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class PlannerContractClient:
@@ -129,7 +139,8 @@ class PlannerContractClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"planner contract sidecar unavailable: {exc}") from exc
+                "planner contract sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -141,7 +152,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        from src.common.planner_value import (
+            judged_planner_method, judged_planner_params,
+            judged_planner_space, planner_error_parts)
+        space_id = judged_planner_space(
+            request.get("space_id")) if isinstance(request, Mapping) else None
+        space_id = space_id or ""
         if not space_id:
             raise SidecarUnavailableError(
                 "planner contract op has no IPC envelope without a Space"
@@ -151,8 +167,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "planner.contract",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": judged_planner_method(
+                        request.get("method"), METHODS) or "",
+                    "payload": judged_planner_params(
+                        request.get("params")) or {},
                 },
                 space_id=space_id,
             )
@@ -160,12 +178,18 @@ def sidecar_transport(sidecar: Any) -> Transport:
             message = str(getattr(exc, "message", exc))
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
             if match and match.group(1) == "PlannerContractCoreError":
-                return {"ok": False, "error": {
+                parts = planner_error_parts({
                     "name": "PlannerContractCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": match.group(3)},
+                    "planner contract core refused")
+                return {"ok": False, "error": parts}
             raise SidecarUnavailableError(
-                f"planner contract sidecar unavailable: {message}") from exc
+                "planner contract sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "planner contract sidecar unavailable: malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
