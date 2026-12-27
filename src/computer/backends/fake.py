@@ -14,6 +14,8 @@ import threading
 import time
 from typing import Any, Dict, List, Optional
 
+from ...common.computer_value import (
+    label_or_empty, positive_int_or_default, strict_coord, text_or_none)
 from ...automation.contracts import (
     ActionCapability,
     ActionRequest,
@@ -37,27 +39,56 @@ class FakeComputerBackend:
     def __init__(self, *, width: int = 1280, height: int = 800,
                  pages: Optional[Dict[str, Any]] = None,
                  initial_focus: Optional[str] = None) -> None:
-        self.width, self.height = width, height
+        self.width = positive_int_or_default(width, 1280, high=16384)
+        self.height = positive_int_or_default(height, 800, high=16384)
         self.pos = (0, 0)
         self.log: List[dict] = []
-        self.typed = ""
+        self._typed_hash = hashlib.sha256(b"").hexdigest()
+        self._typed_len = 0
         self.keys: List[list] = []
         self.fail_move = False  # test hook: simulate verification mismatch
-        self.pages = pages or {}
+        self.pages = {}
+        if isinstance(pages, dict):
+            for url, page in pages.items():
+                if not isinstance(url, str) or not isinstance(page, dict):
+                    continue
+                elements = page.get("elements")
+                self.pages[url] = {
+                    "title": page.get("title")
+                    if isinstance(page.get("title"), str) else "",
+                    "text": page.get("text")
+                    if isinstance(page.get("text"), str) else "",
+                    "elements": {
+                        key: dict(value) for key, value in elements.items()
+                        if isinstance(key, str) and isinstance(value, dict)}
+                    if isinstance(elements, dict) else {},
+                }
         self.url = "about:blank"
         self.title = ""
         self.text = ""
         self.elements: Dict[str, Dict[str, Any]] = {}
         self._lock = threading.Lock()
-        self._focus = initial_focus
+        self._focus = label_or_empty(initial_focus) or None
         self._revision = 0
         self._last_typed_len: Optional[int] = None
         self._undo: Dict[tuple, tuple] = {}
 
+    @property
+    def typed(self) -> str:
+        # Plaintext is never retained; only length+hash (frame change).
+        return ""
+
+    @typed.setter
+    def typed(self, value: Any) -> None:
+        text = value if isinstance(value, str) else ""
+        self._typed_len = len(text)
+        self._typed_hash = hashlib.sha256(text.encode()).hexdigest()
+
     # -- DesktopBackend -------------------------------------------------
     def screenshot(self) -> bytes:
         return (f"FAKEFRAME {self.width}x{self.height} pos={self.pos} "
-                f"typed={self.typed!r}").encode()
+                f"typed_len={self._typed_len} "
+                f"typed_sha256={self._typed_hash}").encode()
 
     def screenshot_hash(self) -> str:
         return hashlib.sha256(self.screenshot()).hexdigest()
@@ -66,27 +97,52 @@ class FakeComputerBackend:
         return self.pos
 
     def mouse_move(self, x, y):
-        self.log.append({"op": "move", "x": x, "y": y})
+        cx, cy = strict_coord(x), strict_coord(y)
+        if cx is None or cy is None:
+            raise ValueError("mouse coordinates must be integers")
+        self.log.append({"op": "move", "x": cx, "y": cy})
         if not self.fail_move:
-            self.pos = (int(x), int(y))
+            self.pos = (cx, cy)
 
     def mouse_click(self, x, y, button="left"):
-        self.pos = (int(x), int(y))
-        self.log.append({"op": "click", "x": x, "y": y, "button": button})
+        cx, cy = strict_coord(x), strict_coord(y)
+        if cx is None or cy is None or button not in ("left", "right"):
+            raise ValueError("mouse click shape mismatch")
+        self.pos = (cx, cy)
+        self.log.append({"op": "click", "x": cx, "y": cy, "button": button})
 
     def mouse_scroll(self, dx, dy):
-        self.log.append({"op": "scroll", "dx": dx, "dy": dy})
+        cx, cy = strict_coord(dx), strict_coord(dy)
+        if cx is None or cy is None:
+            raise ValueError("scroll deltas must be integers")
+        self.log.append({"op": "scroll", "dx": cx, "dy": cy})
 
     def key_press(self, keys):
-        self.keys.append(list(keys))
-        self.log.append({"op": "key_press", "keys": list(keys)})
+        if isinstance(keys, str):
+            judged = [keys] if label_or_empty(keys, 64) else []
+        elif isinstance(keys, (list, tuple)):
+            judged = [key for key in keys if label_or_empty(key, 64)]
+            if len(judged) != len(keys):
+                raise ValueError("key names must be bounded text")
+        else:
+            raise ValueError("keys must be text or a list of text")
+        if not judged:
+            raise ValueError("keys must not be empty")
+        self.keys.append(list(judged))
+        self.log.append({"op": "key_press", "keys": list(judged)})
 
     def key_text(self, text):
-        self.typed += text
-        self.log.append({"op": "key_text", "text": text})
+        if text_or_none(text) is None:
+            raise ValueError("key_text must be bounded text")
+        self._typed_len += len(text)
+        self._typed_hash = hashlib.sha256(
+            (self._typed_hash + text).encode()).hexdigest()
+        self.log.append({"op": "key_text", "text_len": len(text)})
 
     # -- BrowserBackend ---------------------------------------------------
     def navigate(self, url):
+        if text_or_none(url, 8192) is None or not url.strip():
+            raise ValueError("navigate url must be bounded text")
         self.log.append({"op": "navigate", "url": url})
         page = self.pages.get(url, {})
         self.url = url
@@ -96,15 +152,20 @@ class FakeComputerBackend:
                          for k, v in page.get("elements", {}).items()}
 
     def click(self, selector):
+        if not label_or_empty(selector, 2048):
+            raise ValueError("selector must be bounded text")
         self.log.append({"op": "click", "selector": selector})
         if selector not in self.elements:
-            raise LookupError(f"no element {selector}")
+            raise LookupError("no such element")
         self.elements[selector]["clicked"] = True
 
     def type_text(self, selector, text):
-        self.log.append({"op": "type", "selector": selector, "text": text})
+        if not label_or_empty(selector, 2048) or text_or_none(text) is None:
+            raise ValueError("type_text arguments must be bounded text")
+        self.log.append({"op": "type", "selector": selector,
+                         "text_len": len(text)})
         if selector not in self.elements:
-            raise LookupError(f"no element {selector}")
+            raise LookupError("no such element")
         self.elements[selector]["value"] = text
 
     def state(self):
@@ -122,7 +183,7 @@ class FakeComputerBackend:
             return self._observe_locked(scope)
 
     def capability(self, request: ActionRequest) -> ActionCapability:
-        action = str(request.action or "").strip().lower()
+        action = label_or_empty(getattr(request, "action", ""), 160).lower()
         if action in _REVERSIBLE_ACTIONS:
             return ActionCapability(
                 action=action, reversibility=Reversibility.REVERSIBLE,
@@ -138,21 +199,26 @@ class FakeComputerBackend:
 
     def execute(self, request: ActionRequest) -> AutomationActionResult:
         with self._lock:
-            action = str(request.action or "")
+            action = label_or_empty(getattr(request, "action", ""), 160).lower()
+            if not isinstance(getattr(request, "params", None), dict):
+                return self._failed(request, "params_invalid")
             self._undo[(request.session_id, request.step_no)] = (
                 self._focus, self._last_typed_len)
             if action == "delete":
                 return self._failed(request, "irreversible_action")
             if action == "focus":
-                app = str(request.params.get("app")
-                          or request.target_ref or "")
+                app = label_or_empty(request.params.get("app")
+                                     or getattr(request, "target_ref", ""))
                 if not app:
                     return self._failed(request, "focus_target_missing")
                 self._focus = app
                 return self._executed(request, "focus_applied")
             if action == "type":
                 # 只保留长度：假后端也不保存用户输入明文。
-                self._last_typed_len = len(str(request.params.get("text") or ""))
+                text = text_or_none(request.params.get("text", ""))
+                if text is None:
+                    return self._failed(request, "invalid_type_text")
+                self._last_typed_len = len(text)
                 return self._executed(request, "text_typed")
             if action == "click":
                 return self._executed(request, "clicked")
@@ -163,7 +229,7 @@ class FakeComputerBackend:
     def rollback(self, *, request: ActionRequest,
                  result: AutomationActionResult) -> AutomationActionResult:
         with self._lock:
-            if not result.ok:
+            if getattr(result, "ok", None) is not True:
                 return self._failed(request, "rollback_of_failed_action")
             snapshot = self._undo.pop(
                 (request.session_id, request.step_no), None)
@@ -176,13 +242,13 @@ class FakeComputerBackend:
     def _executed(self, request: ActionRequest, detail: str) -> AutomationActionResult:
         self._revision += 1
         return AutomationActionResult(
-            status="executed", action=request.action, ok=True,
+            status="executed", action=label_or_empty(getattr(request, "action", ""), 160), ok=True,
             observation=self._observe_locked(request.target),
             detail={"detail": detail, "revision": self._revision})
 
     def _failed(self, request: ActionRequest, error: str) -> AutomationActionResult:
         return AutomationActionResult(
-            status="failed", action=request.action, ok=False, error=error,
+            status="failed", action=label_or_empty(getattr(request, "action", ""), 160), ok=False, error=error,
             observation=self._observe_locked(request.target))
 
     def _observe_locked(self, scope: TargetScope) -> Observation:

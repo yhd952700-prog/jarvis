@@ -22,6 +22,9 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+from ...common.computer_value import (
+    finite_seconds_or_default, forbidden_keys, label_or_empty, strict_coord,
+    text_or_none)
 from ...automation.contracts import (
     ActionCapability,
     ActionRequest,
@@ -50,22 +53,9 @@ _TIMEOUT_S = 30.0
 
 
 def _forbidden_param_keys(params: Any) -> set:
-    """Forbidden keys normalised (case/space/dashes: "--force",
-    " force ") and searched recursively -- a nested
-    {"opts": {"clipboard": ...}} is still the forbidden surface."""
-    found = set()
-    stack: list = [params]
-    while stack:
-        node = stack.pop()
-        if isinstance(node, dict):
-            for key, value in node.items():
-                normalized = str(key).strip().lower().lstrip("-")
-                if normalized in FORBIDDEN_PARAMS:
-                    found.add(normalized)
-                stack.append(value)
-        elif isinstance(node, (list, tuple)):
-            stack.extend(node)
-    return found
+    """Forbidden keys normalised and searched recursively, cycle-safe
+    (a cyclic params dict must not hang the write gate)."""
+    return forbidden_keys(params, FORBIDDEN_PARAMS)
 
 
 def _bundled_candidates() -> list:
@@ -78,9 +68,14 @@ def _bundled_candidates() -> list:
 
 def find_agent_desktop_binary(explicit: Optional[str] = None) -> Optional[str]:
     """二进制发现：显式 > 环境变量 > 随包钉版 > PATH。在位才算可用。"""
-    candidate = explicit or os.environ.get("JARVIS_AGENT_DESKTOP_BIN") or ""
+    candidate = explicit if isinstance(explicit, str) and explicit else \
+        os.environ.get("JARVIS_AGENT_DESKTOP_BIN") or ""
     if candidate:
-        return candidate if os.path.isfile(candidate) and os.access(candidate, os.X_OK) else None
+        try:
+            return candidate if os.path.isfile(candidate) \
+                and os.access(candidate, os.X_OK) else None
+        except (OSError, ValueError):
+            return None
     for bundled in _bundled_candidates():
         if bundled.is_file():
             return str(bundled)
@@ -98,6 +93,10 @@ class AgentDesktopBackend:
                  runner: Optional[Callable[..., Any]] = None,
                  timeout_s: float = _TIMEOUT_S,
                  estop_active: Optional[Callable[[], bool]] = None) -> None:
+        if not isinstance(space_id, str) or not isinstance(employee_id, str):
+            # Container identity repr-hashing would collide sessions
+            # across Spaces; refuse instead of inventing an identity.
+            raise ValueError("invalid_space_or_employee_identity")
         self._binary = find_agent_desktop_binary(binary)
         digest = hashlib.sha256(
             f"{space_id}\x00{employee_id}".encode()).hexdigest()[:16]
@@ -106,7 +105,8 @@ class AgentDesktopBackend:
         # 急停复核可注入（测试）；生产默认进程级 EmergencyStop 单例，
         # 与会话/工具共享同一取消令牌，不造第二急停权威。
         self._estop_active = estop_active
-        self._timeout_s = timeout_s
+        self._timeout_s = finite_seconds_or_default(
+            timeout_s, _TIMEOUT_S, low=0.1, high=600.0)
         self._lock = threading.Lock()
         self._revision = 0
         self._focus: Optional[str] = None
@@ -129,11 +129,16 @@ class AgentDesktopBackend:
     def _check_estop(self) -> None:
         """写命令发出前紧邻复核急停：会话层检查与 get 复核之间
         急停触发时，写 CLI 绝不发出（TOCTOU fail-closed）。"""
-        if self._estop_active is not None:
-            active = bool(self._estop_active())
-        else:
-            from ...automation.estop import get_emergency_stop
-            active = get_emergency_stop().active
+        try:
+            if self._estop_active is not None:
+                # Only exact False is inactive; garbage/raising
+                # callbacks stop writes (fail-closed).
+                active = self._estop_active() is not False
+            else:
+                from ...automation.estop import get_emergency_stop
+                active = get_emergency_stop().active is not False
+        except Exception:
+            active = True
         if active:
             raise AutomationError(
                 "emergency_stopped", "急停已触发，写动作未发出")
@@ -161,8 +166,22 @@ class AgentDesktopBackend:
                for a in argv):
             raise AutomationError("forbidden_surface", "永禁面不许进入 CLI 参数")
         if self._runner is not None:
-            proc = self._runner(argv, input=stdin_text, timeout=self._timeout_s)
-            stdout, returncode = proc.stdout, proc.returncode
+            try:
+                proc = self._runner(argv, input=stdin_text,
+                                    timeout=self._timeout_s)
+            except Exception as exc:
+                raise AutomationError(
+                    "agent_desktop_runner_failed",
+                    "agent-desktop runner failed (fail-closed)") from exc
+            stdout = getattr(proc, "stdout", None)
+            returncode = getattr(proc, "returncode", None)
+            if isinstance(stdout, bytes):
+                stdout = stdout.decode("utf-8", "replace")
+            if not isinstance(stdout, str) or isinstance(returncode, bool) \
+                    or not isinstance(returncode, int):
+                raise AutomationError(
+                    "agent_desktop_bad_envelope",
+                    "agent-desktop runner shape mismatch (fail-closed)")
         else:
             try:
                 proc = subprocess.run(  # noqa: S603 - 白名单 argv，无 shell
@@ -246,7 +265,7 @@ class AgentDesktopBackend:
 
     # ------------------------------------------------------------------ 能力
     def capability(self, request: ActionRequest) -> ActionCapability:
-        action = str(request.action or "").strip().lower()
+        action = label_or_empty(getattr(request, "action", ""), 160).lower()
         if action not in ALLOWED_ACTIONS:
             return ActionCapability(action=action or "<empty>",
                                     reversibility=Reversibility.IRREVERSIBLE,
@@ -261,7 +280,9 @@ class AgentDesktopBackend:
 
     # ------------------------------------------------------------------ 做
     def execute(self, request: ActionRequest) -> AutomationActionResult:
-        action = str(request.action or "").strip().lower()
+        action = label_or_empty(getattr(request, "action", ""), 160).lower()
+        if not isinstance(getattr(request, "params", None), dict):
+            return self._failed(request, "params_invalid")
         if action not in ALLOWED_ACTIONS:
             return self._failed(request, "unsupported_action")
         bad = _forbidden_param_keys(request.params)
@@ -275,7 +296,7 @@ class AgentDesktopBackend:
             self._revision += 1
             revision = self._revision
         return AutomationActionResult(
-            status="executed", action=request.action, ok=True,
+            status="executed", action=label_or_empty(getattr(request, "action", ""), 160), ok=True,
             observation=self._observe_best_effort(),
             detail={"detail": detail, "revision": revision,
                     "backend": "agent-desktop"})
@@ -293,7 +314,8 @@ class AgentDesktopBackend:
                 self._run_cli([action, ref])
             return f"{action}_done"
         if action == "open":
-            app = str(params.get("app") or request.target_ref or "").strip().lower()
+            app = label_or_empty(params.get("app") or
+                                 getattr(request, "target_ref", "")).lower()
             spec = ALLOWED_APPS.get(app)
             if spec is None or not spec.get("exe"):
                 raise AutomationError("app_not_allowed", "程序不在白名单")
@@ -321,10 +343,16 @@ class AgentDesktopBackend:
                 self._run_cli(["select", ref], write=True)
                 return "select_applied"
             if action == "scroll_ref":
-                dy = int(params.get("dy") or 0)
+                dy = strict_coord(params.get("dy", 0))
+                if dy is None:
+                    raise AutomationError("invalid_scroll_delta",
+                                          "scroll dy must be an integer")
                 self._run_cli(["scroll", ref, "--dy", str(dy)], write=True)
                 return "scroll_applied"
-            text = str(params.get("text") or "")
+            text = text_or_none(params.get("text", ""))
+            if text is None:
+                raise AutomationError("invalid_type_text",
+                                      "type text must be bounded text")
             # 文本走 stdin 不进 argv（进程列表可见面不泄输入）。
             self._run_cli(["type", ref, "--stdin"], stdin_text=text, write=True)
             return "type_applied"
@@ -345,7 +373,8 @@ class AgentDesktopBackend:
                 "写动作）")
 
     def _ref(self, request: ActionRequest) -> str:
-        ref = str(request.params.get("ref") or request.target_ref or "").strip()
+        ref = label_or_empty(request.params.get("ref") or
+                             getattr(request, "target_ref", ""))
         if not _REF_RE.match(ref):
             raise AutomationError(
                 "invalid_ref", "元素 ref 须为 @snapshot:eN 形，裸坐标/裸 @eN 拒")
@@ -353,7 +382,7 @@ class AgentDesktopBackend:
 
     def rollback(self, *, request: ActionRequest,
                  result: AutomationActionResult) -> AutomationActionResult:
-        if not result.ok:
+        if getattr(result, "ok", None) is not True:
             return self._failed(request, "rollback_of_failed_action")
         return self._failed(request, "action_not_reversible")
 
@@ -372,7 +401,7 @@ class AgentDesktopBackend:
                                captured_at=time.time(), backend="agent-desktop")
 
     def _failed(self, request: ActionRequest, error: str) -> AutomationActionResult:
-        return AutomationActionResult(status="failed", action=request.action, ok=False,
+        return AutomationActionResult(status="failed", action=label_or_empty(getattr(request, "action", ""), 160), ok=False,
                             error=error,
                             observation=self._observe_best_effort())
 

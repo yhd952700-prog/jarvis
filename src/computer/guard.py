@@ -28,6 +28,10 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # duck-typed at runtime; avoids an import cycle
     from ..automation.contracts import ActionRequest, Observation
 
+from ..common.computer_value import (
+    clean_text, clock_reading, collect_marker_text,
+    finite_seconds_or_default, flag_or_false, label_or_empty,
+    markers_or_default, normalized_labels, positive_int_or_default)
 from ..common.rate_value import rate_or_default, rate_window_or_default
 
 #: Guard thresholds/limits -- single definition lives here (the guard
@@ -70,6 +74,16 @@ class GuardDecision:
     message: str = ""
     detail: Mapping[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        # Only true True allows; "false"/1 direct construction must
+        # never read as an allow verdict downstream.
+        object.__setattr__(self, "allowed", flag_or_false(self.allowed))
+        object.__setattr__(self, "reason", clean_text(self.reason, 160))
+        object.__setattr__(self, "message", clean_text(self.message, 2000))
+        object.__setattr__(self, "detail",
+                           dict(self.detail) if isinstance(self.detail, dict)
+                           else {})
+
 
 #: 需要参与禁区匹配的目标标识字段（只匹配"去哪里"，不扫描用户输入内容，
 #: 否则在文本编辑器里输入 "password" 会被误判为密码框）。
@@ -101,6 +115,11 @@ class ParamConstraint:
     max_length: Optional[int] = None
     allowed_values: Tuple[Any, ...] = ()
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "required", flag_or_false(self.required))
+        kind = label_or_empty(self.kind, 32).lower() if self.kind else None
+        object.__setattr__(self, "kind", kind)
+
 
 @dataclass(frozen=True)
 class ActionRule:
@@ -111,16 +130,28 @@ class ActionRule:
     params: Mapping[str, ParamConstraint] = field(default_factory=dict)
     allow_unknown_params: bool = False
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "action",
+                           label_or_empty(self.action, 160).lower())
+        object.__setattr__(self, "targets", normalized_labels(self.targets))
+        params = self.params if isinstance(self.params, dict) else {}
+        object.__setattr__(self, "params", {
+            key: value for key, value in params.items()
+            if isinstance(key, str) and isinstance(value, ParamConstraint)})
+        object.__setattr__(self, "allow_unknown_params",
+                           flag_or_false(self.allow_unknown_params))
+
 
 def target_matches(pattern: str, target_id: str) -> bool:
     """精确匹配，或尾部 ``*`` 前缀匹配（与全局允许清单同一语义）。"""
 
-    entry = str(pattern or "").strip().lower()
-    if not entry:
+    entry = label_or_empty(pattern).lower()
+    target = label_or_empty(target_id).lower()
+    if not entry or not target:
         return False
     if entry.endswith("*"):
-        return str(target_id).startswith(entry[:-1])
-    return str(target_id) == entry
+        return target.startswith(entry[:-1])
+    return target == entry
 
 
 @dataclass
@@ -142,18 +173,33 @@ class Guard:
     _tripped: bool = field(default=False, init=False, repr=False)
 
     def __post_init__(self) -> None:
-        self.allowlist = tuple(str(a).strip().lower() for a in self.allowlist if str(a).strip())
-        rules = []
+        self._normalize()
+
+    def _normalize(self) -> None:
+        # Re-judged at use so mutated fields cannot reopen gates:
+        # bare-string allowlist is ONE target (never per-character),
+        # container identities never repr-ride, garbage limits land
+        # on shipped defaults (never unlimited / never-tripping).
+        self.allowlist = normalized_labels(self.allowlist)
+        rules = self.action_rules
+        if isinstance(rules, ActionRule):
+            rules = (rules,)
+        self.action_rules = tuple(
+            rule for rule in rules if isinstance(rule, ActionRule)) \
+            if isinstance(rules, (list, tuple, set, frozenset)) else ()
         for rule in self.action_rules:
-            rules.append(
-                ActionRule(
-                    action=str(rule.action).strip().lower(),
-                    targets=tuple(str(t).strip().lower() for t in rule.targets),
-                    params=dict(rule.params),
-                    allow_unknown_params=bool(rule.allow_unknown_params),
-                )
-            )
-        self.action_rules = tuple(rules)
+            rule.__post_init__()
+        self.forbidden_markers = markers_or_default(
+            self.forbidden_markers, FORBIDDEN_TARGET_MARKERS)
+        self.failure_limit = positive_int_or_default(
+            self.failure_limit, CONSECUTIVE_FAILURE_LIMIT, high=1000)
+        self.max_observation_age = finite_seconds_or_default(
+            self.max_observation_age, MAX_OBSERVATION_AGE_SECONDS,
+            low=0.1, high=3600.0)
+        if not callable(self.clock):
+            self.clock = time.monotonic
+        if not callable(self.wall_clock):
+            self.wall_clock = time.time
         self._normalize_rate()
 
     def _normalize_rate(self) -> None:
@@ -175,7 +221,12 @@ class Guard:
         request: ActionRequest,
         observation: Optional[Observation],
     ) -> GuardDecision:
-        target_id = str(request.target_ref or "").strip().lower()
+        self._normalize()
+        target_id = label_or_empty(
+            getattr(request, "target_ref", "")).lower()
+        params = getattr(request, "params", None)
+        if not isinstance(params, dict):
+            return self._deny("params_invalid", "动作参数形状不符")
 
         if not self.allowlist:
             return self._deny("allowlist_empty", "允许清单为空：未配置任何可用目标")
@@ -188,7 +239,7 @@ class Guard:
                 target=target_id,
             )
 
-        forbidden = self._forbidden_marker(target_id, request.params)
+        forbidden = self._forbidden_marker(target_id, params)
         if forbidden:
             return self._deny(
                 "forbidden_target",
@@ -227,7 +278,7 @@ class Guard:
         if not self.action_rules:
             return None
 
-        action = str(request.action or "").strip().lower()
+        action = label_or_empty(getattr(request, "action", ""), 160).lower()
         rules = [rule for rule in self.action_rules if rule.action == action]
         if not rules:
             return self._deny(
@@ -235,7 +286,8 @@ class Guard:
                 f"动作 {action or '<empty>'} 未获授权",
             )
 
-        target_id = str(request.target_ref or "").strip().lower()
+        target_id = label_or_empty(
+            getattr(request, "target_ref", "")).lower()
         target_rules = [
             rule
             for rule in rules
@@ -249,7 +301,8 @@ class Guard:
 
         last: Optional[GuardDecision] = None
         for rule in target_rules:
-            violation = self._param_violation(action, rule, request.params)
+            violation = self._param_violation(action, rule, request.params
+                                          if isinstance(request.params, dict) else {})
             if violation is None:
                 return None
             last = violation
@@ -296,6 +349,15 @@ class Guard:
 
             if constraint.kind == "number":
                 number = float(value)
+                for bound in (constraint.min, constraint.max):
+                    if bound is not None and (
+                            isinstance(bound, bool)
+                            or not isinstance(bound, (int, float))
+                            or bound != bound
+                            or bound in (float("inf"), float("-inf"))):
+                        return self._deny(
+                            "param_constraint_unsupported",
+                            f"参数 {key} 约束形状不符", param=key)
                 if constraint.min is not None and number < constraint.min:
                     return self._deny(
                         "param_below_min",
@@ -310,7 +372,14 @@ class Guard:
                     )
 
             if constraint.kind == "string":
-                length = len(str(value))
+                for bound in (constraint.min_length, constraint.max_length):
+                    if bound is not None and (
+                            isinstance(bound, bool)
+                            or not isinstance(bound, int) or bound < 0):
+                        return self._deny(
+                            "param_constraint_unsupported",
+                            f"参数 {key} 约束形状不符", param=key)
+                length = len(value)
                 if constraint.min_length is not None and length < constraint.min_length:
                     return self._deny(
                         "param_too_short",
@@ -324,7 +393,15 @@ class Guard:
                         param=key,
                     )
 
-            if constraint.allowed_values and value not in constraint.allowed_values:
+            allowed_values = constraint.allowed_values
+            if isinstance(allowed_values, str):
+                allowed_values = (allowed_values,)
+            elif not isinstance(allowed_values, (list, tuple, set, frozenset)):
+                allowed_values = () if allowed_values in (None, ()) \
+                    else (allowed_values,)
+            if allowed_values and not any(
+                    type(value) is type(item) and value == item
+                    for item in allowed_values):
                 return self._deny(
                     "param_value_not_allowed",
                     f"参数 {key} 的取值不在允许集合内",
@@ -344,23 +421,26 @@ class Guard:
             if isinstance(value, str) and value.strip():
                 haystacks.append(value.strip().lower())
         for text in haystacks:
-            for marker in self.forbidden_markers:
-                if marker.lower() in text:
+            for marker in markers_or_default(
+                    self.forbidden_markers, FORBIDDEN_TARGET_MARKERS):
+                if marker in text:
                     return marker
         return None
 
     def _observation_stale(self, observation: Observation) -> bool:
-        # Unparseable timestamp => stale (fail-closed: re-observe).
-        # Parsed via Optional so the except branch never returns a
-        # success-shaped sentinel (Semgrep architecture gate).
-        captured_at: Optional[float]
-        try:
-            captured_at = float(observation.captured_at)
-        except (TypeError, ValueError):
-            captured_at = None
-        if captured_at is None or captured_at <= 0:
+        # NaN/garbage timestamp or clock => stale (fail-closed).
+        self._normalize()
+        captured_at = getattr(observation, "captured_at", None)
+        if isinstance(captured_at, bool) \
+                or not isinstance(captured_at, (int, float)) \
+                or captured_at != captured_at \
+                or captured_at in (float("inf"), float("-inf")) \
+                or captured_at <= 0:
             return True
-        age = self.wall_clock() - captured_at
+        now = clock_reading(self.wall_clock, time.time)
+        if now is None:
+            return True
+        age = now - float(captured_at)
         return age > self.max_observation_age or \
             age < -OBSERVATION_FUTURE_SKEW_SECONDS
 
@@ -369,24 +449,36 @@ class Guard:
         request: ActionRequest,
         observation: Optional[Observation],
     ) -> Optional[str]:
-        expected = request.expected_focus
-        requires_focus = getattr(request.target, "value",
-                                 request.target) in ("window", "application")
+        expected = getattr(request, "expected_focus", None)
+        if expected is not None:
+            expected = label_or_empty(expected) or None
+            if expected is None:
+                return "focus_mismatch"
+        target = getattr(request, "target", None)
+        requires_focus = getattr(target, "value", target) in (
+            "window", "application")
         if expected is None and not requires_focus:
             return None
         if observation is None:
             return "observation_unavailable"
         if expected is not None:
-            if observation.focus != expected:
+            if label_or_empty(getattr(observation, "focus", "")) != expected:
                 return "focus_mismatch"
             return None
-        if observation.focus != request.target_ref:
+        if label_or_empty(getattr(observation, "focus", "")) != \
+                label_or_empty(getattr(request, "target_ref", "")):
             return "focus_mismatch"
         return None
 
     # ---------------------------------------------------------------- 状态记录
     def record_attempt(self, now: Optional[float] = None) -> None:
-        stamp = self.clock() if now is None else now
+        self._normalize()
+        stamp = clock_reading(self.clock, time.monotonic) if now is None \
+            else (float(now) if isinstance(now, (int, float))
+                  and not isinstance(now, bool) and now == now
+                  and now not in (float("inf"), float("-inf")) else None)
+        if stamp is None:
+            return
         self._attempts.append(stamp)
         self._prune(stamp)
 
@@ -395,6 +487,11 @@ class Guard:
         self._tripped = False
 
     def record_failure(self) -> None:
+        self._normalize()
+        if isinstance(self._consecutive_failures, bool) \
+                or not isinstance(self._consecutive_failures, int) \
+                or self._consecutive_failures < 0:
+            self._consecutive_failures = 0
         self._consecutive_failures += 1
         if self._consecutive_failures >= self.failure_limit:
             self._tripped = True
@@ -416,16 +513,23 @@ class Guard:
 
     # ---------------------------------------------------------------- 内部
     def _rate_limited(self) -> bool:
-        self._normalize_rate()
-        now = self.clock()
+        self._normalize()
+        now = clock_reading(self.clock, time.monotonic)
+        if now is None:
+            return True
         self._prune(now)
         return len(self._attempts) >= self.rate_limit_max
 
     def _prune(self, now: float) -> None:
         self._normalize_rate()
         cutoff = now - self.rate_limit_window
-        while self._attempts and self._attempts[0] <= cutoff:
-            self._attempts.popleft()
+        clean = [stamp for stamp in self._attempts
+                 if isinstance(stamp, (int, float))
+                 and not isinstance(stamp, bool) and stamp == stamp
+                 and stamp not in (float("inf"), float("-inf"))
+                 and stamp > cutoff]
+        self._attempts.clear()
+        self._attempts.extend(clean)
 
     @staticmethod
     def _deny(reason: str, message: str = "", **detail: object) -> GuardDecision:
@@ -439,9 +543,10 @@ def _kind_violation(key: str, value: object, kind: str) -> Optional[str]:
     若放行布尔值，``{"x": true}`` 就能绕过数值范围检查。
     """
 
-    expected = str(kind).strip().lower()
+    expected = label_or_empty(kind, 32).lower()
     if expected == "number":
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                or value != value or value in (float("inf"), float("-inf")):
             return "param_wrong_type"
         return None
     if expected == "string":
@@ -498,7 +603,11 @@ _ALWAYS_ASK_PARAM_MARKERS = (
 def check_page_state(state: dict) -> None:
     from ..ai.desktop_control.models import BlockedError
 
-    hay = " ".join(str(state.get(k, "")) for k in ("url", "title", "text")).lower()
+    if not isinstance(state, dict):
+        raise BlockedError("page_state_unavailable",
+                           "stop and report to owner")
+    hay = " ".join(state[k] for k in ("url", "title", "text")
+                   if isinstance(state.get(k), str)).lower()
     if any(m in hay for m in _CAPTCHA_MARKERS):
         raise BlockedError("captcha_detected",
                            "stop and report to owner; bypass is forbidden")
@@ -512,37 +621,28 @@ _FORBIDDEN_URL = _re.compile(r"(captcha|recaptcha|challenge-platform)", _re.I)
 def check_url(url: str) -> None:
     from ..ai.desktop_control.models import BlockedError
 
-    if _FORBIDDEN_URL.search(url or ""):
-        raise BlockedError("captcha_url", url)
+    if not isinstance(url, str) or not url.strip():
+        raise BlockedError("invalid_url", "stop and report to owner")
+    if _FORBIDDEN_URL.search(url):
+        # Never echo the URL: it may carry tokens in the query.
+        raise BlockedError("captcha_url", "stop and report to owner")
 
 
 def requires_approval(kind: str, params: Optional[Mapping[str, object]] = None) -> bool:
     """True when the action must go through the approval centre:
     approval-required kinds, always-ask kinds, or params that name a
-    purchase / credential / sudo surface."""
-    normalized = str(kind or "").strip().lower()
+    purchase / credential / sudo surface. Garbage kind/params ask
+    (fail-closed); marker scan is cycle-safe and never repr-scans."""
+    normalized = label_or_empty(kind, 160).lower()
+    if not normalized:
+        return True
     if normalized in APPROVAL_REQUIRED_KINDS or normalized in ALWAYS_ASK_KINDS:
         return True
-    # Scan keys as well as values, recursively: {"checkout": 1} or a
-    # nested {"opts": {"sudo ": true}} must not slip the marker scan
-    # just because the sensitive word sits in a key.
-    parts: list = []
-
-    def _collect(node: object) -> None:
-        if isinstance(node, Mapping):
-            for key, value in node.items():
-                parts.append(str(key))
-                _collect(value)
-        elif isinstance(node, (list, tuple, set)):
-            for item in node:
-                _collect(item)
-        else:
-            parts.append(str(node))
-
-    _collect(dict(params or {}))
-    hay = " ".join(parts).lower()
+    hay = collect_marker_text(params)
+    if hay is None:
+        return True
     return any(marker in hay for marker in _ALWAYS_ASK_PARAM_MARKERS)
 
 
 def is_always_ask(kind: str) -> bool:
-    return str(kind or "").strip().lower() in ALWAYS_ASK_KINDS
+    return label_or_empty(kind, 160).lower() in ALWAYS_ASK_KINDS
