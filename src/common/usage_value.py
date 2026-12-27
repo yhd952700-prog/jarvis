@@ -217,3 +217,94 @@ def stored_estimated(value: Any) -> bool:
     the TS core; core unavailable reads False."""
     raw = _judge("stored_estimated", {"value": _fact(value)})
     return raw == "1"
+
+
+# --- Billing usage residual (usage-check 2026-12-27) ---
+# Price table / model identity / aggregate shapes for
+# BillingEngine: a list price table, container model key or
+# secret-bearing price entry used to land whole; a tampered
+# aggregate crashed usage_report; the usage_report verdict
+# was trusted raw ("false" read unknown, string costs and
+# out-of-range unknown indices rode into the report).
+import math as _math
+
+MAX_PRICE_MODELS = 10000
+MAX_PRICE_VALUE = 1e12
+_PRICE_FIELDS = ("input", "output", "cached_input", "cache_write")
+_AGG_FIELDS = ("tokens_in", "tokens_out", "tokens_cache_read",
+               "tokens_cache_write", "total_tokens", "cost",
+               "unknown")
+
+
+def _price_number(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not _math.isfinite(number) or number < 0 \
+            or number > MAX_PRICE_VALUE:
+        return None
+    return number
+
+
+def price_table_or_none(value: Any) -> Optional[dict]:
+    """Cleaned deep copy of a price table, else None.
+
+    Model keys are bounded single-line labels; entries are a
+    finite non-negative number or a dict of only the four
+    price fields (a secret key beside them refuses whole).
+    """
+    if not isinstance(value, dict) or len(value) > MAX_PRICE_MODELS:
+        return None
+    table: dict = {}
+    for model, entry in value.items():
+        name = usage_label_or_none(model, MAX_USAGE_MODEL_CHARS)
+        if not name:
+            return None
+        if isinstance(entry, dict):
+            if not entry or any(k not in _PRICE_FIELDS for k in entry):
+                return None
+            cleaned = {}
+            for field, raw in entry.items():
+                number = _price_number(raw)
+                if number is None:
+                    return None
+                cleaned[field] = number
+            table[name] = cleaned
+        else:
+            number = _price_number(entry)
+            if number is None:
+                return None
+            table[name] = number
+    return table
+
+
+def usage_model_or_none(value: Any) -> Optional[str]:
+    """Billing model identity: bounded single-line, else None."""
+    name = usage_label_or_none(value, MAX_USAGE_MODEL_CHARS)
+    return name or None
+
+
+def usage_aggregates_or_none(value: Any) -> Optional[list]:
+    """Tampered aggregate table judged: [(model, agg copy)].
+
+    Every field must be a finite non-negative number (unknown
+    only 0/1); garbage reads None so the report fails closed
+    instead of crashing or riding a repr into totals.
+    """
+    if not isinstance(value, dict) or len(value) > MAX_PRICE_MODELS:
+        return None
+    rows = []
+    for model, agg in value.items():
+        name = usage_model_or_none(model)
+        if name is None or not isinstance(agg, dict):
+            return None
+        cleaned = {}
+        for field in _AGG_FIELDS:
+            number = _price_number(agg.get(field, 0.0))
+            if number is None:
+                return None
+            if field == "unknown" and number not in (0.0, 1.0):
+                return None
+            cleaned[field] = number
+        rows.append((name, cleaned))
+    return rows

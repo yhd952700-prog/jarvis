@@ -349,7 +349,11 @@ class BillingEngine:
     )
 
     def __init__(self, price_table: PriceTable):
-        self._price_table: PriceTable = dict(price_table)
+        from src.common.usage_value import price_table_or_none
+        clean = price_table_or_none(price_table)
+        if clean is None:
+            raise ValueError("invalid price table")
+        self._price_table: PriceTable = clean
         self._usage: dict[str, dict[str, float]] = {}
 
     @classmethod
@@ -375,6 +379,11 @@ class BillingEngine:
         cache_read: int = 0,
         cache_write: int = 0,
     ):
+        from src.common.usage_value import usage_model_or_none
+        clean_model = usage_model_or_none(model)
+        if clean_model is None:
+            raise ValueError("invalid model")
+        model = clean_model
         entry = self._price_table.get(model)
         facts: dict[str, dict[str, Any]] = {
             "cache_read": _cache_fact(cache_read),
@@ -614,9 +623,16 @@ class BillingEngine:
         cache_write: int = 0,
     ) -> dict[str, float | str | bool | None]:
         """Record one usage event, aggregate it, and return its cost breakdown."""
+        from src.common.usage_value import usage_model_or_none
+        clean_model = usage_model_or_none(model)
+        if clean_model is None:
+            raise ValueError("invalid model")
+        model = clean_model
         verdict = self._price_verdict(
             model, tokens_in, tokens_out, cache_read, cache_write)
-        unknown = bool(verdict.get("unknown"))
+        unknown = verdict.get("unknown")
+        if not isinstance(unknown, bool):
+            raise RuntimeError("economy billing core verdict malformed")
         cost = None if unknown else _decode_number(verdict["cost"])
         facts = verdict.pop("_facts")
         agg = self._usage.setdefault(
@@ -671,7 +687,11 @@ class BillingEngine:
         }
 
     def usage_report(self) -> dict[str, object]:
-        return self._report_from(list(self._usage.items()))
+        from src.common.usage_value import usage_aggregates_or_none
+        rows = usage_aggregates_or_none(self._usage)
+        if rows is None:
+            raise RuntimeError("usage aggregate malformed")
+        return self._report_from(rows)
 
     def _report_from(self, models) -> dict[str, object]:
         verdict = _call("usage_report", {
@@ -684,41 +704,74 @@ class BillingEngine:
                 for _model, agg in models
             ],
         })
-        row_verdicts = verdict["rows"]
+        row_verdicts = verdict.get("rows")
+        unknown_indices = verdict.get("unknown_indices")
+        model_count = ledger_count_or_none(verdict.get("model_count"))
+        known_count = ledger_count_or_none(verdict.get("known_count"))
+        complete = ledger_flag_or_none(
+            verdict.get("total_cost_complete"))
+        total_cost = ledger_money_or_none(verdict.get("total_cost"))
+        if (not isinstance(row_verdicts, list)
+                or len(row_verdicts) != len(models)
+                or not isinstance(unknown_indices, list)
+                or model_count is None or known_count is None
+                or complete is None or total_cost is None
+                or model_count != len(models)):
+            raise RuntimeError("economy billing core verdict malformed")
         models_out: dict[str, dict[str, object]] = {}
         for (model, agg), row in zip(models, row_verdicts, strict=True):
-            unknown = bool(row["unknown"])
+            if not isinstance(row, dict):
+                raise RuntimeError(
+                    "economy billing core verdict malformed")
+            unknown = ledger_flag_or_none(row.get("unknown"))
+            status = ledger_pricing_status_or_none(
+                row.get("pricing_status"))
+            cost = ledger_money_or_none(row.get("cost"))
+            if unknown is None or status is None \
+                    or (not unknown and cost is None):
+                raise RuntimeError(
+                    "economy billing core verdict malformed")
             models_out[model] = {
                 "tokens_in": agg["tokens_in"],
                 "tokens_out": agg["tokens_out"],
                 "tokens_cache_read": agg.get("tokens_cache_read", 0.0),
                 "tokens_cache_write": agg.get("tokens_cache_write", 0.0),
                 "total_tokens": agg["total_tokens"],
-                "cost": None if unknown else float(row["cost"]),
-                "pricing_status": row["pricing_status"],
+                "cost": None if unknown else cost,
+                "pricing_status": status,
                 "message": self.UNKNOWN_COST_MESSAGE if unknown else "",
             }
-        unknown_models = [
-            models[index][0] for index in verdict["unknown_indices"]]
+        unknown_models = []
+        for index in unknown_indices:
+            judged = ledger_index_or_none(index, len(models))
+            if judged is None:
+                raise RuntimeError(
+                    "economy billing core verdict malformed")
+            unknown_models.append(models[judged][0])
+        try:
+            total_tokens = _decode_number(verdict.get("total_tokens"))
+        except (TypeError, ValueError):
+            raise RuntimeError(
+                "economy billing core verdict malformed") from None
+        if ledger_money_or_none(total_tokens) is None:
+            raise RuntimeError("economy billing core verdict malformed")
         return {
             "models": models_out,
-            "total_tokens": (
-                _decode_number(verdict["total_tokens"])
-                if verdict.get("model_count") else 0),
-            "total_cost": (
-                float(verdict["total_cost"])
-                if verdict.get("known_count") else 0),
-            "total_cost_complete": bool(verdict["total_cost_complete"]),
+            "total_tokens": total_tokens if model_count else 0,
+            "total_cost": total_cost if known_count else 0,
+            "total_cost_complete": complete,
             "unknown_models": unknown_models,
             "message": self.UNKNOWN_COST_MESSAGE if unknown_models else "",
-            "model_count": int(verdict["model_count"]),
+            "model_count": model_count,
         }
-
 
 class EconomyEngine:
     """§74-76 composition: budget control + billing in one execution path."""
 
     def __init__(self, budget: BudgetEngine, billing: BillingEngine):
+        if not isinstance(budget, BudgetEngine) \
+                or not isinstance(billing, BillingEngine):
+            raise TypeError("invalid economy composition")
         self._budget = budget
         self._billing = billing
 
