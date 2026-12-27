@@ -11,6 +11,7 @@ export_value/import_value/upgrade_value，不另立副本。
 from __future__ import annotations
 
 import math
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Tuple
 
@@ -26,6 +27,7 @@ __all__ = [
     "judged_page",
     "judged_rows_or_empty",
     "judged_scan_bytes",
+    "judged_scan_texts",
     "looks_like_credential_name",
     "text_or_empty",
 ]
@@ -148,3 +150,38 @@ def judged_scan_bytes(data: Any) -> bytes:
     if isinstance(data, (bytes, bytearray, memoryview)):
         return bytes(data)
     return None  # type: ignore[return-value]
+
+
+_ESCAPE_RE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2}))")
+_INVISIBLE = dict.fromkeys(
+    [0x00, 0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF], None)
+
+
+def judged_scan_texts(data: Any) -> List[str]:
+    """哨兵扫描视图：原文 + 去不可见字符 + 转义解码，防编码绕过。
+
+    UTF-16/32 文本的 ASCII 凭据夹着 NUL、零宽字符插进 Key、
+    JSON ``\\uXXXX``/``\\xXX`` 转义拼出 Key，原文视图都看不见；
+    逐视图扫描才不漏。不可扫描垃圾返回空表，由调用方
+    fail-closed 命中，绝不崩、绝不放行。
+    """
+    judged = judged_scan_bytes(data)
+    if judged is None:
+        return []
+    raw = judged.decode("latin-1")
+    views = [raw]
+    # UTF-8 视图：零宽字符的 UTF-8 字节序在 latin-1 视图里不是
+    # U+200B 本身，须先按 UTF-8 解码再去不可见字符。
+    utf8 = judged.decode("utf-8", "ignore").translate(_INVISIBLE)
+    if utf8 and utf8 not in views:
+        views.append(utf8)
+    stripped = raw.translate(_INVISIBLE)
+    if stripped != raw and stripped not in views:
+        views.append(stripped)
+    for view in list(views):
+        if "\\" in view:
+            decoded = _ESCAPE_RE.sub(
+                lambda m: chr(int(m.group(1) or m.group(2), 16)), view)
+            if decoded not in views:
+                views.append(decoded)
+    return views
