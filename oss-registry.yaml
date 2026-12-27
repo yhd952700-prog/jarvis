@@ -4002,3 +4002,36 @@ non_python_components:
       不打包、不分发二进制；Hughes 2026-12-26 更宽规矩：让下的就下，
       工具页可见可开关（B 档默认关），下载记录落数据目录可查。
     action: 保持；外部进程，默认关工具面。
+  - name: openstreetmap-nominatim
+    license: ODbL-1.0
+    category: tool
+    used: "external-service"
+    risk: low
+    action: 保持；地点搜索结果带署名，不抓瓦片，守 OSM 使用政策，默认关。
+  - name: piper
+    license: MIT
+    category: tool
+    used: "external-process"
+    risk: low
+    action: 保持；第二语音引擎，声音模型逐个核许可证按需装不进仓，未装如实 unavailable，默认关。
+  - name: echarts
+    license: Apache-2.0
+    category: tool
+    used: "spec-format"
+    risk: low
+    action: 保持；只出图表规格 JSON 不引 CDN，前端本地渲染归单 UI 批，默认关。
+  - name: caldav
+    license: Apache-2.0
+    category: tool
+    used: "optional-library"
+    risk: low
+    acknowledged: >
+      caldav 双许可（GPL-3.0-or-later / Apache-2.0），本项目按
+      Apache-2.0 使用；委托既有 sync_caldav，密码不存储。
+    action: 保持；可选库未装如实 unavailable，默认关。
+  - name: argos-translate
+    license: MIT
+    category: tool
+    used: "optional-library"
+    risk: low
+    action: 保持；离线翻译可选档，语言包按需装不自动下载，未装如实 unavailable，默认关。

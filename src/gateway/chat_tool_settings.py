@@ -465,6 +465,26 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "grade": "B", "permissions": ["exec", "network"], "confirm": "none",
         "source_kind": "plugin", "default_enabled": False,
     },
+    "jarvis.tools.map": {
+        "grade": "B", "permissions": ["network"], "confirm": "none",
+        "source_kind": "plugin", "default_enabled": False,
+    },
+    "jarvis.tools.tts_piper": {
+        "grade": "B", "permissions": ["exec"], "confirm": "none",
+        "source_kind": "plugin", "default_enabled": False,
+    },
+    "jarvis.tools.chart": {
+        "grade": "B", "permissions": [], "confirm": "none",
+        "source_kind": "plugin", "default_enabled": False,
+    },
+    "jarvis.tools.caldav": {
+        "grade": "B", "permissions": ["network"], "confirm": "none",
+        "source_kind": "plugin", "default_enabled": False,
+    },
+    "jarvis.tools.translate_argos": {
+        "grade": "B", "permissions": ["exec"], "confirm": "none",
+        "source_kind": "plugin", "default_enabled": False,
+    },
     # 派给一队（7-3 Step 2）：触发队员模型调用与下游动作，B 档默认关，
     # Owner 在技能页开了才进聊天工具集。
     "jarvis.team.delegate": {

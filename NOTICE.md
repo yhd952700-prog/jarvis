@@ -437,3 +437,12 @@ yt-dlp (Unlicense): optional external process invoked on the user's
 own machine when installed (src/ai/tools/oss_tools.py); not bundled
 or redistributed. Download rule set by Hughes 2026-12-26: download
 what Hughes asks; every download is recorded in the data directory.
+
+OpenStreetMap data (ODbL, attribution shown in results), Piper
+(MIT; voice models checked per-model, installed on demand, not
+bundled), Apache ECharts chart specification format (Apache
+License 2.0; spec only, no CDN), caldav client (dual-licensed,
+used under Apache License 2.0; existing calendar sync authority),
+Argos Translate (MIT; language models installed on demand, never
+auto-downloaded): optional tools in src/ai/tools/oss_tools.py,
+default off, unavailable reported honestly when not installed.

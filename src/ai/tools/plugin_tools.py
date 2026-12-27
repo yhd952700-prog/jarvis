@@ -63,7 +63,10 @@ from .browser_tools import (
     browser_wait,
 )
 from .media_tools import image_generate, video_generate
-from .oss_tools import media_convert_ffmpeg, media_download_ytdlp, ocr_tesseract
+from .oss_tools import (
+    caldav_calendar_sync, chart_echarts_spec, map_osm_search,
+    media_convert_ffmpeg, media_download_ytdlp, ocr_tesseract,
+    translate_argos, tts_piper)
 from .voice_tools import voice_speak, voice_transcribe
 from .deep_research_tools import deep_research
 from src.common.data_paths import legacy_plugins_dir
@@ -420,6 +423,66 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "available": True,
         "grade": "B",
         "permissions": ["exec", "network"],
+        "confirm": "none",
+        "source_kind": "plugin",
+    },
+    {
+        "id": "jarvis.tools.map",
+        "name": "map_osm_search",
+        "source": "src/ai/tools/oss_tools.py:map_osm_search",
+        "description": "地点搜索（OpenStreetMap 数据 ODbL 署名；连不上如实报）",
+        "permission": "联网查地点；默认关闭，需用户在设置里打开",
+        "available": True,
+        "grade": "B",
+        "permissions": ["network"],
+        "confirm": "none",
+        "source_kind": "plugin",
+    },
+    {
+        "id": "jarvis.tools.tts_piper",
+        "name": "tts_piper",
+        "source": "src/ai/tools/oss_tools.py:tts_piper",
+        "description": "文字转语音（本机 Piper 外部进程 MIT，第二引擎；未装如实报）",
+        "permission": "只写数据目录 voice/out/；默认关闭，需用户在设置里打开",
+        "available": True,
+        "grade": "B",
+        "permissions": ["exec"],
+        "confirm": "none",
+        "source_kind": "plugin",
+    },
+    {
+        "id": "jarvis.tools.chart",
+        "name": "chart_echarts_spec",
+        "source": "src/ai/tools/oss_tools.py:chart_echarts_spec",
+        "description": "数据转 ECharts 图表规格（Apache-2.0，前端本地渲染不引 CDN）",
+        "permission": "只算规格不写文件；默认关闭，需用户在设置里打开",
+        "available": True,
+        "grade": "B",
+        "permissions": [],
+        "confirm": "none",
+        "source_kind": "plugin",
+    },
+    {
+        "id": "jarvis.tools.caldav",
+        "name": "caldav_calendar_sync",
+        "source": "src/ai/tools/oss_tools.py:caldav_calendar_sync",
+        "description": "CalDAV 外部日历同步进本机库（caldav 按 Apache-2.0；密码不存储）",
+        "permission": "联网同步日历写本机库；默认关闭，需用户在设置里打开",
+        "available": True,
+        "grade": "B",
+        "permissions": ["network"],
+        "confirm": "none",
+        "source_kind": "plugin",
+    },
+    {
+        "id": "jarvis.tools.translate_argos",
+        "name": "translate_argos",
+        "source": "src/ai/tools/oss_tools.py:translate_argos",
+        "description": "离线翻译（Argos Translate MIT；未装库/语言包如实报不自动下载）",
+        "permission": "本机离线翻译；默认关闭，需用户在设置里打开",
+        "available": True,
+        "grade": "B",
+        "permissions": ["exec"],
         "confirm": "none",
         "source_kind": "plugin",
     },
@@ -1324,6 +1387,60 @@ def build_plugin_tools() -> List[Tool]:
             }, "required": ["url"]},
             media_download_ytdlp,
         ),
+        (
+            "jarvis.tools.map", "map_osm_search", "1.0.0",
+            "地点搜索（OpenStreetMap）",
+            "tools.map",
+            {"type": "object", "properties": {
+                "query": {"type": "string"},
+                "limit": {"type": "integer", "default": 5},
+            }, "required": ["query"]},
+            map_osm_search,
+        ),
+        (
+            "jarvis.tools.tts_piper", "tts_piper", "1.0.0",
+            "文字转语音（本机 Piper 外部进程）",
+            "tools.tts_piper",
+            {"type": "object", "properties": {
+                "text": {"type": "string"},
+                "model": {"type": "string", "default": ""},
+            }, "required": ["text"]},
+            tts_piper,
+        ),
+        (
+            "jarvis.tools.chart", "chart_echarts_spec", "1.0.0",
+            "数据转 ECharts 图表规格",
+            "tools.chart",
+            {"type": "object", "properties": {
+                "title": {"type": "string", "default": ""},
+                "chart_type": {"type": "string", "default": "bar"},
+                "labels": {"type": "array", "items": {"type": "string"}},
+                "values": {"type": "array", "items": {"type": "number"}},
+            }, "required": ["labels", "values"]},
+            chart_echarts_spec,
+        ),
+        (
+            "jarvis.tools.caldav", "caldav_calendar_sync", "1.0.0",
+            "CalDAV 外部日历同步进本机库",
+            "tools.caldav",
+            {"type": "object", "properties": {
+                "url": {"type": "string"},
+                "username": {"type": "string"},
+                "password": {"type": "string"},
+            }, "required": ["url", "username", "password"]},
+            caldav_calendar_sync,
+        ),
+        (
+            "jarvis.tools.translate_argos", "translate_argos", "1.0.0",
+            "离线翻译（Argos Translate）",
+            "tools.translate_argos",
+            {"type": "object", "properties": {
+                "text": {"type": "string"},
+                "from_code": {"type": "string", "default": "zh"},
+                "to_code": {"type": "string", "default": "en"},
+            }, "required": ["text"]},
+            translate_argos,
+        ),
     ]
     return [
         Tool(
@@ -1369,4 +1486,9 @@ __all__ = [
     "ocr_tesseract",
     "media_convert_ffmpeg",
     "media_download_ytdlp",
+    "map_osm_search",
+    "tts_piper",
+    "chart_echarts_spec",
+    "caldav_calendar_sync",
+    "translate_argos",
 ]

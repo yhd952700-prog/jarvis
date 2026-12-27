@@ -39,3 +39,20 @@
   downloads/、单条不下播放列表；每次下载（成功/失败/未装）记录落
   downloads/download-log.jsonl，Hughes 随时可查。
 - 本机未装 yt-dlp 时如实 unavailable，不假装下载成功。
+
+
+## tools-connect-b 已接（2026-12-26 待接排批，许可证干净）
+- 地图 `map_osm_search`：OpenStreetMap Nominatim 地点搜索，数据
+  ODbL、结果带署名与地图链接；不抓瓦片，守 OSM 使用政策。
+- Piper `tts_piper`：MIT 外部进程第二语音引擎，声音模型放数据
+  目录 piper/ 逐个核许可证按需装不进仓；首选 voice_speak 不变。
+- ECharts `chart_echarts_spec`：Apache-2.0 只出 option 规格 JSON，
+  前端本地渲染不引 CDN；用量岛 uPlot 不变。UI 渲染归单 UI 批。
+- CalDAV `caldav_calendar_sync`：委托既有 sync_caldav 唯一权威，
+  caldav 双许可按 Apache-2.0；密码只用本次连接不存储不回显，
+  只收 https（本机除外）。
+- Argos `translate_argos`：MIT 离线翻译可选档，未装库/语言包
+  如实 unavailable、不自动下载；模型网关翻译权威不变。
+- 五件均 B 档默认关，工具页目录/开关/分档同轮登记。
+- 如实未验：本机未装 piper/argos/caldav，真合成/真翻译/真同步
+  待装后验；地图真查依赖网络，守卫只测形状与解析清洗。

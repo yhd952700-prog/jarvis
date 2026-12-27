@@ -41,6 +41,7 @@ def oss_tool_status() -> Dict[str, Any]:
         "ffmpeg": shutil.which("ffmpeg") or "",
         "ffprobe": shutil.which("ffprobe") or "",
         "yt_dlp": shutil.which("yt-dlp") or "",
+        "piper": shutil.which("piper") or "",
     })
 
 
@@ -173,3 +174,203 @@ def media_download_ytdlp(url: str = "", kind: str = "video",
     return _ok({"status": "ok", "engine": "yt-dlp", "kind": kind,
                 "path": str(target), "bytes": target.stat().st_size,
                 "log": log})
+
+
+# ---------------------------------------------------------------------------
+# tools-connect-b（Hughes 2026-12-26 待接排批，许可证干净）：
+# 地图 OSM（ODbL 数据，Nominatim 政策）/ Piper（MIT，声音模型逐个核、
+# 按需装不进仓）/ ECharts（Apache-2.0，只出图表规格不引 CDN）/
+# CalDAV 客户端（caldav 双许可按 Apache-2.0，委托既有 sync_caldav
+# 唯一权威）/ Argos Translate（MIT，离线模型按需装不自动下载）。
+# 全部 B 档默认关；未装如实 unavailable，不假装。
+# ---------------------------------------------------------------------------
+import math as _math
+import urllib.parse as _urlparse
+import urllib.request as _urlrequest
+
+_LANG_CODE_RE = re.compile(r"^[a-z]{2,3}(-[a-zA-Z]{2,4})?$")
+_CHART_TYPES = {"bar", "line", "pie"}
+
+
+def map_osm_search(query: str = "", limit: int = 5,
+                   **kwargs: Any) -> Dict[str, Any]:
+    """地点搜索（OpenStreetMap Nominatim，数据 ODbL，须署名）。"""
+    if not isinstance(query, str) or not query.strip() or len(query) > 200:
+        return _fail("failed", "给一个地点名字才能查地图。")
+    if isinstance(limit, bool) or not isinstance(limit, int) \
+            or not 1 <= limit <= 10:
+        return _fail("failed", "limit 只支持 1 到 10。")
+    qs = _urlparse.urlencode(
+        {"q": query.strip(), "format": "jsonv2", "limit": limit})
+    req = _urlrequest.Request(
+        f"https://nominatim.openstreetmap.org/search?{qs}",
+        headers={"User-Agent": "Jarvis/2.0 (local personal workbench)"})
+    try:
+        with _urlrequest.urlopen(req, timeout=15) as resp:
+            rows = json.loads(resp.read().decode("utf-8", "replace"))
+    except Exception:
+        return _fail("unavailable", "地图服务连不上，稍后再试。")
+    if not isinstance(rows, list):
+        return _fail("failed", "地图服务返回不合法。")
+    places = []
+    for row in rows[:limit]:
+        if not isinstance(row, dict):
+            continue
+        try:
+            lat, lon = float(row["lat"]), float(row["lon"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not (_math.isfinite(lat) and _math.isfinite(lon)
+                and -90 <= lat <= 90 and -180 <= lon <= 180):
+            continue
+        places.append({
+            "name": str(row.get("display_name") or "")[:300],
+            "lat": lat, "lon": lon,
+            "map_url": ("https://www.openstreetmap.org/"
+                        f"?mlat={lat}&mlon={lon}#map=16/{lat}/{lon}"),
+        })
+    return _ok({"status": "ok", "engine": "openstreetmap",
+                "attribution": "© OpenStreetMap contributors (ODbL)",
+                "places": places})
+
+
+def tts_piper(text: str = "", model: str = "",
+              **kwargs: Any) -> Dict[str, Any]:
+    """文字 -> wav（本机 Piper 外部进程 MIT，第二语音引擎）。
+
+    声音模型（.onnx）放数据目录 piper/，逐个核许可证后按需装，
+    不进仓、不自动下载。首选语音仍是 voice_speak（Kokoro）。
+    """
+    if not isinstance(text, str) or not text.strip() or len(text) > 2000:
+        return _fail("failed", "给一段文字（2000 字内）才能合成语音。")
+    exe = shutil.which("piper")
+    if not exe:
+        return _fail("unavailable",
+                     "本机未装 Piper，装好后可用；首选语音不受影响。")
+    model_dir = (data_dir() / "piper").resolve()
+    name = model if isinstance(model, str) and model.strip() else ""
+    if name:
+        if "/" in name or "\\" in name or not name.endswith(".onnx"):
+            return _fail("failed", "模型名不合法（数据目录 piper/ 下的 .onnx）。")
+        model_path = model_dir / name
+    else:
+        found = sorted(model_dir.glob("*.onnx")) if model_dir.is_dir() else []
+        model_path = found[0] if found else model_dir / ""
+    if not model_path.is_file():
+        return _fail("unavailable",
+                     "数据目录 piper/ 下还没有声音模型，装好后可用。")
+    out_dir = data_dir() / "voice" / "out"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    target = out_dir / time.strftime("piper-%Y%m%d-%H%M%S.wav")
+    try:
+        proc = subprocess.run(
+            [exe, "--model", str(model_path), "--output_file", str(target)],
+            input=text, capture_output=True, text=True, timeout=_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return _fail("failed", "Piper 合成超时。")
+    if proc.returncode != 0 or not target.is_file():
+        return _fail("failed", (proc.stderr or "Piper 失败")[-300:])
+    return _ok({"status": "ok", "engine": "piper",
+                "path": str(target), "bytes": target.stat().st_size})
+
+
+def chart_echarts_spec(title: str = "", chart_type: str = "bar",
+                       labels: Any = None, values: Any = None,
+                       **kwargs: Any) -> Dict[str, Any]:
+    """数据 -> ECharts 图表规格（Apache-2.0 规格，前端本地渲染）。
+
+    只出 option JSON，不引 CDN、不假装已渲染；用量岛 uPlot 不变。
+    """
+    if not isinstance(title, str) or len(title) > 120:
+        return _fail("failed", "标题不合法（120 字内）。")
+    if chart_type not in _CHART_TYPES:
+        return _fail("failed", "chart_type 只支持 bar、line、pie。")
+    if not isinstance(labels, list) or not isinstance(values, list) \
+            or not labels or len(labels) != len(values) or len(labels) > 200:
+        return _fail("failed", "labels 与 values 须等长非空列表（200 内）。")
+    clean_labels, clean_values = [], []
+    for label, value in zip(labels, values):
+        if not isinstance(label, str) or len(label) > 80:
+            return _fail("failed", "labels 须为短文本。")
+        if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                or not _math.isfinite(float(value)):
+            return _fail("failed", "values 须为有限数字。")
+        clean_labels.append(label)
+        clean_values.append(float(value))
+    if chart_type == "pie":
+        option: Dict[str, Any] = {
+            "title": {"text": title},
+            "series": [{"type": "pie", "data": [
+                {"name": n, "value": v}
+                for n, v in zip(clean_labels, clean_values)]}],
+        }
+    else:
+        option = {
+            "title": {"text": title},
+            "xAxis": {"type": "category", "data": clean_labels},
+            "yAxis": {"type": "value"},
+            "series": [{"type": chart_type, "data": clean_values}],
+        }
+    return _ok({"status": "ok", "engine": "echarts-spec", "option": option})
+
+
+def caldav_calendar_sync(url: str = "", username: str = "",
+                         password: str = "",
+                         **kwargs: Any) -> Dict[str, Any]:
+    """CalDAV 外部日历同步进本机库（委托既有 sync_caldav 唯一权威）。
+
+    caldav 双许可按 Apache-2.0 使用；密码只用于本次连接，不存储、
+    不进返回值/日志。只收 https（本机 localhost http 除外）。
+    """
+    if not isinstance(url, str) or not url.strip() \
+            or not isinstance(username, str) or not username.strip() \
+            or not isinstance(password, str) or not password:
+        return _fail("failed", "给 CalDAV 地址、账号和密码才能同步。")
+    parsed = urlparse(url.strip())
+    local = parsed.hostname in ("localhost", "127.0.0.1", "::1")
+    if parsed.scheme != "https" and not (local and parsed.scheme == "http"):
+        return _fail("failed", "CalDAV 地址须为 https（本机除外）。")
+    if not parsed.netloc:
+        return _fail("failed", "CalDAV 地址不合法。")
+    from src.calendar_ledger.calendar_store import sync_caldav
+    from src.common.engines import EngineUnavailableError
+    try:
+        imported = sync_caldav(url.strip(), username.strip(), password)
+    except EngineUnavailableError:
+        return _fail("unavailable", "本机未装 caldav，装好后可用。")
+    except Exception:
+        return _fail("failed", "CalDAV 同步失败（地址/账号/网络）。")
+    return _ok({"status": "ok", "engine": "caldav", "imported": imported})
+
+
+def translate_argos(text: str = "", from_code: str = "zh",
+                    to_code: str = "en", **kwargs: Any) -> Dict[str, Any]:
+    """离线翻译（Argos Translate MIT，模型按需装不自动下载）。
+
+    模型网关翻译（voice/translate 唯一权威）不变；Argos 是离线
+    可选档，未装库/未装语言包如实 unavailable，不编译文。
+    """
+    if not isinstance(text, str) or not text.strip() or len(text) > 5000:
+        return _fail("failed", "给一段文字（5000 字内）才能翻译。")
+    for code in (from_code, to_code):
+        if not isinstance(code, str) or not _LANG_CODE_RE.match(code):
+            return _fail("failed", "语言代码不合法（如 zh、en）。")
+    try:
+        import argostranslate.translate as _argos
+    except Exception:
+        return _fail("unavailable",
+                     "本机未装 Argos Translate，装好后可离线翻译。")
+    try:
+        installed = _argos.get_installed_languages()
+        src = next((x for x in installed if x.code == from_code), None)
+        dst = next((x for x in installed if x.code == to_code), None)
+        if src is None or dst is None:
+            return _fail("unavailable",
+                         "该语言包未装，装好后可离线翻译（不自动下载）。")
+        out = src.get_translation(dst).translate(text)
+    except Exception:
+        return _fail("failed", "Argos 翻译失败。")
+    if not isinstance(out, str) or not out.strip():
+        return _fail("failed", "Argos 翻译失败。")
+    return _ok({"status": "ok", "engine": "argos-translate",
+                "from_code": from_code, "to_code": to_code, "text": out})
