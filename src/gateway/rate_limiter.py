@@ -150,29 +150,25 @@ _IDENTITY_QUEUE_POLL_SECONDS = 0.004
 
 
 def identity_timeout_seconds() -> float:
-    """读取请求级身份解析超时；非法值退回默认 2 秒。"""
-    raw = os.environ.get("JARVIS_IDENTITY_TIMEOUT_SECONDS")
-    if raw:
-        try:
-            value = float(raw)
-            if value > 0:
-                return value
-        except (TypeError, ValueError):
-            pass
-    return _DEFAULT_IDENTITY_TIMEOUT_SECONDS
+    """读取请求级身份解析超时；非法/无界值退回默认 2 秒。
+
+    throttle-check: env ``inf``/``1e308`` previously meant the
+    identity check never timed out; judgement throttle_value.
+    """
+    from src.common.throttle_value import env_seconds
+
+    return env_seconds(
+        os.environ.get("JARVIS_IDENTITY_TIMEOUT_SECONDS"),
+        default=_DEFAULT_IDENTITY_TIMEOUT_SECONDS, low=0.05, high=60.0)
 
 
 def identity_queue_wait_seconds() -> float:
     """读取池满时的有界等待预算；0 表示退回旧的"立即 503"。"""
-    raw = os.environ.get("JARVIS_IDENTITY_QUEUE_WAIT_SECONDS")
-    if raw:
-        try:
-            value = float(raw)
-            if value >= 0:
-                return value
-        except (TypeError, ValueError):
-            pass
-    return _DEFAULT_IDENTITY_QUEUE_WAIT_SECONDS
+    from src.common.throttle_value import env_seconds
+
+    return env_seconds(
+        os.environ.get("JARVIS_IDENTITY_QUEUE_WAIT_SECONDS"),
+        default=_DEFAULT_IDENTITY_QUEUE_WAIT_SECONDS, low=0.0, high=10.0)
 
 
 class IdentityCheckTimeout(RuntimeError):
@@ -227,6 +223,9 @@ CHAT_PATH_PREFIXES: Tuple[str, ...] = ("/v1/chat", "/v1/goals", "/v1/ai")
 
 def path_family(path: str) -> str:
     """把请求归到 ``chat`` / ``control`` 两个额度族。"""
+    from src.common.throttle_value import judged_text
+
+    path = judged_text(path) or ""
     for prefix in CHAT_PATH_PREFIXES:
         base = prefix.rstrip("/")
         if path == base or path.startswith(base + "/"):
@@ -240,13 +239,21 @@ def looks_like_jwt(token: str) -> bool:
     热路径上先看形态再决定要不要查 API Key 表：已登录用户的请求必然查不到
     API Key，却每次都要付一次 SHA256 + 全表线性扫描。
     """
-    return token.startswith("eyJ") and token.count(".") == 2
+    from src.common.throttle_value import judged_text
+
+    token = judged_text(token, max_len=8192)
+    return bool(token) and token.startswith("eyJ") \
+        and token.count(".") == 2
 
 
 def limit_code(info: Dict[str, any]) -> str:
     """429 的机器可读分类：按 principal 还是按 IP 命中。"""
-    key_id = str(info.get("key_id") or "")
-    return "RATE_LIMITED_IP" if key_id.startswith("ip:") else "RATE_LIMITED_PRINCIPAL"
+    from src.common.throttle_value import judged_text
+
+    key_id = judged_text(info.get("key_id")) if isinstance(info, dict) \
+        else None
+    return "RATE_LIMITED_IP" if key_id and key_id.startswith("ip:") \
+        else "RATE_LIMITED_PRINCIPAL"
 
 
 def _parse_trusted_proxies(values) -> Tuple:
@@ -341,15 +348,21 @@ class RateLimiter:
         self._buckets: Dict[str, TokenBucket] = {}
         self._counter = RateCounter(namespace="jarvis-gateway")
         self._lock = threading.Lock()
-        self._default_capacity = default_capacity
-        self._default_rate = default_rate
-        self._max_buckets = max(1, int(max_buckets))
+        # throttle-check: garbage construction params land on
+        # shipped defaults, never crash at first bucket creation.
+        from src.common.throttle_value import (
+            capacity_or_default, max_buckets_or_default,
+            refill_rate_or_default, respect_scopes_flag)
+
+        self._default_capacity = capacity_or_default(default_capacity)
+        self._default_rate = refill_rate_or_default(default_rate)
+        self._max_buckets = max_buckets_or_default(max_buckets)
         self._idle_ttl = clamped_duration(
             idle_ttl_seconds, default=600.0, low=60.0, high=86400.0)
         # 全局限流（rate_limit_per_minute）是单客户端总预算：API key
         # scope 桶（admin 1000/10s）不得覆盖它，否则配置的全局上限
         # 对持 key 调用方整体失效（ratelimit-sweep 2026-12-26）。
-        self._respect_scopes = bool(respect_scopes)
+        self._respect_scopes = respect_scopes_flag(respect_scopes)
         self._last_sweep = 0.0
 
     def _sweep_locked(self, now: float) -> None:
@@ -476,9 +489,11 @@ class RateLimiter:
             rate = self._default_rate
 
             if self._respect_scopes:
+                from src.common.throttle_value import judged_scopes
+
                 best = None
-                for scope in scopes or []:
-                    limit = self.DEFAULT_LIMITS.get(str(scope))
+                for scope in judged_scopes(scopes):
+                    limit = self.DEFAULT_LIMITS.get(scope)
                     if limit is not None and (best is None or limit[0] > best[0]):
                         best = limit
                 if best is not None:
@@ -542,29 +557,20 @@ class RateLimiter:
 
     def add_rate_limit_headers(self, response: Response, allowed: bool, info: Dict[str, any]) -> None:
         """Add rate limit headers to the response."""
-        if not allowed:
-            reset_time = info.get("reset", 0)
-            remaining = info.get("remaining", 0)
-            limit = info.get("limit", 100)
+        from src.common.throttle_value import header_info, retry_after_seconds
 
-            # Set Retry-After header
-            if reset_time > time.time():
-                response.headers["Retry-After"] = str(max(1, int(reset_time - time.time())))
-
-            # Rate limit exceeded headers
+        limit, remaining, reset_time = header_info(info)
+        if allowed is not True:
+            response.headers["Retry-After"] = str(
+                retry_after_seconds(reset_time))
             response.headers["X-Rate-Limit-Limit"] = str(limit)
             response.headers["X-Rate-Limit-Remaining"] = "0"
             response.headers["X-Rate-Limit-Reset"] = str(reset_time)
         else:
-            remaining = info.get("remaining", 0)
-            limit = info.get("limit", 100)
-            reset_time = info.get("reset", 0)
-
             response.headers["X-Rate-Limit-Limit"] = str(limit)
-            response.headers["X-Rate-Limit-Remaining"] = str(max(0, remaining))
+            response.headers["X-Rate-Limit-Remaining"] = str(remaining)
             if reset_time > 0:
                 response.headers["X-Rate-Limit-Reset"] = str(reset_time)
-
 
 # Module-level instance
 _default_limiter: Optional[RateLimiter] = None
@@ -591,15 +597,16 @@ def add_rate_limit_headers(response: Response, allowed: bool, info: Dict[str, an
 
 
 def _rate_limit_headers(allowed: bool, info: Dict[str, any]) -> Dict[str, str]:
+    from src.common.throttle_value import header_info, retry_after_seconds
+
+    limit, remaining, reset = header_info(info)
     headers = {
-        "X-Rate-Limit-Limit": str(info.get("limit", 100)),
-        "X-Rate-Limit-Remaining": str(max(0, int(info.get("remaining", 0)) if allowed else 0)),
-        "X-Rate-Limit-Reset": str(info.get("reset", 0)),
+        "X-Rate-Limit-Limit": str(limit),
+        "X-Rate-Limit-Remaining": str(remaining if allowed is True else 0),
+        "X-Rate-Limit-Reset": str(reset),
     }
-    if not allowed:
-        reset = info.get("reset", 0) or 0
-        wait = max(1, int(float(reset) - time.time())) if reset else 1
-        headers["Retry-After"] = str(wait)
+    if allowed is not True:
+        headers["Retry-After"] = str(retry_after_seconds(reset))
     return headers
 
 
@@ -1085,11 +1092,18 @@ class RateLimitMiddleware:
         paths: Tuple[str, ...] = DEFAULT_PROTECTED_PATHS,
         trusted_proxies: Iterable[str] = (),
     ):
+        from src.common.throttle_value import judged_paths, judged_proxies
+
         self.app = app
-        self.paths = tuple(paths or DEFAULT_PROTECTED_PATHS)
-        self.trusted_proxies = tuple(trusted_proxies or ())
+        # Garbage paths fall back to the protected set: config can
+        # extend metering, never silently unmeter the gateway.
+        self.paths = judged_paths(paths) or DEFAULT_PROTECTED_PATHS
+        self.trusted_proxies = judged_proxies(trusted_proxies)
 
     def _matches(self, path: str) -> bool:
+        from src.common.throttle_value import judged_text
+
+        path = judged_text(path) or ""
         return any(path == p or path.startswith(p.rstrip("/") + "/") for p in self.paths)
 
     async def __call__(self, scope, receive, send):
@@ -1189,9 +1203,12 @@ class GlobalRateLimitMiddleware:
         trusted_proxies: Iterable[str] = (),
         max_buckets: int = 4096,
     ):
+        from src.common.throttle_value import (
+            global_limit_or_zero, judged_proxies)
+
         self.app = app
-        self.trusted_proxies = tuple(trusted_proxies or ())
-        self.limit = max(0, int(limit_per_minute or 0))
+        self.trusted_proxies = judged_proxies(trusted_proxies)
+        self.limit = global_limit_or_zero(limit_per_minute)
         self._limiter = RateLimiter(
             default_capacity=max(1, self.limit),
             default_rate=max(self.limit, 1) / 60.0,
@@ -1201,6 +1218,9 @@ class GlobalRateLimitMiddleware:
         )
 
     def _applies(self, path: str) -> bool:
+        from src.common.throttle_value import judged_text
+
+        path = judged_text(path) or ""
         if self.limit <= 0 or not path.startswith("/v1"):
             return False
         return path not in PROBE_EXEMPT_PATHS
