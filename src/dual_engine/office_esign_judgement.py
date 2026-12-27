@@ -46,8 +46,9 @@ class OfficeEsignRefusalError(OfficeEsignContractError):
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    from src.common.office_value import space_id_or_none
+
+    return space_id_or_none(space_id) or GLOBAL_SPACE
 
 
 def build_request(

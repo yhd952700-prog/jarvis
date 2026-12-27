@@ -24,12 +24,13 @@ global_legacy 信封由 TS 核心裁定旧错误。核心
 不可用上抛 fail-closed，绝不本地编造判定。
 冷路径（gateway/office_api 文档评论端点）。
 
-怪癖保：文本先 strip 再判空/长，空文本不探
-长度；bool 页码/偏移即使是 int 子类也拒绝；
-双偏移先全取数再逐个校验（start 先于 end），
-顺序门在 quote 取数之前；未知 anchor 键忽略；
-parent_id falsy 跳过父检查；探针错误只在旧
-判定抛出处按旧序抛。
+office-check 20261227：入参 exact 形状（容器/evil
+子类不 stringify 落库、anchor 页/偏移有界、
+include_resolved 只认真 True、parent/id exact）、
+verdict 回填 exact 形状+staged facts 对账（篡改
+changed 假成功拒绝并回滚写入）、篡改存量行读面
+不可见不回写不删、一行坏不拖垮整表。形状判定
+唯一权威 src/common/office_value.py。
 """
 from __future__ import annotations
 
@@ -40,7 +41,33 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, List, Optional
 
+from src.common.office_value import (
+    LIST_LIMIT, MAX_OFFSET, MAX_PAGE, anchor_or_none,
+    doc_comment_row_or_none, exact_text, row_id_or_none,
+    space_id_or_none, verdict_action)
+
 from . import OfficeError
+
+_ALLOWED = {
+    "space": {"proceed": (), "refuse_space": ()},
+    "text": {"proceed": (), "refuse_text_empty": (),
+             "refuse_text_long": ("limit",)},
+    "anchor_kind": {"anchor_empty": (), "proceed": (),
+                    "refuse_anchor_object": ()},
+    "anchor_page": {"proceed": (), "refuse_page": ()},
+    "anchor_offsets_fetch": {"proceed": ()},
+    "anchor_offset": {"proceed": (), "refuse_offset": ()},
+    "anchor_order": {"proceed": (), "refuse_offset_order": ()},
+    "anchor_quote_fetch": {"quote_present": (), "quote_absent": ()},
+    "parent": {"check_parent": (), "skip_parent": ()},
+    "parent_row": {"proceed": (), "refuse_parent_missing": ()},
+    "include_resolved": {"include_all": (), "only_open": ()},
+    "list_doc": {"proceed": ()},
+    "row_present": {"found": (), "missing": ()},
+    "rowcount": {"changed": (), "unchanged": ()},
+}
+_TEXT_LIMITS = {"doc_id": 200, "author": 100, "body": 4000,
+                "anchor.quote": 500, "resolved_by": 100}
 
 
 def _default_path() -> Path:
@@ -54,204 +81,152 @@ def _judge(method: str, envelope: str, params: dict[str, Any],
     from src.dual_engine.office_doc_comments_judgement import judge
 
     verdict = judge(method, envelope, params)
-    if verdict.get("action") == "raise":
-        source = str(verdict.get("source"))
-        if source in errors:
+    allowed = dict(_ALLOWED[params["phase"]])
+    if errors:
+        allowed["raise"] = ("source",)
+    action = verdict_action(verdict, allowed)
+    if action is None:
+        raise TypeError("office doc-comments verdict shape refused")
+    if action == "raise":
+        source = verdict["source"]
+        if type(source) is str and source in errors:
             raise errors[source]
-        raise TypeError(
-            f"office doc-comments probe {source} failed "
-            "without a captured error")
+        raise TypeError("office doc-comments probe failed")
     return verdict
 
 
-def _space_gate(method: str, space_id: Any) -> tuple[str, Any]:
-    """Probe the legacy require_space coercion in
-    order; the TS core decides the refusal. An
-    invalid claim travels under global_legacy."""
-    from src.dual_engine.office_doc_comments_judgement import (
-        GLOBAL_SPACE,
-    )
+def _expect(verdict, action):
+    if verdict["action"] != action:
+        raise TypeError("office doc-comments verdict facts mismatch")
+    return verdict
 
-    errors: dict[str, BaseException] = {}
-    space: Any = ""
-    kind = "blank"
-    try:
-        space = str(space_id or "").strip()
-        kind = "ok" if space else "blank"
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        errors["space_probe"] = exc
-    envelope = (str.__str__(space)
-                if kind == "ok" and isinstance(space, str)
-                else GLOBAL_SPACE)
+
+def _space_gate(method: str, space_id: Any) -> tuple[str, str]:
+    from src.dual_engine.office_doc_comments_judgement import (
+        GLOBAL_SPACE)
+
+    space = space_id_or_none(space_id)
+    envelope = space if space is not None else GLOBAL_SPACE
     verdict = _judge(
         method, envelope,
-        {"phase": "space", "space_kind": kind,
-         "error_source": "space_probe" if errors else None},
-        errors)
-    if verdict.get("action") == "refuse_space":
-        raise OfficeError(
-            "必须带 space_id（Space 隔离，fail-closed）")
+        {"phase": "space",
+         "space_kind": "ok" if space is not None else "blank",
+         "error_source": None}, {})
+    _expect(verdict, "proceed" if space is not None else "refuse_space")
+    if space is None:
+        raise OfficeError("必须带 space_id（Space 隔离，fail-closed）")
     return envelope, space
 
 
 def _text_gate(method: str, envelope: str, value: Any,
-               field: str) -> Any:
-    """Probe the legacy require_text coercion in
-    order (strip, empty bool, length only when
-    non-empty); the TS core owns the per-field
-    limit and decides empty/too-long."""
-    errors: dict[str, BaseException] = {}
-    text: Any = ""
-    empty = True
-    length = None
-    try:
-        text = str(value or "").strip()
-        empty = not text
-        if not empty:
-            length = len(text)
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        errors["text_probe"] = exc
+               field: str) -> str:
+    limit = _TEXT_LIMITS[field]
+    text = exact_text(value, limit, multiline=True)
+    length = len(text) if text is not None else (
+        len(value.strip()) if type(value) is str and value.strip()
+        else None)
     verdict = _judge(
         method, envelope,
-        {"phase": "text", "field": field, "empty": empty,
-         "length": length,
-         "error_source": "text_probe" if errors else None},
-        errors)
-    action = verdict.get("action")
-    if action == "refuse_text_empty":
-        raise OfficeError(f"{field} 不能为空")
-    if action == "refuse_text_long":
-        raise OfficeError(
-            f"{field} 过长（上限 {verdict.get('limit')}）")
-    return text
+        {"phase": "text", "field": field,
+         "empty": text is None and length is None,
+         "length": length, "error_source": None}, {})
+    if text is not None:
+        _expect(verdict, "proceed")
+        return text
+    if length is not None and length > limit:
+        _expect(verdict, "refuse_text_long")
+        if verdict["limit"] != limit:
+            raise TypeError("office doc-comments verdict facts mismatch")
+        raise OfficeError(f"{field} 过长（上限 {limit}）")
+    _expect(verdict, "refuse_text_empty")
+    raise OfficeError(f"{field} 不能为空")
 
 
-def _int_facts(value: Any, below: int, below_key: str,
-               errors: dict[str, BaseException]) -> dict[str, Any]:
-    """Probe one legacy integer gate in or-chain
-    order: isinstance int, isinstance bool, then
-    the floor comparison only when both pass."""
+def _int_facts(value: Any, below: int, below_key: str) -> dict[str, Any]:
     facts: dict[str, Any] = {
         "present": value is not None,
-        "is_int": None, "is_bool": None, below_key: None,
-    }
+        "is_int": None, "is_bool": None, below_key: None}
     if value is None:
         return facts
-    try:
-        facts["is_int"] = isinstance(value, int)
-        if facts["is_int"]:
-            facts["is_bool"] = isinstance(value, bool)
-            if not facts["is_bool"]:
-                facts[below_key] = bool(value < below)
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        errors["anchor_probe"] = exc
+    facts["is_int"] = type(value) is int
+    if facts["is_int"]:
+        facts["is_bool"] = False
+        facts[below_key] = value < below
+    else:
+        facts["is_bool"] = type(value) is bool
     return facts
 
 
 def _anchor_gate(method: str, envelope: str, anchor: Any) -> dict:
-    """Probe the legacy _validate_anchor sequence;
-    the TS core decides every refusal."""
-    errors: dict[str, BaseException] = {}
     is_none = anchor is None
-    is_dict = False
-    if not is_none:
-        try:
-            is_dict = isinstance(anchor, dict)
-        except BaseException as exc:  # noqa: BLE001 - TS selects
-            errors["anchor_probe"] = exc
+    is_dict = type(anchor) is dict
     verdict = _judge(
         method, envelope,
         {"phase": "anchor_kind", "is_none": is_none,
-         "is_dict": is_dict,
-         "error_source": "anchor_probe" if errors else None},
-        errors)
-    if verdict.get("action") == "anchor_empty":
+         "is_dict": is_dict, "error_source": None}, {})
+    _expect(verdict, "anchor_empty" if is_none else
+            "proceed" if is_dict else "refuse_anchor_object")
+    if is_none:
         return {}
-    if verdict.get("action") == "refuse_anchor_object":
+    if not is_dict:
         raise OfficeError("anchor 必须是对象")
     out: dict[str, Any] = {}
-    errors = {}
-    page = None
-    try:
-        page = anchor.get("page")
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        errors["anchor_probe"] = exc
-    facts = {"phase": "anchor_page",
-             "error_source": "anchor_probe" if errors else None}
-    if not errors:
-        facts.update(_int_facts(page, 1, "below_min", errors))
-        if errors:
-            facts["error_source"] = "anchor_probe"
-    else:
-        facts.update({"present": False, "is_int": None,
-                      "is_bool": None, "below_min": None})
-    verdict = _judge(method, envelope, facts, errors)
-    if verdict.get("action") == "refuse_page":
+    page = anchor.get("page")
+    facts = {"phase": "anchor_page", "error_source": None}
+    facts.update(_int_facts(page, 1, "below_min"))
+    verdict = _judge(method, envelope, facts, {})
+    ts_ok = page is None or (type(page) is int and page >= 1)
+    _expect(verdict, "proceed" if ts_ok else "refuse_page")
+    page_ok = ts_ok and (page is None or page <= MAX_PAGE)
+    if not page_ok:
         raise OfficeError("anchor.page 必须是 >=1 的整数")
     if page is not None:
         out["page"] = page
-    errors = {}
-    start = end = None
-    try:
-        start = anchor.get("start_offset")
-        end = anchor.get("end_offset")
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        errors["anchor_probe"] = exc
-    _judge(
-        method, envelope,
-        {"phase": "anchor_offsets_fetch",
-         "error_source": "anchor_probe" if errors else None},
-        errors)
-    for key, value in (("start_offset", start),
-                       ("end_offset", end)):
-        errors = {}
+    start = anchor.get("start_offset")
+    end = anchor.get("end_offset")
+    _expect(_judge(method, envelope,
+                   {"phase": "anchor_offsets_fetch",
+                    "error_source": None}, {}), "proceed")
+    for key, value in (("start_offset", start), ("end_offset", end)):
         facts = {"phase": "anchor_offset", "key": key,
                  "error_source": None}
-        facts.update(_int_facts(value, 0, "below_zero", errors))
-        if errors:
-            facts["error_source"] = "anchor_probe"
-        verdict = _judge(method, envelope, facts, errors)
-        if verdict.get("action") == "refuse_offset":
+        facts.update(_int_facts(value, 0, "below_zero"))
+        verdict = _judge(method, envelope, facts, {})
+        ts_ok = value is None or (type(value) is int and value >= 0)
+        _expect(verdict, "proceed" if ts_ok else "refuse_offset")
+        ok = ts_ok and (value is None or value <= MAX_OFFSET)
+        if not ok:
             raise OfficeError(f"anchor.{key} 必须是非负整数")
         if value is not None:
             out[key] = value
-    errors = {}
     both = start is not None and end is not None
-    lt = None
-    if both:
-        try:
-            lt = bool(end < start)
-        except BaseException as exc:  # noqa: BLE001 - TS selects
-            errors["anchor_probe"] = exc
+    lt = bool(end < start) if both else None
     verdict = _judge(
         method, envelope,
         {"phase": "anchor_order", "both_present": both,
-         "lt": lt,
-         "error_source": "anchor_probe" if errors else None},
-        errors)
-    if verdict.get("action") == "refuse_offset_order":
-        raise OfficeError(
-            "anchor.end_offset 不能小于 start_offset")
-    errors = {}
-    quote = None
-    try:
-        quote = anchor.get("quote")
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        errors["anchor_probe"] = exc
+         "lt": lt, "error_source": None}, {})
+    _expect(verdict, "refuse_offset_order" if lt else "proceed")
+    if lt:
+        raise OfficeError("anchor.end_offset 不能小于 start_offset")
+    quote = anchor.get("quote")
     verdict = _judge(
         method, envelope,
-        {"phase": "anchor_quote_fetch",
-         "present": quote is not None,
-         "error_source": "anchor_probe" if errors else None},
-        errors)
-    if verdict.get("action") == "quote_present":
-        out["quote"] = _text_gate(
-            method, envelope, quote, "anchor.quote")
-    return out
+        {"phase": "anchor_quote_fetch", "present": quote is not None,
+         "error_source": None}, {})
+    _expect(verdict, "quote_present" if quote is not None
+            else "quote_absent")
+    if quote is not None:
+        out["quote"] = _text_gate(method, envelope, quote, "anchor.quote")
+    judged = anchor_or_none(out)
+    if judged is None:
+        raise OfficeError("anchor 形状不合法")
+    return judged
 
 
 class DocCommentStore:
     def __init__(self, path=None) -> None:
+        if path is not None and not (type(path) is str or isinstance(path, Path)):
+            raise OfficeError("doc-comment store path shape refused")
         self.path = Path(path) if path else _default_path()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as conn:
@@ -271,11 +246,8 @@ class DocCommentStore:
         return conn
 
     @staticmethod
-    def _out(row) -> dict:
-        data = dict(row)
-        data["anchor"] = json.loads(data["anchor"] or "{}")
-        data["resolved"] = bool(data["resolved"])
-        return data
+    def _out(row) -> Optional[dict]:
+        return doc_comment_row_or_none(dict(row))
 
     def add(self, space_id, doc_id, author, body, *, anchor=None,
             parent_id=None) -> dict:
@@ -284,109 +256,108 @@ class DocCommentStore:
         author = _text_gate("add", envelope, author, "author")
         body = _text_gate("add", envelope, body, "body")
         anchor = _anchor_gate("add", envelope, anchor)
+        parent = None
+        if parent_id is not None and parent_id != "":
+            parent = row_id_or_none(parent_id)
+            if parent is None:
+                raise OfficeError("父评论不存在或不在本 Space/文档")
         comment_id = uuid.uuid4().hex[:16]
         with self._conn() as conn:
-            errors: dict[str, BaseException] = {}
-            truthy = False
-            try:
-                truthy = bool(parent_id)
-            except BaseException as exc:  # noqa: BLE001
-                errors["parent_probe"] = exc
             verdict = _judge(
                 "add", envelope,
-                {"phase": "parent", "truthy": truthy,
-                 "error_source": "parent_probe" if errors else None},
-                errors)
-            if verdict.get("action") == "check_parent":
+                {"phase": "parent", "truthy": parent is not None,
+                 "error_source": None}, {})
+            _expect(verdict, "check_parent" if parent is not None
+                    else "skip_parent")
+            if parent is not None:
                 row = conn.execute(
                     "SELECT id FROM doc_comments WHERE id=? AND space_id=? "
-                    "AND doc_id=?", (parent_id, space, doc)).fetchone()
+                    "AND doc_id=?", (parent, space, doc)).fetchone()
                 verdict = _judge(
                     "add", envelope,
-                    {"phase": "parent_row",
-                     "found": row is not None,
-                     "error_source": None},
-                    {})
-                if verdict.get("action") == "refuse_parent_missing":
-                    raise OfficeError(
-                        "父评论不存在或不在本 Space/文档")
+                    {"phase": "parent_row", "found": row is not None,
+                     "error_source": None}, {})
+                _expect(verdict, "proceed" if row is not None
+                        else "refuse_parent_missing")
+                if row is None:
+                    raise OfficeError("父评论不存在或不在本 Space/文档")
             conn.execute(
                 "INSERT INTO doc_comments VALUES (?,?,?,?,?,?,?,?,?,?)",
-                (comment_id, space, doc, parent_id or None, author, body,
+                (comment_id, space, doc, parent, author, body,
                  json.dumps(anchor, ensure_ascii=False), 0, "",
                  datetime.now(timezone.utc).isoformat()))
         return self.get(space, comment_id)
 
     def get(self, space_id, comment_id) -> Optional[dict]:
         envelope, space = _space_gate("get", space_id)
+        cid = row_id_or_none(comment_id)
+        if cid is None:
+            return None
         with self._conn() as conn:
             row = conn.execute(
                 "SELECT * FROM doc_comments WHERE id=? AND space_id=?",
-                (comment_id, space)).fetchone()
-            verdict = _judge(
-                "get", envelope,
-                {"phase": "row_present", "present": row is not None,
-                 "error_source": None},
-                {})
-            return (self._out(row)
-                    if verdict.get("action") == "found" else None)
+                (cid, space)).fetchone()
+        judged = self._out(row) if row else None
+        verdict = _judge(
+            "get", envelope,
+            {"phase": "row_present", "present": judged is not None,
+             "error_source": None}, {})
+        _expect(verdict, "found" if judged is not None else "missing")
+        return judged
 
     def list(self, space_id, doc_id, *, include_resolved: bool = True) -> List[dict]:
         envelope, space = _space_gate("list", space_id)
-        sql = ("SELECT * FROM doc_comments WHERE space_id=? AND doc_id=?")
-        errors: dict[str, BaseException] = {}
-        truthy = True
-        try:
-            truthy = bool(include_resolved)
-        except BaseException as exc:  # noqa: BLE001 - TS selects
-            errors["list_probe"] = exc
+        include = include_resolved is True
         verdict = _judge(
             "list", envelope,
-            {"phase": "include_resolved", "truthy": truthy,
-             "error_source": "list_probe" if errors else None},
-            errors)
-        if verdict.get("action") == "only_open":
+            {"phase": "include_resolved", "truthy": include,
+             "error_source": None}, {})
+        _expect(verdict, "include_all" if include else "only_open")
+        doc = exact_text(doc_id, _TEXT_LIMITS["doc_id"], multiline=True)
+        _expect(_judge("list", envelope,
+                       {"phase": "list_doc", "error_source": None}, {}),
+                "proceed")
+        if doc is None:
+            return []
+        sql = "SELECT * FROM doc_comments WHERE space_id=? AND doc_id=?"
+        if not include:
             sql += " AND resolved=0"
-        errors = {}
-        doc = ""
-        try:
-            doc = str(doc_id)
-        except BaseException as exc:  # noqa: BLE001 - TS selects
-            errors["list_probe"] = exc
-        _judge(
-            "list", envelope,
-            {"phase": "list_doc",
-             "error_source": "list_probe" if errors else None},
-            errors)
         with self._conn() as conn:
-            rows = conn.execute(sql + " ORDER BY created_at, id",
-                                (space, doc)).fetchall()
-        return [self._out(r) for r in rows]
+            rows = conn.execute(sql + " ORDER BY created_at, id LIMIT ?",
+                                (space, doc, LIST_LIMIT)).fetchall()
+        judged = [self._out(r) for r in rows]
+        return [c for c in judged if c is not None]
 
     def resolve(self, space_id, comment_id, resolved_by) -> bool:
         envelope, space = _space_gate("resolve", space_id)
-        who = _text_gate(
-            "resolve", envelope, resolved_by, "resolved_by")
+        who = _text_gate("resolve", envelope, resolved_by, "resolved_by")
+        cid = row_id_or_none(comment_id)
+        if cid is None:
+            return False
         with self._conn() as conn:
             cur = conn.execute(
                 "UPDATE doc_comments SET resolved=1, resolved_by=? "
-                "WHERE id=? AND space_id=?", (who, comment_id, space))
+                "WHERE id=? AND space_id=?", (who, cid, space))
             verdict = _judge(
                 "resolve", envelope,
                 {"phase": "rowcount", "count": cur.rowcount,
-                 "error_source": None},
-                {})
-            return verdict.get("action") == "changed"
+                 "error_source": None}, {})
+            # Mismatch raises inside the transaction: write rolls back.
+            _expect(verdict, "changed" if cur.rowcount else "unchanged")
+            return cur.rowcount > 0
 
     def delete(self, space_id, comment_id) -> bool:
         envelope, space = _space_gate("delete", space_id)
+        cid = row_id_or_none(comment_id)
+        if cid is None:
+            return False
         with self._conn() as conn:
             cur = conn.execute(
                 "DELETE FROM doc_comments WHERE id=? AND space_id=?",
-                (comment_id, space))
+                (cid, space))
             verdict = _judge(
                 "delete", envelope,
                 {"phase": "rowcount", "count": cur.rowcount,
-                 "error_source": None},
-                {})
-            return verdict.get("action") == "changed"
+                 "error_source": None}, {})
+            _expect(verdict, "changed" if cur.rowcount else "unchanged")
+            return cur.rowcount > 0

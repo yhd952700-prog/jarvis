@@ -14,16 +14,20 @@ class OfficeError(ValueError):
 
 
 def require_space(space_id) -> str:
-    space = str(space_id or "").strip()
-    if not space:
+    from src.common.office_value import space_id_or_none
+
+    space = space_id_or_none(space_id)
+    if space is None:
         raise OfficeError("必须带 space_id（Space 隔离，fail-closed）")
     return space
 
 
 def require_text(value, field: str, *, max_len: int = 4000) -> str:
-    text = str(value or "").strip()
-    if not text:
+    from src.common.office_value import exact_text
+
+    text = exact_text(value, max_len, multiline=True)
+    if text is None:
+        if type(value) is str and len(value.strip()) > max_len:
+            raise OfficeError(f"{field} 过长（上限 {max_len}）")
         raise OfficeError(f"{field} 不能为空")
-    if len(text) > max_len:
-        raise OfficeError(f"{field} 过长（上限 {max_len}）")
     return text

@@ -11,20 +11,42 @@ sent_externally/legally_signed 恒 False，如实标注未接通。
 typed facts 进 IPC，标题/签署人/联系方式/引用原文不进 IPC 本地
 回填，哈希/sqlite 存储留 Python。核心不可用 fail-closed。
 生产调用方 gateway/office_api。
+
+office-check 20261227：入参 exact 形状（容器/evil 子类不
+stringify 落库、int document_bytes 不哈希零字节）、verdict
+回填 exact 形状+staged facts 对账（篡改 target/垃圾 action
+拒绝零写入）、篡改存量行读面不可见不回写不删。形状判定
+唯一权威 src/common/office_value.py。
 """
 from __future__ import annotations
 
-import hashlib
-import re
 import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
+from src.common.office_value import (
+    ESIGN_TRANSITIONS, LIST_LIMIT, document_digest_or_none,
+    esign_row_or_none, exact_text, row_id_or_none,
+    space_id_or_none, verdict_action)
+
 from . import OfficeError
 
-_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+# phase -> {action: exact extra verdict keys}
+_ALLOWED = {
+    "space": {"proceed": (), "refuse_space": ()},
+    "text": {"proceed": ("limit",), "refuse_text_empty": (),
+             "refuse_text_long": ("limit",)},
+    "sha": {"proceed": (), "refuse_sha": ()},
+    "transition": {"proceed": ("expect", "target"),
+                   "refuse_missing": (),
+                   "refuse_status": ("expect",)},
+    "approve": {"proceed": (), "refuse_missing": (),
+                "refuse_self_approve": ()},
+    "signer": {"proceed": (), "refuse_missing": (),
+               "refuse_signer": ()},
+}
 
 
 def _default_path() -> Path:
@@ -37,11 +59,17 @@ def _judge(method, envelope, facts, errors):
     from src.dual_engine.office_esign_judgement import judge
 
     verdict = judge(method, envelope, facts)
-    if verdict.get("action") == "raise":
-        source = str(verdict.get("source"))
-        if source in errors:
+    allowed = dict(_ALLOWED[facts["phase"]])
+    if errors:
+        allowed["raise"] = ("source",)
+    action = verdict_action(verdict, allowed)
+    if action is None:
+        raise TypeError("office esign verdict shape refused")
+    if action == "raise":
+        source = verdict["source"]
+        if type(source) is str and source in errors:
             raise errors[source]
-        raise TypeError(f"office esign probe {source} failed")
+        raise TypeError("office esign probe failed")
     return verdict
 
 
@@ -55,39 +83,41 @@ def _gate(method, envelope, phase, facts, errors):
 def _space_gate(method, space_id):
     from src.dual_engine.office_esign_judgement import GLOBAL_SPACE
 
-    errors, space, empty = {}, "", True
-    try:
-        space = str(space_id or "").strip()
-        empty = not space
-    except BaseException as exc:
-        errors["space_probe"] = exc
-    envelope = space if not empty else GLOBAL_SPACE
-    verdict = _gate(method, envelope, "space", {"empty": empty}, errors)
-    if verdict.get("action") == "refuse_space":
+    space = space_id_or_none(space_id)
+    envelope = space if space is not None else GLOBAL_SPACE
+    verdict = _gate(method, envelope, "space",
+                    {"empty": space is None}, {})
+    if verdict["action"] != ("proceed" if space is not None
+                              else "refuse_space"):
+        raise TypeError("office esign verdict facts mismatch")
+    if space is None:
         raise OfficeError("必须带 space_id（Space 隔离，fail-closed）")
     return envelope, space
 
 
 def _text_gate(method, envelope, value, field, max_len):
-    errors, text, empty, too_long = {}, "", True, False
-    try:
-        text = str(value or "").strip()
-        empty = not text
-        too_long = len(text) > max_len
-    except BaseException as exc:
-        errors["text_probe"] = exc
+    text = exact_text(value, max_len, multiline=True)
+    # Distinguish empty vs too-long for the legacy messages;
+    # garbage shapes read empty (fail-closed, zero echo).
+    too_long = (type(value) is str and len(value.strip()) > max_len)
     verdict = _gate(method, envelope, "text",
-                    {"empty": empty, "too_long": too_long,
-                     "limit": max_len}, errors)
-    if verdict.get("action") == "refuse_text_empty":
-        raise OfficeError(f"{field} 不能为空")
-    if verdict.get("action") == "refuse_text_long":
+                    {"empty": text is None and not too_long,
+                     "too_long": too_long, "limit": max_len}, {})
+    if verdict["action"] == "proceed":
+        if text is None or verdict["limit"] != max_len:
+            raise TypeError("office esign verdict facts mismatch")
+        return text
+    if verdict["action"] == "refuse_text_long":
+        if verdict["limit"] != max_len:
+            raise TypeError("office esign verdict facts mismatch")
         raise OfficeError(f"{field} 过长（上限 {max_len}）")
-    return text
+    raise OfficeError(f"{field} 不能为空")
 
 
 class ESignStore:
     def __init__(self, path=None) -> None:
+        if path is not None and not (type(path) is str or isinstance(path, Path)):
+            raise OfficeError("esign store path shape refused")
         self.path = Path(path) if path else _default_path()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as conn:
@@ -109,31 +139,21 @@ class ESignStore:
         return conn
 
     @staticmethod
-    def _out(row) -> dict:
-        data = dict(row)
-        data["sent_externally"] = False   # 无发送通道，未接通如实标注
-        data["legally_signed"] = False    # 只记证据引用，不宣称法律效力
-        return data
+    def _out(row) -> Optional[dict]:
+        return esign_row_or_none(dict(row))
 
     def create(self, space_id, title, *, document_bytes=None,
                document_sha256=None, signer_name, signer_contact,
                created_by) -> dict:
         envelope, space = _space_gate("create", space_id)
-        errors, digest = {}, ""
-        has_bytes = document_bytes is not None
-        sha_valid = bool(document_sha256 and _SHA256.match(
-            str(document_sha256).lower()))
-        try:
-            if has_bytes:
-                digest = hashlib.sha256(bytes(document_bytes)).hexdigest()
-            elif sha_valid:
-                digest = str(document_sha256).lower()
-        except BaseException as exc:
-            errors["sha_probe"] = exc
+        has_bytes, sha_valid, digest = document_digest_or_none(
+            document_bytes, document_sha256)
         verdict = _gate("create", envelope, "sha",
-                        {"has_bytes": has_bytes, "sha_valid": sha_valid},
-                        errors)
-        if verdict.get("action") == "refuse_sha":
+                        {"has_bytes": has_bytes,
+                         "sha_valid": sha_valid}, {})
+        if verdict["action"] != ("proceed" if digest else "refuse_sha"):
+            raise TypeError("office esign verdict facts mismatch")
+        if not digest:
             raise OfficeError("必须给 document_bytes 或合法 document_sha256")
         request_id = uuid.uuid4().hex[:16]
         now = datetime.now(timezone.utc).isoformat()
@@ -158,10 +178,13 @@ class ESignStore:
 
     def get(self, space_id, request_id) -> Optional[dict]:
         _envelope, space = _space_gate("get", space_id)
+        rid = row_id_or_none(request_id)
+        if rid is None:
+            return None
         with self._conn() as conn:
             row = conn.execute(
                 "SELECT * FROM esign_requests WHERE id=? AND space_id=?",
-                (request_id, space)).fetchone()
+                (rid, space)).fetchone()
         return self._out(row) if row else None
 
     def list(self, space_id) -> List[dict]:
@@ -169,8 +192,10 @@ class ESignStore:
         with self._conn() as conn:
             rows = conn.execute(
                 "SELECT * FROM esign_requests WHERE space_id=? "
-                "ORDER BY created_at, id", (space,)).fetchall()
-        return [self._out(r) for r in rows]
+                "ORDER BY created_at, id LIMIT ?",
+                (space, LIST_LIMIT)).fetchall()
+        judged = [self._out(r) for r in rows]
+        return [r for r in judged if r is not None]
 
     def _advance(self, method, space_id, request_id, action, **fields) -> dict:
         envelope, space = _space_gate(method, space_id)
@@ -180,23 +205,34 @@ class ESignStore:
                          "exists": current is not None,
                          "status": current["status"] if current else ""},
                         {})
-        if verdict.get("action") == "refuse_missing":
+        expect, target = ESIGN_TRANSITIONS[action]
+        if current is None:
+            if verdict["action"] != "refuse_missing":
+                raise TypeError("office esign verdict facts mismatch")
             raise OfficeError("签署请求不存在或不在本 Space")
-        if verdict.get("action") == "refuse_status":
+        if current["status"] != expect:
+            if (verdict["action"] != "refuse_status"
+                    or verdict["expect"] != expect):
+                raise TypeError("office esign verdict facts mismatch")
             raise OfficeError(
                 f"状态 {current['status']} 不能执行 {action}"
-                f"（须先 {verdict.get('expect')}）")
+                f"（须先 {expect}）")
+        if (verdict["action"] != "proceed"
+                or verdict["expect"] != expect
+                or verdict["target"] != target):
+            raise TypeError("office esign verdict facts mismatch")
         sets = ", ".join(f"{k}=?" for k in fields)
         with self._conn() as conn:
-            conn.execute(
+            cur = conn.execute(
                 "UPDATE esign_requests SET status=?, updated_at=?"
                 + (f", {sets}" if sets else "")
                 + " WHERE id=? AND space_id=? AND status=?",
-                (verdict.get("target"),
+                (target,
                  datetime.now(timezone.utc).isoformat(),
-                 *fields.values(), request_id, space,
-                 verdict.get("expect")))
-        return self.get(space, request_id)
+                 *fields.values(), current["id"], space, expect))
+            if cur.rowcount != 1:
+                raise OfficeError("签署请求不存在或不在本 Space")
+        return self.get(space, current["id"])
 
     def request_approval(self, space_id, request_id, *, requested_by) -> dict:
         from src.dual_engine.office_esign_judgement import (
@@ -219,15 +255,20 @@ class ESignStore:
                          approval_ref, "approval_ref", 200)
         _env, space = _space_gate("record_approval", space_id)
         current = self.get(space, request_id)
+        is_creator = bool(current) and approver == current["created_by"]
+        is_requester = bool(current) and approver == current["requested_by"]
         verdict = _gate("record_approval", envelope, "approve",
                         {"exists": current is not None,
-                         "is_creator": bool(current)
-                         and approver == current["created_by"],
-                         "is_requester": bool(current)
-                         and approver == current["requested_by"]}, {})
-        if verdict.get("action") == "refuse_missing":
+                         "is_creator": is_creator,
+                         "is_requester": is_requester}, {})
+        expected = ("refuse_missing" if current is None else
+                    "refuse_self_approve" if is_creator or is_requester
+                    else "proceed")
+        if verdict["action"] != expected:
+            raise TypeError("office esign verdict facts mismatch")
+        if current is None:
             raise OfficeError("签署请求不存在或不在本 Space")
-        if verdict.get("action") == "refuse_self_approve":
+        if expected == "refuse_self_approve":
             raise OfficeError("不自批：审批人不得为创建/申请人")
         return self._advance("record_approval", space_id, request_id,
                              "record_approval",
@@ -246,16 +287,20 @@ class ESignStore:
                          evidence_ref) -> dict:
         envelope, space = _space_gate("record_signature", space_id)
         current = self.get(space, request_id)
-        raw_signer = str(signer_name or "").strip()
+        raw_signer = exact_text(signer_name, 100, multiline=True)
+        matches = bool(current) and raw_signer == current["signer_name"]
         verdict = _gate("record_signature", envelope, "signer",
                         {"exists": current is not None,
-                         "matches": bool(current)
-                         and raw_signer == current["signer_name"]}, {})
-        if verdict.get("action") == "refuse_missing":
+                         "matches": matches}, {})
+        expected = ("refuse_missing" if current is None else
+                    "proceed" if matches else "refuse_signer")
+        if verdict["action"] != expected:
+            raise TypeError("office esign verdict facts mismatch")
+        if current is None:
             raise OfficeError("签署请求不存在或不在本 Space")
         _text_gate("record_signature", envelope,
                    signer_name, "signer_name", 100)
-        if verdict.get("action") == "refuse_signer":
+        if expected == "refuse_signer":
             raise OfficeError("签署人与请求指定签署人不符")
         return self._advance(
             "record_signature", space_id, request_id,
