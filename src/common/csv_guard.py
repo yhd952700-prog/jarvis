@@ -27,7 +27,11 @@ def csv_safe_cell(value: Any) -> Any:
     切片探针；探针异常由核心选源后本地原样重抛。拼引号
     留在本地，str 子类拼接行为不变。
     """
-    from src.dual_engine.csv_guard_judgement import judge
+    from src.common.csv_value import csv_verdict_or_none
+    from src.dual_engine.csv_guard_judgement import (
+        CsvGuardContractError,
+        judge,
+    )
 
     errors: dict[str, BaseException] = {}
     if isinstance(value, str):
@@ -52,7 +56,13 @@ def csv_safe_cell(value: Any) -> Any:
                 facts["head_code"] = None
     else:
         facts = {"value_kind": "other"}
-    verdict = judge("csv_guard_judgement", facts)
+    verdict = csv_verdict_or_none(
+        judge("csv_guard_judgement", facts), facts)
+    if verdict is None:
+        # csv-check 续批 b: tampered verdict (unknown action,
+        # extra secret keys) passed dangerous cells through.
+        raise CsvGuardContractError(
+            "csv guard core refused: malformed verdict")
     if verdict.get("action") == "raise":
         raise errors[verdict["source"]]
     if verdict.get("action") == "prefix_quote":

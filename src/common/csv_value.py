@@ -15,6 +15,11 @@ from typing import Any, Dict, List, Optional, Sequence
 
 __all__ = [
     "csv_cell",
+    "csv_error_parts",
+    "csv_verdict_or_none",
+    "judged_csv_method",
+    "judged_csv_params",
+    "judged_csv_space",
     "csv_delimiter_or_none",
     "csv_fieldnames_or_none",
     "csv_header_names",
@@ -104,3 +109,56 @@ def csv_row_dict(names: Sequence[str],
             suffix += 1
         row[key] = list(cells[len(names):])
     return row
+
+
+def judged_csv_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_csv_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_csv_params(value: Any) -> Optional[Dict[str, Any]]:
+    """Plain mapping params, secret keys dropped; evil dict
+    subclass hooks never run (csv-check 续批 b)."""
+    from types import MappingProxyType
+
+    from src.common.failure_value import failure_params_or_none
+    if value is not None and type(value) not in (dict, MappingProxyType):
+        return None
+    return failure_params_or_none(value)
+
+
+def csv_error_parts(error: Any) -> Dict[str, Any]:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "csv guard core refused"
+    return parts
+
+
+def csv_verdict_or_none(value: Any, facts: Any) -> Optional[Dict[str, Any]]:
+    """TS csv-guard verdict: only the emitted shape, consistent
+    with the probe facts. Unknown action never passes a cell."""
+    if type(value) is not dict or type(facts) is not dict:
+        return None
+    action = value.get("action")
+    if action == "raise":
+        if set(value) != {"action", "source"}:
+            return None
+        source = value["source"]
+        return value if type(source) is str and source \
+            and facts.get("error_source") == source else None
+    if action not in ("passthrough", "prefix_quote") \
+            or set(value) != {"action"}:
+        return None
+    if facts.get("error_source"):
+        return None
+    if action == "prefix_quote":
+        head = facts.get("head_code")
+        if facts.get("value_kind") != "str" or type(head) is not int:
+            return None
+    return value
