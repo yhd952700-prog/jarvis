@@ -17,7 +17,9 @@ from src.common.backup_value import judged_backup_id
 from src.common.upgrade_value import judged_flag, judged_required_text
 
 __all__ = [
-    "clean_drill_record", "in_window", "judged_collection",
+    "clean_drill_record", "clean_trash_record", "in_window",
+    "judged_collection", "judged_entry_path", "judged_entry_size",
+    "judged_restore_id", "judged_sources",
     "judged_dry_run", "judged_item_id", "judged_row_text",
     "judged_window",
 ]
@@ -137,4 +139,91 @@ def clean_drill_record(outcome: Any, *, at: str) -> dict:
         "restored_files": _count("restored_files"),
         "restored_bytes": _count("restored_bytes"),
         "message": message or "",
+    }
+
+
+# --- restore-check-b: CLI 计划/回收站记录/项目恢复形状 ---
+
+def judged_sources(value: Any) -> Optional[list]:
+    """恢复源选择判定：裸串是一个源（绝不逐字拆），列表逐项真文本
+    去重封顶；任一垃圾条目整单拒绝（None），绝不静默部分恢复
+    还报成功。None 读 None（调用方用包内源）。"""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        text = judged_required_text(value)
+        return [text.strip()] if text and text.strip() else None
+    if not isinstance(value, (list, tuple)) or len(value) > 64:
+        return None
+    out: list = []
+    for item in value:
+        text = judged_required_text(item)
+        if text is None or not text.strip():
+            return None
+        name = text.strip()
+        if name not in out:
+            out.append(name)
+    return out
+
+
+def judged_entry_size(value: Any) -> Optional[int]:
+    """条目字节数：缺失读 0；只有真 int 非负有界，垃圾读 None
+    （调用方跳过该条目，绝不 int() 崩/负字节假报）。"""
+    if value is None:
+        return 0
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 0 <= value <= 2**63 - 1 else None
+
+
+def judged_entry_path(value: Any) -> Optional[str]:
+    """条目路径真文本；容器绝不 str() repr 当落盘路径。"""
+    text = judged_required_text(value)
+    if text is None or not text.strip() or len(text) > 4096:
+        return None
+    return text
+
+
+def judged_restore_id(value: Any) -> Optional[str]:
+    """恢复对象 id：真文本、无空白/控制、封顶；垃圾读 None。"""
+    text = judged_required_text(value)
+    if text is None:
+        return None
+    text = text.strip()
+    if not text or len(text) > 256 or any(c.isspace() for c in text):
+        return None
+    return text
+
+
+def clean_trash_record(record: Any) -> Optional[dict]:
+    """回收站记录读面清洗：容器字段绝不 str() repr 骑行进可见性
+    判定/列表回显；垃圾文本读空串、垃圾时间读 None。"""
+    if not isinstance(record, dict):
+        return None
+
+    def _text(key: str) -> str:
+        value = record.get(key)
+        if value is None or value == "":
+            return ""
+        text = judged_required_text(value)
+        return text if text is not None else ""
+
+    deleted_at = record.get("deleted_at")
+    if isinstance(deleted_at, bool) or not isinstance(
+            deleted_at, (int, float)):
+        deleted_at = None
+    elif deleted_at != deleted_at or deleted_at in (
+            float("inf"), float("-inf")) or deleted_at < 0:
+        deleted_at = None
+    return {
+        "backup_id": _text("backup_id"),
+        "approval_id": _text("approval_id"),
+        "account": _text("account"),
+        "space_id": _text("space_id"),
+        "area": _text("area"),
+        "path": _text("path"),
+        "kind": _text("kind"),
+        "deleted_by": _text("deleted_by"),
+        "deleted_at": deleted_at,
+        "stored_name": _text("stored_name"),
     }

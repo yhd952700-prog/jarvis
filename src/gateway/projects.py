@@ -45,6 +45,7 @@ from ..common.atomic_write import (
 from ..common.data_paths import workspace_store_path
 from ..common.singleton import SingletonMixin
 from ..common.input_guard import validate_description_field, validate_name_field
+from ..common.restore_value import judged_restore_id as _judged_project_id
 from ..kernels.identity import _accounts
 from .account_context import deny
 from .idempotency import idempotent_response
@@ -215,26 +216,39 @@ class ProjectStore(SingletonMixin):
         return result
 
     def get(self, project_id: str) -> Optional[Dict[str, Any]]:
+        judged = _judged_project_id(project_id)
+        if judged is None:
+            return None
         with self._inner_lock:
-            p = self._projects.get(project_id)
-            return dict(p) if p is not None else None
+            p = self._projects.get(judged)
+            return dict(p) if isinstance(p, dict) else None
 
     def list_projects(self) -> List[Dict[str, Any]]:
         with self._inner_lock:
             return [dict(p) for p in self._projects.values()]
 
     def exists(self, project_id: str) -> bool:
+        judged = _judged_project_id(project_id)
+        if judged is None:
+            return False
         with self._inner_lock:
-            return project_id in self._projects
+            return judged in self._projects
 
     def add_goal(self, project_id: str, goal_id: str) -> bool:
         """把一个目标挂到项目下（执行内核在创建目标时调用）。"""
+        project_id = _judged_project_id(project_id)
+        goal_id = _judged_project_id(goal_id)
+        if project_id is None or goal_id is None:
+            return False
 
         def mutate(state: Dict[str, Any]) -> bool:
             project = state.get(project_id)
-            if project is None:
+            if not isinstance(project, dict):
                 return False
-            goal_ids = project.setdefault("goal_ids", [])
+            goal_ids = project.get("goal_ids")
+            if not isinstance(goal_ids, list):
+                goal_ids = []
+                project["goal_ids"] = goal_ids
             if goal_id not in goal_ids:
                 goal_ids.append(goal_id)
                 project["updated_at"] = time.time()
@@ -244,11 +258,19 @@ class ProjectStore(SingletonMixin):
         return bool(ok)
 
     def remove_goal(self, project_id: str, goal_id: str) -> bool:
+        project_id = _judged_project_id(project_id)
+        goal_id = _judged_project_id(goal_id)
+        if project_id is None or goal_id is None:
+            return False
+
         def mutate(state: Dict[str, Any]) -> bool:
             project = state.get(project_id)
-            if project is None:
+            if not isinstance(project, dict):
                 return False
-            goal_ids = project.setdefault("goal_ids", [])
+            goal_ids = project.get("goal_ids")
+            if not isinstance(goal_ids, list):
+                goal_ids = []
+                project["goal_ids"] = goal_ids
             if goal_id in goal_ids:
                 goal_ids.remove(goal_id)
                 project["updated_at"] = time.time()
@@ -259,10 +281,13 @@ class ProjectStore(SingletonMixin):
 
     def archive(self, project_id: str) -> Tuple[bool, bool]:
         """归档项目（仅隐藏于默认列表，不删任何数据）。返回 (存在, 落盘成功)。"""
+        project_id = _judged_project_id(project_id)
+        if project_id is None:
+            return False, False
 
         def mutate(state: Dict[str, Any]) -> bool:
             project = state.get(project_id)
-            if project is None:
+            if not isinstance(project, dict):
                 return False
             now = time.time()
             project["archived_at"] = now
@@ -273,10 +298,13 @@ class ProjectStore(SingletonMixin):
 
     def restore(self, project_id: str) -> Tuple[bool, bool]:
         """恢复归档项目（清空 ``archived_at``）。返回 (存在, 落盘成功)。"""
+        project_id = _judged_project_id(project_id)
+        if project_id is None:
+            return False, False
 
         def mutate(state: Dict[str, Any]) -> bool:
             project = state.get(project_id)
-            if project is None:
+            if not isinstance(project, dict):
                 return False
             now = time.time()
             project["archived_at"] = None
@@ -287,6 +315,9 @@ class ProjectStore(SingletonMixin):
 
     def delete(self, project_id: str) -> Tuple[bool, bool]:
         """删除项目。返回 (existed, persisted)：项目是否存在、落盘是否成功。"""
+        project_id = _judged_project_id(project_id)
+        if project_id is None:
+            return False, False
 
         def mutate(state: Dict[str, Any]) -> bool:
             if project_id not in state:

@@ -51,6 +51,13 @@ from src.backup.backup_manager import (
     RetentionPolicyType,
     safe_join,
 )
+from src.common.restore_value import (
+    judged_entry_path,
+    judged_entry_size,
+    judged_sources,
+)
+from src.common.backup_value import judged_backup_id
+from src.common.upgrade_value import judged_flag
 from src.upgrade.backups import is_protected_state_file
 from src.common.cli_value import (
     bool_or_raise,
@@ -650,6 +657,19 @@ class BackupCommandManager:
         3. **先写暂存、后提交**：提交阶段失败会回滚本次新写入的文件，
            不留半恢复的数据目录。
         """
+        # 入口形状判定（restore-check-b）：容器 id/sources/target
+        # 绝不 repr 骑行/逐字拆/Path() 崩；垃圾整单拒绝不回吐。
+        judged_id = judged_backup_id(backup_id)
+        if judged_id is None:
+            raise ValueError("备份编号无效，无法恢复；现有数据未被改动。")
+        backup_id = judged_id
+        judged_selected = judged_sources(sources) if sources else None
+        if sources and judged_selected is None:
+            raise ValueError("恢复源选择无效，无法恢复；现有数据未被改动。")
+        if target is not None and judged_entry_path(target) is None:
+            raise ValueError("恢复目标无效，无法恢复；现有数据未被改动。")
+        if password is not None and not isinstance(password, str):
+            raise ValueError("口令无效，无法恢复；现有数据未被改动。")
         started = time.perf_counter()
         manager = self._get_manager()
         meta = manager.get_backup(backup_id)
@@ -676,10 +696,12 @@ class BackupCommandManager:
         # 标记 JSON 里写死的源机路径改到新数据目录。
         user_data = data.get("user_data")
         source_data_root = (
-            str(user_data.get("path") or "") if isinstance(user_data, dict) else ""
+            judged_entry_path(user_data.get("path")) or ""
+            if isinstance(user_data, dict) else ""
         )
 
-        selected = list(sources) if sources else [s.value for s in meta.sources]
+        selected = judged_selected if judged_selected else [
+            s.value for s in meta.sources]
         plan, skipped = self._plan_restore(data, selected, target)
         if not plan:
             raise ValueError(
@@ -834,11 +856,19 @@ class BackupCommandManager:
         plan: List[tuple[Path, Dict[str, Any], int]] = []
         seen: Dict[str, bool] = {}
         skipped: List[str] = []
-        base = Path(target) if target else None
+        # 形状判定（restore-check-b）：target/selected/data 垃圾
+        # fail-closed，容器绝不 repr 骑行进落盘路径/skipped 回显。
+        base = Path(target) if judged_entry_path(target) else None
+        if not isinstance(data, dict):
+            return plan, skipped
+        judged_selected = judged_sources(selected)
+        if judged_selected is None:
+            return plan, skipped
 
-        for source_value in selected:
+        for source_value in judged_selected:
             source_data = data.get(source_value)
-            if not isinstance(source_data, dict) or not source_data.get("exists"):
+            if not isinstance(source_data, dict) or not judged_flag(
+                    source_data.get("exists")):
                 skipped.append(source_value)
                 continue
             try:
@@ -848,56 +878,73 @@ class BackupCommandManager:
             layout = _LAYOUT_RELATIVE.get(source) if source is not None else None
 
             if source_data.get("type") == "file":
-                if source_data.get("from_parent") or source_data.get("deleted"):
+                if judged_flag(source_data.get("from_parent")) or judged_flag(
+                        source_data.get("deleted")):
                     skipped.append(source_value)
                     continue
                 entry = source_data
-                size = int(entry.get("size_bytes") or 0)
+                size = judged_entry_size(entry.get("size_bytes"))
+                entry_path = judged_entry_path(entry.get("path"))
+                if size is None:
+                    skipped.append(source_value)
+                    continue
                 if base is not None:
-                    rel = layout or Path(str(entry.get("path") or source_value)).name
+                    rel = layout or Path(entry_path or source_value).name
                     final = base / rel
                 else:
-                    final = (
+                    configured = (
                         self._source_paths.get(source)
                         if source is not None
                         else None
-                    ) or Path(str(entry.get("path") or source_value))
+                    )
+                    if configured is None and entry_path is None:
+                        skipped.append(source_value)
+                        continue
+                    final = configured or Path(entry_path)
                 self._append_plan(plan, seen, final, entry, size)
                 continue
 
             if source_data.get("type") == "directory":
-                files = source_data.get("files") or {}
+                files = source_data.get("files")
+                if not isinstance(files, dict):
+                    skipped.append(source_value)
+                    continue
+                dir_path = judged_entry_path(source_data.get("path"))
                 if base is not None:
                     root = base if layout in (None, ".") else base / str(layout)
                     if layout is None:
-                        root = base / Path(str(source_data.get("path") or source_value)).name
+                        root = base / Path(dir_path or source_value).name
                 else:
-                    root = (
+                    configured = (
                         self._source_paths.get(source)
                         if source is not None
                         else None
-                    ) or Path(str(source_data.get("path") or source_value))
+                    )
+                    if configured is None and dir_path is None:
+                        skipped.append(source_value)
+                        continue
+                    root = configured or Path(dir_path)
                 for rel_path, entry in files.items():
                     if not isinstance(entry, dict):
                         continue
+                    if judged_entry_path(rel_path) is None:
+                        continue
                     # 增量墓碑/父包占位没有内容字节：干净目录恢复直接跳过，
                     # 不能当普通文件解码（会误报包损坏）。
-                    if entry.get("deleted") or entry.get("from_parent"):
+                    if judged_flag(entry.get("deleted")) or judged_flag(
+                            entry.get("from_parent")):
+                        continue
+                    size = judged_entry_size(entry.get("size_bytes"))
+                    if size is None:
                         continue
                     try:
-                        final = safe_join(Path(root), str(rel_path))
+                        final = safe_join(Path(root), rel_path)
                     except ValueError as exc:
                         raise ValueError(
                             "备份包内有越界路径，拒绝恢复；现有数据未被改动。"
                             f"（{exc}）"
                         ) from exc
-                    self._append_plan(
-                        plan,
-                        seen,
-                        final,
-                        entry,
-                        int(entry.get("size_bytes") or 0),
-                    )
+                    self._append_plan(plan, seen, final, entry, size)
                 continue
 
             skipped.append(source_value)

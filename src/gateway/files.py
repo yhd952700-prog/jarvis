@@ -64,6 +64,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from ..common.excerpt_value import excerpt_text as _excerpt_text
+from ..common.restore_value import clean_trash_record as _clean_trash_record
 from ..common.query_text import contains_folded, find_folded, fold_query
 from ..company_space.roles import SPACE_ADMIN_ROLES
 from ..kernels.identity import _accounts
@@ -138,7 +139,8 @@ _BACKUP_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 def _valid_backup_id(backup_id: str) -> bool:
-    return bool(_BACKUP_ID_RE.match(str(backup_id or "")))
+    return isinstance(backup_id, str) and bool(
+        _BACKUP_ID_RE.match(backup_id))
 
 
 def _trash_record_path(backup_id: str) -> str:
@@ -156,7 +158,9 @@ def _read_trash_record(backup_id: str) -> Optional[Dict[str, Any]]:
             record = json.load(handle)
     except (OSError, ValueError):
         return None
-    return record if isinstance(record, dict) else None
+    # 读面清洗（restore-check-b）：容器字段绝不 repr 骑行进
+    # 可见性判定/列表回显/恢复路径。
+    return _clean_trash_record(record)
 
 
 def _find_trash_by_approval(approval_id: str) -> Optional[Dict[str, Any]]:
