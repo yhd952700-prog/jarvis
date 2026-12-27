@@ -53,7 +53,7 @@ def _unsafe(char: str, *, body: bool) -> bool:
 def _single_line(value: Any, max_chars: int) -> Optional[str]:
     if not isinstance(value, str):
         return None
-    text = value.strip()
+    text = str.__str__(value).strip()
     if len(text) > max_chars:
         return None
     if any(_unsafe(char, body=False) for char in text):
@@ -76,7 +76,7 @@ def wall_status_or_none(value: Any) -> Optional[str]:
     """Wall status vocabulary, case/space normalised."""
     if not isinstance(value, str):
         return None
-    status = value.strip().casefold()
+    status = str.__str__(value).strip().casefold()
     return status if status in WALL_STATUSES else None
 
 
@@ -84,7 +84,7 @@ def wall_intro_or_none(value: Any) -> Optional[str]:
     """Bounded intro text; "" reads no intro."""
     if not isinstance(value, str):
         return None
-    intro = value.strip()
+    intro = str.__str__(value).strip()
     if len(intro) > WALL_INTRO_MAX_CHARS:
         return None
     if any(_unsafe(char, body=True) for char in intro):
@@ -96,7 +96,7 @@ def wall_intro_out(value: Any) -> str:
     """Stored intro -> bounded view text, never crash."""
     if not isinstance(value, str):
         return ""
-    intro = "".join(char for char in value.strip()
+    intro = "".join(char for char in str.__str__(value).strip()
                     if not _unsafe(char, body=True))
     return intro[:WALL_INTRO_MAX_CHARS]
 

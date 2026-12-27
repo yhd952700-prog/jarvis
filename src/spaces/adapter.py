@@ -27,6 +27,8 @@ from typing import Any, Collection, Dict, List, Optional
 
 from ..company_space.roles import (LEGACY_SPACE_ASSIGNABLE_ROLES,
                                    SPACE_WRITE_ROLES, parse_space_role)
+from ..common.principal_names import principals_or_empty
+from ..common.space_value import space_id_or_none, space_name_or_none
 from ..common.wall_value import (
     wall_intro_or_none, wall_intro_out, wall_person_or_none,
     wall_status_or_none, wall_task_out, wall_title_or_none)
@@ -166,19 +168,23 @@ class ConvergedSpaces:
     # ---------------------------------------------------------- 解析
     def _resolve_auth_id(self, space_id: str) -> Optional[str]:
         """权威 id 直通；legacy id 已映射则别名解析；否则 None。"""
+        space_id = space_id_or_none(space_id)
+        if not space_id:
+            return None
         if self.auth.get_space(space_id):
             return space_id
         mapped = self.auth.get_legacy_map(space_id)
         return mapped["space_id"] if mapped else None
 
     def is_legacy_unmapped(self, space_id: str) -> bool:
-        return (self.legacy is not None
+        space_id = space_id_or_none(space_id)
+        return (bool(space_id) and self.legacy is not None
                 and self._resolve_auth_id(space_id) is None
                 and self.legacy.get_space(space_id) is not None)
 
     # ---------------------------------------------------------- 读
     def list_spaces(self, principals: Collection[str]) -> List[Dict[str, Any]]:
-        principals = [str(p) for p in principals if p]
+        principals = sorted(principals_or_empty(principals))
         items = [self._view(sp, detail=False)
                  for sp in self.auth.list_spaces(principals)]
         if self.legacy is not None:
@@ -196,7 +202,10 @@ class ConvergedSpaces:
 
     def get_space(self, space_id: str,
                   principals: Collection[str]) -> Optional[Dict[str, Any]]:
-        principals = [str(p) for p in principals if p]
+        space_id = space_id_or_none(space_id)
+        if not space_id:
+            return None
+        principals = sorted(principals_or_empty(principals))
         auth_id = self._resolve_auth_id(space_id)
         if auth_id is not None:
             sp = self.auth.get_space(auth_id, principals)
@@ -216,12 +225,13 @@ class ConvergedSpaces:
 
     # ---------------------------------------------------------- 写（权威）
     def _require_auth(self, space_id: str) -> str:
-        auth_id = self._resolve_auth_id(space_id)
+        judged = space_id_or_none(space_id)
+        auth_id = self._resolve_auth_id(judged) if judged else None
         if auth_id is None:
-            if self.is_legacy_unmapped(space_id):
+            if judged and self.is_legacy_unmapped(judged):
                 self._observe_legacy("write_rejected_legacy")
-                raise LegacySpaceReadOnly(space_id)
-            raise LookupError(space_id)
+                raise LegacySpaceReadOnly(judged)
+            raise LookupError(judged or "")
         return auth_id
 
     def create_space(self, owner: str, name: str,
@@ -248,7 +258,7 @@ class ConvergedSpaces:
             return False
         try:
             return self.auth.delete_company(
-                sp["company_id"], [str(p) for p in principals if p])
+                sp["company_id"], sorted(principals_or_empty(principals)))
         except IsolationError as exc:
             raise SpaceHasBots(str(exc)) from exc
 
@@ -364,7 +374,8 @@ class ConvergedSpaces:
 def _legacy_rows(legacy_path: str) -> List[Dict[str, Any]]:
     """只读读 legacy 库全部空间/成员/任务；库或表不存在返回 []，
     绝不为迁移副作用建库。"""
-    if not legacy_path or not os.path.isfile(legacy_path):
+    if not isinstance(legacy_path, str) or not legacy_path \
+            or not os.path.isfile(legacy_path):
         return []
     conn = sqlite3.connect(f"file:{legacy_path}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
@@ -398,6 +409,8 @@ def migrate_legacy_spaces(auth: CompanySpaceStore, legacy_path: str,
     介绍（已存在跳过）。同 owner 同名冲突时新公司名加 legacy 后缀
     并在报告 renamed 明示，不静默合并两空间。legacy 库只读不改。
     """
+    # space-check: only real True is a dry run ("false" migrates).
+    dry_run = dry_run is True
     report: Dict[str, Any] = {
         "dry_run": dry_run, "legacy_total": 0, "created": 0,
         "already_mapped": 0, "members_copied": 0, "tasks_copied": 0,
@@ -406,7 +419,11 @@ def migrate_legacy_spaces(auth: CompanySpaceStore, legacy_path: str,
     rows = _legacy_rows(legacy_path)
     report["legacy_total"] = len(rows)
     for space in rows:
-        legacy_id = space["space_id"]
+        legacy_id = space_id_or_none(space.get("space_id"))
+        if legacy_id is None or legacy_id != space.get("space_id"):
+            report["spaces_skipped_invalid_id"] = \
+                report.get("spaces_skipped_invalid_id", 0) + 1
+            continue
         mapped = auth.get_legacy_map(legacy_id)
         if mapped:
             report["already_mapped"] += 1
@@ -419,19 +436,26 @@ def migrate_legacy_spaces(auth: CompanySpaceStore, legacy_path: str,
             continue
         else:
             from ..common.owner_value import owner_principal_or_none
+            if space_name_or_none(space.get("name")) is None:
+                # 一行垃圾 legacy 名不拖垮整批迁移，计数明示跳过。
+                report["spaces_skipped_invalid_name"] = \
+                    report.get("spaces_skipped_invalid_name", 0) + 1
+                continue
             if owner_principal_or_none(space.get("owner")) is None:
                 # legacy 坏 owner（空/保留名）：计数明示跳过，不建
                 # 无主公司、不拖垮整批迁移（owner-check 2026-12-26）。
                 report["spaces_skipped_invalid_owner"] = \
                     report.get("spaces_skipped_invalid_owner", 0) + 1
                 continue
+            judged_name = space_name_or_none(space.get("name"))
             try:
-                company = auth.create_company(space["name"], space["owner"])
+                company = auth.create_company(judged_name, space["owner"])
             except DuplicateCompanyName:
-                new_name = f"{space['name']} ({legacy_id[-6:]})"
+                suffix = f" ({legacy_id[-6:]})"
+                new_name = judged_name[:256 - len(suffix)] + suffix
                 company = auth.create_company(new_name, space["owner"])
                 report["renamed"].append(
-                    {"legacy_space_id": legacy_id, "from": space["name"],
+                    {"legacy_space_id": legacy_id, "from": judged_name,
                      "to": new_name})
             auth_id, company_id = company["space_id"], company["company_id"]
             auth.put_legacy_map(legacy_id, auth_id, company_id)

@@ -19,8 +19,15 @@ from pathlib import Path
 from typing import Any, Collection, Dict, List, Optional
 
 from ..common.principal_names import (
-    normalize_principal, principal_or_none, principals_or_empty)
-from ..company_space.roles import LEGACY_SPACE_ASSIGNABLE_ROLES
+    principal_or_none, principals_or_empty)
+from ..common.space_value import (
+    legacy_member_row_out, legacy_space_row_out, legacy_task_row_out,
+    space_id_or_none, space_name_or_none)
+from ..common.wall_value import (
+    wall_intro_or_none, wall_person_or_none, wall_status_or_none,
+    wall_title_or_none)
+from ..company_space.roles import (
+    LEGACY_SPACE_ASSIGNABLE_ROLES, parse_space_role)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS spaces (
@@ -86,7 +93,12 @@ class SpaceStore:
 
     # ------------------------------------------------------------------ 空间
     def create_space(self, owner: str, name: str, intro: str = "") -> Dict[str, Any]:
-        name = str(name or "").strip()
+        # space-check: bounded single-line name/intro; container
+        # values never str()-ride into storage as secret reprs.
+        name = space_name_or_none(name) or ""
+        intro = "" if intro is None else wall_intro_or_none(intro)
+        if intro is None:
+            raise ValueError("空间介绍不合法")
         # owner 严格判定（principal-check）：空 owner 曾建无主空间、
         # role: 保留名/list repr 曾落库成 owner。
         owner = principal_or_none(owner) or ""
@@ -100,7 +112,7 @@ class SpaceStore:
             conn.execute(
                 "INSERT INTO spaces(space_id, name, intro, owner, created_at, updated_at)"
                 " VALUES(?,?,?,?,?,?)",
-                (space_id, name, str(intro or "").strip(), owner, now, now),
+                (space_id, name, intro, owner, now, now),
             )
             conn.execute(
                 "INSERT INTO space_members(space_id, principal, role, joined_at)"
@@ -132,7 +144,9 @@ class SpaceStore:
             ).fetchall()
             items = []
             for row in rows:
-                item = dict(row)
+                item = legacy_space_row_out(dict(row))
+                if item is None:
+                    continue
                 item["member_count"] = int(
                     conn.execute(
                         "SELECT COUNT(*) FROM space_members WHERE space_id=?",
@@ -152,31 +166,40 @@ class SpaceStore:
         self, space_id: str, *, principals: Optional[Collection[str]] = None
     ) -> Optional[Dict[str, Any]]:
         """空间详情（含任务墙与成员）；不在可见范围返回 None（不区分不存在）。"""
+        space_id = space_id_or_none(space_id)
+        if not space_id:
+            return None
         with self._lock, self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM spaces WHERE space_id=?", (space_id,)
             ).fetchone()
             if row is None:
                 return None
-            space = dict(row)
-            members = [
-                dict(item)
-                for item in conn.execute(
+            space = legacy_space_row_out(dict(row))
+            if space is None:
+                return None
+            members = []
+            seen_members = set()
+            for item in conn.execute(
                     "SELECT * FROM space_members WHERE space_id=? ORDER BY joined_at",
-                    (space_id,),
-                ).fetchall()
-            ]
-            tasks = [
-                dict(item)
-                for item in conn.execute(
+                    (space_id,)).fetchall():
+                member = legacy_member_row_out(dict(item))
+                if member and member["principal"] not in seen_members:
+                    seen_members.add(member["principal"])
+                    members.append(member)
+            tasks = []
+            seen_tasks = set()
+            for item in conn.execute(
                     "SELECT * FROM space_tasks WHERE space_id=? ORDER BY created_at",
-                    (space_id,),
-                ).fetchall()
-            ]
+                    (space_id,)).fetchall():
+                task = legacy_task_row_out(dict(item))
+                if task and task["item_id"] not in seen_tasks:
+                    seen_tasks.add(task["item_id"])
+                    tasks.append(task)
         if principals is not None:
             allowed = principals_or_empty(principals)
             if space["owner"] not in allowed and not any(
-                str(member.get("principal")) in allowed for member in members
+                member["principal"] in allowed for member in members
             ):
                 return None
         space["members"] = members
@@ -184,6 +207,9 @@ class SpaceStore:
         return space
 
     def delete_space(self, space_id: str) -> bool:
+        space_id = space_id_or_none(space_id)
+        if not space_id:
+            return False
         with self._lock, self._connect() as conn:
             cursor = conn.execute("DELETE FROM spaces WHERE space_id=?", (space_id,))
             if cursor.rowcount == 0:
@@ -199,8 +225,12 @@ class SpaceStore:
         principal = principal_or_none(principal) or ""
         if not principal:
             raise ValueError("成员不能为空")
+        role = parse_space_role(role) or ""
         if role not in LEGACY_SPACE_ASSIGNABLE_ROLES:
             raise ValueError("role 只能是 member 或 admin")
+        space_id = space_id_or_none(space_id)
+        if not space_id:
+            return None
         with self._lock, self._connect() as conn:
             if (
                 conn.execute(
@@ -218,18 +248,21 @@ class SpaceStore:
                 "SELECT * FROM space_members WHERE space_id=? AND principal=?",
                 (space_id, principal),
             ).fetchone()
-            return dict(row) if row else None
+            return legacy_member_row_out(dict(row)) if row else None
 
     def remove_member(self, space_id: str, principal: str) -> bool:
         """移除成员；空间创建者（owner）不能被移出，返回 False。"""
-        principal = normalize_principal(principal)
+        principal = principal_or_none(principal)
+        space_id = space_id_or_none(space_id)
+        if not principal or not space_id:
+            return False
         with self._lock, self._connect() as conn:
             row = conn.execute(
                 "SELECT owner FROM spaces WHERE space_id=?", (space_id,)
             ).fetchone()
             if row is None:
                 return False
-            if normalize_principal(row["owner"]) == principal:
+            if principal_or_none(row["owner"]) == principal:
                 return False
             cursor = conn.execute(
                 "DELETE FROM space_members WHERE space_id=? AND principal=?",
@@ -241,9 +274,16 @@ class SpaceStore:
     def add_task(
         self, space_id: str, title: str, created_by: str, assignee: str = ""
     ) -> Optional[Dict[str, Any]]:
-        title = str(title or "").strip()
+        title = wall_title_or_none(title)
         if not title:
             raise ValueError("任务标题不能为空")
+        assignee = wall_person_or_none(assignee)
+        created_by = wall_person_or_none(created_by)
+        if assignee is None or not created_by:
+            raise ValueError("任务负责人/创建人不合法")
+        space_id = space_id_or_none(space_id)
+        if not space_id:
+            return None
         item_id = f"stask-{uuid.uuid4().hex[:12]}"
         now = time.time()
         with self._lock, self._connect() as conn:
@@ -257,30 +297,37 @@ class SpaceStore:
             conn.execute(
                 "INSERT INTO space_tasks(item_id, space_id, title, status,"
                 " assignee, created_by, created_at, updated_at)"
-                " VALUES(?,?,?,?, 'todo', ?, ?, ?)",
-                (item_id, space_id, title, str(assignee or "").strip(), created_by, now, now),
+                " VALUES(?,?,?, 'todo', ?, ?, ?, ?)",
+                (item_id, space_id, title, assignee, created_by, now, now),
             )
             row = conn.execute(
                 "SELECT * FROM space_tasks WHERE item_id=?", (item_id,)
             ).fetchone()
-            return dict(row) if row else None
+            return legacy_task_row_out(dict(row)) if row else None
 
     def update_task(
         self, item_id: str, space_id: str, **fields: Any
     ) -> Optional[Dict[str, Any]]:
+        item_id = space_id_or_none(item_id)
+        space_id = space_id_or_none(space_id)
+        if not item_id or not space_id:
+            return None
         allowed: Dict[str, Any] = {}
         if "title" in fields:
-            title = str(fields["title"] or "").strip()
+            title = wall_title_or_none(fields["title"])
             if not title:
                 raise ValueError("任务标题不能为空")
             allowed["title"] = title
         if "status" in fields:
-            status = str(fields["status"] or "").strip()
+            status = wall_status_or_none(fields["status"])
             if status not in SPACE_TASK_STATUSES:
                 raise ValueError(f"任务状态只能是 {', '.join(SPACE_TASK_STATUSES)}")
             allowed["status"] = status
         if "assignee" in fields:
-            allowed["assignee"] = str(fields["assignee"] or "").strip()
+            assignee = wall_person_or_none(fields["assignee"])
+            if assignee is None:
+                raise ValueError("任务负责人不合法")
+            allowed["assignee"] = assignee
         if not allowed:
             return self.get_task(item_id, space_id)
         allowed["updated_at"] = time.time()
@@ -295,14 +342,22 @@ class SpaceStore:
         return self.get_task(item_id, space_id)
 
     def get_task(self, item_id: str, space_id: str) -> Optional[Dict[str, Any]]:
+        item_id = space_id_or_none(item_id)
+        space_id = space_id_or_none(space_id)
+        if not item_id or not space_id:
+            return None
         with self._lock, self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM space_tasks WHERE item_id=? AND space_id=?",
                 (item_id, space_id),
             ).fetchone()
-            return dict(row) if row else None
+            return legacy_task_row_out(dict(row)) if row else None
 
     def delete_task(self, item_id: str, space_id: str) -> bool:
+        item_id = space_id_or_none(item_id)
+        space_id = space_id_or_none(space_id)
+        if not item_id or not space_id:
+            return False
         with self._lock, self._connect() as conn:
             cursor = conn.execute(
                 "DELETE FROM space_tasks WHERE item_id=? AND space_id=?",
