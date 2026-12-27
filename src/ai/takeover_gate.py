@@ -18,9 +18,12 @@ logger = logging.getLogger(__name__)
 
 def dispatch_block(*keys: Any) -> Optional[Dict[str, Any]]:
     """Return {bot_id, taken_over, paused, message} if any key is blocked."""
+    from src.common.gate_value import gate_flag, gate_identity_or_none
+
     candidates = []
     for raw in keys:
-        key = str(raw or "").strip()
+        # Container/bool/int identities never repr into a query or log.
+        key = gate_identity_or_none(raw)
         if key and key not in candidates:
             candidates.append(key)
     if not candidates:
@@ -31,7 +34,7 @@ def dispatch_block(*keys: Any) -> Optional[Dict[str, Any]]:
         store = get_ops_store()
         for key in candidates:
             taken = store.takeover_of(key) is not None
-            paused = store.is_paused(key)
+            paused = gate_flag(store.is_paused(key))
             if not paused:
                 paused = _permission_paused(key) or _governance_paused(key)
             if taken or paused:
@@ -56,7 +59,10 @@ def _permission_paused(key: str) -> bool:
         from ..gateway.permission_center_api import get_service
 
         binding = get_service().store.get_agent_permission(key)
-        return bool(binding and binding.get("paused"))
+        from src.common.gate_value import gate_flag
+
+        return bool(isinstance(binding, dict)
+                    and gate_flag(binding.get("paused")))
     except Exception:  # noqa: BLE001
         logger.warning("permission paused check failed bot=%s", key,
                        exc_info=True)
@@ -68,7 +74,9 @@ def _governance_paused(key: str) -> bool:
     try:
         from .governance_control import bot_governance_paused
 
-        return bool(bot_governance_paused(key))
+        from src.common.gate_value import gate_flag
+
+        return gate_flag(bot_governance_paused(key))
     except Exception:  # noqa: BLE001
         logger.warning("governance paused check failed bot=%s", key,
                        exc_info=True)
@@ -82,8 +90,10 @@ class DispatchBlockedError(ValueError):
     code = "bot_dispatch_blocked"
 
     def __init__(self, block: Dict[str, Any]):
-        super().__init__(str(block.get("message") or "派工已阻断"))
-        self.block = dict(block)
+        from src.common.gate_value import clean_block
+
+        self.block = clean_block(block)
+        super().__init__(self.block["message"])
 
 
 def assert_dispatch_allowed(*keys: Any) -> None:

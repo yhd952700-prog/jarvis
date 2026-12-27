@@ -23,6 +23,20 @@ class GateSpec:
     cwd: Path
     timeout: float
 
+    def __post_init__(self) -> None:
+        from src.common.gate_value import gate_path, gate_text, gate_timeout
+
+        name = gate_text(self.name, 200)
+        if not name:
+            raise ValueError("gate name must be text")
+        self.name = name
+        if (not isinstance(self.argv, (list, tuple)) or not self.argv
+                or any(not isinstance(a, str) or not a for a in self.argv)):
+            raise ValueError("gate argv must be a non-empty list of text")
+        self.argv = list(self.argv)
+        self.cwd = gate_path(self.cwd)
+        self.timeout = gate_timeout(self.timeout)
+
 
 def resolve_python() -> str:
     for candidate in (
@@ -40,7 +54,10 @@ def resolve_npm() -> str | None:
 
 
 def build_gate_specs(repo: Path, include_frontend: bool = True) -> list[GateSpec]:
-    repo = Path(repo)
+    from src.common.gate_value import gate_flag, gate_path
+
+    repo = gate_path(repo)
+    include_frontend = gate_flag(include_frontend)
     python = resolve_python()
     specs = [
         GateSpec("后端全量 pytest", [python, "-m", "pytest", "tests/", "-q"], repo, 4 * 3600),
@@ -75,8 +92,9 @@ def build_gate_specs(repo: Path, include_frontend: bool = True) -> list[GateSpec
 
 
 def _tail(text: str, lines: int = 12) -> str:
-    parts = [line for line in text.strip().splitlines() if line.strip()]
-    return "\n".join(parts[-lines:])
+    from src.common.gate_value import clean_tail
+
+    return clean_tail(text, lines)
 
 
 GOLDEN_GATE_NAME = "黄金任务回归"
@@ -93,22 +111,32 @@ def check_golden_regression_gate(status_provider=None) -> SelfUpgradeGateResult:
     # 如实 skip 登记（未验），不假装通过、也不误杀升级。
     try:
         from ..evaluation.golden_gate import check_golden_gate
-    except ImportError as exc:
+    except ImportError:
         return SelfUpgradeGateResult(GOLDEN_GATE_NAME, ["golden-regression"], None,
                           "skip", 0.0,
-                          f"黄金回归适配层不可用（{exc}）：未验 skip 登记")
-    decision = check_golden_gate("selfupgrade",
-                                 status_provider=status_provider)
-    if decision.state == "no_baseline" and decision.allowed:
+                          "黄金回归适配层不可用：未验 skip 登记")
+    from src.common.gate_value import gate_flag, gate_identity_or_none, gate_text
+
+    try:
+        decision = check_golden_gate("selfupgrade",
+                                     status_provider=status_provider)
+    except Exception:  # noqa: BLE001 - judgement crash: fail closed
+        return SelfUpgradeGateResult(
+            GOLDEN_GATE_NAME, ["golden-regression"], 1, "fail", 0.0,
+            "黄金回归判定异常，fail-closed 阻断自升级")
+    state = gate_identity_or_none(getattr(decision, "state", None)) or ""
+    allowed = gate_flag(getattr(decision, "allowed", None))
+    reason = gate_text(getattr(decision, "reason", None)) or "无原因登记"
+    if state == "no_baseline" and allowed:
         return SelfUpgradeGateResult(GOLDEN_GATE_NAME, ["golden-regression"], None,
                           "skip", 0.0,
-                          f"warning/skip：{decision.reason}")
-    if decision.allowed:
+                          f"warning/skip：{reason}")
+    if allowed:
         return SelfUpgradeGateResult(GOLDEN_GATE_NAME, ["golden-regression"], 0,
-                          "pass", 0.0, decision.reason)
+                          "pass", 0.0, reason)
     return SelfUpgradeGateResult(GOLDEN_GATE_NAME, ["golden-regression"], 1,
                       "fail", 0.0,
-                      f"黄金任务回归阻断自升级：{decision.reason}")
+                      f"黄金任务回归阻断自升级：{reason}")
 
 
 def run_gates(
@@ -118,6 +146,11 @@ def run_gates(
     only: list[str] | None = None,
     golden_status_provider=None,
 ) -> list[SelfUpgradeGateResult]:
+    from src.common.gate_value import clean_only, gate_flag, gate_path
+
+    only = clean_only(only)
+    include_frontend = gate_flag(include_frontend)
+    repo = gate_path(repo)
     results: list[SelfUpgradeGateResult] = []
     # 黄金门最先跑：blocked 立即 fail 并停止后续门禁（不过就回退）。
     if not only or GOLDEN_GATE_NAME in only:
@@ -125,7 +158,7 @@ def run_gates(
         results.append(golden)
         if golden.status == "fail":
             return results
-    for spec in build_gate_specs(Path(repo), include_frontend=include_frontend):
+    for spec in build_gate_specs(repo, include_frontend=include_frontend):
         if only and spec.name not in only:
             continue
         if spec.argv and spec.argv[0] == "<missing frontend>":
