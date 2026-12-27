@@ -39,6 +39,8 @@ from src.common.bool_value import parse_bool, parse_bool_or_none
 from src.common.budget_value import (
     MAX_RELEASE_HOURS,
     cost_limit_or_none,
+    id_or_none,
+    text_or_empty,
     limit_int_or_none,
     period_or_none,
     release_grant,
@@ -144,8 +146,19 @@ def _iso(moment: datetime) -> str:
 
 
 def _clean_name(name: str) -> str:
+    if not isinstance(name, str):
+        raise BudgetError("员工名必须是文本。")
     return clean_required_name(name, label="员工名", limit=_NAME_LIMIT,
                                error=BudgetError)
+
+
+def _clean_id(value: Any, label: str) -> str:
+    """Agent/space identity: empty is unbound, garbage
+    is a BudgetError -- never a str() repr key."""
+    judged = id_or_none(value)
+    if judged is None:
+        raise BudgetError(f"{label} 必须是单行文本。")
+    return judged
 
 
 def _optional_int(value: Any, label: str, *, maximum: int) -> Optional[int]:
@@ -307,8 +320,8 @@ def _normalise_usage(raw: Any) -> Dict[str, Any]:
         parse_bool(raw.get("cost_complete", True), True) and not poisoned)
     usage["cost_unknown_calls"] = _stored_count(
         raw.get("cost_unknown_calls"))
-    usage["last_source"] = str(raw.get("last_source") or "")
-    usage["updated_at"] = str(raw.get("updated_at") or "")
+    usage["last_source"] = text_or_empty(raw.get("last_source"), 64)
+    usage["updated_at"] = text_or_empty(raw.get("updated_at"), 64)
     return usage
 
 
@@ -394,14 +407,14 @@ class _Store:
         """定位条目键：不可变 agent_id 优先（键本身或条目内字段），
         其次旧名字键、条目内 employee_name（迁键后旧名仍可读）。
         多条同 id/同名是歧义，抛错 fail-closed，绝不挑一条。"""
-        agent_id = str(agent_id or "").strip()
-        name = str(name or "").strip()
+        agent_id = id_or_none(agent_id) or ""
+        name = text_or_empty(name, _NAME_LIMIT)
         if agent_id:
             matches = [
                 key for key, record in employees.items()
                 if key == agent_id
                 or (isinstance(record, dict)
-                    and str(record.get("agent_id") or "").strip() == agent_id)
+                    and id_or_none(record.get("agent_id")) == agent_id)
             ]
             if len(matches) > 1:
                 raise BudgetStoreError(
@@ -415,7 +428,8 @@ class _Store:
             matches = [
                 key for key, record in employees.items()
                 if isinstance(record, dict)
-                and str(record.get("employee_name") or "").strip() == name
+                and text_or_empty(record.get("employee_name"),
+                                  _NAME_LIMIT) == name
             ]
             if len(matches) > 1:
                 raise BudgetStoreError(
@@ -435,7 +449,11 @@ class _Store:
 
     def write_entry(self, name: str, record: Dict[str, Any],
                     agent_id: str = "") -> None:
-        agent_id = str(agent_id or record.get("agent_id") or "").strip()
+        if not isinstance(record, dict):
+            raise BudgetStoreError("预算条目格式不可识别。")
+        agent_id = id_or_none(agent_id) or id_or_none(
+            record.get("agent_id")) or ""
+        name = text_or_empty(name, _NAME_LIMIT)
         with _PROCESS_WRITE_LOCK:
             with self._lock:
                 document = self._load()
@@ -444,7 +462,8 @@ class _Store:
                 if not agent_id and existing is not None:
                     old = employees.get(existing)
                     if isinstance(old, dict):
-                        agent_id = str(old.get("agent_id") or "").strip()
+                        agent_id = id_or_none(
+                            old.get("agent_id")) or ""
                 entry = dict(record)
                 if agent_id:
                     entry["agent_id"] = agent_id
@@ -490,7 +509,9 @@ def _snapshot_count(value: Any) -> int:
 
 def _price_table(models: Iterable[str]) -> Dict[str, float]:
     """按模型注册表取每 1K token 价格；没有价格的不进表（→ 成本未知）。"""
-    wanted = [str(model or "").strip() for model in models]
+    if isinstance(models, str):
+        models = [models]
+    wanted = [text_or_empty(model, 256) for model in models or []]
     wanted = [model for model in wanted if model]
     table: Dict[str, float] = {}
     if not wanted:
@@ -528,7 +549,8 @@ def _cost_for_usage(usage: Dict[str, Any]) -> Tuple[float, bool, int]:
                 continue
             rows.append(
                 (
-                    str(bucket.get("model") or usage.get("model") or ""),
+                    text_or_empty(bucket.get("model"), 256)
+                    or text_or_empty(usage.get("model"), 256),
                     _snapshot_count(bucket.get("tokens_in")),
                     _snapshot_count(bucket.get("tokens_out")),
                     max(1, _snapshot_count(bucket.get("calls"))),
@@ -537,7 +559,7 @@ def _cost_for_usage(usage: Dict[str, Any]) -> Tuple[float, bool, int]:
     elif _snapshot_count(usage.get("calls")) > 0:
         rows.append(
             (
-                str(usage.get("model") or ""),
+                text_or_empty(usage.get("model"), 256),
                 _snapshot_count(usage.get("tokens_in")),
                 _snapshot_count(usage.get("tokens_out")),
                 _snapshot_count(usage.get("calls")),
@@ -588,8 +610,8 @@ def _evaluate(employee: str, policy: Dict[str, Any], usage: Dict[str, Any], agen
     notes: List[str] = []
     evaluations: List[Dict[str, Any]] = []
     enabled = parse_bool(policy.get("enabled", True), True)
-    scope_id = str(agent_id or "").strip() or employee
-    space = str(space_id or "").strip()
+    scope_id = (id_or_none(agent_id) or "") or employee
+    space = id_or_none(space_id) or ""
     if space == "global":
         space = ""
 
@@ -682,7 +704,7 @@ def _evaluate(employee: str, policy: Dict[str, Any], usage: Dict[str, Any], agen
     start, end = _period_bounds(period, now)
     return {
         "employee": employee,
-        "agent_id": str(agent_id or ""),
+        "agent_id": id_or_none(agent_id) or "",
         "space_id": space,
         "policy": policy,
         "period_label": PERIOD_LABELS.get(period, period),
@@ -709,14 +731,16 @@ def _evaluate(employee: str, policy: Dict[str, Any], usage: Dict[str, Any], agen
 def _resolve_space(agent_id: str, space_id: str) -> str:
     """Space 上下文：显式优先；agent_id 是 Bot 时按 Bot 当前 Space
     解析；解析不到如实 ''（未绑），不编造。"""
-    space = str(space_id or "").strip()
+    space = id_or_none(space_id) or ""
     if space and space != "global":
         return space
+    agent_id = id_or_none(agent_id) or ""
     if agent_id:
         try:
             from src.gateway.account_usage import _default_space_resolver
 
-            return _default_space_resolver(str(agent_id))
+            return id_or_none(
+                _default_space_resolver(agent_id)) or ""
         except Exception:  # noqa: BLE001
             return ""
     return ""
@@ -737,9 +761,10 @@ def _view_for(name: str, store: Optional[_Store] = None, agent_id: str = "", spa
         view = _evaluate(name, policy, usage, agent_id=agent_id,
                          space_id=_resolve_space(
                              agent_id,
-                             space_id or str(record.get("space_id") or "")),
+                             space_id or id_or_none(record.get("space_id")) or ""),
                          releases=record.get("releases"))
-        view["agent_id"] = str(record.get("agent_id") or agent_id or "")
+        view["agent_id"] = (id_or_none(record.get("agent_id"))
+                            or id_or_none(agent_id) or "")
         view["configured"] = False
         view["window"] = _window_key("day")
         return view
@@ -751,9 +776,10 @@ def _view_for(name: str, store: Optional[_Store] = None, agent_id: str = "", spa
         # 跨周期：读取时按 0 展示，下一次写入时把新周期落盘。
         usage = _empty_usage()
     view = _evaluate(name, policy, usage, agent_id=agent_id,
-                     space_id=_resolve_space(agent_id, space_id or str(record.get("space_id") or "")),
+                     space_id=_resolve_space(agent_id, space_id or id_or_none(record.get("space_id")) or ""),
                      releases=record.get("releases"))
-    view["agent_id"] = str(record.get("agent_id") or agent_id or "")
+    view["agent_id"] = (id_or_none(record.get("agent_id"))
+                            or id_or_none(agent_id) or "")
     view["configured"] = True
     view["window"] = current
     return view
@@ -764,14 +790,20 @@ def _view_for(name: str, store: Optional[_Store] = None, agent_id: str = "", spa
 
 def get_employee_budget(name: str, agent_id: str = "", space_id: str = "") -> Dict[str, Any]:
     """读取某员工的预算（含当期消耗、剩余额度、是否已超限）。"""
-    return _view_for(_clean_name(name), agent_id=agent_id, space_id=space_id)
+    return _view_for(_clean_name(name),
+                     agent_id=_clean_id(agent_id, "agent_id"),
+                     space_id=_clean_id(space_id, "space_id"))
 
 
 def set_employee_budget(name: str, patch: Dict[str, Any], agent_id: str = "", space_id: str = "") -> Dict[str, Any]:
     """设置/修改预算；``reset_usage=True`` 时把当期用量清零。"""
     employee = _clean_name(name)
+    agent_id = _clean_id(agent_id, "agent_id")
+    space_id = _clean_id(space_id, "space_id")
     if not isinstance(patch, dict):
         raise BudgetError("预算参数必须是一个对象。")
+    if "space_id" in patch:
+        _clean_id(patch.get("space_id"), "space_id")
     store = _Store()
     record = store.read_entry(employee, agent_id)
     base = _safe_policy(record.get("policy"))
@@ -789,10 +821,11 @@ def set_employee_budget(name: str, patch: Dict[str, Any], agent_id: str = "", sp
         "policy": policy,
         "window": current,
         "usage": usage,
-        "releases": record.get("releases") or [],
+        "releases": record.get("releases")
+        if isinstance(record.get("releases"), list) else [],
         "space_id": _resolve_space(
-            agent_id, str(space_id or patch.get("space_id")
-                          or record.get("space_id") or "")),
+            agent_id, space_id or id_or_none(patch.get("space_id"))
+            or id_or_none(record.get("space_id")) or ""),
         "updated_at": _iso(datetime.now()),
     }
     store.write_entry(employee, entry, agent_id=agent_id)
@@ -802,7 +835,8 @@ def set_employee_budget(name: str, patch: Dict[str, Any], agent_id: str = "", sp
 
 def delete_employee_budget(name: str, agent_id: str = "") -> bool:
     """移除某员工的显式预算（回到默认上限：每天 5 美元、单任务 1 美元）。"""
-    return _Store().delete_entry(_clean_name(name), agent_id)
+    return _Store().delete_entry(
+        _clean_name(name), _clean_id(agent_id, "agent_id"))
 
 
 def forget_employee_budget(name: str, agent_id: str = "") -> bool:
@@ -821,6 +855,8 @@ def require_employee_budget(name: str, agent_id: str = "", space_id: str = "") -
     而不是放行——放行等于预算从来没生效。
     """
     employee = _clean_name(name)
+    agent_id = _clean_id(agent_id, "agent_id")
+    space_id = _clean_id(space_id, "space_id")
     try:
         view = _view_for(employee, agent_id=agent_id, space_id=space_id)
     except BudgetStoreError as exc:
@@ -842,7 +878,7 @@ def require_employee_budget(name: str, agent_id: str = "", space_id: str = "") -
             ],
             "notes": [],
             "evaluations": [],
-            "space_id": str(space_id or ""),
+            "space_id": space_id,
             "store_error": str(exc),
         }
         raise BudgetExceeded(employee, view["violations"], view) from exc
@@ -856,8 +892,10 @@ def record_goal_usage(name: str, usage: Optional[Dict[str, Any]], agent_id: str 
 
     返回结算后的视图；结算失败返回 ``None``（调用方不打断业务）。
     """
-    employee = str(name or "").strip()
-    if not employee:
+    employee = text_or_empty(name, _NAME_LIMIT)
+    agent_id = id_or_none(agent_id)
+    space_id = id_or_none(space_id)
+    if not employee or agent_id is None or space_id is None:
         return None
     store = _Store()
     try:
@@ -899,8 +937,11 @@ def record_goal_usage(name: str, usage: Optional[Dict[str, Any]], agent_id: str 
         "policy": policy,
         "window": current,
         "usage": scored,
-        "releases": record.get("releases") or [],
-        "space_id": _resolve_space(agent_id, str(space_id or record.get("space_id") or "")),
+        "releases": record.get("releases")
+        if isinstance(record.get("releases"), list) else [],
+        "space_id": _resolve_space(
+            agent_id, space_id
+            or id_or_none(record.get("space_id")) or ""),
         "updated_at": _iso(datetime.now()),
     }
     try:
@@ -925,9 +966,12 @@ def backfill_budget_agent_ids(*, bots=(), employees=(),
     """
     from src.workbench.agent_identity import backup_file, canonical_agent_id
 
+    if not isinstance(bots, (list, tuple)) or \
+            not isinstance(employees, (list, tuple)):
+        raise BudgetError("bots/employees 必须是列表。")
     store = _Store(path)
-    bots = list(bots or ())
-    employees = list(employees or ())
+    bots = list(bots)
+    employees = list(employees)
     with _PROCESS_WRITE_LOCK:
         with store._lock:
             document = store._load()
@@ -940,13 +984,19 @@ def backfill_budget_agent_ids(*, bots=(), employees=(),
                 "skipped_collision": 0,
             }
             plan = []
+            planned_targets = set()
             for key, record in list(entries.items()):
                 if not isinstance(record, dict):
                     continue
-                existing_id = str(record.get("agent_id") or "").strip()
+                existing_id = id_or_none(record.get("agent_id"))
+                if existing_id is None:
+                    result["skipped_unknown"] += 1
+                    continue
                 if existing_id and key == existing_id:
                     continue
-                name = str(record.get("employee_name") or key).strip()
+                name = (text_or_empty(record.get("employee_name"),
+                                      _NAME_LIMIT)
+                        or text_or_empty(key, _NAME_LIMIT))
                 if existing_id:
                     agent_id = existing_id
                 else:
@@ -959,12 +1009,17 @@ def backfill_budget_agent_ids(*, bots=(), employees=(),
                     if not resolution.agent_id:
                         result["skipped_unknown"] += 1
                         continue
-                    agent_id = resolution.agent_id
+                    agent_id = id_or_none(resolution.agent_id)
+                    if not agent_id:
+                        result["skipped_unknown"] += 1
+                        continue
                 if agent_id == key:
                     continue
-                if agent_id in entries:
+                if agent_id in entries or \
+                        agent_id in planned_targets:
                     result["skipped_collision"] += 1
                     continue
+                planned_targets.add(agent_id)
                 plan.append((key, agent_id, name))
             if not plan:
                 return result
@@ -984,6 +1039,8 @@ def rollback_budget_agent_backfill(backup_path: str,
     """回滚预算迁键：整文件恢复备份（备份保留不删）。"""
     from src.workbench.agent_identity import rollback_file
 
+    if not isinstance(backup_path, str) or not backup_path.strip():
+        raise BudgetError("backup_path 必须是文本路径。")
     store = _Store(path)
     with _PROCESS_WRITE_LOCK:
         with store._lock:
@@ -1017,6 +1074,7 @@ def grant_employee_budget_release(name: str, *, extra_cost: float = 0.0,
                                   agent_id: str = "") -> Dict[str, Any]:
     """到线暂停后由 Hughes 放行：追加临时额度（默认 24 小时），留痕。"""
     employee = _clean_name(name)
+    agent_id = _clean_id(agent_id, "agent_id")
     try:
         grant = release_grant(extra_cost, extra_calls, extra_tokens,
                               hours, reason)
@@ -1074,6 +1132,10 @@ def set_task_budget(task_id: str, patch: Dict[str, Any], *,
                     space_id: str = "") -> Dict[str, Any]:
     """单任务封顶：显式 patch 优先，缺项继承员工 policy 的 task_* 上限。"""
     tid = _clean_task_id(task_id)
+    if employee:
+        employee = _clean_name(employee)
+    agent_id = _clean_id(agent_id, "agent_id")
+    space_id = _clean_id(space_id, "space_id")
     if patch is not None and not isinstance(patch, dict):
         raise BudgetError("预算参数必须是一个对象。")
     store = _Store()
@@ -1102,7 +1164,8 @@ def set_task_budget(task_id: str, patch: Dict[str, Any], *,
     entry = {"task_id": tid, "employee": employee, "agent_id": agent_id,
              "space_id": space_id, "policy": policy,
              "usage": _normalise_usage(rec.get("usage")),
-             "releases": rec.get("releases") or [],
+             "releases": rec.get("releases")
+             if isinstance(rec.get("releases"), list) else [],
              "updated_at": _iso(datetime.now())}
     _write_task(store, tid, entry)
     return get_task_budget(tid)
@@ -1119,11 +1182,12 @@ def get_task_budget(task_id: str) -> Dict[str, Any]:
     view = _evaluate(tid, _safe_policy(rec.get("policy"), task=True)
                      or _empty_policy(task=True),
                      _normalise_usage(rec.get("usage")),
-                     agent_id=str(rec.get("agent_id") or ""),
-                     space_id=str(rec.get("space_id") or ""),
+                     agent_id=id_or_none(rec.get("agent_id")) or "",
+                     space_id=id_or_none(rec.get("space_id")) or "",
                      releases=rec.get("releases"))
     view.update({"task_id": tid, "configured": True,
-                 "employee": rec.get("employee") or ""})
+                 "employee": text_or_empty(
+                     rec.get("employee"), _NAME_LIMIT)})
     return view
 
 
@@ -1193,8 +1257,18 @@ def spend_gate_summary() -> Dict[str, Any]:
     for key, rec in (doc.get("employees") or {}).items():
         if not isinstance(rec, dict) or _safe_policy(rec.get("policy")) is None:
             continue
-        name = str(rec.get("employee_name") or key)
-        view = _view_for(name, store, agent_id=str(rec.get("agent_id") or ""))
+        name = (text_or_empty(rec.get("employee_name"), _NAME_LIMIT)
+                or text_or_empty(key, _NAME_LIMIT))
+        if not name:
+            continue
+        try:
+            view = _view_for(
+                name, store,
+                agent_id=id_or_none(rec.get("agent_id")) or "")
+        except BudgetStoreError:
+            # Ambiguous stored rows stay fail-closed at the
+            # gate; one bad row must not crash the summary.
+            continue
         if view.get("warnings") or view.get("paused"):
             employees.append({"employee": name, "state": view["state"],
                               "warnings": view["warnings"],
@@ -1203,7 +1277,10 @@ def spend_gate_summary() -> Dict[str, Any]:
     for tid in tasks_doc:
         if task_id_or_none(tid) is None:
             continue
-        view = get_task_budget(tid)
+        try:
+            view = get_task_budget(tid)
+        except BudgetStoreError:
+            continue
         if view.get("warnings") or view.get("paused"):
             tasks.append({"task_id": str(tid), "state": view["state"],
                           "warnings": view["warnings"],

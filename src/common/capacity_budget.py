@@ -85,6 +85,19 @@ def _fact(value: Any) -> dict[str, Any]:
 
 
 def assess_capacity(*, usage: dict, budgets: dict) -> dict:
+    # Shape gate (budget check 2026-12-27): non-dict
+    # budgets/usage crashed AttributeError, a tuple
+    # metric key repr-ified into the refusal, and mixed
+    # breach keys crashed sorted().  Metric names are
+    # judged text; refusals never echo the raw key.
+    if not isinstance(budgets, dict) or \
+            not isinstance(usage, dict):
+        raise ValueError("usage and budgets must be objects")
+    for name in budgets:
+        if not isinstance(name, str) or not name.strip() or \
+                len(name) > 128 or \
+                any(ord(ch) < 32 for ch in name):
+            raise ValueError("budget metric name must be text")
     breaches: list[str] = []
     warnings: list[str] = []
     for name, budget in budgets.items():

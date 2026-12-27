@@ -174,6 +174,34 @@ def task_id_or_none(value: Any) -> Optional[str]:
     return tid
 
 
+def id_or_none(value: Any) -> Optional[str]:
+    """Single-line identity (agent/space) within cap.
+
+    Empty/None reads "" (unbound); containers and other
+    non-text read None -- a dict agent_id used to
+    str()-ify into a repr key (secret included) that
+    was stored and echoed (budget check 2026-12-27).
+    """
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        return None
+    if not value.strip():
+        return ""
+    return task_id_or_none(value)
+
+
+def text_or_empty(value: Any, maximum: int = 128) -> str:
+    """Stored display text: judged single-line or ""."""
+    if not isinstance(value, str):
+        return ""
+    text = " ".join(value.split())
+    if any(unicodedata.category(ch).startswith("C")
+           for ch in text):
+        return ""
+    return text[:maximum]
+
+
 def release_grant(extra_cost: Any, extra_calls: Any,
                   extra_tokens: Any, hours: Any,
                   reason: Any) -> Dict[str, Any]:
