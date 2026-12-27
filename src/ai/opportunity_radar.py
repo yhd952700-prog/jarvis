@@ -49,6 +49,13 @@ from typing import Any, Callable, Dict, List, Optional
 
 logger = logging.getLogger("jarvis.opportunity_radar")
 
+from src.common.radar_value import (
+    ingest_shape_error as _ingest_shape_error,
+    judged_fingerprint as _judged_fingerprint,
+    judged_store_path as _judged_store_path,
+    outcome_code as _outcome_code,
+    save_shape_error as _save_shape_error,
+)
 from src.common.signal_value import (
     bounded_text as _bounded_text,
     clean_finding as _clean_finding,
@@ -77,7 +84,10 @@ class RadarError(ValueError):
 
 def _store_path(path: Optional[Path] = None) -> Path:
     if path is not None:
-        return Path(path)
+        judged = _judged_store_path(path)
+        if judged is None:
+            raise RadarError("雷达账本路径形状非法")
+        return judged
     from src.common.data_paths import workspace_store_path
 
     return Path(workspace_store_path(
@@ -127,6 +137,9 @@ def _txn(path=None):
 
 
 def _save(state: Dict[str, Any], path: Optional[Path] = None) -> None:
+    shape_error = _save_shape_error(state)
+    if shape_error:
+        raise RadarError(shape_error)
     from src.common.atomic_write import atomic_write_json
 
     state["findings"] = list(state.get("findings") or [])[-_MAX_FINDINGS:]
@@ -278,6 +291,12 @@ def ingest_signal(
     Python。核心不可用 fail-closed 抛错，绝不
     编造放行、绝不入账。Python 旧判定已删。
     """
+    shape_error = _ingest_shape_error(
+        space_id=space_id, kind=kind, label=label, values=values,
+        intervals=intervals, file_path=file_path,
+        favorable=favorable)
+    if shape_error:
+        raise RadarError(shape_error)
     errors: dict[str, BaseException] = {}
     space, space_error = _text_fact(
         space_id, errors, "space_error")
@@ -411,14 +430,17 @@ def _fingerprint(
     file_path: str, space_id: str,
     hasher: Optional[Callable[..., str]] = None,
 ) -> Optional[str]:
-    target = Path(file_path)
-    if not target.is_file():
+    judged = _judged_store_path(file_path)
+    if judged is None or not judged.is_file():
         return None
     if hasher is None:
         from src.common.file_hash import sha256_file
 
         hasher = sha256_file
-    return hasher(str(target), space_id=space_id)
+    if not callable(hasher):
+        return None
+    return _judged_fingerprint(
+        hasher(str(judged), space_id=_bounded_text(space_id) or ""))
 
 
 def _finding(
@@ -487,7 +509,10 @@ def assess_series(signal: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             "favourable_code": 2, "trend_code": 2,
             "confidence": 0.0, "latest_outlier": False,
         })
-        return None if outcome["verdict_code"] < 0 else _series_finding(
+        verdict_code = _outcome_code(outcome, "verdict_code", range(-1, 3))
+        if verdict_code is None:
+            raise RadarError("雷达判定结果形状非法")
+        return None if verdict_code < 0 else _series_finding(
             signal, outcome, {})
     from src.common.descriptive_stats import zscore_outlier_indices
     from src.common.forecast import forecast_series
@@ -512,7 +537,10 @@ def assess_series(signal: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "latest_outlier": bool(
             outliers and outliers[-1] == len(values) - 1),
     })
-    if outcome["verdict_code"] < 0:
+    verdict_code = _outcome_code(outcome, "verdict_code", range(-1, 3))
+    if verdict_code is None:
+        raise RadarError("雷达判定结果形状非法")
+    if verdict_code < 0:
         return None
     return _series_finding(signal, outcome, detail)
 
@@ -520,7 +548,10 @@ def assess_series(signal: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 def _series_finding(signal: Dict[str, Any], outcome: Dict[str, Any],
                     detail: Dict[str, Any]) -> Dict[str, Any]:
     label = signal.get("label")
-    plan_code = outcome["plan_code"]
+    plan_code = _outcome_code(outcome, "plan_code", range(0, 4))
+    verdict_code = _outcome_code(outcome, "verdict_code", range(0, 3))
+    if plan_code is None or verdict_code is None:
+        raise RadarError("雷达判定结果形状非法")
     if plan_code == 0:
         reason = f"{label} 趋势{detail.get('trend')}且置信{detail.get('confidence')}"
         plan = (
@@ -536,8 +567,8 @@ def _series_finding(signal: Dict[str, Any], outcome: Dict[str, Any],
         reason = f"{label} 最新值异常偏离"
         plan = f"已备方案：{label} 先复核数据源是否录入错误，再决定是否行动。"
     return _finding(
-        signal, _VERDICTS[outcome["verdict_code"]], reason, plan,
-        requires_approval=bool(outcome["requires_approval"]),
+        signal, _VERDICTS[verdict_code], reason, plan,
+        requires_approval=outcome.get("requires_approval") is True,
         detail=detail)
 
 
@@ -626,10 +657,13 @@ def assess_file(
         "fingerprint_equal": baseline is not None and current == baseline,
         "hinted": hinted,
     })
-    if outcome["verdict_code"] < 0:
+    verdict_code = _outcome_code(outcome, "verdict_code", range(-1, 3))
+    plan_code = _outcome_code(outcome, "plan_code", range(0, 3))
+    if verdict_code is None or plan_code is None:
+        raise RadarError("雷达判定结果形状非法")
+    if verdict_code < 0:
         return None
     label = signal.get("label")
-    plan_code = outcome["plan_code"]
     if plan_code == 0:
         return _finding(
             signal, "risk", f"文件消失：{label}",
@@ -668,6 +702,10 @@ def goal_findings(goal_report: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 and not isinstance(index, bool)
                 and 0 <= index < len(entries)):
             continue
+        converted_code = _outcome_code(
+            converted, "verdict_code", range(0, 2))
+        if converted_code is None:
+            continue
         entry = entries[index]
         signal = {
             "id": f"goal:{entry.get('goal_id')}",
@@ -677,7 +715,7 @@ def goal_findings(goal_report: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         }
         findings.append(_finding(
             signal, "risk",
-            f"目标{'到期未完成' if converted['verdict_code'] == 0 else '长时间无进展'}",
+            f"目标{'到期未完成' if converted_code == 0 else '长时间无进展'}",
             "已备方案：先看卡点与负责人，催办/改期草稿备好等你确认，雷达不代跑、不绕审批。"))
     return findings
 
@@ -709,9 +747,9 @@ def _space_owner_account(space_id: Any) -> Optional[str]:
         if store is None:
             return None
         owners = [
-            str(m.get("principal_id") or "").strip()
-            for m in store.list_members(sid)
-            if m.get("role") == "owner" and str(m.get("principal_id") or "").strip()
+            pid for m in store.list_members(sid)
+            if isinstance(m, dict) and m.get("role") == "owner"
+            and (pid := _bounded_text(m.get("principal_id")))
         ]
     except Exception:  # noqa: BLE001 - 解析失败不猜账号
         logger.warning("radar space owner resolve failed", exc_info=True)
@@ -753,6 +791,10 @@ async def scan_once(
 
     单条信号失败记 error 发现，不拖垮整轮；不代执行任何方案。
     """
+    if notifier is not None and not callable(notifier):
+        notifier = None
+    if hasher is not None and not callable(hasher):
+        hasher = None
     state = _load(path)
     findings: List[Dict[str, Any]] = []
     signals = _clean_signals(state["signals"])
