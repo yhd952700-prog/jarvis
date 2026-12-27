@@ -56,6 +56,7 @@ from ..common.rate_judgement import judge_rate
 from src.common.replay_value import (
     identity_or_none, judged_history, judged_metric_or_none,
 )
+from src.common import evolution_value as xv
 from src.common import experiment_value as ev
 
 
@@ -218,14 +219,14 @@ class EvolutionEngine:
                  deploy_gate_creator=None,
                  golden_status_provider=None) -> None:
         self._experiments: Dict[str, EvolutionExperiment] = {}
-        self._store_path = store_path
+        self._store_path = xv.store_path_or_none(store_path)
         #: 高风险 deploy 待办建单口（gateway 注入 workflow_approvals
         #: 建卡）；未注入时高风险 deploy fail-closed，绝不直改生产。
         self._deploy_gate_creator = deploy_gate_creator
         # 黄金回归门状态注入点（测试用）；生产 None=走 golden_gate 适配层
         # 调分片 A 的 golden_regression 契约函数，判定不另造。
         self._golden_status_provider = golden_status_provider
-        if store_path:
+        if self._store_path:
             self._load()
 
     # --- persistence (sole store; atomic write via common面) -------------
@@ -235,7 +236,7 @@ class EvolutionEngine:
                 rows = json.load(fh)
         except (OSError, ValueError):
             return
-        for row in rows if isinstance(rows, list) else []:
+        for row in (rows[:10000] if isinstance(rows, list) else []):
             if not isinstance(row, dict):
                 continue
             try:
@@ -258,7 +259,9 @@ class EvolutionEngine:
                 )
             except (KeyError, ValueError, TypeError):
                 continue
-            self._experiments[exp.id] = exp
+            # Duplicate stored ids never overwrite the original row
+            # (a later fake APPLIED row must not replace PROPOSED).
+            self._experiments.setdefault(exp.id, exp)
 
     def _save(self) -> None:
         if not self._store_path:
@@ -268,7 +271,7 @@ class EvolutionEngine:
         rows = [{
             "id": ev.identity_or_none(e.id) or "",
             "description": ev.text(e.description),
-            "status": ev.status_or_raise(e.status, ExperimentStatus).value,
+            "status": xv.status_text(e.status, ExperimentStatus),
             "baseline_metric": ev.metric_or_raise(e.baseline_metric),
             "proposed_change": ev.text(e.proposed_change),
             "observed_metric": ev.observed_or_none(e.observed_metric),
@@ -293,7 +296,7 @@ class EvolutionEngine:
         return [{
             "id": ev.identity_or_none(e.id) or "",
             "description": ev.text(e.description),
-            "status": ev.status_or_raise(e.status, ExperimentStatus).value,
+            "status": xv.status_text(e.status, ExperimentStatus),
             "category": ev.category_text(e.category),
             "tier": e.tier.value,
             "baseline_metric": ev.observed_or_none(e.baseline_metric),
@@ -328,7 +331,8 @@ class EvolutionEngine:
     def _record(self, exp: EvolutionExperiment, event: str, **details: object) -> None:
         if not isinstance(exp.history, list):
             exp.history = ev.history_rows(exp.history)
-        rec = self._event(event, **details)
+        rec = self._event(ev.text(event) or "event",
+                          **xv.record_details(details))
         rec["seq"] = len(exp.history)
         rec["prev_hash"] = exp.history[-1].get("hash", "") if exp.history else ""
         rec["hash"] = self._chain_hash(str(rec["prev_hash"]), rec)
@@ -381,7 +385,7 @@ class EvolutionEngine:
                 state["status"] = "ROLLED_BACK"
             elif event_name == "rejected":
                 state["status"] = "REJECTED"
-        ok = (state["status"] == ev.status_or_raise(exp.status, ExperimentStatus).value
+        ok = (state["status"] == xv.status_text(exp.status, ExperimentStatus)
               and state["approver"] == identity_or_none(exp.approver)
               and (state["status"] not in ("APPROVED", "APPLIED")
                    or state["approver"] is not None)
@@ -401,7 +405,8 @@ class EvolutionEngine:
         from ..selfmod.sandbox import command_from, run_isolated
 
         exp = self._get(experiment_id)
-        if ev.status_or_raise(exp.status, ExperimentStatus) in _TERMINAL:
+        if xv.status_or_none(exp.status, ExperimentStatus) in _TERMINAL \
+                or xv.status_or_none(exp.status, ExperimentStatus) is None:
             raise ValueError("cannot rehearse a terminal experiment")
         cwd_text = ev.text_or_raise(cwd, "cwd")
         timeout = ev.metric_or_raise(timeout_seconds, "timeout_seconds")
@@ -472,9 +477,9 @@ class EvolutionEngine:
         Status -> RUNNING. Returns a dict with baseline/observed/improvement/improved.
         """
         exp = self._get(experiment_id)
-        if ev.status_or_raise(exp.status, ExperimentStatus) in (
+        if xv.status_or_none(exp.status, ExperimentStatus) in (
                 ExperimentStatus.APPLIED, ExperimentStatus.ROLLED_BACK,
-                ExperimentStatus.REJECTED):
+                ExperimentStatus.REJECTED, None):
             raise ValueError("cannot benchmark a terminal experiment")
         observed = ev.metric_or_raise(observed_metric, "observed_metric")
         exp.observed_metric = observed
@@ -504,9 +509,9 @@ class EvolutionEngine:
         deploy 守卫自动拒绝——小样本噪声不能把改动送上生产。
         """
         exp = self._get(experiment_id)
-        if ev.status_or_raise(exp.status, ExperimentStatus) in (
+        if xv.status_or_none(exp.status, ExperimentStatus) in (
                 ExperimentStatus.APPLIED, ExperimentStatus.ROLLED_BACK,
-                ExperimentStatus.REJECTED):
+                ExperimentStatus.REJECTED, None):
             raise ValueError("cannot benchmark a terminal experiment")
         judgement = judge_rate(
             successes, trials,
@@ -550,10 +555,11 @@ class EvolutionEngine:
                 improvement=exp.improvement(),
             )
             return False
-        if ev.status_or_raise(exp.status, ExperimentStatus) in _TERMINAL:
+        if xv.status_or_none(exp.status, ExperimentStatus) in _TERMINAL \
+                or xv.status_or_none(exp.status, ExperimentStatus) is None:
             self._record(exp, "approve_rejected", reason="terminal_state",
-                         state=ev.status_or_raise(
-                             exp.status, ExperimentStatus).value)
+                         state=xv.status_text(
+                             exp.status, ExperimentStatus))
             return False
         tier = exp.tier
         owner_approved = ev.true_only(owner_approved)
@@ -600,12 +606,11 @@ class EvolutionEngine:
         """
         exp = self._get(experiment_id)
         # Three independent conditions - all required.
-        if ev.status_or_raise(exp.status, ExperimentStatus) \
+        if xv.status_or_none(exp.status, ExperimentStatus) \
                 != ExperimentStatus.APPROVED:
             self._record(
                 exp, "deploy_rejected", reason="not_approved",
-                state=ev.status_or_raise(
-                    exp.status, ExperimentStatus).value
+                state=xv.status_text(exp.status, ExperimentStatus)
             )
             return False
         if not exp.is_benchmarked():
@@ -631,15 +636,11 @@ class EvolutionEngine:
         # 但 deployed 事件如实登记 golden_gate=no_baseline（未验）。
         # 顺序：沙盒演练门（上）-> 黄金门 -> 高风险发布门，任一未过
         # 不应用；黄金未过不建发布门单。
-        from ..evaluation.golden_gate import check_golden_gate
-
-        golden = check_golden_gate(
-            "evolution deploy",
-            status_provider=self._golden_status_provider)
-        if not golden.allowed:
+        golden_allowed, golden_dict = self._golden_decision()
+        if not golden_allowed:
             self._record(exp, "deploy_rejected",
                          reason="golden_regression_blocked",
-                         golden_gate=golden.to_dict())
+                         golden_gate=golden_dict)
             return False
         exp.deploy_gate_status = ev.gate_status(exp.deploy_gate_status)
         exp.deploy_gate_approval_id = ev.identity_or_none(
@@ -653,11 +654,17 @@ class EvolutionEngine:
                 self._record(exp, "deploy_gate_pending",
                              approval_id=exp.deploy_gate_approval_id)
                 return False
-            if self._deploy_gate_creator is None:
+            if not callable(self._deploy_gate_creator):
                 self._record(exp, "deploy_gate_unavailable",
                              reason="no_deploy_gate_creator")
                 return False
-            created = self._deploy_gate_creator(exp)
+            try:
+                created = self._deploy_gate_creator(exp)
+            except Exception as exc:
+                self._record(exp, "deploy_gate_unavailable",
+                             reason="gate_creator_failed",
+                             error_type=type(exc).__name__)
+                return False
             approval_id = ev.identity_or_none(
                 created.get("approval_id") if isinstance(created, dict)
                 else created) or ""
@@ -679,9 +686,22 @@ class EvolutionEngine:
             observed_metric=exp.observed_metric,
             improvement=exp.improvement(),
             deploy_gate_approval_id=exp.deploy_gate_approval_id,
-            golden_gate=golden.to_dict(),
+            golden_gate=golden_dict,
         )
         return True
+
+    def _golden_decision(self):
+        """Golden gate boundary: garbage/raising provider blocks."""
+        from ..evaluation.golden_gate import check_golden_gate
+
+        try:
+            decision = check_golden_gate(
+                "evolution deploy",
+                status_provider=self._golden_status_provider)
+        except Exception as exc:
+            return False, {"allowed": False, "state": "unknown",
+                           "error_type": type(exc).__name__}
+        return xv.golden_decision(decision)
 
     def apply_deploy_gate_decision(
         self, experiment_id: str, *, decision: str,
@@ -709,7 +729,7 @@ class EvolutionEngine:
                          reason="gate_not_pending_or_mismatch",
                          approval_id=approval_id)
             return {"id": exp.id, "applied": False,
-                    "status": ev.status_or_raise(exp.status, ExperimentStatus).value,
+                    "status": xv.status_text(exp.status, ExperimentStatus),
                     "deploy_gate_status": exp.deploy_gate_status}
         if decision_value == "rejected":
             exp.deploy_gate_status = "rejected"
@@ -717,37 +737,33 @@ class EvolutionEngine:
                          approval_id=approval_id, decided_by=decided_by,
                          comment=comment)
             return {"id": exp.id, "applied": False,
-                    "status": ev.status_or_raise(exp.status, ExperimentStatus).value,
+                    "status": xv.status_text(exp.status, ExperimentStatus),
                     "deploy_gate_status": exp.deploy_gate_status}
-        if ev.status_or_raise(exp.status, ExperimentStatus) \
+        if xv.status_or_none(exp.status, ExperimentStatus) \
                 != ExperimentStatus.APPROVED or not exp.is_improved():
             self._record(exp, "deploy_gate_decision_rejected",
                          reason="not_approved_or_not_improved",
                          approval_id=approval_id)
             return {"id": exp.id, "applied": False,
-                    "status": ev.status_or_raise(exp.status, ExperimentStatus).value,
+                    "status": xv.status_text(exp.status, ExperimentStatus),
                     "deploy_gate_status": exp.deploy_gate_status}
         if not ev.rehearsal_passed(exp.rehearsal):
             self._record(exp, "deploy_gate_decision_rejected",
                          reason="sandbox_rehearsal_not_passed",
                          approval_id=approval_id)
             return {"id": exp.id, "applied": False,
-                    "status": ev.status_or_raise(exp.status, ExperimentStatus).value,
+                    "status": xv.status_text(exp.status, ExperimentStatus),
                     "deploy_gate_status": exp.deploy_gate_status}
         # 批准复核黄金门：建单后回归转 blocked 时批准也不应用，
         # 防绕过（与演练复核同法）；gate 保持 pending 可重试。
-        from ..evaluation.golden_gate import check_golden_gate
-
-        golden = check_golden_gate(
-            "evolution deploy",
-            status_provider=self._golden_status_provider)
-        if not golden.allowed:
+        golden_allowed, golden_dict = self._golden_decision()
+        if not golden_allowed:
             self._record(exp, "deploy_gate_decision_rejected",
                          reason="golden_regression_blocked",
                          approval_id=approval_id,
-                         golden_gate=golden.to_dict())
+                         golden_gate=golden_dict)
             return {"id": exp.id, "applied": False,
-                    "status": ev.status_or_raise(exp.status, ExperimentStatus).value,
+                    "status": xv.status_text(exp.status, ExperimentStatus),
                     "deploy_gate_status": exp.deploy_gate_status}
         exp.owner_approved = True
         exp.deploy_gate_status = "approved"
@@ -757,11 +773,10 @@ class EvolutionEngine:
                      observed_metric=exp.observed_metric,
                      improvement=exp.improvement(),
                      deploy_gate_approval_id=approval_id,
-                     golden_gate=golden.to_dict(),
+                     golden_gate=golden_dict,
                      via="selfupgrade_release_gate")
         return {"id": exp.id, "applied": True,
-                "status": ev.status_or_raise(
-                    exp.status, ExperimentStatus).value,
+                "status": xv.status_text(exp.status, ExperimentStatus),
                 "deploy_gate_status": exp.deploy_gate_status}
 
     def monitor(self, experiment_id: str, metric: float) -> Dict[str, object]:
@@ -771,7 +786,7 @@ class EvolutionEngine:
         Returns a dict with baseline/observed/deployed_metric/delta.
         """
         exp = self._get(experiment_id)
-        if ev.status_or_raise(exp.status, ExperimentStatus) \
+        if xv.status_or_none(exp.status, ExperimentStatus) \
                 != ExperimentStatus.APPLIED:
             raise ValueError("can only monitor an APPLIED experiment")
         deployed_metric = ev.metric_or_raise(metric, "metric")
@@ -796,12 +811,11 @@ class EvolutionEngine:
         Only valid from APPLIED; returns False otherwise (nothing to roll back).
         """
         exp = self._get(experiment_id)
-        if ev.status_or_raise(exp.status, ExperimentStatus) \
+        if xv.status_or_none(exp.status, ExperimentStatus) \
                 != ExperimentStatus.APPLIED:
             self._record(
                 exp, "rollback_rejected", reason="not_applied",
-                state=ev.status_or_raise(
-                    exp.status, ExperimentStatus).value
+                state=xv.status_text(exp.status, ExperimentStatus)
             )
             return False
         exp.status = ExperimentStatus.ROLLED_BACK
@@ -820,11 +834,10 @@ class EvolutionEngine:
         Returns False for already-terminal experiments (nothing to reject).
         """
         exp = self._get(experiment_id)
-        if ev.status_or_raise(exp.status, ExperimentStatus) not in _REJECTABLE:
+        if xv.status_or_none(exp.status, ExperimentStatus) not in _REJECTABLE:
             self._record(
                 exp, "reject_rejected", reason="terminal_state",
-                state=ev.status_or_raise(
-                    exp.status, ExperimentStatus).value
+                state=xv.status_text(exp.status, ExperimentStatus)
             )
             return False
         exp.status = ExperimentStatus.REJECTED

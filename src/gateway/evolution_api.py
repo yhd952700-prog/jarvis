@@ -13,9 +13,11 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool, StrictStr, field_validator
 
-from ..ai.evolution import EvolutionEngine
+from ..ai.evolution import EvolutionEngine, ExperimentStatus
+from ..common import evolution_value as xv
+from ..common import experiment_value as ev
 from ..common.data_paths import workspace_store_path
 from .policy import require_admin_principal
 
@@ -85,26 +87,48 @@ def get_engine() -> EvolutionEngine:
 
 
 class ProposeBody(BaseModel):
-    description: str
+    # Strict shapes: pydantic coercion must not turn True/"1.5"/inf
+    # into a metric or 1/"true" into owner approval (evolution-check).
+    description: StrictStr
     baseline_metric: float
-    proposed_change: str
-    category: str = "skill"
-    proposer: Optional[str] = None
+    proposed_change: StrictStr
+    category: StrictStr = "skill"
+    proposer: Optional[StrictStr] = None
+
+    @field_validator("baseline_metric", mode="before")
+    @classmethod
+    def _baseline(cls, value):
+        return xv.metric_body(value, "baseline_metric")
 
 
 class BenchmarkBody(BaseModel):
     observed_metric: float
 
+    @field_validator("observed_metric", mode="before")
+    @classmethod
+    def _observed(cls, value):
+        return xv.metric_body(value, "observed_metric")
+
 
 class ApproveBody(BaseModel):
-    approver: str
-    owner_approved: bool = False
+    approver: StrictStr
+    owner_approved: StrictBool = False
 
 
 class RehearseBody(BaseModel):
     command: list
-    cwd: str
+    cwd: StrictStr
     timeout_seconds: float = 120.0
+
+    @field_validator("command", mode="before")
+    @classmethod
+    def _command(cls, value):
+        return xv.command_argv(value)
+
+    @field_validator("timeout_seconds", mode="before")
+    @classmethod
+    def _timeout(cls, value):
+        return xv.timeout_body(value)
 
 
 def _get_or_404(exp_id: str):
@@ -119,8 +143,8 @@ def list_experiments() -> Dict[str, Any]:
     rows = get_engine().list_experiments()
     return {"experiments": rows, "total": len(rows),
             "applied": sum(1 for r in rows if r["status"] == "APPLIED"),
-            "rehearsed": sum(1 for r in rows if r["rehearsed"]),
-            "replay_ok": sum(1 for r in rows if r["replay_ok"]),
+            "rehearsed": sum(1 for r in rows if r["rehearsed"] is True),
+            "replay_ok": sum(1 for r in rows if r["replay_ok"] is True),
             "pending": sum(1 for r in rows
                            if r["status"] in ("PROPOSED", "RUNNING", "APPROVED"))}
 
@@ -134,8 +158,9 @@ def propose(body: ProposeBody) -> Dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     exp = get_engine().get(exp_id)
-    return {"id": exp_id, "status": exp.status.value,
-            "category": exp.category, "tier": exp.tier.value}
+    return {"id": exp_id, "status": xv.status_text(exp.status, ExperimentStatus),
+            "category": ev.category_text(exp.category),
+            "tier": exp.tier.value}
 
 
 @router.post("/experiments/{exp_id}/benchmark")
@@ -152,7 +177,7 @@ def approve(exp_id: str, body: ApproveBody) -> Dict[str, Any]:
     exp = _get_or_404(exp_id)
     ok = get_engine().approve(exp_id, body.approver,
                               owner_approved=body.owner_approved)
-    return {"id": exp_id, "approved": ok, "status": exp.status.value,
+    return {"id": exp_id, "approved": ok, "status": xv.status_text(exp.status, ExperimentStatus),
             "tier": exp.tier.value}
 
 
@@ -175,16 +200,17 @@ def deploy(exp_id: str) -> Dict[str, Any]:
                     "golden_gate": golden,
                 },
             )
-    return {"id": exp_id, "deployed": ok, "status": exp.status.value,
-            "deploy_gate_approval_id": exp.deploy_gate_approval_id,
-            "deploy_gate_status": exp.deploy_gate_status}
+    return {"id": exp_id, "deployed": ok, "status": xv.status_text(exp.status, ExperimentStatus),
+            "deploy_gate_approval_id": ev.identity_or_none(
+                exp.deploy_gate_approval_id),
+            "deploy_gate_status": ev.gate_status(exp.deploy_gate_status)}
 
 
 @router.post("/experiments/{exp_id}/rollback")
 def rollback(exp_id: str) -> Dict[str, Any]:
     exp = _get_or_404(exp_id)
     ok = get_engine().rollback(exp_id)
-    return {"id": exp_id, "rolled_back": ok, "status": exp.status.value}
+    return {"id": exp_id, "rolled_back": ok, "status": xv.status_text(exp.status, ExperimentStatus)}
 
 
 @router.post("/experiments/{exp_id}/rehearse")

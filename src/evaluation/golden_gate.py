@@ -143,9 +143,10 @@ def _as_dict(raw: Any) -> Optional[Dict[str, Any]]:
 
 
 def _truthy(value: Any) -> Optional[bool]:
-    if value is None:
-        return None
-    return bool(value)
+    # Only real bools are facts: bool("false") is True and would
+    # send a fake allowed/passed fact to the TS judgement
+    # (evolution-check); garbage reads unknown, fail-closed.
+    return value if isinstance(value, bool) else None
 
 
 # reason_code -> 本地原文案（判定在 TS 核心；use_detail 时以本地
