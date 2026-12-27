@@ -2039,7 +2039,7 @@ def _build_diagnosis(
                 "id": "model_key_invalid",
                 "title": "模型 Key 无效",
                 "status": "detected",
-                "conclusion": f"这些已启用的模型没有填写 Key：{'、'.join(keyless)}",
+                "conclusion": f"没有填写 Key 的已启用模型：{'、'.join(keyless)}",
                 "evidence": [
                     _evidence("model_health.json", "models_without_key", keyless),
                     _evidence("providers.json", "registry.models"),

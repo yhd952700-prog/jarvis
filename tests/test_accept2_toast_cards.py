@@ -33,7 +33,7 @@ def test_toast_avoids_bottom_controls_dynamically():
     # 底部按钮/弹窗脚。钉死：.toast 规则恰好两条（基线+手机限宽）、
     # 基线 top:18px/bottom:auto、全文件无 bottom:84px 复活。
     assert SRC.count(".toast{") == 3
-    assert ".toast{position:fixed;left:50%;top:18px;bottom:auto" in SRC
+    assert ".toast{position:fixed;left:50%;top:calc(var(--ctl-lg) + var(--sp-8));bottom:auto" in SRC
     assert ";bottom:84px" not in SRC.split(".toast{",1)[1].split("}",1)[0]
     assert "body.mobile .toast{max-width:min(var(--win-sm),calc(100vw - 32px))}" in SRC
     # 点穿保留：pointer-events:none，JS 不得改回 auto

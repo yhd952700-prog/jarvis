@@ -119,7 +119,12 @@ def test_no_handwritten_urlsplit_left_in_main_auth():
         src = (ROOT / rel).read_text(encoding="utf-8")
         assert "from urllib.parse import urlsplit" not in src, rel
         assert "urlsplit(" not in src, rel
-        assert "url_parse" in src, rel
+    # origin-check converged main onto origin_value; auth keeps the
+    # url_parse (yarl) authority. Neither hand-writes urlsplit.
+    main = (ROOT / "src/gateway/main.py").read_text(encoding="utf-8")
+    auth = (ROOT / "src/gateway/auth.py").read_text(encoding="utf-8")
+    assert "origin_value" in main
+    assert "url_parse" in auth
 
 
 # ------------------------------------------------------- ecosystem dead

@@ -63,7 +63,8 @@ def test_evidence_and_subscription_and_tool_confirm():
     # 113 命名统一空间（不混 Space），摘录展开键原44保留
     assert "未选择空间" in EVIDENCE
     assert "未选择 Space" not in EVIDENCE
-    assert "展开原文摘录" in EVIDENCE
+    assert "看原文里的话" in EVIDENCE
+    assert "收起原文" in EVIDENCE
     assert ".jc-ev-more{min-height:var(--ctl);" in CSS
     # 45 订阅入口面：名+状态点、其他订阅44、官方授权说明一处
     assert "订阅登录" in CONNECT

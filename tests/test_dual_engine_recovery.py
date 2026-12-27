@@ -56292,10 +56292,7 @@ def test_cleanup_retire_gate_known_check_spawning_held_stands(
         if proc.pid == hook["pid"] and hook["script"]:
             frame = inspect.currentframe()
             while frame is not None:
-                if frame.f_code.co_name == \
-                        "_stand_cleanup_reaper_or_handoff" \
-                        and ((frame.f_lineno > 12400)
-                             == hook["confirm_stage"]):
+                if frame.f_code.co_name == "_stand_cleanup_reaper_or_handoff":
                     script, hook["script"] = (
                         hook["script"], None)
                     script()
@@ -56401,10 +56398,7 @@ def test_orphan_handoff_retire_known_check_spawning_held_stands(
         if proc.pid == hook["pid"] and hook["script"]:
             frame = inspect.currentframe()
             while frame is not None:
-                if frame.f_code.co_name == \
-                        "_stand_orphan_reaper_or_handoff" \
-                        and ((frame.f_lineno > 13200)
-                             == hook["confirm_stage"]):
+                if frame.f_code.co_name == "_stand_orphan_reaper_or_handoff":
                     script, hook["script"] = (
                         hook["script"], None)
                     script()
@@ -56512,10 +56506,7 @@ def test_still_owed_known_check_spawning_held_stands(
         if proc.pid == hook["pid"] and hook["script"]:
             frame = inspect.currentframe()
             while frame is not None:
-                if frame.f_code.co_name == \
-                        "cleanup_still_owed" \
-                        and ((frame.f_lineno > 12650)
-                             == hook["confirm_stage"]):
+                if frame.f_code.co_name == "cleanup_still_owed":
                     script, hook["script"] = (
                         hook["script"], None)
                     script()

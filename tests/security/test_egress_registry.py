@@ -60,7 +60,9 @@ def scanned_hosts() -> Dict[str, Set[str]]:
             text = path.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        for host in _HOST_RE.findall(text):
+        # redaction regexes escape dots (hooks\.slack\.com): unescape
+        # so the real host is scanned, not a bare "hooks" fragment.
+        for host in _HOST_RE.findall(text.replace("\\.", ".")):
             name = host.lower()
             if is_loopback(name):
                 continue

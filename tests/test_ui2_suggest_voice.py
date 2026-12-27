@@ -25,8 +25,14 @@ def test_suggestion_chips_send_directly_not_fill_only():
 
 def test_suggestion_copy_not_duplicated_with_greeting():
     assert "想让我先做什么" not in SRC
-    for label in ("汇报现在的情况", "列今天的工作计划", "看待批准的事"):
-        assert label in SRC
+    # suggestions are role-scoped now (CEO / lead / member sets)
+    for label in ("汇报全部空间的情况", "看各空间待批准的事",
+                  "汇报各空间负责人的状态",
+                  "汇报本空间成员的状态", "列本空间今天的工作计划",
+                  "看待批准的事",
+                  "汇报我手头工作的进度", "列我今天的工作计划",
+                  "请示负责人"):
+        assert label in SRC, label
 
 
 def test_suggestion_no_model_is_honest_not_fake_done():

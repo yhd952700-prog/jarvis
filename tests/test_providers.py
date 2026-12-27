@@ -478,7 +478,7 @@ def test_unknown_provider_type_still_fails_and_lists_supported(registry):
     with pytest.raises(ValueError) as info:
         registry.create_provider("not-a-provider", name="t", model="m")
     message = str(info.value)
-    assert "Unknown provider type: not-a-provider" in message
+    assert "Unknown provider type: 'not-a-provider'" in message
     assert "supported:" in message
     assert "mock" in message
 

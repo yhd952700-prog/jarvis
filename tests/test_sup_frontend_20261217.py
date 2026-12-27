@@ -68,7 +68,7 @@ def test_toast_avoids_modal_buttons():
     # 不再靠 toastPlace 动态避让，也无 bottom 基线+覆盖双规则。
     # 定版终态：toast 置顶（top:18px/bottom:auto）结构上避开弹窗
     # 底部按钮区 + pointer-events 穿透，不靠动态避让。
-    assert ".toast{position:fixed;left:50%;top:18px;bottom:auto;" in HTML
+    assert ".toast{position:fixed;left:50%;top:calc(var(--ctl-lg) + var(--sp-8));bottom:auto;" in HTML
     # 核销（fe23）：!important 已由级联层根治清零（fe9），穿透改由
     # .toast 基规则 pointer-events:none 承担，避让语义不变。
     toast_base = HTML.split(".toast{position:fixed;")[1].split("}")[0]

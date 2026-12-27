@@ -147,11 +147,11 @@ def test_ledger_migrates_old_schema(usage_db, tmp_path):
 # ---------------------------------------------------------------- 映射/护栏
 
 
-class _FakeProvider:
+class _FakeProvider(mr.BaseProvider):
+    # FailoverProvider now only accepts BaseProvider instances
+    # (provider-check); the fake must be a real subclass.
     def __init__(self, name, fail=False):
-        self.name = name
-        self.model = name
-        self.capabilities = SimpleNamespace()
+        super().__init__(name, name)
         self._fail = fail
 
     def generate(self, prompt, **kwargs):

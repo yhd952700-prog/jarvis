@@ -25,6 +25,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_segment
 from src.common.zendesk_value import (
     crm_bool_or_raise, crm_config_text, crm_config_timeout,
     crm_config_token, crm_deep_copy, crm_email_or_raise,
@@ -337,7 +338,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
 
     def get_ticket(self, ticket_id):
         data = self._api_call(
-            "GET", f"tickets/{zendesk_id_or_raise(ticket_id, 'ticket_id')}")
+            "GET", f"tickets/{quote_segment(zendesk_id_or_raise(ticket_id, 'ticket_id'))}")
         return self._parse_ticket(self._row(data, "ticket"))
 
     def create_ticket(self, subject, comment_body="",
@@ -425,7 +426,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
         public = crm_bool_or_raise(comment_public, "comment_public")
         if body:
             ticket["comment"] = {"body": body, "public": public}
-        data = self._api_call("PUT", f"tickets/{clean_id}",
+        data = self._api_call("PUT", f"tickets/{quote_segment(clean_id)}",
                               json_body={"ticket": ticket})
         return self._parse_ticket(self._row(data, "ticket"))
 
@@ -445,13 +446,13 @@ class ZendeskAdapter(BaseIntegrationAdapter):
 
     def delete_ticket(self, ticket_id) -> bool:
         return self._delete_bool(
-            f"tickets/{zendesk_id_or_raise(ticket_id, 'ticket_id')}")
+            f"tickets/{quote_segment(zendesk_id_or_raise(ticket_id, 'ticket_id'))}")
 
     def get_ticket_count(self, status=None, view_id=None) -> int:
         if view_id is not None:
             data = self._api_call(
                 "GET",
-                f"views/{zendesk_id_or_raise(view_id, 'view_id')}/count")
+                f"views/{quote_segment(zendesk_id_or_raise(view_id, 'view_id'))}/count")
             view = self._row(data, "view_count")
             return max(crm_int_value(view.get("value")), 0)
         _, count, _ = self.list_tickets(status=status, page_size=1)
@@ -465,7 +466,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
                              "include_inline_images"):
             params["include_inline_images"] = "true"
         clean_id = zendesk_id_or_raise(ticket_id, "ticket_id")
-        data = self._api_call("GET", f"tickets/{clean_id}/comments",
+        data = self._api_call("GET", f"tickets/{quote_segment(clean_id)}/comments",
                               params=params)
         comments = [self._parse_comment(c)
                     for c in zendesk_rows(data, "comments")]
@@ -487,7 +488,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
         if clean_uploads:
             comment["uploads"] = clean_uploads
         data = self._api_call(
-            "PUT", f"tickets/{clean_id}",
+            "PUT", f"tickets/{quote_segment(clean_id)}",
             json_body={"ticket": {"comment": comment}})
         ticket = self._row(data, "ticket")
         return ZendeskComment(
@@ -498,8 +499,8 @@ class ZendeskAdapter(BaseIntegrationAdapter):
     def get_comment(self, ticket_id, comment_id):
         data = self._api_call(
             "GET",
-            f"tickets/{zendesk_id_or_raise(ticket_id, 'ticket_id')}"
-            f"/comments/{zendesk_id_or_raise(comment_id, 'comment_id')}")
+            f"tickets/{quote_segment(zendesk_id_or_raise(ticket_id, 'ticket_id'))}"
+            f"/comments/{quote_segment(zendesk_id_or_raise(comment_id, 'comment_id'))}")
         return self._parse_comment(self._row(data, "comment"))
 
     # -- Attachments -------------------------------------------------
@@ -554,12 +555,12 @@ class ZendeskAdapter(BaseIntegrationAdapter):
     def get_attachment(self, attachment_id):
         data = self._api_call(
             "GET",
-            f"attachments/{zendesk_id_or_raise(attachment_id, 'attachment_id')}")
+            f"attachments/{quote_segment(zendesk_id_or_raise(attachment_id, 'attachment_id'))}")
         return self._parse_attachment(self._row(data, "attachment"))
 
     def delete_attachment(self, attachment_id) -> bool:
         return self._delete_bool(
-            f"attachments/{zendesk_id_or_raise(attachment_id, 'attachment_id')}")
+            f"attachments/{quote_segment(zendesk_id_or_raise(attachment_id, 'attachment_id'))}")
 
     # -- Users -------------------------------------------------------
     def list_users(self, role=None, organization_id=None,
@@ -578,7 +579,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
 
     def get_user(self, user_id):
         data = self._api_call(
-            "GET", f"users/{zendesk_id_or_raise(user_id, 'user_id')}")
+            "GET", f"users/{quote_segment(zendesk_id_or_raise(user_id, 'user_id'))}")
         return self._parse_user(self._row(data, "user"))
 
     def get_current_user(self):
@@ -631,13 +632,13 @@ class ZendeskAdapter(BaseIntegrationAdapter):
         if "organization_id" in user:
             user["organization_id"] = zendesk_optional_id_or_raise(
                 user["organization_id"], "organization_id")
-        data = self._api_call("PUT", f"users/{clean_id}",
+        data = self._api_call("PUT", f"users/{quote_segment(clean_id)}",
                               json_body={"user": user})
         return self._parse_user(self._row(data, "user"))
 
     def delete_user(self, user_id) -> bool:
         return self._delete_bool(
-            f"users/{zendesk_id_or_raise(user_id, 'user_id')}")
+            f"users/{quote_segment(zendesk_id_or_raise(user_id, 'user_id'))}")
 
     def search_users(self, query, role=None, page_size=100):
         params = self._page_params(page_size)
@@ -659,7 +660,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
     def get_organization(self, org_id):
         data = self._api_call(
             "GET",
-            f"organizations/{zendesk_id_or_raise(org_id, 'organization_id')}")
+            f"organizations/{quote_segment(zendesk_id_or_raise(org_id, 'organization_id'))}")
         return self._parse_organization(self._row(data, "organization"))
 
     def create_organization(self, name, details="", notes="",
@@ -702,13 +703,13 @@ class ZendeskAdapter(BaseIntegrationAdapter):
         if "group_id" in org:
             org["group_id"] = zendesk_optional_id_or_raise(
                 org["group_id"], "group_id")
-        data = self._api_call("PUT", f"organizations/{clean_id}",
+        data = self._api_call("PUT", f"organizations/{quote_segment(clean_id)}",
                               json_body={"organization": org})
         return self._parse_organization(self._row(data, "organization"))
 
     def delete_organization(self, org_id) -> bool:
         return self._delete_bool(
-            f"organizations/{zendesk_id_or_raise(org_id, 'organization_id')}")
+            f"organizations/{quote_segment(zendesk_id_or_raise(org_id, 'organization_id'))}")
 
     # -- Search ------------------------------------------------------
     def search(self, query, search_type="ticket",
@@ -746,7 +747,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
     def get_ticket_field(self, field_id):
         data = self._api_call(
             "GET",
-            f"ticket_fields/{zendesk_id_or_raise(field_id, 'field_id')}")
+            f"ticket_fields/{quote_segment(zendesk_id_or_raise(field_id, 'field_id'))}")
         return self._parse_ticket_field(self._row(data, "ticket_field"))
 
     def create_ticket_field(self, title, type_="text", description="",
@@ -778,7 +779,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
     def get_ticket_form(self, form_id):
         data = self._api_call(
             "GET",
-            f"ticket_forms/{zendesk_id_or_raise(form_id, 'form_id')}")
+            f"ticket_forms/{quote_segment(zendesk_id_or_raise(form_id, 'form_id'))}")
         return self._parse_ticket_form(self._row(data, "ticket_form"))
 
     # -- Satisfaction ratings ----------------------------------------
@@ -804,7 +805,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
         data = self._api_call(
             "GET",
             "satisfaction_ratings/"
-            f"{zendesk_id_or_raise(rating_id, 'rating_id')}")
+            f"{quote_segment(zendesk_id_or_raise(rating_id, 'rating_id'))}")
         return self._parse_satisfaction_rating(
             self._row(data, "satisfaction_rating"))
 

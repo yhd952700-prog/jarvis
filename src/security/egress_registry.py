@@ -495,6 +495,12 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
         fields="消息文本、频道、OAuth Token", personal_data="视配置",
         default_state="未连接", disclosed_in=_INTEGRATION_DISCLOSURE,
     ),
+    "hooks.slack.com": EgressEntry(
+        feature="Slack Webhook URL 脱敏识别",
+        trigger="仅在日志/诊断脱敏时识别该主机形态，本进程不向其发请求",
+        fields="无（仅识别并脱敏 Webhook 路径凭据）", personal_data="否",
+        default_state="仅链接", egress=False,
+    ),
     # ── 只作为链接/占位符出现，本进程不会请求（登记以消除"看起来像出站"） ──
     "news.ycombinator.com": EgressEntry(
         feature="Hacker News 结果链接回退", trigger="检索结果缺少外链时拼出可点击链接",

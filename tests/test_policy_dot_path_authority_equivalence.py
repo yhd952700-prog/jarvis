@@ -47,7 +47,9 @@ def _eq(attr, ctx, value):
         ("a.b", {}, False),
         ("a.", {"a": {"": 5}}, True),  # empty segment is a literal key
         (".a", {"": {"a": 5}}, True),
-        ("", {"": 5}, True),
+        ("", {"": 5}, False),  # abac-check: empty attribute is
+        # garbage, never satisfies (empty segment in a non-empty
+        # path above still reads the literal "" key)
         ("a.b/c", {"a": {"b/c": 7}}, True),  # / in key is literal
         ("a.b~c", {"a": {"b~c": 7}}, True),  # ~ in key is literal
         ("a.0", {"a": [10, 20]}, False),  # lists do not traverse

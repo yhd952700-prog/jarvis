@@ -850,7 +850,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         data.update(box_kwargs_or_raise(kwargs, {
             "vanity_name": "text", "permissions": "json"}))
         result = self._api_call(
-            f"{item_type}s/{quote_segment(item_id)}/add_shared_link",
+            f"{quote_segment(item_type)}s/{quote_segment(item_id)}/add_shared_link",
             data=data, http_method="PUT")
         link_data = result.get("shared_link") \
             if isinstance(result, dict) else None
@@ -876,7 +876,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         item_type = box_item_type_or_raise(item_type)
         item_id = box_id_or_raise(item_id, "item_id")
         self._api_call(
-            f"{item_type}s/{quote_segment(item_id)}/remove_shared_link",
+            f"{quote_segment(item_type)}s/{quote_segment(item_id)}/remove_shared_link",
             http_method="PUT")
         return True
 
@@ -927,7 +927,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         params = {"limit": crm_limit_or_raise(limit, 1000),
                   "offset": crm_offset_or_raise(offset)}
         result = self._api_call(
-            f"{item_type}s/{quote_segment(item_id)}/collaborations",
+            f"{quote_segment(item_type)}s/{quote_segment(item_id)}/collaborations",
             params=params)
         return {"collaborations": [
                     self._parse_collaboration(c)
@@ -969,7 +969,7 @@ class BoxAdapter(BaseIntegrationAdapter):
                 tagged_message, "tagged_message", 100000,
                 multiline=True)
         result = self._api_call(
-            f"{item_type}s/{quote_segment(item_id)}/comments",
+            f"{quote_segment(item_type)}s/{quote_segment(item_id)}/comments",
             data=data, http_method="POST")
         return self._parse_comment(result)
 
@@ -981,7 +981,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         params = {"limit": crm_limit_or_raise(limit, 1000),
                   "offset": crm_offset_or_raise(offset)}
         result = self._api_call(
-            f"{item_type}s/{quote_segment(item_id)}/comments",
+            f"{quote_segment(item_type)}s/{quote_segment(item_id)}/comments",
             params=params)
         page = _page(result)
         return {"comments": [self._parse_comment(c)
@@ -1046,7 +1046,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         params = {"limit": crm_limit_or_raise(limit, 1000),
                   "offset": crm_offset_or_raise(offset)}
         result = self._api_call(
-            f"{item_type}s/{quote_segment(item_id)}/tasks",
+            f"{quote_segment(item_type)}s/{quote_segment(item_id)}/tasks",
             params=params)
         page = _page(result)
         return {"tasks": [self._parse_task(t)

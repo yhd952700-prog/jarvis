@@ -64,8 +64,18 @@ def test_visible_bots_replace_fail_closed(svc):
     account = _connected(svc)
     svc.set_tool_grant(account["account_id"], agent_id="agent-x",
                        tool_id="notion.search", actor="hughes")
+    # grant-check: a blank entry is garbage, the whole replace is
+    # refused and existing grants stay (fail-closed, no partial wipe).
+    import pytest as _pytest
+    with _pytest.raises(ValueError):
+        svc.set_visible_bots(account["account_id"],
+                             ["agent-a", "agent-a", " "],
+                             actor="hughes")
+    assert [(g["agent_id"], g["tool_id"])
+            for g in svc.tool_grants(account["account_id"])] == [
+        ("agent-x", "notion.search")]
     out = svc.set_visible_bots(account["account_id"],
-                               ["agent-a", "agent-a", " "],
+                               ["agent-a", "agent-a"],
                                actor="hughes")
     assert out["visible_bots"] == ["agent-a"]
     grants = svc.tool_grants(account["account_id"])

@@ -52,7 +52,10 @@ class _FakeRoutineStore:
     """daily_digest 现算口径需要的最小例程库：一条今天到点的例程。"""
 
     def list_routines(self, owners=None, limit=100):
-        due = datetime.now(timezone.utc).replace(hour=9, minute=0)
+        # digest cuts the day in America/Tijuana; a UTC "today 09:00"
+        # is tomorrow there in the evening and the routine vanished.
+        due = datetime.now(TZ).replace(hour=9, minute=0, second=0,
+                                       microsecond=0)
         return [{
             "routine_id": "r-daily",
             "name": "每日汇总",

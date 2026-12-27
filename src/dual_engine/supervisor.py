@@ -8314,6 +8314,8 @@ class SidecarSupervisor:
     def _stop_descendant_capture(
             self,
             capture: tuple[threading.Event, threading.Thread] | None,
+            *,
+            tick_owner: bool = True,
     ) -> None:
         """Stop a capture loop, ticking the standing owner
         through the join (157B).
@@ -8337,8 +8339,13 @@ class SidecarSupervisor:
             return
         stop, thread = capture
         stop.set()
+        # tick_owner=False on a BaseException unwind: the join
+        # must not run another reap pass over the interruption
+        # (the confirm verdict that raised is not retried by
+        # the finally; the caller landing owns the survivor).
         tick = getattr(
-            self._spawn_stop_local, "shutdown_reap_tick", None)
+            self._spawn_stop_local, "shutdown_reap_tick", None) \
+            if tick_owner else None
         deadline = time.monotonic() + 2.0
         while thread.is_alive():
             if tick is not None:
@@ -10915,9 +10922,13 @@ class SidecarSupervisor:
                 "dual-engine shutdown descendant capture "
                 "never started; entry capture only")
         try:
-            return self._shutdown_child_drain(child)
-        finally:
-            self._stop_descendant_capture(capture)
+            result = self._shutdown_child_drain(child)
+        except BaseException:
+            self._stop_descendant_capture(
+                capture, tick_owner=False)
+            raise
+        self._stop_descendant_capture(capture)
+        return result
 
     def _shutdown_child_drain(self, child: _Child) -> bool:
         proc = child.proc
