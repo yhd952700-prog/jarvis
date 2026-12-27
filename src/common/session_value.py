@@ -333,3 +333,31 @@ def session_header_text_or_none(value: Any,
         return None
     text = session_text_clean(value, max_chars)
     return text or None
+
+
+# --- dual-engine session lifecycle contract shapes (c 2026-12-27) ---
+# Envelope/build/unwrap/transport/sidecar judgement delegates to
+# failure_value (existing sole authority); no second copy here.
+# Garbage fails closed neutral, container repr never rides IPC.
+
+def judged_session_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_session_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_session_params(value: Any) -> Optional[Dict[str, Any]]:
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def session_error_parts(error: Any, fallback: str) -> Dict[str, Any]:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = fallback
+    return parts

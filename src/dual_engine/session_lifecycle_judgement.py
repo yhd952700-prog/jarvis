@@ -89,15 +89,16 @@ class SessionLifecycleRefusalError(SessionLifecycleContractError):
 
     def __init__(self, reason: str, message: str,
                  params: Mapping[str, Any] | None = None):
+        from src.common.session_value import judged_session_params
         self.reason = reason
-        self.params = dict(params or {})
+        self.params = judged_session_params(params) or {}
         super().__init__(message or reason)
 
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    from src.common.session_value import judged_session_space
+    return judged_session_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -106,27 +107,42 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    from src.common.session_value import (
+        judged_session_method, judged_session_params,
+        judged_session_space)
+    judged_method = judged_session_method(method, METHODS)
+    if judged_method is None:
         raise SessionLifecycleContractError(
-            f"unknown session_lifecycle method: {method}")
+            "unknown session_lifecycle method")
+    judged_params = judged_session_params(params)
+    if judged_params is None:
+        raise SessionLifecycleContractError(
+            "session lifecycle params must be a mapping")
+    judged_space = judged_session_space(space_id)
+    if judged_space is None:
+        raise SessionLifecycleContractError(
+            "session lifecycle space_id is required")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": require_space_id(judged_space),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
+    from src.common.session_value import session_error_parts
+    if isinstance(response, Mapping) and response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "session lifecycle core refused")
-    reason = error.get("reason")
-    if name == "SessionLifecycleCoreError" \
-            and isinstance(reason, str) and reason:
-        raise SessionLifecycleRefusalError(reason, message, error.get("params"))
-    raise SessionLifecycleContractError(f"{name}: {message}")
+    error = response.get("error") \
+        if isinstance(response, Mapping) else None
+    parts = session_error_parts(
+        error, "session lifecycle core refused")
+    if parts["name"] == "SessionLifecycleCoreError" \
+            and parts["reason"]:
+        raise SessionLifecycleRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise SessionLifecycleContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class SessionLifecycleClient:
@@ -147,7 +163,8 @@ class SessionLifecycleClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"session lifecycle sidecar unavailable: {exc}"
+                "session lifecycle sidecar unavailable: "
+                f"{type(exc).__name__}"
             ) from exc
         return unwrap_response(response)
 
@@ -160,7 +177,13 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        from src.common.session_value import (
+            judged_session_method, judged_session_params,
+            judged_session_space, session_error_parts)
+        space_id = judged_session_space(
+            request.get("space_id")) \
+            if isinstance(request, Mapping) else None
+        space_id = space_id or ""
         if not space_id:
             raise SidecarUnavailableError(
                 "session lifecycle op has no IPC envelope "
@@ -171,8 +194,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "session.lifecycle",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": judged_session_method(
+                        request.get("method"), METHODS) or "",
+                    "payload": judged_session_params(
+                        request.get("params")) or {},
                 },
                 space_id=space_id,
             )
@@ -182,13 +207,19 @@ def sidecar_transport(sidecar: Any) -> Transport:
                              message, re.S)
             if match and match.group(1) == \
                     "SessionLifecycleCoreError":
-                return {"ok": False, "error": {
+                return {"ok": False, "error": session_error_parts({
                     "name": "SessionLifecycleCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": match.group(3)},
+                    "session lifecycle core refused")}
             raise SidecarUnavailableError(
                 "session lifecycle sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "session lifecycle sidecar unavailable: "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -299,5 +330,10 @@ def judge(
 ) -> dict[str, Any]:
     """One judgement call to the TS core. Fail closed;
     no verdict is fabricated locally."""
+    from src.common.session_value import judged_session_params
+    judged_params = judged_session_params(params)
+    if judged_params is None:
+        raise SessionLifecycleContractError(
+            "session lifecycle params must be a mapping")
     return default_client().call(
-        method, GLOBAL_SPACE, dict(params or {}))
+        method, GLOBAL_SPACE, judged_params)
