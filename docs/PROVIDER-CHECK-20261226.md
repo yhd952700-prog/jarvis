@@ -54,3 +54,15 @@ Residuals: stored bad config rows are read-judged, not rewritten.
 parallel vocabulary-check batch; this batch keeps that version.)
 Unverified: CI terminal,
 full conftest, resident old tree, real provider network.
+
+## B residual (20261226, second dispatch)
+Original batch already merged (5788bc787); residual sweep of
+model_discovery/model_config found repr-riding: parse_models
+returned "['x']"/"123" model names, _auth_headers put repr key in
+Authorization, fetch crashed on list api_key/base_url and str
+timeout, vendor_for returned "['openai']", normalize_api_key
+returned repr key, mask_secret masked a list. All now judged via
+provider_value (model_or_none/api_key_or_empty/base_url_or_none/
+timeout_or_none) or refused; outdated adapter guard updated to
+mock_value's stricter ValueError contract. Guards: 6 red -> 11
+passed with original guards (--noconftest, CI terminal pending).

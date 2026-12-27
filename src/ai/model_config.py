@@ -188,10 +188,10 @@ def vendor_for(provider: Any, base_url: Any = None) -> str:
     返回自身；本地端点返回 ``local``；未知主机返回真实主机名，绝不冒用
     ``openai``。本函数是纯展示用途，**不改变路由与鉴权行为**。
     """
-    name = str(provider or "").strip().lower()
+    name = provider.strip().lower() if isinstance(provider, str) else ""
     if name in _VENDOR_BY_PROVIDER:
         return _VENDOR_BY_PROVIDER[name]
-    host = (urlparse(str(base_url or "")).hostname or "").lower()
+    host = (urlparse(base_url).hostname or "").lower() if isinstance(base_url, str) else ""
     if host in _VENDOR_BY_HOST:
         return _VENDOR_BY_HOST[host]
     if host in _LOCAL_HOSTS or host.startswith("127.") or host.endswith(".local"):
@@ -245,7 +245,7 @@ class ModelConfigError(Exception):
 
 def mask_secret(secret: Optional[str]) -> Optional[str]:
     """只留首尾各 4 位，其余打码。短串一律 ``****``。"""
-    if not secret:
+    if not isinstance(secret, str) or not secret:
         return None
     if len(secret) <= 8:
         return "****"
@@ -318,7 +318,9 @@ def normalize_api_key(raw: Any) -> Optional[str]:
     """
     if raw is None:
         return None
-    text = str(raw).strip()
+    if not isinstance(raw, str):
+        raise ApiKeyFormatError("API Key 形态不对：请只复制 Key 本身的文本。")
+    text = raw.strip()
     if not text:
         return None
     if len(text) > MAX_API_KEY_LENGTH:

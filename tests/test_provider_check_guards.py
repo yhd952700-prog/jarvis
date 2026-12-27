@@ -103,10 +103,10 @@ def test_adapter_shapes():
     assert isinstance(m.model_name, str)
     m.set_health("false")
     assert m.health() is False
-    out = asyncio.run(m.completion("hello"))
-    assert out["usage"]["prompt_tokens"] == 0
-    out = asyncio.run(m.completion([{"role": "user", "content": ["x"]}]))
-    assert isinstance(out["content"], str)
+    with pytest.raises(ValueError):
+        asyncio.run(m.completion("hello"))
+    with pytest.raises(ValueError):
+        asyncio.run(m.completion([{"role": "user", "content": ["x"]}]))
     assert m.validate_request({"messages": "hi"})[0] is False
     assert m.validate_request(["x"])[0] is False
     assert m.validate_request(

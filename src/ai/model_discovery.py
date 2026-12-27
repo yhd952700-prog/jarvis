@@ -37,6 +37,7 @@ from .net_guard import (
     assert_safe_runtime_target,
     request_uses_proxy,
 )
+from ..common.provider_value import api_key_or_empty, base_url_or_none, model_or_none, timeout_or_none
 from .providers import classify_upstream_error
 
 logger = logging.getLogger("jarvis.ai.model_discovery")
@@ -151,11 +152,12 @@ def _request_target(provider: str, base_url: str) -> tuple[str, dict[str, str], 
 
 
 def _auth_headers(provider: str, api_key: str) -> dict[str, str]:
-    verdict = _plan(provider, None, bool(api_key))
+    key = api_key_or_empty(api_key)
+    verdict = _plan(provider, None, bool(key))
     name = verdict["auth_header"]
-    if name == "none":
+    if name == "none" or not key:
         return {}
-    return {name: f"Bearer {api_key}" if verdict["auth_bearer"] else api_key}
+    return {name: f"Bearer {key}" if verdict["auth_bearer"] else key}
 
 
 def _candidate(shape: str, item: Any) -> tuple[str, dict[str, Any]]:
@@ -168,8 +170,8 @@ def _candidate(shape: str, item: Any) -> tuple[str, dict[str, Any]]:
                     "methods_has_generate": False}
     if shape == "google":
         raw = item.get("name")
-        present = bool(raw)
-        text = str(raw or "").strip()
+        text = model_or_none(raw) or ""
+        present = bool(text)
         methods = item.get("supportedGenerationMethods")
         prefix = text.startswith("models/")
         return text, {
@@ -185,9 +187,9 @@ def _candidate(shape: str, item: Any) -> tuple[str, dict[str, Any]]:
         }
     raw = (item.get("name") or item.get("model")) \
         if shape == "ollama" else item.get("id")
-    text = str(raw or "").strip()
+    text = model_or_none(raw) or ""
     return text, {
-        "is_dict": True, "candidate_present": bool(raw),
+        "is_dict": True, "candidate_present": bool(text),
         "candidate_empty": not text, "prefix_models": False,
         "after_prefix_empty": not text, "methods_is_list": False,
         "methods_nonempty": False, "methods_has_generate": False,
@@ -272,9 +274,12 @@ def _fetch(
         provider = normalize_provider_id(provider or "")
     except UnknownProviderError:
         return _event_failure("normalize_failed")
-    stripped_key = (api_key or "").strip()
-    verdict = _plan(provider, base_url or "", bool(stripped_key))
-    base = base_url or DEFAULT_BASE_URLS.get(provider, "")
+    stripped_key = api_key_or_empty(api_key)
+    clean_base = base_url_or_none(base_url) or ""
+    if base_url and not clean_base:
+        return _event_failure("url_empty")
+    verdict = _plan(provider, clean_base, bool(stripped_key))
+    base = clean_base or DEFAULT_BASE_URLS.get(provider, "")
     url = _join(base, verdict["path"])
     is_ollama = verdict["is_ollama"]
     if not url:
@@ -304,7 +309,7 @@ def _fetch(
         return _event_failure("rejected_other")
 
     clamped = _contract.decode_numeric(_call("timeout", {
-        "timeout": _contract.numeric_fact(float(timeout)),
+        "timeout": _contract.numeric_fact(timeout_or_none(timeout) or 10.0),
     })["timeout_clamped"])
     try:
         response = http_request(
