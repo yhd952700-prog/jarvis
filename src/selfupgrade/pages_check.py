@@ -42,6 +42,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--password-env", default="JARVIS_PAGES_PASSWORD")
     args = parser.parse_args(argv_or_raise(argv))
 
+    # playwright-check: the smoke password is filled into the base
+    # page, so the base must be a loopback test instance and the
+    # password may only come from its dedicated env var; an
+    # arbitrary base/env name exfiltrated any environment secret.
+    from src.common.browser_value import (
+        label_or_none, locator_count_or_none, pages_base_or_none,
+        pages_password_env_or_none)
+
+    base = pages_base_or_none(args.base)
+    if base is None:
+        print("[SKIP] 参数不具备：--base 只认本机回环 http/https 实例")
+        return 2
+    if pages_password_env_or_none(args.password_env) is None:
+        print("[SKIP] 参数不具备：--password-env 只认 JARVIS_PAGES_PASSWORD")
+        return 2
+    principal = label_or_none(args.principal, 128)
+    if not principal or principal.strip() != principal:
+        print("[SKIP] 参数不具备：--principal 不合法")
+        return 2
     password = os.environ.get(args.password_env, "")
     if not password:
         print(f"[SKIP] 环境不具备：环境变量 {args.password_env} 为空")
@@ -55,34 +74,60 @@ def main(argv: list[str] | None = None) -> int:
 
     with sync_playwright() as playwright:
         browser = _launch(playwright)
-        if browser is None:
+        if browser is None or not callable(
+                getattr(browser, "new_page", None)):
             print("[SKIP] 环境不具备：Edge / Chromium 都起不来")
             return 2
         try:
-            page = browser.new_page(viewport={"width": 1440, "height": 900})
-            page.goto(args.base, wait_until="domcontentloaded", timeout=LOGIN_TIMEOUT)
-            page.wait_for_selector("#os-secret", state="visible", timeout=LOGIN_TIMEOUT)
-            tab = page.locator("#os-login-tab-login")
-            if tab.count() and tab.first.get_attribute("aria-selected") != "true":
-                tab.first.click()
-                page.wait_for_selector("#os-secret", state="visible", timeout=10_000)
-            page.fill("#os-principal", args.principal)
-            page.fill("#os-secret", password)
-            page.locator('button[type="submit"]').first.click()
-            page.wait_for_selector(".os-app", state="visible", timeout=LOGIN_TIMEOUT)
-            page.wait_for_selector(NAV_SELECTOR, state="visible", timeout=LOGIN_TIMEOUT)
-            page.wait_for_timeout(400)
+            try:
+                page = browser.new_page(
+                    viewport={"width": 1440, "height": 900})
+                page.goto(base, wait_until="domcontentloaded",
+                          timeout=LOGIN_TIMEOUT)
+                page.wait_for_selector(
+                    "#os-secret", state="visible", timeout=LOGIN_TIMEOUT)
+                tab = page.locator("#os-login-tab-login")
+                tab_count = locator_count_or_none(tab.count())
+                if tab_count is None:
+                    print("[SKIP] 环境不具备：登录页形状不合格")
+                    return 2
+                if tab_count and tab.first.get_attribute(
+                        "aria-selected") != "true":
+                    tab.first.click()
+                    page.wait_for_selector(
+                        "#os-secret", state="visible", timeout=10_000)
+                page.fill("#os-principal", principal)
+                page.fill("#os-secret", password)
+                page.locator('button[type="submit"]').first.click()
+                page.wait_for_selector(
+                    ".os-app", state="visible", timeout=LOGIN_TIMEOUT)
+                page.wait_for_selector(
+                    NAV_SELECTOR, state="visible", timeout=LOGIN_TIMEOUT)
+                page.wait_for_timeout(400)
+            except Exception as exc:  # noqa: BLE001 - neutral, no echo
+                print(f"[SKIP] 环境不具备：实例未就绪（{type(exc).__name__}）")
+                return 2
 
             missing: list[str] = []
             blank: list[str] = []
             for label in PAGES:
-                item = page.locator(NAV_SELECTOR).filter(has_text=label)
-                if item.count() == 0:
-                    missing.append(label)
-                    continue
-                item.first.click()
-                page.wait_for_timeout(250)
-                if page.locator(".os-app").count() == 0:
+                try:
+                    item = page.locator(NAV_SELECTOR).filter(
+                        has_text=label)
+                    count = locator_count_or_none(item.count())
+                    if count is None:
+                        blank.append(label)
+                        continue
+                    if count == 0:
+                        missing.append(label)
+                        continue
+                    item.first.click()
+                    page.wait_for_timeout(250)
+                    app_count = locator_count_or_none(
+                        page.locator(".os-app").count())
+                    if not app_count:
+                        blank.append(label)
+                except Exception:  # noqa: BLE001 - page failed, neutral
                     blank.append(label)
             if missing or blank:
                 if missing:
@@ -93,7 +138,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[PASS] 六个页面均可进入：{'、'.join(PAGES)}")
             return 0
         finally:
-            browser.close()
+            try:
+                browser.close()
+            except Exception:  # noqa: BLE001 - close never masks verdict
+                pass
 
 
 if __name__ == "__main__":

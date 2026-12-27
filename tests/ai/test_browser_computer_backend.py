@@ -104,6 +104,9 @@ class FakePage:
     def route(self, pattern, handler):
         pass
 
+    def on(self, event, handler):
+        pass
+
     def evaluate(self, js, arg=None):
         # read() 的元素快照 JS：假页面无可交互元素清单，返回空表；
         # 缺此方法会让 state() 吞掉 read 异常、正文变空（影子对照失真）。

@@ -390,3 +390,63 @@ def exact_choice_or_none(value: Any, choices: tuple) -> Optional[str]:
     if type(value) is not str:
         return None
     return value if value in choices else None
+
+
+# --- playwright-check: session/page-check shapes ---
+def session_like_or_none(value: Any) -> Any:
+    """Injected browser session must carry the session surface.
+
+    Garbage sessions crashed close/navigate raw, and the tool
+    dispatch silently fell back to the default session (dropping
+    per-Space isolation) for any non-session object.
+    """
+    if value is None or isinstance(value, (str, bytes, bytearray,
+                                           list, tuple, dict, set,
+                                           int, float, bool)):
+        return None
+    try:
+        for name in ("navigate", "click", "fill", "state", "close"):
+            if not callable(getattr(value, name, None)):
+                return None
+        getattr(value, "started")
+    except Exception:
+        return None
+    return value
+
+
+def pages_base_or_none(value: Any) -> Optional[str]:
+    """Six-pages check base: loopback http(s) only, no credentials.
+
+    The check fills the smoke password into the base page; an
+    arbitrary base (or a credentialed URL) exfiltrated it.
+    """
+    from urllib.parse import urlparse
+
+    from .loopback import is_loopback_host
+
+    text = url_or_none(value)
+    if text is None:
+        return None
+    try:
+        parsed = urlparse(text)
+        port = parsed.port
+    except ValueError:
+        return None
+    if parsed.scheme not in ("http", "https"):
+        return None
+    if parsed.username or parsed.password or parsed.fragment:
+        return None
+    if port is not None and not 1 <= port <= 65535:
+        return None
+    if not is_loopback_host(parsed.hostname or ""):
+        return None
+    return text
+
+
+def pages_password_env_or_none(value: Any) -> Optional[str]:
+    """Only the dedicated pages-password env var may be read.
+
+    An arbitrary --password-env name read any secret from the
+    environment and filled it into the checked page.
+    """
+    return value if value == "JARVIS_PAGES_PASSWORD" else None

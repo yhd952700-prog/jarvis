@@ -11,6 +11,9 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, Optional
 
+from ...common.browser_value import (
+    browser_text_or_none, is_absent, label_or_none, page_title_or_empty,
+    page_url_or_empty, path_or_none, session_like_or_none)
 from ...common.computer_value import flag_or_false, label_or_empty, text_or_none
 
 
@@ -25,16 +28,32 @@ class BrowserComputerBackend:
                  page_factory: Optional[Callable[[], Any]] = None,
                  session: Any = None) -> None:
         if session is None:
-            from ...ai.tools.browser_tools import BrowserSession
+            from ...ai.tools.browser_tools import BrowserError, BrowserSession
 
+            # playwright-check: garbage cdp/executable/page_factory
+            # was silently dropped, launching a different browser
+            # (or a real one instead of the injected fake) than the
+            # caller asked for. Refuse; never silently retarget.
+            if not is_absent(cdp_endpoint) \
+                    and label_or_none(cdp_endpoint, 2048) is None:
+                raise BrowserError("cdp_endpoint 不合法")
+            if not is_absent(executable_path) \
+                    and path_or_none(executable_path) is None:
+                raise BrowserError("executable_path 不合法")
+            if page_factory is not None and not callable(page_factory):
+                raise BrowserError("page_factory 不合法")
             session = BrowserSession(
                 # Garbage headless lands headless (safer), never headed.
-                headless=headless if isinstance(headless, bool) else True,
-                cdp_endpoint=cdp_endpoint if isinstance(cdp_endpoint, str)
-                else None,
-                executable_path=executable_path
-                if isinstance(executable_path, str) else None,
-                page_factory=page_factory if callable(page_factory) else None)
+                headless=headless if type(headless) is bool else True,
+                cdp_endpoint=label_or_none(cdp_endpoint, 2048),
+                executable_path=(
+                    str(path_or_none(executable_path))
+                    if not is_absent(executable_path) else None),
+                page_factory=page_factory)
+        elif session_like_or_none(session) is None:
+            from ...ai.tools.browser_tools import BrowserError
+
+            raise BrowserError("浏览器会话形状不合格")
         self._session = session
 
     @property
@@ -42,7 +61,10 @@ class BrowserComputerBackend:
         return flag_or_false(getattr(self._session, "started", False))
 
     def close(self) -> None:
-        self._session.close()
+        try:
+            self._session.close()
+        except Exception:  # noqa: BLE001 - close never crashes caller
+            pass
 
     def navigate(self, url: str) -> None:
         from ...common.navigation_value import navigate_url_or_none
@@ -64,8 +86,15 @@ class BrowserComputerBackend:
             from ...ai.tools.browser_tools import BrowserError
             raise BrowserError("type_text arguments must be bounded text")
         result = self._session.fill(selector, text)
-        actual = result.get("value") if isinstance(result, dict) else None
-        if actual != text:
+        if type(result) is not dict or result.get("filled") is not True:
+            from ...ai.tools.browser_tools import BrowserError
+            raise BrowserError("type_text read-back mismatch")
+        if result.get("sensitive") is True:
+            # Redacted read-back is the success shape for secrets;
+            # comparing it to the typed value faked a failure.
+            return
+        actual = result.get("value")
+        if type(actual) is not str or actual != text:
             from ...ai.tools.browser_tools import BrowserError
             # Never echo selector/text: typed text may be a credential.
             raise BrowserError("type_text read-back mismatch")
@@ -74,18 +103,21 @@ class BrowserComputerBackend:
         if not self.started:
             return {"url": "about:blank", "title": "", "text": "",
                     "elements": {}}
-        current = self._session.state()
-        if not isinstance(current, dict):
+        try:
+            current = self._session.state()
+        except Exception:  # noqa: BLE001 - 状态读不到如实空
             current = {}
-        url = current.get("url") if isinstance(current.get("url"), str) else ""
-        title = current.get("title") \
-            if isinstance(current.get("title"), str) else ""
+        if type(current) is not dict:
+            current = {}
+        url = page_url_or_empty(current.get("url"))
+        title = page_title_or_empty(current.get("title"))
         text = ""
         if url and url != "about:blank":
             try:
                 read = self._session.read()
-                if isinstance(read, dict) and isinstance(read.get("text"), str):
-                    text = read["text"]
+                if type(read) is dict:
+                    text = browser_text_or_none(
+                        read.get("text"), 100_000) or ""
             except Exception:  # noqa: BLE001 - 状态读不到正文如实空
                 text = ""
         return {"url": url, "title": title, "text": text, "elements": {}}

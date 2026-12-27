@@ -313,7 +313,7 @@ def _assert_browsable(url: str) -> None:
             infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
         except (socket.gaierror, UnicodeError, ValueError) as exc:
             raise BrowserError(
-                f"这个链接的主机名「{host}」解析不了，请检查链接或网络后重试。"
+                "这个链接的主机名解析不了，请检查链接或网络后重试。"
             ) from exc
         # browser-check-c: empty/garbage DNS answers passed the
         # SSRF gate while the browser resolved the name itself.
@@ -593,7 +593,10 @@ class BrowserSession:
             page.on("download", self._on_download)
             page.on("close", lambda pg=page: self._on_page_close(pg))
         except Exception:
-            pass  # page_factory 假页面可能无事件面
+            # playwright-check: unwired popup events left popup
+            # pages outside the SSRF route guard; refuse the page.
+            self._pages = [pg for pg in self._pages if pg is not page]
+            return False
         return True
 
     def _on_popup(self, page) -> None:
@@ -642,15 +645,35 @@ class BrowserSession:
         if self._download_dir is not None:
             try:
                 self._download_dir.mkdir(parents=True, exist_ok=True)
-                target = self._download_dir / safe
-                stem, suffix = target.stem, target.suffix
-                counter = 1
-                while target.exists() and counter <= 1000:
-                    target = self._download_dir / f"{stem} ({counter}){suffix}"
-                    counter += 1
-                if target.exists():
+                stem = Path(safe).stem
+                suffix = Path(safe).suffix
+                target = None
+                # playwright-check: exists() is False for a dangling
+                # symlink, so save_as followed it and wrote outside
+                # the download dir. Claim the name O_EXCL first.
+                for counter in range(0, 1001):
+                    name = safe if counter == 0 else \
+                        f"{stem} ({counter}){suffix}"
+                    candidate = self._download_dir / name
+                    try:
+                        fd = os.open(
+                            candidate,
+                            os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                    except FileExistsError:
+                        continue
+                    os.close(fd)
+                    target = candidate
+                    break
+                if target is None:
                     raise BrowserError("下载目录同名文件过多")
-                download.save_as(str(target))
+                try:
+                    download.save_as(str(target))
+                except Exception:
+                    try:
+                        target.unlink()
+                    except OSError:
+                        pass
+                    raise
                 record.update(saved=True, path=str(target),
                               filename=target.name,
                               size_bytes=target.stat().st_size)
@@ -1048,8 +1071,7 @@ class BrowserSession:
                 locator.wait_for(state=state, timeout=timeout)
             except Exception as exc:
                 raise BrowserError(
-                    f"等待超时（{state}）："
-                    f"{self._redact_text(selector or text)!r}") from exc
+                    f"等待超时（{state}）") from exc
             return self._redact_obj(
                 {"url": _page_url(page), "title": _page_title(page),
                  "waited": selector or text, "state": state})
@@ -1065,20 +1087,27 @@ class BrowserSession:
                 raise BrowserError(
                     "还没有打开页面：先用 browser_navigate 打开一个链接"
                 )
-            if selector:
-                locator = self._strict_locator(page, selector)
-                text = locator.inner_text(timeout=ACTION_TIMEOUT_MS)
-                links: List[Dict[str, str]] = []
-            else:
-                body = page.locator("body")
-                body_count = locator_count_or_none(body.count())
-                text = body.inner_text(timeout=ACTION_TIMEOUT_MS) \
-                    if body_count else ""
-                links = judged_links(page.locator("a[href]").evaluate_all(
-                    "(els) => els.slice(0, 50).map((a) => ({"
-                    "text: (a.innerText || '').trim().slice(0, 120), "
-                    "href: a.href}))"
-                ))
+            try:
+                if selector:
+                    locator = self._strict_locator(page, selector)
+                    text = locator.inner_text(timeout=ACTION_TIMEOUT_MS)
+                    links: List[Dict[str, str]] = []
+                else:
+                    body = page.locator("body")
+                    body_count = locator_count_or_none(body.count())
+                    text = body.inner_text(timeout=ACTION_TIMEOUT_MS) \
+                        if body_count else ""
+                    links = judged_links(
+                        page.locator("a[href]").evaluate_all(
+                            "(els) => els.slice(0, 50).map((a) => ({"
+                            "text: (a.innerText || '').trim().slice(0, 120), "
+                            "href: a.href}))"
+                        ))
+            except BrowserError:
+                raise
+            except Exception as exc:
+                raise BrowserError(
+                    f"读取页面失败：{type(exc).__name__}") from exc
                 if links is None:
                     raise BrowserError("页面链接形状不合格")
             if type(text) is not str:
@@ -1097,8 +1126,12 @@ class BrowserSession:
             })
 
     def _elements_locked(self, page) -> List[Dict[str, Any]]:
-        elements = judged_elements(
-            page.evaluate(_ELEMENTS_JS, MAX_ELEMENTS))
+        try:
+            elements = judged_elements(
+                page.evaluate(_ELEMENTS_JS, MAX_ELEMENTS))
+        except Exception as exc:
+            raise BrowserError(
+                f"读取页面元素失败：{type(exc).__name__}") from exc
         if elements is None:
             raise BrowserError("页面元素形状不合格")
         for item in elements:
@@ -1134,15 +1167,18 @@ class BrowserSession:
         """selector 必须恰好命中一个元素：0 个找不到、多个多义拒绝，
         绝不静默 .first 猜一个点下去。"""
         locator = page.locator(selector)
-        count = locator_count_or_none(locator.count())
+        try:
+            count = locator_count_or_none(locator.count())
+        except Exception as exc:
+            raise BrowserError(
+                f"元素计数失败，已拒绝行动：{type(exc).__name__}") from exc
         if count is None:
             raise BrowserError("元素计数形状不合格，已拒绝行动")
         if count == 0:
-            raise BrowserError(
-                f"找不到元素：{self._redact_text(selector)!r}")
+            raise BrowserError("找不到元素")
         if count > 1:
             raise BrowserError(
-                f"元素不唯一：{self._redact_text(selector)!r} 命中 {count} 个，"
+                f"元素不唯一：命中 {count} 个，"
                 "请用 browser_read 的编号或更精确的 selector")
         return locator.first
 
@@ -1185,7 +1221,11 @@ class BrowserSession:
         if not item["selector"]:
             raise BrowserError("元素编号不存在（先 browser_read）")
         primary = page.locator(item["selector"])
-        if locator_count_or_none(primary.count()) == 1 \
+        try:
+            primary_count = locator_count_or_none(primary.count())
+        except Exception:
+            primary_count = None
+        if primary_count == 1 \
                 and self._identity_matches(primary.first, item):
             return primary.first, False
         builders = []
@@ -1247,7 +1287,12 @@ class BrowserSession:
                 locator, healed = self._resolve_index_locked(page, index)
             else:
                 locator = self._strict_locator(page, selector)
-            locator.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
+            try:
+                locator.wait_for(state="visible",
+                                 timeout=ACTION_TIMEOUT_MS)
+            except Exception as exc:
+                raise BrowserError(
+                    f"元素不可见：{type(exc).__name__}") from exc
             # browser-check-c: garbage verdicts ([], "", 0, None)
             # read non-submit and clicked a submit control without
             # approval; only exact False may click.
@@ -1268,7 +1313,11 @@ class BrowserSession:
             if href_blocked(href):
                 raise BrowserError(
                     "这个链接是脚本/本地文件链接，出于安全已拒绝点击。")
-            locator.click(timeout=ACTION_TIMEOUT_MS)
+            try:
+                locator.click(timeout=ACTION_TIMEOUT_MS)
+            except Exception as exc:
+                raise BrowserError(
+                    f"点击失败：{type(exc).__name__}") from exc
             try:
                 page.wait_for_load_state(
                     "domcontentloaded", timeout=ACTION_TIMEOUT_MS
@@ -1298,7 +1347,12 @@ class BrowserSession:
                 locator, healed = self._resolve_index_locked(page, index)
             else:
                 locator = self._strict_locator(page, selector)
-            locator.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
+            try:
+                locator.wait_for(state="visible",
+                                 timeout=ACTION_TIMEOUT_MS)
+            except Exception as exc:
+                raise BrowserError(
+                    f"元素不可见：{type(exc).__name__}") from exc
             try:
                 meta = locator.evaluate(_FIELD_META_JS)
             except Exception:  # noqa: BLE001 - 取不到元数据按敏感处理
@@ -1309,7 +1363,11 @@ class BrowserSession:
                 # secret-hold：先扣住再填，后续 read/elements/证据全脱敏；
                 # 返回值永不回显（vault_ref 注入的值同样不回模型上下文）。
                 self._hold_secret(value)
-            locator.fill(value, timeout=ACTION_TIMEOUT_MS)
+            try:
+                locator.fill(value, timeout=ACTION_TIMEOUT_MS)
+            except Exception as exc:
+                raise BrowserError(
+                    f"填入失败：{type(exc).__name__}") from exc
             try:
                 actual = locator.input_value(timeout=ACTION_TIMEOUT_MS)
             except Exception:  # noqa: BLE001 - 非 input 元素 fill 成功即算
@@ -1346,7 +1404,12 @@ class BrowserSession:
                 locator, healed = self._resolve_index_locked(page, index)
             else:
                 locator = self._strict_locator(page, selector)
-            locator.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
+            try:
+                locator.wait_for(state="visible",
+                                 timeout=ACTION_TIMEOUT_MS)
+            except Exception as exc:
+                raise BrowserError(
+                    f"元素不可见：{type(exc).__name__}") from exc
             try:
                 chosen = locator.select_option(
                     value=value, timeout=ACTION_TIMEOUT_MS)
@@ -1356,8 +1419,7 @@ class BrowserSession:
                         label=value, timeout=ACTION_TIMEOUT_MS)
                 except Exception as exc:
                     raise BrowserError(
-                        "下拉框没有这个选项："
-                        f"{self._redact_text(value)!r}") from exc
+                        "下拉框没有这个选项") from exc
             self._record("select", True, {"url": _page_url(page)})
             return self._redact_obj(
                 {"url": _page_url(page),
@@ -1418,7 +1480,12 @@ class BrowserSession:
                 locator = self._find_submit_locked(page)
                 if locator is None:
                     raise BrowserError("当前页面找不到提交控件")
-            locator.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
+            try:
+                locator.wait_for(state="visible",
+                                 timeout=ACTION_TIMEOUT_MS)
+            except Exception as exc:
+                raise BrowserError(
+                    f"元素不可见：{type(exc).__name__}") from exc
             # 审批只授权提交表单，不授权点任意元素：给定 selector
             # 指向非提交控件（删除/普通按钮等）拒绝且不消费审批单。
             try:
@@ -1450,7 +1517,11 @@ class BrowserSession:
                     "这条批准已被消费（已提交或绑定不符），"
                     "一次批准只能提交一次，未提交",
                     status="approval_already_executed")
-            locator.click(timeout=ACTION_TIMEOUT_MS)
+            try:
+                locator.click(timeout=ACTION_TIMEOUT_MS)
+            except Exception as exc:
+                raise BrowserError(
+                    f"提交点击失败：{type(exc).__name__}") from exc
             try:
                 page.wait_for_load_state(
                     "domcontentloaded", timeout=ACTION_TIMEOUT_MS
@@ -1488,6 +1559,8 @@ def get_default_session() -> BrowserSession:
     with _default_lock:
         if _default_session is None:
             _default_session = BrowserSession()
+        if not isinstance(_default_session, BrowserSession):
+            raise BrowserError("默认浏览器会话形状不合格")
         return _default_session
 
 
@@ -1590,7 +1663,7 @@ class BotBrowserHandle:
         return self._run(self._session.downloads, 15)
 
     def state(self) -> Dict[str, Any]:
-        if not self._session.started:
+        if not self.started:
             return {"started": False, "url": "", "title": ""}
         return self._run(self._session.state, 15)
 
@@ -1881,7 +1954,11 @@ def verify_browser_approval(
 
 
 def _session(session: Any = None) -> BrowserSession:
-    return session if isinstance(session, BrowserSession) else get_default_session()
+    if isinstance(session, BrowserSession):
+        return session
+    if session is None:
+        return get_default_session()
+    raise BrowserError("浏览器会话形状不合格")
 
 
 def _dispatch(session: Any, kwargs: Dict[str, Any], fn):
@@ -1889,6 +1966,10 @@ def _dispatch(session: Any, kwargs: Dict[str, Any], fn):
     （专属线程执行）；模型参数面不暴露这两键。无注入保持默认会话。"""
     if isinstance(session, BrowserSession):
         return fn(session)
+    if session is not None:
+        # playwright-check: a garbage session silently fell back
+        # to the default session, dropping Space isolation.
+        raise BrowserError("浏览器会话形状不合格")
     # host 身份只认真文本：0/False 不静默丢 Space 隔离，
     # 123/容器不 str() 成 repr 会话（session-check 口径）。
     if type(kwargs) is not dict or not callable(fn):
