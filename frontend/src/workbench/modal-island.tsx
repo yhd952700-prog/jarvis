@@ -18,6 +18,7 @@ import { SearchIcon } from "./icons";
 import { loadLogViewer, stepLogLines } from "./log-lines";
 import { useFocusTrap, menuKeyDown, focusFirstMenuItem,
   menuFocusRestore } from "./a11y";
+import { loadAssist } from "./assist-loader";
 
 export interface VaultFieldSnap {
   key: string; label: string; required: boolean;
@@ -67,9 +68,31 @@ export interface ModalBridge {
   onVaultUse?(agentId: string, purpose: string): Promise<string>;
 }
 
-// beauty6-b9: one-time secret / revealed value copy, local only.
-function copyText(t: string) {
-  try { void navigator.clipboard?.writeText(t); } catch { /* noop */ }
+// beauty6-b70: one-time secret / revealed value copy must answer
+// the click (186 logic 072/077). Routes through the sole clipboard
+// authority (assist chunk copy-to-clipboard, same as the session
+// island) and reports ok/failure on the button itself; the old
+// fire-and-forget write swallowed rejections and stayed silent
+// where the Clipboard API is absent. Label resets after 2s.
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [state, setState] = useState("");
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  function go() {
+    loadAssist()
+      .then((mod) => mod.copyText(text))
+      .then((ok) => setState(ok ? "已复制" : "复制失败：浏览器拒绝剪贴板"))
+      .catch(() => setState("复制失败：剪贴板组件加载失败"))
+      .finally(() => {
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => setState(""), 2000);
+      });
+  }
+  return (
+    <button type="button" className="chip" onClick={go}>
+      {state || label}
+    </button>
+  );
 }
 function useSubmit() {
   const [err, setErr] = useState("");
@@ -323,8 +346,7 @@ function StagedResultModal({ snap, bridge }:
           {x.webhookSecret ? (<><br />
             Webhook 密钥（只显示这一次，请立即保存）：
             <code>{x.webhookSecret}</code>{" "}
-            <button type="button" className="chip"
-              onClick={() => copyText(x.webhookSecret!)}>复制密钥</button>
+            <CopyButton text={x.webhookSecret!} label="复制密钥" />
             </>) : null}</p>
       )) : <p className="sub">无暂存例行。</p>}
     </div>
@@ -429,8 +451,7 @@ function VaultRevealModal({ snap, bridge }:
       {snap.rows.map((r) => (
         <div className="jc-detail-row" key={r.label}>
           <span>{r.label}</span><b>{r.value}</b>
-          <button type="button" className="chip"
-            onClick={() => copyText(r.value)}>复制</button>
+          <CopyButton text={r.value} label="复制" />
         </div>
       ))}
     </div>
