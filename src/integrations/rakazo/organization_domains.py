@@ -23,6 +23,13 @@ match or mismatch.
 from __future__ import annotations
 
 from src.common.env_parse import env_flag
+from src.common.org_value import (
+    org_domain_input,
+    org_domain_list,
+    org_email_input,
+    org_matches,
+    org_space_input,
+)
 from collections.abc import Sequence
 from typing import Any
 
@@ -72,15 +79,19 @@ def normalize_allowed_domain(
     core's; ``space_id`` is the caller's Space (empty = explicitly
     unbound, global_legacy envelope bucket)."""
     _require_enabled()
+    judged = org_domain_input(raw)
+    if judged is None:
+        return None
+    space = org_space_input(space_id)
     from src.dual_engine.account_email import envelope_space_id
 
     result = _core(client).call(
         "normalize_allowed_domain",
-        envelope_space_id(space_id),
-        {"domain": raw, "space_id": str(space_id or "").strip()},
+        envelope_space_id(space),
+        {"domain": judged, "space_id": space},
     )
     domain = result.get("domain") if isinstance(result, dict) else None
-    return domain if isinstance(domain, str) else None
+    return org_domain_input(domain)
 
 
 def email_matches_allowed_domains(
@@ -93,15 +104,20 @@ def email_matches_allowed_domains(
     """Whether an address may join under an allowlist (whole-domain
     match only). Judgement is the TS core's."""
     _require_enabled()
+    judged_email = org_email_input(email)
+    judged_domains = org_domain_list(allowed_domains)
+    if judged_email is None or judged_domains is None:
+        return False
+    space = org_space_input(space_id)
     from src.dual_engine.account_email import envelope_space_id
 
     result = _core(client).call(
         "email_matches_allowed_domains",
-        envelope_space_id(space_id),
+        envelope_space_id(space),
         {
-            "email": email,
-            "allowed_domains": list(allowed_domains),
-            "space_id": str(space_id or "").strip(),
+            "email": judged_email,
+            "allowed_domains": judged_domains,
+            "space_id": space,
         },
     )
-    return bool(result.get("matches")) if isinstance(result, dict) else False
+    return org_matches(result)

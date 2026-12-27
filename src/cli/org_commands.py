@@ -18,11 +18,11 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from src.common.env_parse import demo_seed_enabled as _demo_seed_enabled
+from src.common.org_value import org_capacity, org_cli_flag, org_id
 from src.common.cli_value import (
     bool_or_raise,
     command_label,
     enum_or_raise,
-    finite_number_or_raise,
     namespace_or_raise,
     optional_text_or_raise,
     text_list_or_raise,
@@ -78,8 +78,7 @@ class Member:
         text_or_raise(self.email, "email", allow_empty=True)
         optional_text_or_raise(self.team_id, "team_id")
         bool_or_raise(self.is_agent, "is_agent")
-        self.capacity_pct = finite_number_or_raise(
-            self.capacity_pct, "capacity_pct", minimum=float("-inf"))
+        self.capacity_pct = org_capacity(self.capacity_pct)
         text_or_raise(self.joined_at, "joined_at")
 
 
@@ -455,8 +454,8 @@ class OrgManager:
             "role_error": role_error,
             "role_value": role_value,
         }, gate_errors={
-            "team_not_found": ValueError(f"Team not found: {team_id}"),
-            "ValueError": ValueError(f"{role!r} is not a valid OrgRole"),
+            "team_not_found": ValueError(f"Team not found: {org_id(team_id)}"),
+            "ValueError": ValueError(f"{org_id(role)} is not a valid OrgRole"),
         })
         member_id = f"m-{uuid.uuid4().hex[:6]}"
         member = Member(
@@ -482,6 +481,8 @@ class OrgManager:
 
     def remove_member(self, member_id: str) -> dict[str, Any]:
         """Remove a member (TS gate judgement; storage stays local)."""
+        if not org_id(member_id):
+            raise ValueError("Member not found: ")
         try:
             member = self._members.get(member_id)
             member_error = None
@@ -515,7 +516,7 @@ class OrgManager:
             "contains_error": contains_error,
         }, gate_errors={
             "member_not_found": ValueError(
-                f"Member not found: {member_id}"),
+                f"Member not found: {org_id(member_id)}"),
         })
         if verdict["remove_from_team"] and team is not None:
             team.member_ids.remove(member_id)
@@ -720,41 +721,49 @@ def handle_org_command(
     """
     try:
         namespace_or_raise(args)
-        if args.org_command == "tree":
-            result = manager.get_org_tree(root=args.root)
-        elif args.org_command == "teams":
+        if not isinstance(manager, OrgManager):
+            raise ValueError("org manager unavailable")
+        command = getattr(args, "org_command", None)
+        if command == "tree":
+            result = manager.get_org_tree(root=getattr(args, "root", None))
+        elif command == "teams":
             result = manager.list_teams()
-        elif args.org_command == "members":
+        elif command == "members":
             is_agent = None
-            if args.agent:
+            if org_cli_flag(getattr(args, "agent", False)):
                 is_agent = True
-            elif args.human:
+            elif org_cli_flag(getattr(args, "human", False)):
                 is_agent = False
             result = manager.list_members(
-                team_id=args.team, role=args.role, is_agent=is_agent
+                team_id=getattr(args, "team", None),
+                role=getattr(args, "role", None), is_agent=is_agent
             )
-        elif args.org_command == "add-member":
+        elif command == "add-member":
             result = manager.add_member(
-                name=args.name,
-                role=args.role,
-                team_id=args.team,
-                email=args.email,
-                is_agent=args.agent,
+                name=getattr(args, "name", None),
+                role=getattr(args, "role", None),
+                team_id=getattr(args, "team", None),
+                email=getattr(args, "email", ""),
+                is_agent=org_cli_flag(getattr(args, "agent", False)),
             )
-        elif args.org_command == "remove-member":
-            result = manager.remove_member(args.member_id)
-        elif args.org_command == "roles":
+        elif command == "remove-member":
+            result = manager.remove_member(getattr(args, "member_id", None))
+        elif command == "roles":
             result = manager.list_roles()
-        elif args.org_command == "capacity":
-            result = manager.get_capacity(team_id=args.team)
-        elif args.org_command == "performance":
-            result = manager.get_performance(team_id=args.team)
+        elif command == "capacity":
+            result = manager.get_capacity(team_id=getattr(args, "team", None))
+        elif command == "performance":
+            result = manager.get_performance(team_id=getattr(args, "team", None))
         else:
-            print(f"Unknown org command: {command_label(args.org_command)}")
+            print(f"Unknown org command: {command_label(command)}")
             return 1
 
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return 0
     except ValueError as exc:
         print(json.dumps({"error": str(exc)}, indent=2, ensure_ascii=False))
+        return 1
+    except (AttributeError, TypeError, KeyError):
+        print(json.dumps({"error": "invalid org command input"},
+                         indent=2, ensure_ascii=False))
         return 1

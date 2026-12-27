@@ -81,3 +81,61 @@ def org_title_or_none(value: Any) -> Optional[str]:
 
 def org_label_or_none(value: Any) -> Optional[str]:
     return judge_single_line(value, MAX_LABEL)
+
+
+def org_capacity(value: Any) -> float:
+    """Member capacity pct: finite true number in [0, 1000]."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("capacity_pct must be a finite number")
+    result = float(value)
+    if not math.isfinite(result) or result < 0 or result > 1000:
+        raise ValueError("capacity_pct out of range")
+    return result
+
+
+def _org_token(value: Any, cap: int) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    judged = judge_single_line(value.strip(), cap)
+    if not judged or any(ch.isspace() for ch in judged):
+        return None
+    return judged
+
+
+def org_domain_input(value: Any) -> Optional[str]:
+    """Domain text crossing to the core: bounded single token."""
+    return _org_token(value, 253)
+
+
+def org_email_input(value: Any) -> Optional[str]:
+    return _org_token(value, 320)
+
+
+def org_space_input(value: Any) -> str:
+    """Space id text; garbage reads unbound, never repr-riding."""
+    return org_id(value)
+
+
+def org_domain_list(value: Any) -> Optional[list]:
+    """Allowlist: bare string is one domain; garbage reads None."""
+    if isinstance(value, str):
+        judged = org_domain_input(value)
+        return [judged] if judged else None
+    if not isinstance(value, (list, tuple)) or len(value) > 100:
+        return None
+    result = []
+    for item in value:
+        judged = org_domain_input(item)
+        if judged is None:
+            return None
+        result.append(judged)
+    return result
+
+
+def org_matches(result: Any) -> bool:
+    """Core match verdict: only canonical True matches."""
+    return isinstance(result, dict) and result.get("matches") is True
+
+
+def org_cli_flag(value: Any) -> bool:
+    return value is True
