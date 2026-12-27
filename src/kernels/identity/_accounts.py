@@ -46,6 +46,11 @@ from typing import Dict, Iterable, List, Optional, Set, Tuple
 from src._time import utc_now
 from src.common.coded_error import CodedError
 from src.common.identity_value import permissions_or_empty, permissions_or_none
+from src.common.invite_value import (
+    activation_attempts_stored,
+    activation_expires_or_none,
+    activation_hash_or_empty,
+)
 from src.common.iso_time import parse_iso_datetime
 from src.common.principal_names import principal_or_none
 
@@ -296,10 +301,11 @@ class AccountNode:
             epoch = int(record.get("security_epoch") or 0)
         except (TypeError, ValueError):
             epoch = 0
-        try:
-            attempts = int(record.get("activation_attempts") or 0)
-        except (TypeError, ValueError):
-            attempts = 0
+        # Garbage attempt counts read exhausted (invite-check
+        # 2026-12-26): int(-100) used to grant 100 extra tries and
+        # int(True) silently became one attempt.
+        attempts = activation_attempts_stored(
+            record.get("activation_attempts", 0), MAX_ACTIVATION_ATTEMPTS)
         return cls(
             principal=principal,
             parent_id=parent_id,
@@ -315,12 +321,10 @@ class AccountNode:
                 else (ACCOUNT_STATUS_ACTIVE if not record.get("status")
                       else ACCOUNT_STATUS_SUSPENDED)),
             security_epoch=epoch,
-            activation_hash=str(record.get("activation_hash") or ""),
-            activation_expires_at=(
-                str(record.get("activation_expires_at"))
-                if record.get("activation_expires_at")
-                else None
-            ),
+            activation_hash=activation_hash_or_empty(
+                record.get("activation_hash")),
+            activation_expires_at=activation_expires_or_none(
+                record.get("activation_expires_at")),
             activation_attempts=attempts,
             recovery_hash=str(record.get("recovery_hash") or ""),
             created_at=str(record.get("created_at") or ""),

@@ -35,6 +35,8 @@ import threading
 from src.common.identity_value import (
     display_name_or_none, metadata_or_none, permission_or_none,
     permissions_or_empty, permissions_or_none, scope_name_or_none)
+from src.common.invite_value import (
+    activation_attempts_or_none, activation_hash_or_empty)
 from src.common.principal_names import (
     HUMAN_ID_PREFIX, normalize_principal, principal_or_none)
 from src.common.ratio_value import clamped_unit_ratio
@@ -2182,7 +2184,7 @@ class IdentityManager(Kernel):
             node = self._accounts.get(principal)
             if (
                 node is None
-                or not node.activation_hash
+                or not activation_hash_or_empty(node.activation_hash)
                 or node.status == _accounts.ACCOUNT_STATUS_DELETED
             ):
                 _accounts.limiter.register(key)
@@ -2194,7 +2196,11 @@ class IdentityManager(Kernel):
                 raise _accounts.AccountError(
                     401, "ACTIVATION_CODE_INVALID", "激活信息无效或已过期"
                 )
-            if node.activation_attempts >= _accounts.MAX_ACTIVATION_ATTEMPTS:
+            attempts = activation_attempts_or_none(
+                node.activation_attempts, _accounts.MAX_ACTIVATION_ATTEMPTS)
+            if attempts is None or attempts >= _accounts.MAX_ACTIVATION_ATTEMPTS:
+                # Garbage stored counts fail closed, never crash the
+                # comparison and never grant extra tries.
                 raise _accounts.AccountError(
                     429, "ACCOUNT_RATE_LIMITED", "尝试次数过多，请稍后重试"
                 )
@@ -2202,7 +2208,7 @@ class IdentityManager(Kernel):
                 code, node.activation_hash, (_persistence.integrity_key() or "")
             ):
                 updated = node.with_changes(
-                    activation_attempts=node.activation_attempts + 1
+                    activation_attempts=attempts + 1
                 )
                 self._accounts[principal] = updated
                 self._persist_account(updated)
@@ -2221,7 +2227,15 @@ class IdentityManager(Kernel):
         principal = normalize_principal(principal)
         with self._lock:
             node = self._accounts.get(principal)
-            if node is None:
+            if (
+                node is None
+                or not activation_hash_or_empty(node.activation_hash)
+                or node.status == _accounts.ACCOUNT_STATUS_DELETED
+                or _accounts.is_expired(node.activation_expires_at)
+            ):
+                # Consume is the second half of verify-then-consume;
+                # without a live code it must never activate (a bare
+                # consume used to activate deleted/no-code accounts).
                 raise _accounts.AccountError(
                     401, "ACTIVATION_CODE_INVALID", "激活信息无效或已过期"
                 )
@@ -2246,6 +2260,11 @@ class IdentityManager(Kernel):
         self, actor: str, target: str
     ) -> Tuple[str, Optional[str]]:
         """重新签发一次性激活码（只能作用于自己可管理的成员）。"""
+        # Normalize before dict access: the manage check normalizes
+        # internally, so an unnormalized target used to pass it and
+        # then KeyError on self._accounts[target].
+        actor = normalize_principal(actor)
+        target = normalize_principal(target)
         code = _accounts.generate_code("AC")
         stamp = _accounts.expires_at()
         with self._lock:
