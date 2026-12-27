@@ -32,8 +32,10 @@
 | 社媒分类补齐 12 个 | ✓ | ✓ | ✓ | ✓ | b11：补 LinkedIn/Pinterest/Reddit/Bluesky/Mastodon 与后端登记对账，小红书排最后 |
 | 技能页模板库独立区 | ✓ | ✓ | ✓ | ✓ | b11：组织/办公室/流程/权限模板，未连接诚实标注 |
 | 设置页实验入口 | ✓ | ✓ | ✓ | ✓ | b11：新建/基准/批准部署/回滚演练/回放历史，未连接诚实标注 |
-| 全审核七问+细项（本批后开） | ☐ | ☐ | ☐ | ☐ | Hughes 18:54-18:56：逻辑/美观/位置/优化/合并/对齐/字体大小横向量数 + 间距/颜色对比/图标大小/圆角阴影/悬停按下禁用加载空错状态/手机端/深色/英文/键盘焦点/长文截断/滚动条/弹窗层级，逐项tick |
+| 全审核七问+细项 | ✓ | ✓ | ✓ | ✓ | b12：桌面9页+手机量数 overflow0 pageerror0，字号令牌统一、控件高44为主、无<32px（组织页 React Flow 署名11px 第三方除外）；渠道卡死键修为禁用按钮；深色+英文打开 overflow0、Tab 焦点可见；创建员工高级设置六组逐项（补工具/花费上限说明） |
 | 连后端真数据/慢网断网/多标签/键盘/手势/打印导出/通知/长开/权限/时区 | ☐ | ☐ | ☐ | ☐ | 需连后端与真机，逐项排 |
 
 NO-VISUAL-CHANGE: beauty6-b11 sections/catalog only, shape unchanged.
 NO-VISUAL-CHANGE: beauty6-b10 rename/channels/catalog logic only, shape unchanged, dual-end screenshots in journal.
+
+NO-VISUAL-CHANGE: beauty6-b12 full-audit measurement/hints only, shape unchanged.

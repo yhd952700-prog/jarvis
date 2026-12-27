@@ -254,7 +254,7 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
               </FormField>
             </>)}
             {i === 2 && (<>
-              <p className="field-hint">全部技能默认可用，创建后在技能页按员工关闭。{adv.identity === "member" ? "成员的插件与外部工具默认先关闭，需要时再开。" : ""}</p>
+              <p className="field-hint">全部技能与工具默认可用，创建后在技能页、工具页按员工关闭。{adv.identity === "member" ? "成员的插件与外部工具默认先关闭，需要时再开。" : ""}</p>
               <FormField label="插件与外部工具接口" htmlFor="fPluginsMcp">
                 <FormSelect id="fPluginsMcp" aria-label="插件与外部工具接口"
                   value={adv.pluginsMcp}
@@ -287,7 +287,7 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
               <p className="field-hint">创建后在员工详情里勾选具体协作对象。CEO 和空间负责人可提创建草稿，你确认后才真创建。</p>
             </>)}
             {i === 5 && (<>
-              <p className="field-hint">这里只是每月提醒，不中断运行；花费上限在设置里统一管。</p>
+              <p className="field-hint">这里只是每月提醒，不中断运行；花费上限在设置里统一管（默认每位员工每天 5 美元、每任务 1 美元，超限自动停）。</p>
               <FormField label="每月用量提醒（tokens，只提醒不中断，留空不设）" htmlFor="fBudget">
                 <input id="fBudget" inputMode="numeric" value={adv.budget}
                   placeholder="例如 1000000 tokens"
