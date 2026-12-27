@@ -12,10 +12,15 @@ without token or approval, publish refuses with zero network calls.
 """
 from __future__ import annotations
 
+import copy
 import os
 from typing import Any, Dict, List
 
-PLATFORMS: List[Dict[str, Any]] = [
+from src.common.social_value import (
+    soc_approval_id_value, soc_platform_id, soc_platform_row,
+    soc_text_value, soc_token_value)
+
+_REGISTRY: List[Dict[str, Any]] = [
     {"id": "facebook", "order": 1, "official": True, "paid": False,
      "client": "Meta Graph API", "licence": "official API",
      "token_env": "JARVIS_META_ACCESS_TOKEN"},
@@ -56,13 +61,21 @@ PLATFORMS: List[Dict[str, Any]] = [
      "note": "last; no official API, browser route honestly labelled"},
 ]
 
-_BY_ID = {p["id"]: p for p in PLATFORMS}
+#: 对外快照（兼容旧引用）；权威登记是 _REGISTRY，
+#: 外改 PLATFORMS 或发出的行翻不了官方/付费旗标。
+PLATFORMS: List[Dict[str, Any]] = copy.deepcopy(_REGISTRY)
+
+
+def _rows() -> List[Dict[str, Any]]:
+    rows = [soc_platform_row(p) for p in _REGISTRY]
+    return [r for r in rows if r is not None]
 
 
 def list_platforms() -> List[Dict[str, Any]]:
     out = []
-    for p in sorted(PLATFORMS, key=lambda x: (x["order"], x["id"])):
-        connected = bool(p["token_env"] and os.environ.get(p["token_env"]))
+    for p in sorted(_rows(), key=lambda x: (x["order"], x["id"])):
+        connected = bool(p["token_env"] and soc_token_value(
+            os.environ.get(p["token_env"])))
         out.append({**p, "connected": connected,
                     "status": "connected" if connected else "not_connected"})
     return out
@@ -70,16 +83,20 @@ def list_platforms() -> List[Dict[str, Any]]:
 
 def publish(platform: str, text: Any, approval_id: Any = None) -> Dict[str, Any]:
     """Refuse without approval/token; never fake a post."""
-    entry = _BY_ID.get(platform) if isinstance(platform, str) else None
+    pid = soc_platform_id(platform)
+    entry = next((r for r in _rows() if r["id"] == pid), None)
     if entry is None:
         return {"ok": False, "reason": "unknown_platform"}
-    if not isinstance(text, str) or not text.strip() or len(text) > 10000:
+    if not soc_text_value(text):
         return {"ok": False, "reason": "bad_text"}
-    if not isinstance(approval_id, str) or not approval_id.strip():
+    if not soc_approval_id_value(approval_id):
         return {"ok": False, "reason": "approval_required"}
     if not entry["official"]:
         return {"ok": False, "reason": "no_official_api_browser_route_only"}
-    if not os.environ.get(entry["token_env"], ""):
+    if entry["paid"]:
+        return {"ok": False,
+                "reason": "paid_spend_approval_required"}
+    if not soc_token_value(os.environ.get(entry["token_env"], "")):
         return {"ok": False, "reason": "not_connected_hughes_authorizes_first"}
     # Token present + approved: real posting is wired per platform in
     # its own batch with Hughes's account; refuse rather than fake.

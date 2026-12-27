@@ -53,8 +53,12 @@ def _judge(cleaned_space: str, phase: str, params: dict) -> dict:
 def _require_space(space_id: Any) -> str:
     """Space gate verdict is the TS core's (IPC
     social.queue); Python only probes the
-    stripped length and refills the local text."""
-    space = str(space_id or "").strip()
+    stripped length and refills the local text.
+    Shape judgement: social_value (container space
+    reads empty, never repr identity)."""
+    from src.common.social_value import soc_space_value
+
+    space = soc_space_value(space_id)
     verdict = _judge(space, "space", {"space_len": len(space)})
     if verdict.get("action") == "raise_space":
         raise SocialQueueError("必须带 space_id（Space 隔离，fail-closed）")
@@ -160,8 +164,11 @@ def _save(state: Dict[str, Any], path: Optional[Path] = None) -> None:
 def add_draft(*, space_id: str, platform: str, text: str,
               scheduled_at: str,
               path: Optional[Path] = None) -> Dict[str, Any]:
-    space = str(space_id or "").strip()
-    plat = str(platform or "").strip().lower()
+    from src.common.social_value import (
+        soc_platform_id, soc_space_value)
+
+    space = soc_space_value(space_id)
+    plat = soc_platform_id(platform)
     # Length probe only (old gate order); text judgement runs
     # after the TS gate, before anything is stored.
     body_probe = text.strip() if isinstance(text, str) \
@@ -179,12 +186,12 @@ def add_draft(*, space_id: str, platform: str, text: str,
     if action == "raise_space":
         raise SocialQueueError("必须带 space_id（Space 隔离，fail-closed）")
     if action == "raise_platform":
-        raise SocialQueueError(f"不支持的平台：{platform!r}")
+        raise SocialQueueError("不支持的平台")
     if action == "raise_body":
         raise SocialQueueError("草稿正文不能为空")
     if action == "raise_time_format":
         raise SocialQueueError(
-            f"时间格式非法（须 ISO 8601）：{scheduled_at!r}")
+            "时间格式非法（须 ISO 8601）")
     if action == "raise_time_tz":
         raise SocialQueueError("排期时间必须带时区")
     from src.common.draft_value import draft_body_or_none
@@ -206,8 +213,10 @@ def add_draft(*, space_id: str, platform: str, text: str,
 
 def list_drafts(*, space_id: str,
                 path: Optional[Path] = None) -> List[Dict[str, Any]]:
+    from src.common.social_value import soc_draft_rows
+
     space = _require_space(space_id)
-    drafts = _load(path)["drafts"]
+    drafts = soc_draft_rows(_load(path)["drafts"])
     verdict = _judge(space, "list", {
         "space_len": len(space),
         "rows": [{"space_match": d.get("space_id") == space}
@@ -224,10 +233,12 @@ def due_drafts(*, space_id: str, now: str,
     verdict = _judge(space, "due_gate", {
         "space_len": len(space), "parse_ok": parse_ok, "has_tz": has_tz})
     if verdict.get("action") == "raise_time_format":
-        raise SocialQueueError(f"时间格式非法（须 ISO 8601）：{now!r}")
+        raise SocialQueueError("时间格式非法（须 ISO 8601）")
     if verdict.get("action") == "raise_time_tz":
         raise SocialQueueError("排期时间必须带时区")
-    drafts = _load(path)["drafts"]
+    from src.common.social_value import soc_draft_rows
+
+    drafts = soc_draft_rows(_load(path)["drafts"])
     rows = []
     for d in drafts:
         space_match = d.get("space_id") == space
@@ -247,9 +258,9 @@ def due_drafts(*, space_id: str, now: str,
     verdict = _judge(space, "due_rows", {"rows": rows})
     action = verdict.get("action")
     if action in ("raise_time_format", "raise_time_tz"):
-        bad = drafts[verdict["index"]]["scheduled_at"]
+        drafts[verdict["index"]]["scheduled_at"]  # 缺键 KeyError 与旧面一致
         if action == "raise_time_format":
-            raise SocialQueueError(f"时间格式非法（须 ISO 8601）：{bad!r}")
+            raise SocialQueueError("时间格式非法（须 ISO 8601）")
         raise SocialQueueError("排期时间必须带时区")
     return [dict(drafts[i]) for i in verdict["indices"]]
 
@@ -264,9 +275,12 @@ def request_publish(*, space_id: str, draft_id: str,
         drafts = state["drafts"]
         verdict = _judge(space, "request", {
             "space_len": len(space),
-            "rows": [{"match": d.get("id") == draft_id
+            "rows": [{"match": isinstance(d, dict)
+                      and d.get("id") == draft_id
                       and d.get("space_id") == space,
-                      "status_code": _status_code(d)} for d in drafts],
+                      "status_code": _status_code(d)
+                      if isinstance(d, dict) else 3}
+                     for d in drafts],
         })
         action = verdict.get("action")
         if action == "raise_status":
@@ -293,9 +307,12 @@ def cancel_draft(draft_id: str, *, space_id: str,
         drafts = state["drafts"]
         verdict = _judge(space, "cancel", {
             "space_len": len(space),
-            "rows": [{"match": d.get("id") == draft_id
+            "rows": [{"match": isinstance(d, dict)
+                      and d.get("id") == draft_id
                       and d.get("space_id") == space,
-                      "status_code": _status_code(d)} for d in drafts],
+                      "status_code": _status_code(d)
+                      if isinstance(d, dict) else 3}
+                     for d in drafts],
         })
         if verdict.get("action") == "cancel":
             drafts[verdict["index"]]["status"] = "cancelled"

@@ -28,6 +28,10 @@ from .base_adapter import (
     IntegrationStatus,
 )
 from src.common.path_quote import quote_segment
+from src.common.social_value import (
+    soc_error_code, soc_error_message, soc_id_or_raise,
+    soc_id_value, soc_secret_dict, soc_text_or_raise,
+    soc_token_value, soc_url_or_raise)
 
 GRAPH_BASE = "https://graph.facebook.com/v21.0"
 #: vault 里 Meta 凭据的默认路径（secret 形如 {"access_token": ..., "page_id": ..., "ig_user_id": ...}）。
@@ -41,9 +45,9 @@ _VAULT_CACHE_TTL_S = 300.0
 def _human_error(status_code: int, body: Any) -> str:
     err = body.get("error") if isinstance(body, dict) else None
     if isinstance(err, dict):
-        code = err.get("code")
-        subcode = err.get("error_subcode")
-        message = str(err.get("message") or "")
+        code = soc_error_code(err.get("code"))
+        subcode = soc_error_code(err.get("error_subcode"))
+        message = soc_error_message(err.get("message"))
         if code == 190:
             return "Meta 令牌已失效或过期：请在凭据保管箱里更新 Meta 访问令牌后重试。"
         if code in (10, 200, 294) or subcode == 2200:
@@ -96,11 +100,11 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
 
     def _vault_secret(self) -> Dict[str, Any]:
         if self._token_resolver is not None:
-            return dict(self._token_resolver() or {})
+            return soc_secret_dict(self._token_resolver())
         if (self._vault_cache is not None
                 and time.monotonic() - self._vault_cache_at
                 <= _VAULT_CACHE_TTL_S):
-            return dict(self._vault_cache)
+            return soc_secret_dict(self._vault_cache)
         path = str(self.config.extra.get("vault_path") or DEFAULT_VAULT_PATH)
         try:
             from .vault.client import VaultClient
@@ -111,14 +115,16 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
                 f"从凭据保管箱读取 Meta 凭据失败（{exc}）：请确认保管箱可用、凭据路径 {path} 已登记。",
                 adapter_name=self.config.name,
             ) from exc
-        self._vault_cache = dict(data or {})
+        self._vault_cache = soc_secret_dict(data)
         self._vault_cache_at = time.monotonic()
-        return dict(self._vault_cache)
+        return soc_secret_dict(self._vault_cache)
 
     def _token(self) -> str:
-        token = (self.config.access_token or self.config.api_key or "").strip()
+        token = soc_token_value(
+            self.config.access_token or self.config.api_key)
         if not token:
-            token = str(self._vault_secret().get("access_token") or "").strip()
+            token = soc_token_value(
+                self._vault_secret().get("access_token"))
         if not token:
             raise IntegrationError(
                 "Meta 账号还没接通：凭据保管箱里没有 Meta 访问令牌。"
@@ -133,16 +139,20 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
         # 靠这一钩子识别 vault 凭据来源。
         try:
             return bool(
-                (self.config.access_token or self.config.api_key or "").strip()
-                or str(self._vault_secret().get("access_token") or "").strip()
+                soc_token_value(
+                    self.config.access_token or self.config.api_key)
+                or soc_token_value(
+                    self._vault_secret().get("access_token"))
             )
         except Exception:
             return False
 
     def _default_id(self, key: str, explicit: str) -> str:
-        if explicit:
-            return explicit
-        value = str(self.config.extra.get(key) or self._vault_secret().get(key) or "").strip()
+        if explicit != "":
+            return soc_id_or_raise(explicit, key)
+        value = soc_id_value(
+            self.config.extra.get(key)
+            or self._vault_secret().get(key))
         if not value:
             raise IntegrationError(
                 f"缺少 {key}：请在调用时传入，或存进凭据保管箱（integrations/meta_social）。",
@@ -213,11 +223,14 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
         self._approval_gate.require("meta.post_to_page", approval_id,
                                     adapter_name=self.config.name)
         pid = self._default_id("page_id", page_id)
-        data: Dict[str, Any] = {"message": message}
-        if link:
-            data["link"] = link
+        data: Dict[str, Any] = {
+            "message": soc_text_or_raise(message, "message")}
+        if link != "":
+            data["link"] = soc_url_or_raise(link, "link")
         result = self._request("POST", f"{quote_segment(pid)}/feed", data=data)
-        return {"id": str(result.get("id") or ""), "page_id": pid, "published": bool(result.get("id"))}
+        post_id = soc_id_value(result.get("id"))
+        return {"id": post_id, "page_id": pid,
+                "published": bool(post_id)}
 
     # ------------------------------------------------------------------
     # Instagram 发图帖（写类 / 对外发送，两步容器流程）
@@ -229,9 +242,14 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
         self._approval_gate.require("meta.create_ig_container", approval_id,
                                     adapter_name=self.config.name)
         uid = self._default_id("ig_user_id", ig_user_id)
-        result = self._request("POST", f"{quote_segment(uid)}/media",
-                               data={"image_url": image_url, "caption": caption})
-        return {"creation_id": str(result.get("id") or ""), "ig_user_id": uid}
+        result = self._request(
+            "POST", f"{quote_segment(uid)}/media",
+            data={"image_url": soc_url_or_raise(
+                      image_url, "image_url", https_only=True),
+                  "caption": soc_text_or_raise(
+                      caption, "caption", allow_empty=True)})
+        return {"creation_id": soc_id_value(result.get("id")),
+                "ig_user_id": uid}
 
     def publish_ig_container(self, creation_id: str, ig_user_id: str = "",
                              approval_id: Optional[str] = None) -> Dict[str, Any]:
@@ -239,10 +257,13 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
         self._approval_gate.require("meta.publish_ig_container", approval_id,
                                     adapter_name=self.config.name)
         uid = self._default_id("ig_user_id", ig_user_id)
-        result = self._request("POST", f"{quote_segment(uid)}/media_publish",
-                               data={"creation_id": creation_id})
-        return {"id": str(result.get("id") or ""), "ig_user_id": uid,
-                "published": bool(result.get("id"))}
+        result = self._request(
+            "POST", f"{quote_segment(uid)}/media_publish",
+            data={"creation_id": soc_id_or_raise(
+                creation_id, "creation_id")})
+        post_id = soc_id_value(result.get("id"))
+        return {"id": post_id, "ig_user_id": uid,
+                "published": bool(post_id)}
 
     def publish_ig_photo(self, image_url: str, caption: str = "", ig_user_id: str = "",
                          approval_id: Optional[str] = None) -> Dict[str, Any]:
