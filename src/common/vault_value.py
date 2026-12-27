@@ -6,6 +6,8 @@ SecretManager / VaultClient 配置 / vault_posture 同走本模块：
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import copy
 import math
 import re
@@ -17,6 +19,7 @@ __all__ = [
     "vault_count", "vault_max_age", "vault_addr", "vault_kv_version",
     "vault_dict", "vault_id", "vault_field_name", "vault_lock_locked",
     "vault_owner_space", "vault_priority", "vault_backend_name",
+    "vault_kek_entry",
 ]
 
 _SEG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]*$")
@@ -159,3 +162,24 @@ def vault_backend_name(value: Any, fallback: str = "") -> str:
     if isinstance(value, str) and _BACKEND_NAME.match(value.strip()):
         return value.strip()
     return fallback if _BACKEND_NAME.match(fallback or "") else "keyring"
+
+
+def vault_kek_entry(value: Any) -> Any:
+    """OS 钥匙串 KEK 条目：只认规范 base64 的 32 字节，余读 None。
+
+    store 侧只写规范 44 字符形；内部空白/缺 padding/非规范尾/
+    巨值条目是损坏或篡改，绝不宽松解码冒充可用（巨值先封顶
+    再解码，防损坏条目把读面拖进大内存解码）。外围空白容忍。
+    """
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if len(text) != 44:
+        return None
+    try:
+        kek = base64.b64decode(text, validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    if len(kek) != 32 or base64.b64encode(kek).decode("ascii") != text:
+        return None
+    return kek

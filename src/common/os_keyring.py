@@ -26,8 +26,11 @@ import logging
 import os
 from pathlib import Path
 from typing import Any, Dict, Optional
-from src.common.base64_codec import b64_decode
-from src.common.vault_value import vault_backend_name, vault_priority
+from src.common.vault_value import (
+    vault_backend_name,
+    vault_kek_entry,
+    vault_priority,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -64,27 +67,70 @@ def _backend() -> Any:
         return None
     # keyring 自带 fail.Keyring（priority 0，调用即抛）与
     # null.Keyring（priority -1，静默丢弃）都不是真保管。
-    if vault_priority(getattr(backend, "priority", 0)) <= 0:
-        return None
-    module = type(backend).__module__
-    if module.startswith(("keyring.backends.fail", "keyring.backends.null")):
+    # 属性爆炸/方法缺失的后端不是真保管：状态面绝不报假可用，
+    # 读面绝不因后端形状崩（调用方诚实回落文件）。
+    try:
+        if vault_priority(getattr(backend, "priority", 0)) <= 0:
+            return None
+        module = type(backend).__module__
+        if isinstance(module, str) and module.startswith(
+                ("keyring.backends.fail", "keyring.backends.null")):
+            return None
+        for method in ("get_password", "set_password", "delete_password"):
+            if not callable(getattr(backend, method, None)):
+                return None
+    except Exception:  # noqa: BLE001 - 后端形状垃圾即不可用
         return None
     return backend
 
 
 def _backend_name(backend: Any) -> str:
-    return vault_backend_name(getattr(backend, "name", ""),
-                              type(backend).__name__)
+    try:
+        name = getattr(backend, "name", "")
+    except Exception:  # noqa: BLE001 - 名属性爆炸回落类名
+        name = ""
+    try:
+        fallback = type(backend).__name__
+    except Exception:  # noqa: BLE001
+        fallback = ""
+    return vault_backend_name(name, fallback if isinstance(fallback, str)
+                              else "")
 
 
 def _username(storage_dir: str) -> str:
-    if not isinstance(storage_dir, (str, os.PathLike)) \
-            or not str(storage_dir).strip():
+    """数据目录绑定条目名；路径形状垃圾读空（fail-closed 不崩）。
+
+    bytes/int/爆炸 __fspath__、NUL、代理字符都不是可绑定目录；
+    绝不 str() repr 成身份（不同垃圾撞同一条目）。
+    """
+    try:
+        if isinstance(storage_dir, str):
+            text = storage_dir
+        elif isinstance(storage_dir, os.PathLike):
+            text = os.fspath(storage_dir)
+        else:
+            return ""
+        if not isinstance(text, str) or not text.strip() \
+                or "\x00" in text:
+            return ""
+        digest = hashlib.sha256(
+            str(Path(text).expanduser().resolve()).encode("utf-8")
+        ).hexdigest()[:16]
+    except Exception:  # noqa: BLE001 - 路径形状垃圾即无条目
         return ""
-    digest = hashlib.sha256(
-        str(Path(storage_dir).expanduser().resolve()).encode("utf-8")
-    ).hexdigest()[:16]
     return f"master-kek-{digest}"
+
+
+def _raw_entry(backend: Any, username: str):
+    """(状态, 原值)：absent/present/unknown（读失败绝不读成 absent）。"""
+    try:
+        raw = backend.get_password(_SERVICE, username)
+    except Exception as exc:  # noqa: BLE001 - 只记异常类型不记值
+        logger.warning("os keyring read failed: %s", type(exc).__name__)
+        return "unknown", None
+    if raw is None or raw == "":
+        return "absent", None
+    return "present", raw
 
 
 def os_keyring_status() -> Dict[str, Any]:
@@ -108,19 +154,13 @@ def load_kek(storage_dir: str) -> Optional[bytes]:
     username = _username(storage_dir)
     if backend is None or not username:
         return None
-    try:
-        raw = backend.get_password(_SERVICE, username)
-    except Exception as exc:  # noqa: BLE001 - 只记异常类型不记值
-        logger.warning("os keyring read failed: %s", type(exc).__name__)
+    state, raw = _raw_entry(backend, username)
+    if state != "present":
         return None
-    if not isinstance(raw, str) or not raw:
-        return None
-    try:
-        kek = b64_decode(raw)
-    except Exception:  # noqa: BLE001 - 损坏条目不冒充可用
-        logger.warning("os keyring entry corrupt (not base64)")
-        return None
-    return kek if len(kek) == 32 else None
+    kek = vault_kek_entry(raw)
+    if kek is None:
+        logger.warning("os keyring entry corrupt (not canonical kek)")
+    return kek
 
 
 def store_kek(storage_dir: str, kek: bytes) -> bool:
@@ -133,6 +173,13 @@ def store_kek(storage_dir: str, kek: bytes) -> bool:
     if backend is None or not username:
         return False
     kek = bytes(kek)
+    # 绝不覆盖既有条目：load 瞬时失败（钥匙串锁定）时覆盖有效
+    # KEK 会让旧 master 永久解不开；同值幂等，异值/损坏先删再写。
+    state, raw = _raw_entry(backend, username)
+    if state == "unknown":
+        return False
+    if state == "present":
+        return vault_kek_entry(raw) == kek
     try:
         backend.set_password(
             _SERVICE, username,
@@ -152,9 +199,14 @@ def delete_kek(storage_dir: str) -> bool:
     username = _username(storage_dir)
     if backend is None or not username:
         return False
+    state, _raw = _raw_entry(backend, username)
+    if state != "present":
+        return False
     try:
         backend.delete_password(_SERVICE, username)
     except Exception as exc:  # noqa: BLE001
         logger.warning("os keyring delete failed: %s", type(exc).__name__)
         return False
-    return True
+    # 删后验证消失：静默 no-op 后端绝不报假成功（轮换/注销靠它）。
+    state, _raw = _raw_entry(backend, username)
+    return state == "absent"
