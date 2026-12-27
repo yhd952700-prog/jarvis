@@ -72,6 +72,7 @@ Bot 记录 dict（员工序列化 dict 或工作台 bots 行 dict 均可）、�
 from __future__ import annotations
 from src.common.probation_value import (
     action_or_none,
+    probation_verdict_or_none,
     approver_or_none,
     bot_key_or_none,
     reason_or_none,
@@ -101,22 +102,22 @@ def _client() -> Any:
 def _json_fact(value: Any) -> Any:
     """把判定事实压成 JSON 可 crossing 的形态（结构提取，非判定）。
 
-    记录本体是 JSON 落盘的，真实值都在 JSON 域内；tuple 按 list
-    形态送（真值与枚举相等性不变），非有限 float 按其 str() 送，
-    其余不可序列化对象送类型标记 dict（真值不变、永不等于枚举）。
+    Exact types only (probation-check-c): subclass hooks never run
+    and container contents (secret-shaped or not) never cross IPC --
+    a container fact travels as a type marker, preserving truthiness
+    and enum inequality.  Oversize text is truncated to a bounded
+    non-enum marker shape (still truthy, never an enum token).
     """
-    if value is None or isinstance(value, (bool, str)):
+    if value is None or type(value) is bool:
         return value
-    if isinstance(value, int):
-        return value
-    if isinstance(value, float):
+    if type(value) is str:
+        return value if len(value) <= 4096 else value[:4096] + "\x00oversize"
+    if type(value) is int:
+        return value if abs(value) <= 10 ** 18 else str(value)
+    if type(value) is float:
         return value if math.isfinite(value) else str(value)
-    if isinstance(value, (list, tuple)):
-        return [_json_fact(item) for item in value]
-    if isinstance(value, (set, frozenset)):
-        return [_json_fact(item) for item in value]
-    if isinstance(value, dict):
-        return {str(key): _json_fact(item) for key, item in value.items()}
+    if type(value) in (list, tuple):
+        return [_json_fact(item) for item in list(value)[:10000]]
     return {"__unserializable__": type(value).__name__}
 
 
@@ -128,7 +129,19 @@ def _judge(method: str, params: Dict[str, Any]) -> Dict[str, Any]:
     )
 
     try:
-        return _client().call(method, GLOBAL_SPACE, params)
+        verdict = _client().call(method, GLOBAL_SPACE, params)
+        judged = probation_verdict_or_none(method, params, verdict)
+        if judged is None:
+            # Tampered/buggy verdict: fail closed before any caller
+            # applies it (no allow, no execute, no promotion, no
+            # workflow decision lands on a garbage verdict).
+            from src.dual_engine.probation_gate import (
+                ProbationGateContractError,
+            )
+
+            raise ProbationGateContractError(
+                "probation verdict shape refused")
+        return judged
     except ProbationGateRefusalError as exc:
         if exc.reason in ("counter_value", "timestamp_value"):
             raise ValueError(str(exc)) from exc
@@ -163,7 +176,7 @@ def legacy_probation_record() -> Dict[str, Any]:
 
 def _normalize_facts(raw: Any) -> Dict[str, Any]:
     """从原始 probation 字段提取判定事实（结构提取，非判定）。"""
-    if not isinstance(raw, dict) or not raw:
+    if not type(raw) is dict or not raw:
         return {"present": False}
     pending = raw.get("pending")
     history = raw.get("history")
@@ -174,8 +187,8 @@ def _normalize_facts(raw: Any) -> Dict[str, Any]:
         "approved_streak": _json_fact(raw.get("approved_streak")),
         "total_approved": _json_fact(raw.get("total_approved")),
         "total_rejected": _json_fact(raw.get("total_rejected")),
-        "pending_is_dict": isinstance(pending, dict),
-        "history_is_list": isinstance(history, list),
+        "pending_is_dict": type(pending) is dict,
+        "history_is_list": type(history) is list,
         "created_at": _json_fact(raw.get("created_at")),
         "updated_at": _json_fact(raw.get("updated_at")),
     }
@@ -183,7 +196,7 @@ def _normalize_facts(raw: Any) -> Dict[str, Any]:
 
 def _assemble_record(verdict: Dict[str, Any], raw: Any) -> Dict[str, Any]:
     """按 TS 归一判定组装记录；pending/history/时间戳本体留本地原值。"""
-    raw_dict = raw if isinstance(raw, dict) else {}
+    raw_dict = raw if type(raw) is dict else {}
     return {
         "state": verdict["state"],
         "origin": verdict["origin"],
@@ -215,7 +228,7 @@ def _record_of(bot: Any) -> Any:
     """从各种 Bot 形态里取出 probation 原始字段（取不到返回 None）。"""
     if bot is None:
         return None
-    if isinstance(bot, dict):
+    if type(bot) is dict:
         if "probation" in bot:
             return bot.get("probation")
         # bot 本身就是一条试用期记录的识别是结构提取：带 state 与
@@ -227,19 +240,28 @@ def _record_of(bot: Any) -> Any:
 
 
 def _key_of(bot: Any) -> str:
-    if isinstance(bot, str):
-        return bot
-    if isinstance(bot, dict):
+    """Display key only; container/evil shapes never str()-ify."""
+    def _text(value: Any) -> str:
+        if type(value) is str:
+            return value[:256]
+        if type(value) is int:
+            return str(value)
+        return ""
+
+    if type(bot) is str:
+        return bot[:256]
+    if type(bot) is dict:
         # 稳定 id 优先于显示名：工作台 Bot 的 name 只是显示名，员工摘要
         # 行的 id 即员工名，员工序列化 dict 则退到 employee_id / name。
-        return str(bot.get("id") or bot.get("employee_id") or bot.get("name") or "")
+        return (_text(bot.get("id")) or _text(bot.get("employee_id"))
+                or _text(bot.get("name")))
     stable = getattr(bot, "stable_id", None)
     if callable(stable):
         try:
-            return str(stable() or "")
+            return _text(stable())
         except Exception:  # noqa: BLE001 - 取 key 失败退回名字
             pass
-    return str(getattr(bot, "name", "") or getattr(bot, "id", "") or "")
+    return _text(getattr(bot, "name", None)) or _text(getattr(bot, "id", None))
 
 
 def probation_state(bot: Any) -> Dict[str, Any]:
@@ -251,7 +273,7 @@ def probation_state(bot: Any) -> Dict[str, Any]:
     """
     record_raw = _record_of(bot)
     key = _key_of(bot)
-    if record_raw is None and isinstance(bot, str) and bot:
+    if record_raw is None and type(bot) is str and bot:
         # 按名查默认员工库；查不到/读不出按存量处理，绝不臆造试用期。
         try:
             from .employee_store import EmployeeStore
@@ -263,13 +285,13 @@ def probation_state(bot: Any) -> Dict[str, Any]:
             logger.warning("probation_state: store lookup failed for %s", bot, exc_info=True)
             record_raw = None
     facts = _normalize_facts(record_raw)
-    pending = record_raw.get("pending") if isinstance(record_raw, dict) else None
+    pending = record_raw.get("pending") if type(record_raw) is dict else None
     facts["pending_statuses"] = (
         [
-            _json_fact(item.get("status")) if isinstance(item, dict) else None
+            _json_fact(item.get("status")) if type(item) is dict else None
             for item in pending.values()
         ]
-        if isinstance(pending, dict)
+        if type(pending) is dict
         else []
     )
     verdict = _judge("state_view", facts)
@@ -296,9 +318,9 @@ def classify_action(action: Optional[Dict[str, Any]]) -> str:
     verdict = _judge(
         "classify",
         {
-            "action_is_dict": isinstance(action, dict),
-            "kind": _json_fact(action.get("kind")) if isinstance(action, dict) else None,
-            "risk": _json_fact(action.get("risk")) if isinstance(action, dict) else None,
+            "action_is_dict": type(action) is dict,
+            "kind": _json_fact(action.get("kind")) if type(action) is dict else None,
+            "risk": _json_fact(action.get("risk")) if type(action) is dict else None,
         },
     )
     return str(verdict["risk"])
@@ -316,7 +338,7 @@ def _audit(action: str, principal: str, outcome: str, details: Dict[str, Any]) -
 def _history_facts(record: Dict[str, Any]) -> Dict[str, Any]:
     history = record.get("history", [])
     return {
-        "history_length": len(history) if isinstance(history, list) else -1,
+        "history_length": len(history) if type(history) is list else -1,
         "history_type": type(history).__name__,
     }
 
@@ -408,7 +430,7 @@ class ProbationGate:
           不提交审批、不可执行。
         核心不可用时抛错（fail-closed），不提交审批、不放行。
         """
-        record = normalise_probation(record) if not isinstance(record, dict) else record
+        record = normalise_probation(record) if not type(record) is dict else record
         clean_bot = bot_key_or_none(bot_key)
         clean_action = action_or_none(action)
         if clean_bot is None or clean_action is None or not record_containers_ok(record):
@@ -418,12 +440,12 @@ class ProbationGate:
             "authorize",
             {
                 "state": _json_fact(record.get("state")),
-                "action_is_dict": isinstance(action, dict),
+                "action_is_dict": type(action) is dict,
                 "kind": _json_fact(action.get("kind"))
-                if isinstance(action, dict)
+                if type(action) is dict
                 else None,
                 "risk": _json_fact(action.get("risk"))
-                if isinstance(action, dict)
+                if type(action) is dict
                 else None,
                 **_history_facts(record),
             },
@@ -485,7 +507,7 @@ class ProbationGate:
         同样在计数前上抛，record 不推进。TS 判定在 workflow 决策
         之前完成：核心不可用时不决审批、不计数（fail-closed）。
         """
-        if not isinstance(record, dict):
+        if not type(record) is dict:
             return {"ok": False, "reason": "invalid_decision_shape", "approval_id": approval_id}
         snapshot = copy.deepcopy(record)
         try:
@@ -508,7 +530,7 @@ class ProbationGate:
         judged_approver = approver_or_none(approver)
         judged_reason = reason_or_none(reason)
         if (
-            not isinstance(approved, bool)
+            type(approved) is not bool
             or judged_id is None
             or judged_approver is None
             or judged_reason is None
@@ -518,7 +540,7 @@ class ProbationGate:
         approval_id, approver, reason = judged_id, judged_approver, judged_reason
         pending = record.setdefault("pending", {})
         entry = pending.get(approval_id)
-        if not isinstance(entry, dict) or entry.get("status") != "pending":
+        if not type(entry) is dict or entry.get("status") != "pending":
             return {"ok": False, "reason": "unknown_or_decided_approval", "approval_id": approval_id}
         verdict = _judge(
             "decide",
@@ -614,7 +636,7 @@ class ProbationGate:
         approval_id = judged_id
         pending = record.setdefault("pending", {})
         entry = pending.get(approval_id)
-        entry_is_dict = isinstance(entry, dict)
+        entry_is_dict = type(entry) is dict
         # workflow 状态事实只在条目形态可能放行时取（旧短路顺序）；
         # 是否放行由 TS 核心判定。
         workflow_status = None
@@ -748,14 +770,14 @@ def check_dispatch(
     （fail-closed）。
     """
     facts = _normalize_facts(record)
-    raw_pending = record.get("pending") if isinstance(record, dict) else None
+    raw_pending = record.get("pending") if type(record) is dict else None
     judged_id = slip_id_or_none(approval_id)
     entry = (
         raw_pending.get(judged_id)
-        if isinstance(raw_pending, dict) and judged_id
+        if type(raw_pending) is dict and judged_id
         else None
     )
-    entry_is_dict = isinstance(entry, dict)
+    entry_is_dict = type(entry) is dict
     workflow_status = None
     if (
         judged_id
@@ -764,7 +786,7 @@ def check_dispatch(
         and not entry.get("consumed")
     ):
         workflow_status = get_default_gate().workflow.status(judged_id)
-    history = record.get("history", []) if isinstance(record, dict) else []
+    history = record.get("history", []) if type(record) is dict else []
     verdict = _judge(
         "dispatch",
         {
@@ -778,7 +800,7 @@ def check_dispatch(
             if entry_is_dict
             else None,
             "workflow_status": _json_fact(workflow_status),
-            "history_length": len(history) if isinstance(history, list) else -1,
+            "history_length": len(history) if type(history) is list else -1,
             "history_type": type(history).__name__,
         },
     )
@@ -797,7 +819,7 @@ def check_dispatch(
         consumed_entry = pending.get(judged_id)
         consumed_entry["consumed"] = True
         consumed_entry["consumed_at"] = time.time()
-        if isinstance(record, dict):
+        if type(record) is dict:
             record.update(normalised)
         return {"allowed": True, "reason": verdict["reason"], "mutated": True}
     # submit：按 TS 判定提交审批（与 authorize 同一提交路径）。
@@ -812,7 +834,7 @@ def check_dispatch(
         {"kind": "task_execute", "risk": "medium"},
         verdict,
     )
-    if isinstance(record, dict):
+    if type(record) is dict:
         record.update(normalised)
     return {
         "allowed": False,
