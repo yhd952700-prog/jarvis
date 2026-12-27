@@ -333,7 +333,7 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
           <li><button type="button" className="empty-step-link"
             onClick={() => bridge.onGoModels()}><b>2</b>连接模型</button></li>
           <li className="empty-step-wait" title="先创建 CEO，再派第一个任务">
-            <b>3</b>派第一个任务（先创建 CEO）</li>
+            <b>3</b>派第一个任务</li>
         </ol>
         <button className="btn-p" onClick={() => bridge.onCreate()}>＋ 创建第一位员工</button>
       </div>

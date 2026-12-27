@@ -8312,5 +8312,8 @@
  "后端还没连上，这项暂时用不了，连上后重试": "Backend isn't connected yet; this is unavailable for now. Connect it and retry.",
  "后端还没连上，连上后才能开启": "Backend isn't connected yet; connect it first to enable this.",
  "已连接 · 8 项，点开看": "Connected · 8 items, tap to open",
- "未连接 · 8 项，点开看": "Not connected · 8 items, tap to open"
+ "未连接 · 8 项，点开看": "Not connected · 8 items, tap to open",
+ "花费去向": "Where the money goes",
+ "还没连接后端：连接后在这里看钱花在哪个模型上": "Backend not connected yet: connect it to see which model the money goes to",
+ "后端还没连上，推送、语音、本地小模型和拍照识字的状态连上后显示。": "Backend isn't connected yet; push, voice, local model and OCR status will show once connected."
 }

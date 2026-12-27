@@ -271,3 +271,11 @@ NO-VISUAL-CHANGE: beauty6-b39 models settings permission vault usage symmetry CS
 - Hughes 紧急缺陷复现与修：①进过日历后点菜单工作仍停日历（工作子页状态残留 st.tab=calendar，show work-tasks 不重置）；修菜单工作强制 openTab tasks（防递归守卫），日历只从菜单日历进，日历页顶工作页签行去掉（日历是自己一页，不挂工作页签）。②系统推送未连接后端胶囊看不懂；修状态色点小字、文案人话「后端还没连上，推送暂时开不了，连上后点右边开启」，禁用按钮 title/aria 写清原因。③状态胶囊不对称丑没居中；修全站统一状态徽章一组件一档位：小色点+柔和底色+同高 ctl-sm+同字号 fs-13+字居中+左右内距一致，绿已连/黄待连/灰未连/红失败，不像按钮；chip 文字居中。④后端能力全体现长卡不能收缩；修整卡 details 默认收起只显标题+状态摘要、8 项每项可折叠。⑤连接应用不能收起全部展开；修分类小节可收缩、默认只展为你推荐其余收起（搜索/选分类时全展），全部 106 行仍在可滚动分节折叠。⑥所有者卡 H 头像素、边框生硬、留白不对称；修渐变头像+柔边框+对称内距+圆角阴影同档+姓名职责层级。⑦501 原文「后端返回 HTTP 501（http_501）」改人话「后端还没连上，这项暂时用不了，连上后重试」，错误码不再上屏。
 - 深色/英文整页截图与像素细项量测见 docs/OWNER-EYE-AUDIT-20261227.md b40 节与 beauty6-b40 证据目录；未量/未验项明说，不写毫无瑕疵。
 NO-VISUAL-CHANGE: beauty6-b40 owner-eye work/calendar routing status badge collapse owner card, shape unchanged, baseline docs/visual-baseline-beauty6-b40-20261226.md.
+
+## 第十六批 beauty6-b41 每种体验细节（2026-12-27）
+- [x] 聊天/派活/员工/空间/审批/文件/通知/设置/连接/手机/开机/出错/花钱逐种真点审计（双端 overflow0 pageerror0 raw501/undefined/NaN 无）
+- [x] 出错同根去重：横幅在时「还没连上」toast 不再重复弹；通知面板四状态行全未连时收成一句人话
+- [x] 面包屑只显上一级 › 当前（不再整条历史链）
+- [x] 开机欢迎三步等高不折行（第 3 步短文案+title 说明）
+- [x] 花钱：成本路由改「花费去向」人话；所有者卡满宽
+- [ ] 真后端/真账号/真推送/真审批/真花费、Hughes 视觉验收

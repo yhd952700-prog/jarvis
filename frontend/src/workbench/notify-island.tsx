@@ -66,6 +66,11 @@ export function NotifyBellView({ unread, bridge }: { unread: number; bridge: Not
 
 function Foot({ foot, bridge }: { foot: NotifyFoot; bridge: NotifyBridge }) {
   if (!foot.live) return null;
+  const anyOk = (foot.push && !foot.push.err) || (foot.voice && !foot.voice.err)
+    || (foot.localModel && !foot.localModel.err) || (foot.ocr && !foot.ocr.err);
+  if (!anyOk) return (
+    <div className="jc-nfoot">后端还没连上，推送、语音、本地小模型和拍照识字的状态连上后显示。</div>
+  );
   return (
     <div className="jc-nfoot">
       {foot.push && !foot.push.err ? (

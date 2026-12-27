@@ -2434,11 +2434,11 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
         )}
         {snap.cur === "usage" && (
           <div className="set-card">
-            <Line t="成本路由" d={snap.live
+            <Line t="花费去向" d={snap.live
               ? (snap.prefs.acctErr
                 ? "后端账号设置读取失败：" + snap.prefs.acctErr
                 : "能用便宜模型办的事自动走便宜模型，省花费（后端账号设置）")
-              : "还没连接后端：连接后在这里开关成本路由"}>
+              : "还没连接后端：连接后在这里看钱花在哪个模型上"}>
               {snap.live && snap.prefs.costRouting != null ? (
                 <span className="set-switch-wrap">
                   <FormSwitch className="jc-switch"
