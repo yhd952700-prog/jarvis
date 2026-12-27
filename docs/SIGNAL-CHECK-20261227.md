@@ -75,3 +75,34 @@ terminal decides); ruff F,E9 clean (see journal).
 Unverified: CI terminal, full conftest, resident old tree,
 real radar scan/notify, Windows. Stock bad rows not
 rewritten (deletion awaits Hughes).
+
+## signal-check-c residual
+
+Scope: dual signal-coalesce contract envelope/build/unwrap/
+transport/sidecar + judge params. Prior signal surfaces and
+TS judgement core untouched.
+
+Probe-proven defects, fixed by extending sole authority
+`src/common/signal_value.py` (delegates failure_value):
+1. Container space str() repr (secret) into IPC envelope,
+   astronomical length accepted. Now judged, garbage reads
+   global_legacy.
+2. Unhashable method crashed build, bare-string params
+   crashed, secret params rode into request. Now judged
+   fail-closed, secret keys dropped.
+3. Non-mapping response crashed unwrap; container error
+   name/message repr echoed; refusal params secret rode.
+   Now neutral judged parts.
+4. Transport/sidecar exception text (secret) echoed,
+   non-callable transport, non-mapping sidecar outcome
+   crashed, container space/method/params rode sidecar.
+   Now type-name only, malformed fail-closed, garbage
+   envelope never reaches sidecar.
+
+Verification: guards red 6 -> green 6; signal three batches
+19 passed; coalesce regression 6 passed (`--noconftest`
+labelled, CI terminal decides); ruff F,E9 clean.
+Unverified: CI terminal, full conftest, resident old tree,
+real sidecar judgement, Windows. Stock bad rows not
+rewritten/deleted (Hughes approved deletion: backup+list+
+CI-green round).

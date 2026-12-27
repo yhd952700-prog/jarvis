@@ -24,7 +24,9 @@ __all__ = [
     "bounded_text", "clean_finding", "clean_findings",
     "clean_signal", "clean_signals", "epoch_fact",
     "event_signal_parts", "goal_entries", "judged_timestamp",
-    "log_entries", "path_list", "reason_text", "signum_or_none",
+    "judged_signal_method", "judged_signal_params",
+    "judged_signal_space", "log_entries", "path_list",
+    "reason_text", "signal_error_parts", "signum_or_none",
     "timeout_ms",
 ]
 
@@ -249,3 +251,32 @@ def timeout_ms(raw: Any, default: int = 200) -> int:
 def judged_timestamp(raw: Any) -> Optional[float]:
     value = _finite_number(raw)
     return value if value is not None and value > 0 else None
+
+
+# --- signal-check-c: coalesce contract shapes ---
+# Residual face: dual signal-coalesce contract envelope/build/
+# unwrap/transport/sidecar echoed container reprs (secrets),
+# crashed on unhashable method / bare params / non-mapping
+# response or sidecar outcome. Delegates failure_value.
+
+def judged_signal_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_signal_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_signal_params(value: Any) -> Optional[dict]:
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def signal_error_parts(error: Any, fallback: str) -> dict:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = fallback
+    return parts
