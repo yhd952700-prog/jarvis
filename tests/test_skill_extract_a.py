@@ -631,6 +631,17 @@ EXTRACTED = {
     "owner-intent-audit": "Apache-2.0",
     "e2e-red-triage": "Apache-2.0",
     "selenium-patterns": "MIT",
+    # 2026-12-27 skills-connect-ax: skill-os/CodexKit/founder suitable batch.
+    "contract-comparator": "MIT",
+    "plain-english-translator": "MIT",
+    "monthly-close-runner": "MIT",
+    "market-sizer": "MIT",
+    "vendor-risk-assessor": "MIT",
+    "budget-variance-explainer": "MIT",
+    "supplier-evaluation": "MIT",
+    "content-calendar-assembler": "MIT",
+    "churn-analysis": "MIT",
+    "review-mining": "MIT",
 }
 
 SUPERPOWERS = {

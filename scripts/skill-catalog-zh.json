@@ -2366,5 +2366,45 @@
  "selenium-patterns": [
   "Selenium 测试规范",
   "审查加固 Selenium 测试的等待、定位与页面对象写法。"
+ ],
+ "contract-comparator": [
+  "合同版本对比",
+  "两份合同逐条对比，标出哪条对我方不利。"
+ ],
+ "plain-english-translator": [
+  "法律条文说人话",
+  "把合同条文翻成大白话，意思不变。"
+ ],
+ "monthly-close-runner": [
+  "月度结账清单",
+  "月末对账、计提和报表准备的清单流程。"
+ ],
+ "market-sizer": [
+  "市场规模估算",
+  "用有来源的数据估算市场大小。"
+ ],
+ "vendor-risk-assessor": [
+  "供应商风险评估",
+  "评估供应商财务、安全与单点依赖风险。"
+ ],
+ "budget-variance-explainer": [
+  "预算差异讲解",
+  "把预算与实际的差异讲成管理者听得懂的话。"
+ ],
+ "supplier-evaluation": [
+  "供应商评分分级",
+  "按质量交期成本给供应商打分分级。"
+ ],
+ "content-calendar-assembler": [
+  "内容日历排期",
+  "把发布日期和活动排成内容日历。"
+ ],
+ "churn-analysis": [
+  "客户流失分析",
+  "找出要流失的客户和流失原因。"
+ ],
+ "review-mining": [
+  "评论痛点挖掘",
+  "从用户评论里挖痛点和口碑。"
  ]
 }
