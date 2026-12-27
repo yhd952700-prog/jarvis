@@ -39,10 +39,20 @@ class KnowledgeSecurityPolicy:
 
         Returns a dict with ``allowed`` (bool) and ``reason`` (str | None).
         """
-        user_id = getattr(user, "id", user)
+        try:
+            user_id = getattr(user, "id", user)
+        except Exception:
+            # Evil id property: neutral deny, raw error never echoes.
+            return {"allowed": False, "reason": "user not permitted to retrieve"}
         if not isinstance(user_id, str) or not user_id:
             return {"allowed": False, "reason": "user not permitted to retrieve"}
-        if self.allowed_users and user_id not in self.allowed_users:
+        # Re-judge roster: bare-string tamper must not substring-match.
+        from src.common.knowledge_value import judged_roster
+
+        users = judged_roster(self.allowed_users, None)
+        if users is None:
+            return {"allowed": False, "reason": "user not permitted to retrieve"}
+        if users and user_id not in users:
             return {"allowed": False, "reason": "user not permitted to retrieve"}
         return {"allowed": True, "reason": None}
 

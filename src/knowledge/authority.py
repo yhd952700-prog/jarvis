@@ -127,14 +127,27 @@ KNOWLEDGE_STORES: Tuple[Dict[str, Any], ...] = (
 
 
 def stores_by_role(role: str) -> Tuple[Dict[str, Any], ...]:
-    return tuple(store for store in KNOWLEDGE_STORES if store["role"] == role)
+    # Copies only: callers must never mutate the registry rows.
+    from src.common.knowledge_value import judged_store_copy
+
+    if not isinstance(role, str):
+        return ()
+    return tuple(
+        judged_store_copy(store)
+        for store in KNOWLEDGE_STORES
+        if store["role"] == role
+    )
 
 
 def authoritative_store(store_id: str) -> Dict[str, Any]:
-    for store in KNOWLEDGE_STORES:
-        if store["id"] == store_id:
-            return store
-    raise KeyError(store_id)
+    from src.common.knowledge_value import judged_store_copy
+
+    if isinstance(store_id, str):
+        for store in KNOWLEDGE_STORES:
+            if store["id"] == store_id:
+                return judged_store_copy(store)
+    # Neutral: garbage id never echoes into the exception.
+    raise KeyError("unknown knowledge store")
 
 
 __all__ = ["KNOWLEDGE_STORES", "stores_by_role", "authoritative_store"]

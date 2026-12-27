@@ -149,14 +149,10 @@ def _merge_spans(spans: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
 
 
 def _str_list(value: Any, default: List[str]) -> List[str]:
-    """名单判定：裸字符串是一个条目（绝不逐字拆成子串授权），
-    非字符串条目丢弃，垃圾容器读默认。"""
-    if isinstance(value, str):
-        return [value] if value else list(default)
-    if isinstance(value, (list, tuple, set, frozenset)):
-        items = [v for v in value if isinstance(v, str) and v]
-        return items if items else list(default)
-    return list(default)
+    """名单判定唯一权威 knowledge_value.judged_roster。"""
+    from src.common.knowledge_value import judged_roster
+
+    return judged_roster(value, default)
 
 
 def _text_or_empty(value: Any) -> str:
@@ -188,9 +184,17 @@ class KnowledgePiiPolicy:
         """Check if a user is allowed to perform an operation."""
         if not isinstance(operation, str) or not isinstance(user, str):
             return False
-        if operation not in self.allowed_operations:
+        # Re-judge rosters at check time: a roster tampered to a
+        # bare string must not substring-match, garbage fails closed.
+        from src.common.knowledge_value import judged_roster
+
+        operations = judged_roster(self.allowed_operations, None)
+        users = judged_roster(self.allowed_users, None)
+        if operations is None or users is None:
             return False
-        if self.allowed_users and user not in self.allowed_users:
+        if operation not in operations:
+            return False
+        if users and user not in users:
             return False
         return True
 
@@ -363,7 +367,9 @@ _default_policy: Optional[KnowledgePiiPolicy] = None
 def get_knowledge_pii_policy() -> KnowledgePiiPolicy:
     """Get the default knowledge security policy instance."""
     global _default_policy
-    if _default_policy is None:
+    # Exact type only: a tampered/subclass default that fakes
+    # redaction is rebuilt, never trusted.
+    if type(_default_policy) is not KnowledgePiiPolicy:
         _default_policy = KnowledgePiiPolicy()
     return _default_policy
 
@@ -374,7 +380,7 @@ def set_knowledge_pii_policy(policy: KnowledgePiiPolicy) -> None:
     A garbage policy is refused at set time and the previous policy is
     retained, instead of crashing every later redaction call."""
     global _default_policy
-    if not isinstance(policy, KnowledgePiiPolicy):
+    if type(policy) is not KnowledgePiiPolicy:
         raise TypeError("policy must be a KnowledgePiiPolicy")
     _default_policy = policy
 

@@ -36,6 +36,8 @@ __all__ = [
     "judged_knowledge_method",
     "judged_knowledge_params",
     "knowledge_error_parts",
+    "judged_roster",
+    "judged_store_copy",
 ]
 _SENSITIVE = {
     "token",
@@ -289,3 +291,32 @@ def knowledge_error_parts(error: Any, label: str) -> dict:
     if parts["message"] == "model failure core refused":
         parts["message"] = f"{label} core refused"
     return parts
+
+
+# knowledge-check-e: authority registry returned live dicts (caller
+# mutation rewrote the registry), garbage store id echoed into
+# KeyError, pii/security rosters tampered to a bare string matched
+# by substring (user "ali" passed an "alice" roster), dict rosters
+# matched by key, evil user.id property crashed with raw echo,
+# tampered default pii policy crashed redaction, subclass policy
+# faked redaction. Roster judgement is the sole authority here.
+
+
+def judged_roster(value: Any, default: Any = ()) -> list:
+    """Roster only as exact text entries; a bare string is ONE
+    entry (never substring-matchable), dict/garbage reads the
+    judged default, non-text entries dropped, bounded."""
+    if isinstance(value, str):
+        return [value] if value else list(default or ())
+    if isinstance(value, (list, tuple, set, frozenset)):
+        items = [v for v in value if isinstance(v, str) and v]
+        return items[:1000] if items else list(default or ())
+    # Garbage shape (dict/container): default None = fail closed.
+    return None if default is None else list(default)
+
+
+def judged_store_copy(store: Any) -> dict:
+    """Registry row copy: callers can never mutate the registry."""
+    if not isinstance(store, dict):
+        return {}
+    return {k: v for k, v in store.items() if isinstance(k, str)}
