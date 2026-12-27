@@ -76,13 +76,51 @@ def acquire_verdict_or_none(
 
 
 def lease_interface_or_none(value: Any) -> Any:
-    """Injected lease with the four decision methods, else None."""
+    """Injected lease with the four decision methods, else None.
+
+    An exploding property reads as no interface: construction
+    refuses neutrally instead of crashing with raw backend text
+    (leader-check-b).
+    """
     if value is None:
         return None
     for name in _LEASE_METHODS:
-        if not callable(getattr(value, name, None)):
+        try:
+            method = getattr(value, name, None)
+        except Exception:  # noqa: BLE001 - garbage lease reads None
+            return None
+        if not callable(method):
             return None
     return value
+
+
+def stop_event_set(event: Any) -> bool:
+    """Set a renewal stop event; tampered state never crashes."""
+    try:
+        setter = getattr(event, "set", None)
+    except Exception:  # noqa: BLE001 - tampered event reads unset
+        return False
+    if not callable(setter):
+        return False
+    try:
+        setter()
+    except Exception:  # noqa: BLE001 - tampered event reads unset
+        return False
+    return True
+
+
+def task_is_alive(task: Any) -> bool:
+    """Renewal task liveness; tampered state reads not alive."""
+    try:
+        checker = getattr(task, "is_alive", None)
+    except Exception:  # noqa: BLE001 - tampered task reads dead
+        return False
+    if not callable(checker):
+        return False
+    try:
+        return checker() is True
+    except Exception:  # noqa: BLE001 - tampered task reads dead
+        return False
 
 
 def duration_ms_or_none(value: Any) -> Optional[float]:
@@ -208,6 +246,8 @@ __all__ = [
     "judged_candidates",
     "lease_interface_or_none",
     "renewal_interval_sec",
+    "stop_event_set",
+    "task_is_alive",
     "token_int_or_none",
     "true_flag",
     "view_holder_or_none",

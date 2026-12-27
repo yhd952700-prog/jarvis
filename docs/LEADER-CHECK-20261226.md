@@ -42,3 +42,37 @@ Guards: `tests/test_leader_check_guards.py` red 7 -> green 7
 Residual: stored bad rows are not rewritten (deletion needs
 Hughes approval); real Redis/etcd election unverified in this
 batch.
+
+## 续批 b 20261227
+
+Scope: leader residual after leader-check/election-check-b;
+already-judged surfaces not redone, probe first. Authority stays
+`src/common/election_value.py` (added `stop_event_set` /
+`task_is_alive` judged helpers; lease interface judgement now
+survives exploding properties).
+
+Defects fixed:
+1. Fencing-regressed acquire reported a clean loss while still
+   holding the backend lease, blocking every other contestant
+   until expiry. Now the regressed acquire is released
+   best-effort before losing.
+2. Tampered stop-event `set` / renewal-task `is_alive`/`join`
+   crashed `step_down`/`is_leader` with raw exception text. Now
+   judged helpers, never crash, labels only.
+3. Exploding lease property crashed construction raw. Now the
+   neutral `ValueError` refusal.
+4. Listener stepping down re-entrantly during become-leader
+   still made `start_election` report `True`. Now it reports
+   the state that actually holds after notification.
+5. Stale demote cleared a newer term's leader while its backend
+   lease stayed held. Demote is token-scoped from
+   `is_leader`/`current_token`/`renew_lease`.
+6. Renew after local expiry resurrected the expired term on the
+   same token. Now it demotes, like `is_leader`/`current_token`.
+
+Guards: `tests/test_leader_check_b_guards.py` red 6 -> green 6;
+regression leader+election+expiry guards 31 passed
+(--noconftest high load, CI terminal); ruff F,E9 clean.
+Residual: stored bad rows not rewritten/deleted (Hughes approved
+deletion, needs backup+list+CI-green round); real Redis/etcd
+election, Windows, resident old tree unverified.
