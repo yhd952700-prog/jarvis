@@ -24,6 +24,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from src.common.music_value import (
+    midi_data_facts,
+    midi_info_fields_or_raise,
+    midi_note_fields_or_raise,
+    midi_notes_or_raise,
+    semitone_facts,
+)
 from src.common.tempo_value import DEFAULT_TEMPO_US  # noqa: F401
 
 
@@ -38,6 +45,11 @@ class MidiNote:
     channel: int
     start_tick: int
     duration_ticks: int
+
+    def __post_init__(self) -> None:
+        midi_note_fields_or_raise(
+            self.pitch, self.velocity, self.channel,
+            self.start_tick, self.duration_ticks)
 
 
 def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -111,10 +123,7 @@ def _refill_error(reason: str, verdict: dict[str, Any],
 
 
 def _data_facts(data: Any) -> dict[str, Any]:
-    if isinstance(data, (bytes, bytearray)):
-        return {"data_kind": "bytes", "data_bytes": list(data),
-                "data_type": type(data).__name__}
-    return {"data_kind": "other", "data_nonempty": bool(data)}
+    return midi_data_facts(data)
 
 
 @dataclass
@@ -125,17 +134,16 @@ class MidiInfo:
     notes: list[MidiNote] = field(default_factory=list)
     duration_seconds: float = 0.0
 
+    def __post_init__(self) -> None:
+        self.duration_seconds = midi_info_fields_or_raise(
+            self.format, self.track_count,
+            self.ticks_per_quarter, self.duration_seconds)
+        self.notes = midi_notes_or_raise(self.notes, MidiNote)
+
     def _stats(self) -> dict[str, Any]:
-        texts = []
-        for note in self.notes:
-            pitch = note.pitch
-            if isinstance(pitch, (bool, int)):
-                texts.append(str(pitch))
-            elif isinstance(pitch, float):
-                texts.append(repr(pitch))
-            else:
-                texts.append(str(pitch))
-        return _judge("stats", {"pitch_texts": texts})
+        notes = midi_notes_or_raise(self.notes, MidiNote)
+        return _judge("stats", {
+            "pitch_texts": [str(note.pitch) for note in notes]})
 
     @property
     def note_count(self) -> int:
@@ -201,28 +209,10 @@ def transpose_midi(data: bytes, semitones: int) -> bytes:
     if isinstance(semitones, int):
         parse_midi(data)
     params = _data_facts(data)
-    params["semi_is_zero"] = bool(semitones == 0)
-    if isinstance(semitones, bool):
-        params["semi_kind"] = "int"
-        params["semi_value_text"] = str(int(semitones))
-        params["semi_text"] = str(semitones)
-        params["semi_type"] = "bool"
-    elif isinstance(semitones, int):
-        params["semi_kind"] = "int"
-        params["semi_value_text"] = str(semitones)
-        params["semi_text"] = str(semitones)
-        params["semi_type"] = "int"
-    elif isinstance(semitones, float):
-        params["semi_kind"] = "float"
-        params["semi_text"] = repr(semitones)
-        params["semi_type"] = "float"
-    else:
-        params["semi_kind"] = "other"
-        params["semi_text"] = str(semitones)
-        params["semi_type"] = type(semitones).__name__
+    params.update(semitone_facts(semitones))
     verdict = _judge("transpose", params)
     if verdict["unchanged"]:
-        return data
+        return bytes(data) if isinstance(data, memoryview) else data
     out = bytearray(data)
     for offset, pitch in verdict["patches"]:
         out[offset] = pitch
