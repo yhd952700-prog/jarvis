@@ -245,3 +245,110 @@ def clean_stored_meta(meta: Any) -> dict:
         "bundle_bytes": public["bundle_bytes"],
         "bundle_sha256": judged_sha256(row.get("bundle_sha256")) or "",
     }
+
+
+# --- snapshot-check-d: dual snapshot adapters ---
+
+def judged_snapshot_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_snapshot_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_snapshot_params(value: Any) -> Optional[dict]:
+    # org facts carry numeric equality tokens (token/parent_token/
+    # reports_token); generic secret cleaner would drop them and
+    # break validation. Token-domain cleaner keeps numeric facts,
+    # drops secret-named keys.
+    from collections.abc import Mapping
+
+    from src.common.token_value import judged_token_params
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        return None
+    node_tokens = value.get("node_tokens")
+    rest = {k: v for k, v in value.items() if k != "node_tokens"}
+    cleaned = judged_token_params(
+        rest, ("token", "parent_token", "reports_token",
+               "node_token"))
+    if cleaned is None:
+        return None
+    if node_tokens is not None:
+        if not isinstance(node_tokens, (list, tuple)) \
+                or len(node_tokens) > 100000 or any(
+                    not isinstance(t, int) or isinstance(t, bool)
+                    for t in node_tokens):
+            return None
+        cleaned["node_tokens"] = list(node_tokens)
+    return cleaned
+
+
+def snapshot_error_parts(error: Any, label: str) -> dict:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = label
+    return parts
+
+
+_KERNEL_VERDICTS = {
+    "present": {"outcome": "present", "has_instance": True},
+    "absent": {"outcome": "absent", "has_instance": False},
+    "reason_entry": {"outcome": "reason_entry",
+                     "reason_source": "entry"},
+    "reason_default": {"outcome": "reason_default",
+                       "reason_source": "default"},
+    "lifecycle_null": {"outcome": "lifecycle_null",
+                       "lifecycle_source": "null"},
+    "lifecycle_enum": {"outcome": "lifecycle_enum",
+                       "lifecycle_source": "enum_value"},
+    "lifecycle_str": {"outcome": "lifecycle_str",
+                      "lifecycle_source": "str"},
+    "probe_lifecycle": {"outcome": "probe_lifecycle"},
+    "skip": {"outcome": "skip", "include": False},
+    "include": {"outcome": "include", "include": True},
+    "exclude": {"outcome": "exclude", "include": False},
+}
+
+_ORG_CODES = frozenset({
+    "structure_invalid", "node_invalid", "parent_missing", "cycle",
+    "assignment_invalid", "reports_missing",
+    "node_numeric_invalid", "assignment_numeric_invalid",
+})
+
+
+def kernels_snapshot_verdict_or_none(value: Any) -> Optional[dict]:
+    """只认 TS 核真发形状（精确键值）；垃圾 None fail-closed。"""
+    if not isinstance(value, dict):
+        return None
+    outcome = value.get("outcome")
+    if not isinstance(outcome, str):
+        return None
+    expected = _KERNEL_VERDICTS.get(outcome)
+    if expected is None or value != expected:
+        return None
+    return dict(expected)
+
+
+def org_snapshot_verdict_or_none(value: Any) -> Optional[dict]:
+    if not isinstance(value, dict):
+        return None
+    if value == {"outcome": "ok"}:
+        return {"outcome": "ok"}
+    if set(value) == {"outcome", "ref"} \
+            and value.get("outcome") == "replay" \
+            and isinstance(value["ref"], int) \
+            and not isinstance(value["ref"], bool) \
+            and 0 <= value["ref"] <= 1000000:
+        return {"outcome": "replay", "ref": value["ref"]}
+    if set(value) == {"outcome", "code"} \
+            and value.get("outcome") == "invalid" \
+            and isinstance(value.get("code"), str) \
+            and value["code"] in _ORG_CODES:
+        return {"outcome": "invalid", "code": value["code"]}
+    return None

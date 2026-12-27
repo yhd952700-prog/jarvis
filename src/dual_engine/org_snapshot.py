@@ -56,6 +56,14 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.snapshot_value import (
+    judged_snapshot_method,
+    judged_snapshot_params,
+    judged_snapshot_space,
+    org_snapshot_verdict_or_none,
+    snapshot_error_parts,
+)
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
@@ -93,9 +101,8 @@ class OrgSnapshotRefusalError(OrgSnapshotContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: judged bounded token, garbage global bucket."""
+    return judged_snapshot_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -104,27 +111,29 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
-        raise OrgSnapshotContractError(
-            f"unknown org snapshot method: {method}")
+    judged_method = judged_snapshot_method(method, METHODS)
+    judged_params = judged_snapshot_params(params)
+    if judged_method is None or judged_params is None:
+        raise OrgSnapshotContractError("unknown org snapshot method")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": require_space_id(
+            judged_snapshot_space(space_id) or ""),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise OrgSnapshotContractError("org snapshot core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "org snapshot core refused")
-    reason = error.get("reason")
-    if name == "OrgSnapshotCoreError" \
-            and isinstance(reason, str) and reason:
-        raise OrgSnapshotRefusalError(reason, message, error.get("params"))
-    raise OrgSnapshotContractError(f"{name}: {message}")
+    parts = snapshot_error_parts(
+        response.get("error"), "org snapshot core refused")
+    if parts["name"] == "OrgSnapshotCoreError" and parts["reason"]:
+        raise OrgSnapshotRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise OrgSnapshotContractError(f"{parts['name']}: {parts['message']}")
 
 
 class OrgSnapshotClient:
@@ -145,7 +154,8 @@ class OrgSnapshotClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"org snapshot sidecar unavailable: {exc}"
+                "org snapshot sidecar unavailable: "
+                f"{type(exc).__name__}"
             ) from exc
         return unwrap_response(response)
 
@@ -158,8 +168,15 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        if not isinstance(request, Mapping):
+            raise SidecarUnavailableError(
+                "org snapshot op has no IPC envelope "
+                "without a Space"
+            )
+        space_id = judged_snapshot_space(request.get("space_id"))
+        method = judged_snapshot_method(request.get("method"), METHODS)
+        params = judged_snapshot_params(request.get("params"))
+        if space_id is None or method is None or params is None:
             raise SidecarUnavailableError(
                 "org snapshot op has no IPC envelope "
                 "without a Space"
@@ -169,8 +186,8 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "org.snapshot",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -186,7 +203,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "org snapshot sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "org snapshot sidecar unavailable: "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -298,5 +320,10 @@ def judge(
 ) -> dict[str, Any]:
     """One judgement call to the TS core. Fail closed;
     no verdict is fabricated locally."""
-    return default_client().call(
-        method, envelope_space_id(space_id), dict(params or {}))
+    verdict = org_snapshot_verdict_or_none(
+        default_client().call(
+            method, envelope_space_id(space_id), params))
+    if verdict is None:
+        raise OrgSnapshotContractError(
+            "org snapshot core refused: malformed verdict")
+    return verdict

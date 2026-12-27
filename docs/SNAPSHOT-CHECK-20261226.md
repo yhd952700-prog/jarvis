@@ -83,3 +83,27 @@ meta_sort_key 改编号戳）。守卫
 终态以 CI 为准）；ruff F,E9 净。存量坏 sidecar 不回写不删
 （Hughes 已批删，须备份+清单+CI 绿轮）。未验：CI 终态、全量
 conftest、常驻旧树、真账号快照恢复、Windows 真机。
+
+## 续批 d（双引擎快照适配 20261227）
+
+探针先实证两适配全中，备份快照 a/b/c 已判定面未重做：
+
+1. **信封骑行**：容器 space repr（含 secret）进 IPC、十万字照收。
+   现有界单 token，垃圾读 `global_legacy`，垃圾 build Space 仍拒。
+2. **build 垃圾**：unhashable method 崩、未知 method 回吐、裸串
+   params 崩、secret 键 params 骑行。现全判定 fail-closed 中性
+   报错，secret 键丢弃；org 数值等值 token 事实保活。
+3. **unwrap 崩/回吐**：非映射 response/error 崩、容器 error
+   repr 回吐。现中性判定，真 TS 拒绝仍 typed 带 reason。
+4. **sidecar**：垃圾信封触达 sidecar、异常原文回吐、非映射
+   outcome 崩。现垃圾零触达，只留类型名，malformed fail-closed。
+5. **verdict 回填未判定**：`has_instance="false"`、负 ref 回绕、
+   容器 code 崩。现只认 TS 核真发形状，垃圾中性 contract 拒绝。
+
+判定扩唯一权威 `src/common/snapshot_value.py`，信封委托
+`failure_value`、params 委托 `token_value` 不另立副本。守卫
+`tests/test_snapshot_check_d_20261227.py` 先红 5 后绿 5；窄回归
+snapshot a/b/c/d+dual 两套 34 passed（`--noconftest` 高载标注，
+终态以 CI 为准）；ruff F,E9 净。存量坏行不回写不删（Hughes
+已批删，须备份+清单+CI 绿轮）。未验：CI 终态、全量 conftest、
+常驻旧树、Windows 真机、真账号。
