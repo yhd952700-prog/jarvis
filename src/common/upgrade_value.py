@@ -125,6 +125,8 @@ __all__ = [
     "judged_data_paths", "judged_expected_tables",
     "judged_byte_cap", "judged_path_sequence", "clean_status_data",
     "clean_check_state", "clean_notify_results", "clean_backup_migration",
+    "judged_bounded_text", "judged_optional_bounded_text",
+    "clean_api_check", "clean_operation_record", "clean_member_backup",
 ]
 
 
@@ -417,4 +419,91 @@ def clean_backup_migration(data: Any, schema: str) -> Optional[dict]:
         "moved": judged_count(data.get("moved")) or 0,
         "skipped": judged_count(data.get("skipped")) or 0,
         "at": _clean_text_field(data, "at"),
+    }
+
+
+def judged_bounded_text(value: Any, cap: int = 1024) -> str:
+    """真文本有界截断；容器/垃圾读空串，绝不 repr 骑行。"""
+    text = judged_text(value)
+    return text[:cap] if text is not None else ""
+
+
+def judged_optional_bounded_text(value: Any, cap: int = 512) -> Optional[str]:
+    text = judged_bounded_text(value, cap).strip()
+    return text or None
+
+
+_API_CHECK_TEXT = ("status", "message", "channel", "current_version",
+                   "latest_version", "source", "checked_at")
+_API_RELEASE_TEXT = ("version", "channel", "artifact", "sha256",
+                     "signature_algorithm", "notes", "released_at",
+                     "file_manifest_sha256")
+
+
+def clean_api_check(data: Any) -> dict:
+    """升级 HTTP 检查结果白名单清洗：敏感/未知键不骑行，旗标只认真 True。"""
+    if not isinstance(data, dict):
+        return {}
+    out: dict = {}
+    for key in _API_CHECK_TEXT:
+        if key in data:
+            text = judged_bounded_text(data.get(key))
+            out[key] = text if text else (
+                None if key in ("current_version", "latest_version") else "")
+    if "offline" in data:
+        out["offline"] = judged_flag(data.get("offline"))
+    release = data.get("release")
+    if isinstance(release, dict):
+        clean_release: dict = {}
+        for key in _API_RELEASE_TEXT:
+            if key in release:
+                text = judged_bounded_text(release.get(key))
+                if text:
+                    clean_release[key] = text
+        if "size" in release:
+            size = judged_release_size(release.get("size"))
+            clean_release["size"] = size if size != -1 else None
+        if "signature" in release:
+            clean_release["signature"] = bool(
+                judged_signature(release.get("signature")))
+        if "files_count" in release:
+            clean_release["files_count"] = judged_count(
+                release.get("files_count"))
+        if "data_schema_version" in release:
+            clean_release["data_schema_version"] = judged_count(
+                release.get("data_schema_version"))
+        out["release"] = clean_release
+    elif "release" in data:
+        out["release"] = None
+    return out
+
+
+def clean_operation_record(data: Any) -> Optional[dict]:
+    """升级历史行读面清洗：非 dict 读 None，字段有界文本不骑行。"""
+    if not isinstance(data, dict):
+        return None
+    out = {key: judged_optional_bounded_text(data.get(key))
+           for key in ("id", "kind", "status", "created_at",
+                       "from_version", "to_version", "backup_id")}
+    out["reason"] = judged_bounded_text(data.get("reason"))
+    return out
+
+
+def clean_member_backup(data: Any) -> dict:
+    """成员可见备份摘要清洗：旗标只认真 True，计数/文本判定。"""
+    src = data if isinstance(data, dict) else {}
+    available = judged_flag(src.get("available"))
+    return {
+        "enabled": available,
+        "available": available,
+        "configured": judged_flag(src.get("configured")),
+        "cross_disk": judged_flag(src.get("cross_disk")),
+        "same_volume": judged_flag(src.get("same_volume")),
+        "label": judged_bounded_text(src.get("label"), 512),
+        "warning": judged_bounded_text(src.get("warning"), 1024),
+        "backup_count": judged_count(src.get("backup_count")),
+        "last_backup_at": judged_optional_bounded_text(
+            src.get("last_backup_at")),
+        "last_backup_id": judged_optional_bounded_text(
+            src.get("last_backup_id")),
     }

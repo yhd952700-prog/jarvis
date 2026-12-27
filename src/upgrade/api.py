@@ -19,11 +19,21 @@ import re
 from typing import TYPE_CHECKING, Any, Dict, Iterator, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from src.common.redaction import redact_log_text
+from src.common.upgrade_value import (
+    clean_api_check,
+    clean_mapping,
+    clean_member_backup,
+    clean_operation_record,
+    judged_bounded_text,
+    judged_channel,
+    judged_flag,
+    judged_optional_bounded_text,
+)
 
-from .errors import RollbackError, UpgradeError, VersionReadError
+from .errors import RollbackError, UpgradeError
 
 if TYPE_CHECKING:  # pragma: no cover - type checking only
     from packaging.version import Version
@@ -51,16 +61,31 @@ class ApplyRequest(BaseModel):
     )
     version: Optional[str] = Field(
         default=None,
+        max_length=128,
         description="必须明确指定要安装的版本号；与当前可升级版本不一致时返回 400。",
     )
     mode: Optional[str] = Field(
         default=None,
+        max_length=32,
         description=(
             "缺省=synchronous（只装不重启，保持原语义）；"
             "orchestrated=写请求文件并返回 202，由独立 supervisor 停服、安装、"
             "重启并做健康复核。"
         ),
     )
+
+
+    @field_validator("mode")
+    @classmethod
+    def _judged_mode(cls, value):
+        if value is None:
+            return None
+        text = value.strip().lower() if isinstance(value, str) else ""
+        if text in ("", "synchronous"):
+            return None
+        if text == "orchestrated":
+            return text
+        raise ValueError("mode must be synchronous or orchestrated")
 
 
 class RollbackRequest(BaseModel):
@@ -70,8 +95,21 @@ class RollbackRequest(BaseModel):
     )
     backup_id: Optional[str] = Field(
         default=None,
+        max_length=128,
         description="可选；不传时回滚到最近一次成功升级前的备份。",
     )
+
+
+    @field_validator("backup_id")
+    @classmethod
+    def _judged_backup_id(cls, value):
+        if value is None:
+            return None
+        text = value.strip() if isinstance(value, str) else ""
+        if not text or "/" in text or "\\" in text or ".." in text or any(
+                ord(ch) < 32 for ch in text):
+            raise ValueError("backup_id must be a plain identifier")
+        return text
 
 
 def _bearer_payload(
@@ -108,7 +146,7 @@ def require_upgrade_viewer(payload=Depends(_bearer_payload)) -> tuple[str, bool]
     whether the full diagnostic body is allowed. Write operations still go
     through :func:`require_upgrade_admin`.
     """
-    subject = getattr(payload, "sub", None)
+    subject = judged_optional_bounded_text(getattr(payload, "sub", None))
     if not subject:
         raise HTTPException(
             status_code=401, detail="登录状态已失效，请重新登录后再试。"
@@ -120,12 +158,12 @@ def require_upgrade_viewer(payload=Depends(_bearer_payload)) -> tuple[str, bool]
             status_code=403,
             detail="升级状态需要用个人账号查看，服务账号不可读取。",
         )
-    return str(subject), _is_admin_payload(payload)
+    return subject, judged_flag(_is_admin_payload(payload))
 
 
 def require_upgrade_admin(payload=Depends(_bearer_payload)) -> str:
     """Allow only a human administrator (L0 sovereignty or admin role)."""
-    subject = getattr(payload, "sub", None)
+    subject = judged_optional_bounded_text(getattr(payload, "sub", None))
     if not subject:
         raise HTTPException(
             status_code=401, detail="登录状态已失效，请重新登录后再试。"
@@ -137,8 +175,8 @@ def require_upgrade_admin(payload=Depends(_bearer_payload)) -> str:
             status_code=403,
             detail="升级操作需要用管理员账号完成，服务账号无权操作。",
         )
-    if _is_admin_payload(payload):
-        return str(subject)
+    if judged_flag(_is_admin_payload(payload)):
+        return subject
     raise HTTPException(
         status_code=403,
         detail="该操作需要管理员权限。请换用管理员账号后再试。",
@@ -170,13 +208,13 @@ def _http_error(status_code: int, code: str, message: str, **extra: Any) -> None
 
 def _safe_current_version(manager: UpgradeManager) -> Optional[str]:
     try:
-        return manager.current_version()[0]
-    except (VersionReadError, OSError):
+        return judged_optional_bounded_text(manager.current_version()[0], 128)
+    except Exception:
         return None
 
 
 def _classify_error(text: str) -> str:
-    value = text or ""
+    value = judged_bounded_text(text, 4096)
     if "未配置更新源" in value:
         return "source_not_configured"
     if "磁盘空间不足" in value or "不可写" in value or "备份未启用" in value:
@@ -222,13 +260,12 @@ CHECK_FAILED_MESSAGE = "检查更新没有完成，请稍后重试；如果反�
 
 
 def _sanitize_check_dict(data: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    if not data:
-        return data
-    sanitized = dict(data)
-    message = str(sanitized.get("message") or "")
+    if data is None:
+        return None
+    sanitized = clean_api_check(data)
+    message = sanitized.get("message") or ""
     if message and (not _CJK_RE.search(message) or _UNSAFE_ERROR_RE.search(message)):
         sanitized["message"] = CHECK_FAILED_MESSAGE
-    sanitized.pop("error", None)
     return sanitized
 
 
@@ -245,34 +282,29 @@ def _friendly_phase_error(phase: str, technical_detail: str = "") -> str:
 
 
 def _operation_view(record: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    if not record:
+    view = clean_operation_record(record)
+    if view is None:
         return None
-    reason = str(record.get("reason") or "")
-    return {
-        "id": record.get("id"),
-        "kind": record.get("kind"),
-        "status": record.get("status"),
-        "created_at": record.get("created_at"),
-        "from_version": record.get("from_version"),
-        "to_version": record.get("to_version"),
-        "backup_id": record.get("backup_id"),
-        "reason": reason,
-        "error_category": _classify_error(reason) if reason else None,
-    }
+    reason = view.get("reason") or ""
+    view["error_category"] = _classify_error(reason) if reason else None
+    return view
 
 
 def _status_payload(manager: UpgradeManager) -> Dict[str, Any]:
-    from packaging.version import InvalidVersion
-
     from .models import CheckStatus
     from .versioning import is_newer
 
-    state_file = manager.status()
-    last_check = manager.last_check() or {}
-    last_apply = _operation_view((manager.history(kind="apply", limit=1) or [None])[0])
-    last_rollback = _operation_view(
-        (manager.history(kind="rollback", limit=1) or [None])[0]
-    )
+    raw_state = manager.status()
+    state_file = raw_state if isinstance(raw_state, dict) else {}
+    raw_check = manager.last_check()
+    last_check = raw_check if isinstance(raw_check, dict) else {}
+
+    def _first_history(kind):
+        rows = manager.history(kind=kind, limit=1)
+        return rows[0] if isinstance(rows, (list, tuple)) and rows else None
+
+    last_apply = _operation_view(_first_history("apply"))
+    last_rollback = _operation_view(_first_history("rollback"))
     operations = [item for item in (last_apply, last_rollback) if item]
     last_operation = (
         max(operations, key=lambda item: str(item.get("created_at") or ""))
@@ -280,15 +312,20 @@ def _status_payload(manager: UpgradeManager) -> Dict[str, Any]:
         else None
     )
     current_version = _safe_current_version(manager)
-    latest_version = last_check.get("latest_version")
-    update_available = str(last_check.get("status") or "") == CheckStatus.UPDATE_AVAILABLE.value
+    latest_version = judged_optional_bounded_text(
+        last_check.get("latest_version"), 128)
+    update_available = judged_bounded_text(
+        last_check.get("status"), 64) == CheckStatus.UPDATE_AVAILABLE.value
     if update_available and current_version and latest_version:
         try:
-            update_available = is_newer(str(latest_version), current_version)
-        except (InvalidVersion, ValueError):
+            update_available = judged_flag(
+                is_newer(latest_version, current_version))
+        except Exception:
             update_available = False
+    elif update_available:
+        update_available = False
 
-    phase = str(state_file.get("phase") or "idle")
+    phase = judged_bounded_text(state_file.get("phase"), 64) or "idle"
     if phase in ("checking", "downloading", "verifying"):
         public_state = "checking"
     elif phase in ("backing_up", "applying", "self_checking", "rolling_back"):
@@ -307,9 +344,11 @@ def _status_payload(manager: UpgradeManager) -> Dict[str, Any]:
     else:
         public_state = "idle"
 
-    message = str(state_file.get("message") or "")
-    error_text = str(state_file.get("error") or "")
-    technical_detail = str(state_file.get("technical_detail") or "")
+    message = judged_bounded_text(state_file.get("message"))
+    error_text = judged_bounded_text(
+        state_file.get("error") or state_file.get("last_error"))
+    technical_detail = judged_bounded_text(
+        state_file.get("technical_detail"), 4096)
     if not error_text and phase == "failed":
         error_text = message
     error: Optional[Dict[str, Any]] = None
@@ -320,7 +359,7 @@ def _status_payload(manager: UpgradeManager) -> Dict[str, Any]:
         if not _CJK_RE.search(error_text) or _UNSAFE_ERROR_RE.search(error_text):
             error_text = _friendly_phase_error(phase, technical_detail)
             if not technical_detail:
-                technical_detail = redact_log_text(raw_error_text)
+                technical_detail = judged_bounded_text(redact_log_text(raw_error_text), 4096)
         error = {
             "category": _classify_error(technical_detail or raw_error_text),
             "message": error_text,
@@ -338,28 +377,28 @@ def _status_payload(manager: UpgradeManager) -> Dict[str, Any]:
 
     # 设置页三行信息的唯一来源：备份在哪、与数据是否同盘、上次备份何时。
     # 直接读真实目录，不在这里做任何推断，避免界面显示一个"看起来安全"的假位置。
-    backup = manager.backup_summary()
+    backup = clean_mapping(manager.backup_summary())
 
     return {
         "ok": True,
         "source_configured": source_configured,
-        "source": getattr(manager.config.source, "description", "") or "",
+        "source": judged_bounded_text(getattr(manager.config.source, "description", ""), 512),
         "state": public_state,
         "phase": phase,
         "message": message,
         "current_version": current_version,
         "latest_version": latest_version,
-        "update_available": bool(update_available),
+        "update_available": judged_flag(update_available),
         "last_check": _sanitize_check_dict(last_check),
         "last_operation": last_operation,
         "last_apply": last_apply,
         "last_rollback": last_rollback,
         "backup": backup,
-        "channel": getattr(manager.config, "channel", "stable"),
-        "separation": manager.separation_status(),
+        "channel": judged_channel(getattr(manager.config, "channel", "stable")) or "stable",
+        "separation": clean_mapping(manager.separation_status()),
         "error": error,
         "orchestration": _orchestration_view(manager),
-        "updated_at": state_file.get("updated_at", ""),
+        "updated_at": judged_bounded_text(state_file.get("updated_at"), 128),
     }
 
 
@@ -368,7 +407,8 @@ def _orchestration_view(manager: UpgradeManager) -> Optional[Dict[str, Any]]:
     try:
         from .orchestrator import orchestration_summary
 
-        return orchestration_summary(manager.config.data_dir)
+        summary = orchestration_summary(manager.config.data_dir)
+        return clean_mapping(summary) if isinstance(summary, dict) else None
     except Exception:
         return None
 
@@ -397,7 +437,7 @@ _MEMBER_OPERATION_FIELDS = (
 
 def _member_text(value: Any, fallback: str) -> str:
     """只放行中文结论；路径/异常类名/英文原文一律换成兜底文案。"""
-    text = str(value or "").strip()
+    text = judged_bounded_text(value).strip()
     if not text:
         return fallback
     if _UNSAFE_ERROR_RE.search(text) or not _CJK_RE.search(text):
@@ -406,36 +446,32 @@ def _member_text(value: Any, fallback: str) -> str:
 
 
 def _member_operation(item: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    if not item:
-        return item
-    return {key: item.get(key) for key in _MEMBER_OPERATION_FIELDS}
+    view = clean_operation_record(item)
+    if view is None:
+        return None
+    category = item.get("error_category") if isinstance(item, dict) else None
+    view = {key: view.get(key) for key in _MEMBER_OPERATION_FIELDS
+            if key != "error_category"}
+    view["error_category"] = judged_optional_bounded_text(category, 64)
+    return view
 
 
 def _member_check(check: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    if not check:
-        return check
-    view = {key: check.get(key) for key in _MEMBER_CHECK_FIELDS if key in check}
+    if not isinstance(check, dict) or not check:
+        return None
+    clean = clean_api_check(check)
+    view = {key: clean.get(key) for key in _MEMBER_CHECK_FIELDS if key in clean}
     view["message"] = _member_text(view.get("message"), "")
     return view
 
 
 def _member_backup(backup: Dict[str, Any]) -> Dict[str, Any]:
-    label = str(backup.get("label") or "")
-    warning = _member_text(
-        backup.get("warning"), label or "备份状态不可用，请联系管理员。"
-    )
-    return {
-        "enabled": bool(backup.get("available")),
-        "available": backup.get("available"),
-        "configured": backup.get("configured"),
-        "cross_disk": backup.get("cross_disk"),
-        "same_volume": backup.get("same_volume"),
-        "label": label,
-        "warning": warning,
-        "backup_count": backup.get("backup_count"),
-        "last_backup_at": backup.get("last_backup_at"),
-        "last_backup_id": backup.get("last_backup_id"),
-    }
+    view = clean_member_backup(backup)
+    label = _member_text(view.get("label"), "")
+    view["label"] = label
+    view["warning"] = _member_text(
+        view.get("warning"), label or "备份状态不可用，请联系管理员。")
+    return view
 
 
 def _member_status_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -444,7 +480,8 @@ def _member_status_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     明确不返回 ``source``、``backup.root``、``backup.data_dir``、盘符、
     迁移记录、``technical_detail`` 与原始 ``reason``（这些是本机基础设施）。
     """
-    phase = str(payload.get("phase") or "")
+    payload = payload if isinstance(payload, dict) else {}
+    phase = judged_bounded_text(payload.get("phase"), 64)
     error_text = (
         UPGRADE_ERROR_ROLLED_BACK
         if phase == "rolled_back"
@@ -455,27 +492,31 @@ def _member_status_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     message = _member_text(payload.get("message"), "")
     if not message and phase in ("failed", "rolled_back"):
         message = error_text
-    error = payload.get("error")
-    if error:
+    raw_error = payload.get("error")
+    error = None
+    if isinstance(raw_error, dict) and raw_error:
         error = {
-            "category": error.get("category"),
-            "message": _member_text(error.get("message"), error_text),
+            "category": judged_optional_bounded_text(
+                raw_error.get("category"), 64),
+            "message": _member_text(raw_error.get("message"), error_text),
         }
+    elif phase in ("failed", "rolled_back"):
+        error = {"category": None, "message": error_text}
     return {
-        "ok": payload.get("ok"),
-        "source_configured": payload.get("source_configured"),
-        "state": payload.get("state"),
+        "ok": judged_flag(payload.get("ok")),
+        "source_configured": judged_flag(payload.get("source_configured")),
+        "state": judged_optional_bounded_text(payload.get("state"), 64),
         "message": message,
-        "current_version": payload.get("current_version"),
-        "latest_version": payload.get("latest_version"),
-        "update_available": payload.get("update_available"),
+        "current_version": judged_optional_bounded_text(payload.get("current_version"), 128),
+        "latest_version": judged_optional_bounded_text(payload.get("latest_version"), 128),
+        "update_available": judged_flag(payload.get("update_available")),
         "last_check": _member_check(payload.get("last_check")),
         "last_operation": _member_operation(payload.get("last_operation")),
         "last_apply": _member_operation(payload.get("last_apply")),
         "last_rollback": _member_operation(payload.get("last_rollback")),
-        "backup": _member_backup(payload.get("backup") or {}),
+        "backup": _member_backup(payload.get("backup")),
         "error": error,
-        "updated_at": payload.get("updated_at"),
+        "updated_at": judged_optional_bounded_text(payload.get("updated_at"), 128),
     }
 
 
@@ -492,14 +533,13 @@ def _require_source(manager: UpgradeManager) -> None:
 def _normalized_version(value: str) -> Version:
     from packaging.version import InvalidVersion, Version
 
+    text = judged_optional_bounded_text(value, 128)
+    if text is None:
+        _http_error(400, "invalid_version", "版本号格式无效。")
     try:
-        return Version(value)
+        return Version(text)
     except InvalidVersion:
-        _http_error(
-            400,
-            "invalid_version",
-            f"版本号格式无效：{value!r}",
-        )
+        _http_error(400, "invalid_version", "版本号格式无效。")
 
 
 @router.get("/status", summary="当前升级状态（只读）")

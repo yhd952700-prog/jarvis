@@ -89,3 +89,31 @@ clean_check_state/clean_notify_results/clean_backup_migration），
 Go 引擎二进制缺失既有环境（--noconftest 高载如实，终态
 以 CI 为准）。残留：存量坏行读面清洗不回写（删数据待
 Hughes 批）；真升级/真签名/Windows 真机未验。
+
+## 续批 d（HTTP api 残留面）
+判定扩唯一权威 `src/common/upgrade_value.py`
+（judged_bounded_text/judged_optional_bounded_text/clean_api_check/
+clean_operation_record/clean_member_backup），探针先实证。
+1. **请求形状**：mode="banana" 静默当同步升级、version/backup_id
+   十万字照收、backup_id 路径穿越照进。现 mode 只认
+   synchronous/orchestrated（空读同步），version/backup_id
+   上限 128，backup_id 只认平标识。
+2. **检查结果骑行**：_sanitize 非 dict 崩、token/容器字段原样
+   回吐。现白名单清洗，敏感/未知键不留，offline 只认真 True。
+3. **操作行崩/骑行**：非 dict 崩、容器 id/reason repr（含
+   secret）进管理员与成员视图。现有界文本清洗，垃圾读 None/空。
+4. **成员视图假值**：available="false" 读 enabled True，ok/
+   update_available/source_configured 假值串骑行，backup/error
+   非 dict 崩。现旗标只认真 True，非 dict 不崩不骑行。
+5. **状态载荷垃圾崩/假更新**：manager 返回非 dict/容器字段崩
+   或 repr 骑行，latest 容器触发 VersionReadError 崩且回吐，
+   backup/separation token 骑行，channel/source 容器骑行。
+   现全判定清洗，缺版本不假报有更新。
+6. **主体/版本错误回吐**：viewer subject 容器 str() 成假主体，
+   版本错误回吐十万字原文。现主体判定文本、错误中性有界。
+
+验证：守卫先红 6 后绿 6；upgrade a/b/c/d+api 回归 36 passed、
+3 红为 Go 引擎二进制缺失既有环境（--noconftest 高载如实，
+终态以 CI 为准）；ruff F,E9 净。残留：存量坏行读面清洗
+不回写（删数据 Hughes 已批，须备份+清单+CI 绿轮）；
+真升级/真签名/Windows 真机未验。
