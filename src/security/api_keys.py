@@ -37,6 +37,13 @@ from src.common.atomic_write import (
     exclusive_file_lock,
     read_text_with_retry,
 )
+from src.common.auth_value import (
+    api_key_hash_or_none,
+    api_key_id_or_none,
+    api_key_metadata_or_none,
+    api_key_scopes_or_none,
+    auth_token_or_none,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -104,10 +111,22 @@ class APIKey:
     raw_key: Optional[str] = None
 
     def has_scope(self, scope: KeyScope) -> bool:
-        return scope in self.scopes or KeyScope.ADMIN in self.scopes
+        # Exact enum members only: a tampered bare-string scopes
+        # ("admin") must not substring-match, a plain-string status
+        # or scope never counts.
+        if type(scope) is not KeyScope:
+            return False
+        if type(self.scopes) not in (list, tuple):
+            return False
+        exact = [s for s in self.scopes if type(s) is KeyScope]
+        return scope in exact or KeyScope.ADMIN in exact
 
     def is_valid(self) -> bool:
-        if self.status != KeyStatus.ACTIVE:
+        if type(self.status) is not KeyStatus \
+                or self.status is not KeyStatus.ACTIVE:
+            return False
+        if api_key_id_or_none(self.id) is None \
+                or api_key_hash_or_none(self.key_hash) is None:
             return False
         from src.common.expiry import epoch_expired
 
@@ -139,35 +158,24 @@ def _clean_name(name: Any) -> str:
 def _clean_scopes(scopes: Any) -> List[KeyScope]:
     if scopes is None:
         return [KeyScope.READ]
-    if isinstance(scopes, (str, KeyScope)):
+    if type(scopes) is KeyScope:
         scopes = [scopes]
-    if not isinstance(scopes, (list, tuple)):
-        raise ValueError("scopes must be a list of scope names")
-    cleaned: List[KeyScope] = []
-    for scope in scopes:
-        if isinstance(scope, KeyScope):
-            value = scope
-        elif isinstance(scope, str):
-            value = KeyScope(scope.strip().lower())
-        else:
-            raise ValueError("scopes must be scope names")
-        if value not in cleaned:
-            cleaned.append(value)
-    return cleaned or [KeyScope.READ]
+    if type(scopes) in (list, tuple):
+        # Exact enum members pass their plain value; anything else
+        # is judged as-is and refused neutrally (never echoed).
+        scopes = [s.value if type(s) is KeyScope else s for s in scopes]
+    names = api_key_scopes_or_none(
+        scopes, {s.value for s in KeyScope})
+    if names is None:
+        raise ValueError("scopes must be known scope names")
+    return [KeyScope(n) for n in names] or [KeyScope.READ]
 
 
 def _clean_metadata(metadata: Any) -> Dict[str, Any]:
-    if metadata is None:
-        return {}
-    if not isinstance(metadata, dict) or not all(
-        isinstance(k, str) for k in metadata
-    ):
-        raise ValueError("metadata must be a string-keyed mapping")
-    try:
-        json.dumps(metadata)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("metadata must be JSON-serializable") from exc
-    return dict(metadata)
+    cleaned = api_key_metadata_or_none(metadata)
+    if cleaned is None:
+        raise ValueError("metadata must be a bounded string-keyed mapping")
+    return cleaned
 
 
 def _nonneg_int(value: Any) -> int:
@@ -185,6 +193,16 @@ class APIKeyManager:
         storage_path: Optional[str] = None,
         master_key: Optional[bytes] = None,
     ) -> None:
+        if storage_path is not None and (
+                type(storage_path) is not str or not storage_path.strip()
+                or len(storage_path) > 4096
+                or any(ord(c) < 32 or ord(c) == 127
+                       for c in storage_path)):
+            raise ValueError("storage_path must be a bounded path string")
+        if master_key is not None and (
+                type(master_key) is not bytes
+                or not 16 <= len(master_key) <= 8192):
+            raise ValueError("master_key must be 16-8192 bytes")
         self._config = config
         self._storage_path = storage_path
         self._master_key = master_key
@@ -243,20 +261,29 @@ class APIKeyManager:
         from disk first, so a revocation by another manager is
         honoured instead of resurrected by this stale copy.
         """
-        if not isinstance(raw_key, str) or not raw_key:
+        if auth_token_or_none(raw_key) is None:
             return None
         if self._storage_path:
             try:
                 self._merge_disk(self._read_disk_keys_lenient())
             except Exception:  # noqa: BLE001 - unreadable registry fails closed
                 return None
+        if type(self._keys) is not dict:
+            return None
         raw_hash = hashlib.sha256(raw_key.encode()).hexdigest()
         for key in list(self._keys.values()):
-            if not isinstance(key.key_hash, str):
+            # Exact rows only: a tampered dict row or an APIKey
+            # subclass overriding is_valid never validates.
+            if type(key) is not APIKey:
+                continue
+            if api_key_hash_or_none(key.key_hash) is None:
                 continue
             if hmac.compare_digest(key.key_hash, raw_hash) and key.is_valid():
                 key.usage_count = _nonneg_int(key.usage_count) + 1
-                self._save()
+                try:
+                    self._save()
+                except Exception:  # noqa: BLE001 - registry refused: fail closed
+                    return None
                 return key
         return None
 
@@ -267,9 +294,11 @@ class APIKeyManager:
         expires_in_days: Optional[int] = None,
     ) -> tuple[APIKey, str]:
         """Rotate a key: old key becomes PENDING_ROTATION, a new key is issued."""
-        old = self._keys.get(key_id) if isinstance(key_id, str) else None
-        if old is None:
-            raise KeyError(f"unknown key id: {key_id}")
+        judged_id = api_key_id_or_none(key_id)
+        old = self._keys.get(judged_id) if judged_id and \
+            type(self._keys) is dict else None
+        if type(old) is not APIKey:
+            raise KeyError("unknown key id")
         if not old.is_valid():
             # A revoked/expired key must not rotate back to life.
             raise ValueError("only an active, unexpired key can rotate")
@@ -279,7 +308,7 @@ class APIKeyManager:
                 name=old.name,
                 scopes=list(old.scopes),
                 expires_in_days=expires_in_days,
-                metadata=dict(old.metadata) if isinstance(old.metadata, dict) else {},
+                metadata=old.metadata,
             )
             new_key.rotation_count = _nonneg_int(old.rotation_count) + 1
             new_key.rotated_from = old.id
@@ -291,8 +320,10 @@ class APIKeyManager:
         return new_key, new_raw
 
     def revoke_key(self, key_id: str) -> bool:
-        key = self._keys.get(key_id) if isinstance(key_id, str) else None
-        if key is None:
+        judged_id = api_key_id_or_none(key_id)
+        key = self._keys.get(judged_id) if judged_id and \
+            type(self._keys) is dict else None
+        if type(key) is not APIKey:
             return False
         previous = key.status
         key.status = KeyStatus.REVOKED
@@ -305,23 +336,42 @@ class APIKeyManager:
 
     # --- queries ------------------------------------------------------------
     def get_key(self, key_id: str) -> Optional[APIKey]:
-        return self._keys.get(key_id)
+        judged_id = api_key_id_or_none(key_id)
+        if not judged_id or type(self._keys) is not dict:
+            return None
+        key = self._keys.get(judged_id)
+        return key if type(key) is APIKey else None
+
+    def _judged_keys(self) -> List[APIKey]:
+        if type(self._keys) is not dict:
+            return []
+        return [k for k in self._keys.values() if type(k) is APIKey]
 
     def list_keys(self, scope: Optional[KeyScope] = None) -> List[APIKey]:
-        keys = list(self._keys.values())
+        keys = self._judged_keys()
         if scope is None:
             return keys
-        return [k for k in keys if scope in k.scopes]
+        if type(scope) is not KeyScope:
+            return []
+        return [k for k in keys
+                if type(k.scopes) in (list, tuple)
+                and any(type(x) is KeyScope and x is scope
+                        for x in k.scopes)]
 
     def get_key_stats(self) -> Dict[str, Any]:
         by_status: Dict[str, int] = {}
         by_scope: Dict[str, int] = {}
-        for key in self._keys.values():
-            by_status[key.status.value] = by_status.get(key.status.value, 0) + 1
-            for s in key.scopes:
-                by_scope[s.value] = by_scope.get(s.value, 0) + 1
+        keys = self._judged_keys()
+        for key in keys:
+            if type(key.status) is KeyStatus:
+                by_status[key.status.value] = \
+                    by_status.get(key.status.value, 0) + 1
+            if type(key.scopes) in (list, tuple):
+                for s in key.scopes:
+                    if type(s) is KeyScope:
+                        by_scope[s.value] = by_scope.get(s.value, 0) + 1
         return {
-            "total": len(self._keys),
+            "total": len(keys),
             "by_status": by_status,
             "by_scope": by_scope,
         }
@@ -353,57 +403,90 @@ class APIKeyManager:
 
     @staticmethod
     def _serialize_key(k: APIKey) -> Dict[str, Any]:
+        # Judged write face: a tampered row refuses the save
+        # neutrally instead of crashing or persisting secrets.
+        if type(k) is not APIKey \
+                or api_key_id_or_none(k.id) is None \
+                or api_key_hash_or_none(k.key_hash) is None \
+                or type(k.status) is not KeyStatus \
+                or type(k.scopes) not in (list, tuple) \
+                or not k.scopes \
+                or any(type(s) is not KeyScope for s in k.scopes):
+            raise ValueError("key row is not serializable")
+        metadata = api_key_metadata_or_none(k.metadata)
+        if metadata is None:
+            raise ValueError("key row is not serializable")
+        created = k.created_at
+        if isinstance(created, bool) \
+                or not isinstance(created, (int, float)) \
+                or not math.isfinite(created):
+            created = time.time()
+        expires = k.expires_at
+        if expires is not None and (
+                isinstance(expires, bool)
+                or not isinstance(expires, (int, float))
+                or not math.isfinite(expires)):
+            expires = 0  # garbage expiry persists as expired
         return {
             "id": k.id,
-            "name": k.name,
+            "name": _clean_name(k.name),
             "key_hash": k.key_hash,
             "scopes": [s.value for s in k.scopes],
             "status": k.status.value,
-            "created_at": k.created_at,
-            "expires_at": k.expires_at,
-            "rotation_count": k.rotation_count,
-            "rotated_from": k.rotated_from,
-            "usage_count": k.usage_count,
-            "metadata": k.metadata,
+            "created_at": float(created),
+            "expires_at": expires,
+            "rotation_count": _nonneg_int(k.rotation_count),
+            "rotated_from": api_key_id_or_none(k.rotated_from),
+            "usage_count": _nonneg_int(k.usage_count),
+            "metadata": metadata,
         }
 
     @staticmethod
     def _parse_key_row(item: Any) -> APIKey:
-        if not isinstance(item, dict):
+        if type(item) is not dict:
             raise ValueError("key row must be an object")
-        for field_name in ("id", "name", "key_hash"):
-            if not isinstance(item.get(field_name), str) or not item[field_name]:
-                raise ValueError(f"key row {field_name} must be a string")
-        scopes_raw = item.get("scopes", [])
-        if not isinstance(scopes_raw, list):
-            raise ValueError("key row scopes must be a list")
+        key_id = api_key_id_or_none(item.get("id"))
+        key_hash = api_key_hash_or_none(item.get("key_hash"))
+        if key_id is None or key_hash is None:
+            raise ValueError("key row id/hash must be bounded strings")
+        name = _clean_name(item.get("name"))
+        names = api_key_scopes_or_none(
+            item.get("scopes", []), {s.value for s in KeyScope},
+            stored=True)
+        if names is None:
+            raise ValueError("key row scopes must be known scope names")
+        status_raw = item.get("status")
+        if type(status_raw) is not str \
+                or status_raw not in {s.value for s in KeyStatus}:
+            raise ValueError("key row status must be a known status")
         created = item.get("created_at", time.time())
-        if isinstance(created, bool) or not isinstance(created, (int, float)) \
-                or not math.isfinite(created):
+        if isinstance(created, bool) \
+                or not isinstance(created, (int, float)) \
+                or not math.isfinite(created) or created < 0 \
+                or created > time.time() + 86400:
             created = time.time()
-        metadata = item.get("metadata", {})
+        metadata = api_key_metadata_or_none(item.get("metadata", {}))
         return APIKey(
-            id=item["id"],
-            name=item["name"],
-            key_hash=item["key_hash"],
-            scopes=[KeyScope(v) for v in scopes_raw],
-            status=KeyStatus(item["status"]),
+            id=key_id,
+            name=name,
+            key_hash=key_hash,
+            scopes=[KeyScope(n) for n in names] or [KeyScope.READ],
+            status=KeyStatus(status_raw),
             created_at=float(created),
             # Garbage expiry stays raw: epoch_expired reads it as
             # already expired (fail-closed), never as permanent.
             expires_at=item.get("expires_at"),
             rotation_count=_nonneg_int(item.get("rotation_count", 0)),
-            rotated_from=item.get("rotated_from")
-            if isinstance(item.get("rotated_from"), str) else None,
+            rotated_from=api_key_id_or_none(item.get("rotated_from")),
             usage_count=_nonneg_int(item.get("usage_count", 0)),
-            metadata=metadata if isinstance(metadata, dict) else {},
+            metadata=metadata if metadata is not None else {},
         )
 
     @classmethod
     def _parse_payload(cls, payload: Any, *, strict: bool) -> Dict[str, APIKey]:
-        if not isinstance(payload, dict) or not isinstance(
-            payload.get("keys", []), list
-        ):
+        if type(payload) is not dict or type(
+            payload.get("keys", [])) is not list \
+                or len(payload.get("keys", [])) > 10000:
             if strict:
                 raise ValueError("registry must be an object with a keys list")
             return {}
@@ -429,6 +512,8 @@ class APIKeyManager:
         if not self._storage_path or not os.path.exists(self._storage_path):
             return {}
         try:
+            if os.path.getsize(self._storage_path) > 16 * 1024 * 1024:
+                raise ValueError("registry too large")
             payload = json.loads(read_text_with_retry(self._storage_path))
             return self._parse_payload(payload, strict=True)
         except Exception as exc:  # noqa: BLE001 - corrupt registry must fail closed
@@ -440,6 +525,8 @@ class APIKeyManager:
     def _read_disk_keys_lenient(self) -> Dict[str, APIKey]:
         if not self._storage_path or not os.path.exists(self._storage_path):
             return {}
+        if os.path.getsize(self._storage_path) > 16 * 1024 * 1024:
+            raise ValueError("registry too large")
         payload = json.loads(read_text_with_retry(self._storage_path))
         return self._parse_payload(payload, strict=False)
 
@@ -450,9 +537,13 @@ class APIKeyManager:
         another manager revoked/expired, and a pending in-memory
         revocation must not be undone by the older disk ACTIVE.
         """
+        if type(self._keys) is not dict:
+            self._keys = {}
         for key_id, disk_key in disk_keys.items():
+            if type(disk_key) is not APIKey:
+                continue
             current = self._keys.get(key_id)
-            if current is None:
+            if type(current) is not APIKey:
                 self._keys[key_id] = disk_key
                 continue
             if _STATUS_RANK[disk_key.status] > _STATUS_RANK[current.status]:
@@ -488,7 +579,8 @@ class APIKeyManager:
                     self._merge_disk(self._read_disk_keys())
                     payload = {
                         "keys": [
-                            self._serialize_key(k) for k in self._keys.values()
+                            self._serialize_key(k)
+                            for k in self._judged_keys()
                         ]
                     }
                     data = json.dumps(payload).encode("utf-8")
@@ -520,8 +612,10 @@ class APIKeyManager:
         if not self._storage_path or not os.path.exists(self._storage_path):
             return
         try:
+            if os.path.getsize(self._storage_path) > 16 * 1024 * 1024:
+                return
             payload = json.loads(read_text_with_retry(self._storage_path))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             return
         self._keys = self._parse_payload(payload, strict=False)
 

@@ -159,3 +159,115 @@ def auth_text_or_none(value: Any, cap: int) -> Optional[str]:
         return None
     text = session_text_clean(value, cap)
     return text or None
+
+
+def api_key_id_or_none(value: Any) -> Optional[str]:
+    """Bounded single-token API-key id, or None."""
+    if not isinstance(value, str) or type(value) is not str:
+        return None
+    token = value.strip()
+    if not token or len(token) > 256:
+        return None
+    return token if _EVENT_TYPE_RE.match(token) else None
+
+
+def api_key_hash_or_none(value: Any) -> Optional[str]:
+    label = session_label_or_none(value, 256) \
+        if type(value) is str else None
+    return label or None
+
+
+def _clean_metadata_value(value: Any, depth: int) -> Any:
+    """Deep-clean JSON-native metadata; secret keys dropped any depth.
+
+    Returns the cleaned copy, or the _METADATA_BAD sentinel.
+    """
+    if depth > 8:
+        return _METADATA_BAD
+    if value is None or type(value) is bool:
+        return value
+    if type(value) is int:
+        return value if abs(value) <= 10 ** 18 else _METADATA_BAD
+    if type(value) is float:
+        return value if math.isfinite(value) else _METADATA_BAD
+    if type(value) is str:
+        return value if len(value) <= 4096 else _METADATA_BAD
+    if type(value) in (list, tuple):
+        if len(value) > 256:
+            return _METADATA_BAD
+        out = []
+        for item in value:
+            cleaned = _clean_metadata_value(item, depth + 1)
+            if cleaned is _METADATA_BAD:
+                return _METADATA_BAD
+            out.append(cleaned)
+        return out
+    if type(value) is dict:
+        if len(value) > 64:
+            return _METADATA_BAD
+        out = {}
+        for k, v in value.items():
+            if type(k) is not str or not session_label_or_none(k, 128):
+                return _METADATA_BAD
+            if _SECRET_KEY_RE.search(k):
+                continue
+            cleaned = _clean_metadata_value(v, depth + 1)
+            if cleaned is _METADATA_BAD:
+                return _METADATA_BAD
+            out[k] = cleaned
+        return out
+    return _METADATA_BAD
+
+
+class _MetadataBad:
+    pass
+
+
+_METADATA_BAD = _MetadataBad()
+
+
+def api_key_metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
+    """Plain-dict metadata: bounded deep copy, secret keys dropped.
+
+    Dict subclasses (evil hooks) and oversized/non-JSON values read
+    None; the caller refuses neutrally, never echoing the input.
+    """
+    if value is None:
+        return {}
+    if type(value) is not dict:
+        return None
+    cleaned = _clean_metadata_value(value, 0)
+    if cleaned is _METADATA_BAD:
+        return None
+    try:
+        if len(json.dumps(cleaned)) > 8192:
+            return None
+    except (TypeError, ValueError):
+        return None
+    return cleaned
+
+
+def api_key_scopes_or_none(value: Any, allowed: Any,
+                           *, stored: bool = False) -> Optional[List[str]]:
+    """Canonical scope names, deduped; garbage reads None.
+
+    A bare string is ONE scope on the write face; the stored face
+    must be a list.  Exact enum members are judged by the caller
+    (their ``value`` is passed in as a plain string).
+    """
+    if value is None:
+        return [] if stored else None
+    if isinstance(value, str) and type(value) is str and not stored:
+        value = [value]
+    if type(value) not in (list, tuple) or len(value) > 32:
+        return None
+    out: List[str] = []
+    for item in value:
+        if type(item) is not str:
+            return None
+        name = item.strip().lower()
+        if name not in allowed:
+            return None
+        if name not in out:
+            out.append(name)
+    return out
