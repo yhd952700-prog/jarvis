@@ -100,14 +100,16 @@ def validate_allowed_domains(
     unavailable every entry is reported unchecked
     (``checked=False``) instead of failing the caller.
     """
-    from src.common.policy_value import str_entries
+    from src.common.mail_value import (
+        judged_validate_domains_verdict, mail_domain_entries)
 
-    # A bare string is one domain, never its characters.
-    raw = str_entries(domains)
+    # A bare string is one domain, never its characters; exact
+    # bounded entries only, garbage never echoes.
+    raw = mail_domain_entries(domains)
     unchecked: dict[str, Any] = {
         "checked": False,
         "allowed_domains": [],
-        "invalid_domains": [str(d) for d in raw],
+        "invalid_domains": list(raw),
         "max_allowed_domains": MAX_ORGANIZATION_ALLOWED_DOMAINS,
         "exceeds_max": len(raw) > MAX_ORGANIZATION_ALLOWED_DOMAINS,
         "valid": False,
@@ -115,8 +117,13 @@ def validate_allowed_domains(
     if not organization_domains_enabled():
         return unchecked
     try:
-        return _call(
-            "validate_allowed_domains", space_id, {"domains": raw})
+        verdict = judged_validate_domains_verdict(
+            _call("validate_allowed_domains", space_id,
+                  {"domains": raw}),
+            MAX_ORGANIZATION_ALLOWED_DOMAINS)
+        if verdict is None:
+            return unchecked
+        return verdict
     except Exception:  # noqa: BLE001 - advisory; honest unknown
         logger.warning(
             "account email core unavailable; domains unchecked",
@@ -140,12 +147,23 @@ def check_member_email(
     The verdict is judged by the TS core in one dispatch; the
     rollback flags only say which halves are enabled. Never raises.
     """
-    from src.common.policy_value import str_entries
+    from src.common.mail_value import (
+        judged_check_member_verdict, mail_address_or_empty,
+        mail_domain_entries)
 
-    address = email.strip() if isinstance(email, str) else ""
-    raw_domains = str_entries(allowed_domains)
+    address = mail_address_or_empty(email)
+    raw_domains = mail_domain_entries(allowed_domains)
+    unchecked = {
+        "email": address,
+        "suggestion": None,
+        "email_typo_checked": False,
+        "allowed_domains": [],
+        "invalid_domains": list(raw_domains),
+        "organization_domains_checked": False,
+        "matches_allowed_domains": None,
+    }
     try:
-        return _call(
+        verdict = judged_check_member_verdict(_call(
             "check_member_email",
             space_id,
             {
@@ -154,18 +172,11 @@ def check_member_email(
                 "include_suggestion": email_typo_enabled(),
                 "include_domains": organization_domains_enabled(),
             },
-        )
+        ), address)
+        return verdict if verdict is not None else unchecked
     except Exception:  # noqa: BLE001 - advisory; honest unknown
         logger.warning(
             "account email core unavailable; member email unchecked",
             exc_info=True,
         )
-        return {
-            "email": address,
-            "suggestion": None,
-            "email_typo_checked": False,
-            "allowed_domains": [],
-            "invalid_domains": [str(d) for d in raw_domains],
-            "organization_domains_checked": False,
-            "matches_allowed_domains": None,
-        }
+        return unchecked

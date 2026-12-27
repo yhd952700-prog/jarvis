@@ -358,3 +358,188 @@ def mail_attachments_or_raise(value: Any) -> list:
                 raise ValueError("invalid mail attachment")
             out.append({"url": url, "name": name})
     return out
+
+
+# ---- email-check 20261227: gmail sync / policy verdict / typo ----
+
+def _exact_text(value: Any, cap: int, *, multiline: bool = False) -> str:
+    """Exact str only (subclass hooks never run), bounded, no
+    control/format chars; garbage reads empty, never repr."""
+    if type(value) is not str:
+        return ""
+    text = value[:cap]
+    bad = ("Cs", "Cf") if multiline else ("Cc", "Cs", "Cf")
+    if any(unicodedata.category(ch) in bad
+           or (multiline and unicodedata.category(ch) == "Cc"
+               and ch not in "\n\t\r") for ch in text):
+        return ""
+    return text
+
+
+def mail_address_or_empty(value: Any) -> str:
+    """Bounded single-line address text or empty (exact str)."""
+    if type(value) is not str or len(value) > 320:
+        return ""
+    text = _exact_text(value, 320).strip()
+    if not text or any(ch.isspace() for ch in text):
+        return ""
+    return text
+
+
+def mail_suggestion_or_none(value: Any) -> Optional[str]:
+    text = mail_address_or_empty(value)
+    if not text or "@" not in text:
+        return None
+    return text
+
+
+def mail_domain_entries(value: Any) -> list:
+    """Domain input entries: bare string is one, exact strs only,
+    each bounded, list capped; garbage entries dropped."""
+    if type(value) is str:
+        items = [value]
+    elif isinstance(value, (list, tuple)):
+        items = list(value[:200])
+    else:
+        return []
+    out = []
+    for item in items:
+        text = _exact_text(item, 512)
+        if text:
+            out.append(text)
+    return out
+
+
+def _domain_list_value(value: Any) -> Optional[list]:
+    if not isinstance(value, (list, tuple)) or len(value) > 200:
+        return None
+    out = []
+    for item in value:
+        text = _exact_text(item, 512)
+        if not text:
+            return None
+        out.append(text)
+    return out
+
+
+def judged_validate_domains_verdict(
+        result: Any, max_allowed: int) -> Optional[dict]:
+    """TS validate verdict backfill: exact shape or None
+    (caller reads honest unchecked). Extra/secret keys, false
+    strings, bare-string lists and invented caps all refuse."""
+    if not isinstance(result, dict) or set(result) != {
+            "checked", "allowed_domains", "invalid_domains",
+            "max_allowed_domains", "exceeds_max", "valid"}:
+        return None
+    allowed = _domain_list_value(result["allowed_domains"])
+    invalid = _domain_list_value(result["invalid_domains"])
+    if allowed is None or invalid is None:
+        return None
+    if result["checked"] is not True \
+            or result["max_allowed_domains"] != max_allowed \
+            or type(result["exceeds_max"]) is not bool \
+            or type(result["valid"]) is not bool:
+        return None
+    if result["exceeds_max"] is not (len(allowed) > max_allowed):
+        return None
+    if result["valid"] is not (
+            not invalid and len(allowed) <= max_allowed):
+        return None
+    return {"checked": True, "allowed_domains": allowed,
+            "invalid_domains": invalid,
+            "max_allowed_domains": max_allowed,
+            "exceeds_max": result["exceeds_max"],
+            "valid": result["valid"]}
+
+
+def judged_check_member_verdict(
+        result: Any, address: str) -> Optional[dict]:
+    """TS check-member verdict backfill: exact shape or None."""
+    if not isinstance(result, dict) or set(result) != {
+            "email", "suggestion", "email_typo_checked",
+            "allowed_domains", "invalid_domains",
+            "organization_domains_checked",
+            "matches_allowed_domains"}:
+        return None
+    allowed = _domain_list_value(result["allowed_domains"])
+    invalid = _domain_list_value(result["invalid_domains"])
+    if allowed is None or invalid is None:
+        return None
+    if _exact_text(result["email"], 320) != address:
+        return None
+    suggestion = result["suggestion"]
+    if suggestion is not None:
+        suggestion = mail_suggestion_or_none(suggestion)
+        if suggestion is None:
+            return None
+    if type(result["email_typo_checked"]) is not bool \
+            or type(result["organization_domains_checked"]) is not bool:
+        return None
+    matches = result["matches_allowed_domains"]
+    if matches is not None and type(matches) is not bool:
+        return None
+    if not result["organization_domains_checked"] \
+            and matches is not None:
+        return None
+    return {"email": address, "suggestion": suggestion,
+            "email_typo_checked": result["email_typo_checked"],
+            "allowed_domains": allowed,
+            "invalid_domains": invalid,
+            "organization_domains_checked":
+                result["organization_domains_checked"],
+            "matches_allowed_domains": matches}
+
+
+def mail_max_results(value: Any) -> int:
+    if type(value) is int:
+        return max(1, min(50, value))
+    return 10
+
+
+def mail_gmail_fields(message: Any, space_id: Any = None,
+                      owner_account_id: Any = "") -> Optional[dict]:
+    """Gmail message -> judged inbox fields, or None.
+
+    Container/evil/huge/control shapes never stringify into the
+    stored record; a present-but-garbage space/owner stamp
+    refuses the record instead of dropping the stamp (which
+    would read as global). Unparseable dates read None, never
+    the raw header."""
+    if not isinstance(message, dict):
+        return None
+    gmail_id = _exact_text(message.get("id"), 200).strip()
+    if not gmail_id or any(ch.isspace() for ch in gmail_id):
+        return None
+    stamp: dict = {}
+    for key, raw in (("space_id", space_id),
+                     ("owner_account_id", owner_account_id)):
+        if raw is None or raw == "":
+            continue
+        text = _exact_text(raw, 200).strip()
+        if not text or any(ch.isspace() for ch in text):
+            return None
+        stamp[key] = text
+    sender = _exact_text(message.get("from"), 500)
+    created = None
+    raw_date = _exact_text(message.get("date"), 200).strip()
+    if raw_date:
+        from email.utils import parsedate_to_datetime
+        try:
+            parsed = parsedate_to_datetime(raw_date)
+        except (TypeError, ValueError):
+            parsed = None
+        if parsed is not None:
+            if parsed.tzinfo is None:
+                from datetime import timezone
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            created = parsed.isoformat()
+    return {
+        "id": f"gmail:{gmail_id}",
+        "title": _exact_text(message.get("subject"), 998),
+        "sender": sender,
+        "text": _exact_text(message.get("snippet"), 5000,
+                            multiline=True),
+        "created_at": created,
+        "source_account": sender,
+        **stamp,
+    }

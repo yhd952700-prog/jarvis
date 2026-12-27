@@ -16,9 +16,9 @@ Step-1 既有客户端），逐封以 ``channel="email"`` / ``source="gmail"``
 from __future__ import annotations
 
 import logging
-from datetime import timezone
-from email.utils import parsedate_to_datetime
 from typing import Any, Dict, Optional
+
+from src.common.mail_value import mail_gmail_fields, mail_max_results
 
 logger = logging.getLogger(__name__)
 
@@ -26,48 +26,23 @@ CHANNEL_EMAIL = "email"
 SOURCE_GMAIL = "gmail"
 
 
-def _to_iso(value: Any) -> Any:
-    """Gmail 的 Date 头（RFC 2822）转 ISO 8601；转不了原样返回。"""
-    raw = str(value or "").strip()
-    if not raw:
-        return None
-    try:
-        parsed = parsedate_to_datetime(raw)
-    except (TypeError, ValueError):
-        return raw
-    if parsed is None:
-        return raw
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.isoformat()
-
-
 def _gmail_record(message: Dict[str, Any], *, space_id: Any = None,
                   owner_account_id: str = "") -> Optional[Dict[str, Any]]:
-    gmail_id = str(message.get("id") or "").strip()
-    if not gmail_id:
+    # email-check: judged fields only; container/evil/huge shapes
+    # never stringify into the stored record, garbage stamps
+    # refuse instead of reading global.
+    fields = mail_gmail_fields(message, space_id, owner_account_id)
+    if fields is None:
         return None
-    sender = str(message.get("from") or "")
-    subject = str(message.get("subject") or "")
     return {
-        "id": f"gmail:{gmail_id}",
+        **fields,
         "channel": CHANNEL_EMAIL,
         "source": SOURCE_GMAIL,
         "kind": "email",
-        "title": subject,
-        "sender": sender,
-        "text": str(message.get("snippet") or ""),
-        "created_at": _to_iso(message.get("date")),
         "read": False,
-        "source_account": sender,
         "attachments": __import__(
             "src.gateway.be_suggest_c", fromlist=["email_attachment_meta"]
         ).email_attachment_meta(message),
-        # 归属戳（backend-five10）：同步者 + 生效 Space，收件箱按此
-        # 过滤；无戳老条目按 global_legacy 口径，不伪造归属。
-        **({"space_id": str(space_id)} if space_id else {}),
-        **({"owner_account_id": owner_account_id}
-           if owner_account_id else {}),
     }
 
 
@@ -97,15 +72,18 @@ def sync_gmail_inbox(
     try:
         gmail = client if client is not None else GmailClient(
             center=center, space_id=space_id)
-        recent = gmail.list_recent_unread(max_results=max_results)
+        recent = gmail.list_recent_unread(
+            max_results=mail_max_results(max_results))
     except GoogleWorkspaceNotConfiguredError:
         return {"status": "not_connected", "synced": 0, "total": 0}
     except Exception as exc:  # noqa: BLE001 - 同步失败不拖垮调用方
-        logger.warning("gmail inbox sync failed: %s", exc)
-        return {"status": "error", "synced": 0, "total": 0, "error": str(exc)[:200]}
+        logger.warning("gmail inbox sync failed: %s",
+                       type(exc).__name__)
+        return {"status": "error", "synced": 0, "total": 0,
+                "error": "gmail sync failed"}
     synced = 0
     total = 0
-    for message in recent or []:
+    for message in recent if isinstance(recent, (list, tuple)) else []:
         if not isinstance(message, dict):
             continue
         record = _gmail_record(message, space_id=space_id,

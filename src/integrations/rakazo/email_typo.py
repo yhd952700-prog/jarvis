@@ -56,15 +56,24 @@ def suggest_email_correction(
     the global_legacy envelope bucket).
     """
     _require_enabled()
-    if not isinstance(email, str):
+    from src.common.mail_value import (
+        mail_address_or_empty, mail_suggestion_or_none)
+    from src.common.policy_value import judged_policy_space
+
+    if type(email) is not str:
         raise ValueError("email must be a string")
+    address = mail_address_or_empty(email)
+    if not address:
+        return None
     from src.dual_engine.account_email import default_client, envelope_space_id
 
     core = client or default_client()
+    clean_space = judged_policy_space(space_id) or ""
     result = core.call(
         "suggest_correction",
-        envelope_space_id(space_id),
-        {"email": email, "space_id": str(space_id or "").strip()},
+        envelope_space_id(clean_space),
+        {"email": address, "space_id": clean_space},
     )
-    suggestion = result.get("suggestion") if isinstance(result, dict) else None
-    return suggestion if isinstance(suggestion, str) else None
+    suggestion = result.get("suggestion") \
+        if isinstance(result, dict) else None
+    return mail_suggestion_or_none(suggestion)
