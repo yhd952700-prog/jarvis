@@ -543,6 +543,17 @@ EXTRACTED = {
     "launchdarkly-experiment-hypothesis-builder": "Apache-2.0",
     "launchdarkly-flag-cleanup": "Apache-2.0",
     "launchdarkly-metric-choose": "Apache-2.0",
+    # 2026-12-26 skills-connect-ao: mariadb/neo4j/qdrant/apollo/remix suitable batch.
+    "mariadb-query-optimization": "MIT",
+    "mariadb-vector": "MIT",
+    "mariadb-system-versioned-tables": "MIT",
+    "neo4j-modeling-skill": "MIT",
+    "neo4j-query-tuning-skill": "MIT",
+    "qdrant-search-quality": "Apache-2.0",
+    "qdrant-multitenancy": "Apache-2.0",
+    "graphql-schema": "MIT",
+    "graphql-operations": "MIT",
+    "react-router-framework-mode": "MIT",
 }
 
 SUPERPOWERS = {

@@ -891,6 +891,14 @@
   "Google 办公套件运营",
   "把 Drive、Docs、Sheets、Slides 当一套工作面统一操作。"
  ],
+ "graphql-operations": [
+  "GraphQL 操作编写",
+  "编写 GraphQL 查询、变更与片段，含类型生成与检查。"
+ ],
+ "graphql-schema": [
+  "GraphQL 模式设计",
+  "设计与变更 GraphQL 模式：类型、空值、分页与安全。"
+ ],
  "grilling": [
   "方案追问",
   "对计划或想法连环追问，帮用户把方案压力测试一遍。"
@@ -1103,6 +1111,18 @@
   "Manim动画讲解",
   "用Manim做技术概念、图表和产品演示的动画讲解。"
  ],
+ "mariadb-query-optimization": [
+  "MariaDB 查询优化",
+  "诊断 MariaDB 慢查询：索引、EXPLAIN 分析、分页与优化器设置。"
+ ],
+ "mariadb-system-versioned-tables": [
+  "MariaDB 时态版本表",
+  "用 MariaDB 系统版本表自动记录行历史、审计与时点查询。"
+ ],
+ "mariadb-vector": [
+  "MariaDB 向量检索",
+  "用 MariaDB 原生 VECTOR 列与索引做 RAG 和语义检索。"
+ ],
  "market-research": [
   "市场调研",
   "做市场调研、竞品分析、投资尽调与行业情报。"
@@ -1222,6 +1242,14 @@
  "nemotron-retrieval-recipes": [
   "Nemotron 检索方案",
   "为 Jarvis 知识库设计并评估 Nemotron 向量检索与排序。"
+ ],
+ "neo4j-modeling-skill": [
+  "Neo4j 图建模",
+  "设计与审查 Neo4j 图数据模型：标签、关系、属性与约束。"
+ ],
+ "neo4j-query-tuning-skill": [
+  "Neo4j 查询调优",
+  "从执行计划诊断 Neo4j 慢查询：坏算子、索引与改写。"
  ],
  "nestjs-patterns": [
   "NestJS架构规范",
@@ -1459,6 +1487,14 @@
   "PyTorch训练规范",
   "按最佳实践用PyTorch训练，力求稳健高效可复现。"
  ],
+ "qdrant-multitenancy": [
+  "Qdrant 多租户隔离",
+  "Qdrant 租户隔离架构：载荷、分片与集合分区。"
+ ],
+ "qdrant-search-quality": [
+  "Qdrant 检索质量",
+  "诊断与改进 Qdrant 检索相关性：召回、混合检索与重排。"
+ ],
  "quality-nonconformance": [
   "质量不合格管理",
   "受监管制造业的质量控制与不合格品管理。"
@@ -1510,6 +1546,10 @@
  "react-performance": [
   "React性能优化",
   "按Vercel最佳实践优化React和Next.js性能。"
+ ],
+ "react-router-framework-mode": [
+  "React Router 全栈模式",
+  "用 React Router 框架模式建全栈应用：路由、加载与动作。"
  ],
  "react-testing": [
   "React 组件测试",
