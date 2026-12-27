@@ -37,6 +37,10 @@ from email.message import EmailMessage
 from email.utils import parseaddr
 from typing import Any, Callable, Dict, List, Optional
 
+from src.common.enterprise_value import (
+    ent_approval_id, ent_mail_flag, ent_mail_host, ent_mail_limit,
+    ent_mail_message_id, ent_mail_password, ent_mail_username)
+
 from .approval_gate import WriteApprovalGate, default_gate
 
 MAX_LIST = 50
@@ -90,13 +94,16 @@ def validate_send_fields(to: str, subject: str, body: str) -> str:
     畸形输入（多地址/CRLF 信头注入/主题超限/正文超限）在审批门
     与网络之前 fail-closed，不消耗审批、不拼进原始信头。
     """
-    addr = parseaddr(str(to or ""))[1]
+    if not isinstance(to, str) or not isinstance(subject, (str, type(None))) \
+            or not isinstance(body, (str, type(None))):
+        raise MailError("config_error", "邮件字段不合法")
+    addr = parseaddr(to)[1]
     if not _valid_single_address(addr):
         raise MailError("config_error", "收件人地址不合法")
-    subj = str(subject or "")
+    subj = subject or ""
     if _has_crlf_or_control(subj) or len(subj) > MAX_SUBJECT_CHARS:
         raise MailError("config_error", "邮件主题不合法")
-    if len(str(body or "")) > MAX_SEND_BODY_CHARS:
+    if len(body or "") > MAX_SEND_BODY_CHARS:
         raise MailError("config_error", "邮件正文太长")
     return addr
 
@@ -112,27 +119,16 @@ class MailConfig:
     timeout: float = 15.0
 
     def validate(self) -> None:
-        for host in (self.host, self.smtp_host):
-            host = str(host or "")
-            if not host:
-                continue
-            if ":" in host:  # IPv6 字面量须真能解析，不放行 host:port 混写
-                import ipaddress
-
-                try:
-                    ipaddress.IPv6Address(host)
-                except ValueError:
-                    raise MailError("config_error",
-                                    "邮箱服务器地址不合法") from None
-            elif host != host.strip() or not _HOST_RE.match(host) \
-                    or ".." in host:
-                raise MailError("config_error", "邮箱服务器地址不合法")
-        if not str(self.host or "").strip() \
-                or not str(self.username or "").strip():
-            raise MailError("config_error", "邮箱服务器与账号不能为空")
-        if _has_crlf_or_control(str(self.username)) \
-                or any(ch.isspace() for ch in str(self.username)):
-            raise MailError("config_error", "邮箱账号不合法")
+        # 形状判定唯一权威 enterprise_value（enterprise-check-b）：
+        # 容器 repr/格式字符/主机标签/use_ssl 假值一律 fail-closed。
+        try:
+            ent_mail_host(self.host)
+            ent_mail_host(self.smtp_host, required=False)
+            ent_mail_username(self.username)
+            ent_mail_flag(self.use_ssl)
+        except ValueError:
+            raise MailError("config_error",
+                            "邮箱服务器、账号或连接方式不合法") from None
         for port in (self.imap_port, self.smtp_port):
             if isinstance(port, bool) or not isinstance(port, int) \
                     or not (1 <= port <= 65535):
@@ -172,6 +168,13 @@ def _guard_host(host: str, allow_private: bool) -> None:
                             "邮箱服务器地址不是公网地址，已被安全守卫拒绝")
 
 
+def _password(password: Any) -> str:
+    try:
+        return ent_mail_password(password)
+    except ValueError:
+        raise MailError("config_error", "邮箱密码不合法") from None
+
+
 def _imap_connect(config: MailConfig, password: str, factory: Optional[Callable] = None):
     if factory is not None:
         conn = factory(config)
@@ -201,7 +204,10 @@ def _close_quietly(conn: Any) -> None:
 
 def _header(msg: Any, name: str) -> str:
     value = msg.get(name, "") if msg is not None else ""
-    return str(value or "").strip()
+    text = str(value or "")
+    text = "".join(ch for ch in text
+                   if ord(ch) >= 32 and ord(ch) != 127)
+    return text.strip()[:1000]
 
 
 def test_connection(config: MailConfig, password: str, *,
@@ -209,13 +215,19 @@ def test_connection(config: MailConfig, password: str, *,
                     imap_factory: Optional[Callable] = None) -> Dict[str, Any]:
     """真登录一次并数收件箱封数；成功才算接通，不冒充。"""
     config.validate()
+    password = _password(password)
     _guard_host(config.host, allow_private)
     conn = _imap_connect(config, password, imap_factory)
     try:
         typ, data = conn.select("INBOX", readonly=True)
         if typ != "OK":
             raise MailError("protocol_error", "邮箱收件箱打不开")
-        count = int(data[0]) if data and data[0] else 0
+        try:
+            count = int(data[0]) if data and data[0] else 0
+        except (TypeError, ValueError):
+            raise MailError("protocol_error", "邮箱封数报告不合法") from None
+        if count < 0:
+            raise MailError("protocol_error", "邮箱封数报告不合法")
         return {"status": "connected", "mailbox": "INBOX", "messages": count,
                 "host": config.host, "username": config.username}
     except MailError:
@@ -231,10 +243,12 @@ def list_recent(config: MailConfig, password: str, *, limit: int = 20,
                 imap_factory: Optional[Callable] = None) -> List[Dict[str, Any]]:
     """最近邮件信头（新→旧），只取头不取正文。"""
     config.validate()
-    if isinstance(limit, bool) or not isinstance(limit, int):
-        raise MailError("config_error", "邮件列表条数不合法")
+    password = _password(password)
+    try:
+        limit = ent_mail_limit(limit, MAX_LIST)
+    except ValueError:
+        raise MailError("config_error", "邮件列表条数不合法") from None
     _guard_host(config.host, allow_private)
-    limit = max(1, min(limit or 20, MAX_LIST))
     conn = _imap_connect(config, password, imap_factory)
     try:
         typ, _ = conn.select("INBOX", readonly=True)
@@ -244,7 +258,10 @@ def list_recent(config: MailConfig, password: str, *, limit: int = 20,
         typ, data = conn.uid("SEARCH", None, "ALL")
         if typ != "OK":
             raise MailError("protocol_error", "邮箱搜索失败")
-        ids = (data[0] or b"").split()[-limit:][::-1]
+        raw_ids = (data[0] or b"").split() if isinstance(
+            data[0] if data else b"", (bytes, bytearray)) else []
+        ids = [i for i in raw_ids
+               if bytes(i).isascii() and bytes(i).isdigit()][-limit:][::-1]
         rows: List[Dict[str, Any]] = []
         for mid in ids:
             typ, fetched = conn.uid(
@@ -273,9 +290,12 @@ def fetch_text(config: MailConfig, password: str, message_id: str, *,
                imap_factory: Optional[Callable] = None) -> Dict[str, Any]:
     """单封纯文本正文（截断）+ 附件文件名清单（不下载附件）。"""
     config.validate()
+    password = _password(password)
+    try:
+        message_id = ent_mail_message_id(message_id)
+    except ValueError:
+        raise MailError("config_error", "邮件编号不合法") from None
     _guard_host(config.host, allow_private)
-    if not str(message_id).strip().isdigit():
-        raise MailError("config_error", "邮件编号不合法")
     conn = _imap_connect(config, password, imap_factory)
     try:
         typ, _ = conn.select("INBOX", readonly=True)
@@ -310,8 +330,11 @@ def fetch_text(config: MailConfig, password: str, message_id: str, *,
                 disp = str(part.get("Content-Disposition") or "")
                 if "attachment" in disp:
                     name = part.get_filename()
-                    if name:
-                        attachments.append(str(name))
+                    if name and len(attachments) < 100:
+                        clean = "".join(
+                            ch for ch in str(name)
+                            if ord(ch) >= 32 and ord(ch) != 127)
+                        attachments.append(clean.strip()[:255])
                 elif part.get_content_type() == "text/plain" and not body:
                     body = part.get_content()
         elif msg.get_content_type() == "text/plain":
@@ -343,15 +366,20 @@ def send_mail(config: MailConfig, password: str, *, to: str, subject: str,
     之前拒绝：不消耗审批、不以 ValueError 崩成 500。
     """
     config.validate()
+    password = _password(password)
     addr = validate_send_fields(to, subject, body)
+    try:
+        approval_id = ent_approval_id(approval_id)
+    except ValueError:
+        raise MailError("config_error", "审批单号不合法") from None
     _guard_host(config.effective_smtp_host, allow_private)
     (gate or default_gate()).require("mail.send", approval_id,
                                      adapter_name="mail_imap")
     msg = EmailMessage()
     msg["From"] = config.username
     msg["To"] = addr
-    msg["Subject"] = str(subject or "")[:300]
-    msg.set_content(str(body or ""))
+    msg["Subject"] = subject or ""
+    msg.set_content(body or "")
     try:
         if smtp_factory is not None:
             server = smtp_factory(config)

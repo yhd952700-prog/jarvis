@@ -92,6 +92,81 @@ def ent_cursor(value: Any) -> Optional[str]:
     return text or None
 
 
+def ent_mail_host(value: Any, required: bool = True) -> str:
+    """邮箱主机形状：DNS 标签逐段合法或 IPv6 字面量。
+
+    此前下划线/首连字符/空标签照收进 DNS 与 SSRF 守卫，
+    容器 str() 化 repr 骑行。尾点 FQDN 归一去尾点。
+    """
+    text = ent_text(value, "mail host", 253, required=required,
+                    no_space=True)
+    if not text:
+        return ""
+    if ":" in text:
+        import ipaddress
+        try:
+            return str(ipaddress.IPv6Address(text))
+        except ValueError:
+            raise ValueError("invalid enterprise mail host") from None
+    host = text[:-1] if text.endswith(".") else text
+    labels = host.split(".")
+    import re
+    if not host or len(host) > 253 or any(
+            not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}"
+                             r"[A-Za-z0-9])?", label)
+            for label in labels):
+        raise ValueError("invalid enterprise mail host")
+    return host
+
+
+def ent_mail_username(value: Any) -> str:
+    """邮箱账号：无空白/格式字符（双向、零宽）有界文字。
+
+    此前容器 repr 与 U+202E/U+200B 照收进登录与 From 信头。
+    """
+    return ent_text(value, "mail username", 320, required=True,
+                    no_space=True)
+
+
+def ent_mail_password(value: Any) -> str:
+    """邮箱密码形状：真文字非空有界，不 strip（空格可合法）。
+
+    此前容器/空密码照进 login，TypeError 崩面不分档。
+    """
+    if not isinstance(value, str) or not value or len(value) > 4096 \
+            or any(unicodedata.category(ch) in ("Cc", "Cs")
+                   for ch in value):
+        raise ValueError("invalid enterprise mail password")
+    return value
+
+
+def ent_mail_message_id(value: Any) -> str:
+    """IMAP UID：ASCII 数字 1..10 位正整数，归一去前导零。
+
+    此前带空格/阿拉伯数字/巨长串照拼进 UID 命令面。
+    """
+    if not isinstance(value, str) or not value.isascii() \
+            or not value.isdigit() or len(value) > 10 \
+            or int(value) < 1:
+        raise ValueError("invalid enterprise mail message id")
+    return str(int(value))
+
+
+def ent_mail_limit(value: Any, cap: int = 50) -> int:
+    """邮件列表条数：真整数 >=1，上限钳 cap，负数/零拒绝。"""
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or value < 1:
+        raise ValueError("invalid enterprise mail limit")
+    return min(value, cap)
+
+
+def ent_mail_flag(value: Any) -> bool:
+    """use_ssl 只认真 bool：\"false\"/1 此前真值读开 SSL。"""
+    if not isinstance(value, bool):
+        raise ValueError("invalid enterprise mail flag")
+    return value
+
+
 _CREDENTIAL_KEYS = frozenset({
     "token", "access_token", "api_key", "apikey", "password",
     "secret", "authorization", "cookie", "credential",
