@@ -20,7 +20,9 @@ Python numeric verdicts deleted.
 from __future__ import annotations
 
 import ipaddress
-from typing import Any, List, Optional
+import math
+import re
+from typing import Any, Dict, List, Optional
 
 from .loopback import is_loopback_host
 
@@ -44,10 +46,10 @@ def _fact(value: Any) -> dict:
     if value is None:
         return {"kind": "none", "int": None,
                 "float": None, "text": None}
-    if isinstance(value, bool):
+    if type(value) is bool:
         return {"kind": "bool", "int": None,
                 "float": None, "text": None}
-    if isinstance(value, int):
+    if type(value) is int:
         text = str(value)
         int_fact = text if len(text.lstrip("-")) <= 19 else (
             "overflow_neg" if value < 0 else "overflow_pos")
@@ -57,10 +59,10 @@ def _fact(value: Any) -> dict:
             float_fact = "overflow"
         return {"kind": "int", "int": int_fact,
                 "float": float_fact, "text": None}
-    if isinstance(value, float):
+    if type(value) is float:
         return {"kind": "float", "int": None,
                 "float": repr(value), "text": None}
-    if isinstance(value, str):
+    if type(value) is str:
         stripped = value.strip()
         points = [ord(ch) for ch in stripped] \
             if len(stripped) <= 1024 else None
@@ -70,19 +72,73 @@ def _fact(value: Any) -> dict:
             "float": None, "text": None}
 
 
+_PORT_VALUE_RE = re.compile(r"[1-9][0-9]{0,4}")
+_TIMEOUT_VALUE_RE = re.compile(
+    r"[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?")
+_FACT_KINDS = {
+    "listen_port": frozenset({"int", "str"}),
+    "probe_timeout": frozenset({"int", "float"}),
+}
+
+
+def remote_verdict_or_none(
+        method: Any, verdict: Any,
+        params: Any = None) -> Optional[Dict[str, Any]]:
+    """Only TS-core true verdict shapes survive backfill.
+
+    The core emits exactly ``{"ok": bool, "value": str|None}``:
+    a port string 1..65535 or a clamped timeout string
+    0.1..30, and ``ok`` only for fact kinds that can carry
+    one. Tampered verdicts (port 99999/0/-5, timeout
+    nan/inf/9999, extra secret keys, ``ok="false"``) read
+    None -- garbage never becomes a listen port or an
+    unbounded probe wait, and ``abc`` never crashes int().
+    """
+    if type(method) is not str or method not in _FACT_KINDS:
+        return None
+    if type(verdict) is not dict \
+            or set(dict.keys(verdict)) != {"ok", "value"}:
+        return None
+    ok = dict.get(verdict, "ok")
+    raw = dict.get(verdict, "value")
+    if type(ok) is not bool:
+        return None
+    if not ok:
+        return {"ok": False, "value": None} if raw is None else None
+    if type(raw) is not str:
+        return None
+    if isinstance(params, dict):
+        fact = dict.get(params, "value")
+        if type(fact) is dict:
+            kind = dict.get(fact, "kind")
+            if kind not in _FACT_KINDS[method]:
+                return None
+    if method == "listen_port":
+        if _PORT_VALUE_RE.fullmatch(raw) is None \
+                or int(raw) > 65535:
+            return None
+    else:
+        if _TIMEOUT_VALUE_RE.fullmatch(raw) is None:
+            return None
+        number = float(raw)
+        if not math.isfinite(number) \
+                or not 0.1 <= number <= 30.0:
+            return None
+    return {"ok": True, "value": raw}
+
+
 def _judge(method: str, value: Any):
     from src.dual_engine.remote_value_judgement import judge
 
+    params = {"value": _fact(value)}
     try:
-        verdict = judge(method, "global_legacy",
-                        {"value": _fact(value)})
+        verdict = judge(method, "global_legacy", params)
     except Exception:
         return None
-    if not isinstance(verdict, dict) \
-            or verdict.get("ok") is not True:
+    judged = remote_verdict_or_none(method, verdict, params)
+    if judged is None or judged["ok"] is not True:
         return None
-    raw = verdict.get("value")
-    return raw if isinstance(raw, str) else None
+    return judged["value"]
 
 
 def listen_port_or_none(value: Any) -> Optional[int]:
