@@ -22,7 +22,9 @@ from src.common.social_value import (
 __all__ = [
     "pub_count", "pub_data_dict", "pub_data_list",
     "pub_epoch_ms", "pub_extra", "pub_id", "pub_number",
-    "pub_tags", "pub_tags_or_raise", "pub_text",
+    "pub_tags", "pub_tags_or_raise", "pub_text", "pub_id_or_raise",
+    "pub_username_or_raise", "pub_image_bytes",
+    "pub_content_type", "pub_image_path", "MAX_IMAGE_BYTES",
     "pub_text_or_raise", "pub_url",
 ]
 
@@ -130,3 +132,46 @@ def pub_extra(data: Any, fields: Any) -> Dict[str, Any]:
         elif type(value) is bool:
             out[field] = value
     return out
+
+
+# --- medium-check 20261227 残留面 ---
+from src.common.social_value import soc_id_or_raise
+
+_IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif",
+                "image/webp", "image/svg+xml")
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+
+
+def pub_id_or_raise(value: Any, what: str = "id") -> str:
+    """入口 ID 先判定：容器绝不 str() repr 进路径。"""
+    return soc_id_or_raise(value, what)
+
+
+def pub_username_or_raise(value: Any) -> str:
+    text = soc_text_or_raise(value, "username", 256)
+    if text.startswith("@"):
+        text = text[1:]
+    if not text or any(c.isspace() for c in text) \
+            or "/" in text or ".." in text:
+        raise ValueError("invalid publish username")
+    return text
+
+
+def pub_image_bytes(value: Any) -> bytes:
+    if type(value) is not bytes or not value \
+            or len(value) > MAX_IMAGE_BYTES:
+        raise ValueError("invalid publish image data")
+    return value
+
+
+def pub_content_type(value: Any) -> str:
+    if type(value) is not str or value not in _IMAGE_TYPES:
+        raise ValueError("invalid publish image content type")
+    return value
+
+
+def pub_image_path(value: Any) -> str:
+    if type(value) is not str or not value or len(value) > 4096 \
+            or "\x00" in value:
+        raise ValueError("invalid publish image path")
+    return value
