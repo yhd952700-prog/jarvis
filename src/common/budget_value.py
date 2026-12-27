@@ -293,3 +293,55 @@ def seq_tag_or_empty(value: Any) -> str:
         return f"[#{value}] " if 0 <= value <= 10**12 else ""
     text = task_id_or_none(value)
     return f"[#{text}] " if text else ""
+
+
+def amount_or_none(value: Any) -> Optional[float]:
+    """Real money amount: int/float, never bool.
+
+    reserve(True) used to encode as a 1.0 fact and hold
+    $1 (budget-check-c probe); bool is not money.
+    """
+    if isinstance(value, bool) or not isinstance(
+            value, (int, float)):
+        return None
+    try:
+        return float(value)
+    except OverflowError:
+        return None
+
+
+def reservation_id_or_none(value: Any) -> Optional[str]:
+    """Judged reservation id; unhashable ids crashed raw."""
+    return task_id_or_none(value)
+
+
+def verdict_accepted(verdict: Any) -> bool:
+    """Only a true True accepts; "false" used to reserve."""
+    return isinstance(verdict, dict) and (
+        verdict.get("accepted") is True)
+
+
+def decoded_number_or_none(fact: Any) -> Optional[float]:
+    """Judged encoded-number fact, else None (fail closed).
+
+    Garbage verdict numbers used to crash float() raw and
+    could ride container repr into errors.
+    """
+    if not isinstance(fact, dict):
+        return None
+    value = fact.get("value")
+    if value == "nan":
+        return float("nan")
+    if value == "inf":
+        return float("inf")
+    if value == "-inf":
+        return float("-inf")
+    if value == "-0":
+        return -0.0
+    if isinstance(value, bool) or not isinstance(
+            value, (int, float)):
+        return None
+    try:
+        return float(value)
+    except OverflowError:
+        return None

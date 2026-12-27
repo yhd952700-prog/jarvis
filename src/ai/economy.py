@@ -52,16 +52,12 @@ def _encode_number(value: float) -> dict[str, Any]:
 
 
 def _decode_number(fact: Any) -> float:
-    value = fact.get("value") if isinstance(fact, dict) else None
-    if value == "nan":
-        return float("nan")
-    if value == "inf":
-        return float("inf")
-    if value == "-inf":
-        return float("-inf")
-    if value == "-0":
-        return -0.0
-    return float(value)
+    from src.common.budget_value import decoded_number_or_none
+
+    value = decoded_number_or_none(fact)
+    if value is None:
+        raise RuntimeError("economy billing core verdict invalid")
+    return value
 
 
 def _num_fact(value: Any) -> dict[str, Any]:
@@ -70,7 +66,9 @@ def _num_fact(value: Any) -> dict[str, Any]:
     other types carry only their type name (the TS core
     refuses them with the old TypeError shape; Decimal /
     Fraction / str amounts are a registered tightening)."""
-    if isinstance(value, (bool, int, float)):
+    if isinstance(value, bool):
+        return {"status": "other", "type_name": "bool"}
+    if isinstance(value, (int, float)):
         try:
             return _encode_number(float(value))
         except OverflowError as exc:
@@ -149,15 +147,21 @@ def _call(method: str, params: dict[str, Any]) -> dict[str, Any]:
             raise
         raise RuntimeError(
             f"economy billing core unavailable: {exc}") from exc
+    if not isinstance(result, dict):
+        raise RuntimeError("economy billing core verdict invalid")
     return result
 
 
 def _raise_verdict_error(
     verdict: dict[str, Any], facts: dict[str, dict[str, Any]],
 ) -> None:
+    if not isinstance(verdict, dict):
+        raise RuntimeError("economy billing core verdict invalid")
     error = verdict.get("error")
     if not error:
         return
+    if not isinstance(error, dict):
+        raise RuntimeError("economy billing core verdict invalid")
     code = error.get("code")
     if code == "total_negative":
         raise ValueError("budget total must be >= 0")
@@ -231,32 +235,41 @@ class BudgetEngine:
                 _encode_number(v) for v in self._reserved.values()],
         })
         _raise_verdict_error(verdict, {})
-        if not verdict.get("accepted"):
+        from src.common.budget_value import (
+            amount_or_none, verdict_accepted)
+        judged = amount_or_none(amount)
+        if not verdict_accepted(verdict) or judged is None:
             return None
         rid = f"res-{uuid.uuid4().hex[:12]}"
-        self._reserved[rid] = float(amount)
+        self._reserved[rid] = judged
         return rid
 
     def consume(self, reservation_id: str) -> bool:
         """Convert a reservation into a real charge. Returns True on success."""
+        from src.common.budget_value import (
+            reservation_id_or_none, verdict_accepted)
+        rid = reservation_id_or_none(reservation_id)
         verdict = _call("budget_consume", {
-            "exists": reservation_id in self._reserved,
+            "exists": rid is not None and rid in self._reserved,
             "blocked": self._blocked,
         })
-        if not verdict.get("accepted"):
+        if not verdict_accepted(verdict) or rid not in self._reserved:
             return False
-        amount = self._reserved.pop(reservation_id)
+        amount = self._reserved.pop(rid)
         self._consumed += amount
         return True
 
     def release(self, reservation_id: str) -> bool:
         """Cancel a reservation, returning the held money. True if it existed."""
+        from src.common.budget_value import (
+            reservation_id_or_none, verdict_accepted)
+        rid = reservation_id_or_none(reservation_id)
         verdict = _call("budget_release", {
-            "exists": reservation_id in self._reserved,
+            "exists": rid is not None and rid in self._reserved,
         })
-        if not verdict.get("accepted"):
+        if not verdict_accepted(verdict) or rid not in self._reserved:
             return False
-        del self._reserved[reservation_id]
+        del self._reserved[rid]
         return True
 
     # --- freeze ----------------------------------------------------------------
@@ -291,7 +304,7 @@ class BudgetEngine:
                 if verdict.get("reserved_count") else 0),
             "consumed": _decode_number(verdict["consumed"]),
             "remaining": _decode_number(verdict["remaining"]),
-            "blocked": float(verdict["blocked"]),
+            "blocked": 1.0 if verdict.get("blocked") is True else 0.0,
         }
 
 
