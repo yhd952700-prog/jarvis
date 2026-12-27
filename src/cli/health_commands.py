@@ -18,6 +18,8 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from src.common.cli_value import finite_number_or_raise, int_or_raise, text_or_raise
+
 # Components below have no live probe wired in this module, so their
 # status must NOT be reported as healthy. They are "unknown" until a
 # real probe is wired for each of them.
@@ -149,6 +151,15 @@ class ComponentHealth:
     response_time_ms: float = 0.0
     last_checked: str = field(default_factory=lambda: datetime.utcnow().isoformat())
 
+    def __post_init__(self) -> None:
+        text_or_raise(self.name, "name")
+        if not isinstance(self.status, CliHealthStatus):
+            raise ValueError("status must be a CliHealthStatus")
+        text_or_raise(self.message, "message", allow_empty=True)
+        self.response_time_ms = finite_number_or_raise(
+            self.response_time_ms, "response_time_ms")
+        text_or_raise(self.last_checked, "last_checked")
+
 
 @dataclass
 class HealthHistoryEntry:
@@ -156,6 +167,16 @@ class HealthHistoryEntry:
     timestamp: str
     overall_status: CliHealthStatus
     components: Dict[str, str]
+
+    def __post_init__(self) -> None:
+        text_or_raise(self.timestamp, "timestamp")
+        if not isinstance(self.overall_status, CliHealthStatus):
+            raise ValueError("overall_status must be a CliHealthStatus")
+        if not isinstance(self.components, dict) or not all(
+            isinstance(k, str) and isinstance(v, str)
+            for k, v in self.components.items()
+        ):
+            raise ValueError("components must map text to text")
 
 
 class HealthChecker:
@@ -290,6 +311,9 @@ class HealthChecker:
         Returns:
             Dict with history entries.
         """
+        limit = int_or_raise(limit, "limit")
+        if hours is not None:
+            hours = int_or_raise(hours, "hours", minimum=0)
         entries = list(reversed(self._history))
         if hours:
             cutoff = datetime.utcnow() - timedelta(hours=hours)
@@ -378,10 +402,16 @@ class HealthChecker:
         Raises:
             ValueError: If component not found.
         """
+        component = text_or_raise(component, "component")
+        status = text_or_raise(status, "status")
+        message = text_or_raise(message, "message", allow_empty=True)
         comp = self._components.get(component)
         if not comp:
             raise ValueError(f"Component not found: {component}")
-        comp.status = CliHealthStatus(status)
+        try:
+            comp.status = CliHealthStatus(status)
+        except ValueError:
+            raise ValueError("status is not a valid health status") from None
         comp.message = message
         comp.last_checked = datetime.utcnow().isoformat()
         return {

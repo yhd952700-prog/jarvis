@@ -22,6 +22,8 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, Optional
 
+from src.common.cli_value import dict_or_raise, int_or_raise, optional_text_or_raise, text_or_raise
+
 
 class CliAgentStatus(str, Enum):
     """Agent runtime status."""
@@ -44,6 +46,19 @@ class AgentRecord:
     last_run: Optional[str] = None
     total_tasks: int = 0
     config: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        text_or_raise(self.agent_id, "agent_id")
+        text_or_raise(self.name, "name")
+        text_or_raise(self.role, "role")
+        if not isinstance(self.status, CliAgentStatus):
+            raise ValueError("status must be a CliAgentStatus")
+        text_or_raise(self.description, "description", allow_empty=True)
+        text_or_raise(self.created_at, "created_at")
+        if self.last_run is not None:
+            text_or_raise(self.last_run, "last_run")
+        int_or_raise(self.total_tasks, "total_tasks", minimum=0)
+        dict_or_raise(self.config, "config")
 
 
 class AgentManager:
@@ -81,6 +96,10 @@ class AgentManager:
         offset: int = 0,
     ) -> Dict[str, Any]:
         """List agents with optional filtering."""
+        role = optional_text_or_raise(role, "role")
+        status = optional_text_or_raise(status, "status")
+        limit = int_or_raise(limit, "limit")
+        offset = int_or_raise(offset, "offset")
         agents = list(self._agents.values())
         verdict = self._judge("list", {
             "has_role_filter": bool(role),
@@ -129,6 +148,11 @@ class AgentManager:
         config: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Create a new agent."""
+        name = text_or_raise(name, "name")
+        role = text_or_raise(role, "role")
+        description = text_or_raise(description, "description", allow_empty=True)
+        if config is not None:
+            config = dict(dict_or_raise(config, "config"))
         verdict = self._judge(
             "create", {"config_truthy": bool(config)})
         agent_id = str(uuid.uuid4())
@@ -152,6 +176,7 @@ class AgentManager:
         }
 
     def _existing(self, agent_id: str) -> AgentRecord:
+        agent_id = text_or_raise(agent_id, "agent_id")
         agent = self._agents.get(agent_id)
         verdict = self._judge(
             "exists", {"exists": agent is not None})
@@ -176,6 +201,7 @@ class AgentManager:
 
     def delete_agent(self, agent_id: str) -> Dict[str, Any]:
         """Delete an agent."""
+        agent_id = text_or_raise(agent_id, "agent_id")
         verdict = self._judge(
             "exists", {"exists": agent_id in self._agents})
         if not verdict.get("found"):
@@ -185,6 +211,8 @@ class AgentManager:
 
     def run_agent(self, agent_id: str, task: str = "") -> Dict[str, Any]:
         """Start / run an agent with an optional task."""
+        agent_id = text_or_raise(agent_id, "agent_id")
+        task = text_or_raise(task, "task", allow_empty=True)
         agent = self._agents.get(agent_id)
         verdict = self._judge("transition", {
             "exists": agent is not None,
@@ -215,6 +243,7 @@ class AgentManager:
 
     def stop_agent(self, agent_id: str) -> Dict[str, Any]:
         """Stop a running agent."""
+        agent_id = text_or_raise(agent_id, "agent_id")
         agent = self._agents.get(agent_id)
         verdict = self._judge("transition", {
             "exists": agent is not None,
@@ -243,6 +272,7 @@ class AgentManager:
         instead of fabricated numbers. ``total_tasks`` and ``status``
         are real values from this registry.
         """
+        agent_id = text_or_raise(agent_id, "agent_id")
         agent = self._agents.get(agent_id)
         verdict = self._judge(
             "metrics", {"exists": agent is not None})
@@ -272,6 +302,9 @@ class AgentManager:
         log entries to return. Returns an empty list explicitly marked
         ``logs_unavailable`` instead of a synthesized log line.
         """
+        agent_id = text_or_raise(agent_id, "agent_id")
+        limit = int_or_raise(limit, "limit")
+        level = text_or_raise(level, "level")
         verdict = self._judge(
             "logs", {"exists": agent_id in self._agents})
         if not verdict.get("found"):

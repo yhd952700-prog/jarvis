@@ -23,18 +23,23 @@ from datetime import UTC, datetime
 from typing import Any
 
 from src.common.byte_format import ByteFormatError, format_byte_size
+from src.common.cli_value import dict_or_raise, gateway_url_or_raise, token_or_raise
 from src.common.redirect_guard import credential_safe_urlopen
 
 
 def fetch_status_from_gateway(base_url: str, token: str | None = None) -> dict[str, Any]:
     """从正在跑的网关拉取 GET /v1/status（只读）。"""
-    url = base_url.rstrip("/") + "/v1/status"
+    url = gateway_url_or_raise(base_url) + "/v1/status"
+    token = token_or_raise(token)
     request = urllib.request.Request(url, method="GET")
     if token:
         request.add_header("Authorization", f"Bearer {token}")
     try:
         with credential_safe_urlopen(request, timeout=15) as response:
-            return json.loads(response.read().decode("utf-8"))
+            payload = json.loads(response.read().decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise RuntimeError("gateway status payload is not an object")
+            return payload
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="ignore")[:500]
         raise RuntimeError(f"GET {url} 失败：HTTP {exc.code}：{detail}") from exc
@@ -135,6 +140,7 @@ def render_status_text(payload: dict[str, Any]) -> str:
     在位布尔）与渲染文本，路径/pid/备份 id/诊断文本不进
     IPC。核不可用 fail-closed 抛错，绝不编造渲染判定。
     """
+    payload = dict_or_raise(payload, "status payload")
     from src.dual_engine.status_render import GLOBAL_SPACE, default_client
 
     uptime_fact = _uptime_fact(payload.get("uptime_seconds"))
@@ -142,13 +148,14 @@ def render_status_text(payload: dict[str, Any]) -> str:
     facts: dict[str, Any] = {"uptime": uptime_fact}
     extraction_errors: list[tuple[str, Exception]] = []
     for payload_key, fact_key in _SECTION_KEYS:
-        try:
-            section = payload.get(payload_key) or {}
-            status = section.get("status")
-        except Exception as exc:  # 旧渲染同位置抛错，顺序见下
-            extraction_errors.append((fact_key, exc))
+        raw_section = payload.get(payload_key)
+        if raw_section is None:
             section = {}
-            status = None
+        elif isinstance(raw_section, dict):
+            section = raw_section
+        else:
+            raise ValueError(f"status section {payload_key} must be an object")
+        status = section.get("status")
         sections[fact_key] = section
         facts[f"{fact_key}_status"] = (
             status if status in _KNOWN_STATUSES else "other"
@@ -160,11 +167,11 @@ def render_status_text(payload: dict[str, Any]) -> str:
         backup.get("timestamp_text"))
     facts["backup_encrypted"] = bool(backup.get("encrypted"))
     unknown_fields = payload.get("unknown_fields") or []
-    try:
-        facts["unknown_fields_present"] = bool(unknown_fields)
-    except Exception as exc:
-        extraction_errors.append(("unknown_fields", exc))
-        facts["unknown_fields_present"] = False
+    if not isinstance(unknown_fields, list) or not all(
+        isinstance(x, str) for x in unknown_fields
+    ):
+        raise ValueError("unknown_fields must be a list of strings")
+    facts["unknown_fields_present"] = bool(unknown_fields)
 
     verdict = default_client().call("render", GLOBAL_SPACE, facts)
     # 旧渲染顺序：顶层 uptime 的 int(inf/nan) 先于各段访问抛错；

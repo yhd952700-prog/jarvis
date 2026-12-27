@@ -13,6 +13,10 @@ from __future__ import annotations
 import argparse
 import json
 import sqlite3
+from pathlib import Path
+from urllib.request import pathname2url
+
+from src.common.cli_value import argv_or_raise, db_path_or_raise
 from typing import List, Optional
 
 from src.benchmarks.sizing import estimate_sizing
@@ -133,7 +137,8 @@ def _run_audit_detect(db_path: str) -> dict:
     Returns:
         Dict with detection report.
     """
-    uri = "file:" + db_path.replace("\\", "/") + "?mode=ro"
+    path = db_path_or_raise(db_path)
+    uri = "file:" + pathname2url(str(Path(path).expanduser())) + "?mode=ro"
     conn = sqlite3.connect(uri, uri=True)
     try:
         report = detect(conn)
@@ -188,7 +193,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     ensure_utf8_streams()
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(argv_or_raise(argv))
 
     # 纯 CLI 入口也是"进程启动"：上一次进程被强杀 / 断电时留下的自产临时产物
     # （升级暂存、恢复 staging、提醒脚本）在这里顺手有界清掉，不必等下一次网关
