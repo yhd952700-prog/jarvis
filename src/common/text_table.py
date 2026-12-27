@@ -151,7 +151,9 @@ def render_text_table(
                         body_classes.append(row_classes)
                         if len(row_classes) != len(head_classes):
                             break
-    verdict = _judge({
+    from src.common.table_value import table_verdict_or_none
+
+    verdict = table_verdict_or_none(_judge({
         "phase": "table",
         "headers_truthy": headers_truthy,
         "rule_in": rule_in,
@@ -162,7 +164,9 @@ def render_text_table(
         "separator_classes": separator_classes,
         "separator_truthy": separator_truthy,
         "head_classes": head_classes,
-        "body_classes": body_classes})
+        "body_classes": body_classes}), head_classes, body_classes)
+    if verdict is None:
+        raise TextTableError("文本表格判定形状非法")
     action = verdict.get("action")
     if action == "refuse_empty":
         raise TextTableError("表头不能为空")
@@ -203,12 +207,16 @@ def render_text_table(
         cap_lt_widths.append(
             None if max_is_none
             else bool(max_column_width < max(lens)))
-    widths_verdict = _judge({
+    from src.common.table_value import widths_verdict_or_none
+
+    widths_verdict = widths_verdict_or_none(_judge({
         "phase": "widths",
         "column_cell_lens": column_cell_lens,
         "cap_lt_widths": cap_lt_widths,
         "max_text": None if max_is_none
-        else str(int(max_column_width))})
+        else str(int(max_column_width))}), column_cell_lens)
+    if widths_verdict is None:
+        raise TextTableError("文本表格列宽判定形状非法")
     # Refill capped widths with the original cap object
     # (legacy min() returned it; rich probes it as-is).
     widths = [
@@ -225,11 +233,15 @@ def render_text_table(
 
     header_line = render_row(head)
     rule_eq_columns = bool(rule == "columns")
-    rule_verdict = _judge({
+    from src.common.table_value import rule_verdict_or_none
+
+    rule_verdict = rule_verdict_or_none(_judge({
         "phase": "rule_line",
         "rule_eq_columns": rule_eq_columns,
         "header_line_len": None if rule_eq_columns
-        else cell_len(header_line)})
+        else cell_len(header_line)}))
+    if rule_verdict is None:
+        raise TextTableError("文本表格分隔线判定形状非法")
     if rule_verdict.get("action") == "rule_columns":
         rule_line = separator.join("-" * width for width in widths)
     else:
@@ -268,10 +280,14 @@ def render_record_table(
             local_keys.append(keys)
             staged.append(
                 {"is_mapping": True, "key_seen": key_seen})
-    verdict = _judge({
+    from src.common.table_value import record_verdict_or_none
+
+    verdict = record_verdict_or_none(_judge({
         "phase": "record_keys",
         "records_truthy": records_truthy,
-        "records": staged})
+        "records": staged}), staged, local_keys)
+    if verdict is None:
+        raise TextTableError("记录表格判定形状非法")
     action = verdict.get("action")
     if action == "record_empty":
         return "(empty)"
