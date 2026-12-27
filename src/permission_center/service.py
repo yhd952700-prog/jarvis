@@ -15,6 +15,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
+from src.common.purge_value import (
+    backfill_purge_rows, judged_retention_number)
 from src.common.note_value import (
     MAX_DECISION_NOTE_CHARS, note_or_none)
 from src.common.permission_value import (
@@ -1353,16 +1355,16 @@ class PermissionCenterService(RequireAgentMixin):
         if retention_days is None:
             days = default_days
         elif type(retention_days) in (int, float) and math.isfinite(
-                retention_days):
+                retention_days) and retention_days >= 0:
             days = float(retention_days)
         else:
-            raise ValueError("retention_days must be a finite number")
+            raise ValueError("retention_days must be finite and >= 0")
         if max_rows is None:
             cap = default_cap
-        elif type(max_rows) is int:
+        elif type(max_rows) is int and max_rows >= 0:
             cap = max_rows
         else:
-            raise ValueError("max_rows must be an integer")
+            raise ValueError("max_rows must be a non-negative integer")
         return days, cap
 
     def purge_terminal_claims(
@@ -1437,19 +1439,20 @@ class PermissionCenterService(RequireAgentMixin):
             retention_days: float, max_count: int) -> None:
         """回填备份保留清理留痕：记审计（只记 basename/理由/
         策略参数，不记路径全貌与文件内容）。无删除不记。"""
-        if not purged:
+        rows = backfill_purge_rows(purged)
+        if not rows:
             return
         reasons: Dict[str, int] = {}
-        for row in purged:
-            reason = str(row.get("reason") or "")
-            reasons[reason] = reasons.get(reason, 0) + 1
+        for row in rows:
+            reasons[row["reason"]] = reasons.get(row["reason"], 0) + 1
         self._audit("system", None,
                     "backfill_backup_retention_purged",
-                    {"files": [str(r.get("name") or "")
-                               for r in purged],
+                    {"files": [r["name"] for r in rows],
                      "reasons": reasons,
-                     "retention_days": float(retention_days),
-                     "max_count": int(max_count)})
+                     "retention_days": judged_retention_number(
+                         retention_days, 90.0),
+                     "max_count": int(judged_retention_number(
+                         max_count, 5.0))})
 
     def active_claim_for_request(
             self, request_id: str) -> Optional[Dict[str, Any]]:

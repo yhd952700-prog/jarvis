@@ -33,6 +33,7 @@ from src.common.duration_value import bounded_duration, clamped_duration
 from src.common.json_codec import loads_or as _loads
 from src.common.permission_value import (
     claim_ids_or_empty, clamped_limit, flag_is_true, id_or_none)
+from src.common.purge_value import judged_max_rows, judged_now
 
 DB_ENV_VAR = "JARVIS_PERMISSION_CENTER_DB"
 DB_FILENAME = "permission_center.db"
@@ -874,11 +875,13 @@ class PermissionCenterStore:
     def count_expired_finalized(
             self, now: Optional[str] = None) -> int:
         """执行窗已过的 finalized 数（sweeper 观测用，绝不回收）。"""
-        now = now or utc_now_iso()
+        now, _moment = judged_now(now, utc_now_iso())
         with self._tx() as conn:
             r = conn.execute(
                 "SELECT COUNT(*) FROM approval_claims "
-                "WHERE state='finalized' AND expires_at<=?",
+                "WHERE state='finalized' "
+                "AND datetime(expires_at) IS NOT NULL "
+                "AND expires_at<=?",
                 (now,)).fetchone()
         return int(r[0]) if r else 0
 
@@ -887,7 +890,8 @@ class PermissionCenterStore:
     # 过期 claimed 走 reconcile release，不走保留清理）。
     _TERMINAL_CLAIM_SQL = (
         "(state IN ('completed','released') "
-        "OR (state='finalized' AND expires_at<=?))")
+        "OR (state='finalized' AND datetime(expires_at) IS NOT NULL "
+        "AND expires_at<=?))")
     _TERMINAL_TS_SQL = (
         "COALESCE(completed_at,released_at,finalized_at,claimed_at)")
 
@@ -907,20 +911,24 @@ class PermissionCenterStore:
         BEGIN IMMEDIATE 串行化：双实例并发清理不双删，返回的
         才是本调用实际删掉的行（DELETE 带终态守卫+rowcount 核）。
         """
-        now = now or utc_now_iso()
+        now, moment = judged_now(now, utc_now_iso())
+        max_rows = judged_max_rows(max_rows)
         limit = clamped_limit(limit, default=200, high=10000)
         days = bounded_duration(retention_days, low=0.0, high=36500.0)
         if days is None:
             raise ValueError("retention_days must be finite and >= 0")
-        cutoff = (datetime.fromisoformat(now)
-                  - timedelta(days=days)).isoformat()
+        cutoff = (moment - timedelta(days=days)).isoformat()
+        # 存量垃圾 terminal_at 绝不按字典序当过期删（证据保留）：
+        # datetime() 解析不了的行 age/cap 两路都不入选、不计数。
+        valid_ts = (" AND datetime(" + self._TERMINAL_TS_SQL
+                    + ") IS NOT NULL")
         purged: List[Dict[str, Any]] = []
         with self._tx(immediate=True) as conn:
             candidates = conn.execute(
                 "SELECT claim_id,request_id,agent_id,kind,state,"
                 + self._TERMINAL_TS_SQL + " AS terminal_at "
                 "FROM approval_claims WHERE "
-                + self._TERMINAL_CLAIM_SQL
+                + self._TERMINAL_CLAIM_SQL + valid_ts
                 + " AND " + self._TERMINAL_TS_SQL + "<? "
                 "ORDER BY terminal_at,claim_id LIMIT ?",
                 (now, cutoff, limit)).fetchall()
@@ -928,8 +936,9 @@ class PermissionCenterStore:
             if len(picked) < limit and max_rows is not None:
                 total = conn.execute(
                     "SELECT COUNT(*) FROM approval_claims WHERE "
-                    + self._TERMINAL_CLAIM_SQL, (now,)).fetchone()[0]
-                excess = int(total) - max(0, int(max_rows)) - len(picked)
+                    + self._TERMINAL_CLAIM_SQL + valid_ts,
+                    (now,)).fetchone()[0]
+                excess = int(total) - max_rows - len(picked)
                 if excess > 0:
                     picked_ids = [r[0] for r, _ in picked]
                     placeholders = ",".join("?" * len(picked_ids))
@@ -939,7 +948,7 @@ class PermissionCenterStore:
                         "SELECT claim_id,request_id,agent_id,kind,state,"
                         + self._TERMINAL_TS_SQL + " AS terminal_at "
                         "FROM approval_claims WHERE "
-                        + self._TERMINAL_CLAIM_SQL + exclude
+                        + self._TERMINAL_CLAIM_SQL + valid_ts + exclude
                         + " ORDER BY terminal_at,claim_id LIMIT ?",
                         (now, *picked_ids,
                          min(excess, limit - len(picked)))).fetchall()
@@ -958,7 +967,7 @@ class PermissionCenterStore:
     def count_terminal_claims(
             self, now: Optional[str] = None) -> int:
         """终态 claim 行数（保留上限观测用）。"""
-        now = now or utc_now_iso()
+        now, _moment = judged_now(now, utc_now_iso())
         with self._tx() as conn:
             r = conn.execute(
                 "SELECT COUNT(*) FROM approval_claims WHERE "
@@ -1102,23 +1111,26 @@ class PermissionCenterStore:
         （DELETE 带 ts 守卫 + rowcount 核）。清理本身的审计
         事件由 service 层记（audit_retention_purged，脱敏）。
         """
-        now = now or utc_now_iso()
+        now, moment = judged_now(now, utc_now_iso())
+        max_rows = judged_max_rows(max_rows)
         limit = clamped_limit(limit, default=200, high=10000)
         days = bounded_duration(retention_days, low=0.0, high=36500.0)
         if days is None:
             raise ValueError("retention_days must be finite and >= 0")
-        cutoff = (datetime.fromisoformat(now)
-                  - timedelta(days=days)).isoformat()
+        cutoff = (moment - timedelta(days=days)).isoformat()
         purged: List[Dict[str, Any]] = []
         with self._tx(immediate=True) as conn:
+            # 垃圾 ts 绝不按字典序当过期删审计证据。
             candidates = conn.execute(
                 "SELECT audit_event_id,ts,kind FROM audit_events "
-                "WHERE ts<? ORDER BY ts,audit_event_id LIMIT ?",
+                "WHERE datetime(ts) IS NOT NULL AND ts<? "
+                "ORDER BY ts,audit_event_id LIMIT ?",
                 (cutoff, limit)).fetchall()
             for r in candidates:
                 cur = conn.execute(
                     "DELETE FROM audit_events "
-                    "WHERE audit_event_id=? AND ts<?",
+                    "WHERE audit_event_id=? "
+                    "AND datetime(ts) IS NOT NULL AND ts<?",
                     (r[0], cutoff))
                 if cur.rowcount == 1:
                     purged.append({
@@ -1126,7 +1138,7 @@ class PermissionCenterStore:
                         "kind": r[2], "reason": "age"})
             remaining = int(conn.execute(
                 "SELECT COUNT(*) FROM audit_events").fetchone()[0])
-        over_cap = (max(0, remaining - max(0, int(max_rows)))
+        over_cap = (max(0, remaining - max_rows)
                     if max_rows is not None else 0)
         return {"purged": purged, "remaining": remaining,
                 "over_cap": over_cap, "cutoff": cutoff}
