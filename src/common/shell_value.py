@@ -218,3 +218,90 @@ def metadata_or_none(value: Any) -> Optional[dict]:
         if token_or_none(key) is None:
             return None
     return dict(value)
+
+
+def cwd_or_none(value: Any) -> Optional[str]:
+    """Optional cwd: None stays, bounded NUL-free text only."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or len(value) > 4096 or "\x00" in value:
+        return None
+    return value
+
+
+def memory_bytes_or_none(value: Any) -> Optional[int]:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or value <= 0 or value > (1 << 62):
+        return None
+    return value
+
+
+def sandbox_fields_or_none(cwd: Any, network: Any, max_cpu_seconds: Any,
+                           max_memory_bytes: Any, allowed_binaries: Any,
+                           readonly_fs: Any) -> Optional[dict]:
+    """Sandbox intent judged whole (host-check-b): false flags are
+    garbage, never truthy riders; bare binary is one program."""
+    if cwd is not None and cwd_or_none(cwd) is None:
+        return None
+    if not isinstance(network, bool) or not isinstance(readonly_fs, bool):
+        return None
+    if max_cpu_seconds is not None \
+            and max_seconds_or_none(max_cpu_seconds) is None:
+        return None
+    if max_memory_bytes is not None \
+            and memory_bytes_or_none(max_memory_bytes) is None:
+        return None
+    binaries = None
+    if allowed_binaries is not None:
+        raw = string_list_or_none(allowed_binaries, max_items=128,
+                                  max_chars=128)
+        if raw is None or any(program_or_none(b) is None for b in raw):
+            return None
+        binaries = raw
+    return {
+        "cwd": cwd, "network": network,
+        "max_cpu_seconds": (float(max_cpu_seconds)
+                            if max_cpu_seconds is not None else None),
+        "max_memory_bytes": max_memory_bytes,
+        "allowed_binaries": binaries, "readonly_fs": readonly_fs,
+    }
+
+
+def sandbox_dict_clean(value: Any) -> Optional[dict]:
+    """Read face: mutated garbage cleans to safe defaults."""
+    if value is None:
+        return None
+    get = (lambda k: value.get(k)) if isinstance(value, dict) \
+        else (lambda k: getattr(value, k, None))
+    fields = sandbox_fields_or_none(
+        get("cwd"), get("network"), get("max_cpu_seconds"),
+        get("max_memory_bytes"), get("allowed_binaries"),
+        get("readonly_fs"))
+    if fields is not None:
+        return fields
+    return {
+        "cwd": cwd_or_none(get("cwd")),
+        "network": shell_flag(get("network")),
+        "max_cpu_seconds": max_seconds_or_none(get("max_cpu_seconds")),
+        "max_memory_bytes": memory_bytes_or_none(get("max_memory_bytes")),
+        "allowed_binaries": (
+            [b for b in (string_list_or_none(
+                get("allowed_binaries"), max_items=128, max_chars=128)
+                or []) if program_or_none(b) is not None] or None),
+        "readonly_fs": shell_flag(get("readonly_fs")),
+    }
+
+
+def reason_or_none(value: Any) -> Optional[str]:
+    if not isinstance(value, str) or len(value) > 4000 or "\x00" in value:
+        return None
+    return value
+
+
+def optional_token_or_none(value: Any, max_chars: int = 128) -> Optional[str]:
+    """Optional correlation/approval id: None/blank reads None."""
+    if value is None or value == "":
+        return None
+    return token_or_none(value, max_chars)

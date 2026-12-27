@@ -12,7 +12,10 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
-from src.common.shell_value import secret_names_judged, shell_flag
+from src.common.shell_value import (
+    actor_or_none, command_or_none, optional_token_or_none, reason_or_none,
+    sandbox_dict_clean, sandbox_fields_or_none, secret_names_judged,
+    shell_flag, token_or_none)
 
 
 class DecisionOutcome(str, Enum):
@@ -44,6 +47,18 @@ class SandboxSpec:
     max_memory_bytes: Optional[int] = None
     allowed_binaries: Optional[List[str]] = None
     readonly_fs: bool = False
+
+    def __post_init__(self) -> None:
+        # Direct construction judged same as any face (host-check-b):
+        # "false" network/readonly, negative cpu, garbage memory or
+        # container cwd never store as sandbox intent.
+        fields = sandbox_fields_or_none(
+            self.cwd, self.network, self.max_cpu_seconds,
+            self.max_memory_bytes, self.allowed_binaries, self.readonly_fs)
+        if fields is None:
+            raise ValueError("invalid SandboxSpec shape")
+        for key, value in fields.items():
+            setattr(self, key, value)
 
 
 @dataclass
@@ -84,12 +99,38 @@ class HostCommandDecision:
     correlation_id: Optional[str] = None
     approval_id: Optional[str] = None
 
+    def __post_init__(self) -> None:
+        if isinstance(self.outcome, str) and not isinstance(
+                self.outcome, DecisionOutcome):
+            try:
+                self.outcome = DecisionOutcome(self.outcome)
+            except ValueError:
+                raise ValueError("invalid decision outcome") from None
+        if not isinstance(self.outcome, DecisionOutcome):
+            raise ValueError("invalid decision outcome")
+        if reason_or_none(self.reason) is None:
+            raise ValueError("invalid decision reason")
+        if self.sandbox is not None and not isinstance(
+                self.sandbox, SandboxSpec):
+            raise ValueError("invalid decision sandbox")
+        for name in ("correlation_id", "approval_id"):
+            value = getattr(self, name)
+            if value not in (None, "") and token_or_none(value) is None:
+                raise ValueError(f"invalid decision {name}")
+            setattr(self, name, optional_token_or_none(value))
+
     def as_dict(self) -> Dict[str, Any]:
+        # Read face cleans mutated garbage (host-check-b): containers
+        # never ride into audit/IPC, invalid outcome reads error.
+        outcome = self.outcome.value if isinstance(
+            self.outcome, DecisionOutcome) else "error"
         return {
-            "outcome": self.outcome.value,
-            "reason": self.reason,
-            "command": self.request.command,
-            "actor": self.request.actor,
+            "outcome": outcome,
+            "reason": reason_or_none(self.reason) or "",
+            "command": command_or_none(
+                getattr(self.request, "command", None)) or "",
+            "actor": actor_or_none(
+                getattr(self.request, "actor", None)) or "",
             "use_shell": shell_flag(self.request.use_shell),
             "space_id": self.request.space_id
             if isinstance(self.request.space_id, str) else "",
@@ -97,7 +138,6 @@ class HostCommandDecision:
             # its characters (shell-check 2026-12-26).
             "secret_names": secret_names_judged(
                 self.request.secret_names) or [],
-            "sandbox": (dict(self.sandbox.__dict__)
-                        if self.sandbox else None),
-            "approval_id": self.approval_id,
+            "sandbox": sandbox_dict_clean(self.sandbox),
+            "approval_id": optional_token_or_none(self.approval_id),
         }

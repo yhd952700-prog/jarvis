@@ -16,3 +16,11 @@
 - 存量坏配置读面判定不回写清洗（删/改数据待 Hughes 批）。
 - LAN/回环同源只认 http（https 同源靠显式 allowed_origins），既有口径未动。
 - CI 终态、全量 conftest、常驻旧树、Windows 真机未验。
+
+## 续批 b（host-check-b，同日）
+范围：主机命令模型残留面（SandboxSpec/HostCommandDecision 直构与 as_dict 读面、broker 请求形状门 correlation/source）。前批 HostGuard 与 shell-check 已覆盖面未重做，探针先实证。判定扩唯一权威 `src/common/shell_value.py`，不新建第二权威。
+1. **SandboxSpec 直构垃圾照存**：network/readonly_fs `"false"`、负/NaN cpu、垃圾 memory、容器 cwd、allowed_binaries 裸串/路径形全存，as_dict 原样骑行。现直构同判定 ValueError，裸串一个程序名。
+2. **Decision 直构崩/骑行**：outcome 裸串 as_dict 崩 `.value`、banana 照收；reason/approval/correlation 容器骑行。现枚举串归一、垃圾 ValueError、id 判定。
+3. **as_dict 变异垃圾骑行**：command/actor/reason/approval 容器与 sandbox 假旗标原样进审计。现读面清洗，invalid outcome 读 error。
+4. **broker 门漏 correlation/source**：容器 correlation 骑行审计、垃圾 source 静默读 other。现形状门拒绝 DENY。
+残留：存量坏行不回写（删数据待 Hughes 批）；CI 终态/全量 conftest/常驻旧树/Windows 真机未验。

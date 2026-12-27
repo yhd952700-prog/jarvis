@@ -63,7 +63,8 @@ from src.common.bool_value import parse_bool
 from src.common.shell_value import (
     actor_or_none, capabilities_or_none, command_or_none, is_human_actor,
     max_seconds_or_none, metadata_or_none, optional_id_or_none,
-    secret_names_judged, shell_flag, token_or_none)
+    optional_token_or_none, secret_names_judged, shell_flag,
+    token_or_none)
 
 #: Executor: takes a request, returns an execution result dict.
 CommandExecutor = Callable[["HostCommandRequest"], Dict[str, Any]]
@@ -265,7 +266,10 @@ class HostCommandBroker:
                 or optional_id_or_none(req.bot_key) is None \
                 or secret_names_judged(req.secret_names) is None \
                 or (req.timeout_seconds is not None
-                    and max_seconds_or_none(req.timeout_seconds) is None):
+                    and max_seconds_or_none(req.timeout_seconds) is None) \
+                or (req.correlation_id not in (None, "")
+                    and optional_token_or_none(req.correlation_id) is None) \
+                or token_or_none(req.source, 64) is None:
             decision = HostCommandDecision(
                 DecisionOutcome.DENY,
                 "invalid host-command request shape; default DENY",
