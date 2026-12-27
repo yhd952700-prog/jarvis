@@ -65,15 +65,19 @@ class ReActStep:
     timestamp: float = field(default_factory=time.time)
 
     def to_dict(self) -> Dict[str, Any]:
+        from src.common.trace_value import (
+            judged_action_input, judged_enum_value, judged_epoch_or_none,
+            judged_metadata, judged_step_id_or_none, judged_text_or_none)
         return {
-            "step_id": self.step_id,
-            "step_type": self.step_type.value,
-            "content": self.content,
-            "action_name": self.action_name,
-            "action_input": dict(self.action_input) if self.action_input else None,
-            "observation": self.observation,
-            "metadata": dict(self.metadata),
-            "timestamp": self.timestamp,
+            "step_id": judged_step_id_or_none(self.step_id),
+            "step_type": judged_enum_value(
+                self.step_type, [t.value for t in ReActStepType]),
+            "content": judged_text_or_none(self.content),
+            "action_name": judged_text_or_none(self.action_name),
+            "action_input": judged_action_input(self.action_input),
+            "observation": judged_text_or_none(self.observation),
+            "metadata": judged_metadata(self.metadata),
+            "timestamp": judged_epoch_or_none(self.timestamp),
         }
 
 
@@ -90,29 +94,46 @@ class ReActResult:
     success: bool
 
     def to_dict(self) -> Dict[str, Any]:
+        from src.common.trace_value import (
+            judged_bool, judged_count, judged_duration_ms_or_none,
+            judged_enum_value, judged_text_or_none)
+        steps = [s.to_dict() for s in self.steps
+                 if isinstance(s, ReActStep)] \
+            if isinstance(self.steps, (list, tuple)) else []
         return {
-            "steps": [s.to_dict() for s in self.steps],
-            "final_answer": self.final_answer,
-            "stop_reason": self.stop_reason.value,
-            "total_steps": self.total_steps,
-            "actions_taken": self.actions_taken,
-            "duration_ms": self.duration_ms,
-            "success": self.success,
+            "steps": steps,
+            "final_answer": judged_text_or_none(self.final_answer),
+            "stop_reason": judged_enum_value(
+                self.stop_reason, [t.value for t in StopReason]),
+            "total_steps": judged_count(self.total_steps, len(steps)),
+            "actions_taken": judged_count(self.actions_taken),
+            "duration_ms": judged_duration_ms_or_none(self.duration_ms),
+            "success": judged_bool(self.success),
         }
 
     @property
     def trace(self) -> str:
         """Generate a human-readable trace of the ReAct loop."""
+        from src.common.trace_value import (
+            judged_action_input, judged_enum_value, judged_text_or_none)
         lines = []
-        for i, step in enumerate(self.steps, 1):
-            prefix = step.step_type.value.upper()
-            lines.append(f"[{i}] {prefix}: {step.content}")
-            if step.action_name:
-                lines.append(f"    Action: {step.action_name}")
-            if step.action_input:
-                lines.append(f"    Input: {step.action_input}")
-            if step.observation:
-                lines.append(f"    Observation: {step.observation}")
+        steps = self.steps if isinstance(self.steps, (list, tuple)) else []
+        for i, step in enumerate(
+                [s for s in steps if isinstance(s, ReActStep)], 1):
+            prefix = (judged_enum_value(
+                step.step_type, [t.value for t in ReActStepType])
+                or "unknown").upper()
+            content = judged_text_or_none(step.content) or ""
+            lines.append(f"[{i}] {prefix}: {content}")
+            action_name = judged_text_or_none(step.action_name)
+            if action_name:
+                lines.append(f"    Action: {action_name}")
+            action_input = judged_action_input(step.action_input)
+            if action_input:
+                lines.append(f"    Input: {action_input}")
+            observation = judged_text_or_none(step.observation)
+            if observation:
+                lines.append(f"    Observation: {observation}")
         return "\n".join(lines)
 
 

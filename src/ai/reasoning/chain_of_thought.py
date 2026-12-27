@@ -99,17 +99,23 @@ class ReasoningStep:
     created_at: float = field(default_factory=time.time)
 
     def to_dict(self) -> Dict[str, Any]:
-        """Serialize the step to a dictionary."""
+        """Serialize the step to a dictionary (trace_value judged)."""
+        from src.common.trace_value import (
+            judged_enum_value, judged_epoch_or_none, judged_id_list,
+            judged_metadata, judged_ratio_or_none,
+            judged_step_id_or_none, judged_text_or_none)
         return {
-            "step_id": self.step_id,
-            "step_type": self.step_type.value,
-            "content": self.content,
-            "premises": list(self.premises),
-            "confidence": self.confidence,
-            "justification": self.justification,
-            "strategy": self.strategy.value,
-            "metadata": dict(self.metadata),
-            "created_at": self.created_at,
+            "step_id": judged_step_id_or_none(self.step_id),
+            "step_type": judged_enum_value(
+                self.step_type, [t.value for t in StepType]),
+            "content": judged_text_or_none(self.content),
+            "premises": judged_id_list(self.premises),
+            "confidence": judged_ratio_or_none(self.confidence),
+            "justification": judged_text_or_none(self.justification),
+            "strategy": judged_enum_value(
+                self.strategy, [t.value for t in ReasoningStrategy]),
+            "metadata": judged_metadata(self.metadata),
+            "created_at": judged_epoch_or_none(self.created_at),
         }
 
 
@@ -123,11 +129,14 @@ class Contradiction:
     severity: float  # 0.0 - 1.0
 
     def to_dict(self) -> Dict[str, Any]:
+        from src.common.trace_value import (
+            judged_ratio_or_none, judged_step_id_or_none,
+            judged_text_or_none)
         return {
-            "step_a_id": self.step_a_id,
-            "step_b_id": self.step_b_id,
-            "description": self.description,
-            "severity": self.severity,
+            "step_a_id": judged_step_id_or_none(self.step_a_id),
+            "step_b_id": judged_step_id_or_none(self.step_b_id),
+            "description": judged_text_or_none(self.description),
+            "severity": judged_ratio_or_none(self.severity),
         }
 
 
@@ -152,15 +161,27 @@ class ChainOfThoughtResult:
     duration_ms: float
 
     def to_dict(self) -> Dict[str, Any]:
+        from src.common.trace_value import (
+            judged_duration_ms_or_none, judged_enum_value,
+            judged_ratio_or_none)
+        steps = self.steps if isinstance(self.steps, (list, tuple)) else []
+        contradictions = self.contradictions \
+            if isinstance(self.contradictions, (list, tuple)) else []
         return {
-            "steps": [s.to_dict() for s in self.steps],
+            "steps": [s.to_dict() for s in steps
+                      if isinstance(s, ReasoningStep)],
             "final_conclusion": (
-                self.final_conclusion.to_dict() if self.final_conclusion else None
+                self.final_conclusion.to_dict()
+                if isinstance(self.final_conclusion, ReasoningStep)
+                else None
             ),
-            "overall_confidence": self.overall_confidence,
-            "contradictions": [c.to_dict() for c in self.contradictions],
-            "strategy": self.strategy.value,
-            "duration_ms": self.duration_ms,
+            "overall_confidence": judged_ratio_or_none(
+                self.overall_confidence),
+            "contradictions": [c.to_dict() for c in contradictions
+                               if isinstance(c, Contradiction)],
+            "strategy": judged_enum_value(
+                self.strategy, [t.value for t in ReasoningStrategy]),
+            "duration_ms": judged_duration_ms_or_none(self.duration_ms),
         }
 
 
@@ -669,10 +690,18 @@ class ChainOfThought:
         step_facts: list[dict[str, Any]] = []
         probe_error: Exception | None = None
         try:
+            from src.common.trace_value import (
+                judged_enum_value, judged_ratio_or_none,
+                judged_text_or_none)
             for i, step in enumerate(self._steps, 1):
-                prefix = f"[{i}] ({step.step_type.value})"
-                conf = f"[conf={step.confidence:.2f}]"
-                heads.append(f"{prefix} {conf} {step.content}")
+                step_type = judged_enum_value(
+                    step.step_type, [t.value for t in StepType]) or "unknown"
+                prefix = f"[{i}] ({step_type})"
+                confidence = judged_ratio_or_none(step.confidence)
+                conf = (f"[conf={confidence:.2f}]"
+                        if confidence is not None else "[conf=?]")
+                content = judged_text_or_none(step.content) or ""
+                heads.append(f"{prefix} {conf} {content}")
                 premises_truthy = bool(step.premises)
                 premise_matches: list[list[bool]] = []
                 if premises_truthy:
@@ -685,7 +714,7 @@ class ChainOfThought:
                                 break
                         premise_matches.append(matches)
                 justification_truthy = bool(step.justification)
-                justifications.append(step.justification)
+                justifications.append(judged_text_or_none(step.justification) or "")
                 step_facts.append({
                     "premises_truthy": premises_truthy,
                     "justification_truthy": justification_truthy,

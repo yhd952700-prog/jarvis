@@ -26,6 +26,7 @@ from src.common.capability_value import (
     MAX_CAPABILITIES, enum_value_or_none, metadata_or_none,
     string_items_or_none, string_set_or_none, text_or_none,
     token_or_none)
+from src.common.trace_value import judged_traceability
 from src.kernels._crosscutting import kernel_action
 
 
@@ -401,7 +402,7 @@ class CapabilityRegistry(Kernel):
                 requested_scope=requested,
                 capability_scope=cap.scope,
                 reason=f"Capability is {cap.status.value}, not active",
-                traceability=list(cap.traceability_chain))
+                traceability=judged_traceability(cap.traceability_chain))
         scope_order = {s: i for i, s in enumerate(CapabilityScope)}
         allowed = scope_order[requested] <= scope_order[cap.scope]
         return ScopeCheckResult(
@@ -409,13 +410,13 @@ class CapabilityRegistry(Kernel):
             requested_scope=requested,
             capability_scope=cap.scope,
             reason="Scope permitted" if allowed else f"Requested {requested} exceeds capability {cap.scope}",
-            traceability=list(cap.traceability_chain)
+            traceability=judged_traceability(cap.traceability_chain)
         )
 
     def get_traceability(self, capability_id: str, namespace: str = "core") -> List[str]:
         """Get full traceability chain for a capability."""
         cap = self._find(capability_id, namespace)
-        return list(cap.traceability_chain) if cap is not None else []
+        return judged_traceability(cap.traceability_chain) if cap is not None else []
 
     @kernel_action("capability.deprecate")
     def deprecate(
