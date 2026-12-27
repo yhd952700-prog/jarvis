@@ -25,6 +25,9 @@ from typing import Any, Dict, List, Optional
 
 from src.common.money_amount import finite_nonnegative
 from src.common.role_value import parse_collaboration_role
+from src.common.config_value import (entries_or_none, mapping_or_empty,
+                                     stored_entries, text_or_empty,
+                                     text_or_none, true_bool)
 from src.common.ratio_value import bounded_ratio
 
 RESERVED_OPERATIONS = ("payment", "purchase", "contract", "spending", "credential")
@@ -100,19 +103,11 @@ def _as_dict(v: Any, code: str) -> Dict[str, Any]:
 
 
 def _str_list(v: Any, code: str, limit: int = 200) -> List[str]:
-    if v is None:
-        return []
-    if not isinstance(v, list):
-        raise _err(code, "必须是列表")
-    out: List[str] = []
-    for item in v:
-        s = str(item or "").strip()
-        if not s or len(s) > 128:
-            raise _err(code, "列表项须为非空短字符串")
-        if s not in out:
-            out.append(s)
-    if len(out) > limit:
-        raise _err(code, "列表过长")
+    # config_value authority: container items never str()-repr
+    # into a saved list (secret riding), bare strings rejected.
+    out = entries_or_none(v, limit=limit)
+    if out is None:
+        raise _err(code, "列表项须为非空短字符串")
     return out
 
 
@@ -121,11 +116,12 @@ def _bool(v: Any, default: bool) -> bool:
 
 
 def derive_memory_scope(memory: Dict[str, Any]) -> str:
-    if memory.get("company_knowledge"):
+    mem = mapping_or_empty(memory)
+    if true_bool(mem.get("company_knowledge")):
         return "company"
-    if memory.get("space_knowledge"):
+    if true_bool(mem.get("space_knowledge")):
         return "space"
-    if memory.get("department_shared"):
+    if true_bool(mem.get("department_shared")):
         return "department"
     return "private"
 
@@ -157,10 +153,15 @@ def validate_advanced_config(
     data = _as_dict(raw, "invalid_advanced_config")
     unknown = set(data) - set(cfg)
     if unknown:
-        raise _err("invalid_advanced_config", f"未知高级设置分组: {sorted(unknown)}")
+        # Never echo/sort caller keys (mixed-type keys crash
+        # sorted(); container keys ride repr into the error).
+        raise _err("invalid_advanced_config", "未知高级设置分组")
 
     ident = _as_dict(data.get("identity"), "invalid_identity")
-    cfg["identity"]["position"] = str(ident.get("position") or "")[:200]
+    position = text_or_none(ident.get("position"), 200)
+    if position is None and ident.get("position") is not None:
+        raise _err("invalid_identity", "职位须为短文本")
+    cfg["identity"]["position"] = position or ""
     # 角色判定唯一权威 role_value：大小写/空白规范化，
     # observer 旧拼写归一成员，非字符串/未知词拒绝。
     role = parse_collaboration_role(ident.get("collaboration_role"))
@@ -172,13 +173,13 @@ def validate_advanced_config(
     cfg["identity"]["is_chief"] = role == "chief"
 
     mm = _as_dict(data.get("model_memory"), "invalid_model_memory")
-    pid = str(mm.get("provider_id") or provider_id or "").strip()
+    pid = text_or_empty(mm.get("provider_id"), 128) or text_or_empty(provider_id, 128)
     if len(pid) > 128:
         raise _err("invalid_provider_id", "Provider ID 过长")
     cfg["model_memory"]["provider_id"] = pid
     mem_in = mm.get("memory")
     if mem_in is None and memory_scope:
-        memory = memory_from_scope(str(memory_scope).strip().lower())
+        memory = memory_from_scope(text_or_empty(memory_scope, 64).lower())
     else:
         mem = _as_dict(mem_in, "invalid_memory")
         memory = {
@@ -187,10 +188,10 @@ def validate_advanced_config(
             "space_knowledge": _bool(mem.get("space_knowledge"), False),
             "company_knowledge": _bool(mem.get("company_knowledge"), False),
         }
-    if memory["department_shared"] and not str(department or "").strip():
+    if memory["department_shared"] and not text_or_empty(department, 200):
         raise _err("memory_scope_exceeds", "部门共享记忆须先归属部门，不能越权共享")
     if (memory["space_knowledge"] or memory["company_knowledge"]) and not (
-        str(space_id or "").strip() and str(company_id or "").strip()
+        text_or_empty(space_id, 128) and text_or_empty(company_id, 128)
     ):
         raise _err("memory_scope_exceeds", "Space/公司知识须先归属公司 Space，不能越权共享")
     cfg["model_memory"]["memory"] = memory
@@ -227,10 +228,10 @@ def validate_advanced_config(
         if set(given) != set(RESERVED_OPERATIONS):
             raise _err("reserved_boundary_locked",
                        f"保留边界清单不可改写：{RESERVED_NOTE}")
-    profile = str(sec.get("permission_profile") or "inherit_global").strip()
+    profile = text_or_empty(sec.get("permission_profile"), 64) or "inherit_global"
     if profile not in PERMISSION_PROFILES:
         raise _err("invalid_security", "Permission Profile 不合法")
-    approval = str(sec.get("approval_policy") or "ask_risky").strip()
+    approval = text_or_empty(sec.get("approval_policy"), 64) or "ask_risky"
     if approval not in APPROVAL_POLICIES:
         raise _err("invalid_security", "Approval Policy 不合法")
     cfg["security"] = {
@@ -241,7 +242,7 @@ def validate_advanced_config(
     }
 
     col = _as_dict(data.get("collaboration"), "invalid_collaboration")
-    mode = str(col.get("mode") or "same_space").strip()
+    mode = text_or_empty(col.get("mode"), 64) or "same_space"
     if mode not in COLLAB_MODES:
         raise _err("invalid_collaboration", "协作模式不合法")
     peers = _str_list(col.get("peer_agent_ids"), "invalid_collaboration")
@@ -286,7 +287,7 @@ def validate_advanced_config(
         "soft_limit_usd": soft,
         "warn_at_ratio": ratio,
         "monthly_token_limit": token_limit,
-        "model_resource_note": str(bud.get("model_resource_note") or "")[:500],
+        "model_resource_note": text_or_empty(bud.get("model_resource_note"), 500),
         "soft_only": True,
     }
     return cfg
@@ -297,13 +298,21 @@ def collaboration_allowed(config: Any, peer_agent_id: str,
     """协作判定读最新配置：撤销（移出名单/改模式）即时失效。"""
     if not same_space:
         return False  # 禁跨公司，配置不可放宽
-    col = (config or {}).get("collaboration") or {}
+    if not isinstance(config, dict):
+        return False
+    raw_col = config.get("collaboration")
+    if raw_col is not None and not isinstance(raw_col, dict):
+        return False
+    col = mapping_or_empty(raw_col)
     mode = col.get("mode") or "same_space"
     if mode == "none":
         return False
     if mode == "selected":
-        return str(peer_agent_id) in (col.get("peer_agent_ids") or [])
-    return True
+        peer = text_or_empty(peer_agent_id, 128)
+        return bool(peer) and peer in stored_entries(
+            col.get("peer_agent_ids"))
+    # Garbage stored mode fails closed, never open to everyone.
+    return mode == "same_space"
 
 
 def memory_visible_to(config: Any, *, same_department: bool,
@@ -319,12 +328,15 @@ def memory_visible_to(config: Any, *, same_department: bool,
     """
     if is_self:
         return True
-    mem = ((config or {}).get("model_memory") or {}).get("memory") or {}
-    if mem.get("company_knowledge") and same_company:
+    mem = mapping_or_empty(mapping_or_empty(
+        mapping_or_empty(config).get("model_memory")).get("memory"))
+    # Only real True shares; stored "false" never reads enabled.
+    if true_bool(mem.get("company_knowledge")) and same_company:
         return True
-    if mem.get("space_knowledge") and same_space:
+    if true_bool(mem.get("space_knowledge")) and same_space:
         return True
-    if mem.get("department_shared") and same_department and same_space:
+    if true_bool(mem.get("department_shared")) \
+            and same_department and same_space:
         return True
     return False
 
@@ -337,17 +349,17 @@ def bot_memory_visible(reader: Any, source: Any) -> bool:
     不因 company_id 同为空串就互读公司知识；部门同名但分属不同
     Space 不互读。每次读最新配置，撤销共享即时失效。
     """
-    reader = reader or {}
-    source = source or {}
-    if str(reader.get("id") or "") and \
-            str(reader.get("id")) == str(source.get("id") or ""):
+    reader = mapping_or_empty(reader)
+    source = mapping_or_empty(source)
+    r_id = text_or_empty(reader.get("id"), 128)
+    if r_id and r_id == text_or_empty(source.get("id"), 128):
         return True
-    r_dept = str(reader.get("department") or "").strip()
-    s_dept = str(source.get("department") or "").strip()
-    r_space = str(reader.get("space_id") or "").strip()
-    s_space = str(source.get("space_id") or "").strip()
-    r_company = str(reader.get("company_id") or "").strip()
-    s_company = str(source.get("company_id") or "").strip()
+    r_dept = text_or_empty(reader.get("department"), 200)
+    s_dept = text_or_empty(source.get("department"), 200)
+    r_space = text_or_empty(reader.get("space_id"), 128)
+    s_space = text_or_empty(source.get("space_id"), 128)
+    r_company = text_or_empty(reader.get("company_id"), 128)
+    s_company = text_or_empty(source.get("company_id"), 128)
     return memory_visible_to(
         source.get("advanced_config"),
         same_department=bool(r_dept and r_dept == s_dept),
@@ -382,17 +394,22 @@ def app_allowed(config: Any, app_id: str) -> bool:
 
     旧配置只有 connected_apps 白名单时按白名单判定，兼容已保存员工。
     """
-    st = (config or {}).get("skills_tools") or {}
-    if isinstance(st.get("disabled_apps"), list):
-        return str(app_id or "") not in st["disabled_apps"]
+    st = mapping_or_empty(mapping_or_empty(config).get("skills_tools"))
+    app = text_or_empty(app_id, 128)
+    if not app:
+        return False
+    if isinstance(st.get("disabled_apps"), (list, str)):
+        return app not in stored_entries(st["disabled_apps"])
     if st.get("connected_apps"):
-        return str(app_id or "") in st["connected_apps"]
+        return app in stored_entries(st["connected_apps"])
     return True
 
 
 def skill_enabled(config: Any, skill_name: str) -> bool:
-    st = (config or {}).get("skills_tools") or {}
-    return str(skill_name or "") not in (st.get("disabled_skills") or [])
+    st = mapping_or_empty(mapping_or_empty(config).get("skills_tools"))
+    skill = text_or_empty(skill_name, 128)
+    return bool(skill) and skill not in stored_entries(
+        st.get("disabled_skills"))
 
 
 def _usd_to_cents(value: float) -> int:
@@ -425,7 +442,19 @@ def budget_status(config: Any, *, spent_usd: Optional[float],
         evaluate_budget,
     )
 
-    bud = (config or {}).get("budget") or {}
+    bud = mapping_or_empty(mapping_or_empty(config).get("budget"))
+    # Caller/stored garbage never crashes int()/float() here:
+    # invalid spent reads unknown (unpriced path), invalid token
+    # count reads absent, invalid unpriced count reads zero.
+    spent_usd = (finite_nonnegative(spent_usd)
+                 if spent_usd is not None else None)
+    if isinstance(tokens_used, bool) or not isinstance(tokens_used, int) \
+            or tokens_used < 0:
+        tokens_used = None
+    if isinstance(unpriced_event_count, bool) \
+            or not isinstance(unpriced_event_count, int) \
+            or unpriced_event_count < 0:
+        unpriced_event_count = 0
     soft_raw = bud.get("soft_limit_usd")
     soft = finite_nonnegative(soft_raw) if soft_raw is not None else None
     ratio = bounded_ratio(bud.get("warn_at_ratio"), low=0.0, high=1.0)
@@ -439,8 +468,8 @@ def budget_status(config: Any, *, spent_usd: Optional[float],
         # Stored invalid limit reads as 0 (any use is over the
         # soft limit and surfaces), never silently unlimited.
         token_limit = 0 if judged is None else judged
-    scope_id = str(agent_id or "").strip() or "unbound-agent"
-    space = str(space_id or "").strip()
+    scope_id = text_or_empty(agent_id, 128) or "unbound-agent"
+    space = text_or_empty(space_id, 128)
 
     def _policy(amount: int, metric: BudgetMetric) -> BudgetPolicy:
         return BudgetPolicy(
@@ -484,8 +513,8 @@ def budget_status(config: Any, *, spent_usd: Optional[float],
     if soft is not None and spent_usd is not None:
         result = evaluate_budget(
             _policy(_usd_to_cents(soft), BudgetMetric.BILLED_CENTS),
-            max(0, _usd_to_cents(float(spent_usd))),
-            unpriced_event_count=max(0, int(unpriced_event_count or 0)),
+            _usd_to_cents(spent_usd),
+            unpriced_event_count=unpriced_event_count,
         )
         evaluation = _view(result)
         if result.observed_amount >= result.amount and (
@@ -493,24 +522,24 @@ def budget_status(config: Any, *, spent_usd: Optional[float],
             level = "over_soft_limit"
         elif result.status.value == "warning":
             level = "near_soft_limit"
-    elif soft is not None and int(unpriced_event_count or 0) > 0:
+    elif soft is not None and unpriced_event_count > 0:
         # 费用未知：评估只为产出未定价软提醒，observed 不拿 0 充数。
         result = evaluate_budget(
             _policy(_usd_to_cents(soft), BudgetMetric.BILLED_CENTS),
             0,
-            unpriced_event_count=int(unpriced_event_count),
+            unpriced_event_count=unpriced_event_count,
         )
         evaluation = _view(result, observed_unknown=True)
         level = "unpriced_usage"
     if token_limit is not None and tokens_used is not None:
         token_result = evaluate_budget(
             _policy(token_limit, BudgetMetric.TOKENS),
-            max(0, int(tokens_used)),
+            tokens_used,
         )
         if evaluation is None:
             evaluation = _view(token_result)
-        if int(tokens_used) >= token_limit and (
-                token_limit > 0 or int(tokens_used) > 0):
+        if tokens_used >= token_limit and (
+                token_limit > 0 or tokens_used > 0):
             level = "over_soft_limit"
             if soft is None:
                 evaluation = _view(token_result)

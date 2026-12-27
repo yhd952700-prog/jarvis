@@ -8,6 +8,7 @@
 4. 默认值
 """
 
+import copy
 import os
 import json
 from pathlib import Path
@@ -19,6 +20,7 @@ from typing import Any, Dict
 # skill_import/gateway 等处同为此权威）。只用 safe_load，绝不 load。
 import yaml
 
+from .common.config_value import key_or_none
 from .common.env_compat import resolve_config_key
 from .common.env_file import parse_env_text
 from .common.singleton import SingletonMixin
@@ -86,6 +88,8 @@ class ConfigManager(SingletonMixin):
             if not isinstance(store, dict):
                 continue
             for key in list(store.keys()):
+                if not isinstance(key, str):
+                    continue  # YAML int/bool keys never crash aliasing
                 if key.startswith("LIUHAO_"):
                     new_key = "JARVIS_" + key[len("LIUHAO_"):]
                     if new_key not in store and new_key not in os.environ:
@@ -129,6 +133,10 @@ class ConfigManager(SingletonMixin):
 
                 if config_file.suffix == '.json':
                     file_config = json.loads(content)
+                    if not isinstance(file_config, dict):
+                        raise ValueError(
+                            "JSON 配置顶层必须是映射，实际为 "
+                            f"{type(file_config).__name__}")
                 elif config_file.suffix == '.yml':
                     # PyYAML safe_load 唯一解析权威：嵌套/列表/类型
                     # 按 YAML 语义，不再 regex 拍平。空文件为空 dict；
@@ -146,7 +154,7 @@ class ConfigManager(SingletonMixin):
                 file_key = config_file.stem
                 self._file_configs[file_key] = file_config
             except Exception as e:
-                print(f"[ConfigManager] 加载配置文件 {config_file} 失败: {e}")
+                print(f"[ConfigManager] 加载配置文件 {config_file.name} 失败: {type(e).__name__}")
 
     def _merge_configs(self):
         """合并配置（优先级：环境变量 > .env > configs > defaults）"""
@@ -161,6 +169,12 @@ class ConfigManager(SingletonMixin):
 
         # 2. .env 文件配置
         self._configs.update(self._env_configs)
+        # 环境/.env 键为大写（AI_PROVIDER_TYPE），默认/查询键为
+        # 小写（ai_provider_type）：补小写别名且环境优先，否则
+        # 环境变量看起来生效其实被默认值盖住。
+        for key, value in self._env_configs.items():
+            if isinstance(key, str) and key.isupper():
+                self._configs[key.lower()] = value
 
         # 3. 环境变量（最高优先级）
         # 这里的 os.environ 已经是最高优先级，无需合并
@@ -190,7 +204,8 @@ class ConfigManager(SingletonMixin):
 
         missing = []
         for key in required_keys:
-            if key not in self._final_config or self._final_config[key] in [None, ""]:
+            value = self._final_config.get(key)
+            if not isinstance(value, str) or not value.strip():
                 missing.append(key)
 
         if missing:
@@ -198,11 +213,13 @@ class ConfigManager(SingletonMixin):
 
     def get(self, key: str, default: Any = None) -> Any:
         """获取配置值（新键优先，旧键 ``liuhao.*`` 回退）。"""
+        if key_or_none(key) is None:
+            return default
         return resolve_config_key(self._final_config, key, default)
 
     def get_all(self) -> Dict[str, Any]:
         """获取所有配置"""
-        return dict(self._final_config)
+        return copy.deepcopy(self._final_config)
 
     def _load_defaults(self):
         """最小化默认配置（加载/校验失败回落，reload-check 补齐）。"""
@@ -219,7 +236,7 @@ class ConfigManager(SingletonMixin):
         return self.get(key)
 
     def __contains__(self, key: str) -> bool:
-        return key in self._final_config
+        return key_or_none(key) is not None and key in self._final_config
 
 
 # 全局单例实例
