@@ -26,6 +26,17 @@ from .base_adapter import (
 )
 from src.common.checksum_value import judged_md5_hex
 from src.common.path_quote import quote_segment
+from src.common.publish_value import (
+    pub_count, pub_data_dict, pub_data_list, pub_epoch_ms,
+    pub_extra, pub_id, pub_number, pub_tags,
+    pub_tags_or_raise, pub_text, pub_text_or_raise, pub_url,
+)
+
+_USER_FIELDS = ("id", "username", "name", "url", "imageUrl")
+_PUB_FIELDS = ("id", "name", "description", "url", "imageUrl")
+_POST_FIELDS = ("id", "title", "url", "authorId", "publishedAt",
+                "readingTime", "wordCount", "publishStatus",
+                "contentFormat", "license", "canonicalUrl")
 
 
 class MediumPostFormat(str, Enum):
@@ -163,15 +174,14 @@ class MediumAdapter(BaseIntegrationAdapter):
 
         try:
             result = self._api_call("me")
-            user_data = result.get("data", {})
-            self._user = MediumUser(
-                id=user_data.get("id", ""),
-                username=user_data.get("username", ""),
-                name=user_data.get("name", ""),
-                url=user_data.get("url", ""),
-                image_url=user_data.get("imageUrl", ""),
-                extra=user_data,
-            )
+            user_data = pub_data_dict(result)
+            user = self._parse_user(user_data)
+            if not user.id or not user.username:
+                # 容器/垃圾身份绝不读已连接（publish-check）。
+                self._status = ConnectionStatus.ERROR
+                raise self._handle_error(
+                    "Connection error: invalid Medium identity")
+            self._user = user
             self._status = ConnectionStatus.CONNECTED
             self._connected_at = time.time()
             self._logger.info(
@@ -229,15 +239,35 @@ class MediumAdapter(BaseIntegrationAdapter):
             MediumUser object.
         """
         result = self._api_call(f"users/@{quote_segment(username)}")
-        user_data = result.get("data", {})
+        user = self._parse_user(pub_data_dict(result))
+        if not user.id and not user.username:
+            raise self._handle_error("Medium user not found")
+        return user
+
+    @staticmethod
+    def _parse_user(user_data: Dict[str, Any]) -> MediumUser:
         return MediumUser(
-            id=user_data.get("id", ""),
-            username=user_data.get("username", ""),
-            name=user_data.get("name", ""),
-            url=user_data.get("url", ""),
-            image_url=user_data.get("imageUrl", ""),
-            extra=user_data,
+            id=pub_id(user_data.get("id")),
+            username=(lambda u: u if u and not any(c.isspace() for c in u) else "")(pub_text(user_data.get("username"), 256)),
+            name=pub_text(user_data.get("name"), 512),
+            url=pub_url(user_data.get("url")),
+            image_url=pub_url(user_data.get("imageUrl")),
+            extra=pub_extra(user_data, _USER_FIELDS),
         )
+
+    @staticmethod
+    def _parse_publication(p: Any) -> Optional[MediumPublication]:
+        if type(p) is not dict:
+            return None
+        pub = MediumPublication(
+            id=pub_id(p.get("id")),
+            name=pub_text(p.get("name"), 512),
+            description=pub_text(p.get("description"), 5000),
+            url=pub_url(p.get("url")),
+            image_url=pub_url(p.get("imageUrl")),
+            extra=pub_extra(p, _PUB_FIELDS),
+        )
+        return pub if pub.id else None
 
     # ------------------------------------------------------------------
     # Publications
@@ -260,17 +290,10 @@ class MediumAdapter(BaseIntegrationAdapter):
             raise self._handle_error("User ID is required")
 
         result = self._api_call(f"users/{quote_segment(uid)}/publications")
-        pubs_data = result.get("data", [])
         publications = [
-            MediumPublication(
-                id=p.get("id", ""),
-                name=p.get("name", ""),
-                description=p.get("description", ""),
-                url=p.get("url", ""),
-                image_url=p.get("imageUrl", ""),
-                extra=p,
-            )
-            for p in pubs_data
+            pub for pub in (self._parse_publication(p)
+                            for p in pub_data_list(result))
+            if pub is not None
         ]
 
         if user_id is None or user_id == (self._user.id if self._user else ""):
@@ -289,15 +312,10 @@ class MediumAdapter(BaseIntegrationAdapter):
             MediumPublication object.
         """
         result = self._api_call(f"publications/{quote_segment(publication_id)}")
-        pub_data = result.get("data", {})
-        return MediumPublication(
-            id=pub_data.get("id", ""),
-            name=pub_data.get("name", ""),
-            description=pub_data.get("description", ""),
-            url=pub_data.get("url", ""),
-            image_url=pub_data.get("imageUrl", ""),
-            extra=pub_data,
-        )
+        pub = self._parse_publication(pub_data_dict(result))
+        if pub is None:
+            raise self._handle_error("Medium publication not found")
+        return pub
 
     def list_publication_contributors(self, publication_id: str
                                       ) -> List[Dict[str, Any]]:
@@ -313,7 +331,15 @@ class MediumAdapter(BaseIntegrationAdapter):
         result = self._api_call(
             f"publications/{quote_segment(publication_id)}/contributors"
         )
-        return result.get("data", [])
+        rows = []
+        for row in pub_data_list(result):
+            if type(row) is not dict:
+                continue
+            clean = pub_extra(
+                row, ("id", "name", "username", "url", "imageUrl"))
+            if clean.get("id"):
+                rows.append(clean)
+        return rows
 
     # ------------------------------------------------------------------
     # Posts
@@ -341,7 +367,7 @@ class MediumAdapter(BaseIntegrationAdapter):
             data=payload,
             http_method="POST",
         )
-        post_data = result.get("data", {})
+        post_data = pub_data_dict(result)
         created_post = self._parse_post_response(post_data)
         self._cached_posts[created_post.id] = created_post
         return created_post
@@ -364,7 +390,7 @@ class MediumAdapter(BaseIntegrationAdapter):
             data=payload,
             http_method="POST",
         )
-        post_data = result.get("data", {})
+        post_data = pub_data_dict(result)
         created_post = self._parse_post_response(post_data)
         self._cached_posts[created_post.id] = created_post
         return created_post
@@ -383,7 +409,7 @@ class MediumAdapter(BaseIntegrationAdapter):
             return self._cached_posts[post_id]
 
         result = self._api_call(f"posts/{quote_segment(post_id)}")
-        post_data = result.get("data", {})
+        post_data = pub_data_dict(result)
         post = self._parse_post_response(post_data)
         self._cached_posts[post_id] = post
         return post
@@ -398,20 +424,30 @@ class MediumAdapter(BaseIntegrationAdapter):
         Returns:
             Dictionary payload for the API.
         """
+        # 写面判定（publish-check）：垃圾形状发送前拒绝，
+        # 绝不把容器标题/裸串 tags/字符串开关照发。
+        if type(post.content_format) is not MediumPostFormat \
+                or type(post.publish_status) is not MediumPublishStatus \
+                or type(post.license) is not MediumLicense \
+                or type(post.notify_followers) is not bool:
+            raise ValueError("invalid publish post shape")
         payload: Dict[str, Any] = {
-            "title": post.title,
-            "content": post.content,
+            "title": pub_text_or_raise(post.title, "title", 1000),
+            "content": pub_text_or_raise(
+                post.content, "content", 1000000),
             "contentFormat": post.content_format.value,
             "publishStatus": post.publish_status.value,
             "license": post.license.value,
             "notifyFollowers": post.notify_followers,
         }
-
-        if post.tags:
-            payload["tags"] = post.tags
+        tags = pub_tags_or_raise(post.tags)
+        if tags:
+            payload["tags"] = tags
         if post.canonical_url:
-            payload["canonicalUrl"] = post.canonical_url
-
+            canonical = pub_url(post.canonical_url)
+            if not canonical:
+                raise ValueError("invalid publish canonical url")
+            payload["canonicalUrl"] = canonical
         return payload
 
     def _parse_post_response(self, data: Dict[str, Any]) -> MediumPost:
@@ -424,27 +460,35 @@ class MediumAdapter(BaseIntegrationAdapter):
         Returns:
             MediumPost object.
         """
+        # 读面清洗（publish-check）：垃圾不崩、不骑行；
+        # 未知发布状态读草稿，绝不冒充已公开。
+        if type(data) is not dict:
+            data = {}
+        fmt = data.get("contentFormat")
+        status = data.get("publishStatus")
+        lic = data.get("license")
         return MediumPost(
-            title=data.get("title", ""),
-            content=data.get("content", ""),
-            content_format=MediumPostFormat(
-                data.get("contentFormat", "markdown")
-            ),
-            tags=data.get("tags", []),
-            canonical_url=data.get("canonicalUrl", ""),
-            publish_status=MediumPublishStatus(
-                data.get("publishStatus", "public")
-            ),
-            license=MediumLicense(
-                data.get("license", "all-rights-reserved")
-            ),
-            id=data.get("id", ""),
-            url=data.get("url", ""),
-            author_id=data.get("authorId", ""),
-            published_at=data.get("publishedAt"),
-            reading_time=float(data.get("readingTime", 0)),
-            word_count=int(data.get("wordCount", 0)),
-            extra=data,
+            title=pub_text(data.get("title"), 1000),
+            content=pub_text(data.get("content"), 1000000),
+            content_format=(MediumPostFormat(fmt)
+                            if fmt in ("html", "markdown", "plain")
+                            else MediumPostFormat.MARKDOWN),
+            tags=pub_tags(data.get("tags")),
+            canonical_url=pub_url(data.get("canonicalUrl")),
+            publish_status=(MediumPublishStatus(status)
+                            if status in ("draft", "unlisted",
+                                          "public")
+                            else MediumPublishStatus.DRAFT),
+            license=(MediumLicense(lic) if type(lic) is str
+                     and lic in {m.value for m in MediumLicense}
+                     else MediumLicense.ALL_RIGHTS_RESERVED),
+            id=pub_id(data.get("id")),
+            url=pub_url(data.get("url")),
+            author_id=pub_id(data.get("authorId")),
+            published_at=pub_epoch_ms(data.get("publishedAt")),
+            reading_time=pub_number(data.get("readingTime")),
+            word_count=pub_count(data.get("wordCount")),
+            extra=pub_extra(data, _POST_FIELDS),
         )
 
     # ------------------------------------------------------------------
