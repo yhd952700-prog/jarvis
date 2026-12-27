@@ -143,7 +143,8 @@ class BenchmarkJudgementClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"benchmark judgement sidecar unavailable: {exc}") from exc
+                "benchmark judgement sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -155,7 +156,14 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        from src.common.benchmark_value import (
+            envelope_space as _judged_space,
+            error_parts as _error_parts,
+            method as _judged_method, params as _judged_params)
+        space_id = _judged_space(
+            request.get("space_id"), "") \
+            if isinstance(request, Mapping) else None
+        space_id = space_id or ""
         if not space_id:
             raise SidecarUnavailableError(
                 "benchmark judgement op has no IPC envelope without a Space"
@@ -165,8 +173,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "benchmark.judgement",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": _judged_method(
+                        request.get("method"), METHODS) or "",
+                    "payload": _judged_params(
+                        request.get("params")) or {},
                 },
                 space_id=space_id,
             )
@@ -174,12 +184,22 @@ def sidecar_transport(sidecar: Any) -> Transport:
             message = str(getattr(exc, "message", exc))
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
             if match and match.group(1) == "BenchmarkJudgementCoreError":
-                return {"ok": False, "error": {
+                _parts = _error_parts({"ok": False, "error": {
                     "name": "BenchmarkJudgementCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": match.group(3)}})
+                _name, _message, _reason = _parts
+                return {"ok": False, "error": {
+                    "name": _name, "reason": _reason,
+                    "message": _message}}
             raise SidecarUnavailableError(
-                f"benchmark judgement sidecar unavailable: {message}") from exc
+                "benchmark judgement sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "benchmark judgement sidecar unavailable: "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
