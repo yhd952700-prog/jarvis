@@ -35,8 +35,6 @@ import time
 from pathlib import Path
 from typing import Any, List
 
-logger = logging.getLogger(__name__)
-
 from src.common.stop_value import (
     cmdline_text as _cmdline_text,
     pid_or_none as _pid_or_none,
@@ -44,6 +42,8 @@ from src.common.stop_value import (
     root_or_none as _root_or_none,
     stop_timeout as _stop_timeout,
 )
+
+logger = logging.getLogger(__name__)
 
 _MARKERS = (
     "jarvis_desktop.py",

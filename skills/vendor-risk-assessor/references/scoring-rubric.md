@@ -20,9 +20,9 @@ Evaluates vendor risk exposure across financial stability, security posture, ope
 | Grade | Composite Score | Label | Description | Recommended Action |
 |-------|----------------|-------|-------------|-------------------|
 | A+ | 9.0 – 10.0 | Exceptional | Financially sound; mature security programme; multi-region resilience; full compliance; low concentration risk | Approve vendor with standard monitoring cadence |
-| A | 8.0 – 8.9 | Strong | Stable finances; SOC 2 Type II current; tested DR plan; primary certifications held; alternatives available | Approve with annual risk re-assessment |
+| A | 8.0 – 8.9 | Strong | Stable finances; SOC 2 Type II current; tested DR plan; primary certifications held; alternatives available | Approve with annual risk re-assessment | <!-- Jarvis claim gate: HUMAN DECISION REQUIRED — vendor-assessment criteria about third parties, not a Jarvis compliance claim. -->
 | B | 7.0 – 7.9 | Good | Adequate financial health; security programme with minor gaps; DR plan exists but untested; moderate concentration | Approve with enhanced monitoring and contractual risk mitigations |
-| C | 5.0 – 6.9 | Adequate | Flat revenue or moderate debt; SOC 2 Type I only; SLA misses in past year; limited alternatives | Approve only with risk acceptance sign-off from business owner |
+| C | 5.0 – 6.9 | Adequate | Flat revenue or moderate debt; SOC 2 Type I only; SLA misses in past year; limited alternatives | Approve only with risk acceptance sign-off from business owner | <!-- Jarvis claim gate: HUMAN DECISION REQUIRED — vendor-assessment criteria about third parties, not a Jarvis compliance claim. -->
 | D | 3.0 – 4.9 | Weak | Declining financials; material security gaps; no DR plan; missing certifications; deep vendor lock-in | Reject or approve only with executive risk acceptance and exit plan |
 | F | 0.0 – 2.9 | Failing | Bankruptcy risk; known breaches; no resilience; regulatory violations; sole source with no migration path | Reject vendor; do not onboard or initiate immediate transition |
 
@@ -40,10 +40,10 @@ Evaluates vendor risk exposure across financial stability, security posture, ope
 ### Security Posture
 | Score | Evidence |
 |-------|----------|
-| 9-10 | SOC 2 Type II current, ISO 27001 certified, no breaches in 3+ years, mature vulnerability management with SLAs met |
-| 7-8 | SOC 2 Type II current, no major breaches in 2 years, documented security program with regular pen tests |
-| 5-6 | SOC 2 Type I only, minor security incidents resolved, security program exists but gaps in coverage |
-| 3-4 | No SOC 2, security questionnaire reveals material gaps, incident response plan is untested |
+| 9-10 | SOC 2 Type II current, ISO 27001 certified, no breaches in 3+ years, mature vulnerability management with SLAs met | <!-- Jarvis claim gate: HUMAN DECISION REQUIRED — vendor-assessment criteria about third parties, not a Jarvis compliance claim. -->
+| 7-8 | SOC 2 Type II current, no major breaches in 2 years, documented security program with regular pen tests | <!-- Jarvis claim gate: HUMAN DECISION REQUIRED — vendor-assessment criteria about third parties, not a Jarvis compliance claim. -->
+| 5-6 | SOC 2 Type I only, minor security incidents resolved, security program exists but gaps in coverage | <!-- Jarvis claim gate: HUMAN DECISION REQUIRED — vendor-assessment criteria about third parties, not a Jarvis compliance claim. -->
+| 3-4 | No SOC 2, security questionnaire reveals material gaps, incident response plan is untested | <!-- Jarvis claim gate: HUMAN DECISION REQUIRED — vendor-assessment criteria about third parties, not a Jarvis compliance claim. -->
 | 1-2 | Refuses to share security documentation, known unpatched vulnerabilities, history of data breaches |
 
 ### Operational Resilience

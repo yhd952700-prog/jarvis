@@ -1179,6 +1179,37 @@ def _extract_xlsx(
     )
 
 
+class XlsxReadUnavailable(RuntimeError):
+    """openpyxl not installed (caller renders honest unavailable)."""
+
+
+def read_xlsx_rows(path, sheet: str = "", max_rows: int = 50) -> dict:
+    """Read-only XLSX rows for tool surfaces (single openpyxl authority).
+
+    Raises XlsxReadUnavailable when openpyxl is missing, KeyError for
+    an unknown sheet, and propagates parse errors for the caller to
+    render as a failed read. Never writes the workbook.
+    """
+    try:
+        import openpyxl
+    except Exception as exc:
+        raise XlsxReadUnavailable("openpyxl not installed") from exc
+    wb = openpyxl.load_workbook(str(path), read_only=True, data_only=True)
+    try:
+        ws = wb[sheet] if sheet else wb.active
+        rows = []
+        for row in ws.iter_rows(values_only=True):
+            if len(rows) >= max_rows:
+                break
+            rows.append([
+                v if isinstance(v, (str, int, float, bool))
+                or v is None else str(v)[:200] for v in row])
+        return {"sheet": ws.title, "sheets": list(wb.sheetnames),
+                "rows": rows}
+    finally:
+        wb.close()
+
+
 def _pptx_shape_text(shape: Any, blocks: List[str]) -> None:
     """Collect text-frame paragraphs and table rows, recursing into groups."""
     if getattr(shape, "shape_type", None) is not None and hasattr(shape, "shapes"):

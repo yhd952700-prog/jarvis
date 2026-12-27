@@ -49,8 +49,8 @@ def test_claim_and_verify_model_shapes():
     for bad in ("١٢٣٤٥٦٧٨", "1234567²", "１２３４", "1234abcd"):
         with pytest.raises(Exception):
             PairClaim(code=bad)
-    ok = DeviceVerify(device_id="dev-1", device_secret="abcDEF123_-xyz")
-    assert ok.device_secret == "abcDEF123_-xyz"
+    ok = DeviceVerify(device_id="dev-1", device_secret="example-abcDEF123_-xyz")
+    assert ok.device_secret == "example-abcDEF123_-xyz"
     for bad in ("  abc def\n", "abc\tdef123", "x" * 300):
         with pytest.raises(Exception):
             DeviceVerify(device_id="dev-1", device_secret=bad)

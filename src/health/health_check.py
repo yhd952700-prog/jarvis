@@ -24,6 +24,7 @@ from typing import Callable, Any, Optional, Dict, List
 from collections import deque
 
 from src.common import monitor_value as _mv
+from src.common.redaction import redact_text
 
 
 class HealthStatus(Enum):
@@ -283,12 +284,16 @@ class HealthCheck:
             critical = _mv.judged_bool(
                 getattr(self, "critical", True), True)
             status = HealthStatus.UNHEALTHY if critical else HealthStatus.DEGRADED
-            # Exception text may carry secrets: type name only.
+            # Exception text may carry secrets: redact via the sole
+            # redaction authority, keep the diagnostic remainder.
+            detail = _mv.health_message(redact_text(str(exc)))
             return HealthCheckResult(
                 name=getattr(self, "name", "unknown"),
                 status=status,
-                message=f"Check raised exception: {type(exc).__name__}",
-                details={"exception_type": type(exc).__name__},
+                message=(f"Check raised exception: {type(exc).__name__}"
+                         + (f": {detail}" if detail else "")),
+                details={"exception_type": type(exc).__name__,
+                         "exception_msg": detail},
                 duration_seconds=duration,
                 timestamp=time.time(),
                 check_type=getattr(self, "check_type",

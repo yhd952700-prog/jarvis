@@ -18,6 +18,8 @@ unhashable 崩、list space_id 照存、空白/换行 session 照开、
 """
 from __future__ import annotations
 
+__all__ = ["MAX_FRAME_BYTES"]  # re-exported protocol cap (test surface)
+
 import os
 import re
 import time

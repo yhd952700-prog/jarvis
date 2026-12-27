@@ -777,8 +777,6 @@ def build_router(
             return []
         return audit_trail_projection(events)
 
-    _text_time = epoch_local_text_or_none
-
     # ── 通过 / 拒绝 ─────────────────────────────────────────
 
     @router.post("/{approval_id}/approve")

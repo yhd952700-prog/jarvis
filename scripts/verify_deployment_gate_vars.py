@@ -158,7 +158,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         ),
         "refs": (
             "src/kernels/_crosscutting.py::_fence_enabled_for",
-            "src/kernels/execution/fence.py:1278",
+            "src/kernels/execution/fence.py:1572",
         ),
     },
     {
@@ -274,7 +274,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "log prints backend=file; operators read cross-process fencing and "
             "get single-node"
         ),
-        "refs": ("src/kernels/execution/fence.py:1179",),
+        "refs": ("src/kernels/execution/fence.py:1468",),
     },
     {
         "var": "JARVIS_SANDBOX_ENFORCE",
@@ -295,7 +295,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         "why": (
             "the N+1 concurrent-executor cap; unset means no cap"
         ),
-        "refs": ("src/kernels/execution/fence.py:1151",),
+        "refs": ("src/kernels/execution/fence.py:1436",),
     },
     {
         "var": "JARVIS_API_KEY_STORE",
@@ -387,6 +387,44 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
 # say what the unset branch does, not just "it is fine".
 # --------------------------------------------------------------------------- #
 ALLOWLIST: Dict[str, str] = {
+    "JARVIS_AGENT_DESKTOP_BIN": (
+        "optional explicit path override for the agent-desktop binary "
+        "(src/computer/backends/agent_desktop.py:72). Unset falls back to "
+        "the bundled pinned binary, then PATH, then honest unavailable; "
+        "absence never enables desktop control by itself "
+        "(CI 52097639276 Guardrails Extended)."
+    ),
+    "JARVIS_LOCAL_MODEL_PATH": (
+        "GGUF model file for the optional llama_cpp local backend "
+        "(src/ai/local_model.py:86). Unset means that backend reports "
+        "honest unavailability instead of a fake answer; absence is the "
+        "strict branch (CI 52097639276 Guardrails Extended)."
+    ),
+    "JARVIS_LOCAL_OLLAMA_MODEL": (
+        "Ollama model name for the optional local backend "
+        "(src/ai/local_model.py:90). Unset falls back to the documented "
+        "default model name and the backend is used only when a local "
+        "daemon actually answers (CI 52097639276 Guardrails Extended)."
+    ),
+    "JARVIS_MEMORY_WATCHDOG_MARKER": (
+        "optional marker-file path for the memory watchdog "
+        "(src/gateway/memory_watchdog.py:113). Unset means no marker file "
+        "is written; thresholds and restart behaviour are unchanged "
+        "(CI 52097639276 Guardrails Extended)."
+    ),
+    "JARVIS_MODEL_CONFIG_MIGRATE": (
+        "legacy .env model-config migration switch "
+        "(src/ai/model_config.py:1978). Unset keeps the documented "
+        "default migration on; only an explicit false value skips it, so "
+        "absence never silently drops a configured model "
+        "(CI 52097639276 Guardrails Extended)."
+    ),
+    "JARVIS_STARTUP_PROFILE_OUT": (
+        "optional JSON output path for the startup profile report "
+        "(src/gateway/startup_profile.py:261). Unset means the stage "
+        "table is only logged/served, no file is written "
+        "(CI 52097639276 Guardrails Extended)."
+    ),
     "AUDIT_HWM_PATH": (
         "path of the optional audit high-water-mark telemetry file; unset falls "
         "back to ~/.jarvis/audit_hwm.json or disables HWM file writing. It "

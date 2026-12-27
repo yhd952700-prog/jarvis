@@ -572,6 +572,7 @@ class RateLimiter:
             if reset_time > 0:
                 response.headers["X-Rate-Limit-Reset"] = str(reset_time)
 
+
 # Module-level instance
 _default_limiter: Optional[RateLimiter] = None
 

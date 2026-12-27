@@ -18,6 +18,8 @@ import re
 import unicodedata
 from typing import Any, Optional
 
+from .base64_codec import b64_decode
+
 __all__ = [
     "judged_content_md5", "judged_etag", "judged_md5_hex",
     "judged_sha1_hex",
@@ -54,7 +56,7 @@ def judged_content_md5(value: Any) -> Optional[str]:
     if hex_md5 is not None:
         return base64.b64encode(bytes.fromhex(hex_md5)).decode("ascii")
     try:
-        raw = base64.b64decode(text, validate=True)
+        raw = b64_decode(text)
     except (binascii.Error, ValueError):
         return None
     if len(raw) != 16:

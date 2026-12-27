@@ -197,10 +197,10 @@ class Kernel:
         UNINITIALIZED）与目标态选取均由 TS 判定，
         Python 旧判定已删除；本方法只按旧序探针
         （pause 旧语义是元组相等成员探针：与 READY
-        相等的探针对象照过、字符串 "ready" 不是枚举
-        照拒；探针爆炸按不在合法集 fail-closed。
-        _judged_state 的字符串归一只管 servable 门禁，
-        不得改写转换合法集），
+        相等的探针对象照过、字符串 "ready" 经
+        _judged_state 归一同过（kernel-check）；探针爆炸按不在合法集 fail-closed。
+        _judged_state 的字符串归一同管转换合法集，
+        垃圾形状仍 fail-closed），
         lifecycle 值与错误原文不进 IPC 本地回填，
         裁定在状态变更前请求、核心不可用
         fail-closed，绝不伪造成功。"""
@@ -214,6 +214,11 @@ class Kernel:
                 KernelLifecycle.UNINITIALIZED)
         except Exception:  # noqa: BLE001 - 探针爆炸 fail-closed
             in_legal_set = False
+        if not in_legal_set:
+            # kernel-check: a judged string lifecycle ("ready") is the
+            # same state the servable gate reads; garbage stays refused.
+            in_legal_set = _judged_state(self) in (
+                "ready", "uninitialized")
         verdict = contract.judge(
             "transition", contract.GLOBAL_SPACE,
             {"action": "pause",
@@ -230,7 +235,8 @@ class Kernel:
         目标态选取均由 TS 判定，Python 旧判定
         已删除；本方法只按旧序探针（resume 旧语义是
         身份探针：只有 PAUSED 本尊照过，与 PAUSED 相等
-        的探针对象与字符串 "paused" 照拒），lifecycle
+        的探针对象照拒、字符串 "paused" 经
+        _judged_state 归一同过），lifecycle
         值与错误原文不进 IPC 本地回填，裁定在
         状态变更前请求、核心不可用 fail-closed，
         绝不伪造成功。"""
@@ -242,7 +248,8 @@ class Kernel:
             "transition", contract.GLOBAL_SPACE,
             {"action": "resume",
              "is_paused": self.lifecycle
-             is KernelLifecycle.PAUSED})
+             is KernelLifecycle.PAUSED
+             or _judged_state(self) == "paused"})
         if verdict["outcome"] == "refuse":
             raise KernelStateError(
                 f"cannot resume from {self.lifecycle}")

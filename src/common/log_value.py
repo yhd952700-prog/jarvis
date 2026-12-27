@@ -13,6 +13,7 @@ events/messages and bool levels, garbage log paths crashed
 log analysis split a bare string into per-character lines while
 container lines/messages/timestamps rode repr to the frontend.
 """
+
 from __future__ import annotations
 
 import math
@@ -26,11 +27,20 @@ MAX_LOG_PATH_CHARS = 4096
 MAX_LOG_MESSAGE_CHARS = 20000
 MAX_JSON_DEPTH = 6
 MAX_JSON_ITEMS = 1000
-_LEVEL_NAMES = frozenset({
-    "DEBUG", "INFO", "WARNING", "WARN", "ERROR", "CRITICAL", "FATAL",
-    "NOTSET"})
-_SECRET_KEY_PARTS = ("secret", "token", "password", "passwd", "api_key",
-                     "apikey", "credential", "private_key", "auth")
+_LEVEL_NAMES = frozenset(
+    {"DEBUG", "INFO", "WARNING", "WARN", "ERROR", "CRITICAL", "FATAL", "NOTSET"}
+)
+_SECRET_KEY_PARTS = (
+    "secret",
+    "token",
+    "password",
+    "passwd",
+    "api_key",
+    "apikey",
+    "credential",
+    "private_key",
+    "auth",
+)
 
 
 def judged_level_no(value: Any) -> Optional[int]:
@@ -66,9 +76,12 @@ def judged_log_path(value: Any) -> Path:
             value = os.fspath(value)
         except Exception:
             raise ValueError("invalid log path") from None
-    if not isinstance(value, str) or not value.strip() \
-            or len(value) > MAX_LOG_PATH_CHARS \
-            or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or len(value) > MAX_LOG_PATH_CHARS
+        or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value)
+    ):
         raise ValueError("invalid log path")
     return Path(value)
 
@@ -78,16 +91,18 @@ def _secret_key(key: str) -> bool:
     return any(part in lowered for part in _SECRET_KEY_PARTS)
 
 
-def judged_jsonable(value: Any,
-                      redact: Callable[[str], str] = lambda s: s,
-                      _depth: int = 0,
-                      _seen: Optional[set] = None) -> Any:
+def judged_jsonable(
+    value: Any,
+    redact: Callable[[str], str] = lambda s: s,
+    _depth: int = 0,
+    _seen: Optional[set] = None,
+) -> Any:
     """JSON-safe bounded copy: cycles/deep/NaN/garbage read None,
     secret-named keys drop, non-token keys drop, strings redacted."""
     if value is None or isinstance(value, bool):
         return value
     if isinstance(value, int):
-        return value if abs(value) <= 10 ** 18 else None
+        return value if abs(value) <= 10**18 else None
     if isinstance(value, float):
         return value if math.isfinite(value) else None
     if isinstance(value, str):
@@ -100,8 +115,10 @@ def judged_jsonable(value: Any,
     if isinstance(value, (list, tuple)):
         seen.add(id(value))
         try:
-            return [judged_jsonable(item, redact, _depth + 1, seen)
-                    for item in list(value)[:MAX_JSON_ITEMS]]
+            return [
+                judged_jsonable(item, redact, _depth + 1, seen)
+                for item in list(value)[:MAX_JSON_ITEMS]
+            ]
         finally:
             seen.discard(id(value))
     if isinstance(value, dict):
@@ -120,9 +137,12 @@ def judged_jsonable(value: Any,
 
 
 def judged_space_id_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str) or not value.strip() \
-            or len(value) > 256 \
-            or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or len(value) > 256
+        or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value)
+    ):
         return None
     return value
 
@@ -146,7 +166,6 @@ def judged_ts_or_none(value: Any) -> Any:
         return None
     if isinstance(value, (int, float)):
         return value if math.isfinite(float(value)) else None
-    if isinstance(value, str) and len(value) <= 128 \
-            and not any(ord(c) < 0x20 for c in value):
+    if isinstance(value, str) and len(value) <= 128 and not any(ord(c) < 0x20 for c in value):
         return value
     return None

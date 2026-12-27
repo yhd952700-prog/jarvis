@@ -53,8 +53,8 @@ from src.common.env_compat import (
 from src.common.fs_permissions import ensure_restricted_to_current_user
 from src.common.base64_codec import b64_decode, b64_decode_urlsafe
 from src.common.secret_value import (
-    secret_name, secret_name_or_raise, secret_space_key,
-    secret_value, secret_value_or_raise,
+    reject_ownership_suffix_name, secret_name, secret_name_or_raise,
+    secret_space_key, secret_value, secret_value_or_raise,
 )
 
 logger = logging.getLogger(__name__)
@@ -1134,6 +1134,7 @@ class VaultSecretStore(SecretStore):
             raise SecretBackendUnavailable("failed to write secret ownership to Vault")
 
     def get(self, name: str, space_id: Any = UNSCOPED) -> Optional[str]:
+        reject_ownership_suffix_name(name)
         if secret_name(name) is None:
             return None
         if not self._check_visible(name, space_id):
@@ -1161,6 +1162,7 @@ class VaultSecretStore(SecretStore):
             self._write_ownership(name, None)
 
     def delete(self, name: str) -> bool:
+        reject_ownership_suffix_name(name)
         if secret_name(name) is None:
             return False
         # 先删值、后删 ownership：值删失败/崩溃时绑定仍在，绝不把

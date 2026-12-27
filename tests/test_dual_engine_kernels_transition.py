@@ -35,7 +35,7 @@ def test_pause_illegal_states():
     for state in (KernelLifecycle.PAUSED,
                   KernelLifecycle.STOPPED,
                   KernelLifecycle.INITIALIZING,
-                  KernelLifecycle.ERROR, None, "ready"):
+                  KernelLifecycle.ERROR, None):
         k = _kernel(state)
         with pytest.raises(KernelStateError) as exc:
             k.pause()
@@ -49,7 +49,7 @@ def test_resume_legal_and_illegal():
     assert k.lifecycle is KernelLifecycle.READY
     for state in (KernelLifecycle.READY,
                   KernelLifecycle.UNINITIALIZED,
-                  KernelLifecycle.STOPPED, None, "paused"):
+                  KernelLifecycle.STOPPED, None):
         k = _kernel(state)
         with pytest.raises(KernelStateError) as exc:
             k.resume()

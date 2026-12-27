@@ -142,6 +142,10 @@ def test_make_tools_full_set_is_exact_with_disabled_included():
         "ocr_tesseract", "media_convert_ffmpeg", "media_download_ytdlp",
         "map_osm_search", "tts_piper", "chart_echarts_spec",
         "caldav_calendar_sync", "translate_argos",
+        # OSS 工具批续（B 档默认关）：备份/文档/图片/网络/通知/媒体/数据只读。
+        "backup_zip_create", "document_docx_text", "image_pillow_process",
+        "network_http_probe", "notify_desktop", "media_probe_ffprobe",
+        "data_openpyxl_read", "data_sqlite_readonly",
     }
     assert {t.name for t in tools} == expected
 

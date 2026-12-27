@@ -13,8 +13,12 @@ delegating text judgement to ``validator_value``.
 """
 from __future__ import annotations
 
+import binascii as _binascii
+import json as _json
+import math as _math
 from typing import Any, Dict, Optional
 
+from .base64_codec import b64_decode as _b64_decode
 from .validator_value import required_text_or_none
 
 MAX_LABEL = 256
@@ -175,10 +179,6 @@ def clean_turns(value: Any) -> list:
 
 
 # --- sync-check 20261227 residual: envelope / clock / bundle / status ---
-import base64 as _base64
-import binascii as _binascii
-import json as _json
-import math as _math
 
 MAX_CT_B64 = 128 * 1024 * 1024
 BUNDLE_FIELDS = frozenset({
@@ -231,8 +231,10 @@ def crdt_b64_ok(value: Any) -> bool:
     if not isinstance(value, str) or not value \
             or len(value) > MAX_CRDT_B64:
         return False
+    if any(ch.isspace() for ch in value):
+        return False  # authority compacts whitespace; legacy refused it
     try:
-        _base64.b64decode(value, validate=True)
+        _b64_decode(value)
     except (_binascii.Error, ValueError):
         return False
     return True

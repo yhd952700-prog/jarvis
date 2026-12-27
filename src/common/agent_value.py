@@ -17,6 +17,8 @@ closed -- never str()-ified, never character-split.
 """
 from __future__ import annotations
 
+import math as _math
+import time as _time
 from typing import Any, List, Optional, Set, Tuple
 
 from src.common.identity_value import scope_name_or_none
@@ -138,8 +140,6 @@ def token_count_or_none(value: Any) -> Optional[int]:
 
 
 # --- employee residual shapes (agent-check 20261227) ---
-import math as _math
-import time as _time
 
 MAX_AGENT_COUNT = 64
 MAX_TEXT_CHARS = 2000

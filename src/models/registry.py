@@ -556,6 +556,7 @@ class ModelRegistry:
             logger.error("Failed to import registry: %s", type(e).__name__)
             return 0
 
+
 # Module-level convenience
 _default_registry: Optional[ModelRegistry] = None
 

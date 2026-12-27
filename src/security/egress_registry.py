@@ -497,6 +497,26 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
         fields="消息文本、频道、OAuth Token", personal_data="视配置",
         default_state="未连接", disclosed_in=_INTEGRATION_DISCLOSURE,
     ),
+    "account.docusign.com": EgressEntry(
+        feature="DocuSign 集成（OAuth 授权页与令牌交换）",
+        trigger="用户在连接中心发起 DocuSign 连接时浏览器打开授权页；完成授权回调后本进程换取令牌",
+        fields="授权链接参数（client_id、redirect_uri、scope、state）；授权码、应用凭据（client_id/client_secret）；返回访问/刷新令牌只存本地保险库",
+        personal_data="是",
+        default_state="未连接", disclosed_in=_INTEGRATION_DISCLOSURE,
+    ),
+    "www.fitbit.com": EgressEntry(
+        feature="Fitbit 集成（OAuth 授权页）",
+        trigger="用户在连接中心发起 Fitbit 连接时，由其浏览器打开授权页（本进程不请求）",
+        fields="无（仅链接参数 client_id、redirect_uri、scope、state）",
+        personal_data="否", default_state="仅链接", egress=False,
+    ),
+    "api.fitbit.com": EgressEntry(
+        feature="Fitbit 集成（OAuth 令牌交换）",
+        trigger="用户在连接中心完成 Fitbit 授权回调时换取令牌",
+        fields="授权码、应用凭据（client_id/client_secret）；返回访问/刷新令牌只存本地保险库",
+        personal_data="是",
+        default_state="未连接", disclosed_in=_INTEGRATION_DISCLOSURE,
+    ),
     "hooks.slack.com": EgressEntry(
         feature="Slack Webhook URL 脱敏识别",
         trigger="仅在日志/诊断脱敏时识别该主机形态，本进程不向其发请求",

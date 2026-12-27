@@ -126,6 +126,19 @@ def connection_or_raise(value: Any) -> Any:
     return value
 
 
+def execute_connection_or_raise(value: Any) -> Any:
+    """PRAGMA-probe-shaped: callable execute only.
+
+    journal_mode/apply_no_mmap never commit or roll back, so requiring
+    the full connection shape refused duck-typed probe connections
+    that the legacy code accepted; garbage without execute is still
+    refused neutrally.
+    """
+    if not callable(getattr(value, "execute", None)):
+        raise ValueError("database connection is invalid")
+    return value
+
+
 def connect_kwargs_or_raise(kwargs: Any) -> dict:
     """sqlite3.connect extra kwargs judged before any sidecar/connect.
 

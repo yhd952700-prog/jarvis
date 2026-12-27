@@ -779,7 +779,7 @@ def _view_for(name: str, store: Optional[_Store] = None, agent_id: str = "", spa
                      space_id=_resolve_space(agent_id, space_id or id_or_none(record.get("space_id")) or ""),
                      releases=record.get("releases"))
     view["agent_id"] = (id_or_none(record.get("agent_id"))
-                            or id_or_none(agent_id) or "")
+                        or id_or_none(agent_id) or "")
     view["configured"] = True
     view["window"] = current
     return view

@@ -95,6 +95,7 @@ def fold_local_paths(text: str, tail: int = 2) -> str:
     """
     if not isinstance(text, str):
         return ""
+
     def _replacement(match: "re.Match[str]") -> str:
         return display_path(match.group(0), tail=tail)
 

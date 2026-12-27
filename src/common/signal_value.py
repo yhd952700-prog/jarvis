@@ -11,6 +11,7 @@ SIGHUP、越界崩而非诚实 unsupported；诊断日志信号收集遇
 """
 from __future__ import annotations
 
+import math as _math
 import signal as _signal
 from typing import Any, Optional
 
@@ -87,8 +88,8 @@ def event_signal_parts(event: Any) -> Optional[tuple[str, Optional[str], int]]:
         return None
     return event_type, space_id, int(seq)
 
+
 # --- signal-check-b: radar stored rows + kill-switch shapes ---
-import math as _math
 
 SIGNAL_KINDS = ("price", "inventory", "file", "schedule", "task")
 VERDICTS = ("opportunity", "risk", "watch", "error")

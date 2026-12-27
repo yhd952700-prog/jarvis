@@ -12,9 +12,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout, as_completed
 
 from ..common.pool_bounds import bounded_workers
-from ..common.agent_value import (agent_count_judged, bounded_text,
-    employee_name_or_none, entries_or_empty, epoch_judged,
-    last_activity_clean, priority_judged, prompts_clean)
+from ..common.agent_value import (
+    agent_count_judged, bounded_text, employee_name_or_none,
+    entries_or_empty, epoch_judged, last_activity_clean,
+    priority_judged, prompts_clean)
 from .providers import BaseProvider, get_provider
 
 # 重依赖一律按需导入 —— 本模块会被 ``EmployeeStore`` 拉进名册读取路径，而名册
@@ -624,7 +625,8 @@ class Employee:
             return
         finished = getattr(self, "_finished_goals", None)
         if finished is None:
-            finished = set(); self._finished_goals = finished
+            finished = set()
+            self._finished_goals = finished
         if judged in finished:
             return
         self.record_goal_submitted(judged)

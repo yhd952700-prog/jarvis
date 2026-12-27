@@ -47,8 +47,6 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-logger = logging.getLogger("jarvis.opportunity_radar")
-
 from src.common.radar_value import (
     ingest_shape_error as _ingest_shape_error,
     judged_fingerprint as _judged_fingerprint,
@@ -68,6 +66,8 @@ from src.common.signal_value import (
     path_list as _path_list,
     timeout_ms as _timeout_ms,
 )
+
+logger = logging.getLogger("jarvis.opportunity_radar")
 
 _lock = threading.Lock()
 

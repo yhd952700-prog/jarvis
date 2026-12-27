@@ -42,7 +42,6 @@ from .base_adapter import (
 from src.common.path_quote import quote_segment
 
 
-
 def _content_md5_or_raise(value):
     """Content-MD5 只认真 base64/hex MD5；垃圾零调用拒绝不进头。"""
     if value is None or value == "":

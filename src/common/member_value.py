@@ -39,6 +39,7 @@ delegates to ``catalog_value``; garbage writes are refused
 without echo, garbage reads are a clean miss, legacy garbage
 rows are skipped (never rewritten).
 """
+
 from __future__ import annotations
 
 import math
@@ -83,8 +84,12 @@ def member_row_out(row: Any) -> Optional[Dict[str, Any]]:
         return None
     if role not in SPACE_ROLES:
         return None
-    out = {"space_id": space_id, "principal_id": principal,
-           "role": role, "created_at": member_epoch(row.get("created_at"))}
+    out = {
+        "space_id": space_id,
+        "principal_id": principal,
+        "role": role,
+        "created_at": member_epoch(row.get("created_at")),
+    }
     if "company_id" in row:
         company_id = member_space_id_or_none(row.get("company_id"))
         if company_id is None or company_id != row.get("company_id"):
@@ -173,23 +178,31 @@ def squad_member_row_out(row: Any) -> Optional[Dict[str, Any]]:
     owner = member_owner_or_none(row.get("owner"))
     kind = member_text_or_none(row.get("kind"), MEMBER_KIND_MAX)
     name = member_text_or_none(row.get("name"), MEMBER_NAME_MAX)
-    agent_id = member_optional_text(row.get("agent_id"),
-                                     MEMBER_AGENT_ID_MAX)
+    agent_id = member_optional_text(row.get("agent_id"), MEMBER_AGENT_ID_MAX)
     active = flag_or_none(row.get("active"))
-    if member_id is None or owner is None or kind is None \
-            or name is None or agent_id is None or active is None:
+    if (
+        member_id is None
+        or owner is None
+        or kind is None
+        or name is None
+        or agent_id is None
+        or active is None
+    ):
         return None
     raw_model = row.get("model_id")
-    if raw_model is not None and not (
-            isinstance(raw_model, str) and not raw_model.strip()):
+    if raw_model is not None and not (isinstance(raw_model, str) and not raw_model.strip()):
         model_id = member_model_id_or_none(raw_model)
         if model_id is None:
             return None
     else:
         model_id = None
     return {
-        "member_id": member_id, "owner": owner, "kind": kind,
-        "name": name, "agent_id": agent_id, "model_id": model_id,
+        "member_id": member_id,
+        "owner": owner,
+        "kind": kind,
+        "name": name,
+        "agent_id": agent_id,
+        "model_id": model_id,
         "active": 1 if active else 0,
         "created_at": member_epoch(row.get("created_at")),
         "updated_at": member_epoch(row.get("updated_at")),
@@ -202,10 +215,8 @@ def public_member_out(member: Any) -> Dict[str, Any]:
     active = flag_or_none(row.get("active"))
     return {
         "member_id": member_id_or_none(row.get("member_id")) or "",
-        "kind": member_text_or_none(row.get("kind"),
-                                     MEMBER_KIND_MAX) or "",
-        "name": member_text_or_none(row.get("name"),
-                                     MEMBER_NAME_MAX) or "",
+        "kind": member_text_or_none(row.get("kind"), MEMBER_KIND_MAX) or "",
+        "name": member_text_or_none(row.get("name"), MEMBER_NAME_MAX) or "",
         "model_id": member_model_id_or_none(row.get("model_id")),
         "active": bool(active),
         "created_at": member_epoch(row.get("created_at")),
@@ -213,8 +224,7 @@ def public_member_out(member: Any) -> Dict[str, Any]:
     }
 
 
-def team_member_row_out(row: Any,
-                        roles: Tuple[str, ...]) -> Optional[Dict[str, Any]]:
+def team_member_row_out(row: Any, roles: Tuple[str, ...]) -> Optional[Dict[str, Any]]:
     """Clean one stored ai-team member row, or None for a row whose
     role is not a team role.  Garbage status/failures/escalated/
     epochs/model fields read safe defaults, never raw."""
@@ -230,19 +240,15 @@ def team_member_row_out(row: Any,
     base_url = base_url_or_none(row.get("model_base_url"))
     return {
         "role": role,
-        "agent_id": member_optional_text(
-            row.get("agent_id"), MEMBER_AGENT_ID_MAX) or "",
-        "display_name": member_text_or_none(
-            row.get("display_name"), MEMBER_NAME_MAX) or "",
+        "agent_id": member_optional_text(row.get("agent_id"), MEMBER_AGENT_ID_MAX) or "",
+        "display_name": member_text_or_none(row.get("display_name"), MEMBER_NAME_MAX) or "",
         "status": status if status in TEAM_MEMBER_STATUSES else "idle",
         "consecutive_failures": min(failures, MEMBER_FAILURES_MAX),
         "escalated": flag_or_none(row.get("escalated")) is True,
         "updated_at": member_epoch(row.get("updated_at")),
-        "model_config_id": member_optional_text(
-            row.get("model_config_id"), MEMBER_MODEL_ID_MAX) or "",
-        "model_provider": member_optional_text(
-            row.get("model_provider"), MEMBER_KIND_MAX) or "",
-        "model_name": member_optional_text(
-            row.get("model_name"), MEMBER_NAME_MAX) or "",
+        "model_config_id": member_optional_text(row.get("model_config_id"), MEMBER_MODEL_ID_MAX)
+        or "",
+        "model_provider": member_optional_text(row.get("model_provider"), MEMBER_KIND_MAX) or "",
+        "model_name": member_optional_text(row.get("model_name"), MEMBER_NAME_MAX) or "",
         "model_base_url": base_url or "",
     }

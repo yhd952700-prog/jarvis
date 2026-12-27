@@ -29,8 +29,6 @@ import re
 import shutil
 from typing import Any, Dict, List, Optional, Tuple
 
-logger = logging.getLogger(__name__)
-
 #: space_id 进路径前必须过此形（真实 id 为 ``sp-<hex>``；放宽到
 #: 安全字符集兼容历史/测试 id，拒绝分隔符与 ``..`` 穿越）。
 from src.common.file_value import (
@@ -44,6 +42,8 @@ from src.common.file_value import (
     judged_row,
     judged_space_id,
 )
+
+logger = logging.getLogger(__name__)
 
 _STORAGE_RE = re.compile(
     r"(?:\.db|\.sqlite|\.sqlite3)(?:-shm|-wal)?$", re.IGNORECASE)

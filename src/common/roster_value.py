@@ -9,11 +9,13 @@ counts crashed int(), dual unwrap crashed / echoed container
 error shapes. Read faces skip/clean garbage, never str()-ify,
 never character-split; contract faces refuse neutrally.
 """
+
 from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 MAX_TEXT = 512
 MAX_COUNT = 10_000_000
+
 
 def judged_text(value: Any, limit: int = MAX_TEXT) -> Optional[str]:
     if not isinstance(value, str):
@@ -21,13 +23,16 @@ def judged_text(value: Any, limit: int = MAX_TEXT) -> Optional[str]:
     text = value.strip()
     return text[:limit] if text else None
 
+
 def text_or_empty(value: Any, limit: int = MAX_TEXT) -> str:
     return judged_text(value, limit) or ""
+
 
 def judged_count(value: Any) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         return 0
     return min(max(value, 0), MAX_COUNT)
+
 
 def clean_agent_rows(value: Any) -> List[Dict[str, Any]]:
     if not isinstance(value, (list, tuple)):
@@ -36,12 +41,15 @@ def clean_agent_rows(value: Any) -> List[Dict[str, Any]]:
     for agent in value:
         if not isinstance(agent, dict):
             continue
-        rows.append({
-            "id": judged_text(agent.get("id")),
-            "agent_type": judged_text(agent.get("agent_type")),
-            "status": judged_text(agent.get("status")),
-        })
+        rows.append(
+            {
+                "id": judged_text(agent.get("id")),
+                "agent_type": judged_text(agent.get("agent_type")),
+                "status": judged_text(agent.get("status")),
+            }
+        )
     return rows
+
 
 def clean_employee_rows(value: Any) -> List[Dict[str, Any]]:
     if not isinstance(value, (list, tuple)):
@@ -55,19 +63,26 @@ def clean_employee_rows(value: Any) -> List[Dict[str, Any]]:
             continue
         agents = clean_agent_rows(row.get("agents"))
         emp_id = text_or_empty(row.get("employee_id") or row.get("agent_id"))
-        rows.append({
-            "id": name, "name": name,
-            "employee_id": emp_id, "agent_id": emp_id,
-            "role_description": text_or_empty(row.get("role_description"), 2000),
-            "owner_account_id": text_or_empty(row.get("owner_account_id"), 256),
-            "model": judged_text(row.get("model")),
-            "agent_count": judged_count(row.get("agent_count")) if "agent_count" in row else len(agents),
-            "agents": agents,
-            "total_tasks_submitted": judged_count(row.get("total_tasks_submitted")),
-            "total_tasks_completed": judged_count(row.get("total_tasks_completed")),
-            "total_tasks_failed": judged_count(row.get("total_tasks_failed")),
-        })
+        rows.append(
+            {
+                "id": name,
+                "name": name,
+                "employee_id": emp_id,
+                "agent_id": emp_id,
+                "role_description": text_or_empty(row.get("role_description"), 2000),
+                "owner_account_id": text_or_empty(row.get("owner_account_id"), 256),
+                "model": judged_text(row.get("model")),
+                "agent_count": judged_count(row.get("agent_count"))
+                if "agent_count" in row
+                else len(agents),
+                "agents": agents,
+                "total_tasks_submitted": judged_count(row.get("total_tasks_submitted")),
+                "total_tasks_completed": judged_count(row.get("total_tasks_completed")),
+                "total_tasks_failed": judged_count(row.get("total_tasks_failed")),
+            }
+        )
     return rows
+
 
 def clean_registry_row(row: Any, keys) -> Optional[Dict[str, Any]]:
     if not isinstance(row, dict):

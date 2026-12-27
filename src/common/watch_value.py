@@ -11,28 +11,53 @@ streaks/counters crashed check_once, container last_probe_error /
 last_action rode into status. Interval judgement delegates
 interval_value; bytes judgement delegates memory_value.
 """
+
 from __future__ import annotations
 import math
 from pathlib import Path
 from typing import Any, Optional
 from src.common.interval_value import interval_seconds_or_default
 from src.common.memory_value import judged_bytes
-__all__ = ["judged_action","judged_confirm","judged_count",
-"judged_error_text","judged_flag_true","judged_interval_s",
-"judged_min_free","judged_threshold","judged_ts_or_none",
-"judged_watch_dir"]
-_ACTIONS = {"ok","warn","flush","flush-cooldown","restart",
-"restart-confirming","restart-pending"}
+
+__all__ = [
+    "judged_action",
+    "judged_confirm",
+    "judged_count",
+    "judged_error_text",
+    "judged_flag_true",
+    "judged_interval_s",
+    "judged_min_free",
+    "judged_threshold",
+    "judged_ts_or_none",
+    "judged_watch_dir",
+]
+_ACTIONS = {
+    "ok",
+    "warn",
+    "flush",
+    "flush-cooldown",
+    "restart",
+    "restart-confirming",
+    "restart-pending",
+}
+
+
 def judged_flag_true(value: Any) -> bool:
     return value is True
+
+
 def judged_confirm(value: Any, default: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         return default
     return min(1000, max(1, value))
+
+
 def judged_count(value: Any) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         return 0
     return min(1000000, max(0, value))
+
+
 def judged_min_free(value: Any) -> int:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return 0
@@ -40,10 +65,16 @@ def judged_min_free(value: Any) -> int:
     if not math.isfinite(number) or number < 0:
         return 0
     return min(int(number), 1 << 62)
+
+
 def judged_interval_s(value: Any, default: float) -> float:
     return interval_seconds_or_default(value, default, low=0.05)
+
+
 def judged_threshold(value: Any, default: int) -> int:
     return judged_bytes(value, default)
+
+
 def judged_watch_dir(value: Any, default: Path) -> Path:
     if isinstance(value, (str, Path)):
         text = str(value).strip()
@@ -52,6 +83,8 @@ def judged_watch_dir(value: Any, default: Path) -> Path:
     if not text or any(ord(ch) < 32 for ch in text):
         return default
     return Path(text)
+
+
 def judged_error_text(value: Any) -> Optional[str]:
     if not isinstance(value, str):
         return None
@@ -59,10 +92,14 @@ def judged_error_text(value: Any) -> Optional[str]:
         return None
     text = value.strip()
     return text[:500] or None
+
+
 def judged_ts_or_none(value: Any) -> Optional[float]:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     number = float(value)
     return number if math.isfinite(number) and number >= 0 else None
+
+
 def judged_action(value: Any) -> str:
     return value if isinstance(value, str) and value in _ACTIONS else "ok"

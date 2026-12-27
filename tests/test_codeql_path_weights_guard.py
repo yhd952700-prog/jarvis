@@ -1,4 +1,5 @@
 """CodeQL path 推广负测：weights/skill_install 守卫收敛唯一权威。"""
+import hashlib
 import json
 import os
 
@@ -13,7 +14,7 @@ def _manager(tmp_path, filename):
     root.mkdir(exist_ok=True)
     (root / "registry.json").write_text(json.dumps({"weights": [{
         "id": "w1", "filename": filename, "status": "available",
-        "sha256": None, "space_id": None, "size_bytes": 1,
+        "sha256": hashlib.sha256(b"weights").hexdigest(), "space_id": None, "size_bytes": 1,
     }]}), encoding="utf-8")
     return LocalWeightsManager(root=root), root
 

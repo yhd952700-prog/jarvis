@@ -33,6 +33,18 @@ def secret_name(value) -> Optional[str]:
     return value
 
 
+def reject_ownership_suffix_name(value) -> None:
+    """Raise for a name colliding with an ownership record key.
+
+    Read/delete surfaces otherwise fail closed quietly for garbage
+    names, but the ownership-suffix shape is a namespace-collision
+    attempt against the binding record and must be refused loudly
+    (vault-sweep2), never read as the binding or deleted as a value.
+    """
+    if isinstance(value, str) and value.endswith(_OWNERSHIP_SUFFIX):
+        raise ValueError("invalid secret name")
+
+
 def secret_name_or_raise(value) -> str:
     name = secret_name(value)
     if name is None:

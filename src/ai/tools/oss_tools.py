@@ -576,32 +576,18 @@ def data_openpyxl_read(path: str = "", sheet: str = "",
     src = Path(path)
     if not src.is_file() or src.suffix.lower() not in (".xlsx", ".xlsm"):
         return _fail("failed", "找不到 .xlsx 文件。")
+    # openpyxl 单出口在 knowledge/extractors（解析面唯一权威）。
+    from src.knowledge.extractors import (
+        XlsxReadUnavailable, read_xlsx_rows)
     try:
-        import openpyxl
-    except Exception:
+        out = read_xlsx_rows(src, sheet=sheet, max_rows=max_rows)
+    except XlsxReadUnavailable:
         return _fail("unavailable", "本机未装 openpyxl，装好后可用。")
-    try:
-        wb = openpyxl.load_workbook(
-            str(src), read_only=True, data_only=True)
-        try:
-            ws = wb[sheet] if sheet else wb.active
-            rows = []
-            for row in ws.iter_rows(values_only=True):
-                if len(rows) >= max_rows:
-                    break
-                rows.append([
-                    v if isinstance(v, (str, int, float, bool))
-                    or v is None else str(v)[:200] for v in row])
-            title = ws.title
-            names = list(wb.sheetnames)
-        finally:
-            wb.close()
     except KeyError:
         return _fail("failed", "没有这个 sheet。")
     except Exception:
         return _fail("failed", "Excel 表格读失败（文件损坏？）。")
-    return _ok({"status": "ok", "engine": "openpyxl", "sheet": title,
-                "sheets": names, "rows": rows})
+    return _ok({"status": "ok", "engine": "openpyxl", **out})
 
 
 def data_sqlite_readonly(db_path: str = "", query: str = "",
