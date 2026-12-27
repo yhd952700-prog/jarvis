@@ -40,3 +40,44 @@ Unverified: CI terminal, full conftest, resident old tree,
 real radar scan/notify, Windows. Stock bad rows not
 rewritten (Hughes approved deletion with backup+list in
 CI-green round; not deleted in this line).
+
+## radar-check-b 2026-12-27 (residual b)
+
+Scope: dual-engine radar contract faces (radar-ingest /
+radar-assessment envelope/build/unwrap/transport/sidecar),
+ledger save signals shape, scan goal-failure containment,
+schedule pairs bound. Prior radar-check ingest/store/
+fingerprint/assess-outcome/owner/scan-callable and
+signal-check-b stored rows not redone; TS judgement cores
+unchanged, Python judges shape only.
+
+Probe-proven defects, fixed via sole authority
+`src/common/radar_value.py` (delegates failure_value):
+1. Both contracts: container space str() repr (secret) into
+   IPC envelope; container method unhashable crash; bare
+   params crash; secret params rode into IPC; non-mapping
+   response / container error name+message repr crashed or
+   echoed; transport/sidecar exception verbatim (secret);
+   sidecar container space/method/payload rode, non-mapping
+   outcome crashed. Now all judged fail-closed, error parts
+   neutral, exceptions type-name only, malformed outcome
+   typed unavailable. judge()/refusal params judged too.
+2. _save bare-string signals wrote a ledger _load then
+   rejects as corrupt (bricked). Now save shape rejects
+   non-list signals before write, zero write.
+3. scan_once goal_findings exception lost the whole scan
+   (no findings saved). Now contained as one error finding
+   (type name only), scan completes and saves.
+4. assess_schedule TS pairs unbounded duplicates (5000
+   identical findings). Now judged_pairs dedupes + caps 200.
+
+Verification: guards red 7 -> green 7; regression radar
+both batches + opportunity + dual contracts + signal both
+batches 42 passed, 3 red pre-existing sparse env (missing
+watchfiles x2, radar-ingest rejections stash-proven same
+red; `--noconftest` labelled, CI terminal decides);
+ruff F,E9 clean (see journal).
+Unverified: CI terminal, full conftest, resident old tree,
+real radar scan/notify, Windows. Stock bad rows not
+rewritten/deleted (Hughes approved deletion with
+backup+list in CI-green round; not deleted in this line).

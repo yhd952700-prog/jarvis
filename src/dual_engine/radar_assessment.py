@@ -84,9 +84,12 @@ class RadarAssessmentRefusalError(RadarAssessmentContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space for a call: explicit space, else global bucket.
+
+    Container/overlong garbage reads the global bucket, never a
+    str() repr (secrets included) into the IPC envelope."""
+    from src.common.radar_value import judged_radar_space
+    return judged_radar_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -95,26 +98,30 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
-        raise RadarAssessmentContractError(
-            f"unknown radar assessment method: {method}")
+    from src.common.radar_value import (
+        judged_radar_method, judged_radar_params)
+    judged_method = judged_radar_method(method, METHODS)
+    if judged_method is None:
+        raise RadarAssessmentContractError("unknown radar assessment method")
+    judged_params = judged_radar_params(params)
+    if judged_params is None:
+        raise RadarAssessmentContractError("radar assessment params must be a mapping")
     return {
-        "method": method,
+        "method": judged_method,
         "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
+    from src.common.radar_value import radar_error_parts
+    if isinstance(response, Mapping) and response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "radar assessment core refused")
-    reason = error.get("reason")
-    if name == "RadarAssessmentCoreError" and isinstance(reason, str) and reason:
-        raise RadarAssessmentRefusalError(reason, message)
-    raise RadarAssessmentContractError(f"{name}: {message}")
+    error = response.get("error") if isinstance(response, Mapping) else None
+    parts = radar_error_parts(error, "radar assessment core refused")
+    if parts["name"] == "RadarAssessmentCoreError" and parts["reason"]:
+        raise RadarAssessmentRefusalError(parts["reason"], parts["message"])
+    raise RadarAssessmentContractError(f"{parts['name']}: {parts['message']}")
 
 
 class RadarAssessmentClient:
@@ -134,7 +141,8 @@ class RadarAssessmentClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"radar assessment sidecar unavailable: {exc}") from exc
+                "radar assessment sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -146,7 +154,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        from src.common.radar_value import (
+            judged_radar_method, judged_radar_params,
+            judged_radar_space, radar_error_parts)
+        space_id = judged_radar_space(
+            request.get("space_id")) if isinstance(request, Mapping) else None
+        space_id = space_id or ""
         if not space_id:
             raise SidecarUnavailableError(
                 "radar assessment op has no IPC envelope without a Space"
@@ -156,8 +169,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "radar.assessment",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": judged_radar_method(
+                        request.get("method"), METHODS) or "",
+                    "payload": judged_radar_params(
+                        request.get("params")) or {},
                 },
                 space_id=space_id,
             )
@@ -165,12 +180,17 @@ def sidecar_transport(sidecar: Any) -> Transport:
             message = str(getattr(exc, "message", exc))
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
             if match and match.group(1) == "RadarAssessmentCoreError":
-                return {"ok": False, "error": {
+                return {"ok": False, "error": radar_error_parts({
                     "name": "RadarAssessmentCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": match.group(3)},
+                    "radar assessment core refused")}
             raise SidecarUnavailableError(
-                f"radar assessment sidecar unavailable: {message}") from exc
+                "radar assessment sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "radar assessment sidecar unavailable: malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport

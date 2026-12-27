@@ -49,6 +49,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from src.common.radar_value import (
     ingest_shape_error as _ingest_shape_error,
+    judged_pairs as _judged_pairs,
     judged_fingerprint as _judged_fingerprint,
     judged_store_path as _judged_store_path,
     outcome_code as _outcome_code,
@@ -593,13 +594,7 @@ def assess_schedule(signal: Dict[str, Any]) -> List[Dict[str, Any]]:
         ],
     })
     findings: List[Dict[str, Any]] = []
-    pairs = outcome.get("pairs") if isinstance(outcome, dict) else []
-    for pair in pairs if isinstance(pairs, (list, tuple)) else []:
-        if not (isinstance(pair, (list, tuple)) and len(pair) == 2
-                and all(isinstance(i, int) and not isinstance(i, bool)
-                        and 0 <= i < len(rows) for i in pair)):
-            continue
-        left_index, right_index = pair
+    for left_index, right_index in _judged_pairs(outcome, len(rows)):
         left, right = rows[left_index], rows[right_index]
         findings.append(_finding(
             signal, "risk",
@@ -832,7 +827,16 @@ async def scan_once(
             findings.append(_finding(
                 signal, "error", f"信号判定失败：{type(exc).__name__}",
                 "已备方案：先修数据源/判定面，雷达不编造结论。"))
-    findings.extend(goal_findings(goal_report or []))
+    try:
+        findings.extend(goal_findings(goal_report or []))
+    except Exception as exc:  # noqa: BLE001 - 目标面失败不拖垮整轮
+        logger.warning("radar goal findings failed: %s",
+                       type(exc).__name__)
+        findings.append(_finding(
+            {"id": "goal:scan", "space_id": "global_legacy",
+             "kind": "task", "label": "目标雷达"},
+            "error", f"目标判定失败：{type(exc).__name__}",
+            "已备方案：先修目标判定面，雷达不编造结论。"))
     # 判定/监听在锁外（慢 IO 不占跨进程写锁）；落账在写事务内
     # 重读最新账本再合并：并发进程新加的信号/发现不被本轮快照
     # 整份覆盖，去重按最新账本重算，指纹推进按信号 id 回填。

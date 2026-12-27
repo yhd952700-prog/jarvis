@@ -21,8 +21,10 @@ from typing import Any, Optional
 from src.common.signal_value import bounded_text
 
 __all__ = [
-    "ingest_shape_error", "judged_fingerprint", "judged_store_path",
-    "outcome_code", "save_shape_error",
+    "ingest_shape_error", "judged_fingerprint", "judged_pairs",
+    "judged_radar_method", "judged_radar_params",
+    "judged_radar_space", "judged_store_path", "outcome_code",
+    "radar_error_parts", "save_shape_error",
 ]
 
 
@@ -85,6 +87,9 @@ def save_shape_error(state: Any) -> Optional[str]:
     findings = state.get("findings")
     if findings is not None and not isinstance(findings, list):
         return "雷达账本状态形状非法"
+    signals = state.get("signals")
+    if signals is not None and not isinstance(signals, list):
+        return "雷达账本状态形状非法"
     return None
 
 
@@ -101,3 +106,57 @@ def outcome_code(outcome: Any, key: str, valid: range) -> Optional[int]:
     if isinstance(raw, bool) or not isinstance(raw, int):
         return None
     return raw if raw in valid else None
+
+
+# ── radar-check-b 20261227: dual contract + scan residual ──
+# Residual faces: radar-ingest / radar-assessment contract
+# envelope/build/unwrap/transport/sidecar echoed container
+# reprs (secrets included), crashed on unhashable method /
+# bare params / non-mapping response or sidecar outcome;
+# schedule pairs unbounded duplicates. Judgement delegates
+# to failure_value; no second copy.
+
+def judged_radar_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_radar_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_radar_params(value: Any) -> Optional[dict]:
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def radar_error_parts(error: Any, fallback: str) -> dict:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = fallback
+    return parts
+
+
+def judged_pairs(outcome: Any, rows_len: int,
+                 cap: int = 200) -> list:
+    """TS schedule pairs: judged index pairs, deduped, capped."""
+    pairs = outcome.get("pairs") if isinstance(outcome, dict) else []
+    if not isinstance(pairs, (list, tuple)):
+        return []
+    seen: set = set()
+    out: list = []
+    for pair in pairs:
+        if not (isinstance(pair, (list, tuple)) and len(pair) == 2
+                and all(isinstance(i, int) and not isinstance(i, bool)
+                        and 0 <= i < rows_len for i in pair)):
+            continue
+        key = (pair[0], pair[1])
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(key)
+        if len(out) >= cap:
+            break
+    return out
