@@ -77,15 +77,15 @@ def _finite_seconds(value: Any) -> float:
 
 
 def _put_drop_oldest(inbox: "queue.Queue[Any]", item: Any) -> None:
-    while True:
-        try:
-            inbox.put_nowait(item)
-            return
-        except queue.Full:
-            try:
-                inbox.get_nowait()
-            except queue.Empty:
-                continue
+    # queue-check d: judgement in queue_value sole authority —
+    # tampered maxsize<=0 read unbounded, broken queue spun
+    # forever, evil queue crashed the capture pump.
+    from src.common.queue_value import drop_oldest_put
+
+    drop_oldest_put(
+        getattr(inbox, "put_nowait", None),
+        getattr(inbox, "get_nowait", None),
+        item, queue_obj=inbox, expected_maxsize=_INBOX_MAXSIZE)
 
 
 #: 状态名（前端联动与状态接口共用这套词）。

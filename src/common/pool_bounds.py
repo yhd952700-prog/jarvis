@@ -32,22 +32,26 @@ class BoundedDropOldestQueue(_queue.Queue):
     """
 
     def __init__(self, maxsize: int = 256):
-        try:
-            size = int(maxsize)
-        except (TypeError, ValueError, OverflowError):
-            size = 256
-        super().__init__(maxsize=size if size > 0 else 256)
+        # queue-check d: maxsize judged in queue_value sole
+        # authority; int() coercion cast True->1/"5"->5/10^9
+        # unbounded and evil __int__ crashed with its secret.
+        from src.common.queue_value import judged_queue_maxsize
+
+        self._bounded_maxsize = judged_queue_maxsize(
+            maxsize, default=256)
+        super().__init__(maxsize=self._bounded_maxsize)
 
     def put(self, item, block=True, timeout=None):  # noqa: ARG002
-        while True:
-            try:
-                _queue.Queue.put(self, item, block=False)
-                return
-            except _queue.Full:
-                try:
-                    _queue.Queue.get(self, block=False)
-                except _queue.Empty:
-                    pass
+        # Tampered maxsize (0=unbounded in stdlib, "x"=crash)
+        # repaired to the judged bound; retries bounded so a
+        # broken queue never spins the producer forever.
+        from src.common.queue_value import drop_oldest_put
+
+        drop_oldest_put(
+            lambda it: _queue.Queue.put(self, it, block=False),
+            lambda: _queue.Queue.get(self, block=False),
+            item, queue_obj=self,
+            expected_maxsize=getattr(self, "_bounded_maxsize", 256))
 
     def put_nowait(self, item):
         self.put(item)

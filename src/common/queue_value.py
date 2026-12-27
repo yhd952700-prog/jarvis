@@ -18,7 +18,8 @@ from src.common.duration_value import clamped_duration
 from src.common.memory_value import clean_context
 
 __all__ = [
-    "clean_queue_audience", "clean_queue_mapping", "judged_queue_cap",
+    "clean_queue_audience", "clean_queue_mapping", "drop_oldest_put",
+    "judged_queue_cap",
     "judged_queue_count", "judged_queue_identity",
     "judged_queue_job_id", "judged_queue_maxsize",
     "judged_queue_occurrence", "judged_queue_space_ids",
@@ -81,7 +82,56 @@ def judged_queue_maxsize(value: Any, default: int = 100) -> int:
     NaN/容器/字符串绝不崩构造，10^9 绝不无界积压，
     bool/float 绝不冒充上限。
     """
-    return judged_queue_cap(value, default=default, high=10000)
+    # exact int only: bool/float/str/evil-int-subclass never coerce
+    # (queue-check d: int() coercion cast True->1, "5"->5, evil
+    # __int__ crashed the producer with its secret).
+    if type(default) is not int or not 1 <= default <= 10000:
+        default = 100
+    if type(value) is not int:
+        return default
+    return min(10000, max(1, value))
+
+
+def drop_oldest_put(put_nowait, get_nowait, item, *,
+                    queue_obj=None, expected_maxsize=None) -> bool:
+    """Drop-oldest enqueue that can never hang or crash the producer.
+
+    queue-check d: a tampered ``maxsize<=0`` reads unbounded in
+    stdlib queue (accumulates forever), a string maxsize crashes
+    put, and a broken queue (Full + Empty forever) spun the
+    producer in an infinite loop. Repair maxsize to the judged
+    bound, bound the retries, swallow producer-side failures
+    (drop the item; latest-state semantics tolerate the loss).
+    """
+    import queue as _queue
+
+    if not callable(put_nowait) or not callable(get_nowait):
+        return False
+    if queue_obj is not None:
+        try:
+            current = queue_obj.maxsize
+        except Exception:
+            current = None
+        if type(current) is not int or not 1 <= current <= 10000:
+            try:
+                queue_obj.maxsize = judged_queue_maxsize(
+                    expected_maxsize, default=256)
+            except Exception:
+                return False
+    for _ in range(1024):
+        try:
+            put_nowait(item)
+            return True
+        except _queue.Full:
+            try:
+                get_nowait()
+            except _queue.Empty:
+                continue
+            except Exception:
+                return False
+        except Exception:
+            return False
+    return False
 
 
 def judged_queue_space_ids(value: Any) -> list:

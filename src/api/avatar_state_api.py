@@ -386,17 +386,33 @@ _listener_visible: Dict[int, Set[str]] = {}
 
 
 def _publish_avatar_change(item: Dict[str, Any]) -> None:
+    # queue-check d: garbage item/listener never crashes the
+    # publisher; identity/seq judged in queue_value sole
+    # authority, only real queues receive, evil put_nowait
+    # drops that listener's copy only.
+    from src.common.queue_value import (
+        judged_queue_count, judged_queue_identity)
+
+    if type(item) is not dict:
+        return
+    bot_id = judged_queue_identity(item.get("bot_id"))
+    if not bot_id or type(item.get("seq")) is not int:
+        return
     event = {"type": "avatar.changed", "employee": item,
-             "seq": item["seq"]}
+             "seq": judged_queue_count(item.get("seq"))}
     with _listeners_lock:
-        targets = [
-            q for q in _listeners
-            if item["bot_id"] in _listener_visible.get(id(q), set())
-        ]
+        targets = []
+        for q in list(_listeners):
+            if not isinstance(q, queue.Queue):
+                continue
+            visible = _listener_visible.get(id(q))
+            if isinstance(visible, (set, frozenset)) \
+                    and bot_id in visible:
+                targets.append(q)
     for q in targets:
         try:
             q.put_nowait(event)
-        except queue.Full:
+        except Exception:  # noqa: BLE001 - Full/evil: drop copy
             pass
 
 
