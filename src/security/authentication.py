@@ -84,6 +84,36 @@ class AuthResult:
     message: Optional[str] = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        from src.common.auth_value import (
+            auth_metadata_or_none, auth_principal_or_none,
+            auth_text_or_none, auth_token_or_none)
+        from src.common.session_value import session_epoch_or_none
+
+        if not isinstance(self.success, bool):
+            raise ValueError("invalid success")
+        if not isinstance(self.status, AuthStatus):
+            raise ValueError("invalid status")
+        if self.user_id is not None:
+            user = auth_principal_or_none(self.user_id)
+            if user is None:
+                raise ValueError("invalid user_id")
+            self.user_id = user
+        if self.method is not None and \
+                not isinstance(self.method, AuthMethod):
+            raise ValueError("invalid method")
+        if self.token is not None and \
+                auth_token_or_none(self.token) is None:
+            raise ValueError("invalid token")
+        if self.expires_at is not None and \
+                session_epoch_or_none(self.expires_at) is None:
+            raise ValueError("invalid expires_at")
+        self.message = auth_text_or_none(self.message, 512)
+        metadata = auth_metadata_or_none(self.metadata)
+        if metadata is None:
+            raise ValueError("invalid metadata")
+        self.metadata = metadata
+
 
 @dataclass
 class Session:
@@ -190,6 +220,35 @@ class AuthEvent:
     user_agent: Optional[str] = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        from src.common.auth_value import (
+            auth_event_type_or_none, auth_metadata_or_none,
+            auth_principal_or_none, auth_text_or_none)
+        from src.common.session_value import (
+            session_epoch_or_none, session_lookup_key_or_none)
+
+        if session_lookup_key_or_none(self.event_id) is None:
+            raise ValueError("invalid event_id")
+        if auth_event_type_or_none(self.event_type) is None:
+            raise ValueError("invalid event_type")
+        if self.user_id is not None:
+            user = auth_principal_or_none(self.user_id)
+            if user is None:
+                raise ValueError("invalid user_id")
+            self.user_id = user
+        if not isinstance(self.method, AuthMethod):
+            raise ValueError("invalid method")
+        if not isinstance(self.status, AuthStatus):
+            raise ValueError("invalid status")
+        if session_epoch_or_none(self.timestamp) is None:
+            raise ValueError("invalid timestamp")
+        self.ip_address = auth_text_or_none(self.ip_address, 64)
+        self.user_agent = auth_text_or_none(self.user_agent, 512)
+        metadata = auth_metadata_or_none(self.metadata)
+        if metadata is None:
+            raise ValueError("invalid metadata")
+        self.metadata = metadata
+
 
 # ---------------------------------------------------------------------------
 # JWT Authentication Interface
@@ -201,6 +260,9 @@ class JwtManager:
 
     Uses the pyjwt library (already a project dependency).
     Supports access tokens, refresh tokens, and revocation.
+    Shapes judged via ``src.common.auth_value`` (auth check
+    2026-12-27): extra claims can no longer override reserved
+    claims (sub/type/exp/iss/jti), and revoke-all really revokes.
     """
 
     def __init__(
@@ -211,21 +273,52 @@ class JwtManager:
         refresh_token_ttl: int = 604800,  # 7 days
         issuer: str = "jarvis-ai-os",
     ) -> None:
-        """Initialize JWT manager.
+        from src.common.auth_value import (
+            auth_algorithm_or_none, auth_issuer_or_none,
+            auth_secret_or_none, auth_ttl_or_none)
 
-        Args:
-            secret_key: Secret key for signing tokens.
-            algorithm: Signing algorithm (HS256, RS256, etc.).
-            access_token_ttl: Access token lifetime in seconds.
-            refresh_token_ttl: Refresh token lifetime in seconds.
-            issuer: Token issuer claim.
-        """
-        self._secret = secret_key
-        self._algorithm = algorithm
-        self._access_ttl = access_token_ttl
-        self._refresh_ttl = refresh_token_ttl
-        self._issuer = issuer
+        secret = auth_secret_or_none(secret_key)
+        algo = auth_algorithm_or_none(algorithm)
+        access_ttl = auth_ttl_or_none(access_token_ttl, 30 * 86400)
+        refresh_ttl = auth_ttl_or_none(refresh_token_ttl, 366 * 86400)
+        iss = auth_issuer_or_none(issuer)
+        if secret is None or algo is None or access_ttl is None or \
+                refresh_ttl is None or iss is None:
+            raise ValueError("invalid jwt manager configuration")
+        self._secret = secret
+        self._algorithm = algo
+        self._access_ttl = access_ttl
+        self._refresh_ttl = refresh_ttl
+        self._issuer = iss
         self._revoked_tokens: set[str] = set()
+        self._revoked_users: dict[str, float] = {}
+
+    def _mint(self, user_id, token_type, ttl, scopes, extra_claims):
+        import jwt
+        from src.common.auth_value import (
+            auth_claims_or_none, auth_principal_or_none,
+            auth_scopes_or_none)
+
+        user = auth_principal_or_none(user_id)
+        judged_scopes = auth_scopes_or_none(scopes)
+        claims = auth_claims_or_none(extra_claims)
+        if user is None or judged_scopes is None or claims is None:
+            raise ValueError("invalid token request")
+        now = time.time()
+        expires_at = now + ttl
+        payload = dict(claims)
+        payload.update({
+            "sub": user,
+            "iat": int(now),
+            "exp": int(expires_at),
+            "jti": str(uuid.uuid4()),
+            "iss": self._issuer,
+            "type": token_type.value,
+            "scopes": judged_scopes,
+        })
+        token = jwt.encode(payload, self._secret,
+                           algorithm=self._algorithm)
+        return token, expires_at
 
     def create_access_token(
         self,
@@ -233,31 +326,9 @@ class JwtManager:
         scopes: Optional[list[str]] = None,
         extra_claims: Optional[dict[str, Any]] = None,
     ) -> tuple[str, float]:
-        """Create a new access token.
-
-        Returns:
-            Tuple of (token_string, expires_at_timestamp).
-        """
-        import jwt
-
-        now = time.time()
-        expires_at = now + self._access_ttl
-        jti = str(uuid.uuid4())
-
-        payload = {
-            "sub": user_id,
-            "iat": int(now),
-            "exp": int(expires_at),
-            "jti": jti,
-            "iss": self._issuer,
-            "type": AuthTokenType.ACCESS.value,
-            "scopes": scopes or [],
-        }
-        if extra_claims:
-            payload.update(extra_claims)
-
-        token = jwt.encode(payload, self._secret, algorithm=self._algorithm)
-        return token, expires_at
+        """Create a new access token (token, expires_at)."""
+        return self._mint(user_id, AuthTokenType.ACCESS,
+                          self._access_ttl, scopes, extra_claims)
 
     def create_refresh_token(
         self,
@@ -265,107 +336,96 @@ class JwtManager:
         extra_claims: Optional[dict[str, Any]] = None,
     ) -> tuple[str, float]:
         """Create a new refresh token."""
-        import jwt
-
-        now = time.time()
-        expires_at = now + self._refresh_ttl
-        jti = str(uuid.uuid4())
-
-        payload = {
-            "sub": user_id,
-            "iat": int(now),
-            "exp": int(expires_at),
-            "jti": jti,
-            "iss": self._issuer,
-            "type": AuthTokenType.REFRESH.value,
-        }
-        if extra_claims:
-            payload.update(extra_claims)
-
-        token = jwt.encode(payload, self._secret, algorithm=self._algorithm)
-        return token, expires_at
+        return self._mint(user_id, AuthTokenType.REFRESH,
+                          self._refresh_ttl, None, extra_claims)
 
     def verify_token(self, token: str) -> Optional[dict[str, Any]]:
-        """Verify a JWT token and return its payload.
-
-        Returns None if the token is invalid, expired, or revoked.
-        """
+        """Verify a JWT token; None if invalid/expired/revoked."""
         import jwt
+        from src.common.auth_value import (
+            auth_token_or_none, judged_payload_or_none)
 
+        judged = auth_token_or_none(token)
+        if judged is None:
+            return None
         try:
             payload = jwt.decode(
-                token,
+                judged,
                 self._secret,
                 algorithms=[self._algorithm],
                 issuer=self._issuer,
             )
-            # Check revocation
-            jti = payload.get("jti")
-            if jti and jti in self._revoked_tokens:
-                return None
-            return payload
-        except jwt.ExpiredSignatureError:
-            return None
         except jwt.InvalidTokenError:
             return None
+        payload = judged_payload_or_none(payload)
+        if payload is None:
+            return None
+        jti = payload.get("jti")
+        if jti and jti in self._revoked_tokens:
+            return None
+        revoked_at = self._revoked_users.get(payload["sub"])
+        if revoked_at is not None:
+            iat = payload.get("iat")
+            if not isinstance(iat, (int, float)) or iat <= revoked_at:
+                return None
+        return payload
 
     def refresh_token(
         self, refresh_token: str
     ) -> Optional[tuple[str, str, float]]:
-        """Use a refresh token to get a new access token.
-
-        Returns:
-            Tuple of (new_access_token, new_refresh_token, expires_at) or None.
-        """
+        """Rotate a refresh token into a new token pair."""
         payload = self.verify_token(refresh_token)
-        if payload is None or payload.get("type") != AuthTokenType.REFRESH.value:
+        if payload is None or \
+                payload.get("type") != AuthTokenType.REFRESH.value:
             return None
-
-        user_id = payload["sub"]
-        # Revoke old refresh token (rotation)
         jti = payload.get("jti")
         if jti:
             self._revoked_tokens.add(jti)
-
-        # Issue new token pair
-        new_access, exp = self.create_access_token(user_id)
-        new_refresh, _ = self.create_refresh_token(user_id)
+        new_access, exp = self.create_access_token(payload["sub"])
+        new_refresh, _ = self.create_refresh_token(payload["sub"])
         return new_access, new_refresh, exp
 
     def revoke_token(self, token: str) -> bool:
-        """Revoke a token by its JTI.
-
-        Returns True if the token was valid and is now revoked.
-        """
+        """Revoke a token by its JTI (signature still verified)."""
         import jwt
+        from src.common.auth_value import (
+            auth_token_or_none, judged_payload_or_none)
 
+        judged = auth_token_or_none(token)
+        if judged is None:
+            return False
         try:
             payload = jwt.decode(
-                token,
+                judged,
                 self._secret,
                 algorithms=[self._algorithm],
+                issuer=self._issuer,
                 options={"verify_exp": False},
             )
-            jti = payload.get("jti")
-            if jti:
-                self._revoked_tokens.add(jti)
-                return True
-            return False
         except jwt.InvalidTokenError:
             return False
+        payload = judged_payload_or_none(payload)
+        if payload is None or not payload.get("jti"):
+            return False
+        if len(self._revoked_tokens) >= 100000:
+            self._revoked_tokens.clear()
+        self._revoked_tokens.add(payload["jti"])
+        return True
 
     def revoke_all_for_user(self, user_id: str) -> int:
-        """Revoke all tokens for a user (adds to revocation list via pattern).
+        """Revoke every token minted for a user up to now.
 
-        Note: In a production system, this would query a token store.
-        Here we track via a simple set, so we can only revoke tokens
-        we've seen. Use a token_identifier pattern for broad revocation.
-
-        Returns the count of added revocation entries.
+        Previously this only added an unchecked marker and
+        returned 1 while tokens stayed valid (fake revocation).
         """
-        # Add a user-level revocation marker
-        marker = f"user:{user_id}:{time.time()}"
-        self._revoked_tokens.add(marker)
+        from src.common.auth_value import auth_principal_or_none
+
+        user = auth_principal_or_none(user_id)
+        if user is None:
+            return 0
+        if len(self._revoked_users) >= 100000:
+            self._revoked_users.clear()
+        self._revoked_users[user] = time.time()
         return 1
 
 
@@ -1012,11 +1072,22 @@ class LoginAttemptTracker:
 
 
 class AuthEventLogger:
-    """Logs authentication events for audit trail purposes."""
+    """Logs authentication events for audit trail purposes.
+
+    Shapes judged via ``src.common.auth_value`` (auth check
+    2026-12-27): garbage events/metadata secrets no longer land,
+    limit=0 no longer returns everything, tampered rows are
+    skipped instead of killing the whole table.
+    """
 
     def __init__(self, max_events: int = 10000) -> None:
+        from src.common.auth_value import auth_count_or_none
+
+        judged = auth_count_or_none(max_events, 100000, minimum=1)
+        if judged is None:
+            raise ValueError("invalid max_events")
         self._events: list[AuthEvent] = []
-        self._max_events = max_events
+        self._max_events = judged
 
     def log_event(
         self,
@@ -1028,7 +1099,7 @@ class AuthEventLogger:
         user_agent: Optional[str] = None,
         metadata: Optional[dict[str, Any]] = None,
     ) -> AuthEvent:
-        """Record an authentication event."""
+        """Record an authentication event (judged at construction)."""
         event = AuthEvent(
             event_id=str(uuid.uuid4()),
             event_type=event_type,
@@ -1041,10 +1112,12 @@ class AuthEventLogger:
             metadata=metadata or {},
         )
         self._events.append(event)
-        # Trim to max events
         if len(self._events) > self._max_events:
             self._events = self._events[-self._max_events:]
         return event
+
+    def _rows(self) -> list[AuthEvent]:
+        return [e for e in self._events if isinstance(e, AuthEvent)]
 
     def get_events(
         self,
@@ -1056,28 +1129,53 @@ class AuthEventLogger:
         limit: int = 100,
     ) -> list[AuthEvent]:
         """Filter and return auth events."""
-        events = list(self._events)
+        from src.common.auth_value import (
+            auth_count_or_none, auth_event_type_or_none,
+            auth_principal_or_none)
+        from src.common.session_value import session_epoch_or_none
 
-        if user_id:
-            events = [e for e in events if e.user_id == user_id]
-        if event_type:
-            events = [e for e in events if e.event_type == event_type]
-        if status:
+        judged_limit = auth_count_or_none(limit, 100000)
+        if judged_limit is None:
+            raise ValueError("invalid limit")
+        events = self._rows()
+        if user_id is not None:
+            user = auth_principal_or_none(user_id)
+            events = [e for e in events if user and e.user_id == user]
+        if event_type is not None:
+            kind = auth_event_type_or_none(event_type)
+            events = [e for e in events if kind and e.event_type == kind]
+        if status is not None:
+            if not isinstance(status, AuthStatus):
+                raise ValueError("invalid status")
             events = [e for e in events if e.status == status]
-        if start_time:
-            events = [e for e in events if e.timestamp >= start_time]
-        if end_time:
-            events = [e for e in events if e.timestamp <= end_time]
-
-        return events[-limit:]
+        for bound, is_start in ((start_time, True), (end_time, False)):
+            if bound is None:
+                continue
+            epoch = session_epoch_or_none(bound)
+            if epoch is None:
+                raise ValueError("invalid time bound")
+            if is_start:
+                events = [e for e in events if e.timestamp >= epoch]
+            else:
+                events = [e for e in events if e.timestamp <= epoch]
+        if judged_limit == 0:
+            return []
+        return events[-judged_limit:]
 
     def get_failure_rate(self, window_seconds: int = 3600) -> float:
         """Calculate the failure rate over a time window."""
+        from src.common.auth_value import auth_window_or_none
+
+        window = auth_window_or_none(window_seconds)
+        if window is None:
+            raise ValueError("invalid window_seconds")
         now = time.time()
-        recent = [e for e in self._events if now - e.timestamp <= window_seconds]
+        recent = [e for e in self._rows()
+                  if 0 <= now - e.timestamp <= window]
         if not recent:
             return 0.0
-        failures = sum(1 for e in recent if e.status in (AuthStatus.FAILURE, AuthStatus.LOCKED))
+        failures = sum(1 for e in recent if e.status in
+                       (AuthStatus.FAILURE, AuthStatus.LOCKED))
         return failures / len(recent)
 
 
@@ -1101,8 +1199,15 @@ class PasswordAuthenticator:
         self._passwords: dict[str, str] = {}  # user_id -> hashed_password
 
     def set_password(self, user_id: str, password: str) -> None:
-        """Set a user's password (hashed)."""
-        self._passwords[user_id] = self._hasher.hash(password)
+        """Set a user's password (hashed, shapes judged)."""
+        from src.common.auth_value import (
+            auth_password_or_none, auth_principal_or_none)
+
+        user = auth_principal_or_none(user_id)
+        judged = auth_password_or_none(password)
+        if user is None or judged is None:
+            raise ValueError("invalid user_id or password")
+        self._passwords[user] = self._hasher.hash(judged)
 
     def authenticate(
         self,
@@ -1114,7 +1219,22 @@ class PasswordAuthenticator:
         """Authenticate a user with password.
 
         Checks lockout first, then verifies password.
+        Garbage shapes fail closed with a neutral failure result
+        (auth check 2026-12-27), never a crash or a bypass.
         """
+        from src.common.auth_value import (
+            auth_password_or_none, auth_principal_or_none)
+        from src.common.tracker_value import tracker_ip_or_none
+
+        user = auth_principal_or_none(user_id)
+        judged_pw = auth_password_or_none(password)
+        ip = tracker_ip_or_none(ip_address) or "unknown"
+        if user is None or judged_pw is None:
+            return AuthResult(
+                success=False, status=AuthStatus.FAILURE,
+                method=AuthMethod.PASSWORD,
+                message="Invalid credentials")
+        user_id, password, ip_address = user, judged_pw, ip
         # Check if already locked out
         if self._tracker.is_locked_out(user_id=user_id, ip_address=ip_address):
             result = AuthResult(
@@ -1135,6 +1255,8 @@ class PasswordAuthenticator:
             return result
 
         hashed = self._passwords.get(user_id)
+        if not isinstance(hashed, str) or not hashed:
+            hashed = None
         if hashed is None:
             result = self._tracker.record_attempt(
                 success=False,

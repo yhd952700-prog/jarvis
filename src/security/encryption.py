@@ -424,7 +424,7 @@ class HashUtils:
             salt = os.urandom(16)
             iterations = 2**rounds
             dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
-            return f"$pbkdf2-sha256${rounds}${base64.b64encode(salt).decode()}${base64.b64encode(dk).decode()}"
+            return f"$pbkdf2-sha256${iterations}${base64.b64encode(salt).decode()}${base64.b64encode(dk).decode()}"
 
     @staticmethod
     def bcrypt_verify(password: str, hashed: str) -> bool:
@@ -435,17 +435,22 @@ class HashUtils:
             return bcrypt.checkpw(password.encode("utf-8"), hashed.encode("utf-8"))
         except ImportError:
             # Fallback for PBKDF2-based hashes
-            if hashed.startswith("$pbkdf2-sha256$"):
+            if isinstance(hashed, str) and \
+                    hashed.startswith("$pbkdf2-sha256$"):
                 parts = hashed.split("$")
-                rounds = int(parts[2])
+                stored = int(parts[2])
                 salt = b64_decode(parts[3])
                 expected = b64_decode(parts[4])
-                iterations = 2**rounds
+                # Legacy rows stored bcrypt rounds, new rows store
+                # the iteration count itself (auth check 2026-12-27).
+                iterations = 2**stored if stored < 1000 else stored
+                if iterations > 10_000_000:
+                    return False
                 dk = hashlib.pbkdf2_hmac(
                     "sha256", password.encode("utf-8"), salt, iterations
                 )
                 return hmac.compare_digest(dk, expected)
-            raise ValueError("Unsupported hash format")
+            return False
 
     @staticmethod
     def argon2_hash(password: str, time_cost: int = 3, memory_cost: int = 65536) -> str:
@@ -535,13 +540,26 @@ class PasswordHasher:
         Returns:
             True if password matches.
         """
+        if not isinstance(password, str) or not password or \
+                len(password) > 1024 or not isinstance(hashed, str) \
+                or not hashed or len(hashed) > 4096:
+            return False
+        try:
+            return self._verify_judged(password, hashed)
+        except Exception:
+            return False
+
+    def _verify_judged(self, password: str, hashed: str) -> bool:
         if hashed.startswith("$argon2"):
             return HashUtils.argon2_verify(password, hashed)
         if hashed.startswith("$2b$") or hashed.startswith("$2a$") or hashed.startswith("$2y$"):
             return HashUtils.bcrypt_verify(password, hashed)
         if hashed.startswith("$pbkdf2-sha256$"):
             parts = hashed.split("$")
-            iterations = int(parts[2])
+            stored = int(parts[2])
+            iterations = 2**stored if stored < 1000 else stored
+            if iterations > 10_000_000:
+                return False
             salt = b64_decode(parts[3])
             expected = b64_decode(parts[4])
             dk = hashlib.pbkdf2_hmac(
@@ -552,6 +570,8 @@ class PasswordHasher:
 
     def needs_rehash(self, hashed: str) -> bool:
         """Check if a hash needs to be rehashed with current parameters."""
+        if not isinstance(hashed, str) or not hashed:
+            return True
         if self.algorithm == HashAlgorithm.ARGON2 and not hashed.startswith("$argon2"):
             return True
         if self.algorithm == HashAlgorithm.BCRYPT and not (
