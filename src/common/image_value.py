@@ -107,3 +107,42 @@ def image_out_dir(value: Any) -> Optional[Path]:
     except OSError:
         return None
     return path
+
+
+# image-check 2026-12-27: dual-engine image adapter envelope
+# judgement delegates failure_value, no second copy.
+def judged_image_space(value):
+    """Bounded single-token envelope Space; garbage reads None."""
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_image_method(value, methods):
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_image_params(value):
+    """Real mapping params, secret-named keys dropped; else None.
+
+    Typed facts whose names merely contain a secret word
+    (engine_token/needs_key/keyword) survive when scalar.
+    """
+    from src.common.failure_value import failure_params_or_none
+    cleaned = failure_params_or_none(value)
+    if cleaned is None or not isinstance(value, dict):
+        return cleaned
+    for key in ("engine_token", "needs_key", "keyword"):
+        fact = value.get(key)
+        if isinstance(fact, (str, bool)) and len(str(fact)) <= 128:
+            cleaned[key] = fact
+    return cleaned
+
+
+def image_error_parts(error, label):
+    """Judged error parts; neutral message carries the core label."""
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = f"{label} core refused"
+    return parts
