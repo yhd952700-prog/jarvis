@@ -56,6 +56,8 @@ from typing import Any
 
 from src.common.database_value import (
     busy_timeout_ms_or_raise,
+    connect_kwargs_or_raise,
+    connection_or_raise,
     connect_timeout_or_raise,
     db_path_or_raise,
     synchronous_or_raise,
@@ -93,6 +95,8 @@ def _unexpected(phase: str, verdict: dict[str, Any]) -> TypeError:
 
 def journal_mode(conn: sqlite3.Connection) -> str:
     """Return the connection's current journal mode, lower-cased."""
+    # sqlite-check: garbage conn judged before sidecar, not raw crash.
+    connection_or_raise(conn)
     errors: dict[str, BaseException] = {}
     params: dict[str, Any] = {
         "phase": "journal_probe",
@@ -262,6 +266,9 @@ def connect_no_mmap(
         check_same_thread, "check_same_thread")
     synchronous = synchronous_or_raise(synchronous)
     busy_timeout_ms = busy_timeout_ms_or_raise(busy_timeout_ms)
+    # sqlite-check: extra connect kwargs judged (uri="false" truthy
+    # URI parsing, garbage isolation/detect/factory/cached).
+    connect_kwargs = connect_kwargs_or_raise(connect_kwargs)
     errors: dict[str, BaseException] = {}
     params: dict[str, Any] = {
         "phase": "connect",

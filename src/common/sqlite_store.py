@@ -14,7 +14,9 @@ connection_center 的 ``_conn`` 属连接/凭据面，均不在本片范围。
 
 from __future__ import annotations
 
+import os
 import sqlite3
+import stat
 import threading
 from contextlib import contextmanager
 from pathlib import Path
@@ -22,6 +24,7 @@ from typing import Iterator, Optional, Union
 
 from src.common.database_value import (
     column_ddl_or_raise,
+    connection_or_raise,
     db_path_or_none,
     db_path_or_raise,
     identifier_or_raise,
@@ -52,7 +55,10 @@ def is_sqlite_file(path) -> bool:
     judged = db_path_or_none(path)
     if judged is None:
         return False
+    # sqlite-check: only regular files; opening a FIFO/device hung.
     try:
+        if not stat.S_ISREG(os.stat(judged).st_mode):
+            return False
         with open(judged, "rb") as handle:
             return handle.read(16) == SQLITE_MAGIC
     except OSError:
@@ -100,10 +106,20 @@ def ensure_column(conn, table: str, column: str, ddl: str) -> None:
     judged_table = identifier_or_raise(table)
     judged_column = identifier_or_raise(column)
     judged_ddl = column_ddl_or_raise(ddl)
-    if not callable(getattr(conn, "execute", None)):
-        raise ValueError("database connection is invalid")
-    cols = [str(r[1]).lower() for r in
-            conn.execute(f"PRAGMA table_info({judged_table})")]
+    connection_or_raise(conn)
+    # sqlite-check: garbage PRAGMA rows / missing table judged
+    # neutrally instead of IndexError / raw OperationalError.
+    cols = []
+    for row in conn.execute(f"PRAGMA table_info({judged_table})"):
+        # sqlite3.Row rows are sequence-like, not tuple/list.
+        if isinstance(row, (str, bytes, dict)) \
+                or not hasattr(row, "__len__") \
+                or not hasattr(row, "__getitem__") \
+                or len(row) < 2 or not isinstance(row[1], str):
+            raise ValueError("database table shape is invalid")
+        cols.append(row[1].lower())
+    if not cols:
+        raise ValueError("database table does not exist")
     if judged_column.lower() not in cols:
         conn.execute(
             f"ALTER TABLE {judged_table} "
@@ -138,16 +154,28 @@ class SqliteTxMixin(SqliteCloseMixin):
 
     @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:
-        with self._lock:
-            conn = self._connection()
+        # sqlite-check: missing lock created like close(); garbage
+        # lock/connection judged; nested tx refused before BEGIN so
+        # the outer transaction survives; BaseException rolls back.
+        lock = getattr(self, "_lock", None)
+        if lock is None:
+            lock = threading.RLock()
+            self._lock = lock
+        if not callable(getattr(lock, "acquire", None)) \
+                or not callable(getattr(lock, "release", None)):
+            raise ValueError("database lock is invalid")
+        with lock:
+            conn = connection_or_raise(self._connection())
+            if getattr(conn, "in_transaction", False) is True:
+                raise ValueError("database transaction already open")
             try:
                 conn.execute("BEGIN IMMEDIATE")
                 yield conn
                 conn.commit()
-            except Exception:
+            except BaseException:
                 try:
                     conn.rollback()
-                except sqlite3.Error:  # 连接已坏时尽力而为
+                except Exception:  # 连接已坏时尽力而为
                     pass
                 raise
 
@@ -158,7 +186,9 @@ class SqlitePathConnectMixin:
     path: Union[str, Path]
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(db_path_or_raise(self.path), timeout=5.0)
+        # sqlite-check: unset path judged, not AttributeError.
+        conn = sqlite3.connect(
+            db_path_or_raise(getattr(self, "path", None)), timeout=5.0)
         conn.row_factory = sqlite3.Row
         return conn
 
