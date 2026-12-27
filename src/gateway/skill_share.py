@@ -47,10 +47,11 @@ from cryptography.hazmat.primitives.serialization import (
     load_pem_private_key,
 )
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
-from packaging.version import InvalidVersion, Version
+from packaging.version import Version
 
 from .skill_manifest import SkillManifestError, normalize_permission_manifest
 from src.common.base64_codec import b64_decode
+from src.common.version_value import judged_version_text
 
 FORMAT = "jarvis-skill-share"
 FORMAT_VERSION = 1
@@ -158,15 +159,23 @@ def build_share_package(
         _fail("技能 id 不合法，无法导出分享包。")
     if not space_id:
         _fail("分享包必须绑定一个 Space，拒绝无 Space 导出。")
-    try:
-        normalized_version = str(Version(str(version or "").strip()))
-    except InvalidVersion:
-        _fail(f"技能版本「{version}」不是合法版本，拒绝导出分享包。")
+    # 版本判定委托 version_value（version-check 续批 b）：只认真文本，
+    # float/容器绝不强转，错误文案不回吐垃圾原文。
+    judged = judged_version_text(version)
+    if judged is None:
+        _fail("技能版本不是合法版本，拒绝导出分享包。")
+    normalized_version = str(Version(judged))
+    if requires is None:
+        requires = ""
+    if not isinstance(requires, str):
+        _fail("兼容声明不合法，拒绝导出分享包。")
     if requires:
+        if "===" in requires or ";" in requires:
+            _fail("兼容声明不合法，拒绝导出分享包。")
         try:
             SpecifierSet(requires)
         except InvalidSpecifier:
-            _fail(f"兼容声明「{requires}」不合法，拒绝导出分享包。")
+            _fail("兼容声明不合法，拒绝导出分享包。")
     if not files:
         _fail("技能包里没有任何文件，拒绝导出分享包。")
     for rel in files:
@@ -266,18 +275,22 @@ def verify_share_package(
 
     if not isinstance(manifest, dict):
         _fail("分享包清单不是对象，拒绝整包。")
-    if manifest.get("format") != FORMAT or manifest.get("format_version") != FORMAT_VERSION:
+    format_version = manifest.get("format_version")
+    if manifest.get("format") != FORMAT or type(format_version) is not int \
+            or format_version != FORMAT_VERSION:
         _fail("分享包格式/格式版本不识别，拒绝整包。")
     skill_id = str(manifest.get("skill_id") or "")
     if not skill_id or "/" in skill_id or "\\" in skill_id:
         _fail("分享包技能 id 不合法，拒绝整包。")
     if str(manifest.get("space_id") or "") != expected_space_id:
         _fail("分享包绑定的 Space 与目标 Space 不一致，拒绝跨 Space 导入。")
-    try:
-        Version(str(manifest.get("version") or ""))
-    except InvalidVersion:
+    if judged_version_text(manifest.get("version")) is None:
         _fail("分享包版本不合法，拒绝整包。")
-    requires = str(manifest.get("requires") or "")
+    requires = manifest.get("requires")
+    if requires is None:
+        requires = ""
+    if not isinstance(requires, str) or "===" in requires or ";" in requires:
+        _fail("分享包兼容声明不合法，拒绝整包。")
     if requires:
         try:
             SpecifierSet(requires)

@@ -272,10 +272,11 @@ class CapabilityRegistry(Kernel):
             return None
 
         def version_key(cap: CapabilityEntry) -> Version:
-            try:
-                return Version(cap.version)
-            except InvalidVersion:
-                return Version("0")
+            # 篡改行版本垃圾读 0 不崩（version-check 续批 b）
+            from src.common.version_value import judged_version_text
+
+            judged = judged_version_text(cap.version)
+            return Version(judged) if judged is not None else Version("0")
 
         return max(candidates, key=version_key)
 
@@ -292,10 +293,11 @@ class CapabilityRegistry(Kernel):
             return None
 
         def version_key(cap: CapabilityEntry) -> Version:
-            try:
-                return Version(cap.version)
-            except InvalidVersion:
-                return Version("0")
+            # 篡改行版本垃圾读 0 不崩（version-check 续批 b）
+            from src.common.version_value import judged_version_text
+
+            judged = judged_version_text(cap.version)
+            return Version(judged) if judged is not None else Version("0")
 
         return max(candidates, key=version_key)
 

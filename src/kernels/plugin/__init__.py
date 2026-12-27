@@ -29,8 +29,6 @@ import json
 import logging
 import os
 
-from packaging.version import InvalidVersion, Version
-
 from src.kernels._crosscutting import kernel_action, mark_action_denied
 
 # The real plugin contract lives in src.plugins.base. We alias it here as
@@ -45,6 +43,9 @@ from src.common.plugin_value import (
     capabilities_or_empty, capabilities_or_none, dict_or_empty,
     dict_or_none, label_or_none, module_path_or_none,
     plugin_id_or_none, scope_or_none, text_or_empty,
+)
+from src.common.version_value import (
+    judged_version_text, version_eq, version_ge,
 )
 
 
@@ -67,17 +68,11 @@ def _default_registry_dir() -> str:
 def _version_ge(a: str, b: str) -> bool:
     """Return ``True`` when version ``a`` is >= version ``b`` (PEP 440).
 
-    Version bounds used to be compared as plain strings, so ``"1.10.0"`` sorted
-    *below* ``"1.9.0"`` and a ``min_version`` filter silently dropped valid
-    plugins. Falls back to string comparison when either side is not PEP 440
-    parseable, so exotic version strings keep working instead of raising.
+    判定委托 src.common.version_value（version-check 续批 b）：
+    任一侧垃圾读 False，绝不字符串回落——旧回落让 "zzz" >=
+    "2.0.2" 为真，垃圾上限/垃圾当前版本直接放行激活。
     """
-    if not isinstance(a, str) or not isinstance(b, str):
-        return False
-    try:
-        return Version(a) >= Version(b)
-    except InvalidVersion:
-        return a >= b
+    return version_ge(a, b)
 
 
 def _check_plugin_kernel_compat(info: "PluginInfo") -> Optional[str]:
@@ -102,24 +97,34 @@ def _check_plugin_kernel_compat(info: "PluginInfo") -> Optional[str]:
         except Exception:  # pragma: no cover - 版本模块缺失时放弃校验
             return None
 
-    exact = compat.get("kernel_version") or compat.get("api_version")
-    minimum = compat.get("min_kernel_version") or compat.get("kernel_min")
-    maximum = compat.get("max_kernel_version") or compat.get("kernel_max")
+    if judged_version_text(current) is None:
+        return f"插件 {info.name} 的当前内核版本无效，拒绝激活。"
+
+    def _bound(*keys):
+        for key in keys:
+            value = compat.get(key)
+            if value is not None and value != "":
+                return value
+        return None
+
+    exact = _bound("kernel_version", "api_version")
+    minimum = _bound("min_kernel_version", "kernel_min")
+    maximum = _bound("max_kernel_version", "kernel_max")
     for bound in (exact, minimum, maximum):
-        if bound and label_or_none(bound) is None:
+        if bound is not None and judged_version_text(bound) is None:
             return f"插件 {info.name} 的内核版本声明无效，拒绝激活。"
 
-    if exact and not _version_ge(current, str(exact)):
+    if exact is not None and not version_eq(current, exact):
         return (
             f"插件 {info.name} 需要内核版本 {exact}，当前为 {current}；"
             "请安装匹配版本的内核或改用兼容插件。"
         )
-    if minimum and not _version_ge(current, str(minimum)):
+    if minimum is not None and not _version_ge(current, minimum):
         return (
             f"插件 {info.name} 需要内核版本 >= {minimum}，当前为 {current}；"
             "请升级内核后重试。"
         )
-    if maximum and not _version_ge(str(maximum), current):
+    if maximum is not None and not _version_ge(maximum, current):
         return (
             f"插件 {info.name} 需要内核版本 <= {maximum}，当前为 {current}；"
             "请降级内核或改用兼容插件。"
@@ -483,7 +488,7 @@ class PluginRegistry(Kernel):
             if scope is None:
                 return []
         for bound in (min_version, max_version):
-            if bound is not None and label_or_none(bound) is None:
+            if bound is not None and judged_version_text(bound) is None:
                 return []
         with self._lock:
             results = []

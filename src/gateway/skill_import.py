@@ -35,6 +35,7 @@ from packaging.version import Version
 
 from src.common.markdown_structure import first_heading, first_paragraph
 from src.common.sanitize_value import judged_text
+from src.common.version_value import judged_strict_version_text
 
 from .skill_manifest import SkillManifestError, normalize_permission_manifest
 
@@ -109,8 +110,17 @@ _CONSTRAINT_HINT = "（支持 >=、<、==、~= 等版本区间，如 >=1.0,<2.0�
 
 
 def parse_constraint(constraint: str) -> Optional[SpecifierSet]:
-    """把约束串解析为 ``SpecifierSet``；空串为任意版本，解析不了返回 None。"""
-    text = str(constraint or "").strip()
+    """把约束串解析为 ``SpecifierSet``；空串为任意版本，解析不了返回 None。
+
+    只认真文本（version-check 续批 b）：容器/float/bool 绝不
+    str() 强转成约束，读 None（未知，不装作满足）。
+    """
+    if constraint is None:
+        text = ""
+    elif isinstance(constraint, str):
+        text = constraint.strip()
+    else:
+        return None
     if not text:
         return SpecifierSet()
     if any(not segment.strip() for segment in text.split(",")):
@@ -135,9 +145,13 @@ def parse_constraint(constraint: str) -> Optional[SpecifierSet]:
 
 
 def parse_strict_version(value: str) -> Optional[Version]:
-    """严格门内解析为 ``packaging.Version``；门外/解析不了返回 None（不猜）。"""
-    text = str(value or "").strip()
-    if not _STRICT_VERSION_RE.match(text):
+    """严格门内解析为 ``packaging.Version``；门外/解析不了返回 None（不猜）。
+
+    判定委托 version_value：只认数字点分真文本，float 1.20
+    绝不强转成 1.2、容器绝不 repr 强转。
+    """
+    text = judged_strict_version_text(value)
+    if text is None:
         return None
     return Version(text)
 
@@ -150,7 +164,8 @@ def parse_version_parts(value: str) -> Optional[Tuple[int, ...]]:
 
 def version_satisfies(installed: str, constraint: str) -> Optional[bool]:
     """已装版本是否满足约束区间。任一侧解析不了返回 None（未知，不装作满足）。"""
-    if not str(constraint or "").strip():
+    if constraint is None or (isinstance(constraint, str)
+                              and not constraint.strip()):
         return True
     specifiers = parse_constraint(constraint)
     have = parse_strict_version(installed)

@@ -157,15 +157,12 @@ _WEBVIEW2_KEY = rf"SOFTWARE\Microsoft\EdgeUpdate\Clients\{WEBVIEW2_CLIENT_GUID}"
 
 def _latest_version_name(names: list[str]) -> str | None:
     """版本目录名按数值段取最大（字典序把 99.x 排到 120.x 后面）；
-    非版本名（如 Setup）不参与。"""
-    versions = [
-        name for name in names
-        if name and all(part.isdigit() for part in name.split("."))
-    ]
-    if not versions:
-        return None
-    return max(
-        versions, key=lambda name: tuple(int(part) for part in name.split(".")))
+    非版本名（如 Setup）不参与。判定委托 version_value
+    （version-check 续批 b）：Unicode 数字/天文段/非文本行跳过不崩，
+    裸字符串不逐字拆。"""
+    from src.common.version_value import latest_version_name
+
+    return latest_version_name(names)
 
 
 def webview2_version() -> str | None:

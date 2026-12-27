@@ -1,19 +1,30 @@
-"""版本标记形状判定唯一权威（version-check 20261226 续批）。
+"""版本判定唯一权威（version-check 20261226 续批 + 续批 b）。
 
-前批 version-check 管产品版一致性/运行时钉版，registry-check-b 管
-版本/迁移注册表；本模块管数据 schema 版本标记形状：schema 版本
-只认真整数 >=1（bool/float/字符串/容器绝不强转），降级确认只有
-真 True（"false" 绝不放行），文本字段容器绝不 repr 骑行。旗标/
-必填文本判定委托 upgrade_value，不另立副本。
+前批管产品版一致性/运行时钉版，registry-check-b 管版本/迁移
+注册表；本模块管版本形状与比较判定：schema 版本只认真整数
+>=1（bool/float/字符串/容器绝不强转），降级确认只有真 True，
+文本字段容器绝不 repr 骑行；版本比较只认真文本 PEP 440
+（垃圾绝不字符串回落放行），技能严格版本只认数字点分真文本
+（float 1.20 绝不强转成 1.2），版本目录名只认 ASCII 数字段
+（Unicode 数字/天文段/非文本不崩不参与）。解析与排序委托
+packaging.version（成熟核心），本模块只收紧接受面。旗标/必填
+文本判定委托 upgrade_value，不另立副本。
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Optional
+
+from packaging.version import InvalidVersion, Version
 
 from src.common.sanitize_value import judged_text
 from src.common.upgrade_value import judged_flag, judged_required_text
 
 _SCHEMA_CAP = 10**9
+_VERSION_TEXT_CAP = 128
+_STRICT_VERSION_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)*$")
+_SEGMENT_CAP = 10
+_SEGMENTS_CAP = 8
 
 
 def judged_schema_version(value: Any) -> Optional[int]:
@@ -32,7 +43,90 @@ def judged_marker_text(value: Any) -> Optional[str]:
     return judged_text(value)
 
 
+def judged_version_text(value: Any) -> Optional[str]:
+    """PEP 440 版本：只认真文本（strip 后），垃圾读 None 不强转。"""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or len(text) > _VERSION_TEXT_CAP:
+        return None
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
+        return None
+    try:
+        Version(text)
+    except InvalidVersion:
+        return None
+    return text
+
+
+def version_ge(a: Any, b: Any) -> bool:
+    """a >= b（PEP 440）；任一侧垃圾读 False，绝不字符串回落。"""
+    left = judged_version_text(a)
+    right = judged_version_text(b)
+    if left is None or right is None:
+        return False
+    return Version(left) >= Version(right)
+
+
+def version_eq(a: Any, b: Any) -> bool:
+    """语义等值（1.0 == 1.0.0）；任一侧垃圾读 False。"""
+    left = judged_version_text(a)
+    right = judged_version_text(b)
+    if left is None or right is None:
+        return False
+    return Version(left) == Version(right)
+
+
+def judged_strict_version_text(value: Any) -> Optional[str]:
+    """技能严格版本：数字点分真文本，float/int/容器读 None。"""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or len(text) > _VERSION_TEXT_CAP:
+        return None
+    if not _STRICT_VERSION_RE.match(text):
+        return None
+    if any(len(part) > _SEGMENT_CAP for part in text.split(".")):
+        return None
+    return text
+
+
+def judged_dotted_name(value: Any) -> Optional[tuple]:
+    """版本目录名：ASCII 数字段元组，垃圾/天文段读 None。"""
+    if not isinstance(value, str) or not value or len(value) > 64:
+        return None
+    parts = value.split(".")
+    if len(parts) > _SEGMENTS_CAP:
+        return None
+    out = []
+    for part in parts:
+        if not part or len(part) > _SEGMENT_CAP:
+            return None
+        if not all("0" <= ch <= "9" for ch in part):
+            return None
+        out.append(int(part))
+    return tuple(out)
+
+
+def latest_version_name(names: Any) -> Optional[str]:
+    """版本目录名按数值段取最大；非 list/tuple 读 None，垃圾行跳过。"""
+    if not isinstance(names, (list, tuple)):
+        return None
+    best: Optional[str] = None
+    best_key: Optional[tuple] = None
+    for name in names:
+        key = judged_dotted_name(name)
+        if key is None:
+            continue
+        padded = key + (0,) * (_SEGMENTS_CAP - len(key))
+        if best_key is None or padded > best_key:
+            best, best_key = name, padded
+    return best
+
+
 __all__ = [
-    "judged_flag", "judged_marker_text", "judged_required_text",
-    "judged_schema_version",
+    "judged_dotted_name", "judged_flag", "judged_marker_text",
+    "judged_required_text", "judged_schema_version",
+    "judged_strict_version_text", "judged_version_text",
+    "latest_version_name", "version_eq", "version_ge",
 ]
