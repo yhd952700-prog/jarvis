@@ -75,3 +75,35 @@ croniter 仍是 cron 表达式校验/匹配/到点计算的唯一权威，本批
 
 新测 `tests/test_cron_check_20261226.py` 先红 6 后绿 6；
 回归见 journal（`--noconftest` 主机高载如实标注，终态以 CI 为准）。
+
+## 续批 b（2026-12-27，cron-check-b）
+
+范围：双引擎 `routines.schedule` Python 调用契约残留面
+（`src/dual_engine/routines.py` envelope/build/unwrap/
+transport/sidecar/typed facades）；cron 首批写面/tick/enqueue、
+routine/scheduler 已判定面未重做，TS 判定核心不动。
+判定扩唯一权威 `src/common/cron_value.py`
+（judged_cron_space/method/params、cron_error_parts、
+cron_verdict_text、judged_epoch_ms，委托 `failure_value`
+不另立副本）。
+
+真缺陷与修复：容器 space_id repr（含 secret）进 IPC 信封、
+非映射行崩、十万字 space 照收，现垃圾读 global_legacy；
+unhashable method 崩、未知 method 回吐、裸串 params 崩、
+secret 键 params 原样进请求、巨型 space 照收，现全判定
+fail-closed 中性报错（缺/垃圾 Space 仍 MissingSpaceError）；
+非映射 response/error 崩、容器 error repr 回吐，现判定
+中性兜底、真 TS 拒绝仍 typed 带 reason；sidecar 垃圾信封
+骑行 IPC、非映射 outcome 崩、异常原文回吐，现垃圾零触达
+sidecar、异常只留类型名；typed facades 容器 verdict str()
+回吐、非映射崩、classify 裸串逐字拆、next_ms bool 读 1
+（推进到 1970）/inf 崩、allowed="false" 读 True、垃圾
+anchor/now/moment 崩 int()，现 verdict 全判定、next_ms
+垃圾抛 unavailable 不推进不回落错相位、allowed 只认真
+True、时刻只认判定 epoch-ms。
+
+验证：守卫 `tests/test_cron_check_b_20261227.py` 先红 6
+后绿 6；双引擎 adapter 真 TS 核心 3 passed；cron 首批
+5 红 stash 前后同红为稀疏树缺模块既有环境
+（`--noconftest` 高载标注，终态以 CI 为准）。
+存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。

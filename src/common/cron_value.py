@@ -105,8 +105,64 @@ __all__ = [
     "MAX_EPOCH_SECONDS",
     "MAX_TIMEZONE_CHARS",
     "MIN_EPOCH_SECONDS",
+    "MAX_EPOCH_MS",
+    "cron_error_parts",
     "cron_expr_or_none",
+    "cron_verdict_text",
+    "judged_cron_method",
+    "judged_cron_params",
+    "judged_cron_space",
+    "judged_epoch_ms",
     "epoch_or_none",
     "flag_or_none",
     "timezone_name_or_none",
 ]
+
+
+# --- cron-check-b 2026-12-27: dual-engine contract shapes ---
+# Judged in this sole authority, delegating failure_value;
+# no second copy. Garbage never rides IPC / errors / verdicts.
+
+MAX_EPOCH_MS = int(MAX_EPOCH_SECONDS * 1000)
+
+
+def judged_cron_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_cron_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_cron_params(value: Any) -> Optional[dict]:
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def cron_error_parts(error: Any) -> dict:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "routines schedule core refused"
+    return parts
+
+
+def cron_verdict_text(verdict: Any, key: str) -> str:
+    from src.common.failure_value import failure_verdict_text
+    return failure_verdict_text(verdict, key)
+
+
+def judged_epoch_ms(value: Any) -> Optional[int]:
+    """Bounded epoch milliseconds: real int (or integral finite
+    float) in 1970..2100; bool/str/container/inf read None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, float):
+        if not value.is_integer():
+            return None
+        value = int(value)
+    if not isinstance(value, int):
+        return None
+    return value if 0 <= value <= MAX_EPOCH_MS else None

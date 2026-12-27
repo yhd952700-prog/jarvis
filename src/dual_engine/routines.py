@@ -46,12 +46,21 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.cron_value import (
+    cron_error_parts,
+    cron_verdict_text,
+    judged_cron_method,
+    judged_cron_params,
+    judged_cron_space,
+    judged_epoch_ms,
+)
+
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for global (space_id NULL) routines; mirrors
@@ -94,9 +103,15 @@ class RoutinesScheduleError(ComputerContractError):
 
 
 def routine_space_id(routine: Mapping[str, Any]) -> str:
-    """Envelope Space for a routine row: explicit space, else global."""
-    space = str(routine.get("space_id") or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space for a routine row: explicit space, else global.
+
+    cron-check-b: a container/huge space_id stringified (secret
+    fields included) into the IPC envelope and a non-mapping row
+    crashed; garbage reads the global bucket, never repr.
+    """
+    if not isinstance(routine, Mapping):
+        return GLOBAL_SPACE
+    return judged_cron_space(routine.get("space_id")) or GLOBAL_SPACE
 
 
 def build_request(
@@ -104,48 +119,83 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
-        raise ComputerContractError(f"unknown routines schedule method: {method}")
+    """Structural contract validation only; semantics are the TS core's.
+
+    cron-check-b: unhashable method crashed, unknown method echoed,
+    bare-string params crashed, secret params rode, huge space
+    rode. All judged fail-closed, nothing echoes.
+    """
+    judged_method = judged_cron_method(method, METHODS)
+    if judged_method is None:
+        raise ComputerContractError("unknown routines schedule method")
+    judged_space = judged_cron_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_cron_params(params)
+    if judged_params is None:
+        raise ComputerContractError(
+            "routines schedule params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise ComputerContractError(
+            "routines schedule core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "routines schedule core refused")
-    reason = error.get("reason")
-    if name == "RoutinesScheduleError" and isinstance(reason, str) and reason:
-        raise RoutinesScheduleError(reason, message)
-    raise ComputerContractError(f"{name}: {message}")
+    parts = cron_error_parts(response.get("error"))
+    if parts["name"] == "RoutinesScheduleError" and parts["reason"]:
+        raise RoutinesScheduleError(parts["reason"], parts["message"])
+    raise ComputerContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 def sidecar_transport(sidecar: Any) -> Transport:
     """Adapt a running sidecar to the envelope: IPC ``routines.schedule``
     with op = schedule method. Transport failure raises; the caller
-    fails closed — never a local decision."""
+    fails closed — never a local decision.
+
+    cron-check-b: garbage envelope fields rode IPC (secret
+    included), a non-mapping outcome crashed, and sidecar
+    exceptions echoed raw. Garbage now raises before the call
+    (zero sidecar touch); exceptions keep only the type name.
+    """
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        if not isinstance(request, Mapping):
             raise SidecarUnavailableError(
-                "routines schedule op has no IPC envelope without a Space"
+                "routines schedule op has no IPC envelope "
+                "without a Space")
+        space_id = judged_cron_space(request.get("space_id"))
+        method = judged_cron_method(request.get("method"), METHODS)
+        params = judged_cron_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "routines schedule op has no IPC envelope "
+                "without a Space")
+        try:
+            outcome = sidecar.call(
+                "routines.schedule",
+                {
+                    "space_id": space_id,
+                    "op": method,
+                    "payload": params,
+                },
+                space_id=space_id,
             )
-        outcome = sidecar.call(
-            "routines.schedule",
-            {
-                "space_id": space_id,
-                "op": request["method"],
-                "payload": dict(request.get("params") or {}),
-            },
-            space_id=space_id,
-        )
+        except Exception as exc:
+            raise SidecarUnavailableError(
+                "routines schedule sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "routines schedule sidecar unavailable: "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -177,7 +227,8 @@ class RoutinesScheduleClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"routines schedule sidecar unavailable: {exc}"
+                "routines schedule sidecar unavailable: "
+                f"{type(exc).__name__}"
             ) from exc
         return unwrap_response(response)
 
@@ -185,18 +236,35 @@ class RoutinesScheduleClient:
         self, space_id: str, preset: Mapping[str, Any]
     ) -> str:
         result = self.call(
-            "cron_from_preset", space_id, {"preset": dict(preset)}
+            "cron_from_preset", space_id, {"preset": preset}
         )
-        return str(result["cron"])
+        text = cron_verdict_text(result, "cron")
+        if not text:
+            raise ComputerContractError(
+                "routines schedule core refused: malformed verdict")
+        return text
 
     def format_cron(self, space_id: str, cron: str) -> str:
         result = self.call("format_cron", space_id, {"cron": cron})
-        return str(result["text"])
+        text = cron_verdict_text(result, "text")
+        if not text:
+            raise ComputerContractError(
+                "routines schedule core refused: malformed verdict")
+        return text
 
     def classify_schedule(
         self, space_id: str, crons: list[str]
     ) -> dict[str, Any]:
-        return self.call("classify_schedule", space_id, {"crons": list(crons)})
+        if not isinstance(crons, (list, tuple)) or not all(
+                isinstance(c, str) for c in crons):
+            raise ComputerContractError(
+                "routines schedule crons must be a list of text")
+        result = self.call(
+            "classify_schedule", space_id, {"crons": list(crons)})
+        if not isinstance(result, Mapping):
+            raise ComputerContractError(
+                "routines schedule core refused: malformed verdict")
+        return dict(result)
 
     def next_uneven_run_ms(
         self,
@@ -208,39 +276,83 @@ class RoutinesScheduleClient:
         routine_space_id_value: str | None = None,
     ) -> int | None:
         """Next phase-anchored fire for an uneven interval, else None
-        (even/calendar schedule: caller uses croniter)."""
+        (even/calendar schedule: caller uses croniter).
+
+        cron-check-b: garbage anchor/now crashed int(); a tampered
+        verdict next_ms bool read 1 (advance to 1970) and inf
+        crashed. Garbage verdict raises unavailable so the caller
+        does not advance and never falls back to a wrong phase.
+        """
+        anchor = judged_epoch_ms(anchor_ms)
+        now = judged_epoch_ms(now_ms)
+        if anchor is None or now is None:
+            raise ComputerContractError(
+                "routines schedule moment must be epoch milliseconds")
         params: dict[str, Any] = {
             "cron": cron,
-            "anchor_ms": int(anchor_ms),
-            "now_ms": int(now_ms),
+            "anchor_ms": anchor,
+            "now_ms": now,
             "timezone": timezone_name,
         }
         if routine_space_id_value is not None:
             params["routine_space_id"] = routine_space_id_value
         result = self.call("next_uneven_run", space_id, params)
+        if not isinstance(result, Mapping):
+            raise SidecarUnavailableError(
+                "routines schedule sidecar unavailable: "
+                "malformed verdict")
         next_ms = result.get("next_ms")
-        return int(next_ms) if isinstance(next_ms, (int, float)) else None
+        if next_ms is None:
+            return None
+        judged = judged_epoch_ms(next_ms)
+        if judged is None:
+            raise SidecarUnavailableError(
+                "routines schedule sidecar unavailable: "
+                "malformed verdict")
+        return judged
 
     def missed_run(self, space_id: str, *, next_run_ms, now_ms: int,
                    interval_ms) -> str:
+        now = judged_epoch_ms(now_ms)
+        if now is None:
+            raise ComputerContractError(
+                "routines schedule moment must be epoch milliseconds")
         result = self.call("missed_run", space_id, {
-            "next_run_ms": next_run_ms, "now_ms": int(now_ms),
+            "next_run_ms": next_run_ms, "now_ms": now,
             "interval_ms": interval_ms})
-        return str(result["decision"])
+        decision = cron_verdict_text(result, "decision")
+        if not decision:
+            raise ComputerContractError(
+                "routines schedule core refused: malformed verdict")
+        return decision
 
     def execution_window(self, space_id: str, *, window_start: str,
                          window_end: str, timezone_name: str,
                          moment_ms: int) -> dict[str, Any]:
-        return self.call("execution_window", space_id, {
+        moment = judged_epoch_ms(moment_ms)
+        if moment is None:
+            raise ComputerContractError(
+                "routines schedule moment must be epoch milliseconds")
+        result = self.call("execution_window", space_id, {
             "window_start": window_start, "window_end": window_end,
-            "timezone": timezone_name, "moment_ms": int(moment_ms)})
+            "timezone": timezone_name, "moment_ms": moment})
+        if not isinstance(result, Mapping):
+            raise ComputerContractError(
+                "routines schedule core refused: malformed verdict")
+        return dict(result)
 
     def condition_allows(self, space_id: str, *, condition: str,
                          timezone_name: str, moment_ms: int) -> bool:
+        moment = judged_epoch_ms(moment_ms)
+        if moment is None:
+            raise ComputerContractError(
+                "routines schedule moment must be epoch milliseconds")
         result = self.call("condition_allows", space_id, {
             "condition": condition, "timezone": timezone_name,
-            "moment_ms": int(moment_ms)})
-        return bool(result["allowed"])
+            "moment_ms": moment})
+        # Only a real True allows; "false"/container read not allowed.
+        return isinstance(result, Mapping) \
+            and result.get("allowed") is True
 
 
 def default_client() -> RoutinesScheduleClient:
