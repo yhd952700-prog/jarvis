@@ -28,9 +28,16 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 from src._time import utc_now_iso_aware as _now_iso
+from src.common.ticket_value import (
+    STATUSES,
+    ticket_cap_or_none,
+    ticket_row_or_none,
+    ticket_rows,
+    ticket_text_or_none,
+    ticket_verdict_or_none,
+)
 
 TICKETS_ENV = "JARVIS_SUPPORT_TICKETS_FILE"
-STATUSES = ("open", "in_progress", "closed")
 
 _lock = threading.Lock()
 
@@ -61,15 +68,30 @@ def _store_path() -> Path:
     )
 
 
-def _load() -> List[Dict[str, Any]]:
+_MAX_STORE_BYTES = 16 * 1024 * 1024
+
+
+def _load_raw() -> Optional[List[Any]]:
+    """Bounded raw stock rows; None when unreadable/oversized.
+
+    ticket-check: the store file was read unbounded. Reads
+    clean rows; writes preserve raw stock rows untouched
+    (bad rows are never deleted by this batch)."""
+    path = _store_path()
     try:
-        data = json.loads(_store_path().read_text(encoding="utf-8"))
+        if path.stat().st_size > _MAX_STORE_BYTES:
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
     return data if isinstance(data, list) else []
 
 
-def _save(tickets: List[Dict[str, Any]]) -> None:
+def _load() -> List[Dict[str, Any]]:
+    return ticket_rows(_load_raw() or [])
+
+
+def _save(tickets: List[Any]) -> None:
     from src.common.atomic_write import atomic_write_text
 
     path = _store_path()
@@ -79,6 +101,7 @@ def _save(tickets: List[Dict[str, Any]]) -> None:
     )
 
 
+
 def create_ticket(
     *,
     subject: str,
@@ -86,93 +109,141 @@ def create_ticket(
     category: str = "feedback",
     reporter: Optional[str] = None,
 ) -> Dict[str, Any]:
-    subject = " ".join(str(subject).split()).strip()
-    verdict = _call("create", {
+    # ticket-check: container subject/body/category stringified
+    # (secret included) into the store and a container/huge
+    # reporter rode. Garbage shapes refuse neutrally, no echo.
+    if not isinstance(subject, str) or len(subject) > 10000:
+        raise ValueError("工单标题不能为空")
+    subject = " ".join(subject.split()).strip()
+    if subject and ticket_text_or_none(subject, 10000) is None:
+        raise ValueError("工单标题不能为空")
+    if body is None:
+        body = ""
+    if not isinstance(body, str) or len(body) > 100000 or (
+            body and ticket_text_or_none(
+                body, 100000, multiline=True) is None):
+        raise ValueError("工单内容不合法")
+    if not isinstance(category, str) or len(category) > 1000 or (
+            category and ticket_text_or_none(category, 1000) is None):
+        raise ValueError("工单分类不合法")
+    if reporter is not None and ticket_text_or_none(reporter, 256) is None:
+        raise ValueError("工单提交人不合法")
+    verdict = ticket_verdict_or_none(_call("create", {
         "subject_empty": not subject,
         "category_empty": not category,
-    })
-    if not verdict.get("valid"):
+    }))
+    if verdict is None or verdict.get("valid") is not True:
         raise ValueError("工单标题不能为空")
-    category_text = (
-        str(verdict["default_category"])
-        if verdict.get("use_default_category") else str(category))
+    subject_cap = ticket_cap_or_none(verdict.get("subject_cap"))
+    body_cap = ticket_cap_or_none(verdict.get("body_cap"))
+    category_cap = ticket_cap_or_none(verdict.get("category_cap"))
+    initial = verdict.get("initial_status")
+    use_default = verdict.get("use_default_category")
+    default_category = ticket_text_or_none(
+        verdict.get("default_category"), 1000)
+    if (subject_cap is None or body_cap is None
+            or category_cap is None or initial not in STATUSES
+            or not isinstance(use_default, bool)
+            or (use_default and default_category is None)):
+        raise ValueError("工单判定不可用")
+    category_text = default_category if use_default else category
     ticket = {
         "id": str(uuid4()),
-        "subject": subject[:int(verdict["subject_cap"])],
-        "body": str(body or "")[:int(verdict["body_cap"])],
-        "category": category_text[:int(verdict["category_cap"])],
+        "subject": subject[:subject_cap],
+        "body": body[:body_cap],
+        "category": category_text[:category_cap],
         "reporter": reporter,
-        "status": str(verdict["initial_status"]),
+        "status": initial,
         "created_at": _now_iso(),
         "updated_at": _now_iso(),
         "closed_at": None,
-        "history": [{"status": str(verdict["initial_status"]),
-                     "at": _now_iso()}],
+        "history": [{"status": initial, "at": _now_iso()}],
     }
     with _lock:
-        tickets = _load()
+        tickets = _load_raw()
+        if tickets is None:
+            raise ValueError("工单存储不可用")
         tickets.append(ticket)
         _save(tickets)
     return ticket
 
 
 def list_tickets(status: Optional[str] = None) -> List[Dict[str, Any]]:
+    if status is not None and ticket_text_or_none(status, 64) is None:
+        raise InvalidTicketTransition("未知工单状态")
     tickets = _load()
-    texts = [str(t.get("created_at") or "") for t in tickets]
+    texts = [t["created_at"] for t in tickets]
     ranks = {text: rank for rank, text in enumerate(sorted(set(texts)))}
-    verdict = _call("list", {
+    verdict = ticket_verdict_or_none(_call("list", {
         "has_filter": status is not None,
-        "status": status if isinstance(status, str) else None,
+        "status": status,
         "items": [
-            {
-                "status": (t.get("status")
-                           if isinstance(t.get("status"), str) else None),
-                "created_rank": ranks[texts[index]],
-            }
+            {"status": t["status"],
+             "created_rank": ranks[texts[index]]}
             for index, t in enumerate(tickets)
         ],
-    })
-    if not verdict.get("valid"):
+    }))
+    if verdict is None or verdict.get("valid") is not True:
         raise InvalidTicketTransition(f"未知工单状态：{status}")
-    return [tickets[index] for index in verdict["order"]]
+    order = verdict.get("order")
+    if (not isinstance(order, list)
+            or any(isinstance(i, bool) or not isinstance(i, int)
+                   or i < 0 or i >= len(tickets) for i in order)
+            or len(set(order)) != len(order)):
+        raise InvalidTicketTransition("未知工单状态")
+    return [tickets[index] for index in order]
 
 
 def get_ticket(ticket_id: str) -> Dict[str, Any]:
-    for ticket in _load():
-        if ticket.get("id") == ticket_id:
-            return ticket
-    raise TicketNotFound(ticket_id)
+    judged_id = ticket_text_or_none(ticket_id, 128)
+    if judged_id is not None:
+        for ticket in _load():
+            if ticket["id"] == judged_id:
+                return ticket
+    raise TicketNotFound("工单不存在")
 
 
 def transition_ticket(ticket_id: str, new_status: str) -> Dict[str, Any]:
     # Unknown new status is refused before the ticket lookup
     # (deleted Python order, preserved by the TS verdict).
-    verdict = _call("check_status", {
-        "status": new_status if isinstance(new_status, str) else None,
-    })
-    if not verdict.get("valid"):
+    if ticket_text_or_none(new_status, 64) is None:
+        raise InvalidTicketTransition("未知工单状态")
+    verdict = ticket_verdict_or_none(_call("check_status", {
+        "status": new_status,
+    }))
+    if verdict is None or verdict.get("valid") is not True:
         raise InvalidTicketTransition(f"未知工单状态：{new_status}")
+    judged_id = ticket_text_or_none(ticket_id, 128)
+    if judged_id is None:
+        raise TicketNotFound("工单不存在")
     with _lock:
-        tickets = _load()
-        for ticket in tickets:
-            if ticket.get("id") != ticket_id:
+        raw = _load_raw()
+        if raw is None:
+            raise TicketNotFound("工单不存在")
+        for index, item in enumerate(raw):
+            ticket = ticket_row_or_none(item)
+            if ticket is None or ticket["id"] != judged_id:
                 continue
-            current = str(ticket.get("status") or "open")
-            verdict = _call("transition", {
+            current = ticket["status"]
+            verdict = ticket_verdict_or_none(_call("transition", {
                 "current": current,
                 "new_status": new_status,
-            })
-            if not verdict.get("valid"):
+            }))
+            if verdict is None or verdict.get("valid") is not True:
                 raise InvalidTicketTransition(
                     f"工单状态不能从 {current} 转到 {new_status}"
                 )
-            ticket["status"] = str(verdict["status"])
+            status = verdict.get("status")
+            set_closed = verdict.get("set_closed")
+            if status not in STATUSES or not isinstance(set_closed, bool):
+                raise InvalidTicketTransition("未知工单状态")
+            ticket["status"] = status
             ticket["updated_at"] = _now_iso()
-            if verdict.get("set_closed"):
+            if set_closed:
                 ticket["closed_at"] = _now_iso()
-            ticket.setdefault("history", []).append(
-                {"status": str(verdict["status"]), "at": _now_iso()}
-            )
-            _save(tickets)
+            ticket["history"].append(
+                {"status": status, "at": _now_iso()})
+            raw[index] = ticket
+            _save(raw)
             return ticket
-    raise TicketNotFound(ticket_id)
+    raise TicketNotFound("工单不存在")
