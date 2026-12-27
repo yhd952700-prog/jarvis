@@ -48,6 +48,9 @@ __all__ = [
     "pipeline_record_or_value",
     "pipeline_copy_records",
     "pipeline_status_ok",
+    "source_url_or_none",
+    "source_headers_or_none",
+    "source_record_copy",
 ]
 
 _MAX_NAME_CHARS = 128
@@ -264,3 +267,50 @@ def pipeline_status_ok(value: Any) -> Optional[bool]:
     if not 100 <= value <= 599:
         return None
     return value < 400
+
+
+def source_url_or_none(value: Any) -> Optional[str]:
+    """http/https URL only; file/other schemes read None (source-check)."""
+    text = pipeline_text_or_none(value, 4096)
+    if text is None or any(ord(ch) < 32 for ch in text):
+        return None
+    lowered = text.lower()
+    if not (lowered.startswith("http://") or lowered.startswith("https://")):
+        return None
+    rest = text.split("://", 1)[1]
+    return text if rest and not rest.startswith("/") else None
+
+
+def source_headers_or_none(value: Any) -> Optional[dict]:
+    """Text-to-text bounded headers; container values read None."""
+    judged = pipeline_mapping_or_none(value)
+    if judged is None:
+        return None
+    headers = {}
+    for key, item in judged.items():
+        text = pipeline_text_or_none(item, 4096)
+        if text is None and item != "":
+            return None
+        headers[key] = text or ""
+    return headers
+
+
+def _deep_copy(value: Any, depth: int) -> Any:
+    if depth > 32:
+        raise ValueError("too deep")
+    if isinstance(value, dict):
+        if len(value) > 10000:
+            raise ValueError("too wide")
+        return {k: _deep_copy(v, depth + 1) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        if len(value) > 100000:
+            raise ValueError("too wide")
+        return [_deep_copy(v, depth + 1) for v in value]
+    return value
+
+
+def source_record_copy(value: Any) -> dict:
+    """Deep-copied dict record; scalars wrapped; garbage ValueError."""
+    record = pipeline_record_or_value(value)
+    copied = _deep_copy(record, 0)
+    return copied if isinstance(copied, dict) else {"value": copied}
