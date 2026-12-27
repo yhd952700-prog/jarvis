@@ -12,6 +12,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from src.common.release_value import (
+    judged_baseline_trusted, judged_changes, judged_checklist,
+    judged_record_field_empty, judged_record_text)
 from src.common.semver import SemverError
 from src.common.semver import parse_semver as _parse_semver
 
@@ -102,30 +105,35 @@ class ReleaseRecord:
     acceptance_12: dict[str, bool] = field(default_factory=dict)
     eight_pieces: dict[str, bool] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        # 只有真 True 算可信基线，"false"/1/容器绝不假可信。
+        self.baseline_trusted = judged_baseline_trusted(
+            self.baseline_trusted)
+
     def validate(self, *, require_acceptance: bool = True) -> None:
         """Judgement sole authority is the TS core (see bump_kind);
         this adapter passes typed facts only and refills the exact
         message locally from the core verdict. Core unavailable
         raises fail-closed, never a fabricated valid record."""
         parse_semver(self.version)
+        changes = judged_changes(self.changes)
+        if changes is None:
+            raise ReleaseRecordError(
+                "changes must be a list of non-empty strings")
         result = _call("validate", {
-            "commit": self.commit,
-            "sha256": self.sha256,
+            "commit": judged_record_text(self.commit),
+            "sha256": judged_record_text(self.sha256),
             "field_empty": {
-                name: not getattr(self, name).strip()
+                name: judged_record_field_empty(getattr(self, name))
                 for name in ("dependencies", "schema", "api",
                              "compatibility", "build_time", "tests")
             },
-            "changes_count": len(self.changes),
-            "require_acceptance": bool(require_acceptance),
-            "acceptance": [
-                bool(self.acceptance_12.get(item))
-                for item in PRE_RELEASE_ACCEPTANCE_12
-            ],
-            "eight_pieces": [
-                bool(self.eight_pieces.get(piece))
-                for piece in RELEASE_EIGHT_PIECES
-            ],
+            "changes_count": len(changes),
+            "require_acceptance": require_acceptance is not False,
+            "acceptance": judged_checklist(
+                self.acceptance_12, PRE_RELEASE_ACCEPTANCE_12),
+            "eight_pieces": judged_checklist(
+                self.eight_pieces, RELEASE_EIGHT_PIECES),
         })
         if result.get("valid"):
             return

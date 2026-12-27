@@ -383,24 +383,33 @@ def main(argv: Optional[List[str]] = None) -> int:
                         for c in raw["changes"]):
                     raise ReleaseRecordError(
                         "changes must be a non-empty list of strings")
+                def _text(name: str) -> str:
+                    # 容器/数字绝不 str() repr 骑行成非空文本。
+                    value = raw.get(name)
+                    return value if isinstance(value, str) else ""
+
+                def _checklist(name: str) -> dict:
+                    value = raw.get(name)
+                    return value if isinstance(value, dict) else {}
+
                 record = ReleaseRecord(
-                    version=str(raw.get("version") or ""),
-                    commit=str(raw.get("commit") or ""),
+                    version=_text("version"),
+                    commit=_text("commit"),
                     changes=list(raw["changes"]),
-                    dependencies=str(raw.get("dependencies") or ""),
-                    schema=str(raw.get("schema") or ""),
-                    api=str(raw.get("api") or ""),
-                    compatibility=str(raw.get("compatibility") or ""),
-                    build_time=str(raw.get("build_time") or ""),
-                    sha256=str(raw.get("sha256") or ""),
-                    tests=str(raw.get("tests") or ""),
-                    baseline_trusted=bool(raw.get("baseline_trusted")),
-                    acceptance_12=dict(raw.get("acceptance_12") or {}),
-                    eight_pieces=dict(raw.get("eight_pieces") or {}),
+                    dependencies=_text("dependencies"),
+                    schema=_text("schema"),
+                    api=_text("api"),
+                    compatibility=_text("compatibility"),
+                    build_time=_text("build_time"),
+                    sha256=_text("sha256"),
+                    tests=_text("tests"),
+                    baseline_trusted=raw.get("baseline_trusted") is True,
+                    acceptance_12=_checklist("acceptance_12"),
+                    eight_pieces=_checklist("eight_pieces"),
                 )
                 record.validate()
                 tag = raw.get("tag")
-                if tag is not None and str(tag) != f"v{record.version}":
+                if tag is not None and tag != f"v{record.version}":
                     raise ReleaseRecordError(
                         f"tag {tag!r} != v{record.version}")
                 bump = (bump_kind(args.previous_version, record.version)
