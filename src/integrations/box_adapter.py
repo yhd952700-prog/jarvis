@@ -3,7 +3,8 @@ Box Integration Adapter for Jarvis AI OS.
 
 Provides integration with Box API for file upload/download, folder management,
 file versioning, sharing and collaboration, comments, tasks, search,
-and users and groups.
+and users and groups. 判定唯一权威 src/common/box_value.py
+（box-check 20261226）：写面垃圾零调用拒绝，读面坏行跳过。
 """
 
 from __future__ import annotations
@@ -14,6 +15,16 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from src.common.box_value import (
+    box_bool_value, box_count_value, box_datetime_or_raise,
+    box_dict_rows, box_dict_value, box_entries,
+    box_enum_or_raise, box_enum_value, box_fields_or_raise,
+    box_id_or_raise, box_id_value,
+    box_item_type_or_raise, box_kwargs_or_raise, box_optional_id,
+    box_optional_text, box_string_list_or_raise,
+    box_text_or_raise, box_text_value, box_url_value,
+    crm_bool_or_raise, crm_limit_or_raise, crm_offset_or_raise,
+)
 from src.common.multipart_form import MultipartField, encode_multipart_form
 from .base_adapter import (
     credential_safe_urlopen,
@@ -30,28 +41,24 @@ from src.common.path_quote import quote_segment
 
 
 class BoxItemType(str, Enum):
-    """Box item types."""
     FILE = "file"
     FOLDER = "folder"
     WEB_LINK = "web_link"
 
 
 class BoxItemStatus(str, Enum):
-    """Item status values."""
     ACTIVE = "active"
     TRASHED = "trashed"
     DELETED = "deleted"
 
 
 class BoxAccessLevel(str, Enum):
-    """Shared link access levels."""
     OPEN = "open"
     COMPANY = "company"
     COLLABORATORS = "collaborators"
 
 
 class BoxPermission(str, Enum):
-    """Collaboration permission levels."""
     EDITOR = "editor"
     VIEWER = "viewer"
     PREVIEWER = "previewer"
@@ -63,16 +70,27 @@ class BoxPermission(str, Enum):
 
 
 class BoxTaskResolutionState(str, Enum):
-    """Task resolution states."""
     COMPLETED = "completed"
     INCOMPLETE = "incomplete"
     APPROVED = "approved"
     REJECTED = "rejected"
 
 
+def _parent_id(data: Dict[str, Any]) -> str:
+    parent = data.get("parent") if isinstance(data, dict) else None
+    return box_id_value(parent.get("id")) \
+        if isinstance(parent, dict) else ""
+
+
+def _path_rows(data: Dict[str, Any]) -> list:
+    coll = data.get("path_collection") \
+        if isinstance(data, dict) else None
+    return box_dict_rows(coll.get("entries")) \
+        if isinstance(coll, dict) else []
+
+
 @dataclass
 class BoxFile:
-    """Represents a Box file."""
     id: str = ""
     type: BoxItemType = BoxItemType.FILE
     name: str = ""
@@ -96,10 +114,40 @@ class BoxFile:
     is_externally_owned: bool = False
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        self.id = box_id_value(self.id)
+        self.type = box_enum_value(
+            self.type, BoxItemType, BoxItemType.FILE)
+        self.name = box_text_value(self.name)
+        self.description = box_text_value(self.description, 100000)
+        self.size = box_count_value(self.size)
+        self.parent_id = box_id_value(self.parent_id)
+        self.path = box_dict_rows(self.path)
+        self.created_at = box_text_value(self.created_at, 64)
+        self.modified_at = box_text_value(self.modified_at, 64)
+        self.created_by = box_dict_value(self.created_by)
+        self.modified_by = box_dict_value(self.modified_by)
+        self.owned_by = box_dict_value(self.owned_by)
+        self.status = box_enum_value(
+            self.status, BoxItemStatus, BoxItemStatus.ACTIVE)
+        self.sha1 = box_text_value(self.sha1, 128)
+        self.etag = box_text_value(self.etag, 128)
+        self.version_number = box_text_value(
+            self.version_number, 128)
+        self.url = box_url_value(self.url)
+        self.content_created_at = box_text_value(
+            self.content_created_at, 64)
+        self.content_modified_at = box_text_value(
+            self.content_modified_at, 64)
+        self.shared_link = box_dict_value(self.shared_link) \
+            if self.shared_link is not None else None
+        self.is_externally_owned = box_bool_value(
+            self.is_externally_owned)
+        self.extra = box_dict_value(self.extra)
+
 
 @dataclass
 class BoxFolder:
-    """Represents a Box folder."""
     id: str = ""
     type: BoxItemType = BoxItemType.FOLDER
     name: str = ""
@@ -121,10 +169,38 @@ class BoxFolder:
     is_externally_owned: bool = False
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        self.id = box_id_value(self.id)
+        self.type = box_enum_value(
+            self.type, BoxItemType, BoxItemType.FOLDER)
+        self.name = box_text_value(self.name)
+        self.description = box_text_value(self.description, 100000)
+        self.size = box_count_value(self.size)
+        self.parent_id = box_id_value(self.parent_id)
+        self.path = box_dict_rows(self.path)
+        self.created_at = box_text_value(self.created_at, 64)
+        self.modified_at = box_text_value(self.modified_at, 64)
+        self.created_by = box_dict_value(self.created_by)
+        self.modified_by = box_dict_value(self.modified_by)
+        self.owned_by = box_dict_value(self.owned_by)
+        self.status = box_enum_value(
+            self.status, BoxItemStatus, BoxItemStatus.ACTIVE)
+        self.etag = box_text_value(self.etag, 128)
+        self.item_status = box_enum_value(
+            self.item_status, BoxItemStatus,
+            BoxItemStatus.ACTIVE).value
+        self.item_collection = box_dict_value(self.item_collection)
+        self.shared_link = box_dict_value(self.shared_link) \
+            if self.shared_link is not None else None
+        self.has_collaborations = box_bool_value(
+            self.has_collaborations)
+        self.is_externally_owned = box_bool_value(
+            self.is_externally_owned)
+        self.extra = box_dict_value(self.extra)
+
 
 @dataclass
 class BoxFileVersion:
-    """Represents a Box file version."""
     id: str = ""
     type: str = "file_version"
     name: str = ""
@@ -138,10 +214,24 @@ class BoxFileVersion:
     purged_at: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        self.id = box_id_value(self.id)
+        self.type = "file_version"
+        self.name = box_text_value(self.name)
+        self.size = box_count_value(self.size)
+        self.created_at = box_text_value(self.created_at, 64)
+        self.modified_at = box_text_value(self.modified_at, 64)
+        self.modified_by = box_dict_value(self.modified_by)
+        self.version_number = box_text_value(
+            self.version_number, 128)
+        self.sha1 = box_text_value(self.sha1, 128)
+        self.trashed_at = box_text_value(self.trashed_at, 64)
+        self.purged_at = box_text_value(self.purged_at, 64)
+        self.extra = box_dict_value(self.extra)
+
 
 @dataclass
 class BoxSharedLink:
-    """Represents a Box shared link."""
     url: str = ""
     download_url: str = ""
     vanity_url: str = ""
@@ -155,10 +245,27 @@ class BoxSharedLink:
     permissions: Dict[str, Any] = field(default_factory=dict)
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        self.url = box_url_value(self.url)
+        self.download_url = box_url_value(self.download_url)
+        self.vanity_url = box_text_value(self.vanity_url, 255)
+        self.access = box_enum_value(
+            self.access, BoxAccessLevel, BoxAccessLevel.OPEN)
+        self.effective_access = box_text_value(
+            self.effective_access, 64)
+        self.is_password_enabled = box_bool_value(
+            self.is_password_enabled)
+        self.is_download_preview_allowed = box_bool_value(
+            self.is_download_preview_allowed, default=True)
+        self.unshared_at = box_text_value(self.unshared_at, 64)
+        self.download_count = box_count_value(self.download_count)
+        self.preview_count = box_count_value(self.preview_count)
+        self.permissions = box_dict_value(self.permissions)
+        self.extra = box_dict_value(self.extra)
+
 
 @dataclass
 class BoxCollaboration:
-    """Represents a Box collaboration."""
     id: str = ""
     type: str = "collaboration"
     role: BoxPermission = BoxPermission.VIEWER
@@ -172,10 +279,25 @@ class BoxCollaboration:
     acknowledged_at: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        self.id = box_id_value(self.id)
+        self.type = "collaboration"
+        self.role = box_enum_value(
+            self.role, BoxPermission, BoxPermission.VIEWER)
+        self.created_by = box_dict_value(self.created_by)
+        self.created_at = box_text_value(self.created_at, 64)
+        self.modified_at = box_text_value(self.modified_at, 64)
+        self.expires_at = box_text_value(self.expires_at, 64)
+        self.status = box_text_value(self.status, 64) or "accepted"
+        self.accessible_by = box_dict_value(self.accessible_by)
+        self.item = box_dict_value(self.item)
+        self.acknowledged_at = box_text_value(
+            self.acknowledged_at, 64)
+        self.extra = box_dict_value(self.extra)
+
 
 @dataclass
 class BoxComment:
-    """Represents a Box comment."""
     id: str = ""
     type: str = "comment"
     message: str = ""
@@ -187,27 +309,57 @@ class BoxComment:
     tagged_message: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        self.id = box_id_value(self.id)
+        self.type = "comment"
+        self.message = box_text_value(self.message, 100000)
+        self.is_reply_comment = box_bool_value(
+            self.is_reply_comment)
+        self.created_by = box_dict_value(self.created_by)
+        self.created_at = box_text_value(self.created_at, 64)
+        self.modified_at = box_text_value(self.modified_at, 64)
+        self.item = box_dict_value(self.item)
+        self.tagged_message = box_text_value(
+            self.tagged_message, 100000)
+        self.extra = box_dict_value(self.extra)
+
 
 @dataclass
 class BoxTask:
-    """Represents a Box task."""
     id: str = ""
     type: str = "task"
     item: Dict[str, Any] = field(default_factory=dict)
     due_at: str = ""
     action: str = "review"
     message: str = ""
-    task_assignment_collection: Dict[str, Any] = field(default_factory=dict)
+    task_assignment_collection: Dict[str, Any] = field(
+        default_factory=dict)
     created_by: Dict[str, Any] = field(default_factory=dict)
     created_at: str = ""
     is_completed: bool = False
     rule: str = "all_assignees"
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        self.id = box_id_value(self.id)
+        self.type = "task"
+        self.item = box_dict_value(self.item)
+        self.due_at = box_text_value(self.due_at, 64)
+        self.action = self.action if self.action in (
+            "review", "complete") else "review"
+        self.message = box_text_value(self.message, 100000)
+        self.task_assignment_collection = box_dict_value(
+            self.task_assignment_collection)
+        self.created_by = box_dict_value(self.created_by)
+        self.created_at = box_text_value(self.created_at, 64)
+        self.is_completed = box_bool_value(self.is_completed)
+        self.rule = self.rule if self.rule in (
+            "all_assignees", "any_assignee") else "all_assignees"
+        self.extra = box_dict_value(self.extra)
+
 
 @dataclass
 class BoxUser:
-    """Represents a Box user."""
     id: str = ""
     type: str = "user"
     name: str = ""
@@ -227,10 +379,29 @@ class BoxUser:
     role: str = "user"
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        self.id = box_id_value(self.id)
+        self.type = "user"
+        self.name = box_text_value(self.name)
+        self.login = box_text_value(self.login, 320)
+        self.created_at = box_text_value(self.created_at, 64)
+        self.modified_at = box_text_value(self.modified_at, 64)
+        self.language = box_text_value(self.language, 32) or "en"
+        self.space_amount = box_count_value(self.space_amount)
+        self.space_used = box_count_value(self.space_used)
+        self.max_upload_size = box_count_value(self.max_upload_size)
+        self.status = box_text_value(self.status, 64) or "active"
+        self.job_title = box_text_value(self.job_title)
+        self.phone = box_text_value(self.phone, 64)
+        self.address = box_text_value(self.address, 1000)
+        self.avatar_url = box_url_value(self.avatar_url)
+        self.timezone = box_text_value(self.timezone, 64)
+        self.role = box_text_value(self.role, 64) or "user"
+        self.extra = box_dict_value(self.extra)
+
 
 @dataclass
 class BoxGroup:
-    """Represents a Box group."""
     id: str = ""
     type: str = "group"
     name: str = ""
@@ -242,21 +413,48 @@ class BoxGroup:
     memberships: List[Dict[str, Any]] = field(default_factory=list)
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        self.id = box_id_value(self.id)
+        self.type = "group"
+        self.name = box_text_value(self.name)
+        self.description = box_text_value(self.description, 100000)
+        self.provenance = box_text_value(self.provenance, 255)
+        self.external_sync_identifier = box_text_value(
+            self.external_sync_identifier, 255)
+        self.created_at = box_text_value(self.created_at, 64)
+        self.modified_at = box_text_value(self.modified_at, 64)
+        self.memberships = box_dict_rows(self.memberships)
+        self.extra = box_dict_value(self.extra)
+
+
+def _upload_name(value: Any, what: str = "name") -> str:
+    # multipart 编码器负责转义引号/CRLF（既有等价测契约），
+    # 此处只拒容器/空/NUL/超长，绝不 repr 文件名骑行。
+    if not isinstance(value, str) or not value.strip() \
+            or len(value) > 255 or "\x00" in value:
+        raise ValueError(f"invalid box {what}")
+    return value
+
+
+def _file_bytes(value: Any) -> bytes:
+    if isinstance(value, (bytearray, memoryview)):
+        return bytes(value)
+    if not isinstance(value, bytes):
+        raise ValueError("invalid box file_data")
+    return value
+
+
+def _page(result: Any) -> Dict[str, int]:
+    data = result if isinstance(result, dict) else {}
+    return {
+        "total_count": box_count_value(data.get("total_count")),
+        "limit": box_count_value(data.get("limit")),
+        "offset": box_count_value(data.get("offset")),
+    }
+
 
 class BoxAdapter(BaseIntegrationAdapter):
-    """
-    Box integration adapter for Jarvis AI OS.
-
-    Supports:
-    - File upload and download
-    - Folder management
-    - File versioning
-    - Sharing and collaboration
-    - Comments
-    - Tasks
-    - Search
-    - Users and groups
-    """
+    """Box integration adapter for Jarvis AI OS."""
 
     _repr_extras = (('user', '_user_name'),)
 
@@ -274,26 +472,29 @@ class BoxAdapter(BaseIntegrationAdapter):
         self._cached_folders: Dict[str, BoxFolder] = BoundedTtlDict()
         self._upload_url = "https://upload.box.com/api/2.0"
 
-    # ------------------------------------------------------------------
-    # Base interface
-    # ------------------------------------------------------------------
-
     def connect(self) -> bool:
         self._status = ConnectionStatus.CONNECTING
         self._logger.info("Connecting to Box API...")
-
         try:
             result = self._api_call("users/me")
-            self._user_id = result.get("id", "")
-            self._user_name = result.get("name", "")
-            self._user_login = result.get("login", "")
-            self._enterprise_id = result.get("enterprise", {}).get("id", "")
+            data = result if isinstance(result, dict) else {}
+            user_id = box_id_value(data.get("id"))
+            if not user_id:
+                self._status = ConnectionStatus.ERROR
+                raise self._handle_error(
+                    "Connection error: no user id in response")
+            enterprise = data.get("enterprise")
+            self._user_id = user_id
+            self._user_name = box_text_value(data.get("name"))
+            self._user_login = box_text_value(data.get("login"), 320)
+            self._enterprise_id = box_id_value(
+                enterprise.get("id")) \
+                if isinstance(enterprise, dict) else ""
             self._status = ConnectionStatus.CONNECTED
             self._connected_at = time.time()
             self._logger.info(
                 "Connected to Box as %s (%s)",
-                self._user_name, self._user_login,
-            )
+                self._user_name, self._user_login)
             return True
         except IntegrationError:
             raise
@@ -317,192 +518,165 @@ class BoxAdapter(BaseIntegrationAdapter):
     _probe_args = ('users/me',)
     _probe_key = 'id'
 
-    # ------------------------------------------------------------------
-    # File upload/download
-    # ------------------------------------------------------------------
+    # -- upload/download ------------------------------------------
 
-    def upload_file(self, parent_id: str,
-                    name: str,
-                    file_data: bytes,
-                    content_md5: str = "",
-                    description: str = "",
-                    preflight_check: bool = False) -> BoxFile:
+    def _upload(self, url: str, fields: list,
+                content_md5: str) -> BoxFile:
         self._check_rate_limit()
         self._mark_request()
-
-        url = f"{self._upload_url}/files/content"
-        attributes = json.dumps({
-            "name": name,
-            "parent": {"id": parent_id},
-            "description": description,
-        })
-        body, multipart_content_type = encode_multipart_form([
-            MultipartField("attributes", attributes,
-                           content_type="application/json"),
-            MultipartField("file", file_data, filename=name,
-                           content_type="application/octet-stream"),
-        ])
-
-        headers = {
-            "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
-            "Content-Type": multipart_content_type,
-        }
-        if content_md5:
-            headers["Content-MD5"] = content_md5
-
-        self._log_request("POST", url, headers, f"<binary {len(file_data)} bytes>")
-
-        try:
-            import urllib.request
-            req = urllib.request.Request(
-                url, data=body, headers=headers, method="POST"
-            )
-            with credential_safe_urlopen(req, timeout=self.config.timeout) as r:
-                response_body = r.read().decode("utf-8")
-                self._log_response("POST", url, r.status, response_body)
-                result = json.loads(response_body)
-                entries = result.get("entries", [])
-                if entries:
-                    file_data_obj = entries[0]
-                    box_file = self._parse_file(file_data_obj)
-                    if box_file.id:
-                        self._cached_files[box_file.id] = box_file
-                    return box_file
-                raise self._handle_error("Upload failed: no entries returned")
-        except (IntegrationError, RateLimitError):
-            raise
-        except Exception as e:
-            raise self._handle_error(f"Upload error: {e}")
-
-    def upload_new_version(self, file_id: str,
-                           file_data: bytes,
-                           name: str = "",
-                           content_md5: str = "") -> BoxFile:
-        self._check_rate_limit()
-        self._mark_request()
-
-        url = f"{self._upload_url}/files/{quote_segment(file_id)}/content"
-        fields = []
-        if name:
-            fields.append(MultipartField(
-                "attributes", json.dumps({"name": name}),
-                content_type="application/json"))
-        fields.append(MultipartField(
-            "file", file_data, filename="file",
-            content_type="application/octet-stream"))
         body, multipart_content_type = encode_multipart_form(fields)
-
         headers = {
             "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
             "Content-Type": multipart_content_type,
         }
         if content_md5:
             headers["Content-MD5"] = content_md5
-
-        self._log_request("POST", url, headers, f"<binary {len(file_data)} bytes>")
-
+        self._log_request("POST", url, headers, "<binary upload>")
         try:
             import urllib.request
             req = urllib.request.Request(
-                url, data=body, headers=headers, method="POST"
-            )
-            with credential_safe_urlopen(req, timeout=self.config.timeout) as r:
+                url, data=body, headers=headers, method="POST")
+            with credential_safe_urlopen(
+                    req, timeout=self.config.timeout) as r:
                 response_body = r.read().decode("utf-8")
-                self._log_response("POST", url, r.status, response_body)
+                self._log_response("POST", url, r.status,
+                                   response_body)
                 result = json.loads(response_body)
-                entries = result.get("entries", [])
+                entries = box_entries(result)
                 if entries:
                     box_file = self._parse_file(entries[0])
                     if box_file.id:
                         self._cached_files[box_file.id] = box_file
                     return box_file
-                raise self._handle_error("Upload failed: no entries returned")
+                raise self._handle_error(
+                    "Upload failed: no entries returned")
+        except (IntegrationError, RateLimitError):
+            raise
         except Exception as e:
             raise self._handle_error(f"Upload error: {e}")
 
+    def upload_file(self, parent_id: str, name: str,
+                    file_data: bytes, content_md5: str = "",
+                    description: str = "",
+                    preflight_check: bool = False) -> BoxFile:
+        parent_id = box_id_or_raise(parent_id, "parent_id")
+        name = _upload_name(name)
+        file_data = _file_bytes(file_data)
+        content_md5 = box_optional_text(content_md5, "content_md5",
+                                        128)
+        description = box_optional_text(
+            description, "description", 100000, multiline=True)
+        crm_bool_or_raise(preflight_check, "preflight_check")
+        attributes = json.dumps({
+            "name": name, "parent": {"id": parent_id},
+            "description": description})
+        return self._upload(
+            f"{self._upload_url}/files/content",
+            [MultipartField("attributes", attributes,
+                            content_type="application/json"),
+             MultipartField("file", file_data, filename=name,
+                            content_type="application/octet-stream")],
+            content_md5)
+
+    def upload_new_version(self, file_id: str, file_data: bytes,
+                           name: str = "",
+                           content_md5: str = "") -> BoxFile:
+        file_id = box_id_or_raise(file_id, "file_id")
+        file_data = _file_bytes(file_data)
+        content_md5 = box_optional_text(content_md5, "content_md5",
+                                        128)
+        fields = []
+        if name:
+            fields.append(MultipartField(
+                "attributes",
+                json.dumps({"name": _upload_name(name)}),
+                content_type="application/json"))
+        fields.append(MultipartField(
+            "file", file_data, filename="file",
+            content_type="application/octet-stream"))
+        return self._upload(
+            f"{self._upload_url}/files/{quote_segment(file_id)}/content",
+            fields, content_md5)
+
     def download_file(self, file_id: str,
                       version_id: str = "") -> bytes:
+        file_id = box_id_or_raise(file_id, "file_id")
+        version_id = box_optional_id(version_id, "version_id")
         self._check_rate_limit()
         self._mark_request()
-
-        url = self._build_url(f"files/{quote_segment(file_id)}/content")
+        url = self._build_url(
+            f"files/{quote_segment(file_id)}/content")
         headers = {
             "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
         }
         if version_id:
-            url += f"?version={version_id}"
-
+            from urllib.parse import urlencode
+            url += f"?{urlencode({'version': version_id})}"
         self._log_request("GET", url, headers, "<binary download>")
-
         try:
             import urllib.request
-            req = urllib.request.Request(url, headers=headers, method="GET")
-            with credential_safe_urlopen(req, timeout=self.config.timeout) as r:
+            req = urllib.request.Request(
+                url, headers=headers, method="GET")
+            with credential_safe_urlopen(
+                    req, timeout=self.config.timeout) as r:
                 data = r.read()
                 self._log_response(
-                    "GET", url, r.status, f"<binary {len(data)} bytes>"
-                )
+                    "GET", url, r.status,
+                    f"<binary {len(data)} bytes>")
                 return data
         except Exception as e:
             raise self._handle_error(f"Download error: {e}")
 
-    # ------------------------------------------------------------------
-    # File metadata
-    # ------------------------------------------------------------------
+    # -- file metadata --------------------------------------------
 
-    def get_file(self, file_id: str,
-                 fields: str = "") -> BoxFile:
-        if file_id in self._cached_files:
-            return self._cached_files[file_id]
-
+    def get_file(self, file_id: str, fields: str = "") -> BoxFile:
+        file_id = box_id_or_raise(file_id, "file_id")
         params = {}
         if fields:
-            params["fields"] = fields
-
-        result = self._api_call(f"files/{quote_segment(file_id)}", params=params)
+            params["fields"] = box_fields_or_raise(fields)
+        if file_id in self._cached_files:
+            return self._cached_files[file_id]
+        result = self._api_call(
+            f"files/{quote_segment(file_id)}", params=params)
         box_file = self._parse_file(result)
         if box_file.id:
             self._cached_files[box_file.id] = box_file
         return box_file
 
-    def _parse_file(self, data: Dict[str, Any]) -> BoxFile:
-        parent = data.get("parent", {})
-        path_entries = data.get("path_collection", {}).get("entries", [])
+    def _parse_file(self, data: Any) -> BoxFile:
+        data = data if isinstance(data, dict) else {}
         return BoxFile(
-            id=data.get("id", ""),
-            type=BoxItemType(data.get("type", "file")),
+            id=data.get("id", ""), type=data.get("type", "file"),
             name=data.get("name", ""),
             description=data.get("description", ""),
-            size=data.get("size", 0),
-            parent_id=parent.get("id", "") if parent else "",
-            path=path_entries,
+            size=data.get("size", 0), parent_id=_parent_id(data),
+            path=_path_rows(data),
             created_at=data.get("created_at", ""),
             modified_at=data.get("modified_at", ""),
             created_by=data.get("created_by", {}),
             modified_by=data.get("modified_by", {}),
             owned_by=data.get("owned_by", {}),
-            status=BoxItemStatus(data.get("item_status", "active")),
-            sha1=data.get("sha1", ""),
-            etag=data.get("etag", ""),
+            status=data.get("item_status", "active"),
+            sha1=data.get("sha1", ""), etag=data.get("etag", ""),
             version_number=data.get("version_number", ""),
             url=data.get("url", ""),
             content_created_at=data.get("content_created_at", ""),
-            content_modified_at=data.get("content_modified_at", ""),
+            content_modified_at=data.get(
+                "content_modified_at", ""),
             shared_link=data.get("shared_link"),
-            is_externally_owned=data.get("is_externally_owned", False),
-            extra=data,
-        )
+            is_externally_owned=data.get(
+                "is_externally_owned", False),
+            extra=data)
 
-    # ------------------------------------------------------------------
-    # Folder management
-    # ------------------------------------------------------------------
+    # -- folders ----------------------------------------------------
 
     def create_folder(self, name: str,
                       parent_id: str = "0") -> BoxFolder:
-        data = {"name": name, "parent": {"id": parent_id}}
-        result = self._api_call(
-            "folders", data=data, http_method="POST"
-        )
+        data = {"name": box_text_or_raise(name, "name"),
+                "parent": {"id": box_id_or_raise(
+                    parent_id, "parent_id")}}
+        result = self._api_call("folders", data=data,
+                                http_method="POST")
         folder = self._parse_folder(result)
         if folder.id:
             self._cached_folders[folder.id] = folder
@@ -510,14 +684,14 @@ class BoxAdapter(BaseIntegrationAdapter):
 
     def get_folder(self, folder_id: str = "0",
                    fields: str = "") -> BoxFolder:
-        if folder_id in self._cached_folders:
-            return self._cached_folders[folder_id]
-
+        folder_id = box_id_or_raise(folder_id, "folder_id")
         params = {}
         if fields:
-            params["fields"] = fields
-
-        result = self._api_call(f"folders/{quote_segment(folder_id)}", params=params)
+            params["fields"] = box_fields_or_raise(fields)
+        if folder_id in self._cached_folders:
+            return self._cached_folders[folder_id]
+        result = self._api_call(
+            f"folders/{quote_segment(folder_id)}", params=params)
         folder = self._parse_folder(result)
         if folder.id:
             self._cached_folders[folder.id] = folder
@@ -527,16 +701,24 @@ class BoxAdapter(BaseIntegrationAdapter):
                       name: Optional[str] = None,
                       description: Optional[str] = None,
                       **kwargs: Any) -> BoxFolder:
+        folder_id = box_id_or_raise(folder_id, "folder_id")
         data: Dict[str, Any] = {}
         if name is not None:
-            data["name"] = name
+            data["name"] = box_text_or_raise(name, "name")
         if description is not None:
-            data["description"] = description
-        data.update(kwargs)
-
+            data["description"] = box_text_or_raise(
+                description, "description", 100000, multiline=True)
+        data.update(box_kwargs_or_raise(kwargs, {
+            "can_non_owners_invite": "bool",
+            "can_non_owners_view_collaborators": "bool",
+            "sync_state": "text", "folder_upload_email": "json",
+            "shared_link": "json", "owned_by": "json",
+            "item_status": "text"}))
+        if not data:
+            raise ValueError("box update_folder needs a field")
         result = self._api_call(
-            f"folders/{quote_segment(folder_id)}", data=data, http_method="PUT"
-        )
+            f"folders/{quote_segment(folder_id)}", data=data,
+            http_method="PUT")
         folder = self._parse_folder(result)
         if folder.id:
             self._cached_folders[folder.id] = folder
@@ -544,482 +726,387 @@ class BoxAdapter(BaseIntegrationAdapter):
 
     def delete_folder(self, folder_id: str,
                       recursive: bool = False) -> bool:
+        folder_id = box_id_or_raise(folder_id, "folder_id")
+        crm_bool_or_raise(recursive, "recursive")
         params = {"recursive": str(recursive).lower()}
         self._api_call(
-            f"folders/{quote_segment(folder_id)}", params=params, http_method="DELETE"
-        )
+            f"folders/{quote_segment(folder_id)}", params=params,
+            http_method="DELETE")
         if folder_id in self._cached_folders:
             del self._cached_folders[folder_id]
         return True
 
     def list_folder_items(self, folder_id: str = "0",
-                          limit: int = 100,
-                          offset: int = 0,
+                          limit: int = 100, offset: int = 0,
                           fields: str = "",
                           **kwargs: Any) -> Dict[str, Any]:
-        params: Dict[str, Any] = {"limit": limit, "offset": offset}
+        folder_id = box_id_or_raise(folder_id, "folder_id")
+        params: Dict[str, Any] = {
+            "limit": crm_limit_or_raise(limit, 1000),
+            "offset": crm_offset_or_raise(offset)}
         if fields:
-            params["fields"] = fields
-        params.update(kwargs)
-
+            params["fields"] = box_fields_or_raise(fields)
+        params.update(box_kwargs_or_raise(kwargs, {
+            "sort": "text", "direction": "text",
+            "usemarker": "bool", "marker": "text"}))
         result = self._api_call(
-            f"folders/{quote_segment(folder_id)}/items", params=params
-        )
-        entries = result.get("entries", [])
+            f"folders/{quote_segment(folder_id)}/items",
+            params=params)
         items = []
-        for entry in entries:
-            entry_type = entry.get("type", "")
+        for entry in box_entries(result):
+            entry_type = entry.get("type")
             if entry_type == "folder":
                 items.append(self._parse_folder(entry))
             elif entry_type == "file":
                 items.append(self._parse_file(entry))
-            else:
-                items.append(entry)
+        return {"items": items, **_page(result)}
 
-        return {
-            "items": items,
-            "total_count": result.get("total_count", 0),
-            "limit": result.get("limit", 0),
-            "offset": result.get("offset", 0),
-        }
-
-    def _parse_folder(self, data: Dict[str, Any]) -> BoxFolder:
-        parent = data.get("parent", {})
-        path_entries = data.get("path_collection", {}).get("entries", [])
+    def _parse_folder(self, data: Any) -> BoxFolder:
+        data = data if isinstance(data, dict) else {}
         return BoxFolder(
-            id=data.get("id", ""),
-            type=BoxItemType(data.get("type", "folder")),
+            id=data.get("id", ""), type=data.get("type", "folder"),
             name=data.get("name", ""),
             description=data.get("description", ""),
-            size=data.get("size", 0),
-            parent_id=parent.get("id", "") if parent else "",
-            path=path_entries,
+            size=data.get("size", 0), parent_id=_parent_id(data),
+            path=_path_rows(data),
             created_at=data.get("created_at", ""),
             modified_at=data.get("modified_at", ""),
             created_by=data.get("created_by", {}),
             modified_by=data.get("modified_by", {}),
             owned_by=data.get("owned_by", {}),
-            status=BoxItemStatus(data.get("item_status", "active")),
+            status=data.get("item_status", "active"),
             etag=data.get("etag", ""),
+            item_status=data.get("item_status", "active"),
             item_collection=data.get("item_collection", {}),
             shared_link=data.get("shared_link"),
             has_collaborations=data.get("has_collaborations", False),
-            is_externally_owned=data.get("is_externally_owned", False),
-            extra=data,
-        )
+            is_externally_owned=data.get(
+                "is_externally_owned", False),
+            extra=data)
 
-    # ------------------------------------------------------------------
-    # File versioning
-    # ------------------------------------------------------------------
+    # -- versions ---------------------------------------------------
 
-    def list_file_versions(self, file_id: str,
-                           limit: int = 100,
+    def _parse_version(self, data: Any) -> BoxFileVersion:
+        data = data if isinstance(data, dict) else {}
+        return BoxFileVersion(
+            id=data.get("id", ""), name=data.get("name", ""),
+            size=data.get("size", 0),
+            created_at=data.get("created_at", ""),
+            modified_at=data.get("modified_at", ""),
+            modified_by=data.get("modified_by", {}),
+            version_number=data.get("version_number", ""),
+            sha1=data.get("sha1", ""),
+            trashed_at=data.get("trashed_at", ""),
+            purged_at=data.get("purged_at", ""), extra=data)
+
+    def list_file_versions(self, file_id: str, limit: int = 100,
                            offset: int = 0) -> Dict[str, Any]:
-        params = {"limit": limit, "offset": offset}
+        file_id = box_id_or_raise(file_id, "file_id")
+        params = {"limit": crm_limit_or_raise(limit, 1000),
+                  "offset": crm_offset_or_raise(offset)}
         result = self._api_call(
-            f"files/{quote_segment(file_id)}/versions", params=params
-        )
-        versions_data = result.get("entries", [])
-        versions = [
-            BoxFileVersion(
-                id=v.get("id", ""),
-                type=v.get("type", "file_version"),
-                name=v.get("name", ""),
-                size=v.get("size", 0),
-                created_at=v.get("created_at", ""),
-                modified_at=v.get("modified_at", ""),
-                modified_by=v.get("modified_by", {}),
-                version_number=v.get("version_number", ""),
-                sha1=v.get("sha1", ""),
-                trashed_at=v.get("trashed_at", ""),
-                purged_at=v.get("purged_at", ""),
-                extra=v,
-            )
-            for v in versions_data
-        ]
-        return {
-            "versions": versions,
-            "total_count": result.get("total_count", 0),
-            "limit": result.get("limit", 0),
-            "offset": result.get("offset", 0),
-        }
+            f"files/{quote_segment(file_id)}/versions",
+            params=params)
+        return {"versions": [self._parse_version(v)
+                             for v in box_entries(result)],
+                **_page(result)}
 
     def get_file_version(self, file_id: str,
                          version_id: str) -> BoxFileVersion:
-        result = self._api_call(f"files/{quote_segment(file_id)}/versions/{quote_segment(version_id)}")
-        return BoxFileVersion(
-            id=result.get("id", ""),
-            type=result.get("type", "file_version"),
-            name=result.get("name", ""),
-            size=result.get("size", 0),
-            created_at=result.get("created_at", ""),
-            modified_at=result.get("modified_at", ""),
-            modified_by=result.get("modified_by", {}),
-            version_number=result.get("version_number", ""),
-            sha1=result.get("sha1", ""),
-            extra=result,
-        )
+        result = self._api_call(
+            f"files/{quote_segment(box_id_or_raise(file_id, 'file_id'))}"
+            f"/versions/{quote_segment(box_id_or_raise(version_id, 'version_id'))}")
+        return self._parse_version(result)
 
     def promote_version(self, file_id: str,
                         version_id: str) -> BoxFile:
-        data = {"type": "file_version", "id": version_id}
+        data = {"type": "file_version",
+                "id": box_id_or_raise(version_id, "version_id")}
         result = self._api_call(
-            f"files/{quote_segment(file_id)}/versions/current",
-            data=data,
-            http_method="POST",
-        )
+            f"files/{quote_segment(box_id_or_raise(file_id, 'file_id'))}/versions/current",
+            data=data, http_method="POST")
         box_file = self._parse_file(result)
         if box_file.id:
             self._cached_files[box_file.id] = box_file
         return box_file
 
-    # ------------------------------------------------------------------
-    # Sharing and collaboration
-    # ------------------------------------------------------------------
+    # -- sharing / collaboration ------------------------------------
 
-    def create_shared_link(self, item_type: str,
-                           item_id: str,
-                           access: BoxAccessLevel = BoxAccessLevel.OPEN,
-                           password: str = "",
-                           unshared_at: str = "",
-                           **kwargs: Any) -> BoxSharedLink:
+    def create_shared_link(
+            self, item_type: str, item_id: str,
+            access: BoxAccessLevel = BoxAccessLevel.OPEN,
+            password: str = "", unshared_at: str = "",
+            **kwargs: Any) -> BoxSharedLink:
+        item_type = box_item_type_or_raise(item_type)
+        item_id = box_id_or_raise(item_id, "item_id")
+        access = box_enum_or_raise(access, BoxAccessLevel, "access")
         data: Dict[str, Any] = {"access": access.value}
         if password:
-            data["password"] = password
+            data["password"] = box_text_or_raise(
+                password, "password", 255)
         if unshared_at:
-            data["unshared_at"] = unshared_at
-        data.update(kwargs)
-
+            data["unshared_at"] = box_datetime_or_raise(
+                unshared_at, "unshared_at")
+        data.update(box_kwargs_or_raise(kwargs, {
+            "vanity_name": "text", "permissions": "json"}))
         result = self._api_call(
-            f"{quote_segment(item_type)}s/{quote_segment(item_id)}/add_shared_link",
-            data=data,
-            http_method="PUT",
-        )
-        link_data = result.get("shared_link", {})
+            f"{item_type}s/{quote_segment(item_id)}/add_shared_link",
+            data=data, http_method="PUT")
+        link_data = result.get("shared_link") \
+            if isinstance(result, dict) else None
+        link_data = link_data if isinstance(link_data, dict) else {}
         return BoxSharedLink(
             url=link_data.get("url", ""),
             download_url=link_data.get("download_url", ""),
             vanity_url=link_data.get("vanity_url", ""),
-            access=BoxAccessLevel(link_data.get("access", "open")),
+            access=link_data.get("access", "open"),
             effective_access=link_data.get("effective_access", ""),
-            is_password_enabled=link_data.get("is_password_enabled", False),
+            is_password_enabled=link_data.get(
+                "is_password_enabled", False),
             is_download_preview_allowed=link_data.get(
-                "is_download_preview_allowed", True
-            ),
+                "is_download_preview_allowed", True),
             unshared_at=link_data.get("unshared_at", ""),
             download_count=link_data.get("download_count", 0),
             preview_count=link_data.get("preview_count", 0),
             permissions=link_data.get("permissions", {}),
-            extra=link_data,
-        )
+            extra=link_data)
 
-    def delete_shared_link(self, item_type: str, item_id: str) -> bool:
+    def delete_shared_link(self, item_type: str,
+                           item_id: str) -> bool:
+        item_type = box_item_type_or_raise(item_type)
+        item_id = box_id_or_raise(item_id, "item_id")
         self._api_call(
-            f"{quote_segment(item_type)}s/{quote_segment(item_id)}/remove_shared_link",
-            http_method="PUT",
-        )
+            f"{item_type}s/{quote_segment(item_id)}/remove_shared_link",
+            http_method="PUT")
         return True
 
-    def create_collaboration(self, item_type: str,
-                             item_id: str,
-                             accessible_by_id: str,
-                             accessible_by_type: str = "user",
-                             role: BoxPermission = BoxPermission.VIEWER,
-                             can_view_path: bool = False,
-                             **kwargs: Any) -> BoxCollaboration:
+    def _parse_collaboration(self, data: Any) -> BoxCollaboration:
+        data = data if isinstance(data, dict) else {}
+        return BoxCollaboration(
+            id=data.get("id", ""), role=data.get("role", "viewer"),
+            created_by=data.get("created_by", {}),
+            created_at=data.get("created_at", ""),
+            modified_at=data.get("modified_at", ""),
+            expires_at=data.get("expires_at", ""),
+            status=data.get("status", "accepted"),
+            accessible_by=data.get("accessible_by", {}),
+            item=data.get("item", {}),
+            acknowledged_at=data.get("acknowledged_at", ""),
+            extra=data)
+
+    def create_collaboration(
+            self, item_type: str, item_id: str,
+            accessible_by_id: str, accessible_by_type: str = "user",
+            role: BoxPermission = BoxPermission.VIEWER,
+            can_view_path: bool = False,
+            **kwargs: Any) -> BoxCollaboration:
+        item_type = box_item_type_or_raise(item_type)
+        if accessible_by_type not in ("user", "group"):
+            raise ValueError("invalid box accessible_by_type")
+        role = box_enum_or_raise(role, BoxPermission, "role")
+        crm_bool_or_raise(can_view_path, "can_view_path")
         data: Dict[str, Any] = {
-            "item": {"type": item_type, "id": item_id},
+            "item": {"type": item_type,
+                     "id": box_id_or_raise(item_id, "item_id")},
             "accessible_by": {
                 "type": accessible_by_type,
-                "id": accessible_by_id,
-            },
-            "role": role.value,
-            "can_view_path": can_view_path,
-        }
-        data.update(kwargs)
+                "id": box_id_or_raise(
+                    accessible_by_id, "accessible_by_id")},
+            "role": role.value, "can_view_path": can_view_path}
+        data.update(box_kwargs_or_raise(kwargs, {
+            "expires_at": "datetime", "is_access_only": "bool"}))
+        result = self._api_call("collaborations", data=data,
+                                http_method="POST")
+        return self._parse_collaboration(result)
 
-        result = self._api_call(
-            "collaborations", data=data, http_method="POST"
-        )
-        return BoxCollaboration(
-            id=result.get("id", ""),
-            type=result.get("type", "collaboration"),
-            role=BoxPermission(result.get("role", "viewer")),
-            created_by=result.get("created_by", {}),
-            created_at=result.get("created_at", ""),
-            modified_at=result.get("modified_at", ""),
-            expires_at=result.get("expires_at", ""),
-            status=result.get("status", "accepted"),
-            accessible_by=result.get("accessible_by", {}),
-            item=result.get("item", {}),
-            acknowledged_at=result.get("acknowledged_at", ""),
-            extra=result,
-        )
-
-    def list_collaborations(self, item_type: str,
-                            item_id: str,
+    def list_collaborations(self, item_type: str, item_id: str,
                             limit: int = 100,
                             offset: int = 0) -> Dict[str, Any]:
-        params = {"limit": limit, "offset": offset}
+        item_type = box_item_type_or_raise(item_type)
+        item_id = box_id_or_raise(item_id, "item_id")
+        params = {"limit": crm_limit_or_raise(limit, 1000),
+                  "offset": crm_offset_or_raise(offset)}
         result = self._api_call(
-            f"{quote_segment(item_type)}s/{quote_segment(item_id)}/collaborations", params=params
-        )
-        collabs_data = result.get("entries", [])
-        return {
-            "collaborations": [
-                BoxCollaboration(
-                    id=c.get("id", ""),
-                    role=BoxPermission(c.get("role", "viewer")),
-                    created_by=c.get("created_by", {}),
-                    created_at=c.get("created_at", ""),
-                    status=c.get("status", ""),
-                    accessible_by=c.get("accessible_by", {}),
-                    item=c.get("item", {}),
-                    extra=c,
-                )
-                for c in collabs_data
-            ],
-            "total_count": result.get("total_count", 0),
-            "limit": result.get("limit", 0),
-            "offset": result.get("offset", 0),
-        }
+            f"{item_type}s/{quote_segment(item_id)}/collaborations",
+            params=params)
+        return {"collaborations": [
+                    self._parse_collaboration(c)
+                    for c in box_entries(result)],
+                **_page(result)}
 
     def delete_collaboration(self, collaboration_id: str) -> bool:
+        collaboration_id = box_id_or_raise(
+            collaboration_id, "collaboration_id")
         self._api_call(
-            f"collaborations/{quote_segment(collaboration_id)}", http_method="DELETE"
-        )
+            f"collaborations/{quote_segment(collaboration_id)}",
+            http_method="DELETE")
         return True
 
-    # ------------------------------------------------------------------
     # Comments
-    # ------------------------------------------------------------------
+    # ---------------------------------------------------------------
 
-    def create_comment(self, item_type: str,
-                       item_id: str,
+    def _parse_comment(self, data: Any) -> BoxComment:
+        data = data if isinstance(data, dict) else {}
+        return BoxComment(
+            id=data.get("id", ""), message=data.get("message", ""),
+            is_reply_comment=data.get("is_reply_comment", False),
+            created_by=data.get("created_by", {}),
+            created_at=data.get("created_at", ""),
+            modified_at=data.get("modified_at", ""),
+            item=data.get("item", {}),
+            tagged_message=data.get("tagged_message", ""),
+            extra=data)
+
+    def create_comment(self, item_type: str, item_id: str,
                        message: str,
                        tagged_message: str = "") -> BoxComment:
-        data: Dict[str, Any] = {"message": message}
+        item_type = box_item_type_or_raise(item_type)
+        item_id = box_id_or_raise(item_id, "item_id")
+        data: Dict[str, Any] = {"message": box_text_or_raise(
+            message, "message", 100000, multiline=True)}
         if tagged_message:
-            data["tagged_message"] = tagged_message
-
+            data["tagged_message"] = box_text_or_raise(
+                tagged_message, "tagged_message", 100000,
+                multiline=True)
         result = self._api_call(
-            f"{quote_segment(item_type)}s/{quote_segment(item_id)}/comments",
-            data=data,
-            http_method="POST",
-        )
-        return BoxComment(
-            id=result.get("id", ""),
-            message=result.get("message", ""),
-            is_reply_comment=result.get("is_reply_comment", False),
-            created_by=result.get("created_by", {}),
-            created_at=result.get("created_at", ""),
-            modified_at=result.get("modified_at", ""),
-            item=result.get("item", {}),
-            tagged_message=result.get("tagged_message", ""),
-            extra=result,
-        )
+            f"{item_type}s/{quote_segment(item_id)}/comments",
+            data=data, http_method="POST")
+        return self._parse_comment(result)
 
-    def list_comments(self, item_type: str,
-                      item_id: str,
+    def list_comments(self, item_type: str, item_id: str,
                       limit: int = 100,
                       offset: int = 0) -> Dict[str, Any]:
-        params = {"limit": limit, "offset": offset}
+        item_type = box_item_type_or_raise(item_type)
+        item_id = box_id_or_raise(item_id, "item_id")
+        params = {"limit": crm_limit_or_raise(limit, 1000),
+                  "offset": crm_offset_or_raise(offset)}
         result = self._api_call(
-            f"{quote_segment(item_type)}s/{quote_segment(item_id)}/comments", params=params
-        )
-        comments_data = result.get("entries", [])
-        return {
-            "comments": [
-                BoxComment(
-                    id=c.get("id", ""),
-                    message=c.get("message", ""),
-                    is_reply_comment=c.get("is_reply_comment", False),
-                    created_by=c.get("created_by", {}),
-                    created_at=c.get("created_at", ""),
-                    modified_at=c.get("modified_at", ""),
-                    tagged_message=c.get("tagged_message", ""),
-                    extra=c,
-                )
-                for c in comments_data
-            ],
-            "total_count": result.get("total_count", 0),
-        }
+            f"{item_type}s/{quote_segment(item_id)}/comments",
+            params=params)
+        page = _page(result)
+        return {"comments": [self._parse_comment(c)
+                             for c in box_entries(result)],
+                "total_count": page["total_count"]}
 
     def delete_comment(self, comment_id: str) -> bool:
-        self._api_call(f"comments/{quote_segment(comment_id)}", http_method="DELETE")
+        comment_id = box_id_or_raise(comment_id, "comment_id")
+        self._api_call(
+            f"comments/{quote_segment(comment_id)}",
+            http_method="DELETE")
         return True
 
-    # ------------------------------------------------------------------
-    # Tasks
-    # ------------------------------------------------------------------
+    # -- tasks --------------------------------------------------------
 
-    def create_task(self, file_id: str,
-                    action: str = "review",
-                    message: str = "",
-                    due_at: str = "",
+    def _parse_task(self, data: Any) -> BoxTask:
+        data = data if isinstance(data, dict) else {}
+        return BoxTask(
+            id=data.get("id", ""), item=data.get("item", {}),
+            due_at=data.get("due_at", ""),
+            action=data.get("action", "review"),
+            message=data.get("message", ""),
+            task_assignment_collection=data.get(
+                "task_assignment_collection", {}),
+            created_by=data.get("created_by", {}),
+            created_at=data.get("created_at", ""),
+            is_completed=data.get("is_completed", False),
+            rule=data.get("rule", "all_assignees"), extra=data)
+
+    def create_task(self, file_id: str, action: str = "review",
+                    message: str = "", due_at: str = "",
                     rule: str = "all_assignees",
                     **kwargs: Any) -> BoxTask:
-        item = {"type": "file", "id": file_id}
+        if action not in ("review", "complete"):
+            raise ValueError("invalid box action")
+        if rule not in ("all_assignees", "any_assignee"):
+            raise ValueError("invalid box rule")
         data: Dict[str, Any] = {
-            "item": item,
+            "item": {"type": "file",
+                     "id": box_id_or_raise(file_id, "file_id")},
             "action": action,
-            "message": message,
-            "rule": rule,
-        }
+            "message": box_optional_text(
+                message, "message", 100000, multiline=True),
+            "rule": rule}
         if due_at:
-            data["due_at"] = due_at
-        data.update(kwargs)
-
-        result = self._api_call("tasks", data=data, http_method="POST")
-        return BoxTask(
-            id=result.get("id", ""),
-            item=result.get("item", {}),
-            due_at=result.get("due_at", ""),
-            action=result.get("action", "review"),
-            message=result.get("message", ""),
-            task_assignment_collection=result.get(
-                "task_assignment_collection", {}
-            ),
-            created_by=result.get("created_by", {}),
-            created_at=result.get("created_at", ""),
-            is_completed=result.get("is_completed", False),
-            rule=result.get("rule", "all_assignees"),
-            extra=result,
-        )
+            data["due_at"] = box_datetime_or_raise(due_at, "due_at")
+        data.update(box_kwargs_or_raise(kwargs, {}))
+        result = self._api_call("tasks", data=data,
+                                http_method="POST")
+        return self._parse_task(result)
 
     def get_task(self, task_id: str) -> BoxTask:
+        task_id = box_id_or_raise(task_id, "task_id")
         result = self._api_call(f"tasks/{quote_segment(task_id)}")
-        return BoxTask(
-            id=result.get("id", ""),
-            item=result.get("item", {}),
-            due_at=result.get("due_at", ""),
-            action=result.get("action", ""),
-            message=result.get("message", ""),
-            task_assignment_collection=result.get(
-                "task_assignment_collection", {}
-            ),
-            created_by=result.get("created_by", {}),
-            created_at=result.get("created_at", ""),
-            is_completed=result.get("is_completed", False),
-            rule=result.get("rule", ""),
-            extra=result,
-        )
+        return self._parse_task(result)
 
-    def list_tasks(self, item_type: str,
-                   item_id: str,
+    def list_tasks(self, item_type: str, item_id: str,
                    limit: int = 100,
                    offset: int = 0) -> Dict[str, Any]:
-        params = {"limit": limit, "offset": offset}
+        item_type = box_item_type_or_raise(item_type)
+        item_id = box_id_or_raise(item_id, "item_id")
+        params = {"limit": crm_limit_or_raise(limit, 1000),
+                  "offset": crm_offset_or_raise(offset)}
         result = self._api_call(
-            f"{quote_segment(item_type)}s/{quote_segment(item_id)}/tasks", params=params
-        )
-        tasks_data = result.get("entries", [])
-        return {
-            "tasks": [
-                BoxTask(
-                    id=t.get("id", ""),
-                    item=t.get("item", {}),
-                    due_at=t.get("due_at", ""),
-                    action=t.get("action", ""),
-                    message=t.get("message", ""),
-                    created_at=t.get("created_at", ""),
-                    is_completed=t.get("is_completed", False),
-                    rule=t.get("rule", ""),
-                    extra=t,
-                )
-                for t in tasks_data
-            ],
-            "total_count": result.get("total_count", 0),
-        }
+            f"{item_type}s/{quote_segment(item_id)}/tasks",
+            params=params)
+        page = _page(result)
+        return {"tasks": [self._parse_task(t)
+                          for t in box_entries(result)],
+                "total_count": page["total_count"]}
 
     def delete_task(self, task_id: str) -> bool:
-        self._api_call(f"tasks/{quote_segment(task_id)}", http_method="DELETE")
+        task_id = box_id_or_raise(task_id, "task_id")
+        self._api_call(f"tasks/{quote_segment(task_id)}",
+                       http_method="DELETE")
         return True
 
-    # ------------------------------------------------------------------
     # Search
-    # ------------------------------------------------------------------
+    # ---------------------------------------------------------------
 
-    def search(self, query: str,
-               limit: int = 30,
-               offset: int = 0,
+    def search(self, query: str, limit: int = 30, offset: int = 0,
                type: str = "",
                content_types: Optional[List[str]] = None,
                ancestor_folder_ids: Optional[List[str]] = None,
                file_extensions: Optional[List[str]] = None,
                **kwargs: Any) -> Dict[str, Any]:
         data: Dict[str, Any] = {
-            "query": query,
-            "limit": limit,
-            "offset": offset,
-        }
+            "query": box_text_or_raise(query, "query", 1000),
+            "limit": crm_limit_or_raise(limit, 200),
+            "offset": crm_offset_or_raise(offset)}
         if type:
+            if type not in ("file", "folder", "web_link"):
+                raise ValueError("invalid box type")
             data["type"] = type
-        if content_types:
-            data["content_types"] = content_types
-        if ancestor_folder_ids:
-            data["ancestor_folder_ids"] = ancestor_folder_ids
-        if file_extensions:
-            data["file_extensions"] = file_extensions
-        data.update(kwargs)
-
-        result = self._api_call(
-            "search", data=data, http_method="POST"
-        )
-        entries = result.get("entries", [])
+        for key, value, id_items in (
+                ("content_types", content_types, False),
+                ("ancestor_folder_ids", ancestor_folder_ids, True),
+                ("file_extensions", file_extensions, False)):
+            cleaned = box_string_list_or_raise(
+                value, key, id_items=id_items)
+            if cleaned:
+                data[key] = cleaned
+        data.update(box_kwargs_or_raise(kwargs, {
+            "fields": "string_list", "sort": "text",
+            "direction": "text", "trash_content": "text",
+            "owner_user_ids": "string_list",
+            "created_at_range": "text",
+            "updated_at_range": "text", "size_range": "text",
+            "mdfilters": "json"}))
+        result = self._api_call("search", data=data,
+                                http_method="POST")
         items = []
-        for entry in entries:
-            item_data = entry
-            item_type = item_data.get("type", "")
-            if item_type == "file":
-                items.append(self._parse_file(item_data))
-            elif item_type == "folder":
-                items.append(self._parse_folder(item_data))
-            else:
-                items.append(item_data)
+        for entry in box_entries(result):
+            if entry.get("type") == "file":
+                items.append(self._parse_file(entry))
+            elif entry.get("type") == "folder":
+                items.append(self._parse_folder(entry))
+        return {"entries": items, **_page(result)}
 
-        return {
-            "entries": items,
-            "total_count": result.get("total_count", 0),
-            "limit": result.get("limit", 0),
-            "offset": result.get("offset", 0),
-        }
+    # -- users / groups -----------------------------------------------
 
-    # ------------------------------------------------------------------
-    # Users and groups
-    # ------------------------------------------------------------------
-
-    def get_current_user(self) -> BoxUser:
-        result = self._api_call("users/me")
-        return self._parse_user(result)
-
-    def get_user(self, user_id: str) -> BoxUser:
-        result = self._api_call(f"users/{quote_segment(user_id)}")
-        return self._parse_user(result)
-
-    def list_users(self, filter_term: str = "",
-                   limit: int = 100,
-                   offset: int = 0,
-                   **kwargs: Any) -> Dict[str, Any]:
-        params: Dict[str, Any] = {"limit": limit, "offset": offset}
-        if filter_term:
-            params["filter_term"] = filter_term
-        params.update(kwargs)
-
-        result = self._api_call("users", params=params)
-        users_data = result.get("entries", [])
-        return {
-            "users": [self._parse_user(u) for u in users_data],
-            "total_count": result.get("total_count", 0),
-            "limit": result.get("limit", 0),
-            "offset": result.get("offset", 0),
-        }
-
-    def _parse_user(self, data: Dict[str, Any]) -> BoxUser:
+    def _parse_user(self, data: Any) -> BoxUser:
+        data = data if isinstance(data, dict) else {}
         return BoxUser(
-            id=data.get("id", ""),
-            type=data.get("type", "user"),
-            name=data.get("name", ""),
+            id=data.get("id", ""), name=data.get("name", ""),
             login=data.get("login", ""),
             created_at=data.get("created_at", ""),
             modified_at=data.get("modified_at", ""),
@@ -1033,68 +1120,87 @@ class BoxAdapter(BaseIntegrationAdapter):
             address=data.get("address", ""),
             avatar_url=data.get("avatar_url", ""),
             timezone=data.get("timezone", ""),
-            role=data.get("role", "user"),
-            extra=data,
-        )
+            role=data.get("role", "user"), extra=data)
 
-    def list_groups(self, limit: int = 100,
-                    offset: int = 0,
+    def get_current_user(self) -> BoxUser:
+        return self._parse_user(self._api_call("users/me"))
+
+    def get_user(self, user_id: str) -> BoxUser:
+        user_id = box_id_or_raise(user_id, "user_id")
+        return self._parse_user(
+            self._api_call(f"users/{quote_segment(user_id)}"))
+
+    def list_users(self, filter_term: str = "", limit: int = 100,
+                   offset: int = 0,
+                   **kwargs: Any) -> Dict[str, Any]:
+        params: Dict[str, Any] = {
+            "limit": crm_limit_or_raise(limit, 1000),
+            "offset": crm_offset_or_raise(offset)}
+        if filter_term:
+            params["filter_term"] = box_text_or_raise(
+                filter_term, "filter_term", 255)
+        params.update(box_kwargs_or_raise(kwargs, {
+            "fields": "text", "usemarker": "bool",
+            "marker": "text"}))
+        result = self._api_call("users", params=params)
+        return {"users": [self._parse_user(u)
+                          for u in box_entries(result)],
+                **_page(result)}
+
+    def _parse_group(self, data: Any) -> BoxGroup:
+        data = data if isinstance(data, dict) else {}
+        return BoxGroup(
+            id=data.get("id", ""), name=data.get("name", ""),
+            description=data.get("description", ""),
+            provenance=data.get("provenance", ""),
+            external_sync_identifier=data.get(
+                "external_sync_identifier", ""),
+            created_at=data.get("created_at", ""),
+            modified_at=data.get("modified_at", ""),
+            memberships=data.get("memberships", []), extra=data)
+
+    def list_groups(self, limit: int = 100, offset: int = 0,
                     filter_term: str = "",
                     **kwargs: Any) -> Dict[str, Any]:
-        params: Dict[str, Any] = {"limit": limit, "offset": offset}
+        params: Dict[str, Any] = {
+            "limit": crm_limit_or_raise(limit, 1000),
+            "offset": crm_offset_or_raise(offset)}
         if filter_term:
-            params["filter_term"] = filter_term
-        params.update(kwargs)
-
+            params["filter_term"] = box_text_or_raise(
+                filter_term, "filter_term", 255)
+        params.update(box_kwargs_or_raise(kwargs, {
+            "fields": "text"}))
         result = self._api_call("groups", params=params)
-        groups_data = result.get("entries", [])
-        return {
-            "groups": [
-                BoxGroup(
-                    id=g.get("id", ""),
-                    name=g.get("name", ""),
-                    description=g.get("description", ""),
-                    provenance=g.get("provenance", ""),
-                    created_at=g.get("created_at", ""),
-                    modified_at=g.get("modified_at", ""),
-                    extra=g,
-                )
-                for g in groups_data
-            ],
-            "total_count": result.get("total_count", 0),
-            "limit": result.get("limit", 0),
-            "offset": result.get("offset", 0),
-        }
+        return {"groups": [self._parse_group(g)
+                           for g in box_entries(result)],
+                **_page(result)}
 
-    def create_group(self, name: str,
-                     description: str = "",
+    def create_group(self, name: str, description: str = "",
                      provenance: str = "",
                      **kwargs: Any) -> BoxGroup:
-        data: Dict[str, Any] = {"name": name}
+        data: Dict[str, Any] = {
+            "name": box_text_or_raise(name, "name")}
         if description:
-            data["description"] = description
+            data["description"] = box_text_or_raise(
+                description, "description", 100000, multiline=True)
         if provenance:
-            data["provenance"] = provenance
-        data.update(kwargs)
-
-        result = self._api_call("groups", data=data, http_method="POST")
-        return BoxGroup(
-            id=result.get("id", ""),
-            name=result.get("name", ""),
-            description=result.get("description", ""),
-            provenance=result.get("provenance", ""),
-            created_at=result.get("created_at", ""),
-            modified_at=result.get("modified_at", ""),
-            extra=result,
-        )
+            data["provenance"] = box_text_or_raise(
+                provenance, "provenance", 255)
+        data.update(box_kwargs_or_raise(kwargs, {
+            "external_sync_identifier": "text",
+            "invitability_level": "text",
+            "member_viewability_level": "text"}))
+        result = self._api_call("groups", data=data,
+                                http_method="POST")
+        return self._parse_group(result)
 
     def delete_group(self, group_id: str) -> bool:
-        self._api_call(f"groups/{quote_segment(group_id)}", http_method="DELETE")
+        group_id = box_id_or_raise(group_id, "group_id")
+        self._api_call(f"groups/{quote_segment(group_id)}",
+                       http_method="DELETE")
         return True
 
-    # ------------------------------------------------------------------
-    # Internal API call helper
-    # ------------------------------------------------------------------
+    # -- internal API call --------------------------------------------
 
     def _api_call(self, path: str,
                   params: Optional[Dict[str, Any]] = None,
@@ -1102,65 +1208,50 @@ class BoxAdapter(BaseIntegrationAdapter):
                   http_method: str = "GET") -> Dict[str, Any]:
         self._check_rate_limit()
         self._mark_request()
-
         url = self._build_url(path)
         if params:
             from urllib.parse import urlencode
             url = f"{url}?{urlencode(params)}"
-
         headers = {
             "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
             "Content-Type": "application/json",
             "Accept": "application/json",
             "BoxApi": "",
         }
-
         body = json.dumps(data) if data else None
         self._log_request(http_method, url, headers, body)
-
         try:
             import urllib.request
             import urllib.error
-
             req = urllib.request.Request(
                 url,
                 data=body.encode("utf-8") if body else None,
-                headers=headers,
-                method=http_method,
-            )
-
+                headers=headers, method=http_method)
             with credential_safe_urlopen(
-                req, timeout=self.config.timeout
-            ) as response:
+                    req, timeout=self.config.timeout) as response:
                 response_body = response.read().decode("utf-8")
                 self._log_response(
-                    http_method, url, response.status, response_body
-                )
+                    http_method, url, response.status, response_body)
                 if response_body:
-                    return json.loads(response_body)
+                    parsed = json.loads(response_body)
+                    return parsed if isinstance(parsed, dict) else {}
                 return {}
-
         except urllib.error.HTTPError as e:
             response_body = e.read().decode("utf-8", errors="replace")
-            self._log_response(http_method, url, e.code, response_body)
+            self._log_response(http_method, url, e.code,
+                               response_body)
             if e.code == 429:
                 self._rate_limit_hits += 1
                 raise RateLimitError(
-                    "Rate limited by Box",
-                    retry_after=60,
-                    adapter_name=self.config.name,
-                )
+                    "Rate limited by Box", retry_after=60,
+                    adapter_name=self.config.name)
             if e.code in (401, 403):
                 raise self._handle_error(
                     "Authentication failed: invalid Box token",
-                    status_code=e.code,
-                    response_body=response_body,
-                )
+                    status_code=e.code, response_body=response_body)
             raise self._handle_error(
                 f"HTTP error {e.code}: {e.reason}",
-                status_code=e.code,
-                response_body=response_body,
-            )
+                status_code=e.code, response_body=response_body)
         except (IntegrationError, RateLimitError):
             raise
         except Exception as e:
