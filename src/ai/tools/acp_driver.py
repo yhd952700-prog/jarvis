@@ -18,7 +18,6 @@ unhashable 崩、list space_id 照存、空白/换行 session 照开、
 """
 from __future__ import annotations
 
-import json
 import os
 import re
 import time
@@ -26,6 +25,9 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, FrozenSet, Mapping, Optional
 
 from src.common.money_amount import finite_nonnegative
+from src.common.protocol_value import (
+    MAX_FRAME_BYTES as MAX_FRAME_BYTES, decode_jsonrpc_frame,
+    encode_jsonrpc_frame)
 from src.common.session_value import (
     session_command_or_none, session_epoch_or_none,
     session_id_or_none, session_token_set_clean,
@@ -44,7 +46,6 @@ _APPROVAL_MAP = {
 SESSION_STATES = frozenset(
     {"idle", "running", "background", "closed", "error"})
 MAX_SESSIONS = 1000
-MAX_FRAME_BYTES = 1_000_000
 
 
 def acp_enabled(env: Optional[Mapping[str, str]] = None) -> bool:
@@ -229,30 +230,12 @@ class AcpRegistry:
 
 
 def encode_frame(obj: Mapping[str, Any]) -> bytes:
-    """JSON-RPC over stdio：一行一帧，拒内嵌换行注入。"""
-    if not isinstance(obj, Mapping) \
-            or any(not isinstance(key, str) for key in obj):
-        raise ValueError("frame must be a string-keyed mapping")
-    try:
-        line = json.dumps(
-            dict(obj), ensure_ascii=False, separators=(",", ":"),
-            allow_nan=False)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("frame is not JSON-native") from exc
-    return (line + "\n").encode("utf-8")
+    """JSON-RPC over stdio：一行一帧，形状/大小判定委托 protocol_value。"""
+    return encode_jsonrpc_frame(obj)
 
 
 def decode_frame(line: bytes) -> Optional[Dict[str, Any]]:
-    if not isinstance(line, (bytes, bytearray)) \
-            or len(line) > MAX_FRAME_BYTES:
-        return None
-    try:
-        obj = json.loads(bytes(line).decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
-        return None
-    if not isinstance(obj, dict) or obj.get("jsonrpc") != "2.0":
-        return None
-    return obj
+    return decode_jsonrpc_frame(line)
 
 
 def builtin_registry() -> AcpRegistry:

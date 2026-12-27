@@ -26,7 +26,6 @@ POC + 真 Key 实测已过（JOURNAL-jcode-poc/realkey-2026122x）。
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import re
 import shutil
@@ -34,6 +33,8 @@ import signal
 import subprocess
 from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, Optional, Sequence
+
+from src.common.protocol_value import parse_ndjson_event_lines
 
 #: 钉版与按需下载校验（linux-x86_64 tar.gz，POC SHA256SUMS 实测）。
 JCODE_VERSION = "1.11.7"
@@ -140,9 +141,16 @@ def build_argv(binary: str, *, provider: str, model: Optional[str],
     start/phase/error 事件；--json 错误面 stdout 为空，永不使用。
     json_events=False 仅供调用方明确要纯文本时关。
     """
-    for label, value in (("provider", provider), ("model", model)):
-        if value is not None and not _NAME_RE.match(value):
-            raise ValueError(f"invalid {label}: {value!r}")
+    if not isinstance(binary, str) or not binary.strip() \
+            or "\x00" in binary:
+        raise ValueError("invalid binary")
+    if not isinstance(prompt, str):
+        raise ValueError("invalid prompt")
+    if not isinstance(provider, str) or not _NAME_RE.match(provider):
+        raise ValueError("invalid provider")
+    if model is not None and (not isinstance(model, str)
+                              or not _NAME_RE.match(model)):
+        raise ValueError("invalid model")
     if provider in FORBIDDEN_SUBCOMMANDS:
         raise ValueError(f"forbidden surface: {provider}")
     argv = [binary, "--no-update", "--provider", provider,
@@ -151,39 +159,47 @@ def build_argv(binary: str, *, provider: str, model: Optional[str],
     if model:
         argv += ["--model", model]
     argv += ["run"]
-    if json_events:
+    if json_events is True:
         argv += ["--ndjson"]
     argv += ["--", prompt]
     return argv
 
 
 def parse_ndjson_events(stdout: str):
-    """逐行解析 --ndjson 输出；解析失败行诚实保留，绝不假造事件。"""
-    events, unparsed = [], []
-    for line in stdout.splitlines():
-        if not line.strip():
-            continue
-        try:
-            events.append(json.loads(line))
-        except ValueError:
-            unparsed.append(line)
-    return events, unparsed
+    """逐行解析 --ndjson 输出；判定委托 protocol_value 唯一权威。
+
+    只收 dict 事件，非 dict/垃圾/超大行诚实保留在 unparsed
+    （有界截断），绝不假造事件、绝不因深嵌套崩。
+    """
+    return parse_ndjson_event_lines(stdout)
 
 
 def judge_outcome(rc: int, stdout: str, stderr: str, events: Sequence):
     """成败判定合 exit+stderr+ndjson error 事件，绝不只读 stdout。
 
-    深验：--json/无 Key 错误面 stdout 为空、只有 stderr；ndjson
-    错误面有 error 事件。rc=0 却带 error 事件或 stderr 强错误
-    标记同样判失败。返回 (success, error|None)；error 优先取
-    error 事件 message，其次 stderr 原文，最后 exit 码。
+    垃圾形状 fail-closed：rc 非真 int、events 非真序列、stderr
+    非文本一律判失败；error message 只认真文本，容器不以 repr
+    骑行进错误文案。返回 (success, error|None)。
     """
+    if not isinstance(rc, int) or isinstance(rc, bool):
+        return False, "jcode exited with an invalid status"
+    if not isinstance(events, (list, tuple)):
+        return False, "jcode events are invalid"
+    if stderr is not None and not isinstance(stderr, str):
+        return False, "jcode stderr is invalid"
     event_error = None
-    for event in events or ():
+    for event in events:
         if isinstance(event, dict) and (
                 event.get("type") == "error" or event.get("error")):
-            msg = event.get("message") or event.get("error")
-            event_error = str(msg) if msg else "jcode error event"
+            msg = event.get("message")
+            if not isinstance(msg, str) or not msg:
+                inner = event.get("error")
+                msg = inner if isinstance(inner, str) and inner else None
+                if msg is None and isinstance(inner, dict):
+                    inner_msg = inner.get("message")
+                    msg = inner_msg if isinstance(inner_msg, str) \
+                        and inner_msg else None
+            event_error = msg or "jcode error event"
             break
     stderr_text = (stderr or "").strip()
     if rc != 0 or event_error or _STDERR_ERROR_RE.search(stderr_text):
