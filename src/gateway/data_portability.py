@@ -45,6 +45,24 @@ from functools import partial
 from src.common.safe_name import safe_file_name
 from src._time import utc_now_iso as _now_iso
 from src.common.csv_guard import csv_safe_cell as _csv_cell
+from src.common.export_value import (
+    clean_export_value,
+    judged_content,
+    judged_export_count,
+    judged_include_files,
+    judged_relpath,
+)
+from src.common.portable_value import (
+    clean_bot_config,
+    judged_chunk_texts,
+    judged_epoch_iso,
+    judged_labels,
+    judged_mapping_or_empty,
+    judged_page,
+    judged_rows_or_empty,
+    looks_like_credential_name,
+    text_or_empty,
+)
 from src.common.import_value import (
     MAX_KNOWLEDGE_IMPORT_DOCUMENTS,
     MAX_KNOWLEDGE_IMPORT_TEXT,
@@ -74,20 +92,18 @@ MAX_FILES_BYTES = 64 * 1024 * 1024
 
 
 def _iso_from_epoch(value: Any) -> str:
-    try:
-        stamp = float(value or 0)
-    except (TypeError, ValueError):
-        return ""
-    if stamp <= 0:
-        return ""
-    return datetime.fromtimestamp(stamp, timezone.utc).replace(tzinfo=None).isoformat()
+    return judged_epoch_iso(value)
 
 
 _safe_name = partial(safe_file_name, guard_windows_reserved=True)
 
 
 def _json_bytes(payload: Any) -> bytes:
-    return json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+    # 严格 JSON：敏感键剥离、NaN/容器清洗，绝不写非法 JSON。
+    return json.dumps(
+        clean_export_value(payload), ensure_ascii=False, indent=2,
+        allow_nan=False,
+    ).encode("utf-8")
 
 
 # --------------------------------------------------------------------------- #
@@ -95,20 +111,21 @@ def _json_bytes(payload: Any) -> bytes:
 # --------------------------------------------------------------------------- #
 
 def _conversation_markdown(session_id: str, turns: List[Dict[str, Any]]) -> str:
+    turns = judged_rows_or_empty(turns)
     lines = [
-        f"# 会话：{session_id}",
+        f"# 会话：{text_or_empty(session_id)}",
         "",
         f"- 导出时间（UTC）：{_now_iso()}",
         f"- 消息数：{len(turns)}",
         "",
     ]
     for item in turns:
-        role = str(item.get("role") or "")
+        role = text_or_empty(item.get("role"))
         label = "我" if role == "user" else "贾维斯"
         stamp = _iso_from_epoch(item.get("created_at"))
         lines.append(f"## {label}" + (f" · {stamp}" if stamp else ""))
         lines.append("")
-        lines.append(str(item.get("content") or ""))
+        lines.append(text_or_empty(item.get("content")))
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
@@ -146,7 +163,9 @@ def collect_conversations(context: AccountContext) -> Tuple[List[Dict[str, Any]]
         sessions = []
     files: List[Dict[str, Any]] = []
     total = 0
-    for session_id in sessions:
+    for session_id in (
+            [x for x in sessions if isinstance(x, str) and x]
+            if isinstance(sessions, (list, tuple)) else []):
         # Space 成员门（backend-five23）：会话注册表 space_id/归属
         # 员工绑定甲 Space 且本人已被移出时，会话全文不进导出。
         from .space_guard import (agent_space_member_ok,
@@ -158,6 +177,7 @@ def collect_conversations(context: AccountContext) -> Tuple[List[Dict[str, Any]]
                 session_id, owner_principal=context.principal)
         except Exception:  # noqa: BLE001 - 注册表读不到按无绑定旧口径
             registry = None
+        registry = judged_mapping_or_empty(registry)
         if registry and not (
                 entity_space_member_ok(
                     context.principal, registry.get("space_id"),
@@ -193,26 +213,31 @@ def collect_memories(principal: str) -> List[Dict[str, Any]]:
     # 不进个人导出；root/legacy 口径不变。
     is_root = principal_is_root(principal)
     return [
-        entry for entry in _query_entries((principal,), "")
+        entry for entry in judged_rows_or_empty(
+            _query_entries((principal,), ""))
         if entity_space_member_ok(principal, entry.get("space_id"),
                                   is_root=is_root)
     ]
 
 
 def _memory_markdown(principal: str, entries: List[Dict[str, Any]]) -> str:
-    lines = [f"# 我的记忆（{principal}）", "", f"- 导出时间（UTC）：{_now_iso()}",
+    entries = judged_rows_or_empty(entries)
+    lines = [f"# 我的记忆（{text_or_empty(principal)}）", "",
+             f"- 导出时间（UTC）：{_now_iso()}",
              f"- 条数：{len(entries)}", ""]
     for entry in entries:
-        lines.append(f"## {entry.get('created_at') or '时间未知'}")
+        lines.append(
+            f"## {text_or_empty(entry.get('created_at')) or '时间未知'}")
         detail = []
-        if entry.get("source"):
+        if text_or_empty(entry.get("source")):
             detail.append(f"来源：{entry['source']}")
-        if entry.get("tags"):
-            detail.append("标签：" + "、".join(str(tag) for tag in entry["tags"]))
+        tags = judged_labels(entry.get("tags"))
+        if tags:
+            detail.append("标签：" + "、".join(tags))
         if detail:
             lines.append(" · ".join(detail))
             lines.append("")
-        lines.append(str(entry.get("text") or ""))
+        lines.append(text_or_empty(entry.get("text")))
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
@@ -228,7 +253,8 @@ def collect_employees(context: AccountContext) -> List[Dict[str, Any]]:
             is_root=False,
             standalone=context.standalone,
         )
-        rows = AIStateManager().list_all_employees(viewer)
+        rows = judged_rows_or_empty(
+            AIStateManager().list_all_employees(viewer))
     except Exception:  # noqa: BLE001 - 员工库损坏不应让整包导出失败
         return []
     return [
@@ -240,11 +266,11 @@ def collect_employees(context: AccountContext) -> List[Dict[str, Any]]:
         # default_account_id）本次不动，只改导出过滤。
         # W4M-10：摘要层会把无归属填成默认账号，故还须 owner_explicit 为真，
         # 否则根账号（=默认账号）导出仍会带走无归属员工。
-        if str(row.get("owner_account_id") or "") == context.principal
+        if text_or_empty(row.get("owner_account_id")) == context.principal
         and row.get("owner_explicit") is True
         # ``jarvis-default`` 是网关自带的种子员工，不是用户数据；放进个人
         # 归档只会让用户以为"我雇了一个默认员工"。
-        and str(row.get("name") or "") != _SEED_EMPLOYEE_NAME
+        and text_or_empty(row.get("name")) != _SEED_EMPLOYEE_NAME
     ]
 
 
@@ -259,7 +285,7 @@ def collect_goals(context: AccountContext) -> List[Dict[str, Any]]:
             is_root=False,
             standalone=context.standalone,
         )
-        rows = AIStateManager().list_goals(viewer)
+        rows = judged_rows_or_empty(AIStateManager().list_goals(viewer))
     except Exception:  # noqa: BLE001 - 目标库损坏不应让整包导出失败
         return []
     # W4M-10：无归属目标不默认归调用方（旧 `or context.principal` 兜底已删），
@@ -267,12 +293,13 @@ def collect_goals(context: AccountContext) -> List[Dict[str, Any]]:
     # 无归属目标进待归属处置，不进任何账号的导出包。
     return [
         row for row in rows
-        if str(row.get("owner_account_id") or "") == context.principal
+        if text_or_empty(row.get("owner_account_id")) == context.principal
         and row.get("owner_explicit") is True
     ]
 
 
 def _employees_markdown(employees: List[Dict[str, Any]]) -> str:
+    employees = judged_rows_or_empty(employees)
     lines = [
         "# 我的员工",
         "",
@@ -284,21 +311,22 @@ def _employees_markdown(employees: List[Dict[str, Any]]) -> str:
         lines.append("（当前账号名下没有员工）")
     for row in employees:
         lines += [
-            f"## {row.get('display_name') or row.get('name') or '未命名员工'}",
+            f"## {text_or_empty(row.get('display_name')) or text_or_empty(row.get('name')) or '未命名员工'}",
             "",
-            f"- 标识：{row.get('name') or ''}",
-            f"- 角色：{row.get('role_description') or '（未填写）'}",
-            f"- 状态：{row.get('status_label') or row.get('status') or ''}",
-            f"- 代理数：{row.get('agent_count') or 0}",
-            f"- 累计任务：{((row.get('stats') or {}).get('total_tasks_completed') or 0)} 完成 / "
-            f"{((row.get('stats') or {}).get('total_tasks_failed') or 0)} 失败",
-            f"- 能力：{'、'.join(str(c) for c in (row.get('default_capabilities') or [])) or '（未设置）'}",
+            f"- 标识：{text_or_empty(row.get('name'))}",
+            f"- 角色：{text_or_empty(row.get('role_description')) or '（未填写）'}",
+            f"- 状态：{text_or_empty(row.get('status_label')) or text_or_empty(row.get('status'))}",
+            f"- 代理数：{judged_export_count(row.get('agent_count'))}",
+            f"- 累计任务：{judged_export_count(judged_mapping_or_empty(row.get('stats')).get('total_tasks_completed'))} 完成 / "
+            f"{judged_export_count(judged_mapping_or_empty(row.get('stats')).get('total_tasks_failed'))} 失败",
+            f"- 能力：{'、'.join(judged_labels(row.get('default_capabilities'))) or '（未设置）'}",
             "",
         ]
     return "\n".join(lines).rstrip() + "\n"
 
 
 def _goals_markdown(goals: List[Dict[str, Any]]) -> str:
+    goals = judged_rows_or_empty(goals)
     lines = [
         "# 我的目标",
         "",
@@ -310,17 +338,17 @@ def _goals_markdown(goals: List[Dict[str, Any]]) -> str:
         lines.append("（当前账号名下没有目标）")
     for row in goals:
         lines += [
-            f"## {str(row.get('natural_language') or '').strip() or row.get('goal_id') or '未命名目标'}",
+            f"## {text_or_empty(row.get('natural_language')).strip() or text_or_empty(row.get('goal_id')) or '未命名目标'}",
             "",
-            f"- 目标 id：{row.get('goal_id') or ''}",
-            f"- 状态：{row.get('state') or ''}",
-            f"- 创建时间：{row.get('created_at') or ''}",
-            f"- 任务：{row.get('task_count') or 0} 个，"
-            f"完成 {row.get('completed_tasks') or 0}，失败 {row.get('failed_tasks') or 0}",
+            f"- 目标 id：{text_or_empty(row.get('goal_id'))}",
+            f"- 状态：{text_or_empty(row.get('state'))}",
+            f"- 创建时间：{text_or_empty(row.get('created_at'))}",
+            f"- 任务：{judged_export_count(row.get('task_count'))} 个，"
+            f"完成 {judged_export_count(row.get('completed_tasks'))}，失败 {judged_export_count(row.get('failed_tasks'))}",
         ]
-        if row.get("error"):
+        if text_or_empty(row.get("error")):
             lines.append(f"- 失败原因：{row['error']}")
-        if row.get("assigned_employee"):
+        if text_or_empty(row.get("assigned_employee")):
             lines.append(f"- 负责员工：{row['assigned_employee']}")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
@@ -331,7 +359,7 @@ def collect_decisions(principal: str) -> List[Dict[str, Any]]:
     try:
         from .account_memory import list_decisions
 
-        return list_decisions(principal)
+        return judged_rows_or_empty(list_decisions(principal))
     except Exception:  # noqa: BLE001 - 规则库损坏不应让整包导出失败
         return []
 
@@ -345,11 +373,10 @@ def collect_bots(context: AccountContext) -> List[Dict[str, Any]]:
     except Exception:  # noqa: BLE001
         return []
     cleaned: List[Dict[str, Any]] = []
-    for bot in bots:
-        if not isinstance(bot, dict):
-            continue
-        owner = str(bot.get("owner_account_id") or bot.get("owner") or "")
-        if owner and owner != context.principal:
+    for bot in judged_rows_or_empty(bots):
+        owner = (text_or_empty(bot.get("owner_account_id"))
+                 or text_or_empty(bot.get("owner")))
+        if owner != context.principal:
             continue
         # Space 成员门（backend-five23，space_guard 单权威）：
         # 被移出成员名下甲 Space Bot 配置不进个人导出。
@@ -359,13 +386,7 @@ def collect_bots(context: AccountContext) -> List[Dict[str, Any]]:
                 context.principal, bot.get("id"),
                 is_root=bool(context.is_root or context.standalone)):
             continue
-        cleaned.append({
-            key: value for key, value in bot.items()
-            if key not in ("avatar", "avatar_data", "last_message")
-            and "key" not in key.lower()
-            and "token" not in key.lower()
-            and "secret" not in key.lower()
-        })
+        cleaned.append(clean_bot_config(bot))
     return cleaned
 
 
@@ -391,10 +412,9 @@ def collect_enterprise_knowledge(
             page = enterprise_service.list_documents(
                 viewer, limit=200, offset=offset
             )
-            rows = page.get("documents") or []
-            total = int(page.get("total") or 0)
+            rows, total = judged_page(page)
             for row in rows:
-                if str(row.get("owner_account_id") or "") != context.principal:
+                if text_or_empty(row.get("owner_account_id")) != context.principal:
                     continue
                 # Space 成员门（backend-five23）：被移出成员名下甲
                 # Space 企业文档全文不进个人导出。
@@ -405,17 +425,18 @@ def collect_enterprise_knowledge(
                         is_root=bool(context.is_root
                                      or context.standalone)):
                     continue
-                detail = enterprise_service.get_document(
-                    viewer, str(row.get("id") or ""), include_text=True
-                )
+                detail = judged_mapping_or_empty(
+                    enterprise_service.get_document(
+                        viewer, text_or_empty(row.get("id")),
+                        include_text=True))
                 documents.append({
-                    "document_id": str(row.get("id") or ""),
-                    "title": str(row.get("title") or ""),
+                    "document_id": text_or_empty(row.get("id")),
+                    "title": text_or_empty(row.get("title")),
                     "owner_account_id": context.principal,
-                    "visibility": row.get("visibility"),
-                    "category_path": row.get("category_path") or [],
-                    "source_type": row.get("source_type") or "",
-                    "text": str(detail.get("text") or ""),
+                    "visibility": text_or_empty(row.get("visibility")) or None,
+                    "category_path": judged_labels(row.get("category_path")),
+                    "source_type": text_or_empty(row.get("source_type")),
+                    "text": text_or_empty(detail.get("text")),
                 })
             offset += len(rows)
             if not rows or offset >= total:
@@ -428,7 +449,8 @@ def collect_enterprise_knowledge(
 def collect_usage(principal: str) -> Dict[str, Any]:
     from .account_usage import usage_summary
 
-    return usage_summary(principal, include_callers=False, owners=(principal,))
+    return judged_mapping_or_empty(
+        usage_summary(principal, include_callers=False, owners=(principal,)))
 
 
 def collect_account_settings(principal: str) -> Dict[str, Any]:
@@ -443,7 +465,10 @@ def collect_account_settings(principal: str) -> Dict[str, Any]:
                 (principal,),
             ).fetchone()
         if row is not None:
-            custody = {"enabled": bool(row["enabled"]), "updated_at": row["updated_at"] or ""}
+            custody = {
+                "enabled": row["enabled"] is True or row["enabled"] == 1,
+                "updated_at": text_or_empty(row["updated_at"]),
+            }
     except Exception:  # noqa: BLE001 - 设置缺失不应阻断导出
         pass
     return {
@@ -454,25 +479,26 @@ def collect_account_settings(principal: str) -> Dict[str, Any]:
 
 
 def _usage_csv(summary: Dict[str, Any]) -> str:
+    summary = judged_mapping_or_empty(summary)
     stream = io.StringIO()
     writer = csv.writer(stream)
     writer.writerow(["类型", "Key 归属", "调用次数", "输入 tokens", "输出 tokens", "总 tokens"])
-    for row in summary.get("by_key_owner") or []:
+    for row in judged_rows_or_empty(summary.get("by_key_owner")):
         writer.writerow([
             "按 Key 归属",
-            _csv_cell(row.get("key_owner") or "（无归属）"),
-            row.get("calls", 0),
-            row.get("tokens_in", 0),
-            row.get("tokens_out", 0),
-            row.get("total_tokens", 0),
+            _csv_cell(text_or_empty(row.get("key_owner")) or "（无归属）"),
+            judged_export_count(row.get("calls")),
+            judged_export_count(row.get("tokens_in")),
+            judged_export_count(row.get("tokens_out")),
+            judged_export_count(row.get("total_tokens")),
         ])
     writer.writerow([
         "合计",
-        _csv_cell(summary.get("principal") or ""),
-        summary.get("calls", 0),
-        summary.get("tokens_in", 0),
-        summary.get("tokens_out", 0),
-        summary.get("total_tokens", 0),
+        _csv_cell(text_or_empty(summary.get("principal"))),
+        judged_export_count(summary.get("calls")),
+        judged_export_count(summary.get("tokens_in")),
+        judged_export_count(summary.get("tokens_out")),
+        judged_export_count(summary.get("total_tokens")),
     ])
     return stream.getvalue()
 
@@ -539,10 +565,9 @@ def export_knowledge(
     offset = 0
     while True:
         page = service.list_documents(limit=200, offset=offset, scope=scope)
-        rows = page.get("documents") or []
-        total = int(page.get("total") or 0)
+        rows, total = judged_page(page)
         for row in rows:
-            document_id = str(row.get("document_id") or "")
+            document_id = text_or_empty(row.get("document_id"))
             if not document_id:
                 continue
             # Space 成员门（backend-five23）：自有甲 Space 文档在
@@ -551,15 +576,16 @@ def export_knowledge(
                     context.principal, row.get("space_id"),
                     is_root=bool(context.is_root or context.standalone)):
                 continue
-            chunks = service.document_chunks(document_id, scope=scope).get("chunks") or []
-            texts = [str(chunk.get("text") or "") for chunk in chunks]
-            text = "\n\n".join(part for part in texts if part.strip())
+            texts = judged_chunk_texts(judged_mapping_or_empty(
+                service.document_chunks(document_id, scope=scope)
+            ).get("chunks"))
+            text = "\n\n".join(texts)
             documents.append(
                 {
                     "document_id": _strip_owner_prefix(document_id, context.principal),
-                    "title": str(row.get("title") or ""),
-                    "source": str(row.get("source") or ""),
-                    "chunks": len(chunks),
+                    "title": text_or_empty(row.get("title")),
+                    "source": text_or_empty(row.get("source")),
+                    "chunks": len(texts),
                     "text": text,
                     # §5 第 4 条：保留原始所有者；自有文档授权记录为空。
                     "owner_account_id": context.principal,
@@ -586,25 +612,25 @@ def export_knowledge(
             (str(d.get("owner_account_id") or ""), str(d.get("document_id") or ""))
             for d in documents
         }
-        for grant in active_grants_for(context.principal):
-            owner = str(grant.get("owner") or "")
+        for grant in judged_rows_or_empty(
+                active_grants_for(context.principal)):
+            owner = text_or_empty(grant.get("owner"))
             if not owner or owner == context.principal:
                 continue
             owner_scope = KnowledgeScope(
                 principal=owner, owners=(owner,),
                 include_unowned=False, owns_legacy=False,
             )
-            wanted = str(grant.get("document_id") or "")
+            wanted = text_or_empty(grant.get("document_id"))
             offset = 0
             grant_docs = 0
             while True:
                 page = service.list_documents(
                     limit=200, offset=offset, scope=owner_scope
                 )
-                rows = page.get("documents") or []
-                total = int(page.get("total") or 0)
+                rows, total = judged_page(page)
                 for row in rows:
-                    document_id = str(row.get("document_id") or "")
+                    document_id = text_or_empty(row.get("document_id"))
                     if not document_id:
                         continue
                     bare_id = _strip_owner_prefix(document_id, owner)
@@ -627,16 +653,16 @@ def export_knowledge(
                                 owner, row.get("space_id"),
                                 is_root=principal_is_root(owner))):
                         continue
-                    chunks = service.document_chunks(
-                        document_id, scope=owner_scope
-                    ).get("chunks") or []
-                    texts = [str(c.get("text") or "") for c in chunks]
+                    texts = judged_chunk_texts(judged_mapping_or_empty(
+                        service.document_chunks(
+                            document_id, scope=owner_scope)
+                    ).get("chunks"))
                     documents.append({
                         "document_id": bare_id,
-                        "title": str(row.get("title") or ""),
-                        "source": str(row.get("source") or ""),
-                        "chunks": len(chunks),
-                        "text": "\n\n".join(p for p in texts if p.strip()),
+                        "title": text_or_empty(row.get("title")),
+                        "source": text_or_empty(row.get("source")),
+                        "chunks": len(texts),
+                        "text": "\n\n".join(texts),
                         "owner_account_id": owner,
                         "authorization": {
                             "grant_id": grant.get("grant_id"),
@@ -673,22 +699,24 @@ def export_knowledge(
 
 
 def _knowledge_markdown(doc: Dict[str, Any]) -> str:
+    doc = judged_mapping_or_empty(doc)
+    auth = judged_mapping_or_empty(doc.get("authorization"))
     lines = [
-        f"# {doc.get('title') or doc.get('document_id') or '未命名文档'}",
+        f"# {text_or_empty(doc.get('title')) or text_or_empty(doc.get('document_id')) or '未命名文档'}",
         "",
-        f"- 文档 id：{doc.get('document_id') or ''}",
-        f"- 来源：{doc.get('source') or ''}",
-        f"- 原始所有者：{doc.get('owner_account_id') or ''}",
+        f"- 文档 id：{text_or_empty(doc.get('document_id'))}",
+        f"- 来源：{text_or_empty(doc.get('source'))}",
+        f"- 原始所有者：{text_or_empty(doc.get('owner_account_id'))}",
         *(
-            [f"- 导出授权：{doc['authorization'].get('granted_by')} 于 "
-             f"{doc['authorization'].get('granted_at')} 授予"
-             f"（授权 id {doc['authorization'].get('grant_id')}）"]
-            if doc.get("authorization") else []
+            [f"- 导出授权：{text_or_empty(auth.get('granted_by'))} 于 "
+             f"{text_or_empty(auth.get('granted_at'))} 授予"
+             f"（授权 id {text_or_empty(auth.get('grant_id'))}）"]
+            if auth else []
         ),
-        f"- 分块数：{doc.get('chunks') or 0}",
+        f"- 分块数：{judged_export_count(doc.get('chunks'))}",
         f"- 导出时间（UTC）：{_now_iso()}",
         "",
-        str(doc.get("text") or ""),
+        text_or_empty(doc.get("text")),
     ]
     return "\n".join(lines).rstrip() + "\n"
 
@@ -920,8 +948,20 @@ def collect_workspace_files(context: AccountContext) -> Tuple[List[Dict[str, Any
             name for name in dirnames
             if name not in (".git", "__pycache__", "node_modules")
         ]
+        dirnames[:] = [
+            name for name in dirnames
+            if not os.path.islink(os.path.join(dirpath, name))
+        ]
         for name in filenames:
             absolute = os.path.join(dirpath, name)
+            if os.path.islink(absolute):
+                # 符号链接可指向工作区外凭据文件，绝不跟随带走。
+                rel_link = str(os.path.relpath(absolute, root)).replace(
+                    "\\", "/").strip("/")
+                skipped.append(rel_link)
+                skipped_reasons.append(
+                    {"path": rel_link, "reason": "symlink"})
+                continue
             rel = str(os.path.relpath(absolute, root)).replace("\\", "/").strip("/")
             if _looks_like_credential(name):
                 # 人可读导出不含任何凭据：哪怕文件落在用户产物目录里也跳过。
@@ -972,19 +1012,9 @@ def collect_workspace_files(context: AccountContext) -> Tuple[List[Dict[str, Any
     }
 
 
-_CREDENTIAL_NAME_HINTS = (
-    ".env", "auth_secrets", "recovery_code", "recovery_handoff",
-    "model_config_key", "id_rsa", "id_ed25519", ".pem", ".pfx", ".p12",
-    ".key", ".kdbx",
-)
-
-
 def _looks_like_credential(name: str) -> bool:
     """按文件名识别凭据：人可读导出绝不带 Key、口令或恢复码。"""
-    lowered = str(name or "").lower()
-    if lowered.startswith(".env") or lowered.endswith(".env"):
-        return True
-    return any(hint in lowered for hint in _CREDENTIAL_NAME_HINTS)
+    return looks_like_credential_name(name)
 
 
 # --------------------------------------------------------------------------- #
@@ -1013,35 +1043,39 @@ def _export_contains_foreign_data(
     """
     from src.knowledge.documents import _owner_token
 
-    own = str(context.principal)
-    for entry in memories:
-        if str(entry.get("owner") or "") not in ("", own):
+    own = text_or_empty(context.principal)
+    for entry in judged_rows_or_empty(memories):
+        owner = entry.get("owner")
+        if owner not in (None, "") and text_or_empty(owner) != own:
             return True
     # W4M-10 tripwire 联动：目标/员工只要不是"显式归属为本人"就触发——
     # 无归属行（空 owner 或 owner_explicit 非真）混进包里，清单就不再
     # 宣称"不含他人/无归属数据"。
-    for row in goals:
-        if str(row.get("owner_account_id") or "") != own or row.get("owner_explicit") is not True:
+    for row in judged_rows_or_empty(goals):
+        if text_or_empty(row.get("owner_account_id")) != own or row.get("owner_explicit") is not True:
             return True
-    for row in employees:
-        if str(row.get("owner_account_id") or "") != own or row.get("owner_explicit") is not True:
+    for row in judged_rows_or_empty(employees):
+        if text_or_empty(row.get("owner_account_id")) != own or row.get("owner_explicit") is not True:
             return True
+    subtree = context.subtree if isinstance(
+        context.subtree, (list, tuple)) else ()
     foreign_prefixes = tuple(
-        f"{_owner_token(str(p))}--" for p in context.subtree if str(p) != own
+        f"{_owner_token(p)}--" for p in subtree
+        if isinstance(p, str) and p != own
     )
-    for doc in knowledge:
-        doc_id = str(doc.get("document_id") or "")
+    for doc in judged_rows_or_empty(knowledge):
+        doc_id = text_or_empty(doc.get("document_id"))
         if any(doc_id.startswith(prefix) for prefix in foreign_prefixes):
             return True
         # §5 第 4 条：他人文档只有带有效授权记录（授权方=原始所有者、
         # 被授权方=本人）才不算"他人数据混入"；无授权即 tripwire。
-        doc_owner = str(doc.get("owner_account_id") or "")
+        doc_owner = text_or_empty(doc.get("owner_account_id"))
         if doc_owner and doc_owner != own:
-            auth = doc.get("authorization") or {}
+            auth = judged_mapping_or_empty(doc.get("authorization"))
             if not (
-                auth.get("grant_id")
-                and str(auth.get("granted_by") or "") == doc_owner
-                and str(auth.get("grantee") or "") == own
+                text_or_empty(auth.get("grant_id"))
+                and text_or_empty(auth.get("granted_by")) == doc_owner
+                and text_or_empty(auth.get("grantee")) == own
             ):
                 return True
     return False
@@ -1054,7 +1088,8 @@ def build_export_archive(
     knowledge_service: Optional[Any] = None,
 ) -> Tuple[bytes, Dict[str, Any]]:
     """组装 ZIP，返回 ``(bytes, manifest)``。所有成员按账号过滤并如实计数。"""
-    principal = context.principal
+    include_files = judged_include_files(include_files)
+    principal = text_or_empty(context.principal)
     conversations, conversation_manifest = collect_conversations(context)
     memories = collect_memories(principal)
     goals = collect_goals(context)
@@ -1062,8 +1097,9 @@ def build_export_archive(
     decisions = collect_decisions(principal)
     bots = collect_bots(context)
     enterprise_knowledge = collect_enterprise_knowledge(context)
-    archived_goals = sum(1 for g in goals if g.get("archived"))
-    usage = collect_usage(principal)
+    archived_goals = sum(
+        1 for g in judged_rows_or_empty(goals) if g.get("archived") is True)
+    usage = judged_mapping_or_empty(collect_usage(principal))
     knowledge: List[Dict[str, Any]] = []
     knowledge_status = "ok"
     # 知识库不可用时 scope 未取到，记 None（清单 scope 段如实写"本次未取到"）。
@@ -1086,8 +1122,9 @@ def build_export_archive(
         context, memories, goals, employees, knowledge
     )
     sqlite_files = any(
-        str(entry.get("path") or "").lower().endswith((".sqlite", ".sqlite3", ".db"))
-        for entry in files
+        text_or_empty(entry.get("path")).lower().endswith(
+            (".sqlite", ".sqlite3", ".db"))
+        for entry in judged_rows_or_empty(files)
     )
     not_included = []
     if other_accounts_data:
@@ -1185,7 +1222,7 @@ def build_export_archive(
             "enterprise_knowledge": len(enterprise_knowledge),
             "knowledge": len(knowledge),
             "knowledge_status": knowledge_status,
-            "usage_calls": usage.get("calls", 0),
+            "usage_calls": judged_export_count(usage.get("calls")),
             "files": {**file_manifest, "include_files": bool(include_files)},
         },
         # 明确双向边界：只有记忆与知识库能导回；其余是人可读归档。
@@ -1300,7 +1337,7 @@ def build_export_archive(
         for number, item in enumerate(conversations, start=1):
             name = _safe_name(item["session_id"], f"session-{number}")
             index_lines.append(
-                f"| conversations/{number:03d}-{name}.md | 会话「{item['session_id']}」完整对话 |"
+                f"| conversations/{number:03d}-{name}.md | 会话「{text_or_empty(item.get('session_id'))}」完整对话 |"
             )
     if knowledge:
         index_lines.append(f"| knowledge.json | 知识库文档全文，可回导（{len(knowledge)} 篇） |")
@@ -1371,8 +1408,10 @@ def build_export_archive(
             "settings.json",
             _json_bytes(collect_account_settings(principal)),
         )
-        for entry in files:
-            archive.writestr(f"files/{entry['path']}", entry["content"])
+        for entry in judged_rows_or_empty(files):
+            archive.writestr(
+                f"files/{judged_relpath(entry.get('path'))}",
+                judged_content(entry.get("content")))
     get_identity_manager().record_event(
         action="account.data.export",
         actor=principal,

@@ -21,7 +21,10 @@ PEM 私钥块、JWT、DPAPI 密文标记、带引号的凭据赋值），普通�
 from __future__ import annotations
 
 import re
-from typing import List, NamedTuple
+from typing import Any, List, NamedTuple
+
+from src.common.capability_value import single_line_or_none
+from src.common.portable_value import judged_scan_bytes
 
 
 class CredentialHit(NamedTuple):
@@ -35,9 +38,12 @@ class CredentialSentinelError(RuntimeError):
     """导出内容检出凭据材料，导出已中止（fail-closed）。"""
 
     def __init__(self, category: str, relpath: str, hit: CredentialHit) -> None:
-        self.category = category
-        self.relpath = relpath
-        self.hit = hit
+        # category/relpath 只认有界单行文本，容器绝不 repr 进错误信息。
+        self.category = single_line_or_none(category) or "未知类别"
+        self.relpath = single_line_or_none(relpath) or "未知文件"
+        self.hit = hit if isinstance(hit, CredentialHit) else CredentialHit(
+            pattern="不可扫描内容", detail="offset=0")
+        category, relpath, hit = self.category, self.relpath, self.hit
         super().__init__(
             "导出已中止：在「{category}」类数据的文件 {relpath} 中检出了"
             "疑似凭据材料（{pattern}）。凭据永远不能进入导出包；"
@@ -98,13 +104,17 @@ _PATTERNS: List[tuple] = [
 ]
 
 
-def scan_bytes(data: bytes) -> List[CredentialHit]:
+def scan_bytes(data: Any) -> List[CredentialHit]:
     """扫描一段字节内容，返回全部命中（空列表 = 干净）。
 
     二进制内容按 latin-1 解码扫描：凭据形态全是 ASCII，逐字节对应
-    不会漏检，也不会因解码失败跳过扫描（fail-closed）。
+    不会漏检，也不会因解码失败跳过扫描（fail-closed）。不可扫描
+    的垃圾形状（int/None/容器）直接判命中，绝不崩、绝不放行。
     """
-    text = data.decode("latin-1")
+    judged = judged_scan_bytes(data)
+    if judged is None:
+        return [CredentialHit(pattern="不可扫描内容", detail="offset=0")]
+    text = judged.decode("latin-1")
     hits: List[CredentialHit] = []
     for name, pattern in _PATTERNS:
         match = pattern.search(text)
@@ -113,7 +123,7 @@ def scan_bytes(data: bytes) -> List[CredentialHit]:
     return hits
 
 
-def assert_clean(category: str, relpath: str, data: bytes) -> None:
+def assert_clean(category: str, relpath: str, data: Any) -> None:
     """单文件断言：命中即抛 :class:`CredentialSentinelError`。"""
     hits = scan_bytes(data)
     if hits:
