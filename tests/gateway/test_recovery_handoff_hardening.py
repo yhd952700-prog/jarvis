@@ -399,7 +399,7 @@ def test_local_browser_can_recover_without_desktop_token(env):
     manager = _make_legacy_root()
     from src.gateway.main import get_app
 
-    with TestClient(get_app()) as client:
+    with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
         code = manager.rotate_recovery_code("alice")
         # reset 路由已删：本机浏览器也不能经 HTTP 重置。
         reset = client.post(
@@ -432,7 +432,7 @@ def test_legacy_plaintext_is_migrated_then_deleted(env):
 
     from src.gateway.main import get_app
 
-    with TestClient(get_app()) as client:
+    with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
         assert path.exists()
         raw = path.read_bytes()
         wrapper = json.loads(raw.decode("utf-8"))

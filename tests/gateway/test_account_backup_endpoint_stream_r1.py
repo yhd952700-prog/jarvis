@@ -209,7 +209,7 @@ def test_backup_export_endpoint_returns_same_shape(_env):
     before = len(
         list(Path(tempfile.gettempdir()).glob("backup-export-response-*.json"))
     )
-    with TestClient(get_app()) as client:
+    with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
         login = login_response(principal="root1", secret=PASSWORD)
         assert login.status_code == 200, login.text
         headers = {"Authorization": f"Bearer {login.json()['access_token']}"}

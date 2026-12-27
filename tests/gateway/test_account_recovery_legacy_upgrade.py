@@ -156,7 +156,7 @@ def test_local_recovery_handoff_for_forgotten_password(env):
     manager = _make_legacy_root()
     from src.gateway.main import get_app
 
-    with TestClient(get_app()) as client:
+    with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
         response = client.post(
             "/v1/accounts/recovery/local", headers=_proof_headers()
         )
@@ -189,7 +189,7 @@ def test_local_handoff_refuses_when_a_recovery_code_exists(env):
     from src.gateway.main import get_app
     from src.kernels.identity import get_identity_manager
 
-    with TestClient(get_app()) as client:
+    with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
         registered = _register(client)
         assert registered.status_code == 200, registered.text
         code = registered.json()["recovery_code"]
@@ -226,7 +226,7 @@ def test_local_handoff_write_failure_leaves_account_recoverable(env, monkeypatch
 
     monkeypatch.setattr(recovery_handoff, "atomic_write_bytes", broken)
 
-    with TestClient(get_app()) as client:
+    with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
         failed = client.post(
             "/v1/accounts/recovery/local", headers=_proof_headers()
         )

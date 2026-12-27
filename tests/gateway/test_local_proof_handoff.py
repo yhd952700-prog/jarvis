@@ -121,7 +121,7 @@ def test_loopback_without_proof_uses_documented_self_service(env):
     manager = _make_legacy_root()
     from src.gateway.main import get_app
 
-    with TestClient(get_app()) as client:
+    with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
         # 回环 + 无证明：允许生成本机恢复码（200），而不是 403。
         local = client.post("/v1/accounts/recovery/local")
         assert local.status_code == 200, local.text
@@ -215,7 +215,7 @@ def test_handoff_token_is_single_use_and_concurrent_only_one_wins(env):
     barrier = threading.Barrier(6)
     statuses: list[int] = []
 
-    with TestClient(app) as client:
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
         def worker() -> None:
             barrier.wait(timeout=10)
             response = client.post(
@@ -286,7 +286,7 @@ def test_trusted_launch_rejects_other_windows_user_even_with_token(env, monkeypa
     monkeypatch.setattr(local_proof, "peer_is_same_user", lambda request: False)
     monkeypatch.setenv(local_proof.TRUSTED_LAUNCH_ENV, "1")
 
-    with TestClient(get_app()) as client:
+    with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
         # register 路由已删：404（不再进入对端 SID 判定）。
         refused = client.post(
             "/v1/accounts/register",
@@ -458,7 +458,7 @@ def test_recovery_local_is_rate_limited_per_source_and_audited(env):
     _make_legacy_root()
     from src.gateway.main import get_app
 
-    with TestClient(get_app()) as client:
+    with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
         responses = [client.post("/v1/accounts/recovery/local") for _ in range(11)]
 
     assert responses[0].status_code == 200, responses[0].text
@@ -472,7 +472,7 @@ def test_recovery_local_is_rate_limited_per_source_and_audited(env):
     assert len(rows) == 11, rows
     assert sum(1 for r in rows if r["outcome"] == "allowed") == 1
     assert sum(1 for r in rows if r["outcome"] == "denied") == 10
-    assert {r["details"]["source"] for r in rows} == {"testclient"}
+    assert {r["details"]["source"] for r in rows} == {"127.0.0.1"}
     assert {r["details"]["endpoint"] for r in rows} == {"/v1/accounts/recovery/local"}
     # 成功那条能回答“谁在什么时候取了码”；失败条目标注真实错误码。
     allowed = next(r for r in rows if r["outcome"] == "allowed")
@@ -534,7 +534,7 @@ def test_recovery_reset_audits_success_and_failure_with_source(env):
     _make_legacy_root()
     from src.gateway.main import get_app
 
-    with TestClient(get_app()) as client:
+    with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
         local = client.post("/v1/accounts/recovery/local")
         assert local.status_code == 200, local.text
         code = local.json()["recovery_code"]
@@ -567,7 +567,7 @@ def test_audit_write_failure_is_reported_without_blocking_recovery(
 
     from src.gateway.main import get_app
 
-    with TestClient(get_app()) as client:
+    with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
         with caplog.at_level(logging.WARNING, logger="src.gateway.owner_data"):
             local = client.post("/v1/accounts/recovery/local")
             assert local.status_code == 200, local.text

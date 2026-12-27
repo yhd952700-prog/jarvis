@@ -32,7 +32,7 @@ def test_export_without_passphrase_is_422(_env):
 
     _seed_full(_env)
     assert rotate_credential("root1", PASSWORD) is True
-    with TestClient(get_app()) as client:
+    with TestClient(get_app(), client=("127.0.0.1", 50000)) as client:
         login = login_response(principal="root1", secret=PASSWORD)
         assert login.status_code == 200, login.text
         headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
