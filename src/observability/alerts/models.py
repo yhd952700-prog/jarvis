@@ -20,6 +20,11 @@ from enum import Enum, auto
 from datetime import datetime
 import logging
 
+from src.common.alert_value import (
+    alert_flag,
+    alert_metrics_or_empty,
+    alert_operator_fact,
+)
 from src.common.duration_value import duration_or_default
 from src.common.bool_value import parse_bool
 from src.common.warning_value import (
@@ -121,7 +126,7 @@ class AlertThreshold:
         """
         try:
             verdict = _alert_core_call("check", {
-                "operator": self.operator,
+                "operator": alert_operator_fact(self.operator),
                 "threshold": _num_fact(self.value),
                 "current": _num_fact(current_value),
             })
@@ -134,11 +139,17 @@ class AlertThreshold:
         return triggered if isinstance(triggered, bool) else None
 
     def to_dict(self) -> Dict[str, Any]:
+        operator = label_or_none(self.operator)
+        value = finite_or_none(self.value)
+        if operator is None or value is None:
+            raise ValueError("alert threshold shape invalid")
         return {
-            "operator": self.operator,
-            "value": self.value,
-            "duration": self.duration,
-            "timeout": self.timeout,
+            "operator": operator,
+            "value": value,
+            "duration": duration_or_default(
+                self.duration, 0.0, low=0.0, high=86400.0),
+            "timeout": duration_or_default(
+                self.timeout, 0.0, low=0.0, high=86400.0),
         }
 
     @classmethod
@@ -179,7 +190,9 @@ class Alert:
     extra: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
-        """Convert to dictionary for serialization."""
+        """Convert to dictionary for serialization. 篡改形状拒绝，
+        容器 secret 不骑行、枚举串不崩。"""
+        self.validate()
         return {
             "id": self.id,
             "alert_type": self.alert_type.value,
@@ -316,11 +329,19 @@ class AlertRule:
         判定唯一权威 TS 核心（alert-rule.ts evaluate：enabled 门 +
         算子真值表）；核心不可用 fail-closed 返回 None。
         """
+        if not isinstance(self.threshold, AlertThreshold):
+            logger.error("alert rule threshold shape invalid")
+            return None
         try:
-            enabled = bool(self.enabled)
+            self.validate()
+        except ValueError:
+            logger.error("alert rule shape invalid")
+            return None
+        try:
+            enabled = alert_flag(self.enabled)
             verdict = _alert_core_call("evaluate", {
                 "enabled": enabled,
-                "operator": self.threshold.operator,
+                "operator": alert_operator_fact(self.threshold.operator),
                 # 禁用时旧判定不读数值：哑事实保非数值不抛错语义，
                 # TS enabled 门在读数值事实前短路。
                 "threshold": _num_fact(self.threshold.value) if enabled else {"value": 0},
@@ -336,7 +357,9 @@ class AlertRule:
         return None
 
     def to_dict(self) -> Dict[str, Any]:
-        """Convert to dictionary for serialization (store persistence)."""
+        """Convert to dictionary for serialization (store persistence).
+        篡改形状拒绝，容器 secret 不骑行。"""
+        self.validate()
         return {
             "id": self.id,
             "name": self.name,
@@ -361,6 +384,8 @@ class AlertRule:
                 or label_or_none(self.metric_name) is None \
                 or label_or_none(self.receiver) is None \
                 or count_or_none(self.evaluation_count) is None \
+                or finite_or_none(self.evaluation_interval) is None \
+                or not 1.0 <= float(self.evaluation_interval) <= 86400.0 \
                 or tags_or_none(self.tags) is None \
                 or not isinstance(self.enabled, bool):
             raise ValueError("alert rule shape invalid")
@@ -392,7 +417,9 @@ class AlertRule:
             description=description,
             alert_type=alert_type,
             metric_name=metric_name,
-            threshold=AlertThreshold.from_dict(data.get("threshold") or {}),
+            threshold=AlertThreshold.from_dict(
+                data["threshold"] if data.get("threshold") is not None
+                else {}),
             severity=severity,
             evaluation_interval=duration_or_default(
                 data.get("evaluation_interval", 60.0), 60.0,
@@ -424,23 +451,30 @@ class AlertManager:
         self._evaluation_count = 0
 
     def add_rule(self, rule: AlertRule) -> None:
-        """Add an alert rule."""
-        self.rules[rule.id] = rule
+        """Add an alert rule. 垃圾/篡改形状拒绝，不毒化注册表。"""
+        if not isinstance(rule, AlertRule):
+            raise ValueError("rule must be AlertRule")
+        rule.validate()
+        self.rules[alert_id_or_none(rule.id)] = rule
 
     def remove_rule(self, rule_id: str) -> bool:
         """Remove an alert rule."""
-        if rule_id in self.rules:
-            del self.rules[rule_id]
+        judged = alert_id_or_none(rule_id)
+        if judged is not None and judged in self.rules:
+            del self.rules[judged]
             return True
         return False
 
     def get_rule(self, rule_id: str) -> Optional[AlertRule]:
         """Get an alert rule by ID."""
-        return self.rules.get(rule_id)
+        judged = alert_id_or_none(rule_id)
+        rule = self.rules.get(judged) if judged is not None else None
+        return rule if isinstance(rule, AlertRule) else None
 
     def list_rules(self) -> List[AlertRule]:
-        """List all alert rules."""
-        return list(self.rules.values())
+        """List all alert rules（篡改行跳过）。"""
+        return [r for r in self.rules.values()
+                if isinstance(r, AlertRule)]
 
     def evaluate_all(self, metrics: Dict[str, float]) -> List[Alert]:
         """
@@ -459,7 +493,17 @@ class AlertManager:
         Returns:
             List of NEWLY triggered alerts (transitions into firing only).
         """
-        rules = list(self.rules.values())
+        metrics = alert_metrics_or_empty(metrics)
+        rules = []
+        for rule in self.rules.values():
+            if not isinstance(rule, AlertRule) \
+                    or not isinstance(rule.threshold, AlertThreshold):
+                continue
+            try:
+                rule.validate()
+            except ValueError:
+                continue
+            rules.append(rule)
         # Read the currently-firing set ONCE so we can tell a new episode
         # from an already-firing one within this pass.
         try:
@@ -473,13 +517,24 @@ class AlertManager:
         facts = []
         for rule in rules:
             present = rule.metric_name in metrics
-            readable = present and bool(rule.enabled)
+            readable = present and alert_flag(rule.enabled)
+            try:
+                threshold_fact = _num_fact(rule.threshold.value) \
+                    if readable else {"value": 0}
+                current_fact = _num_fact(metrics[rule.metric_name]) \
+                    if readable else None
+            except TypeError:
+                # 单条坏指标不整批崩：读缺指标跳过（不触发不恢复）。
+                present = False
+                readable = False
+                threshold_fact = {"value": 0}
+                current_fact = None
             facts.append({
-                "enabled": bool(rule.enabled),
-                "operator": rule.threshold.operator,
+                "enabled": alert_flag(rule.enabled),
+                "operator": alert_operator_fact(rule.threshold.operator),
                 # 缺指标/禁用时旧判定不读数值：哑事实保不抛错语义。
-                "threshold": _num_fact(rule.threshold.value) if readable else {"value": 0},
-                "current": _num_fact(metrics[rule.metric_name]) if readable else None,
+                "threshold": threshold_fact,
+                "current": current_fact,
                 "metric_present": present,
                 "already_firing": rule.id in firing_ids,
                 "store_present": store is not None,
@@ -505,7 +560,7 @@ class AlertManager:
                 try:
                     from .store import emit_alert
 
-                    emit_alert(alert, dispatch=bool(item.get("dispatch")))
+                    emit_alert(alert, dispatch=item.get("dispatch") is True)
                 except Exception as _emit_exc:  # noqa: BLE001 - never mask alert
                     from src.common.atomic_write import is_storage_failure
 
@@ -514,7 +569,7 @@ class AlertManager:
                         alert.id, alert.metric_name, _emit_exc,
                         exc_info=not is_storage_failure(_emit_exc),
                     )
-                if item.get("history"):
+                if item.get("history") is True:
                     self.alert_history.append(alert)
                     new_alerts.append(alert)
             elif outcome == "auto_resolve" and store is not None:
@@ -529,19 +584,23 @@ class AlertManager:
 
     def resolve_alert(self, alert_id: str) -> bool:
         """Mark an alert as resolved."""
-        if alert_id in self.alerts:
-            self.alerts[alert_id].state = AlertState.RESOLVED
-            self.alerts[alert_id].resolved_at = datetime.now().timestamp()
+        judged = alert_id_or_none(alert_id)
+        alert = self.alerts.get(judged) if judged is not None else None
+        if isinstance(alert, Alert):
+            alert.state = AlertState.RESOLVED
+            alert.resolved_at = datetime.now().timestamp()
             return True
         return False
 
     def get_active_alerts(self) -> List[Alert]:
-        """Get all currently firing alerts."""
-        return [a for a in self.alerts.values() if a.state == AlertState.FIRING]
+        """Get all currently firing alerts（篡改行跳过）。"""
+        return [a for a in self.alerts.values()
+                if isinstance(a, Alert) and a.state == AlertState.FIRING]
 
     def get_alerts_by_severity(self, severity: AlertSeverity) -> List[Alert]:
-        """Get alerts by severity level."""
-        return [a for a in self.alerts.values() if a.severity == severity]
+        """Get alerts by severity level（篡改行跳过）。"""
+        return [a for a in self.alerts.values()
+                if isinstance(a, Alert) and a.severity == severity]
 
 
 # Module-level convenience functions

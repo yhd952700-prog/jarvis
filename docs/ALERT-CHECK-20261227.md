@@ -52,3 +52,26 @@ Windows 真机、真推送到达。
 验证：守卫先红 4 后绿 4；回归 alert 首批+规则幂等 11 passed
 （--noconftest 高载标注）；ruff F,E9 净。存量坏行不回写不删。
 未验：CI 终态、全量 conftest、常驻旧树、Windows、真投递。
+
+## 续批 c（提醒规则模型层残留面）
+范围：AlertManager 注册表/AlertRule.evaluate/evaluate_all/
+Alert/AlertRule/AlertThreshold to_dict 篡改面；首批成本/推送/
+预算、续批 b 告警库、rule-check 双引擎适配已判定未重做。
+判定扩唯一权威 alert_value（operator_fact/metrics_or_empty）。
+1. add_rule 垃圾/容器 id 崩且毒化注册表；remove/get/resolve
+   unhashable 崩。现 validate 拒绝、id 判定、篡改行跳过。
+2. enabled="false" bool() 假启用真触发；operator 容器骑行
+   IPC 与告警文案；name 容器 secret 进 message。现 evaluate
+   先 validate fail-closed、旗标只认真 True、算子判定事实。
+3. evaluate_all metrics 非 dict/单条容器值整批崩、篡改 rule
+   崩。现指标判定读空、坏规则跳过、坏指标读缺指标；
+   dispatch/history 只认真 True。
+4. to_dict 容器 secret 骑行、枚举串崩、threshold NaN 照出；
+   validate 漏 evaluation_interval。现 to_dict 先 validate、
+   阈值判定、interval 有界判定。
+5. from_dict threshold=[]/"gt" 静默默认阈值。现垃圾拒绝，
+   缺 threshold 仍默认（存量兼容）。
+验证：守卫先红 5 后绿 5；回归 alert 三批+幂等+双引擎 20
+passed、gateway 真告警+duration 25 passed（--noconftest
+高载标注）；ruff F,E9 净。存量坏行不回写不删。
+未验：CI 终态、全量 conftest、常驻旧树、Windows、真投递。

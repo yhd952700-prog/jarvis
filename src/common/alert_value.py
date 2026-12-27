@@ -120,3 +120,14 @@ def alert_filters_or_none(value: Any) -> Optional[dict]:
     if any(k not in _ALERT_FILTER_KEYS for k in value):
         return None
     return dict(value)
+
+
+def alert_operator_fact(value: Any) -> str:
+    """算子事实过 IPC：只认有界标签串，未知串原样（TS 判未知不
+    触发），容器/垃圾读空串（未知算子），绝不 repr 骑行。"""
+    return label_or_none(value) or ""
+
+
+def alert_metrics_or_empty(value: Any) -> dict:
+    """指标快照：只认 dict，垃圾读空（缺指标跳过不触发）。"""
+    return value if isinstance(value, dict) else {}
