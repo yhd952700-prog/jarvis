@@ -59,10 +59,17 @@ from src.common.admin_value import (
     MAX_LABEL_TEXT,
     MAX_REASON_TEXT,
     admin_text_or_none,
+    address_objects_or_none,
     allowlist_version_ok,
+    context_text_or_default,
+    credential_flag,
     extra_host_items,
     host_text_or_none,
     hostname_shape_ok,
+    info_address_text_or_none,
+    permit_flag,
+    pin_record_entries_or_none,
+    url_text_or_none,
 )
 from src.common.idna_host import to_ascii_hostname
 from src.common.iso_time import parse_iso_datetime
@@ -582,10 +589,11 @@ def request_uses_proxy(
     ``NO_PROXY`` 按最宽口径判绕过（见 :func:`_no_proxy_bypasses`）：
     任一客户端（urllib/httpx）会绕过的写法都算绕过，宁可多做 DNS 校验。
     """
-    if not isinstance(url, str):
+    text = url_text_or_none(url)
+    if not text:
         return False
     try:
-        parsed = urlparse(url.strip())
+        parsed = urlparse(text)
         host = (parsed.hostname or "").lower()
         scheme = (parsed.scheme or "").lower()
     except ValueError:
@@ -639,14 +647,15 @@ _pin_clock = time.monotonic
 
 
 def _normalize(value: Optional[str]) -> str:
-    return (value or "").strip().rstrip("/")
+    text = url_text_or_none(value)
+    return text.rstrip("/") if text else ""
 
 
 def local_ollama_urls() -> set:
     """本机 Ollama 的已知地址（含配置覆盖）。"""
-    configured = (
+    configured = url_text_or_none(
         os.environ.get("OLLAMA_BASE_URL") or os.environ.get("OLLAMA_HOST") or ""
-    ).strip()
+    ) or ""
     if configured and not configured.startswith(("http://", "https://")):
         configured = f"http://{configured}"
     urls = {"http://127.0.0.1:11434", "http://localhost:11434"}
@@ -674,15 +683,17 @@ _coerce_address = coerce_ip_address
 
 
 def _host_is_loopback(host: Optional[str]) -> bool:
-    if not host:
+    text = host_text_or_none(host)
+    if not text:
         return False
-    value = host.strip().strip("[]").lower().rstrip(".")
-    if value == "localhost":
+    value = text.strip("[]").lower().rstrip(".")
+    if value == "localhost" or value.endswith(".localhost"):
         return True
     try:
-        return _coerce_address(ipaddress.ip_address(value)).is_loopback
+        address = literal_ip_address(value)
     except ValueError:
         return False
+    return bool(address is not None and address.is_loopback)
 
 
 def is_loopback_target(raw: Optional[str]) -> bool:
@@ -691,15 +702,24 @@ def is_loopback_target(raw: Optional[str]) -> bool:
     只用于"provider=ollama + 带 Key + http"这一种合法组合：Ollama 可以监听
     任意自定义端口，不能因为端口不在白名单就判定为 SSRF 攻击。
     """
+    text = url_text_or_none(raw)
+    if not text:
+        return False
     try:
-        return _host_is_loopback(urlparse((raw or "").strip()).hostname)
+        return _host_is_loopback(urlparse(text).hostname)
     except ValueError:
         return False
 
 
 def is_local_inference_port(raw: Optional[str]) -> bool:
     """回环主机 + 已知本地推理端口（Ollama/LM Studio/vLLM/llama.cpp）。"""
-    parsed = urlparse((raw or "").strip())
+    text = url_text_or_none(raw)
+    if not text:
+        return False
+    try:
+        parsed = urlparse(text)
+    except ValueError:
+        return False
     if not _host_is_loopback(parsed.hostname):
         return False
     try:
@@ -726,8 +746,11 @@ def is_local_service_target(raw: Optional[str]) -> bool:
     公网域名（哪怕解析到内网）不在此列——解析结果会变，交给
     :func:`assert_safe_runtime_target` 在每次请求前判定。
     """
+    text = url_text_or_none(raw)
+    if not text:
+        return False
     try:
-        parsed = urlparse((raw or "").strip())
+        parsed = urlparse(text)
         host = parsed.hostname
     except ValueError:
         return False
@@ -737,8 +760,10 @@ def is_local_service_target(raw: Optional[str]) -> bool:
     if value == "localhost" or value.endswith(".localhost"):
         return True
     try:
-        address = _coerce_address(ipaddress.ip_address(value))
+        address = literal_ip_address(value)
     except ValueError:
+        return False
+    if address is None:
         return False
     return bool(
         address.is_loopback
@@ -755,21 +780,19 @@ def _pin_key(host) -> str:
     反之、或带尾点）都必须命中同一 pin，否则查不到 pin 就回落真实
     DNS，校验过的地址形同虚设。
     """
-    return _normalize_host(str(host).strip().strip("[]"))
+    text = host_text_or_none(host)
+    return _normalize_host(text.strip("[]")) if text else ""
 
 
 def _live_pin_entries(host) -> Optional[List[Tuple[int, str]]]:
     """当前线程对 ``host`` 未过期的 pin 条目；无/已过期返回 ``None``。"""
     pins = getattr(_PIN_STATE, "pins", None)
-    if not pins or host is None:
+    if type(pins) is not dict or host is None:
         return None
-    record = pins.get(_pin_key(host))
-    if not record:
+    key = _pin_key(host)
+    if not key:
         return None
-    expires_at, entries = record
-    if _pin_clock() >= expires_at:
-        return None
-    return list(entries)
+    return pin_record_entries_or_none(pins.get(key), _pin_clock())
 
 
 def _pinned_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
@@ -820,21 +843,27 @@ def _pin_resolution(host: str, addresses) -> None:
 
     顺手清掉已过期条目并封顶总数，长驻线程不无界累积。
     """
+    judged = address_objects_or_none(addresses)
+    key = _pin_key(host)
+    if judged is None or not key:
+        return
     entries = []
     seen = set()
-    for address in addresses:
+    for address in judged:
         address_family = socket.AF_INET6 if address.version == 6 else socket.AF_INET
-        key = (address_family, str(address))
-        if key not in seen:
-            seen.add(key)
-            entries.append(key)
+        entry = (address_family, str(address))
+        if entry not in seen:
+            seen.add(entry)
+            entries.append(entry)
     now = _pin_clock()
+    existing = getattr(_PIN_STATE, "pins", None)
     current = {
         name: record
-        for name, record in (getattr(_PIN_STATE, "pins", {}) or {}).items()
-        if record[0] > now
+        for name, record in (existing.items() if type(existing) is dict else ())
+        if type(name) is str
+        and pin_record_entries_or_none(record, now) is not None
     }
-    current[_pin_key(host)] = (now + _PIN_TTL_SECONDS, entries)
+    current[key] = (now + _PIN_TTL_SECONDS, entries)
     while len(current) > _PIN_MAX_ENTRIES:
         current.pop(next(iter(current)))
     _PIN_STATE.pins = current
@@ -880,10 +909,24 @@ def assert_safe_runtime_target(
     （可能是局域网里的另一台机器）。本轮收窄：只豁免 RFC1918 私网地址，
     链路本地/组播/未指定地址不在此例外内。其他 provider 不得借它打开私网。
     """
-    value = (base_url or "").strip()
+    context = context_text_or_default(context)
+    allow_private_service = permit_flag(allow_private_service)
+    allow_loopback = permit_flag(allow_loopback)
+    has_credential = credential_flag(has_credential)
+    if base_url is None:
+        return
+    value = url_text_or_none(base_url)
+    if value is None:
+        raise RuntimeTargetRejected(
+            f"{context}地址形状不合法，已拒绝请求。", kind="hostname")
     if not value:
         return
-    parsed = urlparse(value)
+    try:
+        parsed = urlparse(value)
+    except ValueError:
+        raise RuntimeTargetRejected(
+            f"{context}地址形状不合法，已拒绝请求。", kind="hostname"
+        ) from None
     if parsed.scheme not in ("http", "https"):
         raise RuntimeTargetRejected(
             f"{context}地址只支持 http/https，已按安全策略拒绝。",
@@ -941,12 +984,20 @@ def assert_safe_runtime_target(
             f"{context}地址当前无法解析，已停止请求；请检查主机名或网络。",
             kind="dns_failed",
         ) from None
+    if type(infos) not in (list, tuple) or not infos or len(infos) > 64:
+        raise RuntimeTargetRejected(
+            f"{context}地址解析结果异常，已停止请求。",
+            kind="address_invalid",
+        )
     validated = []
     worst_class = "C"
     worst_segment = "global"
     for info in infos:
+        info_text = info_address_text_or_none(info)
         try:
-            address = _coerce_address(ipaddress.ip_address(info[4][0]))
+            if info_text is None:
+                raise ValueError("bad info")
+            address = _coerce_address(ipaddress.ip_address(info_text))
         except ValueError:
             raise RuntimeTargetRejected(
                 f"{context}地址解析结果异常，已停止请求。",
@@ -1066,10 +1117,21 @@ def resolve_connection_target(
     不通过（解析失败/私网/回环未放行/带 Key http）时抛
     :class:`RuntimeTargetRejected`，调用方必须中止连接，不得退回自行解析。
     """
-    value = (base_url or "").strip()
+    context = context_text_or_default(context)
+    if base_url is None:
+        return []
+    value = url_text_or_none(base_url)
+    if value is None:
+        raise RuntimeTargetRejected(
+            f"{context}地址形状不合法，已拒绝请求。", kind="hostname")
     if not value:
         return []
-    parsed = urlparse(value)
+    try:
+        parsed = urlparse(value)
+    except ValueError:
+        raise RuntimeTargetRejected(
+            f"{context}地址形状不合法，已拒绝请求。", kind="hostname"
+        ) from None
     host = parsed.hostname
     if not host:
         raise RuntimeTargetRejected(

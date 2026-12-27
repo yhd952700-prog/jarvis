@@ -27,7 +27,7 @@ import os
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 
 from src.ai import audit as _audit
 from src.ai import web_research
@@ -94,7 +94,7 @@ def get_network_messages(
 class ResearchToggle(BaseModel):
     """联网检索的开关。默认开启（验收 D4），明确关闭后不出网。"""
 
-    enabled: bool
+    enabled: StrictBool
 
 
 def _research_state() -> Dict[str, Any]:
