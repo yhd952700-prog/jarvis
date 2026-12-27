@@ -193,6 +193,17 @@ EXTRACTED = {
     "kotlin-patterns": "MIT",
     "laravel-patterns": "MIT",
     "springboot-patterns": "MIT",
+    # 2026-12-26 skills-connect-h: ECC remaining suitable batch.
+    "cpp-testing": "MIT",
+    "django-celery": "MIT",
+    "django-verification": "MIT",
+    "flutter-dart-code-review": "MIT",
+    "fsharp-testing": "MIT",
+    "jpa-patterns": "MIT",
+    "kotlin-testing": "MIT",
+    "laravel-security": "MIT",
+    "laravel-tdd": "MIT",
+    "mybatis-patterns": "MIT",
 }
 
 SUPERPOWERS = {
