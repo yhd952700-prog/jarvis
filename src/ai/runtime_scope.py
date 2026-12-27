@@ -28,6 +28,13 @@ from contextvars import ContextVar, copy_context
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Iterator, NamedTuple, Optional, ParamSpec, TypeVar, cast
 
+from src.common.session_value import (
+    fence_counter_or_none,
+    scope_id_or_none,
+    scope_reason_or_none,
+    session_principal_or_none,
+)
+
 from .runtime_self_protection import command_deletes_runtime
 
 _P = ParamSpec("_P")
@@ -43,8 +50,12 @@ class Principal:
     id: str
 
     def __post_init__(self) -> None:
-        if not isinstance(self.id, str) or not self.id:
-            raise ValueError("Principal.id must be a non-empty string")
+        # session-check-d: canonical principal judgement (blank /
+        # newline / huge / role: reserved never bind a session).
+        canonical = session_principal_or_none(self.id)
+        if canonical is None:
+            raise ValueError("Principal.id is not a valid principal")
+        object.__setattr__(self, "id", canonical)
 
 
 @dataclass(frozen=True)
@@ -54,8 +65,10 @@ class System:
     reason: str
 
     def __post_init__(self) -> None:
-        if not isinstance(self.reason, str) or not self.reason:
-            raise ValueError("System.reason must be a non-empty string")
+        reason = scope_reason_or_none(self.reason)
+        if reason is None:
+            raise ValueError("System.reason is not a valid reason")
+        object.__setattr__(self, "reason", reason)
 
 
 @dataclass(frozen=True)
@@ -66,8 +79,10 @@ class Group:
     id: str
 
     def __post_init__(self) -> None:
-        if not isinstance(self.id, str) or not self.id:
-            raise ValueError("Group.id must be a non-empty string")
+        group_id = scope_id_or_none(self.id)
+        if group_id is None:
+            raise ValueError("Group.id is not a valid group id")
+        object.__setattr__(self, "id", group_id)
 
 
 Actor = Principal | System
@@ -79,8 +94,8 @@ LOCAL_OWNER = Principal("owner")
 
 
 def _positive_int(value: object, what: str) -> None:
-    if type(value) is not int or value < 1:
-        raise ValueError(f"{what} must be a positive int")
+    if fence_counter_or_none(value) is None:
+        raise ValueError(f"{what} must be a positive bounded int")
 
 
 @dataclass(frozen=True)
@@ -119,10 +134,14 @@ class Scope:
     can_administer: bool = field(default=_UNSET_ADMIN, kw_only=True)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.space, str) or not self.space:
-            raise ValueError("Scope.space must be a non-empty string")
-        if not isinstance(self.agent, str) or not self.agent:
-            raise ValueError("Scope.agent must be a non-empty string")
+        space = scope_id_or_none(self.space)
+        if space is None:
+            raise ValueError("Scope.space is not a valid space id")
+        object.__setattr__(self, "space", space)
+        agent = scope_id_or_none(self.agent)
+        if agent is None:
+            raise ValueError("Scope.agent is not a valid agent id")
+        object.__setattr__(self, "agent", agent)
         if not isinstance(self.actor, (Principal, System)):
             raise TypeError("Scope.actor must be a Principal or a System")
         if self.owner is None or self.can_administer is None:
@@ -158,10 +177,14 @@ class TurnScope(Scope):
 
     def __post_init__(self) -> None:
         Scope.__post_init__(self)
-        if not isinstance(self.session, str) or not self.session:
-            raise ValueError("TurnScope.session must be a non-empty string")
-        if not isinstance(self.turn, str) or not self.turn:
-            raise ValueError("TurnScope.turn must be a non-empty string")
+        session = scope_id_or_none(self.session, 512)
+        if session is None:
+            raise ValueError("TurnScope.session is not a valid session id")
+        object.__setattr__(self, "session", session)
+        turn = scope_id_or_none(self.turn, 512)
+        if turn is None:
+            raise ValueError("TurnScope.turn is not a valid turn id")
+        object.__setattr__(self, "turn", turn)
         if not isinstance(self.fence, Fence):
             raise TypeError("TurnScope.fence must be a Fence")
 
@@ -190,6 +213,10 @@ class ScopeState:
     """
 
     scope: Scope | None = None
+
+    def __post_init__(self) -> None:
+        if self.scope is not None and not isinstance(self.scope, Scope):
+            raise TypeError("ScopeState.scope must be a Scope or None")
 
 
 _EMPTY = ScopeState()
@@ -272,6 +299,11 @@ def _fold(node: _Node | None) -> _Node | None:
 
 def push_state(**fields: Any) -> StateToken:
     """Install the current state with *fields* (of :class:`ScopeState`) changed."""
+    if set(fields) - {"scope"}:
+        raise ValueError("push_state fields are not valid state fields")
+    if "scope" in fields and fields["scope"] is not None \
+            and not isinstance(fields["scope"], Scope):
+        raise TypeError("push_state scope must be a Scope or None")
     node = _fold(_STATE.get())
     state = node.state if node is not None else _EMPTY
     change = _Change(fields, state.scope)
@@ -292,6 +324,8 @@ def pop_state(token: StateToken) -> None:
     is always a state some sequence of whole binds could have produced, never one piece of a
     profile next to another profile's. Leaving a Space agent is refused unless *token* is the
     bind that entered it."""
+    if not isinstance(token, StateToken):
+        raise TypeError("pop_state token must be a StateToken")
     node, later = _STATE.get(), []
     while node is not None and node.change is not token._change:
         later.append(node.change)
@@ -310,8 +344,8 @@ def pop_state(token: StateToken) -> None:
         entered = _agent(token._change.fields.get("scope")) == _agent(before.scope) != _agent(base.scope)
         if not entered:
             raise ScopeSwitchRefused(
-                f"a reset would leave Space agent {before.scope.agent!r} (space "
-                f"{before.scope.space!r}) from inside it; only the bind that entered it can")
+                "a reset would leave the bound Space agent from inside "
+                "it; only the bind that entered it can")
     _STATE.set(rebuilt)
 
 
@@ -376,28 +410,47 @@ def bind_space_scope(
                        if owner_id is not None else None)
     if owner_id is not None and owner_canonical is None:
         raise ValueError("owner_id is not a valid principal")
-    space = str(space_id or "").strip() or GLOBAL_SPACE
+    # session-check-d: container space previously str()-ified into
+    # a repr Space ("['SECRET']"); huge/newline ids rode audit.
+    if space_id is None or (isinstance(space_id, str)
+                            and not space_id.strip()):
+        space = GLOBAL_SPACE
+    else:
+        judged_space = scope_id_or_none(space_id)
+        if judged_space is None:
+            raise ValueError("space_id is not a valid space id")
+        space = judged_space
+    if agent_id is None or (isinstance(agent_id, str)
+                            and not agent_id.strip()):
+        agent = "jarvis"
+    else:
+        judged_agent = scope_id_or_none(agent_id)
+        if judged_agent is None:
+            raise ValueError("agent_id is not a valid agent id")
+        agent = judged_agent
+    if scope_reason_or_none(system_reason) is None:
+        raise ValueError("system_reason is not a valid reason")
     current = current_scope()
     if current is not None and current.space != space:
-        _audit_bind(space, agent_id, "failure", "cross-Space rebind refused")
+        _audit_bind(space, agent, "failure", "cross-Space rebind refused")
         raise ScopeSwitchRefused(
-            f"cross-Space rebind refused: bound to {current.space!r}, "
-            f"attempted {space!r}; bind a new scope at the activity entry point"
+            "cross-Space rebind refused; bind a new scope at the "
+            "activity entry point"
         )
     actor: Actor = (Principal(actor_canonical) if actor_canonical
                     else System(system_reason))
     if space == GLOBAL_SPACE:
-        scope = Scope(space, agent_id or "jarvis", actor)
+        scope = Scope(space, agent, actor)
     else:
         scope = Scope(
             space,
-            agent_id or "jarvis",
+            agent,
             actor,
             owner=Principal(owner_canonical or actor_canonical or "owner"),
             can_administer=can_administer,
         )
     with push_state(scope=scope):
-        _audit_bind(space, agent_id, "success", "")
+        _audit_bind(space, agent, "success", "")
         yield scope
 
 
@@ -415,9 +468,7 @@ def resolve_space_id(explicit: object = None) -> Optional[str]:
     scope = current_scope()
     if scope is not None:
         return scope.space
-    if isinstance(explicit, str) and explicit.strip():
-        return explicit.strip()
-    return None
+    return scope_id_or_none(explicit)
 
 
 @contextmanager
@@ -436,16 +487,22 @@ def ensure_space_scope(
     same Space is reused; a bound scope for a different Space raises
     :class:`ScopeSwitchRefused` -- never silently re-attribute.
     """
-    space = str(space_id or "").strip() or GLOBAL_SPACE
+    if space_id is None or (isinstance(space_id, str)
+                            and not space_id.strip()):
+        space = GLOBAL_SPACE
+    else:
+        judged_space = scope_id_or_none(space_id)
+        if judged_space is None:
+            raise ValueError("space_id is not a valid space id")
+        space = judged_space
     current = current_scope()
     if current is not None:
         if current.space != space:
-            _audit_bind(space, agent_id, "failure",
-                        "cross-Space rebind refused")
+            _audit_bind(space, scope_id_or_none(agent_id) or "jarvis",
+                        "failure", "cross-Space rebind refused")
             raise ScopeSwitchRefused(
-                f"cross-Space rebind refused: bound to "
-                f"{current.space!r}, attempted {space!r}; bind a new "
-                f"scope at the activity entry point"
+                "cross-Space rebind refused; bind a new scope at the "
+                "activity entry point"
             )
         yield current
         return
@@ -461,5 +518,5 @@ def approval_floor_block(command: str) -> Optional[str]:
     approvable, whatever the approval mode (Hermes runtime_self_protection
     core). Returns ``None`` when the floor does not block.
     """
-    hit = command_deletes_runtime(command or "")
+    hit = command_deletes_runtime(command if isinstance(command, str) else "")
     return hit or None

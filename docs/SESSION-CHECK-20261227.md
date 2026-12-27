@@ -71,3 +71,33 @@ judged_session_space/method/params、session_error_parts，委托
 ruff F,E9 净。存量坏行不回写不删（Hughes 已批删，须备份+
 清单+CI 绿轮）。CI 终态、全量 conftest、常驻旧树、真 sidecar
 判定、Windows 真机未验。
+
+## 续批 d（运行时轮次会话作用域）
+
+范围：`src/ai/runtime_scope.py` Principal/Group/System/Scope/
+TurnScope（session/turn/fence）/push-pop/bind/ensure/resolve；
+前批登录/桌面/双引擎契约已判定面不重做，探针先实证。
+
+真缺陷与修复（判定扩唯一权威 `src/common/session_value.py`：
+`scope_id_or_none`/`scope_reason_or_none`/`fence_counter_or_none`，
+principal 委托既有规范化）：
+
+1. Principal 空白/换行 secret/十万字/`role:admin` 照收，Group/
+   System 同类。现规范化判定，垃圾拒绝零回吐。
+2. Scope space/agent、TurnScope session/turn 无界/含空格换行/
+   容器照收，Fence 天文计数照收。现单 token 有界判定，
+   fence 封顶 2^63-1。
+3. `bind_space_scope(space_id=["SECRET"])` str() 化成 repr
+   Space，agent/system_reason 垃圾照收；ensure/resolve 同类
+   （resolve 回吐十万字/换行 space）。现全判定，空读
+   global_legacy，垃圾 ValueError，resolve 垃圾读 None。
+4. `push_state(scope="字符串")` 照装、reset 才崩；未知字段
+   TypeError 回吐；`pop_state("x")` AttributeError；跨 Space
+   拒绝错误回吐 space/agent。现装入即判定，错误中性零回吐。
+
+验证：守卫 `tests/test_session_check_d_20261227.py` 先红 5 后绿
+5；回归本批+runtime_scope+owner+前批会话守卫 33 passed
+（`--noconftest` 高载标注，AUDIT_DB_PATH 临时库，终态以 CI
+为准）；ruff F,E9 净。存量坏行不回写不删（Hughes 已批删，须
+备份+清单+CI 绿轮）。CI 终态、全量 conftest、常驻旧树、
+Windows 真机未验。

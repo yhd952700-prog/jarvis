@@ -361,3 +361,30 @@ def session_error_parts(error: Any, fallback: str) -> Dict[str, Any]:
     if parts["message"] == "model failure core refused":
         parts["message"] = fallback
     return parts
+
+
+# --- runtime turn-scope session shapes (d 2026-12-27) ---
+# Scope/turn ids are session identity: bounded single tokens via
+# the same authority; reasons are bounded single-line labels.
+SCOPE_REASON_MAX_CHARS = 256
+FENCE_MAX = 2 ** 63 - 1
+
+
+def scope_id_or_none(value: Any,
+                     max_chars: int = SESSION_ID_MAX_CHARS
+                     ) -> Optional[str]:
+    """Bounded single-token space/agent/session/turn id, or None."""
+    return session_id_or_none(value, max_chars)
+
+
+def scope_reason_or_none(value: Any) -> Optional[str]:
+    """Bounded single-line system reason; blank/garbage reads None."""
+    label = session_label_or_none(value, SCOPE_REASON_MAX_CHARS)
+    return label or None
+
+
+def fence_counter_or_none(value: Any) -> Optional[int]:
+    """Positive bounded fence counter (epoch/generation), or None."""
+    if type(value) is not int or not 1 <= value <= FENCE_MAX:
+        return None
+    return value
