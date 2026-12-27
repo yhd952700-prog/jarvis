@@ -156,7 +156,7 @@ function BuiltinCards({ title, items, live, bridge }:
             if ((e.target as HTMLElement)
               .closest("button,select,input,a")) return;
             bridge.onBuiltinDetail?.(it.kind, it.name); }}
-          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") {
+          onKeyDown={(e) => { if (!e.repeat && e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { /* b58 */
             e.preventDefault();
             bridge.onBuiltinDetail?.(it.kind, it.name); } }}>
           <div className="jc-card-head">
@@ -199,7 +199,7 @@ function SkillCard({ k, snap, bridge }:
     <div className="app-card tap-card" tabIndex={0} role="button"
       aria-label={k.name + "，" + k.riskLabel + "，查看详情"}
       data-skill-id={k.name} data-sk-skill={k.id} onClick={open}
-      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") {
+      onKeyDown={(e) => { if (!e.repeat && e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { /* b58 */
         e.preventDefault(); bridge.onSkillDetail(k.name); } }}>
       <div className="jc-card-head">
         <b className="jc-grow">{k.name}</b>
@@ -387,7 +387,7 @@ function SkillsPage({ snap, bridge }:
                 if ((e.target as HTMLElement)
                   .closest("button,select,input,a")) return;
                 bridge.onSkillDetail(s.name); }}
-              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") {
+              onKeyDown={(e) => { if (!e.repeat && e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { /* b58 */
                 e.preventDefault(); bridge.onSkillDetail(s.name); } }}>
               <b>{s.name}</b>
               <p>{s.description}</p>
@@ -446,7 +446,7 @@ function SkillsPage({ snap, bridge }:
                 if ((e.target as HTMLElement)
                   .closest("button,select,input,a")) return;
                 bridge.onToolDetail(t.name); }}
-              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") {
+              onKeyDown={(e) => { if (!e.repeat && e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { /* b58 */
                 e.preventDefault(); bridge.onToolDetail(t.name); } }}>
               <div className="jc-card-head">
                 <b className="jc-grow">{t.name}</b>

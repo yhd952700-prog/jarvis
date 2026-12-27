@@ -344,3 +344,8 @@ NO-VISUAL-CHANGE: beauty6-b56 island Escape IME/repeat guards only, shape unchan
 - [x] 真缺陷修（30类 快捷键/无障碍，b54-b56 残留）：八处文本输入回车提交（提醒编辑/文件改名/文件搜索/配对码/创建描述/房间发送/会话搜索/终端命令）无 isComposing 守卫，中文输入法组字按回车确认选词会误提交半截文本（org-stage 发送已有守卫为先例）。修八处跳组字、普通回车照常提交；守卫 test_beauty6_b57_enter_ime 先红1后绿3，b5x 守卫共35 passed --noconftest（高载标注，终态 CI）；islands 重建注入+双入口 md5 一致+build:sw；形状不动。
 - [ ] 未验如实：真浏览器截图/真 IME 实测（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes 视觉验收。
 NO-VISUAL-CHANGE: beauty6-b57 Enter-submit IME composing guards only, shape unchanged.
+
+## 第三十批 beauty6-b58 岛侧卡片键盘守卫（2026-12-27）
+- [x] 真缺陷修（30类 快捷键/无障碍，b54 残留）：六处岛侧卡片键盘激活（技能常用/技能卡/已安装/工具、电脑区展开、空间卡）无长按 repeat 守卫，长按回车/空格重复开详情/展开闪烁；卡内开关/按钮/下拉按键冒泡误开详情。修六处跳 repeat 且只认卡片自身焦点（target===currentTarget）；守卫 test_beauty6_b58_card_key 先红后绿；islands 重建注入+双入口 md5 一致+build:sw；形状不动。
+- [ ] 未验如实：真浏览器截图/真键盘实测（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes 视觉验收。
+NO-VISUAL-CHANGE: beauty6-b58 island card keyboard repeat/nested guards only, shape unchanged.

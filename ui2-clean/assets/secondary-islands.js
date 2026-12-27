@@ -17455,7 +17455,7 @@ function x_({ cards: e, bridge: t }) {
         tabIndex: 0,
         onClick: () => t.onOpen(n.id),
         onKeyDown: (r) => {
-          r.key === "Enter" && t.onOpen(n.id);
+          !r.repeat && r.target === r.currentTarget && r.key === "Enter" && t.onOpen(n.id);
         },
         children: [
           /* @__PURE__ */ i.jsx("h3", { children: n.name }),
@@ -24265,7 +24265,7 @@ function Jv({ title: e, items: t, live: n, bridge: r }) {
         },
         onKeyDown: (s) => {
           var l;
-          (s.key === "Enter" || s.key === " ") && (s.preventDefault(), (l = r.onBuiltinDetail) == null || l.call(r, o.kind, o.name));
+          !s.repeat && s.target === s.currentTarget && (s.key === "Enter" || s.key === " ") && (s.preventDefault(), (l = r.onBuiltinDetail) == null || l.call(r, o.kind, o.name));
         },
         children: [
           /* @__PURE__ */ i.jsxs("div", { className: "jc-card-head", children: [
@@ -24323,7 +24323,7 @@ function yA({ k: e, snap: t, bridge: n }) {
       "data-sk-skill": e.id,
       onClick: a,
       onKeyDown: (c) => {
-        (c.key === "Enter" || c.key === " ") && (c.preventDefault(), n.onSkillDetail(e.name));
+        !c.repeat && c.target === c.currentTarget && (c.key === "Enter" || c.key === " ") && (c.preventDefault(), n.onSkillDetail(e.name));
       },
       children: [
         /* @__PURE__ */ i.jsxs("div", { className: "jc-card-head", children: [
@@ -24615,7 +24615,7 @@ function xA({ snap: e, bridge: t }) {
               f.target.closest("button,select,input,a") || t.onSkillDetail(p.name);
             },
             onKeyDown: (f) => {
-              (f.key === "Enter" || f.key === " ") && (f.preventDefault(), t.onSkillDetail(p.name));
+              !f.repeat && f.target === f.currentTarget && (f.key === "Enter" || f.key === " ") && (f.preventDefault(), t.onSkillDetail(p.name));
             },
             children: [
               /* @__PURE__ */ i.jsx("b", { children: p.name }),
@@ -24727,7 +24727,7 @@ function xA({ snap: e, bridge: t }) {
             f.target.closest("button,select,input,a") || t.onToolDetail(p.name);
           },
           onKeyDown: (f) => {
-            (f.key === "Enter" || f.key === " ") && (f.preventDefault(), t.onToolDetail(p.name));
+            !f.repeat && f.target === f.currentTarget && (f.key === "Enter" || f.key === " ") && (f.preventDefault(), t.onToolDetail(p.name));
           },
           children: [
             /* @__PURE__ */ i.jsxs("div", { className: "jc-card-head", children: [

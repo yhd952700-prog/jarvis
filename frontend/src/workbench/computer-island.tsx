@@ -155,7 +155,7 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
       <div className="screen" tabIndex={0} role="button" aria-label="展开或收起电脑区"
         onClick={() => bridge.onExpand()}
         onKeyDown={(ev) => {
-          if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); bridge.onExpand(); }
+          if (!ev.repeat && ev.target === ev.currentTarget && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); bridge.onExpand(); } /* b58 */
         }}>
         {snap.frameUrl ? (
           <img className="frame" alt="电脑真实画面" src={snap.frameUrl} />

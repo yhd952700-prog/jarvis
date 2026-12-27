@@ -404,7 +404,7 @@ export function SpacePageView({ cards, bridge }:
           {cards.map((c) => (
             <div className="jc-space-card" key={c.id} role="button" tabIndex={0}
               onClick={() => bridge.onOpen(c.id)}
-              onKeyDown={(e) => { if (e.key === "Enter") bridge.onOpen(c.id); }}>
+              onKeyDown={(e) => { if (!e.repeat && e.target === e.currentTarget && e.key === "Enter") bridge.onOpen(c.id); }}>
               <h3>{c.name}</h3>
               <div className="jc-space-meta">
                 {c.meta.map((m, i) => <span key={i}>{m}</span>)}
