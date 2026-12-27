@@ -509,11 +509,11 @@ function SkillsPage({ snap, bridge }:
       <div className="cards">
         {TOOL_CATALOG.map((c) => (
           <div className="app-card" key={c[0]}>
-            <b>{TOOL_ZH[c[0]] || c[0]} <small className="jc-tool-id">{c[0]}</small></b>
-            <p>{c[2]}</p>
+            <b>{TOOL_ZH[c[0]] || c[0]}</b>
+            <p>{c[0] === "calculate" ? "算数学表达式，安全计算" : c[2]}</p>
             <div className="jc-card-acts jc-builtin-foot">
-              <span className="chip">{c[1]} 档</span>
-              <span className="chip">{c[3] ? "本机目录" : "暂未开放"}</span>
+              <span className="chip">{c[1] === "A" ? "常用" : c[1] === "C" ? "须批准" : "进阶"}</span>
+              <span className="chip">{c[1] === "C" ? "批准后可用" : c[3] ? "可直接用" : "暂未开放"}</span>
             </div>
           </div>
         ))}

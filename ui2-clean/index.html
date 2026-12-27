@@ -1938,6 +1938,12 @@ body:has(.scrim.on) #toast{top:auto;bottom:18px}
 #channelsWrap .cards,#phChannelsWrap .cards,#toolsWrap .cards,#phToolsWrap .cards,#skillsWrap .cards,#phSkillsWrap .cards{align-items:start}
 #channelsWrap .app-card,#phChannelsWrap .app-card,#toolsWrap .app-card,#phToolsWrap .app-card,#skillsWrap .app-card,#phSkillsWrap .app-card{height:auto}
 .jc-chan-conn{margin-top:var(--sp-2)!important}
+/*beauty6-b87 six fixes*/
+@media(max-width:640px){.jc-apps-pills{flex-wrap:wrap;overflow:visible;mask-image:none;-webkit-mask-image:none;padding-right:0}}
+.set-wrap{justify-content:start;margin:0;max-width:none;width:100%}
+#orgWrap,#phOrgWrap{display:flex;flex-direction:column;min-height:calc(100dvh - 150px)}
+#orgWrap .org-empty-guide,#phOrgWrap .org-empty-guide{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;width:100%;box-sizing:border-box}
+body.no-emp:has(#view-work.on) .roster-empty-note b,body.no-emp:has(#view-work.on) .roster-empty-note p,body.no-emp:has(#view-org.on) .roster-empty-note b,body.no-emp:has(#view-org.on) .roster-empty-note p{display:none}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
@@ -2132,7 +2138,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   </section>
   <section class="ph-view" id="ph-work"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div id="phWorkWrap"></div></div></section>
   <section class="ph-view" id="ph-org"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div id="phOrgWrap"></div></div></section>
-  <section class="ph-view" id="ph-settings"><div class="ph-h"><button class="iconbtn" id="phSettingsBackBtn" aria-label="返回">‹</button></div><div class="ph-page"><div id="phSettingsWrap"></div><div id="phExperimentsWrap"></div></div></section>
+  <section class="ph-view" id="ph-settings"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-h"><button class="iconbtn" id="phSettingsBackBtn" aria-label="返回">‹</button></div><div class="ph-page"><div id="phSettingsWrap"></div><div id="phExperimentsWrap"></div></div></section>
   <section class="ph-view" id="ph-vault"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><p class="sub">明文只在显式查看时短暂显示，员工使用须经批准。</p><div id="phVaultWrap"></div></div></section>
   <section class="ph-view" id="ph-apps"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div id="phAppsWrap"></div><div id="phAppsExtra"></div></div></section>
   <section class="ph-view" id="ph-skills"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div id="phSkillsWrap"></div><div id="phTemplatesWrap"></div></div></section>
@@ -18676,7 +18682,7 @@ function paint(){
   var act=bar.querySelector(".jc-crumb-act");
   if(act&&on){act.textContent="";
    var spec=ACTIONS[cur];
-   if(cur==="org"&&c.querySelector(".org-empty-guide"))spec=null;
+   if(document.body.classList.contains("no-emp")&&(cur==="work-tasks"||cur==="org"))spec=null;/*beauty6-b87 create dedupe*/
    if(spec){var btn=document.createElement("button");btn.type="button";
     btn.className="chip";btn.textContent=spec[0];
     JarvisClean.on(btn,"click",function(){

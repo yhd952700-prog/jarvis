@@ -24778,17 +24778,14 @@ function vA({ snap: e, bridge: t }) {
       ] }),
       /* @__PURE__ */ i.jsx("div", { className: "cards", children: Uv.map((p) => /* @__PURE__ */ i.jsxs("div", { className: "app-card", children: [
         /* @__PURE__ */ i.jsxs("b", { children: [
-          Xv[p[0]] || p[0],
-          " ",
-          /* @__PURE__ */ i.jsx("small", { className: "jc-tool-id", children: p[0] })
+          Xv[p[0]] || p[0]
         ] }),
-        /* @__PURE__ */ i.jsx("p", { children: p[2] }),
+        /* @__PURE__ */ i.jsx("p", { children: p[0] === "calculate" ? "算数学表达式，安全计算" : p[2] }),
         /* @__PURE__ */ i.jsxs("div", { className: "jc-card-acts jc-builtin-foot", children: [
           /* @__PURE__ */ i.jsxs("span", { className: "chip", children: [
-            p[1],
-            " 档"
+            p[1] === "A" ? "常用" : p[1] === "C" ? "须批准" : "进阶"
           ] }),
-          /* @__PURE__ */ i.jsx("span", { className: "chip", children: p[3] ? "本机目录" : "暂未开放" })
+          /* @__PURE__ */ i.jsx("span", { className: "chip", children: p[1] === "C" ? "批准后可用" : p[3] ? "可直接用" : "暂未开放" })
         ] })
       ] }, p[0])) }),
       /* @__PURE__ */ i.jsx("h3", { className: "jc-sec-h", children: "外部工具接口" }),
