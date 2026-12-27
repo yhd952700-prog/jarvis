@@ -31,6 +31,16 @@ from PIL import Image, ImageDraw, ImageFont
 
 from src.common.engines import data_dir
 from src.common.env_parse import sanitize_no_proxy_env as _sanitize_no_proxy
+from src.common.image_value import (
+    MAX_PIXELS,
+    MAX_RESPONSE_BYTES,
+    image_int,
+    image_kind,
+    image_out_dir as _judged_out_dir,
+    image_path,
+    image_prompt,
+    image_token,
+)
 from src.dual_engine import media_image_judgement as _contract
 
 POLLINATIONS_URL = "https://image.pollinations.ai/prompt/{prompt}"
@@ -56,6 +66,24 @@ class MediaImage:
     prompt: str
     fallback_from: Optional[str] = None
     note: str = ""
+
+    def __post_init__(self) -> None:
+        path = image_path(self.path)
+        engine = image_token(self.engine)
+        width, height = image_int(self.width), image_int(self.height)
+        fmt = image_token(self.format)
+        prompt = image_prompt(self.prompt)
+        if (path is None or engine is None or width is None or height is None
+                or width <= 0 or height <= 0 or fmt is None
+                or prompt is None or not prompt
+                or (self.fallback_from is not None
+                    and image_token(self.fallback_from) is None)
+                or not isinstance(self.note, str)):
+            raise ValueError("MediaImage 形状不合法。")
+        self.path, self.engine = path, engine
+        self.width, self.height = width, height
+        self.format = fmt.upper()
+        self.prompt = prompt
 
 
 _PROVIDER_NOTES = {
@@ -83,7 +111,10 @@ def list_providers() -> List[Dict[str, Any]]:
 
 def media_out_dir(kind: str) -> Path:
     """出图/出视频的落盘目录（数据目录下，不在代码仓里）。"""
-    out = data_dir() / "media" / kind
+    judged = image_kind(kind)
+    if judged is None:
+        raise ValueError(f"媒体目录类别不合法：{kind!r}。")
+    out = data_dir() / "media" / judged
     out.mkdir(parents=True, exist_ok=True)
     return out
 
@@ -165,7 +196,7 @@ def _pollinations_image(
     if request_exc is None:
         try:
             content_type = resp.headers.get("content-type", "")
-            ct_image = "image" in content_type
+            ct_image = "image" in content_type.lower()
         except Exception as exc:  # probe outcome; TS selects re-raise
             ct_exc = exc
     if request_exc is None and ct_exc is None and ct_image:
@@ -177,9 +208,13 @@ def _pollinations_image(
     if (request_exc is None and ct_exc is None and ct_image
             and size_exc is None and size >= 1024):
         try:
+            if size > MAX_RESPONSE_BYTES:
+                raise ValueError("response too large")
             with Image.open(io.BytesIO(data)) as im:
-                im.load()
                 real_w, real_h, fmt = im.size[0], im.size[1], im.format
+                if real_w <= 0 or real_h <= 0 or real_w * real_h > MAX_PIXELS:
+                    raise ValueError("image dimensions too large")
+                im.load()
             format_truthy = bool(fmt)
         except Exception as exc:  # probe outcome; TS selects the gate
             image_exc = exc
@@ -208,6 +243,10 @@ def _pollinations_image(
     if action == "raise_image":
         raise RuntimeError(
             f"Pollinations 返回内容不是有效图片：{image_exc}") from image_exc
+    suffix = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp",
+              "GIF": ".gif"}.get((fmt or "").upper())
+    if suffix and out_path.suffix.lower() != suffix:
+        out_path = out_path.with_suffix(suffix)
     out_path.write_bytes(data)
     return MediaImage(
         path=out_path,
@@ -413,18 +452,23 @@ def generate_image(
     ``procedural``（本机离线渲染）。
     """
     prompt_exc = None
-    stripped = ""
-    try:
-        stripped = (prompt or "").strip()
-    except Exception as exc:  # probe outcome; TS selects re-raise
-        prompt_exc = exc
+    judged_prompt = image_prompt(prompt)
+    if judged_prompt is None:
+        raise ValueError("提示词形状不合法（须是文本且不超长）。")
+    stripped = judged_prompt
     width_fact = {"error": None, "caught": False, "value": None}
     height_fact = {"error": None, "caught": False, "value": None}
     width_exc = height_exc = None
-    if prompt_exc is None and stripped:
-        width_fact, width_exc = _side_fact(width)
+    if stripped:
+        for _name, _value in (("width", width), ("height", height)):
+            if image_int(_value) is None:
+                raise ValueError(f"尺寸须是整数：{_name}={_value!r}。")
+        if seed is not None and image_int(seed) is None:
+            raise ValueError(f"seed 须是整数：{seed!r}。")
+        seed = image_int(seed) if seed is not None else None
+        width_fact, width_exc = _side_fact(image_int(width))
         if width_exc is None:
-            height_fact, height_exc = _side_fact(height)
+            height_fact, height_exc = _side_fact(image_int(height))
     gate = _judge("generate_gate", {
         "prompt_error": type(prompt_exc).__name__ if prompt_exc else None,
         "prompt_empty": not stripped,
@@ -438,10 +482,14 @@ def generate_image(
         raise ValueError("提示词为空，出不了图。")
     prompt = stripped
     width, height = gate["width"], gate["height"]
-    out = Path(out_dir) if out_dir is not None else media_out_dir("images")
+    out = _judged_out_dir(out_dir) if out_dir is not None else media_out_dir("images")
+    if out is None:
+        raise ValueError(f"输出目录不合法：{out_dir!r}。")
     out.mkdir(parents=True, exist_ok=True)
     engine_exc = None
     token = "other"
+    if engine is not None and not isinstance(engine, str):
+        raise ValueError(f"未知引擎：{engine!r}（可用 auto / pollinations / procedural）。")
     try:
         want = (engine or "auto").strip().lower()
         for candidate in ("auto", "pollinations", "procedural"):

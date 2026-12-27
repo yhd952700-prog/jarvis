@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from src.common.engines import data_dir
+from src.common.image_value import image_int, image_kind, image_path, image_prompt
 from src.media.providers import generate_image as _gen_image
 from src.media.providers import media_out_dir
 from src.media.video import image_to_video as _image_to_video
@@ -59,9 +60,14 @@ def _judge(phase: str, facts: dict[str, Any],
 
 def _resolve_out_path(out_path: str, kind: str, suffix: str) -> Path:
     """显式 out_path 须在数据目录内；为空则落默认目录（带时间戳防重名）。"""
+    if image_kind(kind) is None or image_kind(suffix) is None:
+        raise ValueError("媒体类别不合法。")
     base = data_dir()
     if out_path:
-        target = Path(out_path)
+        judged = image_path(out_path)
+        if judged is None:
+            raise ValueError(f"out_path 不合法：{out_path!r}。")
+        target = judged
         if not target.is_absolute():
             target = base / target
         target = target.resolve()
@@ -83,6 +89,19 @@ def image_generate(
     **kwargs: Any,
 ) -> Dict[str, Any]:
     """提示词 -> 一张图（默认 auto：Pollinations，失败 fallback 到 procedural）。"""
+    if image_prompt(prompt) is None:
+        return _fail("failed", "提示词形状不合法（须是文本且不超长）。")
+    if image_int(width) is None or image_int(height) is None:
+        return _fail("failed", f"尺寸须是数字：width={width!r} height={height!r}。")
+    width, height = image_int(width), image_int(height)
+    if seed is not None and image_int(seed) is None:
+        return _fail("failed", f"seed 须是整数：{seed!r}。")
+    if seed is not None:
+        seed = image_int(seed)
+    if engine is not None and not isinstance(engine, str):
+        return _fail("failed", f"未知引擎：{engine!r}。")
+    if out_path and image_path(out_path) is None:
+        return _fail("failed", f"out_path 不合法：{out_path!r}。")
     errors: dict[str, BaseException] = {}
     facts: dict[str, Any] = {}
     stripped = ""
@@ -209,6 +228,12 @@ def video_generate(
     给 image_path 用那张图；只给 prompt 先出图（auto 引擎）再推镜；
     两者都空则报错。
     """
+    if prompt and image_prompt(prompt) is None:
+        return _fail("failed", "提示词形状不合法（须是文本且不超长）。")
+    if image_path and image_path(image_path) is None:
+        return _fail("failed", f"源图片路径不合法：{image_path!r}。")
+    if out_path and image_path(out_path) is None:
+        return _fail("failed", f"out_path 不合法：{out_path!r}。")
     errors: dict[str, BaseException] = {}
     facts: dict[str, Any] = {}
     duration_f = 0.0
