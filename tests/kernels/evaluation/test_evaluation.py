@@ -273,8 +273,9 @@ class TestResultAndHistories:
         fb = evaluator.get_feedback_history(goal_id="g1")[0]
         assert fb.applied is False
         assert evaluator.apply_feedback(fb.id) is True
-        assert fb.applied is True
-        assert fb.applied_at is not None
+        applied = evaluator.get_feedback_history(goal_id="g1")[0]
+        assert applied.applied is True
+        assert applied.applied_at is not None
         assert evaluator.get_feedback_history(unapplied_only=True) == []
         assert evaluator.apply_feedback("nope") is False
 
@@ -307,12 +308,13 @@ class TestResultAndHistories:
         replan = evaluator.get_replan_requests()[0]
         assert replan.status == "pending"
         assert evaluator.approve_replan(replan.id) is True
-        assert replan.status == "approved"
+        assert evaluator.get_replan_requests()[0].status == "approved"
         assert evaluator.execute_replan(replan.id) is True
         # The success must come from a real re-run, not a status flip.
         assert completed["n"] == 1, "executor must actually be invoked once"
-        assert replan.status == "executed"
-        assert replan.executed_at is not None
+        executed = evaluator.get_replan_requests()[0]
+        assert executed.status == "executed"
+        assert executed.executed_at is not None
         assert evaluator.approve_replan("nope") is False
         assert evaluator.execute_replan("nope") is False
 
@@ -330,11 +332,12 @@ class TestResultAndHistories:
         )
         replan = evaluator.get_replan_requests()[0]
         evaluator.approve_replan(replan.id)
-        assert replan.status == "approved"
+        assert evaluator.get_replan_requests()[0].status == "approved"
         assert evaluator.execute_replan(replan.id) is False
         # Status must be left untouched -- not advanced to "executed".
-        assert replan.status == "approved", replan.status
-        assert replan.executed_at is None
+        current = evaluator.get_replan_requests()[0]
+        assert current.status == "approved", current.status
+        assert current.executed_at is None
 
     def test_no_replan_on_success(self, evaluator):
         evaluator.evaluate(

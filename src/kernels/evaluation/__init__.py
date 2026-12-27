@@ -22,6 +22,10 @@ from typing import Any, Callable, Dict, List, Optional
 import uuid
 import threading
 
+from src.common.feedback_value import (
+    entry_fields_judged, entry_row_or_none, exact_id_or_none,
+    history_limit_or_none, replan_fields_judged,
+    replan_row_or_none, safe_value_summary)
 from src.common.money_amount import finite_nonnegative
 from src.common.ratio_value import unit_ratio
 from src.common.retry_value import max_retries_or_default
@@ -182,6 +186,13 @@ class FeedbackEntry:
     applied_at: Optional[datetime] = None
     created_at: datetime = field(default_factory=utc_now)
 
+    def __post_init__(self) -> None:
+        judged = entry_fields_judged(vars(self), FeedbackType)
+        if judged is None:
+            raise ValueError("invalid feedback entry")
+        for name, value in judged.items():
+            object.__setattr__(self, name, value)
+
 
 @dataclass
 class ReplanRequest:
@@ -196,6 +207,13 @@ class ReplanRequest:
     status: str = "pending"  # pending, approved, rejected, executed
     created_at: datetime = field(default_factory=utc_now)
     executed_at: Optional[datetime] = None
+
+    def __post_init__(self) -> None:
+        judged = replan_fields_judged(vars(self))
+        if judged is None:
+            raise ValueError("invalid replan request")
+        for name, value in judged.items():
+            object.__setattr__(self, name, value)
 
 
 class Evaluator(Kernel):
@@ -235,8 +253,15 @@ class Evaluator(Kernel):
         task_id: Optional[str] = None
     ) -> EvaluationResult:
         """Evaluate actual outcome against intended goal."""
-        eval_criteria = criteria or self.criteria
-        goal_id = intended_goal.get("id", str(uuid.uuid4())[:8])
+        if type(intended_goal) is not dict \
+                or type(actual_outcome) is not dict:
+            raise ValueError("invalid evaluation input")
+        eval_criteria = self._judged_criteria(
+            criteria if criteria is not None else self.criteria)
+        goal_id = exact_id_or_none(intended_goal.get("id")) \
+            or str(uuid.uuid4())[:8]
+        task_id = exact_id_or_none(task_id)
+        correlation_id = exact_id_or_none(correlation_id)
 
         # Compute criterion results
         criterion_results = self._evaluate_criteria(
@@ -258,8 +283,8 @@ class Evaluator(Kernel):
         # failure class this kernel must not have. Reconcile the verdict with
         # what actually happened -- only when the caller supplied it, so
         # generic callers that pass no execution state are unaffected.
-        failed = actual_outcome.get("failed") or []
-        completed = actual_outcome.get("completed") or []
+        failed = self._task_list(actual_outcome.get("failed"))
+        completed = self._task_list(actual_outcome.get("completed"))
         if failed and outcome == EvaluationOutcome.SUCCESS:
             outcome = (
                 EvaluationOutcome.FAILED if not completed
@@ -310,6 +335,55 @@ class Evaluator(Kernel):
 
         return result
 
+    @staticmethod
+    def _task_list(value: Any) -> list:
+        # Exact list/tuple counts; a bare exact string is one task;
+        # garbage containers never fabricate a downgrade.
+        if type(value) in (list, tuple):
+            return list(value)
+        if type(value) is str and value:
+            return [value]
+        return []
+
+    @staticmethod
+    def _judged_criteria(criteria: Any) -> EvaluationCriteria:
+        # Re-judge at use: a tampered criteria object (threshold
+        # flipped to "false", evil weights) refuses neutrally
+        # instead of crashing or silently changing the verdict.
+        if type(criteria) is not EvaluationCriteria:
+            raise ValueError("invalid evaluation criteria")
+        values = vars(criteria)
+        thresholds = {}
+        for name in ("success_threshold", "partial_threshold",
+                     "off_track_threshold"):
+            raw = values.get(name)
+            if type(raw) not in (int, float) \
+                    or not 0.0 <= float(raw) <= 1.0:
+                raise ValueError("invalid evaluation criteria")
+            thresholds[name] = float(raw)
+        weights = values.get("custom_weights")
+        if type(weights) is not dict or len(weights) > 1000:
+            raise ValueError("invalid evaluation criteria")
+        judged_weights = {}
+        for name, raw in weights.items():
+            if exact_id_or_none(name) is None \
+                    or type(raw) not in (int, float) \
+                    or not 0.0 <= float(raw) < float("inf"):
+                raise ValueError("invalid evaluation criteria")
+            judged_weights[name] = float(raw)
+        if type(values.get("require_all_critical")) is not bool:
+            raise ValueError("invalid evaluation criteria")
+        judged = object.__new__(EvaluationCriteria)
+        judged.success_threshold = thresholds["success_threshold"]
+        judged.partial_threshold = thresholds["partial_threshold"]
+        judged.off_track_threshold = thresholds[
+            "off_track_threshold"]
+        judged.max_retries = max_retries_or_default(
+            values.get("max_retries"))
+        judged.require_all_critical = values["require_all_critical"]
+        judged.custom_weights = judged_weights
+        return judged
+
     def _evaluate_criteria(
         self,
         intended: Dict[str, Any],
@@ -322,9 +396,16 @@ class Evaluator(Kernel):
         # Default criteria from intended goal
         expected_outputs = intended.get("expected_outputs", {})
         success_criteria = intended.get("success_criteria", {})
+        if type(expected_outputs) is not dict \
+                or type(success_criteria) is not dict \
+                or len(expected_outputs) + len(success_criteria) > 1000:
+            raise ValueError("invalid evaluation criteria")
 
         # Combine all criteria
         all_criteria = {**expected_outputs, **success_criteria}
+        for name in all_criteria:
+            if exact_id_or_none(name) is None:
+                raise ValueError("invalid evaluation criteria")
 
         for name, expected in all_criteria.items():
             actual_value = actual.get(name)
@@ -350,58 +431,86 @@ class Evaluator(Kernel):
 
         return results
 
-    def _compare_values(self, expected: Any, actual: Any) -> tuple:
-        """Compare expected vs actual values. Returns (passed, score)."""
-        if actual is None:
+    def _compare_values(self, expected: Any, actual: Any,
+                        _depth: int = 0) -> tuple:
+        """Compare expected vs actual. Returns (passed, score).
+
+        Exact types only (feedback-check): bool is not a numeric
+        pass, NaN/inf never score, and evil __eq__/str/container
+        hooks never run -- garbage simply fails the criterion.
+        """
+        if actual is None or _depth > 8:
             return False, 0.0
-
-        try:
-            if expected == actual:
+        if type(expected) is bool or type(actual) is bool:
+            same = type(expected) is type(actual) \
+                and expected is actual
+            return same, 1.0 if same else 0.0
+        if type(expected) in (int, float) \
+                and type(actual) in (int, float):
+            exp, act = float(expected), float(actual)
+            if exp != exp or act != act \
+                    or exp in (float("inf"), float("-inf")) \
+                    or act in (float("inf"), float("-inf")):
+                return False, 0.0
+            if exp == act:
                 return True, 1.0
-
-            # Numeric comparison
-            if isinstance(expected, (int, float)) and isinstance(actual, (int, float)):
-                if expected == 0:
-                    return actual == 0, 1.0 if actual == 0 else 0.0
-                diff = abs(expected - actual) / abs(expected)
-                score = max(0.0, 1.0 - diff)
-                return score >= 0.9, score
-
-            # String comparison
-            if isinstance(expected, str) and isinstance(actual, str):
-                if expected.lower() == actual.lower():
-                    return True, 1.0
-                # Simple similarity
-                expected_words = set(expected.lower().split())
-                actual_words = set(actual.lower().split())
-                if expected_words:
-                    overlap = len(expected_words & actual_words) / len(expected_words)
-                    return overlap >= 0.8, overlap
-
-            # List/Set comparison
-            if isinstance(expected, (list, set, tuple)) and isinstance(actual, (list, set, tuple)):
-                expected_set = set(expected)
-                actual_set = set(actual)
-                if not expected_set:
-                    return True, 1.0
-                overlap = len(expected_set & actual_set) / len(expected_set)
+            if exp == 0:
+                return False, 0.0
+            diff = abs(exp - act) / abs(exp)
+            score = max(0.0, 1.0 - diff)
+            return score >= 0.9, score
+        if type(expected) is str and type(actual) is str:
+            if len(expected) > 100000 or len(actual) > 100000:
+                return False, 0.0
+            if expected.lower() == actual.lower():
+                return True, 1.0
+            expected_words = set(expected.lower().split())
+            actual_words = set(actual.lower().split())
+            if expected_words:
+                overlap = len(expected_words & actual_words) \
+                    / len(expected_words)
                 return overlap >= 0.8, overlap
-
-            # Dict comparison
-            if isinstance(expected, dict) and isinstance(actual, dict):
-                matched = 0
-                total = len(expected)
-                for k, v in expected.items():
-                    if k in actual:
-                        passed, _ = self._compare_values(v, actual[k])
-                        if passed:
-                            matched += 1
-                score = matched / total if total > 0 else 1.0
-                return score >= 0.9, score
-
-        except (TypeError, ValueError, ZeroDivisionError):
-            pass
-
+            return False, 0.0
+        if type(expected) in (list, tuple, set, frozenset) \
+                and type(actual) in (list, tuple, set, frozenset):
+            if len(expected) > 10000 or len(actual) > 10000:
+                return False, 0.0
+            def _scalars(items):
+                out = set()
+                for item in items:
+                    if type(item) not in (str, int, float, bool) \
+                            or (type(item) is float
+                                and item != item):
+                        return None
+                    out.add((type(item).__name__, item))
+                return out
+            expected_set = _scalars(expected)
+            actual_set = _scalars(actual)
+            if expected_set is None or actual_set is None:
+                return False, 0.0
+            if not expected_set:
+                return True, 1.0
+            overlap = len(expected_set & actual_set) \
+                / len(expected_set)
+            return overlap >= 0.8, overlap
+        if type(expected) is dict and type(actual) is dict:
+            if len(expected) > 1000 or len(actual) > 1000:
+                return False, 0.0
+            matched = 0
+            for key, value in expected.items():
+                if type(key) is not str:
+                    return False, 0.0
+                if key in actual:
+                    passed, _ = self._compare_values(
+                        value, actual[key], _depth + 1)
+                    if passed:
+                        matched += 1
+            score = matched / len(expected) if expected else 1.0
+            return score >= 0.9, score
+        if type(expected) is type(actual) \
+                and type(expected) in (str, int, float):
+            same = expected == actual
+            return same, 1.0 if same else 0.0
         return False, 0.0
 
     def _calculate_overall_score(
@@ -418,7 +527,10 @@ class Evaluator(Kernel):
             return 0.0
 
         weighted_sum = sum(c.score * c.weight for c in criterion_results)
-        return weighted_sum / total_weight
+        score = weighted_sum / total_weight
+        if score != score or score in (float("inf"), float("-inf")):
+            return 0.0
+        return max(0.0, min(1.0, score))
 
     def _determine_outcome(
         self,
@@ -500,11 +612,17 @@ class Evaluator(Kernel):
                         goal_id=result.goal_id,
                         task_id=result.task_id,
                         feedback_type=FeedbackType.CORRECTIVE,
-                        message=f"Criterion '{c.name}' failed: expected {c.expected}, got {c.actual}",
+                        message=(
+                            f"Criterion '{c.name}' failed: expected "
+                            f"{safe_value_summary(c.expected)}, got "
+                            f"{safe_value_summary(c.actual)}"),
                         suggested_actions=[f"Adjust {c.name} to match expected value"],
                         priority=8 if c.critical else 3,
                     )
                     self._feedback_history.append(fb)
+            if len(self._feedback_history) > 1000:
+                self._feedback_history = \
+                    self._feedback_history[-1000:]
 
     def _create_replan_request(self, result: EvaluationResult, criterion_results: List[CriterionResult]) -> None:
         """Create replan request for off-track/failed evaluations."""
@@ -520,6 +638,8 @@ class Evaluator(Kernel):
                 priority=10 if result.escalation_required else 5,
             )
             self._replan_requests.append(replan)
+            if len(self._replan_requests) > 1000:
+                self._replan_requests = self._replan_requests[-1000:]
 
     def _suggest_changes(
         self,
@@ -541,6 +661,29 @@ class Evaluator(Kernel):
 
         return suggestions
 
+    def _feedback_rows(self) -> List[FeedbackEntry]:
+        # Judged copies only; tampered rows skipped, never
+        # rewritten or deleted (feedback-check).
+        if type(self._feedback_history) is not list:
+            return []
+        rows = []
+        for row in list(self._feedback_history):
+            judged = entry_row_or_none(row, FeedbackEntry,
+                                       FeedbackType)
+            if judged is not None:
+                rows.append(FeedbackEntry(**judged))
+        return rows
+
+    def _replan_rows(self) -> List[ReplanRequest]:
+        if type(self._replan_requests) is not list:
+            return []
+        rows = []
+        for row in list(self._replan_requests):
+            judged = replan_row_or_none(row, ReplanRequest)
+            if judged is not None:
+                rows.append(ReplanRequest(**judged))
+        return rows
+
     def get_evaluation_history(
         self,
         goal_id: Optional[str] = None,
@@ -548,13 +691,34 @@ class Evaluator(Kernel):
         limit: int = 100
     ) -> List[EvaluationResult]:
         """Get evaluation history with filters."""
+        judged_limit = history_limit_or_none(limit)
+        if judged_limit is None or judged_limit == 0:
+            return []
+        if goal_id is not None and exact_id_or_none(goal_id) is None:
+            return []
+        if outcome is not None \
+                and type(outcome) is not EvaluationOutcome:
+            if type(outcome) is str:
+                try:
+                    outcome = EvaluationOutcome(outcome)
+                except ValueError:
+                    return []
+            else:
+                return []
         with self._lock:
-            results = self._evaluation_history
+            if type(self._evaluation_history) is not list:
+                return []
+            results = [r for r in self._evaluation_history
+                       if type(r) is EvaluationResult
+                       and type(r.goal_id) is str
+                       and type(r.outcome) is EvaluationOutcome]
             if goal_id:
-                results = [r for r in results if r.goal_id == goal_id]
+                results = [r for r in results
+                           if r.goal_id == goal_id]
             if outcome:
-                results = [r for r in results if r.outcome == outcome]
-            return results[-limit:]
+                results = [r for r in results
+                           if r.outcome == outcome]
+            return results[-judged_limit:]
 
     def get_feedback_history(
         self,
@@ -563,16 +727,32 @@ class Evaluator(Kernel):
         unapplied_only: bool = False,
         limit: int = 100
     ) -> List[FeedbackEntry]:
-        """Get feedback history with filters."""
+        """Get feedback history with filters (judged copies)."""
+        judged_limit = history_limit_or_none(limit)
+        if judged_limit is None or judged_limit == 0:
+            return []
+        if goal_id is not None and exact_id_or_none(goal_id) is None:
+            return []
+        if feedback_type is not None \
+                and type(feedback_type) is not FeedbackType:
+            if type(feedback_type) is str:
+                try:
+                    feedback_type = FeedbackType(feedback_type)
+                except ValueError:
+                    return []
+            else:
+                return []
         with self._lock:
-            feedback = self._feedback_history
+            feedback = self._feedback_rows()
             if goal_id:
-                feedback = [f for f in feedback if f.goal_id == goal_id]
+                feedback = [f for f in feedback
+                            if f.goal_id == goal_id]
             if feedback_type:
-                feedback = [f for f in feedback if f.feedback_type == feedback_type]
-            if unapplied_only:
+                feedback = [f for f in feedback
+                            if f.feedback_type == feedback_type]
+            if unapplied_only is True:
                 feedback = [f for f in feedback if not f.applied]
-            return feedback[-limit:]
+            return feedback[-judged_limit:]
 
     def get_replan_requests(
         self,
@@ -580,21 +760,40 @@ class Evaluator(Kernel):
         status: Optional[str] = None,
         limit: int = 100
     ) -> List[ReplanRequest]:
-        """Get replan requests with filters."""
+        """Get replan requests with filters (judged copies)."""
+        judged_limit = history_limit_or_none(limit)
+        if judged_limit is None or judged_limit == 0:
+            return []
+        if goal_id is not None and exact_id_or_none(goal_id) is None:
+            return []
+        if status is not None and status not in (
+                "pending", "approved", "rejected", "executed"):
+            return []
         with self._lock:
-            requests = self._replan_requests
+            requests = self._replan_rows()
             if goal_id:
-                requests = [r for r in requests if r.goal_id == goal_id]
+                requests = [r for r in requests
+                            if r.goal_id == goal_id]
             if status:
-                requests = [r for r in requests if r.status == status]
-            return requests[-limit:]
+                requests = [r for r in requests
+                            if r.status == status]
+            return requests[-judged_limit:]
 
     @kernel_action("evaluation.apply_feedback")
     def apply_feedback(self, feedback_id: str) -> bool:
-        """Mark feedback as applied."""
+        """Mark feedback as applied (once; repeat is a no-op)."""
+        wanted = exact_id_or_none(feedback_id)
+        if wanted is None:
+            return False
         with self._lock:
+            if type(self._feedback_history) is not list:
+                return False
             for fb in self._feedback_history:
-                if fb.id == feedback_id:
+                judged = entry_row_or_none(fb, FeedbackEntry,
+                                           FeedbackType)
+                if judged is not None and judged["id"] == wanted:
+                    if judged["applied"]:
+                        return False
                     fb.applied = True
                     fb.applied_at = utc_now()
                     return True
@@ -602,10 +801,18 @@ class Evaluator(Kernel):
 
     @kernel_action("evaluation.approve_replan")
     def approve_replan(self, replan_id: str) -> bool:
-        """Approve a replan request."""
+        """Approve a replan request (pending only)."""
+        wanted = exact_id_or_none(replan_id)
+        if wanted is None:
+            return False
         with self._lock:
+            if type(self._replan_requests) is not list:
+                return False
             for r in self._replan_requests:
-                if r.id == replan_id:
+                judged = replan_row_or_none(r, ReplanRequest)
+                if judged is not None and judged["id"] == wanted:
+                    if judged["status"] != "pending":
+                        return False
                     r.status = "approved"
                     return True
         return False
@@ -623,10 +830,16 @@ class Evaluator(Kernel):
         honestly and leaves the status untouched (never claims success while
         failing).
         """
+        wanted = exact_id_or_none(replan_id)
+        if wanted is None:
+            return False
         with self._lock:
             target: Optional[ReplanRequest] = None
+            if type(self._replan_requests) is not list:
+                return False
             for r in self._replan_requests:
-                if r.id == replan_id:
+                judged = replan_row_or_none(r, ReplanRequest)
+                if judged is not None and judged["id"] == wanted:
                     target = r
                     break
             if target is None:
@@ -671,19 +884,29 @@ class Evaluator(Kernel):
             return True
 
     def stats(self) -> Dict[str, Any]:
-        """Get evaluator statistics."""
+        """Get evaluator statistics (judged rows only)."""
         with self._lock:
             by_outcome = {}
-            for r in self._evaluation_history:
-                by_outcome[r.outcome.value] = by_outcome.get(r.outcome.value, 0) + 1
-
+            evaluations = []
+            if type(self._evaluation_history) is list:
+                evaluations = [
+                    r for r in self._evaluation_history
+                    if type(r) is EvaluationResult
+                    and type(r.outcome) is EvaluationOutcome]
+            for r in evaluations:
+                by_outcome[r.outcome.value] = \
+                    by_outcome.get(r.outcome.value, 0) + 1
+            feedback = self._feedback_rows()
+            replans = self._replan_rows()
             return {
-                "total_evaluations": len(self._evaluation_history),
+                "total_evaluations": len(evaluations),
                 "by_outcome": by_outcome,
-                "total_feedback": len(self._feedback_history),
-                "unapplied_feedback": sum(1 for f in self._feedback_history if not f.applied),
-                "total_replan_requests": len(self._replan_requests),
-                "pending_replans": sum(1 for r in self._replan_requests if r.status == "pending"),
+                "total_feedback": len(feedback),
+                "unapplied_feedback": sum(
+                    1 for f in feedback if not f.applied),
+                "total_replan_requests": len(replans),
+                "pending_replans": sum(
+                    1 for r in replans if r.status == "pending"),
             }
 
 
