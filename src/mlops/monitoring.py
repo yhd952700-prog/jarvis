@@ -21,6 +21,8 @@ from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
+from src.common import latency_value as _lv
+
 
 class DriftType(str, Enum):
     """Types of drift."""
@@ -148,6 +150,16 @@ class SLAConfig:
     period: int = 86400  # 24 hours
     description: str = ""
 
+    def __post_init__(self) -> None:
+        self.sla_id = _lv.identity(self.sla_id)
+        self.name = _lv.text(self.name)
+        self.model_id = _lv.text(self.model_id)
+        self.metric = _lv.text(self.metric)
+        self.target = _lv.finite_or(self.target)
+        self.threshold = _lv.finite_or(self.threshold)
+        self.period = _lv.period(self.period)
+        self.description = _lv.text(self.description)
+
 
 @dataclass
 class SLAResult:
@@ -172,6 +184,19 @@ class SLAResult:
     compliance_ratio: float = 1.0
     period: int = 86400
     evaluated_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+    def __post_init__(self) -> None:
+        self.sla_id = _lv.text(self.sla_id)
+        self.metric = _lv.text(self.metric)
+        self.current_value = _lv.finite_or(self.current_value)
+        self.target = _lv.finite_or(self.target)
+        if self.status not in ("met", "warning", "breached", "no_data"):
+            self.status = "no_data"
+        self.compliance_ratio = _lv.ratio(self.compliance_ratio, 0.0)
+        self.period = _lv.period(self.period)
+        self.evaluated_at = _lv.text(
+            self.evaluated_at,
+            datetime.now(timezone.utc).isoformat())
 
 
 # ======================================================================
@@ -393,11 +418,11 @@ class ModelMonitor:
             drift_threshold: PSI threshold for drift detection
             p_value_threshold: P-value threshold for statistical tests
         """
-        self.model_id = model_id
-        self._window_size = window_size
-        self._baseline_size = baseline_size
-        self._drift_threshold = drift_threshold
-        self._p_value_threshold = p_value_threshold
+        self.model_id = _lv.text(model_id, "unknown")
+        self._window_size = _lv.window(window_size)
+        self._baseline_size = _lv.window(baseline_size)
+        self._drift_threshold = _lv.threshold(drift_threshold, 0.2)
+        self._p_value_threshold = _lv.ratio(p_value_threshold, 0.05)
 
         # Data storage
         self._baseline_inputs: Dict[str, List[float]] = {}
@@ -405,14 +430,15 @@ class ModelMonitor:
         self._baseline_metrics: Dict[str, float] = {}
 
         self._current_inputs: Dict[str, deque] = {}
-        self._current_outputs: deque = deque(maxlen=window_size)
-        self._current_labels: deque = deque(maxlen=window_size)
+        self._current_outputs: deque = deque(maxlen=self._window_size)
+        self._current_labels: deque = deque(maxlen=self._window_size)
 
         # Metrics history
         self._metric_history: Dict[str, List[Tuple[str, float]]] = {}
         self._prediction_count: int = 0
         self._error_count: int = 0
         self._latency_sum: float = 0.0
+        self._latency_count: int = 0
 
         # Alerts
         self._alerts: List[MonitoringAlert] = []
@@ -470,7 +496,7 @@ class ModelMonitor:
         output: float,
         *,
         ground_truth: Optional[float] = None,
-        latency_ms: float = 0.0,
+        latency_ms: float | None = None,
         is_error: bool = False,
     ) -> None:
         """Record a prediction for monitoring.
@@ -482,24 +508,38 @@ class ModelMonitor:
             latency_ms: Prediction latency in milliseconds
             is_error: Whether the prediction resulted in an error
         """
-        self._prediction_count += 1
-        self._latency_sum += latency_ms
-
-        if is_error:
-            self._error_count += 1
-
-        # Store input features
+        if not isinstance(input_features, dict):
+            raise TypeError("input_features must be a mapping")
+        features = {}
         for name, value in input_features.items():
+            judged_name = _lv.text(name)
+            judged_value = _lv.finite_or_none(value)
+            if judged_name and judged_value is not None:
+                features[judged_name] = judged_value
+        judged_output = _lv.finite_or_none(output)
+        judged_truth = _lv.finite_or_none(ground_truth)
+        judged_latency = _lv.latency_ms_or_none(latency_ms)
+
+        self._prediction_count = _lv.count(self._prediction_count) + 1
+        if judged_latency is not None:
+            total = _lv.finite_or(self._latency_sum)
+            self._latency_sum = total + judged_latency                 if math.isfinite(total + judged_latency) else total
+            self._latency_count = _lv.count(
+                getattr(self, "_latency_count", 0)) + 1
+
+        if is_error is True:
+            self._error_count = _lv.count(self._error_count) + 1
+
+        for name, value in features.items():
             if name not in self._current_inputs:
-                self._current_inputs[name] = deque(maxlen=self._window_size)
+                self._current_inputs[name] = deque(
+                    maxlen=self._window_size)
             self._current_inputs[name].append(value)
 
-        # Store output
-        self._current_outputs.append(output)
-
-        # Store ground truth if available
-        if ground_truth is not None:
-            self._current_labels.append(ground_truth)
+        if judged_output is not None:
+            self._current_outputs.append(judged_output)
+        if judged_truth is not None:
+            self._current_labels.append(judged_truth)
 
     def record_metric(
         self,
@@ -515,11 +555,18 @@ class ModelMonitor:
             value: Metric value
             timestamp: Timestamp (default = now)
         """
-        if metric_name not in self._metric_history:
-            self._metric_history[metric_name] = []
-
-        ts = timestamp or datetime.now(timezone.utc).isoformat()
-        self._metric_history[metric_name].append((ts, value))
+        judged_name = _lv.text(metric_name)
+        if not judged_name:
+            raise ValueError("metric_name must be real text")
+        judged_value = _lv.finite_or_none(value)
+        if judged_value is None:
+            raise ValueError("metric value must be a finite number")
+        if judged_name not in self._metric_history:
+            self._metric_history[judged_name] = []
+        ts = _lv.text(
+            timestamp, datetime.now(timezone.utc).isoformat())
+        self._metric_history[judged_name].append((ts, judged_value))
+        metric_name = judged_name
 
         # Keep only last 10000 entries
         if len(self._metric_history[metric_name]) > 10000:
@@ -842,6 +889,9 @@ class ModelMonitor:
         Args:
             sla: SLA configuration
         """
+        if not isinstance(sla, SLAConfig):
+            raise TypeError("sla must be an SLAConfig")
+        sla.__post_init__()  # re-judge post-construction mutation
         self._slas[sla.sla_id] = sla
         self._sla_violations[sla.sla_id] = []
 
@@ -854,11 +904,15 @@ class ModelMonitor:
         Returns:
             SLA evaluation result, or None if not found
         """
-        sla = self._slas.get(sla_id)
+        judged_id = _lv.text(sla_id)
+        sla = self._slas.get(judged_id) if judged_id else None
         if not sla:
             return None
-
+        sla.__post_init__()
+        sla_id = judged_id
         history = self._metric_history.get(sla.metric, [])
+        if not isinstance(history, list):
+            history = []
         if not history:
             return SLAResult(
                 sla_id=sla_id,
@@ -870,8 +924,12 @@ class ModelMonitor:
                 period=sla.period,
             )
 
-        # Get recent values within the period
-        recent = [v for _, v in history[-1000:]]
+        recent = []
+        for entry in history[-1000:]:
+            if isinstance(entry, (list, tuple)) and len(entry) == 2:
+                judged = _lv.finite_or_none(entry[1])
+                if judged is not None:
+                    recent.append(judged)
         if not recent:
             return SLAResult(
                 sla_id=sla_id,
@@ -885,20 +943,17 @@ class ModelMonitor:
 
         current_value = recent[-1]
 
-        # Compute compliance (assuming higher is better for accuracy-like metrics)
-        # For latency-like metrics, this would be inverted
-        compliant = sum(1 for v in recent if v >= sla.target)
+        compliant = sum(
+            1 for v in recent
+            if _lv.sla_compliant(sla.metric, v, sla.target))
         compliance_ratio = compliant / len(recent) if recent else 0.0
-
-        if current_value >= sla.target:
-            status = "met"
-        elif current_value >= sla.threshold:
-            status = "warning"
-        else:
-            status = "breached"
-            self._sla_violations[sla_id].append(
-                datetime.now(timezone.utc).isoformat()
-            )
+        status = _lv.sla_status(
+            sla.metric, current_value, sla.target, sla.threshold)
+        if status == "breached":
+            violations = self._sla_violations.get(sla_id)
+            if not isinstance(violations, list):
+                violations = self._sla_violations[sla_id] = []
+            violations.append(datetime.now(timezone.utc).isoformat())
 
         return SLAResult(
             sla_id=sla_id,
@@ -1017,22 +1072,17 @@ class ModelMonitor:
         Returns:
             Dictionary of statistics
         """
-        avg_latency = (
-            self._latency_sum / self._prediction_count
-            if self._prediction_count > 0
-            else 0.0
-        )
-
-        error_rate = (
-            self._error_count / self._prediction_count
-            if self._prediction_count > 0
-            else 0.0
-        )
+        predictions = _lv.count(self._prediction_count)
+        errors = min(_lv.count(self._error_count), predictions) \
+            if predictions else 0
+        avg_latency = _lv.avg_latency(
+            self._latency_sum, getattr(self, "_latency_count", 0))
+        error_rate = errors / predictions if predictions else 0.0
 
         return {
-            "model_id": self.model_id,
-            "predictions_recorded": self._prediction_count,
-            "error_count": self._error_count,
+            "model_id": _lv.text(self.model_id, "unknown"),
+            "predictions_recorded": predictions,
+            "error_count": errors,
             "error_rate": error_rate,
             "avg_latency_ms": avg_latency,
             "tracked_features": len(self._current_inputs),
