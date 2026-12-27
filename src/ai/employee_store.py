@@ -1001,16 +1001,32 @@ class EmployeeStore:
         self, owners: Optional[Sequence[str]] = None
     ) -> List[Dict[str, Any]]:
         """按归属导出员工序列化数据；``owners=None`` 表示整库。"""
+        from src.common.export_value import (
+            clean_export_value,
+            judged_id_set,
+            judged_principal,
+        )
+
         store = self._load_store()
-        allowed = set(owners) if owners is not None else None
+        allowed = judged_id_set(owners, "owners")
+        employees = store.get("employees") if isinstance(store, dict) \
+            else None
+        if not isinstance(employees, dict):
+            return []
         exported: List[Dict[str, Any]] = []
-        for _, data in sorted((store.get("employees") or {}).items()):
+        for key in sorted(employees, key=lambda k: str(k)):
+            data = employees[key]
             if not isinstance(data, dict):
                 continue
-            owner = str(data.get("owner_account_id") or "")
-            if allowed is not None and owner and owner not in allowed:
-                continue
-            exported.append(dict(data))
+            raw_owner = data.get("owner_account_id")
+            owner = judged_principal(raw_owner)
+            if allowed is not None:
+                if raw_owner not in (None, "") and not owner:
+                    continue  # 容器归属绝不 repr 成身份/当无主放行
+                if owner and owner not in allowed:
+                    continue
+                # 空归属 legacy 行保留，网关层按 legacy 规则再过滤
+            exported.append(clean_export_value(data))
         return exported
 
     def import_employees(self, payloads: Sequence[Dict[str, Any]]) -> Dict[str, int]:

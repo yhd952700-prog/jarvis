@@ -27,6 +27,11 @@ import uuid
 from typing import Any, Dict, List, Optional, Sequence
 
 from src.ai.context_budget import estimate_tokens
+from src.common.export_value import (
+    judged_example_row,
+    judged_heldout_every,
+    judged_id_set,
+)
 from src.common.poll_value import clean_poll_result, poll_job_id
 from src.common.sqlite_store import SqliteCloseMixin, open_sqlite_schema
 from src.ai.distill import (
@@ -102,9 +107,12 @@ def split_train_heldout(
     考试集与训练集严格隔离：同一条范例只会落在一边；切分只按排序后
     的位置，与内容无关，可复现、可审计。
     """
-    examples = store.list_examples(limit=100000)
+    examples = [row for row in
+                (judged_example_row(r)
+                 for r in store.list_examples(limit=100000))
+                if row is not None]
     examples.sort(key=lambda ex: ex["example_id"])
-    step = max(2, int(heldout_every))
+    step = judged_heldout_every(heldout_every)
     train = [ex for i, ex in enumerate(examples) if (i + 1) % step != 0]
     heldout = [ex for i, ex in enumerate(examples) if (i + 1) % step == 0]
     return {"train": train, "heldout": heldout}
@@ -119,12 +127,16 @@ def export_dataset(
     每条再跑一遍脱敏扫描，仍有命中（说明库内数据异常）的整条剔除
     并计数，绝不带出库。exclude_ids 用于把考试集排除在训练集之外。
     """
-    excluded = set(exclude_ids or [])
+    excluded = judged_id_set(exclude_ids, "exclude_ids") or set()
     lines: List[str] = []
     skipped_level = 0
     skipped_dirty = 0
     skipped_excluded = 0
-    for ex in store.list_examples(limit=100000):
+    for raw in store.list_examples(limit=100000):
+        ex = judged_example_row(raw)
+        if ex is None:
+            skipped_level += 1
+            continue
         if ex["example_id"] in excluded:
             skipped_excluded += 1
             continue
@@ -160,7 +172,12 @@ def exam_items_from_heldout(
     的回答命中全部要点才算通过该题（DistillEvaluator 的默认评分）。
     """
     items = []
-    for ex in heldout:
+    if not isinstance(heldout, (list, tuple)):
+        return items
+    for raw in heldout:
+        ex = judged_example_row(raw)
+        if ex is None:
+            continue
         phrases = [
             p.strip()
             for p in _split_phrases(ex["answer"])

@@ -27,6 +27,9 @@ __all__ = [
     "judged_export_days",
     "judged_export_flag",
     "judged_grant_lists",
+    "judged_id_set",
+    "judged_example_row",
+    "judged_heldout_every",
     "judged_export_reason",
     "judged_export_rows_lenient",
     "judged_files_pair",
@@ -269,3 +272,49 @@ def judged_grant_lists(value: Any) -> Dict[str, List[Dict[str, Any]]]:
         "granted": judged_export_rows_lenient(value.get("granted")),
         "received": judged_export_rows_lenient(value.get("received")),
     }
+
+
+def judged_id_set(value: Any, what: str) -> Optional[set]:
+    """导出范围 id 集：None 读不限；裸串是一个 id 绝不逐字拆
+    （exclude 裸串拆字曾让考试集泄漏进训练集、owners 裸串
+    拆字跨账号导出）；list/tuple/set 只认真文本 id，含垃圾
+    条目判 ValueError 绝不静默扩大/缩小范围。"""
+    if value is None:
+        return None
+    raw = [value] if isinstance(value, str) else value
+    if not isinstance(raw, (list, tuple, set, frozenset)):
+        raise ValueError(f"导出范围形状无效：{what}")
+    out = set()
+    for entry in list(raw)[:10000]:
+        judged = judged_principal(entry)
+        if not judged:
+            raise ValueError(f"导出范围形状无效：{what}")
+        out.add(judged)
+    return out
+
+
+def judged_example_row(row: Any) -> Optional[Dict[str, Any]]:
+    """蒸馏范例行：dict 且 id/类别/问/答/分级全真文本才收；
+    容器字段绝不 repr 骑行进训练集，垃圾行读 None 跳过
+    不拖垮整批导出。"""
+    if not isinstance(row, dict):
+        return None
+    example_id = judged_principal(row.get("example_id"))
+    category = judged_principal(row.get("category"))
+    question = text_or_empty(row.get("question"))
+    answer = text_or_empty(row.get("answer"))
+    classification = judged_principal(row.get("classification"))
+    if not (example_id and category and question and answer
+            and classification):
+        return None
+    return {"example_id": example_id, "category": category,
+            "question": question, "answer": answer,
+            "classification": classification}
+
+
+def judged_heldout_every(value: Any) -> int:
+    """留出切分步长：只认真 int，钳 [2, 100000]；垃圾
+    （"false"/NaN/bool/容器）读默认 5 绝不崩切分。"""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 5
+    return min(100000, max(2, value))
