@@ -24,9 +24,10 @@ DUE_MINUTES_DEFAULT = 60
 DUE_MINUTES_MAX = 1440
 
 __all__ = [
-    "account_ids_or_none", "account_or_none", "datetime_or_none",
-    "due_minutes", "event_id_or_none", "path_or_none",
-    "text_or_none",
+    "account_ids_or_none", "account_or_none", "calendar_error_parts",
+    "datetime_or_none", "due_minutes", "event_id_or_none",
+    "judged_calendar_method", "judged_calendar_params",
+    "judged_calendar_space", "path_or_none", "text_or_none",
 ]
 
 
@@ -93,3 +94,33 @@ def path_or_none(value: Any) -> Optional[Path]:
     if isinstance(value, str) and value.strip() and len(value) <= 4096:
         return Path(value)
     return None
+
+
+def judged_calendar_space(value: Any) -> Optional[str]:
+    """双引擎 calendar.store 信封 Space（账号 envelope）：
+    有界账号文本，容器/超界/空读 None，不 repr 骑行。"""
+    account = account_or_none(value)
+    return account or None
+
+
+def judged_calendar_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+
+    return failure_method_or_none(value, methods)
+
+
+def judged_calendar_params(value: Any) -> Optional[dict]:
+    """真映射 params，secret 键丢弃；裸串/容器读 None。"""
+    from src.common.failure_value import failure_params_or_none
+
+    return failure_params_or_none(value)
+
+
+def calendar_error_parts(error: Any, label: str) -> dict:
+    """判定错误部件；中性标签，容器不 repr 骑行。"""
+    from src.common.failure_value import failure_error_parts
+
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = label
+    return parts

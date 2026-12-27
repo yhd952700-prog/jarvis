@@ -24,3 +24,32 @@ ruff F,E9 净。
 未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、
 icalendar 在场导入、真 CalDAV 服务。存量坏行不回写不删
 （Hughes 已批删，须备份+清单+CI 绿轮，本线未删）。
+
+## 续批 b（calendar-check-b）
+
+范围：双引擎 calendar.store 适配层 envelope/build/unwrap/
+client/sidecar/judge 残留面；首批 store 面、TS 判定核心未
+重做，探针先实证。
+
+真缺陷：容器 space `str()` repr（含 secret）进 IPC 信封、
+十万字 space 照收、unhashable method 崩、未知 method 原样
+回吐、裸串 params 崩、secret 键 params 原样进请求、非映射
+response/error 崩 unwrap、容器 error name/message repr 回吐、
+拒绝 params secret 骑行、transport/sidecar 异常原文（含
+secret）回吐、垃圾信封触达 sidecar、非映射 outcome 崩、
+judge 裸 `dict()` 崩。
+
+修复：判定扩唯一权威 `src/common/calendar_value.py`
+（`judged_calendar_space/method/params`、`calendar_error_parts`，
+委托 `failure_value` 不另立副本；space 为有界账号文本）。
+垃圾信封读 `global_legacy`，垃圾 build Space 仍
+`MissingSpaceError`；全判定 fail-closed 中性报错，secret 键
+丢弃，真 typed facts 与真 TS 拒绝保活，垃圾零触达 sidecar。
+
+验证：守卫先红 6 后绿 6；回归 calendar 全套+本批守卫
+36 passed（`--noconftest` 高载标注，终态以 CI 为准）；
+ruff F,E9 净。
+
+未验：CI 终态、全量 conftest、常驻旧树、真 sidecar 判定、
+Windows 真机、真 CalDAV。存量坏行不回写不删（Hughes 已批
+删，须备份+清单+CI 绿轮，本线未删）。
