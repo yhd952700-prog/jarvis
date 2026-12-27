@@ -195,3 +195,60 @@ def license_verdict_parts(value: Any) -> Tuple[bool, str, str]:
     label = _clean_text(status.get("status"), limit=64) or "invalid"
     reason = _clean_text(status.get("reason"), limit=200) or "许可证无效"
     return (value.get("allowed") is True, label, reason)
+
+
+GUARD_METHODS = frozenset({"POST", "PUT", "PATCH"})
+
+
+def guard_method(value: Any) -> str:
+    """Body-guard method: judged label in the guard set, else "".
+
+    An unhashable method (list/dict) used to crash the JSON /
+    preflight guards on ``method not in frozenset`` -- every such
+    request became a 500 in front of the whole gateway.
+    """
+    label = method_label(value)
+    return label if label in GUARD_METHODS else ""
+
+
+def route_cache_key(scope: Any) -> Optional[Tuple[str, str]]:
+    """Preflight route cache key from judged labels only.
+
+    The old ``(str(method), str(path))`` key stored a container
+    repr (secret included) in an unbounded cache; garbage reads
+    as no key and is never cached.
+    """
+    clean = scope_or_none(scope)
+    if clean is None:
+        return None
+    method = method_label(clean.get("method"))
+    path = path_label(clean.get("path"))
+    if not method or not path:
+        return None
+    return (method, path)
+
+
+def field_name_label(value: Any) -> str:
+    """Required-field name/alias: bounded single-line text or ""."""
+    return _clean_text(value, limit=128) or ""
+
+
+def rate_verdict(value: Any) -> Tuple[bool, dict]:
+    """Rate-limit verdict: only a true True allows (middleware-check).
+
+    ``allowed="false"`` / ``1`` used to pass the middleware (fake
+    allow); a non-dict info crashed the 429 log path on
+    ``int(info.get(...))``. Garbage fails closed as limited with
+    empty info, never a repr.
+    """
+    if not isinstance(value, (tuple, list)) or len(value) != 2:
+        return (False, {})
+    allowed, info = value
+    return (allowed is True, info if isinstance(info, dict) else {})
+
+
+def info_count(info: Any, key: str) -> int:
+    """Bounded count from limiter info for logs; garbage reads 0."""
+    if not isinstance(info, dict):
+        return 0
+    return int_or_default(info.get(key), 0, low=0, high=10**9)

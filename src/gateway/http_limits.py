@@ -18,9 +18,12 @@ from starlette.routing import Match
 
 from src.common.gateway_value import (
     body_count,
+    field_name_label,
+    guard_method,
     message_type,
     path_label,
     prefixes_or_default,
+    route_cache_key,
     scope_or_none,
 )
 from src.common.http_headers import content_type_main, parse_nonneg_int_header
@@ -359,7 +362,7 @@ class JsonBodyGuardMiddleware:
         if (
             clean_scope is None
             or clean_scope.get("type") != "http"
-            or clean_scope.get("method") not in _GUARD_METHODS
+            or not guard_method(clean_scope.get("method"))
             or clean_scope.get("jarvis_json_guard_done") is True
         ):
             await self.app(scope, receive, send)
@@ -452,9 +455,8 @@ class BodyPreflightMiddleware:
     def _route_for(self, scope):
         if self.fastapi_app is None:
             return None
-        clean_scope = scope_or_none(scope) or {}
-        cache_key = (str(clean_scope.get("method")), str(clean_scope.get("path")))
-        if cache_key in self._route_cache:
+        cache_key = route_cache_key(scope)
+        if cache_key is not None and cache_key in self._route_cache:
             return self._route_cache[cache_key]
         if self._routes is None:
             self._routes = list(self._iter_api_routes(self.fastapi_app.router.routes))
@@ -467,20 +469,31 @@ class BodyPreflightMiddleware:
             if match == Match.FULL:
                 found = route
                 break
-        self._route_cache[cache_key] = found
+        if cache_key is not None and len(self._route_cache) < 4096:
+            self._route_cache[cache_key] = found
         return found
 
     @staticmethod
     def _required_labels(model) -> list[tuple[str, str]]:
         fields = getattr(model, "model_fields", None)
-        if not fields:
+        if not isinstance(fields, dict) or not fields:
             return []
         labels = []
-        for name, info in fields.items():
-            if not info.is_required():
+        for name, info in list(fields.items())[:512]:
+            is_required = getattr(info, "is_required", None)
+            if not callable(is_required):
                 continue
-            alias = getattr(info, "alias", None) or name
-            labels.append((str(alias), field_label_from_info(info, fallback="该字段")))
+            try:
+                if is_required() is not True:
+                    continue
+            except Exception:  # noqa: BLE001 - garbage field info skipped
+                continue
+            alias = field_name_label(getattr(info, "alias", None)) \
+                or field_name_label(name)
+            if not alias:
+                continue
+            labels.append(
+                (alias, field_label_from_info(info, fallback="该字段")))
         return labels
 
     async def __call__(self, scope, receive, send):
@@ -488,7 +501,7 @@ class BodyPreflightMiddleware:
         if (
             clean_scope is None
             or clean_scope.get("type") != "http"
-            or clean_scope.get("method") not in _GUARD_METHODS
+            or not guard_method(clean_scope.get("method"))
             or clean_scope.get("jarvis_json_guard_done") is True
         ):
             await self.app(scope, receive, send)

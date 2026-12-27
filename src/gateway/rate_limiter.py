@@ -25,6 +25,7 @@ from fastapi.responses import JSONResponse
 
 from ..logging_config import log_event
 from ..common.duration_value import clamped_duration
+from ..common.gateway_value import info_count, message_type, path_label, rate_verdict, scope_or_none
 from ..common.rate_counting import RateCounter, get_rate_counter, validate_bucket_params
 
 #: Paths limited by default, in addition to whatever ``server.rate_limit.paths``
@@ -1108,10 +1109,11 @@ class RateLimitMiddleware:
         return any(path == p or path.startswith(p.rstrip("/") + "/") for p in self.paths)
 
     async def __call__(self, scope, receive, send):
-        if scope.get("type") != "http":
+        clean_scope = scope_or_none(scope)
+        if clean_scope is None or clean_scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
-        path = scope.get("path", "")
+        path = path_label(clean_scope.get("path"))
         if path in PROBE_EXEMPT_PATHS or not self._matches(path):
             await self.app(scope, receive, send)
             return
@@ -1148,9 +1150,9 @@ class RateLimitMiddleware:
             )
             await identity_unavailable_response("unavailable")(scope, receive, send)
             return
-        allowed, info = limiter.check_rate_limit(
+        allowed, info = rate_verdict(limiter.check_rate_limit(
             request, self.trusted_proxies, identity=identity
-        )
+        ))
         headers = _rate_limit_headers(allowed, info)
 
         if not allowed:
@@ -1159,8 +1161,8 @@ class RateLimitMiddleware:
                 f"限流触发：429 path={path}",
                 level=logging.WARNING,
                 path=path, code=limit_code(info),
-                limit=int(info.get("limit") or 0),
-                remaining=int(info.get("remaining") or 0),
+                limit=info_count(info, "limit"),
+                remaining=info_count(info, "remaining"),
             )
             response = JSONResponse(
                 {
@@ -1176,10 +1178,15 @@ class RateLimitMiddleware:
         from starlette.datastructures import MutableHeaders
 
         async def send_with_headers(message):
-            if message["type"] == "http.response.start":
-                mutable = MutableHeaders(raw=message.setdefault("headers", []))
-                for key, value in headers.items():
-                    mutable[key] = value
+            if message_type(message) == "http.response.start" \
+                    and isinstance(message.get("headers", []), list):
+                try:
+                    mutable = MutableHeaders(
+                        raw=message.setdefault("headers", []))
+                    for key, value in headers.items():
+                        mutable[key] = value
+                except Exception:  # noqa: BLE001 - garbage headers pass raw
+                    pass
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
@@ -1227,7 +1234,9 @@ class GlobalRateLimitMiddleware:
         return path not in PROBE_EXEMPT_PATHS
 
     async def __call__(self, scope, receive, send):
-        if scope.get("type") != "http" or not self._applies(scope.get("path", "")):
+        clean_scope = scope_or_none(scope)
+        if clean_scope is None or clean_scope.get("type") != "http" \
+                or not self._applies(path_label(clean_scope.get("path"))):
             await self.app(scope, receive, send)
             return
 
@@ -1247,7 +1256,7 @@ class GlobalRateLimitMiddleware:
             # 已短暂排队仍拿不到 lane：并发过高，秒级可恢复（Retry-After=2）。
             log_event(
                 logger, "identity.check.rejected",
-                f"身份校验被拒：并发已满 path={scope.get('path', '')}",
+                f"身份校验被拒：并发已满 path={path_label(clean_scope.get('path'))}",
                 level=logging.WARNING,
                 reason="IdentityPoolFull", path=scope.get("path", ""),
             )
@@ -1256,23 +1265,23 @@ class GlobalRateLimitMiddleware:
         except Exception as exc:  # noqa: BLE001 - 身份基础设施故障统一 503
             log_event(
                 logger, "identity.check.rejected",
-                f"身份校验被拒：{type(exc).__name__} path={scope.get('path', '')}",
+                f"身份校验被拒：{type(exc).__name__} path={path_label(clean_scope.get('path'))}",
                 level=logging.WARNING,
                 reason=type(exc).__name__, path=scope.get("path", ""),
             )
             await identity_unavailable_response("unavailable")(scope, receive, send)
             return
-        allowed, info = self._limiter.check_rate_limit(
+        allowed, info = rate_verdict(self._limiter.check_rate_limit(
             request, self.trusted_proxies, identity=identity
-        )
+        ))
         if not allowed:
             log_event(
                 logger, "rate_limit.triggered",
-                f"全局限流触发：429 path={scope.get('path', '')}",
+                f"全局限流触发：429 path={path_label(clean_scope.get('path'))}",
                 level=logging.WARNING,
                 path=scope.get("path", ""), code=limit_code(info),
-                limit=int(info.get("limit") or 0),
-                remaining=int(info.get("remaining") or 0),
+                limit=info_count(info, "limit"),
+                remaining=info_count(info, "remaining"),
             )
             await JSONResponse(
                 {
