@@ -946,8 +946,17 @@ class OverloadGuardMiddleware:
         self.shedder = shedder
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope.get("path") in self.EXEMPT_PATHS \
-                or scope.get("method") == "OPTIONS":
+        # gateway-check c: garbage scope/path/method shapes pass
+        # through judged (unhashable path used to crash the guard).
+        from ..common.gateway_value import method_label, path_label, scope_or_none
+
+        judged_scope = scope_or_none(scope)
+        if judged_scope is None or judged_scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        judged_path = path_label(judged_scope.get("path"))
+        judged_method = method_label(judged_scope.get("method"))
+        if judged_path in self.EXEMPT_PATHS or judged_method == "OPTIONS":
             await self.app(scope, receive, send)
             return
 
@@ -958,23 +967,34 @@ class OverloadGuardMiddleware:
         # 关键路径（审批决定类 POST）：不计入在途、不被任何 cap/shed 挡。
         from .load_shed import classify, shed_response_body
 
-        path = scope.get("path", "")
-        method = scope.get("method", "GET")
+        path = judged_path
+        method = judged_method or "GET"
         if classify(path, method) == "critical":
             await self.app(scope, receive, send)
             return
 
         # 非关键路径：先同步在途数，再跑 shed 判定（三信号任一超阈即 shed）。
-        with self._lock:
-            self.shedder.set_in_flight(self._in_flight)
-        shed, shed_reason = self.shedder.should_shed(path, method)
+        # gateway-check c: a crashing/garbage shedder must neither
+        # 500 the request nor fake a shed; the in-flight cap below
+        # still guards. Verdict/retry shapes judged in gateway_value.
+        from ..common.gateway_value import retry_after_seconds, shed_verdict
+
+        try:
+            with self._lock:
+                self.shedder.set_in_flight(self._in_flight)
+            shed, shed_reason = shed_verdict(
+                self.shedder.should_shed(path, method))
+        except Exception:  # noqa: BLE001 - shedder fault reads no-shed
+            shed, shed_reason = (False, "unknown")
+        retry_after = retry_after_seconds(
+            getattr(self.shedder, "retry_after", None))
         if shed:
             import json
 
             body = json.dumps(
                 shed_response_body(
                     shed_reason or "in_flight",
-                    self.shedder.retry_after,
+                    retry_after,
                     self.max_in_flight,
                 ),
                 ensure_ascii=False,
@@ -987,7 +1007,7 @@ class OverloadGuardMiddleware:
                         (b"content-type", b"application/json; charset=utf-8"),
                         (
                             b"retry-after",
-                            str(self.shedder.retry_after).encode("ascii"),
+                            str(retry_after).encode("ascii"),
                         ),
                         (b"x-jarvis-load-shed", b"1"),
                     ],
@@ -3484,7 +3504,13 @@ class _SseAwareGZip(GZipMiddleware):
     """
 
     async def __call__(self, scope, receive, send):
-        if scope.get("type") == "http" and scope.get("path") == "/v1/chat/stream":
+        from ..common.gateway_value import path_label, scope_or_none
+
+        judged_scope = scope_or_none(scope)
+        if judged_scope is None or judged_scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        if path_label(judged_scope.get("path")) == "/v1/chat/stream":
             await self.app(scope, receive, send)
             return
         await super().__call__(scope, receive, send)

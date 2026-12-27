@@ -2,7 +2,9 @@
 
 Sole authority for the ASGI scope/message, log-label, threshold,
 prefix, load-shed signal and shed-reason shapes judged by
-``src.gateway.request_timing`` / ``http_limits`` / ``load_shed``.
+``src.gateway.request_timing`` / ``http_limits`` / ``load_shed``
+and the residual gateway middleware in ``main`` / ``view_as`` /
+``licensing.middleware`` (gateway-check c).
 Middleware sits in front of every request: a garbage shape must
 never crash the request, forge a log line, widen a body limit, or
 disable slow-request / load-shed signalling. Garbage reads as the
@@ -158,3 +160,38 @@ def signal_count(value: Any) -> Optional[int]:
 
 def shed_reason(value: Any) -> str:
     return value if value in SHED_REASONS else "unknown"
+
+
+def retry_after_seconds(value: Any, default: int = 1) -> int:
+    """Retry-After header value: bounded true int, garbage reads default.
+
+    A container/non-ASCII retry value used to crash the shed response
+    on ``str(...).encode("ascii")`` -- the 503 itself became a 500.
+    """
+    return int_or_default(value, default, low=1, high=3600)
+
+
+def shed_verdict(value: Any) -> Tuple[bool, str]:
+    """Load-shed verdict: only a true True sheds, reason whitelisted."""
+    if not isinstance(value, (tuple, list)) or len(value) != 2:
+        return (False, "unknown")
+    shed, reason = value
+    return (shed is True, shed_reason(reason))
+
+
+def license_verdict_parts(value: Any) -> Tuple[bool, str, str]:
+    """License verdict: only a true True allows (gateway-check c).
+
+    ``allowed="false"`` / ``1`` used to read as allowed; a non-dict
+    verdict/status crashed the gate; container status/reason rode
+    into the 403 body as repr. Garbage fails closed with neutral
+    labels, never a repr.
+    """
+    if not isinstance(value, dict):
+        return (False, "invalid", "许可证无效")
+    status = value.get("status")
+    if not isinstance(status, dict):
+        status = {}
+    label = _clean_text(status.get("status"), limit=64) or "invalid"
+    reason = _clean_text(status.get("reason"), limit=200) or "许可证无效"
+    return (value.get("allowed") is True, label, reason)

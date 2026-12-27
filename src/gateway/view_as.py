@@ -128,9 +128,17 @@ class ViewAsReadOnlyMiddleware:
         self.app = app
 
     async def __call__(self, scope: Dict[str, Any], receive: Callable, send: Callable) -> None:
-        if scope.get("type") != "http":
+        # gateway-check c: garbage scope passes through; audit
+        # method/path are judged labels, never container reprs.
+        from ..common.gateway_value import method_label, path_label, scope_or_none
+
+        judged_scope = scope_or_none(scope)
+        if judged_scope is None or judged_scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
+        scope = judged_scope
+        audit_method = method_label(scope.get("method"))
+        audit_path = path_label(scope.get("path"))
         # 头解析唯一权威 multidict 单出口（global25-a）：畸形头对/
         # 重复视角头冲突 fail-closed 403，绝不后写胜出、绝不 500 逃逸。
         try:
@@ -140,8 +148,7 @@ class ViewAsReadOnlyMiddleware:
         except HttpHeadersError:
             _audit_view_as(
                 "view_as.denied", "", "",
-                {"method": str(scope.get("method") or ""),
-                 "path": str(scope.get("path") or ""),
+                {"method": audit_method, "path": audit_path,
                  "reason": "malformed_or_conflicting_headers"},
             )
             await _send_json_error(send, 403, "VIEW_AS_DENIED", "无权以该视角查看")
@@ -149,7 +156,7 @@ class ViewAsReadOnlyMiddleware:
         if not target:
             await self.app(scope, receive, send)
             return
-        path = str(scope.get("path") or "")
+        path = audit_path
         if path in _EXEMPT_PATHS or path.startswith(_EXEMPT_PREFIXES):
             await self.app(scope, receive, send)
             return
@@ -165,16 +172,19 @@ class ViewAsReadOnlyMiddleware:
                 "view_as.denied",
                 viewer,
                 target,
-                {"method": str(scope.get("method") or ""), "path": path},
+                {"method": audit_method, "path": path},
             )
             await _send_json_error(send, 403, "VIEW_AS_DENIED", "无权以该视角查看")
             return
-        if str(scope.get("method") or "").upper() not in READ_ONLY_METHODS:
+        raw_method = scope.get("method")
+        if not (isinstance(raw_method, str)
+                and raw_method.upper() in READ_ONLY_METHODS
+                and raw_method == raw_method.strip()):
             _audit_view_as(
                 "view_as.write_denied",
                 viewer,
                 target,
-                {"method": str(scope.get("method") or ""), "path": path},
+                {"method": audit_method, "path": path},
             )
             await _send_json_error(
                 send,

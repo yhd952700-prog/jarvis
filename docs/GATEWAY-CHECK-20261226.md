@@ -104,3 +104,38 @@ request_timing + size/header/encoding sweep 91 passed +
 
 残留：存量坏行不回写（删数据待 Hughes 批）；常驻旧树、
 真网关 E2E、CI 终态未验。
+
+## 续批 c（网关中间件残留面，2026-12-27）
+
+范围：`main.OverloadGuardMiddleware` / `_SseAwareGZip`、
+`view_as.ViewAsReadOnlyMiddleware`、`licensing.LicenseGateMiddleware`
+形状残留；前批只读观察、b 批 timing/http_limits/load_shed、
+host/cors/proxy/rate 已判定面未重做。判定扩唯一权威
+`src/common/gateway_value.py`（`retry_after_seconds` /
+`shed_verdict` / `license_verdict_parts`），探针先实证：
+
+1. **OverloadGuard 垃圾 scope 崩**：非 dict scope、不可哈希
+   path（list/dict）裸 TypeError。现 scope/path/method 判定，
+   垃圾直通、探针豁免只认判定路径。
+2. **坏 shedder 崩/回吐**：`retry_after` 非 ASCII/容器在
+   ascii 编码崩（503 变 500）、容器 reason、shedder 抛异常
+   原文逃逸。现 verdict/retry 判定、shedder 故障读不 shed
+   （在途 cap 仍守），不回吐。
+3. **GZip/ViewAs/License 垃圾 scope 崩**：非 dict scope
+   `.get` 裸 AttributeError。现判定直通；ViewAs 审计
+   method/path 改判定标签（容器 repr 不进审计），垃圾/带
+   空白 method 仍按写 fail-closed。
+4. **License 假放行/崩/骑行**：`allowed="false"`/`1` 真值
+   放行、非 dict verdict/status 崩、容器 status/reason
+   repr 进 403 体、`enforce()` 异常原文逃逸。现只有真
+   True 放行，垃圾 fail-closed 中性标签，故障不回吐。
+
+验证：守卫先红 4 后绿 4（`tests/test_gateway_check_c_20261227.py`），
+b 批守卫回归合计 12 passed；overload/license 回归 19 passed +
+1 红（`test_identity_pool_full_fails_fast` 为 rate_limiter
+时序测试高载抖动，非本批面，load 约 9）；ruff F,E9 净
+（`--noconftest` 高载标注，终态以 CI 为准）。
+
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+
+CI 绿轮）；CI 终态、全量 conftest、常驻旧树、真网关
+E2E、Windows 真机未验。

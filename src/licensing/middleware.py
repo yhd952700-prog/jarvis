@@ -23,24 +23,34 @@ class LicenseGateMiddleware:
         self.app = app
 
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
-        if scope.get("type") != "http" or not licensing_enabled():
+        # gateway-check c: garbage scope passes through; verdict
+        # shapes judged in gateway_value (only true True allows,
+        # container status/reason never ride the 403 body), and an
+        # enforce() fault fails closed without echoing its text.
+        from ..common.gateway_value import (
+            license_verdict_parts, path_label, scope_or_none)
+
+        judged_scope = scope_or_none(scope)
+        if (judged_scope is None or judged_scope.get("type") != "http"
+                or not licensing_enabled()):
             await self.app(scope, receive, send)
             return
-        path = str(scope.get("path") or "")
-        if path.startswith(EXEMPT_PREFIXES):
+        if path_label(judged_scope.get("path")).startswith(EXEMPT_PREFIXES):
             await self.app(scope, receive, send)
             return
-        verdict = enforce()
-        if verdict.get("allowed"):
+        try:
+            allowed, status_label, reason = license_verdict_parts(enforce())
+        except Exception:  # noqa: BLE001 - fault reads invalid, no echo
+            allowed, status_label, reason = (False, "invalid", "许可证无效")
+        if allowed:
             await self.app(scope, receive, send)
             return
-        status = verdict.get("status") or {}
         body = json.dumps(
             {
                 "detail": {
                     "code": "license_required",
-                    "status": status.get("status"),
-                    "message": status.get("reason") or "许可证无效",
+                    "status": status_label,
+                    "message": reason,
                 }
             },
             ensure_ascii=False,
