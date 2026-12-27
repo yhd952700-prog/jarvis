@@ -401,6 +401,17 @@ EXTRACTED = {
     "twilio-debugging-observability": "MIT",
     "twilio-messaging-channel-advisor": "MIT",
     "twilio-reliability-patterns": "MIT",
+    # 2026-12-26 skills-connect-ab: docker/sanity/planetscale suitable batch.
+    "docker-build-strategies": "Apache-2.0",
+    "docker-compose-patterns": "Apache-2.0",
+    "docker-destructive-guardrails": "Apache-2.0",
+    "docker-project-foundations": "Apache-2.0",
+    "content-modeling-best-practices": "MIT",
+    "seo-aeo-best-practices": "MIT",
+    "portable-text-serialization": "MIT",
+    "planetscale-readonly-inventory": "MIT",
+    "planetscale-postgres-safety-review": "MIT",
+    "planetscale-change-gates-and-approval-contract": "MIT",
 }
 
 SUPERPOWERS = {
