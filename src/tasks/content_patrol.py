@@ -70,7 +70,7 @@ import re
 import time
 import zipfile
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Protocol
 from zoneinfo import ZoneInfo
@@ -78,6 +78,17 @@ from zoneinfo import ZoneInfo
 from src.common.engines import data_dir
 from src.common.env_parse import env_hour
 from src.tasks.reminder_time import daily_job_key, register_daily_job, seed_daily_job
+from src.common.content_value import (
+    CONTENT_MAX_COLUMN,
+    content_count_or_none,
+    content_date_or_none,
+    content_notes,
+    content_path_or_none,
+    content_reason_text,
+    content_rows,
+    content_text_or_empty,
+    content_threshold,
+)
 from src.common.xml_parse import XmlParseError, parse_xml
 from src.tasks.briefing import BRIEFING_TIMEZONE
 from src.tasks.dated_archive import DatedArchive
@@ -125,6 +136,37 @@ ANOMALY_CRITERIA: Dict[str, str] = {
 _DONE_MARKERS = ("完成", "已发布", "done", "published", "complete", "已完成")
 
 
+def _clean_entry(entry: Any) -> "LedgerEntry":
+    """Tampered entry shapes judged (content_value sole authority)."""
+    if not isinstance(entry, LedgerEntry):
+        return LedgerEntry()
+    return LedgerEntry(
+        item=content_text_or_empty(entry.item, 128),
+        group=content_text_or_empty(entry.group, 128),
+        title=content_text_or_empty(entry.title, 500),
+        planned=content_count_or_none(entry.planned),
+        done=content_count_or_none(entry.done),
+        status=content_text_or_empty(entry.status, 128),
+        last_activity=content_date_or_none(entry.last_activity),
+        due=content_date_or_none(entry.due),
+    )
+
+
+def _clean_snapshot(snapshot: Any) -> "LedgerSnapshot":
+    if not isinstance(snapshot, LedgerSnapshot):
+        return LedgerSnapshot()
+    entries = snapshot.entries
+    if not isinstance(entries, (list, tuple)):
+        entries = []
+    return LedgerSnapshot(
+        source=content_text_or_empty(snapshot.source, 2000),
+        entries=[_clean_entry(e) for e in entries[:100000]],
+        declared_planned=content_count_or_none(snapshot.declared_planned),
+        declared_done=content_count_or_none(snapshot.declared_done),
+        notes=content_notes(snapshot.notes),
+    )
+
+
 # ==================== 台账快照模型 ====================
 
 
@@ -153,15 +195,16 @@ class LedgerEntry:
         return bool(outcome["complete"][0])
 
     def as_dict(self, _complete: bool | None = None) -> dict[str, Any]:
+        clean = _clean_entry(self)
         return {
-            "item": self.item,
-            "group": self.group,
-            "title": self.title,
-            "planned": self.planned,
-            "done": self.done,
-            "status": self.status,
-            "last_activity": self.last_activity.isoformat() if self.last_activity else None,
-            "due": self.due.isoformat() if self.due else None,
+            "item": clean.item,
+            "group": clean.group,
+            "title": clean.title,
+            "planned": clean.planned,
+            "done": clean.done,
+            "status": clean.status,
+            "last_activity": clean.last_activity.isoformat() if clean.last_activity else None,
+            "due": clean.due.isoformat() if clean.due else None,
             "complete": self.is_complete if _complete is None else _complete,
         }
 
@@ -177,17 +220,18 @@ class LedgerSnapshot:
     notes: List[str] = field(default_factory=list)
 
     def as_dict(self) -> Dict[str, Any]:
+        clean = _clean_snapshot(self)
         outcome, _items, _groups = _judge_patrol(
-            self, today=None, threshold=DEFAULT_STALL_DAYS)
+            clean, today=None, threshold=DEFAULT_STALL_DAYS)
         return {
-            "source": self.source,
+            "source": clean.source,
             "entries": [
                 entry.as_dict(_complete=bool(flag))
-                for entry, flag in zip(self.entries, outcome["complete"], strict=True)
+                for entry, flag in zip(clean.entries, outcome["complete"], strict=True)
             ],
-            "declared_planned": self.declared_planned,
-            "declared_done": self.declared_done,
-            "notes": list(self.notes),
+            "declared_planned": clean.declared_planned,
+            "declared_done": clean.declared_done,
+            "notes": list(clean.notes),
         }
 
 
@@ -207,6 +251,10 @@ def _judge_patrol(
     fail-closed 上抛，绝不本地猜巡检结论。"""
     from src.dual_engine import content_patrol as contract
 
+    snapshot = _clean_snapshot(snapshot)
+    threshold = content_threshold(threshold, DEFAULT_STALL_DAYS)
+    if today is not None and not isinstance(today, date):
+        today = None
     items = list(dict.fromkeys(
         entry.item for entry in snapshot.entries if entry.item))
     item_key = {name: index for index, name in enumerate(items)}
@@ -260,49 +308,17 @@ class LedgerLoadError(RuntimeError):
 
 
 def _parse_int(value: Any) -> Optional[int]:
-    if value is None:
-        return None
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        return int(value)
-    text = str(value).strip().replace(",", "")
-    if not text:
-        return None
-    match = re.search(r"-?\d+", text)
-    return int(match.group(0)) if match else None
+    return content_count_or_none(value)
 
 
 def _parse_date(value: Any) -> Optional[date]:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        # Excel 序列日期（1899-12-30 起算）。
-        if 20000 < float(value) < 80000:
-            return date(1899, 12, 30) + timedelta(days=int(value))
-        return None
-    text = str(value).strip()
-    if not text:
-        return None
-    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S"):
-        try:
-            return datetime.strptime(text[:19], fmt).date()
-        except ValueError:
-            continue
-    match = re.search(r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})", text)
-    if match:
-        try:
-            return date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
-        except ValueError:
-            return None
-    return None
+    return content_date_or_none(value)
 
 
 def _entry_from_mapping(row: Dict[str, Any]) -> LedgerEntry:
+    if not isinstance(row, dict):
+        return LedgerEntry()
+
     def pick(*keys: str) -> Any:
         for key in keys:
             if key in row and row[key] not in (None, ""):
@@ -310,12 +326,12 @@ def _entry_from_mapping(row: Dict[str, Any]) -> LedgerEntry:
         return None
 
     return LedgerEntry(
-        item=str(pick("item", "id", "编号", "序号") or ""),
-        group=str(pick("group", "组", "分组", "线", "类别") or ""),
-        title=str(pick("title", "name", "标题", "名称", "产品") or ""),
+        item=content_text_or_empty(pick("item", "id", "编号", "序号"), 128),
+        group=content_text_or_empty(pick("group", "组", "分组", "线", "类别"), 128),
+        title=content_text_or_empty(pick("title", "name", "标题", "名称", "产品"), 500),
         planned=_parse_int(pick("planned", "plan", "计划", "目标", "计划数")),
         done=_parse_int(pick("done", "completed", "完成", "已完成", "完成数")),
-        status=str(pick("status", "状态") or ""),
+        status=content_text_or_empty(pick("status", "状态"), 128),
         last_activity=_parse_date(
             pick("last_activity", "updated", "最后活动", "更新日期", "更新时间", "日期")
         ),
@@ -333,17 +349,17 @@ def snapshot_from_rows(
 ) -> LedgerSnapshot:
     """把结构化行（dict 列表）收成快照；空行（无编号无标题无计数）跳过。"""
     entries: List[LedgerEntry] = []
-    for row in rows:
-        entry = _entry_from_mapping(row)
+    for row in content_rows(rows) or []:
+        entry = _entry_from_mapping(dict(row))
         if not entry.item and not entry.title and entry.planned is None and entry.done is None:
             continue
         entries.append(entry)
     return LedgerSnapshot(
-        source=source,
+        source=content_text_or_empty(source, 2000),
         entries=entries,
-        declared_planned=declared_planned,
-        declared_done=declared_done,
-        notes=list(notes or []),
+        declared_planned=content_count_or_none(declared_planned),
+        declared_done=content_count_or_none(declared_done),
+        notes=content_notes(notes),
     )
 
 
@@ -381,7 +397,13 @@ def _read_json_snapshot(path: Path) -> LedgerSnapshot:
     except (OSError, json.JSONDecodeError) as exc:
         raise LedgerLoadError(f"台账 JSON 读不到：{exc}") from exc
     if isinstance(payload, dict):
-        rows = payload.get("entries") or payload.get("rows") or []
+        rows = payload.get("entries")
+        if rows is None:
+            rows = payload.get("rows")
+        if rows is None:
+            rows = []
+        if content_rows(rows) is None:
+            raise LedgerLoadError("台账 JSON 条目不是数组，版式无法解析")
         return snapshot_from_rows(
             list(rows),
             source=str(path),
@@ -468,9 +490,10 @@ def _xlsx_cell_value(cell: Any, shared: List[str]) -> Any:
     raw = value_node.text
     if cell_type == "s":
         try:
-            return shared[int(raw)]
-        except (ValueError, IndexError):
-            return raw
+            index = int(raw)
+        except ValueError:
+            return None
+        return shared[index] if 0 <= index < len(shared) else None
     if cell_type in ("str", "e"):
         return raw
     try:
@@ -503,6 +526,8 @@ def _xlsx_rows(archive: zipfile.ZipFile, sheet_path: str, shared: List[str]) -> 
                 # 无单元格引用时按出现顺序定位（健壮性兜底）。
                 col = position
             position += 1
+            if col >= CONTENT_MAX_COLUMN:
+                continue
             cells[col] = _xlsx_cell_value(cell, shared)
             max_col = max(max_col, col)
         if max_col < 0:
@@ -574,9 +599,11 @@ class FileLedgerSource:
     """文件台账适配器（只读）：按扩展名分发 .json / .csv / .xlsx。"""
 
     def __init__(self, path: Any) -> None:
-        self.path = Path(path).expanduser()
+        self.path = content_path_or_none(path)
 
     def load(self) -> LedgerSnapshot:
+        if self.path is None:
+            raise LedgerLoadError("台账文件位置无效，版式无法解析")
         if not self.path.exists():
             raise LedgerLoadError(f"台账文件不存在：{self.path}")
         suffix = self.path.suffix.lower()
@@ -676,12 +703,18 @@ def stall_days() -> int:
     raw = (os.environ.get(STALL_DAYS_ENV) or "").strip()
     if raw:
         try:
-            value = int(raw)
+            return content_threshold(int(raw), DEFAULT_STALL_DAYS)
         except ValueError:
-            value = DEFAULT_STALL_DAYS
-        if value >= 0:
-            return value
+            return DEFAULT_STALL_DAYS
     return DEFAULT_STALL_DAYS
+
+
+def _judged_tz(tz_name: Any) -> ZoneInfo:
+    name = content_text_or_empty(tz_name, 128)
+    try:
+        return ZoneInfo(name) if name else ZoneInfo(BRIEFING_TIMEZONE)
+    except Exception:
+        return ZoneInfo(BRIEFING_TIMEZONE)
 
 
 def _subject(entry: LedgerEntry) -> str:
@@ -802,7 +835,8 @@ def inspect_snapshot(
     判定唯一权威 TS 核心（content-patrol-judgement.ts，
     IPC content.patrol）；核心不可用 fail-closed 上抛，
     绝不本地猜异常结论。"""
-    threshold = DEFAULT_STALL_DAYS if stall_threshold_days is None else stall_threshold_days
+    threshold = content_threshold(stall_threshold_days, DEFAULT_STALL_DAYS)
+    snapshot = _clean_snapshot(snapshot)
     outcome, items, _groups = _judge_patrol(
         snapshot, today=today, threshold=threshold)
     return _anomalies_from_outcome(snapshot, outcome, items, threshold)
@@ -827,10 +861,16 @@ def build_patrol_report(
 ) -> PatrolReport:
     """由快照算进度、查异常、拼人话报告。无异常如实报平安，不凑数。"""
     started = time.monotonic()
-    tz = ZoneInfo(tz_name)
-    moment = (now or datetime.now(timezone.utc)).astimezone(tz)
+    tz = _judged_tz(tz_name)
+    moment = (now if isinstance(now, datetime)
+              else datetime.now(timezone.utc)).astimezone(tz)
     today = moment.date()
-    threshold = stall_days() if stall_threshold_days is None else stall_threshold_days
+    threshold = (stall_days() if stall_threshold_days is None
+                 else content_threshold(
+                     stall_threshold_days, DEFAULT_STALL_DAYS))
+    snapshot = _clean_snapshot(snapshot)
+    if source_status not in (STATUS_OK, STATUS_DEGRADED, STATUS_ERROR):
+        source_status = STATUS_OK
 
     # 进度/分组聚合与异常判定唯一权威 TS 核心
     # （content-patrol-judgement.ts，IPC
@@ -918,9 +958,12 @@ def build_unreadable_report(
     tz_name: str = BRIEFING_TIMEZONE,
 ) -> PatrolReport:
     """台账读不到时的人话报告：只说读不到与原因，绝不编进度数字。"""
-    tz = ZoneInfo(tz_name)
-    moment = (now or datetime.now(timezone.utc)).astimezone(tz)
+    tz = _judged_tz(tz_name)
+    moment = (now if isinstance(now, datetime)
+              else datetime.now(timezone.utc)).astimezone(tz)
     today = moment.date()
+    reason = content_reason_text(reason)
+    source = content_text_or_empty(source, 2000)
     text = "\n".join(
         [
             f"内容巡检 · {today.month}月{today.day}日 "
@@ -1037,11 +1080,11 @@ def run_content_patrol(
                 "archive_path": str(path),
             }
         )
-        record["delivered"] = bool(notify(report.text))
+        record["delivered"] = notify(report.text) is True
         if not record["delivered"]:
             record["error"] = "chat_notify_failed"
     except Exception as exc:  # noqa: BLE001 - 失败要留痕 + 聊天人话说明
-        record["error"] = f"{type(exc).__name__}: {exc}"
+        record["error"] = type(exc).__name__
         record["elapsed_ms"] = int((time.monotonic() - t0) * 1000)
         logger.warning("content patrol run failed", exc_info=True)
         try:
