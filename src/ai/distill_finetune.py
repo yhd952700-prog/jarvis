@@ -27,6 +27,7 @@ import uuid
 from typing import Any, Dict, List, Optional, Sequence
 
 from src.ai.context_budget import estimate_tokens
+from src.common.poll_value import clean_poll_result, poll_job_id
 from src.common.sqlite_store import SqliteCloseMixin, open_sqlite_schema
 from src.ai.distill import (
     LEVEL_INTERNAL,
@@ -287,10 +288,13 @@ class StubChannel(FineTuneChannel):
         return job_id
 
     def poll(self, job_id: str) -> Dict[str, Any]:
-        job = self._jobs.get(job_id)
+        judged = poll_job_id(job_id)
+        job = self._jobs.get(judged) if judged is not None else None
         if job is None:
-            return {"job_id": job_id, "status": "unknown", "output_model": None}
-        return dict(job)
+            return {"job_id": judged, "status": "unknown",
+                    "output_model": None}
+        return clean_poll_result(job, judged) or {
+            "job_id": judged, "status": "unknown", "output_model": None}
 
 
 def estimate_training_cost_usd(
@@ -455,9 +459,14 @@ class FineTuneService:
         return {"submitted": True, "status": "submitted", "job": job}
 
     def poll_job(self, channel: FineTuneChannel, job_id: str) -> Dict[str, Any]:
-        result = channel.poll(job_id)
-        if self._store is not None:
-            existing = self._store.get(job_id)
+        judged = poll_job_id(job_id)
+        raw = channel.poll(judged) if judged is not None else None
+        # Garbage/container poll results never ride into the store
+        # or read as success: whitelist-clean, else unknown.
+        result = clean_poll_result(raw, judged) or {
+            "job_id": judged, "status": "unknown", "output_model": None}
+        if self._store is not None and judged is not None:
+            existing = self._store.get(judged)
             if existing is not None:
                 existing["status"] = result.get("status", existing["status"])
                 existing["output_model"] = result.get("output_model") or ""

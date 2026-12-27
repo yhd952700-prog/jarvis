@@ -77,13 +77,13 @@ best-effort 边界：单个 Bot 的判定/拉起失败只记进本轮报告，�
 """
 
 from __future__ import annotations
+from src.common.poll_value import clean_poll_report, poll_now_or_raise
 from src.common.state_audit import state_change_audit
 
 import asyncio
 import hashlib
 import json
 import logging
-import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -262,8 +262,7 @@ def goal_watch_counts(goals=None, *, now=None, stall_seconds=GOAL_STALL_SECONDS,
 
     判定逐目标走 assess_goal（TS goal_watch 唯一权威）；单目标判定
     失败计 error（fail-closed，不伪造 ok）。"""
-    import time as _time
-    ts = float(now if now is not None else _time.time())
+    ts = poll_now_or_raise(now)  # garbage clock: neutral refusal
     counts = {"total": 0, "overdue": 0, "stalled": 0, "ok": 0,
               "terminal": 0, "error": 0}
     for goal in (goals if goals is not None else _collect_goals()):
@@ -402,7 +401,7 @@ async def run_patrol_once(
     信源（best-effort）；测试可注入捕获函数。判定核心不可用时该
     Bot 记 error 条目且绝不拉起（fail-closed）。
     """
-    ts = float(now if now is not None else time.time())
+    ts = poll_now_or_raise(now)  # garbage clock: neutral refusal
     if pumps is None:
         from src.ai.resident_pump import PUMPS
 
@@ -613,8 +612,10 @@ async def run_patrol_once(
             from src.ai.opportunity_radar import scan_once as radar_scan
         radar_out = await _call_maybe_async(
             radar_scan, goal_report=goal_report)
-        for key in radar_report:
-            radar_report[key] = int(radar_out.get(key) or 0)
+        cleaned = clean_poll_report(radar_out, radar_report)
+        if cleaned is None:
+            raise TypeError("poll report shape")
+        radar_report.update(cleaned)
     except Exception:  # noqa: BLE001 - 雷达失败不拖垮巡检
         logger.warning("opportunity radar scan failed", exc_info=True)
         radar_report["errors"] += 1
@@ -629,8 +630,10 @@ async def run_patrol_once(
         if rss_poll is None:
             from src.ai.rss_monitor import poll_due as rss_poll
         rss_out = await _call_maybe_async(rss_poll, now=now)
-        for key in rss_report:
-            rss_report[key] = int(rss_out.get(key) or 0)
+        cleaned = clean_poll_report(rss_out, rss_report)
+        if cleaned is None:
+            raise TypeError("poll report shape")
+        rss_report.update(cleaned)
     except Exception:  # noqa: BLE001 - RSS 拉取失败不拖垮巡检
         logger.warning("rss monitor poll failed", exc_info=True)
         rss_report["errors"] += 1
@@ -645,8 +648,10 @@ async def run_patrol_once(
             from src.ai.external_requests import (
                 poll_followups as external_poll)
         ext_out = await _call_maybe_async(external_poll, now=now)
-        for key in ext_report:
-            ext_report[key] = int(ext_out.get(key) or 0)
+        cleaned = clean_poll_report(ext_out, ext_report)
+        if cleaned is None:
+            raise TypeError("poll report shape")
+        ext_report.update(cleaned)
     except Exception:  # noqa: BLE001 - 跟进提醒失败不拖垮巡检
         logger.warning("external request followup poll failed",
                        exc_info=True)
@@ -662,8 +667,10 @@ async def run_patrol_once(
             from src.ai.contract_expiry import (
                 poll_expiries as contract_poll)
         ctr_out = await _call_maybe_async(contract_poll)
-        for key in contract_report:
-            contract_report[key] = int(ctr_out.get(key) or 0)
+        cleaned = clean_poll_report(ctr_out, contract_report)
+        if cleaned is None:
+            raise TypeError("poll report shape")
+        contract_report.update(cleaned)
     except Exception:  # noqa: BLE001 - 到期提醒失败不拖垮巡检
         logger.warning("contract expiry poll failed", exc_info=True)
         contract_report["errors"] += 1

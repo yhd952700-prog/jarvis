@@ -36,6 +36,7 @@ Wired into the preview-server idle watchdog polling path
 from __future__ import annotations
 
 from src.common.env_parse import env_flag
+from src.common.poll_value import judged_poll_delay_ms
 import threading
 from collections.abc import Callable
 from typing import Protocol
@@ -90,6 +91,12 @@ class AdaptiveScheduler:
         timer_factory: TimerFactory | None = None,
     ) -> None:
         _require_enabled()
+        # Poll judgement (poll-check): non-callable delay/run/factory
+        # refuse at construction instead of crashing the timer thread
+        # or faking a pending schedule that never fires.
+        if not callable(get_delay_ms) or not callable(run) or (
+                timer_factory is not None and not callable(timer_factory)):
+            raise TypeError("adaptive poll callbacks must be callable")
         self._get_delay_ms = get_delay_ms
         self._run = run
         self._timer_factory = timer_factory or _threading_timer
@@ -111,7 +118,13 @@ class AdaptiveScheduler:
             if not self._cancelled:
                 self._run()
 
-        self._timer = self._timer_factory(max(0.0, float(self._get_delay_ms())), _fire)
+        # NaN delay used to read 0 (busy loop), inf/huge never woke,
+        # containers crashed float(): judged, garbage reads 30s.
+        handle = self._timer_factory(
+            judged_poll_delay_ms(self._get_delay_ms()), _fire)
+        if not callable(getattr(handle, "cancel", None)):
+            raise TypeError("adaptive poll timer handle must cancel")
+        self._timer = handle
 
     def cancel(self) -> None:
         self._cancelled = True

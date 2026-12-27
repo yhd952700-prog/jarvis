@@ -67,6 +67,7 @@ from urllib.parse import urljoin, urlparse
 
 from src.common.redirect_guard import CredentialSafeRedirectHandler
 from src.common.bool_value import parse_bool
+from src.common.poll_value import poll_count, poll_enabled, poll_now_or_raise
 from src.common.deadline_value import monotonic_deadline, wait_seconds_or_default
 
 logger = logging.getLogger("jarvis.rss_monitor")
@@ -952,7 +953,7 @@ def fetch_subscription(sub_id: str, *, space_id: Optional[str] = None,
                        guard: Optional[Callable[[str], None]] = None,
                        now: Optional[float] = None) -> Dict[str, Any]:
     """拉取一个订阅源；结果诚实分档，失败不冒充、成功才入账。"""
-    ts = float(now if now is not None else time.time())
+    ts = poll_now_or_raise(now)  # garbage clock: neutral refusal
     fetch = fetcher or _default_fetcher
     with _LOCK:
         state = _load(path)
@@ -1130,13 +1131,13 @@ def poll_due(*, path: Optional[Path] = None,
     _MAX_POLL_PER_ROUND 个到期源，其余 deferred 下轮（最久未
     拉优先）。对外发送不在本模块发生，恒走审批面。
     """
-    ts = float(now if now is not None else time.time())
+    ts = poll_now_or_raise(now)  # garbage clock: neutral refusal
     state = _load(path)
     report: Dict[str, Any] = {"polled": 0, "new_entries": 0,
                               "errors": 0, "deferred": 0, "results": []}
     due = []
     for sub in state["subscriptions"]:
-        if not sub.get("enabled"):
+        if not poll_enabled(sub.get("enabled")):  # "false" string polled
             continue
         interval = _safe_int(sub.get("interval_seconds"))
         if interval is None or not (
@@ -1167,12 +1168,14 @@ def poll_due(*, path: Optional[Path] = None,
                 "subscription_id": sub.get("id"), "status": "error",
                 "new_entries": 0})
             continue
-        report["new_entries"] += int(out.get("new_entries") or 0)
+        report["new_entries"] += poll_count(out.get("new_entries"))
         if out.get("status") in FAILURE_STATUSES:
             report["errors"] += 1
         report["results"].append({
-            "subscription_id": sub["id"], "status": out.get("status"),
-            "new_entries": out.get("new_entries")})
+            "subscription_id": sub["id"],
+            "status": out.get("status") if isinstance(
+                out.get("status"), str) else "error",
+            "new_entries": poll_count(out.get("new_entries"))})
         if out.get("new_entries"):
             _notify(sub, out, notifier)
     return report

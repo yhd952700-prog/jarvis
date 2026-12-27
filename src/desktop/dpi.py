@@ -29,6 +29,8 @@ import tkinter as tk
 from ctypes import wintypes
 from typing import Any, Callable
 
+from src.common.poll_value import judged_poll_ms
+
 #: ``GetProcessDpiAwareness`` 的返回值。
 DPI_UNAWARE = 0
 DPI_SYSTEM_AWARE = 1
@@ -607,7 +609,8 @@ class DpiWatcher:
     ) -> None:
         self._root = root
         self._on_change = on_change
-        self._poll_ms = max(100, int(poll_ms))
+        # Poll judgement: garbage/NaN crashed int(), huge never polled.
+        self._poll_ms = judged_poll_ms(poll_ms)
         self._dpi = 96
         self._work: tuple[int, int, int, int] | None = None
         self._stopped = False

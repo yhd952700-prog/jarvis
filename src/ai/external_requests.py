@@ -35,6 +35,8 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from src.common.poll_value import poll_now_or_raise
+
 logger = logging.getLogger("jarvis.external_requests")
 
 _LOCK = threading.Lock()
@@ -865,7 +867,7 @@ def sync_approval_status(
 
 def due_followups(*, now: Optional[float] = None,
                   path: Optional[Path] = None) -> List[Dict[str, Any]]:
-    ts = float(now if now is not None else time.time())
+    ts = poll_now_or_raise(now)  # garbage clock: neutral refusal
     return [r for r in _load(path)["requests"]
             if r["status"] in OPEN_STATUSES
             and float(r["followup_due_at"]) <= ts]
@@ -925,7 +927,7 @@ def poll_followups(*, now: Optional[float] = None,
                    notifier: Optional[Callable[..., Any]] = None,
                    path: Optional[Path] = None) -> Dict[str, Any]:
     """巡检每轮调用：到期跟进经既有通知面呈现，同周期只提醒一次。"""
-    ts = float(now if now is not None else time.time())
+    ts = poll_now_or_raise(now)  # garbage clock: neutral refusal
     if notifier is None:
         from src.tasks.alert_push import emit_patrol_event
 
