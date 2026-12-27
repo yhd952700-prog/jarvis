@@ -29,6 +29,11 @@ from .base_adapter import (
     IntegrationError,
     IntegrationStatus,
 )
+from src.common.google_value import (
+    gw_id_or_raise, gw_range_or_raise, gw_sheet_values,
+    gw_sheet_write_out, gw_text_value, gw_token_value,
+    gw_values_or_raise)
+
 from .google_workspace import _env, GOOGLE_ACCESS_TOKEN_ENV
 
 SHEETS_BASE = "https://sheets.googleapis.com/v4"
@@ -43,8 +48,8 @@ def _human_error(status_code: int, body: Any) -> str:
     """把 Sheets API 错误体翻成人话。"""
     err = body.get("error") if isinstance(body, dict) else None
     if isinstance(err, dict):
-        status = str(err.get("status") or "")
-        message = str(err.get("message") or "")
+        status = gw_text_value(err.get("status"), 128)
+        message = gw_text_value(err.get("message"), 500)
         if status == "PERMISSION_DENIED":
             return ("Google Sheets 拒绝了这次访问：当前 Google 账号没有这张表的权限，"
                     "或令牌缺少 spreadsheets 作用域。请确认表格已共享给该账号、授权时勾选了电子表格权限。")
@@ -65,6 +70,12 @@ def _human_error(status_code: int, body: Any) -> str:
     if status_code == 429:
         return "Google Sheets 调用太频繁被限流了：请稍等一会儿再重试。"
     return f"Google Sheets 请求失败（HTTP {status_code}），请稍后重试；若反复出现请把发生时间报给管理员。"
+
+
+def _value_input_option(value: Any) -> str:
+    if value not in ("USER_ENTERED", "RAW"):
+        raise ValueError("invalid sheets value_input_option")
+    return value
 
 
 class GoogleSheetsAdapter(BaseIntegrationAdapter):
@@ -96,8 +107,9 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
     # ------------------------------------------------------------------
 
     def _token(self) -> str:
-        token = (self.config.access_token or self.config.api_key
-                 or _env(GOOGLE_ACCESS_TOKEN_ENV)).strip()
+        token = gw_token_value(self.config.access_token) or \
+            gw_token_value(self.config.api_key) or \
+            gw_token_value(_env(GOOGLE_ACCESS_TOKEN_ENV)) or ""
         if not token:
             raise IntegrationError(
                 "Google 账号还没接通：请先在设置 → 连接里完成 Google 授权"
@@ -174,10 +186,11 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
 
     def get_values(self, spreadsheet_id: str, range_: str) -> List[List[str]]:
         """按范围读表：返回二维字符串数组（空单元格为 ""）。"""
-        path = f"spreadsheets/{quote(spreadsheet_id, safe='')}/values/{quote(range_, safe='')}"
+        clean_id = gw_id_or_raise(spreadsheet_id, "spreadsheet_id")
+        clean_range = gw_range_or_raise(range_)
+        path = f"spreadsheets/{quote(clean_id, safe='')}/values/{quote(clean_range, safe='')}"
         data = self._request("GET", path)
-        values = data.get("values") or []
-        return [[str(c) for c in row] for row in values]
+        return gw_sheet_values(data)
 
     # ------------------------------------------------------------------
     # 写类（标注 write，必过审批门）
@@ -187,37 +200,38 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
                       values: Sequence[Sequence[Any]],
                       approval_id: Optional[str] = None,
                       value_input_option: str = "USER_ENTERED") -> Dict[str, Any]:
-        """追加行（写类）：先过审批门，通过后才发请求。"""
+        """追加行（写类）：形状先判定，再过审批门，通过后才发请求。"""
+        clean_id = gw_id_or_raise(spreadsheet_id, "spreadsheet_id")
+        clean_range = gw_range_or_raise(range_)
+        clean_values = gw_values_or_raise(values)
+        clean_option = _value_input_option(value_input_option)
         self._approval_gate.require("sheets.append_values", approval_id,
                                     adapter_name=self.config.name)
-        path = (f"spreadsheets/{quote(spreadsheet_id, safe='')}"
-                f"/values/{quote(range_, safe='')}:append")
+        path = (f"spreadsheets/{quote(clean_id, safe='')}"
+                f"/values/{quote(clean_range, safe='')}:append")
         data = self._request("POST", path,
-                             params={"valueInputOption": value_input_option},
-                             json_body={"range": range_,
-                                        "values": [list(r) for r in values]})
-        updates = data.get("updates") or {}
-        return {"spreadsheet_id": str(data.get("spreadsheetId") or spreadsheet_id),
-                "updated_range": str(updates.get("updatedRange") or ""),
-                "updated_rows": int(updates.get("updatedRows") or 0),
-                "updated_cells": int(updates.get("updatedCells") or 0)}
+                             params={"valueInputOption": clean_option},
+                             json_body={"range": clean_range,
+                                        "values": clean_values})
+        return gw_sheet_write_out(data, clean_id)
 
     def update_values(self, spreadsheet_id: str, range_: str,
                       values: Sequence[Sequence[Any]],
                       approval_id: Optional[str] = None,
                       value_input_option: str = "USER_ENTERED") -> Dict[str, Any]:
-        """更新范围（写类）：先过审批门，通过后才发请求。"""
+        """更新范围（写类）：形状先判定，再过审批门，通过后才发请求。"""
+        clean_id = gw_id_or_raise(spreadsheet_id, "spreadsheet_id")
+        clean_range = gw_range_or_raise(range_)
+        clean_values = gw_values_or_raise(values)
+        clean_option = _value_input_option(value_input_option)
         self._approval_gate.require("sheets.update_values", approval_id,
                                     adapter_name=self.config.name)
-        path = f"spreadsheets/{quote(spreadsheet_id, safe='')}/values/{quote(range_, safe='')}"
+        path = f"spreadsheets/{quote(clean_id, safe='')}/values/{quote(clean_range, safe='')}"
         data = self._request("PUT", path,
-                             params={"valueInputOption": value_input_option},
-                             json_body={"range": range_,
-                                        "values": [list(r) for r in values]})
-        return {"spreadsheet_id": str(data.get("spreadsheetId") or spreadsheet_id),
-                "updated_range": str(data.get("updatedRange") or ""),
-                "updated_rows": int(data.get("updatedRows") or 0),
-                "updated_cells": int(data.get("updatedCells") or 0)}
+                             params={"valueInputOption": clean_option},
+                             json_body={"range": clean_range,
+                                        "values": clean_values})
+        return gw_sheet_write_out(data, clean_id)
 
 
 __all__ = ["GoogleSheetsAdapter", "SHEETS_BASE", "WRITE_OPERATIONS", "READ_OPERATIONS"]

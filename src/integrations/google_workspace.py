@@ -35,6 +35,11 @@ from typing import Any, Dict, List, Optional
 from src.common.env_parse import env_str as _env
 from src.common.path_quote import quote_segment
 from src.common.iso_time import parse_iso_datetime
+from src.common.google_value import (
+    gw_calendar_id_or_raise, gw_event_out, gw_id_or_raise, gw_keywords,
+    gw_max_results_or_raise, gw_message_out, gw_message_rows,
+    gw_query_or_raise, gw_text_or_raise, gw_text_value, gw_time_or_raise,
+    gw_token_value)
 from src.common.http_client import httpx_client
 
 GMAIL_BASE = "https://gmail.googleapis.com/gmail/v1"
@@ -156,7 +161,7 @@ def _require_token(token: Optional[str], center: Any = None, service_id: Optiona
     复。显式传入的 token 不受影响（调用方当次持有，不属持久后备路径）。
     """
     if token is not None:
-        value = token.strip()
+        value = gw_token_value(token)
         if value:
             return value
         raise GoogleWorkspaceNotConfiguredError(
@@ -164,7 +169,8 @@ def _require_token(token: Optional[str], center: Any = None, service_id: Optiona
             "（或填 JARVIS_GOOGLE_ACCESS_TOKEN），再读邮件/日历。"
         )
     if service_id:
-        center_token = _center_token(service_id, center, space_id=space_id)
+        center_token = gw_token_value(
+            _center_token(service_id, center, space_id=space_id))
         if center_token:
             return center_token
     if space_id is not None:
@@ -174,7 +180,7 @@ def _require_token(token: Optional[str], center: Any = None, service_id: Optiona
             "Google 账号还没接通：请先在设置 → 连接里完成 Google 授权"
             "（或填 JARVIS_GOOGLE_ACCESS_TOKEN），再读邮件/日历。"
         )
-    value = _env(GOOGLE_ACCESS_TOKEN_ENV)
+    value = gw_token_value(_env(GOOGLE_ACCESS_TOKEN_ENV))
     if not value:
         raise GoogleWorkspaceNotConfiguredError(
             "Google 账号还没接通：请先在设置 → 连接里完成 Google 授权"
@@ -214,26 +220,24 @@ class GmailClient:
         self, query: str = "", max_results: int = 10
     ) -> List[Dict[str, Any]]:
         """按 Gmail 搜索语法列邮件（默认只看未读：调用方传 ``q=is:unread``）。"""
-        if isinstance(max_results, bool) or not isinstance(max_results, int):
-            raise ValueError("邮件列表条数不合法")
+        clean_query = gw_query_or_raise(query)
+        clean_max = gw_max_results_or_raise(max_results)
         with _client(self._transport) as client:
             resp = client.get(
                 f"{GMAIL_BASE}/users/me/messages",
                 headers=self._headers(),
-                params={"q": str(query or "")[:500],
-                        "maxResults": max(1, min(max_results, 50))},
+                params={"q": clean_query, "maxResults": clean_max},
             )
         resp.raise_for_status()
-        data = resp.json()
-        rows = data.get("messages") if isinstance(data, dict) else None
-        return [r for r in rows if isinstance(r, dict)] \
-            if isinstance(rows, list) else []
+        try:
+            data = resp.json()
+        except Exception:
+            data = {}
+        return gw_message_rows(data)
 
     def get_message(self, message_id: str) -> Dict[str, Any]:
         """取一封邮件的头（发件人/主题/日期）与摘要；正文不全文拉取。"""
-        mid = str(message_id or "").strip()
-        if not mid or any(ord(c) < 32 or ord(c) == 127 for c in mid):
-            raise ValueError("邮件编号不合法")
+        mid = gw_id_or_raise(message_id, "message_id")
         from urllib.parse import quote
 
         with _client(self._transport) as client:
@@ -243,27 +247,16 @@ class GmailClient:
                 params={"format": "metadata", "metadataHeaders": ["From", "Subject", "Date"]},
             )
         resp.raise_for_status()
-        data = resp.json()
-        if not isinstance(data, dict):
+        try:
+            data = resp.json()
+        except Exception:
             data = {}
-        payload = data.get("payload")
-        raw_headers = payload.get("headers") if isinstance(payload, dict) else None
-        headers = {
-            str(h.get("name") or "").lower(): str(h.get("value") or "")
-            for h in raw_headers if isinstance(h, dict)
-        } if isinstance(raw_headers, list) else {}
-        return {
-            "id": str(data.get("id") or message_id),
-            "from": headers.get("from", ""),
-            "subject": headers.get("subject", ""),
-            "date": headers.get("date", ""),
-            "snippet": str(data.get("snippet") or ""),
-        }
+        return gw_message_out(data, mid)
 
     def list_recent_unread(self, max_results: int = 10) -> List[Dict[str, Any]]:
         """读新邮件：先列未读，再逐封取头（没配 token 时直接抛未接通）。"""
         return [
-            self.get_message(str(item.get("id") or ""))
+            self.get_message(item.get("id"))
             for item in self.list_messages("is:unread", max_results=max_results)
             if item.get("id")
         ]
@@ -330,27 +323,35 @@ def apply_mail_rules(
     以外的隐私）；不回信、不建任务、不动原邮件（不标已读、不归档——
     批量自动操作不在本轮做，见 docs/connections-routes.md）。
     """
-    subject = str(message.get("subject") or "")
-    sender = str(message.get("from") or "")
+    if not isinstance(message, dict):
+        return None
+    subject = gw_text_value(message.get("subject"), 1000)
+    sender = gw_text_value(message.get("from"), 1000)
     sender_name = parseaddr(sender)[0] or sender
-    for rule in rules if rules is not None else DEFAULT_MAIL_RULES:
+    rule_list = rules if isinstance(rules, list) else \
+        (DEFAULT_MAIL_RULES if rules is None else [])
+    for rule in rule_list:
+        if not isinstance(rule, dict):
+            continue
         hit_subject = any(
-            kw and kw in subject for kw in rule.get("match_subject_contains") or []
-        )
+            kw in subject
+            for kw in gw_keywords(rule.get("match_subject_contains")))
         hit_from = any(
-            kw and kw in sender for kw in rule.get("match_from_contains") or []
-        )
+            kw in sender
+            for kw in gw_keywords(rule.get("match_from_contains")))
         if hit_subject or hit_from:
             title = subject.strip() or "（无主题邮件）"
+            rule_label = gw_text_value(rule.get("name"), 200) or \
+                gw_text_value(rule.get("id"), 200)
             return {
                 "title": title,
                 "detail": (
-                    f"来自 {sender_name} 的邮件（规则：{rule.get('name') or rule.get('id')}）。"
-                    f"摘要：{str(message.get('snippet') or '')[:200]}"
+                    f"来自 {sender_name} 的邮件（规则：{rule_label}）。"
+                    f"摘要：{gw_text_value(message.get('snippet'), 200)}"
                 ),
-                "external_ref": f"gmail:{message.get('id') or ''}",
+                "external_ref": f"gmail:{gw_text_value(message.get('id'), 320)}",
                 "from_label": sender_name,
-                "rule_id": str(rule.get("id") or ""),
+                "rule_id": gw_text_value(rule.get("id"), 200),
             }
     return None
 
@@ -372,7 +373,8 @@ class GoogleCalendarClient:
         # E11：center 供测试注入撤销标志；不传时 _require_token 用默认
         # 连接中心查撤销标志（日历与 Gmail 共用同一 Google token）。
         self._token = _require_token(token, center=center, space_id=space_id)
-        self._calendar_id = (calendar_id or google_calendar_id()).strip() or "primary"
+        self._calendar_id = gw_calendar_id_or_raise(
+            calendar_id if calendar_id is not None else google_calendar_id())
         self._transport = transport
 
     def _headers(self) -> Dict[str, str]:
@@ -385,25 +387,11 @@ class GoogleCalendarClient:
 
     @staticmethod
     def _event_out(data: Dict[str, Any]) -> Dict[str, Any]:
-        start = (data.get("start") or {}).get("dateTime") or (data.get("start") or {}).get("date") or ""
-        end = (data.get("end") or {}).get("dateTime") or (data.get("end") or {}).get("date") or ""
-        location = str(data.get("location") or "")
-        description = str(data.get("description") or "")
-        meet_url = ""
-        for point in (data.get("conferenceData") or {}).get("entryPoints") or []:
-            if str(point.get("entryPointType") or "") == "video":
-                meet_url = str(point.get("uri") or "")
-                break
-        return {
-            "id": str(data.get("id") or ""),
-            "title": str(data.get("summary") or ""),
-            "start": start,
-            "end": end,
-            "location": location,
-            "description": description,
-            "meet_url": meet_url or _find_meet_url(location + "\n" + description),
-            "html_link": str(data.get("htmlLink") or ""),
-        }
+        out = gw_event_out(data)
+        if not out["meet_url"]:
+            out["meet_url"] = _find_meet_url(
+                out["location"] + "\n" + out["description"])
+        return out
 
     def list_events(
         self, time_min: str = "", time_max: str = "", max_results: int = 20
@@ -411,16 +399,26 @@ class GoogleCalendarClient:
         params: Dict[str, Any] = {
             "singleEvents": "true",
             "orderBy": "startTime",
-            "maxResults": max(1, min(max_results, 50)),
+            "maxResults": gw_max_results_or_raise(max_results),
         }
-        if time_min:
-            params["timeMin"] = time_min
-        if time_max:
-            params["timeMax"] = time_max
+        clean_min = gw_time_or_raise(time_min, "time_min")
+        clean_max = gw_time_or_raise(time_max, "time_max")
+        if clean_min:
+            params["timeMin"] = clean_min
+        if clean_max:
+            params["timeMax"] = clean_max
         with _client(self._transport) as client:
             resp = client.get(f"{self._base()}/events", headers=self._headers(), params=params)
         resp.raise_for_status()
-        return [self._event_out(item) for item in resp.json().get("items") or []]
+        try:
+            data = resp.json()
+        except Exception:
+            data = {}
+        items = data.get("items") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            return []
+        return [self._event_out(item) for item in items
+                if isinstance(item, dict)]
 
     def create_event(
         self,
@@ -431,20 +429,28 @@ class GoogleCalendarClient:
         description: str = "",
     ) -> Dict[str, Any]:
         body: Dict[str, Any] = {
-            "summary": title,
-            "start": {"dateTime": start},
-            "location": location,
-            "description": description,
+            "summary": gw_text_or_raise(title, "title", 1000),
+            "start": {"dateTime": gw_text_or_raise(start, "start", 64)},
+            "location": gw_text_or_raise(location, "location", 1000,
+                                         allow_empty=True),
+            "description": gw_text_or_raise(description, "description",
+                                             10000, allow_empty=True),
         }
-        if end:
-            body["end"] = {"dateTime": end}
+        clean_end = gw_time_or_raise(end, "end")
+        if clean_end:
+            body["end"] = {"dateTime": clean_end}
         with _client(self._transport) as client:
             resp = client.post(f"{self._base()}/events", headers=self._headers(), json=body)
         resp.raise_for_status()
-        return self._event_out(resp.json())
+        try:
+            data = resp.json()
+        except Exception:
+            data = {}
+        return self._event_out(data)
 
     def update_event(self, event_id: str, **fields: Any) -> Dict[str, Any]:
         """改期/改标题：只传要改的字段（start/end/summary/location/description）。"""
+        clean_id = gw_id_or_raise(event_id, "event_id")
         mapping = {
             "title": "summary",
             "summary": "summary",
@@ -454,20 +460,30 @@ class GoogleCalendarClient:
         body: Dict[str, Any] = {}
         for key, value in fields.items():
             if key in ("start", "end"):
-                body[key] = {"dateTime": value}
+                body[key] = {"dateTime": gw_text_or_raise(value, key, 64)}
             elif key in mapping:
-                body[mapping[key]] = value
+                body[mapping[key]] = gw_text_or_raise(
+                    value, key, 10000, allow_empty=True)
+            else:
+                raise ValueError(f"invalid google event field: {key}")
+        if not body:
+            raise ValueError("invalid google event update: no fields")
         with _client(self._transport) as client:
             resp = client.patch(
-                f"{self._base()}/events/{quote_segment(event_id)}", headers=self._headers(), json=body
+                f"{self._base()}/events/{quote_segment(clean_id)}", headers=self._headers(), json=body
             )
         resp.raise_for_status()
-        return self._event_out(resp.json())
+        try:
+            data = resp.json()
+        except Exception:
+            data = {}
+        return self._event_out(data)
 
     def delete_event(self, event_id: str) -> bool:
+        clean_id = gw_id_or_raise(event_id, "event_id")
         with _client(self._transport) as client:
             resp = client.delete(
-                f"{self._base()}/events/{quote_segment(event_id)}", headers=self._headers()
+                f"{self._base()}/events/{quote_segment(clean_id)}", headers=self._headers()
             )
         if resp.status_code == 404:
             return False
@@ -522,5 +538,6 @@ def _find_meet_url(text: str) -> str:
     """从地点/备注里抠 Meet 链接（``meet.google.com/xxx-yyyy-zzz``）。"""
     import re
 
-    match = re.search(r"https?://meet\.google\.com/[a-z0-9\-]+", text or "")
+    match = re.search(r"https?://meet\.google\.com/[a-z0-9\-]+",
+                      text if isinstance(text, str) else "")
     return match.group(0) if match else ""
