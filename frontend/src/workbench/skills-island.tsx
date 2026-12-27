@@ -33,6 +33,36 @@ const SKILL_CAT_ZH: Record<string, string> = {
   design: "设计", product: "产品", creative: "创意",
 };
 const SKILL_PAGE = 24;
+/* beauty6-b90: English mode shows catalog English name/description
+   (slug title + en one-liner already in catalog), Chinese mode keeps
+   Chinese name/one-liner. Category chip likewise. */
+const SKILL_ACRONYM: Record<string, string> = {
+  ai: "AI", api: "API", ui: "UI", ux: "UX", pdf: "PDF", sql: "SQL",
+  css: "CSS", html: "HTML", js: "JS", ts: "TS", ios: "iOS",
+  mcp: "MCP", cli: "CLI", sdk: "SDK", http: "HTTP", json: "JSON",
+  yaml: "YAML", csv: "CSV", seo: "SEO", crm: "CRM", llm: "LLM",
+  rag: "RAG", ocr: "OCR", tts: "TTS", stt: "STT", qa: "QA",
+  ci: "CI", cd: "CD", db: "DB", os: "OS", pc: "PC", hr: "HR",
+  dbt: "dbt", rtc: "RTC", grpc: "gRPC", oauth: "OAuth",
+  aws: "AWS", github: "GitHub", ml: "ML", nlp: "NLP",
+  graphql: "GraphQL", ffmpeg: "FFmpeg", pytorch: "PyTorch",
+  e2e: "E2E", i18n: "i18n", a11y: "a11y", tdd: "TDD", dd: "DD",
+  ops: "Ops", orch: "Orch", gcp: "GCP", azure: "Azure",
+};
+function skillEnName(slug: string): string {
+  return slug.split("-").map((w) => SKILL_ACRONYM[w]
+    || (w ? w[0].toUpperCase() + w.slice(1) : w)).join(" ");
+}
+function skillEnDesc(desc: string): string {
+  if (desc.length < 100) return desc;
+  const cut = desc.slice(0, 100);
+  const sp = cut.lastIndexOf(" ");
+  return (sp > 40 ? cut.slice(0, sp) : cut).replace(/[,;:.]$/, "") + "…";
+}
+function skillLangEn(): boolean {
+  try { return localStorage.getItem("jarvis-lang") === "en"; }
+  catch { return false; }
+}
 export interface SkillItem {
   id: string; name: string; description: string; risk: string;
   riskLabel: string; enabled: boolean; executionAllowed: boolean;
@@ -161,7 +191,7 @@ function BuiltinCards({ title, items, live, bridge }:
             e.preventDefault();
             bridge.onBuiltinDetail?.(it.kind, it.name); } }}>
           <div className="jc-card-head">
-            <span className="jc-apps-ico" aria-hidden="true">
+            <span className="jc-apps-ico" aria-hidden="true" data-no-i18n>
               {it.icon.length ? <IconSvg nodes={it.icon} /> : it.name.charAt(0)}
             </span>
             <b className="jc-grow">{it.name}</b>
@@ -438,15 +468,15 @@ function SkillsPage({ snap, bridge }:
           <button key={c} aria-pressed={cat === c}
             className={"chip" + (cat === c ? " chip-ok" : "")}
             onClick={() => { setCat(c); setShown(SKILL_PAGE); }}>
-            {SKILL_CAT_ZH[c] || c} {catCounts[c]}</button>))}
+            {skillLangEn() ? skillEnName(c) : (SKILL_CAT_ZH[c] || c)} {catCounts[c]}</button>))}
       </div>
       {catalogHits.length ? (<>
         <div className="cards">
           {catalogHits.slice(0, shown).map((c) => (
             <div className="app-card jc-skill-card" key={c[0]}>
-              <b className="jc-skill-zh">{c[3]}</b>
-              <p>{c[4]}</p>
-              <span className="chip">{SKILL_CAT_ZH[c[1]] || c[1]}</span>
+              <b className="jc-skill-zh">{skillLangEn() ? skillEnName(c[0]) : c[3]}</b>
+              <p>{skillLangEn() ? skillEnDesc(c[2]) : c[4]}</p>
+              <span className="chip">{skillLangEn() ? skillEnName(c[1]) : (SKILL_CAT_ZH[c[1]] || c[1])}</span>
             </div>
           ))}
         </div>

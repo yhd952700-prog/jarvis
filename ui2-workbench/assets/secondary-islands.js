@@ -24214,7 +24214,7 @@ function Jv({ title: e, items: t, live: n, bridge: r }) {
         },
         children: [
           /* @__PURE__ */ i.jsxs("div", { className: "jc-card-head", children: [
-            /* @__PURE__ */ i.jsx("span", { className: "jc-apps-ico", "aria-hidden": "true", children: o.icon.length ? /* @__PURE__ */ i.jsx(Pj, { nodes: o.icon }) : o.name.charAt(0) }),
+            /* @__PURE__ */ i.jsx("span", { className: "jc-apps-ico", "aria-hidden": "true", "data-no-i18n": true, children: o.icon.length ? /* @__PURE__ */ i.jsx(Pj, { nodes: o.icon }) : o.name.charAt(0) }),
             /* @__PURE__ */ i.jsx("b", { className: "jc-grow", children: o.name }),
             /* @__PURE__ */ i.jsx(
               Oh,
@@ -24655,7 +24655,7 @@ function vA({ snap: e, bridge: t }) {
               a(p), u(Vo);
             },
             children: [
-              ad[p] || p,
+              (()=>{try{return localStorage.getItem("jarvis-lang")==="en"}catch{return false}})() ? /* beauty6-b90 */ p.split("-").map((w)=>({ai:"AI",api:"API",ui:"UI",ux:"UX",pdf:"PDF",sql:"SQL",css:"CSS",html:"HTML",js:"JS",ts:"TS",ios:"iOS",mcp:"MCP",cli:"CLI",sdk:"SDK",http:"HTTP",json:"JSON",yaml:"YAML",csv:"CSV",seo:"SEO",crm:"CRM",llm:"LLM",rag:"RAG",ocr:"OCR",tts:"TTS",stt:"STT",qa:"QA",ci:"CI",cd:"CD",db:"DB",os:"OS",pc:"PC",hr:"HR",dbt:"dbt",rtc:"RTC",grpc:"gRPC",oauth:"OAuth",aws:"AWS",github:"GitHub",ml:"ML",nlp:"NLP",graphql:"GraphQL",ffmpeg:"FFmpeg",pytorch:"PyTorch",e2e:"E2E",i18n:"i18n",a11y:"a11y",tdd:"TDD",dd:"DD",ops:"Ops",orch:"Orch",gcp:"GCP",azure:"Azure"}[w]||(w?w[0].toUpperCase()+w.slice(1):w))).join(" ") : (ad[p] || p),
               " ",
               d[p]
             ]
@@ -24665,9 +24665,9 @@ function vA({ snap: e, bridge: t }) {
       ] }),
       h.length ? /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
         /* @__PURE__ */ i.jsx("div", { className: "cards", children: h.slice(0, c).map((p) => /* @__PURE__ */ i.jsxs("div", { className: "app-card jc-skill-card", children: [
-          /* @__PURE__ */ i.jsx("b", { className: "jc-skill-zh", children: p[3] }),
-          /* @__PURE__ */ i.jsx("p", { children: p[4] }),
-          /* @__PURE__ */ i.jsx("span", { className: "chip", children: ad[p[1]] || p[1] })
+          /* @__PURE__ */ i.jsx("b", { className: "jc-skill-zh", children: (()=>{try{return localStorage.getItem("jarvis-lang")==="en"}catch{return false}})() ? /* beauty6-b90 */ p[0].split("-").map((w)=>({ai:"AI",api:"API",ui:"UI",ux:"UX",pdf:"PDF",sql:"SQL",css:"CSS",html:"HTML",js:"JS",ts:"TS",ios:"iOS",mcp:"MCP",cli:"CLI",sdk:"SDK",http:"HTTP",json:"JSON",yaml:"YAML",csv:"CSV",seo:"SEO",crm:"CRM",llm:"LLM",rag:"RAG",ocr:"OCR",tts:"TTS",stt:"STT",qa:"QA",ci:"CI",cd:"CD",db:"DB",os:"OS",pc:"PC",hr:"HR",dbt:"dbt",rtc:"RTC",grpc:"gRPC",oauth:"OAuth",aws:"AWS",github:"GitHub",ml:"ML",nlp:"NLP",graphql:"GraphQL",ffmpeg:"FFmpeg",pytorch:"PyTorch",e2e:"E2E",i18n:"i18n",a11y:"a11y",tdd:"TDD",dd:"DD",ops:"Ops",orch:"Orch",gcp:"GCP",azure:"Azure"}[w]||(w?w[0].toUpperCase()+w.slice(1):w))).join(" ") : p[3] }),
+          /* @__PURE__ */ i.jsx("p", { children: (()=>{try{return localStorage.getItem("jarvis-lang")==="en"}catch{return false}})() ? (()=>{const d=p[2];if(d.length<100)return d;const c=d.slice(0,100);const s=c.lastIndexOf(" ");return (s>40?c.slice(0,s):c).replace(/[,;:.]$/,"")+"…"})() : p[4] }),
+          /* @__PURE__ */ i.jsx("span", { className: "chip", children: (()=>{try{return localStorage.getItem("jarvis-lang")==="en"}catch{return false}})() ? /* beauty6-b90 */ p[1].split("-").map((w)=>({ai:"AI",api:"API",ui:"UI",ux:"UX",pdf:"PDF",sql:"SQL",css:"CSS",html:"HTML",js:"JS",ts:"TS",ios:"iOS",mcp:"MCP",cli:"CLI",sdk:"SDK",http:"HTTP",json:"JSON",yaml:"YAML",csv:"CSV",seo:"SEO",crm:"CRM",llm:"LLM",rag:"RAG",ocr:"OCR",tts:"TTS",stt:"STT",qa:"QA",ci:"CI",cd:"CD",db:"DB",os:"OS",pc:"PC",hr:"HR",dbt:"dbt",rtc:"RTC",grpc:"gRPC",oauth:"OAuth",aws:"AWS",github:"GitHub",ml:"ML",nlp:"NLP",graphql:"GraphQL",ffmpeg:"FFmpeg",pytorch:"PyTorch",e2e:"E2E",i18n:"i18n",a11y:"a11y",tdd:"TDD",dd:"DD",ops:"Ops",orch:"Orch",gcp:"GCP",azure:"Azure"}[w]||(w?w[0].toUpperCase()+w.slice(1):w))).join(" ") : (ad[p[1]] || p[1]) })
         ] }, p[0])) }),
         /* @__PURE__ */ i.jsxs("p", { className: "sub", children: [
           "已显示 ",
@@ -25293,7 +25293,7 @@ function YM(e, t, n, r) {
 function bA({ row: e, bridge: t }) {
   const [n, r] = m.useState(e.ownSpaceId || "");
   return /* @__PURE__ */ i.jsxs("div", { className: "app-card jc-apps-row", "data-app-id": e.id, children: [
-    /* @__PURE__ */ i.jsx("span", { className: "jc-apps-ico", "aria-hidden": "true", children: e.icon.length ? /* @__PURE__ */ i.jsx(Pj, { nodes: e.icon }) : e.name.charAt(0) }),
+    /* @__PURE__ */ i.jsx("span", { className: "jc-apps-ico", "aria-hidden": "true", "data-no-i18n": true, children: e.icon.length ? /* @__PURE__ */ i.jsx(Pj, { nodes: e.icon }) : e.name.charAt(0) }),
     /* @__PURE__ */ i.jsxs("span", { className: "jc-apps-meta", children: [
       /* @__PURE__ */ i.jsxs("span", { className: "jc-apps-nameline", children: [
         /* @__PURE__ */ i.jsx("b", { children: e.name }),
