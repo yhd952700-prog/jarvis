@@ -213,3 +213,200 @@ def legacy_task_row_out(row: Any) -> Optional[Dict[str, Any]]:
         return None
     cleaned.pop("_record_id", None)
     return cleaned
+
+
+# -- company-check 2026-12-27: office / bot binding / file map --
+OFFICE_LAYOUT_KEYS = frozenset(
+    {"theme_color", "scale", "cutaway", "style", "zones",
+     "furniture", "view"})
+OFFICE_STATUSES = frozenset({"initializing", "ready", "failed"})
+FILE_MAP_AREAS = frozenset({"private", "shared"})
+
+
+def _exact_text(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    return str.__str__(value)
+
+
+def bot_id_or_none(value: Any) -> Optional[str]:
+    """Bounded single-token bot id; reserved role: refused."""
+    text = _exact_text(value)
+    if text is None:
+        return None
+    ident = space_id_or_none(text)
+    if ident is None or ident.casefold().startswith("role:"):
+        return None
+    return ident
+
+
+def department_or_none(value: Any) -> Optional[str]:
+    """Bounded single-line department; empty reads unset ''."""
+    if value is None:
+        return ""
+    text = _exact_text(value)
+    if text is None:
+        return None
+    if not text.strip():
+        return ""
+    return label_or_none(text, 128)
+
+
+def binding_row_out(row: Any) -> Optional[Dict[str, Any]]:
+    """Canonical bot-binding row or None (garbage skipped)."""
+    if not isinstance(row, dict):
+        return None
+    bot_id = bot_id_or_none(row.get("bot_id"))
+    company_id = _canonical_id(row, "company_id")
+    space_id = _canonical_id(row, "space_id")
+    dept = department_or_none(row.get("department"))
+    if bot_id is None or bot_id != row.get("bot_id") \
+            or company_id is None or space_id is None or dept is None:
+        return None
+    return {"bot_id": bot_id, "company_id": company_id,
+            "space_id": space_id, "department": dept,
+            "created_at": space_epoch(row.get("created_at"))}
+
+
+def _strict_json_object(text: Any) -> Dict[str, Any]:
+    """Strict JSON object: duplicate keys / NaN / garbage -> {}."""
+    import json
+    import math
+
+    if not isinstance(text, str) or len(text) > 65536:
+        return {}
+
+    def no_dup(pairs):
+        out = {}
+        for k, v in pairs:
+            if k in out:
+                raise ValueError("duplicate key")
+            out[k] = v
+        return out
+
+    def no_const(_v):
+        raise ValueError("non-finite")
+
+    try:
+        parsed = json.loads(str.__str__(text),
+                            object_pairs_hook=no_dup,
+                            parse_constant=no_const)
+    except Exception:
+        return {}
+    if not isinstance(parsed, dict):
+        return {}
+
+    def finite(v, depth=0):
+        if depth > 16:
+            return False
+        if isinstance(v, float):
+            return math.isfinite(v)
+        if isinstance(v, dict):
+            return all(finite(x, depth + 1) for x in v.values())
+        if isinstance(v, list):
+            return all(finite(x, depth + 1) for x in v)
+        return True
+
+    return parsed if finite(parsed) else {}
+
+
+def office_layout_out(value: Any) -> Dict[str, Any]:
+    """Stored layout read surface: only design keys survive."""
+    parsed = _strict_json_object(value) if isinstance(value, str) \
+        else (value if isinstance(value, dict) else {})
+    return {k: v for k, v in parsed.items()
+            if k in OFFICE_LAYOUT_KEYS}
+
+
+def office_row_out(row: Any) -> Optional[Dict[str, Any]]:
+    """Canonical office row; garbage fields read neutral."""
+    if not isinstance(row, dict):
+        return None
+    office_id = _canonical_id(row, "office_id")
+    company_id = _canonical_id(row, "company_id")
+    space_id = _canonical_id(row, "space_id")
+    if office_id is None or company_id is None or space_id is None:
+        return None
+    version = row.get("version")
+    attempts = row.get("init_attempts")
+    template = _exact_text(row.get("template"))
+    status = _exact_text(row.get("status"))
+    scene = _exact_text(row.get("scene_id"))
+    return {
+        "office_id": office_id, "company_id": company_id,
+        "space_id": space_id,
+        "scene_id": scene if scene and len(scene) <= 256 else "",
+        "template": template if template and len(template) <= 64
+        else "default",
+        "layout": office_layout_out(row.get("layout")),
+        "status": status if status in OFFICE_STATUSES else "failed",
+        "version": version if type(version) is int and version >= 1
+        else 0,
+        "init_attempts": attempts if type(attempts) is int
+        and attempts >= 0 else 0,
+        "created_at": space_epoch(row.get("created_at")),
+        "updated_at": space_epoch(row.get("updated_at")),
+    }
+
+
+def rel_path_or_none(value: Any, *, allow_empty: bool = False
+                     ) -> Optional[str]:
+    """Bounded relative path; traversal/absolute/drive refused."""
+    text = _exact_text(value)
+    if text is None:
+        return None
+    text = text.strip()
+    if not text:
+        return "" if allow_empty else None
+    if len(text) > 1024 or "\\" in text or text.startswith("/") \
+            or ":" in text.split("/")[0]:
+        return None
+    parts = text.split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        return None
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+        return None
+    return text
+
+
+def manifest_or_none(value: Any) -> Optional[list]:
+    """Manifest = bounded list of relative paths, never bare str."""
+    if not isinstance(value, (list, tuple)) or len(value) > 10000:
+        return None
+    out = []
+    for item in value:
+        rel = rel_path_or_none(item)
+        if rel is None:
+            return None
+        out.append(rel)
+    return sorted(set(out))
+
+
+def file_map_row_out(row: Any) -> Optional[Dict[str, Any]]:
+    """Canonical file-space-map row or None (garbage skipped)."""
+    import json
+
+    if not isinstance(row, dict):
+        return None
+    owner_raw = row.get("owner")
+    owner = "" if owner_raw == "" else principal_or_none(owner_raw)
+    space_id = _canonical_id(row, "space_id")
+    area = _exact_text(row.get("area"))
+    legacy = rel_path_or_none(row.get("legacy_rel"), allow_empty=True)
+    new = rel_path_or_none(row.get("new_rel"), allow_empty=True)
+    manifest_raw = row.get("manifest")
+    if isinstance(manifest_raw, str):
+        try:
+            manifest = manifest_or_none(
+                json.loads(str.__str__(manifest_raw)))
+        except Exception:
+            manifest = None
+    else:
+        manifest = manifest_or_none(manifest_raw)
+    if owner is None or space_id is None or area not in FILE_MAP_AREAS \
+            or legacy is None or new is None or manifest is None:
+        return None
+    return {"owner": owner, "space_id": space_id, "area": area,
+            "legacy_rel": legacy, "new_rel": new,
+            "manifest": json.dumps(manifest, ensure_ascii=False),
+            "migrated_at": space_epoch(row.get("migrated_at"))}

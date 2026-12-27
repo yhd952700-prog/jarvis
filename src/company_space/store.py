@@ -25,10 +25,12 @@ from ..common.record_value import (
 from ..common.member_value import (
     member_row_out, member_space_id_or_none, required_roles_or_none)
 from ..common.principal_names import (
-    normalize_principal, principal_or_none, principals_or_empty)
+    principal_or_none, principals_or_empty)
 from ..common.space_value import (
-    auth_space_row_out, company_row_out, legacy_map_row_out,
-    space_id_or_none, space_name_or_none)
+    auth_space_row_out, binding_row_out, bot_id_or_none,
+    company_row_out, department_or_none, file_map_row_out,
+    legacy_map_row_out, manifest_or_none, office_row_out,
+    rel_path_or_none, space_id_or_none, space_name_or_none)
 from .roles import SPACE_ADMIN_ROLES, SPACE_ROLES, parse_space_role
 
 
@@ -99,6 +101,19 @@ def _office_layout_judge(method, params):
     return judge(method, "", params)
 
 
+def _judged_office_verdict(verdict, outcomes):
+    # company-check: verdict backfill judged exactly; garbage /
+    # extra secret keys / unknown outcome never pass as ok.
+    if not isinstance(verdict, dict):
+        raise ValueError("office layout must be an object")
+    if verdict.get("outcome") not in outcomes:
+        raise ValueError("office layout must be an object")
+    allowed = {"outcome", "index", "order", "fact", "probe"}
+    if set(verdict) - allowed:
+        raise ValueError("office layout must be an object")
+    return verdict
+
+
 def _num_fact(value):
     import math
 
@@ -134,11 +149,10 @@ def validate_office_layout(layout):
             "scale_value": None, "size_error": False,
             "size_length": 0,
         })
-        if verdict.get("outcome") == "none":
-            return {}
-        raise ValueError("office layout must be an object")
+        _judged_office_verdict(verdict, {"none"})
+        return {}
     if not isinstance(layout, dict):
-        _office_layout_judge("layout", {
+        _judged_office_verdict(_office_layout_judge("layout", {
             "is_none": False, "is_dict": False, "walk_nodes": [],
             "unknown_error": False, "top_keys": [],
             "unknown_order": [], "unknown_sort_error": False,
@@ -147,7 +161,9 @@ def validate_office_layout(layout):
             "scale_present": False, "scale_error": False,
             "scale_value": None, "size_error": False,
             "size_length": 0,
-        })
+        }), {"not_object", "error", "none", "ok", "forbidden",
+             "unknown_keys", "bad_theme", "bad_scale_range",
+             "too_large"})
         raise ValueError("office layout must be an object")
 
     errors = {}
@@ -267,6 +283,9 @@ def validate_office_layout(layout):
         "size_error": "size" in errors,
         "size_length": size_length,
     })
+    _judged_office_verdict(
+        verdict, {"ok", "error", "forbidden", "unknown_keys",
+                  "bad_theme", "bad_scale_range", "too_large"})
     outcome = verdict.get("outcome")
     if outcome == "ok":
         result = dict(out)
@@ -274,14 +293,27 @@ def validate_office_layout(layout):
             result["scale"] = converted_scale
         return result
     if outcome == "error":
-        raise errors[verdict.get("fact")]
+        fact = verdict.get("fact")
+        if fact not in errors:
+            raise ValueError("office layout must be an object")
+        raise errors[fact]
     if outcome == "forbidden":
+        index = verdict.get("index")
+        if type(index) is not int or not 0 <= index < len(walk_keys) \
+                or str(walk_keys[index]).casefold() \
+                not in _OFFICE_FORBIDDEN:
+            raise ValueError("office layout must be an object")
         raise ValueError(
             "office layout must not contain "
-            f"{walk_keys[verdict.get('index')]}")
+            f"{walk_keys[index]}")
     if outcome == "unknown_keys":
-        ordered = [layout_keys[index]
-                   for index in verdict.get("order") or []]
+        order = verdict.get("order")
+        if not isinstance(order, list) or not order or any(
+                type(i) is not int or not 0 <= i < len(layout_keys)
+                or layout_keys[i] in _OFFICE_LAYOUT_KEYS
+                for i in order):
+            raise ValueError("office layout must be an object")
+        ordered = [layout_keys[index] for index in order]
         raise ValueError(f"unknown office layout keys: {ordered}")
     if outcome == "bad_theme":
         raise ValueError("theme_color must be #rrggbb")
@@ -308,10 +340,16 @@ def _validate_office_template(template):
         "is_none": template is None, "probe": probe,
         "error": error is not None,
     })
+    _judged_office_verdict(
+        verdict, {"ok", "error", "unknown_template", "none"})
     outcome = verdict.get("outcome")
     if outcome == "error":
+        if error is None:
+            raise ValueError("unknown office template")
         raise error
     if outcome == "unknown_template":
+        raise ValueError("unknown office template")
+    if template is not None and (probe < 0 or outcome == "none"):
         raise ValueError("unknown office template")
 
 
@@ -430,18 +468,26 @@ class CompanySpaceStore:
         return oid if cur.rowcount else None
 
     def _office_row(self, company_id):
+        company_id = space_id_or_none(company_id)
+        if not company_id:
+            return None
         r = self._conn.execute(
             "SELECT * FROM company_offices WHERE company_id=?",
             (company_id,)).fetchone()
         if not r:
             return None
-        d = dict(r)
-        d["layout"] = json.loads(d.pop("layout") or "{}")
-        return d
+        # company-check: strict layout JSON, garbage version /
+        # status / secret layout keys never ride raw.
+        return office_row_out(dict(r))
 
     def ensure_office(self, company_id, actor=""):
         """幂等初始化/恢复：已有 Office 原样返回（attempts+1 审计），
         缺失则补建；失败重试走同一入口，绝不重复建第二间。"""
+        company_id = space_id_or_none(company_id)
+        if not company_id:
+            return None
+        actor = principal_or_none(actor) or "system" \
+            if actor else "system"
         with self._lock:
             r = self._conn.execute(
                 "SELECT s.space_id FROM companies c JOIN company_spaces s "
@@ -474,6 +520,16 @@ class CompanySpaceStore:
     def update_office_layout(self, company_id, layout, expected_version,
                              actor="", template=None):
         """布局保存 CAS：版本不符 raise IsolationError('office_version_conflict')。"""
+        # company-check: exact int version only; True/2.9/"3"
+        # coercion updated the office, container crashed raw.
+        if type(expected_version) is not int or expected_version < 1:
+            raise ValueError("invalid office version")
+        if actor:
+            actor = principal_or_none(actor)
+            if actor is None:
+                raise ValueError("invalid actor")
+        else:
+            actor = "system"
         layout = validate_office_layout(layout)
         _validate_office_template(template)
         with self._lock:
@@ -486,7 +542,7 @@ class CompanySpaceStore:
                 "UPDATE company_offices SET layout=?,template=COALESCE(?,template),"
                 "version=version+1,updated_at=? WHERE company_id=? AND version=?",
                 (json.dumps(merged), template, now, company_id,
-                 int(expected_version)))
+                 expected_version))
             if not cur.rowcount:
                 self._conn.rollback()
                 raise IsolationError("office_version_conflict")
@@ -793,12 +849,19 @@ class CompanySpaceStore:
         return space_id_or_none(r["space_id"]) if r else None
 
     def bind_bot(self, bot_id: str, company_id: str, department: str = "") -> Dict[str, Any]:
-        if str(bot_id or "").strip() == JARVIS_AGENT_ID:
+        # company-check: judged bot/department; container crashed
+        # binding, evil hooks threw secret, 100k department landed.
+        bot_id = bot_id_or_none(bot_id)
+        department = department_or_none(department)
+        if bot_id is None or department is None:
+            raise ValueError("invalid bot binding")
+        if bot_id == JARVIS_AGENT_ID:
             # 本体归属=全部空间，绝不钉进单一 Space（钉单边会让
             # bots_in_space/space 员工集把本体误作单 Space 成员）。
             raise IsolationError(
                 "jarvis belongs to all spaces and cannot be bound to one")
-        sid = self.space_of_company(company_id)
+        company_id = space_id_or_none(company_id)
+        sid = self.space_of_company(company_id) if company_id else None
         if not sid:
             raise IsolationError("company not found")
         with self._lock:
@@ -809,15 +872,28 @@ class CompanySpaceStore:
         return {"bot_id": bot_id, "company_id": company_id, "space_id": sid, "department": department}
 
     def bot_binding(self, bot_id: str) -> Optional[Dict[str, Any]]:
+        bot_id = bot_id_or_none(bot_id)
+        if not bot_id:
+            return None
         r = self._conn.execute("SELECT * FROM bot_bindings WHERE bot_id=?", (bot_id,)).fetchone()
-        return dict(r) if r else None
+        return binding_row_out(dict(r)) if r else None
 
     def bots_in_space(self, space_id: str) -> List[Dict[str, Any]]:
-        return [dict(r) for r in self._conn.execute(
-            "SELECT * FROM bot_bindings WHERE space_id=? ORDER BY created_at", (space_id,)).fetchall()]
+        space_id = space_id_or_none(space_id)
+        if not space_id:
+            return []
+        return [row for row in (binding_row_out(dict(r))
+                for r in self._conn.execute(
+                    "SELECT * FROM bot_bindings WHERE space_id=? "
+                    "ORDER BY created_at", (space_id,)).fetchall())
+                if row is not None]
 
     def assert_bot_in_space(self, bot_id: str, space_id: str) -> Dict[str, Any]:
-        if str(bot_id or "").strip() == JARVIS_AGENT_ID:
+        bot_id = bot_id_or_none(bot_id)
+        space_id = space_id_or_none(space_id)
+        if not bot_id or not space_id:
+            raise IsolationError("bot does not belong to this space")
+        if bot_id == JARVIS_AGENT_ID:
             # 本体=全部空间：Space 真实存在即可归属；不存在仍拒绝，
             # 不借本体名义往假 Space 写。调用方的 owners/可见性
             # 校验不变，本体不绕隔离。
@@ -1120,8 +1196,10 @@ class CompanySpaceStore:
                 "space_id": comp["space_id"]}
 
     def all_bindings(self):
-        return [dict(r) for r in self._conn.execute(
-            "SELECT * FROM bot_bindings ORDER BY created_at")]
+        return [row for row in (binding_row_out(dict(r))
+                for r in self._conn.execute(
+                    "SELECT * FROM bot_bindings ORDER BY created_at"))
+                if row is not None]
 
     def bot_space_map(self):
         """bot_id -> space_id 全量映射（任务/会话存量回填用）。"""
@@ -1132,14 +1210,32 @@ class CompanySpaceStore:
     # manifest 记录历次复制的相对路径, 回滚据此回拷/核对, 不删旧数据。
 
     def get_file_space_map(self, owner, space_id, area="private"):
+        owner = "" if owner == "" else principal_or_none(owner)
+        space_id = space_id_or_none(space_id)
+        if owner is None or not space_id \
+                or area not in ("private", "shared"):
+            return None
         r = self._conn.execute(
             "SELECT * FROM file_space_map WHERE owner=? AND space_id=? "
             "AND area=?", (owner, space_id, area)).fetchone()
-        return dict(r) if r else None
+        return file_map_row_out(dict(r)) if r else None
 
     def put_file_space_map(self, owner, space_id, area, legacy_rel,
                            new_rel, manifest):
+        # company-check: judged owner/area/relative paths/manifest;
+        # bare-string manifest split per character, traversal
+        # paths landed as the migration authority.
         import json as _json
+        owner = "" if owner == "" else principal_or_none(owner)
+        space_id = space_id_or_none(space_id)
+        legacy_rel = rel_path_or_none(legacy_rel, allow_empty=True)
+        new_rel = rel_path_or_none(new_rel, allow_empty=True)
+        manifest = manifest_or_none(manifest)
+        if owner is None or not space_id \
+                or area not in ("private", "shared") \
+                or legacy_rel is None or new_rel is None \
+                or manifest is None:
+            raise ValueError("invalid file space map")
         now = time.time()
         with self._lock:
             self._conn.execute(
@@ -1149,7 +1245,7 @@ class CompanySpaceStore:
                 "manifest=excluded.manifest, "
                 "migrated_at=excluded.migrated_at",
                 (owner, space_id, area, legacy_rel, new_rel,
-                 _json.dumps(sorted(set(manifest)), ensure_ascii=False),
+                 _json.dumps(manifest, ensure_ascii=False),
                  now))
             self._audit(space_id, "system", "files.migrated",
                         f"{owner or '(public)'}:{area}")
@@ -1157,16 +1253,25 @@ class CompanySpaceStore:
         return self.get_file_space_map(owner, space_id, area)
 
     def list_file_space_maps(self, space_id=None):
-        if space_id:
+        if space_id is not None:
+            space_id = space_id_or_none(space_id)
+            if not space_id:
+                return []
             rows = self._conn.execute(
                 "SELECT * FROM file_space_map WHERE space_id=? "
                 "ORDER BY owner, area", (space_id,))
         else:
             rows = self._conn.execute(
                 "SELECT * FROM file_space_map ORDER BY space_id, owner, area")
-        return [dict(r) for r in rows]
+        return [row for row in (file_map_row_out(dict(r)) for r in rows)
+                if row is not None]
 
     def delete_file_space_map(self, owner, space_id, area="private"):
+        owner = "" if owner == "" else principal_or_none(owner)
+        space_id = space_id_or_none(space_id)
+        if owner is None or not space_id \
+                or area not in ("private", "shared"):
+            return False
         with self._lock:
             cur = self._conn.execute(
                 "DELETE FROM file_space_map WHERE owner=? AND space_id=? "
@@ -1184,6 +1289,9 @@ class CompanySpaceStore:
                     "ORDER BY s.created_at")) if row is not None]
 
     def unbind_bot(self, bot_id):
+        bot_id = bot_id_or_none(bot_id)
+        if not bot_id:
+            return False
         b = self.bot_binding(bot_id)
         if not b:
             return False
@@ -1243,7 +1351,7 @@ def resolve_bot_space(bot_id):
     """员工 -> space_id；无绑定/无公司库返回 None（无主，不进任何 Space）。
     jarvis 本体=全部空间、无单一 space_id，同样返回 None：任务/会话
     不因本体归属被钉进某一个 Space。"""
-    bot_id = str(bot_id or "").strip()
+    bot_id = bot_id_or_none(bot_id)
     if not bot_id or bot_id == JARVIS_AGENT_ID:
         return None
     try:
@@ -1275,8 +1383,9 @@ def is_space_member(space_id, principal_id) -> bool:
     Space，但 Space 必须真实存在。无公司库/空 id/任何异常一律
     False（fail-closed，不为校验副作用建库）。
     """
-    space_id = str(space_id or "").strip()
-    principal_id = normalize_principal(principal_id)
+    space_id = space_id_or_none(space_id) or ""
+    principal_id = principal_or_none(principal_id) or ''
+
     if not space_id or not principal_id:
         return False
     try:
@@ -1288,7 +1397,8 @@ def is_space_member(space_id, principal_id) -> bool:
         if store.get_membership(space_id, principal_id):
             return True
         binding = store.bot_binding(principal_id)
-        bind_space = str((binding or {}).get("space_id") or "").strip()
+        bind_space = (binding or {}).get('space_id') or ''
+
         exists, bot_space = _workbench_bot_space(principal_id)
         if exists and bot_space and bind_space and bot_space != bind_space:
             return False
@@ -1366,23 +1476,37 @@ def assert_ownership_space_exists(meta, owners=None):
     轮换/解绑路径不走此校验，legacy 行（含旧假 agent_id）不误伤。"""
     if not meta:
         return None
-    space_id = str(meta.get("space_id") or "").strip()
-    if not space_id:
+    if not isinstance(meta, dict):
+        raise LookupError("company_or_space_not_found")
+    raw_space = meta.get("space_id")
+    if raw_space is None or raw_space == "":
         return None
+    space_id = space_id_or_none(raw_space)
+    if not space_id:
+        raise LookupError("company_or_space_not_found")
     store = _store_if_exists()
     space = store.get_space(space_id, owners) if store is not None else None
     if not space:
         raise LookupError("company_or_space_not_found")
-    company_id = str(meta.get("company_id") or "").strip()
+    raw_company = meta.get("company_id")
+    company_id = space_id_or_none(raw_company) \
+        if raw_company not in (None, "") else ""
+    if raw_company not in (None, "") and not company_id:
+        raise IsolationError("space_id does not belong to company_id")
     if company_id and company_id != space.get("company_id"):
         raise IsolationError("space_id does not belong to company_id")
-    agent_id = str(meta.get("agent_id") or "").strip()
+    raw_agent = meta.get("agent_id")
+    agent_id = bot_id_or_none(raw_agent) \
+        if raw_agent not in (None, "") else ""
+    if raw_agent not in (None, "") and not agent_id:
+        raise LookupError("agent_not_found")
     if agent_id and agent_id != JARVIS_AGENT_ID:
         exists, bot_space = _workbench_bot_space(agent_id)
         if not exists:
             raise LookupError("agent_not_found")
         binding = store.bot_binding(agent_id) if store is not None else None
-        bind_space = str((binding or {}).get("space_id") or "").strip()
+        bind_space = (binding or {}).get('space_id') or ''
+
         if bot_space and bind_space and bot_space != bind_space:
             raise LookupError("agent_not_found")
         if (bot_space or bind_space) != space_id:
