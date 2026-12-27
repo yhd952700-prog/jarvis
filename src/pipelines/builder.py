@@ -25,6 +25,12 @@ import json
 import logging
 from typing import Any, Callable, Dict, List, Optional
 
+from src.common.pipeline_value import (
+    pipeline_config_or_none,
+    pipeline_items_or_none,
+    pipeline_node_id_or_none,
+)
+
 from .aggregation import (
     AverageAggregator,
     BaseAggregator,
@@ -80,6 +86,31 @@ logger = logging.getLogger(__name__)
 Record = Dict[str, Any]
 Records = List[Record]
 
+def _judged_name(value, label="name"):
+    judged = pipeline_node_id_or_none(value)
+    if judged is None:
+        raise ValueError(f"Invalid pipeline {label}")
+    return judged
+
+
+def _judged_stage(stage):
+    if not isinstance(stage, PipelineStage):
+        raise ValueError("Pipeline stage must be a PipelineStage")
+    # Tampered stage.name (container secret) must not ride node ids.
+    _judged_name(stage.name, "stage name")
+    return stage
+
+
+def _judged_stages(value, *, allow_empty=False):
+    items = pipeline_items_or_none(value)
+    if items is None or (not items and not allow_empty):
+        raise ValueError("Pipeline stages must be a list of stages")
+    return [_judged_stage(s) for s in items]
+
+
+def _node_id(name, default):
+    return _judged_name(name) if name is not None else _judged_name(default)
+
 
 class _BranchBuilder:
     """Helper for building a branch within a pipeline.
@@ -89,18 +120,20 @@ class _BranchBuilder:
     """
 
     def __init__(self, builder: "PipelineBuilder", branch_name: str, from_node: str) -> None:
+        if not isinstance(builder, PipelineBuilder):
+            raise ValueError("Invalid pipeline builder")
         self._builder = builder
-        self._branch_name = branch_name
-        self._from_node = from_node
+        self._branch_name = _judged_name(branch_name, "branch name")
+        self._from_node = _judged_name(from_node, "node id")
         self._last_node: Optional[str] = None
+        self._ended = False
 
     def _add_stage(self, stage: PipelineStage,
                    name: Optional[str] = None) -> "_BranchBuilder":
         """分支 stage 添加唯一判定（backend-five23）：transform/
         validate/aggregate/sink 此前四份逐字复制。"""
-        if not isinstance(stage, PipelineStage):
-            raise ValueError("Pipeline stage must be a PipelineStage")
-        node_id = name or f"{self._branch_name}_{stage.name}"
+        _judged_stage(stage)
+        node_id = _node_id(name, f"{self._branch_name}_{stage.name}")
         after = [self._last_node] if self._last_node else [self._from_node]
         self._builder._pipeline.add_stage(stage, node_id=node_id, after=after)
         self._last_node = node_id
@@ -131,8 +164,12 @@ class _BranchBuilder:
         Returns:
             The parent PipelineBuilder.
         """
-        if self._last_node:
-            self._builder._pending_merges.append(self._last_node)
+        if merge_into is not None:
+            _judged_name(merge_into, "merge target")
+        if self._last_node and not self._ended:
+            if self._last_node not in self._builder._pending_merges:
+                self._builder._pending_merges.append(self._last_node)
+        self._ended = True
         return self._builder
 
 
@@ -176,9 +213,8 @@ class PipelineBuilder:
         if self._source_node is not None:
             raise ValueError("Pipeline already has a source stage")
 
-        if not isinstance(source, PipelineStage):
-            raise ValueError("Pipeline stage must be a PipelineStage")
-        node_id = name or f"source_{source.name}"
+        _judged_stage(source)
+        node_id = _node_id(name, f"source_{source.name}")
         self._pipeline.add_stage(source, node_id=node_id)
         self._source_node = node_id
         self._last_node = node_id
@@ -189,9 +225,9 @@ class PipelineBuilder:
         """主线 stage 添加唯一判定（backend-five23）：transform/
         validate/aggregate/sink/stage 此前五份逐字复制，仅 node_id
         前缀不同，由 kind 绑定。"""
-        if not isinstance(stage, PipelineStage):
-            raise ValueError("Pipeline stage must be a PipelineStage")
-        node_id = name or f"{kind}_{stage.name}_{self._count_stages()}"
+        _judged_stage(stage)
+        node_id = _node_id(
+            name, f"{kind}_{stage.name}_{self._count_stages()}")
         after = [self._last_node] if self._last_node else None
         self._pipeline.add_stage(stage, node_id=node_id, after=after)
         self._last_node = node_id
@@ -233,8 +269,9 @@ class PipelineBuilder:
         """
         if self._last_node is None:
             raise ValueError("Cannot branch: no stages added yet")
-
-        return _BranchBuilder(self, branch_name, self._last_node)
+        return _BranchBuilder(
+            self, _judged_name(branch_name, "branch name"),
+            self._last_node)
 
     def merge(self, merge_name: str = "merge") -> "PipelineBuilder":
         """Merge all pending branches into the main pipeline.
@@ -247,6 +284,7 @@ class PipelineBuilder:
         Returns:
             Self for chaining.
         """
+        merge_name = _judged_name(merge_name, "merge name")
         if not self._pending_merges:
             return self
 
@@ -291,6 +329,12 @@ class PipelineBuilder:
         """
         if self._last_node is None:
             raise ValueError("Cannot add conditional: no stages added yet")
+        if not callable(condition):
+            raise ValueError("Pipeline condition must be callable")
+        name = _judged_name(name, "conditional name")
+        then_stages = _judged_stages(then_stages, allow_empty=True)
+        if else_stages is not None:
+            else_stages = _judged_stages(else_stages, allow_empty=True)
 
         # Build a conditional stage
         class ConditionalStage(PipelineStage):
@@ -301,7 +345,9 @@ class PipelineBuilder:
                 self.else_pipeline = else_pipe
 
             def process(self, data, context):
-                if self.condition(data):
+                # Only a real True selects then; "false"/garbage
+                # must never truthy-select (builder-check).
+                if self.condition(data) is True:
                     result = self.then_pipeline.run(data)
                     if result.failed:
                         raise result.context.errors[0] if result.context.errors else Exception(
@@ -348,11 +394,21 @@ class PipelineBuilder:
         """
         if self._last_node is None:
             raise ValueError("Cannot add parallel: no stages added yet")
+        name = _judged_name(name, "parallel name")
+        stages = _judged_stages(stages)
+        node_ids = [_judged_name(f"{name}_{i}_{s.name}")
+                    for i, s in enumerate(stages)]
+        if len(set(node_ids)) != len(node_ids) or any(
+                nid in self._pipeline._nodes for nid in node_ids):
+            raise ValueError("Pipeline parallel node already exists")
+        collector_id = _judged_name(
+            f"{name}_collector_{self._count_stages()}")
+        if collector_id in self._pipeline._nodes:
+            raise ValueError("Pipeline parallel node already exists")
 
         # Add each stage as a branch from the current point
         parallel_nodes = []
-        for i, s in enumerate(stages):
-            node_id = f"{name}_{i}_{s.name}"
+        for s, node_id in zip(stages, node_ids):
             self._pipeline.add_stage(s, node_id=node_id, after=[self._last_node])
             parallel_nodes.append(node_id)
 
@@ -366,8 +422,8 @@ class PipelineBuilder:
                 # data is a dict keyed by predecessor node IDs
                 return data
 
-        collector = ParallelCollector([s.name for s in stages], f"{name}_collector")
-        collector_id = f"{name}_collector_{self._count_stages()}"
+        collector = ParallelCollector(
+            [s.name for s in stages], f"{name}_collector")
         self._pipeline.add_stage(collector, node_id=collector_id, after=parallel_nodes)
         self._last_node = collector_id
         return self
@@ -416,8 +472,17 @@ class PipelineBuilder:
         if self._pending_merges:
             self.merge()
 
-        self._pipeline.hooks = self._hooks
-        return self._pipeline
+        # Snapshot: later builder mutation must not mutate an
+        # already-built pipeline (builder-check alias defect).
+        hooks = PipelineHooks()
+        for hook_name, callbacks in self._hooks._hooks.items():
+            hooks._hooks[hook_name] = list(callbacks)
+        built = Pipeline(name=self._pipeline.name, hooks=hooks)
+        for node_id in self._pipeline.topological_order():
+            node = self._pipeline._nodes[node_id]
+            built.add_stage(node.stage, node_id=node_id,
+                            after=list(node.predecessors) or None)
+        return built
 
     def run(self, initial_data: Any = None) -> PipelineResult:
         """Build and immediately run the pipeline.
@@ -453,22 +518,16 @@ class PipelineBuilder:
         Returns:
             A new PipelineBuilder with the configured stages.
         """
-        if not isinstance(config, dict):
-            raise ValueError("pipeline config must be a mapping")
-        name = config.get("name", "pipeline")
-        if not isinstance(name, str) or not name.strip() or len(name) > 256:
-            raise ValueError("pipeline name must be bounded text")
+        judged = pipeline_config_or_none(config)
+        if judged is None:
+            raise ValueError("Invalid pipeline config")
+        name, stage_configs = judged
         builder = cls(name)
-
-        stages_config = config.get("stages", [])
-        if not isinstance(stages_config, list) or len(stages_config) > 1000:
-            raise ValueError("pipeline stages must be a bounded list")
-        for stage_config in stages_config:
-            if not isinstance(stage_config, dict):
-                raise ValueError("pipeline stage must be a mapping")
-            stage = cls._create_stage_from_config(stage_config)
-            builder.stage(stage)
-
+        # Judge/create every stage before adding any: a bad row
+        # must not leave a half-built builder behind.
+        stages = [cls._create_stage_from_config(stage_type, params)
+                  for stage_type, params in stage_configs]
+        for stage in stages:            builder.stage(stage)
         return builder
 
     @classmethod
@@ -487,7 +546,6 @@ class PipelineBuilder:
         if text is None:
             raise ValueError("pipeline yaml unreadable or oversize")
         return cls.from_config(parse_yaml_mapping(text))
-
     @classmethod
     def from_json_file(cls, file_path: str) -> "PipelineBuilder":
         """Load a pipeline configuration from a JSON file.
@@ -503,10 +561,14 @@ class PipelineBuilder:
         text = read_yaml_text_bounded(file_path)
         if text is None:
             raise ValueError("pipeline json unreadable or oversize")
-        return cls.from_config(json.loads(text))
+        try:
+            config = json.loads(text)
+        except Exception as exc:  # noqa: BLE001 - neutral, no echo
+            raise ValueError("Invalid pipeline config file") from exc
+        return cls.from_config(config)
 
     @classmethod
-    def _create_stage_from_config(cls, config: Dict[str, Any]) -> PipelineStage:
+    def _create_stage_from_config(cls, stage_type, params) -> PipelineStage:
         """Create a pipeline stage from a config dict.
 
         Args:
@@ -515,8 +577,19 @@ class PipelineBuilder:
         Returns:
             A PipelineStage instance.
         """
-        stage_type = config.get("type", "")
-        params = {k: v for k, v in config.items() if k != "type"}
+        stage_type = pipeline_node_id_or_none(stage_type)
+        if stage_type is None or not isinstance(params, dict):
+            raise ValueError("Invalid pipeline stage config")
+        try:
+            return cls._construct_stage(stage_type, params)
+        except ValueError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - no param/key echo
+            raise ValueError(
+                "Invalid pipeline stage config") from exc
+
+    @classmethod
+    def _construct_stage(cls, stage_type, params) -> PipelineStage:
 
         # Sources
         if stage_type == "source.memory":
@@ -593,7 +666,7 @@ class PipelineBuilder:
             return ConsoleSink(**params)
 
         else:
-            raise ValueError("unknown pipeline stage type")
+            raise ValueError("Unknown pipeline stage type")
 
     def _count_stages(self) -> int:
         """Get the current number of stages (for unique naming)."""

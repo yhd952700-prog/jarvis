@@ -35,6 +35,8 @@ __all__ = [
     "pipeline_node_id_or_none",
     "pipeline_node_refs_or_none",
     "pipeline_started_at_or_none",
+    "pipeline_items_or_none",
+    "pipeline_config_or_none",
 ]
 
 _MAX_NAME_CHARS = 128
@@ -97,3 +99,52 @@ def pipeline_started_at_or_none(value: Any) -> Optional[float]:
 def pipeline_error_text(value: Any) -> str:
     """Bounded real error prose; garbage reads a neutral label."""
     return failure_multiline_text_or_empty(value) or "pipeline error"
+
+
+_MAX_ITEMS = 1000
+_MAX_PARAMS = 64
+
+
+def pipeline_items_or_none(value: Any) -> Optional[List[Any]]:
+    """Real bounded list/tuple only; bare string/garbage reads None."""
+    if not isinstance(value, (list, tuple)) or len(value) > _MAX_ITEMS:
+        return None
+    return list(value)
+
+
+def pipeline_config_or_none(value: Any):
+    """Judged pipeline config: (name, [(type, params), ...]) or None.
+
+    Non-dict config, bare-string/huge stage lists, non-dict stage
+    rows, garbage stage types and non-text param keys all read
+    None (builder-check); nothing echoes.
+    """
+    if not isinstance(value, dict):
+        return None
+    if "name" in value:
+        name = pipeline_node_id_or_none(value.get("name"))
+        if name is None:
+            return None
+    else:
+        name = "pipeline"
+    stages = pipeline_items_or_none(value.get("stages", []))
+    if stages is None:
+        return None
+    judged = []
+    for row in stages:
+        if not isinstance(row, dict) or len(row) > _MAX_PARAMS + 1:
+            return None
+        stage_type = pipeline_node_id_or_none(row.get("type"))
+        if stage_type is None:
+            return None
+        params = {}
+        for key, item in row.items():
+            if key == "type":
+                continue
+            judged_key = failure_text_or_empty(key, 64)
+            if not judged_key:
+                return None
+            params[judged_key] = item
+        judged.append((stage_type, params))
+    return name, judged
+
