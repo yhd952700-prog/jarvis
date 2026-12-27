@@ -572,38 +572,60 @@ def request_human_decision(
     7 天过期，过期自动失效（见 decision_approval）。
     """
     from .decision_approval import TEAM_DEF_ID, create_decision_approval
+    from src.common.human_value import (
+        judged_context, judged_id, judged_optional_id, judged_question)
 
-    question_clean = str(question or "").strip()
-    if not question_clean:
-        raise ValueError("要问的问题不能为空")
-    who = str(person or owner or "").strip()
+    # Human-check 20261227: judge every shape before any approval
+    # is created; containers must not stringify into it/state.
+    task_clean = judged_id(task_id)
+    question_clean = judged_question(question)
+    context_clean = judged_context(context_text)
+    submitted_clean = judged_id(submitted_by)
+    owner_clean = judged_optional_id(owner)
+    person_clean = judged_optional_id(person)
+    bot_clean = judged_optional_id(bot_id)
+    if (task_clean is None or question_clean is None
+            or context_clean is None or submitted_clean is None
+            or owner_clean is None or person_clean is None
+            or bot_clean is None):
+        raise ValueError("要人拍板的请求形状不对")
+    who = person_clean or owner_clean
+    if not who:
+        raise ValueError("要问谁不能为空")
     created = create_decision_approval(
         title=f"要人拍板：{question_clean[:80]}",
         operation="team.decision",
         reason=(
-            f"任务 {task_id} 做到一半，Bot 判断不了，停下来问你：{question_clean}"
-            + (f"\n上下文：{context_text}" if str(context_text or "").strip() else "")
+            f"任务 {task_clean} 做到一半，Bot 判断不了，停下来问你：{question_clean}"
+            + (f"\n上下文：{context_clean}" if context_clean.strip() else "")
             + "\n等你答复了再继续，不会自己猜着干。"
         ),
-        submitted_by=str(submitted_by),
-        owner_account_id=owner,
+        submitted_by=submitted_clean,
+        owner_account_id=owner_clean,
         def_id=TEAM_DEF_ID,
-        extra_inputs={"task_id": str(task_id), "question": question_clean,
-                      "context": str(context_text or ""), "person": who,
+        extra_inputs={"task_id": task_clean, "question": question_clean,
+                      "context": context_clean, "person": who,
                       # 员工归属写进 run inputs：审批决定时 workflow
                       # 据此发解除事件（无 bot_id 则不写、不猜）。
-                      **({"bot_id": str(bot_id).strip()}
-                         if str(bot_id or "").strip() else {})},
+                      **({"bot_id": bot_clean} if bot_clean else {})},
     )
-    record = {"task_id": str(task_id), "question": question_clean,
-              "context": str(context_text or ""), "person": who,
-              "approval_id": created["approval_id"], "run_id": created["run_id"],
+    approval_id = judged_optional_id(
+        created.get("approval_id") if type(created) is dict else None)
+    run_id = judged_optional_id(
+        created.get("run_id") if type(created) is dict else None)
+    record = {"task_id": task_clean, "question": question_clean,
+              "context": context_clean, "person": who,
+              "approval_id": approval_id or "", "run_id": run_id or "",
               "status": "等你确认", "created_at": _now_iso()}
     state = load_state()
-    state.setdefault("human_waits", {})[str(task_id)] = record
+    waits = state.get("human_waits")
+    if type(waits) is not dict:
+        waits = {}
+        state["human_waits"] = waits
+    waits[task_clean] = record
     save_state(state)
-    emit_task_event(task_id, "waiting_human", status="等你确认",
-                    bot_id=str(bot_id or ""), run_id=created["run_id"],
+    emit_task_event(task_clean, "waiting_human", status="等你确认",
+                    bot_id=bot_clean, run_id=record["run_id"],
                     extra={"prompt": question_clean,
                            "question": question_clean})
     return record
@@ -617,21 +639,30 @@ def human_wait_status(task_id: str, viewer: Any = None) -> Dict[str, Any]:
     时再过 space_guard 实体门——祖先非成员/被移出成员猜 task
     id 只得中性 not_waiting，问题/上下文不泄漏。viewer=None
     为进程内调用，口径不变。"""
-    record = load_state().get("human_waits", {}).get(str(task_id))
-    empty = {"task_id": str(task_id), "status": "not_waiting",
+    from src.common.human_value import (
+        clean_wait_record, judged_id, viewer_is_root, viewer_principal)
+
+    task_clean = judged_id(task_id)
+    empty = {"task_id": task_clean or "", "status": "not_waiting",
              "message": "这个任务没在等人拍板。"}
-    if not record:
+    if task_clean is None:
         return empty
-    if viewer is not None and not getattr(viewer, "is_root", False):
-        person = str(record.get("person") or "")
-        principal = str(getattr(viewer, "principal", "") or "")
+    waits = load_state().get("human_waits", {})
+    record = clean_wait_record(
+        waits.get(task_clean) if type(waits) is dict else None,
+        task_clean)
+    if record is None:
+        return empty
+    if viewer is not None and not viewer_is_root(viewer):
+        person = record["person"]
+        principal = viewer_principal(viewer)
         if person and person != principal:
             return empty
         try:
             from .space_guard import entity_space_member_ok
             from .task_ledger import TaskLedger
 
-            task = TaskLedger().get_task(str(task_id)) or {}
+            task = TaskLedger().get_task(task_clean) or {}
             if not entity_space_member_ok(principal,
                                           task.get("space_id")):
                 return empty
@@ -639,13 +670,16 @@ def human_wait_status(task_id: str, viewer: Any = None) -> Dict[str, Any]:
             return empty
     from .decision_approval import decision_status
 
-    approval = decision_status(str(record.get("approval_id") or ""))
-    if approval is None:
+    approval = decision_status(record.get("approval_id") or "")
+    if type(approval) is not dict:
         return {**record, "status": "等你确认",
                 "message": "还在等你拍板（审批记录找不到了，先按“在等”算，别自己猜着干）。"}
-    status = str(approval.get("status") or "")
+    raw_status = approval.get("status")
+    status = raw_status if raw_status in (
+        "pending", "approved", "rejected", "expired") else ""
     label = {"pending": "等你确认", "approved": "已批复，可继续",
-             "rejected": "被拒绝了", "expired": "过期了，没批就作废了"}.get(status, status)
+             "rejected": "被拒绝了", "expired": "过期了，没批就作废了"}.get(
+                 status, "等你确认")
     return {**record, "status": label, "approval_status": status,
             "message": {"pending": "还在等你拍板，任务停着，不会自己猜着干。",
                         "approved": "你已经批了，可以继续往下干。",
@@ -655,21 +689,31 @@ def human_wait_status(task_id: str, viewer: Any = None) -> Dict[str, Any]:
 
 def list_human_waits(owner: str = "") -> List[Dict[str, Any]]:
     """所有在等人的任务（只列本账号的；没在等的就是空列表）。"""
+    from src.common.human_value import judged_id, judged_optional_id
+
+    owner_clean = judged_optional_id(owner)
+    if owner_clean is None:
+        return []
     waits = load_state().get("human_waits", {})
+    if type(waits) is not dict:
+        return []
     viewer = None
-    if owner:
+    if owner_clean:
         from types import SimpleNamespace
 
         from .space_guard import principal_is_root
 
-        viewer = SimpleNamespace(principal=str(owner),
-                                 is_root=principal_is_root(str(owner)))
+        viewer = SimpleNamespace(
+            principal=owner_clean,
+            is_root=principal_is_root(owner_clean) is True)
+    keys = sorted(k for k in waits if judged_id(k) == k)
     items = [human_wait_status(task_id, viewer=viewer)
-             for task_id in sorted(waits)]
-    if owner:
+             for task_id in keys]
+    if owner_clean:
         items = [w for w in items
                  if w.get("status") != "not_waiting"
-                 and (not w.get("person") or w.get("person") == owner)]
+                 and (not w.get("person")
+                      or w.get("person") == owner_clean)]
     return items
 
 
@@ -1785,11 +1829,11 @@ class DelegateBody(BaseModel):
 
 
 class HumanDecisionBody(BaseModel):
-    task_id: str = ""
-    question: str = ""
-    context: str = ""
-    person: str = ""
-    bot_id: str = ""
+    task_id: str = Field(default="", max_length=256)
+    question: str = Field(default="", max_length=4000)
+    context: str = Field(default="", max_length=20000)
+    person: str = Field(default="", max_length=256)
+    bot_id: str = Field(default="", max_length=256)
 
 
 class VerifyApprovalBody(BaseModel):
