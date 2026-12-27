@@ -2449,6 +2449,7 @@ def _origin_same_as_host(origin: str, host_header: str) -> bool:
 
     return same_origin_as_host(origin, host_header)
 
+
 def _ws_viewer(websocket: WebSocket):
     """WS 握手鉴权：令牌必验，Origin 若带必须与 Host 同源。
 

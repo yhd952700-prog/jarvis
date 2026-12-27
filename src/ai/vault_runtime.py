@@ -130,8 +130,7 @@ def scrub_secrets(value: Any, secrets: List[str]) -> Any:
         if isinstance(v, (bytes, bytearray)):
             raw = bytes(v)
             for needle in needles:
-                raw = raw.replace(needle.encode("utf-8", "ignore"),
-                                    _MASK.encode("utf-8"))
+                raw = raw.replace(needle.encode("utf-8", "ignore"), _MASK.encode("utf-8"))
             return raw if isinstance(v, bytes) else bytearray(raw)
         if isinstance(v, dict):
             if id(v) in seen:

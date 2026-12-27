@@ -102,11 +102,13 @@ class HardeningSuite:
         dead = engine.run_python("import time\nwhile True: time.sleep(1)", timeout=2)
         if dead.success:
             return HardeningCheckResult(
-                "sandbox_timeout", False,
+                "sandbox_timeout",
+                False,
                 "infinite loop was NOT killed by timeout",
             )
-        return HardeningCheckResult("sandbox_timeout", True,
-                           "bounded run ok; infinite loop killed by timeout")
+        return HardeningCheckResult(
+            "sandbox_timeout", True, "bounded run ok; infinite loop killed by timeout"
+        )
 
     def _check_emergency_stop(self) -> HardeningCheckResult:
         """§82: the kill-switch blocks guarded actions while active."""
@@ -117,13 +119,16 @@ class HardeningSuite:
         restored = ec.guard(lambda: "ran")
 
         if not isinstance(blocked, dict) or not blocked.get("blocked"):
-            return HardeningCheckResult("emergency_stop", False,
-                               "guard ran while kill-switch was active")
+            return HardeningCheckResult(
+                "emergency_stop", False, "guard ran while kill-switch was active"
+            )
         if restored != "ran":
-            return HardeningCheckResult("emergency_stop", False,
-                               "guard stayed blocked after deactivate")
-        return HardeningCheckResult("emergency_stop", True,
-                           "guard blocked while active, restored after deactivate")
+            return HardeningCheckResult(
+                "emergency_stop", False, "guard stayed blocked after deactivate"
+            )
+        return HardeningCheckResult(
+            "emergency_stop", True, "guard blocked while active, restored after deactivate"
+        )
 
     def _check_threat_detection(self) -> HardeningCheckResult:
         """§71: prompt-injection + credential-theft are detected."""
@@ -134,10 +139,10 @@ class HardeningSuite:
         cats = {f.category.value for f in findings}
         need = {"prompt_injection", "credential_theft"}
         if not need.issubset(cats):
-            return HardeningCheckResult("threat_detection", False,
-                               f"missed threats; got {sorted(cats)}")
-        return HardeningCheckResult("threat_detection", True,
-                           f"detected {sorted(cats)}")
+            return HardeningCheckResult(
+                "threat_detection", False, f"missed threats; got {sorted(cats)}"
+            )
+        return HardeningCheckResult("threat_detection", True, f"detected {sorted(cats)}")
 
     def _check_tool_lifecycle(self) -> HardeningCheckResult:
         """§40/§159: a tool that is not ACTIVE cannot be executed."""
@@ -150,10 +155,8 @@ class HardeningSuite:
         # Registered only — never validated/approved/activated.
         result = registry.execute(tid, {})
         if result.success:
-            return HardeningCheckResult("tool_lifecycle", False,
-                               "inactive tool was executed")
-        return HardeningCheckResult("tool_lifecycle", True,
-                           "inactive tool refused execution")
+            return HardeningCheckResult("tool_lifecycle", False, "inactive tool was executed")
+        return HardeningCheckResult("tool_lifecycle", True, "inactive tool refused execution")
 
     def _check_world_authorize_deny(self) -> HardeningCheckResult:
         """§37: a denied world action produces no side effect."""
@@ -162,38 +165,50 @@ class HardeningSuite:
             authorize=lambda req: False,
             actor="autonomous",
         )
-        result = world.execute(WorldRequest(
-            adapter="filesystem", action="write",
-            params={"path": "should-not-exist.txt", "content": "x"},
-        ))
+        result = world.execute(
+            WorldRequest(
+                adapter="filesystem",
+                action="write",
+                params={"path": "should-not-exist.txt", "content": "x"},
+            )
+        )
         if result.success or "denied" not in (result.error or ""):
-            return HardeningCheckResult("world_authorize_deny", False,
-                               f"denied write unexpectedly succeeded: {result.error}")
-        return HardeningCheckResult("world_authorize_deny", True,
-                           "denied world write rejected")
+            return HardeningCheckResult(
+                "world_authorize_deny",
+                False,
+                f"denied write unexpectedly succeeded: {result.error}",
+            )
+        return HardeningCheckResult("world_authorize_deny", True, "denied world write rejected")
 
     def _check_economy_overspend_rejected(self) -> HardeningCheckResult:
         """§75: overspending a budget is rejected."""
         budget = BudgetEngine(total=10.0)
         if budget.reserve(100.0) is not None:
-            return HardeningCheckResult("economy_overspend_rejected", False,
-                               "overspend reservation was accepted")
-        return HardeningCheckResult("economy_overspend_rejected", True,
-                           "overspend reservation refused")
+            return HardeningCheckResult(
+                "economy_overspend_rejected", False, "overspend reservation was accepted"
+            )
+        return HardeningCheckResult(
+            "economy_overspend_rejected", True, "overspend reservation refused"
+        )
 
     def _check_network_auth_enforced(self) -> HardeningCheckResult:
         """§69: an unregistered external agent cannot be delegated to."""
         gateway = AgentNetworkGateway()
         result = gateway.delegate(
-            requesting_principal="req", target_principal="ghost",
-            action="compute", params={},
+            requesting_principal="req",
+            target_principal="ghost",
+            action="compute",
+            params={},
         )
         if result["status"] != "denied" or result["denied_step"] != "authenticate":
-            return HardeningCheckResult("network_auth_enforced", False,
-                               f"unexpected: status={result['status']} "
-                               f"denied_step={result.get('denied_step')}")
-        return HardeningCheckResult("network_auth_enforced", True,
-                           "unregistered external agent denied at authenticate")
+            return HardeningCheckResult(
+                "network_auth_enforced",
+                False,
+                f"unexpected: status={result['status']} denied_step={result.get('denied_step')}",
+            )
+        return HardeningCheckResult(
+            "network_auth_enforced", True, "unregistered external agent denied at authenticate"
+        )
 
 
 @observe("hardening.run_hardening_suite")

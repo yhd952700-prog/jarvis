@@ -555,6 +555,7 @@ def _no_proxy_bypasses(host: str, no_proxy: str) -> bool:
 
     return no_proxy_bypasses(host, no_proxy)
 
+
 _PIN_STATE = threading.local()
 _REAL_GETADDRINFO = getattr(socket.getaddrinfo, "_jarvis_real", socket.getaddrinfo)
 

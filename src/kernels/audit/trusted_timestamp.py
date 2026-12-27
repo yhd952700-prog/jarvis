@@ -362,8 +362,10 @@ class TimestampTokenBundle:
         bundle = cls(threshold=rec["threshold"], members=rec["members"],
                      tokens=rec["tokens"])
         judged = bundle.to_record()
-        return cls(threshold=judged["threshold"],
-                   members=judged["members"], tokens=judged["tokens"])
+        return cls(
+            threshold=judged["threshold"], members=judged["members"], tokens=judged["tokens"]
+        )
+
 
 class QuorumTimestampAuthority:
     """A TSA that requires K-of-M independent TSAs to agree (high availability).

@@ -600,9 +600,12 @@ def _extract_video_frames(data: bytes, max_frames: int):
         raise ValueError("视频解不出画面帧。")
     return frames
 
+
 _PERCEIVERS = {
-    "text": TextPerceiver, "image": ImagePerceiver,
-    "screen": ScreenPerceiver, "audio": AudioPerceiver,
+    "text": TextPerceiver,
+    "image": ImagePerceiver,
+    "screen": ScreenPerceiver,
+    "audio": AudioPerceiver,
     "video": VideoPerceiver,
 }
 

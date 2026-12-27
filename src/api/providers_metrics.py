@@ -149,8 +149,7 @@ class ProviderMetricsRepository(CloseContextMixin):
             connection.row_factory = sqlite3.Row
             return connection
 
-        raise ValueError("Unsupported DATABASE_URL scheme: "
-                             + _scheme_label(parsed.scheme))
+        raise ValueError("Unsupported DATABASE_URL scheme: " + _scheme_label(parsed.scheme))
 
     def _initialize(self) -> None:
         with self._lock:

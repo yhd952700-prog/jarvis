@@ -42,6 +42,7 @@ def _judged_space(value: Any) -> str:
         raise ValueError("agent space_id must be a single-line string")
     return judged
 
+
 #: Assumed output length when the provider does not declare one. Matches the
 #: ``ProviderCapabilities.max_output_tokens`` default in ``providers.py``.
 DEFAULT_MAX_OUTPUT_TOKENS = 1024

@@ -15,16 +15,19 @@ from typing import Any, Optional
 MAX_TTL_DAYS = 3650
 MAX_GRACE_DAYS = 365
 
+
 def days_or_none(value: Any, lo: int, hi: int) -> Optional[int]:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
     return value if lo <= value <= hi else None
+
 
 def stamp_or_none(value: Any) -> Optional[float]:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     v = float(value)
     return v if math.isfinite(v) and v >= 0 else None
+
 
 def id_or_none(value: Any) -> Optional[str]:
     if not isinstance(value, str):

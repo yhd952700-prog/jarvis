@@ -294,7 +294,6 @@ def _clean_nonneg_int(value: Any) -> int:
     return max(crm_int_value(value), 0)
 
 
-
 class JiraAdapter(BaseIntegrationAdapter):
     """
     Jira integration adapter for Jarvis AI OS.

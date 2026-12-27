@@ -199,6 +199,7 @@ class AuditTrailEvent:
         except (KeyError, TypeError, ValueError) as exc:
             raise ValueError("audit event shape invalid") from exc
 
+
 @dataclass
 class AuditRetentionPolicy:
     """Defines an audit log retention policy."""

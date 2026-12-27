@@ -142,16 +142,23 @@ def build_evaluation_report(
     since_dt, until_dt = _as_dt(since), _as_dt(until)
 
     outcome_codes, outcome_values = _encode(
-        [getattr(r.outcome, "value", None) if isinstance(
-        getattr(r.outcome, "value", None), str) else ""
-     for r in results])
+        [
+            getattr(r.outcome, "value", None)
+            if isinstance(getattr(r.outcome, "value", None), str)
+            else ""
+            for r in results
+        ]
+    )
     feedback_type_codes, feedback_type_values = _encode(
-        [getattr(r.feedback_type, "value", None) if isinstance(
-        getattr(r.feedback_type, "value", None), str) else ""
-     for r in results])
+        [
+            getattr(r.feedback_type, "value", None)
+            if isinstance(getattr(r.feedback_type, "value", None), str)
+            else ""
+            for r in results
+        ]
+    )
     goal_codes, goal_values = _encode([r.goal_id for r in results])
-    feedback_codes, feedback_values = _encode(
-        [r.feedback for r in results])
+    feedback_codes, feedback_values = _encode([r.feedback for r in results])
 
     rows = []
     for r in results:

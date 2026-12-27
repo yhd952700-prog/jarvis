@@ -343,14 +343,29 @@ def generate_pptx(title: str, slides: Sequence[dict] = ()) -> bytes:
     planned = []
     for index, item in enumerate(items):
         is_dict = isinstance(item, dict)
-        slide_title, slide_title_error = _extract(
-            lambda item=item: _title_fact(item.get("title")),
-            errors, ("slide_title", index, -1), "") if is_dict else ("", False)
-        bullets, bullets_error = _extract(
-            lambda item=item: [judged_document_text(b) for b in
-                           judged_document_sequence(
-                               item.get("bullets"), "要点")],
-            errors, ("bullets", index, -1), []) if is_dict else ([], False)
+        slide_title, slide_title_error = (
+            _extract(
+                lambda item=item: _title_fact(item.get("title")),
+                errors,
+                ("slide_title", index, -1),
+                "",
+            )
+            if is_dict
+            else ("", False)
+        )
+        bullets, bullets_error = (
+            _extract(
+                lambda item=item: [
+                    judged_document_text(b)
+                    for b in judged_document_sequence(item.get("bullets"), "要点")
+                ],
+                errors,
+                ("bullets", index, -1),
+                [],
+            )
+            if is_dict
+            else ([], False)
+        )
         facts.append({
             "is_dict": is_dict,
             "title_error": slide_title_error,

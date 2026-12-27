@@ -110,9 +110,18 @@ def entity_shape_ok(entity: Any) -> bool:
     sha = entity.get("sha256")
     return isinstance(sha, str) and len(sha) == 64
 
+
 CREDENTIAL_KEY_PARTS = (
-    "api_key", "apikey", "password", "passwd", "secret", "token",
-    "credential", "private_key", "access_key", "approval_id",
+    "api_key",
+    "apikey",
+    "password",
+    "passwd",
+    "secret",
+    "token",
+    "credential",
+    "private_key",
+    "access_key",
+    "approval_id",
 )
 MAX_TURNS = 100_000
 MAX_TURN = 10_000_000

@@ -301,8 +301,9 @@ class Guard:
 
         last: Optional[GuardDecision] = None
         for rule in target_rules:
-            violation = self._param_violation(action, rule, request.params
-                                          if isinstance(request.params, dict) else {})
+            violation = self._param_violation(
+                action, rule, request.params if isinstance(request.params, dict) else {}
+            )
             if violation is None:
                 return None
             last = violation

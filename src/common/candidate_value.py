@@ -13,19 +13,25 @@ from typing import Any, Optional
 from src.common.bool_value import parse_bool
 from src.common.catalog_value import label_or_none
 
+
 def enabled_flag(value: Any) -> bool:
     return parse_bool(value, False)
 
+
 def path_or_none(value: Any) -> Optional[str]:
     if isinstance(value, os.PathLike):
-        try: value = os.fspath(value)
-        except Exception: return None
+        try:
+            value = os.fspath(value)
+        except Exception:
+            return None
     if not isinstance(value, str) or not value or "\x00" in value:
         return None
     return value
 
+
 def text_or_empty(value: Any) -> str:
     return value if isinstance(value, str) else ""
+
 
 def judged_candidate(value: Any) -> Optional[dict]:
     if not isinstance(value, dict):
@@ -37,9 +43,11 @@ def judged_candidate(value: Any) -> Optional[dict]:
         out["price_per_1k_tokens"] = None
     return out
 
+
 def judged_pool(value: Any) -> list:
     if not isinstance(value, (list, tuple)):
         return []
     return [c for c in (judged_candidate(v) for v in value) if c is not None]
 
-__all__ = ["enabled_flag","path_or_none","text_or_empty","judged_candidate","judged_pool"]
+
+__all__ = ["enabled_flag", "path_or_none", "text_or_empty", "judged_candidate", "judged_pool"]

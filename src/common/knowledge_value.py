@@ -11,65 +11,122 @@ from __future__ import annotations
 from typing import Any, Optional
 from src.common.upgrade_value import judged_flag, judged_required_text
 
-__all__=["clean_metadata","judged_content","judged_enum","judged_label","judged_optional_label","judged_owners","judged_page","judged_scope_flag","judged_scope_text","scope_text_or_raise"]
-_SENSITIVE={"token","approval_id","password","secret","api_key","apikey","authorization","credential","credentials","private_key","access_token","refresh_token"}
+__all__ = [
+    "clean_metadata",
+    "judged_content",
+    "judged_enum",
+    "judged_label",
+    "judged_optional_label",
+    "judged_owners",
+    "judged_page",
+    "judged_scope_flag",
+    "judged_scope_text",
+    "scope_text_or_raise",
+]
+_SENSITIVE = {
+    "token",
+    "approval_id",
+    "password",
+    "secret",
+    "api_key",
+    "apikey",
+    "authorization",
+    "credential",
+    "credentials",
+    "private_key",
+    "access_token",
+    "refresh_token",
+}
+
 
 def judged_scope_flag(value: Any) -> bool:
     return judged_flag(value)
 
+
 def judged_scope_text(value: Any) -> Optional[str]:
-    if value is None: return None
-    text=judged_required_text(value)
+    if value is None:
+        return None
+    text = judged_required_text(value)
     return text.strip() if text else None
 
+
 def scope_text_or_raise(value: Any, what: str) -> str:
-    if value is None: return ""
-    if not isinstance(value,str): raise ValueError(f"invalid knowledge {what}")
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ValueError(f"invalid knowledge {what}")
     return value.strip()
 
+
 def judged_owners(value: Any) -> Optional[tuple]:
-    if value is None: return None
-    if not isinstance(value,(tuple,list)): return ()
-    out=[]
+    if value is None:
+        return None
+    if not isinstance(value, (tuple, list)):
+        return ()
+    out = []
     for item in value:
-        text=judged_scope_text(item)
-        if text: out.append(text)
+        text = judged_scope_text(item)
+        if text:
+            out.append(text)
     return tuple(out)
 
-def judged_label(value: Any, what: str, cap: int=200) -> str:
-    text=judged_required_text(value)
-    if text is None or len(text.strip())>cap: raise ValueError(f"invalid knowledge {what}")
+
+def judged_label(value: Any, what: str, cap: int = 200) -> str:
+    text = judged_required_text(value)
+    if text is None or len(text.strip()) > cap:
+        raise ValueError(f"invalid knowledge {what}")
     return text.strip()
 
-def judged_optional_label(value: Any, what: str, cap: int=200) -> Optional[str]:
-    if value is None: return None
-    return judged_label(value,what,cap)
 
-def judged_content(value: Any, cap: int=200000) -> str:
-    text=judged_required_text(value)
-    if text is None or len(text)>cap: raise ValueError("invalid knowledge content")
+def judged_optional_label(value: Any, what: str, cap: int = 200) -> Optional[str]:
+    if value is None:
+        return None
+    return judged_label(value, what, cap)
+
+
+def judged_content(value: Any, cap: int = 200000) -> str:
+    text = judged_required_text(value)
+    if text is None or len(text) > cap:
+        raise ValueError("invalid knowledge content")
     return text
 
+
 def judged_enum(value: Any, enum_cls: Any, what: str) -> Any:
-    if isinstance(value,enum_cls): return value
-    if isinstance(value,str):
-        try: return enum_cls(value.strip())
-        except ValueError: pass
+    if isinstance(value, enum_cls):
+        return value
+    if isinstance(value, str):
+        try:
+            return enum_cls(value.strip())
+        except ValueError:
+            pass
     raise ValueError(f"invalid knowledge {what}")
 
+
 def judged_page(value: Any) -> Optional[int]:
-    if isinstance(value,bool) or not isinstance(value,int) or value<=0 or value>100000: return None
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0 or value > 100000:
+        return None
     return value
 
-def _clean(value: Any, depth: int=0) -> Any:
-    if depth>6: return None
-    if isinstance(value,dict):
-        return {str(k):_clean(v,depth+1) for k,v in value.items() if isinstance(k,str) and k.lower() not in _SENSITIVE}
-    if isinstance(value,(list,tuple)): return [_clean(v,depth+1) for v in value[:100]]
-    if isinstance(value,(str,int,float,bool)) or value is None: return value
+
+def _clean(value: Any, depth: int = 0) -> Any:
+    if depth > 6:
+        return None
+    if isinstance(value, dict):
+        return {
+            str(k): _clean(v, depth + 1)
+            for k, v in value.items()
+            if isinstance(k, str) and k.lower() not in _SENSITIVE
+        }
+    if isinstance(value, (list, tuple)):
+        return [_clean(v, depth + 1) for v in value[:100]]
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
     return None
 
+
 def clean_metadata(value: Any) -> dict:
-    if value is None: return {}
-    if not isinstance(value,dict): raise ValueError("invalid knowledge metadata")
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError("invalid knowledge metadata")
     return _clean(value)

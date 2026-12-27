@@ -371,4 +371,5 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
             raise self._handle_error("Meta 没有返回容器 ID，发布中止：请稍后重试。")
         return self._publish_container(uid, container["creation_id"])
 
+
 __all__ = ["MetaSocialAdapter", "GRAPH_BASE", "DEFAULT_VAULT_PATH", "WRITE_OPERATIONS"]

@@ -237,13 +237,14 @@ def normalize_required_name(
     return value
 
 
-def trim_for_error(
-    value: Any, *, max_text: int = 96, max_items: int = 8, _depth: int = 0
-) -> Any:
+def trim_for_error(value: Any, *, max_text: int = 96, max_items: int = 8, _depth: int = 0) -> Any:
     """把回显用的 ``input`` 截断到安全长度并脱敏，避免错误体泄密/撑爆。"""
-    if not valid_bound(max_text): max_text = 96
-    if not valid_bound(max_items): max_items = 8
-    if not valid_bound(_depth): _depth = 0
+    if not valid_bound(max_text):
+        max_text = 96
+    if not valid_bound(max_items):
+        max_items = 8
+    if not valid_bound(_depth):
+        _depth = 0
     if isinstance(value, str):
         if secret_text(value) or _payload_is_unsafe_text(value):
             return "***"

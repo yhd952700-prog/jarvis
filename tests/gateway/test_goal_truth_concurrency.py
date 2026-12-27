@@ -271,9 +271,11 @@ def test_p1_11_runtime_lazy_init_is_single(manager, monkeypatch):
             pass
 
     monkeypatch.setattr("src.ai.agent_runtime.AgentRuntime", SlowRuntime)
+    from src.ai.tool_registry import ToolRegistry
+
     monkeypatch.setattr(
         "src.ai.tools_local.build_local_tool_registry",
-        lambda *a, **k: types.SimpleNamespace(_tools={}, _status={}),
+        lambda *a, **k: ToolRegistry(),
     )
     monkeypatch.setattr(
         manager,

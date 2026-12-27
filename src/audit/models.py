@@ -146,9 +146,11 @@ class AuditLogEvent:
             extra=data.get("extra", {}),
         )
 
+
 # Convenience functions
-def auth_event(event_type: str, user_id: str, success: bool,
-               source: str = "auth_module", **kwargs) -> AuditLogEvent:
+def auth_event(
+    event_type: str, user_id: str, success: bool, source: str = "auth_module", **kwargs
+) -> AuditLogEvent:
     """Create an authentication/authorization event."""
     if not isinstance(success, bool):
         # success="false" previously read as a successful

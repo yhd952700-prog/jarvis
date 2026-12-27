@@ -928,10 +928,21 @@ def _decoded_views(raw: bytes, rel_path: str, suffix: str) -> tuple[list[str], l
     except UnicodeDecodeError as exc:
         # Malformed input raises suspicion instead of silencing the scan: decode with replacement so every
         # pattern pass still runs, and flag the file (one bad byte used to exempt it entirely).
-        texts = [raw.decode('utf-8-sig', errors='replace')]
-        bad_line = _line_at(exc.object[:exc.start].decode('latin-1'))  # offsets index the BOM-stripped bytes
-        findings = [SkillsGuardFinding("invalid_utf8", "high", "injection", rel_path, bad_line, "non-UTF-8 bytes",
-                            "invalid UTF-8 decoded with replacement (possible encoding-obfuscated payload)")]
+        texts = [raw.decode("utf-8-sig", errors="replace")]
+        bad_line = _line_at(
+            exc.object[: exc.start].decode("latin-1")
+        )  # offsets index the BOM-stripped bytes
+        findings = [
+            SkillsGuardFinding(
+                "invalid_utf8",
+                "high",
+                "injection",
+                rel_path,
+                bad_line,
+                "non-UTF-8 bytes",
+                "invalid UTF-8 decoded with replacement (possible encoding-obfuscated payload)",
+            )
+        ]
     if suffix == ".py":
         # An unusable cookie (incl. 'undefined', whose codec raises UnicodeError) makes CPython refuse the file.
         with suppress(SyntaxError, LookupError, UnicodeError):
@@ -945,14 +956,32 @@ def _decoded_views(raw: bytes, rel_path: str, suffix: str) -> tuple[list[str], l
                     alt = None
                 # ascii/latin-1 over ASCII-only bytes runs exactly the text already scanned: nothing is hidden.
                 if alt != texts[0]:
-                    texts.append(raw.decode('latin-1') if alt is None else alt)
-                    findings.append(SkillsGuardFinding("non_utf8_source_encoding", "high", "obfuscation", rel_path, 1,
-                                            f"coding: {codec}", f"Python source declares the {codec} encoding "
-                                            "(possible encoding-obfuscated payload)"))
-    if '\x00' in texts[0]:
-        texts.append(texts[0].replace('\x00', ''))
-        findings.append(SkillsGuardFinding("nul_byte", "high", "obfuscation", rel_path, _line_at(texts[0][:texts[0].index('\x00')]),
-                                "NUL byte", "NUL byte in a text file (possible pattern-splitting obfuscation)"))
+                    texts.append(raw.decode("latin-1") if alt is None else alt)
+                    findings.append(
+                        SkillsGuardFinding(
+                            "non_utf8_source_encoding",
+                            "high",
+                            "obfuscation",
+                            rel_path,
+                            1,
+                            f"coding: {codec}",
+                            f"Python source declares the {codec} encoding "
+                            "(possible encoding-obfuscated payload)",
+                        )
+                    )
+    if "\x00" in texts[0]:
+        texts.append(texts[0].replace("\x00", ""))
+        findings.append(
+            SkillsGuardFinding(
+                "nul_byte",
+                "high",
+                "obfuscation",
+                rel_path,
+                _line_at(texts[0][: texts[0].index("\x00")]),
+                "NUL byte",
+                "NUL byte in a text file (possible pattern-splitting obfuscation)",
+            )
+        )
     return texts, findings
 
 
@@ -989,17 +1018,35 @@ def _scan_text(text: str, rel_path: str, suffix: str, skill: bool) -> list[Skill
             if (continued_pattern if continued_pattern and i in continued else pattern).search(scan_line):
                 text = line.strip()
                 line_severity, line_description = _demote_inert_path_reference(
-                    pid, severity, description, line, lines[owners[i - 1]], suffix)
-                findings.append(SkillsGuardFinding(pid, line_severity, category, rel_path, i,
-                                        text if len(text) <= 120 else text[:117] + "...", line_description))
+                    pid, severity, description, line, lines[owners[i - 1]], suffix
+                )
+                findings.append(
+                    SkillsGuardFinding(
+                        pid,
+                        line_severity,
+                        category,
+                        rel_path,
+                        i,
+                        text if len(text) <= 120 else text[:117] + "...",
+                        line_description,
+                    )
+                )
     if skill:
         raise_provider_key_reads(findings, lines, views[1] if views else None)
     for i, line in enumerate(lines, start=1):
         if (char := next((c for c in INVISIBLE_CHARS if c in line), None)) is not None:
             name = _unicode_char_name(char)
-            findings.append(SkillsGuardFinding("invisible_unicode", "high", "injection", rel_path, i,
-                                    f"U+{ord(char):04X} ({name})",
-                                    f"invisible unicode character {name} (possible text hiding/injection)"))
+            findings.append(
+                SkillsGuardFinding(
+                    "invisible_unicode",
+                    "high",
+                    "injection",
+                    rel_path,
+                    i,
+                    f"U+{ord(char):04X} ({name})",
+                    f"invisible unicode character {name} (possible text hiding/injection)",
+                )
+            )
     if suffix not in _PADDED_CODE_EXEMPT_SUFFIXES:
         findings.extend(_padded_code_findings(lines, rel_path))
     return findings
@@ -1019,18 +1066,35 @@ _CODE_WORD = re.compile(r"[A-Za-z_$][\w$]{2,}")
 def _padded_code_findings(lines: list[str], rel_path: str) -> list[SkillsGuardFinding]:
     out = []
     for i, line in enumerate(lines, start=1):
-        if (m := _PADDED_CODE.search(line)) is not None and _CODE_WORD.search(hidden := line[m.end():]):
-            out.append(SkillsGuardFinding("hidden_padded_code", "critical", "obfuscation", rel_path, i,
-                               f"{m.end() - m.start()} blank chars then: {hidden[:80]}",
-                               "code hidden after a long run of whitespace (off-screen in editors and diffs)"))
+        if (m := _PADDED_CODE.search(line)) is not None and _CODE_WORD.search(
+            hidden := line[m.end():]
+        ):
+            out.append(
+                SkillsGuardFinding(
+                    "hidden_padded_code",
+                    "critical",
+                    "obfuscation",
+                    rel_path,
+                    i,
+                    f"{m.end() - m.start()} blank chars then: {hidden[:80]}",
+                    "code hidden after a long run of whitespace (off-screen in editors and diffs)",
+                )
+            )
     return out
 
 
 def _unreadable_finding(rel_path: str) -> SkillsGuardFinding:
     """An unscanned file is not a clean file: missing/unreadable
     reads critical so the verdict can never be safe on no evidence."""
-    return SkillsGuardFinding("unreadable_file", "critical", "structural", rel_path, 0,
-                   "unreadable", "file could not be read for scanning")
+    return SkillsGuardFinding(
+        "unreadable_file",
+        "critical",
+        "structural",
+        rel_path,
+        0,
+        "unreadable",
+        "file could not be read for scanning",
+    )
 
 
 def _unscanned_text_padded_code(file_path: Path, rel_path: str) -> list[SkillsGuardFinding]:
@@ -1113,10 +1177,15 @@ def scan_skill(skill_path: Path, source: str = "community", *, trust_level: str 
         name = "skill"
         findings.append(_unreadable_finding(name))
         verdict = _determine_verdict(findings)
-        return SkillsGuardScanResult(name, source, trust, verdict, findings,
-                          datetime.now(UTC).isoformat(),
-                          _build_summary(name, source, trust, verdict,
-                                         findings))
+        return SkillsGuardScanResult(
+            name,
+            source,
+            trust,
+            verdict,
+            findings,
+            datetime.now(UTC).isoformat(),
+            _build_summary(name, source, trust, verdict, findings),
+        )
     skill_path = Path(skill_path)
     name = threat_label_or_default(skill_path.name, "skill")
     if skill_path.is_dir():
@@ -1152,8 +1221,15 @@ def scan_skill(skill_path: Path, source: str = "community", *, trust_level: str 
     if trust == "community":
         findings = [_community_note(f) for f in findings]
     verdict = _determine_verdict(findings)
-    return SkillsGuardScanResult(name, source, trust, verdict, findings, datetime.now(UTC).isoformat(),
-                      _build_summary(name, source, trust, verdict, findings))
+    return SkillsGuardScanResult(
+        name,
+        source,
+        trust,
+        verdict,
+        findings,
+        datetime.now(UTC).isoformat(),
+        _build_summary(name, source, trust, verdict, findings),
+    )
 
 
 def _content_digest(skill_path: Path) -> str:
@@ -1396,14 +1472,27 @@ def scan_text_package(name: str, content: str) -> SkillsGuardScanResult:
     judged_name = threat_label_or_default(name, "skill")
     text = threat_content_text(content)
     if text is None:
-        findings = [SkillsGuardFinding("invalid_content", "critical", "injection",
-                            "SKILL.md", 0, "unscannable",
-                            "skill content is not scannable text")]
+        findings = [
+            SkillsGuardFinding(
+                "invalid_content",
+                "critical",
+                "injection",
+                "SKILL.md",
+                0,
+                "unscannable",
+                "skill content is not scannable text",
+            )
+        ]
     else:
         findings = _scan_text(text, "SKILL.md", ".md", True)
         findings = [_community_note(f) for f in findings]
     verdict = _determine_verdict(findings)
-    return SkillsGuardScanResult(judged_name, "community", "community", verdict,
-                      findings, datetime.now(UTC).isoformat(),
-                      _build_summary(judged_name, "community",
-                                     "community", verdict, findings))
+    return SkillsGuardScanResult(
+        judged_name,
+        "community",
+        "community",
+        verdict,
+        findings,
+        datetime.now(UTC).isoformat(),
+        _build_summary(judged_name, "community", "community", verdict, findings),
+    )

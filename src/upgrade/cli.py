@@ -379,10 +379,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                 if not isinstance(raw, dict):
                     raise ReleaseRecordError("record must be a JSON object")
                 if not isinstance(raw.get("changes"), list) or not all(
-                        isinstance(c, str) and c.strip()
-                        for c in raw["changes"]):
-                    raise ReleaseRecordError(
-                        "changes must be a non-empty list of strings")
+                    isinstance(c, str) and c.strip() for c in raw["changes"]
+                ):
+                    raise ReleaseRecordError("changes must be a non-empty list of strings")
+
                 def _text(name: str) -> str:
                     # 容器/数字绝不 str() repr 骑行成非空文本。
                     value = raw.get(name)

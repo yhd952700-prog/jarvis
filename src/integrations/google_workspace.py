@@ -431,10 +431,8 @@ class GoogleCalendarClient:
         body: Dict[str, Any] = {
             "summary": gw_text_or_raise(title, "title", 1000),
             "start": {"dateTime": gw_text_or_raise(start, "start", 64)},
-            "location": gw_text_or_raise(location, "location", 1000,
-                                         allow_empty=True),
-            "description": gw_text_or_raise(description, "description",
-                                             10000, allow_empty=True),
+            "location": gw_text_or_raise(location, "location", 1000, allow_empty=True),
+            "description": gw_text_or_raise(description, "description", 10000, allow_empty=True),
         }
         clean_end = gw_time_or_raise(end, "end")
         if clean_end:

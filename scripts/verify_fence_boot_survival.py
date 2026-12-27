@@ -101,7 +101,10 @@ def main() -> int:
     # 2. THE FIX: bind a process-wide executor lease (what boot now does before
     #    any in-process fenced call).
     ctx = establish_process_executor_lease()
-    check("process lease established and bound", current_executor_fence() is ctx)
+    # bind_executor_fence stores a judged copy (anti-alias), so the
+    # bound context equals ctx field-for-field, not by identity.
+    bound = current_executor_fence()
+    check("process lease established and bound", bound is not None and bound == ctx)
 
     # 3. NOW the same armed fenced action succeeds -- boot survives.
     try:

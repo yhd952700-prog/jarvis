@@ -282,8 +282,13 @@ def _render_pyav(src, out, width, height, duration, fps, zoom, frames):
     with av.open(str(out)) as probe:
         vstream = probe.streams.video[0]
         info_duration = float(probe.duration / 1_000_000) if probe.duration else duration
-        return {"duration": info_duration, "width": vstream.width,
-                "height": vstream.height, "codec": vstream.codec_context.name}
+        return {
+            "duration": info_duration,
+            "width": vstream.width,
+            "height": vstream.height,
+            "codec": vstream.codec_context.name,
+        }
+
 
 def image_to_video(
     image_path: str | Path,

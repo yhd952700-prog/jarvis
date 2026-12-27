@@ -196,7 +196,8 @@ class Kernel:
         （dual278 A）：合法前置（READY /
         UNINITIALIZED）与目标态选取均由 TS 判定，
         Python 旧判定已删除；本方法只按旧序探针
-        （lifecycle 元组成员探针，旧相等语义），
+        （lifecycle 经 _judged_state 归一后成员探针：
+        字符串 "ready" 与枚举同判、垃圾形状拒绝），
         lifecycle 值与错误原文不进 IPC 本地回填，
         裁定在状态变更前请求、核心不可用
         fail-closed，绝不伪造成功。"""
@@ -207,9 +208,9 @@ class Kernel:
         verdict = contract.judge(
             "transition", contract.GLOBAL_SPACE,
             {"action": "pause",
-             "in_legal_set": self.lifecycle in (
-                 KernelLifecycle.READY,
-                 KernelLifecycle.UNINITIALIZED)})
+             "in_legal_set": _judged_state(self) in (
+                 KernelLifecycle.READY.value,
+                 KernelLifecycle.UNINITIALIZED.value)})
         if verdict["outcome"] == "refuse":
             raise KernelStateError(
                 f"cannot pause from {self.lifecycle}")
@@ -220,8 +221,9 @@ class Kernel:
         ``kernels-transition-judgement.ts``
         （dual278 A）：合法前置（仅 PAUSED）与
         目标态选取均由 TS 判定，Python 旧判定
-        已删除；本方法只按旧序探针（lifecycle
-        身份探针，旧 identity 语义），lifecycle
+        已删除；本方法只按旧序探针（lifecycle 经
+        _judged_state 归一后身份探针：字符串 "paused"
+        与枚举同判、垃圾形状拒绝），lifecycle
         值与错误原文不进 IPC 本地回填，裁定在
         状态变更前请求、核心不可用 fail-closed，
         绝不伪造成功。"""
@@ -232,7 +234,8 @@ class Kernel:
         verdict = contract.judge(
             "transition", contract.GLOBAL_SPACE,
             {"action": "resume",
-             "is_paused": self.lifecycle is KernelLifecycle.PAUSED})
+             "is_paused": _judged_state(self)
+             == KernelLifecycle.PAUSED.value})
         if verdict["outcome"] == "refuse":
             raise KernelStateError(
                 f"cannot resume from {self.lifecycle}")

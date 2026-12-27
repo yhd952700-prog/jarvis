@@ -1185,7 +1185,9 @@ class BaseIntegrationAdapter(ABC):
         # quoted IDs encode dots (%2E%2E) and never arrive literal.
         # %2e spellings are the same segment to upstream normalizers.
         from urllib.parse import unquote as _unquote
+
         _path_part = text.split("?", 1)[0]
+
         def _is_dot_segment(seg: str) -> bool:
             # %2e%2e%2f 与 ..; 此前整段不等于 .. 而放行，
             # 上游规范化后仍是父级穿越。

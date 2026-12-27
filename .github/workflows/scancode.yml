@@ -44,7 +44,7 @@ jobs:
           - shard: root-hidden
             targets: ".changes .clusterfuzzlite .github .semgrep"
           - shard: rest
-            targets: "sdk frontend plugins release-lock w4-tools w3-frontend-shots solutions Jarvis-O w2-frontend-shots examples eap oss-ecosystem config shots-fe-cmd-merge-20261219 infra configs alembic w4-frontend-shots libs shots-fe-cmd-20261219 signing installer go-engine spikes skill_packages releases design nginx.conf migrations init-scripts fuzz assets"
+            targets: "sdk frontend plugins release-lock w4-tools solutions Jarvis-O examples eap oss-ecosystem config infra configs alembic libs signing installer go-engine spikes skill_packages releases design nginx.conf migrations init-scripts fuzz assets"
           - shard: root-files
             targets: "__ROOT_FILES__"
     steps:

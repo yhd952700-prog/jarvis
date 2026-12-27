@@ -37,7 +37,6 @@ INSTALL_MANIFEST_ALGORITHM = "sha256"
 SHORT_HASH_LEN = 12
 
 
-
 class InstallManifestError(ValueError):
     """清单本身有问题（缺失 / 解析失败 / schema 不符 / 条目非法 / 覆盖不全）。"""
 

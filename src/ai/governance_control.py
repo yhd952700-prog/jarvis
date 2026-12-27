@@ -321,7 +321,6 @@ def _inflight_registry_for(path: Path) -> Dict[str, Dict[str, Any]]:
         return _INFLIGHT_REGISTRIES.setdefault(key, {})
 
 
-
 def _clean_state(state: Dict[str, Any]) -> Dict[str, Any]:
     """Stored-shape judgement (owner-check-b): garbage stop state
     fails closed, containers never substring-match, whitelist

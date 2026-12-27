@@ -128,7 +128,9 @@ def test_armed_kernel_action_allowed_with_session(tmp_path, armed_env, monkeypat
         # 上下文确实绑定到了调用栈上。
         from src.kernels.execution.fence import current_executor_fence
 
-        assert current_executor_fence() is ctx
+        # bind stores a judged copy (anti-alias): equal, not identical
+        bound = current_executor_fence()
+        assert bound is not None and bound == ctx
         result = do_thing(21)
 
     assert result == 42

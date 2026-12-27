@@ -433,9 +433,12 @@ class ComputerLeaseRegistry:
         return bool(row and stored_switch_on(row["desktop_enabled"]))
 
     def require_space_desktop(self, space_id: str) -> None:
-        _decide(self._client, "lease_desktop_gate",
-                id_or_none(space_id) or "", {
-            "desktop_enabled": self.is_space_desktop_enabled(space_id)})
+        _decide(
+            self._client,
+            "lease_desktop_gate",
+            id_or_none(space_id) or "",
+            {"desktop_enabled": self.is_space_desktop_enabled(space_id)},
+        )
 
     # ------------------------------------------------------------ read
     def _row_to_lease(self, row: sqlite3.Row) -> ComputerLease:

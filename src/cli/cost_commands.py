@@ -457,8 +457,7 @@ class CostReportManager:
         result = self._existence("create_budget", name)
         if result["verdict"] == "exists":
             raise ValueError(f"Budget already exists: {name}")
-        budget = CliBudget(name=name, amount=amount, period=period,
-                        category=category)
+        budget = CliBudget(name=name, amount=amount, period=period, category=category)
         self._budgets[name] = budget
         return {
             "name": budget.name,

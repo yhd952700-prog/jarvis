@@ -84,6 +84,7 @@ class Proposal:
             "rolled_back_at": clean_text(self.rolled_back_at, 200) or None,
         }
 
+
 @dataclass(frozen=True)
 class SelfModResourceLimits:
     timeout_seconds: float = 300.0

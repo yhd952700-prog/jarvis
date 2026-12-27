@@ -302,6 +302,7 @@ def validate_tool_inputs(
                     errors.append(f"参数 {key} 取值不在允许范围")
     return errors
 
+
 class ToolExecutionTimeout(Exception):
     """工具执行超过允许时间（执行线程被放弃等待，服务不随之挂死）。"""
 

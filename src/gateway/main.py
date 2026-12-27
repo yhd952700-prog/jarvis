@@ -259,15 +259,18 @@ def _parse_origin(origin: str):
     （origin-check 收敛 main/a2a/auth 三处同形手写）。"""
     return _parse_origin_value(origin)
 
+
 def _origin_hostname(origin: str) -> str:
     """从 Origin URL 取主机名（A-label）；非法/``null`` 返回空串。"""
     return _origin_host(origin)
+
 
 def canonical_origin(origin: str) -> str:
     """把 Origin 规范成 ``scheme://host:port``（缺省端口显式化）；
     非法返回空串。判定归 origin_value：完整来源精确比对，
     只比主机名会让同主机异端口/异协议绕过写守卫。"""
     return _canonical_origin(origin)
+
 
 def resolve_listen_port() -> int | None:
     """本次进程真正监听的端口（用于放行同端口回环 Origin）。
@@ -794,25 +797,22 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
             "enabled": _cors_flag(cors_cfg, "enabled", True),
             "allow_origins": allow_origins,
             # 容器判定：裸字符串是一个条目，不逐字拆。
-            "allow_methods": _normalize_cors_methods(
-                cors_cfg.get("allow_methods"))
+            "allow_methods": _normalize_cors_methods(cors_cfg.get("allow_methods"))
             or ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-            "allow_headers": _normalize_cors_headers(
-                cors_cfg.get("allow_headers"))
+            "allow_headers": _normalize_cors_headers(cors_cfg.get("allow_headers"))
             or [
-                    "Authorization",
-                    "Content-Type",
-                    "X-Request-Id",
-                    "X-Jarvis-Token",
-                    "X-Jarvis-View-As",
-                    "X-Liuhao-Token",  # 旧头回退：已安装旧控制台仍发
-                    "X-Liuhao-View-As",  # 旧头回退
-                    # 桌面端一次性证明（取恢复码 / 重置密码各一枚）
-                    "X-Jarvis-Local-Proof",
-                    "X-Jarvis-Reset-Proof",
-                ],
-            "allow_credentials": _cors_flag(
-                cors_cfg, "allow_credentials", True),
+                "Authorization",
+                "Content-Type",
+                "X-Request-Id",
+                "X-Jarvis-Token",
+                "X-Jarvis-View-As",
+                "X-Liuhao-Token",  # 旧头回退：已安装旧控制台仍发
+                "X-Liuhao-View-As",  # 旧头回退
+                # 桌面端一次性证明（取恢复码 / 重置密码各一枚）
+                "X-Jarvis-Local-Proof",
+                "X-Jarvis-Reset-Proof",
+            ],
+            "allow_credentials": _cors_flag(cors_cfg, "allow_credentials", True),
             "max_age": cors_max_age,
         },
         # 真正挂到 ASGI 的限流面。默认只覆盖 chat / goals：这两个面成本高、
@@ -820,8 +820,7 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
         # 突然把健康探针/指标采集也卡住）。
         "rate_limit": {
             "enabled": parse_bool(rate_cfg.get("enabled", True), True),
-            "paths": _string_items(rate_cfg.get("paths"))
-            or ["/v1/chat", "/v1/goals"],
+            "paths": _string_items(rate_cfg.get("paths")) or ["/v1/chat", "/v1/goals"],
         },
         # 请求体上限与全局单 IP 限流。此前 ``server.limits.*`` 只存在于
         # YAML，没有任何代码读取；现在由 BodyLimitMiddleware /
@@ -830,11 +829,14 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
         # 默认上限，绝不落 0=无限；显式 0 仍是关闭上限的 opt-out。
         "limits": {
             "max_body_bytes": _size_or_default(
-                (limits_cfg or {}).get("max_body_bytes"), 10 * 1024 * 1024),
+                (limits_cfg or {}).get("max_body_bytes"), 10 * 1024 * 1024
+            ),
             "max_upload_bytes": _size_or_default(
-                (limits_cfg or {}).get("max_upload_bytes"), 50 * 1024 * 1024),
+                (limits_cfg or {}).get("max_upload_bytes"), 50 * 1024 * 1024
+            ),
             "max_backup_bytes": _size_or_default(
-                (limits_cfg or {}).get("max_backup_bytes"), 256 * 1024 * 1024),
+                (limits_cfg or {}).get("max_backup_bytes"), 256 * 1024 * 1024
+            ),
             "rate_limit_per_minute": _rate_limit_per_minute(
                 (limits_cfg or {}).get("rate_limit_per_minute")
             ),

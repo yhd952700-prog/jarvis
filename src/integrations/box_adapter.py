@@ -927,12 +927,12 @@ class BoxAdapter(BaseIntegrationAdapter):
         params = {"limit": crm_limit_or_raise(limit, 1000),
                   "offset": crm_offset_or_raise(offset)}
         result = self._api_call(
-            f"{quote_segment(item_type)}s/{quote_segment(item_id)}/collaborations",
-            params=params)
-        return {"collaborations": [
-                    self._parse_collaboration(c)
-                    for c in box_entries(result)],
-                **_page(result)}
+            f"{quote_segment(item_type)}s/{quote_segment(item_id)}/collaborations", params=params
+        )
+        return {
+            "collaborations": [self._parse_collaboration(c) for c in box_entries(result)],
+            **_page(result),
+        }
 
     def delete_collaboration(self, collaboration_id: str) -> bool:
         collaboration_id = box_id_or_raise(

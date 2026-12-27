@@ -90,7 +90,11 @@ class AutomationGate:
         space_member_checker: Optional[Callable[[str, str], bool]] = None,
     ) -> None:
         self._env = env
-        self._backend_kinds = tuple(k for k in (identity_or_none(k) for k in backend_kinds) if k) if isinstance(backend_kinds,(list,tuple)) else ()
+        self._backend_kinds = (
+            tuple(k for k in (identity_or_none(k) for k in backend_kinds) if k)
+            if isinstance(backend_kinds, (list, tuple))
+            else ()
+        )
         self._resolver = principal_kind_resolver
         self._space_checker = space_desktop_checker
         self._member_checker = space_member_checker

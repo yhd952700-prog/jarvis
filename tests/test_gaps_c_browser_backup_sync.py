@@ -238,10 +238,10 @@ def test_strict_locator_ambiguity_rejected():
     page = FakePage()
     page.locator = lambda sel: FakeLocator(count=3)
     with pytest.raises(BrowserError, match="不唯一"):
-        BrowserSession._strict_locator(page, "button")
+        BrowserSession()._strict_locator(page, "button")
     page.locator = lambda sel: FakeLocator(count=0)
     with pytest.raises(BrowserError, match="找不到"):
-        BrowserSession._strict_locator(page, "#nope")
+        BrowserSession()._strict_locator(page, "#nope")
 
 
 def test_index_self_healing_semantic_fallback():

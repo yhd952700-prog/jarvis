@@ -141,6 +141,7 @@ def unwrap_response(response: Mapping[str, Any]) -> Any:
         raise EmployeeQualityRefusalError(reason, message, params)
     raise EmployeeQualityContractError(f"{name}: {message}")
 
+
 class EmployeeQualityClient:
     """Typed-ish facade over the contract; every call is one dispatch."""
 

@@ -24,9 +24,9 @@ import re
 import threading
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-logger = logging.getLogger("jarvis.ai.llm_support")
-
 from src.common.excerpt_value import shorten_excerpt as _shorten_excerpt
+
+logger = logging.getLogger("jarvis.ai.llm_support")
 
 #: Default wall-clock budget for one *control* model call (planning / JSON).
 DEFAULT_TIMEOUT_SECONDS = 60.0
@@ -797,6 +797,7 @@ def _shorten_text(text: Any, limit: int = 220) -> str:
     (excerpt-check 20261226) -- containers read empty, never repr.
     """
     return _shorten_excerpt(text, limit)
+
 
 def _join_summary_parts(parts: Sequence[str]) -> str:
     """Join fallback parts without double spaces or an orphaned separator.

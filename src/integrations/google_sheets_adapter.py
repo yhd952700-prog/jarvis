@@ -19,7 +19,6 @@ access token、同一个环境变量 ``JARVIS_GOOGLE_ACCESS_TOKEN``，不另起
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Sequence
-from urllib.parse import quote
 
 from .approval_gate import WriteApprovalGate, default_gate
 from .base_adapter import (
@@ -29,6 +28,7 @@ from .base_adapter import (
     IntegrationError,
     IntegrationStatus,
 )
+from src.common.path_quote import quote_segment
 from src.common.google_value import (
     gw_id_or_raise, gw_range_or_raise, gw_sheet_values,
     gw_sheet_write_out, gw_text_value, gw_token_value,
@@ -188,7 +188,7 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
         """按范围读表：返回二维字符串数组（空单元格为 ""）。"""
         clean_id = gw_id_or_raise(spreadsheet_id, "spreadsheet_id")
         clean_range = gw_range_or_raise(range_)
-        path = f"spreadsheets/{quote(clean_id, safe='')}/values/{quote(clean_range, safe='')}"
+        path = f"spreadsheets/{quote_segment(clean_id)}/values/{quote_segment(clean_range)}"
         data = self._request("GET", path)
         return gw_sheet_values(data)
 
@@ -207,8 +207,8 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
         clean_option = _value_input_option(value_input_option)
         self._approval_gate.require("sheets.append_values", approval_id,
                                     adapter_name=self.config.name)
-        path = (f"spreadsheets/{quote(clean_id, safe='')}"
-                f"/values/{quote(clean_range, safe='')}:append")
+        path = (f"spreadsheets/{quote_segment(clean_id)}"
+                f"/values/{quote_segment(clean_range)}:append")
         data = self._request("POST", path,
                              params={"valueInputOption": clean_option},
                              json_body={"range": clean_range,
@@ -226,7 +226,7 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
         clean_option = _value_input_option(value_input_option)
         self._approval_gate.require("sheets.update_values", approval_id,
                                     adapter_name=self.config.name)
-        path = f"spreadsheets/{quote(clean_id, safe='')}/values/{quote(clean_range, safe='')}"
+        path = f"spreadsheets/{quote_segment(clean_id)}/values/{quote_segment(clean_range)}"
         data = self._request("PUT", path,
                              params={"valueInputOption": clean_option},
                              json_body={"range": clean_range,

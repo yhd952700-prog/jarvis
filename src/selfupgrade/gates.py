@@ -112,9 +112,14 @@ def check_golden_regression_gate(status_provider=None) -> SelfUpgradeGateResult:
     try:
         from ..evaluation.golden_gate import check_golden_gate
     except ImportError:
-        return SelfUpgradeGateResult(GOLDEN_GATE_NAME, ["golden-regression"], None,
-                          "skip", 0.0,
-                          "黄金回归适配层不可用：未验 skip 登记")
+        return SelfUpgradeGateResult(
+            GOLDEN_GATE_NAME,
+            ["golden-regression"],
+            None,
+            "skip",
+            0.0,
+            "黄金回归适配层不可用：未验 skip 登记",
+        )
     from src.common.gate_value import gate_flag, gate_identity_or_none, gate_text
 
     try:
@@ -128,15 +133,16 @@ def check_golden_regression_gate(status_provider=None) -> SelfUpgradeGateResult:
     allowed = gate_flag(getattr(decision, "allowed", None))
     reason = gate_text(getattr(decision, "reason", None)) or "无原因登记"
     if state == "no_baseline" and allowed:
-        return SelfUpgradeGateResult(GOLDEN_GATE_NAME, ["golden-regression"], None,
-                          "skip", 0.0,
-                          f"warning/skip：{reason}")
+        return SelfUpgradeGateResult(
+            GOLDEN_GATE_NAME, ["golden-regression"], None, "skip", 0.0, f"warning/skip：{reason}"
+        )
     if allowed:
-        return SelfUpgradeGateResult(GOLDEN_GATE_NAME, ["golden-regression"], 0,
-                          "pass", 0.0, reason)
-    return SelfUpgradeGateResult(GOLDEN_GATE_NAME, ["golden-regression"], 1,
-                      "fail", 0.0,
-                      f"黄金任务回归阻断自升级：{reason}")
+        return SelfUpgradeGateResult(
+            GOLDEN_GATE_NAME, ["golden-regression"], 0, "pass", 0.0, reason
+        )
+    return SelfUpgradeGateResult(
+        GOLDEN_GATE_NAME, ["golden-regression"], 1, "fail", 0.0, f"黄金任务回归阻断自升级：{reason}"
+    )
 
 
 def run_gates(

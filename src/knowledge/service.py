@@ -20,9 +20,9 @@ from .models import (
     PlatformType,
 )
 
-logger = logging.getLogger(__name__)
-
 from src.common.knowledge_value import judged_content, judged_label
+
+logger = logging.getLogger(__name__)
 
 
 class PlatformService:

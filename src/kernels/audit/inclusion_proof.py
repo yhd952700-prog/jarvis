@@ -546,6 +546,7 @@ class ChainHeadNotary:
 # Integration helper: derive a stable head digest from a U53 attestation
 # --------------------------------------------------------------------------- #
 
+
 def head_digest_of(att: RootOfTrustAttestation) -> bytes:
     """Deterministic 32-byte digest of a signed audit-head attestation.
 

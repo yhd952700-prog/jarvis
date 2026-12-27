@@ -572,12 +572,9 @@ def _make_preview_tools(root: str):
         # 垃圾形状同样拒绝且不回吐 repr（preview-check）。
         for key in ("root", "base", "directory", "dir"):
             value = inputs.get(key)
-            if value is None or (isinstance(value, str)
-                                  and not value.strip()):
+            if value is None or (isinstance(value, str) and not value.strip()):
                 continue
-            return _rejected(
-                "preview_start 只以当前任务工作区为静态根，"
-                "不接受自定义根路径。")
+            return _rejected("preview_start 只以当前任务工作区为静态根，不接受自定义根路径。")
         entry = ""
         for key in ("entry", "path", "file"):
             if key not in inputs or inputs[key] is None:

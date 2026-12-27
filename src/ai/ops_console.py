@@ -145,6 +145,7 @@ class OpsStateStore:
         if not isinstance(paused, bool):
             raise ValueError("paused must be a boolean")
         actor = owner_actor_or_empty(actor)
+
         def fn(data: Dict[str, Any]) -> Dict[str, Any]:
             paused_map = self._map(data, "paused")
             if paused:
@@ -168,6 +169,7 @@ class OpsStateStore:
     def takeover(self, bot_id: str, actor: str) -> Dict[str, Any]:
         bot_id = self._bot_id(bot_id)
         actor = owner_actor_or_empty(actor)
+
         def fn(data: Dict[str, Any]) -> Dict[str, Any]:
             entry = {"bot_id": bot_id, "by": actor, "at": time.time()}
             self._map(data, "takeovers")[bot_id] = entry
@@ -177,8 +179,10 @@ class OpsStateStore:
     def release(self, bot_id: str) -> bool:
         if not isinstance(bot_id, str):
             return False
+
         def fn(data: Dict[str, Any]) -> bool:
             return self._map(data, "takeovers").pop(bot_id, None) is not None
+
         return bool(self._mutate(fn))
 
     def takeover_of(self, bot_id: str) -> Optional[Dict[str, Any]]:

@@ -278,9 +278,11 @@ def evaluate_sidecar_call(
             return _deny(f"safety_floor_{floor}", "never-list: sidecar may not self-approve")
         danger = detect_dangerous_command(command)
         if danger:
-            return DualEngineGateDecision(status="approval_required",
-                                reason_code=f"dangerous_command_{danger}",
-                                detail="Hermes detection: human approval required")
+            return DualEngineGateDecision(
+                status="approval_required",
+                reason_code=f"dangerous_command_{danger}",
+                detail="Hermes detection: human approval required",
+            )
     sensitive = sensitive_category_in(call.category, call.operation)
     if sensitive:
         return DualEngineGateDecision(

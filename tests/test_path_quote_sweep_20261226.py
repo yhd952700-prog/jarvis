@@ -107,8 +107,6 @@ _ALLOWED_RAW = {
     "self._encode_path(project_id_or_path)",
     "self._encode_path(group_id_or_path)",
     "encoded_path",
-    "quote(spreadsheet_id, safe='')",
-    "quote(range_, safe='')",
     "self._content_url", "self._upload_url", "base_url",
     "self.config.base_url", "base.rstrip('/')",
 }

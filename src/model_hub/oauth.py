@@ -129,6 +129,7 @@ def _env_proxy_for(url: str) -> Optional[str]:
 
     return env_proxy_for_url(url)
 
+
 def default_transport(
     method: str,
     url: str,

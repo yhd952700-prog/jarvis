@@ -52,11 +52,9 @@ from __future__ import annotations
 import calendar
 import hashlib
 import html
-import ipaddress
 import json
 import logging
 import re
-import socket
 import threading
 import time
 import urllib.error

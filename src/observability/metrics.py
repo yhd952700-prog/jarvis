@@ -90,8 +90,7 @@ def record_http_prometheus(method: str, scope: Any, status_code: int,
     延迟窗由中间件经 http_latency.record_http_latency 无条件喂入，
     这里绝不重复记延迟窗，否则接线后每请求双计。
     """
-    endpoint = _mv.label(endpoint_template(scope), "__unmatched__",
-                          _mv.MAX_ENDPOINT)
+    endpoint = _mv.label(endpoint_template(scope), "__unmatched__", _mv.MAX_ENDPOINT)
     method = _mv.label(method)
     status = _mv.status_code_or_none(status_code)
     http_requests_total.labels(

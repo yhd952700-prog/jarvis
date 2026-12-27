@@ -1160,10 +1160,7 @@ class SidecarRefused(RuntimeError):
         super().__init__(reason)
 
 
-
-
-class ComputerSidecarUnavailable(SidecarUnavailableError,
-                                 _ClientUnavailable):
+class ComputerSidecarUnavailable(SidecarUnavailableError, _ClientUnavailable):
     """Sidecar cannot answer; caller must fail closed (refuse).
 
     One exception, both public faces: contract callers catch

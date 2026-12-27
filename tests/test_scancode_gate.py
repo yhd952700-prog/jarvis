@@ -263,12 +263,14 @@ def test_ci_workflow_shards_cover_repo_and_stay_nonblocking():
     top_dirs = {p.split("/")[0] for p in tracked if "/" in p}
     # git 对非 ASCII 路径加引号转义，顶层名带引号的是文件不是目录
     top_dirs = {d for d in top_dirs if not d.startswith('"')}
-    # shots evidence dirs are screenshots, not source; public
-    # snapshot excludes them, so they are not shard targets.
-    top_dirs = {d for d in top_dirs
-                if not d.endswith("-shots")
-                and not d.startswith("shots-")}
-    missing = top_dirs - targets
+    # Screenshot evidence dirs are excluded from the public snapshot
+    # sync, so they are not shard targets (PNG evidence, no licence
+    # surface); every other tracked top-level dir must be covered.
+    sync_excluded = {"w2-frontend-shots", "w3-frontend-shots",
+                     "w4-frontend-shots", "shots-fe-cmd-20261219",
+                     "shots-fe-cmd-merge-20261219"}
+    assert not (targets & sync_excluded)
+    missing = top_dirs - targets - sync_excluded
     assert not missing, f"scancode shards miss top-level dirs: {missing}"
     for t in targets:
         assert (ROOT / t).exists(), f"shard target gone: {t}"

@@ -129,6 +129,7 @@ def unwrap_response(response: Mapping[str, Any]) -> Any:
         raise EvalReportRefusalError(reason, message)
     raise EvalReportContractError(f"{name}: {message}")
 
+
 class EvalReportClient:
     """Typed-ish facade over the contract; every call is one dispatch."""
 

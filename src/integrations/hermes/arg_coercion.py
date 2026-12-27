@@ -119,8 +119,10 @@ def _coerce_json_string(value: str, expected: str) -> Any:
     text = value.strip()
     if not text.startswith(("[", "{")):
         return value
+
     def _reject_constant(name):
         raise ValueError(name)
+
     try:
         # NaN/Infinity are not JSON; never repair into a non-finite.
         parsed = json.loads(text, parse_constant=_reject_constant)

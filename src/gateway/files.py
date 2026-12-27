@@ -1851,6 +1851,7 @@ def execute_delete_file(
             status_code=409,
             detail={"code": "file_already_gone", "message": "文件已经不在了（可能已被删掉），没有可备份的内容。"},
         )
+
     # 一单一次：移文件前原子消费（approved→executed，含过期谓词）。
     # 恢复会删回收站记录，旧口径下恢复后凭同一已批单可再删一次；
     # 消费后状态为 executed，再执行只得 409，须重新申请审批。

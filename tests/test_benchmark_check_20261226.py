@@ -59,8 +59,18 @@ def test_baseline_report_unhashable_fail_closed():
 def test_tampered_run_fact_fails_closed():
     from src.cli import benchmark_commands as bc
     from src.cli.benchmark_commands import BenchmarkRun
-    bad = BenchmarkRun(["id"], {"n": 1}, "perf", "done",
-                       "fast", "high", [1], 123)
+    # Direct construction already fails closed (shape validation in
+    # __post_init__); a run tampered after construction must also be
+    # refused by _run_fact instead of riding into the TS judgement.
+    with pytest.raises((TypeError, ValueError)):
+        BenchmarkRun(["id"], {"n": 1}, "perf", "done",
+                     "fast", "high", [1], 123)
+    bad = _manager()._runs["r1"]
+    bad.benchmark_type = "perf"
+    bad.status = "done"
+    bad.score = "high"
+    bad.duration_ms = "fast"
+    bad.started_at = 123
     with pytest.raises((TypeError, ValueError)):
         bc._run_fact(bad)
 

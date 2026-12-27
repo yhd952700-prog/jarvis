@@ -263,9 +263,9 @@ def _plan_one_step_facts(
     # are judged by planner_value, never str()-ified -- a list
     # title used to ride in as "['evil']".  Garbage sets the
     # fact error the TS core already maps to a refusal.
+
     def judged(value, cap, optional=False):
-        text = (optional_step_text_or_none(value, cap) if optional
-                else step_text_or_none(value, cap))
+        text = optional_step_text_or_none(value, cap) if optional else step_text_or_none(value, cap)
         if text is None:
             raise ValueError("bad step text shape")
         return text

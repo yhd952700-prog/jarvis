@@ -314,8 +314,7 @@ class AgentDesktopBackend:
                 self._run_cli([action, ref])
             return f"{action}_done"
         if action == "open":
-            app = label_or_empty(params.get("app") or
-                                 getattr(request, "target_ref", "")).lower()
+            app = label_or_empty(params.get("app") or getattr(request, "target_ref", "")).lower()
             spec = ALLOWED_APPS.get(app)
             if spec is None or not spec.get("exe"):
                 raise AutomationError("app_not_allowed", "程序不在白名单")
@@ -369,12 +368,11 @@ class AgentDesktopBackend:
                 and not isinstance(data["property"], str)):
             raise AutomationError(
                 "ref_recheck_shape_mismatch",
-                "agent-desktop get 复核形状不符（fail-closed，不执行"
-                "写动作）")
+                "agent-desktop get 复核形状不符（fail-closed，不执行写动作）",
+            )
 
     def _ref(self, request: ActionRequest) -> str:
-        ref = label_or_empty(request.params.get("ref") or
-                             getattr(request, "target_ref", ""))
+        ref = label_or_empty(request.params.get("ref") or getattr(request, "target_ref", ""))
         if not _REF_RE.match(ref):
             raise AutomationError(
                 "invalid_ref", "元素 ref 须为 @snapshot:eN 形，裸坐标/裸 @eN 拒")
@@ -401,9 +399,13 @@ class AgentDesktopBackend:
                                captured_at=time.time(), backend="agent-desktop")
 
     def _failed(self, request: ActionRequest, error: str) -> AutomationActionResult:
-        return AutomationActionResult(status="failed", action=label_or_empty(getattr(request, "action", ""), 160), ok=False,
-                            error=error,
-                            observation=self._observe_best_effort())
+        return AutomationActionResult(
+            status="failed",
+            action=label_or_empty(getattr(request, "action", ""), 160),
+            ok=False,
+            error=error,
+            observation=self._observe_best_effort(),
+        )
 
 
 __all__ = ["ALLOWED_ACTIONS", "READ_ACTIONS", "WRITE_ACTIONS",

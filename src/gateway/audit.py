@@ -72,6 +72,7 @@ logger = logging.getLogger(__name__)
 _MAX_LIMIT = 1000
 _DEFAULT_LIMIT = 100
 
+
 def _redact(value: Any, depth: int = 0) -> Any:
     """Trim and mask audit ``details`` before they reach an API client.
 
@@ -948,6 +949,7 @@ def summary(
             tail = conn.execute(
                 "SELECT COALESCE(MAX(seq), 0) FROM audit_events" + where, args
             ).fetchone()[0]
+
             def _group_key(value):
                 if value is None:
                     return "(none)"

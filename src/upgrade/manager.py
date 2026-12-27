@@ -528,6 +528,7 @@ class UpgradeConfig:
                 protected.append(rel)
         self.protected_paths = tuple(protected)
 
+
 class UpgradeManager:
     def __init__(self, config: UpgradeConfig) -> None:
         self.config = config

@@ -15,6 +15,7 @@ Hughes 让下的就下、不拦内容；工具页可见可开关（B 档默认�
 from __future__ import annotations
 
 import json
+import math as _math
 import re
 import shutil
 import subprocess
@@ -22,6 +23,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict
 from urllib.parse import urlparse
+import urllib.parse as _urlparse
+import urllib.request as _urlrequest
 
 from src.ai.tools.base import tool_fail as _fail, tool_ok as _ok
 from src.common.engines import data_dir
@@ -199,10 +202,6 @@ def media_download_ytdlp(url: str = "", kind: str = "video",
 # 唯一权威）/ Argos Translate（MIT，离线模型按需装不自动下载）。
 # 全部 B 档默认关；未装如实 unavailable，不假装。
 # ---------------------------------------------------------------------------
-import math as _math
-import urllib.parse as _urlparse
-import urllib.request as _urlrequest
-
 _CHART_TYPES = {"bar", "line", "pie"}
 
 

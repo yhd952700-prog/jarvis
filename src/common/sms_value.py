@@ -121,12 +121,13 @@ def sms_response_fields(result: Any) -> dict:
         "reference": mail_text_value(result.get("reference"), 512),
         "message_id": max(0, mail_int_value(result.get("messageId"))),
         "sms_count": max(0, mail_int_value(result.get("smsCount"))),
-        "used_credits": max(
-            0, mail_int_value(result.get("usedCredits"))),
-        "remaining_credits": float(credits) if isinstance(
-            credits, (int, float))
-            and not isinstance(credits, bool)
-            and math.isfinite(credits) and credits >= 0 else 0.0,
+        "used_credits": max(0, mail_int_value(result.get("usedCredits"))),
+        "remaining_credits": float(credits)
+        if isinstance(credits, (int, float))
+        and not isinstance(credits, bool)
+        and math.isfinite(credits)
+        and credits >= 0
+        else 0.0,
         "extra": sms_extra_value(result),
     }
 

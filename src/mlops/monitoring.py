@@ -593,9 +593,10 @@ class ModelMonitor:
         self._prediction_count = _lv.count(self._prediction_count) + 1
         if judged_latency is not None:
             total = _lv.finite_or(self._latency_sum)
-            self._latency_sum = total + judged_latency                 if math.isfinite(total + judged_latency) else total
-            self._latency_count = _lv.count(
-                getattr(self, "_latency_count", 0)) + 1
+            self._latency_sum = (
+                total + judged_latency if math.isfinite(total + judged_latency) else total
+            )
+            self._latency_count = _lv.count(getattr(self, "_latency_count", 0)) + 1
 
         if is_error is True:
             self._error_count = _lv.count(self._error_count) + 1

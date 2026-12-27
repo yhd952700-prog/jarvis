@@ -90,6 +90,7 @@ class Finding:
             raw={k: v for k, v in data.items() if isinstance(k, str)},
         )
 
+
 @dataclass(frozen=True)
 class Repair:
     """A strategy's output: the edits plus why a human should look anyway."""

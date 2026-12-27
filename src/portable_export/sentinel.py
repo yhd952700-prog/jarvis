@@ -107,9 +107,7 @@ _PATTERNS: List[tuple] = [
     ),
     (
         "JWT 令牌",
-        re.compile(
-            r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"
-        ),
+        re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),
     ),
     (
         "本机 DPAPI 密文",
@@ -122,8 +120,9 @@ _PATTERNS: List[tuple] = [
     (
         "Authorization 头（Bearer/Basic …）",
         re.compile(
-            r"(?i)\bAuthorization\s*:\s*(?:Bearer\s+" + _PLACEHOLDER +
-            r"[A-Za-z0-9._~+/=-]{16,}|Basic\s+[A-Za-z0-9+/=]{12,})"
+            r"(?i)\bAuthorization\s*:\s*(?:Bearer\s+"
+            + _PLACEHOLDER
+            + r"[A-Za-z0-9._~+/=-]{16,}|Basic\s+[A-Za-z0-9+/=]{12,})"
             r"|\bBearer\s+" + _PLACEHOLDER + r"[A-Za-z0-9._~+/=-]{24,}"
         ),
     ),
@@ -143,9 +142,11 @@ _PATTERNS: List[tuple] = [
             r"account[_-]?key|client[_-]?secret|secret[_-]?key|"
             r"access[_-]?token|refresh[_-]?token|auth[_-]?token|"
             r"session[_-]?token|password|passwd|pwd|secret|token|"
-            r"credential)s?[\"']?\s*[:=]\s*(?:[\"'`]" + _PLACEHOLDER +
-            r"[^\"'`\n]{8,}[\"'`]|" + _PLACEHOLDER +
-            r"[^\s\"'`,;}\]]{8,})"
+            r"credential)s?[\"']?\s*[:=]\s*(?:[\"'`]"
+            + _PLACEHOLDER
+            + r"[^\"'`\n]{8,}[\"'`]|"
+            + _PLACEHOLDER
+            + r"[^\s\"'`,;}\]]{8,})"
         ),
     ),
 ]
