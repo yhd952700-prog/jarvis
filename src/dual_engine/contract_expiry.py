@@ -59,12 +59,19 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.contract_value import (
+    contract_error_parts,
+    judged_contract_method,
+    judged_contract_params,
+    judged_contract_space,
+)
+
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -93,7 +100,7 @@ class ContractExpiryRefusalError(ContractExpiryContractError):
     def __init__(self, reason: str, message: str,
                  params: Mapping[str, Any] | None = None):
         self.reason = reason
-        self.params = dict(params or {})
+        self.params = judged_contract_params(params) or {}
         if "index" not in self.params:
             match = re.search(r"\(row (\d+)\)", message or "")
             if match:
@@ -102,9 +109,11 @@ class ContractExpiryRefusalError(ContractExpiryContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: explicit space, else global bucket.
+
+    contract-check c: container space stringified (secret
+    included); garbage reads global."""
+    return judged_contract_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -112,30 +121,36 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
-        raise ContractExpiryContractError(
-            f"unknown contract expiry method: {method}")
-    return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
-    }
+    """Structural contract validation only; semantics are the TS core's.
+
+    contract-check c: unhashable/unknown method, bare/secret
+    params, container/100k space all judged."""
+    judged_method = judged_contract_method(method, METHODS)
+    if judged_method is None:
+        raise ContractExpiryContractError("unknown contract expiry method")
+    judged_space = judged_contract_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_contract_params(params)
+    if judged_params is None:
+        raise ContractExpiryContractError("contract expiry params must be a mapping")
+    return {"method": judged_method, "space_id": judged_space,
+            "params": judged_params}
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise ContractExpiryContractError(
+            "contract expiry core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(
-        error.get("message") or "contract expiry core refused")
-    reason = error.get("reason")
-    if name == "ContractExpiryCoreError" \
-            and isinstance(reason, str) and reason:
+    parts = contract_error_parts(
+        response.get("error"), "contract expiry core refused")
+    if parts["name"] == "ContractExpiryCoreError" and parts["reason"]:
         raise ContractExpiryRefusalError(
-            reason, message, error.get("params"))
-    raise ContractExpiryContractError(f"{name}: {message}")
+            parts["reason"], parts["message"], parts["params"])
+    raise ContractExpiryContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class ContractExpiryClient:
@@ -156,32 +171,36 @@ class ContractExpiryClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"contract expiry sidecar unavailable: {exc}"
+                "contract expiry sidecar unavailable: "
+                f"{type(exc).__name__}"
             ) from exc
         return unwrap_response(response)
 
 
 def sidecar_transport(sidecar: Any) -> Transport:
     """Adapt the single sidecar supervisor/client to the envelope:
-    IPC ``contract.expiry`` with op = judgement method. A TS
-    refusal is mapped back to the envelope; transport
-    failure raises and the caller fails closed — never a
-    local decision."""
+    IPC ``contract.expiry`` with op = judgement method. A TS refusal is
+    mapped back to the envelope; transport failure raises and
+    the caller fails closed — never a local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # contract-check c: garbage envelope touched sidecar.
+        if not isinstance(request, Mapping):
             raise SidecarUnavailableError(
-                "contract expiry op has no IPC envelope "
-                "without a Space"
-            )
+                "contract expiry op has no IPC envelope without a Space")
+        space_id = judged_contract_space(request.get("space_id"))
+        method = judged_contract_method(request.get("method"), METHODS)
+        params = judged_contract_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "contract expiry op has no IPC envelope without a Space")
         try:
             outcome = sidecar.call(
                 "contract.expiry",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -189,15 +208,18 @@ def sidecar_transport(sidecar: Any) -> Transport:
             message = str(getattr(exc, "message", exc))
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
                              message, re.S)
-            if match and match.group(1) == \
-                    "ContractExpiryCoreError":
+            if match and match.group(1) == "ContractExpiryCoreError":
                 return {"ok": False, "error": {
                     "name": "ContractExpiryCoreError",
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "contract expiry sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "contract expiry sidecar unavailable: malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -310,4 +332,4 @@ def judge(
     """One judgement call to the TS core. Fail closed;
     no verdict is fabricated locally."""
     return default_client().call(
-        method, envelope_space_id(space_id), dict(params or {}))
+        method, envelope_space_id(space_id), params)
