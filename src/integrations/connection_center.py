@@ -23,6 +23,14 @@ space_id=None 为 Owner 不限域旧路径。重连/refresh 默认保留归属�
 from __future__ import annotations
 
 from src.common.credential_value import vault_name_or_empty
+from src.common.integration_value import (
+    audit_actor, connection_status, credential_or_none,
+    credential_ref_or_none, detail_text, display_text_or,
+    revoked_flag, service_id as _judged_service_id,
+    service_id_or_none, state_ttl_seconds, status_moment_or_none,
+    stored_string_list, string_list, string_list_or_none,
+    token_text_or_none,
+)
 from src.common.pkce import code_challenge_s256, generate_code_verifier
 from src.common.pkce_value import verifier_or_none
 from src.common.redirect_guard import credential_safe_urlopen
@@ -246,7 +254,10 @@ def oauth_available(service_id: str) -> bool:
     """B28 单契约派生：OAuth 授权流是否真可用（有 authorize 端点
     与 client_id 配置位）。前端不再硬编码服务集，读 payload 的
     ``oauth_available``；X 虽是 oauth 形态但无端点配置，不冒充可用。"""
-    meta = PROVIDERS.get(service_id, {})
+    sid = service_id_or_none(service_id)
+    if sid is None:
+        return False
+    meta = PROVIDERS.get(sid, {})
     return bool(
         meta.get("auth_method") == "oauth_authorization_code"
         and meta.get("authorize_url")
@@ -255,7 +266,10 @@ def oauth_available(service_id: str) -> bool:
 
 
 def vault_id_for(service_id: str) -> str:
-    return PROVIDERS.get(service_id, {}).get("vault_id") or f"connctr/{service_id}"
+    sid = service_id_or_none(service_id)
+    if sid is None:
+        return "connctr/invalid"
+    return PROVIDERS.get(sid, {}).get("vault_id") or f"connctr/{sid}"
 
 
 def _default_notion_validator(token: str) -> bool:
@@ -276,7 +290,7 @@ def _default_notion_validator(token: str) -> bool:
             access_token=token,
         )
     )
-    return bool(adapter.connect())
+    return adapter.connect() is True
 
 
 def _default_wordpress_validator(site_url: str, username: str,
@@ -284,8 +298,12 @@ def _default_wordpress_validator(site_url: str, username: str,
     """WordPress 实测：GET {site}/wp-json/wp/v2/users/me（Basic
     应用密码）。True=上游确认，False=401/403 明确拒绝，
     None=无法确认（网络/非 WP 站点等），只能标已保存待验证。"""
-    base = str(site_url or "").rstrip("/")
-    if not base.startswith(("http://", "https://")):
+    if not isinstance(site_url, str) or not isinstance(username, str) \
+            or not isinstance(app_password, str):
+        return None
+    base = site_url.strip().rstrip("/")
+    if len(base) > 2048 or not base.startswith(("http://", "https://")) \
+            or any(ch.isspace() for ch in base):
         return None
     cred = base64.b64encode(
         f"{username}:{app_password}".encode()).decode()
@@ -310,7 +328,8 @@ def _default_slack_validator(bot_token: str) -> Optional[bool]:
         with credential_safe_urlopen(req, timeout=8) as resp:
             if resp.status != 200:
                 return None
-            return bool(json.loads(resp.read(65536) or b"{}").get("ok"))
+            body = json.loads(resp.read(65536) or b"{}")
+            return body.get("ok") is True if isinstance(body, dict) else None
     except urllib.error.HTTPError as exc:
         return False if exc.code in (401, 403) else None
     except Exception:
@@ -399,7 +418,7 @@ class InMemoryCredentialVault:
 
     def set(self, name: str, value: str, ownership: Any = _PRESERVE) -> None:
         name = vault_name_or_empty(name)
-        if not name or not isinstance(value, str):
+        if not name or not isinstance(value, str) or len(value) > 1000000:
             raise ValueError("invalid credential name or value")
         meta = (None if ownership is _PRESERVE
                 else _normalize_ownership(ownership))
@@ -493,7 +512,7 @@ class ConnectionCenter:
         return self._vault
 
     def _audit(self, c: sqlite3.Connection, service_id: str, action: str, actor: str = "", detail: str = "") -> None:
-        c.execute("INSERT INTO connection_audit(service_id,action,actor,detail,at) VALUES(?,?,?,?,?)", (service_id, action, actor, detail, time.time()))
+        c.execute("INSERT INTO connection_audit(service_id,action,actor,detail,at) VALUES(?,?,?,?,?)", (_judged_service_id(service_id), display_text_or(action, "unknown"), audit_actor(actor), detail_text(detail), time.time()))
 
     def record_audit(self, service_id: str, action: str, actor: str = "", detail: str = "") -> None:
         """公开审计入口（测试场等）：只记服务/动作/运行 id，绝不记凭据或正文。"""
@@ -501,9 +520,18 @@ class ConnectionCenter:
             self._audit(c, service_id, action, actor, detail)
 
     def audit_log(self, service_id: str = "") -> List[Dict[str, Any]]:
+        if service_id != "" and service_id_or_none(service_id) is None:
+            return []
         with self._conn() as c:
             rows = c.execute("SELECT * FROM connection_audit WHERE (?='' OR service_id=?) ORDER BY id", (service_id, service_id)).fetchall()
-        return [dict(r) for r in rows]
+        return [{
+            "id": r["id"] if isinstance(r["id"], int) else 0,
+            "service_id": service_id_or_none(r["service_id"]) or "",
+            "action": display_text_or(r["action"], "unknown"),
+            "actor": audit_actor(r["actor"]),
+            "detail": detail_text(r["detail"]),
+            "at": status_moment_or_none(r["at"]) or 0.0,
+        } for r in rows]
 
     @staticmethod
     def _row_ownership(row: sqlite3.Row) -> Optional[Dict[str, str]]:
@@ -517,23 +545,27 @@ class ConnectionCenter:
 
     @classmethod
     def _out(cls, row: sqlite3.Row) -> Dict[str, Any]:
+        sid = service_id_or_none(row["service_id"]) or ""
+        status = connection_status(row["status"])
         return {
-            "service_id": row["service_id"], "status": row["status"],
-            "status_label": STATUS_LABELS.get(row["status"], row["status"]),
-            "verified": row["status"] == "connected",
-            "scopes": json.loads(row["scopes"]),
+            "service_id": sid, "status": status,
+            "status_label": STATUS_LABELS.get(status, status),
+            "verified": status == "connected",
+            "scopes": stored_string_list(row["scopes"]),
             # 后端真实 scopes 枚举（q 批选择器真源）：PROVIDERS
             # default_scopes 原样暴露，前端只做子集勾选不发明；
             # scopes 为已授权范围，两者不混。未知服务为空表。
             "default_scopes": list(
-                PROVIDERS.get(row["service_id"], {}).get(
+                PROVIDERS.get(sid, {}).get(
                     "default_scopes") or []),
-            "credential_ref": row["credential_ref"],
-            "visible_bots": json.loads(row["visible_bots"]),
-            "connected_at": row["connected_at"], "last_used": row["last_used"],
-            "display_name": row["display_name"], "auth_method": row["auth_method"],
-            "oauth_available": oauth_available(row["service_id"]),
-            "updated_at": row["updated_at"],
+            "credential_ref": credential_ref_or_none(row["credential_ref"]),
+            "visible_bots": stored_string_list(row["visible_bots"]),
+            "connected_at": status_moment_or_none(row["connected_at"]),
+            "last_used": status_moment_or_none(row["last_used"]),
+            "display_name": display_text_or(row["display_name"], sid),
+            "auth_method": display_text_or(row["auth_method"]),
+            "oauth_available": oauth_available(sid),
+            "updated_at": status_moment_or_none(row["updated_at"]) or 0.0,
             # 只回归属标签（id），永不回凭证明文
             "ownership": _ownership_view(cls._row_ownership(row)),
         }
@@ -553,7 +585,8 @@ class ConnectionCenter:
                          space_id: Optional[str]) -> Dict[str, Any]:
         entry = self.get(service_id)
         if entry is None or not self._visible(entry, space_id):
-            raise ConnectionOtherSpaceError(f"没有连接条目：{service_id}")
+            raise ConnectionOtherSpaceError(
+                f"没有连接条目：{service_id_or_none(service_id) or 'invalid'}")
         return entry
 
     def _vault_set(self, ref: str, value: str, ownership: Any = _PRESERVE) -> None:
@@ -577,7 +610,14 @@ class ConnectionCenter:
         """写入连接条目。默认 connected 仅供已真实验证的路径
         （OAuth 兑换/上游校验通过）调用；未验证保存必须显式传
         status="saved_unverified"。"""
-        assert status in ("connected", "saved_unverified"), status
+        service_id = _judged_service_id(service_id)
+        scopes = string_list(scopes, "scopes")
+        if credential_ref_or_none(credential_ref) is None:
+            raise ValueError("invalid credential_ref")
+        if visible_bots is not None:
+            visible_bots = string_list(visible_bots, "visible_bots")
+        if status not in ("connected", "saved_unverified"):
+            raise ValueError("invalid connection status")
         own = None if ownership is _PRESERVE else _normalize_ownership(ownership)
         if ownership is not _PRESERVE:
             # 显式归属写入：Space 不存在拒绝、零落库（PRESERVE 保留
@@ -586,7 +626,7 @@ class ConnectionCenter:
         now = time.time()
         with self._lock, self._conn() as c:
             existing = c.execute("SELECT visible_bots,space_id,company_id,agent_id FROM connections WHERE service_id=?", (service_id,)).fetchone()
-            bots = visible_bots if visible_bots is not None else (json.loads(existing["visible_bots"]) if existing else [])
+            bots = visible_bots if visible_bots is not None else (stored_string_list(existing["visible_bots"]) if existing else [])
             if ownership is _PRESERVE and existing is not None:
                 own = self._row_ownership(existing)
             meta = PROVIDERS.get(service_id, {})
@@ -607,6 +647,7 @@ class ConnectionCenter:
         （owners 给定时须属于 owners），校验在 ensure_entry 之前，
         拒绝零落库（不凭空建 not_connected 行）。
         """
+        service_id = _judged_service_id(service_id)
         own = _normalize_ownership({"space_id": space_id,
                                     "company_id": company_id,
                                     "agent_id": agent_id})
@@ -624,6 +665,7 @@ class ConnectionCenter:
         return entry  # type: ignore[return-value]
 
     def ensure_entry(self, service_id: str) -> Dict[str, Any]:
+        service_id = _judged_service_id(service_id)
         got = self.get(service_id)
         if got:
             return got
@@ -634,6 +676,8 @@ class ConnectionCenter:
         return self.get(service_id)  # type: ignore[return-value]
 
     def get(self, service_id: str, space_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        if service_id_or_none(service_id) is None:
+            return None
         with self._conn() as c:
             row = c.execute("SELECT * FROM connections WHERE service_id=?", (service_id,)).fetchone()
         entry = self._out(row) if row else None
@@ -646,11 +690,12 @@ class ConnectionCenter:
                 if self._visible(e, space_id)]
 
     def set_visible_bots(self, service_id: str, bots: List[str], actor: str = "", space_id: Optional[str] = None) -> Dict[str, Any]:
+        bots = string_list(bots, "visible_bots")
         self.ensure_entry(service_id)
         self._require_visible(service_id, space_id)
         with self._lock, self._conn() as c:
             c.execute("UPDATE connections SET visible_bots=?,updated_at=? WHERE service_id=?", (json.dumps(list(bots)), time.time(), service_id))
-            self._audit(c, service_id, "visible_bots_updated", actor, ",".join(bots))
+            self._audit(c, service_id, "visible_bots_updated", actor, f"count={len(bots)}")
         return self.get(service_id)  # type: ignore[return-value]
 
     def revoke(self, service_id: str, actor: str = "", space_id: Optional[str] = None) -> Dict[str, Any]:
@@ -663,6 +708,7 @@ class ConnectionCenter:
         注意：refresh 失败只置 invalid（``_mark_invalid``），不置本
         标志——过期≠撤销，过期后备仍可用。
         """
+        service_id = _judged_service_id(service_id)
         entry = self.ensure_entry(service_id)
         # 跨 Space 撤销中性拒绝且零副作用（不删他 Space 凭据）
         self._require_visible(service_id, space_id)
@@ -693,18 +739,20 @@ class ConnectionCenter:
                 ).fetchone()
         except Exception:
             return False
-        return bool(row and row[0])
+        return bool(row and revoked_flag(row[0]))
 
     # ---- Bot 可见性（fail-closed） ----
     def assert_bot_can_use(self, service_id: str, bot_id: str, space_id: Optional[str] = None) -> Dict[str, Any]:
+        sid = service_id_or_none(service_id) or "invalid"
+        bot = service_id_or_none(bot_id)
         entry = self.get(service_id, space_id=space_id)
         if entry is None or entry["status"] != "connected":
-            raise BotNotVisibleError(f"连接 {service_id} 未处于已连接状态，Bot {bot_id} 不可用（fail-closed）")
-        if not bot_id or bot_id not in (entry.get("visible_bots") or []):
-            raise BotNotVisibleError(f"Bot {bot_id} 不在连接 {service_id} 的可见名单内（fail-closed）")
+            raise BotNotVisibleError(f"连接 {sid} 未处于已连接状态，Bot 不可用（fail-closed）")
+        if bot is None or bot not in (entry.get("visible_bots") or []):
+            raise BotNotVisibleError(f"Bot 不在连接 {sid} 的可见名单内（fail-closed）")
         with self._lock, self._conn() as c:
-            c.execute("UPDATE connections SET last_used=? WHERE service_id=?", (time.time(), service_id))
-        return self.get(service_id, space_id=space_id)  # type: ignore[return-value]
+            c.execute("UPDATE connections SET last_used=? WHERE service_id=?", (time.time(), sid))
+        return self.get(sid, space_id=space_id)  # type: ignore[return-value]
 
     def credential_for_bot(self, service_id: str, bot_id: str, space_id: Optional[str] = None) -> Optional[str]:
         """Bot 取凭据的唯一入口：先校验可见性（含 Space），再从 vault 取明文。"""
@@ -733,7 +781,7 @@ class ConnectionCenter:
             return None
         if not isinstance(token, dict):
             return None
-        return str(token.get("access_token") or "") or None
+        return token_text_or_none(token.get("access_token"))
 
     def valid_access_token_for_bot(self, service_id: str, bot_id: str,
                                    space_id: Optional[str] = None,
@@ -769,6 +817,7 @@ class ConnectionCenter:
         JSON，丢了就断线。换新失败：状态置 invalid + 记审计 + 抛错，
         绝不静默返回过期 token。
         """
+        service_id = service_id_or_none(service_id) or "invalid"
         entry = self.get(service_id, space_id=space_id)
         if entry is None or entry["status"] != "connected":
             raise TokenRefreshError(f"连接 {service_id} 未处于已连接状态，无有效 token")
@@ -787,7 +836,7 @@ class ConnectionCenter:
         if not isinstance(token, dict):
             self._mark_invalid(service_id, "refresh_failed", actor, "credential_not_json")
             raise TokenRefreshError(f"连接 {service_id} 凭据损坏，无法取 token")
-        access = str(token.get("access_token") or "")
+        access = token_text_or_none(token.get("access_token")) or ""
         expires_at = token.get("expires_at")
         try:
             expires_at_f = float(expires_at) if expires_at is not None else None
@@ -800,7 +849,7 @@ class ConnectionCenter:
         meta = PROVIDERS.get(service_id, {})
         if access and expires_at_f is not None and expires_at_f > time.time() + 60:
             return access
-        refresh = str(token.get("refresh_token") or "")
+        refresh = token_text_or_none(token.get("refresh_token")) or ""
         if access and expires_at_f is None and not refresh and meta.get("token_non_expiring"):
             # GitHub OAuth App 的 token 默认不过期、无 refresh_token：无
             # expires_at 即“不过期”，直接返回，不判过期、不置 invalid。
@@ -812,18 +861,23 @@ class ConnectionCenter:
         payload = {"grant_type": "refresh_token", "refresh_token": refresh, "client_id": os.environ.get(meta.get("client_id_env", ""), ""), "client_secret": os.environ.get(meta.get("client_secret_env", ""), "")}
         try:
             new_token = token_exchange(payload) if token_exchange else self._default_token_exchange(meta["token_url"], payload)
-        except Exception as exc:
+        except Exception:
             self._mark_invalid(service_id, "refresh_failed", actor, "exchange_error")
-            raise TokenRefreshError(f"连接 {service_id} refresh 换新失败：{exc}") from exc
-        if not isinstance(new_token, dict) or not new_token.get("access_token"):
+            raise TokenRefreshError(
+                f"连接 {service_id} refresh 换新失败") from None
+        if not isinstance(new_token, dict) or token_text_or_none(
+                new_token.get("access_token")) is None:
             self._mark_invalid(service_id, "refresh_failed", actor, "exchange_no_access_token")
             raise TokenRefreshError(f"连接 {service_id} refresh 换新失败：响应无 access_token")
         merged = dict(new_token)
-        merged.setdefault("refresh_token", refresh)
+        merged["access_token"] = token_text_or_none(
+            new_token.get("access_token"))
+        if token_text_or_none(merged.get("refresh_token")) is None:
+            merged["refresh_token"] = refresh
         from src.common.expiry_value import apply_expires_in
         apply_expires_in(merged, time.time())
         self._vault_set(ref, json.dumps(merged))  # refresh 保留归属
-        return str(merged["access_token"])
+        return merged["access_token"]
 
     def owner_access_token(self, service_id: str, *, token_exchange: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None, actor: str = "owner", space_id: Optional[str] = None) -> str:
         """owner 上下文取 token 入口（供网关 /gmail/* 等端点用，非 Bot）。
@@ -832,6 +886,7 @@ class ConnectionCenter:
         记审计（只记服务与时间，不记 token 内容）。Bot 可见名单校验不动，
         Bot 仍走 credential_for_bot。
         """
+        service_id = service_id_or_none(service_id) or "invalid"
         entry = self.get(service_id, space_id=space_id)
         if entry is None or entry["status"] != "connected":
             raise TokenRefreshError(f"连接 {service_id} 未处于已连接状态，无有效 token")
@@ -842,6 +897,13 @@ class ConnectionCenter:
 
     # ---- OAuth 授权码流（GitHub / Google，不收密码） ----
     def begin_oauth(self, service_id: str, *, redirect_uri: str, client_id: str = "", scopes: Optional[List[str]] = None, state_ttl: float = 600.0, space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None, owners=None) -> Dict[str, Any]:
+        service_id = _judged_service_id(service_id)
+        if not isinstance(redirect_uri, str) or len(redirect_uri) > 2048 \
+                or not redirect_uri.startswith(("http://", "https://")) \
+                or any(ch.isspace() for ch in redirect_uri):
+            raise ValueError("invalid redirect_uri")
+        if scopes is not None:
+            scopes = string_list(scopes, "scopes")
         meta = PROVIDERS.get(service_id)
         if not meta or meta.get("auth_method") != "oauth_authorization_code":
             raise ValueError(f"{service_id} 不是 OAuth 连接")
@@ -849,7 +911,10 @@ class ConnectionCenter:
         # 配置不完整如实拒绝(未接入),不得 KeyError 漏成 500 冒充可连接。
         if not meta.get("authorize_url") or not meta.get("client_id_env"):
             raise ValueError(f"{service_id} 的 OAuth 尚未接入（配置不完整），无法发起授权")
-        cid = client_id or os.environ.get(meta["client_id_env"], "")
+        if client_id and token_text_or_none(client_id) is None:
+            raise ValueError("invalid client_id")
+        cid = token_text_or_none(client_id) or token_text_or_none(
+            os.environ.get(meta["client_id_env"], ""))
         if not cid:
             raise ValueError(f"未配置 {meta['client_id_env']}，无法发起 OAuth（不收密码、无后门）")
         # 归属在发起时绑定进 pending，callback 不得临时改绑
@@ -859,7 +924,7 @@ class ConnectionCenter:
         # pkce-check: PKCE S256 on every authorization-code flow;
         # verifier stays in memory pending, never returned/logged.
         verifier = generate_code_verifier()
-        self._states[state] = {"service_id": service_id, "redirect_uri": redirect_uri, "scopes": list(use_scopes), "expires": time.time() + state_ttl, "ownership": ownership, "code_verifier": verifier}
+        self._states[state] = {"service_id": service_id, "redirect_uri": redirect_uri, "scopes": list(use_scopes), "expires": time.time() + state_ttl_seconds(state_ttl), "ownership": ownership, "code_verifier": verifier}
         params = {"client_id": cid, "redirect_uri": redirect_uri, "state": state, "scope": " ".join(use_scopes), "response_type": "code", "access_type": "offline", "code_challenge": code_challenge_s256(verifier), "code_challenge_method": "S256"}
         # Google 只在首次授权或强制 re-consent 时才返 refresh_token：
         # accounts.google.com 一路强制 prompt=consent，否则用户此前授过权
@@ -870,7 +935,15 @@ class ConnectionCenter:
         return {"authorize_url": meta["authorize_url"] + "?" + urllib.parse.urlencode(params), "state": state, "scopes": list(use_scopes)}
 
     def handle_oauth_callback(self, service_id: str, *, code: str, state: str, token_exchange: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None, visible_bots: Optional[List[str]] = None, actor: str = "", space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None) -> Dict[str, Any]:
+        if service_id_or_none(service_id) is None \
+                or token_text_or_none(code) is None \
+                or token_text_or_none(state) is None:
+            raise OAuthStateError("state 校验失败或已过期（fail-closed）")
+        if visible_bots is not None:
+            visible_bots = string_list(visible_bots, "visible_bots")
         pending = self._states.pop(state, None)
+        if not isinstance(pending, dict):
+            pending = None
         from src.common.expiry import epoch_expired
 
         if pending is None or pending["service_id"] != service_id or epoch_expired(pending["expires"]):
@@ -901,14 +974,23 @@ class ConnectionCenter:
         verifier = verifier_or_none(pending.get("code_verifier"))
         if verifier is None:
             raise OAuthStateError("授权缺少 PKCE verifier，已拒绝降级兑换，请重新发起。")
-        payload = {"code": code, "redirect_uri": pending["redirect_uri"], "grant_type": "authorization_code", "client_id": os.environ.get(meta["client_id_env"], ""), "client_secret": os.environ.get(meta["client_secret_env"], ""), "code_verifier": verifier}
+        payload = {"code": code, "redirect_uri": pending.get("redirect_uri") if isinstance(pending.get("redirect_uri"), str) else "", "grant_type": "authorization_code", "client_id": os.environ.get(meta["client_id_env"], ""), "client_secret": os.environ.get(meta["client_secret_env"], ""), "code_verifier": verifier}
         token = token_exchange(payload) if token_exchange else self._default_token_exchange(meta["token_url"], payload)
-        if not token.get("access_token"):
+        if not isinstance(token, dict) or token_text_or_none(
+                token.get("access_token")) is None:
             raise OAuthStateError("换 token 失败：响应无 access_token")
         token = dict(token)
+        token["access_token"] = token_text_or_none(token.get("access_token"))
+        if "refresh_token" in token and token_text_or_none(
+                token.get("refresh_token")) is None:
+            token.pop("refresh_token", None)
         from src.common.expiry_value import apply_expires_in
         apply_expires_in(token, time.time())
-        scopes = str(token.get("scope") or "").replace(",", " ").split() or pending["scopes"]
+        raw_scope = token.get("scope")
+        scopes = (raw_scope.replace(",", " ").split()
+                  if isinstance(raw_scope, str) else [])
+        scopes = string_list_or_none(scopes) or string_list_or_none(
+            pending.get("scopes")) or []
         vault_id = vault_id_for(service_id)
         self._vault_set(vault_id, json.dumps(token), ownership=bound)
         return self.upsert_connected(service_id, scopes=scopes, credential_ref=vault_id, visible_bots=visible_bots, actor=actor, ownership=bound)
@@ -922,6 +1004,11 @@ class ConnectionCenter:
     # ---- WordPress：应用密码/站点令牌（复用 wordpress_adapter 口径） ----
     def connect_wordpress(self, *, site_url: str, username: str, app_password: str, visible_bots: Optional[List[str]] = None, actor: str = "", validator: Optional[Callable[[str, str, str], Optional[bool]]] = None, space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None, owners=None) -> Dict[str, Any]:
         ownership = _ownership_from_kwargs(space_id, company_id, agent_id, owners=owners)
+        if not isinstance(site_url, str) or len(site_url) > 2048 \
+                or not site_url.strip().startswith(("http://", "https://")) \
+                or credential_or_none(username, space=True) is None \
+                or credential_or_none(app_password) is None:
+            raise ValueError("WordPress 连接参数无效")
         check = validator if validator is not None else _default_wordpress_validator
         verdict = check(site_url, username, app_password)
         if verdict is False:
@@ -942,11 +1029,11 @@ class ConnectionCenter:
         测试可注入假 validator。校验失败抛 ValueError，不存 token。
         """
         ownership = _ownership_from_kwargs(space_id, company_id, agent_id, owners=owners)
-        token = (token or "").strip()
+        token = token_text_or_none(token) or ""
         if not token:
             raise ValueError("Notion token 为空：请先在 Notion 里建一个内部 Integration，复制它的 secret token（ntn_…，只显示一次）。")
         check = validator if validator is not None else _default_notion_validator
-        if not check(token):
+        if check(token) is not True:
             raise ValueError("Notion token 校验失败（GET users/me 未通过）：请确认 token 复制完整、Integration 仍有效。")
         vault_id = vault_id_for("notion")
         self._vault_set(vault_id, json.dumps({"access_token": token, "adapter": "NotionAdapter/Bearer-internal-integration"}), ownership=ownership)
@@ -955,7 +1042,9 @@ class ConnectionCenter:
 
     def connect_slack(self, *, bot_token: str, signing_secret: str, visible_bots: Optional[List[str]] = None, actor: str = "", validator: Optional[Callable[[str], Optional[bool]]] = None, space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None, owners=None) -> Dict[str, Any]:
         ownership = _ownership_from_kwargs(space_id, company_id, agent_id, owners=owners)
-        if not bot_token or not bot_token.startswith("xoxb-"):
+        bot_token = token_text_or_none(bot_token) or ""
+        signing_secret = token_text_or_none(signing_secret) or ""
+        if not bot_token.startswith("xoxb-"):
             raise ValueError("Slack Bot Token 须以 xoxb- 开头（Slack App → OAuth & Permissions → Bot User OAuth Token）")
         if not signing_secret:
             raise ValueError("Slack Signing Secret 不能为空（Slack App → Basic Information → Signing Secret）")
@@ -983,8 +1072,8 @@ class ConnectionCenter:
             return None
         if not isinstance(stored, dict):
             return None
-        token = stored.get("access_token") or ""
-        secret = stored.get("signing_secret") or ""
+        token = token_text_or_none(stored.get("access_token")) or ""
+        secret = token_text_or_none(stored.get("signing_secret")) or ""
         if not token or not secret:
             return None
         return {"bot_token": token, "signing_secret": secret}

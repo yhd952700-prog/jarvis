@@ -271,3 +271,110 @@ def log_line_text(value: Any, limit: int = 500) -> str:
     from src.common.redaction import redact_log_text
 
     return " ".join(redact_log_text(text).split())[:limit]
+
+
+# ---- connection_center 残留面（integration-check-b 20261227）----
+
+def service_id_or_none(value: Any) -> Optional[str]:
+    """连接服务 id：无空白单行有界文字，容器/巨型读 None。"""
+    return approval_token_or_none(value)
+
+
+def service_id(value: Any) -> str:
+    sid = service_id_or_none(value)
+    if sid is None:
+        raise ValueError("invalid service id")
+    return sid
+
+
+def string_list_or_none(value: Any, *, limit: int = 256,
+                        item_limit: int = 512) -> Optional[list]:
+    """scopes/visible_bots：只认 list/tuple 的无空白文字条目，
+    裸串绝不逐字拆、容器条目绝不 repr 骑行；去重保序封顶。"""
+    if not isinstance(value, (list, tuple)) or len(value) > limit:
+        return None
+    out: list = []
+    for item in value:
+        text = _clean_text(item, item_limit)
+        if text is None or any(ch.isspace() for ch in text):
+            return None
+        if text not in out:
+            out.append(text)
+    return out
+
+
+def string_list(value: Any, what: str) -> list:
+    cleaned = string_list_or_none(value)
+    if cleaned is None:
+        raise ValueError(f"invalid {what}")
+    return cleaned
+
+
+def stored_string_list(value: Any) -> list:
+    """存量 JSON 文字读面：坏 JSON/非 list/垃圾条目一律丢弃，
+    一坏行不崩整表、JSON 字符串不冒充名单（子串借道）。"""
+    if not isinstance(value, str) or len(value) > 65536:
+        return []
+    import json as _json
+    try:
+        parsed = _json.loads(value)
+    except ValueError:
+        return []
+    if not isinstance(parsed, list):
+        return []
+    out: list = []
+    for item in parsed[:256]:
+        text = _clean_text(item, 512)
+        if text is None or any(ch.isspace() for ch in text):
+            continue
+        if text not in out:
+            out.append(text)
+    return out
+
+
+def connection_status(value: Any) -> str:
+    """连接状态只认登记四态，篡改/未知读 invalid 不冒充已连接。"""
+    if value in ("not_connected", "saved_unverified",
+                 "connected", "invalid"):
+        return value  # type: ignore[return-value]
+    return "invalid"
+
+
+def display_text_or(value: Any, fallback: str = "") -> str:
+    """display_name/auth_method 读面：有界单行，垃圾回退。"""
+    return _clean_text(value, _MAX_NAME) or fallback
+
+
+def credential_ref_or_none(value: Any) -> Optional[str]:
+    """credential_ref 只认无空白有界文字，垃圾读 None 不取凭据。"""
+    text = _clean_text(value, 512)
+    if text is None or any(ch.isspace() for ch in text):
+        return None
+    return text
+
+
+def token_text_or_none(value: Any) -> Optional[str]:
+    """access/refresh token 只认真文字，容器绝不 str() repr 当令牌。"""
+    return credential_or_none(value, space=True)
+
+
+def audit_actor(value: Any) -> str:
+    return detail_text(value)[:128]
+
+
+def state_ttl_seconds(value: Any) -> float:
+    """OAuth state TTL：有限正数钳 [1,3600]，inf/垃圾回默认 600，
+    绝不永不过期。"""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 600.0
+    num = float(value)
+    if not math.isfinite(num) or num <= 0:
+        return 600.0
+    return min(num, 3600.0)
+
+
+def revoked_flag(value: Any) -> bool:
+    """env_fallback_revoked 只认真 1/True，文本 "false" 不读已撤销。"""
+    return value is True or (
+        isinstance(value, int) and not isinstance(value, bool)
+        and value == 1)
