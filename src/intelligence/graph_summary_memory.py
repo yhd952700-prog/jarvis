@@ -35,9 +35,17 @@ _FIELDS = ("subject", "predicate", "object", "valid_from")
 
 
 def _judge(envelope: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.common.graph_value import summary_verdict_or_none
     from src.dual_engine.graph_summary_judgement import judge
 
-    return judge("graph_summary", envelope, params)
+    verdict = judge("graph_summary", envelope, params)
+    # graph-check: tampered verdict never backfills
+    # (negative field index wrapped, fake dropped count,
+    # foreign indices crashed); garbage fails closed.
+    judged = summary_verdict_or_none(verdict, params)
+    if judged is None:
+        raise IntelError("graph summary judgement unavailable")
+    return judged
 
 
 def _parse_time(value: Any, name: str) -> datetime:

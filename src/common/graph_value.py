@@ -1,5 +1,5 @@
-"""Code-graph dedupe shape judgement sole authority
-(dedupe-check 20261227).
+"""Code-graph + graph-summary shape judgement sole
+ authority (dedupe-check + graph-check 20261227).
 
 Container space never stringified into the IPC envelope,
 bare/secret params never ride, garbage envelope never
@@ -20,6 +20,8 @@ __all__ = [
     "judged_graph_method",
     "judged_graph_params",
     "judged_graph_space",
+    "summary_error_parts",
+    "summary_verdict_or_none",
 ]
 
 _CODES = {
@@ -167,3 +169,180 @@ def graph_verdict_or_none(method: Any, verdict: Any,
         return verdict if verdict["outcome"] in (
             "success", "fallback", "fail") else None
     return verdict if set(verdict) == {"error", "code"} else None
+
+
+def summary_error_parts(error: Any) -> Dict[str, Any]:
+    """Judged graph-summary error parts (graph-check)."""
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "graph summary core refused"
+    return parts
+
+
+_SUMMARY_ACTIONS = {
+    "space": {"refuse_space", "space_ok"},
+    "graph_gate": {"at_ok", "refuse_at"},
+    "summary_gate": {"refuse_cap", "refuse_cap_positive", "cap_ok"},
+    "plan_gate": {"now_ok", "refuse_now"},
+    "graph": {"refuse_items_list", "refuse_items_entry",
+              "refuse_field", "refuse_from", "refuse_to",
+              "refuse_window", "graph"},
+    "summary": {"refuse_items_list", "refuse_items_entry",
+                "refuse_sentences_required", "refuse_sentence",
+                "summary"},
+    "summary_slice": {"summary_slice"},
+    "plan": {"refuse_items_list", "refuse_items_entry",
+             "refuse_entry", "refuse_expires", "plan"},
+}
+
+
+def _int_list(value: Any) -> Optional[list]:
+    if type(value) is not list:
+        return None
+    if any(type(item) is not int for item in value):
+        return None
+    return value
+
+
+def _scan_facts(facts: Dict[str, Any]):
+    """(kept entry indices, dropped) from probe rows, or None."""
+    rows = facts.get("rows")
+    if type(rows) is not list:
+        return None
+    kept, dropped = [], 0
+    for row in rows:
+        if type(row) is not dict:
+            return None
+        if row.get("is_dict") is not True:
+            continue
+        index = row.get("entry_index")
+        if type(index) is not int or index < 0:
+            return None
+        if row.get("tag_present") is True \
+                and row.get("tag_eq_space") is False:
+            dropped += 1
+            continue
+        kept.append(index)
+    if len(set(kept)) != len(kept):
+        return None
+    return kept, dropped
+
+
+def summary_verdict_or_none(verdict: Any,
+                            facts: Any) -> Optional[Dict[str, Any]]:
+    """Only the TS graph-summary core's emitted shape,
+    consistent with the probe facts sent (graph-check).
+    Garbage reads None (fail-closed): a negative field
+    index never wraps, fake dropped counts and foreign
+    indices never backfill."""
+    if type(verdict) is not dict or type(facts) is not dict:
+        return None
+    phase = facts.get("phase")
+    if type(phase) is not str or phase not in _SUMMARY_ACTIONS:
+        return None
+    action = verdict.get("action")
+    if type(action) is not str \
+            or action not in _SUMMARY_ACTIONS[phase]:
+        return None
+    if phase in ("space", "graph_gate", "summary_gate",
+                 "plan_gate"):
+        if set(verdict) != {"action"}:
+            return None
+        if phase == "space":
+            refuse = facts.get("space_is_str") is not True \
+                or facts.get("space_blank") is True
+            return verdict if (action == "refuse_space") == refuse \
+                else None
+        if phase == "graph_gate":
+            return verdict if (action == "at_ok") == \
+                (facts.get("at_ok") is True) else None
+        if phase == "plan_gate":
+            if facts.get("now_present") is not True:
+                return verdict if action == "now_ok" else None
+            return verdict if (action == "now_ok") == \
+                (facts.get("now_ok") is True) else None
+        # summary_gate
+        if facts.get("cap_is_bool") is True \
+                or facts.get("cap_is_int") is not True \
+                or facts.get("cap_lt_zero") is True:
+            return verdict if action == "refuse_cap" else None
+        if facts.get("cap_eq_zero") is True:
+            return verdict if action == "refuse_cap_positive" \
+                else None
+        return verdict if action == "cap_ok" else None
+    if action == "refuse_items_list":
+        if set(verdict) != {"action"} \
+                or facts.get("items_is_list") is not False:
+            return None
+        return verdict
+    if action == "refuse_items_entry":
+        rows = facts.get("rows")
+        if set(verdict) != {"action"} or type(rows) is not list \
+                or not any(type(r) is dict
+                           and r.get("is_dict") is False
+                           for r in rows):
+            return None
+        return verdict
+    if action == "refuse_field":
+        index = verdict.get("field_index")
+        if set(verdict) != {"action", "field_index"} \
+                or type(index) is not int or not 0 <= index <= 3:
+            return None
+        return verdict
+    if action in ("refuse_from", "refuse_to", "refuse_window",
+                  "refuse_sentences_required", "refuse_sentence",
+                  "refuse_entry", "refuse_expires"):
+        return verdict if set(verdict) == {"action"} else None
+    if action == "summary_slice":
+        chosen = _int_list(verdict.get("chosen"))
+        ranked = _int_list(facts.get("ranked"))
+        if set(verdict) != {"action", "chosen"} \
+                or chosen is None or ranked is None \
+                or chosen != sorted(set(chosen)) \
+                or not set(chosen) <= set(ranked):
+            return None
+        return verdict
+    scan = _scan_facts(facts)
+    if scan is None or facts.get("items_is_list") is not True:
+        return None
+    kept, dropped = scan
+    if verdict.get("dropped_cross_space") != dropped \
+            or type(verdict.get("dropped_cross_space")) is not int:
+        return None
+    if action == "graph":
+        active = _int_list(verdict.get("active"))
+        expired = _int_list(verdict.get("expired"))
+        if set(verdict) != {"action", "active", "expired",
+                            "dropped_cross_space"} \
+                or active is None or expired is None \
+                or sorted(active + expired) != sorted(kept):
+            return None
+        return verdict
+    if action == "summary":
+        ranked = _int_list(verdict.get("ranked"))
+        if set(verdict) != {"action", "ranked",
+                            "dropped_cross_space"} \
+                or ranked is None \
+                or sorted(ranked) != list(range(len(kept))):
+            return None
+        return verdict
+    # plan
+    groups = verdict.get("duplicate_groups")
+    expired = _int_list(verdict.get("expired"))
+    if set(verdict) != {"action", "duplicate_groups", "expired",
+                        "dropped_cross_space"} \
+            or type(groups) is not list or expired is None \
+            or len(set(expired)) != len(expired) \
+            or not set(expired) <= set(kept):
+        return None
+    seen: set = set()
+    for group in groups:
+        members = _int_list(group)
+        if members is None or len(members) < 2 \
+                or len(set(members)) != len(members) \
+                or not set(members) <= set(kept) \
+                or seen & set(members):
+            return None
+        seen |= set(members)
+    return verdict
