@@ -9112,7 +9112,7 @@ JarvisClean.onClick(e=>{const t=e.target.closest?e.target.closest("button"):null
  if(t.classList.contains("jc-ph-menu-btn")){toggleMobileMenu();return}
  const fn=JC_SHELL_ACTIONS[t.id];if(fn)fn(t)});
 /* bug审计P2: Esc 关弹窗/抽屉/电脑区（菜单+手机抽屉+comp+modal 一并收） */
-JarvisClean.on(document,"keydown",e=>{if(e.key!=="Escape")return;toggleMenu(false);toggleMobileMenu(false);if(window.jcCloseAppsPop)jcCloseAppsPop();jcCloseSpaceMenu();if(window.jcChatPanelClose)jcChatPanelClose();if(window.JarvisClean&&JarvisClean.notify&&JarvisClean.notify.open)JarvisClean.notify.open(false);window.__compClosed=true;const ph=document.getElementById("phComp");if(ph)ph.style.display="none";const cp=document.getElementById("compPanel");if(cp)cp.classList.remove("open");document.body.classList.remove("comp-expanded");document.body.classList.remove("comp-open");if($("#scrim").classList.contains("on"))closeModal()});
+JarvisClean.on(document,"keydown",e=>{if(e.isComposing||e.repeat)return; /* b55 IME组字Esc只取消选词不关界面 */ if(e.key!=="Escape")return;toggleMenu(false);toggleMobileMenu(false);if(window.jcCloseAppsPop)jcCloseAppsPop();jcCloseSpaceMenu();if(window.jcChatPanelClose)jcChatPanelClose();if(window.JarvisClean&&JarvisClean.notify&&JarvisClean.notify.open)JarvisClean.notify.open(false);window.__compClosed=true;const ph=document.getElementById("phComp");if(ph)ph.style.display="none";const cp=document.getElementById("compPanel");if(cp)cp.classList.remove("open");document.body.classList.remove("comp-expanded");document.body.classList.remove("comp-open");if($("#scrim").classList.contains("on"))closeModal()});
 /* bug审计P1: modal 增强段 Esc 守卫（walkfix ⑦）与上幂等共存 */
 /* 模块未注册时导航不得静默跳过留空白页:占位+轮询重试,仍在该页才打开 */
 function jcOpenModule(mod,v,mob){var m=window[mod];if(m&&m.open){m.open();return}
@@ -18388,6 +18388,7 @@ var bridge={
  onClose:close};
 window.jcSplitPrint={openCompare:openCompare,openPrint:openPrint,close:close};
 JarvisClean.on(document,"keydown",function(ev){
+ if(ev.isComposing||ev.repeat)return; /* b55 */
  if(ev.key==="Escape"&&root)close()});
 try{var q=new URLSearchParams(location.search);
  var cb=q.get("compare"),pr=q.get("print"),bot=q.get("bot");
@@ -18491,6 +18492,7 @@ window.jcGoBack=function(){
   if(scrolls[prev]!=null)window.scrollTo(0,scrolls[prev])},80);
  return true};
 JarvisClean.on(document,"keydown",function(e){
+ if(e.isComposing||e.repeat)return; /* b55 */
  if(e.key!=="Escape")return;
  var menu=document.querySelector("#menuPop.on,.ph-sheet.on");
  if(menu){if(window.toggleMenu)toggleMenu(false);

@@ -329,3 +329,8 @@ NO-VISUAL-CHANGE: beauty6-b40 owner-eye work/calendar routing status badge colla
 ## 第二十六批 beauty6-b54 全局快捷键 IME/长按守卫（2026-12-27）
 - [x] 真缺陷修（30类 快捷键/搜索/无障碍）：Ctrl+K/?、点聊组合键、tap-card 回车/空格三处宿主 keydown 无 isComposing/repeat 守卫，中文输入法组字或长按会误开搜索/快捷键/点聊、重复激活卡片。修三处跳组字与 auto-repeat；守卫 test_beauty6_b54_shortcut_ime 先红3后绿4，b50-b54 共19 passed --noconftest（高载标注，终态 CI）；双入口 md5 一致；形状不动。
 - [ ] 未验如实：真浏览器截图/真 IME 实测（本地无浏览器二进制，待 CI artifact/软件渲染，不假装）；Windows/GPU；Hughes 视觉验收。
+
+## 第二十七批 beauty6-b55 宿主 Esc IME 守卫（2026-12-27）
+- [x] 真缺陷修（30类 快捷键/无障碍，b54 残留）：三处宿主 Esc 处理（菜单/抽屉/弹窗一并收、分屏打印关闭、返回上一级）无 isComposing/repeat 守卫，中文输入法组字按 Esc 取消选词会误关界面/误返回丢输入上下文。修三处跳组字与长按重复；守卫 test_beauty6_b55_esc_ime 先红3后绿4，b50-b55 共23 passed --noconftest（高载标注，终态 CI）；双入口 md5 一致+build:sw；形状不动。
+- [ ] 未验如实：真浏览器截图/真 IME 实测（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；岛侧 Esc 处理（React 岛内）未在本批改，如实标残留；Windows/GPU；Hughes 视觉验收。
+NO-VISUAL-CHANGE: beauty6-b55 host Escape IME/repeat guards only, shape unchanged.
