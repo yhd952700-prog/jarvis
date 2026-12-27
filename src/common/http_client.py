@@ -42,21 +42,35 @@ def _credential_safe_client_class():
     """
     import httpx
 
-    from src.common.redirect_guard import is_credential_header
+    from src.common.redirect_guard import (
+        check_redirect,
+        is_credential_header,
+        is_origin_bound_header,
+    )
 
     class _CredentialSafeClient(httpx.Client):
         def _build_redirect_request(self, request, response):
             new_request = super()._build_redirect_request(request, response)
-            old, new = request.url, new_request.url
-            same_origin = (
-                old.scheme == new.scheme and old.host == new.host
-                and (old.port or (443 if old.scheme == "https" else 80))
-                == (new.port or (443 if new.scheme == "https" else 80)))
-            upgrade = (old.scheme == "http" and new.scheme == "https"
-                       and old.host == new.host)
-            if not same_origin and not upgrade:
+            # 判定归 redirect_guard 唯一权威，与 urllib 面同判：
+            # 此前自写同源判定，http->https 跨端口升级照带
+            # X-Api-Key、降级/userinfo/ftp 目标照跟、原源校验器
+            # 跨源不剥（redirect-check-b 实证）。
+            has_body = (
+                response.status_code in (307, 308)
+                and (request.headers.get("transfer-encoding") is not None
+                     or request.headers.get("content-length")
+                     not in (None, "0")))
+            same_origin, refusal = check_redirect(
+                str(request.url), str(new_request.url),
+                has_credential=any(
+                    is_credential_header(name) for name in request.headers),
+                has_body=has_body)
+            if refusal is not None:
+                raise httpx.HTTPError(refusal, request=request)
+            if not same_origin:
                 for name in list(new_request.headers):
-                    if is_credential_header(name):
+                    if (is_credential_header(name)
+                            or is_origin_bound_header(name)):
                         del new_request.headers[name]
             return new_request
 
@@ -74,8 +88,10 @@ def httpx_client(
 
     kwargs: Dict[str, Any] = {
         "timeout": timeout,
-        "follow_redirects": follow_redirects,
-        "trust_env": trust_env,
+        # 旗标只认真 True：「false」真值此前照样跟随重定向/读
+        # 环境代理（redirect-check-b 实证）。
+        "follow_redirects": follow_redirects is True,
+        "trust_env": trust_env is True,
     }
     if transport is not None:
         kwargs["transport"] = transport

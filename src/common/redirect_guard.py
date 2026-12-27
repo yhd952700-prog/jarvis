@@ -35,15 +35,18 @@ from urllib.parse import urljoin
 
 __all__ = [
     "CredentialSafeRedirectHandler",
+    "check_redirect",
     "credential_safe_urlopen",
     "is_credential_header",
+    "is_origin_bound_header",
 ]
 
 #: 名字段命中即凭据类（按 -/_ 切段小写比对）。
 _CREDENTIAL_SEGMENTS = frozenset({
     "authorization", "auth", "token", "secret", "password", "passwd",
-    "credential", "credentials", "signature", "session", "cookie",
-    "apikey",
+    "pwd", "credential", "credentials", "signature", "session",
+    "cookie", "apikey", "key", "bearer", "jwt", "otp", "pin", "dsn",
+    "csrf", "xsrf", "csrftoken", "xsrftoken",
 })
 #: 整名命中（段判定覆盖不到的）。
 _CREDENTIAL_NAMES = frozenset({
@@ -54,16 +57,63 @@ _CREDENTIAL_NAMES = frozenset({
 _ORIGIN_BOUND_NAMES = frozenset({"if-none-match", "if-modified-since"})
 
 
-def is_credential_header(name: str) -> bool:
-    """头名是否凭据类（跨源重定向必须剥）。"""
-    lowered = str(name or "").strip().lower()
+def is_credential_header(name) -> bool:
+    """头名是否凭据类（跨源重定向必须剥）。
+
+    段判定按 -/_ 与 camelCase 切段（authToken / X-Csrftoken /
+    clientSecret 此前整段不命中、跨源照带，redirect-check-b
+    实证）；非字符串头名读 False，不 str() 化 repr 冒充。
+    """
+    if isinstance(name, (bytes, bytearray)):
+        try:
+            name = bytes(name).decode("ascii")
+        except UnicodeDecodeError:
+            return False
+    if not isinstance(name, str):
+        return False
+    lowered = name.strip().lower()
     if lowered in _CREDENTIAL_NAMES:
         return True
-    segments = [s for s in lowered.replace("_", "-").split("-") if s]
-    if any(s in _CREDENTIAL_SEGMENTS for s in segments):
-        return True
-    # *-key（X-Api-Key / Idempotency-Key 等）跨源一律剥，宁严勿漏。
-    return bool(segments) and segments[-1] == "key"
+    import re
+
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "-", name.strip())
+    segments = [s for s in spaced.replace("_", "-").lower().split("-")
+                if s]
+    return any(s in _CREDENTIAL_SEGMENTS for s in segments)
+
+
+def is_origin_bound_header(name) -> bool:
+    """原源校验器头（ETag/Last-Modified 是原源的，跨源剥）。"""
+    return isinstance(name, str) and name.strip().lower() in \
+        _ORIGIN_BOUND_NAMES
+
+
+def check_redirect(old_url, new_url, *, has_credential=False,
+                   has_body=False, same_origin_only=False,
+                   refuse_downgrade=False):
+    """重定向判定唯一权威（urllib/httpx 两面同判）。
+
+    返回 ``(same_origin, refusal_reason)``：reason 非 None 即
+    拒绝跟随。same_origin 含 http->https 同端口升级（归
+    origin_value，跨端口升级是跨源）。降级 https->http 带
+    凭据头或保留 body（307/308）一律拒绝，凭据/body 不得
+    明文上网；userinfo/非 http(s) 目标一律拒绝。
+    """
+    old = _origin_of(old_url) if isinstance(old_url, str) else None
+    new = _origin_of(new_url) if isinstance(new_url, str) else None
+    if old is None or new is None:
+        return False, "重定向目标不合法，已拒绝跟随"
+    if new[3].has_userinfo:
+        return False, "重定向目标不合法，已拒绝跟随"
+    from src.common.origin_value import urls_same_origin
+
+    same_origin = urls_same_origin(old_url, new_url, allow_upgrade=True)
+    if same_origin_only and not same_origin:
+        return same_origin, "重定向跨源，已拒绝跟随（凭据面只许同源）"
+    downgrade = old[0] == "https" and new[0] == "http"
+    if downgrade and (refuse_downgrade or has_credential or has_body):
+        return same_origin, "重定向从 https 降级到 http，已拒绝跟随"
+    return same_origin, None
 
 
 def _origin_of(url: str) -> Optional[tuple]:
@@ -87,6 +137,8 @@ class CredentialSafeRedirectHandler(urllib.request.HTTPRedirectHandler):
                  refuse_downgrade: bool = False,
                  refusal_error: Optional[Callable[[str], Exception]] = None,
                  ) -> None:
+        if refusal_error is not None and not callable(refusal_error):
+            raise TypeError("refusal_error must be callable or None")
         super().__init__()
         self._same_origin_only = same_origin_only
         self._refuse_downgrade = refuse_downgrade
@@ -102,43 +154,33 @@ class CredentialSafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         """逐跳复检钩子（SSRF 守卫子类覆写）；默认放行。"""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not isinstance(newurl, str) or not newurl.strip():
+            self._refuse(req, code, headers, fp,
+                         "重定向目标不合法，已拒绝跟随")
         target = urljoin(req.full_url, newurl)
-        old = _origin_of(req.full_url)
-        new = _origin_of(target)
-        if old is None or new is None:
+        if _origin_of(req.full_url) is None or _origin_of(target) is None:
             self._refuse(req, code, headers, fp,
                          "重定向目标不合法，已拒绝跟随")
         # 逐跳复检先行：领域守卫的错误类型/文案优先于通用拒绝。
         self.validate_target(target)
-        if new[3].has_userinfo:
-            self._refuse(req, code, headers, fp,
-                         "重定向目标不合法，已拒绝跟随")
-        # 同源判定归 origin_value：http→https 升级须同端口
-        # （默认端口对或同端口），跨端口升级是跨源、凭据
-        # 不保留（此前只比主机，8080→8443 照带凭据）。
-        from src.common.origin_value import urls_same_origin
-
-        same_origin = urls_same_origin(
-            req.full_url, target, allow_upgrade=True)
-        if self._same_origin_only and not same_origin:
-            self._refuse(req, code, headers, fp,
-                         "重定向跨源，已拒绝跟随（凭据面只许同源）")
-        downgrade = old[0] == "https" and new[0] == "http"
         has_credential = any(
             is_credential_header(name) for name, _ in req.header_items())
-        if downgrade and (self._refuse_downgrade or has_credential):
-            self._refuse(req, code, headers, fp,
-                         "重定向从 https 降级到 http，已拒绝跟随")
+        same_origin, refusal = check_redirect(
+            req.full_url, target, has_credential=has_credential,
+            same_origin_only=self._same_origin_only,
+            refuse_downgrade=self._refuse_downgrade)
+        if refusal is not None:
+            self._refuse(req, code, headers, fp, refusal)
         new_req = super().redirect_request(
             req, fp, code, msg, headers, target)
         if new_req is not None and not same_origin:
             for name in list(new_req.headers):
                 if (is_credential_header(name)
-                        or name.lower() in _ORIGIN_BOUND_NAMES):
+                        or is_origin_bound_header(name)):
                     new_req.remove_header(name)
             for name in list(new_req.unredirected_hdrs):
                 if (is_credential_header(name)
-                        or name.lower() in _ORIGIN_BOUND_NAMES):
+                        or is_origin_bound_header(name)):
                     del new_req.unredirected_hdrs[name]
         return new_req
 
@@ -151,6 +193,12 @@ def credential_safe_urlopen(request: Any, timeout: Optional[float] = None,
     调用形状与 urlopen 一致（Request 或 URL 字符串、timeout），
     响应/HTTPError/URLError 语义不变，只换重定向判定。
     """
+    if timeout is not None and (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or timeout != timeout or timeout in (float("inf"),)
+            or timeout < 0):
+        raise ValueError("timeout must be a finite non-negative number")
     opener = urllib.request.build_opener(CredentialSafeRedirectHandler(
         same_origin_only=same_origin_only,
         refuse_downgrade=refuse_downgrade))
