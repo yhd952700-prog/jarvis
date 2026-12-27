@@ -14,6 +14,8 @@
 * ``_stop_renewal()`` 用 :class:`threading.Event` **真的**停掉线程。
 * 过期由后端判定（文件后端用 wall clock，redis 后端用 Redis 侧 TTL），
   与主机 uptime 无关。
+* 后端裁决形状先判定（election-check）：``ok="false"`` 不封主、垃圾令牌
+  不强转、``validate="false"`` 不保主、release 被拒不报干净退位。
 """
 
 from __future__ import annotations
@@ -23,10 +25,20 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional
 
-from src.common.expiry_value import (
-    finite_number_or_none,
-    positive_duration_ms_or_none,
+from src.common.election_value import (
+    MAX_CANDIDATES,
+    MAX_LISTENERS,
+    acquire_verdict_or_none,
+    contestant_or_none,
+    duration_ms_or_none,
+    judged_candidates,
+    lease_interface_or_none,
+    token_int_or_none,
+    true_flag,
+    view_holder_or_none,
+    view_state_or_none,
 )
+from src.common.expiry_value import finite_number_or_none
 from src.distribution.coordination import (
     DistributedLease,
     FencingToken,
@@ -62,9 +74,9 @@ class LeaderElection:
         """
         # NaN/inf/negative/bool/string durations would install a
         # never-expiring (or crashing) leader; refuse at construct.
-        judged_lease = positive_duration_ms_or_none(lease_duration)
-        judged_renewal = positive_duration_ms_or_none(renewal_deadline)
-        judged_session = positive_duration_ms_or_none(session_ttl)
+        judged_lease = duration_ms_or_none(lease_duration)
+        judged_renewal = duration_ms_or_none(renewal_deadline)
+        judged_session = duration_ms_or_none(session_ttl)
         if judged_lease is None or judged_renewal is None \
                 or judged_session is None:
             raise ValueError(
@@ -79,9 +91,16 @@ class LeaderElection:
         self._leader_id: Optional[str] = None
         self._token: Optional[FencingToken] = None
         self._expires_at: float = 0.0
-        self._lease: DistributedLease = lease if lease is not None else get_distributed_lease(
-            LEADER_LEASE_NAME
-        )
+        if lease is None:
+            self._lease: DistributedLease = get_distributed_lease(
+                LEADER_LEASE_NAME)
+        elif lease_interface_or_none(lease) is None:
+            # A garbage injected lease crashed on first use; refuse
+            # at construct instead of poisoning the election.
+            raise ValueError(
+                "lease must provide acquire/validate/renew/release")
+        else:
+            self._lease = lease
 
         # 仅用于统计展示 —— **不参与**领导裁决。
         self._candidates: Dict[str, Dict[str, Any]] = {}
@@ -89,105 +108,188 @@ class LeaderElection:
 
         self._stop_event = threading.Event()
         self._renewal_task: Optional[threading.Thread] = None
+        self._renewal_generation = 0
         self._lock = threading.RLock()
 
     # --- 生命周期 ------------------------------------------------------
     @property
     def ttl_sec(self) -> float:
-        return self.lease_duration / 1000.0
+        judged = duration_ms_or_none(self.lease_duration)
+        return judged / 1000.0 if judged is not None else 0.0
+
+    def _judged_leader(self) -> Optional[str]:
+        """Current leader identity if state shapes are judged."""
+        leader = contestant_or_none(self._leader_id)
+        if leader is None or token_int_or_none(self._token) is None:
+            return None
+        if not true_flag(self._is_leader):
+            return None
+        return leader
+
+    def _locally_expired(self) -> bool:
+        judged_expiry = finite_number_or_none(self._expires_at)
+        return judged_expiry is None or time.time() >= judged_expiry
+
+    def _record_candidate(self, contestant_id: str) -> None:
+        now = time.time()
+        self._candidates = judged_candidates(self._candidates)
+        # Prune stale contestants (except the current leader) so the
+        # stats table cannot grow without bound.
+        window = self.ttl_sec
+        if window > 0:
+            leader = contestant_or_none(self._leader_id)
+            self._candidates = {
+                cid: row for cid, row in self._candidates.items()
+                if cid == leader or now - row["last_heartbeat"] < window
+            }
+        if contestant_id not in self._candidates \
+                and len(self._candidates) >= MAX_CANDIDATES:
+            return
+        self._candidates[contestant_id] = {
+            "last_heartbeat": now,
+            "lease_start": now,
+        }
 
     def start_election(self, contestant_id: str) -> bool:
         """参选。拿到租约即成为 leader，否则返回 ``False``。"""
-        if not isinstance(contestant_id, str) or not contestant_id.strip():
+        judged = contestant_or_none(contestant_id)
+        if judged is None:
             raise ValueError("contestant_id must be a non-empty string")
         with self._lock:
-            self._candidates[contestant_id] = {
-                "last_heartbeat": time.time(),
-                "lease_start": time.time(),
-            }
-            ok, token = self._lease.acquire(contestant_id, self.ttl_sec)
-            if not ok or token is None:
-                # 别人正持有 —— 明确落选，绝不自封 leader。
+            leader = self._judged_leader()
+            if leader is not None and not self._locally_expired():
+                # One instance holds one leadership: re-starting as
+                # the leader is already-leader (no second renewal
+                # thread); another contestant cannot corrupt the
+                # leader flag on this instance.
+                self._record_candidate(judged)
+                return leader == judged
+            if self._leader_id is not None or self._token is not None:
+                # Stale/garbage leadership state: clear before a
+                # fresh acquire so a loss cannot resurrect it.
+                self._is_leader = False
+                self._leader_id = None
+                self._token = None
+                self._stop_renewal(join=False)
+            self._record_candidate(judged)
+            if self.ttl_sec <= 0:
+                return False
+            verdict = acquire_verdict_or_none(
+                self._lease.acquire(judged, self.ttl_sec))
+            if verdict is None or not verdict[0]:
+                # 别人正持有 / 裁决垃圾 —— 明确落选，绝不自封 leader。
                 self._is_leader = False
                 return False
-            self._token = FencingToken(token)
+            self._token = FencingToken(verdict[1])
             self._expires_at = time.time() + self.ttl_sec
-            self._become_leader(contestant_id)
+            self._become_leader(judged)
             return True
+
+    def _notify(self, contestant_id: str, is_leader: bool) -> None:
+        listeners = self._listeners if isinstance(
+            self._listeners, list) else []
+        for listener in list(listeners):
+            if not callable(listener):
+                continue
+            try:
+                listener(contestant_id, is_leader)
+            except Exception as exc:  # noqa: BLE001 - 坏 listener 不该掀翻选主
+                logger.error("Error in election listener: %s", exc)
 
     def _become_leader(self, contestant_id: str) -> None:
         self._is_leader = True
         self._leader_id = contestant_id
         self._start_renewal()
-
-        for listener in list(self._listeners):
-            try:
-                listener(contestant_id, True)
-            except Exception as exc:  # noqa: BLE001 - 坏 listener 不该掀翻选主
-                logger.error("Error in election listener: %s", exc)
-
+        self._notify(contestant_id, True)
         logger.info("%s is now the leader (token=%s)", contestant_id, self._token)
 
     def _demote(self) -> None:
         """租约已失 —— 立刻退位并通知 listener（不再谎报 leader）。"""
-        if not self._is_leader and self._leader_id is None:
-            return
-        old = self._leader_id
-        self._is_leader = False
-        self._leader_id = None
-        self._token = None
+        with self._lock:
+            old = contestant_or_none(self._leader_id)
+            if old is None and self._token is None \
+                    and not true_flag(self._is_leader):
+                self._leader_id = None
+                return
+            self._is_leader = False
+            self._leader_id = None
+            self._token = None
         self._stop_renewal()
         if old is not None:
-            for listener in list(self._listeners):
-                try:
-                    listener(old, False)
-                except Exception as exc:  # noqa: BLE001
-                    logger.error("Error in election listener: %s", exc)
+            self._notify(old, False)
             logger.info("%s lost leadership (lease expired or superseded)", old)
 
     def renew_lease(self, contestant_id: str) -> bool:
         """真的续租。旧实现恒返回 ``False``（先赋值后比较），这里修掉了。"""
+        judged = contestant_or_none(contestant_id)
+        if judged is None:
+            return False
+        demote = False
         with self._lock:
-            if contestant_id not in self._candidates:
+            self._candidates = judged_candidates(self._candidates)
+            if judged not in self._candidates:
                 return False
-            self._candidates[contestant_id]["last_heartbeat"] = time.time()
+            self._candidates[judged]["last_heartbeat"] = time.time()
 
-            if not (self._is_leader and self._leader_id == contestant_id):
+            if self._judged_leader() != judged or self.ttl_sec <= 0:
                 return False
-            if self._token is None:
-                return False
-
-            new = self._lease.renew(contestant_id, self._token, self.ttl_sec)
-            if new is None:
-                # 续不动 => 租约已被夺走或已过期。
-                self._demote()
-                return False
-            self._token = FencingToken(new)
-            self._expires_at = time.time() + self.ttl_sec
-            return True
+            try:
+                new = self._lease.renew(
+                    judged, FencingToken(token_int_or_none(self._token)),
+                    self.ttl_sec)
+            except Exception as exc:  # noqa: BLE001 - 后端故障 fail-closed 退位
+                logger.error("Lease renewal backend failed: %s", exc)
+                demote = True
+            else:
+                judged_token = token_int_or_none(new)
+                if judged_token is None:
+                    # 续不动 / 裁决垃圾 => 租约已被夺走或已过期。
+                    demote = True
+                else:
+                    self._token = FencingToken(judged_token)
+                    self._expires_at = time.time() + self.ttl_sec
+                    return True
+        if demote:
+            self._demote()
+        return False
 
     def step_down(self, contestant_id: str) -> bool:
-        """主动退位：释放租约，让他人可以立刻接管（拿到更大的令牌）。"""
+        """主动退位：释放租约，让他人可以立刻接管（拿到更大的令牌）。
+
+        Only a real release reports a clean step-down; a refused or
+        failed release keeps leadership (still the holder, retryable)
+        instead of lying while the lease stays held.
+        """
+        judged = contestant_or_none(contestant_id)
+        if judged is None:
+            return False
         with self._lock:
-            if not (self._is_leader and self._leader_id == contestant_id):
+            if self._judged_leader() != judged:
                 return False
-            token = self._token
+            token = FencingToken(token_int_or_none(self._token))
+        # Pause renewal first so it cannot renew under the release;
+        # a failed release restarts it (still the holder).
+        self._stop_renewal(join=False)
+        try:
+            released = self._lease.release(judged, token)
+        except Exception as exc:  # noqa: BLE001 - 释放失败如实报 False
+            logger.error("Lease release backend failed: %s", exc)
+            released = False
+        if not true_flag(released):
+            with self._lock:
+                if self._judged_leader() == judged:
+                    self._start_renewal()
+            return False
+        with self._lock:
+            if contestant_or_none(self._leader_id) != judged:
+                return True  # already demoted/superseded meanwhile
             self._is_leader = False
             self._leader_id = None
             self._token = None
-        # 也在锁外停线程，避免与续租线程互等。
         self._stop_renewal()
-        if token is not None:
-            self._lease.release(contestant_id, token)
-
-            for listener in list(self._listeners):
-                try:
-                    listener(contestant_id, False)
-                except Exception as exc:  # noqa: BLE001
-                    logger.error("Error in election listener: %s", exc)
-
-            logger.info("%s stepped down as leader", contestant_id)
-            return True
+        self._notify(judged, False)
+        logger.info("%s stepped down as leader", judged)
+        return True
 
     def is_leader(self, contestant_id: Optional[str] = None) -> bool:
         """是否是当前 leader —— **检查 TTL**。
@@ -195,15 +297,32 @@ class LeaderElection:
         旧实现只读一个布尔位，租约过期后仍自称 leader（脑裂的教科书成因）。
         这里：本地到期时间或后端判定任一不成立即退位并返回 ``False``。
         """
+        if contestant_id is not None:
+            judged = contestant_or_none(contestant_id)
+            if judged is None:
+                return False
+        else:
+            judged = None
         with self._lock:
-            if self._leader_id is None or self._token is None:
+            leader = self._judged_leader()
+            if leader is None:
+                if self._leader_id is not None or self._token is not None \
+                        or true_flag(self._is_leader):
+                    pass  # garbage/stale state: demote below
+                else:
+                    return False
+            elif judged is not None and judged != leader:
                 return False
-            if contestant_id is not None and contestant_id != self._leader_id:
-                return False
-            judged_expiry = finite_number_or_none(self._expires_at)
-            expired = judged_expiry is None or time.time() >= judged_expiry
-            if not expired and self._lease.validate(self._leader_id, self._token):
-                return True
+            elif not self._locally_expired():
+                try:
+                    valid = self._lease.validate(
+                        leader,
+                        FencingToken(token_int_or_none(self._token)))
+                except Exception as exc:  # noqa: BLE001 - 后端故障 fail-closed
+                    logger.error("Lease validate backend failed: %s", exc)
+                    valid = False
+                if true_flag(valid):
+                    return True
         # 退位必须**在锁外**做：_demote() 会停续租线程，而那个线程可能正等着
         # 这把锁——在锁内 join 会自锁。
         self._demote()
@@ -211,25 +330,48 @@ class LeaderElection:
 
     def current_token(self) -> Optional[FencingToken]:
         """当前 leader 的围栏令牌（用于证明接管后令牌严格变大）。"""
-        return self._token
+        judged = token_int_or_none(self._token)
+        return FencingToken(judged) if judged is not None else None
 
     # --- listeners ------------------------------------------------------
     def add_listener(self, listener: Callable[[str, bool], None]) -> None:
+        if not callable(listener):
+            raise ValueError("listener must be callable")
+        if not isinstance(self._listeners, list):
+            self._listeners = []
+        if any(existing is listener for existing in self._listeners):
+            return
+        if len(self._listeners) >= MAX_LISTENERS:
+            raise ValueError("too many election listeners")
         self._listeners.append(listener)
 
     def remove_listener(self, listener: Callable[[str, bool], None]) -> None:
-        if listener in self._listeners:
-            self._listeners.remove(listener)
+        if not isinstance(self._listeners, list):
+            self._listeners = []
+            return
+        self._listeners = [
+            existing for existing in self._listeners
+            if existing is not listener
+        ]
 
     # --- 续租线程 --------------------------------------------------------
     def _start_renewal(self) -> None:
-        self._stop_event.clear()
+        # Generation + per-generation event: a superseded renewal
+        # thread exits instead of renewing alongside its successor.
+        self._stop_event.set()
+        self._renewal_generation += 1
+        generation = self._renewal_generation
+        stop_event = threading.Event()
+        self._stop_event = stop_event
 
         def renewal_loop() -> None:
-            interval = max(0.05, self.renewal_deadline / 1000.0)
-            while not self._stop_event.wait(interval):
+            judged = duration_ms_or_none(self.renewal_deadline)
+            interval = max(0.05, judged / 1000.0) if judged else 0.05
+            while not stop_event.wait(interval):
+                if generation != self._renewal_generation:
+                    break
                 try:
-                    leader = self._leader_id
+                    leader = contestant_or_none(self._leader_id)
                     if leader is None:
                         break
                     if not self.renew_lease(leader):
@@ -243,34 +385,47 @@ class LeaderElection:
         )
         self._renewal_task.start()
 
-    def _stop_renewal(self) -> None:
+    def _stop_renewal(self, join: bool = True) -> None:
         """真的停掉续租线程。旧实现是 ``pass``（线程泄漏）。"""
+        self._renewal_generation += 1
         self._stop_event.set()
         task = self._renewal_task
         self._renewal_task = None
-        if task is not None and task.is_alive() and task is not threading.current_thread():
+        if join and task is not None and task.is_alive() \
+                and task is not threading.current_thread():
             # 有界 join：即使续租线程此刻正等着 _lock 也不会把调用方永久卡死。
             task.join(timeout=1.0)
 
     # --- 观测 ------------------------------------------------------------
     def get_stats(self) -> Dict[str, Any]:
-        view = self._lease.current()
-        return {
-            "is_leader": self._is_leader,
-            "leader_id": self._leader_id,
-            "token": int(self._token) if self._token is not None else None,
-            "contestant_count": len(self._candidates),
-            "active_contestants": len(
-                [
-                    c
-                    for c in self._candidates
-                    if time.time() - self._candidates[c]["last_heartbeat"]
-                    < self.lease_duration / 1000.0
-                ]
-            ),
-            "lease_holder": view.holder,
-            "lease_state": view.state,
-        }
+        # Real leadership (expiry + backend validate), never the
+        # stale flag; garbage view/rows read as None/skipped.
+        leader_now = self.is_leader()
+        try:
+            view = self._lease.current()
+        except Exception as exc:  # noqa: BLE001 - 观测面不崩、不编造
+            logger.error("Lease current backend failed: %s", exc)
+            view = None
+        with self._lock:
+            candidates = judged_candidates(self._candidates)
+            self._candidates = candidates
+            window = self.ttl_sec
+            now = time.time()
+            return {
+                "is_leader": leader_now,
+                "leader_id": contestant_or_none(self._leader_id)
+                if leader_now else None,
+                "token": token_int_or_none(self._token)
+                if leader_now else None,
+                "contestant_count": len(candidates),
+                "active_contestants": len([
+                    row for row in candidates.values()
+                    if window > 0
+                    and now - row["last_heartbeat"] < window
+                ]),
+                "lease_holder": view_holder_or_none(view),
+                "lease_state": view_state_or_none(view),
+            }
 
 
 # Module-level convenience
@@ -282,8 +437,23 @@ def get_leader_election(lease_duration: int = 10000,
                         renewal_deadline: int = 5000,
                         session_ttl: int = 20000,
                         lease: Optional[DistributedLease] = None) -> LeaderElection:
-    """Get the default Leader Election instance."""
+    """Get the default Leader Election instance.
+
+    An existing singleton is returned only for a compatible call:
+    garbage durations are refused instead of silently ignored, and
+    a different injected lease is refused instead of silently
+    keeping the first one.
+    """
     global _default_election
+
+    if duration_ms_or_none(lease_duration) is None \
+            or duration_ms_or_none(renewal_deadline) is None \
+            or duration_ms_or_none(session_ttl) is None:
+        raise ValueError(
+            "lease_duration/renewal_deadline/session_ttl must be "
+            "positive finite milliseconds")
+    if lease is not None and lease_interface_or_none(lease) is None:
+        raise ValueError("lease must provide acquire/validate/renew/release")
 
     if _default_election is None:
         with _default_election_guard:
@@ -294,6 +464,9 @@ def get_leader_election(lease_duration: int = 10000,
                     session_ttl=session_ttl,
                     lease=lease,
                 )
+    elif lease is not None and lease is not _default_election._lease:
+        raise ValueError(
+            "default leader election already bound to another lease")
 
     return _default_election
 
