@@ -11283,24 +11283,43 @@ window.JarvisLivingSpace={
    setStatus("");setLive(jcL3BackendLive());return}
   setStatus("共 "+companies.length+" 间办公室，点一间进去");
   setLive(jcL3BackendLive());
-  cards.innerHTML='<p style="padding:var(--sp-4) var(--sp-4) 0;margin:0;line-height:var(--lh-relaxed);opacity:var(--op-soft)">选一间具体空间进入它的 3D 办公室；员工与状态只来自该空间。设备不支持 WebGL 时会如实提示并保留 2D，不冒充已渲染。</p>'
-   +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:var(--sp-3);padding:var(--sp-4)">'
-   +companies.map(function(c){
-     var n=membersOf(c).length,size=n<=4?"小办公室":n<=10?"中办公室":"大办公室";
-     return '<button type="button" data-space="'+c.id+'" style="text-align:left;border:1px solid var(--border-strong);border-radius:var(--rd-16);padding:var(--sp-4);cursor:pointer;color:var(--ink);background:var(--panel);box-shadow:var(--shadow-card);min-height:160px">'
+  var pins=[];try{pins=JSON.parse(localStorage.getItem("jarvis-office-pins")||"[]")}catch(e){}
+  var lastId="";try{lastId=localStorage.getItem("jarvis-office-last")||""}catch(e){}
+  var ordered=companies.slice().sort(function(a,b){
+    return (pins.indexOf(b.id)>=0)-(pins.indexOf(a.id)>=0)||
+      (b.id===lastId)-(a.id===lastId)});
+  cards.innerHTML='<p style="padding:var(--sp-4) var(--sp-4) 0;margin:0;line-height:var(--lh-relaxed);opacity:var(--op-soft)">选一间具体空间进入它的 3D 办公室；员工与状态只来自该空间。只渲染当前一间，其余只显状态摘要。设备不支持 WebGL 时会如实提示并保留 2D。</p>'
+   +(companies.length>6?'<div style="padding:var(--sp-3) var(--sp-4) 0"><input id="jcL3Search" type="search" placeholder="搜索空间…" aria-label="搜索空间" style="width:min(360px,100%);min-height:44px;padding:0 var(--sp-3);border:1px solid var(--border-strong);border-radius:var(--rd-pill);background:var(--panel);color:var(--ink)"></div>':"")
+   +'<div id="jcL3Grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:var(--sp-3);padding:var(--sp-4)">'
+   +ordered.map(function(c){
+     var mem=membersOf(c),n=mem.length,size=n<=4?"小办公室":n<=10?"中办公室":"大办公室";
+     var busy=mem.filter(function(id){var e=emp(id);return e&&(e.status==="working"||e.status==="busy")}).length;
+     var wait=mem.filter(function(id){var e=emp(id);return e&&(e.status==="waiting_for_input"||e.status==="blocked")}).length;
+     var summary=wait?("有 "+wait+" 人等你处理"):busy?(busy+" 人工作中"):"全员待命";
+     return '<button type="button" data-space="'+c.id+'" data-name="'+String(c.name).replace(/"/g,"&quot;")+'" style="text-align:left;border:1px solid var(--border-strong);border-radius:var(--rd-16);padding:var(--sp-4);cursor:pointer;color:var(--ink);background:var(--panel);box-shadow:var(--shadow-card);min-height:160px">'
       +'<div class="jcL3Thumb"><img alt="" loading="lazy"></div>'
-      +'<div style="font-size:var(--fs-20);font-weight:var(--fw-bold)"></div>'
-      +'<div style="opacity:var(--op-soft);margin-top:6px">'+size+' · 员工 '+n+' 人</div>'
-      +'<div style="opacity:var(--op-dim);margin-top:2px;font-size:var(--fs-13)">点击进入这间办公室 ›</div></button>'}).join("")
+      +'<div style="font-size:var(--fs-20);font-weight:var(--fw-bold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:'+themeOf(c.id)+'"></span><span class="jcL3Name"></span>'+(pins.indexOf(c.id)>=0?' <span style="font-size:var(--fs-12);opacity:var(--op-soft)">📌置顶</span>':"")+(c.id===lastId?' <span style="font-size:var(--fs-12);opacity:var(--op-soft)">上次打开</span>':"")+'</div>'
+      +'<div style="opacity:var(--op-soft);margin-top:6px">'+size+' · 员工 '+n+' 人 · '+summary+'</div>'
+      +'<div style="opacity:var(--op-dim);margin-top:2px;font-size:var(--fs-13)">点击进入 · 右键置顶/取消置顶 ›</div></button>'}).join("")
    +"</div>";
+  var _search=cards.querySelector("#jcL3Search");
+  if(_search)_search.oninput=function(){var q=_search.value.trim();
+    cards.querySelectorAll("[data-space]").forEach(function(b){
+      b.style.display=!q||b.getAttribute("data-name").indexOf(q)>=0?"":"none"})};
   var brandImg=document.querySelector(".empty-brand img,.work-empty-av img,.roster img,.side img,img[alt*=吉祥物]");
   cards.querySelectorAll("[data-space]").forEach(function(b,i){
-   var mem=membersOf(companies[i])[0];
+   var mem=membersOf(ordered[i])[0];
    var img=b.querySelector(".jcL3Thumb img");
    if(img){var src=(mem&&(mem.avatarSrc||mem.avatar_src))||(brandImg&&brandImg.src)||"";
     if(src)img.src=src;else img.remove()}
-   b.children[1].textContent=companies[i].name;
-   b.setAttribute("aria-label","进入"+companies[i].name+"的 3D 办公室")});
+   b.querySelector(".jcL3Name").textContent=ordered[i].name;
+   b.setAttribute("aria-label","进入"+ordered[i].name+"的 3D 办公室");
+   b.oncontextmenu=function(ev){ev.preventDefault();
+     var id=b.getAttribute("data-space"),ps=[];
+     try{ps=JSON.parse(localStorage.getItem("jarvis-office-pins")||"[]")}catch(e){}
+     ps=ps.indexOf(id)>=0?ps.filter(function(x){return x!==id}):ps.concat(id);
+     try{localStorage.setItem("jarvis-office-pins",JSON.stringify(ps))}catch(e){}
+     showOverview()}});
   cards.querySelectorAll("[data-space]").forEach(function(b){
    b.onclick=function(){enterSpace(b.getAttribute("data-space"))}});
  }
@@ -11326,6 +11345,7 @@ window.JarvisLivingSpace={
   var snap=snapOf(c);setLive(jcL3BackendLive());renderTeam(snap.actors);
   setStatus("正在打开 "+c.name+" 的办公室…");
   curSpaceId=id;
+  try{localStorage.setItem("jarvis-office-last",id)}catch(e){}
   try{if(window.JarvisAdapter&&JarvisAdapter.live&&JarvisAdapter.companyOffice)
    JarvisAdapter.companyOffice(id).then(function(d){
     if(d&&d.office){c.office=d.office;if(handle&&curSpaceId===id)handle.update(snapOf(c))}}).catch(function(){})}catch(e){}

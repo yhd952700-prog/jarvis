@@ -24,3 +24,12 @@ export function mascotFamilyCount(): number {
   const reg = (window as any)[MASCOT_FAMILY_GLOBAL];
   return Array.isArray(reg) && reg.length ? reg.length : 14;
 }
+
+// New-member review standard (Hughes 2026-12-27 family audit):
+// same soft-egg proportions and warm palette as the 14; distinct
+// silhouette/accessory readable at 32px avatar size; square
+// transparent-background source, compressed webp <= 40KB embedded;
+// name + one-line personality + role/work line; motion from
+// bob/sway/jump (13-state set is driven by real status, shared);
+// CEO mascot stays first/centred and visually distinct (scarf).
+// Copyright: family artwork is Hughes's own, never redrawn by code.
