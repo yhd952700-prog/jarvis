@@ -25,6 +25,9 @@ import sys
 from pathlib import Path
 from typing import Any, List
 
+from ..common.boot_value import (
+    command_points_to_root, judged_command, judged_root,
+    judged_value_name, open_browser_flag)
 from . import REPO_ROOT
 
 logger = logging.getLogger(__name__)
@@ -73,7 +76,13 @@ def build_command(root: Path | None = None) -> str:
     安装入口只写 ``--no-browser``。``--open-browser`` 不再写入 —— 入口已不据它
     改变行为，留着只会让人误以为存在「网页模式自启」。
     """
-    base = Path(root or REPO_ROOT)
+    if root is None:
+        base = Path(REPO_ROOT)
+    else:
+        judged = judged_root(root)
+        if judged is None:
+            raise RuntimeError("开机自启安装根无效，已拒绝登记")
+        base = judged
     entry = _entry(base)
     args = [str(_pythonw(base)), str(entry)]
     if entry.name == DESKTOP_ENTRY.name:
@@ -86,11 +95,17 @@ def build_command(root: Path | None = None) -> str:
 
 def open_browser_enabled(command: str) -> bool:
     """旧注册项是否带 ``--open-browser``（只读识别；新命令不再写入）。"""
-    return "--open-browser" in (command or "")
+    return open_browser_flag(command)
 
 
 def read(value_name: str = VALUE_NAME) -> dict[str, Any]:
     """读取当前登记（只读，不需要管理员）。"""
+    name = judged_value_name(value_name)
+    if name is None:
+        return {"supported": supported(), "enabled": False, "command": None,
+                "value_name": None, "run_key": RUN_KEY,
+                "error": "invalid_value_name"}
+    value_name = name
     if not supported():
         return {"supported": False, "enabled": False, "command": None, "value_name": value_name, "run_key": RUN_KEY}
     import winreg  # 仅 Windows 存在
@@ -107,13 +122,24 @@ def read(value_name: str = VALUE_NAME) -> dict[str, Any]:
             "command": None,
             "value_name": value_name,
             "run_key": RUN_KEY,
-            "error": f"{type(exc).__name__}: {exc}",
+            "error": type(exc).__name__,
+        }
+    clean = judged_command(command)
+    if clean is None:
+        return {
+            "supported": True,
+            "enabled": False,
+            "command": None,
+            "open_browser": False,
+            "value_name": value_name,
+            "run_key": RUN_KEY,
+            "error": "invalid_command",
         }
     return {
         "supported": True,
         "enabled": True,
-        "command": command,
-        "open_browser": open_browser_enabled(command),
+        "command": clean,
+        "open_browser": open_browser_enabled(clean),
         "value_name": value_name,
         "run_key": RUN_KEY,
     }
@@ -125,6 +151,10 @@ def enable(
     value_name: str = VALUE_NAME,
 ) -> dict[str, Any]:
     """开启自启（静默驻留托盘，不打开浏览器）。返回写入后的读取结果。"""
+    name = judged_value_name(value_name)
+    if name is None or (root is not None and judged_root(root) is None):
+        raise RuntimeError("开机自启登记参数无效，已拒绝登记")
+    value_name = name
     if not supported():
         raise RuntimeError("开机自启仅支持 Windows（HKCU Run）")
     import winreg
@@ -148,8 +178,10 @@ def disable(
     根」的值：旧版安装器/手工登记可能留下别的值名（或便携版留下的绝对路径），
     只删默认值名会让卸载后开机仍拉起一份旧副本。
     """
+    name = judged_value_name(value_name)
+    clean_root = judged_root(root) if root is not None else None
     if not supported():
-        return {"supported": False, "enabled": False, "value_name": value_name}
+        return {"supported": False, "enabled": False, "value_name": name}
     import winreg
 
     removed: List[str] = []
@@ -162,50 +194,61 @@ def disable(
             0,
             winreg.KEY_SET_VALUE | winreg.KEY_QUERY_VALUE,
         ) as key:
-            try:
-                winreg.DeleteValue(key, value_name)
-                removed.append(value_name)
-            except FileNotFoundError:
-                pass
-            if root is not None:
-                removed.extend(_delete_values_pointing_to(key, winreg, Path(root)))
+            if name is not None:
+                try:
+                    winreg.DeleteValue(key, name)
+                    removed.append(name)
+                except FileNotFoundError:
+                    pass
+            if clean_root is not None:
+                removed.extend(_delete_values_pointing_to(key, winreg, clean_root))
     except FileNotFoundError:
         pass
-    result = read(value_name)
+    result = read(name) if name is not None else {
+        "supported": True, "enabled": False, "command": None,
+        "value_name": None, "run_key": RUN_KEY,
+        "error": "invalid_value_name"}
     result["removed_values"] = removed
     return result
 
 
 def _delete_values_pointing_to(key: Any, winreg: Any, root: Path) -> List[str]:
-    """删掉命令里含安装根绝对路径的 Run 值，返回被删值名。"""
-    needle = str(root).replace("/", "\\").lower()
+    """删掉命令指向安装根（路径边界匹配）的 Run 值，返回被删值名。
+
+    宽根/相对根/兄弟前缀绝不匹配（boot_value 判定），垃圾行跳过。
+    """
+    if judged_root(root) is None:
+        return []
     removed: List[str] = []
     index = 0
     while True:
         try:
-            name, value, _kind = winreg.EnumValue(key, index)
+            row = winreg.EnumValue(key, index)
+            name, value = row[0], row[1]
+        except (TypeError, IndexError, KeyError):
+            break
         except OSError as exc:
             # WinError 259 = 没有更多数据，是正常读完；其余错误（拒绝访问、
             # 句柄失效等）表示枚举提前中断，后面的旧注册项会漏删。
             if getattr(exc, "winerror", None) != 259:
                 logger.warning(
-                    "枚举开机自启项在第 %d 项中断（%s）：批量清理可能漏删指向 %s 的旧注册项",
+                    "枚举开机自启项在第 %d 项中断（%s）：批量清理可能漏删旧注册项",
                     index,
-                    exc,
-                    root,
+                    type(exc).__name__,
                 )
             break
-        if isinstance(value, str) and needle and needle in value.lower():
+        clean_name = judged_value_name(name)
+        if clean_name is not None and command_points_to_root(value, root):
+            name = clean_name
             try:
                 winreg.DeleteValue(key, name)
                 removed.append(name)
                 continue  # 删掉后同下标的项会前移，别自增
             except OSError as exc:
                 logger.warning(
-                    "删除开机自启项 %s 失败（%s）：该值仍指向 %s，卸载后可能仍会自启旧副本",
+                    "删除开机自启项 %s 失败（%s）：该值可能仍会自启旧副本",
                     name,
-                    exc,
-                    root,
+                    type(exc).__name__,
                 )
         index += 1
     return removed
