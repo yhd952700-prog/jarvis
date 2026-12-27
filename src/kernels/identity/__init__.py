@@ -36,7 +36,11 @@ from src.common.identity_value import (
     display_name_or_none, metadata_or_none, permission_or_none,
     permissions_or_empty, permissions_or_none, scope_name_or_none)
 from src.common.invite_value import (
-    activation_attempts_or_none, activation_hash_or_empty)
+    activation_attempts_or_none, activation_hash_or_empty,
+    stored_code_hash_or_empty)
+from src.common.recovery_value import (
+    recovery_holder_kind, recovery_issue_allowed,
+    recovery_reason_or_empty, recovery_use_allowed)
 from src.common.principal_names import (
     HUMAN_ID_PREFIX, normalize_principal, principal_or_none)
 from src.common.grant_value import grant_reason_or_none
@@ -2590,15 +2594,26 @@ class IdentityManager(Kernel):
     # ---- 根恢复 / 备份 ---------------------------------------------------
 
     @staticmethod
-    def _can_hold_recovery(node: _accounts.AccountNode) -> bool:
-        """哪些账号可以有**自己的**恢复码。
+    def _recovery_kind(node: Any) -> Optional[str]:
+        """恢复码持有者判定唯一委托 recovery_value（exact 字段）。
 
-        根账号是唯一的管理者，必须有；登录页自助注册的账号（``source ==
-        "self_service"``）没有管理员可代发激活码，不给恢复码就等于"换机或
-        忘记密码后永久进不去"。管理员创建的成员维持文档约定：不签发恢复码，
-        忘记密码由管理员重置密码。
+        根账号必须有；登录页自助注册账号没有管理员可代发激活码，
+        不给恢复码就等于"换机或忘记密码后永久进不去"。管理员创建
+        的成员维持文档约定：不签发恢复码。垃圾行/evil 子类字段
+        读不持有（recovery-check：evil-eq source/status 曾冒充
+        self_service+active 让成员签到码）。
         """
-        return node.is_root or node.source == "self_service"
+        return recovery_holder_kind(
+            principal=getattr(node, "principal", None),
+            parent_id=getattr(node, "parent_id", None),
+            depth=getattr(node, "depth", None),
+            root_id=getattr(node, "root_id", None),
+            source=getattr(node, "source", None),
+        )
+
+    @classmethod
+    def _can_hold_recovery(cls, node: Any) -> bool:
+        return cls._recovery_kind(node) is not None
 
     def rotate_recovery_code(self, principal: str) -> str:
         principal = normalize_principal(principal)
@@ -2613,17 +2628,14 @@ class IdentityManager(Kernel):
         """
         with self._lock:
             node = self._accounts.get(principal)
+            # 签发判定委托 recovery_value：停用根可补发（自救口径）、
+            # 等批准自助注册可签发（注册当场）、删除/垃圾状态不签。
             if (
                 node is None
-                or not self._can_hold_recovery(node)
-                # 停用/删除的账号不许再签恢复码；但“等批准”（pending_approval）
-                # 的自助注册账号可以——恢复码是注册当场签发的，批准前它只用来
-                # 重置密码，登录仍被 auth 拦住，批不批准在主账号手里。
-                or (
-                    not node.is_root
-                    and not node.is_active
-                    and node.status != _accounts.ACCOUNT_STATUS_PENDING
-                )
+                or getattr(node, "principal", None) != principal
+                or not recovery_issue_allowed(
+                    self._recovery_kind(node),
+                    getattr(node, "status", None))
             ):
                 self._audit_denial(
                     action="account.recovery.rotate", actor=principal,
@@ -2639,7 +2651,8 @@ class IdentityManager(Kernel):
                 actor=principal,
                 target=principal,
                 outcome="allowed",
-                details={"had_recovery_code": bool(node.recovery_hash)},
+                details={"had_recovery_code": bool(
+                    stored_code_hash_or_empty(node.recovery_hash))},
             )
             return code
 
@@ -2653,17 +2666,23 @@ class IdentityManager(Kernel):
         """
         with self._lock:
             node = self._accounts.get(principal)
-            if node is None or not self._can_hold_recovery(node):
+            if node is None \
+                    or getattr(node, "principal", None) != principal \
+                    or not self._can_hold_recovery(node):
                 return False
             updated = node.with_changes(recovery_hash="")
             self._accounts[principal] = updated
             self._persist_account(updated)
+            # reason 只认机器 token（recovery_value）：容器/secret/
+            # 换行/无界文本曾原样骑进审计哈希链。
+            judged_reason = recovery_reason_or_empty(reason)
             self._account_audit(
                 action="account.recovery.discarded",
                 actor=principal,
                 target=principal,
                 outcome="allowed",
-                details={"reason": reason} if reason else None,
+                details={"reason": judged_reason} if judged_reason
+                else None,
             )
             return True
 
@@ -2680,50 +2699,59 @@ class IdentityManager(Kernel):
         """校验恢复码并返回**它所属的账号**（不消费）；验证逻辑的唯一实现。
 
         恢复码按账号签发（根 + 自助注册账号），因此这里按哈希反查；恢复码
-        本身约 100 bit 高熵，反查不会泄露账号名。已停用的账号不参与匹配。
+        本身约 100 bit 高熵，反查不会泄露账号名。判定委托 recovery_value：
+        删除/垃圾状态不参与匹配（删除根曾被验证+消费复活），垃圾行跳过
+        不崩，同一哈希命中两个账号读歧义无效（曾按 dict 序认错账号）。
+        限次 check 与失败 register 与扫描同锁：并行猜测曾全部先过 check
+        再 register，20 次猜测无一锁定（上限 5）。
         """
         key = "recover:root"
-        try:
-            _accounts.limiter.check(
-                key, limit=_accounts.MAX_RECOVERY_ATTEMPTS,
-                window=_accounts.RECOVERY_ATTEMPT_WINDOW_SECONDS,
-            )
-        except _accounts.AccountError as exc:
-            if exc.code != "ACCOUNT_RATE_LIMITED":
-                raise
-            # 文档 §4.3/§9.2：恢复码失败锁定是独立错误码，不复用通用限流码。
-            raise _accounts.AccountError(
-                429, _accounts.CODE_RECOVERY_LOCKED, "尝试次数过多，请稍后再试。"
-            ) from exc
         with self._lock:
+            try:
+                _accounts.limiter.check(
+                    key, limit=_accounts.MAX_RECOVERY_ATTEMPTS,
+                    window=_accounts.RECOVERY_ATTEMPT_WINDOW_SECONDS,
+                )
+            except _accounts.AccountError as exc:
+                if exc.code != "ACCOUNT_RATE_LIMITED":
+                    raise
+                # 文档 §4.3/§9.2：恢复码失败锁定是独立错误码，不复用通用限流码。
+                raise _accounts.AccountError(
+                    429, _accounts.CODE_RECOVERY_LOCKED,
+                    "尝试次数过多，请稍后再试。"
+                ) from exc
             legacy_key = _persistence.integrity_key() or ""
-            candidates = [
-                node
-                for node in self._accounts.values()
-                if node.recovery_hash
-                and self._can_hold_recovery(node)
-                and (node.is_root or node.is_active)
-            ]
-            for node in candidates:
+            if type(legacy_key) is not str:
+                legacy_key = ""
+            candidates = []
+            for principal, node in self._accounts.items():
+                kind = self._recovery_kind(node)
+                if getattr(node, "principal", None) != principal \
+                        or not stored_code_hash_or_empty(
+                            getattr(node, "recovery_hash", None)) \
+                        or not recovery_use_allowed(
+                            kind, getattr(node, "status", None)):
+                    continue
+                candidates.append((kind, node))
+            matches = []
+            for kind, node in candidates:
                 # 兼容旧版本：早期恢复码绑定本机完整性密钥（只有根用过）；
                 # 新码不再绑定，必须能随备份搬到另一台电脑继续可用。
                 if _accounts.code_matches(code, node.recovery_hash) or (
                     legacy_key
-                    and node.is_root
-                    and _accounts.code_matches(code, node.recovery_hash, legacy_key)
+                    and kind == "root"
+                    and _accounts.code_matches(
+                        code, node.recovery_hash, legacy_key)
                 ):
-                    return node
+                    matches.append(node)
+            if len(matches) == 1:
+                return matches[0]
             _accounts.limiter.register(key)
-            if not candidates:
-                raise _accounts.AccountError(
-                    400,
-                    _accounts.CODE_RECOVERY_CODE_INVALID,
-                    "恢复码无效或已失效。",
+            if candidates:
+                self._audit_denial(
+                    action="account.recovery.use", actor="anonymous",
+                    target="-", code=_accounts.CODE_RECOVERY_CODE_INVALID,
                 )
-            self._audit_denial(
-                action="account.recovery.use", actor="anonymous",
-                target="-", code=_accounts.CODE_RECOVERY_CODE_INVALID,
-            )
             raise _accounts.AccountError(
                 400,
                 _accounts.CODE_RECOVERY_CODE_INVALID,
@@ -2735,26 +2763,44 @@ class IdentityManager(Kernel):
 
         顺序契约：本方法只应在凭据已经改密成功后调用（见 ``gateway/owner_data.py``
         的恢复路由）。校验失败时不修改恢复码，用户仍可用同一恢复码重试。
+        校验+消费同锁且消费前重查现行节点：并发双消费曾双双成功，
+        消费与轮换竞态曾用旧快照清掉刚轮换的新码（recovery-check）。
         """
         key = "recover:root"
-        node = self._verified_recovery_account(code)
         with self._lock:
+            node = self._verified_recovery_account(code)
+            current = self._accounts.get(node.principal)
+            kind = self._recovery_kind(current)
+            if current is not node \
+                    or not recovery_use_allowed(
+                        kind, getattr(current, "status", None)):
+                _accounts.limiter.register(key)
+                self._audit_denial(
+                    action="account.recovery.use", actor="anonymous",
+                    target="-", code=_accounts.CODE_RECOVERY_CODE_INVALID,
+                )
+                raise _accounts.AccountError(
+                    400,
+                    _accounts.CODE_RECOVERY_CODE_INVALID,
+                    "恢复码无效或已失效。",
+                )
             changes: Dict[str, Any] = {"recovery_hash": ""}
-            if node.is_root:
-                # 沿用旧行为：根用恢复码重置时回到 active。自助注册账号在
-                # 校验阶段就要求 active，不会被这一步"复活"。
+            if kind == "root":
+                # 沿用旧行为：停用根用恢复码重置时回到 active。自助注册
+                # 账号在校验阶段就要求 active，不会被这一步"复活"；
+                # 删除根在校验阶段已被拒，不在此复活。
                 changes["status"] = _accounts.ACCOUNT_STATUS_ACTIVE
-            updated = node.with_changes(**changes).bump("recovery")
-            self._accounts[node.principal] = updated
+            updated = current.with_changes(**changes).bump("recovery")
+            self._accounts[current.principal] = updated
             self._persist_account(updated)
             _accounts.limiter.reset(key)
             self._account_audit(
                 action="account.recovery.used",
-                actor=node.principal,
-                target=node.principal,
+                actor=current.principal,
+                target=current.principal,
                 outcome="allowed",
             )
-            return node.principal
+            return current.principal
 
     def build_backup_payload(
         self, actor: str, scope: str = "all"

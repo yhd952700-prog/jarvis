@@ -1492,15 +1492,25 @@ def _account_is_root(principal: str) -> Dict[str, Any]:
     except Exception:  # noqa: BLE001 - 位置信息不得阻断登录/自述，且须 fail-closed
         return {"is_root": False, "is_owner": False, "can_rotate_recovery": False}
     if node is not None:
+        # 判定委托 recovery_value 唯一权威（recovery-check）：evil-eq
+        # source/status 曾在此冒充 self_service+active 显示补发入口，
+        # 与内核签发口径必须同判。is_root 同走结构判定。
+        from ..common.recovery_value import (
+            recovery_holder_kind, recovery_rotate_visible)
+        kind = recovery_holder_kind(
+            principal=getattr(node, "principal", None),
+            parent_id=getattr(node, "parent_id", None),
+            depth=getattr(node, "depth", None),
+            root_id=getattr(node, "root_id", None),
+            source=getattr(node, "source", None),
+        )
         return {
-            "is_root": bool(node.is_root),
+            "is_root": kind == "root",
             # Owner 即账号树根：与 is_root 同值，只是用产品语言命名，
             # 供控制台按 Owner 裁剪入口（授权判定仍在后端，不靠该字段）。
-            "is_owner": bool(node.is_root),
-            "can_rotate_recovery": bool(
-                node.is_root
-                or (node.source == "self_service" and node.is_active)
-            ),
+            "is_owner": kind == "root",
+            "can_rotate_recovery": recovery_rotate_visible(
+                kind, getattr(node, "status", None)),
         }
     standalone = not tree_exists
     return {
