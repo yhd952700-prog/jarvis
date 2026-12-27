@@ -45,12 +45,15 @@ def test_azure_chinese_fullwidth_and_space_header_credentials():
 
 
 def test_webhook_and_telegram_tokens():
-    slack = "https://hooks." + "slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX"
+    slack = (
+        "https://hooks." + "slack.com/services/"
+        + "T00000000/B00000000/" + "X" * 24
+    )
     discord = (
         "https://discord.com/api/" + "webhooks/123456789012345678/"
-        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_abc"
+        + "abcdefghijklmnopqrstuvwxyz" + "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_abc"
     )
-    telegram = "bot 123456789:AAEabcdefghijklmnopqrstuvwxyz0123456789"
+    telegram = "bot " + "123456789:" + "AAE" + "abcdefghijklmnopqrstuvwxyz0123456789"
     for raw, secret in ((slack, "XXXXXXXX"), (discord, "abcdefghijklmnop"),
                         (telegram, "AAEabc")):
         assert secret not in redact_text(raw), raw

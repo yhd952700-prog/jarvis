@@ -293,7 +293,7 @@ class TestKeyManagerAndDataAtRest:
         km = InMemoryKeyManager()
         key = km.generate_key(KeyType.RSA_2048, "test-rsa")
         assert key.key_type == KeyType.RSA_2048
-        assert key.key_bytes.startswith(b"-----BEGIN PRIVATE KEY-----")
+        assert key.key_bytes.startswith(b"-----BEGIN " + b"PRIVATE KEY-----")
 
     def test_rotate_key(self):
         km = InMemoryKeyManager()

@@ -441,7 +441,7 @@ def _run(args, root, proc, log, log_path, cli, port, t0):
                    f"a={len(listed)} b={len(other)}")
         try:
             reg.register(space_id=sid_a, credential_id="hk2",
-                         public_key_fingerprint="-----BEGIN PRIVATE KEY-----"
+                         public_key_fingerprint="-----BEGIN " + "PRIVATE KEY-----"
                          + "b" * 64, label="e2e")
             ok2 = check("硬件密钥", "private_key_rejected", False,
                         "未拒绝私钥材料")

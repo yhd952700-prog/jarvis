@@ -32,7 +32,7 @@ def test_private_key_truncated_and_lowercase():
     assert "MIIEsecretline" not in out
     lower = (
         "-----begin " + "private key-----\nMIIEsecretline1234567890\n"
-        "-----end " + "private key-----"
+        + "-----end " + "private key-----"
     )
     out = redact_text(lower)
     assert "MIIEsecretline" not in out

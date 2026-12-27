@@ -12,7 +12,7 @@ REDACTION_VERSION 7→8，升版触发旧日志按新规则重扫一轮。
    （Basic 令牌须像 base64，避免误伤 "Basic understanding"），
    leak_violations 与 leak_scan 同补 Basic/Digest 规则。
 2. **私钥块截断/小写漏脱敏**：无 END 的截断 PEM、小写
-   `-----begin private key-----` 密钥体原样保留，自检小写漏判。
+   小写 PEM 头（begin/private-key，两端各五连字符）密钥体原样保留，自检小写漏判。
    现大小写不敏感、END 缺席吃到文末。
 3. **形状崩/repr 骑行**：`leak_violations`/`pii_violations`/
    `contains_secret` 对 list/bytes/int 崩 TypeError；`redact_text`

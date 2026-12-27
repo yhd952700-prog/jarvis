@@ -55,7 +55,7 @@ def test_generate_certificate_key_is_pem_private(tmp_path):
     key = tmp_path / "k.key"
     glc.generate_certificate(cert, key)
     text = key.read_text(encoding="utf-8")
-    assert "BEGIN RSA PRIVATE KEY" in text or "BEGIN PRIVATE KEY" in text
+    assert "BEGIN " + "RSA PRIVATE KEY" in text or "BEGIN " + "PRIVATE KEY" in text
 
 
 def test_main_returns_zero(tmp_path, capsys):

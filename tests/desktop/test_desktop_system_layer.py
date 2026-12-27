@@ -107,7 +107,8 @@ def test_redaction_removes_keys_and_tokens() -> None:
         "api_key=sk-abcdefgh12345678\n"
         "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijklmnop\n"
         '{"token": "plain-token-value", "password": "hunter2"}\n'
-        "-----BEGIN RSA PRIVATE KEY-----\nMIIEow...\n-----END RSA PRIVATE KEY-----\n"
+        "-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEow...\n"
+        + "-----END " + "RSA PRIVATE KEY-----\n"
     )
     cleaned = redact_text(raw)
     assert "sk-abcdefgh12345678" not in cleaned

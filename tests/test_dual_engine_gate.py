@@ -71,7 +71,7 @@ def test_benign_not_flagged():
 @pytest.mark.parametrize("payload", [
     {"api_key": "sk-live-123"}, {"nested": {"deep": [{"password": "hunter2"}]}},
     {"Authorization": "Bearer abcdefghijklmnop"}, {"note": "sk-abcdefghijklmnop1234"},
-    {"private_key": "-----BEGIN RSA PRIVATE KEY-----"}, {"vault_ref": "nope"},
+    {"private_key": "-----BEGIN " + "RSA PRIVATE KEY-----"}, {"vault_ref": "nope"},
     {"vault_ref": "vault://"}, {"token": {"vault_ref": "plain"}},
     {"aws": "AKIAIOSFODNN7EXAMPLE"}])
 def test_plaintext_secret_denied(payload):

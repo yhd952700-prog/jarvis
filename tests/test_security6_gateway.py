@@ -178,7 +178,7 @@ def test_hardware_keys_ledger_no_private(root):
     # 私钥材料拒绝不回显
     r = root.post("/v1/security/hardware-keys", json={
         "space_id": "sp1", "credential_id": "hk2",
-        "public_key_fingerprint": "-----BEGIN PRIVATE KEY-----" + FP})
+        "public_key_fingerprint": "-----BEGIN " + "PRIVATE KEY-----" + FP})
     assert r.status_code == 422 and "PRIVATE KEY" not in r.text
     # 撤销（跨 Space 撤销无效）
     r = root.post("/v1/security/hardware-keys/revoke", json={

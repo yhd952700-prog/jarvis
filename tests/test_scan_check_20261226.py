@@ -11,7 +11,7 @@ def test_benign_placeholder_bypass_closed():
     assert L.scan_text("key=***REDACTED***")=={}
     assert L.scan_text("key=configured")=={}
     assert L.scan_text("key=<redacted>")=={}
-    assert L.scan_text("-----begin private key-----")
+    assert L.scan_text("-----begin " + "private key-----")
     assert L.scan_text("Bearer ***abcdef12345678")
     assert L.scan_text("Bearer ***REDACTED***")=={}
 

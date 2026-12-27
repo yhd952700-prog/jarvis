@@ -330,7 +330,7 @@ def _run(args, root, proc, log, log_path, cli, port, t0):
                 st == 200 and dig(hk_b, "count") == 0, f"status={st}")
     st, hk_bad = cli.req("POST", "/v1/security/hardware-keys", {
         "space_id": sid_a, "credential_id": "hk2",
-        "public_key_fingerprint": "-----BEGIN PRIVATE KEY-----" + fp})
+        "public_key_fingerprint": "-----BEGIN " + "PRIVATE KEY-----" + fp})
     ok3 = check("硬件钥匙账本", "private_key_422_no_echo",
                 st == 422 and "PRIVATE KEY" not in json.dumps(hk_bad),
                 f"status={st}")

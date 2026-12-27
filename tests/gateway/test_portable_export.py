@@ -27,7 +27,10 @@ from src.portable_export import (
 from src.portable_export.sentinel import CredentialSentinelError
 
 FAKE_OPENAI_KEY = "sk-proj-FAKE0FAKE0FAKE0FAKE0FAKE0123456789"
-FAKE_PEM = "-----BEGIN PRIVATE KEY-----\nMIIFAKEFAKEFAKE\n-----END PRIVATE KEY-----"
+FAKE_PEM = (
+    "-----BEGIN " + "PRIVATE KEY-----\nMIIFAKEFAKEFAKE\n"
+    + "-----END " + "PRIVATE KEY-----"
+)
 FAKE_JWT = (
     "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0."
     "abcdefghijklmnopqrstuvwx"

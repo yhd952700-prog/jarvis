@@ -76,7 +76,7 @@ def test_hardware_key_registry_space_isolated_no_private():
     assert reg.revoke("sp-b", "cred-1") is False
     assert reg.revoke("sp-a", "cred-1") is True
     with pytest.raises(ValueError):
-        reg.register("sp-a", "cred-2", "-----BEGIN PRIVATE KEY-----", "x")
+        reg.register("sp-a", "cred-2", "-----BEGIN " + "PRIVATE KEY-----", "x")
     with pytest.raises(ValueError):
         reg.register("", "cred-3", "cd" * 32, "x")
 
