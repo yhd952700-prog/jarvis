@@ -8424,7 +8424,10 @@ const e = {
   "还没连接后端：只显示本机例行与任务，不显示假日程。": "Backend not connected: local routines and tasks only, no fake events.",
   音视频信息: "Media info",
   音视频转换: "Media conversion",
-  导入归属: "Import owner"
+  导入归属: "Import owner",
+  "默认跟随系统自动切换，也可固定浅色或深色": "Follows the system by default; you can also fix light or dark",
+  "开关先存这台设备，刷新不丢。": "Switches are saved on this device first and survive refresh.",
+  "员工建好了，已进入他的独立聊天（还没连后端，先存这台设备）": "Employee created and in their own chat (backend not connected yet; saved on this device)"
 }, t = e;
 export {
   t as dict

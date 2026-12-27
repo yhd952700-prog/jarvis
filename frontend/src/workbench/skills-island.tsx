@@ -147,7 +147,7 @@ function BuiltinCards({ title, items, live, bridge }:
   if (!items.length) return null;
   return (<>
     <h3 className="jc-sec-h">{title}</h3>
-    {!live && <p className="sub">还没连接后端，开关先存这台设备，刷新不丢。</p>}
+    {!live && <p className="sub">开关先存这台设备，刷新不丢。</p>}
     <div className="cards jc-builtin-compact">
       {items.map((it) => (
         <div className="card tap-card jc-builtin-card" key={it.kind + ":" + it.name}
@@ -169,13 +169,16 @@ function BuiltinCards({ title, items, live, bridge }:
               aria-label={it.name + "开关"}
               onCheckedChange={() => bridge.onBuiltinToggle(it.kind, it.name)} />
           </div>
-          <p>{it.description}</p>
-          <div className="jc-builtin-foot">
-            {it.category ? <span className="jc-builtin-cat">{it.category}</span> : null}
+          <div className="jc-builtin-descrow">
+            <p>{it.description}</p>
             <button type="button" className="chip jc-builtin-detail"
               aria-label={it.name + "，详情"}
               onClick={() => bridge.onBuiltinDetail?.(it.kind, it.name)}>详情</button>
           </div>
+          {it.category ? (
+            <div className="jc-builtin-foot">
+              <span className="jc-builtin-cat">{it.category}</span>
+            </div>) : null}
         </div>
       ))}
     </div>

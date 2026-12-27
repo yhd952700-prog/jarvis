@@ -20444,12 +20444,12 @@ function z1({ snap: e, bridge: t }) {
   return /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
     /* @__PURE__ */ i.jsxs("div", { className: "card", children: [
       /* @__PURE__ */ i.jsx("div", { className: "k", children: "外观" }),
-      /* @__PURE__ */ i.jsx(q, { t: "主题", d: "浅色为默认，深色可选，也可跟随系统自动切换", children: /* @__PURE__ */ i.jsxs(
+      /* @__PURE__ */ i.jsx(q, { t: "主题", d: "默认跟随系统自动切换，也可固定浅色或深色", children: /* @__PURE__ */ i.jsxs(
         Y,
         {
           className: "set-sel",
           "aria-label": "主题",
-          value: n.theme || "light",
+          value: n.theme || "system",
           onValueChange: (u) => t.onPref("jarvis-theme", u),
           children: [
             /* @__PURE__ */ i.jsx("option", { value: "light", children: "浅色" }),
@@ -20714,7 +20714,7 @@ const bk = [
     "还没连接后端：连接后选图片、音频或视频在这里理解，本机识别不送上云"
   ],
   通用: [
-    "浅色为默认，深色可选，也可跟随系统自动切换",
+    "默认跟随系统自动切换，也可固定浅色或深色",
     "界面语言",
     "通知、生日等日期按此显示",
     "排期与提醒使用的时区",
@@ -24196,7 +24196,7 @@ const pA = [
 function Jv({ title: e, items: t, live: n, bridge: r }) {
   return t.length ? /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
     /* @__PURE__ */ i.jsx("h3", { className: "jc-sec-h", children: e }),
-    !n && /* @__PURE__ */ i.jsx("p", { className: "sub", children: "还没连接后端，开关先存这台设备，刷新不丢。" }),
+    !n && /* @__PURE__ */ i.jsx("p", { className: "sub", children: "开关先存这台设备，刷新不丢。" }),
     /* @__PURE__ */ i.jsx("div", { className: "cards jc-builtin-compact", children: t.map((o) => /* @__PURE__ */ i.jsxs(
       "div",
       {
@@ -24226,9 +24226,8 @@ function Jv({ title: e, items: t, live: n, bridge: r }) {
               }
             )
           ] }),
-          /* @__PURE__ */ i.jsx("p", { children: o.description }),
-          /* @__PURE__ */ i.jsxs("div", { className: "jc-builtin-foot", children: [
-            o.category ? /* @__PURE__ */ i.jsx("span", { className: "jc-builtin-cat", children: o.category }) : null,
+          /* @__PURE__ */ i.jsxs("div", { className: "jc-builtin-descrow", children: [
+            /* @__PURE__ */ i.jsx("p", { children: o.description }),
             /* @__PURE__ */ i.jsx(
               "button",
               {
@@ -24242,7 +24241,8 @@ function Jv({ title: e, items: t, live: n, bridge: r }) {
                 children: "详情"
               }
             )
-          ] })
+          ] }),
+          o.category ? /* @__PURE__ */ i.jsx("div", { className: "jc-builtin-foot", children: /* @__PURE__ */ i.jsx("span", { className: "jc-builtin-cat", children: o.category }) }) : null
         ]
       },
       o.kind + ":" + o.name
@@ -25298,7 +25298,10 @@ function bA({ row: e, bridge: t }) {
   return /* @__PURE__ */ i.jsxs("div", { className: "app-card jc-apps-row", "data-app-id": e.id, children: [
     /* @__PURE__ */ i.jsx("span", { className: "jc-apps-ico", "aria-hidden": "true", children: e.icon.length ? /* @__PURE__ */ i.jsx(Pj, { nodes: e.icon }) : e.name.charAt(0) }),
     /* @__PURE__ */ i.jsxs("span", { className: "jc-apps-meta", children: [
-      /* @__PURE__ */ i.jsx("b", { children: e.name }),
+      /* @__PURE__ */ i.jsxs("span", { className: "jc-apps-nameline", children: [
+        /* @__PURE__ */ i.jsx("b", { children: e.name }),
+        e.connected ? /* @__PURE__ */ i.jsx("span", { className: "jc-apps-st", children: "已连接" }) : e.isDrive ? /* @__PURE__ */ i.jsx("span", { className: "jc-apps-st", children: "已跳过（可恢复）" }) : null
+      ] }),
       /* @__PURE__ */ i.jsx("p", { className: "jc-apps-desc", children: e.description })
     ] }),
     e.ownershipLabel ? /* @__PURE__ */ i.jsx(
@@ -25310,18 +25313,7 @@ function bA({ row: e, bridge: t }) {
         children: e.ownershipLabel
       }
     ) : null,
-    e.isDrive ? /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
-      /* @__PURE__ */ i.jsx("span", { className: "jc-apps-st", children: "已跳过（可恢复）" }),
-      /* @__PURE__ */ i.jsx(
-        "button",
-        {
-          className: "jc-apps-conn",
-          "aria-label": "连接 " + e.name,
-          onClick: () => t.onAppDetail(e.serviceId),
-          children: "连接"
-        }
-      )
-    ] }) : e.connected ? /* @__PURE__ */ i.jsx("span", { className: "jc-apps-st", children: "已连接" }) : /* @__PURE__ */ i.jsx(
+    e.connected ? null : /* @__PURE__ */ i.jsx(
       "button",
       {
         className: "jc-apps-conn",
@@ -25365,7 +25357,7 @@ function xA({ snap: e, bridge: t }) {
   const [n, r] = m.useState(e.q), [o, s] = m.useState({}), l = (a) => n || e.cat !== "全部" || e.filter !== "all" ? !0 : o[a.key] ?? a.key === "__rec";
   return /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
     e.err ? /* @__PURE__ */ i.jsx("p", { role: "alert", children: e.err }) : null,
-    e.live ? null : /* @__PURE__ */ i.jsx("p", { className: "sub", children: "这里管账号连接（含社媒）。还没连接后端，不显示假连接。" }),
+    e.live ? null : /* @__PURE__ */ i.jsx("p", { className: "sub", children: "还没连接后端，不显示假连接。" }),
     /* @__PURE__ */ i.jsxs("div", { className: "jc-card-acts jc-mb jc-apps-tools", children: [
       /* @__PURE__ */ i.jsx(
         "input",

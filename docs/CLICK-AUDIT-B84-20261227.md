@@ -1,0 +1,11 @@
+# CLICK-AUDIT b84 2026-12-27
+- 范围: b83查者残留五项+默认主题定版, 逐页五看(逻辑/美观/空白/重复/合理), 最终代码单文件截图 click-audit-b84/ 手机390+桌面1440, overflow0 pageerror0。
+- 默认跟随系统(Hughes 2026-12-27定版): 未改设置(无值/垃圾值)系统深色即深色、系统切换实时; 手动浅/深尊重选择。实测 default_dark=dark stored=null, manual_light=light(系统深色下), default_light=light。图 mobile-default-dark-home/mobile-manual-light-home。设置文案改「默认跟随系统自动切换，也可固定浅色或深色」, 设置下拉未改用户显「跟随系统」。
+- Drive截断: 已跳过/已连接状态进名字行, 说明独占整行全文「搜索、读取、创建和分享文件」。图 mobile-apps/desktop-apps。
+- 技能卡空高: 详情与说明同行、去脚行空高, 常用卡高159.5→124px实测。图 desktop-skills。
+- 说明重复: 连接应用只一句「还没连接后端，不显示假连接。」; 技能常用能力去重复前缀「开关先存这台设备，刷新不丢。」。
+- 选中重复: 分类选中改中性灰底深边, 状态筛选(发现)才用强调柔底, 同屏一个强调选中; 技能分类同口径。图 mobile-apps/desktop-skills。
+- 员工名重复: 欢迎标题改「想先做什么？」, 名字只留面包屑/员工头/占位。图 mobile-after-create。
+- 独立查者见 click-audit-b84-checker/REPORT.md。不报查完。
+- 未验: 真后端账号/Windows GPU/Hughes视觉验收/CI终态/多员工长列表/长员工名/英文全页。
+- 查者续修: 设置下拉兜底改system; Drive真连上显已连接优先; toast去员工名(名字面包屑/头/占位三次); 补图设置下拉跟随系统/无值浅色/手机技能(卡116px)。深色暖棕与清爽口径张力登记待Hughes裁定。

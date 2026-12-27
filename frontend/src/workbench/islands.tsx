@@ -399,7 +399,7 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
                 </span>
               ) : <BrandAnchor className="work-empty-brand" />}
               <h3 className="work-empty-t">
-                {e ? "想让" + e.name + "先做什么？" : "想先做什么？"}
+                {"想先做什么？"}
               </h3>
               <p className="work-empty-p">
                 直接在下面说，或点一个建议开始。

@@ -117,7 +117,12 @@ function Row({ row, bridge }: { row: AppRow; bridge: AppsBridge }) {
         {row.icon.length ? <IconSvg nodes={row.icon} /> : row.name.charAt(0)}
       </span>
       <span className="jc-apps-meta">
-        <b>{row.name}</b>
+        <span className="jc-apps-nameline"><b>{row.name}</b>
+          {row.connected ? (
+            <span className="jc-apps-st">已连接</span>
+          ) : row.isDrive ? (
+            <span className="jc-apps-st">已跳过（可恢复）</span>
+          ) : null}</span>
         <p className="jc-apps-desc">{row.description}</p>
       </span>
       {row.ownershipLabel ? (
@@ -128,13 +133,7 @@ function Row({ row, bridge }: { row: AppRow; bridge: AppsBridge }) {
             : COPY.allSpacesTitle}>
           {row.ownershipLabel}</span>
       ) : null}
-      {row.isDrive ? (<>
-        <span className="jc-apps-st">已跳过（可恢复）</span>
-        <button className="jc-apps-conn" aria-label={"连接 " + row.name}
-          onClick={() => bridge.onAppDetail(row.serviceId)}>连接</button>
-      </>) : row.connected ? (
-        <span className="jc-apps-st">已连接</span>
-      ) : (
+      {row.connected ? null : (
         <button className="jc-apps-conn" aria-label={"连接 " + row.name}
           onClick={() => bridge.onAppDetail(row.serviceId)}>连接</button>
       )}
@@ -169,7 +168,7 @@ function AppsPage({ snap, bridge }:
   return (<>
     {snap.err ? <p role="alert">{snap.err}</p> : null}
     {!snap.live ? (
-      <p className="sub">这里管账号连接（含社媒）。还没连接后端，不显示假连接。</p>
+      <p className="sub">还没连接后端，不显示假连接。</p>
     ) : null}
     <div className="jc-card-acts jc-mb jc-apps-tools">
       <input className="jc-apps-q" type="search" placeholder="在应用中搜索"

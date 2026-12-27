@@ -160,7 +160,9 @@ function apprTierMount(){
 /* 设置五组结构化快照 + 意图桥：settings-island 唯一渲染面（旧
    body/html/tag/line HTML 字符串函数与属性动作分发已删）。业务
    状态仍 adapter/store 与各模块状态，island 不存业务数据。 */
-/* 跟随系统主题（Hughes 2026-12-26 批准）：system 时按
+/* 跟随系统主题（Hughes 2026-12-27 定版默认跟随系统）：未改设置
+   （无值/垃圾值）与 system 同口径按系统解析，light/dark 手动固定
+   尊重选择；system 时按
    prefers-color-scheme 解析，系统切换时实时跟随；light/dark
    为手动固定。boot 脚本同口径防闪烁。 */
 function applyTheme(value){
@@ -170,7 +172,7 @@ function applyTheme(value){
  else delete document.documentElement.dataset.theme}
 try{
  var _mq=matchMedia("(prefers-color-scheme: dark)");
- var _onMq=function(){if(localStorage.getItem("jarvis-theme")==="system")
+ var _onMq=function(){if(localStorage.getItem("jarvis-theme")!=="light"&&localStorage.getItem("jarvis-theme")!=="dark")
   applyTheme("system")};
  if(_mq.addEventListener)_mq.addEventListener("change",_onMq);
  else if(_mq.addListener)_mq.addListener(_onMq);
@@ -182,7 +184,7 @@ try{
 function jcPrefStorageSync(e){
  if(!e)return;var v=e.newValue;
  if(e.key==="jarvis-theme"){
-  if(v!=="dark"&&v!=="light"&&v!=="system")return;applyTheme(v);
+  if(v===null)v="system";if(v!=="dark"&&v!=="light"&&v!=="system")return;applyTheme(v);
  }else if(e.key==="jarvis-lang"){
   if(v!=="en"&&v!=="zh-CN")return;
   document.documentElement.lang=v==="en"?"en":"zh-CN";
@@ -302,7 +304,7 @@ function settingsSnapshot(){
    pointChat:localStorage.getItem("jarvis-point-chat")==="1",
    pointCombo:localStorage.getItem("jarvis-point-combo")||"alt-space",
    pointVoice:localStorage.getItem("jarvis-point-voice")==="1",
-   theme:(function(){var t=localStorage.getItem("jarvis-theme");return t==="dark"||t==="system"?t:"light"})(),
+   theme:(function(){var t=localStorage.getItem("jarvis-theme");return t==="dark"||t==="light"?t:"system"})(),
    lang:localStorage.getItem("jarvis-lang")==="en"?"en":"zh-CN",
    bootMode:(function(){var b=localStorage.getItem("jarvis-boot-mode");
     return b==="simple"||b==="off"?b:"on"})(),
