@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from ..common.uninstall_value import uninstall_path_text
 from ..common.env_compat import (
     get_env,
     legacy_live_data_dir,
@@ -62,7 +63,12 @@ class UnsafeTargetError(RuntimeError):
 
 
 def _norm(path: str | Path) -> Path:
-    return Path(os.path.abspath(str(path)))
+    judged = uninstall_path_text(path)
+    if judged is None:
+        # Bounded refusal: garbage/container paths are never str()-ed
+        # into a filesystem path or echoed back (uninstall-check).
+        raise UnsafeTargetError("目标目录不合法，已拒绝。")
+    return Path(os.path.abspath(judged))
 
 
 def is_under(child: Path, parent: Path) -> bool:

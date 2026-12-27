@@ -49,6 +49,7 @@ from .skill_manifest import approval_problems, manifest_from_declared
 from .skill_runtime import SkillApprovalStore, SkillRuntime
 from .skill_store import SkillConflict, SkillNotFound, SkillStore
 from src.common.bool_value import parse_bool
+from src.common.uninstall_value import uninstall_skill_id, uninstall_text
 
 logger = logging.getLogger(__name__)
 
@@ -880,12 +881,14 @@ def uninstall_package(skill_id: str, *, principal: str = "chat") -> Dict[str, An
     """
     from .skill_bindings import SkillBindingError, SkillBindingStore
 
+    if uninstall_skill_id(skill_id) is None or uninstall_text(principal) is None:
+        raise SkillPackageError("技能标识或操作人不合法，本次卸载没有执行。")
     store = SkillStore()
     try:
         record = store.get(skill_id)
     except SkillNotFound as exc:
         raise SkillPackageError(f"没有找到技能「{skill_id}」。") from exc
-    name = str(record.get("name") or "")
+    name = uninstall_text(record.get("name"), allow_empty=True) or ""
 
     binding_store = SkillBindingStore()
     try:

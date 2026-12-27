@@ -90,6 +90,11 @@ from .skill_runtime import _sha256_file, data_root
 from src._time import utc_now_iso_z as _now_iso
 from src.common.bool_value import parse_bool
 from src.common.sandbox_value import true_flag
+from src.common.uninstall_value import (
+    uninstall_dir_target,
+    uninstall_plugin_record,
+    uninstall_text,
+)
 
 router = APIRouter(prefix="/v1/external-plugins", tags=["external-plugins"])
 
@@ -179,7 +184,11 @@ def _err(status: int, code: str, message: str) -> HTTPException:
 
 
 def _record_space(record: Dict[str, Any]) -> str:
-    return str(record.get("space_id") or "")
+    if not isinstance(record, dict):
+        return "\x00invalid-record"
+    space = record.get("space_id", "")
+    judged = uninstall_text(space, allow_empty=True)
+    return judged if judged is not None else "\x00invalid-record"
 
 
 def _derive_install_space(context: AccountContext,
@@ -239,9 +248,10 @@ def _find_guarded(data: Dict[str, Any], plugin_id: str,
     存在性）；同 id 多 Space 且未指明 fail-closed 400 space_required。
     """
     candidates = [r for r in data.get("plugins", [])
-                  if str(r.get("id") or "") == plugin_id]
+                  if isinstance(r, dict) and r.get("id") == plugin_id
+                  and uninstall_text(r.get("id")) is not None]
     if claimed is not None:
-        wanted = str(claimed).strip()
+        wanted = claimed.strip() if isinstance(claimed, str) else "\x00invalid"
         candidates = [r for r in candidates
                       if _record_space(r) == wanted]
     if not candidates:
@@ -781,20 +791,28 @@ def uninstall_external_plugin(
         data = _load_registry()
         record = _find_guarded(data, plugin_id, context, space_id,
                                mutate=True)
+        # Judge the whole record + target BEFORE mutating the
+        # registry: garbage install_dir/space refuses 409 with the
+        # registry untouched, never a half-uninstall crash or a
+        # fake success while the target remains (uninstall-check).
+        if uninstall_plugin_record(record) is None:
+            raise _err(409, "uninstall_refused",
+                       "插件登记记录不完整，本次卸载没有执行。")
         record_space = _record_space(record)
+        install_dir = uninstall_dir_target(
+            _plugins_root(), record.get("install_dir"))
+        if install_dir is None:
+            raise _err(409, "uninstall_refused",
+                       "插件安装目录不合法或不存在，本次卸载没有执行。")
         data["plugins"] = [
             r for r in data.get("plugins", [])
-            if not (r["id"] == plugin_id
+            if not (isinstance(r, dict) and r.get("id") == plugin_id
                     and _record_space(r) == record_space)]
         _save_registry(data)
-        install_dir = Path(record["install_dir"])
-        root = _plugins_root().resolve()
-        try:
-            inside = install_dir.resolve().is_relative_to(root)
-        except (OSError, RuntimeError):
-            inside = False
-        if install_dir.exists() and inside and install_dir.resolve() != root:
-            shutil.rmtree(install_dir, ignore_errors=True)
+        shutil.rmtree(install_dir, ignore_errors=True)
+        if install_dir.exists():
+            raise _err(409, "uninstall_incomplete",
+                       "插件目录未能删除，登记已移除，请手动清理残留目录。")
     _audit_emit(
         "v10.external_plugin.uninstalled", module="src.gateway.external_plugins",
         actor=principal, plugin_id=plugin_id, space_id=record_space,

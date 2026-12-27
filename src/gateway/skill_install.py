@@ -54,6 +54,7 @@ from src.common.install_value import (
     install_text,
 )
 from src.common.path_guard import resolve_guarded
+from src.common.uninstall_value import uninstall_skill_id
 
 from .skill_runtime import packages_dir
 
@@ -589,9 +590,25 @@ def stage_path(path: str, space_id=None) -> StagedPackage:
 # ---------------------------------------------------------------------- #
 # 卸载 / 导出
 # ---------------------------------------------------------------------- #
+def _package_target(skill_id: str) -> Optional[str]:
+    """Uninstall/read target: single-segment id, never through a link.
+
+    A symlink alias must not delete or expose the sibling victim dir
+    it points at (uninstall-check probe), and a nested id must not
+    reach another skill's subdir.
+    """
+    judged = uninstall_skill_id(skill_id)
+    if judged is None:
+        return None
+    lexical = os.path.join(packages_dir(), judged)
+    if _is_link_or_reparse(lexical):
+        return None
+    return _guarded(packages_dir(), judged)
+
+
 def uninstall(skill_id: str) -> bool:
     """删除技能包目录；返回是否真的删掉了东西。"""
-    target = _guarded(packages_dir(), skill_id)
+    target = _package_target(skill_id)
     if target is None or not os.path.isdir(target):
         return False
     shutil.rmtree(target, ignore_errors=True)
@@ -599,7 +616,7 @@ def uninstall(skill_id: str) -> bool:
 
 
 def installed_dir(skill_id: str) -> Optional[str]:
-    target = _guarded(packages_dir(), skill_id)
+    target = _package_target(skill_id)
     if target is None:
         return None
     return target if os.path.isdir(target) else None
