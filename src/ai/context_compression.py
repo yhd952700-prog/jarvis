@@ -64,6 +64,9 @@ from typing import Any, Callable, Dict, List, Optional
 
 from src.common.env_parse import env_int
 from src.common.expiry import epoch_expired, finite_epoch
+from src.common.context_value import (
+    MAX_ORIGINAL_CHARS, MAX_ORIGINAL_FILE_BYTES,
+    bounded_id, exact_text, strict_json_object)
 from src.common.telemetry_value import (
     is_forbidden_module, judged_lossless, judged_min_chars,
     judged_reverted, judged_token_count, only_real_true)
@@ -129,7 +132,8 @@ def classify(text: Any) -> str:
     日志级别/时间戳行占显著比例。散文、代码、聊天一律 other 不压
     ——headroom 默认管线对它们实测 0%，压了只添风险。
     """
-    if not isinstance(text, str) or not text.strip():
+    text = exact_text(text)
+    if text is None or not text.strip():
         return KIND_OTHER
     stripped = text.lstrip()
     if stripped[:1] in "[{":
@@ -385,7 +389,12 @@ def prewarm() -> None:
 
 def _store_base(base: Optional[Path] = None) -> Path:
     if base is not None:
-        return Path(base)
+        if isinstance(base, Path):
+            return base
+        text = exact_text(base, 4096)
+        if text is None or not text.strip():
+            raise ValueError("invalid store base")
+        return Path(text)
     env = os.environ.get("JARVIS_CONTEXT_COMPRESSION_DIR")
     if env:
         return Path(env) / "originals"
@@ -395,14 +404,21 @@ def _store_base(base: Optional[Path] = None) -> Path:
 
 
 def _space_dir(space_id: str, base: Optional[Path] = None) -> Path:
-    digest = hashlib.sha256(str(space_id).encode()).hexdigest()[:32]
+    judged = bounded_id(space_id)
+    if not judged:
+        raise ValueError("invalid space id")
+    digest = hashlib.sha256(judged.encode()).hexdigest()[:32]
     return _store_base(base) / digest
 
 
 def retrieve_token(space_id: str, text: str) -> str:
     """(space_id, 原文) 确定性 token：同文异 Space 必异 token。"""
+    judged_space = bounded_id(space_id)
+    judged_text = exact_text(text, MAX_ORIGINAL_CHARS)
+    if not judged_space or judged_text is None:
+        raise ValueError("invalid retrieve token input")
     return hashlib.sha256(
-        f"{space_id}\0{text}".encode()).hexdigest()[:32]
+        f"{judged_space}\0{judged_text}".encode()).hexdigest()[:32]
 
 
 class SpaceOriginalStore:
@@ -412,6 +428,8 @@ class SpaceOriginalStore:
                  ttl_seconds: Optional[int] = None,
                  max_entries: Optional[int] = None,
                  max_bytes: Optional[int] = None) -> None:
+        if base is not None:
+            _store_base(base)  # garbage base refused at construct
         self._base = base
         from src.common.duration_value import clamped_duration
         self._ttl = clamped_duration(
@@ -439,16 +457,19 @@ class SpaceOriginalStore:
         self._lock = threading.Lock()
 
     def _path(self, space_id: str, token: str) -> Path:
-        if not isinstance(space_id, str) or not space_id.strip() \
-                or not isinstance(token, str) \
-                or not re.fullmatch(r"[0-9a-f]{32}", token):
+        judged_space = bounded_id(space_id)
+        judged_token = exact_text(token, 32)
+        if not judged_space or judged_token is None \
+                or not re.fullmatch(r"[0-9a-f]{32}", judged_token):
             raise ValueError("invalid retrieve token")
-        return _space_dir(space_id, self._base) / f"{token}.json"
+        return _space_dir(judged_space, self._base) / f"{judged_token}.json"
 
     def put(self, space_id: str, text: str) -> str:
-        if not isinstance(space_id, str) or not space_id.strip() \
-                or not isinstance(text, str):
+        judged_space = bounded_id(space_id)
+        judged_text = exact_text(text, MAX_ORIGINAL_CHARS)
+        if not judged_space or judged_text is None:
             raise ValueError("invalid original entry")
+        space_id, text = judged_space, judged_text
         token = retrieve_token(space_id, text)
         now = time.time()
         with self._lock:
@@ -476,12 +497,19 @@ class SpaceOriginalStore:
         now = time.time()
         for path in directory.glob("*.json"):
             try:
-                data = json.loads(path.read_text(encoding="utf-8"))
+                if path.is_symlink() or not path.is_file():
+                    path.unlink(missing_ok=True)
+                    continue
                 size = path.stat().st_size
+                if size > MAX_ORIGINAL_FILE_BYTES:
+                    path.unlink(missing_ok=True)
+                    continue
+                data = strict_json_object(
+                    path.read_text(encoding="utf-8"))
             except Exception:  # noqa: BLE001 - 坏条目直接清
                 path.unlink(missing_ok=True)
                 continue
-            if not isinstance(data, dict):
+            if data is None:
                 path.unlink(missing_ok=True)
                 continue
             if epoch_expired(data.get("expires_at") or 0, now=now):
@@ -504,20 +532,21 @@ class SpaceOriginalStore:
         except ValueError:
             return None
         with self._lock:
-            if not path.is_file():
+            if path.is_symlink() or not path.is_file():
                 return None
             try:
-                data = json.loads(path.read_text(encoding="utf-8"))
+                if path.stat().st_size > MAX_ORIGINAL_FILE_BYTES:
+                    return None
+                data = strict_json_object(
+                    path.read_text(encoding="utf-8"))
             except Exception:  # noqa: BLE001 - 坏条目中立失败
                 return None
-            if not isinstance(data, dict) \
-                    or data.get("space_id") != space_id:
+            if data is None or data.get("space_id") != bounded_id(space_id):
                 return None
             if epoch_expired(data.get("expires_at") or 0):
                 path.unlink(missing_ok=True)
                 return None
-            text = data.get("text")
-            return text if isinstance(text, str) else None
+            return exact_text(data.get("text"), MAX_ORIGINAL_CHARS)
 
 
 _default_store = SpaceOriginalStore()
@@ -548,7 +577,7 @@ def _default_audit(event: str, details: Dict[str, Any]) -> None:
             AuditEventType, AuditScope, log_event)
         log_event(
             AuditEventType.CONTEXT_COMPRESSION,
-            str(details.get("principal_id") or "jarvis"),
+            bounded_id(details.get("principal_id")) or "jarvis",
             AuditScope.L2,
             "allow" if event != "retrieve_denied" else "deny",
             {"event": event, **{
@@ -606,9 +635,14 @@ def compress_tool_output(
     ``engine``/``store``/``audit`` 可注入（测试 fake）；生产默认
     headroom 引擎 + Space 隔离存储 + 审计内核。
     """
-    if not isinstance(text, str):
+    judged_text = exact_text(text)
+    if judged_text is None:
         return CompressionOutcome("", KIND_OTHER, False,
                                   "non_text", 0, 0)
+    text = judged_text
+    space_id = bounded_id(space_id)
+    principal_id = bounded_id(principal_id)
+    tool_name = bounded_id(tool_name)
     kind = classify(text)
     threshold = judged_min_chars(min_chars, min_compress_chars()) \
         if min_chars is not None else min_compress_chars()
@@ -618,14 +652,14 @@ def compress_tool_output(
     if len(text) < threshold:
         return CompressionOutcome(text, kind, False, "below_threshold",
                                   len(text), len(text))
-    if kind == KIND_LOG and not (isinstance(space_id, str)
-                                 and space_id.strip()):
+    if kind == KIND_LOG and not space_id:
         # 有损日志压缩必须有 Space 归属存原文；无 Space 不压。
         return CompressionOutcome(text, kind, False, "no_space_context",
                                   len(text), len(text))
     engine = engine if engine is not None else _engine
     try:
-        if hasattr(engine, "available") and not engine.available():
+        if hasattr(engine, "available") \
+                and not only_real_true(engine.available()):
             return CompressionOutcome(text, kind, False,
                                       "engine_unavailable",
                                       len(text), len(text))
@@ -637,13 +671,18 @@ def compress_tool_output(
         return CompressionOutcome(text, kind, False, "engine_failed",
                                   len(text), len(text))
     # 注入引擎回包同样判定：垃圾字段不崩、不骑行 outcome/审计。
-    r_text = getattr(result, "text", None)
-    r_lossless = judged_lossless(getattr(result, "lossless", None))
-    r_before = judged_token_count(getattr(result, "tokens_before", None))
-    r_after = judged_token_count(getattr(result, "tokens_after", None))
-    r_reverted = judged_reverted(
-        getattr(result, "reverted_messages", 0))
-    if not isinstance(r_text, str):
+    try:
+        r_text = exact_text(getattr(result, "text", None))
+        r_lossless = judged_lossless(getattr(result, "lossless", None))
+        r_before = judged_token_count(
+            getattr(result, "tokens_before", None))
+        r_after = judged_token_count(getattr(result, "tokens_after", None))
+        r_reverted = judged_reverted(
+            getattr(result, "reverted_messages", 0))
+    except Exception:  # noqa: BLE001 - evil result 中立失败
+        return CompressionOutcome(text, kind, False, "engine_failed",
+                                  len(text), len(text))
+    if r_text is None:
         return CompressionOutcome(text, kind, False, "engine_failed",
                                   len(text), len(text),
                                   r_before, r_after, r_lossless)
@@ -685,10 +724,9 @@ def compress_tool_output(
         r_before, r_after, r_lossless, token)
     _safe_audit(audit, "compressed", {
         "kind": kind,
-        "tool_name": tool_name if isinstance(tool_name, str) else "",
-        "space_id": space_id if isinstance(space_id, str) else "",
-        "principal_id": principal_id
-        if isinstance(principal_id, str) else "",
+        "tool_name": tool_name,
+        "space_id": space_id,
+        "principal_id": principal_id,
         "chars_before": outcome.chars_before,
         "chars_after": outcome.chars_after,
         "tokens_before": outcome.tokens_before,
@@ -711,9 +749,10 @@ def retrieve_original(
     """按 Space 成员门取回日志原文；非成员/不存在/过期中立失败 None。"""
     checker = membership_checker if callable(membership_checker) \
         else _default_membership_checker
-    ids_ok = isinstance(space_id, str) and bool(space_id.strip()) \
-        and isinstance(principal_id, str) and bool(principal_id.strip()) \
-        and isinstance(token, str) \
+    space_id = bounded_id(space_id)
+    principal_id = bounded_id(principal_id)
+    token = exact_text(token, 32) or ""
+    ids_ok = bool(space_id) and bool(principal_id) \
         and re.fullmatch(r"[0-9a-f]{32}", token) is not None
     allowed = False
     if ids_ok:
@@ -722,10 +761,9 @@ def retrieve_original(
         except Exception:  # noqa: BLE001 - 成员门故障 fail-closed
             allowed = False
     details = {
-        "space_id": space_id if isinstance(space_id, str) else "",
-        "principal_id": principal_id
-        if isinstance(principal_id, str) else "",
-        "retrieve_token": token if isinstance(token, str) else ""}
+        "space_id": space_id,
+        "principal_id": principal_id,
+        "retrieve_token": token}
     if not allowed:
         _safe_audit(audit, "retrieve_denied", details)
         return None
@@ -733,8 +771,7 @@ def retrieve_original(
         text = (store or _default_store).get(space_id, token)
     except Exception:  # noqa: BLE001 - 存储故障中立失败
         text = None
-    if not isinstance(text, str):
-        text = None
+    text = exact_text(text, MAX_ORIGINAL_CHARS)
     _safe_audit(audit, "retrieved" if text is not None
                 else "retrieve_miss",
                 {**details, "chars": len(text) if text else 0})

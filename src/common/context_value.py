@@ -132,3 +132,79 @@ def loads_or_none(raw: Any) -> Any:
         return json.loads(raw), True
     except ValueError:
         return None, False
+
+
+# --- context-check-b 2026-12-27: compression/budget residual ---
+# classify/estimate ran evil str-subclass hooks (secret out);
+# engine-result evil property crashed compress (promised never
+# raise); audit ids rode 100k; original store followed symlinks
+# outside, duplicate keys revived expired entries, unbounded
+# put/get; budget verdict backfill unjudged (bogus env source
+# returned (None, "env"), index -1 wrapped to another message,
+# garbage window echoed in ValueError).
+
+MAX_ID_CHARS = 256
+MAX_ORIGINAL_CHARS = 1_000_000
+MAX_ORIGINAL_FILE_BYTES = 4 * 1024 * 1024
+
+
+def exact_text(value: Any, limit: Optional[int] = None) -> Optional[str]:
+    """Exact copy of true text; subclass hooks never run."""
+    if not isinstance(value, str):
+        return None
+    text = str.__str__(value)
+    if type(text) is not str:
+        return None
+    if limit is not None and len(text) > limit:
+        return None
+    return text
+
+
+def bounded_id(value: Any, limit: int = MAX_ID_CHARS) -> str:
+    text = exact_text(value, limit)
+    if text is None or not text.strip():
+        return ""
+    return text
+
+
+def verdict_int(value: Any, low: int, high: int) -> Optional[int]:
+    """TS verdict integer: exact int or bounded digit text."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        number = int.__int__(value)
+    elif isinstance(value, str):
+        text = exact_text(value, 20)
+        if text is None or not text.lstrip("-").isdigit():
+            return None
+        number = int(text)
+    else:
+        return None
+    return number if low <= number <= high else None
+
+
+def verdict_indices(value: Any, count: int) -> Optional[list]:
+    """Verdict index list: exact ints in range, no wrap/dupes."""
+    if type(value) is not list or len(value) > count:
+        return None
+    out = []
+    seen = set()
+    for item in value:
+        index = verdict_int(item, 0, max(count - 1, 0)) \
+            if count else None
+        if index is None or index in seen:
+            return None
+        seen.add(index)
+        out.append(index)
+    return out
+
+
+def strict_json_object(raw: Any) -> Optional[dict]:
+    """Stored original entry: strict JSON object, duplicate keys
+    and NaN refused (delegates atomic_value sole authority)."""
+    text = exact_text(raw, MAX_ORIGINAL_FILE_BYTES)
+    if text is None:
+        return None
+    from .atomic_value import strict_json_loads
+    ok, parsed = strict_json_loads(text)
+    return parsed if ok and type(parsed) is dict else None

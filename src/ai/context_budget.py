@@ -66,6 +66,8 @@ from src.common.budget_value import (  # noqa: E402
     seq_tag_or_empty,
     text_or_empty,
 )
+from src.common.context_value import (  # noqa: E402
+    exact_text, verdict_indices, verdict_int)
 
 #: 未知模型时的保守窗口：宁可早一点摘要，也不要发一个必然 400 的 prompt。
 DEFAULT_WINDOW_TOKENS = 8192
@@ -101,7 +103,8 @@ _SENTENCE_BREAK = re.compile(r"(?<=[。！？!?\n])|(?<=\.)\s+")
 
 def _split_sentences(text: Any, *, max_chars: int = SUMMARY_SENTENCE_MAX_CHARS) -> list[str]:
     """按中英文句末标点/换行切句，压成单行并逐句截断。"""
-    if not isinstance(text, str) or not text.strip():
+    text = exact_text(text)
+    if text is None or not text.strip():
         return []
     normalized = " ".join(text.split())
     pieces = [part.strip() for part in _SENTENCE_BREAK.split(normalized) if part.strip()]
@@ -173,7 +176,8 @@ def estimate_tokens(text: Any) -> int:
     注入都必须调用这里，不得再写 ``len(text) // 4`` 之类的第二套口径。
     双引擎分工：计数是数据面探针留 Python，预算判定在 TS 核心。
     """
-    if not isinstance(text, str) or not text:
+    text = exact_text(text)
+    if text is None or not text:
         return 0
     wide_chars = 0
     ascii_chars = 0
@@ -243,8 +247,8 @@ def resolve_context_window(
     """
     configured = context_window_or_none(
         configured, MAX_CONTEXT_WINDOW_TOKENS)
-    provider = provider if isinstance(provider, str) else ""
-    model = model if isinstance(model, str) else ""
+    provider = exact_text(provider, 256) or ""
+    model = exact_text(model, 256) or ""
     probe = _ContextBudgetProbe()
     env_value: int | None = None
     raw = ""
@@ -301,17 +305,23 @@ def resolve_context_window(
             MIN_CONTEXT_WINDOW_TOKENS,
             MAX_CONTEXT_WINDOW_TOKENS,
         )
-    source = str(verdict.get("source"))
-    if source == "env":
-        return env_value, "env"  # type: ignore[return-value]
-    if source == "config":
-        return configured, "config"  # type: ignore[return-value]
-    return int(verdict["window"]), source
+    source = exact_text(verdict.get("source"), 32)
+    if source == "env" and env_value is not None:
+        return env_value, "env"
+    if source == "config" and configured is not None:
+        return configured, "config"
+    window = verdict_int(verdict.get("window"),
+                         MIN_CONTEXT_WINDOW_TOKENS,
+                         MAX_CONTEXT_WINDOW_TOKENS)
+    if source not in ("known", "default") or window is None:
+        raise TypeError("context budget verdict rejected")
+    return window, source
 
 
 def _first_sentence(text: Any, *, max_chars: int = SUMMARY_SENTENCE_MAX_CHARS) -> str:
     """取第一条句子（中英文句末标点 + 换行），并压成单行。"""
-    if not isinstance(text, str) or not text.strip():
+    text = exact_text(text)
+    if text is None or not text.strip():
         return ""
     normalized = " ".join(text.split())
     cut = len(normalized)
@@ -424,9 +434,21 @@ def deterministic_summary(
             "have an __index__ method")
     key_parts: list[str] = []
     plain_parts: list[str] = []
-    for part in verdict.get("parts") or []:
-        text = texts[int(part["i"])][:int(part["take"])]
-        if part.get("layer") == "key":
+    parts = verdict.get("parts")
+    if type(parts) is not list or len(parts) > len(texts):
+        raise TypeError("context budget verdict rejected")
+    for part in parts:
+        if type(part) is not dict:
+            raise TypeError("context budget verdict rejected")
+        index = verdict_int(part.get("i"), 0, max(len(texts) - 1, 0)) \
+            if texts else None
+        take = verdict_int(part.get("take"), 0, 100_000)
+        layer = exact_text(part.get("layer"), 16)
+        if index is None or take is None \
+                or layer not in ("key", "plain"):
+            raise TypeError("context budget verdict rejected")
+        text = texts[index][:take]
+        if layer == "key":
             key_parts.append(text)
         else:
             plain_parts.append(text)
@@ -470,18 +492,19 @@ def trim_history(
     if judged_window is None:
         raise ValueError("window_tokens must be a positive integer")
     window_tokens = judged_window
-    if not isinstance(system_text, str) or \
-            not isinstance(current_message, str):
+    system_text = exact_text(system_text)
+    current_message = exact_text(current_message)
+    if system_text is None or current_message is None:
         raise ValueError("system/current text must be text")
+    if summarize is not None and not callable(summarize):
+        raise ValueError("summarize must be callable")
     if not isinstance(history, (list, tuple)):
         raise ValueError("history must be a list of messages")
     if count_or_none(keep_recent_turns, 10_000) is None or \
             count_or_none(min_recent_turns, 10_000) is None:
         raise ValueError("turn counts must be non-negative integers")
-    if not isinstance(early_summary, str):
-        early_summary = ""
-    if not isinstance(window_source, str):
-        window_source = ""
+    early_summary = exact_text(early_summary) or ""
+    window_source = exact_text(window_source, 64) or ""
     probe = _ContextBudgetProbe()
     stage = "window_probe"
     items: list[Any] = []
@@ -621,23 +644,39 @@ def trim_history(
         dropped_messages = []
     verdict = probe.judge("trim_plan")
     if verdict.get("action") == "exceeded":
+        exc_window = verdict_int(verdict.get("window"), 1,
+                                 MAX_CONTEXT_WINDOW_TOKENS)
+        exc_needed = verdict_int(verdict.get("needed"), 0, 10_000_000)
+        if exc_window is None or exc_needed is None:
+            raise TypeError("context budget verdict rejected")
         raise ContextBudgetExceeded(
-            window_tokens=int(verdict["window"]),
-            needed_tokens=int(verdict["needed"]))
-    selected_indices = [
-        int(i) for i in verdict.get("selected_indices") or []]
-    dropped_indices = [
-        int(i) for i in verdict.get("dropped_indices") or []]
+            window_tokens=exc_window, needed_tokens=exc_needed)
+    selected_indices = verdict_indices(
+        verdict.get("selected_indices"), len(items))
+    dropped_indices = verdict_indices(
+        verdict.get("dropped_indices"), len(second_items))
+    if selected_indices is None or dropped_indices is None:
+        raise TypeError("context budget verdict rejected")
     # Dropped messages in second-pass order, refilled
     # locally by index (the callback and deterministic
     # summary receive the original dict objects).
     dropped_messages = [
         second_items[i] for i in dropped_indices]
-    mode = str(verdict.get("summary_mode"))
-    budget = int(verdict["budget"])
-    base_tokens = int(verdict["base"])
-    used_tokens = int(verdict["used"])
-    dropped_turns = int(verdict["dropped_turns"])
+    mode = exact_text(verdict.get("summary_mode"), 32)
+    budget = verdict_int(verdict.get("budget"), 0, 10_000_000)
+    base_tokens = verdict_int(verdict.get("base"), 0, 10_000_000)
+    used_tokens = verdict_int(verdict.get("used"), 0, 10_000_000)
+    dropped_turns = verdict_int(verdict.get("dropped_turns"),
+                                0, 1_000_000)
+    kept_turns = verdict_int(verdict.get("kept_turns"), 0, 1_000_000)
+    verdict_window = verdict_int(verdict.get("window"), 1,
+                                 MAX_CONTEXT_WINDOW_TOKENS)
+    if mode not in ("none", "early_only", "early_deterministic",
+                    "early_callback", "callback", "deterministic",
+                    "empty_pieces") \
+            or None in (budget, base_tokens, used_tokens,
+                        dropped_turns, kept_turns, verdict_window):
+        raise TypeError("context budget verdict rejected")
     summary = ""
     if mode != "none":
         pieces: list[Any] = []
@@ -649,8 +688,8 @@ def trim_history(
         elif mode in ("deterministic", "early_deterministic"):
             pieces.append(deterministic_summary(dropped_messages))
         summary = "；".join(
-            piece for piece in pieces
-            if isinstance(piece, str) and piece)
+            judged for piece in pieces
+            if (judged := exact_text(piece)) and judged)
         header = f"\n\n## 早期对话摘要（已省略 {dropped_turns} 轮）\n"
         available = budget - base_tokens - used_tokens - \
             estimate_tokens(header)
@@ -679,12 +718,17 @@ def trim_history(
         except BaseException as exc:  # noqa: BLE001 - TS selects
             finish.error(stage, exc)
         finish_verdict = finish.judge("trim_finish")
-        finish_mode = str(finish_verdict.get("mode"))
+        finish_mode = exact_text(finish_verdict.get("mode"), 16)
         if finish_mode == "empty":
             summary = ""
         elif finish_mode == "cut":
-            summary = summary[:int(finish_verdict["take"])].rstrip(
-                "； ")
+            take = verdict_int(finish_verdict.get("take"),
+                               0, len(summary))
+            if take is None:
+                raise TypeError("context budget verdict rejected")
+            summary = summary[:take].rstrip("； ")
+        elif finish_mode != "full":
+            raise TypeError("context budget verdict rejected")
     summary_block = ""
     if summary:
         summary_block = (
@@ -717,15 +761,21 @@ def trim_history(
     except BaseException as exc:  # noqa: BLE001 - TS selects
         counts.error(stage, exc)
     counts_verdict = counts.judge("trim_counts")
+    estimated = verdict_int(counts_verdict.get("estimated"),
+                            0, 10_000_000)
+    summary_tokens = verdict_int(counts_verdict.get("summary_tokens"),
+                                 0, 10_000_000)
+    if estimated is None or summary_tokens is None:
+        raise TypeError("context budget verdict rejected")
     return TrimResult(
         messages=messages,
-        kept_turns=int(verdict["kept_turns"]),
+        kept_turns=kept_turns,
         dropped_turns=dropped_turns,
         dropped_messages=len(dropped_indices),
-        estimated_tokens=int(counts_verdict["estimated"]),
+        estimated_tokens=estimated,
         prompt_budget_tokens=budget,
-        window_tokens=int(verdict["window"]),
+        window_tokens=verdict_window,
         window_source=window_source,
         summary=summary,
-        summary_tokens=int(counts_verdict["summary_tokens"]),
+        summary_tokens=summary_tokens,
     )
