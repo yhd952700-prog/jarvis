@@ -11,6 +11,8 @@ from __future__ import annotations
 import os
 from typing import Any, Dict, List
 
+from src.common.channel_value import channel_key, channel_text_or_none
+
 
 def _e(id_, kind, official, client, licence, token_env, order,
        paid=False, risk=""):
@@ -87,10 +89,10 @@ def list_chat_platforms() -> List[Dict[str, Any]]:
 
 
 def send(platform: str, text: Any, approval_id: Any = None) -> Dict[str, Any]:
-    entry = _BY_ID.get(platform) if isinstance(platform, str) else None
+    entry = _BY_ID.get(channel_key(platform))
     if entry is None:
         return {"ok": False, "reason": "unknown_platform"}
-    if not isinstance(text, str) or not text.strip() or len(text) > 10000:
+    if channel_text_or_none(text) is None:
         return {"ok": False, "reason": "bad_text"}
     if not isinstance(approval_id, str) or not approval_id.strip():
         return {"ok": False, "reason": "approval_required"}

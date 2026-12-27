@@ -54,6 +54,19 @@ from src.common.data_paths import resolve_store_path
 from src.common.engines import data_dir
 from src.common.bool_value import parse_bool
 from src.common.owner_value import channel_sender_or_none
+from src.common.channel_value import (
+    approval_card_fields,
+    channel_key,
+    channel_text_or_none,
+    clean_enabled_save,
+    clean_whitelist_map,
+    credential_or_none,
+    fetch_params_or_none,
+    judge_inbound_fields,
+    store_path_or_none,
+    telegram_target_or_none,
+    whatsapp_target_or_none,
+)
 from src.common.callback_value import (
     approval_id_or_none,
     callback_id_or_empty,
@@ -146,9 +159,9 @@ def list_channels() -> List[Dict[str, Any]]:
 def get_channel(name: str) -> Dict[str, Any]:
     """一个渠道的占位信息；没有这个候选渠道时抛 KeyError。"""
     for item in CHANNEL_CANDIDATES:
-        if item["name"] == (name or "").strip().lower():
+        if item["name"] == channel_key(name):
             return dict(item)
-    raise KeyError(f"没有这个候选渠道：{name}")
+    raise KeyError(f"没有这个候选渠道：{channel_key(name) or 'unknown'}")
 
 
 # ── 配置与开关 ────────────────────────────────────────────────────────
@@ -156,7 +169,7 @@ def get_channel(name: str) -> Dict[str, Any]:
 
 def setup_steps(name: str) -> List[str]:
     """Hughes 接通这一渠道要自己做的最后几步（没做之前渠道保持关闭）。"""
-    key = (name or "").strip().lower()
+    key = channel_key(name)
     if key == "telegram":
         return [
             "在 Telegram 里找 @BotFather，/newbot 建一个 Bot，拿到 Bot Token（只显示一次）。",
@@ -186,7 +199,7 @@ def setup_steps(name: str) -> List[str]:
 
 def is_configured(name: str) -> bool:
     """这一渠道的凭证配齐没有（只返回布尔值，不读出、不记录凭证本身）。"""
-    key = (name or "").strip().lower()
+    key = channel_key(name)
     if key == "telegram":
         return bool(_env("JARVIS_TELEGRAM_BOT_TOKEN"))
     if key == "whatsapp":
@@ -209,7 +222,9 @@ def _channels_path() -> Path:
 
 
 def _load_enabled(path: Optional[Path] = None) -> Dict[str, bool]:
-    target = Path(path) if path else _channels_path()
+    if path is not None and store_path_or_none(path) is None:
+        return {}
+    target = store_path_or_none(path) or _channels_path()
     try:
         payload = json.loads(read_text_with_retry(target))
     except (FileNotFoundError, OSError, ValueError):
@@ -219,16 +234,21 @@ def _load_enabled(path: Optional[Path] = None) -> Dict[str, bool]:
     enabled = payload.get("enabled")
     if not isinstance(enabled, dict):
         return {}
-    from src.common.chat_connect_value import clean_enabled_map
-    return clean_enabled_map(enabled)
+    return clean_enabled_save(
+        enabled, [item["name"] for item in CHANNEL_CANDIDATES])
 
 
 def _save_enabled(enabled: Dict[str, bool], path: Optional[Path] = None) -> Path:
-    target = Path(path) if path else _channels_path()
+    if path is not None and store_path_or_none(path) is None:
+        raise ValueError("渠道开关落盘路径形状不对。")
+    target = store_path_or_none(path) or _channels_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_text(
         target,
-        json.dumps({"enabled": enabled}, ensure_ascii=False, indent=2),
+        json.dumps(
+            {"enabled": clean_enabled_save(
+                enabled, [item["name"] for item in CHANNEL_CANDIDATES])},
+            ensure_ascii=False, indent=2),
     )
     return target
 
@@ -269,7 +289,7 @@ def _normalize_sender_id(channel: str, sender_id: Any) -> str:
 
 def _env_owner_id(channel: str) -> str:
     """环境变量里的 Owner 绑定（白名单种子成员）；只返回归一化后的 id 或空串。"""
-    key = (channel or "").strip().lower()
+    key = channel_key(channel)
     if key == "telegram":
         return _normalize_sender_id(key, _env("JARVIS_TELEGRAM_OWNER_CHAT_ID"))
     if key == "whatsapp":
@@ -278,7 +298,9 @@ def _env_owner_id(channel: str) -> str:
 
 
 def _load_stored_whitelist(path: Optional[Path] = None) -> Dict[str, List[str]]:
-    target = Path(path) if path else _whitelist_path()
+    if path is not None and store_path_or_none(path) is None:
+        return {}
+    target = store_path_or_none(path) or _whitelist_path()
     try:
         payload = json.loads(read_text_with_retry(target))
     except (FileNotFoundError, OSError, ValueError):
@@ -288,26 +310,21 @@ def _load_stored_whitelist(path: Optional[Path] = None) -> Dict[str, List[str]]:
     stored = payload.get("whitelist")
     if not isinstance(stored, dict):
         return {}
-    out: Dict[str, List[str]] = {}
-    for channel, members in stored.items():
-        if not isinstance(members, list):
-            continue
-        key = str(channel).strip().lower()
-        out[key] = sorted(
-            {s for m in members
-             if (s := _normalize_sender_id(key, m))}
-        )
-    return out
+    return clean_whitelist_map(stored, WIRED_CHANNELS)
 
 
 def _save_stored_whitelist(
     stored: Dict[str, List[str]], path: Optional[Path] = None
 ) -> Path:
-    target = Path(path) if path else _whitelist_path()
+    if path is not None and store_path_or_none(path) is None:
+        raise ValueError("渠道白名单落盘路径形状不对。")
+    target = store_path_or_none(path) or _whitelist_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_text(
         target,
-        json.dumps({"whitelist": stored}, ensure_ascii=False, indent=2),
+        json.dumps(
+            {"whitelist": clean_whitelist_map(stored, WIRED_CHANNELS)},
+            ensure_ascii=False, indent=2),
     )
     return target
 
@@ -316,7 +333,7 @@ def effective_whitelist(
     channel: str, path: Optional[Path] = None
 ) -> List[str]:
     """生效白名单 = 落盘存储 ∪ 环境变量 Owner 种子（运行时权威口径）。"""
-    key = (channel or "").strip().lower()
+    key = channel_key(channel)
     members = set(_load_stored_whitelist(path).get(key, []))
     seed = _env_owner_id(key)
     if seed:
@@ -328,7 +345,7 @@ def is_whitelisted(
     channel: str, sender_id: Any, path: Optional[Path] = None
 ) -> bool:
     """这个来源在该渠道白名单里吗（唯一判定口径，执行收口与归一化共用）。"""
-    key = (channel or "").strip().lower()
+    key = channel_key(channel)
     if key not in WIRED_CHANNELS:
         return False
     normalized = _normalize_sender_id(key, sender_id)
@@ -371,7 +388,7 @@ def add_to_whitelist(
     _save_stored_whitelist(stored, path)
     _audit(
         "channel.whitelist_added",
-        details={"channel": key, "member": normalized, "actor": actor or "owner"},
+        details={"channel": key, "member": normalized, "actor": channel_text_or_none(actor) or "owner"},
     )
     return {"channel": key, "member": normalized, "effective": effective_whitelist(key, path)}
 
@@ -409,7 +426,7 @@ def remove_from_whitelist(
     _save_stored_whitelist(stored, path)
     _audit(
         "channel.whitelist_removed",
-        details={"channel": key, "member": normalized, "actor": actor or "owner"},
+        details={"channel": key, "member": normalized, "actor": channel_text_or_none(actor) or "owner"},
     )
     return {"channel": key, "member": normalized, "effective": effective_whitelist(key, path)}
 
@@ -500,7 +517,7 @@ def is_enabled(name: str, path: Optional[Path] = None) -> bool:
     白名单被清空（或从未建过）时，即使开关还落在盘上也不算开——
     不存在「开着但无白名单」的中间态。
     """
-    key = (name or "").strip().lower()
+    key = channel_key(name)
     if key not in WIRED_CHANNELS:
         return False
     return (
@@ -567,11 +584,25 @@ class InboundMessage:
     #: 落盘收件箱条目 id（投递失败撤销 claim 用，内部字段）。
     persisted_id: str = ""
 
+    def __post_init__(self) -> None:
+        self.rejudge()
+
+    def rejudge(self) -> None:
+        judged = judge_inbound_fields({
+            name: getattr(self, name, None) for name in (
+                "channel", "external_sender_id", "sender_label", "text",
+                "message_id", "is_owner", "approval_action", "session_id",
+                "conversation_id", "space_id", "employee_id",
+                "received_at", "persisted_id")})
+        for name, value in judged.items():
+            setattr(self, name, value)
+
     @property
     def reply_target(self) -> str:
         return self.conversation_id or self.external_sender_id
 
     def to_audit(self) -> Dict[str, Any]:
+        self.rejudge()
         return {
             "channel": self.channel,
             "sender": self.sender_label,
@@ -766,25 +797,25 @@ def fetch_telegram_updates(
     抛 ChannelNotConfiguredError。HTTP 失败时抛错（调用方按退避重试），
     不静默返回空列表。
     """
-    tok = token if token is not None else _env("JARVIS_TELEGRAM_BOT_TOKEN")
+    tok = credential_or_none(
+        token if token is not None else _env("JARVIS_TELEGRAM_BOT_TOKEN"))
     if not tok:
         raise ChannelNotConfiguredError("Telegram Bot Token 还没配，无法拉取更新。")
+    payload = fetch_params_or_none(timeout, limit, offset, allowed_updates)
+    if payload is None:
+        raise ValueError("Telegram 拉取参数形状不对。")
     from src.common.http_client import httpx_client
-
-    payload: dict[str, Any] = {"timeout": int(timeout), "limit": int(limit)}
-    if offset is not None:
-        payload["offset"] = int(offset)
-    if allowed_updates:
-        payload["allowed_updates"] = list(allowed_updates)
     url = f"https://api.telegram.org/bot{quote_segment(tok)}/getUpdates"
-    with httpx_client(timeout=float(timeout) + 15.0) as client:
+    with httpx_client(timeout=float(payload["timeout"]) + 15.0) as client:
         resp = client.post(url, json=payload)
     resp.raise_for_status()
     data = resp.json()
-    if not data.get("ok"):
-        raise RuntimeError(f"Telegram 回错：{data.get('description') or 'unknown'}")
+    if not isinstance(data, dict) or data.get("ok") is not True:
+        description = channel_text_or_none(
+            data.get("description")) if isinstance(data, dict) else None
+        raise RuntimeError(f"Telegram 回错：{description or 'unknown'}")
     result = data.get("result") or []
-    return result if isinstance(result, list) else []
+    return [r for r in result if isinstance(r, dict)] if isinstance(result, list) else []
 
 
 # ── OpenClaw 融合接线（默认开、fail-open；渠道本身仍默认关）──────────────────
@@ -869,6 +900,7 @@ ID_DEDUPE_TTL_SECONDS = 7 * 24 * 3600.0
 
 
 def _message_now(message: InboundMessage) -> float:
+    message.rejudge()
     return float(message.received_at or 0) or time.time()
 
 
@@ -882,8 +914,9 @@ def _dedupe_identity(message: InboundMessage) -> tuple:
     无 id：指纹键 channel:fp-<sha256(channel|conversation|sender|
     内容)>，只存哈希不存正文，TTL=指纹窗。
     """
+    message.rejudge()
     conversation = message.reply_target
-    external_id = str(message.message_id or "").strip()
+    external_id = message.message_id
     if external_id:
         composite = f"{conversation}:{external_id}"
         return (
@@ -905,7 +938,7 @@ def _dedupe_identity(message: InboundMessage) -> tuple:
     digest = hashlib.sha256(
         "|".join([
             message.channel, conversation,
-            str(message.external_sender_id), material,
+            message.external_sender_id, material,
         ]).encode("utf-8")
     ).hexdigest()[:32]
     composite = f"fp-{digest}"
@@ -1062,7 +1095,8 @@ class TelegramBotSender:
     """给 Telegram 发消息（Bot API）。只在调用时联网；构造时不联网。"""
 
     def __init__(self, token: Optional[str] = None) -> None:
-        self._token = token if token is not None else _env("JARVIS_TELEGRAM_BOT_TOKEN")
+        self._token = credential_or_none(
+            token if token is not None else _env("JARVIS_TELEGRAM_BOT_TOKEN"))
         if not self._token:
             raise ChannelNotConfiguredError("Telegram Bot Token 还没配，无法发消息。")
 
@@ -1074,30 +1108,40 @@ class TelegramBotSender:
             resp = client.post(url, json=payload)
         resp.raise_for_status()
         data = resp.json()
-        if not data.get("ok"):
-            raise RuntimeError(f"Telegram 回错：{data.get('description') or 'unknown'}")
+        if not isinstance(data, dict) or data.get("ok") is not True:
+            description = channel_text_or_none(
+                data.get("description")) if isinstance(data, dict) else None
+            raise RuntimeError(f"Telegram 回错：{description or 'unknown'}")
         return data
 
     def send_message(self, chat_id: str, text: str) -> Dict[str, Any]:
-        text = _truncate_for_channel(text, _TELEGRAM_TEXT_LIMIT)
-        result = self._post("sendMessage", {"chat_id": chat_id, "text": text})
+        target = telegram_target_or_none(chat_id)
+        judged = channel_text_or_none(text)
+        if target is None or judged is None:
+            raise ValueError("Telegram 外发目标或正文形状不对。")
+        judged = _truncate_for_channel(judged, _TELEGRAM_TEXT_LIMIT)
+        result = self._post("sendMessage", {"chat_id": target, "text": judged})
         _audit("channel.outbound", details={"channel": "telegram", "kind": "message"})
         return result
 
     def send_approval_card(self, chat_id: str, approval: Dict[str, Any]) -> Dict[str, Any]:
         """审批卡片：标题 + 动作 + 允许/拒绝两个按钮（点按钮走 callback）。"""
-        approval_id = str(approval.get("approval_id") or "")
+        fields = approval_card_fields(approval)
+        target = telegram_target_or_none(chat_id)
+        if fields is None or target is None:
+            raise ValueError("Telegram 审批卡形状不对。")
+        approval_id = fields["approval_id"]
         text = _approval_card_text(
             _TELEGRAM_TEXT_LIMIT,
-            title=str(approval.get("title") or approval_id),
-            action_text=str(approval.get("action_text") or ""),
-            risk_note=str(approval.get("risk_note") or "见审批中心"),
+            title=fields["title"],
+            action_text=fields["action_text"],
+            risk_note=fields["risk_note"],
             tail=f"审批号：{approval_id}",
         )
         result = self._post(
             "sendMessage",
             {
-                "chat_id": chat_id,
+                "chat_id": target,
                 "text": text,
                 "reply_markup": {
                     "inline_keyboard": [
@@ -1126,9 +1170,15 @@ class TwilioWhatsAppSender:
         auth_token: Optional[str] = None,
         from_number: Optional[str] = None,
     ) -> None:
-        self._sid = account_sid if account_sid is not None else _env("JARVIS_TWILIO_ACCOUNT_SID")
-        self._token = auth_token if auth_token is not None else _env("JARVIS_TWILIO_AUTH_TOKEN")
-        self._from = from_number if from_number is not None else _env("JARVIS_TWILIO_WHATSAPP_NUMBER")
+        self._sid = credential_or_none(
+            account_sid if account_sid is not None
+            else _env("JARVIS_TWILIO_ACCOUNT_SID"))
+        self._token = credential_or_none(
+            auth_token if auth_token is not None
+            else _env("JARVIS_TWILIO_AUTH_TOKEN"))
+        self._from = whatsapp_target_or_none(
+            from_number if from_number is not None
+            else _env("JARVIS_TWILIO_WHATSAPP_NUMBER"))
         if not (self._sid and self._token and self._from):
             raise ChannelNotConfiguredError("Twilio 账号信息还没配齐，无法发消息。")
 
@@ -1142,12 +1192,17 @@ class TwilioWhatsAppSender:
         with httpx_client(timeout=15.0, auth=(self._sid, self._token)) as client:
             resp = client.post(url, data=data)
         resp.raise_for_status()
-        return resp.json()
+        data = resp.json()
+        return data if isinstance(data, dict) else {}
 
     def send_message(self, to: str, text: str) -> Dict[str, Any]:
-        body = _truncate_for_channel(text, _WHATSAPP_TEXT_LIMIT)
+        target = whatsapp_target_or_none(to)
+        judged = channel_text_or_none(text)
+        if target is None or judged is None:
+            raise ValueError("WhatsApp 外发目标或正文形状不对。")
+        body = _truncate_for_channel(judged, _WHATSAPP_TEXT_LIMIT)
         result = self._post_message(
-            {"From": self._from, "To": to, "Body": body})
+            {"From": self._from, "To": target, "Body": body})
         _audit("channel.outbound", details={"channel": "whatsapp", "kind": "message"})
         return result
 
@@ -1160,14 +1215,19 @@ class TwilioWhatsAppSender:
         （正文作模板变量 ``{{1}}``），绝不带自由文本 ``Body``。
         审计只记 kind，不记 SID 与正文。
         """
-        if not str(content_sid or "").strip():
+        judged_sid = credential_or_none(content_sid)
+        if not judged_sid:
             raise ChannelNotConfiguredError(
                 "WhatsApp 模板 Content SID 还没配，窗口外无法发模板消息。")
-        body = _truncate_for_channel(text, _WHATSAPP_TEXT_LIMIT)
+        target = whatsapp_target_or_none(to)
+        judged = channel_text_or_none(text)
+        if target is None or judged is None:
+            raise ValueError("WhatsApp 模板目标或正文形状不对。")
+        body = _truncate_for_channel(judged, _WHATSAPP_TEXT_LIMIT)
         result = self._post_message({
             "From": self._from,
-            "To": to,
-            "ContentSid": str(content_sid).strip(),
+            "To": target,
+            "ContentSid": judged_sid,
             "ContentVariables": json.dumps({"1": body}, ensure_ascii=False),
         })
         _audit(
@@ -1179,12 +1239,15 @@ class TwilioWhatsAppSender:
     def send_approval_card(self, to: str, approval: Dict[str, Any]) -> Dict[str, Any]:
         """WhatsApp 审批卡：文字版（按钮模板要另外在 Twilio 配 Content SID，
         本轮不假装有按钮；回“允许 <审批号>”/“拒绝 <审批号>”同样生效）。"""
-        approval_id = str(approval.get("approval_id") or "")
+        fields = approval_card_fields(approval)
+        if fields is None:
+            raise ValueError("WhatsApp 审批卡形状不对。")
+        approval_id = fields["approval_id"]
         text = _approval_card_text(
             _WHATSAPP_TEXT_LIMIT,
-            title=str(approval.get("title") or approval_id),
-            action_text=str(approval.get("action_text") or ""),
-            risk_note=str(approval.get("risk_note") or "见审批中心"),
+            title=fields["title"],
+            action_text=fields["action_text"],
+            risk_note=fields["risk_note"],
             tail=f"回“允许 {approval_id}”通过，回“拒绝 {approval_id}”拒绝。",
         )
         result = self.send_message(to, text)
@@ -1198,7 +1261,7 @@ class TwilioWhatsAppSender:
 
 def make_sender(name: str) -> Any:
     """按渠道名建一个外发器；没配凭证时抛 ChannelNotConfiguredError。"""
-    key = (name or "").strip().lower()
+    key = channel_key(name)
     if key == "telegram":
         return TelegramBotSender()
     if key == "whatsapp":
@@ -1266,6 +1329,9 @@ def authorize_inbound(
     * 审批动作 -> 拒绝（``may_execute=False``），且记一条 whitelist_denied 审计；
     * 普通消息 -> 只许当数据进聊天参考，永不建任务、永不触发执行。
     """
+    if not isinstance(message, InboundMessage):
+        raise ValueError("入站消息形状不对。")
+    message.rejudge()
     allowed = is_whitelisted(
         message.channel, message.external_sender_id, whitelist_path
     )
@@ -1403,6 +1469,8 @@ def deliver_inbound(
     * 普通消息：白名单内的进聊天当 user 的话；白名单外的只留参考记录。
     * ``replier`` 有就回一句确认（渠道里回执），没有就不回、不编。
     """
+    if not isinstance(message, InboundMessage):
+        raise ValueError("入站消息形状不对。")
     sink = chat_sink or _default_chat_sink
     decider = approval_decider or _default_approval_decider
     authorize_inbound(message, whitelist_path)

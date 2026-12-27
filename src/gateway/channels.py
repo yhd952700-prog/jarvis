@@ -203,7 +203,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         from src.ai.channels import ChannelNotReadyError, add_to_whitelist
 
         owner = _require_root(viewer)
-        member = str((body or {}).get("sender_id") or "")
+        raw_member = (body or {}).get("sender_id") if isinstance(body, dict) else None
+        member = raw_member if isinstance(raw_member, (str, int)) and not isinstance(raw_member, bool) else ""
         try:
             result = add_to_whitelist(name, member, actor=owner)
         except KeyError as exc:
@@ -232,7 +233,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         from src.ai.channels import ChannelNotReadyError, remove_from_whitelist
 
         owner = _require_root(viewer)
-        member = str((body or {}).get("sender_id") or "")
+        raw_member = (body or {}).get("sender_id") if isinstance(body, dict) else None
+        member = raw_member if isinstance(raw_member, (str, int)) and not isinstance(raw_member, bool) else ""
         try:
             result = remove_from_whitelist(name, member, actor=owner)
         except KeyError as exc:
