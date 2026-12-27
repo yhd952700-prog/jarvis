@@ -49,6 +49,7 @@ from .durable import (
     recovery_status as durable_recovery_status,
     run_durable_segment,
 )
+from src.common.deadline_value import wait_seconds_or_default, wall_deadline
 from src.common.workflow_value import (
     workflow_bool_or_none,
     workflow_id_or_none,
@@ -245,7 +246,8 @@ class GatewayExecutionBridge(ExecutionBridge):
         goal_id = str(result.get("id") or result.get("goal_id") or "")
         if not goal_id:
             raise NodeFailure("执行层没有返回目标 id", code="execution_contract")
-        deadline = time.time() + max(1, int(timeout_seconds or 1))
+        judged_timeout = wait_seconds_or_default(timeout_seconds, 60.0, low=1.0)
+        deadline = wall_deadline(judged_timeout, 60.0, low=1.0)
         last: Dict[str, Any] = dict(result)
         while True:
             if should_stop is not None and should_stop():
@@ -255,7 +257,7 @@ class GatewayExecutionBridge(ExecutionBridge):
                 break
             if time.time() >= deadline:
                 raise NodeFailure(
-                    f"Agent 执行超过 {timeout_seconds} 秒未结束（目标 {goal_id} 仍在运行）",
+                    f"Agent 执行超过 {judged_timeout:g} 秒未结束（目标 {goal_id} 仍在运行）",
                     code="execution_timeout",
                 )
             time.sleep(0.5)

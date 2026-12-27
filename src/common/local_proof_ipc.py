@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from .deadline_value import monotonic_deadline, wait_seconds_or_default
 from .integrity_key import resolve_data_dir
 
 #: HTTP 头：交接令牌与重置令牌各一枚，前端按用途分别携带。
@@ -131,7 +132,7 @@ def _transact_windows(*, data_dir: Optional[Path], timeout: float) -> bytes:
 
     name = channel_name(data_dir)
     try:
-        win32pipe.WaitNamedPipe(name, max(1, int(timeout * 1000)))
+        win32pipe.WaitNamedPipe(name, max(1, int(wait_seconds_or_default(timeout, 5.0, low=0.1, high=60.0) * 1000)))
     except pywintypes.error as exc:
         raise LocalProofUnavailable(f"本机证明通道不可用（{name}）") from exc
     try:
@@ -164,7 +165,7 @@ def _transact_windows(*, data_dir: Optional[Path], timeout: float) -> bytes:
 
 def _transact_posix(*, data_dir: Optional[Path], timeout: float) -> bytes:
     name = channel_name(data_dir)
-    deadline = time.monotonic() + max(0.1, timeout)
+    deadline = monotonic_deadline(timeout, 5.0, low=0.1, high=60.0)
     last_error: Optional[BaseException] = None
     while time.monotonic() < deadline:
         try:

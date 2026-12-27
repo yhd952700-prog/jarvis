@@ -67,6 +67,7 @@ from urllib.parse import urljoin, urlparse
 
 from src.common.redirect_guard import CredentialSafeRedirectHandler
 from src.common.bool_value import parse_bool
+from src.common.deadline_value import monotonic_deadline, wait_seconds_or_default
 
 logger = logging.getLogger("jarvis.rss_monitor")
 
@@ -748,7 +749,8 @@ def _default_fetcher(url: str, *, etag: Optional[str] = None,
         headers["If-Modified-Since"] = modified
     request = urllib.request.Request(url, headers=headers)
     opener = urllib.request.build_opener(_CheckedRedirectHandler())
-    deadline = time.monotonic() + timeout
+    timeout = wait_seconds_or_default(timeout, _FETCH_TIMEOUT, low=0.1, high=300.0)
+    deadline = monotonic_deadline(timeout, _FETCH_TIMEOUT, low=0.1, high=300.0)
     try:
         with opener.open(request, timeout=timeout) as response:
             # 分块读+总时限：socket timeout 只管单次 recv，慢滴

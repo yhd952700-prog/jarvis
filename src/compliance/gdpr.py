@@ -10,6 +10,7 @@ notification procedures, and privacy by design checklists.
 from __future__ import annotations
 
 import time
+from src.common.deadline_value import derived_epoch_deadline, epoch_deadline_or_none
 from src.common.expiry import epoch_expired
 from src.common.grant_value import (
     consent_scope_or_none, expires_seconds_or_none,
@@ -163,8 +164,14 @@ class DataSubjectRequest:
     handler: Optional[str] = None  # Who is handling the request
 
     def __post_init__(self) -> None:
-        if self.deadline == 0.0:
-            self.deadline = self.submitted_at + (30 * 24 * 60 * 60)  # 1 month
+        submitted = epoch_deadline_or_none(self.submitted_at)
+        self.submitted_at = submitted if submitted is not None else time.time()
+        deadline = epoch_deadline_or_none(self.deadline)
+        if deadline is None:
+            deadline = derived_epoch_deadline(
+                self.submitted_at, 30 * 24 * 60 * 60)  # 1 month
+        self.deadline = deadline if deadline is not None else (
+            self.submitted_at + 30 * 24 * 60 * 60)
 
 
 @dataclass

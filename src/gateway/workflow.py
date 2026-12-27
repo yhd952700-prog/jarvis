@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from src._time import epoch_local_text_or_none as _iso
 from src.common.coded_error import CodedError
+from src.common.deadline_value import wall_deadline
 from src.common.query_value import query_offset
 from src.common.filter_value import enum_filter, normalize_filter_text
 from src.workflow.definition import (
@@ -225,7 +226,7 @@ def _run_summary(run: Dict[str, Any]) -> Dict[str, Any]:
 
 def _await_settled(store: Any, run_id: str, *, timeout: float = 1.2) -> Optional[Dict[str, Any]]:
     """短暂等待运行离开 pending/running，让"立刻卡审批"的流程在响应里可见。"""
-    deadline = time.time() + max(0.0, timeout)
+    deadline = wall_deadline(timeout, 1.2, high=60.0)
     run = store.get_run(run_id)
     while run is not None and run.get("status") in ("pending", "running"):
         if time.time() >= deadline:
