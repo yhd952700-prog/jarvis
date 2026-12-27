@@ -9,7 +9,8 @@ from __future__ import annotations
 import threading
 import time
 from src.common.automation_value import clean_hotkeys, clean_label, verdict_flag
-from src.common.hotkey_value import clean_attempts, combo_label, timeout_or_none
+from src.common.estop_value import combo_or_none, registrar_ok, release_ok, releaser_ok
+from src.common.hotkey_value import clean_attempts, timeout_or_none
 from dataclasses import dataclass
 from typing import Callable, Dict, Iterable, List, Optional, Protocol, Sequence, Tuple
 
@@ -46,10 +47,10 @@ class HotkeyRegistration:
     reason: str = ""
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "registered", verdict_flag(self.registered))
-        label = combo_label(self.combo.split("+")) if isinstance(
-            self.combo, str) else None
-        object.__setattr__(self, "combo", label if self.registered else None)
+        label = combo_or_none(self.combo)
+        registered = verdict_flag(self.registered) and label is not None
+        object.__setattr__(self, "registered", registered)
+        object.__setattr__(self, "combo", label if registered else None)
         object.__setattr__(self, "attempts", clean_attempts(self.attempts))
         object.__setattr__(self, "reason", clean_label(self.reason, 200))
 
@@ -84,8 +85,13 @@ class EmergencyStop:
         modifier_releaser: Optional[Callable[[str], None]] = None,
         hotkeys: Iterable[Sequence[str]] = DEFAULT_HOTKEYS,
     ) -> None:
+        if registrar is not None and not registrar_ok(registrar):
+            raise ValueError("invalid_hotkey_registrar")
+        if modifier_releaser is not None and not releaser_ok(modifier_releaser):
+            raise ValueError("invalid_modifier_releaser")
         self._registrar = registrar
         self._releaser = modifier_releaser
+        self._register_lock = threading.Lock()
         self._hotkeys = clean_hotkeys(hotkeys)
         self._event = threading.Event()
         self._lock = threading.Lock()
@@ -96,6 +102,8 @@ class EmergencyStop:
     def set_registrar(self, registrar: object, *, replace: bool = False) -> bool:
         """注入/替换注册器。已成功注册时默认拒绝覆盖，避免悄悄换掉热键。"""
 
+        if registrar is not None and not registrar_ok(registrar):
+            return False
         with self._lock:
             if registrar is self._registrar:
                 return True
@@ -112,6 +120,10 @@ class EmergencyStop:
         return verdict_flag(self._registrar(combo))  # type: ignore[operator]
 
     def register(self) -> HotkeyRegistration:
+        with self._register_lock:
+            return self._register_locked()
+
+    def _register_locked(self) -> HotkeyRegistration:
         with self._lock:
             if self._registration is not None and self._registration.registered:
                 return self._registration
@@ -121,6 +133,14 @@ class EmergencyStop:
                 registered=False,
                 attempts=(),
                 reason="no_hotkey_registrar_configured",
+            )
+            self._registration = registration
+            return registration
+        if not self._hotkeys:
+            registration = HotkeyRegistration(
+                registered=False,
+                attempts=(),
+                reason="no_hotkey_combinations_configured",
             )
             self._registration = registration
             return registration
@@ -169,7 +189,7 @@ class EmergencyStop:
                 "combo": registration.combo,
             }
         try:
-            release()
+            released = release()
         except Exception as exc:  # noqa: BLE001 - 释放失败也要如实上报
             with self._lock:
                 self._registration = registration
@@ -177,6 +197,14 @@ class EmergencyStop:
                 "unregistered": False,
                 "reason": f"unregister_failed:{type(exc).__name__}",
                 "error": str(exc)[:200],
+                "combo": registration.combo,
+            }
+        if not release_ok(released):
+            with self._lock:
+                self._registration = registration
+            return {
+                "unregistered": False,
+                "reason": "unregister_refused",
                 "combo": registration.combo,
             }
         return {"unregistered": True, "reason": "unregistered", "combo": registration.combo}
@@ -249,8 +277,10 @@ class EmergencyStop:
         failures: List[Dict[str, str]] = []
         for key in MODIFIER_KEYS:
             try:
-                self._releaser(key)
-                released.append(key)
+                if release_ok(self._releaser(key)):
+                    released.append(key)
+                else:
+                    failures.append({"key": key, "error": "release_refused"})
             except Exception as exc:  # noqa: BLE001 - 逐键上报
                 failures.append({"key": key, "error": type(exc).__name__})
         return {"supported": True, "released": released, "failures": failures}
