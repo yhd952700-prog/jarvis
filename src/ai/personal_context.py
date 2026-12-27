@@ -37,6 +37,11 @@ from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from ..common.context_value import (
+    MAX_ITEM_CHARS, MAX_KEY_CHARS, MAX_PRINCIPAL_CHARS, judged_epoch,
+    judged_limit, judged_profile_value, judged_text_or_none, loads_or_none,
+    render_profile_value, require_text,
+)
 from ..common.data_paths import resolve_store_path
 from ..common.ratio_value import ratio_or_default, unit_ratio
 from ..common.sqlite_no_mmap import apply_no_mmap
@@ -59,8 +64,9 @@ def _request_attribution(requested_by: Optional[str]):
         bind_system_principal,
     )
 
-    if requested_by:
-        return bind_request_principal(str(requested_by))
+    judged = judged_text_or_none(requested_by, MAX_PRINCIPAL_CHARS)
+    if judged:
+        return bind_request_principal(judged)
     if acting_principal() is not None:
         return nullcontext()
     return bind_system_principal(source="background")
@@ -108,6 +114,11 @@ class Preference:
         # sorting or JSON output (NaN/Inf/>1). New writes are rejected
         # in set_preference before they reach here.
         self.confidence = ratio_or_default(self.confidence, 0.5)
+        self.key = judged_text_or_none(self.key, MAX_KEY_CHARS) or ""
+        self.value = judged_profile_value(self.value)
+        self.source = judged_text_or_none(self.source, 64) or "explicit"
+        self.updated_at = judged_epoch(self.updated_at)
+        self.kernel_synced = self.kernel_synced is True
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -136,17 +147,49 @@ class UserProfile:
     updated_at: float = field(default_factory=time.time)
 
     def to_dict(self) -> Dict[str, Any]:
+        prefs = {}
+        if isinstance(self.preferences, dict):
+            for k, v in list(self.preferences.items())[:1000]:
+                key = judged_text_or_none(k, MAX_KEY_CHARS)
+                if key and isinstance(v, Preference):
+                    prefs[key] = v.to_dict()
+        facts = {}
+        if isinstance(self.facts, dict):
+            for k, v in list(self.facts.items())[:1000]:
+                key = judged_text_or_none(k, MAX_KEY_CHARS)
+                if key:
+                    facts[key] = judged_profile_value(v)
+        rels = {}
+        if isinstance(self.relationships, dict):
+            for k, v in list(self.relationships.items())[:1000]:
+                who = judged_text_or_none(k, MAX_ITEM_CHARS)
+                rel = judged_text_or_none(v, MAX_ITEM_CHARS)
+                if who and rel:
+                    rels[who] = rel
+
+        def items(value: Any) -> List[str]:
+            if not isinstance(value, (list, tuple)):
+                return []
+            out = []
+            for item in list(value)[:1000]:
+                judged = judged_text_or_none(item, MAX_ITEM_CHARS)
+                if judged:
+                    out.append(judged)
+            return out
+
         return {
-            "principal_id": self.principal_id,
-            "display_name": self.display_name,
-            "preferences": {k: v.to_dict() for k, v in self.preferences.items()},
-            "facts": dict(self.facts),
-            "interests": list(self.interests),
-            "expertise": list(self.expertise),
-            "relationships": dict(self.relationships),
-            "behavior_patterns": list(self.behavior_patterns),
-            "created_at": self.created_at,
-            "updated_at": self.updated_at,
+            "principal_id": judged_text_or_none(
+                self.principal_id, MAX_PRINCIPAL_CHARS) or "",
+            "display_name": judged_text_or_none(
+                self.display_name, MAX_ITEM_CHARS),
+            "preferences": prefs,
+            "facts": facts,
+            "interests": items(self.interests),
+            "expertise": items(self.expertise),
+            "relationships": rels,
+            "behavior_patterns": items(self.behavior_patterns),
+            "created_at": judged_epoch(self.created_at),
+            "updated_at": judged_epoch(self.updated_at),
         }
 
 
@@ -289,6 +332,10 @@ class PersonalContextManager:
         clean_confidence = unit_ratio(confidence)
         if clean_confidence is None:
             raise ValueError("confidence must be a finite ratio in [0, 1]")
+        principal_id = require_text(principal_id, MAX_PRINCIPAL_CHARS, "principal")
+        key = require_text(key, MAX_KEY_CHARS, "key")
+        source = judged_text_or_none(source, 64) or "explicit"
+        value = judged_profile_value(value)
         now = time.time()
         pref = Preference(key=key, value=value, confidence=clean_confidence,
                           source=source, updated_at=now)
@@ -297,7 +344,7 @@ class PersonalContextManager:
                 "INSERT OR REPLACE INTO profile_preferences "
                 "(principal_id, key, value_json, confidence, source, updated_at) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
-                (principal_id, key, json.dumps(value, ensure_ascii=False, default=str),
+                (principal_id, key, json.dumps(value, ensure_ascii=False),
                  clean_confidence, source, now),
             )
             self._conn.commit()
@@ -315,9 +362,12 @@ class PersonalContextManager:
             ).fetchone()
         if row is None:
             return None
+        value, ok = loads_or_none(row[1])
+        if not ok:
+            return None
         return Preference(
             key=row[0],
-            value=json.loads(row[1]),
+            value=value,
             confidence=row[2],
             source=row[3],
             updated_at=row[4],
@@ -331,11 +381,14 @@ class PersonalContextManager:
                 "FROM profile_preferences WHERE principal_id = ? ORDER BY key",
                 (principal_id,),
             ).fetchall()
-        return {
-            r[0]: Preference(key=r[0], value=json.loads(r[1]), confidence=r[2],
-                             source=r[3], updated_at=r[4])
-            for r in rows
-        }
+        out: Dict[str, Preference] = {}
+        for r in rows:
+            key = judged_text_or_none(r[0], MAX_KEY_CHARS)
+            value, ok = loads_or_none(r[1])
+            if key and ok:
+                out[key] = Preference(key=key, value=value, confidence=r[2],
+                                      source=r[3], updated_at=r[4])
+        return out
 
     # ------------------------------------------------------------------ #
     # User Profile (facts)
@@ -353,12 +406,16 @@ class PersonalContextManager:
         同步失败时返回 False（画像本身已落盘，只记 warning），调用方据此
         在回执里标 ``kernel_synced=false``。
         """
+        principal_id = require_text(principal_id, MAX_PRINCIPAL_CHARS, "principal")
+        key = require_text(key, MAX_KEY_CHARS, "key")
+        source = judged_text_or_none(source, 64) or "explicit"
+        value = judged_profile_value(value)
         now = time.time()
         with self._lock:
             self._conn.execute(
                 "INSERT OR REPLACE INTO profile_facts "
                 "(principal_id, key, value_json, source, updated_at) VALUES (?, ?, ?, ?, ?)",
-                (principal_id, key, json.dumps(value, ensure_ascii=False, default=str),
+                (principal_id, key, json.dumps(value, ensure_ascii=False),
                  source, now),
             )
             self._conn.commit()
@@ -372,7 +429,13 @@ class PersonalContextManager:
                 "WHERE principal_id = ? ORDER BY key",
                 (principal_id,),
             ).fetchall()
-        return {r[0]: json.loads(r[1]) for r in rows}
+        out: Dict[str, Any] = {}
+        for r in rows:
+            key = judged_text_or_none(r[0], MAX_KEY_CHARS)
+            value, ok = loads_or_none(r[1])
+            if key and ok:
+                out[key] = judged_profile_value(value)
+        return out
 
     def get_fact(self, principal_id: str, key: str) -> Optional[Any]:
         """读取单条事实。"""
@@ -381,7 +444,10 @@ class PersonalContextManager:
                 "SELECT value_json FROM profile_facts WHERE principal_id = ? AND key = ?",
                 (principal_id, key),
             ).fetchone()
-        return json.loads(row[0]) if row is not None else None
+        if row is None:
+            return None
+        value, ok = loads_or_none(row[0])
+        return judged_profile_value(value) if ok else None
 
     def delete_fact(
         self, principal_id: str, key: str, *, requested_by: Optional[str] = None
@@ -491,6 +557,10 @@ class PersonalContextManager:
         source: str = "assistant",
     ) -> Dict[str, Any]:
         """把模型提议的事实写进待审区，不直接进入长期记忆。"""
+        principal_id = require_text(principal_id, MAX_PRINCIPAL_CHARS, "principal")
+        key = require_text(key, MAX_KEY_CHARS, "key")
+        source = judged_text_or_none(source, 64) or "assistant"
+        value = judged_profile_value(value)
         pending_id = uuid.uuid4().hex
         now = time.time()
         with self._lock:
@@ -501,8 +571,8 @@ class PersonalContextManager:
                 (
                     pending_id,
                     principal_id,
-                    str(key),
-                    json.dumps(value, ensure_ascii=False, default=str),
+                    key,
+                    json.dumps(value, ensure_ascii=False),
                     source,
                     now,
                 ),
@@ -510,7 +580,7 @@ class PersonalContextManager:
             self._conn.commit()
         return {
             "id": pending_id,
-            "key": str(key),
+            "key": key,
             "value": value,
             "status": "pending",
             "created_at": now,
@@ -526,17 +596,21 @@ class PersonalContextManager:
                 "WHERE principal_id = ? AND status = ? ORDER BY created_at",
                 (principal_id, status),
             ).fetchall()
-        return [
-            {
-                "id": row[0],
-                "key": row[1],
-                "value": json.loads(row[2]),
-                "source": row[3],
-                "created_at": row[4],
-                "status": row[5],
-            }
-            for row in rows
-        ]
+        out = []
+        for row in rows:
+            value, ok = loads_or_none(row[2])
+            key = judged_text_or_none(row[1], MAX_KEY_CHARS)
+            if not ok or not key:
+                continue
+            out.append({
+                "id": judged_text_or_none(row[0], 128) or "",
+                "key": key,
+                "value": judged_profile_value(value),
+                "source": judged_text_or_none(row[3], 64) or "assistant",
+                "created_at": judged_epoch(row[4]),
+                "status": judged_text_or_none(row[5], 32) or "pending",
+            })
+        return out
 
     def _resolve_pending(self, principal_id: str, pending_id: str, status: str) -> Optional[Dict[str, Any]]:
         with self._lock:
@@ -552,7 +626,11 @@ class PersonalContextManager:
                 (status, pending_id),
             )
             self._conn.commit()
-        return {"id": row[0], "key": row[1], "value": json.loads(row[2])}
+        value, ok = loads_or_none(row[2])
+        if not ok:
+            return None
+        return {"id": row[0], "key": row[1],
+                "value": judged_profile_value(value)}
 
     def approve_pending_fact(self, principal_id: str, pending_id: str) -> Optional[Dict[str, Any]]:
         """用户确认后才真正写入长期事实（来源标记 confirmed）。"""
@@ -581,6 +659,11 @@ class PersonalContextManager:
         self._add_list_item(principal_id, "behavior", item)
 
     def _add_list_item(self, principal_id: str, kind: str, item: str) -> None:
+        principal_id = require_text(principal_id, MAX_PRINCIPAL_CHARS, "principal")
+        kind = require_text(kind, 32, "kind")
+        if isinstance(item, str):
+            item = item.strip()[:MAX_ITEM_CHARS]
+        item = require_text(item, MAX_ITEM_CHARS, "item")
         with self._lock:
             self._conn.execute(
                 "INSERT OR IGNORE INTO profile_lists (principal_id, kind, item) VALUES (?, ?, ?)",
@@ -595,10 +678,18 @@ class PersonalContextManager:
                 "ORDER BY item",
                 (principal_id, kind),
             ).fetchall()
-        return [r[0] for r in rows]
+        out = []
+        for r in rows:
+            judged = judged_text_or_none(r[0], MAX_ITEM_CHARS)
+            if judged:
+                out.append(judged)
+        return out
 
     def add_relationship(self, principal_id: str, who: str, relation: str) -> None:
         """记录一条关系上下文（who → relation）。"""
+        principal_id = require_text(principal_id, MAX_PRINCIPAL_CHARS, "principal")
+        who = require_text(who, MAX_ITEM_CHARS, "who")
+        relation = require_text(relation, MAX_ITEM_CHARS, "relation")
         with self._lock:
             self._conn.execute(
                 "INSERT OR REPLACE INTO profile_relationships "
@@ -614,9 +705,17 @@ class PersonalContextManager:
                 "WHERE principal_id = ? ORDER BY who",
                 (principal_id,),
             ).fetchall()
-        return {r[0]: r[1] for r in rows}
+        out = {}
+        for r in rows:
+            who = judged_text_or_none(r[0], MAX_ITEM_CHARS)
+            rel = judged_text_or_none(r[1], MAX_ITEM_CHARS)
+            if who and rel:
+                out[who] = rel
+        return out
 
     def set_display_name(self, principal_id: str, name: str) -> None:
+        principal_id = require_text(principal_id, MAX_PRINCIPAL_CHARS, "principal")
+        name = require_text(name, MAX_ITEM_CHARS, "name")
         with self._lock:
             self._conn.execute(
                 "INSERT OR REPLACE INTO profile_meta (principal_id, key, value_json) "
@@ -631,7 +730,10 @@ class PersonalContextManager:
                 "SELECT value_json FROM profile_meta WHERE principal_id = ? AND key = 'display_name'",
                 (principal_id,),
             ).fetchone()
-        return json.loads(row[0]) if row is not None else None
+        if row is None:
+            return None
+        value, ok = loads_or_none(row[0])
+        return judged_text_or_none(value, MAX_ITEM_CHARS) if ok else None
 
     # ------------------------------------------------------------------ #
     # 聚合：Profile / Summarize / Suggest
@@ -673,6 +775,7 @@ class PersonalContextManager:
         按「称呼 → 背景 → 偏好 → 专长/关注 → 关系」组织，偏好按置信度降序取前
         ``max_items``。
         """
+        max_items = judged_limit(max_items, 8)
         profile = self.get_profile(principal_id)
         parts: List[str] = []
 
@@ -681,7 +784,8 @@ class PersonalContextManager:
 
         if profile.facts:
             facts = "；".join(
-                f"{k}={v}" for k, v in list(profile.facts.items())[:max_items]
+                f"{k}={render_profile_value(v)}"
+                for k, v in list(profile.facts.items())[:max_items]
             )
             parts.append(f"背景：{facts}")
 
@@ -690,7 +794,8 @@ class PersonalContextManager:
                 profile.preferences.values(),
                 key=lambda p: (-p.confidence, p.key),
             )[:max_items]
-            parts.append("偏好：" + "；".join(f"{p.key}={p.value}" for p in prefs))
+            parts.append("偏好：" + "；".join(
+                f"{p.key}={render_profile_value(p.value)}" for p in prefs))
 
         tags: List[str] = []
         if profile.expertise:
@@ -707,7 +812,8 @@ class PersonalContextManager:
             parts.append(f"关系：{rels}")
 
         if not parts:
-            return f"（{principal_id} 暂无个人画像）"
+            who = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS) or "用户"
+            return f"（{who} 暂无个人画像）"
         return "；".join(parts)
 
     def suggest_context(self, principal_id: str, query: str, limit: int = 5) -> List[str]:
@@ -716,17 +822,23 @@ class PersonalContextManager:
         简单诚实的实现：把 query 与画像中的偏好键/值、事实键/值、兴趣、专长做
         子串匹配，返回命中的上下文提示（不伪装成 LLM 推理）。
         """
+        judged_q = judged_text_or_none(query, MAX_ITEM_CHARS)
+        if not judged_q:
+            return []
+        limit = judged_limit(limit, 5)
         profile = self.get_profile(principal_id)
-        q = query.lower()
+        q = judged_q.lower()
         suggestions: List[str] = []
 
         for p in profile.preferences.values():
-            if q in str(p.key).lower() or q in str(p.value).lower():
-                suggestions.append(f"偏好 {p.key}={p.value}")
+            rendered = render_profile_value(p.value)
+            if q in p.key.lower() or q in rendered.lower():
+                suggestions.append(f"偏好 {p.key}={rendered}")
 
         for k, v in profile.facts.items():
-            if q in str(k).lower() or q in str(v).lower():
-                suggestions.append(f"背景 {k}={v}")
+            rendered = render_profile_value(v)
+            if q in k.lower() or q in rendered.lower():
+                suggestions.append(f"背景 {k}={rendered}")
 
         for item in profile.interests:
             if q in item.lower():

@@ -21,7 +21,9 @@ from __future__ import annotations
 
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
+
+from .context_value import judged_channel, judged_device_id, masked_ipv4
 
 LOCAL_CHANNEL = "local"
 LAN_CHANNEL = "lan"
@@ -35,6 +37,14 @@ class RequestOrigin:
     device_id: str = ""
     remote_ip: str = ""
 
+    def __post_init__(self) -> None:
+        # Tampered/garbage fields read as the safe local default;
+        # they must never ride into audit details (context-check).
+        object.__setattr__(self, "channel", judged_channel(self.channel))
+        object.__setattr__(self, "device_id", judged_device_id(self.device_id))
+        if not isinstance(self.remote_ip, str):
+            object.__setattr__(self, "remote_ip", "")
+
     @property
     def is_lan(self) -> bool:
         return self.channel == LAN_CHANNEL
@@ -46,35 +56,33 @@ _DEFAULT = RequestOrigin()
 _origin: ContextVar[Optional[RequestOrigin]] = ContextVar("jarvis_request_origin", default=None)
 
 
-def set_origin(origin: RequestOrigin) -> Token:
+def set_origin(origin: Any) -> Token:
+    if not isinstance(origin, RequestOrigin):
+        origin = _DEFAULT
     return _origin.set(origin)
 
 
-def reset_origin(token: Token) -> None:
-    _origin.reset(token)
+def reset_origin(token: Any) -> None:
+    if isinstance(token, Token):
+        try:
+            _origin.reset(token)
+        except (ValueError, LookupError):
+            pass
 
 
 def current_origin() -> RequestOrigin:
     """当前请求来源；不在请求里时返回 ``local``。"""
-    return _origin.get() or _DEFAULT
+    origin = _origin.get()
+    return origin if isinstance(origin, RequestOrigin) else _DEFAULT
 
 
-def mask_ip(ip: str) -> str:
+def mask_ip(ip: Any) -> str:
     """审计只留网段，不留完整地址。
 
-    ``192.168.1.23`` → ``192.168.1.*``。IPv6 与异常值原样返回空串，避免
-    把地址的一部分当成本机标识泄露出去。
+    ``192.168.1.23`` → ``192.168.1.*``。只有真 IPv4 才掩码；
+    IPv6、垃圾与容器值一律空串（context_value 唯一判定）。
     """
-    raw = (ip or "").strip()
-    if not raw:
-        return ""
-    if ":" in raw:
-        # IPv6 前缀本身就可能定位到家庭网络，不做部分保留。
-        return ""
-    parts = raw.split(".")
-    if len(parts) != 4:
-        return ""
-    return ".".join(parts[:3] + ["*"])
+    return masked_ipv4(ip)
 
 
 def origin_details() -> Dict[str, str]:
@@ -86,9 +94,12 @@ def origin_details() -> Dict[str, str]:
     origin = _origin.get()
     if origin is None:
         return {}
-    details = {"source_channel": origin.channel or LOCAL_CHANNEL}
-    if origin.device_id:
-        details["source_device"] = origin.device_id
+    if not isinstance(origin, RequestOrigin):
+        origin = _DEFAULT
+    details = {"source_channel": judged_channel(origin.channel)}
+    device = judged_device_id(origin.device_id)
+    if device:
+        details["source_device"] = device
     masked = mask_ip(origin.remote_ip)
     if masked:
         details["source_ip"] = masked
