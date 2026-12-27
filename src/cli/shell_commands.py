@@ -16,7 +16,22 @@ from datetime import datetime
 from typing import Any, Callable, Dict, List
 
 from ..brand import resolve_brand
+from ..common.shell_cli_value import (
+    MAX_HISTORY,
+    MAX_VARIABLES,
+    args_or_none,
+    command_fields_or_none,
+    count_or_zero,
+    history_clean,
+    line_or_none,
+    text_or_empty,
+    var_name_or_none,
+    var_value_or_none,
+    variables_clean,
+)
 from ..version import APP_VERSION
+
+_INVALID_ARGS = {"error": "Invalid arguments"}
 
 # Dual-engine 165A: shell CLI judgement sole
 # authority is the TS core
@@ -58,12 +73,28 @@ def _truthy(value: Any) -> tuple[bool, BaseException | None]:
 
 @dataclass
 class ShellCommand:
-    """A command available in the interactive shell."""
+    """A command available in the interactive shell.
+
+    Direct construction is judged by ``shell_cli_value``
+    (shell-check-c): garbage name/description/handler/aliases
+    raise instead of storing and breaking help for all.
+    """
     name: str
     description: str
     handler: Callable[[List[str]], Dict[str, Any]]
     aliases: List[str] = field(default_factory=list)
     category: str = "general"
+
+    def __post_init__(self) -> None:
+        fields = command_fields_or_none(
+            self.name, self.description, self.handler,
+            self.aliases, self.category)
+        if fields is None:
+            raise ValueError("invalid shell command")
+        self.name = fields["name"]
+        self.description = fields["description"]
+        self.aliases = fields["aliases"]
+        self.category = fields["category"]
 
 
 class ShellSession:
@@ -202,7 +233,11 @@ class ShellSession:
         sorted ranks cross IPC.
         """
         entries, entries_exc = _probe(
-            lambda: list(self._commands.values()))
+            lambda: [cmd for cmd in self._commands.values()
+                     if isinstance(cmd, ShellCommand)
+                     and command_fields_or_none(
+                         cmd.name, cmd.description, cmd.handler,
+                         cmd.aliases, cmd.category) is not None])
         if entries_exc is not None:
             return [], [], entries_exc, None
         names = [cmd.name for cmd in entries]
@@ -235,6 +270,10 @@ class ShellSession:
 
     def _cmd_help(self, args: List[str]) -> Dict[str, Any]:
         """Help command handler."""
+        judged = args_or_none(args)
+        if judged is None:
+            return dict(_INVALID_ARGS)
+        args = judged
         args_truthy, args_exc = _truthy(args)
         target = None
         cmd = None
@@ -290,7 +329,7 @@ class ShellSession:
             return {
                 "command": cmd.name,
                 "description": cmd.description,
-                "aliases": cmd.aliases,
+                "aliases": list(cmd.aliases),
                 "category": cmd.category,
                 "usage": f"{cmd.name} [arguments...]",
             }
@@ -320,13 +359,23 @@ class ShellSession:
 
     def _cmd_exit(self, args: List[str]) -> Dict[str, Any]:
         """Exit command handler."""
+        if args_or_none(args) is None:
+            return dict(_INVALID_ARGS)
         verdict = self._assemble("exit")
-        self._running = verdict["running"]
+        self._running = verdict["running"] is True
+        context = self._context if isinstance(
+            self._context, dict) else {}
         return {"status": "exiting",
-                "commands_executed": self._context["commands_executed"]}
+                "commands_executed": count_or_zero(
+                    context.get("commands_executed"))}
 
     def _cmd_history(self, args: List[str]) -> Dict[str, Any]:
         """History command handler."""
+        judged = args_or_none(args)
+        if judged is None:
+            return dict(_INVALID_ARGS)
+        args = judged
+        self._history = history_clean(self._history)
         args_truthy, args_exc = _truthy(args)
         limit_value: str | None = None
         limit_exc: BaseException | None = None
@@ -359,29 +408,42 @@ class ShellSession:
 
     def _cmd_status(self, args: List[str]) -> Dict[str, Any]:
         """Status command handler."""
+        if args_or_none(args) is None:
+            return dict(_INVALID_ARGS)
+        context = self._context if isinstance(
+            self._context, dict) else {}
+        executed = count_or_zero(context.get("commands_executed"))
+        history = history_clean(self._history)
+        variables = variables_clean(context.get("variables"))
         verdict = self._assemble("status", {
-            "commands_executed": self._context["commands_executed"]
-            if isinstance(self._context["commands_executed"],
-                          (int, float, bool)) else None,
-            "history_size": len(self._history),
-            "variables_count": len(self._context["variables"]),
-            "running": bool(self._running),
+            "commands_executed": executed,
+            "history_size": len(history),
+            "variables_count": len(variables),
+            "running": self._running is True,
         })
         return {
-            "session_started": self._context["started_at"],
-            "commands_executed": self._context["commands_executed"],
+            "session_started": text_or_empty(
+                context.get("started_at")),
+            "commands_executed": executed,
             "history_size": verdict["history_size"],
             "variables_count": verdict["variables_count"],
-            "running": self._running,
+            "running": self._running is True,
         }
 
     def _cmd_echo(self, args: List[str]) -> Dict[str, Any]:
         """Echo command handler."""
+        judged = args_or_none(args)
+        if judged is None:
+            return dict(_INVALID_ARGS)
         self._assemble("echo")
-        return {"echo": " ".join(args)}
+        return {"echo": " ".join(judged)}
 
     def _cmd_set(self, args: List[str]) -> Dict[str, Any]:
         """Set variable command handler."""
+        judged = args_or_none(args)
+        if judged is None:
+            return dict(_INVALID_ARGS)
+        args = judged
         args_len, len_exc = _probe(lambda: len(args))
         verdict = _judge("set", {
             "args_len": args_len or 0,
@@ -391,26 +453,45 @@ class ShellSession:
             raise len_exc  # type: ignore[misc]
         if verdict["action"] == "usage":
             return {"error": "Usage: set <name> <value>"}
-        name, value = args[0], " ".join(args[1:])
-        self._context["variables"][name] = value
+        name = var_name_or_none(args[0])
+        value = var_value_or_none(" ".join(args[1:]))
+        if name is None or value is None:
+            return {"error": "Invalid variable name or value"}
+        if not isinstance(self._context, dict):
+            self._context = {"started_at": "", "commands_executed": 0,
+                             "variables": {}}
+        variables = variables_clean(self._context.get("variables"))
+        if name not in variables and len(variables) >= MAX_VARIABLES:
+            return {"error": "Too many variables"}
+        variables[name] = value
+        self._context["variables"] = variables
         return {"variable": name, "value": value, "status": "set"}
 
     def _cmd_vars(self, args: List[str]) -> Dict[str, Any]:
         """List variables command handler."""
+        if args_or_none(args) is None:
+            return dict(_INVALID_ARGS)
+        context = self._context if isinstance(
+            self._context, dict) else {}
+        variables = variables_clean(context.get("variables"))
         verdict = self._assemble(
-            "vars", {"count": len(self._context["variables"])})
+            "vars", {"count": len(variables)})
         return {
             "count": verdict["count"],
-            "variables": self._context["variables"],
+            "variables": variables,
         }
 
     def _cmd_clear(self, args: List[str]) -> Dict[str, Any]:
         """Clear screen command handler."""
+        if args_or_none(args) is None:
+            return dict(_INVALID_ARGS)
         self._assemble("clear")
         return {"action": "clear_screen"}
 
     def _cmd_time(self, args: List[str]) -> Dict[str, Any]:
         """Time command handler."""
+        if args_or_none(args) is None:
+            return dict(_INVALID_ARGS)
         self._assemble("time")
         now = datetime.utcnow()
         return {
@@ -422,6 +503,8 @@ class ShellSession:
 
     def _cmd_info(self, args: List[str]) -> Dict[str, Any]:
         """Info command handler."""
+        if args_or_none(args) is None:
+            return dict(_INVALID_ARGS)
         self._assemble("info")
         return {
             "system": resolve_brand()["lockup"],
@@ -440,16 +523,22 @@ class ShellSession:
 
     def _cmd_whoami(self, args: List[str]) -> Dict[str, Any]:
         """Whoami command handler."""
+        if args_or_none(args) is None:
+            return dict(_INVALID_ARGS)
         self._assemble("whoami")
+        context = self._context if isinstance(
+            self._context, dict) else {}
         return {
             "user": "shell-user",
             "session_id": f"shell-{id(self)}",
             "role": "interactive",
-            "started_at": self._context["started_at"],
+            "started_at": text_or_empty(context.get("started_at")),
         }
 
     def _cmd_version(self, args: List[str]) -> Dict[str, Any]:
         """Version command handler."""
+        if args_or_none(args) is None:
+            return dict(_INVALID_ARGS)
         self._assemble("version")
         return {"product": resolve_brand()["lockup"],
                 "version": APP_VERSION}
@@ -461,6 +550,10 @@ class ShellSession:
         此前三份逐字复制——只有 help 真服务，其余如实报
         not_implemented，绝不回显成已执行。判定在 TS 核
         （dual165 A），此处只探针 + 本地回填。"""
+        judged = args_or_none(args)
+        if judged is None:
+            return dict(_INVALID_ARGS)
+        args = judged
         args_truthy, args_exc = _truthy(args)
         first_eq_help: bool | None = None
         first_exc: BaseException | None = None
@@ -528,6 +621,9 @@ class ShellSession:
         Returns:
             Dict with command result.
         """
+        if line_or_none(command_line) is None:
+            return {"error": "Invalid command",
+                    "hint": "Type 'help' for available commands"}
         stripped, strip_exc = _probe(lambda: command_line.strip())
         stripped_empty = False
         empty_exc: BaseException | None = None
@@ -577,8 +673,15 @@ class ShellSession:
             "cmd_truthy_error": _err(cmd_truthy_exc),
         })
         if verdict.get("record"):
+            self._history = history_clean(self._history)
             self._history.append(stripped)
-            self._context["commands_executed"] += 1
+            self._history = self._history[-MAX_HISTORY:]
+            if not isinstance(self._context, dict):
+                self._context = {"started_at": "",
+                                 "commands_executed": 0,
+                                 "variables": {}}
+            self._context["commands_executed"] = count_or_zero(
+                self._context.get("commands_executed")) + 1
         action = verdict["action"]
         if action == "empty":
             return {}
@@ -593,6 +696,10 @@ class ShellSession:
         if action == "unknown":
             return {"error": f"Unknown command: {cmd_name}",
                     "hint": "Type 'help' for available commands"}
+        if not isinstance(cmd, ShellCommand) \
+                or not callable(cmd.handler):
+            return {"error": f"Unknown command: {cmd_name}",
+                    "hint": "Type 'help' for available commands"}
         result: Any = None
         handler_exc: BaseException | None = None
         try:
@@ -603,6 +710,8 @@ class ShellSession:
                       {"handler_error": handler_exc is not None})
         if wrap["action"] == "wrap_error":
             return {"error": f"Command error: {handler_exc}"}
+        if not isinstance(result, dict):
+            return {"error": "Command error: invalid result"}
         return result
 
     def run_interactive(self) -> int:
@@ -691,7 +800,17 @@ def handle_shell_command(
     Returns:
         Exit code (0 for success, 1 for error).
     """
-    shell_command = args.shell_command
+    if not all(callable(getattr(session, name, None))
+               for name in ("execute", "_cmd_history", "_cmd_help")):
+        print(json.dumps({"error": "Invalid shell session"},
+                         indent=2, ensure_ascii=False))
+        return 1
+    shell_command = getattr(args, "shell_command", None)
+    if shell_command is not None \
+            and not isinstance(shell_command, str):
+        print(json.dumps({"error": "Invalid shell command"},
+                         indent=2, ensure_ascii=False))
+        return 1
     truthy, truthy_exc = _truthy(shell_command)
     eq: dict[str, bool | None] = {
         "eq_start": None, "eq_exec": None,
@@ -737,16 +856,25 @@ def handle_shell_command(
         return session.run_interactive()
     if verdict["action"] == "unknown":
         outcome = _judge("handle_outcome", {"outcome": "unknown"})
-        print(f"Unknown shell command: {args.shell_command}")
+        print(f"Unknown shell command: {shell_command}")
         return outcome["exit_code"]
     try:
+        command = getattr(args, "command", None)
         if verdict["action"] == "exec":
-            result = session.execute(args.command)
+            if line_or_none(command) is None:
+                raise ValueError("Invalid command")
+            result = session.execute(command)
         elif verdict["action"] == "history":
-            result = session._cmd_history([str(args.limit)])
+            limit = getattr(args, "limit", None)
+            if isinstance(limit, bool) \
+                    or not isinstance(limit, int):
+                raise ValueError("Invalid history limit")
+            result = session._cmd_history([str(limit)])
         else:
+            if command is not None and args_or_none([command]) is None:
+                raise ValueError("Invalid command")
             result = session._cmd_help(
-                [args.command] if args.command else [])
+                [command] if command else [])
         print(json.dumps(result, indent=2, ensure_ascii=False))
     except ValueError as exc:
         outcome = _judge("handle_outcome",

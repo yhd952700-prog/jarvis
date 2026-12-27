@@ -102,3 +102,32 @@ CI 终态、全量 conftest、常驻旧树、Windows 真机未验。
 守卫 `tests/test_shell_check_b_20261226.py` 先红 5 后绿 5；
 回归 shell-check+broker/capability/approval/full-authority
 62 passed（`--noconftest` 高载标注，CI 终态）。
+
+## 续批 c（CLI REPL 残留面）
+
+前两批已合 integration 为祖先，本批不重做 host-command 面，
+查交互 shell REPL（`src/cli/shell_commands.py`；判定仍归 TS
+核，形状新唯一权威 `src/common/shell_cli_value.py`，命令文本
+委托 `terminal_value`、描述/token 委托 `shell_value`；
+brace_expand 已有界 fail-closed 实证未改）。
+
+1. **裸串逐字拆**：`echo 'abc'` 回 `a b c`、`agent 'help'`
+   读 `h`、`set 'ab'` 铸变量 a=b。现裸串是一个参数。
+2. **容器崩/repr**：容器 args 崩 TypeError 或 agent 回吐
+   `['x']`，非字符串/代理字符/NUL 命令行裸崩或照回。现
+   入口判定回 error dict，不记录历史。
+3. **ShellCommand 直构垃圾**：容器 name/描述、非 callable
+   handler、裸串 aliases 照存，一坏条目崩全部 help。现
+   直构同判定（name/aliases 小写归一）、注册表读面跳坏行、
+   handler 结果非 dict 读 invalid。
+4. **别名/篡改状态**：`vars` 回活 dict，调用方变异改会话；
+   篡改 variables/history/count 照出或逐字拆。现读面清洗
+   拷贝、裸串历史读空、计数垃圾读 0。
+5. **无界**：变量名/值/个数、历史无上限。现变量名
+   `[A-Za-z_][A-Za-z0-9_]*` 有界、值/个数/历史封顶；
+   handle 入口 session/command/limit 形状判定。
+
+守卫 `tests/test_shell_check_c_20261226.py` 先红 5 后绿 5；
+回归 shell-check a/b + dual shell-cli 18 passed、CLI shell
++ five23 38 passed（`--noconftest` 高载标注，CI 终态为准）；
+ruff F,E9 净。存量坏行不回写（删数据待 Hughes 批）。
