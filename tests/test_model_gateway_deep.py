@@ -15,7 +15,7 @@ import pytest
 from src.model_gateway.router import (
     ModelCircuitBreaker,
     ModelCircuitBreakerState,
-    RoutingRule,
+    SmartRoutingRule,
     RoutingStrategy,
     RoutingRequest,
     SmartRouter,
@@ -278,7 +278,7 @@ class TestSmartRouter:
         router = SmartRouter()
         router.add_model(make_model("m1"))
         router.add_model(make_model("pinned"))
-        router.add_rule(RoutingRule(
+        router.add_rule(SmartRoutingRule(
             name="pin-vip",
             condition=lambda req: req.user_id == "vip",
             action={"pinned_model": "pinned"},
@@ -292,7 +292,7 @@ class TestSmartRouter:
         router = SmartRouter(default_strategy=RoutingStrategy.BALANCED)
         router.add_model(make_model("cheap", cost_in=0.0001, cost_out=0.0001))
         router.add_model(make_model("expensive", cost_in=0.05, cost_out=0.05))
-        router.add_rule(RoutingRule(
+        router.add_rule(SmartRoutingRule(
             name="cheap-for-bulk",
             condition=lambda req: True,
             action={"strategy": RoutingStrategy.COST_OPTIMIZED.value},
@@ -303,7 +303,7 @@ class TestSmartRouter:
     def test_remove_rule(self):
         router = SmartRouter()
         router.add_model(make_model("m1"))
-        router.add_rule(RoutingRule(name="r1", condition=lambda r: True, action={}))
+        router.add_rule(SmartRoutingRule(name="r1", condition=lambda r: True, action={}))
         router.remove_rule("r1")
         assert all(r.name != "r1" for r in router._rules)
 

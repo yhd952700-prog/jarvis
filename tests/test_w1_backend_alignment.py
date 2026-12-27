@@ -31,7 +31,7 @@ from src.permission_center.runtime_gate import (
     map_tool,
 )
 from src.permission_center.service import (
-    NotFoundError as PCNotFound,
+    PermissionNotFoundError as PCNotFound,
     PermissionCenterService,
 )
 from src.permission_center.store import PermissionCenterStore

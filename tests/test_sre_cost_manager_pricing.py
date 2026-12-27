@@ -10,7 +10,7 @@ import pytest
 
 from src.cost.cost_manager import (
     UNKNOWN_COST_MESSAGE,
-    BudgetPolicy,
+    CostBudgetPolicy,
     CostManager,
     Provider,
     UsageRecord,
@@ -53,7 +53,7 @@ def test_unknown_model_is_none_not_zero():
 
 def test_budget_status_reports_unknown_price_instead_of_zero():
     manager = CostManager()
-    manager.budget_policies["google"] = BudgetPolicy("google", 10.0, Provider.GOOGLE)
+    manager.budget_policies["google"] = CostBudgetPolicy("google", 10.0, Provider.GOOGLE)
     manager.track(UsageRecord(Provider.GOOGLE, "gemini-2.5-flash", 1000, 1000))
 
     status = manager.budget_status("google")
@@ -83,7 +83,7 @@ def test_mixed_known_and_unknown_only_sums_known_cost():
 
 def test_unknown_model_does_not_taint_another_provider_budget():
     manager = CostManager()
-    manager.budget_policies["openai"] = BudgetPolicy("openai", 10.0, Provider.OPENAI)
+    manager.budget_policies["openai"] = CostBudgetPolicy("openai", 10.0, Provider.OPENAI)
     manager.track(UsageRecord(Provider.OPENAI, "gpt-4", 1000, 0))
     manager.track(UsageRecord(Provider.GOOGLE, "gemini-2.5-flash", 1000, 0))
 

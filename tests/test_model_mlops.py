@@ -32,7 +32,7 @@ class TestModelRegistryExtended:
         from src.model_gateway.model_registry_extended import (
             ModelRegistryExtended,
             RegisteredModelExtended,
-            ModelTier,
+            GatewayModelTier,
             GatewayModelStatus,
             Capability,
         )
@@ -42,7 +42,7 @@ class TestModelRegistryExtended:
             model_id="test-model-1",
             model_name="Test Model",
             provider="test-provider",
-            tier=ModelTier.STANDARD,
+            tier=GatewayModelTier.STANDARD,
             capabilities={Capability.TEXT_GENERATION, Capability.STREAMING},
             context_window=8192,
             cost_per_1k_input=0.001,
@@ -57,7 +57,7 @@ class TestModelRegistryExtended:
         from src.model_gateway.model_registry_extended import (
             ModelRegistryExtended,
             RegisteredModelExtended,
-            ModelTier,
+            GatewayModelTier,
             Capability,
         )
 
@@ -81,20 +81,20 @@ class TestModelRegistryExtended:
         from src.model_gateway.model_registry_extended import (
             ModelRegistryExtended,
             RegisteredModelExtended,
-            ModelTier,
+            GatewayModelTier,
         )
 
         registry = ModelRegistryExtended()
         m1 = RegisteredModelExtended(
-            model_id="m1", model_name="M1", provider="p", tier=ModelTier.ECONOMY,
+            model_id="m1", model_name="M1", provider="p", tier=GatewayModelTier.ECONOMY,
         )
         m2 = RegisteredModelExtended(
-            model_id="m2", model_name="M2", provider="p", tier=ModelTier.PREMIUM,
+            model_id="m2", model_name="M2", provider="p", tier=GatewayModelTier.PREMIUM,
         )
         registry.register(m1)
         registry.register(m2)
 
-        result = registry.filter_by_tier(ModelTier.ECONOMY)
+        result = registry.filter_by_tier(GatewayModelTier.ECONOMY)
         assert len(result) == 1
         assert result[0].model_id == "m1"
 
@@ -102,7 +102,7 @@ class TestModelRegistryExtended:
         from src.model_gateway.model_registry_extended import (
             ModelRegistryExtended,
             RegisteredModelExtended,
-            ModelTier,
+            GatewayModelTier,
             GatewayModelStatus,
             Capability,
         )
@@ -110,13 +110,13 @@ class TestModelRegistryExtended:
         registry = ModelRegistryExtended()
         m1 = RegisteredModelExtended(
             model_id="m1", model_name="M1", provider="openai",
-            tier=ModelTier.PREMIUM, status=GatewayModelStatus.ACTIVE,
+            tier=GatewayModelTier.PREMIUM, status=GatewayModelStatus.ACTIVE,
             capabilities={Capability.TEXT_GENERATION, Capability.VISION},
             context_window=128000,
         )
         m2 = RegisteredModelExtended(
             model_id="m2", model_name="M2", provider="openai",
-            tier=ModelTier.STANDARD, status=GatewayModelStatus.ACTIVE,
+            tier=GatewayModelTier.STANDARD, status=GatewayModelStatus.ACTIVE,
             capabilities={Capability.TEXT_GENERATION},
             context_window=8192,
         )
@@ -135,18 +135,18 @@ class TestModelRegistryExtended:
         from src.model_gateway.model_registry_extended import (
             ModelRegistryExtended,
             RegisteredModelExtended,
-            ModelTier,
+            GatewayModelTier,
             Capability,
         )
 
         registry = ModelRegistryExtended()
         m1 = RegisteredModelExtended(
             model_id="m1", model_name="M1", provider="p",
-            tier=ModelTier.PREMIUM, cost_per_1k_input=0.03,
+            tier=GatewayModelTier.PREMIUM, cost_per_1k_input=0.03,
         )
         m2 = RegisteredModelExtended(
             model_id="m2", model_name="M2", provider="p",
-            tier=ModelTier.ECONOMY, cost_per_1k_input=0.0005,
+            tier=GatewayModelTier.ECONOMY, cost_per_1k_input=0.0005,
         )
         registry.register(m1)
         registry.register(m2)
@@ -161,7 +161,7 @@ class TestModelRegistryExtended:
         from src.model_gateway.model_registry_extended import (
             ModelRegistryExtended,
             RegisteredModelExtended,
-            ModelTier,
+            GatewayModelTier,
             GatewayModelStatus,
             TaskType,
         )
@@ -169,12 +169,12 @@ class TestModelRegistryExtended:
         registry = ModelRegistryExtended()
         m1 = RegisteredModelExtended(
             model_id="m1", model_name="M1", provider="p",
-            tier=ModelTier.PREMIUM, status=GatewayModelStatus.ACTIVE,
+            tier=GatewayModelTier.PREMIUM, status=GatewayModelStatus.ACTIVE,
             benchmarks={"code_generation": 0.85},
         )
         m2 = RegisteredModelExtended(
             model_id="m2", model_name="M2", provider="p",
-            tier=ModelTier.STANDARD, status=GatewayModelStatus.ACTIVE,
+            tier=GatewayModelTier.STANDARD, status=GatewayModelStatus.ACTIVE,
             benchmarks={"code_generation": 0.70},
         )
         registry.register(m1)
@@ -218,7 +218,7 @@ class TestSmartRouter:
     def _make_models(self):
         from src.model_gateway.model_registry_extended import (
             RegisteredModelExtended,
-            ModelTier,
+            GatewayModelTier,
             GatewayModelStatus,
             Capability,
             TaskType,
@@ -229,7 +229,7 @@ class TestSmartRouter:
                 model_id="cheap-model",
                 model_name="Cheap Model",
                 provider="test",
-                tier=ModelTier.ECONOMY,
+                tier=GatewayModelTier.ECONOMY,
                 status=GatewayModelStatus.ACTIVE,
                 capabilities={Capability.TEXT_GENERATION},
                 context_window=8192,
@@ -241,7 +241,7 @@ class TestSmartRouter:
                 model_id="fast-model",
                 model_name="Fast Model",
                 provider="test",
-                tier=ModelTier.STANDARD,
+                tier=GatewayModelTier.STANDARD,
                 status=GatewayModelStatus.ACTIVE,
                 capabilities={Capability.TEXT_GENERATION, Capability.STREAMING},
                 context_window=16384,
@@ -253,7 +253,7 @@ class TestSmartRouter:
                 model_id="premium-model",
                 model_name="Premium Model",
                 provider="test",
-                tier=ModelTier.PREMIUM,
+                tier=GatewayModelTier.PREMIUM,
                 status=GatewayModelStatus.ACTIVE,
                 capabilities={
                     Capability.TEXT_GENERATION, Capability.VISION,
@@ -421,7 +421,7 @@ class TestSmartRouter:
             SmartRouter,
             RoutingStrategy,
             RoutingRequest,
-            RoutingRule,
+            SmartRoutingRule,
         )
         from src.model_gateway.model_registry_extended import TaskType
 
@@ -432,7 +432,7 @@ class TestSmartRouter:
         def high_priority_rule(request):
             return request.metadata.get("priority") == "high"
 
-        router.add_rule(RoutingRule(
+        router.add_rule(SmartRoutingRule(
             name="high_priority_premium",
             condition=high_priority_rule,
             action={"strategy": "quality_optimized"},

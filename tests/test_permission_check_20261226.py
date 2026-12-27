@@ -13,7 +13,7 @@ from src.common.permission_value import (
     agent_ids_or_empty, claim_ids_or_empty, flag_or_none,
     grants_or_empty, rules_or_empty)
 from src.permission_center.service import (
-    CATEGORIES, PermissionCenterService, ValidationError, validate_rules)
+    CATEGORIES, PermissionCenterService, PermissionValidationError, validate_rules)
 from src.permission_center.store import PermissionCenterStore
 
 
@@ -69,14 +69,14 @@ def test_false_string_flags_never_grant_or_approve(svc):
     preview = svc.grant_all("agent-1", confirm="false")
     assert preview["requires_confirmation"] is True
     assert svc.evaluate("agent-1", "filesystem", "read")["allowed"] is False
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.set_paused("agent-1", "false")
     req = svc.create_approval_request("agent-1", "t")
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.decide_approval_request(
             req["request_id"], "false", decided_by="mallory",
             approver_authorized="false")
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.decide_approval_request(
             req["request_id"], True, decided_by=["hughes"],
             approver_authorized=True)
@@ -89,24 +89,24 @@ def test_false_string_flags_never_grant_or_approve(svc):
 
 def test_profile_policy_shape_judgement(svc):
     for bad_name in (["x"], "", "  ", "a\nb", "x" * 129, 123):
-        with pytest.raises(ValidationError):
+        with pytest.raises(PermissionValidationError):
             svc.create_profile(bad_name)
-        with pytest.raises(ValidationError):
+        with pytest.raises(PermissionValidationError):
             svc.create_policy(bad_name)
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.create_profile("p", is_template="false")
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.create_profile("p", description=["x"])
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.create_profile("p", description="x" * 2001)
     profile = svc.create_profile(" 研究员 ", description="ok")
     assert profile["name"] == "研究员"
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.update_profile(profile["profile_id"], name="")
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.update_profile(profile["profile_id"], description=["x"])
     policy = svc.create_policy("策略")
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.update_policy(policy["policy_id"], name="a\nb")
 
 
@@ -117,7 +117,7 @@ def test_rules_write_judgement_no_downgrade():
         "delete": "ask"}
     for bad in ({123: "auto"}, {"a\nb": "auto"}, {"": "auto"},
                 {"x" * 65: "auto"}, {("a",): "auto"}):
-        with pytest.raises(ValidationError):
+        with pytest.raises(PermissionValidationError):
             validate_rules(bad)
 
 
@@ -126,14 +126,14 @@ def test_bare_string_agent_ids_and_evaluate_shape(svc):
     svc.set_agent_permission("alice", "readonly")
     rows = svc.list_agent_permissions("alice")
     assert [r["agent_id"] for r in rows] == ["alice"]
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.evaluate("agent-1", [], "read")
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.evaluate("agent-1", "filesystem", [])
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.evaluate("agent-1", "filesystem", "read",
                      operation_type=["payment"])
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.evaluate("agent-1", "filesystem", "read", resource=["x"],
                      create_request=True)
 
@@ -149,7 +149,7 @@ def test_approval_request_shape_judgement(svc):
                    {"title": "t", "session_id": ["s"]},
                    {"title": "t", "resource": ["r"]},
                    {"title": "t", "space_id": ["s"]}):
-        with pytest.raises(ValidationError):
+        with pytest.raises(PermissionValidationError):
             svc.create_approval_request("agent-1", **kwargs)
     req = svc.create_approval_request(
         "agent-1", "正常标题", category="filesystem", action="read",

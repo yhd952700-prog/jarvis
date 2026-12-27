@@ -218,7 +218,7 @@ def main() -> int:
         EVIDENCE["timings"]["seed_seconds"] = round(time.perf_counter() - t, 3)
 
         # ---- 3. 口令加密备份 ----
-        from src.cli.backup_commands import BackupManager as CliBackupManager
+        from src.cli.backup_commands import BackupCommandManager as CliBackupManager
         t = time.perf_counter()
         cli = CliBackupManager(backup_dir=str(bk), data_dir=str(data))
         result = cli.create_backup(encrypted=True, password=password,

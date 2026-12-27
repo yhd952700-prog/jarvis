@@ -1591,7 +1591,7 @@ jobs:
 
       - name: Quick Health Check
         # B-05：旧 rbac/authorization/abac 引擎已删，包根不再导出 RbacManager。
-        run: python -c "from src.security import VaultTransitCrypto; from src.security.rotation import KeyRotationManager, KeyType; from src.integrations.storage import StorageManager, Repository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All modules load OK')"
+        run: python -c "from src.security import VaultTransitCrypto; from src.security.rotation import KeyRotationManager, RotationKeyType; from src.integrations.storage import StorageManager, Repository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All modules load OK')"
 
       # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
       # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
@@ -1633,7 +1633,7 @@ jobs:
         # CryptoAuditLogger 不在包根导出面（见
         # src/security/__init__.py：audit_logger 自 2026-11-12 起不从包根
         # 再导出），必须走子模块路径。
-        run: python -c "from src.security import VaultTransitCrypto; from src.security.audit_logger import CryptoAuditLogger; from src.security.rotation import KeyRotationManager, KeyType; from src.integrations.storage import StorageManager, Repository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All major modules import successfully')"
+        run: python -c "from src.security import VaultTransitCrypto; from src.security.audit_logger import CryptoAuditLogger; from src.security.rotation import KeyRotationManager, RotationKeyType; from src.integrations.storage import StorageManager, Repository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All major modules import successfully')"
 
       # The frozen os-generation console source must stay deleted, and no
       # build/packaging script may reference it again.

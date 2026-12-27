@@ -1205,7 +1205,6 @@ def _backup_negative_control(report: Report, item: str) -> None:
 
 def case_backup_no_secrets(report: Report, inst: Instance, token: str) -> None:
     item = "⑦备份不含密钥"
-    from src.gateway.account_backup import _open_model_secrets
     from src.kernels.identity import _backup
 
     _backup_negative_control(report, item)
@@ -1284,14 +1283,13 @@ def case_backup_no_secrets(report: Report, inst: Instance, token: str) -> None:
             True,
             f"rows={len(rows)}",
         )
-        secrets = _open_model_secrets(models.get("key_vault"), passphrase)
-        known = {STORED_KEY, REENTERED_KEY, LOCAL_KEY_A, LOCAL_KEY_B}
+        # Key 不随包（2026-11-15 规矩）：key_vault 恒为空，旧口令密封
+        # 机制（_seal/_open_model_secrets）已整体删除。
         report.check(
             item,
-            f"scope={scope} Key 以口令密封携带",
-            bool(known & set(secrets.values())),
-            True,
-            f"vault_keys={len(secrets)}",
+            f"scope={scope} Key 不随包（key_vault 为空）",
+            models.get("key_vault") or {},
+            {},
         )
 
 

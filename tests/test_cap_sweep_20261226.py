@@ -34,17 +34,17 @@ def test_acp_charge_bad_amount_or_cap_never_poisons_or_opens():
 
 def test_budget_policy_bad_cap_raises_and_tokens_nonnegative():
     from src.cost.cost_manager import (
-        BudgetPolicy, CostManager, Provider, UsageRecord)
+        CostBudgetPolicy, CostManager, Provider, UsageRecord)
 
     for bad in (NAN, INF, -1.0, True):
         with pytest.raises(ValueError):
-            BudgetPolicy("b", bad, Provider.OPENAI)
+            CostBudgetPolicy("b", bad, Provider.OPENAI)
     for bad_tokens in (-100000, True, NAN):
         with pytest.raises(ValueError):
             UsageRecord(provider=Provider.OPENAI, model="gpt-4",
                         input_tokens=bad_tokens, output_tokens=0)
     mgr = CostManager()
-    mgr.budget_policies["b"] = BudgetPolicy("b", 0.01, Provider.OPENAI)
+    mgr.budget_policies["b"] = CostBudgetPolicy("b", 0.01, Provider.OPENAI)
     mgr.track(UsageRecord(provider=Provider.OPENAI, model="gpt-4",
                           input_tokens=1000, output_tokens=0))
     assert mgr.budget_status("b")["status"] == "exceeded"

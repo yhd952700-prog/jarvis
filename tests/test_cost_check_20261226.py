@@ -21,14 +21,14 @@ import pytest
 
 def _legacy():
     from src.cost.cost_manager import (
-        BudgetPolicy, CostManager, Provider, UsageRecord)
-    return BudgetPolicy, CostManager, Provider, UsageRecord
+        CostBudgetPolicy, CostManager, Provider, UsageRecord)
+    return CostBudgetPolicy, CostManager, Provider, UsageRecord
 
 
 def _sre():
     from src.cost.cost_manager import (
-        BudgetPolicy, CostManager, Provider, UsageRecord)
-    return BudgetPolicy, CostManager, Provider, UsageRecord
+        CostBudgetPolicy, CostManager, Provider, UsageRecord)
+    return CostBudgetPolicy, CostManager, Provider, UsageRecord
 
 
 def test_unknown_policy_never_within_budget_and_status_honest():

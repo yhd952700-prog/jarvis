@@ -18,10 +18,14 @@ from pathlib import Path
 
 import pytest
 
-from src.dual_engine import SidecarConfig, SidecarSupervisor, SupervisorState
+from src.dual_engine import (
+    SidecarConfig,
+    SidecarSupervisor,
+    SidecarUnavailable,
+    SupervisorState,
+)
 from src.dual_engine.computer import (
     ComputerSidecarClient,
-    SidecarUnavailable,
     SidecarUnavailableError,
     default_sidecar_status,
     default_supervisor,
