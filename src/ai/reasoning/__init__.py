@@ -39,7 +39,7 @@ from .react import (
     ReActStep,
     ReActStepType,
     ReActDecision,
-    ToolResult,
+    ReactToolResult,
     StopReason,
 )
 from .deductive import (
@@ -72,7 +72,7 @@ __all__ = [
     "ReActStep",
     "ReActStepType",
     "ReActDecision",
-    "ToolResult",
+    "ReactToolResult",
     "StopReason",
     # Deductive reasoning (deterministic forward-chaining engine)
     "Reasoner",

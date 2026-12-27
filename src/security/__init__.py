@@ -17,7 +17,7 @@ here as well: the gateway, the health probe and the existing test suite import
 these names from the package root. Where the new modules define a name that
 already exists in the legacy surface (``TokenType``), the LEGACY definition
 wins the package-level name; the new-style definition remains importable
-from its submodule (e.g. ``src.security.authentication.TokenType``).
+from its submodule (e.g. ``src.security.authentication.AuthTokenType``).
 Permission decisions live in ``src.permission_center`` (sole write surface);
 the legacy rbac/authorization/abac engines were deleted in B-05.
 
@@ -53,7 +53,7 @@ from .encryption import (
 )
 
 # --- New-style modules (depend only on .encryption or nothing) ---
-# NOTE: authentication.TokenType is intentionally NOT re-exported here; the
+# NOTE: authentication.AuthTokenType is intentionally NOT re-exported here; the
 # package-level ``TokenType`` is the JWT one from jwt_handler (see below).
 from .authentication import (
     AuthEvent,

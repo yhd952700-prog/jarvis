@@ -77,7 +77,7 @@ class ToolCategory(str, Enum):
     """Content generation and creative tools."""
 
 
-class ToolStatus(str, Enum):
+class BaseToolStatus(str, Enum):
     """Lifecycle status of a tool."""
 
     REGISTERED = "registered"
@@ -431,7 +431,7 @@ class BaseTool(ABC):
 
     def __init__(self) -> None:
         """Initialize the tool."""
-        self._status: ToolStatus = ToolStatus.REGISTERED
+        self._status: BaseToolStatus = BaseToolStatus.REGISTERED
         self._call_count: int = 0
         self._total_time_ms: float = 0.0
 
@@ -538,7 +538,7 @@ class BaseTool(ABC):
     # ------------------------------------------------------------------
 
     @property
-    def status(self) -> ToolStatus:
+    def status(self) -> BaseToolStatus:
         """Current tool status."""
         return self._status
 
@@ -570,7 +570,7 @@ class BaseTool(ABC):
                            if isinstance(p, ParameterSchema)]
             if isinstance(self.parameters, (list, tuple)) else [],
             "status": self._status.value
-            if isinstance(self._status, ToolStatus) else "error",
+            if isinstance(self._status, BaseToolStatus) else "error",
             "call_count": self._call_count,
             "avg_time_ms": round(self.avg_time_ms, 3),
         }

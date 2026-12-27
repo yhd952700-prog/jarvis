@@ -28,7 +28,7 @@ from src.security import (
 from src.security.audit_logger import CryptoAuditLogger
 from src.security.rotation import (
     KeyRotationManager,
-    KeyType,
+    RotationKeyType,
     RotationPolicy,
     DEFAULT_POLICIES,
     get_key_rotation_manager,
@@ -54,13 +54,13 @@ class TestKeyRotation:
 
     def test_default_policies_exist(self):
         """Default rotation policies for all key types."""
-        assert KeyType.JWT_SIGNING in DEFAULT_POLICIES
-        assert KeyType.API_KEY in DEFAULT_POLICIES
-        assert KeyType.ENCRYPTION in DEFAULT_POLICIES
+        assert RotationKeyType.JWT_SIGNING in DEFAULT_POLICIES
+        assert RotationKeyType.API_KEY in DEFAULT_POLICIES
+        assert RotationKeyType.ENCRYPTION in DEFAULT_POLICIES
 
     def test_rotation_policy_ttl(self):
         """Policy correctly reports TTL in seconds."""
-        policy = DEFAULT_POLICIES[KeyType.JWT_SIGNING]
+        policy = DEFAULT_POLICIES[RotationKeyType.JWT_SIGNING]
         assert policy.ttl_seconds() == 90 * 86400
 
     def test_check_rotation_needed_false(self):
@@ -68,7 +68,7 @@ class TestKeyRotation:
         now = time.time()
         created = now - (30 * 86400)  # 30 days ago
         needed, remaining = self.rotation_mgr.check_rotation_needed(
-            KeyType.JWT_SIGNING, created, now
+            RotationKeyType.JWT_SIGNING, created, now
         )
         assert needed is False
         assert remaining > 0
@@ -78,7 +78,7 @@ class TestKeyRotation:
         now = time.time()
         created = now - (95 * 86400)  # 95 days ago (> 90 TTL)
         needed, remaining = self.rotation_mgr.check_rotation_needed(
-            KeyType.JWT_SIGNING, created, now
+            RotationKeyType.JWT_SIGNING, created, now
         )
         assert needed is True
         assert remaining == 0.0
@@ -129,7 +129,7 @@ class TestKeyRotation:
         now = time.time()
         created = now - (10 * 86400)  # 10 days ago
         schedule = self.rotation_mgr.get_rotation_schedule(
-            KeyType.API_KEY, created, now
+            RotationKeyType.API_KEY, created, now
         )
 
         assert schedule["created_at"] == created
@@ -142,11 +142,11 @@ class TestKeyRotation:
         stats = self.rotation_mgr.get_stats()
         assert "total_rotations" in stats
         assert "policies" in stats
-        assert KeyType.JWT_SIGNING.value in stats["policies"]
+        assert RotationKeyType.JWT_SIGNING.value in stats["policies"]
 
     def test_encryption_key_default_non_auto(self):
         """Encryption keys default to manual rotation."""
-        policy = DEFAULT_POLICIES[KeyType.ENCRYPTION]
+        policy = DEFAULT_POLICIES[RotationKeyType.ENCRYPTION]
         assert policy.auto_rotate is False
         assert policy.ttl_days == 180
 

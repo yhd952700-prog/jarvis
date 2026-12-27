@@ -19,7 +19,7 @@ from .base import (
     ToolResult,
     ParameterSchema,
     ToolCategory,
-    ToolStatus,
+    BaseToolStatus,
     ResultStatus,
 )
 from .builtin import (
@@ -50,7 +50,7 @@ __all__ = [
     "ToolResult",
     "ParameterSchema",
     "ToolCategory",
-    "ToolStatus",
+    "BaseToolStatus",
     "ResultStatus",
     # Built-in tools
     "CalculatorTool",

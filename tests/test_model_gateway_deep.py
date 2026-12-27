@@ -25,7 +25,7 @@ from src.model_gateway.model_registry_extended import (
     ModelPerformance,
     ModelRegistryExtended,
     GatewayModelStatus,
-    ModelTier,
+    GatewayModelTier,
     RegisteredModelExtended,
     TaskType,
 )
@@ -51,7 +51,7 @@ from src.model_gateway.cost_optimizer import (
 def make_model(
     model_id: str,
     *,
-    tier: ModelTier = ModelTier.STANDARD,
+    tier: GatewayModelTier = GatewayModelTier.STANDARD,
     status: GatewayModelStatus = GatewayModelStatus.ACTIVE,
     capabilities=None,
     cost_in: float = 0.001,
@@ -129,10 +129,10 @@ class TestModelRegistryExtended:
 
     def test_filter_by_tier_and_status(self):
         reg = ModelRegistryExtended()
-        reg.register(make_model("eco", tier=ModelTier.ECONOMY))
-        reg.register(make_model("prem", tier=ModelTier.PREMIUM))
+        reg.register(make_model("eco", tier=GatewayModelTier.ECONOMY))
+        reg.register(make_model("prem", tier=GatewayModelTier.PREMIUM))
         reg.register(make_model("dep", status=GatewayModelStatus.DEPRECATED))
-        assert [m.model_id for m in reg.filter_by_tier(ModelTier.PREMIUM)] == ["prem"]
+        assert [m.model_id for m in reg.filter_by_tier(GatewayModelTier.PREMIUM)] == ["prem"]
         assert [m.model_id for m in reg.filter_by_status(GatewayModelStatus.DEPRECATED)] == ["dep"]
 
     def test_filter_by_provider(self):
@@ -143,9 +143,9 @@ class TestModelRegistryExtended:
 
     def test_query_multiple_criteria(self):
         reg = ModelRegistryExtended()
-        reg.register(make_model("m1", tier=ModelTier.ECONOMY, cost_in=0.0001, cost_out=0.0002))
-        reg.register(make_model("m2", tier=ModelTier.PREMIUM, cost_in=0.01, cost_out=0.02))
-        result = reg.query(tier=ModelTier.ECONOMY)
+        reg.register(make_model("m1", tier=GatewayModelTier.ECONOMY, cost_in=0.0001, cost_out=0.0002))
+        reg.register(make_model("m2", tier=GatewayModelTier.PREMIUM, cost_in=0.01, cost_out=0.02))
+        result = reg.query(tier=GatewayModelTier.ECONOMY)
         assert [m.model_id for m in result] == ["m1"]
 
     def test_compare_models(self):
@@ -165,8 +165,8 @@ class TestModelRegistryExtended:
 
     def test_get_stats(self):
         reg = ModelRegistryExtended()
-        reg.register(make_model("m1", tier=ModelTier.ECONOMY))
-        reg.register(make_model("m2", tier=ModelTier.PREMIUM))
+        reg.register(make_model("m1", tier=GatewayModelTier.ECONOMY))
+        reg.register(make_model("m2", tier=GatewayModelTier.PREMIUM))
         stats = reg.get_stats()
         assert stats["total_models"] == 2
 
@@ -192,8 +192,8 @@ class TestModelRegistryExtended:
 class TestSmartRouter:
     def test_cost_optimized_picks_cheapest(self):
         router = SmartRouter(default_strategy=RoutingStrategy.COST_OPTIMIZED)
-        router.add_model(make_model("cheap", cost_in=0.0001, cost_out=0.0002, tier=ModelTier.ECONOMY))
-        router.add_model(make_model("expensive", cost_in=0.05, cost_out=0.1, tier=ModelTier.PREMIUM))
+        router.add_model(make_model("cheap", cost_in=0.0001, cost_out=0.0002, tier=GatewayModelTier.ECONOMY))
+        router.add_model(make_model("expensive", cost_in=0.05, cost_out=0.1, tier=GatewayModelTier.PREMIUM))
         decision = router.route(make_request())
         assert decision.model.model_id == "cheap"
         assert decision.strategy == RoutingStrategy.COST_OPTIMIZED

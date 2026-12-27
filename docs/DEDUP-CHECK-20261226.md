@@ -144,3 +144,26 @@ DTO/枚举/ORM 行/私有类，职责域内自洽）。本批处置权威类六�
 守卫 `tests/test_dedup_check_h_guards.py`（先红 2 后绿）。
 剩余如实：同名 99 组其余多为域内 DTO/枚举/ORM/私有，
 后续逐组复审；A57/B1/C44 不清零，B15 真门不变。
+
+## dedup-check-i 同名组续批（2026-12-26）
+复扫 src 顶层类 3956 个、唯一名 3842、同名 88 组。本批处置
+权威类七组（九名），规范名各恰一份，生产调用方全迁，处置后
+同名 79 组：
+- MemoryType/MemoryEntry 唯一 `src/kernels/memory`；CLI 记忆
+  →`CliMemoryType/CliMemoryEntry`。
+- ToolStatus 唯一 `src/ai/tool_registry`（登记生命周期权威）；
+  BaseTool 契约 →`BaseToolStatus`（tools 包导出同步）。
+- ToolResult 唯一 `src/ai/tools/base`（builtin 契约）；ReAct
+  →`ReactToolResult`（reasoning 包导出同步）。
+- TokenType 唯一 `src/security/jwt_handler`（包级规范名）；
+  authentication →`AuthTokenType`。
+- KeyType 唯一 `src/security/encryption`（包导出）；轮换
+  →`RotationKeyType`。
+- ModelTier 唯一 `src/ai/model_router`；网关扩展登记
+  →`GatewayModelTier`（gateway router 消费方同步）。
+- APIKey/Plugin 唯一 `src/security/api_keys` 与
+  `src/plugins/base`；ORM 行 →`OrmAPIKey/OrmPlugin`
+  （表名 api_keys/plugins 不变，storage 消费方同步）。
+守卫 `tests/test_dedup_check_i_guards.py`（先红 2 后绿）。
+剩余如实：同名 79 组其余多为域内 DTO/枚举/ORM/私有，
+后续逐组复审；A57/B1/C44 不清零，B15 真门不变。

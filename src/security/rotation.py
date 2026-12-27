@@ -18,7 +18,7 @@ from .jwt_handler import JWTHandler
 from src.common.rotation_value import days_or_none, stamp_or_none, id_or_none, MAX_TTL_DAYS, MAX_GRACE_DAYS
 
 
-class KeyType(Enum):
+class RotationKeyType(Enum):
     JWT_SIGNING = "jwt_signing"
     API_KEY = "api_key"
     ENCRYPTION = "encryption"
@@ -27,7 +27,7 @@ class KeyType(Enum):
 @dataclass
 class RotationPolicy:
     """Policy for key rotation."""
-    key_type: KeyType
+    key_type: RotationKeyType
     ttl_days: int = 90
     grace_period_days: int = 7
     notify_before_days: int = 7
@@ -35,8 +35,8 @@ class RotationPolicy:
     auto_rotate: bool = True
 
     def __post_init__(self):
-        if not isinstance(self.key_type, KeyType):
-            raise ValueError("key_type must be KeyType")
+        if not isinstance(self.key_type, RotationKeyType):
+            raise ValueError("key_type must be RotationKeyType")
         if days_or_none(self.ttl_days, 1, MAX_TTL_DAYS) is None:
             raise ValueError("ttl_days out of range")
         if days_or_none(self.grace_period_days, 0, MAX_GRACE_DAYS) is None:
@@ -59,23 +59,23 @@ class RotationPolicy:
 
 
 # Default policies
-DEFAULT_POLICIES: Dict[KeyType, RotationPolicy] = {
-    KeyType.JWT_SIGNING: RotationPolicy(
-        key_type=KeyType.JWT_SIGNING,
+DEFAULT_POLICIES: Dict[RotationKeyType, RotationPolicy] = {
+    RotationKeyType.JWT_SIGNING: RotationPolicy(
+        key_type=RotationKeyType.JWT_SIGNING,
         ttl_days=90,
         grace_period_days=14,
         notify_before_days=7,
         auto_rotate=True,
     ),
-    KeyType.API_KEY: RotationPolicy(
-        key_type=KeyType.API_KEY,
+    RotationKeyType.API_KEY: RotationPolicy(
+        key_type=RotationKeyType.API_KEY,
         ttl_days=90,
         grace_period_days=7,
         notify_before_days=7,
         auto_rotate=True,
     ),
-    KeyType.ENCRYPTION: RotationPolicy(
-        key_type=KeyType.ENCRYPTION,
+    RotationKeyType.ENCRYPTION: RotationPolicy(
+        key_type=RotationKeyType.ENCRYPTION,
         ttl_days=180,
         grace_period_days=30,
         notify_before_days=14,
@@ -97,7 +97,7 @@ class KeyRotationManager:
         self,
         api_key_manager: Optional[APIKeyManager] = None,
         jwt_handler: Optional[JWTHandler] = None,
-        policies: Optional[Dict[KeyType, RotationPolicy]] = None,
+        policies: Optional[Dict[RotationKeyType, RotationPolicy]] = None,
     ):
         self.api_key_manager = api_key_manager
         self.jwt_handler = jwt_handler
@@ -107,7 +107,7 @@ class KeyRotationManager:
             raise ValueError("policies must be dict")
         clean = {}
         for kt, pol in policies.items():
-            if not isinstance(kt, KeyType) or not isinstance(pol, RotationPolicy) or pol.key_type is not kt:
+            if not isinstance(kt, RotationKeyType) or not isinstance(pol, RotationPolicy) or pol.key_type is not kt:
                 raise ValueError("policy entry shape invalid")
             clean[kt] = replace(pol)
         self.policies = clean
@@ -115,7 +115,7 @@ class KeyRotationManager:
 
     def check_rotation_needed(
         self,
-        key_type: KeyType,
+        key_type: RotationKeyType,
         created_at: float,
         now: Optional[float] = None,
     ) -> Tuple[bool, float]:
@@ -125,8 +125,8 @@ class KeyRotationManager:
         Returns:
             Tuple of (needs_rotation, seconds_until_rotation_time)
         """
-        if not isinstance(key_type, KeyType):
-            raise ValueError("key_type must be KeyType")
+        if not isinstance(key_type, RotationKeyType):
+            raise ValueError("key_type must be RotationKeyType")
         created = stamp_or_none(created_at)
         if created is None:
             raise ValueError("created_at invalid")
@@ -167,7 +167,7 @@ class KeyRotationManager:
             if kid is None or created is None:
                 continue
             needs_rotation, _ = self.check_rotation_needed(
-                KeyType.API_KEY, created, now
+                RotationKeyType.API_KEY, created, now
             )
             expires = stamp_or_none(getattr(key, "expires_at", None))
             results.append((kid, needs_rotation, expires or 0))
@@ -199,7 +199,7 @@ class KeyRotationManager:
                 "key_id": key_id,
                 "new_key_id": new_key.id,
                 "timestamp": time.time(),
-                "key_type": KeyType.API_KEY.value,
+                "key_type": RotationKeyType.API_KEY.value,
             })
             self._rotation_history = self._rotation_history[-999:]
             return (True, raw_key)
@@ -210,7 +210,7 @@ class KeyRotationManager:
         """Automatically rotate all API keys that are past their TTL."""
         if not self.api_key_manager:
             return 0
-        policy = self.policies.get(KeyType.API_KEY, DEFAULT_POLICIES[KeyType.API_KEY])
+        policy = self.policies.get(RotationKeyType.API_KEY, DEFAULT_POLICIES[RotationKeyType.API_KEY])
         if policy.auto_rotate is not True:
             return 0
         rotated = 0
@@ -226,13 +226,13 @@ class KeyRotationManager:
 
     def get_rotation_schedule(
         self,
-        key_type: KeyType,
+        key_type: RotationKeyType,
         created_at: float,
         now: Optional[float] = None,
     ) -> Dict[str, float]:
         """Get the full rotation schedule for a key."""
-        if not isinstance(key_type, KeyType):
-            raise ValueError("key_type must be KeyType")
+        if not isinstance(key_type, RotationKeyType):
+            raise ValueError("key_type must be RotationKeyType")
         created = stamp_or_none(created_at)
         if created is None:
             raise ValueError("created_at invalid")
@@ -265,7 +265,7 @@ class KeyRotationManager:
                     "auto_rotate": p.auto_rotate,
                 }
                 for kt, p in self.policies.items()
-                if isinstance(kt, KeyType) and isinstance(p, RotationPolicy)
+                if isinstance(kt, RotationKeyType) and isinstance(p, RotationPolicy)
             },
         }
 

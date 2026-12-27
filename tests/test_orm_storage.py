@@ -12,10 +12,10 @@ from datetime import datetime
 
 from src.integrations.orm_models import (
     Base, get_engine, get_session, ALL_MODELS, gen_uuid,
-    APIKey, JWTToken, RBACRole, RBACPermission,
+    OrmAPIKey, JWTToken, RBACRole, RBACPermission,
     RBACUser, RBACRolePermission, RBACUserRole,
     AuditLog, Span, Metric, Alert,
-    Plugin, PluginVersion, SandboxExecution, SandboxResult,
+    OrmPlugin, PluginVersion, SandboxExecution, SandboxResult,
     PluginDependency, PluginConflict,
     Goal, Task, WorkflowExecution,
     MemoryItem, StorageEntry, DeploymentConfig, DeploymentRelease,
@@ -93,10 +93,10 @@ class TestModelsImport:
 
     def test_model_columns_match(self):
         """Verify key models have expected columns."""
-        assert "id" in APIKey.__table__.columns
-        assert "name" in APIKey.__table__.columns
-        assert "key_hash" in APIKey.__table__.columns
-        assert "status" in APIKey.__table__.columns
+        assert "id" in OrmAPIKey.__table__.columns
+        assert "name" in OrmAPIKey.__table__.columns
+        assert "key_hash" in OrmAPIKey.__table__.columns
+        assert "status" in OrmAPIKey.__table__.columns
 
         assert "name" in AIModel.__table__.columns
         assert "provider" in AIModel.__table__.columns
@@ -107,9 +107,9 @@ class TestModelsImport:
         assert "email" in RBACUser.__table__.columns
         assert "is_active" in RBACUser.__table__.columns
 
-        assert "name" in Plugin.__table__.columns
-        assert "plugin_type" in Plugin.__table__.columns
-        assert "is_active" in Plugin.__table__.columns
+        assert "name" in OrmPlugin.__table__.columns
+        assert "plugin_type" in OrmPlugin.__table__.columns
+        assert "is_active" in OrmPlugin.__table__.columns
 
         assert "description" in Goal.__table__.columns
         assert "priority" in Goal.__table__.columns
@@ -228,8 +228,8 @@ class TestStorageManager:
 
     def test_get_repository_singleton(self, storage):
         """get_repository returns consistent singleton per model."""
-        repo1 = storage.get_repository(APIKey)
-        repo2 = storage.get_repository(APIKey)
+        repo1 = storage.get_repository(OrmAPIKey)
+        repo2 = storage.get_repository(OrmAPIKey)
         assert repo1 is repo2
 
     def test_list_active_keys(self, storage):

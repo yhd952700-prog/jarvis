@@ -37,7 +37,7 @@ class Capability(str, Enum):
     VIDEO_GENERATION = "video_generation"
 
 
-class ModelTier(str, Enum):
+class GatewayModelTier(str, Enum):
     """Model quality/cost tiers."""
 
     ECONOMY = "economy"
@@ -186,7 +186,7 @@ class RegisteredModelExtended:
     model_id: str
     model_name: str
     provider: str
-    tier: ModelTier = ModelTier.STANDARD
+    tier: GatewayModelTier = GatewayModelTier.STANDARD
     status: GatewayModelStatus = GatewayModelStatus.ACTIVE
     capabilities: Set[Capability] = field(default_factory=set)
     context_window: int = 8192
@@ -310,7 +310,7 @@ class RegisteredModelExtended:
             model_id=data["model_id"],
             model_name=data["model_name"],
             provider=data["provider"],
-            tier=ModelTier(data.get("tier", "standard")),
+            tier=GatewayModelTier(data.get("tier", "standard")),
             status=GatewayModelStatus(data.get("status", "active")),
             capabilities={Capability(c) for c in data.get("capabilities", [])},
             context_window=data.get("context_window", 8192),
@@ -366,7 +366,7 @@ class ModelRegistryExtended(ModelDictMixin):
         self._models: Dict[str, RegisteredModelExtended] = {}
         self._provider_index: Dict[str, List[str]] = {}
         self._capability_index: Dict[Capability, List[str]] = {}
-        self._tier_index: Dict[ModelTier, List[str]] = {}
+        self._tier_index: Dict[GatewayModelTier, List[str]] = {}
         self._status_index: Dict[GatewayModelStatus, List[str]] = {}
 
     # ------------------------------------------------------------------
@@ -473,7 +473,7 @@ class ModelRegistryExtended(ModelDictMixin):
         return self._models_from_index(self._capability_index, capability)
 
     def filter_by_tier(
-        self, tier: ModelTier
+        self, tier: GatewayModelTier
     ) -> List[RegisteredModelExtended]:
         """Filter models by tier.
 
@@ -515,7 +515,7 @@ class ModelRegistryExtended(ModelDictMixin):
         self,
         *,
         capabilities: Optional[Set[Capability]] = None,
-        tier: Optional[ModelTier] = None,
+        tier: Optional[GatewayModelTier] = None,
         status: Optional[GatewayModelStatus] = None,
         provider: Optional[str] = None,
         min_context_window: Optional[int] = None,
@@ -610,7 +610,7 @@ class ModelRegistryExtended(ModelDictMixin):
         task_type: TaskType,
         *,
         capabilities: Optional[Set[Capability]] = None,
-        tier: Optional[ModelTier] = None,
+        tier: Optional[GatewayModelTier] = None,
     ) -> Optional[RegisteredModelExtended]:
         """Get the best model for a specific task based on benchmarks.
 

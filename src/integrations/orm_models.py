@@ -253,7 +253,7 @@ def init_models(engine, models: List[Type] = None) -> OrmSessionManager:
 
 # --- Security Models ---
 
-class APIKey(Base):
+class OrmAPIKey(Base):
     __tablename__ = "api_keys"
     id = Column(String(36), primary_key=True, default=gen_uuid)
     name = Column(String(255), nullable=False)
@@ -274,7 +274,7 @@ class APIKey(Base):
     deleted_at = Column(DateTime, nullable=True)
 
     def __repr__(self):
-        return f"<APIKey(name='{self.name}', status='{self.status}')>"
+        return f"<OrmAPIKey(name='{self.name}', status='{self.status}')>"
 
 
 class JWTToken(Base):
@@ -428,7 +428,7 @@ class Alert(Base):
 
 # --- Plugin System Models ---
 
-class Plugin(Base):
+class OrmPlugin(Base):
     __tablename__ = "plugins"
     id = Column(String(36), primary_key=True, default=gen_uuid)
     name = Column(String(100), nullable=False, unique=True, index=True)
@@ -989,10 +989,10 @@ SessionLocal = get_session
 
 # Collect all model classes for auto-registration
 ALL_MODELS = [
-    APIKey, JWTToken, RBACRole, RBACPermission, RBACRolePermission,
+    OrmAPIKey, JWTToken, RBACRole, RBACPermission, RBACRolePermission,
     RBACUser, RBACUserRole, AuditLog,
     Span, Metric, Alert,
-    Plugin, PluginVersion, SandboxExecution, SandboxResult,
+    OrmPlugin, PluginVersion, SandboxExecution, SandboxResult,
     PluginDependency, PluginConflict,
     Goal, Task, WorkflowExecution,
     MemoryItem, StorageEntry, DeploymentConfig, DeploymentRelease,
@@ -1021,7 +1021,7 @@ __all__ = [
     "ActiveQueryMixin",
     "SoftDeleteMixin",
     # Model classes
-    "APIKey",
+    "OrmAPIKey",
     "JWTToken",
     "RBACRole",
     "RBACPermission",
@@ -1032,7 +1032,7 @@ __all__ = [
     "Span",
     "Metric",
     "Alert",
-    "Plugin",
+    "OrmPlugin",
     "PluginVersion",
     "SandboxExecution",
     "SandboxResult",

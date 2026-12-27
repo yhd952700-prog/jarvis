@@ -34,7 +34,7 @@ from src.ai.reasoning import (
     ReActStep,
     ReActStepType,
     ReActDecision,
-    ToolResult,
+    ReactToolResult,
     StopReason,
 )
 
@@ -662,7 +662,7 @@ class TestReActAgent:
             )
 
         def act_fn(tool_name, tool_input):
-            return ToolResult(output="", success=True)
+            return ReactToolResult(output="", success=True)
 
         result = agent.run(
             question="What is the answer?",
@@ -697,7 +697,7 @@ class TestReActAgent:
 
         def act_fn(tool_name, tool_input):
             assert tool_name == "calculator"
-            return ToolResult(output="4", success=True)
+            return ReactToolResult(output="4", success=True)
 
         result = agent.run(
             question="2+2?",
@@ -724,7 +724,7 @@ class TestReActAgent:
             )
 
         def act_fn(tool_name, tool_input):
-            return ToolResult(output=f"result for {tool_name}", success=True)
+            return ReactToolResult(output=f"result for {tool_name}", success=True)
 
         result = agent.run(
             question="Never ending",
@@ -751,7 +751,7 @@ class TestReActAgent:
             )
 
         def act_fn(tool_name, tool_input):
-            return ToolResult(output="same", success=True)
+            return ReactToolResult(output="same", success=True)
 
         result = agent.run(
             question="Loop test",
@@ -770,7 +770,7 @@ class TestReActAgent:
             raise RuntimeError("thinking failed")
 
         def act_fn(tool_name, tool_input):
-            return ToolResult(output="", success=True)
+            return ReactToolResult(output="", success=True)
 
         result = agent.run(
             question="Error test",
@@ -850,14 +850,14 @@ class TestReActAgent:
         assert ReActStepType.FINAL_ANSWER in types
 
     def test_tool_result_success(self):
-        """Test ToolResult creation for success."""
-        r = ToolResult(output="hello", success=True)
+        """Test ReactToolResult creation for success."""
+        r = ReactToolResult(output="hello", success=True)
         assert r.output == "hello"
         assert r.success is True
 
     def test_tool_result_failure(self):
-        """Test ToolResult creation for failure."""
-        r = ToolResult(output="error msg", success=False, error="something wrong")
+        """Test ReactToolResult creation for failure."""
+        r = ReactToolResult(output="error msg", success=False, error="something wrong")
         assert r.success is False
         assert r.error == "something wrong"
 
@@ -947,7 +947,7 @@ class TestReasoningIntegration:
                 )
 
         def act_fn(tool_name, tool_input):
-            return ToolResult(output="60", success=True)
+            return ReactToolResult(output="60", success=True)
 
         result = agent.run(
             question="What is 15 times 4?",
@@ -1014,7 +1014,7 @@ class TestReasoningIntegration:
             )
 
         def actor(tool_name, tool_input):
-            return ToolResult(output="78.53975", success=True)
+            return ReactToolResult(output="78.53975", success=True)
 
         react_result = agent.run(
             question="Area of circle r=5",

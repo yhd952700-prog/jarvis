@@ -23,7 +23,7 @@ from enum import Enum
 from typing import Any
 
 
-class MemoryType(str, Enum):
+class CliMemoryType(str, Enum):
     """Types of memory entries."""
     EPISODIC = "episodic"
     SEMANTIC = "semantic"
@@ -33,11 +33,11 @@ class MemoryType(str, Enum):
 
 
 @dataclass
-class MemoryEntry:
+class CliMemoryEntry:
     """A single memory entry."""
     memory_id: str
     content: str
-    memory_type: MemoryType
+    memory_type: CliMemoryType
     category: str = "general"
     tags: list[str] = field(default_factory=list)
     importance: float = 0.5
@@ -63,7 +63,7 @@ class MemoryCommandManager:
     """
 
     def __init__(self) -> None:
-        self._memories: dict[str, MemoryEntry] = {}
+        self._memories: dict[str, CliMemoryEntry] = {}
 
     @staticmethod
     def _judge(phase: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -75,7 +75,7 @@ class MemoryCommandManager:
 
     def _entry_facts(
         self,
-        entries: list[MemoryEntry],
+        entries: list[CliMemoryEntry],
         memory_type: str | None = None,
         category: str | None = None,
         query_lower: str | None = None,
@@ -85,7 +85,7 @@ class MemoryCommandManager:
         stamps = sorted({str(e.created_at) for e in entries})
         ranks = {stamp: rank for rank, stamp in enumerate(stamps)}
         categories: list[Any] = []
-        types = list(MemoryType)
+        types = list(CliMemoryType)
         facts = []
         for entry in entries:
             if entry.category not in categories:
@@ -125,10 +125,10 @@ class MemoryCommandManager:
     ) -> dict[str, Any]:
         """Add a new memory entry."""
         try:
-            probed_type = MemoryType(memory_type)
+            probed_type = CliMemoryType(memory_type)
             type_error: Exception | None = None
         except Exception as exc:  # noqa: BLE001 - replayed by verdict
-            probed_type = MemoryType.EPISODIC
+            probed_type = CliMemoryType.EPISODIC
             type_error = exc
         verdict = self._judge("add", {
             "type_valid": type_error is None,
@@ -138,7 +138,7 @@ class MemoryCommandManager:
         if verdict.get("action") == "raise_type":
             raise type_error  # type: ignore[misc]
         mem_id = str(uuid.uuid4())
-        entry = MemoryEntry(
+        entry = CliMemoryEntry(
             memory_id=mem_id,
             content=content,
             memory_type=probed_type,
@@ -280,7 +280,7 @@ class MemoryCommandManager:
         verdict = self._judge("stats", {
             "entries": self._entry_facts(entries),
         })
-        types = list(MemoryType)
+        types = list(CliMemoryType)
         categories: list[Any] = []
         for entry in entries:
             if entry.category not in categories:
@@ -301,7 +301,7 @@ class MemoryCommandManager:
 
     def _select(
         self,
-        entries: list[MemoryEntry],
+        entries: list[CliMemoryEntry],
         memory_type: str | None,
         category: str | None,
     ) -> dict[str, Any]:
@@ -373,10 +373,10 @@ class MemoryCommandManager:
         for item in items:
             has_id = "id" in item
             try:
-                probed_type = MemoryType(item.get("type", "episodic"))
+                probed_type = CliMemoryType(item.get("type", "episodic"))
                 type_error: Exception | None = None
             except Exception as exc:  # noqa: BLE001 - verdict replays
-                probed_type = MemoryType.EPISODIC
+                probed_type = CliMemoryType.EPISODIC
                 type_error = exc
             try:
                 importance = float(item.get("importance", 0.5))
@@ -412,7 +412,7 @@ class MemoryCommandManager:
                 raise imp_error  # type: ignore[misc]
             mem_id = (
                 item["id"] if step["use_id"] else str(uuid.uuid4()))
-            entry = MemoryEntry(
+            entry = CliMemoryEntry(
                 memory_id=mem_id,
                 content=(
                     item["content"] if step["has_content"] else ""),

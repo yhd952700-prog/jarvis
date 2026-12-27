@@ -2,7 +2,7 @@
 import pytest
 
 from src.ai import model_router as mr
-from src.model_gateway.model_registry_extended import Capability, ModelTier as GwTier, TaskType
+from src.model_gateway.model_registry_extended import Capability, GatewayModelTier as GwTier, TaskType
 from src.model_gateway.router import RoutingRequest
 
 

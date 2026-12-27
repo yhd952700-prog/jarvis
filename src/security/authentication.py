@@ -46,7 +46,7 @@ class AuthStatus(str, Enum):
     REVOKED = "revoked"
 
 
-class TokenType(str, Enum):
+class AuthTokenType(str, Enum):
     """Types of authentication tokens."""
 
     ACCESS = "access"
@@ -186,7 +186,7 @@ class JwtManager:
             "exp": int(expires_at),
             "jti": jti,
             "iss": self._issuer,
-            "type": TokenType.ACCESS.value,
+            "type": AuthTokenType.ACCESS.value,
             "scopes": scopes or [],
         }
         if extra_claims:
@@ -213,7 +213,7 @@ class JwtManager:
             "exp": int(expires_at),
             "jti": jti,
             "iss": self._issuer,
-            "type": TokenType.REFRESH.value,
+            "type": AuthTokenType.REFRESH.value,
         }
         if extra_claims:
             payload.update(extra_claims)
@@ -254,7 +254,7 @@ class JwtManager:
             Tuple of (new_access_token, new_refresh_token, expires_at) or None.
         """
         payload = self.verify_token(refresh_token)
-        if payload is None or payload.get("type") != TokenType.REFRESH.value:
+        if payload is None or payload.get("type") != AuthTokenType.REFRESH.value:
             return None
 
         user_id = payload["sub"]

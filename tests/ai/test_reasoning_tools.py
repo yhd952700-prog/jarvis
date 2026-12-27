@@ -34,7 +34,7 @@ from src.ai.reasoning import (
     ReActStep,
     ReActStepType,
     ReActDecision,
-    ToolResult as ReactToolResult,
+    ReactToolResult,
     StopReason,
 )
 
@@ -43,7 +43,7 @@ from src.ai.tools import (
     ToolResult,
     ParameterSchema,
     ToolCategory,
-    ToolStatus,
+    BaseToolStatus,
     ResultStatus,
     CalculatorTool,
     WebResearchTool,

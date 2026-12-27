@@ -27,7 +27,7 @@ from src.common.circuit_breaking import BreakerCore, BreakerShellMixin
 from .model_registry_extended import (
     Capability,
     ModelDictMixin,
-    ModelTier,
+    GatewayModelTier,
     GatewayModelStatus,
     RegisteredModelExtended,
     TaskType,
@@ -71,7 +71,7 @@ class RoutingRequest:
     max_latency_ms: Optional[float] = None
     max_cost: Optional[float] = None
     min_quality_score: Optional[float] = None
-    preferred_tier: Optional[ModelTier] = None
+    preferred_tier: Optional[GatewayModelTier] = None
     context_size: Optional[int] = None
     user_id: Optional[str] = None
     project_id: Optional[str] = None
@@ -114,7 +114,7 @@ class RoutingRequest:
         self.context_size = _rtv.count_or_none(
             self.context_size, "context_size")
         self.preferred_tier = _rtv.enum_member_or_none(
-            self.preferred_tier, ModelTier, "preferred_tier")
+            self.preferred_tier, GatewayModelTier, "preferred_tier")
         self.user_id = _rtv.optional_label(self.user_id, "user_id")
         self.project_id = _rtv.optional_label(
             self.project_id, "project_id")
@@ -552,9 +552,9 @@ class SmartRouter(ModelDictMixin):
         latency = self._estimate_latency(model, request)
         quality = model.benchmarks.get(request.task_type.value, 0.5)
         tier_quality = {
-            ModelTier.ECONOMY: 0.3,
-            ModelTier.STANDARD: 0.6,
-            ModelTier.PREMIUM: 0.9,
+            GatewayModelTier.ECONOMY: 0.3,
+            GatewayModelTier.STANDARD: 0.6,
+            GatewayModelTier.PREMIUM: 0.9,
         }.get(model.tier, 0.5)
 
         # Normalize cost using logarithmic scale for better sensitivity

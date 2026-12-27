@@ -22,8 +22,8 @@ from sqlalchemy import select, func, and_, or_, desc
 import logging
 
 from src.integrations.orm_models import (
-    BaseModel, get_session, AIModel, APIKey, RBACUser, RBACRole, RBACPermission,
-    RBACUserRole, RBACRolePermission, Plugin, Goal, Task, Span,
+    BaseModel, get_session, AIModel, OrmAPIKey, RBACUser, RBACRole, RBACPermission,
+    RBACUserRole, RBACRolePermission, OrmPlugin, Goal, Task, Span,
     MemoryItem, Metric, AuditLog,
 )
 
@@ -189,23 +189,23 @@ class StorageManager:
     # --- API Key Management ---
 
     @property
-    def api_keys(self) -> OrmRepository[APIKey]:
-        return self.get_repository(APIKey)
+    def api_keys(self) -> OrmRepository[OrmAPIKey]:
+        return self.get_repository(OrmAPIKey)
 
-    def list_active_keys(self) -> List[APIKey]:
+    def list_active_keys(self) -> List[OrmAPIKey]:
         """List all active (non-expired, non-revoked) API keys."""
         stmt = (
-            select(APIKey)
+            select(OrmAPIKey)
             .where(
                 and_(
-                    APIKey.status == "active",
+                    OrmAPIKey.status == "active",
                     or_(
-                        APIKey.expires_at.is_(None),
-                        APIKey.expires_at > utc_now(),
+                        OrmAPIKey.expires_at.is_(None),
+                        OrmAPIKey.expires_at > utc_now(),
                     ),
                 )
             )
-            .order_by(desc(APIKey.created_at))
+            .order_by(desc(OrmAPIKey.created_at))
         )
         return self._session.execute(stmt).scalars().all()
 
@@ -299,15 +299,15 @@ class StorageManager:
     # --- Plugin Management ---
 
     @property
-    def plugins(self) -> OrmRepository[Plugin]:
-        return self.get_repository(Plugin)
+    def plugins(self) -> OrmRepository[OrmPlugin]:
+        return self.get_repository(OrmPlugin)
 
-    def get_plugin_with_versions(self, plugin_name: str) -> Optional[Plugin]:
+    def get_plugin_with_versions(self, plugin_name: str) -> Optional[OrmPlugin]:
         """Get plugin with all versions loaded."""
         stmt = (
-            select(Plugin)
-            .options(selectinload(Plugin.versions))
-            .where(Plugin.name == plugin_name)
+            select(OrmPlugin)
+            .options(selectinload(OrmPlugin.versions))
+            .where(OrmPlugin.name == plugin_name)
         )
         return self._session.execute(stmt).scalar_one_or_none()
 

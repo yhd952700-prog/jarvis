@@ -28,7 +28,7 @@ if str(SRC_PATH) not in sys.path:
     sys.path.insert(0, str(SRC_PATH))
 
 from src.cli.agent_commands import AgentManager, AgentStatus
-from src.cli.memory_commands import MemoryCommandManager, MemoryType
+from src.cli.memory_commands import MemoryCommandManager, CliMemoryType
 from src.cli.health_commands import HealthChecker, CliHealthStatus
 from src.cli.cost_commands import CostReportManager
 from src.cli.backup_commands import BackupCommandManager, CliBackupType

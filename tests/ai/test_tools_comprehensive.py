@@ -20,7 +20,7 @@ from src.ai.tools import (
     ToolResult,
     ParameterSchema,
     ToolCategory,
-    ToolStatus,
+    BaseToolStatus,
     ResultStatus,
     CalculatorTool,
     WebResearchTool,
@@ -605,5 +605,5 @@ class TestBaseToolProperties:
     def test_tool_status(self):
         """Test tool status property."""
         calc = CalculatorTool()
-        assert calc.status == ToolStatus.REGISTERED
+        assert calc.status == BaseToolStatus.REGISTERED
 

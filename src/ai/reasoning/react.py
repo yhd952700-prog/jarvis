@@ -142,7 +142,7 @@ class ReActAgent:
 
         def actor(tool_name, tool_input):
             # Execute the tool
-            return ToolResult(output="4", success=True)
+            return ReactToolResult(output="4", success=True)
 
         result = agent.run(
             question="What is 2+2?",
@@ -185,7 +185,7 @@ class ReActAgent:
         self,
         question: str,
         think_fn: Callable[..., "ReActDecision"],
-        act_fn: Callable[..., "ToolResult"],
+        act_fn: Callable[..., "ReactToolResult"],
         available_tools: Optional[List[str]] = None,
         context: Optional[Dict[str, Any]] = None,
     ) -> ReActResult:
@@ -197,7 +197,7 @@ class ReActAgent:
                 Signature: think_fn(question, history, available_tools, context)
                            -> ReActDecision
             act_fn: Function that executes an action.
-                Signature: act_fn(tool_name, tool_input) -> ToolResult
+                Signature: act_fn(tool_name, tool_input) -> ReactToolResult
             available_tools: List of available tool names.
             context: Additional context passed to think_fn.
 
@@ -285,7 +285,7 @@ class ReActAgent:
                     tool_input=decision.action_input or {},
                 )
             except Exception as e:
-                result = ToolResult(output="", success=False, error=str(e))
+                result = ReactToolResult(output="", success=False, error=str(e))
 
             # --- Observation phase ---
             observation_text = result.output if result.success else f"Error: {result.error}"
@@ -423,7 +423,7 @@ class ReActDecision:
 
 
 @dataclass
-class ToolResult:
+class ReactToolResult:
     """Result of executing a tool/action in the ReAct loop."""
 
     output: str
@@ -433,12 +433,12 @@ class ToolResult:
     metadata: Dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def ok(cls, output: str, **kwargs: Any) -> "ToolResult":
+    def ok(cls, output: str, **kwargs: Any) -> "ReactToolResult":
         """Create a successful result."""
         return cls(output=output, success=True, metadata=kwargs)
 
     @classmethod
-    def fail(cls, error: str, fatal: bool = False) -> "ToolResult":
+    def fail(cls, error: str, fatal: bool = False) -> "ReactToolResult":
         """Create a failed result."""
         return cls(output="", success=False, error=error, fatal=fatal)
 

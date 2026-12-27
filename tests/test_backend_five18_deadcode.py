@@ -199,14 +199,14 @@ def test_atomic_write_alias_single_authority():
 
 def test_model_registry_indexes_loop_equivalence():
     from src.model_gateway.model_registry_extended import (
-        Capability, ModelRegistryExtended, GatewayModelStatus, ModelTier,
+        Capability, ModelRegistryExtended, GatewayModelStatus, GatewayModelTier,
         RegisteredModelExtended)
 
     reg = ModelRegistryExtended()
     model = RegisteredModelExtended(
         model_id="m1", model_name="M1", provider="p1",
         capabilities={Capability.TEXT_GENERATION, Capability.VISION},
-        tier=ModelTier.STANDARD, status=GatewayModelStatus.ACTIVE)
+        tier=GatewayModelTier.STANDARD, status=GatewayModelStatus.ACTIVE)
     reg.register(model)
     assert reg.filter_by_capability(Capability.VISION)[0].model_id == "m1"
     reg.unregister("m1")
