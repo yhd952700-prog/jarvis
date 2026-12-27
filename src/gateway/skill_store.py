@@ -26,6 +26,10 @@ from typing import Any, Dict, Iterable, Optional
 from src.common.data_paths import workspace_store_path
 from src._time import utc_now_iso_z as _now
 from src.common.atomic_write import JsonDocumentStoreMixin
+from src.common.metadata_value import (
+    metadata_keep_or_none, metadata_key_or_none,
+    metadata_or_empty, metadata_updates_or_none,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -561,11 +565,11 @@ class SkillStore(JsonDocumentStoreMixin):
                         for i in plan["allowed_tools"]
                     ],
                     "metadata": (
-                        metadata
+                        metadata_or_empty(metadata)
                         if plan["metadata"] == "passthrough" else {}
                     ),
                     "raw_frontmatter": (
-                        raw_frontmatter
+                        metadata_or_empty(raw_frontmatter)
                         if plan["raw_frontmatter"] == "passthrough"
                         else {}
                     ),
@@ -753,21 +757,17 @@ class SkillStore(JsonDocumentStoreMixin):
 
         只动 metadata 一个键，不碰名字/开关/内容；key 必须是非空字符串。
         """
-        if not isinstance(updates, dict):
-            raise ValueError("metadata 更新必须是 dict")
+        judged_updates = metadata_updates_or_none(updates)
+        if judged_updates is None:
+            raise ValueError("metadata 更新形状无效")
         with _PROCESS_WRITE_LOCK:
             with self._lock:
                 document = self._load_document()
                 record = document["skills"].get(skill_id)
                 if not isinstance(record, dict):
                     raise SkillNotFound(skill_id)
-                metadata = record.get("metadata")
-                if not isinstance(metadata, dict):
-                    metadata = {}
-                for key, value in updates.items():
-                    if not isinstance(key, str) or not key.strip():
-                        raise ValueError("metadata 的 key 必须是非空字符串")
-                    metadata[key] = value
+                metadata = metadata_or_empty(record.get("metadata"))
+                metadata.update(judged_updates)
                 record["metadata"] = metadata
                 record["updated_at"] = _now()
                 document["skills"][skill_id] = record
@@ -778,21 +778,24 @@ class SkillStore(JsonDocumentStoreMixin):
         self, skill_id: str, key: str, item: Dict[str, Any], *, keep: int = 100,
     ) -> Dict[str, Any]:
         """锁内向 metadata 列表追加一条并截尾（并发追加不丢更新）。"""
-        if not isinstance(key, str) or not key.strip():
-            raise ValueError("metadata 的 key 必须是非空字符串")
+        judged_key = metadata_key_or_none(key)
+        judged_keep = metadata_keep_or_none(keep)
+        if judged_key is None or judged_keep is None \
+                or not isinstance(item, dict):
+            raise ValueError("metadata 追加形状无效")
+        judged_item = metadata_or_empty(item)
         with _PROCESS_WRITE_LOCK:
             with self._lock:
                 document = self._load_document()
                 record = document["skills"].get(skill_id)
                 if not isinstance(record, dict):
                     raise SkillNotFound(skill_id)
-                metadata = record.get("metadata")
-                if not isinstance(metadata, dict):
-                    metadata = {}
-                rows = [r for r in (metadata.get(key) or [])
-                        if isinstance(r, dict)]
-                rows.append(item)
-                metadata[key] = rows[-keep:] if keep > 0 else rows
+                metadata = metadata_or_empty(record.get("metadata"))
+                stored = metadata.get(judged_key)
+                rows = [r for r in stored if isinstance(r, dict)] \
+                    if isinstance(stored, list) else []
+                rows.append(judged_item)
+                metadata[judged_key] = rows[-judged_keep:]
                 record["metadata"] = metadata
                 record["updated_at"] = _now()
                 document["skills"][skill_id] = record
