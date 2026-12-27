@@ -52,6 +52,13 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.audit_value import (
+    message_or_none,
+    separation_facts_or_none,
+    token_or_none,
+)
+from src.common.redaction import redact_text
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
@@ -87,9 +94,13 @@ class SeparationAuditRefusalError(SeparationAuditContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space for a call: judged token, else global bucket.
+
+    Audit-check-b: a container space_id repr (secret included)
+    rode the envelope; garbage reads the global bucket, which
+    grants nothing.
+    """
+    return token_or_none(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -98,26 +109,35 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    if not isinstance(method, str) or method not in METHODS:
         raise SeparationAuditContractError(
-            f"unknown separation audit method: {method}")
+            "unknown separation audit method")
+    facts = separation_facts_or_none(params)
+    if facts is None:
+        raise SeparationAuditContractError(
+            "separation audit facts are garbage")
     return {
         "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "space_id": require_space_id(token_or_none(space_id)),
+        "params": facts,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, dict):
+        raise SeparationAuditContractError(
+            "separation audit core response is garbage")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(
-        error.get("message") or "separation audit core refused")
-    reason = error.get("reason")
-    if name == "SeparationAuditCoreError" \
-            and isinstance(reason, str) and reason:
+    error = response.get("error")
+    if not isinstance(error, dict):
+        error = {}
+    name = token_or_none(error.get("name")) or "Error"
+    raw_message = message_or_none(error.get("message"))
+    message = redact_text(raw_message)[:512] if raw_message \
+        else "separation audit core refused"
+    reason = token_or_none(error.get("reason"))
+    if name == "SeparationAuditCoreError" and reason:
         raise SeparationAuditRefusalError(reason, message)
     raise SeparationAuditContractError(f"{name}: {message}")
 
@@ -134,13 +154,17 @@ class SeparationAuditClient:
         params: Mapping[str, Any] | None = None,
     ) -> Any:
         request = build_request(method, space_id, params)
+        if not callable(self._transport):
+            raise SidecarUnavailableError(
+                "separation audit sidecar unavailable: no transport")
         try:
             response = self._transport(request)
         except ComputerContractError:
             raise
-        except Exception as exc:  # transport boundary: fail closed, typed
+        except Exception as exc:  # fail closed; type name only
             raise SidecarUnavailableError(
-                f"separation audit sidecar unavailable: {exc}") from exc
+                "separation audit sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -152,8 +176,13 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        if not isinstance(request, dict):
+            raise SidecarUnavailableError(
+                "separation audit request is garbage")
+        space_id = token_or_none(request.get("space_id"))
+        method = request.get("method")
+        facts = separation_facts_or_none(request.get("params"))
+        if not space_id or method not in METHODS or facts is None:
             raise SidecarUnavailableError(
                 "separation audit op has no IPC envelope without a Space"
             )
@@ -162,21 +191,26 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "upgrade.separation",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": facts,
                 },
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
+            raw = getattr(exc, "message", None)
+            message = raw if isinstance(raw, str) else ""
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
             if match and match.group(1) == "SeparationAuditCoreError":
                 return {"ok": False, "error": {
                     "name": "SeparationAuditCoreError",
-                    "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "reason": token_or_none(match.group(2)),
+                    "message": redact_text(match.group(3))[:512]}}
             raise SidecarUnavailableError(
-                f"separation audit sidecar unavailable: {message}") from exc
+                "separation audit sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, dict) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "separation audit sidecar outcome is garbage")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -207,7 +241,7 @@ def default_client() -> SeparationAuditClient:
 
 def default_ts_core_path() -> Path:
     override = (
-        os.environ.get("JARVIS_DUAL_ENGINE_MODEL_DISCOVERY_TS_CORE")
+        os.environ.get("JARVIS_DUAL_ENGINE_SEPARATION_AUDIT_TS_CORE")
         or ""
     ).strip()
     if override:

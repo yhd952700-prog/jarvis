@@ -24,6 +24,11 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from src.common.audit_value import (
+    report_dir_or_none,
+    separation_verdict_or_none,
+    text_or_none,
+)
 from src.common.path_glob import protected_path_match
 from src.dual_engine import separation_audit as _contract
 from src.dual_engine.computer import ComputerContractError
@@ -31,6 +36,50 @@ from src.dual_engine.computer import ComputerContractError
 
 def _resolve(path: str | Path) -> Path:
     return Path(path).expanduser().resolve()
+
+
+def _judged_path(value) -> Path | None:
+    """Bounded path text/Path, else None (garbage never crashes)."""
+    if isinstance(value, Path):
+        value = str(value)
+    text = report_dir_or_none(value)
+    if text is None:
+        return None
+    try:
+        return _resolve(text)
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def _judged_patterns(value) -> tuple[str, ...] | None:
+    """Protected patterns: bare string is one pattern, never chars."""
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        value = (value,)
+    try:
+        items = tuple(value)
+    except TypeError:
+        return None
+    out = []
+    for item in items:
+        text = text_or_none(item, cap=4096)
+        if not text:
+            return None
+        out.append(text)
+    return tuple(out)
+
+
+def _fail_closed(app, data, detail: str) -> dict[str, Any]:
+    return {
+        "ok": False,
+        "layout": "invalid",
+        "app_root": str(app) if app is not None else "",
+        "data_dir": str(data) if data is not None else "",
+        "checks": [{"name": "data_dir", "ok": False,
+                    "detail": detail}],
+        "issues": [f"data_dir：{detail}"],
+    }
 
 
 def _rel_within(path: Path, parent: Path) -> str | None:
@@ -45,7 +94,10 @@ def _protected(rel: str, patterns: Iterable[str]) -> bool:
     # 委托 wcmatch 唯一权威（src.common.path_glob），与 archive 归档写入/
     # 陈旧清理共用同一出口：旧 fnmatch 整串实现已删（全球扩展第十三批
     # 分片 A），其 ``*`` 跨 ``/`` 会误称 data/a/b.pem 被 ``data/*.pem`` 覆盖。
-    return protected_path_match(rel, patterns)
+    try:
+        return protected_path_match(rel, patterns) is True
+    except Exception:
+        return False
 
 
 def _detail(name: str, code: str, path: Path, rel: str | None) -> str:
@@ -82,9 +134,12 @@ def audit_program_data_separation(
     protected_paths: Iterable[str] = (),
 ) -> dict[str, Any]:
     """返回 ``{ok, layout, checks, issues}``；issues 非空即不合格。"""
-    app = _resolve(app_root)
-    data = _resolve(data_dir)
-    patterns = tuple(protected_paths)
+    app = _judged_path(app_root)
+    data = _judged_path(data_dir)
+    patterns = _judged_patterns(protected_paths)
+    if app is None or data is None or patterns is None:
+        return _fail_closed(
+            app, data, "分离核查入参不合法，fail-closed 拒绝")
     resolved: dict[str, tuple[Path, str | None]] = {
         "data_dir": (data, _rel_within(data, app)),
     }
@@ -106,7 +161,10 @@ def audit_program_data_separation(
             facts[f"{prefix}_within_app"] = False
             facts[f"{prefix}_protected"] = False
             continue
-        path = _resolve(raw)
+        path = _judged_path(raw)
+        if path is None:
+            return _fail_closed(
+                app, data, "分离核查入参不合法，fail-closed 拒绝")
         rel = _rel_within(path, app)
         resolved[name] = (path, rel)
         facts[f"{prefix}_within_app"] = rel is not None
@@ -118,14 +176,11 @@ def audit_program_data_separation(
             "audit", _contract.GLOBAL_SPACE, facts)
     except ComputerContractError:
         detail = "分离判定核心不可用，fail-closed 拒绝（不编造 separated 结论）"
-        return {
-            "ok": False,
-            "layout": "invalid",
-            "app_root": str(app),
-            "data_dir": str(data),
-            "checks": [{"name": "data_dir", "ok": False, "detail": detail}],
-            "issues": [f"data_dir：{detail}"],
-        }
+        return _fail_closed(app, data, detail)
+    verdict = separation_verdict_or_none(verdict, list(resolved))
+    if verdict is None:
+        detail = "分离判定结论不合法，fail-closed 拒绝（不编造 separated 结论）"
+        return _fail_closed(app, data, detail)
     checks: list[dict[str, Any]] = []
     issues: list[str] = []
     for check in verdict["checks"]:

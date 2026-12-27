@@ -451,3 +451,76 @@ def report_dir_or_none(value: Any) -> Optional[str]:
     if any(_unsafe(c) for c in value):
         return None
     return value
+
+
+# --- audit-check-b 20261227: separation-audit residual shapes ---
+_SEPARATION_FACTS = (
+    "data_eq_app", "app_within_data", "data_within_app",
+    "data_protected", "state_present", "state_within_app",
+    "state_protected", "backup_present", "backup_within_app",
+    "backup_protected")
+_SEPARATION_LAYOUTS = ("separated", "portable", "invalid")
+_SEPARATION_CODES = ("same", "app_inside_data", "outside",
+                     "portable_protected", "inside_protected",
+                     "inside_unprotected")
+_SEPARATION_NAMES = ("data_dir", "state_dir", "backup_root")
+
+
+def separation_facts_or_none(value: Any) -> Optional[dict]:
+    """Typed separation facts crossing IPC, else None.
+
+    Only the known boolean facts cross; unknown/secret keys are
+    dropped, a present fact that is not a real bool is garbage
+    (``"false"`` never reads as a fact), absent facts stay absent
+    for the TS core to refuse.
+    """
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        return None
+    out = {}
+    for key in _SEPARATION_FACTS:
+        if key not in value:
+            continue
+        if value[key] is not True and value[key] is not False:
+            return None
+        out[key] = value[key]
+    return out
+
+
+def separation_verdict_or_none(value: Any,
+                               expected_names) -> Optional[dict]:
+    """TS separation verdict shape, else None (never fake ok).
+
+    Real bool ok consistent with every check, layout/code/name
+    vocabularies, checks exactly the expected names in order;
+    empty or ``ok="false"`` verdicts read garbage.
+    """
+    if not isinstance(value, dict):
+        return None
+    if value.get("ok") is not True and value.get("ok") is not False:
+        return None
+    layout = vocab_or_none(value.get("layout"), _SEPARATION_LAYOUTS)
+    checks = value.get("checks")
+    if layout is None or not isinstance(checks, list) or not checks:
+        return None
+    names = [n for n in expected_names if n in _SEPARATION_NAMES]
+    if len(checks) != len(names):
+        return None
+    out_checks = []
+    for check, name in zip(checks, names):
+        if not isinstance(check, dict) or check.get("name") != name:
+            return None
+        if check.get("ok") is not True and check.get("ok") is not False:
+            return None
+        code = vocab_or_none(check.get("code"), _SEPARATION_CODES)
+        if code is None:
+            return None
+        out_checks.append({"name": name, "ok": check["ok"],
+                           "code": code})
+    if value["ok"] is not all(c["ok"] for c in out_checks):
+        return None
+    if not out_checks[0]["ok"] and layout != "invalid":
+        return None
+    return {"ok": value["ok"], "layout": layout,
+            "checks": out_checks}
