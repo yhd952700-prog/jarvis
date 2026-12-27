@@ -80,3 +80,45 @@ def secret_space_key(value) -> Optional[str]:
            for ch in value):
         return None
     return value
+
+
+_MAX_PATH = 4096
+_MAX_PASSPHRASE = 4096
+_MIN_NEW_PASSPHRASE = 8
+
+
+def secret_path(value) -> Optional[str]:
+    """A usable filesystem path text, or None for garbage shapes."""
+    import os
+    if isinstance(value, os.PathLike):
+        try:
+            value = os.fspath(value)
+        except Exception:
+            return None
+    if not isinstance(value, str) or not value.strip() \
+            or len(value) > _MAX_PATH:
+        return None
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        return None
+    return value
+
+
+def secret_passphrase(value, *, new: bool = False) -> Optional[str]:
+    """Passphrase text; new passphrases need a minimum length.
+
+    Existing stores keep unlocking with their historical passphrase
+    (``new=False`` only judges shape); creating/rotating to a trivial
+    passphrase is refused.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value \
+            or len(value) > _MAX_PASSPHRASE:
+        return None
+    if new and len(value) < _MIN_NEW_PASSPHRASE:
+        return None
+    return value
+
+
+def secret_kdf(value) -> Optional[str]:
+    return value if value in ("argon2", "pbkdf2") else None

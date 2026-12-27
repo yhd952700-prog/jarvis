@@ -53,7 +53,8 @@ from src.common.env_compat import (
 from src.common.fs_permissions import ensure_restricted_to_current_user
 from src.common.base64_codec import b64_decode, b64_decode_urlsafe
 from src.common.secret_value import (
-    reject_ownership_suffix_name, secret_name, secret_name_or_raise,
+    reject_ownership_suffix_name, secret_kdf, secret_name,
+    secret_name_or_raise, secret_passphrase, secret_path,
     secret_space_key, secret_value, secret_value_or_raise,
 )
 
@@ -584,7 +585,10 @@ class InMemorySecretStore(SecretStore):
     def list(self, space_id: Any = UNSCOPED) -> List[str]:
         with self._lock:
             return [n for n in self._store
-                    if self._check_visible(n, space_id)]
+                    if secret_name(n) is not None
+                    and secret_value(self._store.get(n),
+                                     allow_empty=True) is not None
+                    and self._check_visible(n, space_id)]
 
     def health(self) -> bool:
         return True
@@ -638,10 +642,20 @@ class LocalEncryptedSecretStore(SecretStore):
             raise SecretBackendUnavailable(
                 "cryptography library required for encrypted secret storage"
             )
-        self._storage_dir = storage_dir
+        judged_dir = secret_path(storage_dir)
+        if judged_dir is None or not isinstance(create, bool):
+            raise SecretBackendUnavailable("invalid secret store configuration")
+        if passphrase is not None and secret_passphrase(passphrase) is None:
+            raise SecretBackendUnavailable("invalid secret store configuration")
+        if key_file is not None and secret_path(key_file) is None:
+            raise SecretBackendUnavailable("invalid secret store configuration")
+        judged_kdf = secret_kdf(kdf)
+        if judged_kdf is None:
+            raise SecretBackendUnavailable("invalid secret store configuration")
+        self._storage_dir = judged_dir
         self._passphrase = passphrase
-        self._key_file = key_file
-        self._kdf = kdf if (kdf != "argon2" or _HAS_ARGON2) else "pbkdf2"
+        self._key_file = secret_path(key_file) if key_file is not None else None
+        self._kdf = judged_kdf if (judged_kdf != "argon2" or _HAS_ARGON2) else "pbkdf2"
         self._dek: Optional[bytes] = None
         # 轮换窗口内旧 DEK（以新 KEK 包裹存 master.kek 的
         # prev_wrapped_dek）：轮换中途崩溃/失败时未重加密的密文
@@ -678,6 +692,10 @@ class LocalEncryptedSecretStore(SecretStore):
             if os.path.exists(master_path):
                 self._dek = self._unwrap_existing(master_path)
                 return
+            if self._passphrase is not None and secret_passphrase(
+                    self._passphrase, new=True) is None:
+                raise SecretBackendUnavailable(
+                    "new master passphrase is too short")
             self._dek = secrets.token_bytes(32)
             kek, kek_kind, salt = self._resolve_kek()
             self._wrap_and_persist_master(kek, kek_kind, salt)
@@ -757,16 +775,36 @@ class LocalEncryptedSecretStore(SecretStore):
         _secure_chmod(master_path)  # 老装机文件读取时自愈 DACL/0600
         if raw is None:
             raw = Path(master_path).read_bytes()
+        if not isinstance(raw, (bytes, bytearray)) or len(raw) > 1_048_576:
+            raise SecretBackendUnavailable("master key material is corrupt")
         try:
-            payload = json.loads(raw.decode("utf-8"))
-            if not isinstance(payload, dict):
-                raise ValueError("master payload is not an object")
+            def _no_dup(pairs):
+                out = {}
+                for k, v in pairs:
+                    if k in out:
+                        raise ValueError("duplicate key")
+                    out[k] = v
+                return out
+            payload = json.loads(raw.decode("utf-8"),
+                                 object_pairs_hook=_no_dup)
+            if not isinstance(payload, dict) or payload.get("version") != 1 \
+                    or payload.get("kek_kind") not in (
+                        "passphrase", "os-keyring", "generated") \
+                    or secret_kdf(payload.get("kdf")) is None:
+                raise ValueError("master payload shape")
             salt = b64_decode(payload.get("salt", ""))
             blob = b64_decode(payload["wrapped_dek"])
-        except Exception as exc:
+            if len(salt) > 64 or not (28 <= len(blob) <= 4096):
+                raise ValueError("master payload shape")
+            prev_raw = payload.get("prev_wrapped_deks")
+            if prev_raw is not None and (
+                    not isinstance(prev_raw, list) or len(prev_raw) > 8):
+                raise ValueError("master payload shape")
+        except SecretBackendUnavailable:
+            raise
+        except Exception:
             raise SecretBackendUnavailable(
-                f"master key material is corrupt: {exc}"
-            ) from exc
+                "master key material is corrupt") from None
         nonce, wrapped = blob[:_NONCE_LEN], blob[_NONCE_LEN:]
         if payload.get("kek_kind") == "passphrase":
             if not self._passphrase:
@@ -820,6 +858,8 @@ class LocalEncryptedSecretStore(SecretStore):
             # 未重加密的密文仍可读；下次轮换完成即清除。
             try:
                 prev_blob = b64_decode(prev_blob_b64)
+                if not (28 <= len(prev_blob) <= 4096):
+                    raise ValueError("prev blob shape")
                 prevs.append(AESGCM(kek).decrypt(
                     prev_blob[:_NONCE_LEN], prev_blob[_NONCE_LEN:],
                     b"dek-prev"))
@@ -997,7 +1037,8 @@ class LocalEncryptedSecretStore(SecretStore):
                         name = _filename_to_name(fname[: -len(".bin")])
                     except Exception:
                         continue
-                    if self._check_visible(name, space_id):
+                    if secret_name(name) is not None and \
+                            self._check_visible(name, space_id):
                         out.append(name)
             return out
 
@@ -1032,6 +1073,13 @@ class LocalEncryptedSecretStore(SecretStore):
         """
         if self._dek is None:
             raise SecretBackendUnavailable("store not initialised")
+        if new_passphrase is not None and secret_passphrase(
+                new_passphrase, new=True) is None:
+            raise SecretBackendUnavailable("invalid new master passphrase")
+        if new_key_file is not None and secret_path(new_key_file) is None:
+            raise SecretBackendUnavailable("invalid new key file")
+        new_key_file = (secret_path(new_key_file)
+                        if new_key_file is not None else None)
         master_path = self._master_path()
         with _master_write_lock(master_path):
             # 先刷新：轮换前创建的旧实例若口令已被换掉在此 fail-closed，
@@ -1130,7 +1178,7 @@ class VaultSecretStore(SecretStore):
         if ownership is None:
             self._client.delete_secret(key)
             return
-        if not self._client.write_secret(key, {"value": json.dumps(ownership)}):
+        if self._client.write_secret(key, {"value": json.dumps(ownership)}) is not True:
             raise SecretBackendUnavailable("failed to write secret ownership to Vault")
 
     def get(self, name: str, space_id: Any = UNSCOPED) -> Optional[str]:
@@ -1156,7 +1204,7 @@ class VaultSecretStore(SecretStore):
             self._write_ownership(name, meta)
         elif ownership is PRESERVE_OWNERSHIP and not existed:
             self._write_ownership(name, None)
-        if not self._client.write_secret(self._p(name), {"value": value}):
+        if self._client.write_secret(self._p(name), {"value": value}) is not True:
             raise SecretBackendUnavailable("failed to write secret to Vault")
         if ownership is not PRESERVE_OWNERSHIP and meta is None:
             self._write_ownership(name, None)
@@ -1168,7 +1216,7 @@ class VaultSecretStore(SecretStore):
         # 先删值、后删 ownership：值删失败/崩溃时绑定仍在，绝不把
         # Space 密钥 widen 成 global_legacy；孤儿 ownership 由下次
         # set（值不存在）清掉。
-        deleted = bool(self._client.delete_secret(self._p(name)))
+        deleted = self._client.delete_secret(self._p(name)) is True
         if deleted:
             self._client.delete_secret(self._p(name + self._OWNERSHIP_SUFFIX))
         return deleted
@@ -1194,7 +1242,12 @@ class VaultSecretStore(SecretStore):
                     names.append(rel_base + rel)
 
         walk(self._PREFIX, "", 0)
-        return [n for n in names if self._check_visible(n, space_id)]
+        seen = set(); out = []
+        for n in names:
+            if n not in seen and secret_name(n) is not None \
+                    and self._check_visible(n, space_id):
+                seen.add(n); out.append(n)
+        return out
 
     def health(self) -> bool:
         return getattr(self._client, "connected", False) is True

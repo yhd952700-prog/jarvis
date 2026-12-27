@@ -75,6 +75,8 @@ def _migrate_plain_line(path: Path, name: str, plain: str) -> bool:
 
 def _migrate_plain_line_locked(path: Path, name: str, plain: str) -> bool:
     try:
+        if path.stat().st_size > 1_048_576:
+            return False
         original = path.read_text(encoding="utf-8")
     except OSError:
         return False
@@ -144,17 +146,27 @@ def ensure_secret_key(
         return explicit if isinstance(explicit, str) and explicit else None
     path = Path(path)
     try:
+        if path.stat().st_size > 1_048_576:
+            return None
         text = path.read_text(encoding="utf-8")
     except OSError:
         explicit = env.get(SECRET_KEY_ENV)
         return explicit if isinstance(explicit, str) and explicit else None
 
     value = ""
+    seen = 0
     for line in text.splitlines():
         parsed = parse_env_line(line)
         if parsed is not None and parsed[0] == SECRET_KEY_ENV:
+            seen += 1
             value = parsed[1]
-            break
+    if seen > 1:
+        # Duplicate SECRET_KEY lines: which one wins differs by parser;
+        # refuse to guess a credential.
+        logger.warning("app.env 中 SECRET_KEY 重复出现，拒绝猜测：%s", path)
+        return None
+    if len(value) > 8192:
+        return None
     if not value:
         explicit = env.get(SECRET_KEY_ENV)
         return explicit if isinstance(explicit, str) and explicit else None
