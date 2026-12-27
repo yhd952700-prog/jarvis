@@ -121,6 +121,6 @@ def test_b6_apps_skills_tools_separate_pages():
     assert 'aria-label="能力中心"' not in skills
     assert "外部工具接口" in skills
     # beauty6 b10 renamed chat-tools page to 工具
-    assert "<h2>工具</h2>" in HOST
-    assert "<h2>聊天工具</h2>" not in HOST
+    assert 'id="view-tools" tabindex="-1" aria-label="工具"' in HOST  # ci22 page title via crumb/aria
+    assert 'aria-label="聊天工具"' not in HOST
     assert "flex-wrap:wrap;overflow:visible" in HOST

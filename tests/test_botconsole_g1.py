@@ -95,7 +95,7 @@ def test_honest_unconnected_no_fake_screen():
     assert ': snap.terminal?.enabled ? "已启用，未建会话" : "未接通"}' in comp
     # 浏览器真接线：打开网页/看浏览器画面经桥 onAction 回宿主
     assert 'onClick={() => bridge.onAction("nav", url)}>打开网页</button>' in comp
-    assert 'onClick={() => bridge.onAction("bscreen")}>看浏览器画面</button>' in comp
+    assert 'onClick={() => bridge.onAction("bscreen")}>浏览器</button>' in comp  # ci22 short label
     assert "A.browserScreen(id)" in INDEX
     # 画面图只在真帧到达后渲染；无真桌面如实标注
     assert 'snap.frameUrl ? (' in comp

@@ -124,6 +124,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/menus-island.tsx",
         "workbench/mobile-island.tsx",
         "workbench/modal-island.tsx",
+        "workbench/nav-island.tsx",  # ci22 b76 NAV sole authority
         "workbench/model-usage-island.tsx",
         "workbench/notify-island.tsx",
         "workbench/org-flow-chunk.tsx",
@@ -484,8 +485,11 @@ def test_org_stage_island_fourth_batch():
                  "function routeReportingEdges", "function buildOrgTree"):
         assert term not in author, term
     # Menu four items + Living stage morphology kept in island.
-    for term in ("工作", "组织架构", "连接模型", "设置",
-                 "ls-actor", "ls-stage", "org-canvas", "sp-member",
+    nav = (ROOT / "frontend/src/workbench/nav-island.tsx").read_text(
+        encoding="utf-8")  # ci22 b76 NAV sole authority
+    for term in ("工作", "组织架构", "连接模型", "设置"):
+        assert term in nav, term
+    for term in ("ls-actor", "ls-stage", "org-canvas", "sp-member",
                  "vault-import-space"):
         assert term in src, term
 def test_cards_island_fourth_batch():
@@ -1407,7 +1411,7 @@ def test_fe16_buttons_remaining_wired():
     assert "bridge.onFileSearchAll()" in cards
     skills = (ROOT / "frontend/src/workbench/skills-island.tsx").read_text(
         encoding="utf-8")
-    assert "bridge.onSkillAudit(k.id)" in skills and "审计记录" in skills
+    assert "void bridge.onSkillAudit(k.id)" in skills and "操作记录" in skills  # ci22 label
     for needle in ("function updateReminder(reminderId, body)",
                    "async function rrUpdateReminder(id,value)",
                    "JarvisAdapter.updateReminder(id,{text})",
@@ -1452,8 +1456,8 @@ def test_fe17_buttons_remaining_wired():
     assert "设置余额告警" in settings
     skills = (ROOT / "frontend/src/workbench/skills-island.tsx").read_text(
         encoding="utf-8")
-    assert "bridge.onLibraryStats()" in skills
-    assert "技能库分类与用量" in skills
+    assert "void bridge.onLibraryStats()" in skills
+    assert ">技能分类</button>" in skills  # ci22 short label
     for needle in ("function opsInboxView()",
                    "function opsKbView()",
                    "inbox:inb.text,inboxState:inb.state,inboxTag:inb.tag",

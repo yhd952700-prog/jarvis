@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 INDEX = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
-ORG = (ROOT / "frontend/src/workbench/org-stage-island.tsx").read_text(
+ORG = (ROOT / "frontend/src/workbench/nav-island.tsx").read_text(  # ci22 b76 NAV
     encoding="utf-8")
 CAL = (ROOT / "frontend/src/workbench/calendar-island.tsx").read_text(
     encoding="utf-8")
@@ -23,7 +23,7 @@ def test_b25_work_menu_goes_to_work_page_not_create():
     assert '{ view: "work-tasks", label: "工作" }' in ORG
     assert '{ view: "work", label: "工作" }' not in ORG
     # active state: current view id is "work" on the work page
-    assert 'n.view === "work-tasks" && snap.current === "work"' in ORG
+    assert '(n.view === "work-tasks" && snap.current === "work")' in ORG
 
 
 def test_b25_calendar_empty_state_not_huge_box():

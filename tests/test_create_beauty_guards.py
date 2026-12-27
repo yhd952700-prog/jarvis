@@ -48,7 +48,7 @@ def test_random_name_inside_name_field():
     assert "jc-name-wrap" in TSX and "jc-name-random" in TSX
     assert "chip-right" not in TSX  # 不再悬空右下
     wrap = TSX[TSX.find("jc-name-wrap"):TSX.find("/FormField")]
-    assert 'id="fName"' in wrap and "随机名字" in wrap
+    assert 'id="fName"' in wrap and "换个名字" in wrap  # ci22 short label
     btn = rule(".jc-name-random")
     assert "position:absolute" in btn and "right:" in btn
 

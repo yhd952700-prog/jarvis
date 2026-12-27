@@ -14,7 +14,7 @@ def test_toast_same_root_suppressed_when_banner():
 
 
 def test_breadcrumb_only_prev_and_current():
-    assert "stack.slice(-1).concat" in HOST
+    assert 'var PARENTS={calendar:"work-tasks"}' in HOST  # ci22 b80 logical parent only
 
 
 def test_welcome_steps_equal_nowrap():

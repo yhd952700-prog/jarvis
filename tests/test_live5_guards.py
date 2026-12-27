@@ -28,7 +28,7 @@ def test_w73_tool_enable_confirm_danger():
 
 def test_w77_calendar_event_detail_and_rows44():
     assert "eventClick" in CAL
-    assert "关闭详情" in CAL
+    assert ">收起</button>" in CAL  # ci22 short label, setSel(null)
     assert ".jc-cal .fc-list-event td{padding-top:var(--sp-3)" in CSS
     assert ".jc-cal .fc-list-day-cushion{padding-top:var(--sp-3)" in CSS
     assert ".jc-cal .set-row .tx{flex:1 1 220px}" in CSS

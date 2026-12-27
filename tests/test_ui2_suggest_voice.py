@@ -31,7 +31,7 @@ def test_suggestion_copy_not_duplicated_with_greeting():
                   "汇报本空间成员的状态", "列本空间今天的工作计划",
                   "看待批准的事",
                   "汇报我手头工作的进度", "列我今天的工作计划",
-                  "请示负责人"):
+                  "问负责人"):
         assert label in SRC, label
 
 

@@ -14,7 +14,7 @@ def _read(name):
 
 
 def test_calendar_first_level_entry_both_ends():
-    assert '{ view: "calendar", label: "日历" }' in _read("org-stage-island.tsx")
+    assert '{ view: "calendar", label: "日历" }' in _read("nav-island.tsx")  # ci22 b76 NAV sole authority
     assert '["calendar", "日历"]' in _read("mobile-island.tsx")
     assert "calendar:" in _read("icons.tsx")
     # 直达既有日历内页，不新增第二日历面

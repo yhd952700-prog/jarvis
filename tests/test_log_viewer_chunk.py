@@ -61,7 +61,7 @@ def test_chunk_built_synced_and_exports_mount():
     chunk = CHUNK_SRC.read_text(encoding="utf-8")
     assert "as mount" in chunk  # mount(el, props, bridge) 导出
     assert "data-log-viewer" in chunk
-    assert "搜索日志" in chunk and "跟随尾部" in chunk
+    assert "搜索日志" in chunk and "跟随最新" in chunk  # ci22 label
     sync = (ROOT / "ui2-clean/sync-workbench.py").read_text(encoding="utf-8")
     assert "assets" in sync and "_sync_assets" in sync
 

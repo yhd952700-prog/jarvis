@@ -628,7 +628,7 @@ def test_step3_a11y_contrast_gates_ui2_not_legacy(tmp_path: Path) -> None:
     drifted = build(tmp_path / "d", ui2=True)
     target = drifted / "ui2-clean" / "index.html"
     target.write_text(
-        ui2_html.replace("--ink:#26231c", "--ink:#f4efe4", 1),
+        ui2_html.replace("--ink:#1d232b", "--ink:#f4f6f8", 1),  # ci22 current ink
         encoding="utf-8")
     report = a11y.check(drifted)
     assert report["failures"], report

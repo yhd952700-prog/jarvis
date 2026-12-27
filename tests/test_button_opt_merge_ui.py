@@ -26,7 +26,7 @@ COMPUTER = (ROOT / "frontend" / "src" / "workbench"
 MENUS = (ROOT / "frontend" / "src" / "workbench"
          / "menus-island.tsx").read_text(encoding="utf-8")
 ORG = (ROOT / "frontend" / "src" / "workbench"
-       / "org-stage-island.tsx").read_text(encoding="utf-8")
+       / "nav-island.tsx").read_text(encoding="utf-8")  # ci22 b76 NAV
 MOBILE = (ROOT / "frontend" / "src" / "workbench"
           / "mobile-island.tsx").read_text(encoding="utf-8")
 # ci-i: command palette modularized to lazy global-search asset.
@@ -78,8 +78,8 @@ def test_renames_disambiguate():
     assert '["保险库","vault","查看 / 申请使用 / 锁定 / 新增 / 掩码导出"]' in HOST_ALL
     assert "保险库设置" not in HOST_ALL and "保险库条目\",\"vault" not in HOST_ALL
     assert "后端保险库" not in HOST and "ownQuick" not in HOST
-    assert 'id="appsGridBtn" aria-label="连接应用、技能与聊天工具" ' \
-           'title="连接应用、技能与聊天工具"' in HOST
+    assert 'id="appsGridBtn" aria-label="连接应用、技能、工具与聊天渠道" ' \
+           'title="连接应用、技能、工具与聊天渠道"' in HOST
 
 
 def test_command_palette_unified_entries():
@@ -121,11 +121,11 @@ def test_settings_secondary_dedupe_chips_and_palette_missing():
                   'bridge.onGo("apps")}>连接应用</button>',
                   'bridge.onSimple("devices")}>设备管理</button>',
                   'bridge.onGo("vault")}>打开保险库</button>',
-                  "执行搜索"):
+                  "搜索"):  # ci22 short label
         assert label in settings, label
     chunk = (ROOT / "ui2-clean" / "assets"
              / "secondary-islands.js").read_text(encoding="utf-8")
-    assert "员工设置" in chunk and "执行搜索" in chunk
+    assert "员工设置" in chunk and "全局搜索" in chunk
     for entry in ('["成果中心","成果列表与下载"', '["审批聚合","待批准事项"',
                   '["复制任务深链","复制当前工作页链接"',
                   '["用量下钻","单次调用用量"',

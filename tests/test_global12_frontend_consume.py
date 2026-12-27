@@ -49,7 +49,7 @@ def test_frontend_consumes_pending_reminder_surface():
     assert page.count("ackReminderDelivery(id)") == 2
     # 后端契约的 30 秒轮询与通知 toast 单通道
     assert "setInterval(pollPendingReminder,30000)" in page
-    for label in ("提醒到点", "条待确认", "知道了", "稍后",
+    for label in ("提醒到点", "条待确认", "好", "稍后",  # ci22 short ack label
                   "暂无已响待确认", "读不到待确认提醒",
                   "提醒已确认（后端已确认）"):
         assert label in page or label in island, label

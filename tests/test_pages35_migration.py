@@ -845,7 +845,7 @@ def test_index_pages35f_operable2_card_wiring():
         assert name in INDEX, name  # 页面真触发
     for label in ("高级操作", "新建例行", "逐条打勾", "交接", "导入技能",
                   "主机命令白名单", "锁定操作台", "自改批准链", "下载ZIP",
-                  "删除我的数据", "解锁保险库", "生成强密码", "连Notion",
+                  "删除我的数据", "解锁保险库", "生成强密码", "连接 Notion",
                   "全局搜索", "常驻轮询", "自动同步到后端"):
         assert label in SURFACE, label
     assert PAGE.count("/v1/") == 1 and 'navigator.serviceWorker.register("/v1/push/sw.js"' in PAGE  # 单接缝

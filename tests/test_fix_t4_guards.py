@@ -22,14 +22,14 @@ EN = json.loads((SRC / "locales/en.json").read_text(encoding="utf-8"))
 def test_t4_member_suggestions_duty_based():
     assert "汇报我手头工作的进度" in INDEX
     assert "按我的职责" in INDEX  # duty text drives the plan chip
-    assert "请示负责人" in INDEX
+    assert "问负责人" in INDEX
     # escalate chip is a real entry (switch to boss), not a message
-    assert 't==="请示负责人"' in INDEX
+    assert 't==="问负责人"' in INDEX
     # CEO/lead starters unchanged; old generic member chips gone
     assert '"汇报全部空间的情况","看各空间待批准的事"' in INDEX
     assert '"汇报本空间成员的状态","列本空间今天的工作计划"' in INDEX
     assert '"汇报现在的情况","列今天的工作计划","看待批准的事"' not in INDEX
-    for zh in ("汇报我手头工作的进度", "请示负责人", "成员工作面"):
+    for zh in ("汇报我手头工作的进度", "问负责人", "成员工作面"):
         assert zh in EN, zh
 
 
