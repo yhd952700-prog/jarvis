@@ -37,6 +37,7 @@ from src.common.sqlite_no_mmap import apply_no_mmap
 from src._time import utc_now_iso as _now_iso
 from src.common.singleton import LazySingleton
 from src.common.bool_value import parse_bool
+from src.common.principal_names import principal_or_none
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +84,7 @@ def _audit(action: str, actor: str, config_id: str, outcome: str, **fields: Any)
             action,
             module="src.ai.key_limits",
             outcome=outcome,
-            actor=str(actor or ""),
+            actor=principal_or_none(actor) or "",  # principal-check-c
             model_config_id=str(config_id or ""),
             **fields,
         )
@@ -269,7 +270,7 @@ class KeyLimitStore:
             "invalid_fields": invalid_fields,
             "status_reason": str(row["status_reason"] or ""),
             "updated_at": str(row["updated_at"] or ""),
-            "updated_by": str(row["updated_by"] or ""),
+            "updated_by": principal_or_none(row["updated_by"]) or "",
         }
 
     def get(self, config_id: str) -> Optional[Dict[str, Any]]:
@@ -367,7 +368,7 @@ class KeyLimitStore:
                         new_status,
                         new_reason,
                         _now_iso(),
-                        str(actor or ""),
+                        principal_or_none(actor) or "",
                     ),
                 )
         _audit(
@@ -409,7 +410,7 @@ class KeyLimitStore:
                             status,
                             str(reason or ""),
                             _now_iso(),
-                            str(actor or ""),
+                            principal_or_none(actor) or "",
                         ),
                     )
                 else:
@@ -420,7 +421,7 @@ class KeyLimitStore:
                             status,
                             str(reason or ""),
                             _now_iso(),
-                            str(actor or ""),
+                            principal_or_none(actor) or "",
                             cid,
                         ),
                     )

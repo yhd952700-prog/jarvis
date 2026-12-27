@@ -31,6 +31,8 @@ import json
 import time
 from typing import Any, Dict, List, Optional
 
+from src.common.principal_names import principal_or_none
+
 #: 分级为 D（永不上线）的危险信号：做法里出现任一即判 D。
 DANGEROUS_MARKERS = (
     "删文件", "删除文件", "删除目录", "rm ", "rm -rf", "format",
@@ -239,7 +241,7 @@ def approve_draft(store: Any, skill_id: str, approver: str) -> Dict[str, Any]:
         skill_id,
         {
             "status": "approved",
-            "approved_by": approver,
+            "approved_by": principal_or_none(approver) or "",
             "approved_at": stamp,
             # 注册为可用 Skill：员工高级设置默认可用（disabled_skills 可关），
             # skill_prompt 注入认这个标记，不必逐个员工手动绑定。
@@ -264,9 +266,9 @@ def reject_draft(store: Any, skill_id: str, approver: str) -> Dict[str, Any]:
         skill_id,
         {
             "status": "rejected",
-            "approved_by": approver,
+            "approved_by": principal_or_none(approver) or "",
             "approved_at": stamp,
-            "rejected_by": approver,
+            "rejected_by": principal_or_none(approver) or "",
             "rejected_at": stamp,
             "default_available": False,
         },
@@ -315,7 +317,8 @@ def teach_skill_to_bot(
     if not target:
         raise ValueError("要教给哪个 Bot 没写（target_bot 不能为空）")
     binding = binding_store.bind(
-        skill_id=skill_id, employee=target, actor=str(approver or "")
+        skill_id=skill_id, employee=target,
+        actor=principal_or_none(approver) or "",
     )
     taught_to = list(metadata.get("taught_to") or [])
     if target not in taught_to:
@@ -326,7 +329,7 @@ def teach_skill_to_bot(
             "taught_from": skill_id,
             "taught_to": taught_to,
             "last_taught_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "last_taught_by": str(approver or ""),
+            "last_taught_by": principal_or_none(approver) or "",
         },
     )
     return {

@@ -32,7 +32,7 @@ from .contracts import (
     WindowInfo,
 )
 from .gate import AutomationGate
-from src.common.automation_value import clean_label
+from src.common.automation_value import clean_label, identity_or_none
 from src.common.bool_value import parse_bool
 from src.common.clock_value import (
     monotonic_or_none, monotonic_reading, wall_reading)
@@ -277,7 +277,7 @@ class ObservationGate:
                 {
                     "enabled": bool(enabled),
                     "principal_present": bool(
-                        str(principal or "").strip()),
+                        identity_or_none(principal)),
                     "principal_kind": principal_kind,
                 },
             )

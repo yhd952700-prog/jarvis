@@ -42,6 +42,7 @@ from ..common.shell_value import (
     capabilities_or_none, command_or_none, max_seconds_or_none,
     metadata_or_none, optional_id_or_none, secret_names_judged,
     shell_flag)
+from ..common.principal_names import principal_or_none
 from ..common.text_decode import TextDecodeError, decode_text_bytes
 from ..kernels.execution import ActionResult
 from .observability import observe as _observe
@@ -222,12 +223,13 @@ class FilesystemAdapter(WorldAdapter):
         if action == "write":
             # 0.4.6 起：敏感路径（审计库/密钥/程序本体/模式配置）**拦截**。
             # 先写审计，再拒绝写入；用户本人的手动操作不走这条拦截。
-            if str(request.metadata.get("actor") or "").strip().lower() != "human":
+            actor = principal_or_none(request.metadata.get("actor")) or "ai"
+            if actor.lower() != "human":
                 from ..security.protected_paths import check_write_blocked
 
                 blocked = check_write_blocked(
                     path,
-                    actor=str(request.metadata.get("actor") or "ai"),
+                    actor=actor,
                     correlation_id=request.correlation_id,
                 )
                 if blocked:
