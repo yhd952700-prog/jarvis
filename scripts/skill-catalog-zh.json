@@ -191,6 +191,18 @@
   "孟加拉语文本处理",
   "处理孟加拉语文本，包括规范化、文字识别和分词。"
  ],
+ "better-typography": [
+  "排版优化",
+  "设置和审查文字渲染：字阶、间距、字体特性、换行与标点。"
+ ],
+ "blender-asset-qa": [
+  "Blender 资产质检",
+  "检查网格的闪烁面、浮件、法线、UV 与贴图缺陷。"
+ ],
+ "blender-core": [
+  "Blender 核心",
+  "用 bpy 规划和执行 Blender 项目，从灰模到成品。"
+ ],
  "blender-motion-state-inspection": [
   "Blender 动作检查",
   "检查 Blender 角色的骨骼、姿势、动作重定向与接地、朝向等状态。"
@@ -462,6 +474,10 @@
  "convex-verify": [
   "Convex 功能验证",
   "播种数据并以多个模拟用户驱动，断言 Convex 功能真的可用。"
+ ],
+ "core-web-vitals": [
+  "核心网页指标",
+  "优化 LCP、INP、CLS 三项核心网页体验指标。"
  ],
  "cost-aware-llm-pipeline": [
   "省钱的大模型流水线",
@@ -1371,6 +1387,10 @@
   "Next.js 与 Turbopack",
   "Next.js 16 与 Turbopack 指南，含增量打包与文件缓存加速。"
  ],
+ "north-star-metric": [
+  "北极星指标",
+  "定一个北极星指标加三到五个输入指标组成指标星座。"
+ ],
  "notion-apps": [
   "Notion 应用搭建",
   "用 Notion Apps SDK 与 ntn 脚手架搭建 Notion 应用。"
@@ -1406,6 +1426,10 @@
  "operator-approval-loop": [
   "操作员审批闭环",
   "智能体起草对外消息后走操作员审批的约定与留痕。"
+ ],
+ "opportunity-solution-tree": [
+  "机会解决方案树",
+  "把目标、客户机会、方案和实验连成产品探索树。"
  ],
  "optimizing-ef-core-queries": [
   "EF Core 查询优化",
@@ -1514,6 +1538,10 @@
  "pptx": [
   "演示文稿处理",
   "处理 .pptx 与 .potx 演示文稿文件，无论作输入还是输出。"
+ ],
+ "pre-mortem": [
+  "事前验尸",
+  "上线前假设失败倒推风险，分真问题、假担忧和没说出口的忧虑。"
  ],
  "prediction-market-oracle-research": [
   "预测市场研究",
@@ -1971,6 +1999,10 @@
   "Swift 可测性注入",
   "用协议做依赖注入，让 Swift 代码可模拟文件与网络来测试。"
  ],
+ "swiftui-pro": [
+  "SwiftUI 审查",
+  "按现代接口与性能最佳实践审查 SwiftUI 代码。"
+ ],
  "symfony-security-advisory": [
   "Symfony 安全公告",
   "起草 Symfony 安全公告与 CVE/GHSA 内容。"
@@ -2186,6 +2218,14 @@
  "verification-loop": [
   "编码验证闭环",
   "用项目锁定的构建、类型、规范和测试检查改动。"
+ ],
+ "viewport-audit": [
+  "视口审计",
+  "从手机到桌面逐宽度审计界面，截图留证修破版。"
+ ],
+ "visual-explainer": [
+  "可视化讲解",
+  "生成自包含 HTML 图解系统、代码变更、计划与数据。"
  ],
  "vite-patterns": [
   "Vite 构建写法",

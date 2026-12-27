@@ -609,6 +609,17 @@ EXTRACTED = {
     "kotlin-tooling-native-build-performance": "Apache-2.0",
     "ux-a11y-audit": "MIT",
     "building-dbt-semantic-layer": "Apache-2.0",
+    # 2026-12-26 skills-connect-au: phuryn/jakubkrehel/visual-explainer/swiftui/blender/tech-leads suitable batch.
+    "opportunity-solution-tree": "MIT",
+    "pre-mortem": "MIT",
+    "north-star-metric": "MIT",
+    "better-typography": "MIT",
+    "viewport-audit": "MIT",
+    "visual-explainer": "MIT",
+    "swiftui-pro": "MIT",
+    "blender-core": "MIT",
+    "blender-asset-qa": "MIT",
+    "core-web-vitals": "MIT",
 }
 
 SUPERPOWERS = {
