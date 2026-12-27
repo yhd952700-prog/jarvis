@@ -78,6 +78,10 @@ def approvers_or_none(value: Any) -> Optional[FrozenSet[str]]:
         return frozenset()
     if not isinstance(value, (list, tuple, set, frozenset)):
         return None
+    if len(value) > MAX_PRINCIPALS:
+        # Uncapped approvers (5000 probed) vs every other principal
+        # collection capped at MAX_PRINCIPALS (owner-check-d).
+        return None
     out = set()
     for item in value:
         canonical = owner_principal_or_none(item)
@@ -101,6 +105,11 @@ def channel_sender_or_none(channel: Any, value: Any) -> Optional[str]:
         if isinstance(value, bool):
             return None
         if isinstance(value, int):
+            # Bounded chat id: 0 is no sender, and an unbounded int
+            # crashed str() past the int-max-str-digits limit
+            # (owner-check-d).  Real ids fit well inside 10**19.
+            if value == 0 or abs(value) >= 10 ** 19:
+                return None
             return str(value)
         if isinstance(value, str):
             text = value.strip()
@@ -132,9 +141,13 @@ def owner_flag(value: Any) -> bool:
 
 def owner_actor_or_empty(value: Any, *, max_len: int = 200) -> str:
     """Bounded single-line actor/reason text; garbage reads empty,
-    never a repr riding into audit/state."""
+    never a repr riding into audit/state.  A garbage ``max_len``
+    (container crashed the slice, negative read a lookalike prefix)
+    falls back to the default bound (owner-check-d)."""
     if not isinstance(value, str):
         return ""
+    if type(max_len) is not int or not 0 < max_len <= 100000:
+        max_len = 200
     text = " ".join(value.split())
     return text[:max_len]
 

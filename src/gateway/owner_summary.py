@@ -47,6 +47,9 @@ from typing import Any, Callable, Dict, Optional
 
 from fastapi import APIRouter, Depends
 
+from src.common.owner_value import (
+    owner_count, owner_flag, owner_principal_or_none)
+
 logger = logging.getLogger(__name__)
 
 #: 昨夜完成窗口（秒）：最近 24 小时。判定值在 TS 核心，
@@ -80,9 +83,12 @@ def _task_count(ledger: Any, status: str, owners, visible_space_ids,
     )
     # total 必须是非负 int：缺失/非 int/负数/bool 都是数据源故障，
     # 抛错让上层标 null+available=false，绝不 int() 强转装成 0/3。
-    total = result.get("total") if isinstance(result, dict) else None
-    if isinstance(total, bool) or not isinstance(total, int) or total < 0:
-        raise ValueError(f"task ledger total invalid: {total!r}")
+    # 错误中性不回吐：容器 total 的 repr（含 secret）曾骑行异常进
+    # 日志（owner-check-d）；判定走 owner_count 唯一权威。
+    total = owner_count(result.get("total")) \
+        if isinstance(result, dict) else None
+    if total is None:
+        raise ValueError("task ledger total invalid")
     return total
 
 
@@ -117,7 +123,13 @@ def owner_summary(viewer: Any = None, *, now: Optional[float] = None,
     from .ai_management import _as_viewer, _visible_scope
     from .approvals import _owners_for, pending_approval_count
 
-    generated_at = float(now if now is not None else time.time())
+    if now is None:
+        generated_at = time.time()
+    elif type(now) in (int, float):
+        generated_at = float(now)
+    else:
+        # 字符串强转/容器裸崩（owner-check-d）：now 只认真数值。
+        raise ValueError("owner summary now invalid")
     facts = _generated_facts(generated_at)
     window = contract.judge(
         "summary", contract.GLOBAL_SPACE,
@@ -131,10 +143,16 @@ def owner_summary(viewer: Any = None, *, now: Optional[float] = None,
 
     def _record(name: str, fn: Callable[[], int]) -> None:
         try:
-            rows.append({"ok": True, "count": str(int(fn()))})
+            # 计数判定不强转：int() 曾把 True/3.9/-5/"7" 装成真数
+            # （owner-check-d）；垃圾计数按数据源故障标 null。
+            count = owner_count(fn())
+            if count is None:
+                raise ValueError("owner summary count invalid")
+            rows.append({"ok": True, "count": str(count)})
         except Exception as exc:  # noqa: BLE001 - 读不到如实标，不装 0
-            logger.warning("owner summary %s failed: %s", name, exc,
-                           exc_info=True)
+            # 只留异常类型名：原文/exc_info 曾带 secret 进日志。
+            logger.warning("owner summary %s failed: %s", name,
+                           type(exc).__name__)
             rows.append({"ok": False, "count": None})
 
     _record(
@@ -172,8 +190,12 @@ def owner_summary(viewer: Any = None, *, now: Optional[float] = None,
     def _unread() -> int:
         from .a2a import list_notices
 
-        principal = real.principal if real is not None else ""
-        is_root = bool(real is not None and (real.is_root or real.standalone))
+        principal = (owner_principal_or_none(real.principal) or ""
+                     if real is not None else "")
+        # 严格 owner 标记：is_root/standalone="false" 真值曾读
+        # root 通知范围（owner-check-d）。
+        is_root = real is not None and (
+            owner_flag(real.is_root) or owner_flag(real.standalone))
         # 损坏状态在此抛错 → 上层标 null，绝不装未读 0。
         return len(list_notices(
             principal, only_unacked=True, is_root=is_root))

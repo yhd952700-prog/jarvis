@@ -20,7 +20,8 @@ from pydantic import BaseModel, Field
 from src._time import epoch_local_text_or_none
 from src.common.filter_value import enum_filter, normalize_filter_text
 from src.common.query_value import query_offset
-from src.common.owner_value import approvers_or_none, owner_principal_or_none
+from src.common.owner_value import (
+    approvers_or_none, owner_flag, owner_principal_or_none, owner_subtree)
 from src.workflow.engine import get_workflow_runtime
 from .idempotency import idempotent_response
 from src.workflow.store import (
@@ -194,8 +195,16 @@ def _owners_for(viewer: Any) -> Optional[List[str]]:
     real = _as_viewer(viewer)
     if real is None:
         return None
-    owners = {real.principal, *[str(item) for item in (real.subtree or ())]}
-    if real.standalone:
+    # Judged shapes only (owner-check-d): a bare-string subtree
+    # character-split into one-letter owners, container/None/123
+    # entries str()-ified into owners, standalone="false" still
+    # added the local-default owner, and a container principal
+    # crashed the set build.
+    owners = set(owner_subtree(real.subtree))
+    principal = owner_principal_or_none(real.principal)
+    if principal:
+        owners.add(principal)
+    if owner_flag(real.standalone):
         owners.add(default_account_id())
     return sorted(item for item in owners if item)
 
@@ -204,14 +213,20 @@ def _principal(viewer: Any) -> str:
     from .ai_management import _as_viewer
 
     real = _as_viewer(viewer)
-    return str(real.principal or "") if real is not None else ""
+    if real is None:
+        return ""
+    # Judged principal only: str() turned a container principal
+    # into its repr, secret included (owner-check-d).
+    return owner_principal_or_none(real.principal) or ""
 
 
 def _is_root(viewer: Any) -> bool:
     from .ai_management import _as_viewer
 
     real = _as_viewer(viewer)
-    return bool(real is not None and real.is_root)
+    # Strict owner flag: is_root="false"/1/"yes" read truthy and
+    # passed the owner-only gate (owner-check-d).
+    return real is not None and owner_flag(real.is_root)
 
 
 def require_root_principal(viewer: Any, message: str) -> str:
@@ -221,12 +236,13 @@ def require_root_principal(viewer: Any, message: str) -> str:
     ``_require_root``/``_require_owner``；文案由调用方绑定，
     code/status/判定只此一处。返回 root principal。
     """
-    if not _is_root(viewer):
+    principal = _principal(viewer)
+    if not _is_root(viewer) or not principal:
         raise HTTPException(
             status_code=403,
             detail={"code": "not_owner", "message": message},
         )
-    return _principal(viewer)
+    return principal
 
 
 def approval_audit_event(
