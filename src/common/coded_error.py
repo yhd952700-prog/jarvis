@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
+from src.common.error_value import judged_error_extra, judged_error_triple
+
 __all__ = ["CodedError"]
 
 
@@ -26,14 +28,24 @@ class CodedError(Exception):
     def __init__(
         self, status_code: int, code: str, message: str, **extra: Any
     ) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.code = code
-        self.message = message
-        self.extra = extra
+        # 垃圾形状 fail-closed 读中性兜底（error_value 唯一权威）：
+        # 容器 status/code/message/extra 的 repr（含 secret）永不
+        # 进 detail/HTTP 体，错误路径本身永不崩。
+        status, judged_code, judged_message = judged_error_triple(
+            status_code, code, message)
+        super().__init__(judged_message)
+        self.status_code = status
+        self.code = judged_code
+        self.message = judged_message
+        self.extra = judged_error_extra(extra)
 
     def detail(self) -> Dict[str, str]:
-        return {"code": self.code, "message": self.message}
+        # 篡改属性复判，不原样回吐。
+        _, code, message = judged_error_triple(
+            getattr(self, "status_code", None),
+            getattr(self, "code", None),
+            getattr(self, "message", None))
+        return {"code": code, "message": message}
 
     def http_exception(self) -> Any:
         """翻译成 FastAPI HTTPException 的唯一出口（backend-five18 B）。
@@ -44,4 +56,8 @@ class CodedError(Exception):
         """
         from fastapi import HTTPException
 
-        return HTTPException(status_code=self.status_code, detail=self.detail())
+        status, _, _ = judged_error_triple(
+            getattr(self, "status_code", None),
+            getattr(self, "code", None),
+            getattr(self, "message", None))
+        return HTTPException(status_code=status, detail=self.detail())

@@ -255,22 +255,34 @@ def structured_error_body(detail: Any) -> Optional[Dict[str, Any]]:
     """
     if not isinstance(detail, dict) or "code" not in detail:
         return None
-    body = dict(detail)
+    # 垃圾 code/message/extra fail-closed 清洗（error_value
+    # 唯一权威），容器 repr（含 secret）不进错误体。
+    from src.common.error_value import judged_error_detail
+
+    body = judged_error_detail(detail)
     body.setdefault("detail", body.get("message"))
     return body
 
 
 def deny(status_code: int, code: str, message: str, **extra) -> HTTPException:
     """Build an explicit, neutral HTTP error (no hierarchy words)."""
-    detail = {"code": code, "message": message}
-    detail.update({k: v for k, v in extra.items() if v is not None})
-    return HTTPException(status_code=status_code, detail=detail)
+    from src.common.error_value import judged_error_extra, judged_error_triple
+
+    status, judged_code, judged_message = judged_error_triple(
+        status_code, code, message)
+    detail = {"code": judged_code, "message": judged_message}
+    detail.update(judged_error_extra(extra))
+    return HTTPException(status_code=status, detail=detail)
 
 
 def from_account_error(exc: Exception) -> HTTPException:
     """Translate a kernel :class:`AccountError` into the wire format."""
     if isinstance(exc, _accounts.AccountError):
-        return deny(exc.status_code, exc.code, exc.message, **exc.extra)
+        extra = getattr(exc, "extra", None)
+        return deny(getattr(exc, "status_code", None),
+                    getattr(exc, "code", None),
+                    getattr(exc, "message", None),
+                    **(extra if isinstance(extra, dict) else {}))
     return deny(500, "ACCOUNT_INTERNAL_ERROR", "服务暂时不可用")
 
 

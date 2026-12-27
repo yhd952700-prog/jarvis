@@ -39,13 +39,27 @@ def _classes(message: str) -> list[int]:
 
 def safe_error_message(exc: BaseException, code: str = "") -> str:
     """返回可出站的异常文案；不安全原文一律换常量兜底。"""
-    message = str(exc)
+    # 垃圾入参 fail-closed（error-check）：非异常、str() 崩、
+    # 容器 code 一律兜底；超长原文不建无界 classes 列表，
+    # 只送超长事实（201 个安全类）给 TS 核心按 code 选兜底。
+    if not isinstance(exc, BaseException):
+        return _GENERIC_FALLBACK
+    try:
+        message = str(exc)
+    except Exception:
+        return _GENERIC_FALLBACK
+    if not isinstance(message, str):
+        return _GENERIC_FALLBACK
+    from src.common.registry_value import error_code_or_none
+
+    judged_code = error_code_or_none(code) or ""
+    classes = _classes(message) if len(message) <= 200 else [1] * 201
     try:
         from src.dual_engine.error_detail_judgement import judge
 
         verdict = judge(
             "select", "global_legacy",
-            {"classes": _classes(message), "code": code})
+            {"classes": classes, "code": judged_code})
     except Exception:
         return _GENERIC_FALLBACK
     if verdict.get("action") == "passthrough":
