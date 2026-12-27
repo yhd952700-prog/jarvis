@@ -19,7 +19,8 @@ from __future__ import annotations
 import time
 from typing import Dict, Optional
 
-from ..common.reliability_value import identity_or, otel_attributes
+from ..common import span_value as _sv
+from ..common.reliability_value import identity_or
 from ..observability import tracing as _otel
 from .metrics import histogram
 from .structured_log import get_struct_logger
@@ -37,7 +38,7 @@ _OTEL_ATTR_TYPES = (str, bool, int, float)
 
 
 def _otel_attributes(attributes: Dict[str, object]) -> Dict[str, object]:
-    return otel_attributes(attributes)
+    return _sv.attributes(attributes)
 
 
 class TracingSpan:
@@ -56,8 +57,9 @@ class TracingSpan:
     ) -> None:
         self._tracer = tracer
         self.name = identity_or(name, "span")
-        self.attributes: Dict[str, object] = (
-            dict(attributes) if isinstance(attributes, dict) else {})
+        self.attributes: Dict[str, object] = _sv.attributes(attributes)
+        self._entered = False
+        self._exited = False
         self.start: float = 0.0
         self.end: float = 0.0
         self.duration: float = 0.0
@@ -65,6 +67,10 @@ class TracingSpan:
         self._cm = None
 
     def __enter__(self) -> "TracingSpan":
+        if self._entered and not self._exited:
+            return self
+        self._entered = True
+        self._exited = False
         self.start = time.perf_counter()
         self._cm = _otel.create_span(
             self.name,
@@ -77,6 +83,9 @@ class TracingSpan:
         return self
 
     def __exit__(self, exc_type, exc, tb) -> bool:
+        if self._exited:
+            return False
+        self._exited = True
         try:
             if self._cm is not None:
                 # 权威层 __exit__ 记异常/ERROR 状态并真 end span。
@@ -84,7 +93,7 @@ class TracingSpan:
                 self._cm = None
         finally:
             self.end = time.perf_counter()
-            self.duration = self.end - self.start
+            self.duration = _sv.duration_s(self.start, self.end)
             _span_duration.observe(self.duration)
             _tracer_logger.info(
                 "span_end",
@@ -98,25 +107,25 @@ class TracingSpan:
     # 真 span 方法面透传（未进入 with 时 otel_span 为 None，静默 no-op，
     # 与权威层降级面同口径：可观测性不得打断业务）。
     def set_attribute(self, key, value) -> None:
-        clean = identity_or(key, "")
-        if not clean:
-            return
-        self.attributes[clean] = value
-        judged = otel_attributes({clean: value})
-        if self.otel_span is not None and clean in judged:
-            self.otel_span.set_attribute(clean, judged[clean])
+        judged = _sv.attribute_pair(key, value)
+        for clean, clean_value in judged.items():
+            self.attributes[clean] = clean_value
+            if self.otel_span is not None:
+                self.otel_span.set_attribute(clean, clean_value)
 
     def record_exception(self, exception) -> None:
-        if self.otel_span is not None:
+        if self.otel_span is not None and _sv.is_exception(exception):
             self.otel_span.record_exception(exception)
 
     def set_status(self, status) -> None:
-        if self.otel_span is not None:
+        if self.otel_span is not None and _sv.status_ok(status):
             self.otel_span.set_status(status)
 
     def add_event(self, name, attributes=None) -> None:
-        if self.otel_span is not None:
-            self.otel_span.add_event(name, attributes=attributes)
+        judged_name = _sv.event_name(name)
+        if self.otel_span is not None and judged_name:
+            self.otel_span.add_event(
+                judged_name, attributes=_sv.attributes(attributes))
 
     def get_span_context(self):
         if self.otel_span is None:
