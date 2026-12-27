@@ -544,6 +544,13 @@ def export_report(format: str = "json") -> str:
     ak = get_audit_kernel()
     entries = ak.query()
 
+    # export-check-d: metadata secret keys never ride the JSON
+    # export (clean_export_value sole authority); CSV cells go
+    # through csv_guard so =,+,-,@ text cannot execute as a
+    # spreadsheet formula on open.
+    from src.common.csv_guard import csv_safe_cell
+    from src.common.export_value import clean_export_value
+
     if format == "json":
         report_data = []
         for entry in entries:
@@ -559,7 +566,7 @@ def export_report(format: str = "json") -> str:
                 "correlation_id": entry.correlation_id,
                 "prev_hash": entry.prev_hash,
                 "hash": entry.hash,
-                "metadata": entry.metadata,
+                "metadata": clean_export_value(entry.metadata),
             })
         return json.dumps(report_data, indent=2, ensure_ascii=False)
 
@@ -578,7 +585,7 @@ def export_report(format: str = "json") -> str:
 
         # Data rows
         for entry in entries:
-            writer.writerow([
+            writer.writerow([csv_safe_cell(cell) for cell in [
                 entry.id,
                 entry.timestamp.isoformat() if entry.timestamp else "",
                 entry.event_type.value if hasattr(entry.event_type, 'value') else entry.event_type,
@@ -590,7 +597,7 @@ def export_report(format: str = "json") -> str:
                 entry.correlation_id,
                 entry.prev_hash,
                 entry.hash,
-            ])
+            ]])
         return output.getvalue()
 
     else:

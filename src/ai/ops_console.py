@@ -1283,11 +1283,17 @@ def export_drilldown(fmt: str, **kwargs: Any) -> Dict[str, Any]:
     })
     _guard_raise(verdict)
     if verdict["format"] == "csv":
+        # CSV formula injection: model/key/session text starting
+        # =,+,-,@ executes on spreadsheet open; judgement sole
+        # authority csv_guard (export-check-d).
+        from src.common.csv_guard import csv_safe_cell
+
         buffer = io.StringIO()
         writer = csv.DictWriter(buffer, fieldnames=list(_DRILL_FIELDS))
         writer.writeheader()
         for item in data["items"]:
-            writer.writerow({field: item.get(field) for field in _DRILL_FIELDS})
+            writer.writerow({field: csv_safe_cell(item.get(field))
+                             for field in _DRILL_FIELDS})
         return {"format": verdict["format"],
                 "content_type": verdict["content_type"],
                 "content": buffer.getvalue(), "count": data["count"]}
