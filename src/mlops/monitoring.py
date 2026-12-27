@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
 from src.common import latency_value as _lv
+from src.common import monitor_value as _mv
 
 
 class DriftType(str, Enum):
@@ -83,6 +84,23 @@ class DriftResult:
     current_size: int = 0
     details: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        self.drift_id = _lv.identity(self.drift_id)
+        self.drift_type = _mv.enum_or(
+            self.drift_type, DriftType, DriftType.DATA_DRIFT)
+        self.severity = _mv.enum_or(
+            self.severity, DriftSeverity, DriftSeverity.NONE)
+        self.feature_name = _mv.text(self.feature_name)
+        self.metric = _mv.finite_or(self.metric)
+        self.threshold = _mv.finite_or(self.threshold)
+        self.p_value = _mv.ratio_or_none(self.p_value)
+        self.detected_at = _mv.text(
+            self.detected_at,
+            datetime.now(timezone.utc).isoformat())
+        self.baseline_size = _mv.count(self.baseline_size)
+        self.current_size = _mv.count(self.current_size)
+        self.details = _mv.details(self.details)
+
     @property
     def is_drifted(self) -> bool:
         """Whether drift was detected."""
@@ -124,6 +142,29 @@ class MonitoringAlert:
     acknowledged_by: str = ""
     acknowledged_at: Optional[str] = None
     metadata: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.alert_id = _lv.identity(self.alert_id)
+        self.level = _mv.enum_or(
+            self.level, MlopsAlertLevel, MlopsAlertLevel.INFO)
+        self.title = _mv.text(self.title)
+        self.description = _mv.text(self.description)
+        self.model_id = _mv.text(self.model_id)
+        self.metric_name = _mv.text(self.metric_name)
+        self.current_value = _mv.finite_or(self.current_value)
+        self.threshold_value = _mv.finite_or(self.threshold_value)
+        if not isinstance(self.drift_result, DriftResult):
+            self.drift_result = None
+        else:
+            self.drift_result.__post_init__()
+        self.created_at = _mv.text(
+            self.created_at,
+            datetime.now(timezone.utc).isoformat())
+        self.acknowledged = self.acknowledged is True
+        self.acknowledged_by = _mv.text(self.acknowledged_by)
+        self.acknowledged_at = _mv.clean_text_or_none(
+            self.acknowledged_at)
+        self.metadata = _mv.details(self.metadata)
 
 
 @dataclass
@@ -219,6 +260,8 @@ def ks_test_statistic(
     Returns:
         Tuple of (KS statistic, approximate p-value)
     """
+    baseline = _mv.samples(baseline)
+    current = _mv.samples(current)
     if not baseline or not current:
         return 0.0, 1.0
 
@@ -285,8 +328,15 @@ def psi(
     Returns:
         PSI value
     """
-    if len(baseline_counts) != len(current_counts):
+    judged_base = _mv.nonneg_samples(baseline_counts)
+    judged_cur = _mv.nonneg_samples(current_counts)
+    if judged_base is None or judged_cur is None \
+            or len(judged_base) != len(judged_cur):
         return 0.0
+    baseline_counts, current_counts = judged_base, judged_cur
+    epsilon = _mv.finite_or_none(epsilon)
+    if epsilon is None or epsilon <= 0:
+        epsilon = 1e-10
 
     # Normalize to percentages
     baseline_total = sum(baseline_counts)
@@ -320,6 +370,8 @@ def wasserstein_distance(
     Returns:
         Wasserstein distance
     """
+    baseline = _mv.samples(baseline)
+    current = _mv.samples(current)
     if not baseline or not current:
         return 0.0
 
@@ -357,8 +409,12 @@ def chi_square_test(
     Returns:
         Tuple of (chi-square statistic, approximate p-value)
     """
-    if len(observed) != len(expected) or not observed:
+    judged_obs = _mv.nonneg_samples(observed)
+    judged_exp = _mv.nonneg_samples(expected)
+    if judged_obs is None or judged_exp is None \
+            or len(judged_obs) != len(judged_exp):
         return 0.0, 1.0
+    observed, expected = judged_obs, judged_exp
 
     chi_sq = 0.0
     df = len(observed) - 1
@@ -470,15 +526,28 @@ class ModelMonitor:
             outputs: List of model outputs
             metrics: Dictionary of baseline metric values
         """
-        if input_features:
-            for name, values in input_features.items():
-                self._baseline_inputs[name] = list(values[: self._baseline_size])
-
-        if outputs:
-            self._baseline_outputs = list(outputs[: self._baseline_size])
-
-        if metrics:
-            self._baseline_metrics = dict(metrics)
+        if isinstance(input_features, dict):
+            if not isinstance(self._baseline_inputs, dict):
+                self._baseline_inputs = {}
+            for name, values in list(input_features.items())[:1000]:
+                judged_name = _mv.text(name)
+                judged_values = _mv.samples(values)
+                if judged_name and judged_values:
+                    self._baseline_inputs[judged_name] = \
+                        judged_values[: self._baseline_size]
+        judged_outputs = _mv.samples(outputs)
+        if judged_outputs:
+            self._baseline_outputs = \
+                judged_outputs[: self._baseline_size]
+        if isinstance(metrics, dict):
+            judged_metrics = {}
+            for name, value in list(metrics.items())[:1000]:
+                judged_name = _mv.text(name)
+                judged_value = _mv.finite_or_none(value)
+                if judged_name and judged_value is not None:
+                    judged_metrics[judged_name] = judged_value
+            if judged_metrics:
+                self._baseline_metrics = judged_metrics
 
     def update_baseline_from_current(self) -> None:
         """Update baseline from current window data."""
@@ -608,13 +677,24 @@ class ModelMonitor:
         """
         results: List[DriftResult] = []
 
-        features_to_check = (
-            [feature_name] if feature_name else list(self._current_inputs.keys())
-        )
+        current_inputs = self._current_inputs \
+            if isinstance(self._current_inputs, dict) else {}
+        baseline_inputs = self._baseline_inputs \
+            if isinstance(self._baseline_inputs, dict) else {}
+        if feature_name is not None:
+            judged_feature = _mv.text(feature_name)
+            features_to_check = [judged_feature] if judged_feature else []
+        else:
+            features_to_check = [
+                n for n in (_mv.text(k) for k in current_inputs) if n]
 
         for name in features_to_check:
-            baseline = self._baseline_inputs.get(name, [])
-            current = list(self._current_inputs.get(name, []))
+            baseline = _mv.samples(baseline_inputs.get(name, []))
+            raw_current = current_inputs.get(name, [])
+            current = _mv.samples(
+                list(raw_current)
+                if isinstance(raw_current, (list, tuple, deque))
+                else [])
 
             if not baseline or not current:
                 continue
@@ -672,6 +752,8 @@ class ModelMonitor:
             results.append(result)
 
             if severity != DriftSeverity.NONE:
+                if not isinstance(self._drift_history, list):
+                    self._drift_history = []
                 self._drift_history.append(result)
                 self._maybe_alert(result)
 
@@ -683,8 +765,11 @@ class ModelMonitor:
         Returns:
             Drift detection result
         """
-        baseline = self._baseline_outputs
-        current = list(self._current_outputs)
+        baseline = _mv.samples(self._baseline_outputs)
+        current = _mv.samples(
+            list(self._current_outputs)
+            if isinstance(self._current_outputs, (list, tuple, deque))
+            else [])
 
         if not baseline or not current:
             return DriftResult(
@@ -761,8 +846,17 @@ class ModelMonitor:
         Returns:
             Drift detection result
         """
-        baseline_val = self._baseline_metrics.get(metric_name)
-        history = self._metric_history.get(metric_name, [])
+        judged_name = _mv.text(metric_name)
+        baseline_metrics = self._baseline_metrics \
+            if isinstance(self._baseline_metrics, dict) else {}
+        metric_history = self._metric_history \
+            if isinstance(self._metric_history, dict) else {}
+        baseline_val = _mv.finite_or_none(
+            baseline_metrics.get(judged_name)) if judged_name else None
+        raw_history = metric_history.get(judged_name, []) \
+            if judged_name else []
+        history = raw_history if isinstance(raw_history, list) else []
+        metric_name = judged_name
 
         if baseline_val is None or not history:
             return DriftResult(
@@ -775,7 +869,11 @@ class ModelMonitor:
             )
 
         # Compute recent average
-        recent_values = [v for _, v in history[-100:]]
+        recent_values = [
+            judged for entry in history[-100:]
+            if isinstance(entry, (list, tuple)) and len(entry) == 2
+            for judged in [_mv.finite_or_none(entry[1])]
+            if judged is not None]
         if not recent_values:
             return DriftResult(
                 drift_type=DriftType.PERFORMANCE_DRIFT,
@@ -838,7 +936,9 @@ class ModelMonitor:
             "prediction_drift": [self.detect_prediction_drift()],
             "performance_drift": [
                 self.detect_performance_drift(m)
-                for m in self._baseline_metrics
+                for m in (self._baseline_metrics
+                          if isinstance(self._baseline_metrics, dict)
+                          else {})
             ],
         }
 
@@ -865,7 +965,23 @@ class ModelMonitor:
         Returns:
             True if the value is anomalous
         """
-        history = [v for _, v in self._metric_history.get(metric_name, [])]
+        judged_name = _mv.text(metric_name)
+        judged_value = _mv.finite_or_none(value)
+        judged_threshold = _mv.finite_or_none(threshold)
+        if not judged_name or judged_value is None \
+                or judged_threshold is None or judged_threshold < 0 \
+                or method not in ("zscore", "iqr"):
+            return False
+        value, threshold = judged_value, judged_threshold
+        metric_history = self._metric_history \
+            if isinstance(self._metric_history, dict) else {}
+        raw_history = metric_history.get(judged_name, [])
+        history = [
+            judged for entry in (
+                raw_history if isinstance(raw_history, list) else [])
+            if isinstance(entry, (list, tuple)) and len(entry) == 2
+            for judged in [_mv.finite_or_none(entry[1])]
+            if judged is not None]
 
         if len(history) < 10:
             return False
@@ -1020,6 +1136,9 @@ class ModelMonitor:
 
     def _maybe_alert(self, drift: DriftResult) -> None:
         """Create an alert if drift is significant."""
+        if not isinstance(drift, DriftResult):
+            return
+        drift.__post_init__()
         if drift.severity in (DriftSeverity.HIGH, DriftSeverity.CRITICAL):
             level = (
                 MlopsAlertLevel.CRITICAL
@@ -1041,7 +1160,11 @@ class ModelMonitor:
                 threshold_value=drift.threshold,
                 drift_result=drift,
             )
+            if not isinstance(self._alerts, list):
+                self._alerts = []
             self._alerts.append(alert)
+            if len(self._alerts) > 10000:
+                del self._alerts[:-10000]
 
     def get_alerts(
         self,
@@ -1058,13 +1181,22 @@ class ModelMonitor:
         Returns:
             List of matching alerts
         """
-        alerts = list(self._alerts)
-
-        if level:
-            alerts = [a for a in alerts if a.level == level]
+        raw_alerts = self._alerts if isinstance(self._alerts, list) else []
+        alerts = []
+        for alert in raw_alerts:
+            if isinstance(alert, MonitoringAlert):
+                alert.__post_init__()
+                alerts.append(alert)
+        if level is not None:
+            judged_level = _mv.enum_or(level, MlopsAlertLevel, None)
+            if judged_level is None:
+                return []
+            alerts = [a for a in alerts if a.level == judged_level]
         if acknowledged is not None:
-            alerts = [a for a in alerts if a.acknowledged == acknowledged]
-
+            if not isinstance(acknowledged, bool):
+                return []
+            alerts = [a for a in alerts
+                      if a.acknowledged == acknowledged]
         return alerts
 
     def acknowledge_alert(
@@ -1079,10 +1211,15 @@ class ModelMonitor:
         Returns:
             Updated alert, or None if not found
         """
-        for alert in self._alerts:
-            if alert.alert_id == alert_id:
+        judged_id = _mv.text(alert_id)
+        if not judged_id:
+            return None
+        raw_alerts = self._alerts if isinstance(self._alerts, list) else []
+        for alert in raw_alerts:
+            if isinstance(alert, MonitoringAlert) \
+                    and alert.alert_id == judged_id:
                 alert.acknowledged = True
-                alert.acknowledged_by = acknowledged_by
+                alert.acknowledged_by = _mv.text(acknowledged_by)
                 alert.acknowledged_at = datetime.now(timezone.utc).isoformat()
                 return alert
         return None
@@ -1100,6 +1237,10 @@ class ModelMonitor:
         - 0.2 <= PSI < 0.3: Moderate drift
         - PSI >= 0.3: Severe drift
         """
+        judged = _mv.finite_or_none(psi_value)
+        if judged is None or judged < 0:
+            return DriftSeverity.NONE
+        psi_value = judged
         if psi_value < 0.1:
             return DriftSeverity.NONE
         elif psi_value < 0.2:
@@ -1134,14 +1275,24 @@ class ModelMonitor:
             "error_count": errors,
             "error_rate": error_rate,
             "avg_latency_ms": avg_latency,
-            "tracked_features": len(self._current_inputs),
-            "tracked_metrics": len(self._metric_history),
-            "total_alerts": len(self._alerts),
+            "tracked_features": len(self._current_inputs)
+            if isinstance(self._current_inputs, dict) else 0,
+            "tracked_metrics": len(self._metric_history)
+            if isinstance(self._metric_history, dict) else 0,
+            "total_alerts": len([
+                a for a in (self._alerts
+                            if isinstance(self._alerts, list) else [])
+                if isinstance(a, MonitoringAlert)]),
             "unacknowledged_alerts": sum(
-                1 for a in self._alerts if not a.acknowledged
+                1 for a in (self._alerts
+                            if isinstance(self._alerts, list) else [])
+                if isinstance(a, MonitoringAlert)
+                and a.acknowledged is not True
             ),
-            "drift_events": len(self._drift_history),
-            "slas": len(self._slas),
+            "drift_events": len(self._drift_history)
+            if isinstance(self._drift_history, list) else 0,
+            "slas": len(self._slas)
+            if isinstance(self._slas, dict) else 0,
         }
 
     def __repr__(self) -> str:

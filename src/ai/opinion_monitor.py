@@ -65,7 +65,11 @@ def _judge(space: str, phase: str, params: dict) -> dict:
 
 
 def _require_space(space_id: Any) -> str:
-    space = str(space_id or "").strip()
+    from src.common import monitor_value as _mv
+
+    # Container space is garbage, never its repr as identity
+    # (monitor-check): only real text reaches the TS space gate.
+    space = _mv.clean_text_or_none(space_id) or ""
     verdict = _judge(space, "space_gate",
                      {"stripped_len": len(space)})
     if verdict.get("action") == "raise_space":
@@ -75,6 +79,8 @@ def _require_space(space_id: Any) -> str:
 
 def _store_path(path: Optional[Path] = None) -> Path:
     if path is not None:
+        if not isinstance(path, (str, Path)) or not str(path).strip():
+            raise OpinionError("舆情账本路径须为真实路径（fail-closed）")
         return Path(path)
     from src.common.data_paths import workspace_store_path
 
@@ -146,6 +152,35 @@ def _save(state: Dict[str, Any], path: Optional[Path] = None) -> None:
     atomic_write_json(_store_path(path), state)
 
 
+def _judged_rules(rows: Any) -> List[tuple]:
+    """(original_index, clean_rule) for stored rows with real
+    shapes; bad rows are skipped on read, never crash, never
+    ride, and stay untouched in the file (monitor-check)."""
+    from src.common import monitor_value as _mv
+
+    out = []
+    if not isinstance(rows, list):
+        return out
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            continue
+        rule_id = _mv.clean_text_or_none(row.get("id"))
+        space = _mv.clean_text_or_none(row.get("space_id"))
+        name = _mv.clean_text_or_none(row.get("name"), 80)
+        raw_words = row.get("keywords")
+        if not rule_id or not space or not isinstance(
+                raw_words, (list, tuple)):
+            continue
+        words = [w for w in (_mv.keyword(k) for k in raw_words[:20])
+                 if w]
+        if not words:
+            continue
+        out.append((index, {"id": rule_id, "space_id": space,
+                            "name": name or words[0],
+                            "keywords": words}))
+    return out
+
+
 def add_rule(*, space_id: str, name: str, keywords: List[str],
              path: Optional[Path] = None) -> Dict[str, Any]:
     space = _require_space(space_id)
@@ -155,8 +190,16 @@ def add_rule(*, space_id: str, name: str, keywords: List[str],
         raise OpinionError("watch 规则关键词须为字符串")
     if name is not None and not isinstance(name, str):
         raise OpinionError("watch 规则名称须为字符串")
-    words = [k.strip() for k in (keywords or []) if k.strip()]
-    name_text = (name or words[0]) if words else ""
+    from src.common import monitor_value as _mv
+
+    if name is not None and name != "" and \
+            _mv.clean_text_or_none(name) is None:
+        raise OpinionError("watch 规则名称须为真实文本")
+    words = [w for w in (_mv.keyword(k) for k in (keywords or []))
+             if w]
+    if keywords and not words:
+        raise OpinionError("watch 规则至少一个关键词")
+    name_text = ((name or "").strip() or words[0]) if words else ""
     verdict = _judge(space, "add_rule", {
         "word_count": len(words),
         "name_len": len(name_text),
@@ -176,11 +219,11 @@ def add_rule(*, space_id: str, name: str, keywords: List[str],
 def list_rules(*, space_id: str,
                path: Optional[Path] = None) -> List[Dict[str, Any]]:
     space = _require_space(space_id)
-    rows = _load(path)["rules"]
+    judged = _judged_rules(_load(path)["rules"])
     verdict = _judge(space, "list_rules", {
-        "matches": [r.get("space_id") == space for r in rows],
+        "matches": [r["space_id"] == space for _, r in judged],
     })
-    return [dict(rows[index]) for index in verdict["include"]]
+    return [dict(judged[index][1]) for index in verdict["include"]]
 
 
 def delete_rule(rule_id: str, *, space_id: str,
@@ -189,14 +232,21 @@ def delete_rule(rule_id: str, *, space_id: str,
     with _txn(path):
         state = _load(path)
         rows = state["rules"]
+        judged = _judged_rules(rows)
         verdict = _judge(space, "delete_rule", {
-            "rows": [{"id_eq": r.get("id") == rule_id,
-                      "space_eq": r.get("space_id") == space}
-                     for r in rows],
+            "rows": [{"id_eq": r["id"] == rule_id,
+                      "space_eq": r["space_id"] == space}
+                     for _, r in judged],
         })
         if not verdict["found"]:
             return False
-        state["rules"] = [rows[index] for index in verdict["keep"]]
+        kept = {judged[index][0] for index in verdict["keep"]}
+        judged_idx = {index for index, _ in judged}
+        # Preserve unjudged stored rows untouched; remove only
+        # the matched judged row.
+        state["rules"] = [
+            row for index, row in enumerate(rows)
+            if index not in judged_idx or index in kept]
         _save(state, path)
     return True
 
@@ -263,7 +313,8 @@ def sentiment(text: str) -> Dict[str, Any]:
     """透明词典情感：返回 score(-1..1)/label/engine，逐词可解释。"""
     if text is None:
         raw = ""
-    elif not isinstance(text, str) or len(text) > _MAX_TEXT_CHARS:
+    elif not isinstance(text, str) or len(text) > _MAX_TEXT_CHARS \
+            or any(0xD800 <= ord(c) <= 0xDFFF for c in text):
         raise OpinionError("情感文本须为有界字符串（fail-closed）")
     else:
         raw = text
@@ -284,7 +335,10 @@ def analyze_entries(entries: List[Dict[str, Any]], *,
             or len(keywords) > _MAX_KEYWORDS \
             or any(not isinstance(k, str) for k in keywords):
         raise OpinionError("舆情关键词须为有界字符串列表（fail-closed）")
-    words = [k.strip().lower() for k in keywords if k.strip()]
+    from src.common import monitor_value as _mv
+
+    words = [w.lower() for w in (_mv.keyword(k) for k in keywords)
+             if w]
     probed = []
     facts = []
     for entry in entries:
@@ -296,7 +350,9 @@ def analyze_entries(entries: List[Dict[str, Any]], *,
         if summary is None:
             summary = ""
         if not isinstance(title, str) or not isinstance(summary, str) \
-                or len(title) + len(summary) > _MAX_TEXT_CHARS:
+                or len(title) + len(summary) > _MAX_TEXT_CHARS \
+                or any(0xD800 <= ord(c) <= 0xDFFF
+                       for c in title + summary):
             raise OpinionError("舆情条目标题/摘要须为有界字符串")
         text = f"{title} {summary}"
         lowered = text.lower()
@@ -314,8 +370,11 @@ def analyze_entries(entries: List[Dict[str, Any]], *,
         entry = probed[hit["entry_index"]]
         sent = hit["sentiment"]
         hits.append({
-            "title": entry.get("title"), "link": entry.get("link"),
-            "fetched_at": entry.get("fetched_at"),
+            "title": _mv.clean_text_or_none(
+                entry.get("title"), _MAX_TEXT_CHARS),
+            "link": _mv.clean_text_or_none(entry.get("link"), 2048),
+            "fetched_at": _mv.clean_text_or_none(
+                entry.get("fetched_at")),
             "matched": [words[index]
                         for index in hit["matched_indices"]],
             "sentiment": {"score": float(sent["score"]),
@@ -332,25 +391,24 @@ def analyze_entries(entries: List[Dict[str, Any]], *,
 def surge(current: int, previous: int, *, factor: float = 2.0,
           minimum: int = 5) -> Dict[str, Any]:
     """突增判定：当前窗命中 >= minimum 且 >= 上一窗 factor 倍。"""
-    def _num(value: Any) -> Any:
-        if isinstance(value, bool):
-            return int(value)
-        if isinstance(value, float) and value != value:
-            return "nan"
-        if value == float("inf"):
-            return "inf"
-        if value == float("-inf"):
-            return "-inf"
-        return value
+    from src.common import monitor_value as _mv
 
+    judged_current = _mv.surge_count_or_none(current)
+    judged_previous = _mv.surge_count_or_none(previous)
+    judged_factor = _mv.surge_factor_or_none(factor)
+    judged_minimum = _mv.surge_count_or_none(minimum)
+    if judged_current is None or judged_previous is None \
+            or judged_factor is None or judged_minimum is None:
+        raise OpinionError("突增计数/倍数须为真实有界数值（fail-closed）")
     verdict = _judge("", "surge", {
-        "current": _num(current),
-        "previous": _num(previous),
-        "factor": _num(factor),
-        "minimum": _num(minimum),
+        "current": judged_current,
+        "previous": judged_previous,
+        "factor": judged_factor,
+        "minimum": judged_minimum,
     })
-    return {"surge": bool(verdict["surge"]), "current": int(current),
-            "previous": int(previous), "factor": factor}
+    return {"surge": bool(verdict["surge"]),
+            "current": judged_current,
+            "previous": judged_previous, "factor": judged_factor}
 
 
 def report(*, space_id: str, rule_id: str, limit: int = 200,
