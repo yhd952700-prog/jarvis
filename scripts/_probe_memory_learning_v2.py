@@ -82,20 +82,21 @@ def plan_of(res):
 
 def main():
     spy_seen_invocations = []
-    lcore = None
+    router = None
     real_mem = None
     spy = None
     rt = None
     real_mem = MemoryKernel()
     spy = SpyMemory(real_mem)
     # Use the REAL production executor (RestrictedPython compute + workspace
-    # file writes) — the same LCore the gateway wires — so the run genuinely
+    # file writes) — the same ToolRouter assembly the gateway wires — so the run genuinely
     # succeeds and the write path is actually reached. A stub executor made the
     # run fail for reasons unrelated to the memory question, which would have
     # made "0 reads" meaningless.
-    from src.ai.lcore import LCore
-    lcore = LCore(scope="L1", register_local_tools=True)
-    _real_exec = lcore.capability_executor()
+    from src.ai.tool_registry import ToolRouter
+    from src.ai.tools_local import build_local_tool_registry
+
+    _real_exec = ToolRouter(build_local_tool_registry()).as_capability_executor()
 
     def recording_executor(cid, inputs):
         spy_seen_invocations.append(cid)

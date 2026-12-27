@@ -7,12 +7,12 @@
 
 from src.ai.evolution import (
     EvolutionEngine,
-    Experiment,
+    EvolutionExperiment,
     ExperimentStatus,
 )
 
 __all__ = [
     "EvolutionEngine",
-    "Experiment",
+    "EvolutionExperiment",
     "ExperimentStatus",
 ]

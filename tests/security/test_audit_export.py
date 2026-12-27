@@ -23,7 +23,7 @@ import pytest
 
 from src.security import audit_policy
 from src.security.audit_policy import (
-    AuditEventType,
+    AuditPolicyEventType,
     AuditKernel,
     export_report,
 )
@@ -39,7 +39,7 @@ def fresh_kernel(monkeypatch):
 
 def _seed(kernel: AuditKernel) -> None:
     kernel.log(
-        AuditEventType.ACCESS_DECISION,
+        AuditPolicyEventType.ACCESS_DECISION,
         principal_id="alice",
         permission="memory:write",
         scope="L1",
@@ -62,7 +62,7 @@ def test_export_report_json_shape(fresh_kernel):
     assert entry["result"] == "allow"
     assert entry["reason"] == "rbac-ok"
     # event_type 必须序列化为字符串值，而不是枚举 repr
-    assert entry["event_type"] == AuditEventType.ACCESS_DECISION.value
+    assert entry["event_type"] == AuditPolicyEventType.ACCESS_DECISION.value
     # hash 链字段随条目导出，供合规审计核对
     assert isinstance(entry["hash"], str) and entry["hash"]
     assert isinstance(entry["prev_hash"], str)
@@ -85,7 +85,7 @@ def test_export_report_csv_header_and_row(fresh_kernel):
     assert len(rows) == 2
     data = dict(zip(rows[0], rows[1]))
     assert data["principal_id"] == "alice"
-    assert data["event_type"] == AuditEventType.ACCESS_DECISION.value
+    assert data["event_type"] == AuditPolicyEventType.ACCESS_DECISION.value
     assert data["permission"] == "memory:write"
 
 
@@ -95,7 +95,7 @@ def test_export_report_csv_nullable_permission_becomes_empty(fresh_kernel):
     reason 由 ``AuditKernel.log`` 自动补默认文案，故此处只断言 permission。
     """
     fresh_kernel.log(
-        AuditEventType.SYSTEM_BOOT,
+        AuditPolicyEventType.SYSTEM_BOOT,
         principal_id="system",
         scope="L0",
         result="ok",

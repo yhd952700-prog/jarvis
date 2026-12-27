@@ -15,7 +15,7 @@ from src.knowledge import memory as _memory_module
 from src.knowledge.memory import (
     MemoryManager,
     MemoryItem,
-    MemoryTier,
+    KnowledgeMemoryTier,
     InMemoryBackend,
     Mem0Backend,
     create_memory_manager,
@@ -65,7 +65,7 @@ class TestInMemoryBackend:
     def test_add_and_get(self):
         item = MemoryItem(
             content="Test memory",
-            tier=MemoryTier.SEMANTIC,
+            tier=KnowledgeMemoryTier.SEMANTIC,
             user_id=self.user_id
         )
         memory_id = self.backend.add(item)
@@ -74,15 +74,15 @@ class TestInMemoryBackend:
         retrieved = self.backend.get(memory_id, self.user_id)
         assert retrieved is not None
         assert retrieved.content == "Test memory"
-        assert retrieved.tier == MemoryTier.SEMANTIC
+        assert retrieved.tier == KnowledgeMemoryTier.SEMANTIC
         assert retrieved.access_count == 1
 
     def test_search(self):
         # Add multiple items
         items = [
-            MemoryItem(content="User likes Python", tier=MemoryTier.SEMANTIC, user_id=self.user_id),
-            MemoryItem(content="User dislikes Java", tier=MemoryTier.SEMANTIC, user_id=self.user_id),
-            MemoryItem(content="Current task: coding", tier=MemoryTier.WORKING, user_id=self.user_id),
+            MemoryItem(content="User likes Python", tier=KnowledgeMemoryTier.SEMANTIC, user_id=self.user_id),
+            MemoryItem(content="User dislikes Java", tier=KnowledgeMemoryTier.SEMANTIC, user_id=self.user_id),
+            MemoryItem(content="Current task: coding", tier=KnowledgeMemoryTier.WORKING, user_id=self.user_id),
         ]
         for item in items:
             self.backend.add(item)
@@ -93,12 +93,12 @@ class TestInMemoryBackend:
         assert "Python" in results[0].content
 
         # Search with tier filter
-        results = self.backend.search("coding", user_id=self.user_id, tier=MemoryTier.WORKING)
+        results = self.backend.search("coding", user_id=self.user_id, tier=KnowledgeMemoryTier.WORKING)
         assert len(results) == 1
-        assert results[0].tier == MemoryTier.WORKING
+        assert results[0].tier == KnowledgeMemoryTier.WORKING
 
     def test_update(self):
-        item = MemoryItem(content="Original", tier=MemoryTier.SEMANTIC, user_id=self.user_id)
+        item = MemoryItem(content="Original", tier=KnowledgeMemoryTier.SEMANTIC, user_id=self.user_id)
         self.backend.add(item)
 
         item.content = "Updated"
@@ -110,21 +110,21 @@ class TestInMemoryBackend:
         assert retrieved.importance == 0.9
 
     def test_delete(self):
-        item = MemoryItem(content="To delete", tier=MemoryTier.SEMANTIC, user_id=self.user_id)
+        item = MemoryItem(content="To delete", tier=KnowledgeMemoryTier.SEMANTIC, user_id=self.user_id)
         self.backend.add(item)
 
         assert self.backend.delete(item.id, self.user_id) is True
         assert self.backend.get(item.id, self.user_id) is None
 
     def test_get_all(self):
-        for tier in [MemoryTier.SEMANTIC, MemoryTier.EPISODIC, MemoryTier.WORKING]:
+        for tier in [KnowledgeMemoryTier.SEMANTIC, KnowledgeMemoryTier.EPISODIC, KnowledgeMemoryTier.WORKING]:
             item = MemoryItem(content=f"Memory in {tier.value}", tier=tier, user_id=self.user_id)
             self.backend.add(item)
 
         all_items = self.backend.get_all(user_id=self.user_id)
         assert len(all_items) == 3
 
-        semantic_items = self.backend.get_all(user_id=self.user_id, tier=MemoryTier.SEMANTIC)
+        semantic_items = self.backend.get_all(user_id=self.user_id, tier=KnowledgeMemoryTier.SEMANTIC)
         assert len(semantic_items) == 1
 
 
@@ -141,7 +141,7 @@ class TestMemoryManager:
     def test_remember_and_recall(self):
         mem_id = self.mm.remember(
             "Important fact: User's name is Jarvis",
-            tier=MemoryTier.SEMANTIC,
+            tier=KnowledgeMemoryTier.SEMANTIC,
             importance=0.95,
             tags=["identity", "critical"]
         )
@@ -153,22 +153,22 @@ class TestMemoryManager:
 
     def test_tier_operations(self):
         # Add to different tiers
-        self.mm.remember("Working memory item", tier=MemoryTier.WORKING)
-        self.mm.remember("Episodic memory item", tier=MemoryTier.EPISODIC)
-        self.mm.remember("Semantic memory item", tier=MemoryTier.SEMANTIC)
+        self.mm.remember("Working memory item", tier=KnowledgeMemoryTier.WORKING)
+        self.mm.remember("Episodic memory item", tier=KnowledgeMemoryTier.EPISODIC)
+        self.mm.remember("Semantic memory item", tier=KnowledgeMemoryTier.SEMANTIC)
 
-        working = self.mm.get_tier_memories(MemoryTier.WORKING)
-        episodic = self.mm.get_tier_memories(MemoryTier.EPISODIC)
-        semantic = self.mm.get_tier_memories(MemoryTier.SEMANTIC)
+        working = self.mm.get_tier_memories(KnowledgeMemoryTier.WORKING)
+        episodic = self.mm.get_tier_memories(KnowledgeMemoryTier.EPISODIC)
+        semantic = self.mm.get_tier_memories(KnowledgeMemoryTier.SEMANTIC)
 
         assert len(working) == 1
         assert len(episodic) == 1
         assert len(semantic) == 1
 
     def test_get_stats(self):
-        self.mm.remember("Item 1", tier=MemoryTier.SEMANTIC)
-        self.mm.remember("Item 2", tier=MemoryTier.SEMANTIC)
-        self.mm.remember("Item 3", tier=MemoryTier.EPISODIC)
+        self.mm.remember("Item 1", tier=KnowledgeMemoryTier.SEMANTIC)
+        self.mm.remember("Item 2", tier=KnowledgeMemoryTier.SEMANTIC)
+        self.mm.remember("Item 3", tier=KnowledgeMemoryTier.EPISODIC)
 
         stats = self.mm.get_stats()
         assert stats["total"] == 3
@@ -180,7 +180,7 @@ class TestMemoryManager:
         assert not hasattr(self.mm, "consolidate")
 
     def test_export_memories(self):
-        self.mm.remember("Export test", tier=MemoryTier.SEMANTIC, tags=["export"])
+        self.mm.remember("Export test", tier=KnowledgeMemoryTier.SEMANTIC, tags=["export"])
         exported = self.mm.export_memories()
 
         assert len(exported) >= 1
@@ -188,7 +188,7 @@ class TestMemoryManager:
         assert "semantic" in exported[0]["tier"]
 
     def test_forget(self):
-        mem_id = self.mm.remember("To be forgotten", tier=MemoryTier.SEMANTIC)
+        mem_id = self.mm.remember("To be forgotten", tier=KnowledgeMemoryTier.SEMANTIC)
         assert self.mm.forget(mem_id) is True
         assert self.mm.get_memory(mem_id) is None
 
@@ -199,7 +199,7 @@ class TestMemoryItem:
     def test_to_mem0_format(self):
         item = MemoryItem(
             content="Test content",
-            tier=MemoryTier.SEMANTIC,
+            tier=KnowledgeMemoryTier.SEMANTIC,
             importance=0.8,
             tags=["tag1", "tag2"],
             user_id="user123",
@@ -232,7 +232,7 @@ class TestMemoryItem:
 
         assert item.id == "mem-123"
         assert item.content == "Restored memory"
-        assert item.tier == MemoryTier.EPISODIC
+        assert item.tier == KnowledgeMemoryTier.EPISODIC
         assert item.importance == 0.7
         assert item.tags == ["restored"]
         assert item.access_count == 5
@@ -360,14 +360,14 @@ def fake_mem0(monkeypatch):
 class TestMem0AdapterContract221:
     def test_search_get_all_delete_use_filters_and_top_k(self, fake_mem0):
         backend = Mem0Backend(config=dict(_EXPLICIT_CONFIG), user_id="u1")
-        item = MemoryItem(content="likes tea", tier=MemoryTier.SEMANTIC,
+        item = MemoryItem(content="likes tea", tier=KnowledgeMemoryTier.SEMANTIC,
                           user_id="u1")
         memory_id = backend.add(item)
         # add 返回 dict{"results":[...]}，id 必须取到真 id 而非本地回落
         assert memory_id == "mem-1"
 
         found = backend.search("tea", user_id="u1", limit=5,
-                               tier=MemoryTier.SEMANTIC,
+                               tier=KnowledgeMemoryTier.SEMANTIC,
                                filters={"user_id": "someone-else"})
         assert [i.id for i in found] == ["mem-1"]
         assert found[0].user_id == "u1"

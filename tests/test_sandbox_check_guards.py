@@ -57,8 +57,8 @@ def test_external_allow_network_false_string_and_secret_shape(
 
 def test_backend_limits_and_result_shape():
     from src.plugins.sandbox.backends.base import (
-        ExecutionResult, ExecutionStatus, SelfModResourceLimits)
-    limits = SelfModResourceLimits.from_dict({
+        ExecutionResult, ExecutionStatus, SandboxBackendResourceLimits)
+    limits = SandboxBackendResourceLimits.from_dict({
         "network_access": "false", "file_system_access": 1,
         "read_only_rootfs": "false", "memory_limit": -5,
         "cpu_limit": "x", "execution_time_limit": float("inf"),
@@ -71,9 +71,9 @@ def test_backend_limits_and_result_shape():
     assert limits.execution_time_limit is None
     assert limits.max_pids is None
     assert limits.allowed_syscalls == ["read"]
-    assert SelfModResourceLimits.from_dict([1]).network_access is False
-    assert SelfModResourceLimits(network_access=True).network_access is True
-    assert SelfModResourceLimits(read_only_rootfs=False).read_only_rootfs is False
+    assert SandboxBackendResourceLimits.from_dict([1]).network_access is False
+    assert SandboxBackendResourceLimits(network_access=True).network_access is True
+    assert SandboxBackendResourceLimits(read_only_rootfs=False).read_only_rootfs is False
 
     result = ExecutionResult.from_dict({
         "execution_id": "e1", "success": "false", "stdout": [1],
@@ -110,16 +110,16 @@ def test_validate_backend_execute_shape_rejected():
 
 def test_models_and_store_bad_rows():
     from src.plugins.sandbox.models import (
-        SelfModResourceLimits, SandboxExecutionContext, SandboxResult,
+        ResourceLimits, SandboxExecutionContext, SandboxResult,
         SandboxStatus)
-    limits = SelfModResourceLimits.from_dict({
+    limits = ResourceLimits.from_dict({
         "network_access": "false", "memory_limit": "x",
         "cpu_quota": -1, "pids_limit": True})
     assert limits.network_access is False
     assert limits.memory_limit is None
     assert limits.cpu_quota is None
     assert limits.pids_limit is None
-    assert SelfModResourceLimits.from_dict([1]).network_access is False
+    assert ResourceLimits.from_dict([1]).network_access is False
 
     result = SandboxResult.from_dict({
         "sandbox_id": "s", "status": "bogus", "stdout": [1],

@@ -2250,11 +2250,11 @@ def get_curated_memory(
     bot = _visible_bot_or_404(context, bot_id, space_id)
     space = _curated_space_or_422(bot)
     from ..integrations.hermes.bounded_memory import (
-        MemoryScope, curated_entries)
+        HermesMemoryScope, curated_entries)
     from ..kernels.memory import get_memory_kernel
 
     entries = curated_entries(get_memory_kernel(), space_id=space,
-                              scope=MemoryScope.AGENT,
+                              scope=HermesMemoryScope.AGENT,
                               employee_id=bot_id)
     return _curated_view(bot_id, space, entries)
 
@@ -2270,12 +2270,12 @@ def add_curated_memory(
     bot = _visible_bot_or_404(context, bot_id, space_id)
     space = _curated_space_or_422(bot)
     from ..integrations.hermes.bounded_memory import (
-        HermesMemoryDisabled, MemoryScope, curated_add)
+        HermesMemoryDisabled, HermesMemoryScope, curated_add)
     from ..kernels.memory import get_memory_kernel
 
     try:
         entries = curated_add(get_memory_kernel(), space_id=space,
-                              scope=MemoryScope.AGENT, employee_id=bot_id,
+                              scope=HermesMemoryScope.AGENT, employee_id=bot_id,
                               content=body.content)
     except HermesMemoryDisabled as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -2294,12 +2294,12 @@ def patch_curated_memory(
     bot = _visible_bot_or_404(context, bot_id, space_id)
     space = _curated_space_or_422(bot)
     from ..integrations.hermes.bounded_memory import (
-        HermesMemoryDisabled, MemoryScope, curated_patch)
+        HermesMemoryDisabled, HermesMemoryScope, curated_patch)
     from ..kernels.memory import get_memory_kernel
 
     try:
         entries = curated_patch(get_memory_kernel(), space_id=space,
-                                scope=MemoryScope.AGENT,
+                                scope=HermesMemoryScope.AGENT,
                                 employee_id=bot_id,
                                 old_text=body.old_text,
                                 content=body.content)
@@ -2320,12 +2320,12 @@ def remove_curated_memory(
     bot = _visible_bot_or_404(context, bot_id, space_id)
     space = _curated_space_or_422(bot)
     from ..integrations.hermes.bounded_memory import (
-        HermesMemoryDisabled, MemoryScope, curated_remove)
+        HermesMemoryDisabled, HermesMemoryScope, curated_remove)
     from ..kernels.memory import get_memory_kernel
 
     try:
         entries = curated_remove(get_memory_kernel(), space_id=space,
-                                 scope=MemoryScope.AGENT,
+                                 scope=HermesMemoryScope.AGENT,
                                  employee_id=bot_id,
                                  old_text=body.old_text)
     except HermesMemoryDisabled as exc:

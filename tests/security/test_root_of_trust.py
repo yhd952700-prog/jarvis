@@ -32,7 +32,7 @@ from src.security.evidence import (
     LocalRfc3161LikeProvider,
     Rfc3161TimestampProvider,
     TpmTimestampProvider,
-    TimestampToken,
+    EvidenceTimestampToken,
     TrustAnchor,
     build_default_subsystem,
 )
@@ -63,9 +63,9 @@ def _make_self_signed() -> tuple:
 
 
 def _wrap_cms(cms_der: bytes, *, source: str, alg: str, authority: str,
-              self_attested: bool) -> TimestampToken:
-    """Wrap raw CMS bytes into a TimestampToken (bypassing a provider)."""
-    return TimestampToken(
+              self_attested: bool) -> EvidenceTimestampToken:
+    """Wrap raw CMS bytes into a EvidenceTimestampToken (bypassing a provider)."""
+    return EvidenceTimestampToken(
         source=source, alg=alg, ts="2026-01-01T00:00:00Z",
         digest=hashlib.sha256(b"evidence").hexdigest(),
         token=base64.b64encode(cms_der).decode("ascii"), pubkey_id="x",

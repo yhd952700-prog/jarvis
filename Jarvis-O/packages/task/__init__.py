@@ -6,7 +6,7 @@
 """
 
 from src.ai.employee import (
-    Task,
+    EmployeeTask,
 )
 
 from src.ai.goal_task_graph import (
@@ -14,6 +14,6 @@ from src.ai.goal_task_graph import (
 )
 
 __all__ = [
-    "Task",
+    "EmployeeTask",
     "TaskNode",
 ]

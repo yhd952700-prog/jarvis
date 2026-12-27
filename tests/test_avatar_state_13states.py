@@ -17,8 +17,8 @@ from src.avatar_state import (
     MASCOT_IDS,
     AvatarState,
     AvatarStateEngine,
-    Event,
-    TaskStatus,
+    AvatarEvent,
+    AvatarTaskStatus,
     full_presentation_matrix,
     presentation_for,
 )
@@ -84,7 +84,7 @@ def test_waiting_for_input_locked_shows_prompt_unlock_only_by_received():
     assert unlocked.applied
     assert unlocked.snapshot.state is AvatarState.WORKING
     assert dict(unlocked.snapshot.detail) == {}
-    assert unlocked.snapshot.task_states["t1"].status is TaskStatus.RUNNING
+    assert unlocked.snapshot.task_states["t1"].status is AvatarTaskStatus.RUNNING
 
 
 # --------------------------------------------------------------------- #
@@ -103,7 +103,7 @@ def test_blocked_locked_shows_reason_and_waiting_on():
     assert snap.locked is True
     assert snap.detail["reason"] == "等数据接口开通"
     assert snap.detail["waiting_on"] == "emp-data"
-    assert snap.task_states["t1"].status is TaskStatus.BLOCKED
+    assert snap.task_states["t1"].status is AvatarTaskStatus.BLOCKED
     for blocked_type in ("tool.start", "user.cancel", "task.done",
                          "user_input.required"):
         rejected = engine.emit(EMP, blocked_type, task_id="t1")
@@ -111,7 +111,7 @@ def test_blocked_locked_shows_reason_and_waiting_on():
     unlocked = engine.emit(EMP, "DEPENDENCY_RESOLVED", task_id="t1")
     assert unlocked.applied
     assert unlocked.snapshot.state is AvatarState.WORKING
-    assert unlocked.snapshot.task_states["t1"].status is TaskStatus.RUNNING
+    assert unlocked.snapshot.task_states["t1"].status is AvatarTaskStatus.RUNNING
     assert unlocked.snapshot.blocked_tasks == ()
 
 
@@ -130,7 +130,7 @@ def test_blocked_aggregation_single_task_with_other_executable():
     assert len(snap.blocked_tasks) == 1
     assert snap.blocked_tasks[0]["reason"] == "等材料"
     assert snap.blocked_tasks[0]["waiting_on"] == "Hughes"
-    assert snap.task_states["t1"].status is TaskStatus.BLOCKED
+    assert snap.task_states["t1"].status is AvatarTaskStatus.BLOCKED
     # 其他任务完成后无可执行任务：员工才显示 Blocked。
     engine.emit(EMP, "task.done", task_id="t2")
     snap = engine.snapshot(EMP)
@@ -146,7 +146,7 @@ def test_blocked_aggregation_queued_task_counts_executable():
                 payload={"reason": "x", "waiting_on": "y"})
     snap = engine.snapshot(EMP)
     assert snap.state is not AvatarState.BLOCKED
-    assert snap.task_states["t-next"].status is TaskStatus.QUEUED
+    assert snap.task_states["t-next"].status is AvatarTaskStatus.QUEUED
 
 
 # --------------------------------------------------------------------- #
@@ -157,18 +157,18 @@ def test_task_layer_lifecycle_independent_of_employee_state():
     queued = engine.emit(EMP, "task.queued", task_id="t1", run_id="r1")
     assert queued.applied
     assert queued.snapshot.state is AvatarState.IDLE  # queued 非员工状态
-    assert queued.snapshot.task_states["t1"].status is TaskStatus.QUEUED
+    assert queued.snapshot.task_states["t1"].status is AvatarTaskStatus.QUEUED
     engine.emit(EMP, "task.started", task_id="t1")
-    assert engine.snapshot(EMP).task_states["t1"].status is TaskStatus.RUNNING
+    assert engine.snapshot(EMP).task_states["t1"].status is AvatarTaskStatus.RUNNING
     engine.emit(EMP, "task.done", task_id="t1")
     snap = engine.snapshot(EMP)
-    assert snap.task_states["t1"].status is TaskStatus.COMPLETED
+    assert snap.task_states["t1"].status is AvatarTaskStatus.COMPLETED
     engine.emit(EMP, "task.queued", task_id="t2")
     engine.emit(EMP, "task.cancelled", task_id="t2")
-    assert engine.snapshot(EMP).task_states["t2"].status is TaskStatus.CANCELLED
+    assert engine.snapshot(EMP).task_states["t2"].status is AvatarTaskStatus.CANCELLED
     engine.emit(EMP, "task.queued", task_id="t3")
     engine.emit(EMP, "task.failed", task_id="t3")
-    assert engine.snapshot(EMP).task_states["t3"].status is TaskStatus.FAILED
+    assert engine.snapshot(EMP).task_states["t3"].status is AvatarTaskStatus.FAILED
     # 任务层序列化
     data = engine.snapshot(EMP).to_dict()
     assert data["task_states"]["t1"]["status"] == "completed"
@@ -220,22 +220,22 @@ def test_multi_employee_isolation_new_states():
 
 def test_new_events_duplicate_stale_expired():
     engine = AvatarStateEngine(clock=FakeClock(), event_ttl_seconds=10)
-    event = Event(agent_id=EMP, type="USER_INPUT_REQUIRED", seq=5,
+    event = AvatarEvent(agent_id=EMP, type="USER_INPUT_REQUIRED", seq=5,
                   task_id="t1", run_id="r1", timestamp=1000.0,
                   payload={"prompt": "?"})
     assert engine.apply(event).applied
     duplicate = engine.apply(event)
     assert duplicate.reason is ApplyReason.DUPLICATE
-    stale = engine.apply(Event(
+    stale = engine.apply(AvatarEvent(
         agent_id=EMP, type="user_input.received", seq=3, task_id="t1",
         timestamp=1000.0))
     assert stale.reason is ApplyReason.STALE
     assert engine.state(EMP) is AvatarState.WAITING_FOR_INPUT
-    expired = engine.apply(Event(
+    expired = engine.apply(AvatarEvent(
         agent_id=EMP, type="user_input.received", seq=9, task_id="t1",
         timestamp=1000.0 - 11))
     assert expired.reason is ApplyReason.EXPIRED
-    fresh = engine.apply(Event(
+    fresh = engine.apply(AvatarEvent(
         agent_id=EMP, type="user_input.received", seq=9, task_id="t1",
         timestamp=1000.0))
     assert fresh.applied
@@ -244,12 +244,12 @@ def test_new_events_duplicate_stale_expired():
 
 def test_locked_new_states_do_not_advance_seq_high_water():
     engine = make_engine()
-    engine.apply(Event(agent_id=EMP, type="dependency.blocked", seq=10,
+    engine.apply(AvatarEvent(agent_id=EMP, type="dependency.blocked", seq=10,
                        task_id="t1", payload={"reason": "r"}))
-    blocked = engine.apply(Event(agent_id=EMP, type="tool.start", seq=20,
+    blocked = engine.apply(AvatarEvent(agent_id=EMP, type="tool.start", seq=20,
                                  task_id="t1"))
     assert blocked.reason is ApplyReason.BLOCKED_LOCKED
-    unlock = engine.apply(Event(agent_id=EMP, type="dependency.resolved",
+    unlock = engine.apply(AvatarEvent(agent_id=EMP, type="dependency.resolved",
                                 seq=15, task_id="t1"))
     assert unlock.applied
 
@@ -270,7 +270,7 @@ def test_export_restore_recovery():
     snap = restored.snapshot(EMP)
     assert snap.state is AvatarState.WAITING_FOR_INPUT
     assert snap.detail["prompt"] == "确认预算？"
-    assert snap.task_states["t-next"].status is TaskStatus.QUEUED
+    assert snap.task_states["t-next"].status is AvatarTaskStatus.QUEUED
     assert restored.snapshot("emp-2").state is AvatarState.BLOCKED
     assert restored.snapshot("emp-2").detail["waiting_on"] == "Hughes"
     # 恢复后重复事件仍去重、锁定仍只由解除事件退出。

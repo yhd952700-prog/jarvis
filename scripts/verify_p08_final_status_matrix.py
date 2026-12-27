@@ -366,7 +366,7 @@ def probe_hc09() -> None:
 
 def probe_hc10() -> None:
     from enum import Enum
-    from src.security.audit_policy import AuditKernel, AuditEventType
+    from src.security.audit_policy import AuditKernel, AuditPolicyEventType as AuditEventType
 
     hc = "HC-10"
     etype = next(iter(AuditEventType))

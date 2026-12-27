@@ -22,7 +22,7 @@ from src.ai.goal_task_graph import (
     GoalStatus,
     GoalTaskGraph,
     TaskNode,
-    TaskStatus,
+    GraphTaskStatus,
 )
 from src.observability.tracing import end_span
 
@@ -177,7 +177,7 @@ class TestExecuteGraphTerminates:
         t2 = r["results"]["t2"]
         assert t2["status"] == "failed"
         assert "t1" in t2["error"], f"未指明阻塞来源：{t2['error']!r}"
-        assert g.tasks["t2"].status == TaskStatus.FAILED
+        assert g.tasks["t2"].status == GraphTaskStatus.FAILED
         assert g.tasks["t2"].error == t2["error"]
 
     def test_goal_state_reflects_failure_not_success(self):

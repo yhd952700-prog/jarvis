@@ -22,7 +22,7 @@ import pytest
 
 import src._time as time_mod
 from src.ai.model_config import ModelConfigStore
-from src.audit.models import AuditEvent
+from src.audit.models import AuditLogEvent
 from src.audit.store import LegacyJsonAuditStore
 from src.kernels.memory import MemoryKernel, MemoryTier
 from src.kernels.memory.store import MemoryStore, MemoryStoreError
@@ -156,22 +156,22 @@ def test_token_bucket_never_goes_negative_on_clock_rollback(monkeypatch):
 
 def test_audit_chain_survives_clock_rollback(tmp_path, clock):
     store = LegacyJsonAuditStore(str(tmp_path / "events.json"))
-    store.emit(AuditEvent(event_id="evt-1", event_type="test", source="tester", timestamp=1000.0))
+    store.emit(AuditLogEvent(event_id="evt-1", event_type="test", source="tester", timestamp=1000.0))
     clock["mono"] = 5.0
     clock["wall"] = 1005.0
-    store.emit(AuditEvent(event_id="evt-2", event_type="test", source="tester", timestamp=1005.0))
+    store.emit(AuditLogEvent(event_id="evt-2", event_type="test", source="tester", timestamp=1005.0))
     # 时间被拨回一年：审计链只按 event_id + prev_hash 校验，不依赖墙钟。
     clock["mono"] = 5.0
     clock["wall"] = 1005.0 - 365 * 24 * 3600
-    store.emit(AuditEvent(event_id="evt-3", event_type="test", source="tester", timestamp=1006.0))
+    store.emit(AuditLogEvent(event_id="evt-3", event_type="test", source="tester", timestamp=1006.0))
     assert store.verify_integrity() is True
 
 
 # ---------------------------------------------------------------------- #
 # 审计：原子写 + fail-closed
 # ---------------------------------------------------------------------- #
-def _event(event_id: str) -> AuditEvent:
-    return AuditEvent(event_id=event_id, event_type="test", source="tester", timestamp=1000.0)
+def _event(event_id: str) -> AuditLogEvent:
+    return AuditLogEvent(event_id=event_id, event_type="test", source="tester", timestamp=1000.0)
 
 
 def test_audit_write_failure_keeps_previous_file_and_rolls_back(tmp_path, monkeypatch):

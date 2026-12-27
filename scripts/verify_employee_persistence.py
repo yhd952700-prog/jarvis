@@ -31,7 +31,7 @@ _TMP = tempfile.mkdtemp(prefix="jarvis_employee_persist_")
 os.environ["JARVIS_WORKSPACE_ROOT"] = _TMP
 
 from src.ai.employee_store import EmployeeStore
-from src.ai.employee import TaskStatus
+from src.ai.employee import EmployeeTaskStatus
 
 
 def _check(label, cond, detail=""):
@@ -58,7 +58,7 @@ def main():
     print("\n=== B. add + complete a task, then save ===")
     task_id = emp.add_task("do something")
     # Mark completed manually (no network / no provider execution needed).
-    emp.tasks[task_id].status = TaskStatus.COMPLETED
+    emp.tasks[task_id].status = EmployeeTaskStatus.COMPLETED
     emp.completed_tasks.append(task_id)
     emp.total_tasks_completed += 1
     written = store.save(emp)
@@ -86,7 +86,7 @@ def main():
         if recovered_task is not None:
             failures += 0 if _check(
                 "task status recovered (COMPLETED)",
-                recovered_task.status == TaskStatus.COMPLETED,
+                recovered_task.status == EmployeeTaskStatus.COMPLETED,
                 f"status={recovered_task.status}") else 1
         failures += 0 if _check(
             "aggregate counter recovered (total_completed==1)",

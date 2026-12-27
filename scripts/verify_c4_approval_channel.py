@@ -296,7 +296,7 @@ def _approval_request_fields() -> set:
     """Field names declared on the approval request model (must exclude principal)."""
     tree = ast.parse(POLICY_ROUTER.read_text(encoding="utf-8"), filename=str(POLICY_ROUTER))
     for node in ast.walk(tree):
-        if isinstance(node, ast.ClassDef) and node.name == "ApprovalRequest":
+        if isinstance(node, ast.ClassDef) and node.name == "PolicyApprovalRequest":
             fields = set()
             for stmt in node.body:
                 if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):

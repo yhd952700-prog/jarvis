@@ -6,7 +6,7 @@
 """
 
 from src.ai.perception import (
-    Observation,
+    PerceptionObservation,
     Perceiver,
     TextPerceiver,
     WorldModel,
@@ -14,7 +14,7 @@ from src.ai.perception import (
 )
 
 __all__ = [
-    "Observation",
+    "PerceptionObservation",
     "Perceiver",
     "TextPerceiver",
     "WorldModel",

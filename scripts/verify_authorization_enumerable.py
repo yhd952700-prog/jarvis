@@ -160,14 +160,14 @@ def part_b_sovereignty_and_policy() -> bool:
 
     # Policy approval request: introspect if importable.
     try:
-        from src.gateway.policy import ApprovalRequest
-        pol_has_target = "target" in ApprovalRequest.model_fields
+        from src.gateway.policy import PolicyApprovalRequest
+        pol_has_target = "target" in PolicyApprovalRequest.model_fields
         if not pol_has_target:
-            _gap("policy ApprovalRequest carries a `target` field",
+            _gap("policy PolicyApprovalRequest carries a `target` field",
                  "NO target field -> policy grant does not bind a target")
             verified = False
     except Exception as exc:  # pragma: no cover - env without fastapi etc.
-        _check("policy ApprovalRequest importable for introspection",
+        _check("policy PolicyApprovalRequest importable for introspection",
                False, f"not introspected in this env: {exc!r}")
         verified = False
     return verified

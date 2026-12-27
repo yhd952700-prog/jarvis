@@ -62,10 +62,10 @@ def test_request_and_capability_shapes_judged():
 
 def test_result_and_ticket_shapes_judged():
     from src.automation.contracts import (
-        ActionResult, ConfirmationTicket, TicketConsumeResult,
+        AutomationActionResult, ConfirmationTicket, TicketConsumeResult,
     )
 
-    assert ActionResult("executed", "click", ok=True).ok is True
+    assert AutomationActionResult("executed", "click", ok=True).ok is True
     for kw in (dict(status="banana"), dict(status=["executed"]),
                dict(action=["click"]), dict(ok="false"), dict(ok=1),
                dict(error=["x"]), dict(detail=[("a", 1)]),
@@ -73,9 +73,9 @@ def test_result_and_ticket_shapes_judged():
         base = dict(status="executed", action="click", ok=True)
         base.update(kw)
         with pytest.raises(ValueError):
-            ActionResult(**base)
+            AutomationActionResult(**base)
     detail = {"nested": {"a": 1}}
-    result = ActionResult("executed", "click", ok=True, detail=detail)
+    result = AutomationActionResult("executed", "click", ok=True, detail=detail)
     detail["nested"]["a"] = 99
     assert result.detail["nested"]["a"] == 1
     ticket = ConfirmationTicket("t1", "alice", "s1", 1, "fp", "p", 123.0)
@@ -198,17 +198,17 @@ def test_session_backend_garbage_capability_irreversible():
 
 def test_desktop_action_models_judged():
     from src.ai.desktop_control.models import (
-        ActionResult, DesktopAuditEntry, make_record_event,
+        DesktopActionResult, DesktopAuditEntry, make_record_event,
     )
 
-    assert ActionResult("wait", True, verified=True).ok is True
+    assert DesktopActionResult("wait", True, verified=True).ok is True
     for kw in (dict(kind=["wait"]), dict(kind=""), dict(kind="a\nb"),
                dict(ok="false"), dict(verified="false"),
                dict(detail=[("a", 1)]), dict(ts="x")):
         base = dict(kind="wait", ok=True)
         base.update(kw)
         with pytest.raises(ValueError):
-            ActionResult(**base)
+            DesktopActionResult(**base)
     with pytest.raises(ValueError):
         DesktopAuditEntry("wait", {}, ok="false", verified=False)
     with pytest.raises(ValueError):

@@ -2357,7 +2357,7 @@ class JarvisAssistant:
             # 剔除（数据不删），整块字符有界，不再无界拼接召回文本；
             # kernel 精选层（Space 内 global）同块渲染，无内容即无变化。
             from src.integrations.hermes.bounded_memory import (
-                MemoryScope as _CuratedScope,
+                HermesMemoryScope as _CuratedScope,
                 bound_curated_texts,
                 curated_render,
                 parse_curated,

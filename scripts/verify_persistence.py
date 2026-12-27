@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 
 from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import Session as _S  # noqa: E402
-from src.integrations.orm_models import OrmAPIKey, MemoryItem  # noqa: E402
+from src.integrations.orm_models import OrmAPIKey, OrmMemoryItem  # noqa: E402
 
 DB_URL = os.environ.get("DATABASE_URL", "sqlite:///./jarvis_ai_os.db")
 
@@ -23,7 +23,7 @@ e1 = create_engine(DB_URL, connect_args={"check_same_thread": False})
 s1 = e1.connect()
 sess1 = _S(bind=s1)
 k = OrmAPIKey(name="persist-probe", key_hash="probe-hash", encrypted_key="x", scopes='["read"]', status="active")
-m = MemoryItem(content="persist-content", tier="semantic", user_id="probe-user")
+m = OrmMemoryItem(content="persist-content", tier="semantic", user_id="probe-user")
 sess1.add_all([k, m])
 sess1.commit()
 kid = k.id
@@ -37,10 +37,10 @@ e2 = create_engine(DB_URL, connect_args={"check_same_thread": False})
 s2 = e2.connect()
 sess2 = _S(bind=s2)
 k2 = sess2.get(OrmAPIKey, kid)
-m2 = sess2.get(MemoryItem, mid)
+m2 = sess2.get(OrmMemoryItem, mid)
 print("=== CROSS-SESSION PERSISTENCE ===")
 print("OrmAPIKey read back:", k2.name if k2 else None, "| scopes:", k2.scopes if k2 else None)
-print("MemoryItem read back:", m2.content if m2 else None, "| user_id:", m2.user_id if m2 else None)
+print("OrmMemoryItem read back:", m2.content if m2 else None, "| user_id:", m2.user_id if m2 else None)
 ok = k2 is not None and k2.name == "persist-probe" and m2 is not None and m2.content == "persist-content"
 print("RESULT:", "PERSISTED OK" if ok else "FAILED")
 

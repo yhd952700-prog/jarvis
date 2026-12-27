@@ -476,7 +476,7 @@ def demo_reflection_journal():
         },
         {
             "task": "项目排期",
-            lesson": "要给风险预留缓冲时间，乐观估计往往会延期。",
+            "lesson": "要给风险预留缓冲时间，乐观估计往往会延期。",
             "category": "项目管理",
             "impact": "high",
         },

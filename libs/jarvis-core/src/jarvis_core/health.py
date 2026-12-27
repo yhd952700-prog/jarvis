@@ -2,15 +2,17 @@
 
 import asyncio
 from typing import List, Dict, Any, Optional
-from src.integrations.orm_models import engine as pg_engine
 
 
 async def check_postgres_health() -> Dict[str, Any]:
     """Check PostgreSQL health"""
     try:
-        async with pg_engine.begin() as conn:
-            result = await conn.execute("SELECT 1")
-            await result.fetchone()
+        from sqlalchemy import text
+
+        from src.integrations.orm_models import get_engine
+
+        with get_engine().connect() as conn:
+            conn.execute(text("SELECT 1"))
         return {"name": "postgres", "ok": True, "latency_ms": 1.2}
     except Exception as e:
         return {"name": "postgres", "ok": False, "error": str(e)}

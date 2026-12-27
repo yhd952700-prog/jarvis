@@ -6,7 +6,7 @@ src.ai.agent_bindings + src.ai.employee，不再双写。
 """
 
 from src.ai.agent_bindings import AgentMemory, AgentPolicy
-from src.ai.employee import Agent, AgentStatus, Employee, AgentPool, Task
+from src.ai.employee import Agent, AgentStatus, Employee, AgentPool, EmployeeTask
 
 __all__ = [
     "AgentMemory",
@@ -15,5 +15,5 @@ __all__ = [
     "AgentStatus",
     "Employee",
     "AgentPool",
-    "Task",
+    "EmployeeTask",
 ]

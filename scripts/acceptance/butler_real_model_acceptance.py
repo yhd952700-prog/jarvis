@@ -231,13 +231,15 @@ def max_concurrency(trace) -> int:
 
 def build_runtime():
     from src.ai.agent_runtime import AgentRuntime
-    from src.ai.lcore import LCore
+    from src.ai.tool_registry import ToolRouter, executable_capabilities
+    from src.ai.tools_local import build_local_tool_registry
 
-    lcore = LCore(scope="L1", register_local_tools=True)
+    registry = build_local_tool_registry()
+    router = ToolRouter(registry)
     return AgentRuntime(
         scope="L1",
-        capability_executor=lcore.capability_executor(),
-        executable_capabilities=lcore.executable_capabilities(),
+        capability_executor=router.as_capability_executor(),
+        executable_capabilities=executable_capabilities(registry),
         enable_model_planning=True,
     )
 
@@ -337,7 +339,7 @@ def run_parallel_scenario() -> dict:
 
 # ────────────────────────────────────────────────────────────── 场景 3
 def run_retry_scenario() -> dict:
-    from src.ai.lcore import LCore
+    from src.ai.tool_registry import ToolRouter
     from src.gateway.ai_management import AIStateManager
 
     marker = uuid.uuid4().hex[:8]
@@ -348,7 +350,7 @@ def run_retry_scenario() -> dict:
     )
     item = base_result("failure_retry", "写入失败 → 重试")
     blocker = {"remaining": 6}
-    original = LCore.capability_executor
+    original = ToolRouter.as_capability_executor
 
     def patched(self):
         inner = original(self)
@@ -361,14 +363,14 @@ def run_retry_scenario() -> dict:
 
         return wrapper
 
-    LCore.capability_executor = patched
+    ToolRouter.as_capability_executor = patched
     try:
         manager = AIStateManager()
         started = time.monotonic()
         created = manager.create_and_execute_goal(goal)
         item["elapsed_s"] = round(time.monotonic() - started, 2)
     finally:
-        LCore.capability_executor = original
+        ToolRouter.as_capability_executor = original
 
     item["goal_state"] = created.get("state")
     item["tasks"] = [

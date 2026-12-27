@@ -9,7 +9,7 @@ import pytest
 os.environ.setdefault("JARVIS_AVATAR_STATE_PERSIST", "0")
 
 from src.avatar_state.engine import (  # noqa: E402
-    AvatarState, AvatarStateEngine, Event)
+    AvatarState, AvatarStateEngine, AvatarEvent)
 from src.avatar_state.persistence import AvatarStateStore  # noqa: E402
 from src.common.mascot_value import (  # noqa: E402
     collaborators_or_empty,
@@ -83,7 +83,7 @@ def test_event_shapes_judged():
         base = {"agent_id": "bot-1", "type": "msg.sent"}
         base.update(kwargs)
         with pytest.raises(ValueError):
-            Event(**base)
+            AvatarEvent(**base)
     engine = AvatarStateEngine(clock=lambda: 1000.0)
     snap = engine.emit(
         "bot-1", "user_input.required", task_id="t1",

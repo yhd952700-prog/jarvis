@@ -28,7 +28,7 @@ if _REPO_ROOT not in sys.path:
 from src.security.audit_logger import CryptoAuditLogger, CryptoOperation  # noqa: E402
 from src.security.audit_policy import (  # noqa: E402
     AuditKernel,
-    AuditEventType as PolicyEventType,
+    AuditPolicyEventType as PolicyEventType,
 )
 from src.kernels.identity._persistence import (  # noqa: E402
     compute_row_tag,
