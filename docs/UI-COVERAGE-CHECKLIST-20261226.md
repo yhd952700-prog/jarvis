@@ -359,3 +359,8 @@ NO-VISUAL-CHANGE: beauty6-b59 modal double-submit busy guards only, shape unchan
 - [x] 真缺陷修（30类 日历/派活，b59 残留同类）：日历岛变更键（新建日程/CalDAV同步/保存整理/确认删除/导入.ics）岛+宿主双无在途守卫，宿主 calendarBridge 每点直发异步调用，双击新建重复日程、双击保存整理重复建跟进任务。修宿主唯一权威 calInFlight：变更 act 在途重入丢弃+人话提示、settle 释放，只读 act 不拦；守卫 test_beauty6_b60_calendar_busy 先红2后绿，b5x+b60 守卫回归 --noconftest（高载标注，终态 CI）；sync 双入口 md5 一致+build:sw；形状不动。
 - [ ] 未验如实：真浏览器双击实测/截图（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes 视觉验收。
 NO-VISUAL-CHANGE: beauty6-b60 calendar mutating-act in-flight guards only, shape unchanged.
+
+## 第三十三批 beauty6-b61 任务变更防双击重复提交（2026-12-27）
+- [x] 真缺陷修（30类 派活，b59/b60 残留同类）：任务行/市场/看板变更键（重试/接管/确认取消/认领/自动派工/建发送审批/改派/改状态/批量取消）岛+宿主双无在途守卫，宿主 taskBridge 每点直发异步调用，双击重试任务重跑两次、双击建发送审批出重复审批、双击认领竞态。修宿主唯一权威 taskInFlight：按 act+目标键重入丢弃+人话提示、settle 释放，批量取消在途防重新武装确认，改派/改状态同目标重复丢弃报已在途不回滚看板；派任务/外部请求登记/工作流保存岛侧已有 busy 不重做，只读详情不拦；新文案 en.json/en-dict 配套；守卫 test_beauty6_b61_task_busy 先红2后绿，b5x+b6x 守卫共60 passed --noconftest（高载标注，终态 CI）；node --check 宿主脚本过；sync 双入口 md5 一致+build:sw+build:en-dict（借 fix-b2 node_modules symlink 已撤）；形状不动。
+- [ ] 未验如实：真浏览器双击实测/截图（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes 视觉验收。
+NO-VISUAL-CHANGE: beauty6-b61 task mutating-act in-flight guards only, shape unchanged.

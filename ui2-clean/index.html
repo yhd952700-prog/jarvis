@@ -13238,6 +13238,11 @@ function taskSnapshot(){
   recoveryErr:live()?st.recoveryErr:"",
   recoveryRuns:live()?st.recoveryRuns:[],
   market:marketSnapshot(),inquiry:inquirySnapshot()}}
+var taskInFlight={};
+function taskGuard(key){/* beauty6-b61: mutating task acts drop re-entry per act+target while in flight; double-click retry re-ran tasks, double request-send built duplicate approvals. */
+ if(taskInFlight[key]){note("上一条任务操作还在处理，请稍候，不要重复点。");render();return true}
+ taskInFlight[key]=true;return false}
+function taskDone(key){delete taskInFlight[key]}
 var taskBridge={
  onFAction:function(a,p){return jcFActionDispatch(a,p)},
  onGAction:function(a,p){return jcGActionDispatch(a,p)},
@@ -13267,17 +13272,23 @@ var taskBridge={
    .then(function(r){st.detail=r[0];if(r[1])st.detail.dispatch=r[1];render()}).catch(fail)},
  onCloseDetail:function(){st.detail=null;render()},
  onRetry:function(id){
+  if(taskGuard("retry:"+id))return;
   JarvisAdapter.retryTask(id,spaceId()).then(function(){
-   note("已重试，任务重新执行中");load()}).catch(fail)},
+   note("已重试，任务重新执行中");load()}).catch(fail)
+   .finally(function(){taskDone("retry:"+id)})},
  onTakeover:function(id){
+  if(taskGuard("takeover:"+id))return;
   JarvisAdapter.takeoverTask(id,spaceId()).then(function(){
    var moved=st.taskStatus==="failed";
    if(moved)st.taskStatus="pending";
    note(moved?"已接管，已移到待执行，自动执行已停":"已接管，自动执行已停");
-   st.detail=null;load()}).catch(fail)},
+   st.detail=null;load()}).catch(fail)
+   .finally(function(){taskDone("takeover:"+id)})},
  onCancel:function(id){
   if(st.confirm!=="cancel:"+id){st.confirm="cancel:"+id;render();return}
-  JarvisAdapter.setTaskStatus(id,"cancelled",spaceId()).then(function(){note("任务已取消");load()}).catch(fail)},
+  if(taskGuard("cancel:"+id))return;
+  JarvisAdapter.setTaskStatus(id,"cancelled",spaceId()).then(function(){note("任务已取消");load()}).catch(fail)
+   .finally(function(){taskDone("cancel:"+id)})},
  onDemoDone:function(id){
   st.demoTasks.forEach(function(x){if(x.id===id)x.status="completed"});render()},
  onInquiryCreate:function(text){
@@ -13286,14 +13297,20 @@ var taskBridge={
    .then(function(){note("外部请求已登记，草稿已生成");load();return true})
    .catch(function(e){fail(e);return false})},
  onInquiryRequestSend:function(id){
+  if(taskGuard("inquirySend:"+id))return;
   JarvisAdapter.requestExternalSendApproval(spaceId(),id)
-   .then(function(){note("已建发送审批，批准后只标待发送");load()}).catch(fail)},
+   .then(function(){note("已建发送审批，批准后只标待发送");load()}).catch(fail)
+   .finally(function(){taskDone("inquirySend:"+id)})},
  onMarketClaim:function(taskId,empId){
+  if(taskGuard("marketClaim:"+taskId))return;
   JarvisAdapter.claimMarketTask(taskId,empId)
-   .then(function(){note("任务已认领");load()}).catch(fail)},
+   .then(function(){note("任务已认领");load()}).catch(fail)
+   .finally(function(){taskDone("marketClaim:"+taskId)})},
  onMarketAutoAssign:function(taskId){
+  if(taskGuard("marketAuto:"+taskId))return;
   JarvisAdapter.autoAssignMarketTask(taskId)
-   .then(function(){note("已自动派工");load()}).catch(fail)},
+   .then(function(){note("已自动派工");load()}).catch(fail)
+   .finally(function(){taskDone("marketAuto:"+taskId)})},
  onBatchDemoDone:function(ids){
   var items=ids.map(function(id){var hit=st.demoTasks.filter(function(x){return x.id===id})[0];
    if(hit){hit.status="completed";return{id:id,status:"ok"}}
@@ -13316,11 +13333,13 @@ var taskBridge={
   st.batchCancelIds=ids.slice();taskBridge.onBatchCancel(ids)},
  onCloseBatchResult:function(){st.batchResult=null;render()},
  onBatchCancel:function(ids){
+  if(taskInFlight["batchCancel"]){note("上一条任务操作还在处理，请稍候，不要重复点。");render();return Promise.resolve()}
   if(!ids.length&&st.confirm!=="batchcancel")return Promise.resolve();
   if(st.confirm!=="batchcancel"){st.confirm="batchcancel";
    st.batchCancelIds=ids.slice();
    note("再点一次「批量取消」确认取消 "+ids.length+" 个任务");render();
    return Promise.resolve()}
+  if(taskGuard("batchCancel"))return Promise.resolve();
   var list=(st.batchCancelIds||ids).slice();st.confirm="";st.batchCancelIds=[];
   var items=[];
   return list.reduce(function(chain,id){return chain.then(function(){
@@ -13339,7 +13358,8 @@ var taskBridge={
     var result={status:bad.length?(ok?"partial":"failure"):"success",total:items.length,
      succeeded:ok,failed:bad.length,skipped:0,items:items,
      retryableIds:bad.map(function(i){return i.id})};
-    st.batchResult={label:"批量取消",result:result};load();return result})},
+    st.batchResult={label:"批量取消",result:result};load();return result})
+   .finally(function(){taskDone("batchCancel")})},
  onTeamAction:function(a,p){return jcTeamActionDispatch(a,p)},
  onLoadWorkflowGraph:function(){
    return JarvisAdapter.workflowGraphDefinitions()},
@@ -13355,16 +13375,20 @@ var taskBridge={
      st.demoTasks.forEach(function(x){if(String(x.id)===id){
        x.assignee_id=employeeId;x.assignee_name=emp?emp.name:""}});
      note("演示任务已改派（本机）");render();return Promise.resolve(true)}
+   if(taskGuard("reassign:"+id+":"+employeeId))return Promise.resolve(true);
    return JarvisAdapter.reassignTask(id,employeeId,emp?emp.name:"",spaceId())
      .then(function(){note("任务已改派给"+(emp?emp.name:""));load();return true})
-     .catch(function(e){fail(e);return false})},
+     .catch(function(e){fail(e);return false})
+     .finally(function(){taskDone("reassign:"+id+":"+employeeId)})},
  onSetStatus:function(id,status){
    if(!live()){
      st.demoTasks.forEach(function(x){if(String(x.id)===id)x.status=status});
      note("演示任务状态已改（本机）");render();return Promise.resolve(true)}
+   if(taskGuard("setStatus:"+id+":"+status))return Promise.resolve(true);
    return JarvisAdapter.setTaskStatus(id,status,spaceId())
      .then(function(){note("任务状态已保存");load();return true})
-     .catch(function(e){fail(e);return false})}};
+     .catch(function(e){fail(e);return false})
+     .finally(function(){taskDone("setStatus:"+id+":"+status)})}};
 /* 日历时间线快照（calendar-island.tsx，FullCalendar MIT）：例行下次执行/
    任务创建/待审批到期真接 adapter；演示只显本机数据不造审批。 */
 function calendarSnapshot(){
