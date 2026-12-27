@@ -11,6 +11,15 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
+from src.common.policy_value import strict_int
+from src.common.retention_value import (
+    epoch_or_none,
+    extra_copy_or_none,
+    hold_ids_or_none,
+    record_id_or_none,
+    text_or_none,
+)
+
 from .lifecycle import LifecycleMetadata, LifecycleState, RecordClass
 
 CURRENT_RETENTION_METADATA_VERSION = 1
@@ -18,6 +27,8 @@ CURRENT_RETENTION_METADATA_VERSION = 1
 
 def serialize_lifecycle(meta: LifecycleMetadata) -> Dict[str, Any]:
     """Serialize metadata into a versioned, forward-compatible envelope."""
+    if not isinstance(meta, LifecycleMetadata):
+        raise ValueError("lifecycle metadata shape invalid")
     envelope = meta.to_dict()
     envelope["_retention_meta_version"] = CURRENT_RETENTION_METADATA_VERSION
     return envelope
@@ -42,8 +53,29 @@ def deserialize_lifecycle(data: Dict[str, Any]) -> LifecycleMetadata:
 
     Unknown future keys are preserved under ``extra``; missing current keys fall
     back to safe defaults. Never raises on a slightly-newer envelope.
+    Garbage shapes (retention-check) raise ValueError instead of
+    crashing later or reading a bare-string hold list as its
+    characters: corrupt metadata must not feed a deletion decision.
     """
-    extra = dict(data.get("extra", {}) or {})
+    if not isinstance(data, dict):
+        raise ValueError("lifecycle envelope must be a dict")
+    record_id = record_id_or_none(data.get("record_id"))
+    created_at = epoch_or_none(data.get("created_at", 0.0))
+    archived_raw = data.get("archived_at")
+    archived_at = None if archived_raw is None else epoch_or_none(archived_raw)
+    hold_ids = hold_ids_or_none(data.get("legal_hold_ids", []))
+    origin_raw = data.get("origin_hash")
+    origin_hash = None if origin_raw is None else text_or_none(origin_raw)
+    version = strict_int(data.get(
+        "_retention_meta_version",
+        data.get("schema_version", CURRENT_RETENTION_METADATA_VERSION)))
+    extra = extra_copy_or_none(data.get("extra", {}))
+    if record_id is None or created_at is None or hold_ids is None \
+            or extra is None or version is None \
+            or not 1 <= version <= 9999 \
+            or (archived_raw is not None and archived_at is None) \
+            or (origin_raw is not None and origin_hash is None):
+        raise ValueError("lifecycle envelope shape invalid")
     # Absorb any unexpected top-level keys into extra so nothing is silently lost.
     known = {
         "record_id", "record_class", "state", "created_at", "archived_at",
@@ -52,25 +84,23 @@ def deserialize_lifecycle(data: Dict[str, Any]) -> LifecycleMetadata:
     }
     for key, val in data.items():
         if key not in known and key not in extra:
-            extra[key] = val
+            absorbed = extra_copy_or_none({key: val})
+            if absorbed is None:
+                raise ValueError("lifecycle envelope extra shape invalid")
+            extra.update(absorbed)
 
     return LifecycleMetadata(
-        record_id=data["record_id"],
+        record_id=record_id,
         record_class=_coerce_record_class(data.get("record_class")),
         state=_coerce_state(data.get("state", "ACTIVE")),
-        created_at=float(data.get("created_at", 0.0)),
-        archived_at=data.get("archived_at"),
-        legal_hold_ids=list(data.get("legal_hold_ids", []) or []),
-        origin_hash=data.get("origin_hash"),
+        created_at=created_at,
+        archived_at=archived_at,
+        legal_hold_ids=hold_ids,
+        origin_hash=origin_hash,
         # The canonical envelope version key is ``_retention_meta_version``; fall
         # back to a legacy ``schema_version`` key, then the current default, so a
         # far-future envelope stamps its own version through (never downgraded).
-        schema_version=int(
-            data.get(
-                "_retention_meta_version",
-                data.get("schema_version", CURRENT_RETENTION_METADATA_VERSION),
-            )
-        ),
+        schema_version=version,
         extra=extra,
     )
 
@@ -81,6 +111,15 @@ def migrate(data: Dict[str, Any]) -> Dict[str, Any]:
     Each step migrates from version N to N+1. Today there is only the initial
     version, so this is a pass-through that stamps the current version.
     """
+    if not isinstance(data, dict):
+        raise ValueError("lifecycle envelope must be a dict")
+    version = strict_int(data.get(
+        "_retention_meta_version", CURRENT_RETENTION_METADATA_VERSION))
+    if version is None or not 1 <= version <= 9999:
+        raise ValueError("lifecycle envelope version shape invalid")
     # Future: while version < TARGET: data = _migrate_vN_to_vN1(data); version += 1
-    data["_retention_meta_version"] = CURRENT_RETENTION_METADATA_VERSION
+    # Never downgrade a newer envelope (retention-check): stamping
+    # current over 99 silently rewrote its schema identity.
+    data["_retention_meta_version"] = max(
+        version, CURRENT_RETENTION_METADATA_VERSION)
     return data

@@ -26,6 +26,12 @@ import logging
 from dataclasses import dataclass, field
 from typing import List
 
+from src.common.retention_value import (
+    count_or_none,
+    ratio_or_none,
+    warnings_or_none,
+)
+
 from .lifecycle import LifecycleMetadata
 
 
@@ -38,6 +44,24 @@ class CapacityReport:
     storage_limit_bytes: int = 0
     headroom_ratio: float = 1.0  # free / limit (1.0 == unlimited / empty)
     warnings: List[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        # Shape judgement (retention-check): negative counts, a
+        # NaN headroom and a bare-string warnings field (read as
+        # its characters) rode into reports and threshold checks.
+        record_count = count_or_none(self.record_count)
+        estimated = count_or_none(self.estimated_bytes)
+        limit = count_or_none(self.storage_limit_bytes)
+        headroom = ratio_or_none(self.headroom_ratio)
+        warnings = warnings_or_none(self.warnings)
+        if record_count is None or estimated is None or limit is None \
+                or headroom is None or warnings is None:
+            raise ValueError("capacity report shape invalid")
+        self.record_count = record_count
+        self.estimated_bytes = estimated
+        self.storage_limit_bytes = limit
+        self.headroom_ratio = headroom
+        self.warnings = warnings
 
     def as_dict(self) -> dict:
         return {
@@ -66,16 +90,23 @@ class CapacityEstimator:
             default_client,
         )
 
+        if not isinstance(records, (list, tuple)) \
+                or len(records) > 1_000_000 \
+                or count_or_none(avg_record_bytes) is None \
+                or count_or_none(storage_limit_bytes) is None:
+            raise ValueError("capacity estimate shape invalid")
         verdict = default_client().call("estimate", GLOBAL_SPACE, {
             "record_count": len(records),
             "avg_record_bytes": avg_record_bytes,
             "storage_limit_bytes": storage_limit_bytes,
         })
+        if not isinstance(verdict, dict):
+            raise ValueError("capacity estimate verdict shape invalid")
         return CapacityReport(
-            record_count=int(verdict["record_count"]),
-            estimated_bytes=int(verdict["estimated_bytes"]),
-            storage_limit_bytes=int(verdict["storage_limit_bytes"]),
-            headroom_ratio=float(verdict["headroom_ratio"]),
+            record_count=verdict.get("record_count"),
+            estimated_bytes=verdict.get("estimated_bytes"),
+            storage_limit_bytes=verdict.get("storage_limit_bytes"),
+            headroom_ratio=verdict.get("headroom_ratio"),
         )
 
     def check_thresholds(
@@ -92,6 +123,9 @@ class CapacityEstimator:
             default_client,
         )
 
+        if not isinstance(report, CapacityReport) \
+                or ratio_or_none(warn_at_ratio) is None:
+            raise ValueError("capacity threshold shape invalid")
         try:
             verdict = default_client().call(
                 "check_thresholds", GLOBAL_SPACE, {
@@ -100,7 +134,11 @@ class CapacityEstimator:
                     "headroom_ratio": report.headroom_ratio,
                     "warn_at_ratio": warn_at_ratio,
                 })
-            warnings = [str(w) for w in verdict["warnings"]]
+            warnings = warnings_or_none(
+                verdict.get("warnings") if isinstance(verdict, dict)
+                else None)
+            if warnings is None:
+                raise ValueError("capacity warnings verdict invalid")
         except Exception:
             logger.warning(
                 "retention capacity: TS core unavailable; "

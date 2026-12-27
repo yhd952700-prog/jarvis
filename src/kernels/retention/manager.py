@@ -43,6 +43,13 @@ from .policy import (
     RetentionDecision,
     RetentionPolicy,
 )
+from src.common.retention_value import (
+    MAX_RECORDS,
+    epoch_or_none,
+    payload_bytes_or_none,
+    record_id_or_none,
+    text_or_none,
+)
 
 
 class RetentionManager:
@@ -56,6 +63,17 @@ class RetentionManager:
         event_sink: Optional[RetentionEventSink] = None,
         holds: Optional[LegalHoldRegistry] = None,
     ) -> None:
+        if config is not None and not isinstance(config, RetentionConfig):
+            raise ValueError("retention config shape invalid")
+        if policy is not None and not callable(
+                getattr(policy, "decide", None)):
+            raise ValueError("retention policy shape invalid")
+        if holds is not None and not isinstance(holds, LegalHoldRegistry):
+            raise ValueError("retention holds shape invalid")
+        if event_sink is not None and not callable(event_sink):
+            raise ValueError("retention event sink shape invalid")
+        if cold_root is not None and not text_or_none(cold_root, 4096):
+            raise ValueError("retention cold root shape invalid")
         self.config = config or load_retention_config()
         self.policy = policy or ConfigurableRetentionPolicy()
         self.holds = holds or LegalHoldRegistry()
@@ -66,48 +84,88 @@ class RetentionManager:
         self._records: Dict[str, LifecycleMetadata] = {}
 
     # ------------------------------------------------------------------ registry
-    def register_original(
-        self, record_id: str, payload: bytes, origin_hash: Optional[str] = None
-    ) -> LifecycleMetadata:
-        """Register an immutable original. Never overwrites an existing original."""
-        existing = self._records.get(record_id)
-        if existing is not None and existing.record_class is RecordClass.IMMUTABLE_ORIGINAL:
+    def _register(self, record_id, record_class, origin_hash,
+                  payload, created_at):
+        one = record_id_or_none(record_id)
+        if one is None or payload_bytes_or_none(payload) is None:
+            raise ValueError("retention record shape invalid")
+        if origin_hash is not None and text_or_none(origin_hash) is None:
+            raise ValueError("retention origin shape invalid")
+        if created_at is not None and epoch_or_none(created_at) is None:
+            raise ValueError("retention created_at shape invalid")
+        if len(self._records) >= MAX_RECORDS:
+            raise ValueError("retention registry full")
+        existing = self._records.get(one)
+        if existing is not None:
+            # Identity is immutable (retention-check): a derivative
+            # registration previously overwrote an original and
+            # reclassified it as purgeable; any re-registration of
+            # an existing id is refused, whatever the class.
             self._emit(
                 "immutable_write_rejected",
-                {"record_id": record_id, "reason": "original already exists"},
+                {"record_id": one, "reason": "record already exists"},
             )
-            raise ValueError(f"refusing to overwrite IMMUTABLE_ORIGINAL {record_id!r}")
+            raise ValueError(
+                f"refusing to overwrite retention record {one!r}")
         meta = LifecycleMetadata(
-            record_id=record_id,
-            record_class=RecordClass.IMMUTABLE_ORIGINAL,
+            record_id=one,
+            record_class=record_class,
+            created_at=(epoch_or_none(created_at)
+                        if created_at is not None else time.time()),
             origin_hash=origin_hash,
         )
-        self._records[record_id] = meta
-        return meta
+        self._records[one] = meta
+        return meta.copy()
+
+    def register_original(
+        self, record_id: str, payload: bytes,
+        origin_hash: Optional[str] = None,
+        created_at: Optional[float] = None,
+    ) -> LifecycleMetadata:
+        """Register an immutable original. Never overwrites an existing record."""
+        return self._register(
+            record_id, RecordClass.IMMUTABLE_ORIGINAL, origin_hash,
+            payload, created_at)
 
     def register_derivative(
-        self, record_id: str, source_original_id: str, payload: bytes
+        self, record_id: str, source_original_id: str, payload: bytes,
+        created_at: Optional[float] = None,
     ) -> LifecycleMetadata:
         """Register a derivative copy (may be purged under explicit policy)."""
-        meta = LifecycleMetadata(
-            record_id=record_id,
-            record_class=RecordClass.DERIVATIVE,
-            origin_hash=source_original_id,
-        )
-        self._records[record_id] = meta
-        return meta
+        if record_id_or_none(source_original_id) is None:
+            raise ValueError("retention source shape invalid")
+        return self._register(
+            record_id, RecordClass.DERIVATIVE, source_original_id,
+            payload, created_at)
 
     def get(self, record_id: str) -> Optional[LifecycleMetadata]:
-        return self._records.get(record_id)
+        one = record_id_or_none(record_id)
+        meta = self._records.get(one) if one else None
+        # Copy: the stored metadata is the enforcement truth; a
+        # caller mutating the returned object must not reclassify
+        # an original or clear its hold ids.
+        return meta.copy() if meta is not None else None
 
     # ----------------------------------------------------------------- evaluation
     def evaluate(self, record_id: str, now: Optional[float] = None) -> RetentionDecision:
         """Evaluate + apply the policy for one record (honouring holds)."""
-        meta = self._records.get(record_id)
+        one = record_id_or_none(record_id)
+        meta = self._records.get(one) if one else None
         if meta is None:
             raise KeyError(record_id)
-        now = now if now is not None else time.time()
+        record_id = one
         self.metrics.evaluations += 1
+        if now is not None and epoch_or_none(now) is None:
+            decision = RetentionDecision(
+                "keep",
+                "invalid_input: evaluation clock shape invalid, "
+                "failing closed as keep",
+                meta.state if isinstance(meta.state, LifecycleState)
+                else LifecycleState.ACTIVE,
+            )
+            self.metrics.keeps += 1
+            return decision
+        now = now if now is not None else time.time()
 
         if self.holds.is_held(record_id, now):
             decision = RetentionDecision(
@@ -141,7 +199,19 @@ class RetentionManager:
         if action == "archive":
             # Copy-only: store a cold copy; the original record stays retained.
             payload = self._records[record_id]
-            _ = self._archiver.archive(record_id, _meta_bytes(payload), payload)
+            try:
+                _ = self._archiver.archive(
+                    record_id, _meta_bytes(payload), payload)
+            except Exception:
+                # No fake archive: a failed cold write keeps the
+                # record ACTIVE and rewrites the decision.
+                self.metrics.errors += 1
+                decision.action = "keep"
+                decision.rationale = (
+                    "archive_failed: cold copy not written, kept")
+                decision.next_state = meta.state
+                decision.deletable_target = False
+                return
             if meta.state == LifecycleState.ACTIVE:
                 meta.state = LifecycleState.ARCHIVED
                 meta.archived_at = time.time()
@@ -164,11 +234,28 @@ class RetentionManager:
                 decision.next_state = LifecycleState.ACTIVE
                 decision.deletable_target = False
                 return
+            if meta.legal_hold_ids:
+                # Hold guard at the enforcement point: metadata
+                # hold ids block purge whatever a policy asks.
+                self.metrics.blocked_by_hold += 1
+                decision.action = "blocked_by_hold"
+                decision.rationale = (
+                    "active legal hold suspends action")
+                decision.next_state = LifecycleState.HELD
+                decision.deletable_target = False
+                meta.state = LifecycleState.HELD
+                return
             # Derivative purge: remove only the cold copy.
             try:
                 self._archiver.backend().delete(record_id)
             except Exception:
                 self.metrics.errors += 1
+                decision.action = "keep"
+                decision.rationale = (
+                    "purge_failed: cold copy not removed, kept")
+                decision.next_state = meta.state
+                decision.deletable_target = False
+                return
             meta.state = LifecycleState.PURGED
             self.metrics.deletes_derivative += 1
         elif action == "blocked_by_hold":
@@ -190,11 +277,17 @@ class RetentionManager:
         by_state: Dict[str, int] = {}
         by_class: Dict[str, int] = {}
         for meta in self._records.values():
-            by_state[meta.state.value] = by_state.get(meta.state.value, 0) + 1
-            by_class[meta.record_class.value] = by_class.get(meta.record_class.value, 0) + 1
+            state = meta.state.value if isinstance(
+                meta.state, LifecycleState) else "unknown"
+            klass = meta.record_class.value if isinstance(
+                meta.record_class, RecordClass) else "unknown"
+            by_state[state] = by_state.get(state, 0) + 1
+            by_class[klass] = by_class.get(klass, 0) + 1
+        mode = getattr(self.config, "mode", None)
         return {
-            "mode": self.config.mode.value,
-            "protect_immutable_originals": self.config.protect_immutable_originals,
+            "mode": mode.value if hasattr(mode, "value") else "unknown",
+            "protect_immutable_originals": getattr(
+                self.config, "protect_immutable_originals", None) is True,
             "record_count": len(self._records),
             "by_state": by_state,
             "by_class": by_class,

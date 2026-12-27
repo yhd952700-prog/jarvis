@@ -48,6 +48,12 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from src.common.atomic_write import atomic_write_text, exclusive_file_lock
+from src.common.retention_value import (
+    cutoff_epoch_or_none,
+    cutoff_text_or_none,
+    index_list_or_none,
+    max_delete_or_none,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -116,14 +122,26 @@ def retention_settings(client=None, space_id=None) -> dict[str, Any]:
         )
     }
     verdict = _core_call("settings", {"env": env}, client, space_id)
-    return {
-        "enabled": bool(verdict["enabled"]),
-        "conversation_days": int(verdict["conversation_days"]),
-        "knowledge_days": int(verdict["knowledge_days"]),
-        "workflow_days": int(verdict["workflow_days"]),
-        "brief_days": int(verdict["brief_days"]),
-        "max_delete": int(verdict["max_delete"]),
-    }
+    if not isinstance(verdict, dict) \
+            or not isinstance(verdict.get("enabled"), bool):
+        raise ValueError("retention settings verdict shape invalid")
+    out = {"enabled": verdict["enabled"]}
+    for key in ("conversation_days", "knowledge_days", "workflow_days",
+                "brief_days", "max_delete"):
+        raw = verdict.get(key)
+        # Day/cap values cross back as decimal strings; anything
+        # else (bool/float/garbage) is a garbled verdict.
+        if isinstance(raw, bool) or not isinstance(raw, (int, str)):
+            raise ValueError("retention settings verdict shape invalid")
+        try:
+            out[key] = int(raw)
+        except (TypeError, ValueError):
+            raise ValueError(
+                "retention settings verdict shape invalid") from None
+    if max_delete_or_none(out["max_delete"]) is None or any(
+            not 1 <= out[k] <= 36500 for k in out if k.endswith("_days")):
+        raise ValueError("retention settings verdict shape invalid")
+    return out
 
 
 def _resolve(data_dir: Path, env_var: str, filename: str) -> Path:
@@ -152,6 +170,26 @@ def _in_placeholders(n: int) -> str:
     return ",".join("?" * n)
 
 
+def _judge_prune(db_path, cutoff, max_delete, *, text_cutoff=False):
+    """Shape judgement before any deletion (retention-check).
+
+    ``max_delete=-1`` reached SQLite as ``LIMIT -1`` (unlimited)
+    and an infinite cutoff deleted future rows; garbage shapes
+    raise ValueError and delete nothing.
+    """
+    cap = max_delete_or_none(max_delete)
+    judged_cutoff = (cutoff_text_or_none(cutoff) if text_cutoff
+                     else cutoff_epoch_or_none(cutoff))
+    if cap is None or judged_cutoff is None:
+        raise ValueError("retention prune shape invalid")
+    if not isinstance(db_path, (str, os.PathLike)):
+        raise ValueError("retention prune path shape invalid")
+    path = Path(db_path)
+    if path.exists() and not path.is_file():
+        raise ValueError("retention prune path is not a file")
+    return path, judged_cutoff, cap
+
+
 # ------------------------------------------------------------------ #
 # 对话：conversation_store.db（created_at REAL epoch 秒）
 # ------------------------------------------------------------------ #
@@ -159,6 +197,8 @@ def prune_conversations(
     db_path: Path, cutoff_epoch: float, max_delete: int = DEFAULT_MAX_DELETE
 ) -> Dict[str, Any]:
     """删 created_at 早于 cutoff 的对话轮次（含 FTS；孤儿摘要/标题同清）。"""
+    db_path, cutoff_epoch, max_delete = _judge_prune(
+        db_path, cutoff_epoch, max_delete)
     if not Path(db_path).exists():
         return {"skipped": True, "turns": 0, "fts": 0, "summaries": 0, "titles": 0}
     conn = _connect(Path(db_path))
@@ -247,6 +287,8 @@ def prune_knowledge_vectors(
     ``updated_at`` 是 ``datetime('now')`` 文本（UTC ``YYYY-MM-DD HH:MM:SS``），
     字典序比较即时间比较；块被重新索引即刷新 updated_at，不会被误删。
     """
+    db_path, cutoff_text, max_delete = _judge_prune(
+        db_path, cutoff_text, max_delete, text_cutoff=True)
     if not Path(db_path).exists():
         return {"skipped": True, "chunks": 0, "fts": 0, "hashes": 0}
     conn = _connect(Path(db_path))
@@ -279,15 +321,27 @@ def prune_knowledge_vectors(
             chunks_deleted = cur.rowcount or 0
         hashes_deleted = 0
         if _table_exists(conn, "knowledge_document_hashes"):
-            # 只清已无任何块剩余的文档哈希行（保守方向：前缀命中即保留）。
-            cur = conn.execute(
-                "DELETE FROM knowledge_document_hashes "
-                "WHERE document_id != '' AND NOT EXISTS ("
-                "  SELECT 1 FROM knowledge_vectors "
-                "  WHERE substr(doc_id, 1, length(knowledge_document_hashes.document_id))"
-                "    = knowledge_document_hashes.document_id)"
-            )
-            hashes_deleted = cur.rowcount or 0
+            # 只清已无任何块剩余的文档哈希行（保守方向：前缀命中即保留），
+            # 同样受每轮上限约束（retention-check：此前无界全删）。
+            orphan_ids = [
+                row[0] for row in conn.execute(
+                    "SELECT document_id FROM knowledge_document_hashes "
+                    "WHERE document_id != '' AND NOT EXISTS ("
+                    "  SELECT 1 FROM knowledge_vectors "
+                    "  WHERE substr(doc_id, 1, "
+                    "length(knowledge_document_hashes.document_id))"
+                    "    = knowledge_document_hashes.document_id) "
+                    "LIMIT ?",
+                    (max_delete,),
+                ).fetchall()
+            ]
+            if orphan_ids:
+                cur = conn.execute(
+                    "DELETE FROM knowledge_document_hashes "
+                    f"WHERE document_id IN ({_in_placeholders(len(orphan_ids))})",
+                    orphan_ids,
+                )
+                hashes_deleted = cur.rowcount or 0
         conn.commit()
         return {
             "skipped": False,
@@ -301,12 +355,15 @@ def prune_knowledge_vectors(
 
 def _prune_parent_child(db_path, *, main_table: str, main_key: str,
                         select_sql: str, cutoff, max_delete: int,
-                        children, result_keys) -> Dict[str, Any]:
+                        children, result_keys,
+                        text_cutoff: bool = False) -> Dict[str, Any]:
     """父子表过期硬删唯一判定（backend-five23）：企业知识与
     工作流 prune 此前近逐字两份——库/主表不存在 skipped、按
     select_sql 取过期父 id（LIMIT max_delete）、子表存在才删
     （缺表跳过）、最后删父表并 commit。表名/SQL/结果键只来自
     内部常量绑定，cutoff 走参数绑定。"""
+    db_path, cutoff, max_delete = _judge_prune(
+        db_path, cutoff, max_delete, text_cutoff=text_cutoff)
     empty = {"skipped": True, **{k: 0 for k in result_keys}}
     if not Path(db_path).exists():
         return dict(empty)
@@ -349,7 +406,8 @@ def prune_knowledge_enterprise(
         cutoff=cutoff_text, max_delete=max_delete,
         children=(("kb_document_versions", "document_id", "versions"),
                   ("kb_chunks", "document_id", "chunks")),
-        result_keys=("documents", "versions", "chunks"))
+        result_keys=("documents", "versions", "chunks"),
+        text_cutoff=True)
 
 
 # ------------------------------------------------------------------ #
@@ -387,7 +445,14 @@ def prune_briefs(
     max_delete 成功计数上限在此（删失败不计数、继续下一件，
     与旧口径一致）。核心不可用抛错，一条不删。
     """
+    if not isinstance(archive_dir, (str, os.PathLike)) \
+            or max_delete_or_none(max_delete) is None \
+            or cutoff_text_or_none(cutoff_date) is None \
+            or len(str(cutoff_date).strip()) != 10:
+        raise ValueError("retention briefs shape invalid")
     root = Path(archive_dir)
+    if root.exists() and not root.is_dir():
+        raise ValueError("retention briefs path is not a directory")
     if not root.exists():
         return {"skipped": True, "briefs": 0, "runs": 0}
     # runs.jsonl 读全量→过滤→整份覆盖与 dated_archive.record_run
@@ -431,8 +496,18 @@ def _prune_briefs_locked(root, cutoff_date, max_delete, client, space_id):
         client,
         space_id,
     )
+    # Verdict indexes judged before any deletion: -1 deleted the
+    # last (future) file, 99 crashed after earlier deletions.
+    if not isinstance(verdict, dict):
+        raise ValueError("retention briefs verdict shape invalid")
+    file_indexes = index_list_or_none(
+        verdict.get("expired_file_indexes"), len(paths))
+    run_indexes = index_list_or_none(
+        verdict.get("expired_run_indexes"), len(lines))
+    if file_indexes is None or run_indexes is None:
+        raise ValueError("retention briefs verdict shape invalid")
     briefs_deleted = 0
-    for index in verdict["expired_file_indexes"]:
+    for index in file_indexes:
         if briefs_deleted >= max_delete:
             break
         path = paths[index]
@@ -444,7 +519,7 @@ def _prune_briefs_locked(root, cutoff_date, max_delete, client, space_id):
         briefs_deleted += 1
     runs_deleted = 0
     if lines:
-        expired = set(verdict["expired_run_indexes"])
+        expired = set(run_indexes)
         kept: List[str] = []
         for index, line in enumerate(lines):
             if index in expired and runs_deleted < max_delete:
@@ -478,6 +553,12 @@ def prune_all(
     拒绝（fail-closed，一条不删——旧 Python 信任 dict 会以
     0 天把 cutoff 定到现在）。核心不可用抛错，每日作业重试。
     """
+    if settings is not None and not isinstance(settings, dict):
+        raise ValueError("retention settings shape invalid")
+    if now is not None and not isinstance(now, datetime):
+        raise ValueError("retention now shape invalid")
+    if not isinstance(data_dir, (str, os.PathLike)):
+        raise ValueError("retention data_dir shape invalid")
     cfg = dict(settings) if settings is not None else retention_settings(
         client=client, space_id=space_id)
     moment = now or datetime.now(timezone.utc)
@@ -500,6 +581,17 @@ def prune_all(
         client,
         space_id,
     )
+    if not isinstance(plan, dict) \
+            or not isinstance(plan.get("enabled"), bool) \
+            or max_delete_or_none(plan.get("max_delete")) is None \
+            or cutoff_epoch_or_none(
+                plan.get("conversation_epoch_cutoff")) is None \
+            or cutoff_epoch_or_none(
+                plan.get("workflow_epoch_cutoff")) is None \
+            or cutoff_text_or_none(
+                plan.get("knowledge_text_cutoff")) is None \
+            or cutoff_text_or_none(plan.get("brief_date_cutoff")) is None:
+        raise ValueError("retention plan verdict shape invalid")
     max_delete = int(plan["max_delete"])
     data_root = Path(data_dir)
     conversation = prune_conversations(

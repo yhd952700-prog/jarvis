@@ -15,11 +15,20 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Optional
 
+from src.common.retention_value import (
+    payload_bytes_or_none,
+    record_id_or_none,
+    text_or_none,
+)
+
 from .lifecycle import LifecycleMetadata
+
+MAX_COLD_PAYLOAD = 512 * 1024 * 1024
 
 
 class ColdStorageBackend(ABC):
@@ -48,7 +57,12 @@ class LocalFsColdStorage(ColdStorageBackend):
     """Filesystem-backed cold storage (the provider that ships today)."""
 
     def __init__(self, root: str) -> None:
-        self.root = root
+        if isinstance(root, os.PathLike):
+            root = os.fspath(root)
+        judged = text_or_none(root, 4096) if isinstance(root, str) else None
+        if not judged:
+            raise ValueError("cold storage root shape invalid")
+        self.root = judged
 
     def _ensure_root(self) -> None:
         """Create the cold root on first use, not at construction time.
@@ -66,23 +80,39 @@ class LocalFsColdStorage(ColdStorageBackend):
         return os.path.join(self.root, safe + ".cold")
 
     def put(self, key: str, data: bytes) -> str:
+        one = record_id_or_none(key)
+        payload = payload_bytes_or_none(data)
+        if one is None or payload is None \
+                or len(payload) > MAX_COLD_PAYLOAD:
+            raise ValueError("cold storage put shape invalid")
         self._ensure_root()  # lazy: only a real write materialises the root
-        path = self._path(key)
-        tmp = path + ".tmp"
-        with open(tmp, "wb") as fh:
-            fh.write(data)
-        shutil.move(tmp, path)  # atomic replace
+        path = self._path(one)
+        tmp = f"{path}.{os.getpid()}-{uuid.uuid4().hex[:12]}.tmp"
+        try:
+            with open(tmp, "wb") as fh:
+                fh.write(payload)
+            shutil.move(tmp, path)  # atomic replace
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
         return f"file://{path}"
 
     def get(self, key: str) -> bytes:
-        with open(self._path(key), "rb") as fh:
+        one = record_id_or_none(key)
+        if one is None:
+            raise ValueError("cold storage key shape invalid")
+        with open(self._path(one), "rb") as fh:
             return fh.read()
 
     def exists(self, key: str) -> bool:
-        return os.path.exists(self._path(key))
+        one = record_id_or_none(key)
+        return one is not None and os.path.exists(self._path(one))
 
     def delete(self, key: str) -> bool:
-        path = self._path(key)
+        one = record_id_or_none(key)
+        if one is None:
+            return False
+        path = self._path(one)
         if os.path.exists(path):
             os.remove(path)
             return True
@@ -121,6 +151,24 @@ class ObjectStorageConfig:
     endpoint: Optional[str] = None  # None => provider default
     region: Optional[str] = None
 
+    def __post_init__(self) -> None:
+        bucket = text_or_none(self.bucket, 256)
+        prefix = text_or_none(self.prefix, 512)
+        endpoint = None if self.endpoint is None else text_or_none(
+            self.endpoint, 512)
+        region = None if self.region is None else text_or_none(
+            self.region, 128)
+        if not bucket or prefix is None \
+                or prefix.startswith(("/", "\\")) \
+                or ".." in prefix.replace("\\", "/").split("/") \
+                or (self.endpoint is not None and (
+                    not endpoint
+                    or not endpoint.startswith(("http://", "https://")))) \
+                or (self.region is not None and not region):
+            raise ValueError("object storage config shape invalid")
+        self.bucket, self.prefix = bucket, prefix
+        self.endpoint, self.region = endpoint, region
+
 
 class ObjectStorageArchiveTarget(ArchivalTarget):
     """Adapter for object storage (S3/GCS/...).
@@ -143,5 +191,10 @@ class ObjectStorageArchiveTarget(ArchivalTarget):
                 "ObjectStorageArchiveTarget has no ColdStorageBackend wired; "
                 "inject a provider client before use (fail-closed, not silent)"
             )
-        key = f"{self.config.prefix}{record_id}"
-        return self._backend.put(key, payload)
+        one = record_id_or_none(record_id)
+        data = payload_bytes_or_none(payload)
+        if one is None or data is None or ".." in one.replace(
+                "\\", "/").split("/"):
+            raise ValueError("object storage archive shape invalid")
+        key = f"{self.config.prefix}{one}"
+        return self._backend.put(key, data)

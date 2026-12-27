@@ -9,10 +9,20 @@ are not under an active legal hold.
 
 from __future__ import annotations
 
+import copy
 import time
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, Optional
+
+from src.common.policy_value import strict_int
+from src.common.retention_value import (
+    epoch_or_none,
+    extra_copy_or_none,
+    hold_ids_or_none,
+    record_id_or_none,
+    text_or_none,
+)
 
 
 class RecordClass(str, Enum):
@@ -67,6 +77,46 @@ class LifecycleMetadata:
     schema_version: int = 1
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        # Shape judgement (retention-check): string class/state
+        # crashed to_dict, a bare-string hold list read as its
+        # characters, and extra was aliased to the caller.
+        record_id = record_id_or_none(self.record_id)
+        record_class = self.record_class
+        if isinstance(record_class, str) and not isinstance(
+                record_class, RecordClass):
+            record_class = RecordClass.__members__.get(record_class)
+        state = self.state
+        if isinstance(state, str) and not isinstance(state, LifecycleState):
+            state = LifecycleState.__members__.get(state)
+        created_at = epoch_or_none(self.created_at)
+        archived_at = None if self.archived_at is None else epoch_or_none(
+            self.archived_at)
+        hold_ids = hold_ids_or_none(self.legal_hold_ids)
+        origin_hash = None if self.origin_hash is None else text_or_none(
+            self.origin_hash)
+        schema_version = strict_int(self.schema_version)
+        extra = extra_copy_or_none(self.extra)
+        if record_id is None or record_class is None or state is None \
+                or created_at is None or hold_ids is None \
+                or extra is None or schema_version is None \
+                or not 1 <= schema_version <= 9999 \
+                or (self.archived_at is not None and archived_at is None) \
+                or (self.origin_hash is not None and origin_hash is None):
+            raise ValueError("lifecycle metadata shape invalid")
+        self.record_id = record_id
+        self.record_class = record_class
+        self.state = state
+        self.created_at = created_at
+        self.archived_at = archived_at
+        self.legal_hold_ids = hold_ids
+        self.origin_hash = origin_hash
+        self.schema_version = schema_version
+        self.extra = extra
+
+    def copy(self) -> "LifecycleMetadata":
+        return copy.deepcopy(self)
+
     def is_immutable_original(self) -> bool:
         return self.record_class is RecordClass.IMMUTABLE_ORIGINAL
 
@@ -95,5 +145,5 @@ class LifecycleMetadata:
             "legal_hold_ids": list(self.legal_hold_ids),
             "origin_hash": self.origin_hash,
             "schema_version": self.schema_version,
-            "extra": self.extra,
+            "extra": copy.deepcopy(self.extra),
         }

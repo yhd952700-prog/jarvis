@@ -97,11 +97,11 @@ def test_immutable_original_survives_delete_after_days_policy() -> None:
             mode=RetentionMode.DELETE_AFTER_DAYS, delete_after_days=1
         ),
     )
-    mgr.register_original("o1", b"audit evidence row")
-    old_meta = mgr.get("o1")
-    assert old_meta is not None
-    # Force it past any horizon.
-    old_meta.created_at = old_meta.created_at - 10 * 86400.0
+    # Force it past any horizon at registration (get() is a copy).
+    import time as _time
+    mgr.register_original("o1", b"audit evidence row",
+                          created_at=_time.time() - 10 * 86400.0)
+    assert mgr.get("o1") is not None
     decision = mgr.evaluate("o1")
 
     assert mgr.get("o1") is not None, "original must not be deleted"

@@ -61,23 +61,21 @@ def test_original_never_deleted_even_in_delete_after_days():
     # manager guard is what actually refuses and protects it.
     cfg = RetentionConfig(mode=RetentionMode.DELETE_AFTER_DAYS, delete_after_days=1)
     mgr = RetentionManager(config=cfg, policy=_AggressivePolicy(), event_sink=sink)
-    mgr.register_original("orig-old", b"x", origin_hash="h")
-    meta = mgr.get("orig-old")
-    meta.created_at = time.time() - 100 * 86400.0  # 100 days old
+    mgr.register_original("orig-old", b"x", origin_hash="h",
+                          created_at=time.time() - 100 * 86400.0)
     decision = mgr.evaluate("orig-old")
     assert decision.action == "keep"        # guard rewrote the aggressive ask
-    assert meta.state is LifecycleState.ACTIVE  # unchanged
+    assert mgr.get("orig-old").state is LifecycleState.ACTIVE  # unchanged
     assert mgr.metrics.immutable_protected == 1  # guard fired
 
 
 def test_derivative_purged_in_delete_after_days():
     mgr = _manager(mode=RetentionMode.DELETE_AFTER_DAYS, delete_after_days=1)
-    mgr.register_derivative("deriv-1", "orig-1", b"x")
-    meta = mgr.get("deriv-1")
-    meta.created_at = time.time() - 100 * 86400.0
+    mgr.register_derivative("deriv-1", "orig-1", b"x",
+                            created_at=time.time() - 100 * 86400.0)
     decision = mgr.evaluate("deriv-1")
     assert decision.action == "delete_derivative"
-    assert meta.state is LifecycleState.PURGED
+    assert mgr.get("deriv-1").state is LifecycleState.PURGED
     assert mgr.metrics.deletes_derivative == 1
 
 
@@ -106,13 +104,12 @@ def test_archive_only_copies_not_destroys():
 
 def test_legal_hold_blocks_purge():
     mgr = _manager(mode=RetentionMode.DELETE_AFTER_DAYS, delete_after_days=1)
-    mgr.register_derivative("d", "o", b"x")
-    meta = mgr.get("d")
-    meta.created_at = time.time() - 100 * 86400.0
+    mgr.register_derivative("d", "o", b"x",
+                            created_at=time.time() - 100 * 86400.0)
     mgr.place_legal_hold("litigation hold", "legal-team", scope="d")
     decision = mgr.evaluate("d")
     assert decision.action == "blocked_by_hold"
-    assert meta.state is LifecycleState.HELD
+    assert mgr.get("d").state is LifecycleState.HELD
     assert mgr.metrics.blocked_by_hold == 1
     # Release and re-evaluate -> now purgeable.
     hold_ids = [h.hold_id for h in mgr.holds.active_holds()]

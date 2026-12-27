@@ -43,8 +43,16 @@ from __future__ import annotations
 
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional
+
+from src.common.retention_value import (
+    MAX_HOLDS,
+    epoch_or_none,
+    record_id_or_none,
+    text_or_none,
+    ttl_days_or_none,
+)
 
 
 @dataclass
@@ -58,11 +66,32 @@ class LegalHold:
     placed_at: float = field(default_factory=time.time)
     expires_at: Optional[float] = None  # None => indefinite
 
+    def __post_init__(self) -> None:
+        # Shape judgement (retention-check): a list scope never
+        # matched any record, so the hold silently protected
+        # nothing; garbage reason/placed_by rode into snapshots.
+        hold_id = record_id_or_none(self.hold_id)
+        reason = text_or_none(self.reason)
+        placed_by = text_or_none(self.placed_by)
+        scope = record_id_or_none(self.scope)
+        placed_at = epoch_or_none(self.placed_at)
+        expires_at = None if self.expires_at is None else epoch_or_none(
+            self.expires_at)
+        if hold_id is None or reason is None or placed_by is None \
+                or scope is None or placed_at is None \
+                or (self.expires_at is not None and expires_at is None):
+            raise ValueError("legal hold shape invalid")
+        self.hold_id, self.reason = hold_id, reason
+        self.placed_by, self.scope = placed_by, scope
+        self.placed_at, self.expires_at = placed_at, expires_at
+
     def is_active(self, now: Optional[float] = None) -> bool:
-        now = now if now is not None else time.time()
         if self.expires_at is None:
             return True
-        return now < self.expires_at
+        moment = epoch_or_none(now) if now is not None else time.time()
+        if moment is None:
+            return True  # garbage clock: hold stays (fail-closed)
+        return moment < self.expires_at
 
 
 class LegalHoldRegistry:
@@ -84,31 +113,45 @@ class LegalHoldRegistry:
         scope: str = "global",
         ttl_days: Optional[float] = None,
     ) -> LegalHold:
-        hold_id = f"hold-{uuid.uuid4().hex[:12]}"
+        if len(self._holds) >= MAX_HOLDS:
+            raise ValueError("legal hold registry full")
         expires_at = None
         if ttl_days is not None:
-            expires_at = time.time() + ttl_days * 86400.0
+            ttl = ttl_days_or_none(ttl_days)
+            if ttl is None:
+                raise ValueError("legal hold ttl_days shape invalid")
+            expires_at = time.time() + ttl * 86400.0
         hold = LegalHold(
-            hold_id=hold_id, reason=reason, placed_by=placed_by,
+            hold_id=f"hold-{uuid.uuid4().hex[:12]}",
+            reason=reason, placed_by=placed_by,
             scope=scope, expires_at=expires_at,
         )
-        self._holds[hold_id] = hold
-        return hold
+        self._holds[hold.hold_id] = hold
+        return replace(hold)
 
     def release(self, hold_id: str) -> bool:
-        return self._holds.pop(hold_id, None) is not None
+        one = record_id_or_none(hold_id)
+        if one is None:
+            return False
+        return self._holds.pop(one, None) is not None
 
     def active_holds(self, now: Optional[float] = None) -> List[LegalHold]:
-        return [h for h in self._holds.values() if h.is_active(now)]
+        # Copies: mutating a returned hold must not lift the
+        # registry's own hold (expiry/scope aliasing).
+        return [replace(h) for h in self._holds.values()
+                if h.is_active(now)]
 
     def holds_for(self, record_id: str, now: Optional[float] = None) -> List[LegalHold]:
+        one = record_id_or_none(record_id)
+        if one is None:
+            return []
         return [
             h for h in self.active_holds(now)
-            if h.scope == "global" or h.scope == record_id
+            if h.scope == "global" or h.scope == one
         ]
 
     def is_held(self, record_id: str, now: Optional[float] = None) -> bool:
         return bool(self.holds_for(record_id, now))
 
     def snapshot(self) -> List[dict]:
-        return [h.__dict__ for h in self._holds.values()]
+        return [dict(h.__dict__) for h in self._holds.values()]
