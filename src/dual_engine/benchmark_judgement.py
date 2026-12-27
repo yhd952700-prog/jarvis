@@ -83,9 +83,13 @@ class BenchmarkJudgementRefusalError(BenchmarkJudgementContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: explicit real space, else global; garbage refuses."""
+    from src.common.benchmark_value import envelope_space
+    space = envelope_space(space_id, GLOBAL_SPACE)
+    if space is None:
+        raise BenchmarkJudgementContractError(
+            "benchmark judgement space must be real text")
+    return space
 
 
 def build_request(
@@ -94,24 +98,30 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    from src.common.benchmark_value import method as _judged_method
+    from src.common.benchmark_value import params as _judged_params
+    judged_method = _judged_method(method, METHODS)
+    if judged_method is None:
         raise BenchmarkJudgementContractError(
-            f"unknown benchmark judgement method: {method}")
+            "unknown benchmark judgement method")
+    judged_params = _judged_params(params)
+    if judged_params is None:
+        raise BenchmarkJudgementContractError(
+            "benchmark judgement params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": require_space_id(envelope_space_id(space_id)),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
-        return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "benchmark judgement core refused")
-    reason = error.get("reason")
-    if name == "BenchmarkJudgementCoreError" and isinstance(reason, str) and reason:
+    from src.common.benchmark_value import error_parts
+    parts = error_parts(response)
+    if parts is None:
+        return response.get("result")  # type: ignore[union-attr]
+    name, message, reason = parts
+    if name == "BenchmarkJudgementCoreError" and reason:
         raise BenchmarkJudgementRefusalError(reason, message)
     raise BenchmarkJudgementContractError(f"{name}: {message}")
 

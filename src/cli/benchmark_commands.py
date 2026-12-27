@@ -30,22 +30,13 @@ from typing import Any, Dict, List, Optional
 
 
 def _num_fact(value: Any) -> Any:
-    """Typed IPC fact for a Python float (inf/nan marked)."""
-    number = float(value)
-    if number != number:
-        return {"special": "nan"}
-    if number == float("inf"):
-        return {"special": "inf"}
-    if number == float("-inf"):
-        return {"special": "-inf"}
-    return number
+    from src.common.benchmark_value import num_fact
+    return num_fact(value)
 
 
 def _num_out(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {"nan": float("nan"), "inf": float("inf"),
-                "-inf": float("-inf"), "int-zero": 0}[value["special"]]
-    return float(value)
+    from src.common.benchmark_value import num_out
+    return num_out(value)
 
 
 def _call(method: str, params: dict) -> dict:
@@ -55,10 +46,13 @@ def _call(method: str, params: dict) -> dict:
 
 
 def _run_fact(run: BenchmarkRun) -> dict:
+    from src.common.benchmark_value import enum_value
     started = run.started_at or ""
     return {
-        "type": run.benchmark_type.value,
-        "status": run.status.value,
+        "type": enum_value(run.benchmark_type,
+                           {t.value for t in BenchmarkType}, "type"),
+        "status": enum_value(run.status,
+                             {t.value for t in BenchmarkStatus}, "status"),
         "started": [ord(ch) for ch in started]
         if isinstance(started, str) else [],
         "score": _num_fact(run.score),
@@ -204,6 +198,8 @@ class BenchmarkManager:
         Raises:
             ValueError: If any run not found.
         """
+        from src.common.benchmark_value import run_ids as _judged_ids
+        run_ids = _judged_ids(run_ids)
         slots = [self._runs.get(rid) for rid in run_ids]
         verdict = _call("compare", {
             "slots": [
@@ -248,6 +244,11 @@ class BenchmarkManager:
             Dict with report data.
         """
         if run_id:
+            from src.common.benchmark_value import identity_or_none
+            judged = identity_or_none(run_id)
+            if judged is None:
+                raise ValueError("Benchmark run not found: invalid run id")
+            run_id = judged
             run = self._runs.get(run_id)
             if not _call("baseline", {"present": run is not None})["present"]:
                 raise ValueError(f"Benchmark run not found: {run_id}")
@@ -296,6 +297,10 @@ class BenchmarkManager:
             Dict with baseline data.
         """
         if benchmark_type:
+            from src.common.benchmark_value import identity_or_none
+            benchmark_type = identity_or_none(benchmark_type)
+            if benchmark_type is None:
+                return {"baseline": None, "type": None}
             baseline = self._baselines.get(benchmark_type)
             if not _call("baseline", {"present": baseline is not None})["present"]:
                 return {"baseline": None, "type": benchmark_type}
@@ -333,6 +338,11 @@ class BenchmarkManager:
         Raises:
             ValueError: If run not found.
         """
+        from src.common.benchmark_value import identity_or_none
+        judged = identity_or_none(run_id)
+        if judged is None:
+            raise ValueError("Benchmark run not found: invalid run id")
+        run_id = judged
         run = self._runs.get(run_id)
         if not _call("baseline", {"present": run is not None})["present"]:
             raise ValueError(f"Benchmark run not found: {run_id}")
@@ -445,27 +455,27 @@ def handle_benchmark_command(
         elif args.benchmark_command == "list":
             result = manager.list_benchmarks(
                 benchmark_type=getattr(args, "type", None),
-                status=args.status,
-                limit=args.limit,
-                offset=args.offset,
+                status=getattr(args, "status", None),
+                limit=getattr(args, "limit", 20),
+                offset=getattr(args, "offset", 0),
             )
         elif args.benchmark_command == "compare":
-            result = manager.compare_benchmarks(args.run_ids)
+            result = manager.compare_benchmarks(getattr(args, "run_ids", []))
         elif args.benchmark_command == "report":
             result = manager.generate_report(
-                run_id=args.run_id,
+                run_id=getattr(args, "run_id", None),
                 benchmark_type=getattr(args, "type", None),
-                format=args.format,
+                format=getattr(args, "format", "json"),
             )
         elif args.benchmark_command == "baseline":
-            if args.baseline_command == "get":
+            if getattr(args, "baseline_command", None) == "get":
                 result = manager.get_baseline(
                     benchmark_type=getattr(args, "type", None)
                 )
-            elif args.baseline_command == "set":
-                result = manager.set_baseline(args.run_id)
+            elif getattr(args, "baseline_command", None) == "set":
+                result = manager.set_baseline(getattr(args, "run_id", ""))
             else:
-                print(f"Unknown baseline command: {args.baseline_command}")
+                print(f"Unknown baseline command: {getattr(args, 'baseline_command', None)}")
                 return 1
         else:
             print(f"Unknown benchmark command: {args.benchmark_command}")
