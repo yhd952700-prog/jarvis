@@ -195,3 +195,263 @@ def shell_cli_error_parts(error: Any) -> dict:
     if parts["message"] == "model failure core refused":
         parts["message"] = "shell-cli core refused"
     return parts
+
+
+# --- shell-check-e 2026-12-27: verdict backfill shapes ---
+# Tampered verdicts reached the caller unjudged: history
+# start=-1 wrapped to the last entry with fake counts, help
+# detail with no command crashed, garbage actions fell
+# through to set/execute/help branches, record="false"
+# recorded and counted, fake status/vars counts and a
+# container exit_code rode out. Only exact TS shapes
+# consistent with the staged facts pass; garbage reads
+# None and the client refuses neutrally, fail-closed.
+
+
+def _exact_int(value: Any) -> Optional[int]:
+    if type(value) is not int:
+        return None
+    return value
+
+
+def _err_fact(params: dict, key: str) -> bool:
+    value = params.get(key)
+    return type(value) is str and bool(value)
+
+
+def _raise_verdict(params: dict, verdict: dict,
+                   sources: dict) -> Optional[dict]:
+    source = verdict.get("source")
+    if set(verdict) - {"action", "source", "record"}:
+        return None
+    if type(source) is not str or source not in sources:
+        return None
+    if not _err_fact(params, sources[source]):
+        return None
+    return verdict
+
+
+def shell_cli_verdict_or_none(method: Any, params: Any,
+                              verdict: Any) -> Optional[dict]:
+    """Exact TS verdict shape consistent with staged facts."""
+    if type(params) is not dict or type(verdict) is not dict:
+        return None
+    action = verdict.get("action")
+    if method == "execute_plan":
+        sources = {"strip": "strip_error", "empty": "empty_error",
+                   "split": "split_error",
+                   "parts0": "parts0_error",
+                   "lower": "lower_error",
+                   "args_slice": "args_slice_error",
+                   "get": "get_error",
+                   "cmd_truthy": "cmd_truthy_error"}
+        if action == "raise":
+            if _raise_verdict(params, verdict, sources) is None:
+                return None
+            record = verdict.get("record")
+            if type(record) is not bool:
+                return None
+            early = verdict["source"] in ("strip", "empty")
+            return verdict if record is not early else None
+        if action == "empty":
+            if set(verdict) != {"action"}:
+                return None
+            return verdict if params.get(
+                "stripped_empty") is True else None
+        if action in ("unknown", "call"):
+            if set(verdict) != {"action", "record"} \
+                    or verdict.get("record") is not True:
+                return None
+            present = params.get("cmd_present") is True
+            if (action == "call") is not present:
+                return None
+            return verdict
+        return None
+    if method == "execute_wrap":
+        if set(verdict) != {"action"}:
+            return None
+        expected = "wrap_error" if params.get(
+            "handler_error") is True else "result"
+        return verdict if action == expected else None
+    if method == "help":
+        if action == "raise":
+            return _raise_verdict(params, verdict, {
+                "args": "args_error", "target": "target_error",
+                "target_truthy": "target_truthy_error",
+                "entries": "entries_error",
+                "sort": "sort_error"})
+        if action == "detail":
+            entry = _exact_int(verdict.get("entry"))
+            if set(verdict) != {"action", "entry"} \
+                    or entry is None or entry < 0 \
+                    or params.get("target_present") is not True \
+                    or entry != _exact_int(
+                        params.get("target_match")):
+                return None
+            return verdict
+        if action == "unknown":
+            if set(verdict) != {"action"} \
+                    or params.get("args_truthy") is not True:
+                return None
+            return verdict
+        if action != "list" or set(verdict) != {
+                "action", "total", "groups"}:
+            return None
+        entries = params.get("entries")
+        groups = verdict.get("groups")
+        total = _exact_int(verdict.get("total"))
+        if type(entries) is not list or type(groups) is not list \
+                or total is None:
+            return None
+        name_tokens: set = set()
+        cat_of: dict = {}
+        for entry in entries:
+            if type(entry) is not dict:
+                return None
+            name = _exact_int(entry.get("name_token"))
+            cat = _exact_int(entry.get("cat_token"))
+            if name is None or cat is None:
+                return None
+            if name not in name_tokens:
+                name_tokens.add(name)
+                cat_of[name] = cat
+        seen: set = set()
+        seen_cats: set = set()
+        for group in groups:
+            if type(group) is not dict or set(group) != {
+                    "cat_token", "name_tokens"}:
+                return None
+            cat = _exact_int(group.get("cat_token"))
+            names = group.get("name_tokens")
+            if cat is None or cat in seen_cats \
+                    or type(names) is not list or not names:
+                return None
+            seen_cats.add(cat)
+            for name in names:
+                if _exact_int(name) is None or name in seen \
+                        or cat_of.get(name) != cat:
+                    return None
+                seen.add(name)
+        if seen != name_tokens or total != len(name_tokens):
+            return None
+        return verdict
+    if method == "history":
+        if action == "raise":
+            return _raise_verdict(params, verdict, {
+                "args": "args_error", "limit": "limit_error",
+                "len": "len_error"})
+        if action != "slice" or set(verdict) != {
+                "action", "start", "count", "total"}:
+            return None
+        start = _exact_int(verdict.get("start"))
+        count = _exact_int(verdict.get("count"))
+        total = _exact_int(verdict.get("total"))
+        history_len = _exact_int(params.get("history_len"))
+        if None in (start, count, total) or history_len is None:
+            return None
+        if total != max(0, history_len) or not 0 <= start <= total \
+                or count != total - start:
+            return None
+        return verdict
+    if method == "set":
+        if action == "raise":
+            return _raise_verdict(params, verdict, {
+                "args_len": "args_len_error"})
+        args_len = _exact_int(params.get("args_len"))
+        if set(verdict) != {"action"} or args_len is None:
+            return None
+        if action == "usage":
+            return verdict if args_len < 2 else None
+        if action == "set":
+            return verdict if args_len >= 2 else None
+        return None
+    if method == "unimplemented":
+        if action == "raise":
+            return _raise_verdict(params, verdict, {
+                "args": "args_error", "first": "first_error"})
+        if set(verdict) != {"action"}:
+            return None
+        truthy = params.get("args_truthy") is True
+        if action == "help":
+            ok = not truthy or params.get(
+                "first_eq_help") is True
+            return verdict if ok else None
+        if action == "not_implemented":
+            ok = truthy and params.get(
+                "first_eq_help") is not True
+            return verdict if ok else None
+        return None
+    if method == "assemble":
+        kind = params.get("kind")
+        if verdict.get("shape") != kind:
+            return None
+        if kind == "status":
+            if set(verdict) != {"shape", "commands_executed",
+                                "history_size",
+                                "variables_count", "running"}:
+                return None
+            for key in ("history_size", "variables_count"):
+                if _exact_int(verdict.get(key)) is None \
+                        or verdict[key] != _exact_int(
+                            params.get(key)):
+                    return None
+            if type(verdict.get("running")) is not bool \
+                    or verdict["running"] is not (
+                        params.get("running") is True):
+                return None
+            return verdict
+        if kind == "exit":
+            if set(verdict) != {"shape", "running",
+                                "commands_executed"} \
+                    or verdict.get("running") is not False:
+                return None
+            return verdict
+        if kind == "vars":
+            if set(verdict) != {"shape", "count"} \
+                    or _exact_int(verdict.get("count")) is None \
+                    or verdict["count"] != _exact_int(
+                        params.get("count")):
+                return None
+            return verdict
+        if kind in ("echo", "clear", "time", "info",
+                    "whoami", "version"):
+            return verdict if set(verdict) == {"shape"} else None
+        return None
+    if method == "handle_plan":
+        if action == "raise":
+            return _raise_verdict(params, verdict, {
+                "truthy": "truthy_error",
+                "eq_start": "eq_start_error",
+                "eq_exec": "eq_exec_error",
+                "eq_history": "eq_history_error",
+                "eq_help": "eq_help_error"})
+        if set(verdict) != {"action"}:
+            return None
+        truthy = params.get("truthy") is True
+        if action == "interactive":
+            ok = not truthy or params.get("eq_start") is True
+            return verdict if ok else None
+        if action in ("exec", "history", "help"):
+            return verdict if truthy and params.get(
+                "eq_" + action) is True else None
+        if action == "unknown":
+            ok = truthy and not any(
+                params.get(key) is True for key in (
+                    "eq_start", "eq_exec", "eq_history",
+                    "eq_help"))
+            return verdict if ok else None
+        return None
+    if method == "handle_outcome":
+        expected = {"ok": (0, "result"),
+                    "value_error": (1, "error"),
+                    "unknown": (1, "unknown")}
+        outcome = params.get("outcome")
+        if type(outcome) is not str or outcome not in expected \
+                or set(verdict) != {"exit_code", "print_kind"}:
+            return None
+        code, print_kind = expected[outcome]
+        if _exact_int(verdict.get("exit_code")) != code \
+                or verdict.get("print_kind") != print_kind:
+            return None
+        return verdict
+    return None

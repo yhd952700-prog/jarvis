@@ -161,3 +161,36 @@ client/sidecar/judge）；shell 本体/请求/CLI REPL 前三批、TS
 存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。
 未验：CI 终态、全量 conftest、常驻旧树、真 sidecar 判定、
 Windows 真机、真账号。
+
+## 续批 e 2026-12-27
+范围：shell_cli verdict 回填残留面（九 method 调用方回填）；
+shell 本体/请求/CLI REPL/适配信封前四批、TS 判定核心未重做，
+探针假 judge 先实证全中。
+
+真缺陷与修复（判定扩唯一权威 `src/common/shell_cli_value.py`
+`shell_cli_verdict_or_none`，只认 TS 真发精确形状且与 staged
+facts 一致，垃圾中性 contract 拒绝 fail-closed）：
+1. history `start=-1` 回绕末条、count/total 999 假计数、容器
+   start 崩、raise 垃圾 source 崩。现 start 界内、total/count
+   与 history_len 对账、raise source 须有对应 error 事实。
+2. help detail 无命令崩、list 假 total/999 token 崩、垃圾
+   action 落 list 分支 secret 骑行。现 detail entry 与
+   target_match 对账、groups token 集与 entries 事实对账
+   （去重/分类/总数），垃圾 action 拒绝。
+3. set 垃圾 action 绕 usage 真设变量、unimplemented 垃圾
+   action 空 args 崩、execute_plan 垃圾 action 照执行 handler
+   且 `record="false"` 真记录计数、execute_wrap 垃圾吞
+   handler 异常/`wrap_error` 无异常报 None。现 action 与
+   facts 对账（args_len/args_truthy/cmd_present/handler_error），
+   record 只认真 bool 且与 source 先后一致。
+4. assemble status/vars 假计数 secret 骑行、exit 缺 running
+   崩；handle_plan 垃圾 action 落 help 分支、handle_outcome
+   容器/999 exit_code 原样返回。现 shape=kind、计数与 facts
+   对账、exit running 恰 False、exit_code/print_kind 与
+   outcome 对账。
+
+守卫 `tests/test_shell_check_e_20261227.py` 先红 6 后绿 6；
+回归守卫+shell a/b/c/d+dual shell-cli（真 TS）29 passed
+（`--noconftest` 高载标注，终态以 CI 为准）；ruff F,E9 净。
+存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。
+未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。

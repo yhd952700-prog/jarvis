@@ -67,6 +67,7 @@ from src.common.shell_cli_value import (
     judged_shell_cli_params,
     judged_shell_cli_space,
     shell_cli_error_parts,
+    shell_cli_verdict_or_none,
 )
 
 from .computer import (
@@ -188,7 +189,15 @@ class ShellCliClient:
                 "shell-cli sidecar unavailable: "
                 f"{type(exc).__name__}"
             ) from exc
-        return unwrap_response(response)
+        verdict = unwrap_response(response)
+        # shell-check-e: verdict backfill judged against the
+        # staged facts; garbage refuses neutrally.
+        if shell_cli_verdict_or_none(
+                request["method"], request["params"],
+                verdict) is None:
+            raise ShellCliContractError(
+                "shell-cli core refused: malformed verdict")
+        return verdict
 
 
 def sidecar_transport(sidecar: Any) -> Transport:
