@@ -1,0 +1,139 @@
+"""Vision/perception shape judgement sole authority (vision-check).
+
+Perception inputs and records are caller/engine data surfaces:
+keywords as a bare string were split into characters, non-text
+input was str()-ified into a repr that then read UNDERSTOOD,
+a bad image raised ValueError and killed the whole batch,
+modality garbage rode into source/provenance as a repr, and
+Observation/WorldModel direct shapes crashed or aliased.
+Judgement of entity/state/confidence/combine stays with the
+TS core ``sidecar/src/perception-judgement.ts``; this module
+only judges shapes.  Single-line text delegates to
+``policy_value``, confidence to ``ocr_value``, deep copy to
+``crm_value`` -- no second copy of those judgements.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, List, Optional
+
+from src.common.crm_value import crm_deep_copy
+from src.common.ocr_value import ocr_confidence_or_zero
+from src.common.policy_value import single_line_text
+
+MAX_ITEMS = 32
+MAX_BYTES = 64 * 1024 * 1024
+MAX_TEXT_CHARS = 1_000_000
+MAX_KEYWORDS = 100
+MAX_KEYWORD_CHARS = 128
+MAX_LABEL_CHARS = 128
+MAX_RELATIONS = 1000
+MAX_EVENTS = 10000
+
+_MODALITY_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}\Z")
+_LANGUAGE_RE = re.compile(r"[a-z]{2,3}(?:-[a-z0-9]{2,8})?\Z")
+
+
+def modality_or_none(value: Any) -> Optional[str]:
+    """Modality token: strip/lower, closed token shape, else None."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip().lower()
+    return text if _MODALITY_RE.fullmatch(text) else None
+
+
+def label_or_empty(value: Any, cap: int = MAX_LABEL_CHARS) -> str:
+    """Bounded single-line label; containers read empty, never repr."""
+    return single_line_text(value, cap)
+
+
+def keywords_or_empty(value: Any) -> List[str]:
+    """Bare string is one keyword; garbage entries are skipped.
+
+    Lower-cased, stripped, de-duplicated in order, capped.
+    Empty keywords never match (they previously became the
+    entity with a hit count of len(text)+1).
+    """
+    if isinstance(value, str):
+        entries: Any = [value]
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        entries = value
+    else:
+        return []
+    out: List[str] = []
+    seen = set()
+    for entry in entries:
+        if not isinstance(entry, str):
+            continue
+        word = single_line_text(entry, MAX_KEYWORD_CHARS).lower()
+        if word and word not in seen:
+            seen.add(word)
+            out.append(word)
+            if len(out) >= MAX_KEYWORDS:
+                break
+    return out
+
+
+def text_or_empty(value: Any) -> str:
+    """Text input: str as-is, bytes decoded, anything else empty.
+
+    None/list/dict/number previously str()-ified into a repr
+    that read UNDERSTOOD with a fabricated word count.
+    """
+    if isinstance(value, str):
+        return value[:MAX_TEXT_CHARS]
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bytes(value).decode(
+            "utf-8", "replace")[:MAX_TEXT_CHARS]
+    return ""
+
+
+def bytes_or_none(value: Any) -> Optional[bytes]:
+    """Media bytes: bytes-like only, non-empty, size-capped."""
+    if not isinstance(value, (bytes, bytearray, memoryview)):
+        return None
+    if not value or len(value) > MAX_BYTES:
+        return None
+    return bytes(value)
+
+
+def confidence_or_zero(value: Any) -> float:
+    """Confidence in [0, 1]; garbage reads 0 (ocr_value authority)."""
+    return ocr_confidence_or_zero(value)
+
+
+def filename_or_default(value: Any, default: str) -> str:
+    """Bare filename only: no directories, no control characters."""
+    text = single_line_text(value, MAX_LABEL_CHARS)
+    text = text.replace("\\", "/").rsplit("/", 1)[-1].strip(" .")
+    return text or default
+
+
+def language_or_default(value: Any, default: str = "zh") -> str:
+    """Language tag shape (zh / en-us); garbage reads the default."""
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if _LANGUAGE_RE.fullmatch(text):
+            return text
+    return default
+
+
+def dict_or_empty(value: Any) -> dict:
+    """Bounded JSON-native deep copy of a dict; else empty."""
+    if not isinstance(value, dict):
+        return {}
+    copied = crm_deep_copy(value)
+    return copied if isinstance(copied, dict) else {}
+
+
+def relations_or_empty(value: Any) -> List[dict]:
+    """Relation rows: dict rows only, deep-copied, capped."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [dict_or_empty(row) for row in value[:MAX_RELATIONS]
+            if isinstance(row, dict)]
+
+
+def deep_copy(value: Any) -> Any:
+    """Read-surface deep copy (crm_value authority)."""
+    return crm_deep_copy(value)

@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional
 
 from .observability import observe
 from .audit import audited
+from src.common import vision_value as _vv
 
 
 def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -90,17 +91,34 @@ class Observation:
     confidence: float = 1.0
     provenance: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        # Direct-construction shapes judged (vision-check):
+        # containers never repr-ride into id/source/state,
+        # confidence is a real number in [0, 1], attributes /
+        # relations / provenance are bounded deep copies.
+        self.id = _vv.label_or_empty(self.id) or str(uuid.uuid4())
+        self.source = _vv.modality_or_none(self.source) or "unknown"
+        if not isinstance(self.timestamp, datetime):
+            self.timestamp = datetime.now(timezone.utc)
+        entity = _vv.label_or_empty(self.entity)
+        self.entity = entity or None
+        self.attributes = _vv.dict_or_empty(self.attributes)
+        self.relations = _vv.relations_or_empty(self.relations)
+        self.state = _vv.label_or_empty(self.state, 64) or "NEW"
+        self.confidence = _vv.confidence_or_zero(self.confidence)
+        self.provenance = _vv.dict_or_empty(self.provenance)
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "id": self.id,
             "source": self.source,
             "timestamp": self.timestamp.isoformat(),
             "entity": self.entity,
-            "attributes": self.attributes,
-            "relations": self.relations,
+            "attributes": _vv.deep_copy(self.attributes),
+            "relations": _vv.deep_copy(self.relations),
             "state": self.state,
             "confidence": self.confidence,
-            "provenance": self.provenance,
+            "provenance": _vv.deep_copy(self.provenance),
         }
 
 
@@ -125,13 +143,15 @@ class TextPerceiver(Perceiver):
     modality = "text"
 
     def __init__(self, keywords: Optional[List[str]] = None):
-        # keywords lower-cased once for deterministic, case-insensitive matching
-        self.keywords: List[str] = [k.lower() for k in (keywords or [])]
+        # Bare string is one keyword; garbage entries skipped
+        # (vision_value authority), lower-cased once.
+        self.keywords: List[str] = _vv.keywords_or_empty(keywords)
 
     @observe("text_perceiver.perceive")
     @audited("p11.perception.perceive", module="src.ai.perception")
     def perceive(self, data: Any) -> Observation:
-        text = data if isinstance(data, str) else str(data)
+        # Non-text reads empty, never a repr that reads UNDERSTOOD.
+        text = _vv.text_or_empty(data)
         char_count = len(text)
         words = text.split()
         word_count = len(words)
@@ -189,7 +209,7 @@ class StubPerceiver(Perceiver):
     """
 
     def __init__(self, modality: str):
-        self.modality = modality
+        self.modality = _vv.modality_or_none(modality) or "unknown"
 
     @observe("stub_perceiver.perceive")
     def perceive(self, data: Any) -> Observation:
@@ -227,26 +247,43 @@ class WorldModel:
     @observe("world_model.apply")
     def apply(self, observation: Observation) -> None:
         """Ingest an Observation: upsert its entity + record its relations."""
+        if not isinstance(observation, Observation):
+            raise ValueError("WorldModel.apply 只收 Observation")
+        # Re-judge in case fields were mutated after construction;
+        # garbage entity/attributes/relations never crash apply.
+        entity = _vv.label_or_empty(observation.entity) or None
+        attributes = _vv.dict_or_empty(observation.attributes)
+        relations = _vv.relations_or_empty(observation.relations)
+        stamp = observation.timestamp
+        last_seen = (stamp.isoformat()
+                     if isinstance(stamp, datetime) else None)
         self._events.append(observation)
+        if len(self._events) > _vv.MAX_EVENTS:
+            del self._events[:len(self._events) - _vv.MAX_EVENTS]
 
-        if observation.entity is not None:
+        if entity is not None:
             ent = self._entities.setdefault(
-                observation.entity,
-                {"id": observation.entity, "attributes": {}, "last_seen": None},
+                entity,
+                {"id": entity, "attributes": {}, "last_seen": None},
             )
-            ent["attributes"].update(observation.attributes)
-            ent["last_seen"] = observation.timestamp.isoformat()
+            ent["attributes"].update(attributes)
+            ent["last_seen"] = last_seen
 
-        for rel in observation.relations:
-            recorded = dict(rel)
-            recorded.setdefault("source_observation", observation.id)
+        for rel in relations:
+            recorded = rel
+            recorded.setdefault(
+                "source_observation",
+                _vv.label_or_empty(observation.id))
             self._relationships.append(recorded)
+        if len(self._relationships) > _vv.MAX_EVENTS:
+            del self._relationships[
+                :len(self._relationships) - _vv.MAX_EVENTS]
 
     def entities(self) -> List[Dict[str, Any]]:
-        return [dict(v) for v in self._entities.values()]
+        return [_vv.deep_copy(v) for v in self._entities.values()]
 
     def relationships(self) -> List[Dict[str, Any]]:
-        return [dict(r) for r in self._relationships]
+        return [_vv.deep_copy(r) for r in self._relationships]
 
     def events(self) -> List[Observation]:
         return list(self._events)
@@ -273,7 +310,8 @@ def _unavailable(modality: str, perceiver: str, exc: Exception) -> Observation:
     return Observation(
         id=str(uuid.uuid4()), source=modality,
         timestamp=datetime.now(timezone.utc), entity=None,
-        attributes={"error": str(exc)}, relations=[],
+        attributes={"error": _vv.label_or_empty(str(exc), 500)},
+        relations=[],
         state="ENGINE_UNAVAILABLE", confidence=0.0,
         provenance={"modality": modality, "perceiver": perceiver,
                     "note": "engine unavailable; no fabrication"})
@@ -285,7 +323,9 @@ def _ocr_observation(modality: str, perceiver: str, data: bytes,
     from src.ocr import ocr_image_bytes
     try:
         result = ocr_image_bytes(data, filename)
-    except EngineUnavailableError as exc:
+    except (EngineUnavailableError, ValueError) as exc:
+        # Bad/empty image is this source's honest unavailable,
+        # never a crash that kills the whole batch.
         return _unavailable(modality, perceiver, exc)
     lines = [{"text": ln.text, "confidence": ln.confidence,
               "box": list(ln.box) if ln.box else None}
@@ -317,9 +357,10 @@ class ImagePerceiver(Perceiver):
     @observe("image_perceiver.perceive")
     @audited("p11.perception.perceive", module="src.ai.perception")
     def perceive(self, data: Any) -> Observation:
-        if isinstance(data, (bytes, bytearray)):
+        raw = _vv.bytes_or_none(data)
+        if raw is not None:
             return _ocr_observation("image", "ImagePerceiver",
-                                    bytes(data), "image.png")
+                                    raw, "image.png")
         return _unavailable("image", "ImagePerceiver",
                             ValueError("图片输入须为字节"))
 
@@ -331,9 +372,10 @@ class ScreenPerceiver(Perceiver):
     @observe("screen_perceiver.perceive")
     @audited("p11.perception.perceive", module="src.ai.perception")
     def perceive(self, data: Any) -> Observation:
-        if isinstance(data, (bytes, bytearray)):
+        raw = _vv.bytes_or_none(data)
+        if raw is not None:
             return _ocr_observation("screen", "ScreenPerceiver",
-                                    bytes(data), "screen.png")
+                                    raw, "screen.png")
         return _unavailable("screen", "ScreenPerceiver",
                             ValueError("屏幕输入须为截图字节"))
 
@@ -343,21 +385,22 @@ class AudioPerceiver(Perceiver):
     modality = "audio"
 
     def __init__(self, language: str = "zh", filename: str = "audio.webm"):
-        self.language = language
-        self.filename = filename
+        self.language = _vv.language_or_default(language)
+        self.filename = _vv.filename_or_default(filename, "audio.webm")
 
     @observe("audio_perceiver.perceive")
     @audited("p11.perception.perceive", module="src.ai.perception")
     def perceive(self, data: Any) -> Observation:
         from src.common.engines import EngineUnavailableError
         from src.voice.stt import transcribe_audio
-        if not isinstance(data, (bytes, bytearray)):
+        raw = _vv.bytes_or_none(data)
+        if raw is None:
             return _unavailable("audio", "AudioPerceiver",
                                 ValueError("语音输入须为字节"))
         try:
-            result = transcribe_audio(bytes(data), self.filename,
+            result = transcribe_audio(raw, self.filename,
                                       self.language)
-        except EngineUnavailableError as exc:
+        except (EngineUnavailableError, ValueError) as exc:
             return _unavailable("audio", "AudioPerceiver", exc)
         verdict = _judge("audio", {"has_text": bool(result.text)})
         return Observation(
@@ -382,29 +425,28 @@ class VideoPerceiver(Perceiver):
     modality = "video"
 
     def __init__(self, max_frames: int = 12, filename: str = "video.mp4"):
-        error: Optional[Exception] = None
-        value = 0
-        try:
-            value = int(max_frames)
-        except Exception as exc:  # replayed through the core, then raised
-            error = exc
+        # True int only: bool/float/str previously int()-coerced
+        # (True read 1 frame, 2.9 truncated, "12" accepted).
+        if type(max_frames) is not int:
+            raise ValueError("max_frames 须为整数")
         verdict = _judge("video_clamp", {
-            "error": error is not None, "value": value})
-        if verdict.get("source") == "error":
-            raise error  # type: ignore[misc]
+            "error": False, "value": max_frames})
         self.max_frames = int(verdict["max_frames"])
-        self.filename = filename
+        self.filename = _vv.filename_or_default(filename, "video.mp4")
 
     @observe("video_perceiver.perceive")
     @audited("p11.perception.perceive", module="src.ai.perception")
     def perceive(self, data: Any) -> Observation:
         from src.common.engines import EngineUnavailableError
-        if not isinstance(data, (bytes, bytearray)):
+        raw = _vv.bytes_or_none(data)
+        if raw is None:
             return _unavailable("video", "VideoPerceiver",
                                 ValueError("视频输入须为字节"))
         try:
-            frames = _extract_video_frames(bytes(data), self.max_frames)
-        except EngineUnavailableError as exc:
+            frames = _extract_video_frames(raw, self.max_frames)
+        except (EngineUnavailableError, ValueError) as exc:
+            # No video track / no frames: honest unavailable,
+            # not a crash that kills the whole batch.
             return _unavailable("video", "VideoPerceiver", exc)
         frame_rows = []
         group_texts: list[str] = []
@@ -452,27 +494,38 @@ def _extract_video_frames(data: bytes, max_frames: int):
         from src.common.engines import EngineUnavailableError
         raise EngineUnavailableError(
             "视频解码还没装好（PyAV），无法理解视频。") from exc
-    container = av.open(_io.BytesIO(data))
-    stream = next((s for s in container.streams if s.type == "video"),
-                  None)
-    if stream is None:
-        raise ValueError("视频里没有画面轨。")
-    duration = float(container.duration / 1_000_000) if container.duration else 0.0
-    interval = duration / max_frames if duration > 0 else 1.0
-    frames = []
-    next_at = 0.0
-    for frame in container.decode(stream):
-        ts = float(frame.time) if frame.time is not None else 0.0
-        if ts + 1e-6 < next_at and frames:
-            continue
-        img = frame.to_image()
-        buf = _io.BytesIO()
-        img.save(buf, format="PNG")
-        frames.append((round(ts, 3), buf.getvalue()))
-        next_at = ts + interval
-        if len(frames) >= max_frames:
-            break
-    container.close()
+    try:
+        container = av.open(_io.BytesIO(data))
+    except Exception as exc:
+        raise ValueError("视频解不开。") from exc
+    try:
+        stream = next(
+            (s for s in container.streams if s.type == "video"), None)
+        if stream is None:
+            raise ValueError("视频里没有画面轨。")
+        duration = (float(container.duration / 1_000_000)
+                    if container.duration else 0.0)
+        if duration != duration or duration in (
+                float("inf"), float("-inf")) or duration < 0:
+            duration = 0.0
+        interval = duration / max_frames if duration > 0 else 1.0
+        frames = []
+        next_at = 0.0
+        for frame in container.decode(stream):
+            ts = float(frame.time) if frame.time is not None else 0.0
+            if ts != ts or ts in (float("inf"), float("-inf")) or ts < 0:
+                continue
+            if ts + 1e-6 < next_at and frames:
+                continue
+            img = frame.to_image()
+            buf = _io.BytesIO()
+            img.save(buf, format="PNG")
+            frames.append((round(ts, 3), buf.getvalue()))
+            next_at = ts + interval
+            if len(frames) >= max_frames:
+                break
+    finally:
+        container.close()
     if not frames:
         raise ValueError("视频解不出画面帧。")
     return frames
@@ -498,9 +551,10 @@ def _perceiver_verdict(modality: str,
 
 
 def get_perceiver(modality: str) -> Perceiver:
-    kind = _perceiver_verdict(modality, False)["kind"]
+    clean = _vv.modality_or_none(modality) or "unknown"
+    kind = _perceiver_verdict(clean, False)["kind"]
     cls = _PERCEIVERS.get(kind)
-    return cls() if cls else StubPerceiver(modality)
+    return cls() if cls else StubPerceiver(clean)
 
 
 def perceive_many(items: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -510,21 +564,27 @@ def perceive_many(items: List[Dict[str, Any]]) -> Dict[str, Any]:
              "data": bytes|str, "filename": 可选}]
     返回各源观察 + 结合文本（按源标注，缺引擎源如实标不可用不编造）。
     """
+    if not isinstance(items, (list, tuple)):
+        raise ValueError("perceive_many 只收条目列表")
+    if len(items) > _vv.MAX_ITEMS:
+        raise ValueError(f"一次最多 {_vv.MAX_ITEMS} 项")
     observations = []
     rows = []
     for item in items:
-        modality = str(item.get("modality") or "text")
-        verdict = _perceiver_verdict(
-            modality, bool(item.get("filename")))
+        if not isinstance(item, dict):
+            item = {}
+        modality = _vv.modality_or_none(item.get("modality")) or "unknown"
+        filename = _vv.filename_or_default(item.get("filename"), "")
+        verdict = _perceiver_verdict(modality, bool(filename))
         cls = _PERCEIVERS.get(verdict["kind"])
         perceiver = cls() if cls else StubPerceiver(modality)
         if verdict["audio_filename_override"]:
-            perceiver = AudioPerceiver(filename=str(item["filename"]))
+            perceiver = AudioPerceiver(filename=filename)
         obs = perceiver.perceive(item.get("data"))
         observations.append(obs)
-        text = str(obs.attributes.get("text") or "")
+        text = _vv.text_or_empty(obs.attributes.get("text"))
         if modality == "text" and not text:
-            text = str(item.get("data") or "")
+            text = _vv.text_or_empty(item.get("data"))
         rows.append((modality, obs, text))
     combine = _judge("combine", {"items": [
         {"is_understood": obs.state == "UNDERSTOOD",
@@ -557,19 +617,22 @@ def multimodal_status() -> Dict[str, Any]:
         video_ok = False
     ocr = ocr_status()
     stt = stt_status()
+    ocr = ocr if isinstance(ocr, dict) else {}
+    stt = stt if isinstance(stt, dict) else {}
     verdict = _judge("status", {
-        "ocr_available": bool(ocr.get("available")),
-        "stt_available": bool(stt.get("available")),
-        "stt_model_ready": bool(stt.get("model_ready")),
+        # Only real True is available; "false" never bool()-reads on.
+        "ocr_available": ocr.get("available") is True,
+        "stt_available": stt.get("available") is True,
+        "stt_model_ready": stt.get("model_ready") is True,
         "video_decoder_available": video_ok,
     })
     modalities = {
         "image": {"available": verdict["image"]["available"],
-                  "engine": ocr.get("engine")},
+                  "engine": _vv.label_or_empty(ocr.get("engine")) or None},
         "screen": {"available": verdict["screen"]["available"],
-                   "engine": ocr.get("engine")},
+                   "engine": _vv.label_or_empty(ocr.get("engine")) or None},
         "audio": {"available": verdict["audio"]["available"],
-                  "engine": stt.get("engine"),
+                  "engine": _vv.label_or_empty(stt.get("engine")) or None,
                   "model_ready": verdict["audio"]["model_ready"]},
         "video": {"available": verdict["video"]["available"],
                   "engine": verdict["video"]["engine_kind"]},
