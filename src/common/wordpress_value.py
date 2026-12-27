@@ -42,17 +42,24 @@ _SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\-_]*$")
 _MAX_ITEMS = 200
 _SENSITIVE = {"token", "access_token", "api_key", "password",
               "secret", "authorization"}
+_BIDI = frozenset(
+    [0x061C, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D,
+     0x202E, 0x2066, 0x2067, 0x2068, 0x2069, 0xFEFF])
 
 
 def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > limit:
         return None
     allowed = "\n\t\r" if multiline else ""
-    if any(unicodedata.category(ch) in ("Cc", "Cs")
+    # caption-check: bidi overrides spoof displayed caption
+    # order; Zl/Zp forge line breaks. ZWJ/ZWNJ stay (emoji /
+    # Persian text are legitimate caption content).
+    if any((unicodedata.category(ch) in ("Cc", "Cs", "Zl", "Zp")
+            or ord(ch) in _BIDI)
            and ch not in allowed for ch in text):
         return None
     return text
@@ -69,7 +76,7 @@ def wp_text_or_raise(value: Any, what: str, limit: int = 1000,
 def wp_optional_text_or_raise(value: Any, what: str,
                               limit: int = 1000,
                               multiline: bool = False) -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     return wp_text_or_raise(value, what, limit, multiline)
 

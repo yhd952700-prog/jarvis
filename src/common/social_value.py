@@ -32,13 +32,13 @@ __all__ = [
 
 def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = value if multiline else value.strip()
     if not text.strip() or len(text) > limit:
         return None
     allowed = "\n\t\r" if multiline else ""
-    if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf")
+    if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf", "Zl", "Zp")
            and ch not in allowed for ch in text):
         return None
     return text
@@ -47,7 +47,7 @@ def _clean(value: Any, limit: int,
 def soc_text_or_raise(value: Any, what: str,
                       limit: int = 10000,
                       allow_empty: bool = False) -> str:
-    if allow_empty and value == "":
+    if allow_empty and type(value) is str and value == "":
         return ""
     text = _clean(value, limit, multiline=True)
     if text is None:

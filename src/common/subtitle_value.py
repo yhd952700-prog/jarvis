@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from typing import Any
 
 from src.common.contract_value import space_id_or_empty
@@ -28,7 +29,6 @@ _BAD_VERDICT = "subtitle segments core unavailable: bad verdict"
 # ASS override blocks / VTT-HTML tags / timestamp tags are markup,
 # never transcript text: left literal they reposition, restyle or
 # forge cues in players (subtitle-check 20261227 residual).
-_ASS_OVERRIDE = re.compile(r"\{\\[^}]*\}")
 _VTT_TAG = re.compile(
     r"</?(?:b|i|u|v|c|ruby|rt|lang)(?:[.\s][^>]*)?>"
     r"|<\d{2}:\d{2}:\d{2}\.\d{3}>", re.IGNORECASE)
@@ -41,6 +41,31 @@ _BIDI = dict.fromkeys(
 def space_or_global(value: Any, global_space: str) -> str:
     """真文本 space 去空白；容器/垃圾读全局桶不 repr。"""
     return space_id_or_empty(value) or global_space
+
+def _strip_ass_overrides(value: str) -> str:
+    """Brace-balanced ASS override strip (caption-check).
+
+    A flat regex stops at the first ``}`` and leaves a live
+    nested override behind; scan with depth instead.
+    """
+    out, i, n = [], 0, len(value)
+    while i < n:
+        if value[i] == "{" and i + 1 < n and value[i + 1] == "\\":
+            depth, j = 0, i
+            while j < n:
+                if value[j] == "{":
+                    depth += 1
+                elif value[j] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            if j < n:
+                i = j + 1
+                continue
+        out.append(value[i])
+        i += 1
+    return "".join(out)
 
 
 def subtitle_text_or_raise(value: Any) -> str:
@@ -55,15 +80,21 @@ def subtitle_text_or_raise(value: Any) -> str:
         raise ValueError("字幕段文本太长。")
     if any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
         raise ValueError("字幕段文本不对。")
-    value = _ASS_OVERRIDE.sub("", value)
+    value = _strip_ass_overrides(value)
     value = value.replace("\\N", "\n").replace("\\n", "\n") \
         .replace("\\h", " ")
     value = _VTT_TAG.sub("", value)
     # "-->" is the cue timing arrow; payload must never carry it.
     value = value.replace("-->", "-- >").translate(_BIDI)
+    # C1 controls, Cf format chars (bidi/ZWSP/word-joiner;
+    # ZWJ/ZWNJ kept) and Zl/Zp separators must not ride into
+    # cue payloads: they spoof order or forge line breaks.
     cleaned = "".join(
-        ch if ch in "\n\t" or (ord(ch) >= 0x20 and ord(ch) != 0x7F)
-        else " "
+        "\n" if ch in "\u2028\u2029"
+        else ch if ch in "\n\t\u200c\u200d"
+        or (ord(ch) >= 0x20 and not 0x7F <= ord(ch) <= 0x9F
+            and unicodedata.category(ch) != "Cf")
+        else " " if unicodedata.category(ch) != "Cf" else ""
         for ch in value.replace("\r\n", "\n").replace("\r", "\n"))
     lines = [line.strip() for line in cleaned.split("\n")]
     return "\n".join(line for line in lines if line)

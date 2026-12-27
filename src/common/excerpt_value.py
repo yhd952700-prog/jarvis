@@ -41,13 +41,29 @@ def excerpt_text(value: Any, limit: int | None = None) -> str:
     return value
 
 
+_RENDERED_MAX = 1_000_000
+_BIDI = frozenset(
+    [0x061C, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D,
+     0x202E, 0x2066, 0x2067, 0x2068, 0x2069, 0xFEFF])
+
+
+def _rendered_ok(text: Any) -> bool:
+    # caption-check: evil dict/str subclasses crashed the read
+    # surface with secret text; unbounded/surrogate/bidi/C1
+    # captions rode into records. Plain exact text only.
+    return type(text) is str and len(text) <= _RENDERED_MAX \
+        and not any(0xD800 <= ord(ch) <= 0xDFFF
+                    or 0x7F <= ord(ch) <= 0x9F
+                    or ord(ch) in _BIDI for ch in text)
+
+
 def rendered_text(value: Any) -> str:
     """WordPress title/content/excerpt：裸串或 {rendered, raw}。"""
-    if isinstance(value, str):
+    if _rendered_ok(value):
         return value
-    if isinstance(value, dict):
+    if type(value) is dict:
         for key in ("rendered", "raw"):
-            if isinstance(value.get(key), str):
+            if _rendered_ok(value.get(key)):
                 return value[key]
     return ""
 
