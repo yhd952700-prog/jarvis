@@ -140,26 +140,32 @@ class Message:
             self.causation_id = self.correlation_id
 
     def to_dict(self) -> Dict[str, Any]:
-        """Serialize to dictionary."""
+        """Serialize to dictionary (tampered fields never crash/ride)."""
+        def _enum(v, cls):
+            return v.value if isinstance(v, cls) else "invalid"
+        def _ts(v):
+            return v.isoformat() if isinstance(v, datetime) else None
+        def _s(v):
+            return v if isinstance(v, str) else ""
         return {
-            "id": self.id,
-            "type": self.type,
+            "id": _s(self.id),
+            "type": _s(self.type),
             "content": self.content,
-            "source": self.source,
-            "destination": self.destination,
-            "protocol": self.protocol.value,
-            "correlation_id": self.correlation_id,
-            "causation_id": self.causation_id,
-            "priority": self.priority.value,
-            "status": self.status.value,
-            "headers": self.headers,
-            "metadata": self.metadata,
-            "created_at": self.created_at.isoformat(),
-            "sent_at": self.sent_at.isoformat() if self.sent_at else None,
-            "delivered_at": self.delivered_at.isoformat() if self.delivered_at else None,
-            "expires_at": self.expires_at.isoformat() if self.expires_at else None,
-            "retry_count": self.retry_count,
-            "max_retries": self.max_retries,
+            "source": _s(self.source),
+            "destination": _s(self.destination),
+            "protocol": _enum(self.protocol, ProtocolType),
+            "correlation_id": _s(self.correlation_id),
+            "causation_id": _s(self.causation_id) or None,
+            "priority": _enum(self.priority, MessagePriority),
+            "status": _enum(self.status, MessageStatus),
+            "headers": self.headers if isinstance(self.headers, dict) else {},
+            "metadata": self.metadata if isinstance(self.metadata, dict) else {},
+            "created_at": _ts(self.created_at),
+            "sent_at": _ts(self.sent_at),
+            "delivered_at": _ts(self.delivered_at),
+            "expires_at": _ts(self.expires_at),
+            "retry_count": self.retry_count if isinstance(self.retry_count, int) and not isinstance(self.retry_count, bool) else 0,
+            "max_retries": self.max_retries if isinstance(self.max_retries, int) and not isinstance(self.max_retries, bool) else 0,
         }
 
     @classmethod
@@ -284,12 +290,27 @@ class ProtocolAdapter:
         return True
 
     def serialize(self, message: Message) -> bytes:
-        """Serialize message for transport."""
-        return json.dumps(message.to_dict()).encode("utf-8")
+        """Serialize message for transport (bounded, judged shape)."""
+        from src.common.network_value import MAX_PAYLOAD
+
+        if not isinstance(message, Message):
+            raise ValueError("message must be a Message")
+        raw = json.dumps(message.to_dict()).encode("utf-8")
+        if len(raw) > MAX_PAYLOAD:
+            raise ValueError("message payload too large")
+        return raw
 
     def deserialize(self, data: bytes) -> Message:
-        """Deserialize message from transport."""
-        return Message.from_dict(json.loads(data.decode("utf-8")))
+        """Deserialize message from transport (bounded, mapping only)."""
+        from src.common.network_value import MAX_PAYLOAD
+
+        if not isinstance(data, (bytes, bytearray)) \
+                or len(data) > MAX_PAYLOAD:
+            raise ValueError("payload must be bounded bytes")
+        parsed = json.loads(bytes(data).decode("utf-8"))
+        if not isinstance(parsed, dict):
+            raise ValueError("payload must be a mapping")
+        return Message.from_dict(parsed)
 
 
 class InternalAdapter(ProtocolAdapter):
@@ -305,10 +326,23 @@ class InternalAdapter(ProtocolAdapter):
 
     def register_handler(self, destination: str, handler: Callable[[Message], None]):
         """Register a message handler for a destination."""
-        self._handlers[destination] = handler
+        from src.common.network_value import clean_handlers
+        from src.common.router_value import route_id_or_none
+
+        dest = route_id_or_none(destination)
+        if not dest or not callable(handler):
+            raise ValueError("invalid handler registration")
+        self._handlers = clean_handlers(self._handlers)
+        self._handlers[dest] = handler
 
     def send(self, message: Message) -> bool:
         """Deliver message directly to handler."""
+        from src.common.network_value import clean_handlers
+
+        if not isinstance(message, Message) \
+                or not isinstance(message.destination, str):
+            return False
+        self._handlers = clean_handlers(self._handlers)
         handler = self._handlers.get(message.destination)
         if handler:
             message.status = MessageStatus.DELIVERED
@@ -376,19 +410,28 @@ class HTTPAdapter(ProtocolAdapter):
 
     def send(self, message: Message) -> bool:
         """POST the message to ``config.endpoint``; return True only on 2xx."""
+        if not isinstance(message, Message):
+            return False
+        if not isinstance(message.metadata, dict):
+            message.metadata = {}
+        if not isinstance(getattr(self.config, "endpoint", None), str) \
+                or not self.config.endpoint:
+            message.status = MessageStatus.FAILED
+            message.metadata["error"] = "http adapter unavailable"
+            return False
         try:
             payload = self.serialize(message)
         except Exception as exc:  # Serialization failure must not be silent.
             message.status = MessageStatus.FAILED
-            message.metadata["error"] = f"serialization failed: {exc}"
+            message.metadata["error"] = f"serialization failed: {type(exc).__name__}"
             return False
 
         try:
             client = self._ensure_client()
-        except RuntimeError as exc:
+        except RuntimeError:
             # Missing dependency: honest failure, never a silent success.
             message.status = MessageStatus.FAILED
-            message.metadata["error"] = f"http adapter unavailable: {exc}"
+            message.metadata["error"] = "http adapter unavailable"
             return False
 
         try:
@@ -399,10 +442,12 @@ class HTTPAdapter(ProtocolAdapter):
             )
         except Exception as exc:
             message.status = MessageStatus.FAILED
-            message.metadata["error"] = f"request failed: {exc}"
+            message.metadata["error"] = f"request failed: {type(exc).__name__}"
             return False
 
-        if 200 <= response.status_code < 300:
+        code = getattr(response, "status_code", None)
+        if isinstance(code, int) and not isinstance(code, bool) \
+                and 200 <= code < 300:
             message.status = MessageStatus.SENT
             message.sent_at = utc_now()
             message.status = MessageStatus.DELIVERED
@@ -410,7 +455,7 @@ class HTTPAdapter(ProtocolAdapter):
             return True
 
         message.status = MessageStatus.FAILED
-        message.metadata["error"] = f"server returned HTTP {response.status_code}"
+        message.metadata["error"] = "server returned non-2xx"
         return False
 
     def receive(self) -> Optional[Message]:
@@ -467,6 +512,10 @@ class WebSocketAdapter(ProtocolAdapter):
         Marks the message FAILED with an actionable reason and returns False,
         so callers never receive a false DELIVERED status.
         """
+        if not isinstance(message, Message):
+            return False
+        if not isinstance(message.metadata, dict):
+            message.metadata = {}
         message.status = MessageStatus.FAILED
         message.metadata["error"] = (
             "WebSocket send not implemented: missing WS client dependency"
@@ -494,7 +543,8 @@ class NetworkBus(Kernel):
         self._message_history: List[Message] = []
         self._max_history = 10000
         self._lock = threading.RLock()
-        self._history_path = history_path
+        from src.common.network_value import judged_history_path
+        self._history_path = judged_history_path(history_path)
         # Persistence failures are recorded, never swallowed silently: they
         # are surfaced through ``stats()["history_persist_errors"]``.
         self._history_errors: List[str] = []
@@ -508,13 +558,34 @@ class NetworkBus(Kernel):
     # Optional history persistence (JSON Lines, opt-in)
     # ------------------------------------------------------------------
 
+    def _normalize(self) -> None:
+        from src.common import network_value as _nv
+        self._routes = _nv.clean_routes(
+            getattr(self, "_routes", None), Route, ProtocolType)
+        self._adapters = _nv.clean_adapters(
+            getattr(self, "_adapters", None), ProtocolType)
+        self._message_history = _nv.clean_history(
+            getattr(self, "_message_history", None),
+            Message, ProtocolType, MessageStatus)
+        self._max_history = _nv.judged_max_history(
+            getattr(self, "_max_history", None))
+        self._history_errors = _nv.clean_errors(
+            getattr(self, "_history_errors", None))
+        self._history_path = _nv.judged_history_path(
+            getattr(self, "_history_path", None))
+
     def _load_history(self) -> None:
         """Replay persisted history (bounded by ``_max_history``)."""
         try:
             if not os.path.exists(self._history_path):
                 return
+            if os.path.getsize(self._history_path) > 16 * 1024 * 1024:
+                self._history_errors.append("load: oversized")
+                return
             with open(self._history_path, "r", encoding="utf-8") as handle:
                 for line in handle:
+                    if len(line) > 1024 * 1024:
+                        continue
                     line = line.strip()
                     if not line:
                         continue
@@ -616,7 +687,10 @@ class NetworkBus(Kernel):
 
         protocol = _rv.enum_member(
             getattr(adapter, "protocol", None), ProtocolType, "protocol")
+        if not callable(getattr(adapter, "send", None)):
+            raise ValueError("adapter must provide send()")
         with self._lock:
+            self._normalize()
             self._adapters[protocol] = adapter
 
     def get_adapter(self, protocol: ProtocolType) -> Optional[ProtocolAdapter]:
@@ -628,14 +702,17 @@ class NetworkBus(Kernel):
         except ValueError:
             return None
         with self._lock:
+            self._normalize()
             return self._adapters.get(protocol)
 
     @kernel_action("network.add_route")
     def add_route(self, route: Route) -> None:
         """Add a routing rule (scope-validated: route scope must be L0-L7)."""
-        if not isinstance(route, Route) or not _is_valid_scope(route.scope):
+        from src.common.network_value import clean_routes
+        if not clean_routes([route], Route, ProtocolType):
             raise ValueError("Invalid route scope (must be L0-L7)")
         with self._lock:
+            self._normalize()
             self._routes.append(route)
             # Sort by priority (highest first)
             self._routes.sort(key=lambda r: r.priority, reverse=True)
@@ -649,6 +726,7 @@ class NetworkBus(Kernel):
         if judged is None:
             return False
         with self._lock:
+            self._normalize()
             for i, route in enumerate(self._routes):
                 if route.id == judged:
                     self._routes.pop(i)
@@ -689,6 +767,8 @@ class NetworkBus(Kernel):
 
     def _pattern_match(self, pattern: str, destination: str) -> bool:
         """Match destination against pattern (supports * wildcard)."""
+        if not isinstance(pattern, str) or not isinstance(destination, str):
+            return False
         if pattern == "*":
             return True
         if pattern.endswith("*"):
@@ -709,6 +789,7 @@ class NetworkBus(Kernel):
         FAILED with an explanatory error instead of being delivered.
         """
         with self._lock:
+            self._normalize()
             # router-check-d: post-construction mutation garbage fails
             # closed as FAILED, never crashes route() unhashable/attr.
             if not isinstance(message, Message) \
@@ -797,9 +878,13 @@ class NetworkBus(Kernel):
             # Send via adapter
             message.status = MessageStatus.SENT
             message.sent_at = utc_now()
-            success = adapter.send(message)
-
-            if success:
+            try:
+                success = adapter.send(message)
+            except Exception as exc:  # noqa: BLE001
+                success = False
+                message.metadata["error"] = (
+                    f"adapter failed: {type(exc).__name__}")
+            if success is True:
                 message.status = MessageStatus.DELIVERED
                 message.delivered_at = utc_now()
             else:
@@ -844,7 +929,9 @@ class NetworkBus(Kernel):
 
     def register_internal_handler(self, destination: str, handler: Callable[[Message], None]) -> None:
         """Register an internal message handler."""
-        internal = self._adapters.get(ProtocolType.INTERNAL)
+        with self._lock:
+            self._normalize()
+            internal = self._adapters.get(ProtocolType.INTERNAL)
         if isinstance(internal, InternalAdapter):
             internal.register_handler(destination, handler)
 
@@ -856,24 +943,35 @@ class NetworkBus(Kernel):
         limit: int = 100
     ) -> List[Message]:
         """Get message history with filters."""
+        from src.common.network_value import judged_filter, judged_limit
         with self._lock:
+            self._normalize()
             messages = self._message_history
-            if correlation_id:
-                messages = [m for m in messages if m.correlation_id == correlation_id]
-            if source:
-                messages = [m for m in messages if m.source == source]
-            if destination:
-                messages = [m for m in messages if m.destination == destination]
-            return messages[-limit:]
+            for value, attr in ((correlation_id, "correlation_id"),
+                                (source, "source"),
+                                (destination, "destination")):
+                judged = judged_filter(value)
+                if judged is not None:
+                    messages = [m for m in messages
+                                if getattr(m, attr) == judged]
+            limit = judged_limit(limit)
+            return messages[-limit:] if limit else []
 
     def get_correlation_chain(self, correlation_id: str) -> List[Message]:
         """Get all messages in a correlation chain."""
+        from src.common.network_value import judged_filter
         with self._lock:
-            return [m for m in self._message_history if m.correlation_id == correlation_id]
+            self._normalize()
+            judged = judged_filter(correlation_id)
+            if not judged:
+                return []
+            return [m for m in self._message_history
+                    if m.correlation_id == judged]
 
     def stats(self) -> Dict[str, Any]:
         """Get bus statistics."""
         with self._lock:
+            self._normalize()
             by_protocol = {}
             by_status = {}
             for msg in self._message_history:
