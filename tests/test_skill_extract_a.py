@@ -335,6 +335,17 @@ EXTRACTED = {
     "pydantic": "MIT",
     "k6": "Apache-2.0",
     "opentelemetry": "Apache-2.0",
+    # 2026-12-26 skills-connect-v: expo + stripe + firebase + dotnet suitable batch.
+    "expo-router": "MIT",
+    "expo-data-fetching": "MIT",
+    "expo-upgrade": "MIT",
+    "stripe-best-practices": "MIT",
+    "stripe-implementation-planner": "MIT",
+    "firebase-security-rules-auditor": "Apache-2.0",
+    "firestore-rules-creation": "Apache-2.0",
+    "firebase-firestore": "Apache-2.0",
+    "optimizing-ef-core-queries": "MIT",
+    "test-review": "MIT",
 }
 
 SUPERPOWERS = {
