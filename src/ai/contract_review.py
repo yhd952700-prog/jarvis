@@ -56,7 +56,10 @@ def _judge(phase: str, params: dict) -> dict:
 
 
 def review_contract(*, text: str, title: str = "") -> Dict[str, Any]:
-    from src.common.contract_value import label_or_none, review_text_or_none
+    from src.common.contract_value import (
+        label_or_none, review_gate_action_or_none, review_text_or_none,
+        review_verdict_or_none,
+    )
 
     body = review_text_or_none(text)
     if body is None:
@@ -64,8 +67,13 @@ def review_contract(*, text: str, title: str = "") -> Dict[str, Any]:
     title_label = label_or_none(title)
     if title_label is None:
         raise ContractError("合同标题非法，无法审查")
-    gate = _judge("gate", {"stripped_len": len(body.strip())})
-    if gate.get("action") == "raise_short":
+    stripped_len = len(body.strip())
+    gate = _judge("gate", {"stripped_len": stripped_len})
+    action = review_gate_action_or_none(gate, stripped_len)
+    if action is None:
+        raise ContractError(
+            "合同审查判定核心返回了无法识别的裁定，已按安全口径拒绝。")
+    if action == "raise_short":
         raise ContractError("合同文本过短，无法审查")
     digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
     lower = body.lower()
@@ -76,10 +84,16 @@ def review_contract(*, text: str, title: str = "") -> Dict[str, Any]:
             "needle_lens": [len(needle) for needle in needles],
         })
     title_text = title_label
-    verdict = _judge("review", {
+    raw_verdict = _judge("review", {
         "title_len": len(title_text),
         "categories": categories,
     })
+    verdict = review_verdict_or_none(
+        raw_verdict, category_names=list(CHECKLIST),
+        categories=categories, title_len=len(title_text))
+    if verdict is None:
+        raise ContractError(
+            "合同审查判定核心返回了无法识别的裁定，已按安全口径拒绝。")
     findings = []
     for finding in verdict["findings"]:
         excerpt = body[finding["excerpt_start"]:finding["excerpt_end"]] \

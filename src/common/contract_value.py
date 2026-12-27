@@ -197,3 +197,108 @@ def contract_error_parts(error: Any, default_message: str) -> dict:
         "reason": failure_text_or_empty(reason, 128) or None,
         "params": failure_params_or_none(params) or {},
     }
+
+
+# --- contract-review risk verdict refill (risk-check 20261227) ---
+# The dual-engine envelope was judged in contract-check-b, but the
+# review caller refilled the verdict verbatim: a garbage gate
+# action proceeded, container category/risk rode into the output,
+# negative offsets wrapped the evidence excerpt, and fake
+# high_risk_count/title_len/not_found values rode unchecked.
+# Only the TS core's true shape, consistent with the probed
+# facts, refills; garbage reads None and the caller refuses
+# neutrally. High-risk grading mirrors the TS core table.
+
+_REVIEW_HIGH_CATEGORIES = frozenset({
+    "Termination For Convenience", "Non-Compete", "Exclusivity",
+    "Uncapped Liability", "IP Ownership Assignment",
+})
+_REVIEW_EVIDENCE_WINDOW = 60
+_REVIEW_TITLE_LIMIT = 120
+_REVIEW_MIN_STRIPPED_LEN = 20
+
+
+def _true_int(value: Any) -> bool:
+    return type(value) is int
+
+
+def review_gate_action_or_none(value: Any,
+                               stripped_len: Any) -> Optional[str]:
+    """Gate verdict: exact {action}, consistent with the fact."""
+    if type(value) is not dict or set(value) != {"action"}:
+        return None
+    if not _true_int(stripped_len) or stripped_len < 0:
+        return None
+    expected = ("raise_short" if stripped_len < _REVIEW_MIN_STRIPPED_LEN
+                else "ok")
+    return expected if value["action"] == expected else None
+
+
+def review_verdict_or_none(value: Any, *, category_names: Any,
+                           categories: Any,
+                           title_len: Any) -> Optional[dict]:
+    """Review verdict: exact TS shape consistent with probed facts.
+
+    ``categories`` is the probed fact list aligned with
+    ``category_names``: each {"hits": [...], "needle_lens": [...]}.
+    Findings must be the first-hit categories in checklist order
+    with the core's risk grading and evidence window; not_found
+    the exact complement; high_risk_count the high findings.
+    """
+    if type(value) is not dict or set(value) != {
+            "action", "title_len", "findings",
+            "not_found_categories", "high_risk_count"}:
+        return None
+    if value["action"] != "ok" or not _true_int(title_len) \
+            or title_len < 0:
+        return None
+    if not _true_int(value["title_len"]) or value["title_len"] != min(
+            title_len, _REVIEW_TITLE_LIMIT):
+        return None
+    names = list(category_names)
+    if len(names) != len(categories) \
+            or any(type(name) is not str for name in names) \
+            or len(set(names)) != len(names):
+        return None
+    expected_findings = []
+    expected_missing = []
+    for name, fact in zip(names, categories):
+        if type(fact) is not dict:
+            return None
+        hits, lens = fact.get("hits"), fact.get("needle_lens")
+        if type(hits) is not list or type(lens) is not list \
+                or len(hits) != len(lens) or not hits \
+                or any(not _true_int(hit) or hit < -1 for hit in hits) \
+                or any(not _true_int(n) or n <= 0 for n in lens):
+            return None
+        first = next((i for i, hit in enumerate(hits) if hit >= 0), None)
+        if first is None:
+            expected_missing.append(name)
+            continue
+        offset = hits[first]
+        expected_findings.append({
+            "category": name,
+            "risk": "high" if name in _REVIEW_HIGH_CATEGORIES else "review",
+            "offset": offset,
+            "excerpt_start": max(0, offset - _REVIEW_EVIDENCE_WINDOW),
+            "excerpt_end": offset + lens[first] + _REVIEW_EVIDENCE_WINDOW,
+        })
+    findings = value["findings"]
+    if type(findings) is not list \
+            or len(findings) != len(expected_findings):
+        return None
+    for finding, expected in zip(findings, expected_findings):
+        if type(finding) is not dict or finding != expected:
+            return None
+    if value["not_found_categories"] != expected_missing:
+        return None
+    high = sum(1 for f in expected_findings if f["risk"] == "high")
+    if not _true_int(value["high_risk_count"]) \
+            or value["high_risk_count"] != high:
+        return None
+    return {
+        "title_len": value["title_len"],
+        "findings": expected_findings,
+        "not_found_categories": expected_missing,
+        "high_risk_count": high,
+    }
