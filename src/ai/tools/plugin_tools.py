@@ -30,10 +30,9 @@
   已撤注册，工具层回 ``not_available``（见 ``x_tools.py``），待裁定后
   由另线接线（注册 + 成本上限）再启用。
 
-* ``qrcode``：插件生成二维码要么写文件，要么依赖未装的 ``qrcode`` 库；
-  无库时的 ``_generate_basic`` 回退在插件注释里自己写明“不是真二维码，
-  只是视觉占位”，接进来就是假数据。等补了 ``qrcode`` 依赖（许可核实后
-  登记）+ 图片回传通道再接。
+* ``qrcode`` 已于 2026-12-27 接线（tools-install-clear）：qrcode 库
+  BSD-3 声明进 tools-oss extra，真出图写数据目录，无库诚实
+  unavailable，绝不回退插件的假图案。
 * ``calendar`` / ``todo`` / ``notes`` 等：带状态、要读写文件，本轮不接。
 * 碰文件/网络/跑命令的插件（``web_scraper``、``weather``、``translate``、
   ``rss``、``currency`` 等）：下一轮走低完整性进程 + 审批 + 审计再接。
@@ -68,7 +67,8 @@ from .oss_tools import (
     data_openpyxl_read, data_sqlite_readonly, document_docx_text,
     image_pillow_process, map_osm_search, media_convert_ffmpeg,
     media_download_ytdlp, media_probe_ffprobe, network_http_probe,
-    notify_desktop, ocr_tesseract, translate_argos, tts_piper)
+    notify_desktop, ocr_tesseract, qrcode_generate,
+    translate_argos, tts_piper)
 from .voice_tools import voice_speak, voice_transcribe
 from .deep_research_tools import deep_research
 from src.common.data_paths import legacy_plugins_dir
@@ -174,19 +174,14 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
     {
         "id": "jarvis.plugin.qrcode",
         "name": "qrcode",
-        "source": "plugins/qrcode:QRCodePlugin",
-        "description": "生成二维码图片",
-        "permission": "纯计算，但要出图（需文件/图片通道）",
-        "available": False,
+        "source": "src/ai/tools/oss_tools.py:qrcode_generate",
+        "description": "生成真二维码 PNG（qrcode 库 BSD-3，写数据目录）",
+        "permission": "纯计算出图，写数据目录 qrcode/；默认关闭",
+        "available": True,
         "grade": "B",
         "permissions": ["write"],
         "confirm": "none",
         "source_kind": "plugin",
-        "unavailable_reason": (
-            "未接线：插件要么写文件出图，要么依赖未装的 qrcode 库；"
-            "无库回退是假图案（插件自己注明不是真二维码）。"
-            "等补依赖 + 图片回传通道后再接。"
-        ),
     },
     {
         "id": "jarvis.knowledge.search",
@@ -444,7 +439,7 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "id": "jarvis.tools.tts_piper",
         "name": "tts_piper",
         "source": "src/ai/tools/oss_tools.py:tts_piper",
-        "description": "文字转语音（本机 Piper 外部进程 MIT，第二引擎；未装如实报）",
+        "description": "文字转语音（本机 Piper 外部进程 GPL-3.0 不进包，第二引擎；未装如实报）",
         "permission": "只写数据目录 voice/out/；默认关闭，需用户在设置里打开",
         "available": True,
         "grade": "B",
@@ -1611,6 +1606,15 @@ def build_plugin_tools() -> List[Tool]:
             network_http_probe,
         ),
         (
+            "jarvis.plugin.qrcode", "qrcode", "1.0.0",
+            "生成真二维码 PNG（写数据目录）",
+            "tools.qrcode",
+            {"type": "object", "properties": {
+                "text": {"type": "string"},
+            }, "required": ["text"]},
+            qrcode_generate,
+        ),
+        (
             "jarvis.tools.notify", "notify_desktop", "1.0.0",
             "桌面通知（notify-send）",
             "tools.notify",
@@ -1678,4 +1682,5 @@ __all__ = [
     "backup_zip_create",
     "network_http_probe",
     "notify_desktop",
+    "qrcode_generate",
 ]

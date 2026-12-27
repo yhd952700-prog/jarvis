@@ -4,7 +4,8 @@
 
 ## 结论
 - 技能 602/602 能用: 565 步骤型 + 37 知识型; 44 件上游断链引用(提取时剥掉的文件)本轮已修为纯文本并加守卫, 复跑零断链。
-- 工具 42: 能用 26 / 待装 14 / 待网络验证 1(map_osm_search 本机代理超时, 诚实 unavailable) / 未接线 1(qrcode 目录标 available=false)。
+- 工具 42: 能用 26 / 待装 14 / 待网络验证 1 / 未接线 1（首跑结论）。
+- 待装清零复试（2026-12-27 tools-install-clear，Hughes 问为什么还是待装令处理）：能用 40 / 待账号 1（caldav 库已装、真同步待 Hughes 账号）/ 待装 1（translate_argos：Argos 硬依赖 torch 547MB 轮子+语言包，本机配额与下载截断装不了，保留可选 extra，模型网关翻译为首选不受影响）。qrcode 已接线真出图，map 复试能用。详见 docs/TOOLS-INSTALL-CLEAR-20261227.md。
 - 未验如实: 真模型自动调用技能待 Hughes 连模型; 待装件装好后须逐个复试; Windows 真机未验。
 
 ## 工具42全表
@@ -18,40 +19,40 @@
 | generate_uuid | 能用 | cd132cea-7b25-4f9f-bc38-187260cd606a |
 | roman_numeral | 能用 | {"input": "2026", "value": 2026, "roman": "MMXXVI", "is_valid": true, "error": null} |
 | make_slug | 能用 | {"original": "Hello World Trial", "slug": "hello-world-trial", "length": 17, "words_removed": 0, "options": {"separator": "-", "case": "lower", "language": "en" |
-| qrcode | 未接线(目录诚实标不可用) | 未注册,无执行面 |
+| qrcode | 能用（已接线） | 真 PNG 581B，qrcode 库 BSD-3 |
 | knowledge_search | 能用 | {"query": "trial", "total_results": 1, "results": [{"chunk_id": "trial#0", "document_id": "trial", "score": 0.032787, "text": "trial knowledge text", "metadata" |
 | knowledge_ingest | 能用 | {"document_id": "trial", "chunks": 1, "knowledge_vectors": 1, "deduplicated": false} |
 | web_search | 能用 | {"query": "Jarvis AI agent", "search_phrase": "Jarvis AI agent", "fetched_at": "2026-12-27T11:56:34+00:00", "providers": ["ddgs", "hackernews", "github", "arxiv |
-| browser_navigate | 待装 Playwright Chromium | {"success": false, "status": "failed", "error": "浏览器启动失败：chromium: BrowserType.launch: Executable doesn't exist at /home/hatch/.cache/ms-playwright/chromium_hea |
-| browser_read | 待装 Playwright Chromium | {"success": false, "status": "failed", "error": "浏览器启动失败：chromium: BrowserType.launch: Executable doesn't exist at /home/hatch/.cache/ms-playwright/chromium_hea |
-| browser_click | 待装 Playwright Chromium | {"success": false, "status": "failed", "error": "浏览器启动失败：chromium: BrowserType.launch: Executable doesn't exist at /home/hatch/.cache/ms-playwright/chromium_hea |
-| browser_fill | 待装 Playwright Chromium | {"success": false, "status": "failed", "error": "浏览器启动失败：chromium: BrowserType.launch: Executable doesn't exist at /home/hatch/.cache/ms-playwright/chromium_hea |
+| browser_navigate | 能用 | Chromium headless shell 159 本地页 200 title=JarvisTest |
+| browser_read | 能用 | 读正文 Hello/A/B/Go + 元素表 |
+| browser_click | 能用 | 点击后 title=Clicked |
+| browser_fill | 能用 | #q 填 hello |
 | browser_submit | 能用 | {"success": false, "status": "approval_not_found", "error": "找不到审批单：nonexistent-trial"} |
-| browser_wait | 待装 Playwright Chromium | {"success": false, "status": "failed", "error": "浏览器启动失败：chromium: BrowserType.launch: Executable doesn't exist at /home/hatch/.cache/ms-playwright/chromium_hea |
+| browser_wait | 能用 | 等 #q visible |
 | browser_tabs | 能用 | {"success": true, "tabs": [], "count": 0, "downloads": []} |
-| browser_select | 待装 Playwright Chromium | {"success": false, "status": "failed", "error": "浏览器启动失败：chromium: BrowserType.launch: Executable doesn't exist at /home/hatch/.cache/ms-playwright/chromium_hea |
+| browser_select | 能用 | 选 b |
 | browser_evidence | 能用 | {"success": true, "actions": [], "action_count": 0, "downloads": [], "tabs": 0, "held_secrets": 0} |
 | voice_transcribe | 能用 | {"success": true, "status": "ok", "text": "", "language": "zh", "engine": "faster-whisper", "model": "small"} |
-| voice_speak | 待装语音合成 | {"success": false, "status": "failed", "error": "语音合成还没装好，无法把文字读出来。"} |
+| voice_speak | 能用（Piper 回退） | Kokoro 模型未装时回退本机 Piper，wav 真出；Kokoro 310MB 模型落数据目录后走首选 |
 | deep_research | 能用 | {"success": true, "status": "ok", "question": "What is Jarvis AI agent?", "report": {"question": "What is Jarvis AI agent?", "sub_questions": ["What is Jarvis A |
 | image_generate | 能用 | {"success": true, "status": "ok", "path": "/tmp/jarvis-trial-data/media/images/img-0ffb092d-256x256-20261227-115900.png", "engine": "procedural", "width": 256,  |
 | video_generate | 能用 | {"success": true, "status": "ok", "path": "/tmp/jarvis-trial-data/media/videos/videos-20261227-115900.mp4", "engine": "kenburns", "width": 768, "height": 768, " |
-| ocr_tesseract | 待装 Tesseract | {"success": false, "status": "unavailable", "error": "本机未装 Tesseract，装好后可用；OCR 首选 RapidOCR 不受影响。"} |
+| ocr_tesseract | 能用 | tesseract 5.3.4 识别 HELLO JARVIS 123 |
 | media_convert_ffmpeg | 能用 | {"success": true, "status": "ok", "engine": "ffmpeg", "format": "mp3", "path": "/tmp/jarvis-trial-data/media/converted/converted-20261227-115909.mp3", "bytes":  |
-| media_download_ytdlp | 待装 yt-dlp | {"success": false, "status": "unavailable", "error": "本机未装 yt-dlp，装好后可用。"} |
-| map_osm_search | 待网络验证(本机代理超时) | {"success": false, "status": "unavailable", "error": "地图服务连不上，稍后再试。"} |
-| tts_piper | 待装 Piper | {"success": false, "status": "unavailable", "error": "本机未装 Piper，装好后可用；首选语音不受影响。"} |
+| media_download_ytdlp | 能用 | yt-dlp 2026.12.12 本地 mp3 真下载 8586B + 记录 |
+| map_osm_search | 能用 | Tijuana 真结果 lat/lon（复试网络通） |
+| tts_piper | 能用 | piper-tts + zh_CN-huayan-medium 模型 wav 65580B（GPL 外部进程不进包） |
 | chart_echarts_spec | 能用 | {"success": true, "status": "ok", "engine": "echarts-spec", "option": {"title": {"text": "trial"}, "xAxis": {"type": "category", "data": ["a", "b"]}, "yAxis": { |
-| caldav_calendar_sync | 待装 caldav 库+待账号 | {"success": false, "status": "unavailable", "error": "本机未装 caldav，装好后可用。"} |
-| translate_argos | 待装 Argos Translate | {"success": false, "status": "unavailable", "error": "本机未装 Argos Translate，装好后可离线翻译。"} |
+| caldav_calendar_sync | 待账号（库已装） | caldav 3.7.0 已装，假地址诚实失败；真同步待 Hughes CalDAV 账号 |
+| translate_argos | 待装（装不了，见清零登记） | Argos 硬依赖 torch+stanza+语言包，本机配额/下载截断；首选模型网关翻译不受影响 |
 | image_pillow_process | 能用 | {"success": true, "status": "ok", "engine": "pillow", "format": "jpg", "path": "/tmp/jarvis-trial-data/images/image-20261227-115925.jpg", "bytes": 708, "width": |
 | media_probe_ffprobe | 能用 | {"success": true, "status": "ok", "engine": "ffprobe", "format": "wav", "duration_seconds": 1.0, "streams": [{"codec_type": "audio", "codec_name": "pcm_s16le",  |
-| document_docx_text | 待装 python-docx(本环境venv缺,此前系统环境实证代码通) | {"success": false, "status": "unavailable", "error": "本机未装 python-docx，装好后可用。"} |
+| document_docx_text | 能用 | python-docx 1.2.0 读 hello docx world |
 | data_openpyxl_read | 能用 | {"success": true, "status": "ok", "engine": "openpyxl", "sheet": "Sheet", "sheets": ["Sheet"], "rows": [["a", "b"], [1, 2]]} |
 | data_sqlite_readonly | 能用 | {"success": true, "status": "ok", "engine": "sqlite-readonly", "columns": ["x"], "rows": [[42], [42], [42]]} |
 | backup_zip_create | 能用 | {"success": true, "status": "ok", "engine": "zipfile", "path": "/tmp/jarvis-trial-data/backups/trial-backup-20261227-115925.zip", "files": 5, "bytes": 10427} |
 | network_http_probe | 能用 | {"success": true, "status": "ok", "engine": "http-probe", "status_code": 200, "content_type": "", "elapsed_ms": 1} |
-| notify_desktop | 待装 notify-send | {"success": false, "status": "unavailable", "error": "本机未装 notify-send，装好后可发桌面通知。"} |
+| notify_desktop | 能用 | notify-send + dunst 守护真发 rc=0（无桌面会话时诚实失败） |
 
 ## 技能602全表
 | 技能 | 中文名 | 分类 | 步骤数 | 结论 |

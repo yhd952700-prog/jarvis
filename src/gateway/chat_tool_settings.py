@@ -515,6 +515,10 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "grade": "B", "permissions": ["network"], "confirm": "none",
         "source_kind": "plugin", "default_enabled": False,
     },
+    "jarvis.plugin.qrcode": {
+        "grade": "B", "permissions": ["write"], "confirm": "none",
+        "source_kind": "plugin", "default_enabled": False,
+    },
     "jarvis.tools.notify": {
         "grade": "B", "permissions": ["exec"], "confirm": "none",
         "source_kind": "plugin", "default_enabled": False,

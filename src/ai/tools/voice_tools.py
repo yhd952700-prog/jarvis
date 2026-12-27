@@ -118,6 +118,26 @@ def voice_speak(
     except TtsBudgetExceededError:
         return _fail("budget_exceeded", "语音合成已达成本上限，已拒绝。")
     except Exception as exc:  # noqa: BLE001 - 诚实失败，不编结果
+        # tools-install-clear 2026-12-27：Kokoro 模型未装时回退本机
+        # Piper 外部进程（GPL 不进包、用户本机已装才用）；Piper 也
+        # 不可用则如实报原失败，不编结果。成本上限不回退（上面已拒）。
+        try:
+            from src.ai.tools.oss_tools import tts_piper
+
+            fb = tts_piper(text.strip())
+        except Exception:
+            fb = None
+        if isinstance(fb, dict) and fb.get("success"):
+            return _ok({
+                "status": "ok",
+                "path": bounded_text_or_empty(fb.get("path")),
+                "voice": "",
+                "engine": "piper",
+                "sample_rate": 22050,
+                "chars": len(text.strip()),
+                "estimated_cost_usd": 0.0,
+                "space_id": space_id,
+            })
         return _fail("failed", f"语音合成失败（{type(exc).__name__}）。")
     base = data_dir()
     out_dir = base / "voice" / "out"

@@ -249,7 +249,7 @@ def map_osm_search(query: str = "", limit: int = 5,
 
 def tts_piper(text: str = "", model: str = "",
               **kwargs: Any) -> Dict[str, Any]:
-    """文字 -> wav（本机 Piper 外部进程 MIT，第二语音引擎）。
+    """文字 -> wav（本机 Piper 外部进程 GPL-3.0 不进包，第二语音引擎）。
 
     声音模型（.onnx）放数据目录 piper/，逐个核许可证后按需装，
     不进仓、不自动下载。首选语音仍是 voice_speak（Kokoro）。
@@ -720,3 +720,28 @@ def notify_desktop(title: str = "", body: str = "",
     if proc.returncode != 0:
         return _fail("failed", "桌面通知发送失败。")
     return _ok({"status": "ok", "engine": "notify-send"})
+
+
+def qrcode_generate(text: str = "", **kwargs: Any) -> Dict[str, Any]:
+    """生成真二维码 PNG（qrcode 库 BSD-3-Clause；写数据目录 qrcode/）。
+
+    tools-install-clear 2026-12-27 接线：此前目录标未接线（无库回退是
+    假图案）；现依赖已声明（pyproject tools-oss extra），无库诚实
+    unavailable，绝不回退假图案。
+    """
+    if not isinstance(text, str) or not text.strip() or len(text) > 2000:
+        return _fail("failed", "给一段文字或网址（2000 字内）才能生成二维码。")
+    try:
+        import qrcode
+    except Exception:
+        return _fail("unavailable", "本机未装 qrcode 库，装好后可生成二维码。")
+    out_dir = data_dir() / "qrcode"
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        target = out_dir / time.strftime("qrcode-%Y%m%d-%H%M%S.png")
+        img = qrcode.make(text.strip())
+        img.save(str(target))
+    except Exception as exc:  # noqa: BLE001 - 诚实失败
+        return _fail("failed", f"二维码生成失败（{type(exc).__name__}）。")
+    return _ok({"status": "ok", "engine": "qrcode", "path": str(target),
+                "bytes": target.stat().st_size})

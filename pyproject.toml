@@ -803,6 +803,18 @@ security = [
 translate = [
     "argostranslate>=1.9.0",
 ]
+# 开源工具补件（tools-install-clear 2026-12-27，Hughes 令待装清零）：
+# qrcode BSD-3-Clause（真二维码出图）；yt-dlp Unlicense 本体（下载
+# 外部进程同名命令，B 档默认关）。系统外部进程不进 pip：Tesseract
+# Apache-2.0、libnotify notify-send LGPL、Piper GPL-3.0（绝不进包，
+# 用户本机已装才调用）、Playwright Chromium 浏览器二进制由
+# playwright install chromium 落本机缓存（playwright 已是运行期依赖）。
+# Kokoro 模型文件（Apache-2.0，约 310MB）不进仓，落数据目录
+# voice/kokoro/；未装时 voice_speak 回退本机 Piper。
+tools-oss = [
+    "qrcode>=8.0",
+    "yt-dlp>=2024.0",
+]
 # 代码知识图谱 Graphify（2026-12-20 热门审查 POC 通过）：核心依赖含
 # 25 个 tree-sitter 语言包不可拆（实查 graphifyy 0.9.131 元数据），
 # 故声明面为 optional extra（不进核心依赖）；2026-12-22 起正式纳入
