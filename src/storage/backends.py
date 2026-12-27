@@ -455,10 +455,19 @@ def create_backend(backend_type: str, **kwargs) -> StorageBackend:
     Returns:
         Configured StorageBackend instance
     """
-    if backend_type == "json_file":
+    # factory-check: evil str type ran hooks; unknown kwargs were
+    # silently ignored (a typo'd path silently used the default).
+    from src.common.factory_value import factory_token_or_none
+    judged = factory_token_or_none(
+        backend_type, ("json_file", "in_memory"))
+    if judged == "json_file":
+        if set(kwargs) - {"path"}:
+            raise ValueError("unknown storage backend option")
         path = kwargs.get("path", "data/storage/entries.json")
         return JSONFileBackend(path)
-    elif backend_type == "in_memory":
+    elif judged == "in_memory":
+        if kwargs:
+            raise ValueError("unknown storage backend option")
         return StorageInMemoryBackend()
     # Garbage never echoes; sqlalchemy is advertised in the enum but
     # unbuilt here, so it fails honestly instead of pretending.

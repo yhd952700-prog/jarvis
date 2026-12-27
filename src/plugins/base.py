@@ -157,7 +157,17 @@ class Plugin(ABC):
 
 # Convenience function
 def create_plugin(plugin_type: str, metadata: PluginMetadata, **kwargs) -> "Plugin":
-    """Factory function to create plugin instances"""
-    # This will be extended as plugins are registered
-    from .manager import PluginManager
-    return PluginManager.create_plugin(plugin_type, metadata, **kwargs)
+    """Factory function to create plugin instances.
+
+    factory-check: this delegated to ``PluginManager.create_plugin``,
+    which does not exist -- every call died with AttributeError. There
+    is no plugin-type registry to construct from, so refuse honestly
+    (load by name via ``src.plugins.manager.create_plugin`` instead)
+    rather than pretending or crashing raw.
+    """
+    from src.common.factory_value import correlation_id_or_none
+    if correlation_id_or_none(plugin_type) is None or \
+            type(metadata) is not PluginMetadata or kwargs:
+        raise PluginLoadError("invalid plugin factory request")
+    raise PluginLoadError(
+        "plugin type factory is not available; load plugins by name")

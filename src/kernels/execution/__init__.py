@@ -2156,7 +2156,14 @@ class ExecutionEngine(Kernel):
         artifact_index: Any = None,
         checkpoint_interval: int = 100,
     ) -> None:
-        self.scope = scope
+        # factory-check: judge scope before building sub-engines, so
+        # garbage refuses neutrally instead of riding checkpoints.
+        from src.common.factory_value import kernel_scope_or_none
+        judged_scope = kernel_scope_or_none(scope)
+        if judged_scope is None:
+            raise ValueError("invalid execution scope")
+        self.scope = judged_scope
+        scope = judged_scope
         self.decomposer = GoalDecomposer()
         self.planner = PlanBuilder()
         self.executor = ActionExecutor(

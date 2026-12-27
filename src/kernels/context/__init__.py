@@ -19,6 +19,8 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from src.kernels._crosscutting import kernel_action
+from src.common.factory_value import (
+    correlation_id_or_none, enum_or_none, kernel_scope_or_none)
 
 
 class ContextInputType(Enum):
@@ -92,8 +94,15 @@ class ContextKernel(Kernel):
         mechanism: AttentionMechanism = AttentionMechanism.HYBRID,
         scope: str = "L0",
     ):
-        self.mechanism = mechanism
-        self.scope = scope
+        # factory-check: garbage mechanism/scope used to be stored raw
+        # (container scope rode the bundle, garbage mechanism crashed
+        # compress on .value). Judge at construction, neutral refusal.
+        judged_mechanism = enum_or_none(mechanism, AttentionMechanism)
+        judged_scope = kernel_scope_or_none(scope)
+        if judged_mechanism is None or judged_scope is None:
+            raise ValueError("invalid context kernel mechanism or scope")
+        self.mechanism = judged_mechanism
+        self.scope = judged_scope
         self._input_counts: Dict[ContextInputType, int] = {
             it: 0 for it in ContextInputType
         }
@@ -101,14 +110,16 @@ class ContextKernel(Kernel):
     @kernel_action("context.set_scope")
     def set_scope(self, scope: str) -> None:
         """Set permission scope (L0-L7)."""
-        if scope not in {f"L{i}" for i in range(8)}:
-            raise ValueError(f"Scope must be L0-L7, got {scope}")
-        self.scope = scope
+        judged = kernel_scope_or_none(scope)
+        if judged is None:
+            raise ValueError("Scope must be L0-L7")
+        self.scope = judged
 
     def add_input(self, input_: ContextInput) -> None:
         """Add a single 12-input stream."""
-        if input_.type not in self._input_counts:
-            raise ValueError(f"Unknown input type: {input_.type}")
+        if type(input_) is not ContextInput or \
+                type(input_.type) is not ContextInputType:
+            raise ValueError("unknown context input type")
         self._input_counts[input_.type] += 1
 
     @kernel_action("context.compress")
@@ -121,6 +132,17 @@ class ContextKernel(Kernel):
         """
         if inputs is None:
             inputs = []
+        # factory-check: bare strings/garbage rows crashed raw and a
+        # container correlation_id rode the bundle. Judge the shape;
+        # tampered mechanism/scope refuse instead of crashing/riding.
+        if type(inputs) not in (list, tuple) or len(inputs) > 10000 or \
+                any(type(i) is not ContextInput or
+                    type(i.type) is not ContextInputType for i in inputs):
+            raise ValueError("invalid context inputs")
+        if enum_or_none(self.mechanism, AttentionMechanism) is None or \
+                kernel_scope_or_none(self.scope) is None:
+            raise ValueError("invalid context kernel mechanism or scope")
+        inputs = list(inputs)
 
         # Count inputs by type
         type_counts: Dict[ContextInputType, int] = {}
@@ -135,7 +157,7 @@ class ContextKernel(Kernel):
         correlation_ids: List[str] = []
         for inp in inputs:
             payloads.setdefault(inp.type, []).append(inp.data)
-            cid = inp.correlation_id
+            cid = correlation_id_or_none(inp.correlation_id)
             if cid is not None and cid not in correlation_ids:
                 correlation_ids.append(cid)
 

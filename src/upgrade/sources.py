@@ -426,11 +426,19 @@ class HttpManifestSource(ReleaseSource):
         manifest_sha256: Optional[str] = None,
     ) -> None:
         validate_remote_url(url, context="更新清单 URL", resolve=False)
-        digest = (manifest_sha256 or "").strip().lower()
-        if digest and not _HEX64.match(digest):
+        # factory-check: garbage/negative timeout was stored raw and
+        # a container sha crashed on .strip(). Judge both neutrally.
+        from src.common.factory_value import (
+            sha256_or_none, timeout_seconds_or_none)
+        judged_timeout = timeout_seconds_or_none(timeout)
+        if judged_timeout is None:
+            raise ManifestError("更新清单超时配置不合法")
+        digest = sha256_or_none(manifest_sha256)
+        if manifest_sha256 is not None and manifest_sha256 != "" \
+                and digest is None:
             raise ManifestError("manifest_sha256 不是 64 位十六进制")
         self.url = url
-        self.timeout = timeout
+        self.timeout = judged_timeout
         self.manifest_sha256 = digest or None
         self.description = f"HTTPS 更新清单 {url}"
 
@@ -489,6 +497,17 @@ def build_source(
     manifest_sha256: str | None = None,
 ) -> Optional[ReleaseSource]:
     """Factory used by the CLI; returns ``None`` when nothing is configured."""
+    # factory-check: container paths crashed raw in Path(); judge
+    # shapes first. Empty string still reads unconfigured (CLI).
+    from src.common.factory_value import path_or_none
+    judged_dir = path_or_none(release_dir) if release_dir else None
+    if release_dir and judged_dir is None:
+        raise ManifestError("release_dir 配置不合法")
+    judged_path = path_or_none(manifest_path) if manifest_path else None
+    if manifest_path and judged_path is None:
+        raise ManifestError("manifest_path 配置不合法")
+    if manifest_url and type(manifest_url) is not str:
+        raise ManifestError("manifest_url 配置不合法")
     configured = [
         name
         for name, value in (
@@ -500,10 +519,10 @@ def build_source(
     ]
     if len(configured) > 1:
         raise ManifestError("release_dir、manifest_url 与 manifest_path 只能配置一个")
-    if release_dir:
-        return LocalDirectorySource(release_dir)
-    if manifest_path:
-        return LocalManifestFileSource(manifest_path)
+    if judged_dir is not None:
+        return LocalDirectorySource(judged_dir)
+    if judged_path is not None:
+        return LocalManifestFileSource(judged_path)
     if manifest_url:
         return HttpManifestSource(
             manifest_url, timeout=timeout, manifest_sha256=manifest_sha256
