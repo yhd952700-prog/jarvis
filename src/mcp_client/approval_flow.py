@@ -49,6 +49,12 @@ _CLAIM_KEY = "mcp_write_claim"
 Executor = Callable[[str, str, Dict[str, Any]], str]
 
 
+def _judged():
+    from src.common import mcp_value
+
+    return mcp_value
+
+
 def _audit(action: str, principal: str, outcome: str, details: Dict[str, Any]) -> None:
     state_change_audit(action, principal, outcome, details,
                        fallback_principal="system",
@@ -75,40 +81,57 @@ def _match_reusable_write_call(
     旧单（无身份绑定键）只在本次也无绑定时才可能命中，参数与
     归属仍须全等。候选由 store 在建单事务内给出，本函数不查库。
     """
+    mv = _judged()
+    if not isinstance(candidates, (list, tuple)):
+        return None
     now = time.time()
     for status in ("pending", "approved"):
         for row in candidates:
-            if str(row.get("status") or "") != status:
+            if not isinstance(row, dict):
+                continue  # 篡改候选行跳过，不拖垮建单
+            if row.get("status") != status:
                 continue
             if status == "pending":
                 from src.common.expiry import epoch_expired
 
                 if epoch_expired(row.get("expires_at"), now=now):
                     continue  # 畸形/NaN 过期 fail-closed，不当恢复点
-            inputs = row.get("inputs") or {}
-            variables = row.get("variables") or {}
+            inputs = row.get("inputs")
+            variables = row.get("variables")
+            if not isinstance(inputs, dict) \
+                    or not isinstance(variables, dict):
+                continue
             if variables.get(_CLAIM_KEY):
                 continue
             if inputs.get("mcp_server", "") != server:
                 continue
             if inputs.get("mcp_tool", "") != tool:
                 continue
-            if (inputs.get("mcp_arguments") or {}) != arguments:
+            stored_args = mv.mcp_arguments_or_none(
+                inputs.get("mcp_arguments"))
+            if stored_args is None or stored_args != arguments:
                 continue
-            if str(row.get("submitted_by") or "") != submitted_by:
+            if mv.mcp_identity_or_empty(row.get("submitted_by")) \
+                    != submitted_by:
                 continue
-            if str(row.get("owner_account_id") or "") != owner_account_id:
+            if mv.mcp_identity_or_empty(row.get("owner_account_id")) \
+                    != owner_account_id:
                 continue
-            if str(inputs.get("bot_id") or "") != bot_id:
+            if mv.mcp_identity_or_empty(inputs.get("bot_id")) != bot_id:
                 continue
-            if str(inputs.get("mcp_agent_id") or "") != agent_id:
+            if mv.mcp_identity_or_empty(inputs.get("mcp_agent_id")) \
+                    != agent_id:
                 continue
-            bound_space = (str(inputs.get("mcp_space_id") or "")
-                           if "mcp_space_id" in inputs else None)
+            bound_space = (mv.mcp_identity_or_empty(
+                inputs.get("mcp_space_id"))
+                if "mcp_space_id" in inputs else None)
             if (bound_space if bound_space is not None else "") \
                     != (space_id or ""):
                 continue
-            return str(row.get("approval_id") or "")
+            approval_id = mv.mcp_identity_or_none(
+                row.get("approval_id"))
+            if approval_id:
+                return approval_id
     return None
 
 
@@ -134,20 +157,39 @@ def request_write_call(
     BEGIN IMMEDIATE 事务内完成（此前进程内线程锁护不住两网关
     进程，各建一张、各批一次即可双执行）。
     """
+    mv = _judged()
+    server = mv.mcp_name_or_none(server)
+    tool = mv.mcp_tool_name_or_none(tool)
+    arguments = mv.mcp_arguments_or_none(arguments)
+    submitted_by = mv.mcp_optional_identity_or_none(submitted_by)
+    owner_account_id = mv.mcp_optional_identity_or_none(
+        owner_account_id)
+    bot_id = mv.mcp_optional_identity_or_none(bot_id)
+    agent_id = mv.mcp_optional_identity_or_none(agent_id)
+    space_id = mv.mcp_optional_identity_or_none(space_id)
+    vault_approval_request_id = mv.mcp_optional_identity_or_none(
+        vault_approval_request_id)
+    if server is None or tool is None or arguments is None \
+            or submitted_by is None or owner_account_id is None \
+            or bot_id is None or agent_id is None \
+            or space_id is None \
+            or vault_approval_request_id is None:
+        # 垃圾形状零建单、零回吐（容器身份 repr 不进审批记录）。
+        raise ValueError("invalid MCP write call")
+    submitted_by = submitted_by or owner_account_id
+    owner_account_id = owner_account_id or submitted_by
+    if not submitted_by:
+        raise ValueError("invalid MCP write call")
     title = f"MCP 写类调用：{server}.{tool}"
     operation = f"mcp.write:{server}.{tool}"
     reason = (
         f"外部 MCP 工具「{tool}」（server「{server}」）是写类工具，"
         "须机主批准后才执行，且只执行一次。"
     )
-    submitted_by = submitted_by or owner_account_id
-    owner_account_id = owner_account_id or submitted_by
-    bot_id = str(bot_id or "").strip()
-    agent_id = str(agent_id or "").strip()
     extra_inputs = {
         "mcp_server": server,
         "mcp_tool": tool,
-        "mcp_arguments": dict(arguments or {}),
+        "mcp_arguments": arguments,
         # 吉祥物归属（调用方已确证员工才传）：审批决定事件据此
         # 解除 awaiting_approval，无 bot_id 不写、不猜。
         **({"bot_id": bot_id} if bot_id else {}),
@@ -156,9 +198,8 @@ def request_write_call(
         # space_id 恒写（含空串）以区别旧单的未绑定（键缺失=None）。
         "mcp_agent_id": agent_id,
         "mcp_space_id": space_id or "",
-        **({"mcp_vault_approval_request_id":
-            str(vault_approval_request_id).strip()}
-           if str(vault_approval_request_id or "").strip() else {}),
+        **({"mcp_vault_approval_request_id": vault_approval_request_id}
+           if vault_approval_request_id else {}),
     }
     from src.gateway.decision_approval import (
         DECISION_NODE_ID, DECISION_TIMEOUT_SECONDS)
@@ -183,36 +224,42 @@ def request_write_call(
         agent_id=agent_id,
         reusable_matcher=lambda candidates: _match_reusable_write_call(
             candidates, server=server, tool=tool,
-            arguments=dict(arguments or {}),
+            arguments=arguments,
             submitted_by=submitted_by,
             owner_account_id=owner_account_id, bot_id=bot_id,
             agent_id=agent_id, space_id=space_id),
     )
+    if not isinstance(approval, dict):
+        raise ValueError("invalid MCP write call")
+    approval_id = mv.mcp_identity_or_none(approval.get("approval_id"))
+    run_id = mv.mcp_identity_or_none(approval.get("run_id"))
+    if approval_id is None or run_id is None:
+        raise ValueError("invalid MCP write call")
     if not created_new:
-        reusable = write_call_status(
-            str(approval["approval_id"]), store=st) or {}
+        reusable = write_call_status(approval_id, store=st) or {}
         return {
-            "approval_id": str(approval["approval_id"]),
-            "run_id": approval.get("run_id"),
-            "status": approval.get("status"),
+            "approval_id": approval_id,
+            "run_id": run_id,
+            "status": approval.get("status")
+            if approval.get("status") in ("pending", "approved")
+            else "pending",
             "server": server,
             "tool": tool,
-            "arguments": dict(arguments or {}),
+            "arguments": arguments,
             "reused": True,
             "agent_id": agent_id,
             "space_id": space_id or "",
             "vault_approval_request_id":
                 reusable.get("vault_approval_request_id") or "",
         }
-    created = {"run_id": str(approval["run_id"]),
-               "approval_id": str(approval["approval_id"])}
+    created = {"run_id": run_id, "approval_id": approval_id}
     _audit(
         "mcp.write_requested", submitted_by, "pending",
         {"server": server, "tool": tool,
          "approval_id": created["approval_id"],
          "agent_id": agent_id,
          "vault_approval_request_id":
-             str(vault_approval_request_id or "")},
+             vault_approval_request_id},
     )
     return {
         "approval_id": created["approval_id"],
@@ -220,43 +267,66 @@ def request_write_call(
         "status": "pending",
         "server": server,
         "tool": tool,
-        "arguments": dict(arguments or {}),
+        "arguments": arguments,
         "reused": False,
         "agent_id": agent_id,
         "space_id": space_id or "",
-        "vault_approval_request_id":
-            str(vault_approval_request_id or ""),
+        "vault_approval_request_id": vault_approval_request_id,
     }
 
 
 def write_call_status(approval_id: str, store: Any = None) -> Optional[Dict[str, Any]]:
-    """读一条 MCP 写类待批/已决记录；不存在返回 None。"""
+    """读一条 MCP 写类待批/已决记录；不存在返回 None。
+
+    存量行形状不可信：容器身份/server/tool/arguments 不骑行
+    回网关，claim 假值不读已执行，非 dict 行不崩。
+    """
+    mv = _judged()
+    approval_id = mv.mcp_identity_or_none(approval_id)
+    if approval_id is None:
+        return None
     st = _store(store)
     approval = st.get_approval(approval_id)
-    if approval is None or str(approval.get("def_id") or "") != MCP_WRITE_DEF_ID:
+    if not isinstance(approval, dict) \
+            or approval.get("def_id") != MCP_WRITE_DEF_ID:
         return None
-    run = st.get_run(str(approval.get("run_id") or "")) or {}
-    inputs = run.get("inputs") or {}
-    variables = run.get("variables") or {}
+    run_id = mv.mcp_identity_or_none(approval.get("run_id"))
+    run = st.get_run(run_id) if run_id else None
+    if not isinstance(run, dict):
+        run = {}
+    inputs = run.get("inputs")
+    if not isinstance(inputs, dict):
+        inputs = {}
+    variables = run.get("variables")
+    if not isinstance(variables, dict):
+        variables = {}
+    arguments = mv.mcp_arguments_or_none(inputs.get("mcp_arguments"))
+    status = approval.get("status")
     return {
         "approval_id": approval_id,
-        "run_id": approval.get("run_id"),
-        "status": approval.get("status"),
-        "server": inputs.get("mcp_server", ""),
-        "tool": inputs.get("mcp_tool", ""),
-        "arguments": inputs.get("mcp_arguments") or {},
-        "decided_by": approval.get("decided_by", ""),
-        "bot_id": str(inputs.get("bot_id") or ""),
-        "executed": bool(variables.get(_CLAIM_KEY)),
+        "run_id": run_id or "",
+        "status": status if status in (
+            "pending", "approved", "rejected", "expired") else "pending",
+        "server": mv.mcp_name_or_none(inputs.get("mcp_server")) or "",
+        "tool": mv.mcp_tool_name_or_none(inputs.get("mcp_tool")) or "",
+        "arguments": arguments if arguments is not None else {},
+        "decided_by": mv.mcp_identity_or_empty(
+            approval.get("decided_by")),
+        "bot_id": mv.mcp_identity_or_empty(inputs.get("bot_id")),
+        "executed": mv.mcp_claim_executed(variables.get(_CLAIM_KEY)),
         # 身份绑定（旧单无键：agent_id=""、space_id=None=未绑定，
         # 网关按旧口径用回调身份；新单恒有键，回调换身份拒绝）。
-        "agent_id": str(inputs.get("mcp_agent_id") or ""),
-        "space_id": (str(inputs.get("mcp_space_id") or "")
-                     if "mcp_space_id" in inputs else None),
-        "vault_approval_request_id": str(
-            inputs.get("mcp_vault_approval_request_id") or ""),
-        "submitted_by": str(approval.get("submitted_by") or ""),
-        "owner_account_id": str(approval.get("owner_account_id") or ""),
+        "agent_id": mv.mcp_identity_or_empty(
+            inputs.get("mcp_agent_id")),
+        "space_id": (mv.mcp_identity_or_empty(
+            inputs.get("mcp_space_id"))
+            if "mcp_space_id" in inputs else None),
+        "vault_approval_request_id": mv.mcp_identity_or_empty(
+            inputs.get("mcp_vault_approval_request_id")),
+        "submitted_by": mv.mcp_identity_or_empty(
+            approval.get("submitted_by")),
+        "owner_account_id": mv.mcp_identity_or_empty(
+            approval.get("owner_account_id")),
         "expires_at": approval.get("expires_at"),
         "decided_at": approval.get("decided_at"),
     }
@@ -275,6 +345,17 @@ def decide_write_call(
     未知单/已决单由 store 原子校验如实抛错（404/409 语义在调用方
     映射），本函数不另设状态。
     """
+    mv = _judged()
+    approver = mv.mcp_identity_or_none(approver)
+    reason = mv.mcp_reason_or_none(reason)
+    # 只有真 bool 能批/驳："false" 字符串绝不读批准，垃圾
+    # 零 store 调用（此前真值读 approved 是 fail-open）。
+    if not isinstance(approved, bool) or approver is None \
+            or reason is None \
+            or mv.mcp_identity_or_none(approval_id) is None:
+        return {"ok": False, "reason": "invalid_decision",
+                "approval_id": mv.mcp_identity_or_empty(approval_id)}
+    approval_id = mv.mcp_identity_or_none(approval_id)
     st = _store(store)
     record = write_call_status(approval_id, store=st)
     if record is None:
@@ -289,7 +370,12 @@ def decide_write_call(
         "mcp.write_decided", approver, "allow" if approved else "deny",
         {"approval_id": approval_id, "server": record["server"], "tool": record["tool"]},
     )
-    return {"ok": True, "approval_id": approval_id, "status": decided.get("status")}
+    decided_status = decided.get("status") \
+        if isinstance(decided, dict) else None
+    return {"ok": True, "approval_id": approval_id,
+            "status": decided_status if decided_status in (
+                "approved", "rejected") else (
+                "approved" if approved else "rejected")}
 
 
 def execute_write_call(
@@ -307,10 +393,26 @@ def execute_write_call(
     精确释放认领并原样上抛，同一写单在暂停解除后可恢复执行；
     其余异常认领不释放（at-most-once，防副作用重复）。
     """
+    mv = _judged()
+    actor = mv.mcp_optional_identity_or_none(actor)
+    # 执行器/暂停异常/actor 垃圾在认领前拒绝，绝不烧 claim
+    # 后才崩（烧了 at-most-once 认领，写单就废了）。
+    if not callable(executor) or actor is None \
+            or not isinstance(pause_exceptions, tuple) \
+            or not all(isinstance(e, type)
+                       and issubclass(e, BaseException)
+                       for e in pause_exceptions) \
+            or mv.mcp_identity_or_none(approval_id) is None:
+        return {"executed": False, "reason": "invalid_executor",
+                "approval_id": mv.mcp_identity_or_empty(approval_id)}
+    approval_id = mv.mcp_identity_or_none(approval_id)
     st = _store(store)
     record = write_call_status(approval_id, store=st)
     if record is None:
         return {"executed": False, "reason": "approval_not_found", "approval_id": approval_id}
+    if not record["server"] or not record["tool"] or not record["run_id"]:
+        return {"executed": False, "reason": "approval_invalid",
+                "approval_id": approval_id}
     if record["status"] != "approved":
         return {
             "executed": False,
@@ -331,13 +433,15 @@ def execute_write_call(
     # approved/未过期）：线程锁只护本进程，两网关进程双认领曾可
     # 双执行；现只许一个 claimed，余者 already_executed 不执行。
     outcome = st.claim_run_variable(
-        str(fresh["run_id"]), _CLAIM_KEY,
+        fresh["run_id"], _CLAIM_KEY,
         {"by": actor, "server": fresh["server"], "tool": fresh["tool"],
          "token": claim_token, "claimed_at": time.time()},
         approval_id=approval_id)
     if outcome != "claimed":
         reason = ("already_executed" if outcome == "already_claimed"
-                  else outcome)
+                  else outcome if outcome in (
+                      "approval_not_found", "approval_expired",
+                      "approval_not_approved") else "not_claimed")
         return {"executed": False, "reason": reason,
                 "approval_id": approval_id}
     _audit(
@@ -346,12 +450,12 @@ def execute_write_call(
     )
     try:
         result = executor(
-            fresh["server"], fresh["tool"], dict(fresh["arguments"] or {}))
+            fresh["server"], fresh["tool"], fresh["arguments"])
     except pause_exceptions:
         # 暂停且工具确定未执行：只释放自己这枚 token 的认领，
         # 并发下别人已认领/已执行绝不误放。释放后同一写单可恢复。
         st.release_run_variable_claim(
-            str(fresh["run_id"]), _CLAIM_KEY, claim_token)
+            fresh["run_id"], _CLAIM_KEY, claim_token)
         _audit(
             "mcp.write_claim_released", actor, "pending",
             {"approval_id": approval_id, "server": fresh["server"],
@@ -367,7 +471,7 @@ def execute_write_call(
         "approval_id": approval_id,
         "server": fresh["server"],
         "tool": fresh["tool"],
-        "result": result,
+        "result": mv.mcp_result_text_or_empty(result),
     }
 
 

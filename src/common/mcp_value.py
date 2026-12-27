@@ -135,3 +135,123 @@ def mcp_url_or_none(value: Any) -> Optional[str]:
 def mcp_flag_true(value: Any) -> bool:
     """Gate flag: only the true boolean True opens (``"false"`` no)."""
     return value is True
+
+
+MAX_IDENTITY = 200
+MAX_ARGUMENTS_BYTES = 262144
+MAX_ARGUMENT_DEPTH = 12
+MAX_RESULT = 4194304
+MAX_REASON = 2000
+
+
+def mcp_identity_or_none(value: Any) -> Optional[str]:
+    """Principal/bot/agent/space/approval id: bounded label or None.
+
+    A container identity str()-ified into ``"['SECRET']"`` must
+    never be stored as who submitted/approved/executed a write
+    call, nor match a real identity on the callback path.
+    """
+    from .catalog_value import label_or_none as _label
+
+    return _label(value, MAX_IDENTITY)
+
+
+def mcp_identity_or_empty(value: Any) -> str:
+    """Stored identity read surface: garbage reads empty, no repr."""
+    return mcp_identity_or_none(value) or ""
+
+
+def mcp_optional_identity_or_none(value: Any) -> Optional[str]:
+    """Optional identity: unset (None/"") reads "", garbage None."""
+    if value is None or value == "":
+        return ""
+    return mcp_identity_or_none(value)
+
+
+def _arguments_jsonable(value: Any, depth: int, seen: set) -> bool:
+    if value is None or isinstance(value, bool):
+        return True
+    if isinstance(value, int):
+        return abs(value) <= 10 ** 18
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, str):
+        return len(value) <= 65536
+    if depth > MAX_ARGUMENT_DEPTH or id(value) in seen:
+        return False
+    if isinstance(value, (list, tuple)):
+        if len(value) > 1000:
+            return False
+        seen.add(id(value))
+        try:
+            return all(_arguments_jsonable(v, depth + 1, seen)
+                       for v in value)
+        finally:
+            seen.discard(id(value))
+    if isinstance(value, dict):
+        if len(value) > 1000:
+            return False
+        seen.add(id(value))
+        try:
+            return all(
+                isinstance(k, str) and len(k) <= 256
+                and _arguments_jsonable(v, depth + 1, seen)
+                for k, v in value.items())
+        finally:
+            seen.discard(id(value))
+    return False
+
+
+def mcp_arguments_or_none(value: Any) -> Optional[Dict[str, Any]]:
+    """Write-call arguments: a bounded JSON dict copy or None.
+
+    None reads {} (unset). A bare string / list of pairs is never
+    dict()-coerced, NaN/cycles/containers never stored, and the
+    copy is exact -- the owner approves these arguments, so no
+    silent truncation or secret-key dropping rewrites them.
+    """
+    if value is None:
+        return {}
+    if not isinstance(value, dict) \
+            or not _arguments_jsonable(value, 0, set()):
+        return None
+    import json
+
+    try:
+        encoded = json.dumps(value)
+        if len(encoded) > MAX_ARGUMENTS_BYTES:
+            return None
+        # JSON round-trip copy: tuples normalise to lists so the
+        # stored form and the reusable-match form agree exactly.
+        return json.loads(encoded)
+    except (TypeError, ValueError):
+        return None
+
+
+def mcp_claim_executed(value: Any) -> bool:
+    """Stored claim read: only a real claim record reads executed.
+
+    ``"false"``/containers/numbers are tampered shapes and read
+    not-executed (the store CAS still blocks a second claim).
+    """
+    return value is True or (isinstance(value, dict) and bool(value))
+
+
+def mcp_result_text_or_empty(value: Any) -> str:
+    """Executor result: bounded text or empty (never repr)."""
+    if not isinstance(value, str) or len(value) > MAX_RESULT:
+        return ""
+    if any(ord(ch) < 32 and ch not in "\n\t\r" for ch in value):
+        return ""
+    return value
+
+
+def mcp_reason_or_none(value: Any) -> Optional[str]:
+    """Decision comment: bounded text (unset reads "") or None."""
+    if value is None or value == "":
+        return ""
+    if not isinstance(value, str) or len(value) > MAX_REASON:
+        return None
+    if any(ord(ch) < 32 and ch not in "\n\t\r" for ch in value):
+        return None
+    return value
