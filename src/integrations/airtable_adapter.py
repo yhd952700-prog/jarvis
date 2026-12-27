@@ -22,6 +22,19 @@ from .base_adapter import (
     IntegrationStatus,
     HmacHexWebhookMixin,
 )
+from src.common.airtable_value import (
+    airtable_bool_value, airtable_cursor_or_none,
+    airtable_dict_rows, airtable_dict_value,
+    airtable_fields_or_raise, airtable_formula_field,
+    airtable_formula_text, airtable_id_or_raise,
+    airtable_kwargs_or_raise, airtable_optional_text,
+    airtable_records_or_raise, airtable_sort_or_none,
+    airtable_spec_or_raise, airtable_string_list,
+    airtable_table_fields_or_raise, airtable_text_or_raise,
+    airtable_url_or_raise, airtable_url_value,
+    crm_bool_or_raise, crm_deep_copy, crm_int_value,
+    crm_limit_or_raise,
+)
 from src.common.path_quote import quote_segment
 
 
@@ -74,6 +87,14 @@ class AirtableWebhookAction(str, Enum):
     DELETE = "delete"
 
 
+def _text(value: Any, limit: int = 1000) -> str:
+    return value.strip()[:limit] if isinstance(value, str) else ""
+
+
+def _count(value: Any) -> int:
+    return max(0, crm_int_value(value))
+
+
 @dataclass
 class AirtableBase:
     """Represents an Airtable base."""
@@ -82,6 +103,13 @@ class AirtableBase:
     permission_level: str = ""
     tables: List[Dict[str, Any]] = field(default_factory=list)
     extra: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self):
+        self.id = _text(self.id, 255)
+        self.name = _text(self.name)
+        self.permission_level = _text(self.permission_level, 64)
+        self.tables = airtable_dict_rows(self.tables)
+        self.extra = airtable_dict_value(self.extra)
 
 
 @dataclass
@@ -96,6 +124,16 @@ class AirtableTable:
     description: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        self.id = _text(self.id, 255)
+        self.name = _text(self.name)
+        self.primary_field_id = _text(self.primary_field_id, 255)
+        self.fields = airtable_dict_rows(self.fields)
+        self.views = airtable_dict_rows(self.views)
+        self.base_id = _text(self.base_id, 255)
+        self.description = _text(self.description, 10000)
+        self.extra = airtable_dict_value(self.extra)
+
 
 @dataclass
 class AirtableRecord:
@@ -109,6 +147,16 @@ class AirtableRecord:
     comment_count: int = 0
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        self.id = _text(self.id, 255)
+        self.fields = airtable_dict_value(self.fields)
+        self.created_time = _text(self.created_time, 64)
+        self.table_id = _text(self.table_id, 255)
+        self.base_id = _text(self.base_id, 255)
+        self.view_id = _text(self.view_id, 255)
+        self.comment_count = _count(self.comment_count)
+        self.extra = airtable_dict_value(self.extra)
+
 
 @dataclass
 class AirtableView:
@@ -119,6 +167,18 @@ class AirtableView:
     table_id: str = ""
     visible_field_ids: List[str] = field(default_factory=list)
     extra: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self):
+        self.id = _text(self.id, 255)
+        self.name = _text(self.name)
+        self.type = _text(self.type, 64)
+        self.table_id = _text(self.table_id, 255)
+        raw = self.visible_field_ids
+        self.visible_field_ids = [
+            _text(v, 255) for v in raw[:1000]
+            if isinstance(v, str) and _text(v, 255)
+        ] if isinstance(raw, list) else []
+        self.extra = airtable_dict_value(self.extra)
 
 
 @dataclass
@@ -134,6 +194,17 @@ class AirtableAttachment:
     thumbnails: Dict[str, Any] = field(default_factory=dict)
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        self.id = _text(self.id, 255)
+        self.url = airtable_url_value(self.url)
+        self.filename = _text(self.filename)
+        self.size = _count(self.size)
+        self.type = _text(self.type, 255)
+        self.width = _count(self.width)
+        self.height = _count(self.height)
+        self.thumbnails = airtable_dict_value(self.thumbnails)
+        self.extra = airtable_dict_value(self.extra)
+
 
 @dataclass
 class AirtableWebhook:
@@ -148,12 +219,36 @@ class AirtableWebhook:
     last_successful_notification_time: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        self.id = _text(self.id, 255)
+        self.base_id = _text(self.base_id, 255)
+        self.notification_url = airtable_url_value(
+            self.notification_url)
+        self.specification = airtable_dict_value(
+            self.specification)
+        self.are_notifications_enabled = airtable_bool_value(
+            self.are_notifications_enabled, default=True)
+        cursor = crm_int_value(self.cursor_for_next_payload)
+        self.cursor_for_next_payload = cursor if cursor >= 1 else 1
+        self.expiration_time = _text(self.expiration_time, 64)
+        self.last_successful_notification_time = _text(
+            self.last_successful_notification_time, 64)
+        self.extra = airtable_dict_value(self.extra)
+
 
 @dataclass
 class AirtableSort:
     """Represents a sort specification for list records."""
     field: str
     direction: AirtableSortDirection = AirtableSortDirection.ASC
+
+    def __post_init__(self):
+        self.field = airtable_text_or_raise(self.field,
+                                            "sort field")
+        raw = getattr(self.direction, "value", self.direction)
+        if raw not in ("asc", "desc"):
+            raise ValueError("invalid airtable sort direction")
+        self.direction = AirtableSortDirection(raw)
 
 
 class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
@@ -173,6 +268,8 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     _repr_extras = (('user', '_user_email'),)
 
     def __init__(self, config: IntegrationConfig):
+        if not isinstance(config, IntegrationConfig):
+            raise ValueError("invalid airtable config")
         if config.auth_type == AuthType.NONE:
             config.auth_type = AuthType.BEARER_TOKEN
         if not config.base_url:
@@ -194,8 +291,12 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
 
         try:
             result = self._api_call("meta/whoami")
-            self._user_id = result.get("id", "")
-            self._user_email = result.get("email", "")
+            self._user_id = _text(result.get("id"), 255)
+            self._user_email = _text(result.get("email"), 320)
+            if not self._user_id:
+                self._status = ConnectionStatus.ERROR
+                raise self._handle_error(
+                    "Airtable whoami returned no user id")
             self._status = ConnectionStatus.CONNECTED
             self._connected_at = time.time()
             self._logger.info(
@@ -230,12 +331,13 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
 
     def list_bases(self, offset: str = "",
                    limit: int = 100) -> Dict[str, Any]:
-        params: Dict[str, Any] = {"limit": limit}
-        if offset:
-            params["offset"] = offset
+        params: Dict[str, Any] = {
+            "limit": crm_limit_or_raise(limit, 100)}
+        cursor = airtable_cursor_or_none(offset)
+        if cursor:
+            params["offset"] = cursor
 
         result = self._api_call("meta/bases", params=params)
-        bases_data = result.get("bases", [])
         bases = [
             AirtableBase(
                 id=b.get("id", ""),
@@ -243,19 +345,24 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                 permission_level=b.get("permissionLevel", ""),
                 extra=b,
             )
-            for b in bases_data
+            for b in airtable_dict_rows(result.get("bases"))
+            if _text(b.get("id"), 255)
         ]
         for base in bases:
             self._cached_bases[base.id] = base
 
         return {
             "bases": bases,
-            "offset": result.get("offset", ""),
+            "offset": _text(result.get("offset"), 1024),
         }
 
     def get_base_schema(self, base_id: str) -> AirtableBase:
+        base_id = airtable_id_or_raise(base_id, "base id")
         result = self._api_call(f"meta/bases/{quote_segment(base_id)}/tables")
-        tables_data = result.get("tables", [])
+        tables_data = [
+            t for t in airtable_dict_rows(result.get("tables"))
+            if _text(t.get("id"), 255)
+        ]
         base = AirtableBase(
             id=base_id,
             tables=tables_data,
@@ -281,11 +388,16 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     def create_table(self, base_id: str,
                      name: str,
                      fields: List[Dict[str, Any]],
-                     description: str = "") -> AirtableTable:
+                     description: str = "",
+                     **kwargs: Any) -> AirtableTable:
+        airtable_kwargs_or_raise(kwargs)
+        base_id = airtable_id_or_raise(base_id, "base id")
         payload: Dict[str, Any] = {
-            "name": name,
-            "fields": fields,
+            "name": airtable_text_or_raise(name, "table name"),
+            "fields": airtable_table_fields_or_raise(fields),
         }
+        description = airtable_optional_text(
+            description, "description", 10000, multiline=True)
         if description:
             payload["description"] = description
 
@@ -311,15 +423,23 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                      table_id: str,
                      name: Optional[str] = None,
                      description: Optional[str] = None,
-                     fields: Optional[List[Dict[str, Any]]] = None
-                     ) -> AirtableTable:
+                     fields: Optional[List[Dict[str, Any]]] = None,
+                     **kwargs: Any) -> AirtableTable:
+        airtable_kwargs_or_raise(kwargs)
+        base_id = airtable_id_or_raise(base_id, "base id")
+        table_id = airtable_id_or_raise(table_id, "table id")
         payload: Dict[str, Any] = {}
         if name is not None:
-            payload["name"] = name
+            payload["name"] = airtable_text_or_raise(
+                name, "table name")
         if description is not None:
-            payload["description"] = description
+            payload["description"] = airtable_optional_text(
+                description, "description", 10000, multiline=True)
         if fields is not None:
-            payload["fields"] = fields
+            payload["fields"] = airtable_table_fields_or_raise(
+                fields)
+        if not payload:
+            raise ValueError("airtable update_table needs a change")
 
         result = self._api_call(
             f"meta/bases/{quote_segment(base_id)}/tables/{quote_segment(table_id)}",
@@ -341,14 +461,17 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
 
     def list_fields(self, base_id: str,
                     table_id: str) -> List[Dict[str, Any]]:
+        base_id = airtable_id_or_raise(base_id, "base id")
+        table_id = airtable_id_or_raise(table_id, "table id")
         key = f"{quote_segment(base_id)}/{quote_segment(table_id)}"
         if key in self._cached_tables:
-            return self._cached_tables[key].fields
+            return crm_deep_copy(
+                self._cached_tables[key].fields)
 
         schema = self.get_base_schema(base_id)
         for t in schema.tables:
             if t.get("id") == table_id:
-                return t.get("fields", [])
+                return airtable_dict_rows(t.get("fields"))
         return []
 
     # ------------------------------------------------------------------
@@ -368,24 +491,43 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                      user_locale: str = "",
                      return_fields_by_field_id: bool = False,
                      **kwargs: Any) -> Dict[str, Any]:
+        extra = airtable_kwargs_or_raise(kwargs, ("pageSize",))
+        base_id = airtable_id_or_raise(base_id, "base id")
+        table_id = airtable_id_or_raise(table_id, "table id")
+        view = airtable_optional_text(view, "view")
+        if cell_format not in ("json", "string"):
+            raise ValueError("invalid airtable cell_format")
         params: Dict[str, Any] = {
-            "maxRecords": max_records,
+            "maxRecords": crm_limit_or_raise(max_records, 100000),
             "cellFormat": cell_format,
-            "returnFieldsByFieldId": str(return_fields_by_field_id).lower(),
+            "returnFieldsByFieldId": str(crm_bool_or_raise(
+                return_fields_by_field_id,
+                "return_fields_by_field_id")).lower(),
         }
+        if "pageSize" in extra:
+            params["pageSize"] = crm_limit_or_raise(
+                extra["pageSize"], 100)
         if view:
             params["view"] = view
-        if fields:
-            for i, f in enumerate(fields):
+        field_list = airtable_string_list(fields, "fields")
+        if field_list:
+            for i, f in enumerate(field_list):
                 params[f"fields[{i}]"] = f
-        if filter_by_formula:
-            params["filterByFormula"] = filter_by_formula
-        if offset:
-            params["offset"] = offset
-        if sort:
-            for i, s in enumerate(sort):
-                params[f"sort[{i}][field]"] = s.field
-                params[f"sort[{i}][direction]"] = s.direction.value
+        formula = airtable_optional_text(
+            filter_by_formula, "filter_by_formula", 10000,
+            multiline=True)
+        if formula:
+            params["filterByFormula"] = formula
+        cursor = airtable_cursor_or_none(offset)
+        if cursor:
+            params["offset"] = cursor
+        sort_list = airtable_sort_or_none(sort)
+        if sort_list:
+            for i, item in enumerate(sort_list):
+                params[f"sort[{i}][field]"] = item["field"]
+                params[f"sort[{i}][direction]"] = item["direction"]
+        time_zone = airtable_optional_text(
+            time_zone, "time_zone", 64)
         if time_zone:
             params["timeZone"] = time_zone
         if user_locale:
@@ -397,18 +539,17 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             normalized_locale = language_tag_or_none(user_locale)
             if normalized_locale is not None:
                 params["userLocale"] = normalized_locale
-        params.update(kwargs)
 
         result = self._api_call(f"{quote_segment(base_id)}/{quote_segment(table_id)}", params=params)
-        records_data = result.get("records", [])
         records = [
             self._parse_record(r, base_id, table_id, view)
-            for r in records_data
+            for r in airtable_dict_rows(result.get("records"))
+            if _text(r.get("id"), 255)
         ]
 
         return {
             "records": records,
-            "offset": result.get("offset", ""),
+            "offset": _text(result.get("offset"), 1024),
         }
 
     def get_record(self, base_id: str,
@@ -416,8 +557,13 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                    record_id: str,
                    cell_format: str = "json",
                    **kwargs: Any) -> AirtableRecord:
+        airtable_kwargs_or_raise(kwargs)
+        base_id = airtable_id_or_raise(base_id, "base id")
+        table_id = airtable_id_or_raise(table_id, "table id")
+        record_id = airtable_id_or_raise(record_id, "record id")
+        if cell_format not in ("json", "string"):
+            raise ValueError("invalid airtable cell_format")
         params: Dict[str, Any] = {"cellFormat": cell_format}
-        params.update(kwargs)
 
         result = self._api_call(
             f"{quote_segment(base_id)}/{quote_segment(table_id)}/{quote_segment(record_id)}", params=params
@@ -429,11 +575,13 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                       fields: Dict[str, Any],
                       typecast: bool = False,
                       **kwargs: Any) -> AirtableRecord:
+        airtable_kwargs_or_raise(kwargs)
+        base_id = airtable_id_or_raise(base_id, "base id")
+        table_id = airtable_id_or_raise(table_id, "table id")
         payload: Dict[str, Any] = {
-            "fields": fields,
-            "typecast": typecast,
+            "fields": airtable_fields_or_raise(fields),
+            "typecast": crm_bool_or_raise(typecast, "typecast"),
         }
-        payload.update(kwargs)
 
         result = self._api_call(
             f"{quote_segment(base_id)}/{quote_segment(table_id)}",
@@ -447,21 +595,23 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                        records: List[Dict[str, Any]],
                        typecast: bool = False,
                        **kwargs: Any) -> List[AirtableRecord]:
+        airtable_kwargs_or_raise(kwargs)
+        base_id = airtable_id_or_raise(base_id, "base id")
+        table_id = airtable_id_or_raise(table_id, "table id")
         payload: Dict[str, Any] = {
-            "records": records,
-            "typecast": typecast,
+            "records": airtable_records_or_raise(records),
+            "typecast": crm_bool_or_raise(typecast, "typecast"),
         }
-        payload.update(kwargs)
 
         result = self._api_call(
             f"{quote_segment(base_id)}/{quote_segment(table_id)}",
             data=payload,
             http_method="POST",
         )
-        records_data = result.get("records", [])
         return [
             self._parse_record(r, base_id, table_id)
-            for r in records_data
+            for r in airtable_dict_rows(result.get("records"))
+            if _text(r.get("id"), 255)
         ]
 
     def update_record(self, base_id: str,
@@ -469,12 +619,18 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                       record_id: str,
                       fields: Dict[str, Any],
                       typecast: bool = False,
-                      destructive: bool = False) -> AirtableRecord:
+                      destructive: bool = False,
+                      **kwargs: Any) -> AirtableRecord:
+        airtable_kwargs_or_raise(kwargs)
+        base_id = airtable_id_or_raise(base_id, "base id")
+        table_id = airtable_id_or_raise(table_id, "table id")
+        record_id = airtable_id_or_raise(record_id, "record id")
         payload: Dict[str, Any] = {
-            "fields": fields,
-            "typecast": typecast,
+            "fields": airtable_fields_or_raise(fields),
+            "typecast": crm_bool_or_raise(typecast, "typecast"),
         }
-        method = "PUT" if destructive else "PATCH"
+        method = "PUT" if crm_bool_or_raise(
+            destructive, "destructive") else "PATCH"
 
         result = self._api_call(
             f"{quote_segment(base_id)}/{quote_segment(table_id)}/{quote_segment(record_id)}",
@@ -487,51 +643,77 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                        table_id: str,
                        records: List[Dict[str, Any]],
                        typecast: bool = False,
-                       destructive: bool = False) -> List[AirtableRecord]:
+                       destructive: bool = False,
+                       **kwargs: Any) -> List[AirtableRecord]:
+        airtable_kwargs_or_raise(kwargs)
+        base_id = airtable_id_or_raise(base_id, "base id")
+        table_id = airtable_id_or_raise(table_id, "table id")
         payload: Dict[str, Any] = {
-            "records": records,
-            "typecast": typecast,
+            "records": airtable_records_or_raise(
+                records, require_id=True),
+            "typecast": crm_bool_or_raise(typecast, "typecast"),
         }
-        method = "PUT" if destructive else "PATCH"
+        method = "PUT" if crm_bool_or_raise(
+            destructive, "destructive") else "PATCH"
 
         result = self._api_call(
             f"{quote_segment(base_id)}/{quote_segment(table_id)}",
             data=payload,
             http_method=method,
         )
-        records_data = result.get("records", [])
         return [
             self._parse_record(r, base_id, table_id)
-            for r in records_data
+            for r in airtable_dict_rows(result.get("records"))
+            if _text(r.get("id"), 255)
         ]
 
     def delete_record(self, base_id: str,
                       table_id: str,
-                      record_id: str) -> bool:
+                      record_id: str,
+                      **kwargs: Any) -> bool:
+        airtable_kwargs_or_raise(kwargs)
+        base_id = airtable_id_or_raise(base_id, "base id")
+        table_id = airtable_id_or_raise(table_id, "table id")
+        record_id = airtable_id_or_raise(record_id, "record id")
         result = self._api_call(
             f"{quote_segment(base_id)}/{quote_segment(table_id)}/{quote_segment(record_id)}",
             http_method="DELETE",
         )
-        return result.get("deleted", False)
+        return airtable_bool_value(result.get("deleted"))
 
     def delete_records(self, base_id: str,
                        table_id: str,
-                       record_ids: List[str]) -> Dict[str, Any]:
+                       record_ids: List[str],
+                       **kwargs: Any) -> Dict[str, Any]:
+        airtable_kwargs_or_raise(kwargs)
+        base_id = airtable_id_or_raise(base_id, "base id")
+        table_id = airtable_id_or_raise(table_id, "table id")
+        ids = airtable_string_list(record_ids, "record ids")
+        if not ids or len(ids) > 10:
+            raise ValueError("invalid airtable record ids")
         params = {}
-        for i, rid in enumerate(record_ids):
-            params[f"records[{i}]"] = rid
+        for i, rid in enumerate(ids):
+            params[f"records[{i}]"] = airtable_id_or_raise(
+                rid, "record id")
 
         result = self._api_call(
             f"{quote_segment(base_id)}/{quote_segment(table_id)}",
             params=params,
             http_method="DELETE",
         )
-        return result
+        return {"records": [
+            {"id": _text(r.get("id"), 255),
+             "deleted": airtable_bool_value(r.get("deleted"))}
+            for r in airtable_dict_rows(result.get("records"))
+            if _text(r.get("id"), 255)
+        ]}
 
     def _parse_record(self, data: Dict[str, Any],
                       base_id: str,
                       table_id: str,
                       view_id: str = "") -> AirtableRecord:
+        if not isinstance(data, dict):
+            data = {}
         return AirtableRecord(
             id=data.get("id", ""),
             fields=data.get("fields", {}),
@@ -549,8 +731,9 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
 
     def list_views(self, base_id: str,
                    table_id: str) -> List[AirtableView]:
+        base_id = airtable_id_or_raise(base_id, "base id")
+        table_id = airtable_id_or_raise(table_id, "table id")
         result = self._api_call(f"meta/bases/{quote_segment(base_id)}/tables/{quote_segment(table_id)}/views")
-        views_data = result.get("views", [])
         return [
             AirtableView(
                 id=v.get("id", ""),
@@ -560,12 +743,16 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                 visible_field_ids=v.get("visibleFieldIds", []),
                 extra=v,
             )
-            for v in views_data
+            for v in airtable_dict_rows(result.get("views"))
+            if _text(v.get("id"), 255)
         ]
 
     def get_view(self, base_id: str,
                  table_id: str,
                  view_id: str) -> AirtableView:
+        base_id = airtable_id_or_raise(base_id, "base id")
+        table_id = airtable_id_or_raise(table_id, "table id")
+        view_id = airtable_id_or_raise(view_id, "view id")
         result = self._api_call(
             f"meta/bases/{quote_segment(base_id)}/tables/{quote_segment(table_id)}/views/{quote_segment(view_id)}"
         )
@@ -585,11 +772,14 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     @staticmethod
     def _build_formula_join(operator: str, formulas) -> str:
         """AND/OR 公式拼接唯一判定（backend-five23）。"""
-        if len(formulas) == 0:
+        cleaned = [airtable_formula_text(f) for f in formulas]
+        if len(cleaned) > 100:
+            raise ValueError("too many airtable formulas")
+        if len(cleaned) == 0:
             return ""
-        if len(formulas) == 1:
-            return formulas[0]
-        return f"{operator}({', '.join(formulas)})"
+        if len(cleaned) == 1:
+            return cleaned[0]
+        return f"{operator}({', '.join(cleaned)})"
 
     @staticmethod
     def build_formula_and(*formulas: str) -> str:
@@ -604,7 +794,12 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     @staticmethod
     def build_formula_equals(field: str, value: str) -> str:
         """Build an equals comparison formula."""
-        escaped_value = value.replace('"', '\\"')
+        field = airtable_formula_field(field)
+        value = airtable_text_or_raise(
+            value, "formula value", 10000, multiline=True) \
+            if value != "" else ""
+        escaped_value = value.replace("\\", "\\\\") \
+            .replace('"', '\\"')
         return '{{{field}}}="{value}"'.format(
             field=field, value=escaped_value
         )
@@ -612,7 +807,12 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     @staticmethod
     def build_formula_contains(field: str, value: str) -> str:
         """Build a FIND formula for substring matching."""
-        escaped_value = value.replace("'", "\\'")
+        field = airtable_formula_field(field)
+        value = airtable_text_or_raise(
+            value, "formula value", 10000, multiline=True) \
+            if value != "" else ""
+        escaped_value = value.replace("\\", "\\\\") \
+            .replace("'", "\\'")
         return "FIND('{value}', {{{field}}}) > 0".format(
             value=escaped_value, field=field
         )
@@ -620,7 +820,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     @staticmethod
     def build_formula_is_blank(field: str) -> str:
         """Build a BLANK check formula."""
-        return f"BLANK()={{{field}}}"
+        return f"BLANK()={{{airtable_formula_field(field)}}}"
 
     # ------------------------------------------------------------------
     # Attachments
@@ -639,8 +839,12 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         Returns:
             Dictionary suitable for attachment field value.
         """
-        att: Dict[str, Any] = {"url": url}
+        att: Dict[str, Any] = {
+            "url": airtable_url_or_raise(url, "attachment url")}
+        filename = airtable_optional_text(filename, "filename")
         if filename:
+            if any(ch in "/\\" for ch in filename):
+                raise ValueError("invalid airtable filename")
             att["filename"] = filename
         return [att]
 
@@ -655,8 +859,6 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         Returns:
             List of AirtableAttachment objects.
         """
-        if not field_value or not isinstance(field_value, list):
-            return []
         return [
             AirtableAttachment(
                 id=a.get("id", ""),
@@ -669,7 +871,8 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                 thumbnails=a.get("thumbnails", {}),
                 extra=a,
             )
-            for a in field_value
+            for a in airtable_dict_rows(field_value)
+            if _text(a.get("id"), 255)
         ]
 
     # ------------------------------------------------------------------
@@ -680,11 +883,15 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                        notification_url: str,
                        specification: Dict[str, Any],
                        **kwargs: Any) -> AirtableWebhook:
+        airtable_kwargs_or_raise(kwargs)
+        base_id = airtable_id_or_raise(base_id, "base id")
+        notification_url = airtable_url_or_raise(
+            notification_url, "notification url")
+        specification = airtable_spec_or_raise(specification)
         payload: Dict[str, Any] = {
             "notificationUrl": notification_url,
             "specification": specification,
         }
-        payload.update(kwargs)
 
         result = self._api_call(
             f"bases/{quote_segment(base_id)}/webhooks",
@@ -699,12 +906,17 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             expiration_time=result.get("expirationTime", ""),
             extra=result,
         )
-        self._webhooks.append(webhook)
+        if webhook.id:
+            self._webhooks.append(webhook)
         return webhook
 
     def list_webhooks(self, base_id: str) -> List[AirtableWebhook]:
+        base_id = airtable_id_or_raise(base_id, "base id")
         result = self._api_call(f"bases/{quote_segment(base_id)}/webhooks")
-        webhooks_data = result.get("webhooks", [])
+        webhooks_data = [
+            w for w in airtable_dict_rows(result.get("webhooks"))
+            if _text(w.get("id"), 255)
+        ]
         webhooks = [
             AirtableWebhook(
                 id=w.get("id", ""),
@@ -725,7 +937,12 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         ]
         return webhooks
 
-    def delete_webhook(self, base_id: str, webhook_id: str) -> bool:
+    def delete_webhook(self, base_id: str, webhook_id: str,
+                       **kwargs: Any) -> bool:
+        airtable_kwargs_or_raise(kwargs)
+        base_id = airtable_id_or_raise(base_id, "base id")
+        webhook_id = airtable_id_or_raise(webhook_id,
+                                          "webhook id")
         self._api_call(
             f"bases/{quote_segment(base_id)}/webhooks/{quote_segment(webhook_id)}",
             http_method="DELETE",
@@ -739,15 +956,33 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                              webhook_id: str,
                              cursor: int = 1,
                              limit: int = 50) -> Dict[str, Any]:
-        params = {"cursor": cursor, "limit": limit}
+        base_id = airtable_id_or_raise(base_id, "base id")
+        webhook_id = airtable_id_or_raise(webhook_id,
+                                          "webhook id")
+        params = {
+            "cursor": crm_limit_or_raise(cursor, 10 ** 9),
+            "limit": crm_limit_or_raise(limit, 100),
+        }
         result = self._api_call(
             f"bases/{quote_segment(base_id)}/webhooks/{quote_segment(webhook_id)}/payloads",
             params=params,
         )
-        return result
+        out = airtable_dict_value(result)
+        out["payloads"] = airtable_dict_rows(
+            result.get("payloads"))
+        cursor_value = crm_int_value(result.get("cursor"))
+        out["cursor"] = cursor_value if cursor_value >= 1 else 1
+        out["mightHaveMore"] = airtable_bool_value(
+            result.get("mightHaveMore"))
+        return out
 
     def refresh_webhook(self, base_id: str,
-                        webhook_id: str) -> AirtableWebhook:
+                        webhook_id: str,
+                        **kwargs: Any) -> AirtableWebhook:
+        airtable_kwargs_or_raise(kwargs)
+        base_id = airtable_id_or_raise(base_id, "base id")
+        webhook_id = airtable_id_or_raise(webhook_id,
+                                          "webhook id")
         result = self._api_call(
             f"bases/{quote_segment(base_id)}/webhooks/{quote_segment(webhook_id)}/refresh",
             http_method="POST",
