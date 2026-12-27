@@ -43,3 +43,20 @@ sparse tree; stash-verified pre-existing). Ruff F,E9 clean.
 
 Unverified: CI terminal, full conftest, resident old tree, Windows
 real machine, real model decomposition.
+
+## 续批 b (goal-check-b)
+Scope: dual-engine goal-notify contract (`src/dual_engine/goal_notify.py`)
++ adapter (`src/tasks/goal_notify.py`) + kernel team_orchestrate goal
+entry. Graph/agent_goal judged faces not redone. Probe first.
+Defects: container/huge envelope space repr into IPC; container method
+crash, bare params crash, secret params rode; unwrap non-mapping crash
++ error repr secret; transport/sidecar exception text rode, sidecar
+outcome crash; adapter non-dict entry crash, container goal text and
+verdict failed-count repr into user body, unbounded task/artifact
+facts + huge state fact into IPC; kernel str(goal) repr goal,
+bare-string member ids, exception text rode. Judgement extends sole
+authority `goal_value` (delegates failure_value). Guards
+`tests/test_goal_check_b_guards.py` red 6 -> green 6; regression
+goal guards + dual-engine goal-notify 17 passed (`--noconftest`).
+Stock bad rows not deleted. Unverified: CI terminal, full conftest,
+resident old tree, Windows, real sidecar/model.

@@ -135,3 +135,62 @@ def goal_count(value: Any) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return 0
     return min(value, 10 ** 9)
+
+
+# ── goal-check-b 20261227: goal-notify contract + adapter ──
+# Residual faces: dual-engine goal-notify envelope/build/unwrap/
+# transport echoed container reprs (secrets included), crashed on
+# unhashable method / bare params / non-mapping response, sidecar
+# outcome or adapter entry, and the adapter rode container goal
+# text / verdict counts into the user notification body with
+# unbounded task/artifact facts into IPC.  Judgement delegates to
+# failure_value; no second copy.
+
+MAX_FACT_ITEMS = 1000
+MAX_FACT_TEXT_CHARS = 256
+
+
+def goal_space_or_none(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def goal_method_or_none(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def goal_params_or_none(value: Any) -> Optional[Dict[str, Any]]:
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def goal_error_parts(error: Any) -> Dict[str, Any]:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "goal notify core refused"
+    return parts
+
+
+def goal_count_text(value: Any) -> str:
+    """Verdict failed-count as bounded decimal text, else "0".
+
+    Container/secret/garbage counts never repr into the body;
+    a real int or decimal string (optional minus) passes bounded.
+    """
+    if isinstance(value, bool):
+        return "0"
+    if isinstance(value, int):
+        return str(max(-10 ** 12, min(10 ** 12, value)))
+    if isinstance(value, str):
+        text = value.strip()
+        digits = text[1:] if text.startswith("-") else text
+        if digits.isdigit() and len(digits) <= 18:
+            return text
+    return "0"
+
+
+def goal_entry_or_empty(value: Any) -> Dict[str, Any]:
+    """Adapter entry row: real mapping only, else empty (fail closed)."""
+    return value if isinstance(value, dict) else {}

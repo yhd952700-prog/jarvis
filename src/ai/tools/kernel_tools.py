@@ -1008,13 +1008,19 @@ def make_tools(
 
             account = _account()
             store = get_workbench_store()
-            goal_text = str(goal or "").strip()
+            from src.common.goal_value import goal_id_or_none, goal_text_or_none
+            judged_goal = goal_text_or_none(goal)
+            goal_text = judged_goal.strip() if judged_goal else ""
             if not goal_text:
                 return _serialize({"status": "failed", "error": "请先说清要让团队一起做的目标。"})
-            chats = store.list_group_chats([account])
+            chats = [c for c in (store.list_group_chats([account]) or [])
+                     if isinstance(c, dict)]
             chat_row = None
-            if group_chat_id:
-                chat_row = next((c for c in chats if c.get("id") == group_chat_id), None)
+            judged_chat_id = goal_id_or_none(group_chat_id)
+            if group_chat_id and judged_chat_id is None:
+                return _serialize({"status": "failed", "error": "找不到这个群聊，先用 manage_bots 看一下团队。"})
+            if judged_chat_id:
+                chat_row = next((c for c in chats if c.get("id") == judged_chat_id), None)
                 if chat_row is None:
                     return _serialize({"status": "failed", "error": "找不到这个群聊，先用 manage_bots 看一下团队。"})
             elif len(chats) == 1:
@@ -1031,9 +1037,16 @@ def make_tools(
                     "group_chats": [{"id": c.get("id"), "name": c.get("name")} for c in chats],
                 })
             members = []
-            for bot_id in chat_row.get("member_bot_ids") or []:
+            raw_members = chat_row.get("member_bot_ids")
+            member_ids = ([raw_members] if isinstance(raw_members, str)
+                          else raw_members if isinstance(raw_members, (list, tuple))
+                          else [])
+            for raw_bot_id in member_ids[:200]:
+                bot_id = goal_id_or_none(raw_bot_id)
+                if bot_id is None:
+                    continue
                 bot = store.get_bot([account], bot_id)
-                if bot is not None:
+                if isinstance(bot, dict):
                     members.append(bot)
             if not members:
                 return _serialize({
@@ -1152,7 +1165,7 @@ def make_tools(
         except Exception as exc:  # noqa: BLE001 - 失败如实回，不许假报
             return _serialize({
                 "status": "failed",
-                "error": f"团队编排失败：{type(exc).__name__}: {exc}",
+                "error": f"团队编排失败：{type(exc).__name__}",
             })
 
     tools.append(

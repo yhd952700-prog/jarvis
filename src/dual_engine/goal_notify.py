@@ -83,9 +83,12 @@ class GoalNotifyRefusalError(GoalNotifyContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: judged single token, else global bucket.
+
+    Container/huge space never str()-ifies (secret repr) into IPC.
+    """
+    from src.common.goal_value import goal_space_or_none
+    return goal_space_or_none(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -94,26 +97,31 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
-        raise GoalNotifyContractError(
-            f"unknown goal notify method: {method}")
+    from src.common.goal_value import (
+        goal_method_or_none, goal_params_or_none,
+        goal_space_or_none)
+    judged_method = goal_method_or_none(method, METHODS)
+    if judged_method is None:
+        raise GoalNotifyContractError("unknown goal notify method")
+    judged_params = goal_params_or_none(params)
+    if judged_params is None:
+        raise GoalNotifyContractError("goal notify params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": require_space_id(goal_space_or_none(space_id)),
+        "params": judged_params,
     }
 
 
-def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
+def unwrap_response(response: Any) -> Any:
+    if isinstance(response, Mapping) and response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "goal notify core refused")
-    reason = error.get("reason")
-    if name == "GoalNotifyCoreError" and isinstance(reason, str) and reason:
-        raise GoalNotifyRefusalError(reason, message)
-    raise GoalNotifyContractError(f"{name}: {message}")
+    from src.common.goal_value import goal_error_parts
+    error = response.get("error") if isinstance(response, Mapping) else None
+    parts = goal_error_parts(error)
+    if parts["name"] == "GoalNotifyCoreError" and parts["reason"]:
+        raise GoalNotifyRefusalError(parts["reason"], parts["message"])
+    raise GoalNotifyContractError(f"{parts['name']}: {parts['message']}")
 
 
 class GoalNotifyClient:
@@ -133,7 +141,8 @@ class GoalNotifyClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"goal notify sidecar unavailable: {exc}") from exc
+                "goal notify sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -145,7 +154,14 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        from src.common.goal_value import (
+            goal_method_or_none, goal_params_or_none, goal_space_or_none)
+        space_id = goal_space_or_none(request.get("space_id")) or ""
+        method = goal_method_or_none(request.get("method"), METHODS)
+        params = goal_params_or_none(request.get("params"))
+        if method is None or params is None:
+            raise SidecarUnavailableError(
+                "goal notify op has no judged method/params")
         if not space_id:
             raise SidecarUnavailableError(
                 "goal notify op has no IPC envelope without a Space"
@@ -155,8 +171,8 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "goal.notify",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -169,7 +185,11 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
-                f"goal notify sidecar unavailable: {message}") from exc
+                "goal notify sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "goal notify sidecar unavailable: bad outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport

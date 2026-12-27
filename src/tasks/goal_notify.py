@@ -77,7 +77,11 @@ def _fact(value: Any) -> Dict[str, Any]:
         return {"kind": "float", "value": payload,
                 "truthy": value != 0.0, "strip_nonempty": False}
     if isinstance(value, str):
-        return {"kind": "string", "value": value, "truthy": bool(value),
+        from src.common.goal_value import MAX_FACT_TEXT_CHARS
+        # state/status enum strings only: bounded, never huge text IPC
+        bounded = value if len(value) <= MAX_FACT_TEXT_CHARS else ""
+        return {"kind": "string", "value": bounded,
+                "truthy": bool(value),
                 "strip_nonempty": bool(value.strip())}
     return {"kind": "other", "value": None, "truthy": bool(value),
             "strip_nonempty": False}
@@ -88,8 +92,9 @@ def _tasks_fact(entry: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(tasks, list):
         return {"kind": "missing" if tasks is _MISSING else "other",
                 "items": []}
+    from src.common.goal_value import MAX_FACT_ITEMS
     items = []
-    for item in tasks:
+    for item in tasks[:MAX_FACT_ITEMS]:
         if isinstance(item, dict):
             items.append({
                 "is_dict": True,
@@ -105,8 +110,9 @@ def _artifacts_fact(entry: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(artifacts, list):
         return {"kind": "missing" if artifacts is _MISSING else "other",
                 "items": []}
+    from src.common.goal_value import MAX_FACT_ITEMS
     items = []
-    for item in artifacts:
+    for item in artifacts[:MAX_FACT_ITEMS]:
         if isinstance(item, str):
             items.append({"kind": "string",
                           "strip_nonempty": bool(item.strip())})
@@ -131,8 +137,9 @@ def _classify(entry: Dict[str, Any], *, client: Any = None) -> Dict[str, Any]:
     try:
         from src.ai.llm_support import goal_requires_artifact
 
+        from src.common.goal_value import goal_text_or_none
         needs_artifact = goal_requires_artifact(
-            entry.get("natural_language") or ""
+            goal_text_or_none(entry.get("natural_language")) or ""
         )
     except Exception:  # noqa: BLE001 - 通知不能因导入失败而消失
         needs_artifact = False
@@ -143,6 +150,8 @@ def _classify(entry: Dict[str, Any], *, client: Any = None) -> Dict[str, Any]:
         "artifacts": _artifacts_fact(entry),
         "needs_artifact": bool(needs_artifact),
     })
+    if not isinstance(verdict, dict):
+        raise RuntimeError("goal notify core unavailable: bad verdict")
     if verdict.get("error") == "overflow":
         # 旧判定 int(float('inf')) 的 OverflowError 未被捕获，逐字保留。
         raise OverflowError("cannot convert float infinity to integer")
@@ -158,12 +167,16 @@ def goal_notification_text(
     ``completed`` 不等于「交付」：目标要求文件却没有任何产物时，不能说
     「可以查看结果」。分支选择在 TS 核心，文案在此本地回填。
     """
-    goal_text = _shorten(entry.get("natural_language") or "你派出的任务")
+    from src.common.goal_value import goal_entry_or_empty, goal_text_or_none
+    entry = goal_entry_or_empty(entry)
+    goal_text = _shorten(
+        goal_text_or_none(entry.get("natural_language")) or "你派出的任务")
     verdict = _classify(entry, client=client)
     outcome = verdict.get("outcome")
     # 计数以十进制串回填：超 4300 位的汇总整数不经 int() 往返
     # （旧判定 int(int) 本身不受位数限，只有格式化时才受限）。
-    failed_tasks = str(verdict.get("failed_tasks") or "0")
+    from src.common.goal_value import goal_count_text
+    failed_tasks = goal_count_text(verdict.get("failed_tasks"))
     failed_positive = not failed_tasks.startswith("-") and any(
         ch != "0" for ch in failed_tasks)
     if outcome == "completed_with_failures":
@@ -196,9 +209,14 @@ def notify_goal_outcome(
     client: Any = None,
 ) -> List[NotifyResult]:
     """后台任务结束时发一条通知；任何失败都只记日志，绝不影响任务结果。"""
+    from src.common.goal_value import (
+        goal_entry_or_empty, goal_id_or_none, goal_space_or_none)
+    entry = goal_entry_or_empty(entry)
     try:
-        key = f"goal:{entry.get('goal_id') or ''}:{entry.get('state') or ''}"
-        if not entry.get("goal_id"):
+        goal_id = goal_id_or_none(entry.get("goal_id"))
+        state = goal_space_or_none(entry.get("state")) or ""
+        key = f"goal:{goal_id or ''}:{state}"
+        if not goal_id:
             return []
         title, body = goal_notification_text(entry, client=client)
         results = list(
@@ -209,7 +227,7 @@ def notify_goal_outcome(
         if not any(item.ok for item in results):
             logger.warning(
                 "任务结束通知全部通道失败（goal=%s）：%s",
-                entry.get("goal_id"),
+                goal_id,
                 "; ".join(
                     f"{item.channel}: {item.detail}"
                     for item in results
@@ -218,9 +236,7 @@ def notify_goal_outcome(
             )
         return results
     except Exception:  # noqa: BLE001 - 通知是增强，不能拖垮任务线程
-        logger.exception(
-            "任务结束通知失败（goal=%s）", entry.get("goal_id") if entry else None
-        )
+        logger.exception("任务结束通知失败")
         return []
 
 
