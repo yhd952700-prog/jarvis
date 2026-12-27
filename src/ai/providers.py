@@ -12,6 +12,7 @@ Usage:
 
 from src.common import backoff_value as _bv
 from src.common import failover_value as _fv
+from src.common import interrupt_value as _iv
 from src.common import multimodal_value as _mmv
 from src.common import provider_value as _pv
 from src.common import validator_value as _vv
@@ -576,7 +577,7 @@ class TurnCancelled(Exception):
     """
 
     def __init__(self, reason: str = "client_disconnected"):
-        self.reason = reason
+        self.reason = _iv.interrupt_mode(reason)
         super().__init__("本轮生成已被取消")
 
 
@@ -602,7 +603,7 @@ class TurnCancelToken:
         with self._lock:
             if self._event.is_set():
                 return
-            self.mode = mode
+            self.mode = _iv.interrupt_mode(mode)
             self._event.set()
             closers = list(self._closers)
             self._closers.clear()
@@ -614,11 +615,14 @@ class TurnCancelToken:
 
     def bind_closer(self, closer) -> None:
         """登记"取消时关闭上游流"的回调；已取消则立即执行。"""
+        closer = _iv.closer_or_none(closer)
+        if closer is None:
+            return
         run_now = False
         with self._lock:
             if self._event.is_set():
                 run_now = True
-            else:
+            elif len(self._closers) < _iv.MAX_CLOSERS:
                 self._closers.append(closer)
         if run_now:
             try:
@@ -628,7 +632,7 @@ class TurnCancelToken:
 
     def raise_if_cancelled(self) -> None:
         if self._event.is_set():
-            raise TurnCancelled(self.mode or "client_disconnected")
+            raise TurnCancelled(_iv.interrupt_mode(self.mode))
 
 
 class ProviderTimeoutError(TimeoutError):
@@ -1686,8 +1690,9 @@ def _iter_raw_lines(response):
 def _iter_with_cancel(iterable, cancel_token: Optional[TurnCancelToken]):
     """在两个 chunk 之间检查取消令牌；阻塞中的读取由关闭回调打断。"""
     for item in iterable:
-        if cancel_token is not None:
-            cancel_token.raise_if_cancelled()
+        if _iv.is_interrupted(cancel_token):
+            raise TurnCancelled(
+                _iv.interrupt_mode(getattr(cancel_token, "mode", "")))
         yield item
 
 
@@ -2637,7 +2642,7 @@ class BaseProvider:
                     yield token
                 return
             except Exception as exc:
-                if cancel_token is not None and cancel_token.cancelled:
+                if _iv.is_interrupted(cancel_token):
                     raise TurnCancelled(cancel_token.mode or "client_disconnected")
                 if produced or attempt >= 1 or not self._retry_allowed(exc):
                     setattr(exc, "_jarvis_retry_attempts", attempt + 1)

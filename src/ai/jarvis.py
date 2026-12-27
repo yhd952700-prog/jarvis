@@ -1178,9 +1178,11 @@ class JarvisAssistant:
             with self._turn_lock:
                 yield
             return
+        from src.common.interrupt_value import interrupt_mode, is_interrupted
         while not self._turn_lock.acquire(timeout=0.25):
-            if cancel_token.cancelled:
-                raise TurnCancelled(cancel_token.mode or "client_disconnected")
+            if is_interrupted(cancel_token):
+                raise TurnCancelled(
+                    interrupt_mode(getattr(cancel_token, "mode", "")))
         try:
             yield
         finally:
@@ -1511,7 +1513,8 @@ class JarvisAssistant:
         """
 
         def _cancelled() -> bool:
-            return cancel_token is not None and cancel_token.cancelled
+            from src.common.interrupt_value import is_interrupted
+            return is_interrupted(cancel_token)
 
         if not turn_prepared:
             self._new_turn()

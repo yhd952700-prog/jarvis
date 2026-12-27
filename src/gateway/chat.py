@@ -34,6 +34,7 @@ from .knowledge_context import (
 )
 from ..ai.distill import fewshot_prompt as _fewshot_prompt
 from .policy import require_human_principal
+from ..common.interrupt_value import is_interrupted as _is_interrupted
 from .account_context import (
     AccountContext,
     audit_key_use,
@@ -170,7 +171,7 @@ async def _stream_with_cancel(iterator, cancel_token):
 
     def deliver(value: object) -> None:
         # 已取消（客户端断开）后帧无人看：直接丢，只让生成器收口释放锁。
-        if cancel_token is not None and getattr(cancel_token, "cancelled", False):
+        if cancel_token is not None and _is_interrupted(cancel_token):
             return
         try:
             future = asyncio.run_coroutine_threadsafe(queue.put(value), loop)
@@ -182,8 +183,7 @@ async def _stream_with_cancel(iterator, cancel_token):
                 future.result(timeout=0.1)
                 return
             except TimeoutError:
-                if cancel_token is not None and getattr(
-                        cancel_token, "cancelled", False):
+                if _is_interrupted(cancel_token):
                     future.cancel()
                     return
             except Exception:  # noqa: BLE001 - 循环关闭等：丢帧收口
@@ -212,7 +212,12 @@ async def _stream_with_cancel(iterator, cancel_token):
     finally:
         if not completed:
             # 客户端断开 / 消费端异常：生成线程在下一个检查点按 interrupted 收口。
-            cancel_token.cancel()
+            _cancel = getattr(cancel_token, "cancel", None)
+            if callable(_cancel):
+                try:
+                    _cancel()
+                except Exception:  # noqa: BLE001 - 取消收口不掩盖原异常
+                    pass
 
 
 def _done_payload(
@@ -2516,7 +2521,7 @@ def chat_stream(
                     tokens_cache_read=int(usage.get("tokens_cache_read") or 0) if not estimated else 0,
                     tokens_cache_write=int(usage.get("tokens_cache_write") or 0) if not estimated else 0,
                 )
-        if cancel_token.cancelled:
+        if _is_interrupted(cancel_token):
             # 客户端已断开：没有人接收，补帧会失败；审计已按 interrupted 落好。
             return
         if storage_error is not None:

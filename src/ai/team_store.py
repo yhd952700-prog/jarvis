@@ -45,6 +45,7 @@ from src.common.data_paths import resolve_store_path
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteCloseMixin
 from src.common.singleton import LazySingleton
+from src.common.interrupt_value import interrupt_reason as _interrupt_reason
 
 # 固定队形（7-3 §3）：队长 + 4 个固定角色，每角色默认 1 名队员。
 TEAM_ROLES = ("manager", "researcher", "analyst", "reminder", "coder")
@@ -967,7 +968,8 @@ class TeamStore(SqliteCloseMixin):
         if task["status"] in TERMINAL_TASK_STATUSES:
             return task
         task = dict(task, status=status,
-                    error=reason or default_reason, ended_at=time.time())
+                    error=_interrupt_reason(reason, default_reason),
+                    ended_at=time.time())
         self._save_execution(task)
         self._set_member_status(task["role"], "idle")
         return task
@@ -984,7 +986,8 @@ class TeamStore(SqliteCloseMixin):
         task = self.get_task(task_id)
         if task["status"] in TERMINAL_TASK_STATUSES:
             return task
-        task = dict(task, status="failed", error=reason,
+        task = dict(task, status="failed",
+                    error=_interrupt_reason(reason, "任务被中断"),
                     ended_at=time.time())
         self._save_execution(task)
         self._set_member_status(task["role"], "idle")
