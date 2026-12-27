@@ -31,9 +31,16 @@ def _load(tmp_path, monkeypatch, files):
 
 # ---------------------------------------------------------------- authority pin
 def test_no_handwritten_yaml_parsing_remains():
+    # Sole authority moved to common.yaml_value (yaml-check
+    # 2026-12-27): bounded SafeLoader, no aliases/dup keys.
+    # config_manager must delegate, never parse YAML itself.
     source = inspect.getsource(config_manager)
-    assert "yaml.safe_load" in source
+    assert "parse_yaml_mapping" in source
     assert "finditer" not in source
+    assert "yaml.safe_load" not in source
+    from src.common import yaml_value
+    authority = inspect.getsource(yaml_value)
+    assert "SafeLoader" in authority
 
 
 # ---------------------------------------------------------------- flat equivalence
@@ -108,8 +115,10 @@ def test_quoted_value_with_colon(tmp_path, monkeypatch):
 
 
 def test_duplicate_keys_last_wins(tmp_path, monkeypatch):
+    # Superseded stricter contract (yaml-check): duplicate keys
+    # are rejected fail-closed, never last-wins silently.
     loaded = _load(tmp_path, monkeypatch, {"app.yml": "port: 1\nport: 2\n"})
-    assert loaded == {"app": {"port": 2}}
+    assert loaded == {}
 
 
 def test_anchors_and_merge_keys(tmp_path, monkeypatch):
@@ -123,7 +132,9 @@ def test_anchors_and_merge_keys(tmp_path, monkeypatch):
             )
         },
     )
-    assert loaded["app"]["worker"] == {"retries": 3, "name": "w1"}
+    # Superseded stricter contract (yaml-check): anchors/merge
+    # aliases are rejected (alias-expansion surface), file skipped.
+    assert loaded == {}
 
 
 # ---------------------------------------------------------------- fail-closed

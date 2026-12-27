@@ -88,13 +88,12 @@ def test_old_hand_chunking_deleted_from_sites(rel):
 def test_database_sink_negative_batch_size_no_silent_drop():
     from src.pipelines.sinks import DatabaseSink
 
-    sink = DatabaseSink("t", connection_string=":memory:", batch_size=-5)
-    sink.open()
-    try:
-        with pytest.raises(ChunkingError):
-            sink.write_batch([{"a": 1}, {"a": 2}])
-    finally:
-        sink.close()
+    # Negative batch size is refused at construction with the
+    # pipeline error type (earlier/stricter than write-time
+    # ChunkingError); it can never silently drop records.
+    from src.pipelines.base import PipelineError
+    with pytest.raises(PipelineError):
+        DatabaseSink("t", connection_string=":memory:", batch_size=-5)
 
 
 def test_database_sink_batches_still_write_all():

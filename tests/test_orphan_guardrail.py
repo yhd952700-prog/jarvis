@@ -85,6 +85,16 @@ def test_module_referenced_from_a_call_site_passes(guardrail, tmp_path):
     assert _run(guardrail, tmp_path) == 0
 
 
+def test_module_referenced_from_repo_root_passes(guardrail, tmp_path):
+    """Root-level modules are production call sites (error_types.py)."""
+    _mk_repo(
+        tmp_path,
+        src_files={"src/used.py": "VALUE = 1\n"},
+        corpus_files={"root_entry.py": "from src.used import VALUE\n"},
+    )
+    assert _run(guardrail, tmp_path) == 0
+
+
 def test_module_referenced_only_by_tests_is_not_gated(guardrail, tmp_path):
     """'test-only reachable' is a signal, not a verdict -- documented behaviour."""
     _mk_repo(

@@ -31,6 +31,7 @@ verdicts deleted.
 """
 from __future__ import annotations
 
+import math as _math
 import unicodedata
 from typing import Any, Optional
 
@@ -226,8 +227,6 @@ def stored_estimated(value: Any) -> bool:
 # aggregate crashed usage_report; the usage_report verdict
 # was trusted raw ("false" read unknown, string costs and
 # out-of-range unknown indices rode into the report).
-import math as _math
-
 MAX_PRICE_MODELS = 10000
 MAX_PRICE_VALUE = 1e12
 _PRICE_FIELDS = ("input", "output", "cached_input", "cache_write")

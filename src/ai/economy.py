@@ -882,6 +882,7 @@ class BillingEngine:
             "model_count": model_count,
         }
 
+
 class EconomyEngine:
     """§74-76 composition: budget control + billing in one execution path."""
 

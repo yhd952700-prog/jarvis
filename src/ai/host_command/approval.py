@@ -353,6 +353,7 @@ class ApprovalInterface:
             summary = host_summary_clean(summary)
             actor = summary["actor"]
             command = summary["command"]
+
             def _num(v):
                 if isinstance(v, bool) or not isinstance(v, (int, float)):
                     return None

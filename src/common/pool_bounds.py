@@ -16,6 +16,7 @@ kernels/execution、knowledge/ingest_jobs。
 """
 from __future__ import annotations
 
+import math as _math
 import queue as _queue
 from typing import Any, Optional
 
@@ -57,6 +58,11 @@ def bounded_workers(value, *, default: int = 4,
     # 探针：cap/default 只认有界真整数（pool-check 2026-12-27：
     # 容器/inf/<=0 的 cap/default 曾崩或铸无界池）；垃圾 fail-closed 1。
     if isinstance(cap, bool) or isinstance(default, bool):
+        return 1
+    # Non-finite worker count is not a missing/garbage config that
+    # may fall back to default: inf asks for an unbounded pool, so
+    # fail closed to 1 (pool-check). NaN likewise never defaults.
+    if isinstance(value, float) and not _math.isfinite(value):
         return 1
     try:
         cap_int, default_int = int(cap), int(default)

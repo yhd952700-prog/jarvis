@@ -84,6 +84,20 @@ def iter_modules(root: pathlib.Path):
 def read_corpus(root: pathlib.Path):
     """Return ``[(path, text)]`` for every file that could reference a module."""
     corpus = []
+    # Root-level modules (e.g. error_types.py) are production call
+    # sites too; scanning only subdirectories misread a module
+    # imported solely from the repo root as an orphan.  Python
+    # only: root data files (openapi.yaml) are not call sites and
+    # would blow up the per-module corpus scan.
+    if root.is_dir():
+        for path in sorted(root.iterdir()):
+            if path.is_file() and path.suffix == ".py":
+                try:
+                    corpus.append(
+                        (path, path.read_text(
+                            encoding="utf-8", errors="replace")))
+                except OSError:
+                    continue
     for d in SCAN_DIRS:
         base = root / d
         if not base.is_dir():

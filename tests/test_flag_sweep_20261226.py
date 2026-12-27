@@ -43,9 +43,14 @@ def test_host_confirm_stored_false_string(monkeypatch, tmp_path):
     import json
     from src.ai.host_command import confirm
     path = tmp_path / "confirm.json"
+    # Only a real JSON false disables confirmation; a stored
+    # string "false" is tampered/garbage shape and fails strict
+    # (confirm-check 2026-12-27), never silently disarms it.
     path.write_text(json.dumps({"confirmation_enabled": "false"}))
     monkeypatch.setenv(confirm.SETTINGS_FILE_ENV, str(path))
     monkeypatch.delenv(confirm.ENV_VAR, raising=False)
+    assert confirm.stored_enabled() is True
+    path.write_text(json.dumps({"confirmation_enabled": False}))
     assert confirm.stored_enabled() is False
     path.write_text(json.dumps({"confirmation_enabled": "garbage"}))
     assert confirm.stored_enabled() is True  # fail strict

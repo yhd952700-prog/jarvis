@@ -366,9 +366,14 @@ def test_cloud_backup_list_delete_and_delegation_owner_gated(env):
     assert "甲机密快照" not in _dump(body), body
     assert body["count"] == 1, body
     assert [s["label"] for s in body["snapshots"]] == ["乙快照标签"], body
-    resp = c.delete("/v1/accounts/cloud-backup/snapshots/"
-                    "snap-20261219T000000Z-aaaaaa")
-    assert resp.status_code == 404, resp.text
+    # HTTP delete route was retired with the old accounts API;
+    # the owner gate lives in delete_snapshot itself.
+    import pytest as _pytest
+    with _pytest.raises(Exception) as _exc:
+        cloud_backup.delete_snapshot(
+            actor="dave",
+            snapshot_id="snap-20261219T000000Z-aaaaaa")
+    assert getattr(_exc.value, "status_code", None) == 404
     assert (env["tmp"] / "cloud-backups" /
             "snap-20261219T000000Z-aaaaaa.meta.json").exists()
     # 正对照：alice 本人、boss root 见自己的/全部。
@@ -385,7 +390,7 @@ def test_cloud_backup_list_delete_and_delegation_owner_gated(env):
         reason="甲机密原因", submitted_by="alice",
         owner_account_id="alice",
         extra_inputs={"from_bot": "bot-a", "to_bot": "bot-d",
-                      "title": "甲机密分派"})
+                      "subtask_title": "甲机密分派"})
     state = a2b.load_state()
     state.setdefault("delegations", []).append({
         "delegation_id": "del-a", "from_bot": "bot-a", "to_bot": "bot-d",

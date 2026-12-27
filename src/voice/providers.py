@@ -311,6 +311,7 @@ def _load_tts_spend() -> Dict[str, Any]:
         return empty
     if not isinstance(loaded, dict):
         return empty
+
     def _window(raw, key_len):
         if not isinstance(raw, dict):
             return {}

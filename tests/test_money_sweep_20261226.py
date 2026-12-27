@@ -23,16 +23,21 @@ def test_economy_budget_nonfinite_total_and_amount():
 
 def test_economy_invalid_price_is_unknown_never_negative_or_nan():
     from src.ai.economy import BillingEngine
+    # Invalid prices are refused at construction (usage-check
+    # 2026-12-27); production price-table builders filter them
+    # out, so the model reads unknown -- never negative/NaN.
     for bad in (-1.0, NAN, INF):
-        billing = BillingEngine({"m": bad})
-        assert billing.estimate_cost("m", 1000, 1000) is None
-        rec = billing.record_usage("m", 1000, 1000)
-        assert rec["cost"] is None and rec["unknown_model"] is True
-        report = billing.usage_report()
-        assert report["total_cost"] == 0
-        assert report["total_cost_complete"] is False
-    billing = BillingEngine({"m": {"input": -1.0, "output": 1.0}})
+        with pytest.raises(ValueError):
+            BillingEngine({"m": bad})
+    with pytest.raises(ValueError):
+        BillingEngine({"m": {"input": -1.0, "output": 1.0}})
+    billing = BillingEngine({})
     assert billing.estimate_cost("m", 1000, 1000) is None
+    rec = billing.record_usage("m", 1000, 1000)
+    assert rec["cost"] is None and rec["unknown_model"] is True
+    report = billing.usage_report()
+    assert report["total_cost"] == 0
+    assert report["total_cost_complete"] is False
 
 
 def test_economy_negative_tokens_never_credit():

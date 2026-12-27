@@ -31,6 +31,7 @@ from fastapi.testclient import TestClient
 import src.ai.conversation_store as conv_module
 from src.company_space import _reset_company_space_store, get_company_space_store
 from src.gateway import account_usage
+from src.gateway.owner_data import owner_router as owner_data_router
 from src.gateway.owner_data import router as accounts_router
 from src.gateway.account_context import (
     AccountContext, require_account_principal)
@@ -137,6 +138,7 @@ def env(tmp_path, monkeypatch):
     app.include_router(roster_router)
     app.include_router(events_router)
     app.include_router(accounts_router)
+    app.include_router(owner_data_router)
     app.include_router(usage_router(
         viewer_dependency=lambda: GoalViewer(
             principal=holder["ctx"].principal,

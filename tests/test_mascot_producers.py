@@ -238,7 +238,7 @@ def test_workflow_engine_decision_emits_attributed_event(tmp_path,
             title="分派", operation="team.subtask", reason="r",
             submitted_by="owner-1", owner_account_id="owner-1",
             extra_inputs={"from_bot": "bot-delegate", "to_bot": "bot-x",
-                          "title": "活"})
+                          "subtask_title": "活"})
         # pending 进 awaiting（模拟 a2b delegate 的 approval.changed）
         get_avatar_engine().emit("bot-delegate", "approval.requested")
         assert _state("bot-delegate") is AvatarState.AWAITING_APPROVAL

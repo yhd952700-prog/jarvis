@@ -482,7 +482,8 @@ def delegate_subtask(
         submitted_by=submitted_by or from_bot,
         owner_account_id=owner,
         def_id=TEAM_DEF_ID,
-        extra_inputs={"from_bot": from_bot, "to_bot": to_bot, "title": title_clean},
+        extra_inputs={"from_bot": from_bot, "to_bot": to_bot,
+                      "subtask_title": title_clean},
     )
     record = {"delegation_id": str(uuid.uuid4()), "from_bot": from_bot,
               "to_bot": to_bot, "title": title_clean,

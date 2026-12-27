@@ -86,6 +86,7 @@ logger = logging.getLogger(__name__)
 Record = Dict[str, Any]
 Records = List[Record]
 
+
 def _judged_name(value, label="name"):
     judged = pipeline_node_id_or_none(value)
     if judged is None:
@@ -546,6 +547,7 @@ class PipelineBuilder:
         if text is None:
             raise ValueError("pipeline yaml unreadable or oversize")
         return cls.from_config(parse_yaml_mapping(text))
+
     @classmethod
     def from_json_file(cls, file_path: str) -> "PipelineBuilder":
         """Load a pipeline configuration from a JSON file.
