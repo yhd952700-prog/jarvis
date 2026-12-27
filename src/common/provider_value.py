@@ -83,6 +83,12 @@ def base_url_or_none(value: Any) -> Optional[str]:
         return None
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         return None
+    # Credentials/query/fragment never belong in a base URL: userinfo
+    # would ride into endpoint echoes, a query breaks path joining and
+    # can carry a secret, a fragment is never sent. Same rule the
+    # gateway save path already enforces (discovery-check).
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        return None
     return text
 
 

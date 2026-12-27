@@ -209,7 +209,10 @@ def _parse_verdict(provider: str, data: Any):
     shape = shape_verdict["shape"]
     if shape == "none":
         return None
-    raw_items = data[shape_verdict["raw_key"]]
+    # Cap before IPC: an upstream returning tens of thousands of
+    # entries must not blow the sidecar request limit and crash the
+    # parse (discovery-check); 1000 names is far beyond any picker.
+    raw_items = data[shape_verdict["raw_key"]][:1000]
     texts: list[str] = []
     facts: list[dict[str, Any]] = []
     groups: dict[str, int] = {}
