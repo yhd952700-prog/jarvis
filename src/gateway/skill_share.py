@@ -52,6 +52,7 @@ from packaging.version import Version
 from .skill_manifest import SkillManifestError, normalize_permission_manifest
 from src.common.base64_codec import b64_decode
 from src.common.version_value import judged_version_text
+from src.common.digest_value import package_digest_rows
 
 FORMAT = "jarvis-skill-share"
 FORMAT_VERSION = 1
@@ -103,10 +104,12 @@ def load_or_create_signer(path: str) -> Ed25519PrivateKey:
 
 
 def _package_digest(files: Iterable[Mapping[str, Any]]) -> str:
-    payload = "".join(
-        f"{item['path']}\0{item['sha256']}\0{item['size']}\n"
-        for item in sorted(files, key=lambda item: item["path"])
-    )
+    rows = package_digest_rows(
+        list(files) if isinstance(files, (list, tuple)) else None)
+    if rows is None:
+        return ""
+    payload = "".join(f"{path}\0{sha}\0{size}\n"
+                      for path, sha, size in rows)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 

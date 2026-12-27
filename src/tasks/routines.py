@@ -65,6 +65,8 @@ from src.common.heartbeat_value import (
 from src.common.sqlite_store import SqliteCloseMixin
 from src.common.json_codec import dumps_json as _dumps
 from src.common.json_codec import loads_or as _loads
+from src.common.digest_value import (digest_epoch_or_none, digest_rows,
+                                     digest_text)
 from src.common.pagination import clamp_limit, clamp_page
 from src.common.cron_value import (
     cron_expr_or_none,
@@ -1850,8 +1852,12 @@ def _digest_date(epoch: float):
     时区切日；按 UTC 切会在晚间把今天算成明天、漏掉今晚到点的
     例程与白天办完的任务。
     """
+    judged = digest_epoch_or_none(epoch)
+    if judged is None:
+        return datetime.fromtimestamp(
+            0, tz=resolve_timezone(DIGEST_ROUTINE_TIMEZONE)).date()
     return datetime.fromtimestamp(
-        float(epoch), tz=resolve_timezone(DIGEST_ROUTINE_TIMEZONE)).date()
+        judged, tz=resolve_timezone(DIGEST_ROUTINE_TIMEZONE)).date()
 
 
 def _digest_today():
@@ -1870,13 +1876,15 @@ def build_daily_digest_text(store: "RoutineStore", owner_account_id: str) -> str
         routines = store.list_routines(owners=[str(owner_account_id)], limit=100)
     except Exception:  # noqa: BLE001 - 例程库读不到时汇总里如实说
         return "今天的待办汇总：例程列表读不出来，汇总没算成，请稍后再看。"
+    routines = digest_rows(routines)
     due = []
     for routine in routines:
         if str(routine.get("action_kind") or "") == ACTION_DAILY_DIGEST:
             continue
-        nxt = routine.get("next_run_at")
-        if nxt and _digest_date(float(nxt)) == today:
-            due.append(str(routine.get("name") or routine.get("routine_id")))
+        nxt = digest_epoch_or_none(routine.get("next_run_at"))
+        if nxt is not None and _digest_date(nxt) == today:
+            due.append(digest_text(routine.get("name"),
+                                   digest_text(routine.get("routine_id"))))
     if due:
         lines.append("今天要跑的例程：" + "、".join(due))
     failed: List[str] = []
@@ -1885,11 +1893,11 @@ def build_daily_digest_text(store: "RoutineStore", owner_account_id: str) -> str
             runs = store.list_runs(str(routine.get("routine_id")), limit=5)
         except Exception:  # noqa: BLE001
             continue
-        for run in runs:
+        for run in digest_rows(runs):
             if run.get("status") in ("failed", "skipped"):
                 failed.append(
-                    f"· {routine.get('name') or routine.get('routine_id')}："
-                    f"{run.get('result_text') or run.get('error') or run.get('status')}"
+                    f"· {digest_text(routine.get('name'), digest_text(routine.get('routine_id')))}："
+                    f"{digest_text(run.get('result_text')) or digest_text(run.get('error')) or digest_text(run.get('status'))}"
                 )
                 break
     if failed:
@@ -1902,11 +1910,15 @@ def build_daily_digest_text(store: "RoutineStore", owner_account_id: str) -> str
 
 def _missed_time_text(routine: Dict[str, Any], ts: Any) -> str:
     """错过到点的可读时间（例程自身时区，失败回 UTC）。"""
+    judged = digest_epoch_or_none(ts)
+    if judged is None:
+        return "时间未知"
     try:
-        tz = resolve_timezone(str(routine.get("timezone") or "Asia/Shanghai"))
-        return datetime.fromtimestamp(float(ts), tz=tz).strftime("%m-%d %H:%M")
+        tz = resolve_timezone(digest_text(routine.get("timezone"),
+                                          "Asia/Shanghai"))
+        return datetime.fromtimestamp(judged, tz=tz).strftime("%m-%d %H:%M")
     except Exception:  # noqa: BLE001 - 时区坏了也不让汇总发不出去
-        return datetime.fromtimestamp(float(ts), tz=timezone.utc).strftime(
+        return datetime.fromtimestamp(judged, tz=timezone.utc).strftime(
             "%m-%d %H:%M UTC"
         )
 
@@ -1930,22 +1942,24 @@ def send_missed_routines_digest(
     无错过例程时返回 skipped，不发空汇总。
     """
     store = store or get_routine_store()
-    moment = float(now if now is not None else time.time())
+    moment = digest_epoch_or_none(now) if now is not None else time.time()
+    if moment is None:
+        return {"status": "skipped", "reason": "invalid clock"}
     missed: List[Dict[str, Any]] = []
-    for routine in store.list_routines(limit=500):
+    for routine in digest_rows(store.list_routines(limit=500)):
         if routine.get("trigger_type") != TRIGGER_SCHEDULE:
             continue
-        if not routine.get("enabled"):
+        if routine.get("enabled") is not True and not (type(routine.get("enabled")) is int and routine.get("enabled") == 1):
             continue
-        nxt = routine.get("next_run_at")
-        if nxt is None or float(nxt) >= moment:
+        nxt = digest_epoch_or_none(routine.get("next_run_at"))
+        if nxt is None or nxt >= moment:
             continue
         missed.append(routine)
     if not missed:
         return {"status": "skipped", "reason": "nothing missed"}
-    missed.sort(key=lambda r: float(r.get("next_run_at") or 0))
+    missed.sort(key=lambda r: digest_epoch_or_none(r.get("next_run_at")) or 0)
     fingerprint = "|".join(
-        f"{r.get('routine_id')}@{float(r.get('next_run_at') or 0):.0f}"
+        f"{digest_text(r.get('routine_id'))}@{(digest_epoch_or_none(r.get('next_run_at')) or 0):.0f}"
         for r in missed
     )
     # 非安全用途：只作同批错过例程的去重指纹，不作认证/完整性校验；
@@ -1959,7 +1973,7 @@ def send_missed_routines_digest(
 
     count = len(missed)
     latest = missed[-1]
-    latest_name = str(latest.get("name") or latest.get("routine_id"))
+    latest_name = digest_text(latest.get("name"), digest_text(latest.get("routine_id")))
     latest_time = _missed_time_text(latest, latest.get("next_run_at"))
     lines = [
         "贾维斯提醒：错过的例程",
@@ -1967,7 +1981,7 @@ def send_missed_routines_digest(
         f"（{latest_time}）。明细可在例程页的运行记录里查看。",
     ]
     for routine in missed[:5]:
-        name = str(routine.get("name") or routine.get("routine_id"))
+        name = digest_text(routine.get("name"), digest_text(routine.get("routine_id")))
         lines.append(
             f"· {name}（错过 {_missed_time_text(routine, routine.get('next_run_at'))}）"
         )
@@ -2097,8 +2111,9 @@ def build_evening_digest_text(store: "RoutineStore", owner_account_id: str) -> s
                 epoch = iso_epoch_or_none(str(completed))
                 if epoch is not None and _digest_date(epoch) == today:
                     done_today += 1
-            if str(task.get("status") or "") == "failed" or task.get("human_hold"):
-                stuck.append(str(task.get("title") or task.get("task_id") or ""))
+            if str(task.get("status") or "") == "failed" or task.get("human_hold") is True:
+                stuck.append(digest_text(task.get("title"),
+                                         digest_text(task.get("task_id"))))
     except Exception:  # noqa: BLE001 - 台账读不到时如实说，不编数字
         return "今天的小结：任务台账读不出来，小结没算成，请稍后再看。"
     lines.append(f"今天办完了 {done_today} 件。")
@@ -2111,12 +2126,13 @@ def build_evening_digest_text(store: "RoutineStore", owner_account_id: str) -> s
         routines = store.list_routines(owners=[str(owner_account_id)], limit=100)
         tomorrow = _digest_today() + timedelta(days=1)
         due = []
-        for routine in routines:
+        for routine in digest_rows(routines):
             if str(routine.get("action_kind") or "") in (ACTION_DAILY_DIGEST, ACTION_EVENING_DIGEST):
                 continue
-            nxt = routine.get("next_run_at")
-            if nxt and _digest_date(float(nxt)) == tomorrow:
-                due.append(str(routine.get("name") or routine.get("routine_id")))
+            nxt = digest_epoch_or_none(routine.get("next_run_at"))
+            if nxt is not None and _digest_date(nxt) == tomorrow:
+                due.append(digest_text(routine.get("name"),
+                                       digest_text(routine.get("routine_id"))))
         if due:
             lines.append("明天要跑的：" + "、".join(due))
         else:
