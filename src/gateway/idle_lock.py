@@ -49,6 +49,13 @@ from ..common.atomic_write import (
     exclusive_file_lock,
     read_text_with_retry,
 )
+from ..common.lock_value import (
+    finite_time_or_none,
+    idle_timeout_env_or_none,
+    idle_timeout_int_or_none,
+    single_line_or_none,
+)
+from ..common.principal_names import principal_or_none
 from .account_context import AccountContext, require_account_principal
 from .policy import require_bearer_payload, require_bearer_payload_allow_locked
 
@@ -91,10 +98,10 @@ def _clamp_timeout(value: int) -> int:
 
 
 def _parse_timeout(raw: str) -> Optional[int]:
-    try:
-        return _clamp_timeout(int(float(str(raw).strip())))
-    except (TypeError, ValueError, OverflowError):
-        return None
+    # lock-check-c: integer text only; float text ("0.9") used to
+    # truncate to 0 and silently disable the idle lock.
+    value = idle_timeout_env_or_none(raw)
+    return None if value is None else _clamp_timeout(value)
 
 
 def idle_timeout_seconds() -> int:
@@ -128,10 +135,14 @@ def set_idle_timeout_seconds(value: int) -> int:
 
     只接受 0（关闭）或 60..28800；其余抛 ValueError（调用方转 400）。
     """
-    try:
-        ivalue = int(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("idle_timeout_seconds 须为整数秒") from exc
+    judged = idle_timeout_int_or_none(value)
+    if judged is None:
+        # lock-check-c: float/str/bool refused, never truncated.
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("idle_timeout_seconds 须为整数秒")
+        ivalue = value
+    else:
+        ivalue = judged
     if ivalue != DISABLED_IDLE_LOCK_TIMEOUT_SECONDS and (
         ivalue < MIN_IDLE_LOCK_TIMEOUT_SECONDS
         or ivalue > MAX_IDLE_LOCK_TIMEOUT_SECONDS
@@ -179,8 +190,21 @@ def _load_explicit_locks() -> None:
         return
     if isinstance(raw, dict):
         for principal, entry in raw.items():
-            if isinstance(entry, dict) and entry.get("locked_at"):
-                _explicit_locks[str(principal)] = dict(entry)
+            # lock-check-c: stored rows are judged, not trusted —
+            # garbage locked_at crashed lock_state, extra fields
+            # (secrets) rode back out on the next persist.
+            pid = principal_or_none(principal)
+            if pid is None or not isinstance(entry, dict):
+                continue
+            locked_at = finite_time_or_none(entry.get("locked_at"))
+            if locked_at is None or locked_at <= 0:
+                continue
+            _explicit_locks[pid] = {
+                "locked_at": locked_at,
+                "reason": single_line_or_none(entry.get("reason"), 64)
+                or LOCKED_REASON_MANUAL,
+                "principal": pid,
+            }
 
 
 def _persist_explicit_locks() -> None:
@@ -195,18 +219,24 @@ def _persist_explicit_locks() -> None:
 
 def touch(principal: str, now: Optional[float] = None) -> None:
     """记录一次已认证活动（超时前操作重置计时，不误锁）。"""
-    pid = str(principal or "").strip()
-    if not pid:
+    pid = principal_or_none(principal)
+    if pid is None:
+        return
+    at = time.time() if now is None else finite_time_or_none(now)
+    if at is None:
         return
     with _state_lock:
-        _last_activity[pid] = time.time() if now is None else float(now)
+        _last_activity[pid] = at
 
 
 def lock_now(
     principal: str, reason: str = LOCKED_REASON_MANUAL
 ) -> Dict[str, Any]:
     """显式锁定某主体（幂等），返回锁记录。"""
-    pid = str(principal or "").strip()
+    pid = principal_or_none(principal)
+    if pid is None:
+        return {}
+    judged_reason = single_line_or_none(reason, 64) or LOCKED_REASON_MANUAL
     now = time.time()
     with _state_lock:
         _load_explicit_locks()
@@ -214,7 +244,7 @@ def lock_now(
         if entry is None:
             entry = {
                 "locked_at": now,
-                "reason": reason,
+                "reason": judged_reason,
                 "principal": pid,
             }
             _explicit_locks[pid] = entry
@@ -228,7 +258,9 @@ def unlock(principal: str) -> bool:
     解锁即一次新的活动起点：last_activity 置为此刻，新会话享有完整
     闲置窗口；自动锁跃迁审计标志一并清除。
     """
-    pid = str(principal or "").strip()
+    pid = principal_or_none(principal)
+    if pid is None:
+        return False
     with _state_lock:
         _load_explicit_locks()
         had = _explicit_locks.pop(pid, None) is not None
@@ -245,17 +277,29 @@ def lock_state(principal: str, now: Optional[float] = None) -> Dict[str, Any]:
     locked 为真分两种：显式锁（locked_reason=manual），或闲置超时
     （locked_reason=idle_timeout，locked_at 为超时时刻的推算值）。
     """
-    pid = str(principal or "").strip()
-    at = time.time() if now is None else float(now)
+    pid = principal_or_none(principal) or ""
+    judged_now = finite_time_or_none(now) if now is not None else None
+    at = time.time() if judged_now is None else judged_now
     timeout = idle_timeout_seconds()
+    if not pid:
+        return {
+            "locked": False,
+            "locked_at": None,
+            "locked_reason": None,
+            "last_activity_at": None,
+            "idle_seconds": None,
+            "idle_timeout_seconds": timeout,
+            "enabled": timeout != DISABLED_IDLE_LOCK_TIMEOUT_SECONDS,
+        }
     with _state_lock:
         _load_explicit_locks()
         entry = _explicit_locks.get(pid)
         if entry is not None:
             return {
                 "locked": True,
-                "locked_at": float(entry.get("locked_at") or at),
-                "locked_reason": str(entry.get("reason") or LOCKED_REASON_MANUAL),
+                "locked_at": finite_time_or_none(entry.get("locked_at")) or at,
+                "locked_reason": single_line_or_none(entry.get("reason"), 64)
+                or LOCKED_REASON_MANUAL,
                 "last_activity_at": _last_activity.get(pid),
                 "idle_seconds": None,
                 "idle_timeout_seconds": timeout,
@@ -302,8 +346,9 @@ def check_locked(
     不是再认证，锁定期刷新不破锁（既有口径不变）。显式手动锁不受
     iat 影响，仍须 unlock 再认证清除。
     """
-    if token_iat and str(token_grant or "") != "refresh":
-        pid = str(principal or "").strip()
+    iat = finite_time_or_none(token_iat)
+    if iat and str(token_grant or "") != "refresh":
+        pid = principal_or_none(principal)
         if pid:
             with _state_lock:
                 _load_explicit_locks()
@@ -311,8 +356,8 @@ def check_locked(
                 last = _last_activity.get(pid)
                 # last 缺失（重启后首请求）保持既有「重启时刻即活动」
                 # 口径由 lock_state 处理，不用 iat 把它提前。
-                if not explicit and last is not None and float(token_iat) > last:
-                    _last_activity[pid] = float(token_iat)
+                if not explicit and last is not None and iat > last:
+                    _last_activity[pid] = iat
     state = lock_state(principal)
     if state["locked"]:
         return state
@@ -328,8 +373,10 @@ def maybe_audit_auto_lock(principal: str, state: Dict[str, Any]) -> bool:
     审计写失败只记 warning + 返回 False，绝不静默吞错，也绝不
     阻断 423 本身。
     """
-    pid = str(principal or "").strip()
-    if state.get("locked_reason") != LOCKED_REASON_IDLE_TIMEOUT:
+    pid = principal_or_none(principal) or ""
+    if not isinstance(state, dict) or (
+        state.get("locked_reason") != LOCKED_REASON_IDLE_TIMEOUT
+    ):
         return True
     with _state_lock:
         if pid in _auto_lock_audit_done:
@@ -440,8 +487,8 @@ def idle_lock_now(
     response: Dict[str, Any] = {
         "principal": principal,
         "locked": True,
-        "locked_at": entry["locked_at"],
-        "locked_reason": entry["reason"],
+        "locked_at": entry.get("locked_at"),
+        "locked_reason": entry.get("reason", reason),
     }
     response.update(_audit_notice(snapshot, "离席锁定"))
     return response

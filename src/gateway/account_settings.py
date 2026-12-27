@@ -47,7 +47,11 @@ def load_settings() -> Dict[str, Any]:
 
 
 def allow_self_registration() -> bool:
-    return bool(load_settings().get(_KEY, DEFAULT_ALLOW_SELF_REGISTRATION))
+    # lock-check-c: only a real bool is honoured; "false"/[] garbage
+    # in the settings file falls back to the product default instead
+    # of bool() lying in either direction.
+    value = load_settings().get(_KEY, DEFAULT_ALLOW_SELF_REGISTRATION)
+    return value if isinstance(value, bool) else DEFAULT_ALLOW_SELF_REGISTRATION
 
 
 def _set_setting(key: str, value: Any) -> Dict[str, Any]:
@@ -67,7 +71,9 @@ def _set_setting(key: str, value: Any) -> Dict[str, Any]:
 
 def set_allow_self_registration(allow: bool) -> Dict[str, Any]:
     """持久化开关，返回写入后的完整策略。"""
-    return _set_setting(_KEY, bool(allow))
+    if not isinstance(allow, bool):
+        raise ValueError("allow_self_registration 须为布尔值")
+    return _set_setting(_KEY, allow)
 
 
 #: 离席锁闲置超时（秒）的设置键；0 = 关闭闲置锁。取值域与夹取见
@@ -77,15 +83,17 @@ _IDLE_LOCK_TIMEOUT_KEY = "idle_lock_timeout_seconds"
 
 def idle_lock_timeout_seconds() -> Optional[int]:
     """持久化的闲置超时；未设置时回 None（调用方走 env/默认值）。"""
-    value = load_settings().get(_IDLE_LOCK_TIMEOUT_KEY)
-    if value is None:
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
+    from ..common.lock_value import idle_timeout_int_or_none
+
+    # lock-check-c: bool/float/str stored values are garbage, not 1/60.
+    return idle_timeout_int_or_none(load_settings().get(_IDLE_LOCK_TIMEOUT_KEY))
 
 
 def set_idle_lock_timeout_seconds(seconds: int) -> Dict[str, Any]:
     """持久化闲置超时，返回写入后的完整策略。"""
-    return _set_setting(_IDLE_LOCK_TIMEOUT_KEY, int(seconds))
+    from ..common.lock_value import idle_timeout_int_or_none
+
+    judged = idle_timeout_int_or_none(seconds)
+    if judged is None:
+        raise ValueError("idle_lock_timeout_seconds 须为 0 或 60..28800 整数秒")
+    return _set_setting(_IDLE_LOCK_TIMEOUT_KEY, judged)

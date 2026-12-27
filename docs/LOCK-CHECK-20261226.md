@@ -47,3 +47,29 @@ pyproject 对齐、无锁面确为零依赖。`--noconftest` 主机高载如实�
 5. DistributedLock 裸串 node_addrs 逐字拆、NaN/负/bool 超时、容器 key/backend/directory 崩。现构造判定、垃圾 key/超时 fail-closed 回 False。
 6. exclusive_file_lock NaN/inf/字符串超时（inf 挂死）；idle _parse_timeout("inf") OverflowError 崩。现判定拒绝/回落。
 守卫 tests/test_lock_check_b_20261226.py 先红 6 后绿 6（--noconftest 高载，CI 终态为准）；atomic+instance 回归 5 passed，idle 子集 4 passed（2 error 稀疏树缺 sidecar 既有）；desktop s3_4 5 红同为稀疏树缺 sidecar。
+
+## 续批 c：离席锁残留形状（2026-12-27）
+范围：lock-check-b（锁文件/InstanceLock/桌面 acquire/DistributedLock/
+exclusive_file_lock）、mutex/lease/semaphore 已覆盖面未重做；本批查
+离席锁（idle_lock）+ 账号锁设置 + tus 键控锁残留面，探针先实证。
+判定扩唯一权威 `src/common/lock_value.py`
+（finite_time/idle_timeout_int/idle_timeout_env，主体委托 principal_names）。
+1. 容器/空主体 str() 化成锁记录键（`['alice']` 真锁、空串真锁）。
+   现 principal_or_none 判定，垃圾不锁不记活动。
+2. 容器/换行/超长 reason 原样落盘回吐。现单行 64 字判定，垃圾读 manual。
+3. NaN/inf/容器活动时间：NaN/inf 静默关闲置锁、容器 float() 崩认证面；
+   lock_state 垃圾 now 崩/NaN 状态；check_locked inf/容器 iat 同类。
+   现 finite_time 判定，垃圾不记/回落墙钟。
+4. 存量显式锁垃圾行：容器/"false"/bool locked_at 崩 lock_state 或读
+   1970 锁，extra/secret 字段随下次落盘骑行。现逐行判定清洗，
+   只留 locked_at/reason/principal。
+5. env 超时浮点串 "0.9" 截断成 0 静默关锁、负数夹取；set 超时
+   float/str 截断照收。现整数文本/真 int 判定，垃圾回落/ValueError。
+6. account_settings："false" 串读 True、[] 读 False、bool/float
+   超时读 1/60。现只认真 bool/真 int，垃圾回落默认/拒绝。
+7. tus 键控锁容器 id unhashable 崩、锁表按 id 无界累积。现 id
+   形状判定、512 上限淘汰未持有锁（持有中永不淘汰）。
+守卫 tests/test_lock_check_c_20261227.py 先红 10 后绿 10
+（--noconftest 高载，CI 终态为准）。
+残留：存量坏行只清洗不回写（删数据待 Hughes 批）。
+未验：CI 终态、全量 conftest、常驻旧树、Windows 真机。

@@ -89,10 +89,25 @@ _locks: Dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
 
+_LOCKS_CAP = 512
+
+
 def _lock_for(upload_id: str) -> threading.Lock:
+    # lock-check-c: container ids crashed unhashable, and the table
+    # grew unbounded per upload id. Judge the id shape and evict
+    # idle (unlocked) entries past the cap; a held lock is never
+    # evicted, so mutual exclusion for in-flight uploads holds.
+    if not isinstance(upload_id, str) or not _ID_RE.match(upload_id):
+        raise ValueError("invalid upload id")
     with _locks_guard:
         lock = _locks.get(upload_id)
         if lock is None:
+            if len(_locks) >= _LOCKS_CAP:
+                for key in list(_locks):
+                    if len(_locks) < _LOCKS_CAP:
+                        break
+                    if not _locks[key].locked():
+                        del _locks[key]
             lock = _locks[upload_id] = threading.Lock()
         return lock
 

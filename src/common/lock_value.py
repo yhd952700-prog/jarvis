@@ -142,3 +142,45 @@ def node_addrs_or_none(value: Any) -> Optional[list]:
             return None
         out.append(text)
     return out
+
+
+def finite_time_or_none(value: Any) -> Optional[float]:
+    """A real epoch reading: int/float, never bool, finite, >= 0.
+
+    NaN/inf activity times silently disable an idle lock (idle
+    arithmetic against them never exceeds the timeout), and container
+    times crash float() on the auth path.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number < 0:
+        return None
+    return number
+
+
+def idle_timeout_int_or_none(value: Any) -> Optional[int]:
+    """Strict idle-lock timeout seconds: real int, 0 or 60..28800.
+
+    Floats/strings are refused rather than truncated — 60.9 -> 60 and
+    "0.9" -> 0 (lock silently disabled) are shape lies.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    if value == 0 or 60 <= value <= 28_800:
+        return value
+    return None
+
+
+def idle_timeout_env_or_none(raw: Any) -> Optional[int]:
+    """Env timeout raw integer: integer text only, >= 0 (caller clamps).
+
+    Float text ("0.9", "1e3") and negatives are illegal (caller falls
+    back), never truncated into a disabled lock.
+    """
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text.isdigit() or len(text) > 10:
+        return None
+    return int(text)
