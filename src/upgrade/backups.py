@@ -908,7 +908,7 @@ def restore_code(
                     # 跳过写入，绝不为了“写一遍”去撞被占用的句柄。
                     continue
                 with archive.open(info, "r") as src:
-                    _atomic_stream_copy(src, target)
+                    _atomic_stream_copy(src, target, max_bytes=info.file_size)
                 restored += 1
             # extra_roots 移不走时原地清净：其文件全不在备份清单内，
             # prune 后整根为空；删不掉（被占用）即报回滚不完整。

@@ -10,38 +10,50 @@ application tree we reject:
 
 Installation itself is atomic per file (temp file + ``fsync`` + ``os.replace``)
 so a crash cannot leave a half-written source file.
+
+Shape judgement is the sole authority in ``src.common.archive_value``
+(archive-check 20261227): member names, roots, protected patterns,
+caps and the package version are judged there, extraction re-judges
+every relpath, refuses symlinked parent directories, and bounds the
+copy stream by the declared member size. Errors never echo raw
+archive-controlled text.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import tempfile
 import tomllib
 import zipfile
 from pathlib import Path
-from typing import Iterable, List, Sequence, Tuple
+from typing import Iterable, List, Optional, Sequence, Tuple
 
+from src.common.archive_value import (
+    archive_relpath_or_none,
+    judged_archive_cap_or_none,
+    judged_archive_patterns_or_none,
+    judged_archive_roots_or_none,
+    package_marker_or_none,
+    package_version_or_none,
+)
 from src.common.path_glob import protected_path_match
+from src.common.path_value import path_text_or_none
 
 from .errors import PackageValidationError
 
 _SYMLINK_MODE = 0o120000
+_REGULAR_MODE = 0o100000
+_MAX_BYTES_CEILING = 64 * 1024 * 1024 * 1024
+_MAX_ENTRIES_CEILING = 1_000_000
+_MAX_MARKER_BYTES = 1024 * 1024
 
 
 def safe_relpath(name: str) -> str:
     """Normalise a ZIP member name to a safe relative POSIX path."""
-    raw = name.replace("\\", "/").strip()
-    if not raw or raw in (".", ".."):
-        raise PackageValidationError(f"发布包包含无效路径：{name!r}")
-    if raw.startswith("/") or raw.startswith("~"):
-        raise PackageValidationError(f"发布包包含绝对路径：{name!r}")
-    if ":" in raw.split("/", 1)[0]:
-        raise PackageValidationError(f"发布包包含盘符路径：{name!r}")
-    parts = [part for part in raw.split("/") if part]
-    if any(part == ".." for part in parts):
-        raise PackageValidationError(f"发布包包含路径穿越：{name!r}")
-    return "/".join(parts)
+    rel = archive_relpath_or_none(name)
+    if rel is None:
+        raise PackageValidationError("发布包包含无效路径")
+    return rel
 
 
 def is_under(relpath: str, roots: Iterable[str]) -> bool:
@@ -70,32 +82,46 @@ def validate_release_zip(
     max_entries: int = 100_000,
 ) -> List[Tuple[str, zipfile.ZipInfo]]:
     """Validate every member; return ``(relpath, info)`` for regular files."""
+    roots = judged_archive_roots_or_none(install_roots)
+    patterns = judged_archive_patterns_or_none(protected_prefixes)
+    byte_cap = judged_archive_cap_or_none(
+        max_uncompressed_bytes, _MAX_BYTES_CEILING)
+    entry_cap = judged_archive_cap_or_none(max_entries, _MAX_ENTRIES_CEILING)
+    if roots is None or patterns is None or byte_cap is None \
+            or entry_cap is None:
+        raise PackageValidationError("发布包校验参数无效")
     infos = archive.infolist()
-    if len(infos) > max_entries:
+    if len(infos) > entry_cap:
         raise PackageValidationError(f"发布包文件数量过多（{len(infos)}）")
     total = 0
     result: List[Tuple[str, zipfile.ZipInfo]] = []
     seen: set[str] = set()
     for info in infos:
         rel = safe_relpath(info.filename)
-        if rel in seen:
-            raise PackageValidationError(f"发布包包含重复路径：{rel}")
-        seen.add(rel)
+        # Windows filesystems fold case: A.txt and a.txt are one file.
+        folded = rel.casefold()
+        if folded in seen:
+            raise PackageValidationError("发布包包含重复路径")
+        seen.add(folded)
         mode = (info.external_attr >> 16) & 0o170000
         if mode == _SYMLINK_MODE:
-            raise PackageValidationError(f"发布包含有符号链接，拒绝应用：{rel}")
+            raise PackageValidationError("发布包含有符号链接，拒绝应用")
         if info.is_dir():
+            if not is_under(rel, roots):
+                raise PackageValidationError("发布包试图写入未允许的路径")
             continue
-        if not is_under(rel, install_roots):
-            raise PackageValidationError(
-                f"发布包试图写入未允许的路径：{rel}（允许：{', '.join(install_roots)}）"
-            )
-        if is_protected(rel, protected_prefixes):
-            raise PackageValidationError(f"发布包试图写入受保护路径：{rel}")
+        if mode not in (0, _REGULAR_MODE):
+            raise PackageValidationError("发布包含有非普通文件，拒绝应用")
+        if not is_under(rel, roots):
+            raise PackageValidationError("发布包试图写入未允许的路径")
+        if is_protected(rel, patterns):
+            raise PackageValidationError("发布包试图写入受保护路径")
+        if type(info.file_size) is not int or info.file_size < 0:
+            raise PackageValidationError("发布包成员大小无效")
         total += info.file_size
-        if total > max_uncompressed_bytes:
+        if total > byte_cap:
             raise PackageValidationError(
-                f"发布包解压后超过上限（{max_uncompressed_bytes} 字节）"
+                f"发布包解压后超过上限（{byte_cap} 字节）"
             )
         result.append((rel, info))
     if not result:
@@ -103,15 +129,22 @@ def validate_release_zip(
     return result
 
 
-def _atomic_stream_copy(src, target: Path) -> None:
+def _atomic_stream_copy(
+    src, target: Path, max_bytes: Optional[int] = None
+) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(
         prefix=target.name + ".", suffix=".tmp", dir=str(target.parent)
     )
     tmp = Path(tmp_name)
     try:
+        written = 0
         with os.fdopen(fd, "wb") as dst:
             for chunk in iter(lambda: src.read(1024 * 1024), b""):
+                written += len(chunk)
+                if max_bytes is not None and written > max_bytes:
+                    raise PackageValidationError(
+                        "发布包成员实际大小超过声明大小")
                 dst.write(chunk)
             dst.flush()
             os.fsync(dst.fileno())
@@ -126,41 +159,97 @@ def atomic_copy_file(source: Path, target: Path) -> None:
         _atomic_stream_copy(src, target)
 
 
+def _judged_target(root: Path, rel: str) -> Path:
+    """Target under ``root``; symlinked parents refuse fail-closed."""
+    judged = archive_relpath_or_none(rel)
+    if judged is None or judged != rel:
+        raise PackageValidationError("发布包包含无效路径")
+    current = root
+    for part in judged.split("/")[:-1]:
+        current = current / part
+        if current.is_symlink():
+            raise PackageValidationError(
+                "安装目录包含符号链接，拒绝写入")
+    return root / judged
+
+
 def extract_zip_members(
     archive: zipfile.ZipFile,
     members: Sequence[Tuple[str, zipfile.ZipInfo]],
     target_root: Path,
 ) -> List[str]:
-    """Extract validated members into ``target_root`` atomically."""
-    installed: List[str] = []
+    """Extract validated members into ``target_root`` atomically.
+
+    Every relpath is re-judged here (never trust the caller list),
+    symlinked parent directories refuse, and each copy stream is
+    bounded by the member's declared size.
+    """
+    root_text = path_text_or_none(target_root)
+    if root_text is None:
+        raise PackageValidationError("安装目录无效")
+    root = Path(root_text)
+    if root.is_symlink():
+        raise PackageValidationError("安装目录包含符号链接，拒绝写入")
+    # Judge the whole list before writing the first file.
+    judged: List[Tuple[str, zipfile.ZipInfo, Path]] = []
     for rel, info in members:
-        with archive.open(info, "r") as src:
-            _atomic_stream_copy(src, target_root / rel)
+        target = _judged_target(root, rel)
+        if type(info.file_size) is not int or info.file_size < 0:
+            raise PackageValidationError("发布包成员大小无效")
+        judged.append((rel, info, target))
+    installed: List[str] = []
+    for rel, info, target in judged:
+        # Re-check parents at write time (earlier members may have
+        # created directories; a symlink appearing mid-extract
+        # must not redirect later writes).
+        target = _judged_target(root, rel)
+        try:
+            with archive.open(info, "r") as src:
+                _atomic_stream_copy(src, target, max_bytes=info.file_size)
+        except zipfile.BadZipFile:
+            raise PackageValidationError("发布包成员损坏") from None
         installed.append(rel)
     return installed
 
 
+def _read_bounded(path: Path) -> Optional[bytes]:
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        with open(path, "rb") as handle:
+            data = handle.read(_MAX_MARKER_BYTES + 1)
+    except OSError:
+        return None
+    if len(data) > _MAX_MARKER_BYTES:
+        return None
+    return data
+
+
 def read_package_version(directory: str | Path) -> str:
     """Read a version from a staged package, without falling back to metadata."""
-    root = Path(directory)
-    marker = root / "JARVIS_RELEASE.json"
-    if marker.is_file():
+    root_text = path_text_or_none(directory)
+    if root_text is None:
+        raise PackageValidationError("发布包目录无效")
+    root = Path(root_text)
+    marker_data = _read_bounded(root / "JARVIS_RELEASE.json")
+    if marker_data is not None:
+        parsed = package_marker_or_none(marker_data)
+        if parsed is None:
+            raise PackageValidationError("发布包版本标记无效")
+        version = package_version_or_none(parsed.get("version"))
+        if version is not None:
+            return version
+    pyproject_data = _read_bounded(root / "pyproject.toml")
+    if pyproject_data is not None:
         try:
-            value = json.loads(marker.read_text(encoding="utf-8")).get("version")
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-            value = None
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    pyproject = root / "pyproject.toml"
-    if pyproject.is_file():
-        try:
-            data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+            data = tomllib.loads(pyproject_data.decode("utf-8"))
+        except (UnicodeDecodeError, tomllib.TOMLDecodeError):
             data = {}
         project = data.get("project") if isinstance(data, dict) else None
         value = project.get("version") if isinstance(project, dict) else None
-        if isinstance(value, str) and value.strip():
-            return value.strip()
+        version = package_version_or_none(value)
+        if version is not None:
+            return version
     raise PackageValidationError(
         "发布包无法确定版本：缺少 JARVIS_RELEASE.json 或带 version 的 pyproject.toml"
     )
