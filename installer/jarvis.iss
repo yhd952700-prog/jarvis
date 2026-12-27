@@ -5884,6 +5884,24 @@ begin
       '\Documents\ArtCAM') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\ArtCAM') or
+    { CarvecoSheetCAM用户数据根精确同拒（第三百四十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\Carveco（模型）、
+      {userappdata}\Carveco（设置）、
+      Documents\SheetCAM（模型）与
+      {userappdata}\SheetCAM（设置）
+      本身三面零覆盖——卸载递归删连带删
+      CAM 模型、刀路与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\Carveco') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Carveco') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\SheetCAM') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SheetCAM') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -9968,6 +9986,24 @@ begin
       '\Documents\ArtCAM') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\ArtCAM') or
+    { CarvecoSheetCAM用户数据根精确同拒（第三百四十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\Carveco（模型）、
+      {userappdata}\Carveco（设置）、
+      Documents\SheetCAM（模型）与
+      {userappdata}\SheetCAM（设置）
+      本身三面零覆盖——卸载递归删连带删
+      CAM 模型、刀路与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\Carveco') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Carveco') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\SheetCAM') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SheetCAM') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
