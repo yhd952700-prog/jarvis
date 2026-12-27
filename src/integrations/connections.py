@@ -22,7 +22,14 @@ entry plan 选定。核心不可用 fail-closed 抛错，不编造连接结论�
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
+
+from src.common.connection_value import (
+    connection_spread_items,
+    connection_text_list,
+    platform_key_or_none,
+)
 
 from .github_digest import github_status
 from .google_workspace import google_status
@@ -111,31 +118,38 @@ _JIEFUAI_CONSTANTS = {
 
 
 def _spread_items(source: Any) -> list[Any]:
-    """旧 ``**source`` spread 的探针抽取：键序与取值按旧语义。"""
-    return list({**source}.items())
+    """旧 ``**source`` spread 的探针抽取：键序按旧语义。
+
+    connection-check: garbage source crashed and container /
+    secret keys rode into entries; judged spread items only
+    (connection_value sole authority), garbage reads empty.
+    """
+    return connection_spread_items(source)
 
 
 def _meet_probe() -> Any:
-    """meet 派生的旧序探针：configured 探三次、missing 按需探。"""
+    """meet 派生探针：判定形状 only（connection-check）。
+
+    Tampered google shapes crashed here, the string "false"
+    read as configured, and raw missing/setup fields rode into
+    the entry. Only a true bool configures; missing/setup are
+    judged text lists; garbage reads not-configured.
+    """
     google = google_status()
-    configured_value = google["configured"]
-    status_configured = bool(google["configured"])
-    missing_configured = bool(google["configured"])
-    missing_truthy = None
-    missing_first = None
-    if not missing_configured:
-        missing_truthy = bool(google["missing"])
-        if missing_truthy:
-            missing_first = google["missing"][0]
-    setup_steps = google["setup_steps"]
+    if not isinstance(google, Mapping):
+        google = {}
+    configured = google.get("configured") is True
+    missing = connection_text_list(google.get("missing"))
+    setup_steps = connection_text_list(google.get("setup_steps"))
     facts = {
-        "status_configured": status_configured,
-        "missing_configured": missing_configured,
-        "missing_truthy": missing_truthy,
+        "status_configured": configured,
+        "missing_configured": configured,
+        "missing_truthy": None if configured else bool(missing),
     }
     refill = {
-        "configured": configured_value,
-        "missing_first": missing_first,
+        "configured": configured,
+        "missing_first": (
+            missing[0] if missing and not configured else None),
         "setup_steps": setup_steps,
     }
     return facts, refill
@@ -218,11 +232,22 @@ def connection_statuses() -> list[dict[str, Any]]:
 
 
 def connection_status(platform: str) -> dict[str, Any]:
-    """单个平台的状态；没有这个平台时抛 KeyError。"""
-    key = (platform or "").strip().lower()
+    """单个平台的状态；没有这个平台时抛 KeyError。
+
+    connection-check: garbage platform shapes crashed on
+    strip and unknown platforms echoed into the KeyError;
+    judged key only, neutral error, nothing echoes.
+    """
+    key = platform_key_or_none(platform)
+    if key is None:
+        raise KeyError("没有这个连接平台")
     entries = connection_statuses()
-    matches = [bool(entry["platform"] == key) for entry in entries]
+    matches = [
+        bool(isinstance(entry, Mapping)
+             and entry.get("platform") == key)
+        for entry in entries
+    ]
     verdict = _judge({"phase": "lookup", "matches": matches})
     if verdict["index"] is None:
-        raise KeyError(f"没有这个连接平台：{platform}")
+        raise KeyError("没有这个连接平台")
     return entries[verdict["index"]]
