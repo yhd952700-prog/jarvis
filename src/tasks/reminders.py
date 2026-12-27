@@ -70,7 +70,8 @@ from src.common.reminder_value import (
     judged_delivery_ids, judged_lead_minutes, judged_reminder_flag,
     judged_reminder_id, judged_reminder_limit, judged_reminder_space_id,
     judged_reminder_space_ids, judged_reminder_text, judged_reminder_title,
-    judged_reminder_version, judged_snooze_minutes)
+    judged_reminder_version, judged_settings_verdict,
+    judged_snooze_minutes)
 
 REMINDER_FIRE_JOB = "jarvis.reminder.fire"
 # 错过提醒合并成一条摘要（关机几天后开机不轰炸）。
@@ -267,13 +268,32 @@ _SETTINGS_ALLOWED = [
 ]
 
 
-def _settings_judge(method, params):
+def _settings_judge_raw(method, params):
     from src.dual_engine import reminder_settings_judgement as _core
 
     return _core.judge(method, params)
 
 
+def _settings_judge(method, params):
+    # reminder-check-d: verdict backfill judged exact against
+    # staged facts; tampered verdict fails closed, zero echo.
+    verdict = _settings_judge_raw(method, params)
+    try:
+        return judged_settings_verdict(method, verdict, params)
+    except ValueError:
+        raise RuntimeError(
+            "reminder settings core unavailable: bad verdict") from None
+
+
 def _int_fact(raw, catch):
+    # Exact scalars only: container/evil hooks never run, and a
+    # huge int/str never reaches str()/int() conversion limits.
+    from decimal import Decimal
+
+    if type(raw) not in (bool, int, float, str, Decimal) \
+            or (type(raw) is str and len(raw) > 64) \
+            or (type(raw) is int and abs(raw) > 10 ** 18):
+        return {"error": "other"}, TypeError("not an integer")
     try:
         return {"value": str(int(raw))}, None
     except catch:
@@ -283,13 +303,18 @@ def _int_fact(raw, catch):
 
 
 def _normalized(value):
-    return str(value or "").strip().lower()
+    # Container/evil values never str() repr (secret) into facts.
+    if type(value) is str:
+        return value.strip().lower()[:64]
+    if type(value) in (bool, int, float):
+        return str(value).strip().lower()
+    return ""
 
 
 def _truthy(value):
     verdict = _settings_judge(
         "truthy", {"normalized": _normalized(value)})
-    return bool(verdict["value"])
+    return verdict["value"]
 
 
 def _hhmm(minutes: int) -> str:
@@ -310,7 +335,7 @@ def _setting_minutes(
     if action == "raise":
         raise exc
     if action == "raise_int":
-        raise ValueError(f"{key} 必须是整数分钟，收到 {raw!r}")
+        raise ValueError(f"{key} 必须是整数分钟")
     if action == "raise_range":
         raise ValueError(
             f"{key} 必须在 {minimum}–{maximum} 之间，"
@@ -319,7 +344,7 @@ def _setting_minutes(
 
 
 def _parse_hhmm(raw: Any, key: str) -> int:
-    text = str(raw).strip()
+    text = raw.strip() if type(raw) is str and len(raw) <= 64 else ""
     parts = text.replace("：", ":").split(":")
     params: dict[str, Any] = {"parts": len(parts)}
     errors = {}
@@ -336,9 +361,9 @@ def _parse_hhmm(raw: Any, key: str) -> int:
     if action == "raise":
         raise errors[verdict["source"]]
     if action == "raise_format":
-        raise ValueError(f"{key} 需要 HH:MM 格式，收到 {raw!r}")
+        raise ValueError(f"{key} 需要 HH:MM 格式")
     if action == "raise_invalid":
-        raise ValueError(f"{key} 不是有效时刻：{raw!r}")
+        raise ValueError(f"{key} 不是有效时刻")
     return verdict["value"]
 
 
@@ -1598,23 +1623,31 @@ class ReminderService:
         判定唯一权威 TS 核心（178A）：校验序由 TS plan 定，
         每步 verdict 由 TS 核裁定，核心不可用 fail-closed。
         """
+        if type(changes) is not dict:
+            return {"status": "error", "error": "设置项不合法。"}
         updates: dict[str, str] = {}
         for step in _settings_judge("update_plan", {})["steps"]:
             if step == "unknown":
                 keys = list(changes)
                 allowed_index = []
                 for key in keys:
-                    hash(key)
                     index = -1
-                    for pos, allowed in enumerate(_SETTINGS_ALLOWED):
-                        if key == allowed:
-                            index = pos
-                            break
+                    if type(key) is str:
+                        for pos, allowed in enumerate(_SETTINGS_ALLOWED):
+                            if key == allowed:
+                                index = pos
+                                break
                     allowed_index.append(index)
                 verdict = _settings_judge(
                     "unknown", {"allowed_index": allowed_index})
                 if verdict.get("action") == "error":
-                    unknown = [keys[i] for i in verdict["unknown"]]
+                    import re as _re
+
+                    unknown = [
+                        keys[i] if type(keys[i]) is str and _re.fullmatch(
+                            r"[A-Za-z0-9_.\-]{1,64}", keys[i])
+                        else "（未知项）"
+                        for i in verdict["unknown"]]
                     allowed_names = [
                         _SETTINGS_ALLOWED[i]
                         for i in verdict["allowed_sorted"]]
@@ -1637,7 +1670,7 @@ class ReminderService:
                 else:
                     verdict = _settings_judge("quiet_enabled", {
                         "present": True, "is_bool": False,
-                        "normalized": str(value).strip().lower()})
+                        "normalized": _normalized(value)})
                     if verdict.get("action") == "set":
                         updates["quiet_enabled"] = verdict["value"]
                     elif _truthy(value):
@@ -1646,8 +1679,7 @@ class ReminderService:
                         return {
                             "status": "error",
                             "error": (
-                                "quiet_enabled 应是开启/关闭，"
-                                f"收到 {value!r}。"),
+                                "quiet_enabled 应是开启/关闭。"),
                         }
             elif step in ("quiet_start", "quiet_end"):
                 if changes.get(step) is not None:
@@ -1665,6 +1697,14 @@ class ReminderService:
             elif step == "missed_threshold_hours":
                 if changes.get(step) is not None:
                     raw_hours = changes[step]
+                    from decimal import Decimal as _Decimal
+
+                    if type(raw_hours) not in (
+                            bool, int, float, str, _Decimal) \
+                            or (type(raw_hours) is str
+                                and len(raw_hours) > 64):
+                        raise ValueError(
+                            "missed_threshold_hours 必须是数字")
                     try:
                         hours = float(raw_hours)
                     except (TypeError, ValueError):
@@ -1689,8 +1729,7 @@ class ReminderService:
                         raise exc
                     if action == "raise_float":
                         raise ValueError(
-                            "missed_threshold_hours 必须是数字，"
-                            f"收到 {raw_hours!r}")
+                            "missed_threshold_hours 必须是数字")
                     if action == "raise_range":
                         raise ValueError(
                             "missed_threshold_hours 必须在 "

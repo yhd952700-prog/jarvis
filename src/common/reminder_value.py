@@ -258,3 +258,237 @@ def judged_reminder_outcome(outcome: Any) -> Optional[Dict[str, Any]]:
             outcome.get("source_text"), 2000),
         "lead_minutes": lead,
     }
+
+
+_SETTINGS_PLANS = {
+    "settings_plan": ["quiet_enabled", "quiet_start", "quiet_end",
+                      "threshold", "snooze", "shape"],
+    "update_plan": ["unknown", "quiet_enabled", "quiet_start",
+                    "quiet_end", "quiet_start_minutes",
+                    "quiet_end_minutes", "missed_threshold_minutes",
+                    "missed_threshold_hours", "snooze_minutes",
+                    "outcome"],
+}
+_TRUTHY_WORDS = ("1", "true", "yes", "on", "enabled")
+_FALSY_WORDS = ("0", "false", "no", "off", "disabled")
+_ALLOWED_SORTED = [6, 5, 0, 2, 4, 1, 3, 7]
+
+
+def _exact_int(value: Any) -> Optional[int]:
+    return value if type(value) is int else None
+
+
+def _fact_int(fact: Any) -> Optional[int]:
+    if type(fact) is not dict or set(fact) != {"value"}:
+        return None
+    text = fact["value"]
+    if type(text) is not str or not text or len(text) > 19:
+        return None
+    digits = text[1:] if text.startswith("-") else text
+    if not digits.isdigit():
+        return None
+    return int(text)
+
+
+def _fact_error(fact: Any) -> Optional[str]:
+    if type(fact) is not dict or set(fact) != {"error"}:
+        return None
+    return fact["error"] if fact["error"] in ("int", "other") else None
+
+
+def _hhmm_text(minutes: int) -> str:
+    hour, minute = divmod(minutes, 60)
+    return f"{hour:02d}:{minute:02d}"
+
+
+def judged_settings_verdict(method: Any, verdict: Any,
+                            params: Any) -> Dict[str, Any]:
+    """TS settings verdict judged exact against staged facts.
+
+    A tampered verdict never reads "false" as quiet-on, stores a
+    container flag, wraps unknown indices, writes on a bogus
+    outcome, or rides garbage shape values / secret keys to the
+    caller. Garbage raises ValueError (neutral, zero echo).
+    """
+    bad = ValueError("bad reminder settings verdict")
+    if type(method) is not str or type(verdict) is not dict \
+            or type(params) is not dict:
+        raise bad
+    keys = set(verdict)
+    if method in _SETTINGS_PLANS:
+        if keys != {"steps"} or verdict["steps"] != _SETTINGS_PLANS[method]:
+            raise bad
+        return verdict
+    if method == "truthy":
+        normalized = params.get("normalized")
+        if keys != {"value"} or type(verdict["value"]) is not bool \
+                or type(normalized) is not str or len(normalized) > 64 \
+                or verdict["value"] != (normalized in _TRUTHY_WORDS):
+            raise bad
+        return verdict
+    if method == "hhmm":
+        fact = params.get("fact")
+        if _fact_error(fact) is not None:
+            if verdict != {"action": "raise", "source": "int"}:
+                raise bad
+            return verdict
+        value = _fact_int(fact)
+        if value is None or keys != {"action", "text"} \
+                or verdict["action"] != "ok" \
+                or verdict["text"] != _hhmm_text(value):
+            raise bad
+        return verdict
+    if method == "setting_minutes":
+        fact = params.get("fact")
+        minimum = _exact_int(params.get("minimum"))
+        maximum = _exact_int(params.get("maximum"))
+        if minimum is None or maximum is None or minimum > maximum:
+            raise bad
+        error = _fact_error(fact)
+        if error == "other":
+            if verdict != {"action": "raise", "source": "int"}:
+                raise bad
+            return verdict
+        if error == "int":
+            if verdict != {"action": "raise_int"}:
+                raise bad
+            return verdict
+        value = _fact_int(fact)
+        if value is None:
+            raise bad
+        if not minimum <= value <= maximum:
+            if verdict != {"action": "raise_range", "value": str(value)}:
+                raise bad
+            return verdict
+        if verdict != {"action": "ok", "value": value}:
+            raise bad
+        return verdict
+    if method == "parse_hhmm":
+        parts = _exact_int(params.get("parts"))
+        if parts is None:
+            raise bad
+        if parts != 2:
+            if verdict != {"action": "raise_format"}:
+                raise bad
+            return verdict
+        hour_fact, minute_fact = params.get("hour"), params.get("minute")
+        for fact, source in ((hour_fact, "hour_int"),
+                             (minute_fact, "minute_int")):
+            error = _fact_error(fact)
+            if error == "other":
+                if verdict != {"action": "raise", "source": source}:
+                    raise bad
+                return verdict
+            if error == "int":
+                if verdict != {"action": "raise_format"}:
+                    raise bad
+                return verdict
+        hour, minute = _fact_int(hour_fact), _fact_int(minute_fact)
+        if hour is None or minute is None:
+            raise bad
+        if not (0 <= hour <= 23 and 0 <= minute <= 59):
+            if verdict != {"action": "raise_invalid"}:
+                raise bad
+            return verdict
+        if verdict != {"action": "ok", "value": hour * 60 + minute}:
+            raise bad
+        return verdict
+    if method == "quiet_enabled":
+        present = params.get("present")
+        if present is not True:
+            if present is not False or verdict != {"action": "skip"}:
+                raise bad
+            return verdict
+        if params.get("is_bool") is True:
+            bool_value = params.get("bool_value")
+            if type(bool_value) is not bool or verdict != {
+                    "action": "set", "value": "1" if bool_value else "0"}:
+                raise bad
+            return verdict
+        if params.get("is_bool") is not False:
+            raise bad
+        normalized = params.get("normalized")
+        if type(normalized) is not str or len(normalized) > 64:
+            raise bad
+        expected = ({"action": "set", "value": "0"}
+                    if normalized in _FALSY_WORDS
+                    else {"action": "check_truthy"})
+        if verdict != expected:
+            raise bad
+        return verdict
+    if method == "unknown":
+        indices = params.get("allowed_index")
+        if type(indices) is not list or len(indices) > 1000 or any(
+                type(i) is not int or not -1 <= i <= 7 for i in indices):
+            raise bad
+        unknown = [pos for pos, i in enumerate(indices) if i == -1]
+        expected = ({"action": "ok"} if not unknown else {
+            "action": "error", "unknown": unknown,
+            "allowed_sorted": list(_ALLOWED_SORTED)})
+        if verdict != expected:
+            raise bad
+        return verdict
+    if method == "missed_hours":
+        fact = params.get("fact")
+        if type(fact) is not dict or len(fact) != 1:
+            raise bad
+        if "error" in fact:
+            expected = ({"action": "raise", "source": "float"}
+                        if fact["error"] == "other"
+                        else {"action": "raise_float"}
+                        if fact["error"] == "float" else None)
+            if verdict != expected:
+                raise bad
+            return verdict
+        if "special" in fact:
+            if fact["special"] not in ("nan", "inf", "-inf") \
+                    or verdict != {"action": "raise_range"}:
+                raise bad
+            return verdict
+        hours = fact.get("value")
+        if type(hours) not in (int, float) or hours != hours \
+                or hours in (float("inf"), float("-inf")):
+            raise bad
+        if not 0 < hours <= 7 * 24:
+            if verdict != {"action": "raise_range"}:
+                raise bad
+            return verdict
+        if verdict != {"action": "ok",
+                       "value": max(1, round(hours * 60))}:
+            raise bad
+        return verdict
+    if method == "shape":
+        quiet = params.get("quiet_enabled")
+        start = _exact_int(params.get("start"))
+        end = _exact_int(params.get("end"))
+        threshold = _exact_int(params.get("threshold"))
+        snooze = _exact_int(params.get("snooze"))
+        if type(quiet) is not bool or start is None or end is None \
+                or threshold is None or snooze is None \
+                or not 0 <= start <= 1439 or not 0 <= end <= 1439 \
+                or not 1 <= threshold <= 7 * 24 * 60 \
+                or not 1 <= snooze <= 24 * 60:
+            raise bad
+        quiet_start, quiet_end = _hhmm_text(start), _hhmm_text(end)
+        cents_num = threshold * 5
+        cents = cents_num // 3 + (1 if cents_num % 3 == 2 else 0)
+        expected = {
+            "quiet_enabled": quiet, "quiet_start": quiet_start,
+            "quiet_end": quiet_end, "quiet_start_minutes": start,
+            "quiet_end_minutes": end,
+            "missed_threshold_minutes": threshold,
+            "missed_threshold_hours": cents / 100,
+            "snooze_minutes": snooze,
+            "quiet_text": (f"勿扰 {quiet_start}–{quiet_end}"
+                           if quiet else "勿扰已关闭"),
+        }
+        if verdict != expected:
+            raise bad
+        return verdict
+    if method == "outcome":
+        updates = _exact_int(params.get("updates"))
+        if updates is None or updates < 0 or verdict != {
+                "action": "updated" if updates > 0 else "noop"}:
+            raise bad
+        return verdict
+    raise bad
