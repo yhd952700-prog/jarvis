@@ -130,6 +130,43 @@ def view_state_or_none(view: Any) -> Optional[str]:
 MAX_HEARTBEAT_SKEW_SEC = 5.0
 
 
+def error_label(exc: Any) -> str:
+    """Backend/listener failure label: exception type name only.
+
+    Exception text may carry secrets/paths and must never ride
+    election logs; non-exception garbage reads a neutral label.
+    """
+    if isinstance(exc, BaseException):
+        name = type(exc).__name__
+        if name and len(name) <= 128 and name.isidentifier():
+            return name
+    return "ElectionError"
+
+
+def generation_or_zero(value: Any) -> int:
+    """Renewal generation counter; tampered garbage reads 0."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return value if 0 <= value <= 2**63 - 1 else 0
+
+
+def renewal_interval_sec(renewal_ms: Any, lease_ms: Any) -> float:
+    """Seconds between renewals, always inside the lease TTL.
+
+    A renewal_deadline at/after the lease duration would let the
+    lease expire before the first renewal (leader flapping);
+    the effective interval is capped at half the lease.
+    """
+    judged_renewal = duration_ms_or_none(renewal_ms)
+    judged_lease = duration_ms_or_none(lease_ms)
+    if judged_lease is None:
+        return 0.05
+    cap = max(0.05, judged_lease / 2000.0)
+    if judged_renewal is None:
+        return cap
+    return min(max(0.05, judged_renewal / 1000.0), cap)
+
+
 def judged_candidates(
         candidates: Any,
         now: Optional[float] = None) -> Dict[str, Dict[str, Any]]:
@@ -166,8 +203,11 @@ __all__ = [
     "candidate_heartbeat_or_none",
     "contestant_or_none",
     "duration_ms_or_none",
+    "error_label",
+    "generation_or_zero",
     "judged_candidates",
     "lease_interface_or_none",
+    "renewal_interval_sec",
     "token_int_or_none",
     "true_flag",
     "view_holder_or_none",

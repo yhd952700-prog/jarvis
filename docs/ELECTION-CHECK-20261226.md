@@ -51,3 +51,33 @@ Guards: `tests/test_election_check_guards.py` red 7 -> green 7
 Residual: stored bad rows are not rewritten (deletion needs
 Hughes approval); real Redis/etcd election unverified in this
 batch.
+
+## 续批 b 20261227
+
+Scope: residual surfaces after election-check + leader-check;
+judged verdict/identity/stats faces not redone, probe first.
+Authority extended `src/common/election_value.py`
+(`error_label`/`generation_or_zero`/`renewal_interval_sec`).
+
+Defects fixed:
+1. Backend/listener exception text (secrets) rode election logs
+   (`%s", exc`). Now type name only at every log site.
+2. `renewal_deadline >= lease_duration` was accepted: the lease
+   expired before the first renewal (300ms/5s measured leader
+   loss). Effective renewal interval is now capped at half the
+   lease, construct contract unchanged.
+3. Re-election acquire could crown a replayed/regressed fencing
+   token (5 -> 2 measured). A high-water mark now requires a
+   strictly greater token or a clean loss.
+4. `current_token()` kept presenting the old token after the
+   lease was stolen behind our back. It now validates with the
+   backend, fail-closed demotes, never presents stale authority.
+5. Tampered singleton crashed `get_leader_election`
+   (AttributeError); tampered renewal generation/event/task
+   crashed `step_down`. Singleton garbage is refused neutrally
+   under the guard lock; renewal state is judged, never crashes.
+
+Guards: `tests/test_election_check_b_guards.py` red 6 -> green 6.
+Residual: stored bad rows not rewritten/deleted (Hughes approved
+deletion, needs backup + list + CI-green round); real Redis/etcd
+election and Windows unverified.
