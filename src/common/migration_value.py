@@ -173,3 +173,56 @@ def outcome_checks(value: Any) -> dict:
         if label:
             out[label] = val is True
     return out
+
+
+# --- migration-check-c: shadow principal migration shapes ---
+
+def backup_flag(value: Any) -> bool:
+    """Pre-write backup stays on unless exactly False disables it.
+
+    A garbage ``backup=""``/``0`` must never silently skip the only
+    recovery copy while ``apply`` writes.
+    """
+    return value is not False
+
+
+def backend_or_none(value: Any, allowed: Any) -> Optional[str]:
+    """Identity backend: exact known name only, never guessed."""
+    if type(value) is str and value in allowed:
+        return value
+    return None
+
+
+def judged_time(value: Any) -> tuple[bool, Optional[float]]:
+    """(ok, epoch): stored None is ok; exact finite numbers only.
+
+    Text/bool/container timestamps are not ok -- the caller must not
+    merge/delete rows whose join order it cannot judge.
+    """
+    import math
+
+    if value is None:
+        return True, None
+    if type(value) in (int, float) and math.isfinite(value):
+        return True, float(value)
+    return False, None
+
+
+def superior_flag(value: Any) -> bool:
+    """Stored superior-key-use: only exact True / integer 1 grant it.
+
+    Text ``"false"`` bool()-read as True and a migration re-sign
+    would legitimize the flip.
+    """
+    return value is True or (type(value) is int and value == 1)
+
+
+def sqlite_ro_uri(path: str) -> str:
+    """Read-only sqlite URI with the path quoted as a path.
+
+    An unquoted ``?``/``#`` in a filename was parsed as URI query,
+    crashing or opening a different file than the one named.
+    """
+    from urllib.parse import quote
+
+    return "file:" + quote(path) + "?mode=ro"

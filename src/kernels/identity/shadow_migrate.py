@@ -40,8 +40,11 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.common.migration_value import (
+    backend_or_none, backup_flag, flag, judged_time, path_or_none,
+    sqlite_ro_uri, superior_flag)
 from src.common.principal_names import (
-    is_reserved_role_principal, normalize_principal)
+    MAX_PRINCIPAL_CHARS, is_reserved_role_principal, normalize_principal)
 from src.company_space.roles import SPACE_ROLES
 from src.kernels.identity import _persistence as P
 
@@ -55,16 +58,23 @@ def _new_report() -> Dict[str, Any]:
 
 def _classify(raw: Any) -> Tuple[Optional[str], Optional[str]]:
     """(规范名, 冲突原因); 非影子拼写返回 (None, None)."""
-    if not isinstance(raw, str) or not raw:
+    if type(raw) is not str or not raw:
         return None, None
     canonical = normalize_principal(raw)
     if canonical == raw:
         return None, None
+    if len(canonical) > MAX_PRINCIPAL_CHARS:
+        return canonical[:MAX_PRINCIPAL_CHARS], "oversized_principal"
     if not canonical:
         return canonical, "empty_canonical"
     if is_reserved_role_principal(canonical):
         return canonical, "reserved_role"
     return canonical, None
+
+
+def _shown(value: Any) -> Optional[str]:
+    """Report-safe name: exact text bounded, containers never ride."""
+    return value[:200] if type(value) is str else None
 
 
 def _backup_path(path: str) -> str:
@@ -79,7 +89,7 @@ def _backup_path(path: str) -> str:
 
 def _backup_sqlite(path: str) -> str:
     dest = _backup_path(path)
-    src = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    src = sqlite3.connect(sqlite_ro_uri(path), uri=True)
     try:
         dst = sqlite3.connect(dest)
         try:
@@ -118,13 +128,13 @@ def _plan_owner_rewrites(conn, tables, table, column, report, statements):
             continue
         if reason:
             report["conflicts"].append(
-                {"table": table, "from": raw, "to": canonical,
+                {"table": table, "from": _shown(raw), "to": canonical,
                  "reason": reason})
             continue
         report["planned"] += 1
         report["actions"].append(
             {"kind": "rewrite", "table": table, "column": column,
-             "from": raw, "to": canonical})
+             "from": _shown(raw), "to": canonical})
         statements.append(
             (f"UPDATE {table} SET {column}=? WHERE rowid=?",
              (canonical, rowid), "renamed"))
@@ -139,40 +149,58 @@ def _plan_membership_merge(conn, tables, table, principal_col, time_col,
         f"FROM {table}").fetchall()
     report["scanned"] += len(rows)
     groups: Dict[Tuple[str, str], list] = {}
+    poisoned = set()
     for row in rows:
         raw = row[2]
         canonical, reason = _classify(raw)
+        time_ok, _epoch = judged_time(row[4])
+        if type(row[1]) is not str or type(raw) is not str or not time_ok:
+            # Unjudgeable space/principal/join-time: never merge or
+            # delete rows whose identity/order cannot be judged.
+            report["conflicts"].append(
+                {"table": table, "space_id": _shown(row[1]),
+                 "from": _shown(raw), "to": canonical,
+                 "reason": "unjudgeable_membership_row"})
+            if type(row[1]) is str and type(raw) is str:
+                poisoned.add((row[1],
+                              canonical if canonical is not None else raw))
+            continue
         if reason:
             report["conflicts"].append(
-                {"table": table, "space_id": row[1], "from": raw,
+                {"table": table, "space_id": _shown(row[1]), "from": _shown(raw),
                  "to": canonical, "reason": reason})
             continue
         key = (row[1], canonical if canonical is not None else raw)
         groups.setdefault(key, []).append(row)
     for (space_id, canonical), members in sorted(groups.items()):
+        if (space_id, canonical) in poisoned:
+            continue
         if all(m[2] == canonical for m in members):
             continue  # 无影子行
         # 最高角色胜; 同角色最早加入胜; 再同则规范拼写胜.
         survivor = max(members, key=lambda m: (
-            _ROLE_RANK.get(str(m[3]), 0), -(m[4] or 0),
+            _ROLE_RANK.get(m[3], 0) if type(m[3]) is str else 0,
+            -(judged_time(m[4])[1] or 0),
             1 if m[2] == canonical else 0))
         best_role = survivor[3]
-        earliest = min(m[4] for m in members if m[4] is not None)
+        times = [t for _ok, t in (judged_time(m[4]) for m in members)
+                 if t is not None]
+        earliest = min(times) if times else None
         for m in members:
             if m[0] != survivor[0]:
                 report["planned"] += 1
                 report["actions"].append(
                     {"kind": "merge_drop", "table": table,
-                     "space_id": space_id, "from": m[2], "to": canonical,
-                     "role": m[3]})
+                     "space_id": _shown(space_id), "from": _shown(m[2]), "to": canonical,
+                     "role": _shown(m[3])})
                 statements.append(
                     (f"DELETE FROM {table} WHERE rowid=?", (m[0],), "merged"))
         if survivor[2] != canonical or survivor[3] != best_role \
                 or survivor[4] != earliest:
             report["planned"] += 1
             report["actions"].append(
-                {"kind": "rename", "table": table, "space_id": space_id,
-                 "from": survivor[2], "to": canonical, "role": best_role})
+                {"kind": "rename", "table": table, "space_id": _shown(space_id),
+                 "from": _shown(survivor[2]), "to": canonical, "role": _shown(best_role)})
             statements.append((
                 f"UPDATE {table} SET {principal_col}=?, role=?, "
                 f"{time_col}=? WHERE rowid=?",
@@ -188,9 +216,15 @@ def _plan_file_map(conn, tables, report, statements):
     groups: Dict[Tuple[str, str, str], list] = {}
     for row in rows:
         canonical, reason = _classify(row[1])
+        if type(row[1]) is not str or type(row[2]) is not str \
+                or type(row[3]) is not str:
+            report["conflicts"].append(
+                {"table": "file_space_map", "from": _shown(row[1]),
+                 "to": canonical, "reason": "unjudgeable_file_map_row"})
+            continue
         if reason:
             report["conflicts"].append(
-                {"table": "file_space_map", "from": row[1],
+                {"table": "file_space_map", "from": _shown(row[1]),
                  "to": canonical, "reason": reason})
             continue
         key = (row[2], row[3], canonical if canonical is not None else row[1])
@@ -202,16 +236,16 @@ def _plan_file_map(conn, tables, report, statements):
         if len(members) > 1:
             for row, _c in shadows:
                 report["conflicts"].append(
-                    {"table": "file_space_map", "space_id": space_id,
-                     "area": area, "from": row[1], "to": canonical,
+                    {"table": "file_space_map", "space_id": _shown(space_id),
+                     "area": _shown(area), "from": _shown(row[1]), "to": canonical,
                      "reason": "file_map_conflict"})
             continue
         row = shadows[0][0]
         report["planned"] += 1
         report["actions"].append(
             {"kind": "rename", "table": "file_space_map",
-             "space_id": space_id, "area": area,
-             "from": row[1], "to": canonical})
+             "space_id": _shown(space_id), "area": _shown(area),
+             "from": _shown(row[1]), "to": canonical})
         statements.append(
             ("UPDATE file_space_map SET owner=? WHERE rowid=?",
              (canonical, row[0]), "renamed"))
@@ -239,18 +273,39 @@ def _plan_legacy(conn):
     return report, statements
 
 
+def _unreadable(table: str) -> Dict[str, Any]:
+    report = _new_report()
+    report["conflicts"].append(
+        {"table": table, "from": None, "to": None,
+         "reason": "unreadable_surface"})
+    return report
+
+
 def _run_sqlite_surface(path: Optional[str], planner, apply: bool,
                         backup: bool) -> Dict[str, Any]:
-    if not path or not os.path.exists(path):
+    judged = path_or_none(path)
+    if judged is None:
+        return _unreadable("sqlite_surface") if path is not None \
+            else _new_report()
+    path = judged
+    if not os.path.exists(path):
         return _new_report()
-    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    if not os.path.isfile(path):
+        return _unreadable("sqlite_surface")
     try:
-        report, _statements = planner(conn)
-    finally:
-        conn.close()
+        conn = sqlite3.connect(sqlite_ro_uri(path), uri=True)
+        try:
+            report, _statements = planner(conn)
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return _unreadable("sqlite_surface")
     if not apply or report["planned"] == 0:
         return report
-    backup_path = _backup_sqlite(path) if backup else None
+    try:
+        backup_path = _backup_sqlite(path) if backup else None
+    except (sqlite3.Error, OSError):
+        return _unreadable("sqlite_surface")
     conn = sqlite3.connect(path, timeout=5.0)
     try:
         conn.execute("BEGIN IMMEDIATE")
@@ -297,10 +352,15 @@ def _plan_identity(humans: List[Dict[str, Any]],
     groups: Dict[str, List[int]] = {}
     for idx, entry in enumerate(new_humans):
         raw = entry.get(P.FIELD_PRINCIPAL)
+        if type(raw) is not str:
+            report["conflicts"].append(
+                {"table": "human_identities", "from": None, "to": None,
+                 "reason": "unjudgeable_principal"})
+            continue
         canonical, reason = _classify(raw)
         if reason:
             report["conflicts"].append(
-                {"table": "human_identities", "from": raw, "to": canonical,
+                {"table": "human_identities", "from": _shown(raw), "to": canonical,
                  "reason": reason})
             continue
         groups.setdefault(canonical if canonical is not None else raw,
@@ -314,7 +374,7 @@ def _plan_identity(humans: List[Dict[str, Any]],
             for i in shadows:
                 report["conflicts"].append(
                     {"table": "human_identities",
-                     "from": new_humans[i].get(P.FIELD_PRINCIPAL),
+                     "from": _shown(new_humans[i].get(P.FIELD_PRINCIPAL)),
                      "to": canonical, "reason": "identity_conflict"})
             continue
         entry = new_humans[shadows[0]]
@@ -322,13 +382,13 @@ def _plan_identity(humans: List[Dict[str, Any]],
         if not ok:
             report["conflicts"].append(
                 {"table": "human_identities",
-                 "from": entry.get(P.FIELD_PRINCIPAL), "to": canonical,
+                 "from": _shown(entry.get(P.FIELD_PRINCIPAL)), "to": canonical,
                  "reason": "integrity_unverifiable"})
             continue
         report["planned"] += 1
         report["actions"].append(
             {"kind": "rename", "table": "human_identities",
-             "from": entry.get(P.FIELD_PRINCIPAL), "to": canonical})
+             "from": _shown(entry.get(P.FIELD_PRINCIPAL)), "to": canonical})
         entry[P.FIELD_PRINCIPAL] = canonical
         if resign:
             entry[P.FIELD_INTEGRITY] = P.compute_row_tag(entry, key)
@@ -339,10 +399,15 @@ def _plan_identity(humans: List[Dict[str, Any]],
     # 先定哪些规范名可改名/可被引用改指.
     acct_groups: Dict[str, List[str]] = {}
     for raw in accounts:
+        if type(raw) is not str:
+            report["conflicts"].append(
+                {"table": "account_tree", "from": None, "to": None,
+                 "reason": "unjudgeable_principal"})
+            continue
         canonical, reason = _classify(raw)
         if reason:
             report["conflicts"].append(
-                {"table": "account_tree", "from": raw, "to": canonical,
+                {"table": "account_tree", "from": _shown(raw), "to": canonical,
                  "reason": reason})
             continue
         acct_groups.setdefault(canonical if canonical is not None else raw,
@@ -356,7 +421,7 @@ def _plan_identity(humans: List[Dict[str, Any]],
         if len(raws) > 1:
             for raw in shadows:
                 report["conflicts"].append(
-                    {"table": "account_tree", "from": raw, "to": canonical,
+                    {"table": "account_tree", "from": _shown(raw), "to": canonical,
                      "reason": "identity_conflict"})
             if canonical not in raws:
                 blocked_refs.add(canonical)
@@ -365,6 +430,9 @@ def _plan_identity(humans: List[Dict[str, Any]],
 
     new_accounts: Dict[str, Dict[str, Any]] = {}
     for raw, record in accounts.items():
+        if type(raw) is not str or not isinstance(record, dict):
+            new_accounts[raw] = record
+            continue
         raw_canonical, _raw_reason = _classify(raw)
         if raw_canonical is not None and raw not in rename_to:
             # 影子行改名被冲突/保留名拦下: 整行不动, 不做部分迁移
@@ -402,7 +470,7 @@ def _plan_identity(humans: List[Dict[str, Any]],
                               "account")
         if not ok:
             report["conflicts"].append(
-                {"table": "account_tree", "from": raw, "to": target,
+                {"table": "account_tree", "from": _shown(raw), "to": target,
                  "reason": "integrity_unverifiable"})
             if target != raw and target not in accounts:
                 # 本行改不了名, 已计划改指它的引用也须回滚: 标记后
@@ -428,7 +496,7 @@ def _plan_identity(humans: List[Dict[str, Any]],
             report["actions"].append(
                 {"kind": "rename" if field == "principal" else "rewrite_ref",
                  "table": "account_tree", "field": field,
-                 "from": old, "to": new, "principal": target})
+                 "from": _shown(old), "to": new, "principal": target})
 
     # 第二遍: 引用改指了最终没改成的规范名 -> 回滚该行引用并重签/计数.
     # (仅当影子账号行因完整性验不过被拦时发生.)
@@ -468,7 +536,7 @@ def _plan_identity(humans: List[Dict[str, Any]],
 def _identity_sqlite_load(path: str):
     humans: List[Dict[str, Any]] = []
     accounts: Dict[str, Dict[str, Any]] = {}
-    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    conn = sqlite3.connect(sqlite_ro_uri(path), uri=True)
     conn.row_factory = sqlite3.Row
     try:
         tables = _tables(conn)
@@ -503,7 +571,7 @@ def _identity_sqlite_load(path: str):
                     P.FIELD_ROOT_ID: row["root_id"],
                     P.FIELD_PERMISSIONS: P._decode_permissions(
                         row["permissions"]),
-                    P.FIELD_ALLOW_SUPERIOR_KEY_USE: bool(
+                    P.FIELD_ALLOW_SUPERIOR_KEY_USE: superior_flag(
                         row["allow_superior_key_use"]),
                     P.FIELD_KEY_AUTH_SOURCE: row["key_auth_source"],
                     P.FIELD_ACCOUNT_STATUS: row["status"],
@@ -525,7 +593,12 @@ def _identity_sqlite_load(path: str):
 
 
 def _run_identity_sqlite(path: str, apply: bool, backup: bool):
-    humans, accounts = _identity_sqlite_load(path)
+    if not os.path.isfile(path):
+        return _unreadable("human_identities")
+    try:
+        humans, accounts = _identity_sqlite_load(path)
+    except sqlite3.Error:
+        return _unreadable("human_identities")
     report, new_humans, new_accounts = _plan_identity(humans, accounts)
     if not apply or report["planned"] == 0:
         return report
@@ -537,7 +610,8 @@ def _run_identity_sqlite(path: str, apply: bool, backup: bool):
         humans, accounts = _identity_sqlite_load(path)
         report, new_humans, new_accounts = _plan_identity(humans, accounts)
         report["backup"] = backup_path
-        old_h = {h[P.FIELD_PRINCIPAL]: h for h in humans}
+        old_h = {h[P.FIELD_PRINCIPAL]: h for h in humans
+                 if type(h.get(P.FIELD_PRINCIPAL)) is str}
         for entry in new_humans:
             # 改名行: 规范名不在旧集且旧影子行消失.
             if entry[P.FIELD_PRINCIPAL] not in old_h:
@@ -574,31 +648,60 @@ def _run_identity_sqlite(path: str, apply: bool, backup: bool):
     return report
 
 
+def _torn(path: str) -> Dict[str, Any]:
+    report = _new_report()
+    report["conflicts"].append(
+        {"table": "human_identities", "from": _shown(path), "to": None,
+         "reason": "torn_document"})
+    return report
+
+
+def _identity_rows(document: Any):
+    """(humans, accounts) or None when the document shape is garbage.
+
+    A dict-shaped ``humans`` / list-shaped ``accounts`` previously
+    read as silent zero rows; non-dict entries were dropped on
+    write-back. Garbage shape is torn, never a clean empty plan.
+    """
+    if isinstance(document, list):
+        document = {"humans": document}
+    if not isinstance(document, dict):
+        return None
+    humans = document.get("humans", [])
+    accounts = document.get("accounts", {})
+    if not isinstance(humans, list) or not isinstance(accounts, dict):
+        return None
+    if any(not isinstance(h, dict) for h in humans):
+        return None
+    if any(not isinstance(v, dict) for v in accounts.values()):
+        return None
+    return humans, accounts
+
+
 def _run_identity_json(path: str, apply: bool, backup: bool):
+    def _no_dupes(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError("duplicate key")
+            out[key] = value
+        return out
+
+    def _no_constant(_value):
+        raise ValueError("non-finite constant")
+
     try:
+        if not os.path.isfile(path) or os.path.getsize(path) > 64 * 1024 * 1024:
+            return _torn(path)
         with open(path, "r", encoding="utf-8") as handle:
-            payload = json.load(handle)
+            payload = json.load(handle, object_pairs_hook=_no_dupes,
+                                parse_constant=_no_constant)
     except (OSError, ValueError):
-        report = _new_report()
-        report["conflicts"].append(
-            {"table": "human_identities", "from": path, "to": None,
-             "reason": "torn_document"})
-        return report
-    if isinstance(payload, list):
-        document: Dict[str, Any] = {"humans": payload}
-    elif isinstance(payload, dict):
-        document = payload
-    else:
-        report = _new_report()
-        report["conflicts"].append(
-            {"table": "human_identities", "from": path, "to": None,
-             "reason": "torn_document"})
-        return report
-    humans = [h for h in (document.get("humans") or [])
-              if isinstance(h, dict)]
-    accounts = document.get("accounts") \
-        if isinstance(document.get("accounts"), dict) else {}
-    accounts = {k: v for k, v in accounts.items() if isinstance(v, dict)}
+        return _torn(path)
+    rows = _identity_rows(payload)
+    if rows is None:
+        return _torn(path)
+    humans, accounts = rows
     report, new_humans, new_accounts = _plan_identity(humans, accounts)
     if not apply or report["planned"] == 0:
         return report
@@ -609,17 +712,17 @@ def _run_identity_json(path: str, apply: bool, backup: bool):
         fresh = store._read_document()
         if store.last_salvage_report:
             report["conflicts"].append(
-                {"table": "human_identities", "from": path, "to": None,
+                {"table": "human_identities", "from": _shown(path), "to": None,
                  "reason": "torn_document"})
             report["planned"] = 0
             report["actions"] = []
             return report
-        humans = [h for h in (fresh.get("humans") or [])
-                  if isinstance(h, dict)]
-        accounts = fresh.get("accounts") \
-            if isinstance(fresh.get("accounts"), dict) else {}
-        accounts = {k: v for k, v in accounts.items()
-                    if isinstance(v, dict)}
+        rows = _identity_rows(fresh)
+        if rows is None:
+            report = _torn(path)
+            report["backup"] = backup_path
+            return report
+        humans, accounts = rows
         report, new_humans, new_accounts = _plan_identity(humans, accounts)
         report["backup"] = backup_path
         if report["planned"] == 0:
@@ -641,14 +744,24 @@ def migrate_shadow_principals(
         legacy_db: Optional[str] = None,
         apply: bool = False, backup: bool = True) -> Dict[str, Any]:
     """扫描/迁移三面影子 principal. 缺失面按零行, 不创建文件."""
-    result: Dict[str, Any] = {"apply": bool(apply)}
-    if identity_location and os.path.exists(identity_location):
-        if (identity_backend or P.BACKEND_FILE) == P.BACKEND_SQLITE:
+    apply = flag(apply)
+    backup = backup_flag(backup)
+    result: Dict[str, Any] = {"apply": apply}
+    location = path_or_none(identity_location)
+    backend = backend_or_none(
+        P.BACKEND_FILE if identity_backend is None else identity_backend,
+        (P.BACKEND_FILE, P.BACKEND_SQLITE))
+    if identity_location is not None and location is None:
+        result["identity"] = _unreadable("human_identities")
+    elif location and backend is None:
+        result["identity"] = _unreadable("human_identities")
+    elif location and os.path.exists(location):
+        if backend == P.BACKEND_SQLITE:
             result["identity"] = _run_identity_sqlite(
-                identity_location, apply, backup)
+                location, apply, backup)
         else:
             result["identity"] = _run_identity_json(
-                identity_location, apply, backup)
+                location, apply, backup)
     else:
         result["identity"] = _new_report()
     result["company"] = _run_sqlite_surface(
