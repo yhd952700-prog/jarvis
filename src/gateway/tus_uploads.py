@@ -49,7 +49,6 @@ import binascii
 import json
 import logging
 import os
-import re
 import threading
 import time
 import uuid
@@ -69,6 +68,13 @@ from .account_context import (
     require_write_account_principal,
 )
 from src.common.base64_codec import b64_decode
+from src.common.upload_value import (
+    MAX_METADATA_KEY,
+    MAX_METADATA_PAIRS,
+    MAX_METADATA_VALUE,
+    judged_tus_record,
+    judged_upload_id,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -80,8 +86,6 @@ TUS_EXTENSIONS = "creation,termination,expiration"
 #: 未完成上传滑动过期（秒）：PATCH 成功刷新。断点续传的隔夜恢复
 #: 足够，过期分片不无限占盘。
 _TUS_TTL_SECONDS = 24 * 3600
-
-_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
 #: per-upload 进程内锁：并发 PATCH/DELETE/完成串行，offset 判定与
 #: 追加之间无竞态窗口。
@@ -97,7 +101,7 @@ def _lock_for(upload_id: str) -> threading.Lock:
     # grew unbounded per upload id. Judge the id shape and evict
     # idle (unlocked) entries past the cap; a held lock is never
     # evicted, so mutual exclusion for in-flight uploads holds.
-    if not isinstance(upload_id, str) or not _ID_RE.match(upload_id):
+    if judged_upload_id(upload_id) is None:
         raise ValueError("invalid upload id")
     with _locks_guard:
         lock = _locks.get(upload_id)
@@ -140,40 +144,64 @@ def _check_version(request: Request) -> None:
 
 
 def _parse_metadata(raw: Optional[str]) -> Dict[str, str]:
-    """Upload-Metadata：``key base64value`` 逗号分隔（规范格式）。"""
+    """Upload-Metadata：``key base64value`` 逗号分隔（规范格式）。
+
+    upload-check: pairs/key/value bounded (upload_value), duplicate
+    keys refused instead of last-wins ambiguity, non-str refused.
+    """
     meta: Dict[str, str] = {}
-    if not raw:
+    if raw is None or raw == "":
         return meta
-    for pair in raw.split(","):
-        pair = pair.strip()
-        if not pair:
-            continue
+    if not isinstance(raw, str):
+        raise HTTPException(
+            status_code=400, detail="Upload-Metadata 格式无效")
+    pairs = [pair.strip() for pair in raw.split(",") if pair.strip()]
+    if len(pairs) > MAX_METADATA_PAIRS:
+        raise HTTPException(
+            status_code=400, detail="Upload-Metadata 格式无效")
+    for pair in pairs:
         parts = pair.split(None, 1)
         key = parts[0]
+        if len(key) > MAX_METADATA_KEY or key in meta:
+            raise HTTPException(
+                status_code=400, detail="Upload-Metadata 格式无效")
         if len(parts) == 1:
             meta[key] = ""
             continue
         try:
-            meta[key] = b64_decode(
-                parts[1].strip()).decode("utf-8")
+            value = b64_decode(parts[1].strip()).decode("utf-8")
         except (binascii.Error, UnicodeDecodeError, ValueError):
             raise HTTPException(
                 status_code=400, detail="Upload-Metadata 格式无效")
+        if len(value) > MAX_METADATA_VALUE:
+            raise HTTPException(
+                status_code=400, detail="Upload-Metadata 格式无效")
+        meta[key] = value
     return meta
 
 
 def _load_record(upload_id: str) -> Optional[Dict[str, Any]]:
-    if not _ID_RE.match(upload_id or ""):
+    # upload-check: on-disk record judged as a whole (inner id must
+    # equal the filename id, length within the upload cap, bounded
+    # text, finite times); tampered records read as absent.
+    if judged_upload_id(upload_id) is None:
         return None
     try:
         with open(_record_path(upload_id), "r", encoding="utf-8") as fh:
             record = json.load(fh)
     except (OSError, ValueError):
         return None
-    return record if isinstance(record, dict) else None
+    return judged_tus_record(
+        record, upload_id, files_mod._MAX_UPLOAD_BYTES)
 
 
 def _save_record(record: Dict[str, Any]) -> None:
+    judged = judged_tus_record(
+        record, record.get("id") if isinstance(record, dict) else None,
+        files_mod._MAX_UPLOAD_BYTES)
+    if judged is None:
+        raise ValueError("invalid upload record")
+    record = judged
     os.makedirs(_tus_dir(), exist_ok=True)
     tmp = _record_path(record["id"]) + f".{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
@@ -182,6 +210,9 @@ def _save_record(record: Dict[str, Any]) -> None:
 
 
 def _discard(upload_id: str) -> None:
+    # upload-check: never join an unjudged id into a filesystem path.
+    if judged_upload_id(upload_id) is None:
+        return
     for path in (_part_path(upload_id), _record_path(upload_id)):
         try:
             os.unlink(path)
@@ -258,7 +289,9 @@ def _check_not_expired(record: Dict[str, Any]) -> None:
 
 def cleanup_expired_tus_uploads(now: Optional[float] = None) -> int:
     """清扫过期未完成上传（分片 + 记录），返回清除数。幂等。"""
-    now = time.time() if now is None else now
+    if isinstance(now, bool) or not isinstance(now, (int, float)) \
+            or now != now or now in (float("inf"), float("-inf")):
+        now = time.time()
     removed = 0
     try:
         names = os.listdir(_tus_dir())
@@ -390,6 +423,8 @@ def tus_head(
     context: AccountContext = Depends(require_account_principal),
 ) -> Response:
     _check_version(request)
+    if judged_upload_id(upload_id) is None:
+        raise files_mod._neutral_not_found()
     with _lock_for(upload_id):
         record, _ = _owned_record(context, upload_id)
         _check_not_expired(record)
@@ -428,6 +463,8 @@ async def tus_patch(
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Response:
     _check_version(request)
+    if judged_upload_id(upload_id) is None:
+        raise files_mod._neutral_not_found()
     content_type = (request.headers.get("content-type") or "") \
         .split(";")[0].strip().lower()
     if content_type != "application/offset+octet-stream":
@@ -496,6 +533,8 @@ def tus_delete(
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Response:
     _check_version(request)
+    if judged_upload_id(upload_id) is None:
+        raise files_mod._neutral_not_found()
     with _lock_for(upload_id):
         record, _ = _owned_record(context, upload_id)
         _discard(record["id"])
