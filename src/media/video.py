@@ -26,6 +26,15 @@ from pathlib import Path
 from PIL import Image
 
 from src.common.engines import EngineUnavailableError
+from src.common.image_value import image_int, image_token
+from src.common.media_value import (
+    MAX_PIXELS,
+    media_even_side,
+    media_fps,
+    media_number,
+    media_out_path,
+    media_path,
+)
 from src.dual_engine import media_video_judgement as _contract
 
 
@@ -62,6 +71,23 @@ class MediaVideo:
     duration: float
     fps: int
     source_image: Path
+
+    def __post_init__(self) -> None:
+        path = media_path(self.path)
+        engine = image_token(self.engine)
+        width, height = image_int(self.width), image_int(self.height)
+        duration = media_number(self.duration)
+        fps = media_fps(self.fps)
+        source = media_path(self.source_image)
+        if (path is None or engine is None or width is None
+                or height is None or width <= 0 or height <= 0
+                or duration is None or duration <= 0
+                or fps is None or fps <= 0 or source is None):
+            raise ValueError("MediaVideo 形状不合法。")
+        self.path, self.engine = path, engine
+        self.width, self.height = width, height
+        self.duration, self.fps = duration, fps
+        self.source_image = source
 
 
 def _require_ffmpeg() -> str:
@@ -234,6 +260,16 @@ def image_to_video(
     duration 限 1–30 秒；fps 限 12–30；zoom 为终点放大倍数（1.0–1.5）。
     钳制与各门判定在 TS 核；探针与原文回填在本地。
     """
+    if media_path(image_path) is None:
+        raise ValueError("源图片路径形状不合法。")
+    if media_out_path(out_path) is None:
+        raise ValueError("输出视频路径形状不合法。")
+    if media_number(duration) is None:
+        raise ValueError("时长须是有限数字。")
+    if media_fps(fps) is None:
+        raise ValueError("fps 须是整数。")
+    if media_number(zoom) is None:
+        raise ValueError("zoom 须是有限数字。")
     src = None
     path_exc = None
     is_file = False
@@ -333,6 +369,8 @@ def image_to_video(
         }[verdict["source"]]
     if verdict["action"] == "raise_small":
         raise ValueError(f"源图片太小（{width}x{height}），推镜做不了。")
+    if width * height > MAX_PIXELS:
+        raise ValueError(f"源图片像素太多（{width}x{height}），推镜做不了。")
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     plan = _judge("render_plan", {
@@ -343,7 +381,7 @@ def image_to_video(
     vf = (
         f"zoompan=z='min(zoom+{step:.6f},{zoom})':"
         f"d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-        f"s={width}x{height}:fps={fps},format=yuv420p"
+        f"s={media_even_side(width)}x{media_even_side(height)}:fps={fps},format=yuv420p"
     )
     proc = None
     run_exc = None

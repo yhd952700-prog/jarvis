@@ -38,7 +38,9 @@ from pathlib import Path
 from typing import Any, Dict
 
 from src.common.engines import data_dir
-from src.common.image_value import image_int, image_kind, image_path, image_prompt
+from src.common.image_value import image_int, image_kind, image_prompt
+from src.common.image_value import image_path as _path_shape
+from src.common.media_value import media_number
 from src.media.providers import generate_image as _gen_image
 from src.media.providers import media_out_dir
 from src.media.video import image_to_video as _image_to_video
@@ -64,7 +66,7 @@ def _resolve_out_path(out_path: str, kind: str, suffix: str) -> Path:
         raise ValueError("媒体类别不合法。")
     base = data_dir()
     if out_path:
-        judged = image_path(out_path)
+        judged = _path_shape(out_path)
         if judged is None:
             raise ValueError(f"out_path 不合法：{out_path!r}。")
         target = judged
@@ -100,7 +102,7 @@ def image_generate(
         seed = image_int(seed)
     if engine is not None and not isinstance(engine, str):
         return _fail("failed", f"未知引擎：{engine!r}。")
-    if out_path and image_path(out_path) is None:
+    if out_path and _path_shape(out_path) is None:
         return _fail("failed", f"out_path 不合法：{out_path!r}。")
     errors: dict[str, BaseException] = {}
     facts: dict[str, Any] = {}
@@ -230,10 +232,16 @@ def video_generate(
     """
     if prompt and image_prompt(prompt) is None:
         return _fail("failed", "提示词形状不合法（须是文本且不超长）。")
-    if image_path and image_path(image_path) is None:
+    if image_path and _path_shape(image_path) is None:
         return _fail("failed", f"源图片路径不合法：{image_path!r}。")
-    if out_path and image_path(out_path) is None:
+    if out_path and _path_shape(out_path) is None:
         return _fail("failed", f"out_path 不合法：{out_path!r}。")
+    # NaN/inf keep the TS range-gate verdict; bool/container/non-numeric
+    # shapes fail here (float(True) would silently become 1s).
+    if media_number(duration) is None and not (
+            isinstance(duration, float) and duration != duration
+            or isinstance(duration, float) and abs(duration) == float("inf")):
+        return _fail("failed", f"时长须是数字：{duration!r}。")
     errors: dict[str, BaseException] = {}
     facts: dict[str, Any] = {}
     duration_f = 0.0
