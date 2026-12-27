@@ -48,3 +48,37 @@ CI terminal / full conftest / resident old tree / Windows real
 machine unverified. Local tools venv lacks sacrebleu/rouge-score,
 so 4 text-metric OSS tests fail on dependency absence (pre-existing
 environment, CI terminal decides).
+
+## Residual c (metric-check-c, same day)
+
+Scope: dual-engine metric contracts (`agreement_metrics`,
+`evaluation_metrics`, `system_metrics_judgement`)
+envelope/build/unwrap/transport/sidecar shapes + metrics_value
+huge-int/groups; prior batches not redone. Probe first.
+
+1. Container space id str()-ified (`{'token': ...}` secret) into
+   the IPC envelope, astronomical length accepted. Judged
+   single-token space, garbage reads `global_legacy`.
+2. Unhashable method crashed `build_request`, bare-string params
+   crashed, secret-named params rode into the request. Judged
+   method/params fail-closed, secret keys dropped, no echo.
+3. Non-mapping response/error crashed `unwrap_response`;
+   container error name/message rode repr into the raised error;
+   refusal params stored raw. Judged error parts, refusal params
+   cleaned.
+4. Transport/sidecar exception raw text echoed (secrets
+   included); non-mapping sidecar outcome crashed; container
+   space/method/params rode the sidecar call. Type name only,
+   malformed outcome fail-closed.
+5. `metrics_value._finite` OverflowError on astronomical int
+   (duration/count/gauge/rate/audit-health all crashed);
+   `groups_or_empty` accepted 100k-char / newline group names.
+   Huge int reads garbage; groups judged bounded labels.
+
+Judgement extended in sole authority `src/common/metrics_value.py`
+(judged_metric_space/method/params, metric_error_parts),
+delegating to `failure_value`; no second copy.
+
+Residual: stored bad rows not rewritten/deleted (Hughes approved
+deletion, backup+list+CI-green round); CI terminal / full
+conftest / resident old tree / Windows real machine unverified.

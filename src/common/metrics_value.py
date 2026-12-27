@@ -42,7 +42,10 @@ def flag(value: Any) -> bool:
 def _finite(value: Any) -> Optional[float]:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:  # astronomical int: garbage, never crash
+        return None
     return number if math.isfinite(number) else None
 
 
@@ -111,12 +114,12 @@ def groups_or_empty(value: Any) -> list[str]:
     """Group-name list judgement: a bare string is ONE group (never
     char-split), container items drop, non-iterable reads empty."""
     if isinstance(value, str):
-        text = value.strip()
-        return [text] if text else []
+        judged = label(value, default="")
+        return [judged] if judged else []
     if not isinstance(value, (list, tuple)):
         return []
-    return [item.strip() for item in value
-            if isinstance(item, str) and item.strip()]
+    return [judged for item in value
+            if (judged := label(item, default=""))]
 
 
 def rows_or_raise(value: Any, name: str) -> list[dict]:
@@ -139,3 +142,34 @@ def counter_or_zero(value: Any) -> int:
 def mapping_or_empty(value: Any) -> dict:
     """Real dict only; garbage details/metadata reads empty."""
     return value if isinstance(value, dict) else {}
+
+
+# -- metric-check-c 20261227: dual-engine metric contracts --
+# Residual faces: agreement/evaluation/system envelope/build/
+# unwrap/transport echoed container reprs (secrets included),
+# crashed on unhashable method / bare params / non-mapping
+# response, error or sidecar outcome, and echoed transport/
+# sidecar exception raw text. Judgement delegates to
+# failure_value; no second copy.
+
+def judged_metric_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_metric_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_metric_params(value: Any) -> Optional[dict]:
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def metric_error_parts(error: Any, refused: str) -> dict:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = refused
+    return parts
