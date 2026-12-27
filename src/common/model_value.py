@@ -79,3 +79,33 @@ def model_benchmarks_or_empty(v: Any) -> dict:
 
 def model_text_or_empty(v: Any) -> str:
     return label_or_empty(v, 2000)
+
+
+def judged_model_space(value: Any) -> Optional[str]:
+    """双引擎 model-pick 信封 Space：有界单 token，垃圾读 None。"""
+    from src.common.failure_value import failure_space_or_none
+
+    return failure_space_or_none(value)
+
+
+def judged_model_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+
+    return failure_method_or_none(value, methods)
+
+
+def judged_model_params(value: Any) -> Optional[dict]:
+    """真映射 params，secret 键丢弃；裸串/容器读 None。"""
+    from src.common.failure_value import failure_params_or_none
+
+    return failure_params_or_none(value)
+
+
+def model_error_parts(error: Any, label: str) -> dict:
+    """判定错误部件；中性标签，容器不 repr 骑行。"""
+    from src.common.failure_value import failure_error_parts
+
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = label
+    return parts

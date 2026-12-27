@@ -52,10 +52,16 @@ from typing import Any
 
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
+)
+from src.common.model_value import (
+    judged_model_method,
+    judged_model_params,
+    judged_model_space,
+    model_error_parts,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -85,9 +91,8 @@ class ModelPickRefusalError(ModelPickContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: judged explicit space, else global bucket."""
+    return judged_model_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -95,27 +100,40 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    model-check-b: unhashable method crashed, unknown method
+    echoed, bare-string params crashed, secret params rode,
+    huge space rode. All judged fail-closed, nothing echoes."""
+    judged_method = judged_model_method(method, METHODS)
+    if judged_method is None:
+        raise ModelPickContractError("unknown model pick method")
+    judged_space = judged_model_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_model_params(params)
+    if judged_params is None:
         raise ModelPickContractError(
-            f"unknown model pick method: {method}")
+            "model pick params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise ModelPickContractError(
+            "model pick core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "model pick core refused")
-    reason = error.get("reason")
-    if name == "ModelPickCoreError" and isinstance(reason, str) and reason:
-        raise ModelPickRefusalError(reason, message)
-    raise ModelPickContractError(f"{name}: {message}")
+    parts = model_error_parts(
+        response.get("error"), "model pick core refused")
+    if parts["name"] == "ModelPickCoreError" and parts["reason"]:
+        raise ModelPickRefusalError(parts["reason"], parts["message"])
+    raise ModelPickContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class ModelPickClient:
@@ -135,7 +153,8 @@ class ModelPickClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"model pick sidecar unavailable: {exc}") from exc
+                "model pick sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -147,8 +166,20 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # model-check-b: garbage envelope fields rode IPC
+        # construction (secret included), a non-mapping
+        # outcome crashed, sidecar exceptions echoed raw.
+        # Garbage raises before the call (zero sidecar
+        # touch); exceptions keep only the type name, typed
+        # TS refusal maps to envelope.
+        if not isinstance(request, Mapping):
+            raise SidecarUnavailableError(
+                "model pick op has no IPC envelope without a Space"
+            )
+        space_id = judged_model_space(request.get("space_id"))
+        method = judged_model_method(request.get("method"), METHODS)
+        params = judged_model_params(request.get("params"))
+        if space_id is None or method is None or params is None:
             raise SidecarUnavailableError(
                 "model pick op has no IPC envelope without a Space"
             )
@@ -157,8 +188,8 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "model.pick",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -171,7 +202,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
-                f"model pick sidecar unavailable: {message}") from exc
+                "model pick sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "model pick sidecar unavailable: malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport

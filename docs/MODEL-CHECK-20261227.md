@@ -23,3 +23,24 @@ discovery、auto_pick 已判定面未重做，探针先实证。
 （--noconftest 高载标注，终态 CI）；ruff F,E9 净。
 残留：存量坏行只跳过不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。
 未验：CI 终态、全量 conftest、常驻旧树、Windows、真 provider。
+
+## 续批 b（双引擎 model-pick 适配残留面）
+范围：envelope/build/unwrap/client/sidecar；首批注册表、localmodel/
+discovery/hub/auto_pick 已判定未重做，探针先实证。
+真缺陷与修复（判定扩唯一权威 model_value，委托 failure_value）：
+1. 容器 space repr（含 secret）进 IPC 信封、十万字 space 照收。
+   现只认有界单 token，垃圾信封读 global_legacy，垃圾 build Space
+   仍 MissingSpaceError。
+2. unhashable method 崩、未知 method 原样回吐、裸串 params 崩、
+   secret 键 params 原样进请求。现全判定 fail-closed 中性报错，
+   secret 键丢弃。
+3. 非映射 response/error 崩 unwrap，容器 error name/message repr
+   回吐。现中性判定，真 TS 拒绝仍 typed 带 reason。
+4. transport/sidecar 异常原文（含 secret）回吐、垃圾信封触达
+   sidecar、非映射 outcome 崩。现只留类型名，垃圾零触达
+   sidecar，malformed fail-closed。
+验证：守卫先红 5 后绿 5 passed；回归 guard b+dual model-pick+
+首批 guard 14 passed（--noconftest 高载标注，终态 CI）；
+ruff F,E9 净。
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。
+未验：CI 终态、全量 conftest、常驻旧树、真 sidecar 判定、Windows。
