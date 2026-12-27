@@ -20,6 +20,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from src.common.atomic_write import atomic_write_text, exclusive_file_lock
+from src.common.owner_value import owner_principal_or_none
 from ..ai.net_guard import (
     ALLOWLIST_MAX_ENTRIES,
     TRUSTED_VENDOR_HOSTS,
@@ -65,7 +66,8 @@ def _save(entries: List[Dict[str, Optional[str]]], principal: str) -> None:
     payload = {
         "version": 1,
         "updated_at": datetime.now().astimezone().isoformat(),
-        "updated_by": principal,
+        # admin-check: container principal rode the saved payload.
+        "updated_by": owner_principal_or_none(principal) or "",
         "entries": entries,
     }
     with _lock:

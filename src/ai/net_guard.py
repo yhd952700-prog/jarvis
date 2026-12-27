@@ -54,6 +54,16 @@ from pathlib import Path
 from typing import Collection, Dict, List, Optional, Set, Tuple
 from urllib.parse import urlparse
 
+from src.common.admin_value import (
+    MAX_ALLOWLIST_FILE_BYTES,
+    MAX_LABEL_TEXT,
+    MAX_REASON_TEXT,
+    admin_text_or_none,
+    allowlist_version_ok,
+    extra_host_items,
+    host_text_or_none,
+    hostname_shape_ok,
+)
 from src.common.idna_host import to_ascii_hostname
 from src.common.iso_time import parse_iso_datetime
 from src.common.refresh_value import allowlist_cache_or_none
@@ -145,7 +155,9 @@ def _normalize_host(host: Optional[str]) -> str:
     端口不参与身份判定（调用方已用 ``urlparse().hostname`` 去掉端口）。
     非法主机名原样返回小写形式，由后续校验拒绝。
     """
-    value = (host or "").strip().lower().rstrip(".")
+    # admin-check: container/huge/control-char host judged, never crash.
+    text = host_text_or_none(host)
+    value = text.lower().rstrip(".") if text else ""
     if not value:
         return value
     try:
@@ -184,7 +196,8 @@ def literal_ip_address(host: Optional[str]):
     非字面主机名返回 None；数字形态但非法（999.1）抛 ValueError
     让调用方 fail-closed。IPv4-mapped IPv6 按 IPv4 返回。
     """
-    value = (host or "").strip().strip("[]").lower().rstrip(".")
+    text = host_text_or_none(host)
+    value = text.strip("[]").lower().rstrip(".") if text else ""
     if not value:
         return None
     try:
@@ -343,86 +356,131 @@ def validate_allowlist_entry(entry: object) -> Tuple[Optional[Dict[str, Optional
     if host in TRUSTED_VENDOR_HOSTS:
         return None, "该域名已在内置可信厂商列表里，无需添加"
     labels = host.split(".")
-    if len(labels) < 2 or any(
-        not label or not all(ch.isalnum() or ch == "-" for ch in label) or label.startswith("-") or label.endswith("-")
+    # admin-check: label>63 / total>253 / numeric TLD judged here.
+    if not hostname_shape_ok(host) or any(
+        not all(ch.isalnum() or ch == "-" for ch in label) or label.startswith("-") or label.endswith("-")
         for label in labels
     ):
         return None, "host 不是合法主机名"
-    label = entry.get("label")
-    reason = entry.get("reason")
-    if not isinstance(label, str) or not label.strip():
+    # admin-check: unbounded/newline label+reason rode file and audit.
+    label = admin_text_or_none(entry.get("label"), MAX_LABEL_TEXT)
+    reason = admin_text_or_none(entry.get("reason"), MAX_REASON_TEXT)
+    if label is None:
         return None, "label 必填（写清这是什么端点）"
-    if not isinstance(reason, str) or not reason.strip():
+    if reason is None:
         return None, "reason 必填（写清为什么要加）"
     expires_at = entry.get("expires_at")
     if expires_at is not None:
         if not isinstance(expires_at, str) or not expires_at.strip():
             return None, "expires_at 须为空或日期"
-        try:
-            parse_iso_datetime(expires_at.strip())
-        except ValueError:
-            try:
-                date.fromisoformat(expires_at.strip())
-            except ValueError:
-                return None, "expires_at 不是合法日期"
+        # admin-check: sidecar/parse failure is invalid, never a 500;
+        # an already-expired entry must not add as fake success.
+        if _expiry_moment(expires_at.strip()) is None:
+            return None, "expires_at 不是合法日期"
+        if _entry_expired({"expires_at": expires_at.strip()}):
+            return None, "expires_at 已过期"
     return (
         {
             "host": host,
-            "label": label.strip(),
-            "reason": reason.strip(),
+            "label": label,
+            "reason": reason,
             "expires_at": (expires_at.strip() if isinstance(expires_at, str) else None),
         },
         None,
     )
 
 
-def _entry_expired(entry: Dict[str, Optional[str]], *, now: Optional[datetime] = None) -> bool:
-    raw = entry.get("expires_at")
-    if not raw:
-        return False
-    # nosemgrep: jarvis-swallow-exception-return-success
+def _expiry_moment(raw: object) -> Optional[datetime]:
+    """过期时刻判定：垃圾/解析失败读 None，绝不崩管理面。"""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    text = raw.strip()
+    if len(text) > 64:
+        return None
     try:
-        moment = parse_iso_datetime(str(raw))
-    except ValueError:
-        # nosemgrep: jarvis-swallow-exception-return-success
+        moment = parse_iso_datetime(text)
+    except Exception:  # noqa: BLE001 - sidecar down = invalid, not 500
         try:
-            moment = datetime.combine(date.fromisoformat(str(raw)), datetime.min.time())
-        except ValueError:
-            # 结辩：True 在此函数是「已过期/失效」，解析不出的过期时间
-            # 按已失效处理是 fail-closed（白名单条目作废），不是谎报成功。
-            return True  # 解析不出的过期时间按已失效处理
+            moment = datetime.combine(
+                date.fromisoformat(text), datetime.min.time())
+        except Exception:  # noqa: BLE001
+            return None
+    if not isinstance(moment, datetime):
+        return None
     if moment.tzinfo is None:
         # naive 是用户写的本地墙钟：按本地时区在该日期的偏移盖章
         # （ZoneInfo 算 DST），不能拿今天的固定偏移快照套未来日期。
-        from src.tasks.reminder_time import local_timezone
+        try:
+            from src.tasks.reminder_time import local_timezone
 
-        moment = moment.replace(tzinfo=local_timezone())
-    return moment <= (now or datetime.now().astimezone())
+            moment = moment.replace(tzinfo=local_timezone())
+        except Exception:  # noqa: BLE001
+            return None
+    return moment
+
+
+def _entry_expired(entry: Dict[str, Optional[str]], *, now: Optional[datetime] = None) -> bool:
+    # admin-check: tampered entry/now shapes fail closed, never crash
+    # and never resurrect an entry.
+    if not isinstance(entry, dict):
+        return True
+    raw = entry.get("expires_at")
+    if raw is None or raw == "":
+        return False
+    moment = _expiry_moment(raw)
+    if moment is None:
+        return True  # 解析不出的过期时间按已失效处理
+    if not isinstance(now, datetime):
+        now = datetime.now().astimezone()
+    elif now.tzinfo is None:
+        try:
+            from src.tasks.reminder_time import local_timezone
+
+            now = now.replace(tzinfo=local_timezone())
+        except Exception:  # noqa: BLE001
+            now = datetime.now().astimezone()
+    return moment <= now
 
 
 def _load_owner_allowlist_uncached(path: str) -> Tuple[Set[str], List[Dict[str, Optional[str]]]]:
     """读一次白名单文件并校验；文件缺失/损坏一律按空名单 fail-closed。"""
+    # admin-check: container path / non-UTF8 / huge file / fake
+    # version / duplicate entries judged, never crash or double-count.
+    if not isinstance(path, (str, os.PathLike)):
+        return set(), []
     try:
-        raw = Path(path).read_text(encoding="utf-8")
+        with open(path, "rb") as handle:
+            raw_bytes = handle.read(MAX_ALLOWLIST_FILE_BYTES + 1)
     except FileNotFoundError:
         return set(), []
-    except OSError as exc:
-        _logger.error("net_guard allowlist unreadable path=%s error=%s", path, exc)
+    except (OSError, ValueError, TypeError) as exc:
+        _logger.error(
+            "net_guard allowlist unreadable error=%s", type(exc).__name__)
+        return set(), []
+    if len(raw_bytes) > MAX_ALLOWLIST_FILE_BYTES:
+        _logger.error("net_guard allowlist oversized; empty allowlist")
+        return set(), []
+    try:
+        raw = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        _logger.error("net_guard allowlist not utf-8; empty allowlist")
         return set(), []
     try:
         payload = json.loads(raw)
-    except (json.JSONDecodeError, ValueError) as exc:
+    except (json.JSONDecodeError, ValueError, RecursionError) as exc:
         _logger.error(
-            "net_guard allowlist corrupt path=%s error=%s; running with empty allowlist",
-            path,
-            exc,
+            "net_guard allowlist corrupt error=%s; empty allowlist",
+            type(exc).__name__,
         )
         return set(), []
-    entries = payload.get("entries") if isinstance(payload, dict) else None
+    if not isinstance(payload, dict) or not allowlist_version_ok(
+            payload.get("version")):
+        _logger.error("net_guard allowlist bad version; empty allowlist")
+        return set(), []
+    entries = payload.get("entries")
     if not isinstance(entries, list):
         _logger.error(
-            "net_guard allowlist corrupt path=%s error=%s; running with empty allowlist",
-            path,
+            "net_guard allowlist corrupt error=%s; empty allowlist",
             "entries is not a list",
         )
         return set(), []
@@ -432,6 +490,8 @@ def _load_owner_allowlist_uncached(path: str) -> Tuple[Set[str], List[Dict[str, 
         normalized, error = validate_allowlist_entry(item)
         if error is not None or normalized is None:
             _logger.warning("net_guard allowlist entry skipped error=%s", error)
+            continue
+        if normalized["host"] in hosts:
             continue
         if _entry_expired(normalized):
             continue
@@ -494,8 +554,10 @@ def is_trusted_host(host: Optional[str], *, extra_hosts: Optional[Collection[str
         return False
     if normalized in TRUSTED_VENDOR_HOSTS:
         return True
+    # admin-check: bare-string extra_hosts char-split made "a" trusted.
     if extra_hosts:
-        if any(_normalize_host(item) == normalized for item in extra_hosts):
+        if any(_normalize_host(item) == normalized
+               for item in extra_host_items(extra_hosts)):
             return True
     return normalized in get_owner_allowlist_hosts()
 
