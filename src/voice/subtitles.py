@@ -25,6 +25,8 @@ from collections.abc import Iterable
 from typing import Any
 
 from src.common.engines import EngineUnavailableError
+from src.common.voice_shape_value import (
+    segment_shape_or_raise, segments_container_or_raise)
 from src.voice.stt import TranscriptSegment
 
 _HINT = (
@@ -54,7 +56,17 @@ def _clean_rows(segments: Iterable[TranscriptSegment]) -> list[dict[str, Any]]:
     """提取 typed facts 交 TS 核心判定，回清洗后行（本地回填）。"""
     facts: list[dict[str, Any]] = []
     local: list[dict[str, Any]] = []
-    for index, seg in enumerate(segments or []):
+    for index, seg in enumerate(segments_container_or_raise(segments)):
+        # Shape gate (voice-check): container text must not repr
+        # into subtitles, bool/float/negative speaker must not
+        # become a wrong label, bool/str times must not coerce.
+        # Empty-text segments keep the old skip-without-time-check.
+        try:
+            _raw_text = getattr(seg, "text", None)
+        except Exception:
+            _raw_text = None
+        if not (type(_raw_text) is str and not _raw_text.strip()):
+            segment_shape_or_raise(seg)
         fact: dict[str, Any] = {"index": index}
         entry: dict[str, Any] = {"errors": {}}
         try:

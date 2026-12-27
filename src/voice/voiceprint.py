@@ -62,6 +62,11 @@ from src.voice.sherpa_probe import sherpa_available as _sherpa_available
 from src.common.fs_permissions import chmod_owner_only as _secure_chmod
 from src._time import utc_now_iso_aware as _now_iso
 from src.common.base64_codec import b64_decode
+from src.common.voice_shape_value import (
+    enroll_clips_or_raise, principal_or_empty,
+    recording_bytes_or_raise, recording_filename_or_default,
+    similarities_or_empty,
+)
 
 # numpy 只在真正解码/提特征时懒加载（_require_numpy）：状态端点
 # （GET /v1/voice/voiceprint/status，工作台一打开就打）绝不能为了报
@@ -193,7 +198,9 @@ def decode_audio(data: bytes, filename: str = "recording.wav") -> Any:
     录音直接报原因，不拿去提特征。
     """
     _require_numpy()
-    suffix = Path(filename or "recording.wav").suffix.lower()
+    data = recording_bytes_or_raise(data)
+    suffix = Path(
+        recording_filename_or_default(filename)).suffix.lower()
     if not data:
         raise ValueError("录音是空的，请重新录一段再发。")
     if len(data) > MAX_AUDIO_BYTES:
@@ -306,7 +313,7 @@ def calibrate_threshold(intra_similarities: Sequence[float]) -> Tuple[float, Dic
     values = [
         value for value in (
             bounded_ratio(v, low=-1.0, high=1.0)
-            for v in intra_similarities
+            for v in similarities_or_empty(intra_similarities)
         ) if value is not None
     ]
     if len(values) < 1:
@@ -445,9 +452,10 @@ def enroll(principal: str, clips: Sequence[Tuple[Any, str]]) -> Dict[str, Any]:
     覆盖上一次的声纹（旧的密文一起换掉）。只返回摘要，不返回向量。
     """
     npy = _require_numpy()
-    principal = (principal or "").strip()
+    principal = principal_or_empty(principal)
     if not principal:
         raise ValueError("注册声纹需要先登录（没有账号）。")
+    clips = enroll_clips_or_raise(clips)
     if not clips:
         raise ValueError("注册至少要录 1 句；建议录 2–3 句，认得更准。")
     embeddings = []
@@ -506,7 +514,7 @@ def verify(principal: str, samples: Any) -> Dict[str, Any]:
     ``matched`` = 分数 >= 阈值。分数是余弦相似度，不是概率。
     """
     npy = _require_numpy()
-    principal = (principal or "").strip()
+    principal = principal_or_empty(principal)
     record = _get_record(principal) if principal else _empty_record()
     if not record.get("embedding_enc"):
         return {
@@ -539,7 +547,7 @@ def verify(principal: str, samples: Any) -> Dict[str, Any]:
 
 def calibrate(principal: str) -> Dict[str, Any]:
     """用已存的注册样本重算阈值（注册后、或觉得认得不准时点一次）。"""
-    principal = (principal or "").strip()
+    principal = principal_or_empty(principal)
     record = _get_record(principal) if principal else _empty_record()
     samples_enc = record.get("samples_enc") or []
     if not samples_enc:
@@ -571,7 +579,7 @@ def calibrate(principal: str) -> Dict[str, Any]:
 
 def delete_enrollment(principal: str) -> bool:
     """删除自己的声纹注册：记录与密文一起删，真没了（没有回收站）。"""
-    return _delete_record((principal or "").strip())
+    return _delete_record(principal_or_empty(principal))
 
 
 # --------------------------------------------------------------------------- #
@@ -680,7 +688,7 @@ def model_download_status() -> Dict[str, Any]:
 
 def voiceprint_status(principal: str = "") -> Dict[str, Any]:
     """声纹认人可用状态：有模型才算“可用”，没注册就老实说没注册。"""
-    principal = (principal or "").strip()
+    principal = principal_or_empty(principal)
     sherpa = _sherpa_available()
     model_file = model_path()
     model_present = model_file.is_file()

@@ -34,6 +34,8 @@ from pathlib import Path
 from typing import Any
 
 from src.common.engines import EngineUnavailableError, data_dir
+from src.common.voice_shape_value import (
+    speaker_index_or_none, turn_bounds_or_raise)
 from src.voice.stt import MAX_AUDIO_BYTES, TranscriptSegment
 
 SEGMENTATION_ENV = "JARVIS_DIARIZATION_SEGMENTATION_MODEL"
@@ -57,6 +59,17 @@ class SpeakerTurn:
     start: float
     end: float
     speaker: int
+
+    def __post_init__(self) -> None:
+        # Direct-construct shape gate (voice-check): garbage
+        # bounds/speaker must not ride into assign/subtitles.
+        start, end = turn_bounds_or_raise(self.start, self.end)
+        speaker = speaker_index_or_none(self.speaker)
+        if speaker is None:
+            raise ValueError("说话人轮次编号不对。")
+        object.__setattr__(self, "start", start)
+        object.__setattr__(self, "end", end)
+        object.__setattr__(self, "speaker", speaker)
 
 
 def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -409,6 +422,17 @@ def assign_speakers(segments, turns) -> tuple:
         except BaseException as exc:  # noqa: BLE001 - TS selects source
             _judge("assign", {"phase": "error", "error_source": "segment_next"})
             raise exc
+        # Shape gate (voice-check): container text / bool / str
+        # bounds must not ride or crash overlap; Decimal/evil
+        # numerics keep the TS local-mode path below.
+        _seg_text = getattr(seg, "text", None)
+        if type(_seg_text) is not str:
+            raise ValueError("转写段文本不对。")
+        for _field in ("start", "end"):
+            _value = getattr(seg, _field, None)
+            if type(_value) is bool or isinstance(
+                    _value, (str, bytes, dict, list, tuple, set)):
+                raise ValueError("转写段时间不对。")
         best_fact = "f:0"
         best_value: Any = 0.0
         best_speaker: int | None = None
@@ -501,7 +525,7 @@ def assign_speakers(segments, turns) -> tuple:
                     _judge("assign", {
                         "phase": "error", "error_source": "speaker"})
                     raise exc
-                best_speaker = speaker_value
+                best_speaker = speaker_index_or_none(speaker_value)
                 has_best = True
         errors = {}
         append_start = _probe(errors, "append_start", lambda seg=seg: seg.start)
