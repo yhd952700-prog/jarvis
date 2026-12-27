@@ -29,6 +29,14 @@ import time
 from pathlib import Path
 from typing import Any
 
+from src.common.desktop_value import (
+    judged_caller_pid,
+    judged_stop_at,
+    judged_stop_flag_state,
+    judged_stop_source,
+    stop_log_verdict_or_none,
+)
+
 #: 唯一事件名；测试与其他日志检索都按它匹配。
 STOP_EVENT = "evt=gateway.stop"
 
@@ -43,9 +51,9 @@ def _judge(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def _flag_state(value: Any) -> str:
-    if value is None:
-        return "none"
-    return "true" if bool(value) else "false"
+    # desktop-check-b: only exact bool / legacy int 0-1;
+    # "false" no longer reads True.
+    return judged_stop_flag_state(value)
 
 
 def describe_stop_attribution(
@@ -63,51 +71,36 @@ def describe_stop_attribution(
     """
     facts: dict[str, Any] = {}
     probe_exc = None
-    pid_text = None
-    moment_text = None
-    event_text = None
-    source_text = None
-    facts["pid_present"] = caller_pid is not None
+    # desktop-check-b: inputs judged before any formatting;
+    # container/newline source, bool/float pid, "false" flag
+    # and inf/nan at never ride the log line or crash it.
+    judged_pid = judged_caller_pid(caller_pid)
+    pid_text = str(judged_pid) if judged_pid is not None else None
+    judged_source = judged_stop_source(source)
+    source_text = judged_source
+    judged_at = judged_stop_at(at)
     try:
-        if caller_pid is not None:
-            pid_text = str(int(caller_pid))
+        moment = time.strftime(
+            "%Y-%m-%dT%H:%M:%S",
+            time.localtime(
+                judged_at if judged_at is not None else time.time()),
+        )
     except BaseException as exc:  # noqa: BLE001 - old-order probe
-        facts["error_stage"] = "pid"
+        facts["error_stage"] = "moment"
         probe_exc = exc
+        moment = None
+    event_text = STOP_EVENT
+    moment_text = moment
+    facts["pid_present"] = pid_text is not None
+    facts["source_present"] = source_text is not None
     if probe_exc is None:
-        try:
-            moment = time.strftime(
-                "%Y-%m-%dT%H:%M:%S",
-                time.localtime(at if at is not None else time.time()),
-            )
-        except BaseException as exc:  # noqa: BLE001 - old-order probe
-            facts["error_stage"] = "moment"
-            probe_exc = exc
-    if probe_exc is None:
-        try:
-            event_text = format(STOP_EVENT, "")
-            facts["source_present"] = bool(source)
-            if facts["source_present"]:
-                source_text = format(source, "")
-            if pid_text is not None:
-                pid_text = format(pid_text, "")
-            moment_text = format(moment, "")
-        except BaseException as exc:  # noqa: BLE001 - old-order probe
-            facts["error_stage"] = "source"
-            probe_exc = exc
-    if probe_exc is None:
-        try:
-            facts["graceful_state"] = _flag_state(graceful)
-        except BaseException as exc:  # noqa: BLE001 - old-order probe
-            facts["error_stage"] = "graceful"
-            probe_exc = exc
-    if probe_exc is None:
-        try:
-            facts["forced_state"] = _flag_state(forced)
-        except BaseException as exc:  # noqa: BLE001 - old-order probe
-            facts["error_stage"] = "forced"
-            probe_exc = exc
-    verdict = _judge({"op": "describe", **facts})
+        facts["graceful_state"] = _flag_state(graceful)
+        facts["forced_state"] = _flag_state(forced)
+    verdict = stop_log_verdict_or_none(
+        _judge({"op": "describe", **facts}), "describe", facts,
+        has_exc=probe_exc is not None)
+    if verdict is None:
+        raise RuntimeError("停止归因判定核心返回无效结果")
     action = verdict.get("action")
     if action == "raise_probe":
         raise probe_exc  # type: ignore[misc]
@@ -164,7 +157,11 @@ def append_stop_attribution(
         except BaseException as exc:  # noqa: BLE001 - old-order probe
             facts["error_stage"] = "append"
             probe_exc = exc
-    verdict = _judge({"op": "append", **facts})
+    verdict = stop_log_verdict_or_none(
+        _judge({"op": "append", **facts}), "append", facts,
+        has_exc=probe_exc is not None)
+    if verdict is None:
+        raise RuntimeError("停止归因判定核心返回无效结果")
     action = verdict.get("action")
     if action == "raise_probe":
         raise probe_exc  # type: ignore[misc]

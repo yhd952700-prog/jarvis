@@ -34,10 +34,14 @@ CONSOLE_DIST = REPO_ROOT / "ui2-workbench"
 #: 诊断包与桌面日志的默认落点（可用 ``JARVIS_DIAGNOSTICS_DIR`` 覆盖）。
 def diagnostics_dir() -> Path:
     """诊断包默认输出目录：``%LOCALAPPDATA%\\Jarvis\\diagnostics``。"""
-    override = (os.environ.get("JARVIS_DIAGNOSTICS_DIR") or "").strip()
-    if override:
-        return Path(override).expanduser()
-    local = (os.environ.get("LOCALAPPDATA") or "").strip()
-    if os.name == "nt" and local:
-        return Path(local) / "Jarvis" / "diagnostics"
+    # desktop-check-b: env dirs judged (bounded absolute, no
+    # control chars); garbage falls through to the default.
+    from src.common.desktop_value import judged_env_dir
+
+    override = judged_env_dir(os.environ.get("JARVIS_DIAGNOSTICS_DIR"))
+    if override is not None:
+        return override
+    local = judged_env_dir(os.environ.get("LOCALAPPDATA"))
+    if os.name == "nt" and local is not None:
+        return local / "Jarvis" / "diagnostics"
     return Path.home() / "Jarvis" / "diagnostics"

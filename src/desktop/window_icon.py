@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from src.common.data_paths import repo_root as app_root
+from src.common.desktop_value import window_icon_verdict_or_none
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +109,11 @@ def _probe_path(root: Any, kind: str):
 
 def _path_verdict(root: Any, kind: str) -> Path | None:
     facts, candidates, probe_exc = _probe_path(root, kind)
-    verdict = _judge({"op": kind, **facts})
+    verdict = window_icon_verdict_or_none(
+        _judge({"op": kind, **facts}), kind, facts,
+        has_exc=probe_exc is not None)
+    if verdict is None:
+        raise RuntimeError("窗口图标判定核心返回无效结果")
     action = verdict.get("action")
     if action == "raise_probe":
         raise probe_exc  # type: ignore[misc]
@@ -156,7 +161,11 @@ def mascot_data_uri() -> str:
         except BaseException as exc:  # noqa: BLE001 - old-order probe
             facts["error_stage"] = "encode"
             probe_exc = exc
-    verdict = _judge({"op": "data_uri", **facts})
+    verdict = window_icon_verdict_or_none(
+        _judge({"op": "data_uri", **facts}), "data_uri", facts,
+        has_exc=probe_exc is not None)
+    if verdict is None:
+        raise RuntimeError("窗口图标判定核心返回无效结果")
     action = verdict.get("action")
     if action == "raise_probe":
         raise probe_exc  # type: ignore[misc]
@@ -217,7 +226,11 @@ def apply_window_icon(root: Any) -> bool:
             except BaseException as exc:  # noqa: BLE001 - old-order probe
                 facts["error_stage"] = "png_apply"
                 probe_exc = exc
-    verdict = _judge({"op": "apply", **facts})
+    verdict = window_icon_verdict_or_none(
+        _judge({"op": "apply", **facts}), "apply", facts,
+        has_exc=probe_exc is not None)
+    if verdict is None:
+        raise RuntimeError("窗口图标判定核心返回无效结果")
     action = verdict.get("action")
     if action == "raise_probe":
         raise probe_exc  # type: ignore[misc]

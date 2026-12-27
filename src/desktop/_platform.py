@@ -31,6 +31,11 @@ import os
 import subprocess
 from typing import Any
 
+from src.common.desktop_value import (
+    judged_creation_flag,
+    platform_verdict_or_none,
+)
+
 
 def _judge(params: dict[str, Any]) -> dict[str, Any]:
     from src.dual_engine import no_window_flags_judgement as contract
@@ -62,7 +67,11 @@ def no_window_flags() -> int:
                 facts["outcome"] = "error"
                 facts["error_stage"] = "name_bool"
                 probe_exc = exc
-    verdict = _judge(facts)
+    verdict = platform_verdict_or_none(
+        _judge(facts), "platform", facts,
+        has_exc=probe_exc is not None)
+    if verdict is None:
+        raise RuntimeError("窗口标志判定核心返回无效结果")
     action = verdict.get("action")
     if action == "return_zero":
         return 0
@@ -81,10 +90,17 @@ def no_window_flags() -> int:
         flag_exc = exc
     else:
         flag_facts["outcome"] = "flag"
-    flag_verdict = _judge(flag_facts)
+    flag_verdict = platform_verdict_or_none(
+        _judge(flag_facts), "flag", flag_facts,
+        has_exc=flag_exc is not None)
+    if flag_verdict is None:
+        raise RuntimeError("窗口标志判定核心返回无效结果")
     flag_action = flag_verdict.get("action")
     if flag_action == "return_flag":
-        return flag
+        judged_flag = judged_creation_flag(flag)
+        if judged_flag is None:
+            raise RuntimeError("窗口标志判定核心返回无效结果")
+        return judged_flag
     if flag_action == "raise_probe" and flag_exc is not None:
         raise flag_exc
     raise RuntimeError("窗口标志判定核心返回无效结果")
