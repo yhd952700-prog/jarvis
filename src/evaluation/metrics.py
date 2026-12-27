@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
+from src.common import metrics_value as _mv
 from src.common.percentile import percentile as _percentile_value
 
 
@@ -91,6 +92,22 @@ class MetricResult:
     sample_size: int = 0
     metadata: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        # metrics-check 20261227: garbage fields judged, repr never
+        # crashes or rides a container name.
+        self.metric_name = _mv.label(self.metric_name)
+        signed = _mv.finite_or_none(self.value)
+        self.value = signed if signed is not None else 0.0
+        rate = _mv.rate_or_none(
+            self.confidence * 100 if isinstance(self.confidence, (int, float))
+            and not isinstance(self.confidence, bool) else None)
+        self.confidence = (rate / 100.0) if rate is not None else 0.0
+        if not isinstance(self.category, MetricCategory):
+            self.category = MetricCategory.TEXT_GENERATION
+        self.details = _mv.mapping_or_empty(self.details)
+        self.metadata = _mv.mapping_or_empty(self.metadata)
+        self.sample_size = _mv.counter_or_zero(self.sample_size)
+
     def __repr__(self) -> str:
         return (
             f"MetricResult({self.metric_name}={self.value:.4f}, "
@@ -112,7 +129,7 @@ def _tokenize(text: str) -> List[str]:
     Returns:
         List of tokens
     """
-    return text.lower().split()
+    return _mv.text_or_empty(text).lower().split()
 
 
 def _validate_order(value: int, name: str) -> int:
@@ -140,6 +157,10 @@ def bleu_score(
     code silently zip-truncated mismatched weights).
     """
     max_n = _validate_order(max_n, "max_n")
+    reference = _mv.text_or_empty(reference)
+    hypothesis = _mv.text_or_empty(hypothesis)
+    if weights is not None and not isinstance(weights, (list, tuple)):
+        raise ValueError("weights must be a list of numbers")
     if weights is not None:
         if len(weights) != max_n:
             raise ValueError("weights length must equal max_n")
@@ -181,6 +202,8 @@ def _rouge(reference: str, hypothesis: str, rouge_type: str) -> Dict[str, float]
     hand-written n-gram overlap and LCS dynamic-programming table are
     deleted.
     """
+    reference = _mv.text_or_empty(reference)
+    hypothesis = _mv.text_or_empty(hypothesis)
     if not reference.strip() or not hypothesis.strip():
         return {"precision": 0.0, "recall": 0.0, "f1": 0.0}
     scorer = _load_rouge_scorer().RougeScorer([rouge_type], use_stemmer=False)
@@ -691,7 +714,7 @@ def toxicity_score(text: str) -> float:
         "sexist", "slur",
     }
 
-    tokens = _tokenize(text.lower())
+    tokens = _tokenize(_mv.text_or_empty(text))
     if not tokens:
         return 0.0
 
@@ -726,8 +749,9 @@ def bias_score(
             "rich", "poor", "wealthy",
         ]
 
-    tokens = _tokenize(text.lower())
-    if not tokens:
+    groups = _mv.groups_or_empty(groups)
+    tokens = _tokenize(_mv.text_or_empty(text))
+    if not tokens or not groups:
         return 0.0
 
     group_counts = Counter()
@@ -1015,6 +1039,22 @@ class MetricAggregator:
         )
 
         return judge_all_metrics(list(self._results.items()))
+
+    def __post_init__(self) -> None:
+        # metrics-check 20261227: garbage fields judged, repr never
+        # crashes or rides a container name.
+        self.metric_name = _mv.label(self.metric_name)
+        signed = _mv.finite_or_none(self.value)
+        self.value = signed if signed is not None else 0.0
+        rate = _mv.rate_or_none(
+            self.confidence * 100 if isinstance(self.confidence, (int, float))
+            and not isinstance(self.confidence, bool) else None)
+        self.confidence = (rate / 100.0) if rate is not None else 0.0
+        if not isinstance(self.category, MetricCategory):
+            self.category = MetricCategory.TEXT_GENERATION
+        self.details = _mv.mapping_or_empty(self.details)
+        self.metadata = _mv.mapping_or_empty(self.metadata)
+        self.sample_size = _mv.counter_or_zero(self.sample_size)
 
     def __repr__(self) -> str:
         return f"MetricAggregator(metrics={len(self._results)})"

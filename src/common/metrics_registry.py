@@ -107,13 +107,21 @@ METRIC_DEFINITIONS: List[Dict[str, Any]] = [
 
 
 def _assignee_id(task: Dict[str, Any]) -> str:
-    assignee = task.get("assignee") or {}
+    # metrics-check 20261227: container id used to str()-ride into
+    # employee-load/dimension output (secret + cardinality).
+    from .metrics_value import label
+
+    if not isinstance(task, dict):
+        return "unassigned"
+    assignee = task.get("assignee")
     if isinstance(assignee, dict):
-        return str(assignee.get("id") or "") or "unassigned"
+        return label(assignee.get("id"), default="unassigned")
     return "unassigned"
 
 
 def _cycle_hours(task: Dict[str, Any]) -> Optional[float]:
+    if not isinstance(task, dict):
+        return None
     created = task.get("created_at_epoch")
     completed = task.get("completed_at_epoch")
     if isinstance(created, bool) or isinstance(completed, bool):
@@ -154,8 +162,10 @@ def task_dimension_aggregate(tasks: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     进 IPC，status/assignee/space 原文本地按索引回填；
     核心不可用 fail-closed 上抛，绝不本地猜聚合结论。
     """
+    from .metrics_value import rows_or_raise
     from src.dual_engine.task_dimensions import judge_dimensions
 
+    tasks = rows_or_raise(tasks, "tasks")
     return judge_dimensions(
         tasks, _assignee_id, _cycle_hours,
         _COMPLETED, _FAILED, _CANCELLED, _OPEN)
@@ -249,6 +259,10 @@ def scenario_defaults(tasks: Sequence[Dict[str, Any]],
     上抛，假设文案本地回填；核心不可用 fail-closed 上抛，
     绝不本地猜默认值。
     """
+    from .metrics_value import rows_or_raise
+
+    tasks = rows_or_raise(tasks, "tasks")
+    events = rows_or_raise(events, "events")
     completion = _completion(tasks)
     cycle = _cycle_stats(tasks)
     spend = _usage_spend(events)
@@ -266,6 +280,10 @@ def compute_metrics(tasks: Sequence[Dict[str, Any]],
     输入必须是调用方已按权限/Space 过滤的行；本函数纯读派生，
     不落账。结论附 ``definitions`` 口径全文可复算对账。
     """
+    from .metrics_value import rows_or_raise
+
+    tasks = rows_or_raise(tasks, "tasks")
+    events = rows_or_raise(events, "events")
     spend = _usage_spend(events)
     load = _employee_load(tasks, events)
     daily_cost_series = [d["cost_known_part"] or 0.0 for d in spend["daily"]]

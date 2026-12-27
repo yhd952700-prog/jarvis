@@ -46,6 +46,11 @@ def _finite(value: Any) -> Optional[float]:
     return number if math.isfinite(number) else None
 
 
+def finite_or_none(value: Any) -> Optional[float]:
+    """Finite real number (signed); garbage/NaN/inf reads None."""
+    return _finite(value)
+
+
 def duration_or_none(value: Any) -> Optional[float]:
     """Finite non-negative duration (capped); garbage reads as no
     observation, never a NaN histogram sample."""
@@ -94,3 +99,43 @@ def audit_health(value: Any) -> tuple[float, float]:
         return 0.0, 0.0
     age = duration_or_none(value.get("oldest_inflight_age_seconds"))
     return (age or 0.0), (1.0 if flag(value.get("failing")) else 0.0)
+
+
+def text_or_empty(value: Any) -> str:
+    """Real text only; container/None/number garbage reads empty,
+    never str()-ified into a metric input."""
+    return value if isinstance(value, str) else ""
+
+
+def groups_or_empty(value: Any) -> list[str]:
+    """Group-name list judgement: a bare string is ONE group (never
+    char-split), container items drop, non-iterable reads empty."""
+    if isinstance(value, str):
+        text = value.strip()
+        return [text] if text else []
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [item.strip() for item in value
+            if isinstance(item, str) and item.strip()]
+
+
+def rows_or_raise(value: Any, name: str) -> list[dict]:
+    """Ledger-row sequence judgement: list/tuple of dict rows only.
+    A bare string/dict/None container is a neutral ValueError (never
+    char/keys iteration); non-dict rows drop, never crash a table."""
+    if not isinstance(value, (list, tuple)):
+        raise ValueError(f"{name} must be a list of row dicts")
+    return [row for row in value if isinstance(row, dict)]
+
+
+def counter_or_zero(value: Any) -> int:
+    """Real non-negative int counter; tampered str/container/NaN/
+    negative state reads 0, never crashes a snapshot sum."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return value if 0 <= value <= 10**15 else 0
+
+
+def mapping_or_empty(value: Any) -> dict:
+    """Real dict only; garbage details/metadata reads empty."""
+    return value if isinstance(value, dict) else {}

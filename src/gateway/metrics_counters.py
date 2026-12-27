@@ -26,6 +26,8 @@ from __future__ import annotations
 import threading
 from typing import Dict
 
+from src.common.metrics_value import counter_or_zero
+
 _lock = threading.Lock()
 
 _approval_approved = 0
@@ -36,12 +38,14 @@ _rate_limit_triggered = 0
 def note_approval_decision(decision: str) -> None:
     """记录一次已提交的审批决定；``decision`` 只能是 approved/rejected。"""
     global _approval_approved, _approval_rejected
+    # metrics-check 20261227: tampered counter state reads 0 first,
+    # never crashes the decision path or the snapshot sum.
     if decision == "approved":
         with _lock:
-            _approval_approved += 1
+            _approval_approved = counter_or_zero(_approval_approved) + 1
     elif decision == "rejected":
         with _lock:
-            _approval_rejected += 1
+            _approval_rejected = counter_or_zero(_approval_rejected) + 1
     # 其他值静默丢弃：调用方已在入口处校验过，这里不再抛错拖垮决定流程。
 
 
@@ -49,14 +53,14 @@ def note_rate_limit_trigger() -> None:
     """记录一次限流拒绝（429）。"""
     global _rate_limit_triggered
     with _lock:
-        _rate_limit_triggered += 1
+        _rate_limit_triggered = counter_or_zero(_rate_limit_triggered) + 1
 
 
 def approval_decision_counts() -> Dict[str, int]:
     """审批决定计数快照（重启归零）。"""
     with _lock:
-        approved = _approval_approved
-        rejected = _approval_rejected
+        approved = counter_or_zero(_approval_approved)
+        rejected = counter_or_zero(_approval_rejected)
     return {
         "approved": approved,
         "rejected": rejected,
@@ -67,7 +71,7 @@ def approval_decision_counts() -> Dict[str, int]:
 def rate_limit_triggered_total() -> int:
     """限流触发总次数（重启归零）。"""
     with _lock:
-        return _rate_limit_triggered
+        return counter_or_zero(_rate_limit_triggered)
 
 
 def reset_metrics_counters() -> None:

@@ -1,0 +1,50 @@
+# METRICS-CHECK 20261227 (residual b)
+
+Scope: metrics residual surfaces not covered by metrics-check
+20261226 (observability/metrics + reliability/metrics),
+provider-check c (providers_metrics), observability_value
+(models/store/http_latency/api_usage), TS-judged system_metrics /
+usage_spend / task_dimensions / agreement / evaluation numeric
+cores: `src/common/metrics_registry.py` assignee/row shapes,
+`src/gateway/metrics_counters.py` snapshot state,
+`src/evaluation/metrics.py` text-metric inputs + MetricResult.
+Probe first, defects reproduced before fixing.
+
+## Defects (probe-verified)
+
+1. Assignee container id rode into output: `_assignee_id` str()-ified
+   `{"token": ...}` / list ids into employee-load and dimension
+   results (secret riding + unbounded cardinality). Judged label,
+   garbage folds to `unassigned`; non-dict task likewise.
+2. `compute_metrics` garbage containers crashed or iterated wrong:
+   bare-string/dict/None tasks/events raised AttributeError deep in
+   TS fact extraction (or char/key iteration). List/tuple of dict
+   rows only now, neutral ValueError before any judgement;
+   non-dict rows drop. Same gate on `scenario_defaults` /
+   `task_dimension_aggregate`.
+3. Tampered process counters crashed the snapshot: string/dict/NaN
+   counter state raised TypeError in `approval_decision_counts`
+   (the /v1/metrics surface). Counter state judged real
+   non-negative int, garbage reads 0, increments recover.
+4. Text metrics crashed on garbage input: container/None reference,
+   hypothesis or text raised AttributeError in BLEU/ROUGE/METEOR/
+   toxicity/bias/harmful; bias `groups="men"` char-split into
+   single-letter groups, container group items / non-iterable
+   groups raised TypeError. Real text only (garbage reads empty,
+   score 0.0), bare-string group is one group, garbage group items
+   drop. BLEU weights must be list/tuple.
+5. `MetricResult` garbage fields: container name rode into repr,
+   string value crashed repr formatting, NaN confidence/sample
+   shapes stored raw. Fields judged in `__post_init__` (label,
+   finite value, clamped confidence, counter sample size, dict-only
+   details/metadata, real category), repr always safe.
+
+Judgement extended in the existing sole authority
+`src/common/metrics_value.py` (text/groups/rows/counter/mapping/
+finite); no second metrics store, TS judgement cores untouched.
+
+Residual: stored bad rows not rewritten (Hughes deletion approval);
+CI terminal / full conftest / resident old tree / Windows real
+machine unverified. Local tools venv lacks sacrebleu/rouge-score,
+so 4 text-metric OSS tests fail on dependency absence (pre-existing
+environment, CI terminal decides).
