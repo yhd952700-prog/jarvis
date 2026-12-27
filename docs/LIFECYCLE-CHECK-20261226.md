@@ -21,3 +21,13 @@ Agent/Employee/AgentPool/终端会话生命周期残留面（首批 execute 门/
 4. AgentPool 垃圾 add/remove/get 崩、裸串 tasks 逐字拆分派。现判定拒绝/读空，只分派 dict 任务。
 5. 终端 transition 不可哈希 status 崩 TypeError。现中性 LifecycleError 不回吐。
 验证见 JOURNAL-lifecycle-check-b-20261227.md（--noconftest 高载标注，CI 终态为准）。存量坏行不回写不删。
+
+## 续批 c 20261227
+kernels 生命周期双引擎适配残留面（envelope/build/unwrap/client/sidecar/judge + gateway verdict 回填；lifecycle a/b、session-e Hermes verdict、kernel 首批已判定面未重做）。判定扩唯一权威 `src/common/lifecycle_value.py`（judged_kernels_*/kernels_error_parts 委托 failure_value，kernels_verdict_or_none 只认 TS 核真发形状）。
+真缺陷与修复（探针先实证，守卫先红5后绿5）：
+1. 容器 space `str()` repr（含 secret）进 IPC 信封、十万字 space 照收。现有界单 token，垃圾信封读 `global_legacy`，垃圾 build Space 仍拒。
+2. unhashable method 崩、未知 method 原样回吐、裸串 params 崩、secret 键 params 原样进请求。现全判定 fail-closed 中性报错，secret 键丢弃。
+3. 非映射 response/error 崩 unwrap，容器 error name/message repr 回吐、拒绝 params secret 骑行。现中性判定，真 TS 拒绝仍 typed 带 reason，params 清洗。
+4. transport/sidecar 异常原文（含 secret）回吐、垃圾信封触达 sidecar、非映射 outcome 崩。现只留类型名，垃圾零触达 sidecar，malformed fail-closed。
+5. 篡改 verdict 原样回填：非映射/缺 outcome 崩、垃圾 status/error 骑行、reason_code=-1 回绕另一动作原因、reason_code 与动作不一致照收、容器 done_key 崩。现只认 TS 核每 phase/facts/action 真发形状（精确键值、bool 不冒充 int），垃圾中性 contract 拒绝、动作前 fail-closed。
+验证见 JOURNAL-lifecycle-check-c-20261227.md（--noconftest 高载标注，CI 终态为准）。存量坏行不回写不删。

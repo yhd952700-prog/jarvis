@@ -25,6 +25,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from .policy import require_admin_principal, require_human_principal
 from src.common.kernel_value import lifecycle_state, safe_text
+from src.common.lifecycle_value import kernels_verdict_or_none
 from src.kernels._base import KernelLifecycle, KernelStateError
 from src.kernels._registry import (
     get_entry,
@@ -89,9 +90,22 @@ def _drive_kernel_lifecycle(
     )
 
     def _judge(phase: str, **facts: Any) -> dict[str, Any]:
-        return contract.judge(
-            "drive", contract.GLOBAL_SPACE,
-            {"phase": phase, "action": action, **facts})
+        # lifecycle-check-c: a tampered verdict refilled raw
+        # (non-mapping/missing outcome crashed, garbage
+        # status/error rode, reason_code -1 wrapped to the
+        # other action's reason, container done_key crashed).
+        # Only the TS core's real shape per phase/facts/action
+        # refills; garbage fails closed neutral before any
+        # further probe or action.
+        verdict = kernels_verdict_or_none(
+            phase, action, facts,
+            contract.judge(
+                "drive", contract.GLOBAL_SPACE,
+                {"phase": phase, "action": action, **facts}))
+        if verdict is None:
+            raise contract.KernelsLifecycleContractError(
+                "kernels lifecycle core refused: malformed verdict")
+        return verdict
 
     entry = get_entry(name)
     verdict = _judge("entry", entry_present=entry is not None)

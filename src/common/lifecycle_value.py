@@ -106,3 +106,75 @@ def clean_provider_kwargs(kwargs: Any) -> dict:
     if not isinstance(kwargs, dict):
         return {}
     return clean_context(kwargs)
+
+
+# --- kernels lifecycle dual adapter + verdict refill (lifecycle-check-c) ---
+
+def judged_kernels_space(value):
+    """Bounded single-token envelope Space; garbage reads None."""
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_kernels_method(value, methods):
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_kernels_params(value):
+    """Real mapping params, secret-named keys dropped; else None."""
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def kernels_error_parts(error) -> dict:
+    """Judged error parts; neutral message carries the core label."""
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "kernels lifecycle core refused"
+    return parts
+
+
+def kernels_verdict_or_none(phase, action, facts, verdict):
+    """Only the TS kernels-lifecycle core's real verdict shape.
+
+    Exact keys/values consistent with the probed facts and
+    action; tampered verdicts (non-mapping, container/unknown
+    outcome, garbage status/error, reason_code wrapping or
+    disagreeing with the action, container done_key) read
+    None and the caller fails closed neutral.
+    """
+    if type(verdict) is not dict or action not in ("pause", "resume"):
+        return None
+    facts = facts if type(facts) is dict else {}
+    expected = None
+    if phase == "entry" and type(facts.get("entry_present")) is bool:
+        expected = {"outcome": "probe_reason"} \
+            if facts["entry_present"] else {
+                "outcome": "unknown_kernel", "status_code": 404,
+                "error": "unknown_kernel"}
+    elif phase == "reason" and type(facts.get("reason_present")) is bool:
+        expected = {
+            "outcome": "factory_only", "status_code": 409,
+            "error": "factory_only_no_canonical_instance"} \
+            if facts["reason_present"] else {"outcome": "probe_instance"}
+    elif phase == "instance" \
+            and type(facts.get("instance_present")) is bool:
+        expected = {"outcome": "proceed", "action": action} \
+            if facts["instance_present"] else {
+                "outcome": "no_instance", "status_code": 409,
+                "error": "no_instance_present",
+                "reason_code": 0 if action == "pause" else 1}
+    elif phase == "outcome" and facts.get("kind") == "illegal":
+        expected = {"outcome": "illegal_state_transition",
+                    "status_code": 409,
+                    "error": "illegal_state_transition"}
+    elif phase == "outcome" and facts.get("kind") == "success":
+        expected = {"outcome": "done",
+                    "done_key": "paused" if action == "pause"
+                    else "resumed"}
+    if expected is None or verdict != expected \
+            or any(type(v) is bool for v in verdict.values()):
+        return None
+    return dict(verdict)
