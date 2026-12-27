@@ -17,6 +17,11 @@ from enum import Enum
 from typing import Any, Optional
 
 from src.common.compliance_value import compliance_id, compliance_optional_text
+from src.common.inventory_value import (
+    inventory_filter_flag, inventory_flag, inventory_id, inventory_ip,
+    inventory_name, inventory_optional_text, inventory_type,
+    inventory_zone, valid_inventory_row,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -243,23 +248,25 @@ class CdeManager:
         network_zone: str = "cde",
         description: str = "",
     ) -> CdeComponent:
-        """Add a component to the CDE inventory."""
+        """Add a component to the CDE inventory (inventory_value judged)."""
         component = CdeComponent(
             component_id=str(uuid.uuid4()),
-            name=name,
-            component_type=component_type,
-            ip_address=ip_address,
-            in_cde=in_cde,
-            in_scope=in_scope,
-            network_zone=network_zone,
-            description=description,
+            name=inventory_name(name),
+            component_type=inventory_type(component_type, CdeComponentType),
+            ip_address=inventory_ip(ip_address),
+            in_cde=inventory_flag(in_cde),
+            in_scope=inventory_flag(in_scope),
+            network_zone=inventory_zone(network_zone),
+            description=inventory_optional_text(description, "description"),
         )
         self._components[component.component_id] = component
         return component
 
     def get_component(self, component_id: str) -> Optional[CdeComponent]:
-        """Get a component by ID."""
-        return self._components.get(component_id)
+        """Get a component by ID; garbage id reads None, never crashes."""
+        cid = inventory_id(component_id)
+        row = self._components.get(cid) if cid else None
+        return row if valid_inventory_row(row, CdeComponentType) else None
 
     def list_components(
         self,
@@ -269,32 +276,47 @@ class CdeManager:
         network_zone: Optional[str] = None,
     ) -> list[CdeComponent]:
         """List CDE components with optional filters."""
-        components = list(self._components.values())
-        if in_cde_only:
+        components = [c for c in self._components.values()
+                      if valid_inventory_row(c, CdeComponentType)]
+        if inventory_filter_flag(in_cde_only):
             components = [c for c in components if c.in_cde]
-        if in_scope_only:
+        if inventory_filter_flag(in_scope_only):
             components = [c for c in components if c.in_scope]
-        if component_type:
-            components = [c for c in components if c.component_type == component_type]
-        if network_zone:
-            components = [c for c in components if c.network_zone == network_zone]
+        if component_type is not None:
+            try:
+                wanted = inventory_type(component_type, CdeComponentType)
+            except ValueError:
+                return []
+            components = [c for c in components if c.component_type == wanted]
+        if network_zone is not None:
+            zone = inventory_optional_text(network_zone, "network_zone") \
+                if isinstance(network_zone, str) else ""
+            if not zone:
+                return []
+            components = [c for c in components if c.network_zone == zone]
         return components
 
     def remove_from_cde(self, component_id: str, reason: str = "") -> bool:
         """Remove a component from the CDE (mark as out of scope)."""
-        component = self._components.get(component_id)
+        component = self.get_component(component_id)
         if component is None:
             return False
         component.in_cde = False
         component.in_scope = False
-        if reason:
-            component.metadata["removal_reason"] = reason
+        text = inventory_optional_text(reason, "reason") \
+            if isinstance(reason, str) else ""
+        if text:
+            if not isinstance(component.metadata, dict):
+                component.metadata = {}
+            component.metadata["removal_reason"] = text
         return True
 
     def get_cde_summary(self) -> dict[str, Any]:
         """Get a summary of the CDE."""
-        cde_components = [c for c in self._components.values() if c.in_cde]
-        in_scope = [c for c in self._components.values() if c.in_scope]
+        rows = [c for c in self._components.values()
+                if valid_inventory_row(c, CdeComponentType)]
+        cde_components = [c for c in rows if c.in_cde]
+        in_scope = [c for c in rows if c.in_scope]
         by_type: dict[str, int] = {}
         by_zone: dict[str, int] = {}
 
@@ -304,7 +326,7 @@ class CdeManager:
             by_zone[c.network_zone] = by_zone.get(c.network_zone, 0) + 1
 
         return {
-            "total_components": len(self._components),
+            "total_components": len(rows),
             "in_cde": len(cde_components),
             "in_scope": len(in_scope),
             "by_type": by_type,
