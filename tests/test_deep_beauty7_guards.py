@@ -24,7 +24,7 @@ CSS = INDEX[INDEX.find("<style"):INDEX.find("</style>")]
 def test_split_and_evidence():
     # 94 键等高44圆角12、原型词清零、Esc 关闭、结构化空态
     assert ".jc-sp .chip{min-height:var(--ctl)" in CSS
-    assert "border-radius:var(--rd-12);padding:0 var(--sp-4)" in CSS
+    assert "border-radius:var(--rd-pill);padding:0 var(--sp-3)" in CSS  # beauty6-b5: chip one shape
     assert "原型模式" not in SPLIT
     assert "未连接后端：连接后从后端读取，不显示假数据。" in SPLIT
     assert 'e.key === "Escape") bridge.onClose()' in SPLIT

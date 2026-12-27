@@ -75,7 +75,7 @@ def test_key_heights_and_disabled():
             "#phAppsWrap .btn-p,#phSkillsWrap .btn-p,"
             "#phToolsWrap .btn-p,#phVaultWrap .btn-p,"
             "#phAppsWrap .btn-g,#phVaultWrap .btn-g"
-            "{height:var(--ctl);min-height:var(--ctl);"
+            "{height:var(--ctl-modal);min-height:var(--ctl-modal);"
             "box-sizing:border-box;padding-top:0;"
             "padding-bottom:0}") in b
     # 身份胶囊已由修复批A2小卡取代,旧分段规则不得残留
