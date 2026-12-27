@@ -443,11 +443,13 @@ class EmergencyControl:
 
     def is_active(self) -> bool:
         with self._lock:
-            return self._active
+            return self._active is True
 
     def reason(self) -> Optional[str]:
         with self._lock:
-            return self._reason
+            from src.common.signal_value import bounded_text
+
+            return bounded_text(self._reason, 500)
 
     def guard(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         """Run *fn* only when the kill-switch is NOT active.
@@ -456,10 +458,13 @@ class EmergencyControl:
         ``{"blocked": True, "reason": ...}`` when the switch is engaged.
         """
         with self._lock:
-            if self._active:
+            if self._active is True:
+                from src.common.signal_value import bounded_text
+
                 return {
                     "blocked": True,
-                    "reason": self._reason or "emergency control active",
+                    "reason": bounded_text(self._reason, 500)
+                    or "emergency control active",
                 }
         return fn(*args, **kwargs)
 

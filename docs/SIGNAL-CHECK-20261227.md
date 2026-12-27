@@ -37,3 +37,41 @@ Unverified: CI terminal, full conftest, resident old tree,
 real SIGUSR1 delivery / Windows hotkey, real SSE long
 connection. Stock bad rows not rewritten (deletion awaits
 Hughes approval).
+
+## signal-check-b residual
+
+Scope: radar stored signal/finding rows, assess/goal/notify/
+collect shapes, EmergencyControl kill-switch tamper. Prior
+signal surfaces and TS judgement cores untouched.
+
+Probe-proven defects, fixed by extending sole authority
+`src/common/signal_value.py`:
+1. Tampered ledger rows crashed status (str row .get) and
+   container kind/space/label/id rode into status/list/count;
+   `requires_approval="false"` counted awaiting; container
+   last_scan_at rode. Now rows judged on consume (stock not
+   rewritten), garbage skipped, approval only true True.
+2. `_finding` container space/id/kind/label/reason/detail
+   (secret keys) rode verbatim; garbage verdict/approval
+   passed. Now judged, verdict garbage reads error.
+3. assess_series bare-string values, assess_schedule
+   bare-string/garbage interval rows, goal_findings
+   bare-string/garbage entries crashed; `_epoch_fact`
+   container/NaN/inf rode to TS judge. Now shape-judged
+   before TS, epoch garbage reads neutral "invalid".
+4. collect_file_changes bare-string/garbage paths and
+   garbage timeout crashed (watchfiles import first);
+   _notify container verdict crashed unhashable and label
+   rode. Now judged, empty reads [].
+5. EmergencyControl tampered `_active="false"`/1 blocked
+   guard and container reason rode. Now only true True
+   blocks, reason judged text.
+
+Verification: guards red 7 -> green 7; signal guards both
+batches 13 passed; regression radar+governance+guards
+16 passed, 9 red pre-existing sparse sidecar/watchfiles
+(stash before/after same 9, `--noconftest` labelled, CI
+terminal decides); ruff F,E9 clean (see journal).
+Unverified: CI terminal, full conftest, resident old tree,
+real radar scan/notify, Windows. Stock bad rows not
+rewritten (deletion awaits Hughes).

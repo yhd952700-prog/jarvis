@@ -49,6 +49,19 @@ from typing import Any, Callable, Dict, List, Optional
 
 logger = logging.getLogger("jarvis.opportunity_radar")
 
+from src.common.signal_value import (
+    bounded_text as _bounded_text,
+    clean_finding as _clean_finding,
+    clean_findings as _clean_findings,
+    clean_signal as _clean_signal,
+    clean_signals as _clean_signals,
+    epoch_fact as _epoch_fact_value,
+    goal_entries as _goal_entries,
+    judged_timestamp as _judged_timestamp,
+    path_list as _path_list,
+    timeout_ms as _timeout_ms,
+)
+
 _lock = threading.Lock()
 
 SIGNAL_KINDS = ("price", "inventory", "file", "schedule", "task")
@@ -412,20 +425,38 @@ def _finding(
     signal: Dict[str, Any], verdict: str, reason: str, plan: str,
     *, requires_approval: bool = False, detail: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
+    clean = _clean_signal(signal) or {}
+    # goal findings carry kind=task with synthetic id; keep judged parts
+    if not clean and isinstance(signal, dict):
+        clean = {
+            "id": _bounded_text(signal.get("id"), 128),
+            "space_id": _bounded_text(signal.get("space_id")),
+            "kind": signal.get("kind")
+            if signal.get("kind") in SIGNAL_KINDS else None,
+            "label": _bounded_text(signal.get("label"), 80) or "",
+        }
+    verdict_text = verdict if verdict in (
+        "opportunity", "risk", "watch", "error") else "error"
+    reason_text = _bounded_text(reason, 512) or "信号判定异常"
+    plan_text = _bounded_text(plan, 512) or "已备方案：先复核数据源。"
     digest = hashlib.sha256(json.dumps(
-        [signal.get("space_id"), signal.get("id"), verdict, reason],
-        ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+        [clean.get("space_id"), clean.get("id"), verdict_text,
+         reason_text], ensure_ascii=False).encode("utf-8")
+    ).hexdigest()[:16]
+    from src.common.log_value import judged_jsonable
+
     return {
         "id": digest,
-        "space_id": signal.get("space_id"),
-        "signal_id": signal.get("id"),
-        "kind": signal.get("kind"),
-        "label": signal.get("label"),
-        "verdict": verdict,  # opportunity / risk / watch / error
-        "reason": reason,
-        "plan": plan,
-        "requires_approval": requires_approval,
-        "detail": detail or {},
+        "space_id": clean.get("space_id"),
+        "signal_id": clean.get("id"),
+        "kind": clean.get("kind"),
+        "label": clean.get("label") or "",
+        "verdict": verdict_text,
+        "reason": reason_text,
+        "plan": plan_text,
+        "requires_approval": requires_approval is True,
+        "detail": judged_jsonable(detail)
+        if isinstance(detail, dict) else {},
         "at": time.time(),
     }
 
@@ -446,6 +477,9 @@ _VERDICTS = {0: "opportunity", 1: "risk", 2: "watch"}
 
 def assess_series(signal: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """价格/库存序列判定：TS 异常 + TS 趋势 + TS radar verdict。"""
+    signal = _clean_signal(signal) or {
+        "values": [], "space_id": None, "kind": None,
+        "label": "", "favorable": "down", "id": None}
     values = list(signal.get("values") or [])
     if len(values) < 3:
         outcome = _assess("series", signal.get("space_id"), {
@@ -508,16 +542,16 @@ def _series_finding(signal: Dict[str, Any], outcome: Dict[str, Any],
 
 
 def _epoch_fact(row: Dict[str, Any], key: str) -> Any:
-    raw = row.get(key)
-    if not raw:
-        return 0.0
-    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-        return str(raw)  # TS 核心 fail-closed 拒绝，不编造
-    return float(raw)
+    if not isinstance(row, dict):
+        return "invalid"
+    return _epoch_fact_value(row.get(key))
 
 
 def assess_schedule(signal: Dict[str, Any]) -> List[Dict[str, Any]]:
     """日程冲突：dateutil 解析在入账面，重叠判定在 TS 核心。"""
+    signal = _clean_signal(signal) or {
+        "intervals": [], "space_id": None, "label": "", "id": None,
+        "kind": "schedule"}
     rows = list(signal.get("intervals") or [])
     outcome = _assess("schedule", signal.get("space_id"), {
         "intervals": [
@@ -528,7 +562,13 @@ def assess_schedule(signal: Dict[str, Any]) -> List[Dict[str, Any]]:
         ],
     })
     findings: List[Dict[str, Any]] = []
-    for left_index, right_index in outcome["pairs"]:
+    pairs = outcome.get("pairs") if isinstance(outcome, dict) else []
+    for pair in pairs if isinstance(pairs, (list, tuple)) else []:
+        if not (isinstance(pair, (list, tuple)) and len(pair) == 2
+                and all(isinstance(i, int) and not isinstance(i, bool)
+                        and 0 <= i < len(rows) for i in pair)):
+            continue
+        left_index, right_index = pair
         left, right = rows[left_index], rows[right_index]
         findings.append(_finding(
             signal, "risk",
@@ -546,15 +586,15 @@ async def collect_file_changes(
 
     事件只作 hint；两次巡检之间的变化靠指纹比对兜底。
     """
-    from watchfiles import awatch
-
-    existing = [p for p in paths if Path(p).exists()]
+    existing = [p for p in _path_list(paths) if Path(p).exists()]
     if not existing:
         return []
+    from watchfiles import awatch
+
     changes: List[Dict[str, str]] = []
     async for batch in awatch(
             *existing, debounce=50, step=25,
-            rust_timeout=max(int(timeout_ms), 1),
+            rust_timeout=_timeout_ms(timeout_ms),
             yield_on_timeout=True):
         changes = [{"change": change.name, "path": changed_path}
                    for change, changed_path in sorted(
@@ -569,12 +609,17 @@ def assess_file(
     event_paths: Optional[List[str]] = None,
 ) -> Optional[Dict[str, Any]]:
     """文件变化：Go 指纹比对为真相，watchfiles 事件为 hint，判定在 TS。"""
-    file_path = str(signal.get("file_path") or "")
-    current = _fingerprint(file_path, str(signal.get("space_id")), hasher)
+    signal = _clean_signal(signal) or {
+        "file_path": "", "space_id": None, "label": "", "id": None,
+        "kind": "file", "fingerprint": None}
+    file_path = signal.get("file_path") or ""
+    current = _fingerprint(
+        file_path, signal.get("space_id") or "", hasher) \
+        if file_path else None
     baseline = signal.get("fingerprint")
-    hinted = bool(event_paths) and any(
+    hinted = bool(file_path) and any(
         Path(p).resolve() == Path(file_path).resolve()
-        for p in (event_paths or []))
+        for p in _path_list(event_paths))
     outcome = _assess("file", signal.get("space_id"), {
         "baseline_present": baseline is not None,
         "current_present": current is not None,
@@ -602,7 +647,7 @@ def assess_file(
 
 def goal_findings(goal_report: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """goal_watch verdict 转风险发现（过滤判定在 TS 核心）。"""
-    entries = list(goal_report or [])
+    entries = _goal_entries(goal_report)
     outcome = _assess("goals", None, {
         "entries": [
             {"index": i,
@@ -612,8 +657,18 @@ def goal_findings(goal_report: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         ],
     })
     findings = []
-    for converted in outcome["converted"]:
-        entry = entries[converted["index"]]
+    converted_rows = outcome.get("converted") \
+        if isinstance(outcome, dict) else []
+    for converted in converted_rows \
+            if isinstance(converted_rows, (list, tuple)) else []:
+        if not isinstance(converted, dict):
+            continue
+        index = converted.get("index")
+        if not (isinstance(index, int)
+                and not isinstance(index, bool)
+                and 0 <= index < len(entries)):
+            continue
+        entry = entries[index]
         signal = {
             "id": f"goal:{entry.get('goal_id')}",
             "space_id": entry.get("space_id") or "global_legacy",
@@ -644,7 +699,7 @@ def _space_owner_account(space_id: Any) -> Optional[str]:
     无公司库/无 owner/多 owner 返回 None，交给通知权威解析唯一
     机主根账号；仍解析不到则 fail-closed 不广播（G1 P0）。
     """
-    sid = str(space_id or "").strip()
+    sid = _bounded_text(space_id) or ""
     if not sid or sid == "global_legacy":
         return None
     try:
@@ -669,16 +724,20 @@ def _notify(finding: Dict[str, Any], notifier: Optional[Callable] = None) -> Non
         from src.tasks.alert_push import emit_patrol_event
 
         notifier = emit_patrol_event
+    clean = _clean_finding(finding) or {
+        "verdict": "error", "id": None, "label": "",
+        "reason": "信号判定异常", "plan": "已备方案：先复核数据源。",
+        "space_id": None}
     title = {
         "opportunity": "机会雷达",
         "risk": "风险雷达",
         "watch": "雷达留意",
-    }.get(finding["verdict"], "雷达")
+    }.get(clean["verdict"], "雷达")
     notifier(
-        f"radar:{finding['id']}",
-        f"{title}：{finding['label']}",
-        f"{finding['reason']}。{finding['plan']}",
-        account=_space_owner_account(finding.get("space_id")),
+        f"radar:{clean['id'] or 'unknown'}",
+        f"{title}：{clean['label']}",
+        f"{clean['reason']}。{clean['plan']}",
+        account=_space_owner_account(clean.get("space_id")),
     )
 
 
@@ -696,18 +755,19 @@ async def scan_once(
     """
     state = _load(path)
     findings: List[Dict[str, Any]] = []
-    file_signals = [s for s in state["signals"] if s.get("kind") == "file"]
+    signals = _clean_signals(state["signals"])
+    file_signals = [s for s in signals if s.get("kind") == "file"]
     event_paths: List[str] = []
     if file_signals:
         try:
             events = await collect_file_changes(
-                [str(s.get("file_path")) for s in file_signals],
+                [s.get("file_path") or "" for s in file_signals],
                 timeout_ms=watch_timeout_ms)
             event_paths = [e["path"] for e in events]
         except Exception as exc:  # noqa: BLE001 - 事件面失败指纹兜底
             logger.warning("radar watchfiles collect failed: %s",
                            type(exc).__name__)
-    for signal in state["signals"]:
+    for signal in signals:
         try:
             kind = signal.get("kind")
             if kind in _SERIES_KINDS:
@@ -724,8 +784,8 @@ async def scan_once(
                     if found["verdict"] == "watch":
                         # 指纹推进到新基线，同一变化不重复报
                         signal["fingerprint"] = _fingerprint(
-                            str(signal.get("file_path")),
-                            str(signal.get("space_id")), hasher)
+                            signal.get("file_path") or "",
+                            signal.get("space_id") or "", hasher)
         except Exception as exc:  # noqa: BLE001 - fail-closed 记 error
             findings.append(_finding(
                 signal, "error", f"信号判定失败：{type(exc).__name__}",
@@ -735,15 +795,19 @@ async def scan_once(
     # 重读最新账本再合并：并发进程新加的信号/发现不被本轮快照
     # 整份覆盖，去重按最新账本重算，指纹推进按信号 id 回填。
     fingerprints = {s.get("id"): s.get("fingerprint")
-                    for s in state["signals"]
-                    if s.get("kind") == "file"}
+                    for s in signals
+                    if s.get("kind") == "file" and s.get("id")}
     with _txn(path):
         state = _load(path)
-        known = {f.get("id") for f in state["findings"]}
+        known = {f["id"] for f in _clean_findings(state["findings"])
+                 if f.get("id")}
         fresh = [f for f in findings if f["id"] not in known]
         for signal in state["signals"]:
-            if signal.get("id") in fingerprints:
-                signal["fingerprint"] = fingerprints[signal.get("id")]
+            if isinstance(signal, dict) \
+                    and _bounded_text(signal.get("id"), 128) \
+                    in fingerprints:
+                signal["fingerprint"] = fingerprints[
+                    _bounded_text(signal.get("id"), 128)]
         state["findings"].extend(fresh)
         state["last_scan_at"] = time.time()
         _save(state, path)
@@ -758,7 +822,7 @@ async def scan_once(
             "space_id": finding["space_id"],
             "requires_approval": finding["requires_approval"]})
     return {
-        "signals": len(state["signals"]),
+        "signals": len(_clean_signals(state["signals"])),
         "findings": findings,
         "fresh": len(fresh),
         "opportunities": sum(1 for f in findings
@@ -775,15 +839,15 @@ def status(
 ) -> Dict[str, Any]:
     """计数-only 状态面（前端单通道消费，不摊信号名单/路径）。"""
     state = _load(path)
-    signals = state["signals"]
-    findings = state["findings"]
+    signals = _clean_signals(state["signals"])
+    findings = _clean_findings(state["findings"])
+    space = _bounded_text(space_id)
     if space_id:
-        signals = [s for s in signals if s.get("space_id") == space_id]
-        findings = [f for f in findings if f.get("space_id") == space_id]
+        signals = [s for s in signals if s.get("space_id") == space]
+        findings = [f for f in findings if f.get("space_id") == space]
     by_kind: Dict[str, int] = {}
     for signal in signals:
-        by_kind[str(signal.get("kind"))] = by_kind.get(
-            str(signal.get("kind")), 0) + 1
+        by_kind[signal["kind"]] = by_kind.get(signal["kind"], 0) + 1
     return {
         "signals": len(signals),
         "signals_by_kind": by_kind,
@@ -794,8 +858,8 @@ def status(
         "watches": sum(1 for f in findings if f.get("verdict") == "watch"),
         "errors": sum(1 for f in findings if f.get("verdict") == "error"),
         "awaiting_approval": sum(
-            1 for f in findings if f.get("requires_approval")),
-        "last_scan_at": state.get("last_scan_at"),
+            1 for f in findings if f.get("requires_approval") is True),
+        "last_scan_at": _judged_timestamp(state.get("last_scan_at")),
     }
 
 
@@ -805,7 +869,8 @@ def list_findings(
     """按 Space 列发现（跨 Space 不串；space_id 必填 fail-closed）。"""
     space = _require_space(space_id)
     state = _load(path)
-    rows = [f for f in state["findings"] if f.get("space_id") == space]
+    rows = [f for f in _clean_findings(state["findings"])
+            if f.get("space_id") == space]
     from src.common.count_value import nonneg_int
 
     limit = nonneg_int(limit)
@@ -818,7 +883,8 @@ def count_findings(
     """该 Space 发现总数（与 list_findings 同过滤口径）。"""
     space = _require_space(space_id)
     state = _load(path)
-    return sum(1 for f in state["findings"] if f.get("space_id") == space)
+    return sum(1 for f in _clean_findings(state["findings"])
+               if f.get("space_id") == space)
 
 
 __all__ = [
