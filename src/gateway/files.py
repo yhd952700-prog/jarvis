@@ -65,6 +65,11 @@ from pydantic import BaseModel, Field
 
 from ..common.excerpt_value import excerpt_text as _excerpt_text
 from ..common.restore_value import clean_trash_record as _clean_trash_record
+from ..common.trash_value import (
+    judged_confirm as _judged_confirm,
+    judged_stored_name as _judged_stored_name,
+    judged_trash_area as _judged_trash_area,
+)
 from ..common.query_text import contains_folded, find_folded, fold_query
 from ..company_space.roles import SPACE_ADMIN_ROLES
 from ..kernels.identity import _accounts
@@ -154,23 +159,33 @@ def _read_trash_record(backup_id: str) -> Optional[Dict[str, Any]]:
     if not os.path.isfile(path):
         return None
     try:
+        if os.path.getsize(path) > 65536:
+            return None
         with open(path, "r", encoding="utf-8") as handle:
             record = json.load(handle)
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     # 读面清洗（restore-check-b）：容器字段绝不 repr 骑行进
-    # 可见性判定/列表回显/恢复路径。
-    return _clean_trash_record(record)
+    # 可见性判定/列表回显/恢复路径。backup_id 以目录名为准，
+    # 记录内伪造 id 绝不回显成另一条目（trash-check）。
+    cleaned = _clean_trash_record(record)
+    if cleaned is not None:
+        cleaned["backup_id"] = backup_id
+    return cleaned
 
 
 def _find_trash_by_approval(approval_id: str) -> Optional[Dict[str, Any]]:
     """按审批找已执行的删除备份（执行接口幂等：批了两次也不删两次）。"""
+    if not isinstance(approval_id, str) or not approval_id.strip():
+        return None
     root = _trash_root()
     if not os.path.isdir(root):
         return None
     for name in sorted(os.listdir(root)):
+        if os.path.islink(os.path.join(root, name)):
+            continue
         record = _read_trash_record(name)
-        if record and str(record.get("approval_id") or "") == approval_id:
+        if record and record.get("approval_id") == approval_id:
             return record
     return None
 
@@ -1802,10 +1817,16 @@ def execute_delete_file(
         )
     from src.workflow.store import get_workflow_store
 
-    run = get_workflow_store().get_run(str(approval.get("run_id") or ""))
-    inputs = dict((run or {}).get("inputs") or {})
-    logical_path = str(inputs.get("path") or "")
-    account = str(inputs.get("account") or "")
+    run_id = approval.get("run_id")
+    run = get_workflow_store().get_run(
+        run_id if isinstance(run_id, str) else "")
+    raw_inputs = (run or {}).get("inputs") if isinstance(run, dict) else None
+    inputs = raw_inputs if isinstance(raw_inputs, dict) else {}
+    # 容器 path/account 绝不 str() repr 当路径执行删除（trash-check）。
+    logical_path = inputs.get("path")
+    logical_path = logical_path if isinstance(logical_path, str) else ""
+    account = inputs.get("account")
+    account = account if isinstance(account, str) else ""
     if not logical_path:
         raise HTTPException(
             status_code=500,
@@ -1833,12 +1854,16 @@ def execute_delete_file(
     # 一单一次：移文件前原子消费（approved→executed，含过期谓词）。
     # 恢复会删回收站记录，旧口径下恢复后凭同一已批单可再删一次；
     # 消费后状态为 executed，再执行只得 409，须重新申请审批。
+    def _approval_text(key):
+        value = approval.get(key)
+        return value if isinstance(value, str) else ""
+
     consumed = get_workflow_store().consume_approval(
         approval_id,
         operation="files.delete",
-        def_id=str(approval.get("def_id") or ""),
-        owner_account_id=str(approval.get("owner_account_id") or ""),
-        submitted_by=str(approval.get("submitted_by") or ""),
+        def_id=_approval_text("def_id"),
+        owner_account_id=_approval_text("owner_account_id"),
+        submitted_by=_approval_text("submitted_by"),
     )
     if not consumed:
         raise HTTPException(
@@ -1848,10 +1873,33 @@ def execute_delete_file(
                 "message": "这条删除审批已被消费或已过期，一单只能执行一次；要再删请重新申请。",
             },
         )
-    backup_id = uuid.uuid4().hex[:12]
-    backup_dir = os.path.join(_trash_root(), backup_id)
-    os.makedirs(backup_dir, exist_ok=True)
-    dest = os.path.join(backup_dir, os.path.basename(rel))
+    # 条目目录必须新建：撞名/预置符号链接绝不共用（trash-check）。
+    backup_id = ""
+    backup_dir = ""
+    for _attempt in range(3):
+        candidate = uuid.uuid4().hex[:12]
+        candidate_dir = os.path.join(_trash_root(), candidate)
+        try:
+            os.makedirs(candidate_dir, exist_ok=False)
+        except FileExistsError:
+            continue
+        except OSError as exc:
+            raise HTTPException(
+                status_code=500,
+                detail={"code": "fs_unavailable",
+                        "message": "删除失败：回收站不可用。"}) from exc
+        backup_id, backup_dir = candidate, candidate_dir
+        break
+    if not backup_id:
+        raise HTTPException(
+            status_code=500,
+            detail={"code": "fs_unavailable",
+                    "message": "删除失败：回收站条目撞名，请重试。"})
+    stored_name = os.path.basename(rel)
+    if stored_name == "backup.json":
+        # 记录文件同名会覆盖刚移入的备份内容，换存名保内容。
+        stored_name = "backup.json.trash"
+    dest = os.path.join(backup_dir, stored_name)
     try:
         shutil.move(abs_path, dest)
     except OSError as exc:
@@ -1870,16 +1918,32 @@ def execute_delete_file(
         "space_id": route.space_id or "",
         "area": route.area,
         "path": logical_path,
-        "kind": str(inputs.get("kind") or ("文件夹" if os.path.isdir(dest) else "文件")),
+        "kind": inputs.get("kind") if inputs.get("kind") in ("文件", "文件夹")
+        else ("文件夹" if os.path.isdir(dest) else "文件"),
         "deleted_by": context.principal,
         "deleted_at": time.time(),
-        "stored_name": os.path.basename(dest),
+        "stored_name": stored_name,
     }
     try:
         with open(_trash_record_path(backup_id), "w", encoding="utf-8") as handle:
             json.dump(record, handle, ensure_ascii=False)
-    except OSError as exc:  # pragma: no cover - 备份记录写失败时尽力而为
+    except OSError as exc:
+        # 记录写失败的条目在列表/恢复里不存在，报 deleted 即假成功：
+        # 把文件移回原地并诚实报错（trash-check）。
         logger.warning("files: trash record write failed: %s", exc)
+        try:
+            shutil.move(dest, abs_path)
+            os.rmdir(backup_dir)
+        except OSError:
+            logger.warning(
+                "files: trash rollback failed, backup kept at %s", dest)
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "fs_unavailable",
+                "message": "删除失败：回收站记录写不进去，文件已放回原地。",
+            },
+        ) from exc
     logger.info(
         "files: deleted %s -> trash %s by %s", logical_path, backup_id, context.principal
     )
@@ -1897,12 +1961,20 @@ def _trash_visible(context: AccountContext,
                    record: Dict[str, Any]) -> bool:
     """回收站条目可见性：Space 条目先验 membership（共享区成员可见，
     私有区仅本人/根子树）；旧条目按账号树 + 跨 Space 守卫。"""
-    space_id = str(record.get("space_id") or "")
-    account = str(record.get("account") or "")
+    if not isinstance(record, dict):
+        return False
+    space_id = record.get("space_id")
+    space_id = space_id if isinstance(space_id, str) else ""
+    account = record.get("account")
+    account = account if isinstance(account, str) else ""
+    # area 垃圾 fail-closed 不可见，绝不默认共享区（trash-check）。
+    area = _judged_trash_area(record.get("area"), space=bool(space_id))
+    if area is None:
+        return False
     if space_id:
         if file_space.context_space_role(context, space_id) is None:
             return False
-        if str(record.get("area") or "") == "private":
+        if area == "private":
             return account == context.principal or (
                 context.is_root and context.can_read(account))
         return True
@@ -1925,6 +1997,8 @@ def list_trash(
     entries: List[Dict[str, Any]] = []
     if os.path.isdir(root):
         for name in sorted(os.listdir(root)):
+            if os.path.islink(os.path.join(root, name)):
+                continue
             record = _read_trash_record(name)
             if record is None:
                 continue
@@ -1933,7 +2007,7 @@ def list_trash(
                 continue
             entries.append(
                 {
-                    "backup_id": str(record.get("backup_id") or name),
+                    "backup_id": name,
                     "approval_id": str(record.get("approval_id") or ""),
                     "account": account or None,
                     "space_id": str(record.get("space_id") or "") or None,
@@ -1983,11 +2057,17 @@ def restore_deleted_file(
             status_code=409,
             detail={"code": "restore_target_exists", "message": "原位置已经有同名文件，先改名或移走它再恢复。"},
         )
-    stored_name = os.path.basename(
-        str(record.get("stored_name") or "").replace("\\", "/")
-    )
-    stored = os.path.join(_trash_root(), backup_id, stored_name)
-    if not os.path.exists(stored):
+    # stored_name 只认单层普通名：空名/.. 会把条目目录/回收站根
+    # 当备份移走，backup.json 是记录本身（trash-check）。
+    stored_name = _judged_stored_name(record.get("stored_name"))
+    backup_dir = os.path.join(_trash_root(), backup_id)
+    if stored_name is None or os.path.islink(backup_dir):
+        raise HTTPException(
+            status_code=500,
+            detail={"code": "backup_missing", "message": "备份文件找不到了，恢复不了。"},
+        )
+    stored = os.path.join(backup_dir, stored_name)
+    if not os.path.lexists(stored):
         raise HTTPException(
             status_code=500,
             detail={"code": "backup_missing", "message": "备份文件找不到了，恢复不了。"},
@@ -2061,15 +2141,17 @@ def _trash_purge_gate(context: AccountContext,
     对其可见，明示只读不泄漏新信息）。"""
     if not _trash_visible(context, record):
         return "neutral"
-    space_id = str(record.get("space_id") or "")
+    space_id = record.get("space_id")
+    space_id = space_id if isinstance(space_id, str) else ""
+    area = _judged_trash_area(record.get("area"), space=bool(space_id))
     if space_id:
         role = file_space.context_space_role(context, space_id)
         if role is None:
             return "neutral"
-        if str(record.get("area") or "") == "shared" and role == "viewer":
+        if area == "shared" and role == "viewer":
             return "viewer"
         return None
-    if str(record.get("area") or "") == "public" and not context.is_root:
+    if area == "public" and not context.is_root:
         return "neutral"
     return None
 
@@ -2091,7 +2173,8 @@ def _purge_trash_entry(backup_id: str) -> None:
 
 
 def _require_purge_confirm(payload: TrashPurgeRequest) -> None:
-    if not payload.confirm:
+    # 只有真 True 是确认："false" 直构绝不真删（trash-check）。
+    if not _judged_confirm(payload):
         raise HTTPException(
             status_code=400,
             detail={
@@ -2163,6 +2246,8 @@ def purge_all_deleted_files(
     failed: List[str] = []
     if os.path.isdir(root):
         for name in sorted(os.listdir(root)):
+            if os.path.islink(os.path.join(root, name)):
+                continue
             record = _read_trash_record(name)
             if record is None:
                 continue

@@ -213,7 +213,8 @@ def clean_trash_record(record: Any) -> Optional[dict]:
             deleted_at, (int, float)):
         deleted_at = None
     elif deleted_at != deleted_at or deleted_at in (
-            float("inf"), float("-inf")) or deleted_at < 0:
+            float("inf"), float("-inf")) or deleted_at < 0 \
+            or deleted_at > 4102444800:
         deleted_at = None
     return {
         "backup_id": _text("backup_id"),

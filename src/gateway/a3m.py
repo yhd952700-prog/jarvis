@@ -86,6 +86,14 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
 from ..common.filter_value import split_filter_list
+from ..common.trash_value import (
+    clean_account_trash as _clean_account_trash,
+    clean_account_trash_entry as _clean_account_trash_entry,
+    judged_moment as _judged_moment,
+    judged_principal as _judged_principal,
+    judged_purge_due as _judged_purge_due,
+    judged_reason as _judged_reason,
+)
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import AccountContext, deny, require_account_principal
 from src._time import utc_now_iso_aware as _now_iso
@@ -337,23 +345,34 @@ def restore_member(owner: str, principal: str) -> Dict[str, Any]:
     _set_member_status(manager, owner, principal, _accounts.ACCOUNT_STATUS_ACTIVE, "恢复开通",
                        allow_deleted=True)
     state = load_state()
-    state.get("account_trash", {}).pop(str(principal), None)
-    save_state(state)
+    if isinstance(state, dict) and isinstance(
+            state.get("account_trash"), dict):
+        state["account_trash"].pop(str(principal), None)
+        save_state(state)
     _owner_audit("member.restore", owner, principal, {})
     return {"account": _public_account(_target_node(manager, principal)), "status": "active"}
 
 
 def _record_trash(state: Dict[str, Any], principal: str, reason: str = "") -> Dict[str, Any]:
+    # 容器 principal/reason 绝不 repr 骑行进登记表（trash-check）。
+    judged = _judged_principal(principal)
+    judged_reason = _judged_reason(reason)
+    if judged is None or judged_reason is None:
+        raise ValueError("回收站登记身份/原因形状无效")
+    if not isinstance(state, dict):
+        raise TypeError("回收站状态形状无效")
     now = datetime.now(timezone.utc)
     entry = {
-        "principal": str(principal),
+        "principal": judged,
         "deleted_at": now.isoformat(),
         "purge_after": (now + timedelta(days=TRASH_RETENTION_DAYS)).isoformat(),
         "retention_days": TRASH_RETENTION_DAYS,
-        "reason": reason,
+        "reason": judged_reason,
         "status": "in_trash",
     }
-    state.setdefault("account_trash", {})[str(principal)] = entry
+    if not isinstance(state.get("account_trash"), dict):
+        state["account_trash"] = {}
+    state["account_trash"][judged] = entry
     return entry
 
 
@@ -370,7 +389,10 @@ def delete_member(owner: str, principal: str) -> Dict[str, Any]:
         raise deny(409, "A3M_NOT_A_MEMBER", "不能删除该账号")
     if node.status == _accounts.ACCOUNT_STATUS_DELETED:
         state = load_state()
-        entry = state.get("account_trash", {}).get(str(principal))
+        trash = state.get("account_trash") if isinstance(state, dict) else None
+        entry = _clean_account_trash_entry(
+            principal,
+            trash.get(str(principal)) if isinstance(trash, dict) else None)
         return {
             "account": _public_account(node),
             "status": "deleted",
@@ -390,10 +412,14 @@ def delete_member(owner: str, principal: str) -> Dict[str, Any]:
 
 
 def list_trash() -> List[Dict[str, Any]]:
-    """回收站里的账号（第 6 条：只接受主账号，见 HTTP 层）。"""
+    """回收站里的账号（第 6 条：只接受主账号，见 HTTP 层）。
+
+    存量垃圾登记表/条目清洗后读（trash-check）：非 dict 不崩、
+    容器字段不骑行、已恢复状态不冒充回收站条目。
+    """
     return sorted(
-        load_state().get("account_trash", {}).values(),
-        key=lambda item: str(item.get("deleted_at") or ""),
+        _clean_account_trash(load_state()).values(),
+        key=lambda item: item.get("deleted_at") or "",
     )
 
 
@@ -407,19 +433,16 @@ def purge_expired_trash(owner: str, now: Optional[datetime] = None) -> Dict[str,
     且 ``files.py`` 的文件回收站是另一套机制；30 天后文件仍留在该账号
     的工作区目录里，由 Hughes 需要时手动清理——见交卷报告的缺口）。
     """
-    moment = now or datetime.now(timezone.utc)
-    trash = load_state().get("account_trash", {})
+    # 垃圾时钟整批不删；只有 in_trash 且真到期才真删，已恢复/
+    # 垃圾状态绝不真删，naive purge_after 按 UTC 不崩（trash-check）。
+    moment = _judged_moment(now)
+    trash = _clean_account_trash(load_state())
     purged: List[str] = []
     skipped: List[str] = []
     for principal, entry in sorted(trash.items()):
         if entry.get("status") == "purged":
             continue
-        purge_after = str(entry.get("purge_after") or "")
-        try:
-            due = datetime.fromisoformat(purge_after) <= moment
-        except ValueError:
-            due = False
-        if not due:
+        if moment is None or not _judged_purge_due(entry, moment):
             skipped.append(principal)
             continue
         # 注意顺序：_purge_account_data 与 _owner_audit 各自都会重新读盘、
@@ -428,10 +451,16 @@ def purge_expired_trash(owner: str, now: Optional[datetime] = None) -> Dict[str,
         # （曾经因此丢过 member.purge 的审计镜像）。
         _purge_account_data(principal)
         state = load_state()
-        record = state.get("account_trash", {}).get(principal, {})
+        if not isinstance(state, dict):
+            state = {}
+        if not isinstance(state.get("account_trash"), dict):
+            state["account_trash"] = {}
+        record = state["account_trash"].get(principal)
+        if not isinstance(record, dict):
+            record = dict(entry)
         record["status"] = "purged"
         record["purged_at"] = moment.isoformat()
-        state.setdefault("account_trash", {})[principal] = record
+        state["account_trash"][principal] = record
         save_state(state)
         _owner_audit("member.purge", owner, principal, {})
         purged.append(principal)
@@ -464,13 +493,19 @@ def _purge_account_data(principal: str) -> None:
     except Exception:  # noqa: BLE001
         logger.warning("a3m purge: model store failed for %s", principal, exc_info=True)
     state = load_state()
-    state.get("assistant_profiles", {}).pop(str(principal), None)
-    state.get("absorption_opt_out", {}).pop(str(principal), None)
-    state.get("pending", {}).pop(str(principal), None)
-    state["bot_controls"] = [
-        item for item in state.get("bot_controls", [])
-        if str(item.get("target_account") or "") != str(principal)
-    ]
+    if not isinstance(state, dict):
+        return
+    for section in ("assistant_profiles", "absorption_opt_out", "pending"):
+        rows = state.get(section)
+        if isinstance(rows, dict):
+            rows.pop(str(principal), None)
+    controls = state.get("bot_controls")
+    if isinstance(controls, list):
+        state["bot_controls"] = [
+            item for item in controls
+            if not isinstance(item, dict)
+            or item.get("target_account") != str(principal)
+        ]
     save_state(state)
 
 
