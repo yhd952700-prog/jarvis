@@ -191,7 +191,8 @@ class DocumentLimitsClient:
                 f"{type(exc).__name__}"
             ) from None
         result = unwrap_response(response)
-        verdict = document_verdict_or_none(request["method"], result)
+        verdict = document_verdict_or_none(
+            request["method"], result, facts=request["params"])
         if verdict is None:
             raise DocumentLimitsContractError(
                 "document limits core returned a malformed verdict")

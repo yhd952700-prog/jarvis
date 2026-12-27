@@ -262,9 +262,142 @@ def judged_document_refusal_params(value):
     return out
 
 
-def document_verdict_or_none(method, verdict, expected_plans=None):
-    """Only the TS document-limits core's real verdict shape."""
+def _fact_int(facts, key):
+    value = facts.get(key) if type(facts) is dict else None
+    return value if type(value) is int and value >= 0 else None
+
+
+def _facts_within_limits(method, facts):
+    """Reconcile an ok verdict against the staged facts.
+
+    The TS core remains the limit authority; this only refuses
+    a tampered ok verdict whose own staged facts already break
+    the core's published limits or carry extraction errors, so
+    backfill never generates past the gate (document-check c).
+    Unknown/absent facts keep the legacy shape-only behaviour
+    for direct adapter callers without staged facts.
+    """
+    if facts is None:
+        return True
+    if type(facts) is not dict:
+        return False
+    # Partial facts (direct adapter callers) keep shape-only
+    # judgement; generate always stages the complete fact set.
+    _required = {
+        "pdf": ("title_len", "para_count", "table_rows"),
+        "xlsx_count": ("count",),
+        "pptx_head": ("title_len", "slides_count"),
+        "pptx_slides": ("slides",),
+    }.get(method, ())
+    if any(key not in facts for key in _required):
+        return True
+    if method == "pdf":
+        if facts.get("title_error") is not False \
+                or facts.get("para_error") is not False \
+                or facts.get("table_error") is not False:
+            return False
+        title = _fact_int(facts, "title_len")
+        paras = _fact_int(facts, "para_count")
+        para_len = _fact_int(facts, "para_max_len")
+        rows = facts.get("table_rows")
+        if title is None or not 1 <= title <= 200 \
+                or paras is None or paras > 200 \
+                or para_len is None or para_len > 5000 \
+                or type(rows) is not list or len(rows) > 500:
+            return False
+        for row in rows:
+            cols = _fact_int(row, "cols")
+            cell = _fact_int(row, "max_cell_len")
+            if cols is None or cols > 32 \
+                    or cell is None or cell > 5000:
+                return False
+        return True
+    if method == "xlsx_count":
+        count = _fact_int(facts, "count")
+        return count is not None and 1 <= count <= 20
+    if method == "pptx_head":
+        if facts.get("title_error") is not False \
+                or facts.get("slides_error") is not False:
+            return False
+        title = _fact_int(facts, "title_len")
+        slides = _fact_int(facts, "slides_count")
+        return title is not None and 1 <= title <= 200 \
+            and slides is not None and slides <= 100
+    if method == "pptx_slides":
+        slides = facts.get("slides")
+        if type(slides) is not list or len(slides) > 100:
+            return False
+        for slide in slides:
+            if type(slide) is not dict \
+                    or slide.get("is_dict") is not True \
+                    or slide.get("title_error") is not False \
+                    or slide.get("bullets_error") is not False:
+                return False
+            title = _fact_int(slide, "title_len")
+            bullets = _fact_int(slide, "bullet_count")
+            bullet_len = _fact_int(slide, "bullet_max_len")
+            if title is None or not 1 <= title <= 200 \
+                    or bullets is None or bullets > 50 \
+                    or bullet_len is None or bullet_len > 5000:
+                return False
+        return True
+    return method == "xlsx_sheets"
+
+
+def _xlsx_plans_reconciled(plans, facts):
+    sheets = facts.get("sheets") if type(facts) is dict else None
+    if sheets is None:
+        return facts is None
+    if type(sheets) is not list or len(sheets) != len(plans):
+        return False
+    seen = set()
+    for plan, sheet in zip(plans, sheets):
+        if type(sheet) is not dict \
+                or sheet.get("is_dict") is not True \
+                or sheet.get("name_error") is not False \
+                or sheet.get("rows_error") is not False:
+            return False
+        name_len = _fact_int(sheet, "name_len")
+        rows_count = _fact_int(sheet, "rows_count")
+        rows = sheet.get("rows")
+        if name_len is None or rows_count is None \
+                or rows_count > 5000 \
+                or type(rows) is not list \
+                or len(rows) != rows_count:
+            return False
+        use_default = name_len == 0
+        if plan["use_default"] is not use_default:
+            return False
+        if not use_default and (name_len > 31
+                                or sheet.get("name_bad_char") is not False):
+            return False
+        expected_code = sheet.get(
+            "code_default" if use_default else "code_stripped")
+        if type(expected_code) is not int \
+                or plan["final_code"] != expected_code \
+                or expected_code in seen:
+            return False
+        seen.add(expected_code)
+        for row in rows:
+            if type(row) is not dict \
+                    or row.get("row_error") is True \
+                    or row.get("has_error") is True:
+                return False
+            cols = _fact_int(row, "cols")
+            cell = _fact_int(row, "pre_error_max_len")
+            if cols is None or cols > 64 \
+                    or cell is None or cell > 5000:
+                return False
+    return True
+
+
+def document_verdict_or_none(method, verdict, expected_plans=None,
+                             facts=None):
+    """Only the TS document-limits core's real verdict shape,
+    reconciled with the staged facts when supplied."""
     if type(verdict) is not dict or verdict.get("ok") is not True:
+        return None
+    if not _facts_within_limits(method, facts):
         return None
     if method == "xlsx_sheets":
         if set(verdict) != {"ok", "name_plans"}:
@@ -283,6 +416,8 @@ def document_verdict_or_none(method, verdict, expected_plans=None):
             if type(plan["final_code"]) is not int \
                     or not 0 <= plan["final_code"] <= 100000:
                 return None
+        if not _xlsx_plans_reconciled(plans, facts):
+            return None
         return {"ok": True, "name_plans": [dict(p) for p in plans]}
     if set(verdict) != {"ok"}:
         return None

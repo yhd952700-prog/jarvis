@@ -92,7 +92,8 @@ def _judge(method: str, params: dict, errors: Optional[dict] = None) -> dict:
         verdict = _limits.judge(method, _limits.GLOBAL_SPACE, params)
         expected = len(params.get("sheets") or []) \
             if method == "xlsx_sheets" else None
-        judged = document_verdict_or_none(method, verdict, expected)
+        judged = document_verdict_or_none(
+            method, verdict, expected, facts=params)
         if judged is None:
             raise ValueError("文档判定结果不合法。")
         return judged
@@ -100,7 +101,12 @@ def _judge(method: str, params: dict, errors: Optional[dict] = None) -> dict:
         if exc.reason == "extraction_error" and errors is not None:
             key = (exc.params.get("stage"), exc.params.get("sheet", -1),
                    exc.params.get("row", -1))
-            raise errors[key] from None
+            original = errors.get(key)
+            if original is None:
+                # Tampered refusal naming no staged extraction:
+                # neutral refusal, never a KeyError crash.
+                raise ValueError("文档判定结果不合法。") from None
+            raise original from None
         message = _MESSAGES.get(exc.reason)
         if message is not None:
             raise ValueError(message) from exc

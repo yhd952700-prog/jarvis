@@ -46,6 +46,14 @@ def _validated_space_id(context: AccountContext, space_id: str) -> str:
     return space
 
 
+def _space_or_400(context: AccountContext, space_id: str) -> str:
+    """Malformed space_id is a client error, never a 500."""
+    try:
+        return _validated_space_id(context, space_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 def _filename(title: str, ext: str) -> str:
     from src.common.filename_value import cap_filename
     from src.common.sanitize_value import windows_reserved
@@ -94,6 +102,12 @@ async def _generate(func, *args) -> bytes:
         ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except TypeError as exc:
+        # Judged-shape extraction replays TypeError for container
+        # titles/cells; that is bad input, not a server crash.
+        # Neutral copy: internal detail never rides out.
+        raise HTTPException(
+            status_code=400, detail="文档输入不合法。") from exc
 
 
 def _download(data: bytes, filename: str, media_type: str) -> Response:
@@ -111,7 +125,7 @@ async def documents_pdf(
     body: PdfRequest,
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Response:
-    _validated_space_id(context, body.space_id)
+    _space_or_400(context, body.space_id)
     data = await _generate(
         generate_pdf, body.title, body.paragraphs, body.table or None
     )
@@ -123,7 +137,7 @@ async def documents_xlsx(
     body: XlsxRequest,
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Response:
-    _validated_space_id(context, body.space_id)
+    _space_or_400(context, body.space_id)
     data = await _generate(generate_xlsx, body.sheets)
     return _download(
         data,
@@ -137,7 +151,7 @@ async def documents_pptx(
     body: PptxRequest,
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Response:
-    _validated_space_id(context, body.space_id)
+    _space_or_400(context, body.space_id)
     data = await _generate(generate_pptx, body.title, body.slides)
     return _download(
         data,
