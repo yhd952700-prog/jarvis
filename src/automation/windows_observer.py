@@ -27,6 +27,16 @@ from .observe import (
     DEFAULT_MAX_WINDOWS,
     ELEMENTS_UNSUPPORTED_REASON,
 )
+from src.common.action_value import enum_member_or_none
+from src.common.windows_value import (
+    flag as _flag,
+    handle_list as _handle_list,
+    handle_or_none as _handle_or_none,
+    pid_or_none as _pid_or_none,
+    process_tuple as _process_tuple,
+    rect_or_none as _rect_or_none,
+    text_or_empty as _text,
+)
 
 Rect = Tuple[int, int, int, int]
 
@@ -223,13 +233,20 @@ class WindowsObserver:
         *,
         include_elements: bool = True,
     ) -> Observation:
-        if not bool(getattr(self._api, "available", True)):
+        judged_scope = enum_member_or_none(scope, TargetScope)
+        if judged_scope is None:
+            raise AutomationError(
+                "observation_failed", "观察范围形状无效")
+        scope = judged_scope
+        if getattr(self._api, "available", True) is not True:
             raise AutomationError(
                 "observation_backend_unavailable",
-                str(getattr(self._api, "unavailable_reason", "") or "窗口 API 不可用"),
+                _text(getattr(self._api, "unavailable_reason", ""), 512)
+                or "窗口 API 不可用",
             )
         try:
-            foreground_handle = int(self._api.foreground_window() or 0)
+            foreground_handle = _handle_or_none(
+                self._api.foreground_window()) or 0
         except Exception:  # noqa: BLE001 - 前台窗口读不到不阻断窗口清单
             foreground_handle = 0
 
@@ -239,12 +256,18 @@ class WindowsObserver:
             # 只有明确要求"全屏窗口清单"时才枚举所有顶层窗口；
             # 默认的前台观察不碰其它窗口，避免每次轮询都扫一遍桌面。
             try:
-                handles = list(self._api.enum_windows())
+                raw_handles = self._api.enum_windows()
             except Exception as exc:  # noqa: BLE001 - 枚举失败必须上报
                 raise AutomationError(
                     "observation_failed",
                     f"枚举窗口失败: {type(exc).__name__}",
                 ) from exc
+            judged_handles = _handle_list(raw_handles)
+            if judged_handles is None:
+                raise AutomationError(
+                    "observation_failed", "枚举窗口失败: shape")
+            handles, bad_handles = judged_handles
+            read_errors[0] += bad_handles
             candidates = self._candidates(handles, foreground_handle, read_errors)
             if len(candidates) > self._max_windows:
                 candidates = candidates[: self._max_windows]
@@ -262,7 +285,7 @@ class WindowsObserver:
         elements: Tuple[ElementInfo, ...] = ()
         supported = False
         reason = ""
-        if not include_elements:
+        if include_elements is not True:
             reason = "调用方未请求元素"
         elif foreground is None:
             reason = "没有前台窗口，无法读取元素"
@@ -316,15 +339,14 @@ class WindowsObserver:
         if foreground_handle:
             _append(foreground_handle)
         for handle in handles:
-            handle = int(handle)
             if handle == foreground_handle:
                 continue
-            visible = bool(
+            visible = _flag(
                 self._safe(self._api.is_visible, handle, False, read_errors)
             )
             if not visible:
                 continue
-            title = str(self._safe(self._api.window_title, handle, "", read_errors))
+            title = _text(self._safe(self._api.window_title, handle, "", read_errors))
             if not title.strip():
                 # 空标题多半是隐藏的工具窗口，跳过以免清单变成噪声。
                 continue
@@ -337,11 +359,12 @@ class WindowsObserver:
         foreground_handle: int,
         read_errors: List[int],
     ) -> WindowInfo:
-        title = str(self._safe(self._api.window_title, handle, "", read_errors))
+        title = _text(self._safe(self._api.window_title, handle, "", read_errors))
         try:
-            pid = int(self._api.window_pid(handle))
+            pid = _pid_or_none(self._api.window_pid(handle))
         except Exception:  # noqa: BLE001 - 读不到 PID 就留空
             pid = None
+        if pid is None:
             read_errors[0] += 1
 
         process_name = ""
@@ -349,29 +372,31 @@ class WindowsObserver:
         process_error = "" if pid is not None else "pid_unavailable"
         if pid is not None:
             try:
-                process_name, executable_path, process_error = self._api.process_info(
-                    pid
+                process_name, executable_path, process_error = _process_tuple(
+                    self._api.process_info(pid)
                 )
             except Exception as exc:  # noqa: BLE001 - 注入实现异常也要如实报
                 process_error = f"process_unavailable:{type(exc).__name__}"
 
-        visible = bool(self._safe(self._api.is_visible, handle, True, read_errors))
-        minimized = bool(
+        visible = _flag(self._safe(self._api.is_visible, handle, True, read_errors))
+        minimized = _flag(
             self._safe(self._api.is_minimized, handle, False, read_errors)
         )
         bounds: Optional[Rect] = None
         try:
-            bounds = tuple(
-                int(part) for part in self._api.window_rect(handle)
-            )
+            bounds = _rect_or_none(self._api.window_rect(handle))
         except Exception:  # noqa: BLE001 - 坐标取不到就不给
+            bounds = None
+        if bounds is None:
             read_errors[0] += 1
 
         monitor: Optional[Rect] = None
         try:
             raw_monitor = self._api.monitor_rect(handle)
             if raw_monitor is not None:
-                monitor = tuple(int(part) for part in raw_monitor)
+                monitor = _rect_or_none(raw_monitor)
+                if monitor is None:
+                    read_errors[0] += 1
         except Exception:  # noqa: BLE001
             read_errors[0] += 1
 
@@ -385,12 +410,12 @@ class WindowsObserver:
             fullscreen = _covers(bounds, monitor) and visible and not minimized
 
         return WindowInfo(
-            handle=int(handle),
+            handle=handle,
             title=title,
             process_name=process_name,
             executable_path=executable_path,
             pid=pid,
-            foreground=int(handle) == int(foreground_handle or 0),
+            foreground=handle == foreground_handle,
             fullscreen=fullscreen,
             visible=visible,
             minimized=minimized,
@@ -413,10 +438,16 @@ class WindowsObserver:
         """
 
         try:
-            children = list(self._api.enum_children(handle))
+            raw_children = self._api.enum_children(handle)
         except Exception as exc:  # noqa: BLE001 - 读不到就明确报不支持
             read_errors[0] += 1
             return (), False, f"{ELEMENTS_UNSUPPORTED_REASON}：{type(exc).__name__}", False
+        judged_children = _handle_list(raw_children)
+        if judged_children is None:
+            read_errors[0] += 1
+            return (), False, f"{ELEMENTS_UNSUPPORTED_REASON}：shape", False
+        children, bad_children = judged_children
+        read_errors[0] += bad_children
 
         if not children:
             return (), False, f"{ELEMENTS_UNSUPPORTED_REASON}（未枚举到子控件）", False
@@ -425,8 +456,7 @@ class WindowsObserver:
         elements: List[ElementInfo] = []
         truncated = False
         for child in children:
-            child = int(child)
-            visible = bool(
+            visible = _flag(
                 self._safe(self._api.is_visible, child, False, read_errors)
             )
             if not visible:
@@ -434,24 +464,27 @@ class WindowsObserver:
             if len(elements) >= self._max_elements:
                 truncated = True
                 break
-            class_name = str(
+            class_name = _text(
                 self._safe(self._api.class_name, child, "", read_errors)
             )
             control_id: Optional[int] = None
             try:
                 raw_id = self._api.control_id(child)
-                control_id = int(raw_id) if raw_id is not None else None
+                from src.common.policy_value import strict_int
+                judged_id = strict_int(raw_id)
+                control_id = judged_id if judged_id is not None \
+                    and judged_id >= 0 else None
             except Exception:  # noqa: BLE001 - 没有控件 ID 不算失败
                 control_id = None
-            enabled = bool(
+            enabled = _flag(
                 self._safe(self._api.is_enabled, child, False, read_errors)
             )
             rect: Optional[Rect] = None
             try:
-                rect = tuple(
-                    int(part) for part in self._api.window_rect(child)
-                )
+                rect = _rect_or_none(self._api.window_rect(child))
             except Exception:  # noqa: BLE001 - 单个元素坐标读不到就留空
+                rect = None
+            if rect is None:
                 read_errors[0] += 1
             elements.append(
                 ElementInfo(

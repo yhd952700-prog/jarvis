@@ -26,6 +26,12 @@ from ...automation.contracts import (
 )
 from ...automation.observe import ObservationService, get_observation_policy
 from ...automation.windows_observer import WindowsObserver
+from src.common.windows_value import (
+    allowed_apps_or_raise, bgra_shape, bounds_dict as _judged_bounds,
+    button_or_raise, center_or_none, children_list, coord_or_raise,
+    key_text_or_raise, keys_or_raise, locator_index,
+    offscreen_or_true, safe_attr, text_or_empty,
+)
 
 
 def _win32():
@@ -71,15 +77,12 @@ def _bgra_to_png(raw: bytes, width: int, height: int) -> bytes:
     一律 ValueError（fail-closed，绝不编造画面）；GDI alpha 通道
     常为 0，转 RGB 丢弃，免得整屏透明。
     """
-    if width <= 0 or height <= 0 or len(raw) != width * height * 4:
-        raise ValueError(
-            f"截图像素缓冲与尺寸不符：{width}x{height} vs {len(raw)} 字节"
-        )
+    data, width, height = bgra_shape(raw, width, height)
     import io
 
     from PIL import Image
 
-    image = Image.frombuffer("RGBA", (width, height), raw, "raw", "BGRA")
+    image = Image.frombuffer("RGBA", (width, height), data, "raw", "BGRA")
     out = io.BytesIO()
     image.convert("RGB").save(out, format="PNG")
     return out.getvalue()
@@ -93,15 +96,9 @@ def _bounds_dict(rect: Any) -> Optional[Dict[str, int]]:
     """uiautomation BoundingRectangle -> {left,top,right,bottom}；无效矩形回 None。
 
     零面积/反转矩形（隐藏控件常见）不编造坐标，定位时跳过。
+    形状判定唯一权威 windows_value.bounds_dict。
     """
-    try:
-        left, top = int(rect.left), int(rect.top)
-        right, bottom = int(rect.right), int(rect.bottom)
-    except (AttributeError, TypeError, ValueError):
-        return None
-    if right <= left or bottom <= top:
-        return None
-    return {"left": left, "top": top, "right": right, "bottom": bottom}
+    return _judged_bounds(rect)
 
 
 def element_locator(child: Any, index: int) -> Dict[str, Any]:
@@ -111,7 +108,7 @@ def element_locator(child: Any, index: int) -> Dict[str, Any]:
     AutomationId 是开发者写死的标识符，足够按名定位。中心点即键鼠面
     mouse_click 的落点坐标。
     """
-    bounds = _bounds_dict(getattr(child, "BoundingRectangle", None))
+    bounds = _bounds_dict(safe_attr(child, "BoundingRectangle"))
     center = None
     if bounds is not None:
         center = {
@@ -119,12 +116,12 @@ def element_locator(child: Any, index: int) -> Dict[str, Any]:
             "y": (bounds["top"] + bounds["bottom"]) // 2,
         }
     return {
-        "index": index,
-        "control_type": str(getattr(child, "ControlTypeName", "") or ""),
-        "automation_id": str(getattr(child, "AutomationId", "") or ""),
+        "index": locator_index(index),
+        "control_type": text_or_empty(safe_attr(child, "ControlTypeName"), 512),
+        "automation_id": text_or_empty(safe_attr(child, "AutomationId"), 512),
         "bounds": bounds,
         "center": center,
-        "offscreen": bool(getattr(child, "IsOffscreen", False)),
+        "offscreen": offscreen_or_true(safe_attr(child, "IsOffscreen")),
     }
 
 
@@ -134,7 +131,22 @@ def foreground_elements_payload(control: Any) -> Dict[str, Any]:
     纯函数（只读控件属性），非 Windows 也可单测；真读面在
     read_foreground_elements 做平台/依赖闸门后调用本函数。
     """
-    children = [child for child in (control.GetChildren() or []) if child]
+    try:
+        raw_children = control.GetChildren()
+    except Exception:
+        raw_children = None
+    judged = children_list(raw_children)
+    children = [c for c in judged if c is not None] \
+        if judged is not None else None
+    if children is None:
+        return {
+            "supported": False,
+            "count": 0,
+            "reason": "uiautomation_children_shape",
+            "control_types": [],
+            "elements": [],
+            "truncated": False,
+        }
     elements = [
         element_locator(child, index)
         for index, child in enumerate(children[:_MAX_LOCATOR_ELEMENTS])
@@ -163,16 +175,29 @@ def locate_element(
     automation_id / control_type 给了就必须全等匹配，index 给了就必须
     同序号；都不给等于取第一个可定位元素。找不到回 None，不编造坐标。
     """
-    for element in elements or []:
+    if not isinstance(elements, (list, tuple)):
+        return None
+    if not isinstance(automation_id, str) \
+            or not isinstance(control_type, str):
+        return None
+    judged_index = None
+    if index is not None:
+        from src.common.policy_value import strict_int
+        judged_index = strict_int(index)
+        if judged_index is None or judged_index < 0:
+            return None
+    for element in elements:
         if not isinstance(element, dict):
             continue
-        if element.get("center") is None or element.get("offscreen"):
+        if center_or_none(element.get("center")) is None \
+                or element.get("offscreen") is not False:
             continue
         if automation_id and element.get("automation_id") != automation_id:
             continue
         if control_type and element.get("control_type") != control_type:
             continue
-        if index is not None and element.get("index") != index:
+        if judged_index is not None \
+                and locator_index(element.get("index")) != judged_index:
             continue
         return element
     return None
@@ -197,7 +222,8 @@ class WindowsComputerBackend(AutomationBackend):
         allowed_apps: Optional[Dict[str, Dict[str, str]]] = None,
     ) -> None:
         self._observer = observer
-        self._allowed_apps = dict(allowed_apps) if allowed_apps is not None else dict(ALLOWED_APPS)
+        self._allowed_apps = allowed_apps_or_raise(
+            allowed_apps if allowed_apps is not None else ALLOWED_APPS)
         self._lock = threading.Lock()
         self._focus: Optional[str] = None
         self._revision = 0
@@ -402,31 +428,36 @@ class WindowsComputerBackend(AutomationBackend):
         return (int(pt.x), int(pt.y))
 
     def mouse_move(self, x, y):
+        x, y = coord_or_raise(x, "x"), coord_or_raise(y, "y")
         _, user32, _ = _win32()
-        user32.SetCursorPos(int(x), int(y))
+        user32.SetCursorPos(x, y)
 
     def mouse_click(self, x, y, button="left"):
+        x, y = coord_or_raise(x, "x"), coord_or_raise(y, "y")
+        button = button_or_raise(button)
         _, user32, _ = _win32()
-        user32.SetCursorPos(int(x), int(y))
+        user32.SetCursorPos(x, y)
         down, up = (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP) if button == "right" else (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP)
         user32.mouse_event(down, 0, 0, 0, 0)
         user32.mouse_event(up, 0, 0, 0, 0)
 
     def mouse_scroll(self, dx, dy):
+        coord_or_raise(dx, "dx")
+        dy = coord_or_raise(dy, "dy")
         _, user32, _ = _win32()
-        user32.mouse_event(MOUSEEVENTF_WHEEL, 0, 0, int(dy), 0)
+        user32.mouse_event(MOUSEEVENTF_WHEEL, 0, 0, dy, 0)
 
     def key_press(self, keys):
+        keys = keys_or_raise(keys, VK)
         _, user32, _ = _win32()
-        codes = [VK[k.lower()] if k.lower() in VK else (ord(k.upper()) if len(k) == 1 else None) for k in keys]
-        if any(c is None for c in codes):
-            raise ValueError(f"unsupported key in {keys}")
+        codes = [VK[k] if k in VK else ord(k.upper()) for k in keys]
         for c in codes:
             user32.keybd_event(c, 0, 0, 0)
         for c in reversed(codes):
             user32.keybd_event(c, 0, KEYEVENTF_KEYUP, 0)
 
     def key_text(self, text):
+        text = key_text_or_raise(text)
         _, user32, _ = _win32()
         for ch in text:
             user32.keybd_event(0, ord(ch), KEYEVENTF_UNICODE, 0)
