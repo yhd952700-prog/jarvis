@@ -346,6 +346,17 @@ EXTRACTED = {
     "firebase-firestore": "Apache-2.0",
     "optimizing-ef-core-queries": "MIT",
     "test-review": "MIT",
+    # 2026-12-26 skills-connect-w: wshobson suitable batch.
+    "async-python-patterns": "MIT",
+    "python-type-safety": "MIT",
+    "uv-package-manager": "MIT",
+    "sql-optimization-patterns": "MIT",
+    "dependency-upgrade": "MIT",
+    "changelog-automation": "MIT",
+    "slo-implementation": "MIT",
+    "incident-runbook-templates": "MIT",
+    "secrets-management": "MIT",
+    "shellcheck-configuration": "MIT",
 }
 
 SUPERPOWERS = {
