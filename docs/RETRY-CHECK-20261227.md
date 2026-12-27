@@ -59,3 +59,30 @@ Stock bad rows read-cleaned, not rewritten (Hughes approved deletion
 2026-12-27 but backup + list + CI-green round first; not done here).
 Unverified: CI terminal, full conftest, resident old tree, Windows
 real machine tray timer.
+
+## 续批 c (2026-12-27, retry-check-c)
+Residual: gateway single-task retry scope / pinned snapshot /
+orchestration substitute-retry attempt rows. First batch + b +
+retry-sweep not redone. Judgement extended in sole authority
+`src/common/retry_value.py` (`id_list_clean`/`attempt_rows_clean`).
+
+1. `_retry_scope_names` container dependency crashed unhashable,
+   non-dict stock row crashed whole scope, container name repr
+   (secret) rode to frontend, bare-string deps split per char.
+   Now judged rows/ids/names only.
+2. `_pinned_tasks_snapshot` bare-string deps split, container
+   capability_id/max_retries/timeout rode into rebuild snapshot.
+   Now capability judged text (else legacy fallback), deps one-id
+   bare string, retries/timeout judged ints.
+3. Orchestration `attempts` stock garbage (non-list / non-dict
+   rows / container fields) crashed substitute retry and rode
+   repr into handover; aggregate refill same. Now judged rows.
+4. Retry-not-allowed error echoed container status repr; now
+   judged status text or 未知.
+
+Guards red 5 -> green 5; regression retry-check+b+c 15 passed,
+dispatch-retry 9 passed (`--noconftest`, load-labelled, CI final);
+ruff F,E9 clean. Stock bad rows cleaned/skipped, not rewritten
+or deleted (Hughes approved deletion, backup+list+CI-green first).
+Unverified: CI terminal, full conftest, resident old tree,
+Windows real machine.

@@ -33,6 +33,7 @@ from src.ai.delegation_registry import REGISTRY as _DELEGATION_REGISTRY
 from src.ai.delegation_registry import DelegationRejected, current_chain, run_with_chain
 from src.ai.goal_task_graph import GoalDefinition, GoalTaskGraph, TaskNode, GraphTaskStatus
 from src.common.excerpt_value import excerpt_text as _excerpt_text
+from src.common.retry_value import attempt_rows_clean as _attempt_rows
 from src.workbench.store import JARVIS_ID
 
 #: 分解产物的 task_type 收敛域（设计 §3）。Contract mirror
@@ -521,7 +522,7 @@ def aggregate(
                 fact["cancelled"] = bool(metadata_get("cancelled"))
                 local["bot_id"] = metadata_get("bot_id")
                 local["bot_name"] = metadata_get("bot_name")
-                local["attempts"] = metadata_get("attempts", [])
+                local["attempts"] = _attempt_rows(metadata_get("attempts", []))
             except Exception as exc:  # noqa: BLE001 - error kind is the fact
                 fact["metadata_error"] = _error_code(exc)
         try:
@@ -830,7 +831,11 @@ class TeamOrchestrator:
         if not bot_id:
             raise NoMemberAvailable("群里没有能干这活的成员（成员池为空或无人匹配）。")
         by_id = {str(m["id"]): m for m in self.members}
-        attempts: List[Dict[str, Any]] = task.metadata.setdefault("attempts", [])
+        # retry-check-c: stock attempts garbage crashed substitute
+        # retry (non-list setdefault / non-dict last row); judged rows.
+        attempts: List[Dict[str, Any]] = _attempt_rows(
+            task.metadata.get("attempts"))
+        task.metadata["attempts"] = attempts
         tried: List[str] = []
         current = bot_id
         attempt_no = 0
@@ -898,7 +903,9 @@ class TeamOrchestrator:
                         continue
                     task.status = GraphTaskStatus.FAILED
                     task.error = pool_error
-                    task.metadata.setdefault("attempts", []).append(
+                    task.metadata["attempts"] = _attempt_rows(
+                        task.metadata.get("attempts"))
+                    task.metadata["attempts"].append(
                         {"bot_id": task.metadata.get("bot_id"),
                          "bot_name": task.metadata.get("bot_name"),
                          "error": pool_error})

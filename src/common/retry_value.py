@@ -8,7 +8,8 @@ container, and ``10**9`` meant an effectively unbounded retry loop.
 This module is the single authority: only a true int counts, clamped to
 the same band the provider/adapter retry paths already use.
 
-续批 b residual surfaces: ``retryable`` flags read via ``bool()``
+续批 c: retry-scope/pinned-snapshot id lists and orchestration
+attempt rows. 续批 b residual surfaces: ``retryable`` flags read via ``bool()``
 (``"false"`` meant retry forever), ops-lock retry-after ``int()``
 crashing on garbage / negative / astronomical, tray retry delay
 tampered straight into ``SetTimer``, document read attempts tampered
@@ -29,7 +30,7 @@ __all__ = [
     "retryable_flag", "retry_after_seconds_or_default",
     "delay_ms_or_default", "read_attempts_or_default",
     "notice_text_or_none", "judged_text_or_default",
-    "error_code_or_default",
+    "error_code_or_default", "id_list_clean", "attempt_rows_clean",
 ]
 
 MAX_RETRIES_CAP = 10
@@ -143,3 +144,56 @@ def error_code_or_default(value, default: str) -> str:
     if isinstance(value, str) and _CODE_RE.match(value):
         return value
     return default
+
+
+ID_CAP = 128
+ATTEMPT_ROWS_CAP = 50
+
+
+def id_list_clean(value) -> list:
+    """Dependency/id list: bare string is ONE id, never its characters.
+
+    Container/number/empty items are dropped (an unhashable container
+    dependency used to crash the retry-scope walk); duplicates keep
+    first occurrence; bounded length.
+    """
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return []
+    out: list = []
+    seen: set = set()
+    for item in value:
+        if not isinstance(item, str):
+            continue
+        text = item.strip()[:ID_CAP]
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        out.append(text)
+        if len(out) >= COUNT_CAP:
+            break
+    return out
+
+
+def attempt_rows_clean(value) -> list:
+    """Stock retry-attempt rows: only dict rows with judged text fields.
+
+    Garbage metadata (bare string / dict / non-dict rows / container
+    fields) used to crash substitute-retry on ``last.get`` / append
+    and rode container repr into handover briefs. Bad rows are
+    skipped, fields bounded true text or empty; never rewritten
+    back to stock data by this judgement alone.
+    """
+    if not isinstance(value, list):
+        return []
+    out: list = []
+    for row in value[-ATTEMPT_ROWS_CAP:]:
+        if not isinstance(row, dict):
+            continue
+        out.append({
+            "bot_id": notice_text_or_none(row.get("bot_id"), ID_CAP) or "",
+            "bot_name": notice_text_or_none(row.get("bot_name"), ID_CAP) or "",
+            "error": notice_text_or_none(row.get("error")) or "",
+        })
+    return out

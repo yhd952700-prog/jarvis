@@ -55,6 +55,10 @@ from src.kernels.trust import get_trust_manager
 
 from ..common.limit_value import clamped_limit
 from ..common.retry_value import count_or_zero as _retry_count_or_zero
+from ..common.retry_value import id_list_clean as _retry_id_list
+from ..common.retry_value import max_retries_or_default as _retry_max
+from ..common.retry_value import notice_text_or_none as _retry_text
+from ..common.retry_value import timeout_or_default as _retry_timeout
 from ..common.input_guard import (
     normalize_required_name,
     normalize_required_text,
@@ -3182,17 +3186,19 @@ class AIStateManager(SingletonMixin):
         for task in tasks:
             if not isinstance(task, dict):
                 return None
-            if not task.get("capability_id"):
+            # retry-check-c: container capability_id is not a
+            # capability (repr rode into the rebuild); judged text only.
+            if not _retry_text(task.get("capability_id"), 128):
                 return None
             specs.append({
                 "id": task.get("id"),
                 "name": task.get("name"),
                 "description": task.get("description"),
-                "capability_id": task.get("capability_id"),
+                "capability_id": _retry_text(task.get("capability_id"), 128),
                 "inputs": task.get("inputs") if isinstance(task.get("inputs"), dict) else {},
-                "dependencies": list(task.get("dependencies") or []),
-                "max_retries": task.get("max_retries"),
-                "timeout_seconds": task.get("timeout_seconds"),
+                "dependencies": _retry_id_list(task.get("dependencies")),
+                "max_retries": _retry_max(task.get("max_retries")),
+                "timeout_seconds": _retry_timeout(task.get("timeout_seconds")),
             })
         return specs
 
@@ -3206,7 +3212,10 @@ class AIStateManager(SingletonMixin):
         产物，依赖刚被补跑后应当接着完成。已完成/失败的任务绝不在范围内，
         避免"重试一个任务却重跑了别的"。
         """
-        target = next((t for t in tasks if t.get("id") == task_id), None)
+        # retry-check-c: stock rows may be non-dict / container deps;
+        # judged rows only, bare-string dep is one id, no repr names.
+        rows = [t for t in tasks if isinstance(t, dict)]
+        target = next((t for t in rows if t.get("id") == task_id), None)
         if target is None:
             return []
         queued = {"pending", "ready", "planned"}
@@ -3214,21 +3223,23 @@ class AIStateManager(SingletonMixin):
         changed = True
         while changed:
             changed = False
-            for task in tasks:
+            for task in rows:
                 tid = task.get("id")
-                if tid in scope_ids:
+                if not isinstance(tid, str) or tid in scope_ids:
                     continue
-                if str(task.get("status") or "").lower() not in queued:
+                status = _retry_text(task.get("status"), 32) or ""
+                if status.lower() not in queued:
                     continue
-                deps = task.get("dependencies") or []
+                deps = _retry_id_list(task.get("dependencies"))
                 if any(dep in scope_ids for dep in deps):
                     scope_ids.add(tid)
                     changed = True
         names: List[str] = []
-        for task in tasks:
-            if task.get("id") in scope_ids and task.get("name"):
-                names.append(str(task["name"]))
-        return names or [str(target.get("name") or "")]
+        for task in rows:
+            name = _retry_text(task.get("name"), 128)
+            if task.get("id") in scope_ids and name:
+                names.append(name)
+        return names or [_retry_text(target.get("name"), 128) or ""]
 
     def _precheck_retry_task(self, goal_id, task_id, viewer) -> None:
         """dispatch claim 前的只读校验（与 _retry_task_claimed 首检
@@ -3251,7 +3262,7 @@ class AIStateManager(SingletonMixin):
         if target.get("status") not in self._retryable_task_states(entry):
             raise GoalWorkError(
                 409, "task_not_retryable",
-                f"任务 {task_id} 当前状态为 {target.get('status')!r}，只有失败/中断"
+                f"任务 {task_id} 当前状态为 {_retry_text(target.get('status'), 32) or '未知'}，只有失败/中断"
                 "（或中断目标里的排队任务）可以重试")
         self._human_hold_gate(goal_id)
 
@@ -3347,7 +3358,7 @@ class AIStateManager(SingletonMixin):
             raise GoalWorkError(
                 409,
                 "task_not_retryable",
-                f"任务 {task_id} 当前状态为 {target.get('status')!r}，只有失败/中断"
+                f"任务 {task_id} 当前状态为 {_retry_text(target.get('status'), 32) or '未知'}，只有失败/中断"
                 "（或中断目标里的排队任务）可以重试",
             )
 
