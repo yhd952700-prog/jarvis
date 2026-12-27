@@ -58,5 +58,6 @@ def test_iban_labelled_and_structured_masked():
 def test_screen_privacy_non_text_not_str_ified():
     masked, report = mask_sensitive_text(["DE89370400440532013000"])
     assert masked == "" and report.total == 0
-    assert contains_sensitive(["DE89370400440532013000"]) is False
+    # screen-check 同轮：不可扫描读有（contains_secret 口径），不静默放行
+    assert contains_sensitive(["DE89370400440532013000"]) is True
     assert contains_sensitive(None) is False
