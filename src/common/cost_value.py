@@ -544,3 +544,98 @@ def cost_budget_view_or_none(budget: Any) -> Optional[dict]:
         "name": name, "limit": limit, "current_spend": spend,
         "period": period, "category": category,
         "space_id": space, "alerts_fired": fired}
+
+
+#: CLI budget/alert faces (cost-check-d 2026-12-27): the
+#: in-memory CLI manager accepted negative amount/spent
+#: (spent below zero reads as headroom), junk period words,
+#: negative/huge alert thresholds and junk stamps, and
+#: tampered budget/alert rows crashed the list reads.
+MAX_COST_CLI_ALERTS = 1000
+MAX_COST_CLI_THRESHOLD_PCT = 1000.0
+
+
+def _cost_cli_money_or_none(value: Any) -> Optional[float]:
+    """Strict CLI money: true number, finite, >= 0, capped.
+
+    Unlike ``cost_money_or_none`` numeric strings refuse:
+    the CLI dataclass contract never accepted them."""
+    if isinstance(value, bool) or not isinstance(
+            value, (int, float)):
+        return None
+    try:
+        amount = float(value)
+    except (OverflowError, ValueError):
+        return None
+    if amount != amount or amount in (
+            float("inf"), float("-inf")) or amount < 0 \
+            or amount > MAX_COST_TRACKER_AMOUNT:
+        return None
+    return amount
+
+
+def _cost_cli_stamp_or_none(value: Any) -> Optional[str]:
+    """ISO datetime stamp text, else None (junk refuses)."""
+    from datetime import datetime
+
+    if not isinstance(value, str) or len(value) > 64:
+        return None
+    try:
+        datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return value
+
+
+def cost_cli_alert_view_or_none(alert: Any) -> Optional[dict]:
+    """Cleaned CLI budget-alert view, else None."""
+    name = cost_label_or_none(
+        getattr(alert, "name", None), MAX_COST_NAME_CHARS)
+    threshold = _cost_cli_money_or_none(
+        getattr(alert, "threshold_pct", None))
+    triggered = getattr(alert, "triggered", None)
+    triggered_at = getattr(alert, "triggered_at", None)
+    if name is None or threshold is None \
+            or threshold > MAX_COST_CLI_THRESHOLD_PCT \
+            or not isinstance(triggered, bool) \
+            or (triggered_at is not None
+                and _cost_cli_stamp_or_none(triggered_at) is None):
+        return None
+    return {"name": name, "threshold_pct": threshold,
+            "triggered": triggered,
+            "triggered_at": triggered_at}
+
+
+def cost_cli_budget_view_or_none(budget: Any) -> Optional[dict]:
+    """Cleaned CLI budget view, else None (fail closed).
+
+    Tampered rows read None so list faces skip them; junk
+    alert rows inside a sound budget drop, never crash."""
+    name = cost_label_or_none(
+        getattr(budget, "name", None), MAX_COST_NAME_CHARS)
+    amount = _cost_cli_money_or_none(
+        getattr(budget, "amount", None))
+    spent = _cost_cli_money_or_none(
+        getattr(budget, "spent", None))
+    period = cost_period_or_none(getattr(budget, "period", None))
+    category_raw = getattr(budget, "category", None)
+    category = None if category_raw is None else cost_label_or_none(
+        category_raw, MAX_COST_NAME_CHARS, required=False)
+    created_at = _cost_cli_stamp_or_none(
+        getattr(budget, "created_at", None))
+    alerts_raw = getattr(budget, "alerts", None)
+    if name is None or amount is None or spent is None \
+            or period is None \
+            or (category_raw is not None and not category) \
+            or created_at is None \
+            or not isinstance(alerts_raw, list) \
+            or len(alerts_raw) > MAX_COST_CLI_ALERTS:
+        return None
+    alerts = []
+    for raw in alerts_raw:
+        view = cost_cli_alert_view_or_none(raw)
+        if view is not None:
+            alerts.append(view)
+    return {"name": name, "amount": amount, "period": period,
+            "category": category or None, "spent": spent,
+            "alerts": alerts, "created_at": created_at}

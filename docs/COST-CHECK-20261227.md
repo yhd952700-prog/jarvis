@@ -111,3 +111,30 @@ record_cost 跳过篡改预算不崩；导出只出判定视图。
 ruff F,E9 净。存量坏行只跳过不回写不删（Hughes 已批删，
 须备份+清单+CI 绿轮，本线未删数据）。未验：CI 终态、
 全量 conftest、常驻旧树、Windows 真机、真模型结算。
+
+## 续批 d（同日）
+
+范围：CLI 成本预算/提醒 Python 面（`src/cli/cost_commands.py`
+CliBudget/BudgetAlert/create/add/list）；TS 聚合判定、
+CostOptimizer/异常/Tracker/CostManager 已判定面未重做，
+探针先实证。
+
+真缺陷：负 amount/spent 照收（负花费读成余量）、垃圾
+period 照收、十万字 name 照收、垃圾 created_at/
+triggered_at 照收、负/万级 threshold_pct 照收；篡改
+budget/alert 行（NaN amount、alerts 裸串、dict 行）崩
+list_budgets/list_alerts；add 回吐未判定 threshold。
+
+修复：判定扩唯一权威 `src/common/cost_value.py`
+（cli budget/alert 视图，label/period 复用既有判定）；
+写面垃圾 ValueError 零写入、name/period 规范化同键；
+读面只认判定行，篡改行跳过不回写不删，坏 alert 行
+丢弃不崩整表。
+
+验证：守卫 `tests/test_cost_check_d_20261227.py` 先红 5
+后绿 5；回归 cost a/b/c+cli-check 34 passed、
+dual cost-cli+comprehensive 53 passed（--noconftest
+高载标注，终态以 CI 为准）；ruff F,E9 净。存量坏行
+只跳过不回写不删（Hughes 已批删，须备份+清单+CI
+绿轮，本线未删数据）。未验：CI 终态、全量 conftest、
+常驻旧树、Windows 真机、真模型结算。

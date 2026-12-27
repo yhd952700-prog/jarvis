@@ -32,13 +32,10 @@ from enum import Enum
 from typing import Any
 
 from src.common.env_parse import demo_seed_enabled as _demo_seed_enabled
-from src.common.cli_value import (
-    bool_or_raise,
-    command_label,
-    finite_number_or_raise,
-    namespace_or_raise,
-    optional_text_or_raise,
-    text_or_raise,
+from src.common.cli_value import command_label, namespace_or_raise
+from src.common.cost_value import (
+    cost_cli_alert_view_or_none,
+    cost_cli_budget_view_or_none,
 )
 
 
@@ -60,11 +57,13 @@ class BudgetAlert:
     triggered_at: str | None = None
 
     def __post_init__(self) -> None:
-        text_or_raise(self.name, "name")
-        self.threshold_pct = finite_number_or_raise(
-            self.threshold_pct, "threshold_pct", minimum=float("-inf"))
-        bool_or_raise(self.triggered, "triggered")
-        optional_text_or_raise(self.triggered_at, "triggered_at")
+        view = cost_cli_alert_view_or_none(self)
+        if view is None:
+            raise ValueError("invalid budget alert")
+        self.name = view["name"]
+        self.threshold_pct = view["threshold_pct"]
+        self.triggered = view["triggered"]
+        self.triggered_at = view["triggered_at"]
 
 
 @dataclass
@@ -79,17 +78,18 @@ class CliBudget:
     created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
 
     def __post_init__(self) -> None:
-        text_or_raise(self.name, "name")
-        self.amount = finite_number_or_raise(
-            self.amount, "amount", minimum=float("-inf"))
-        text_or_raise(self.period, "period")
-        optional_text_or_raise(self.category, "category")
-        self.spent = finite_number_or_raise(
-            self.spent, "spent", minimum=float("-inf"))
         if not isinstance(self.alerts, list) or not all(
                 isinstance(a, BudgetAlert) for a in self.alerts):
             raise ValueError("alerts must be a list of BudgetAlert")
-        text_or_raise(self.created_at, "created_at")
+        view = cost_cli_budget_view_or_none(self)
+        if view is None or len(view["alerts"]) != len(self.alerts):
+            raise ValueError("invalid budget")
+        self.name = view["name"]
+        self.amount = view["amount"]
+        self.period = view["period"]
+        self.category = view["category"]
+        self.spent = view["spent"]
+        self.created_at = view["created_at"]
 
 
 def _amount_fact(value: Any) -> dict[str, Any]:
@@ -401,14 +401,25 @@ class CostReportManager:
         """Get monthly cost for the last N months."""
         return self._period_cost("monthly", "months", months)
 
+    def _budget_views(self) -> list[dict[str, Any]]:
+        """Judged budget views; tampered rows skip, never crash."""
+        if not isinstance(self._budgets, dict):
+            return []
+        views = []
+        for raw in self._budgets.values():
+            view = cost_cli_budget_view_or_none(raw)
+            if view is not None:
+                views.append(view)
+        return views
+
     def list_budgets(self) -> dict[str, Any]:
         """List all budget configurations (judgement: TS core)."""
-        budgets = list(self._budgets.values())
+        budgets = self._budget_views()
         result = _judge("budgets", {
             "budgets": [
                 {
-                    "amount": _amount_fact(b.amount),
-                    "spent": _amount_fact(b.spent),
+                    "amount": _amount_fact(b["amount"]),
+                    "spent": _amount_fact(b["spent"]),
                 }
                 for b in budgets
             ],
@@ -416,18 +427,18 @@ class CostReportManager:
         return {
             "budgets": [
                 {
-                    "name": b.name,
-                    "amount": b.amount,
-                    "period": b.period,
-                    "category": b.category,
-                    "spent": b.spent,
+                    "name": b["name"],
+                    "amount": b["amount"],
+                    "period": b["period"],
+                    "category": b["category"],
+                    "spent": b["spent"],
                     "remaining": _decode_num(row["remaining"]),
                     "pct_used": _decode_num(row["pct_used"]),
                     "alerts": [
-                        {"name": a.name,
-                         "threshold_pct": a.threshold_pct,
-                         "triggered": a.triggered}
-                        for a in b.alerts
+                        {"name": a["name"],
+                         "threshold_pct": a["threshold_pct"],
+                         "triggered": a["triggered"]}
+                        for a in b["alerts"]
                     ],
                 }
                 for b, row in zip(budgets, result["rows"], strict=True)
@@ -435,7 +446,9 @@ class CostReportManager:
         }
 
     def _existence(self, method: str, name: Any) -> dict[str, Any]:
-        codes, _ = _codes(list(self._budgets) + [name], key=True)
+        keys = list(self._budgets) if isinstance(
+            self._budgets, dict) else []
+        codes, _ = _codes(keys + [name], key=True)
         return _judge(method, {
             "name_hashable": _hashable(name),
             "existing_codes": codes[:-1],
@@ -454,11 +467,11 @@ class CostReportManager:
         Raises:
             ValueError: If budget name already exists.
         """
-        result = self._existence("create_budget", name)
-        if result["verdict"] == "exists":
-            raise ValueError(f"Budget already exists: {name}")
         budget = CliBudget(name=name, amount=amount, period=period, category=category)
-        self._budgets[name] = budget
+        result = self._existence("create_budget", budget.name)
+        if result["verdict"] == "exists":
+            raise ValueError(f"Budget already exists: {budget.name}")
+        self._budgets[budget.name] = budget
         return {
             "name": budget.name,
             "amount": budget.amount,
@@ -478,34 +491,37 @@ class CostReportManager:
         Raises:
             ValueError: If budget not found.
         """
+        alert = BudgetAlert(name=alert_name, threshold_pct=threshold_pct)
         result = self._existence("add_alert", budget_name)
         if result["verdict"] == "missing":
-            raise ValueError(f"Budget not found: {budget_name}")
+            raise ValueError("Budget not found")
         budget = self._budgets[budget_name]
-        alert = BudgetAlert(name=alert_name, threshold_pct=threshold_pct)
+        if cost_cli_budget_view_or_none(budget) is None \
+                or not isinstance(budget.alerts, list):
+            raise ValueError("Budget not found")
         budget.alerts.append(alert)
         return {
-            "budget": budget_name,
-            "alert": alert_name,
-            "threshold_pct": threshold_pct,
+            "budget": budget.name,
+            "alert": alert.name,
+            "threshold_pct": alert.threshold_pct,
         }
 
     def list_alerts(self) -> dict[str, Any]:
         """List all budget alerts (flattening judgement: TS core)."""
-        budgets = list(self._budgets.values())
+        budgets = self._budget_views()
         result = _judge("alerts", {
-            "alert_counts": [len(b.alerts) for b in budgets],
+            "alert_counts": [len(b["alerts"]) for b in budgets],
         })
         alerts = []
         for pair in result["pairs"]:
             budget = budgets[pair["budget"]]
-            alert = budget.alerts[pair["alert"]]
+            alert = budget["alerts"][pair["alert"]]
             alerts.append({
-                "budget": budget.name,
-                "alert": alert.name,
-                "threshold_pct": alert.threshold_pct,
-                "triggered": alert.triggered,
-                "triggered_at": alert.triggered_at,
+                "budget": budget["name"],
+                "alert": alert["name"],
+                "threshold_pct": alert["threshold_pct"],
+                "triggered": alert["triggered"],
+                "triggered_at": alert["triggered_at"],
             })
         return {"alerts": alerts, "total": result["total"]}
 
