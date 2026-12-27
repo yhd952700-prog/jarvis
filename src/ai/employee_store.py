@@ -47,6 +47,7 @@ from src.common.data_paths import (
 
 from .employee import Agent, AgentStatus, Employee, EmployeeTask, EmployeeTaskStatus
 from .providers import BaseProvider
+from src.common import counter_value as _cv
 from src.common.bool_value import parse_bool
 
 logger = logging.getLogger(__name__)
@@ -263,13 +264,23 @@ class EmployeeStore:
     @staticmethod
     def _counter_snapshot(data: Dict[str, Any]) -> Dict[str, Any]:
         agents: Dict[str, Dict[str, Any]] = {}
-        for ad in data.get("agents", []):
-            if not isinstance(ad, dict) or not ad.get("id"):
+        rows = data.get("agents", []) if isinstance(data, dict) else []
+        for ad in rows if isinstance(rows, (list, tuple)) else []:
+            if not isinstance(ad, dict):
                 continue
-            agents[ad["id"]] = {
-                field: ad.get(field, 0) for field in _AGENT_COUNTER_FIELDS
+            agent_id = _cv.agent_id_or_none(ad.get("id"))
+            if agent_id is None:
+                continue
+            agents[agent_id] = {
+                field: _cv.count_or_zero(ad.get(field, 0))
+                for field in _AGENT_COUNTER_FIELDS
             }
-        totals = {field: data.get(field, 0) for field in _TOTAL_COUNTER_FIELDS}
+        totals = {
+            field: _cv.count_or_zero(data.get(field, 0))
+            for field in _TOTAL_COUNTER_FIELDS
+        } if isinstance(data, dict) else {
+            field: 0.0 for field in _TOTAL_COUNTER_FIELDS
+        }
         return {
             "agents": agents,
             "totals": totals,
@@ -286,12 +297,13 @@ class EmployeeStore:
     def _apply_counter_delta(
         memory_value: Any, baseline_value: Any, disk_value: Any, *, as_float: bool = False
     ) -> Any:
-        """``disk + (memory - baseline)``，即只把本次调用产生的增量叠加进去。"""
-        try:
-            value = (disk_value or 0) + ((memory_value or 0) - (baseline_value or 0))
-        except (TypeError, ValueError):
-            return memory_value
-        return float(value) if as_float else int(value)
+        """``disk + (memory - baseline)``，即只把本次调用产生的增量叠加进去。
+
+        counter_value 唯一判定：垃圾/NaN/inf/bool 组件不崩不骑行，
+        结果钳非负（计数器单调）。
+        """
+        return _cv.merged_counter(
+            memory_value, baseline_value, disk_value, as_float=as_float)
 
     @staticmethod
     def _union_preserving_order(first: Any, second: Any) -> List[Any]:
@@ -346,15 +358,19 @@ class EmployeeStore:
             )
 
         disk_agents = {
-            ad.get("id"): ad
+            _cv.agent_id_or_none(ad.get("id")): ad
             for ad in disk.get("agents", [])
-            if isinstance(ad, dict) and ad.get("id")
+            if isinstance(ad, dict)
+            and _cv.agent_id_or_none(ad.get("id")) is not None
         }
         memory_agents: List[Dict[str, Any]] = []
         memory_ids = set()
-        for ad in memory.get("agents", []):
+        for ad in memory.get("agents", []) \
+                if isinstance(memory.get("agents", []), (list, tuple)) else []:
+            if not isinstance(ad, dict):
+                continue
             current = dict(ad)
-            agent_id = current.get("id")
+            agent_id = _cv.agent_id_or_none(current.get("id"))
             memory_ids.add(agent_id)
             disk_agent = disk_agents.get(agent_id)
             base_agent = baseline["agents"].get(agent_id)

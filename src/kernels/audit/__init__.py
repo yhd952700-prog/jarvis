@@ -56,6 +56,7 @@ from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.data_paths import default_data_file
 from src.common.bool_value import parse_bool
 from src.common import audit_value as _av
+from src.common import counter_value as _cv
 
 
 def _redact_details(value: Any) -> dict:
@@ -5852,7 +5853,9 @@ def read_audit_failure_alerts(db_path: str, *, limit: int = 100) -> list[dict[st
     except (FileNotFoundError, OSError):
         return []
     out: list[dict[str, Any]] = []
-    for line in lines[-limit:]:
+    judged_limit = _cv.judged_count(limit)
+    tail = int(judged_limit) if judged_limit is not None else 100
+    for line in lines[-tail:] if tail else []:
         try:
             out.append(json.loads(line))
         except ValueError:
@@ -5884,12 +5887,13 @@ def record_audit_failure(db_path: str | None = None, *, kind: str | None = None,
     still counts, and the caller's original exception propagates.
     """
     global _audit_failure_total, _audit_failure_ever
-    if callers:
-        descriptors = list(callers)
-    else:
-        descriptors = [{} for _ in range(max(1, int(affected_writes)))]
+    # counter_value sole judgement: garbage affected_writes/callers
+    # never raise (documented never-raises), bare strings never
+    # char-split, batch allocation capped.
+    descriptors = _cv.failure_descriptors(callers, affected_writes)
     with _audit_failure_lock:
-        _audit_failure_total += len(descriptors)
+        _audit_failure_total = _cv.total_or_zero(_audit_failure_total) \
+            + len(descriptors)
         _audit_failure_ever = True
     if db_path:
         _write_audit_failure_alerts(
@@ -5899,7 +5903,7 @@ def record_audit_failure(db_path: str | None = None, *, kind: str | None = None,
 
 def get_audit_failure_count() -> int:
     """Return the number of audit writes that failed since process start."""
-    return _audit_failure_total
+    return _cv.total_or_zero(_audit_failure_total)
 
 
 def audit_failure_occurred() -> bool:

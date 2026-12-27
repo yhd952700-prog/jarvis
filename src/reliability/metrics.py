@@ -31,6 +31,7 @@ import re
 import threading
 from typing import Dict, List, Optional, Tuple
 
+from src.common import counter_value as _cv
 from src.common import gauge_value as _gv
 
 _DEFAULT_BUCKETS = (0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0)
@@ -111,10 +112,12 @@ class Counter(ReliabilityMetric):
         )
 
     def inc(self, amount: float = 1.0) -> None:
-        number = _finite_number(amount, "counter increment")
-        if number < 0:
-            raise ValueError("counter cannot decrease")
-        self._metric.inc(number)
+        number = _cv.increment(amount)
+        _cv.stepped(self.sample(), number)
+        metric = getattr(self, "_metric", None)
+        if not callable(getattr(metric, "inc", None)):
+            raise ValueError("counter metric unavailable")
+        metric.inc(number)
 
     def set(self, value: float) -> None:
         number = _finite_number(value, "counter value")
@@ -124,9 +127,14 @@ class Counter(ReliabilityMetric):
         if number < current:
             raise ValueError("counter cannot decrease")
         if number > current:
-            self._metric.inc(number - current)
+            metric = getattr(self, "_metric", None)
+            if not callable(getattr(metric, "inc", None)):
+                raise ValueError("counter metric unavailable")
+            metric.inc(number - current)
 
     def sample(self) -> float:
+        if not isinstance(self.name, str) or not _NAME_RE.match(self.name):
+            raise ValueError("invalid metric name")
         sample_name = self.name if self.name.endswith("_total") else f"{self.name}_total"
         return self._sample_named(sample_name)
 
@@ -206,7 +214,9 @@ class MetricRegistry:
         self._lock = threading.Lock()
 
     def register(self, metric: ReliabilityMetric) -> ReliabilityMetric:
-        if not isinstance(metric, ReliabilityMetric):
+        if not isinstance(metric, ReliabilityMetric) \
+                or not isinstance(metric.name, str) \
+                or not _NAME_RE.match(metric.name):
             raise TypeError("metric must be a ReliabilityMetric")
         with self._lock:
             if not isinstance(self._metrics, dict):
