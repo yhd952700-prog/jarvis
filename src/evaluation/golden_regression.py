@@ -198,6 +198,14 @@ def _decode_numeric(fact: Any) -> float | None:
 def validate_cases(cases: Sequence[GoldenCase]) -> None:
     from src.dual_engine.golden_regression import metric_fact, numeric_fact
 
+    if isinstance(cases, (str, bytes)) or not isinstance(
+            cases, Sequence):
+        raise TypeError("golden cases must be a sequence of cases")
+    for case in cases:
+        if not all(hasattr(case, attr) for attr in (
+                "id", "metric", "regex", "reference",
+                "weight", "threshold")):
+            raise TypeError("golden case shape invalid")
     facts = []
     for index, case in enumerate(cases):
         group = index
@@ -229,17 +237,17 @@ def validate_cases(cases: Sequence[GoldenCase]) -> None:
     if reason == "too_few":
         raise ValueError("golden case set needs at least 8 cases")
     if reason == "duplicate_or_empty_id":
-        raise ValueError(f"duplicate or empty case id: {case.id!r}")
+        raise ValueError("duplicate or empty case id")
     if reason == "unsupported_metric":
-        raise ValueError(f"{case.id}: unsupported metric {case.metric!r}")
+        raise ValueError("golden case: unsupported metric")
     if reason == "regex_needs_regex":
-        raise ValueError(f"{case.id}: regex metric needs a regex")
+        raise ValueError("golden case: regex metric needs a regex")
     if reason == "metric_needs_reference":
-        raise ValueError(f"{case.id}: {case.metric} needs a reference")
+        raise ValueError("golden case: metric needs a reference")
     if reason == "weight_not_positive":
-        raise ValueError(f"{case.id}: weight must be positive")
+        raise ValueError("golden case: weight must be positive")
     if reason == "threshold_outside":
-        raise ValueError(f"{case.id}: threshold outside [0, 1]")
+        raise ValueError("golden case: threshold outside [0, 1]")
     raise ValueError(f"golden case set invalid: {reason}")
 
 
@@ -247,6 +255,16 @@ def _default_scorer() -> Scorer:
     from .llm_eval import score_local  # sole scoring authority
 
     return score_local
+
+
+def _golden_identity(value):
+    from src.common.golden_value import golden_identity
+    return golden_identity(value)
+
+
+def _golden_finite(value):
+    from src.common.golden_value import golden_finite_or_none
+    return golden_finite_or_none(value)
 
 
 class GoldenRegression:
@@ -261,12 +279,17 @@ class GoldenRegression:
                  tolerance: float = DEFAULT_TOLERANCE,
                  cases: Sequence[GoldenCase] = GOLDEN_CASES,
                  max_age_days: Optional[float] = None) -> None:
+        from src.common.golden_value import (
+            golden_max_age_days, golden_store_path, golden_tolerance)
+
         validate_cases(cases)
+        if scorer is not None and not callable(scorer):
+            raise TypeError("golden scorer must be callable")
         self._cases = tuple(cases)
-        self._store_path = store_path
+        self._store_path = golden_store_path(store_path)
         self._scorer = scorer
-        self._tolerance = float(tolerance)
-        self._max_age_days = max_age_days
+        self._tolerance = golden_tolerance(tolerance)
+        self._max_age_days = golden_max_age_days(max_age_days)
         self._ledger: dict[str, Any] = {}
         self._ledger_error: Optional[str] = None
         self._lock = threading.Lock()
@@ -503,9 +526,12 @@ class GoldenRegression:
                 last_row.get("model"), expected_model),
         })
         baseline_row = self._ledger.get("baseline") or {}
+        if not isinstance(baseline_row, dict):
+            baseline_row = {}
         source = verdict.get("reasons_source")
         if source == "last":
-            rendered_reasons = list(reasons)
+            from src.common.golden_value import golden_reasons
+            rendered_reasons = golden_reasons(reasons)
         elif source == "integrity":
             rendered_reasons = []
         elif source == "no_baseline":
@@ -524,10 +550,8 @@ class GoldenRegression:
                 "re-run the golden regression")
         elif integrity == "model_mismatch":
             rendered_reasons.append(
-                "model_mismatch: last run model "
-                f"{last_row.get('model') or None!r} != baseline/"
-                f"expected model "
-                f"{baseline_row.get('model') or expected_model!r}; "
+                "model_mismatch: last run model != baseline/"
+                "expected model; "
                 "re-run the golden regression with the current model")
         elif integrity and source == "integrity":
             rendered_reasons.append(f"ledger_integrity:{integrity}")
@@ -535,13 +559,14 @@ class GoldenRegression:
             "cases": verdict["cases"],
             "must_pass_cases": verdict["must_pass_cases"],
             "baseline_score": _decode_numeric(verdict["baseline_score"]),
-            "baseline_set": bool(verdict.get("baseline_set")),
-            "baseline_model": baseline_row.get("model") or None,
-            "last_score": last_row.get("score"),
-            "last_model": last_row.get("model") or None,
-            "last_source": last_row.get("source") or None,
-            "blocked": bool(verdict["blocked"]),
-            "last_run_at": last_row.get("run_at"),
+            "baseline_set": verdict.get("baseline_set") is True,
+            "baseline_model": _golden_identity(
+                baseline_row.get("model")),
+            "last_score": _golden_finite(last_row.get("score")),
+            "last_model": _golden_identity(last_row.get("model")),
+            "last_source": _golden_identity(last_row.get("source")),
+            "blocked": verdict["blocked"] is True,
+            "last_run_at": _golden_finite(last_row.get("run_at")),
             "tolerance": self._tolerance,
             "reasons": rendered_reasons,
         }
@@ -551,10 +576,22 @@ class GoldenRegression:
             source: str = "outputs", model: str = "") -> dict[str, Any]:
         from src.dual_engine.golden_regression import numeric_fact
 
+        from src.common.golden_value import golden_identity, golden_text
+
+        if not isinstance(outputs, Mapping):
+            raise TypeError("golden outputs must be a mapping")
         # Same strip as the provider path: explicit outputs and
-        # model answers are scored under one口径.
-        outputs = {key: value.strip() if isinstance(value, str)
-                   else value for key, value in outputs.items()}
+        # model answers are scored under one口径. Non-text
+        # answers are never str()-scored.
+        cleaned = {}
+        for key, value in outputs.items():
+            if not isinstance(key, str) or not isinstance(value, str):
+                raise TypeError(
+                    "golden outputs must map case id to answer text")
+            cleaned[key] = value.strip()
+        outputs = cleaned
+        source = golden_text(source, 100) or "outputs"
+        model = golden_identity(model) or ""
         missing = _call("missing", {
             "present": [case.id in outputs for case in self._cases],
         })["missing_indices"]
@@ -623,17 +660,12 @@ class GoldenRegression:
             elif code == "baseline_invalid":
                 reasons.append("ledger_integrity:baseline_invalid")
             elif code == "model_mismatch":
-                reasons.append(
-                    "model_mismatch: run model "
-                    f"{model or None!r} != baseline model "
-                    f"{baseline_row.get('model')!r}"
-                    if isinstance(baseline_row, dict)
-                    else "model_mismatch")
+                reasons.append("model_mismatch")
         result = {
             "score": score,
             "baseline_score": baseline,
-            "blocked": bool(verdict["blocked"]),
-            "eligible_for_baseline": bool(verdict["eligible"]),
+            "blocked": verdict["blocked"] is True,
+            "eligible_for_baseline": verdict["eligible"] is True,
             "reasons": reasons,
             "per_case": per_case,
             "source": source,
@@ -710,7 +742,9 @@ class GoldenRegression:
                 "还没配置可用的真实模型，黄金回归跑不了"
                 "（不拿演示模型出分）。先在「连接模型」连一个真实模型"
                 "（员工绑定或全局默认）。")
-        model = str(getattr(provider, "model", "") or "")
+        from src.common.golden_value import golden_identity
+
+        model = golden_identity(getattr(provider, "model", None)) or ""
         outputs: Dict[str, str] = {}
         for case in self._cases:
             messages = [
@@ -730,7 +764,9 @@ class GoldenRegression:
                 {"role": "user", "content": case.prompt},
             ]
             try:
-                text = str(provider.chat(messages) or "").strip()
+                raw_text = provider.chat(messages)
+                text = raw_text.strip() \
+                    if isinstance(raw_text, str) else ""
             except Exception as exc:
                 return self._record_generation_failure(
                     case.id, type(exc).__name__, model)
@@ -755,8 +791,8 @@ class GoldenRegression:
         result = {
             "score": _decode_numeric(verdict["score"]),
             "baseline_score": _decode_numeric(verdict["baseline_score"]),
-            "blocked": bool(verdict["blocked"]),
-            "eligible_for_baseline": bool(verdict["eligible"]),
+            "blocked": verdict["blocked"] is True,
+            "eligible_for_baseline": verdict["eligible"] is True,
             "reasons": reasons,
             "per_case": [],
             "source": "model",
@@ -815,7 +851,8 @@ class GoldenRegression:
             self._ledger["baseline"] = {
                 "score": float(last["score"]), "set_at": time.time(),
                 "run_at": last.get("run_at"),
-                "source": last.get("source"), "model": last.get("model"),
+                "source": _golden_identity(last.get("source")),
+                "model": _golden_identity(last.get("model")),
             }
             self._save_or_rollback(snapshot)
         return self.status()

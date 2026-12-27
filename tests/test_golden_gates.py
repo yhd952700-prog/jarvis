@@ -135,7 +135,7 @@ def test_selfupgrade_golden_gate_blocked_fails_and_stops(tmp_path: Path):
 
 def test_selfupgrade_golden_gate_no_baseline_is_skip_not_pass():
     r = upgrade_gates.check_golden_regression_gate(_provider(NO_BASELINE))
-    assert r.status == "skip" and r.exit_code is None
+    assert r.status == "not_verified" and r.exit_code is None
     assert "skip" in r.output_tail
 
 

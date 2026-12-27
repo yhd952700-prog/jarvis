@@ -26,7 +26,6 @@ import logging
 import os
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional
-from src.common.bool_value import parse_bool
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +61,21 @@ _CANDIDATE_FUNCS = (
 
 @dataclass(frozen=True)
 class GoldenGateDecision:
+    def __post_init__(self):
+        from src.common.golden_value import (
+            golden_context, golden_flag, golden_state, golden_text)
+
+        object.__setattr__(self, "allowed", golden_flag(self.allowed))
+        object.__setattr__(self, "state", golden_state(self.state))
+        object.__setattr__(
+            self, "reason",
+            golden_text(self.reason, 1000) or "黄金回归状态无法判定")
+        object.__setattr__(
+            self, "baseline_set", golden_flag(self.baseline_set))
+        object.__setattr__(self, "blocked", golden_flag(self.blocked))
+        object.__setattr__(
+            self, "context", golden_context(self.context))
+
     allowed: bool
     state: str  # passed | blocked | no_baseline | unknown
     reason: str
@@ -173,15 +187,16 @@ def _facts(raw: Any) -> tuple[dict[str, Any], str]:
     data = _as_dict(raw)
     if not data:
         return {"raw_kind": "empty"}, ""
-    detail = str(data.get("detail") or data.get("reason")
-                 or data.get("message") or "").strip()
-    if not detail and data.get("reasons"):
-        detail = "; ".join(str(r) for r in data["reasons"])
+    from src.common.golden_value import golden_detail, golden_text
+
+    detail = golden_detail(data)
     last = data.get("last_run") or data.get("latest_run") or data.get("recent_run")
     last_is_dict = isinstance(last, dict)
     facts: dict[str, Any] = {
         "raw_kind": "data",
-        "state": str(data.get("state") or data.get("status") or "").strip().lower(),
+        "state": golden_text(
+            data.get("state") if isinstance(data.get("state"), str)
+            else data.get("status"), 50).lower(),
         "baseline_set": _truthy(data.get("baseline_set")),
         "has_baseline": _truthy(data.get("has_baseline")),
         "baseline_present": data.get("baseline") is not None,
@@ -195,8 +210,10 @@ def _facts(raw: Any) -> tuple[dict[str, Any], str]:
         "last_is_dict": last_is_dict,
         "last_passed": _truthy(last.get("passed")) if last_is_dict else None,
         "last_blocked_truthy": bool(_truthy(last.get("blocked"))) if last_is_dict else False,
-        "last_state": (str(last.get("state") or last.get("status") or "").lower()
-                       if last_is_dict else ""),
+        "last_state": (golden_text(
+            last.get("state") if isinstance(last.get("state"), str)
+            else last.get("status"), 50).lower()
+            if last_is_dict else ""),
         "last_score_nonnull": data.get("last_score") is not None,
         "last_run_at_nonnull": data.get("last_run_at") is not None,
     }
@@ -217,16 +234,23 @@ def normalize_status(raw: Any, context: str = "") -> GoldenGateDecision:
             False, "unknown",
             "黄金回归判定核心不可用，fail-closed 阻断（不编 passed/no_baseline）",
             context=context)
-    reason_code = str(verdict.get("reason_code") or "unknown")
+    if not isinstance(verdict, dict):
+        return GoldenGateDecision(
+            False, "unknown",
+            "黄金回归判定核心回包无法识别，fail-closed 阻断",
+            context=context)
+    from src.common.golden_value import golden_text
+
+    reason_code = golden_text(verdict.get("reason_code"), 50)
     reason = _REASON_TEXT.get(reason_code, _REASON_TEXT["unknown"])
-    if verdict.get("use_detail") and detail:
+    if verdict.get("use_detail") is True and detail:
         reason = detail
     return GoldenGateDecision(
-        parse_bool(verdict.get("allowed")),
-        str(verdict.get("state") or "unknown"),
+        verdict.get("allowed") is True,
+        verdict.get("state"),
         reason,
-        baseline_set=bool(verdict.get("baseline_set")),
-        blocked=bool(verdict.get("blocked")),
+        baseline_set=verdict.get("baseline_set") is True,
+        blocked=verdict.get("blocked") is True,
         context=context)
 
 
@@ -242,6 +266,9 @@ def check_golden_gate(
     与基线/期望不一致时 A 的 status 已 fail-closed blocked，
     本层只归一化，不另判。
     """
+    from src.common.golden_value import golden_context
+
+    context = golden_context(context)
     try:
         raw = status_provider() if status_provider is not None \
             else _load_raw_status(context, expected_model)
@@ -257,7 +284,7 @@ def check_golden_gate(
     except Exception as exc:  # A 在位但读状态失败：fail-closed
         decision = GoldenGateDecision(
             False, "unknown",
-            f"黄金回归状态读取失败（{type(exc).__name__}: {exc}），fail-closed 阻断",
+            f"黄金回归状态读取失败（{type(exc).__name__}），fail-closed 阻断",
             context=context)
         logger.warning("golden gate [%s]: %s", context or "-", decision.reason)
         return decision
