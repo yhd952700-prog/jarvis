@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..ai import decision_twin
 from ..common.scenario_sim import (
@@ -23,7 +23,7 @@ router = APIRouter(prefix="/v1/simulation", tags=["simulation"],
 
 
 class OptionBody(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=128)
     unit_cost: float
     quantity: float = 1.0
     fixed_cost: float = 0.0
@@ -34,7 +34,7 @@ class OptionBody(BaseModel):
 
 
 class SimulateBody(BaseModel):
-    options: List[OptionBody]
+    options: List[OptionBody] = Field(max_length=64)
     trials: int = 10_000
     seed: int = 42
     deadline_days: Optional[float] = None

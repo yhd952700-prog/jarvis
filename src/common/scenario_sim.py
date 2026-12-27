@@ -31,6 +31,10 @@ import math
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence
 
+from .causal_value import (
+    MAX_SCENARIO_OPTIONS, MAX_SEED, MAX_VOLATILITY,
+    scenario_name_or_none,
+    scenario_result_or_none)
 from .percentile import percentile
 
 __all__ = ["ScenarioError", "ScenarioOption", "ScenarioResult",
@@ -141,14 +145,14 @@ def _option_facts(opt, steps, refill):
     steps.append({"code": "ok"})
     refill.append(None)
     try:
-        name = str(opt.name or "").strip()
+        name = scenario_name_or_none(opt.name)
     except Exception as exc:  # noqa: BLE001 - 按旧序重放
         steps.append({"code": "captured_error", "field": "name"})
         refill.append(exc)
         return None
     if not name:
         steps.append({"code": "name_empty", "field": "name"})
-        refill.append("方案名不能为空")
+        refill.append("方案名须为有界单行文字")
         return None
     steps.append({"code": "ok", "field": "name"})
     refill.append(None)
@@ -190,6 +194,12 @@ def _option_facts(opt, steps, refill):
                 return None
             steps.append({"code": "ok", "field": field})
             refill.append(None)
+        if field == "volatility" and number > MAX_VOLATILITY:
+            steps.append({"code": "num_below_min",
+                          "field": field})
+            refill.append(
+                f"价格波动不能超过 {MAX_VOLATILITY}：{number}")
+            return None
         cleaned[field] = number
     return ScenarioOption(**cleaned)
 
@@ -241,7 +251,7 @@ def _validate_all(options, trials, seed, deadline_days):
         judge_or_raise()
     if trials_bad:
         try:
-            message = f"抽样次数须 1..{_MAX_TRIALS} 整数：{trials!r}"
+            message = f"抽样次数须 1..{_MAX_TRIALS} 整数"
         except Exception as exc:  # noqa: BLE001
             captured(exc, "trials")
             judge_or_raise()
@@ -253,13 +263,13 @@ def _validate_all(options, trials, seed, deadline_days):
     try:
         seed_bad = bool(
             isinstance(seed, bool) or not isinstance(seed, int)
-            or seed < 0)
+            or seed < 0 or seed > MAX_SEED)
     except Exception as exc:  # noqa: BLE001
         captured(exc, "seed")
         judge_or_raise()
     if seed_bad:
         try:
-            message = f"seed 须非负整数：{seed!r}"
+            message = "seed 须非负整数且不超 2^63-1"
         except Exception as exc:  # noqa: BLE001
             captured(exc, "seed")
             judge_or_raise()
@@ -305,6 +315,12 @@ def _validate_all(options, trials, seed, deadline_days):
         if cleaned is None:
             judge_or_raise()
         opts.append(cleaned)
+        if len(opts) > MAX_SCENARIO_OPTIONS:
+            steps.append({"code": "options_not_sequence",
+                          "field": "options"})
+            refill.append(
+                f"方案数不能超过 {MAX_SCENARIO_OPTIONS}")
+            judge_or_raise()
     if not opts:
         steps.append({"code": "options_empty", "field": "options"})
         refill.append("至少给一个方案")
@@ -339,26 +355,43 @@ def simulate_scenarios(
     leads: List[Any] = []
     for o in opts:
         if o.volatility > 0:
-            sigma = math.sqrt(math.log1p(o.volatility ** 2))
+            v = o.volatility
+            sigma = math.sqrt(
+                math.log1p(v * v) if v <= 1.0 else
+                2.0 * math.log(v) + math.log1p(1.0 / (v * v)))
             price = o.unit_cost * rng.lognormal(
                 mean=-0.5 * sigma ** 2, sigma=sigma, size=trials)
         else:
             price = np.full(trials, o.unit_cost)
-        if o.defect_rate > 0:
+        if o.defect_rate >= 1.0:
+            defect = np.ones(trials)
+        elif o.defect_rate > 0:
             a = o.defect_rate * _BETA_CONCENTRATION
             b = (1.0 - o.defect_rate) * _BETA_CONCENTRATION
             defect = rng.beta(a, b, size=trials)
         else:
             defect = np.zeros(trials)
-        costs.append(o.quantity * price * (1.0 + defect) + o.fixed_cost)
+        with np.errstate(over='ignore', invalid='ignore'):
+            cost = (o.quantity * price * (1.0 + defect)
+                    + o.fixed_cost)
+        if not np.isfinite(cost).all():
+            raise ScenarioError(f"方案 {o.name} 成本超出有限范围")
+        costs.append(cost)
         if o.lead_std_days > 0:
-            leads.append(np.maximum(
-                rng.normal(o.lead_days, o.lead_std_days, size=trials), 0.0))
+            lead = rng.normal(
+                o.lead_days, o.lead_std_days, size=trials)
+            if not np.isfinite(lead).all():
+                raise ScenarioError(
+                    f"方案 {o.name} 交期超出有限范围")
+            leads.append(np.maximum(lead, 0.0))
         else:
             leads.append(np.full(trials, o.lead_days))
 
     stacked = np.vstack(costs)
-    cheapest = np.argmin(stacked, axis=0)
+    # Ties split the cheapest credit equally; argmin alone
+    # gave the first of identical options 100% / 0%.
+    is_min = stacked == np.min(stacked, axis=0)
+    cheapest_credit = is_min / np.sum(is_min, axis=0)
     results: List[ScenarioResult] = []
     for i, o in enumerate(opts):
         samples = costs[i].tolist()
@@ -371,7 +404,8 @@ def simulate_scenarios(
             cost_p50=round(p50, 4),
             cost_p90=round(p90, 4),
             cost_mean=round(float(np.mean(costs[i])), 4),
-            prob_cheapest=round(float(np.mean(cheapest == i)), 4),
+            prob_cheapest=round(
+                float(np.mean(cheapest_credit[i])), 4),
             prob_on_time=(round(float(np.mean(leads[i] <= deadline)), 4)
                           if deadline is not None else None),
             risk_spread=round(p90 / p50 - 1.0, 4) if p50 > 0 else 0.0,
@@ -380,9 +414,7 @@ def simulate_scenarios(
 
 
 def result_to_dict(r: ScenarioResult) -> Dict[str, Any]:
-    return {
-        "name": r.name, "cost_p10": r.cost_p10, "cost_p50": r.cost_p50,
-        "cost_p90": r.cost_p90, "cost_mean": r.cost_mean,
-        "prob_cheapest": r.prob_cheapest,
-        "prob_on_time": r.prob_on_time, "risk_spread": r.risk_spread,
-    }
+    judged = scenario_result_or_none(r)
+    if judged is None:
+        raise ScenarioError("推演结果形状非法")
+    return judged

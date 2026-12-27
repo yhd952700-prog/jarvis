@@ -41,6 +41,7 @@ import math
 import struct
 from typing import Any
 
+from src.common import causal_value as _cv
 from src.common import worldmodel_value as _wm
 
 from ._common import IntelError
@@ -52,7 +53,9 @@ def _judge(method: str, envelope: str, params: dict[str, Any],
            errors: dict[str, BaseException]) -> dict[str, Any]:
     from src.dual_engine.causal_world_judgement import judge
 
-    verdict = judge(method, envelope, params)
+    verdict = _cv.verdict_or_none(judge(method, envelope, params))
+    if verdict is None:
+        raise IntelError("causal judgement unavailable")
     if verdict.get("action") == "raise":
         source = str(verdict.get("source"))
         if source in errors:
@@ -107,7 +110,7 @@ def _space_probe(
     # re-validates the envelope per phase, and a
     # str subclass strip override must not be
     # re-probed where legacy probed it once.
-    return str.__str__(space_id), "ok", {}
+    return str.__str__(space_id).strip(), "ok", {}
 
 
 def _space_gate(method: str, space_id: Any) -> str:
@@ -149,7 +152,7 @@ def causal_check(space_id: str, *, edges: Any, treatment: str,
                  sample_count: Any,
                  refutation_done: Any) -> dict:
     envelope = _space_gate("causal_check", space_id)
-    space = space_id
+    space = envelope
     verdict = _judge(
         "causal_check", envelope,
         {"phase": "edges_gate", "error_source": None,
@@ -289,12 +292,15 @@ def causal_check(space_id: str, *, edges: Any, treatment: str,
         errors["final_probe"] = exc
         final["error_source"] = "final_probe"
     verdict = _judge("causal_check", envelope, final, errors)
+    judged = _cv.causal_final_or_none(verdict)
+    if judged is None:
+        raise IntelError("causal judgement unavailable")
     return {"space_id": space,
-            "identifiable": bool(verdict.get("identifiable")),
-            "reasons": list(verdict.get("reasons") or []),
+            "identifiable": judged["identifiable"],
+            "reasons": judged["reasons"],
             "effect_estimate": None,
             "needs_symbolic_library": True,
-            "library_trigger": verdict.get("library_trigger")}
+            "library_trigger": judged["library_trigger"]}
 
 
 def state_sandbox(space_id: str, *, initial: Any, transitions: Any,
@@ -302,7 +308,7 @@ def state_sandbox(space_id: str, *, initial: Any, transitions: Any,
     """Deterministic what-if over caller-declared transitions. Not a
     world model: no learned dynamics, no prediction claim."""
     envelope = _space_gate("state_sandbox", space_id)
-    space = space_id
+    space = envelope
     errors: dict[str, BaseException] = {}
     params: dict[str, Any] = {
         "phase": "initial_gate", "error_source": None,
@@ -362,7 +368,11 @@ def state_sandbox(space_id: str, *, initial: Any, transitions: Any,
             raise IntelError(f"{name} must be a number")
         if verdict.get("action") == "refuse_finite":
             raise IntelError(f"{name} must be finite")
-        state_bits = list(verdict.get("state_bits") or [])
+        bits = _cv.state_bits_or_none(
+            verdict.get("state_bits"), len(keys))
+        if bits is None:
+            raise IntelError("causal judgement unavailable")
+        state_bits = bits
 
     verdict = _judge(
         "state_sandbox", envelope,
@@ -457,22 +467,27 @@ def state_sandbox(space_id: str, *, initial: Any, transitions: Any,
                 raise IntelError(f"{name} must be finite")
             if verdict.get("action") == "refuse_negative":
                 raise IntelError(f"{delta_key} would go negative")
-            state_bits = list(verdict.get("state_bits") or [])
-            if _wm.finite_state_or_none(state_bits) is None:
+            bits = _cv.state_bits_or_none(
+                verdict.get("state_bits"), len(keys))
+            if bits is None:
                 raise IntelError("state value must stay finite")
+            state_bits = bits
         trace_bits.append(list(state_bits))
 
     verdict = _judge(
         "state_sandbox", envelope,
         {"phase": "sandbox_final", "error_source": None,
          "key_count": len(keys), "step_count": step_count}, {})
+    judged = _cv.sandbox_final_or_none(verdict)
+    if judged is None:
+        raise IntelError("causal judgement unavailable")
 
     def render(bits: list[str]) -> dict:
         return {keys[i]: _from_bits(bits[i])
                 for i in range(len(keys))}
 
     return {"space_id": space,
-            "kind": verdict.get("kind"),
-            "is_world_model": bool(verdict.get("is_world_model")),
+            "kind": judged["kind"],
+            "is_world_model": judged["is_world_model"],
             "final": render(state_bits),
             "trace": [render(bits) for bits in trace_bits]}
