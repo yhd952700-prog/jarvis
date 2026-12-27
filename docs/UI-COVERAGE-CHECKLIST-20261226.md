@@ -369,3 +369,8 @@ NO-VISUAL-CHANGE: beauty6-b61 task mutating-act in-flight guards only, shape unc
 - [x] 真缺陷修（30类 文件/知识，b59-b61 残留同类）：知识岛普通键已 disabled=busy，但文件上传/导入 label 未禁，宿主 knRun 只设 st.kn.busy 从不检查，双选文件或在途重入会重复入库任务/企业文档/企业记忆/导出授权/分类/导入。修宿主唯一权威 knRun 在途重入丢弃+人话提示、settle 既有清 busy 释放；新文案 en.json/en-dict 配套；守卫 test_beauty6_b62_knowledge_busy 先红1后绿，b5x+b6x 守卫共63 passed --noconftest（高载标注，终态 CI）；sync 双入口 md5 一致+build:sw+build:en-dict（借 fix-b2 node_modules symlink 已撤）；形状不动。
 - [ ] 未验如实：真浏览器双击实测/截图（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes 视觉验收。
 NO-VISUAL-CHANGE: beauty6-b62 knowledge act in-flight guard only, shape unchanged.
+
+## 第三十五批 beauty6-b63 工具簇操作防双击重复提交（2026-12-27）
+- [x] 真缺陷修（30类 文件/经营/生活，b59-b62 残留同类）：officeRun/dataRun/lifeRun/f16Run/intelRun 五处宿主 Run 助手全无 busy 状态，双击变更键（加批注/建签台账/登记监视/记录快照/建行程/录报价/设预算/加健康提醒/建撤销会话与钥匙/追加审计/加经验候选）每点直发异步调用重复执行。修五处唯一权威在途重入丢弃+人话提示、settle 双路清 busy 释放，fn 同步抛错改落失败文案不逃逸点击处理；新文案 en.json/en-dict 配套；守卫 test_beauty6_b63_cluster_busy 先红2后绿，b5x+b6x 守卫共66 passed --noconftest（高载标注，终态 CI）；sync 双入口 md5 一致+build:sw+build:en-dict（借 fix-b2 node_modules symlink 已撤）；形状不动。
+- [ ] 未验如实：真浏览器双击实测/截图（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes 视觉验收。
+NO-VISUAL-CHANGE: beauty6-b63 cluster act in-flight guards only, shape unchanged.

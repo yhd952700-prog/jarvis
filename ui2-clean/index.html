@@ -14011,13 +14011,17 @@ function officeBody(){
   pre.setAttribute("style","white-space:pre-wrap;word-break:break-all");
   card.appendChild(pre)}
  return card}
-function officeRun(label,fn,ok){
+function officeRun(label,fn,ok){/* beauty6-b63: drop re-entry while a cluster act is in flight; double-click duplicated mutating acts (comments, ledgers, watches, trips, quotes, sessions, keys, audit) */
  var of=st.office;
  if(!live()){of.msg="还没连接后端，「"+label+"」未执行。";render();return}
  if(!spaceId()){of.msg="先选一个空间再用办公工具。";render();return}
- fn(JarvisAdapter,spaceId()).then(function(d){
+ if(of.busy){of.msg="上一条办公操作还在处理，请稍候，不要重复点。";render();return}
+ of.busy=label;
+ Promise.resolve().then(function(){return fn(JarvisAdapter,spaceId())}).then(function(d){
+  of.busy="";
   of.msg=typeof ok==="function"?ok(d):(ok||label+"完成（后端已确认）。");
   render()}).catch(function(e){
+  of.busy="";
   of.msg=label+"失败："+JarvisAdapter.errorText(e)+"（未假装成功）";
   render()})}
 function officeVal(attr){var n=vis("["+attr+"]");
@@ -14078,13 +14082,17 @@ function dataBody(){
   pre.setAttribute("style","white-space:pre-wrap;word-break:break-all");
   card.appendChild(pre)}
  return card}
-function dataRun(label,fn,ok){
+function dataRun(label,fn,ok){/* beauty6-b63: drop re-entry while a cluster act is in flight; double-click duplicated mutating acts (comments, ledgers, watches, trips, quotes, sessions, keys, audit) */
  var da=st.data;
  if(!live()){da.msg="还没连接后端，「"+label+"」未执行。";render();return}
  if(!spaceId()){da.msg="先选一个空间再用数据工具。";render();return}
- fn(JarvisAdapter,spaceId()).then(function(d){
+ if(da.busy){da.msg="上一条数据操作还在处理，请稍候，不要重复点。";render();return}
+ da.busy=label;
+ Promise.resolve().then(function(){return fn(JarvisAdapter,spaceId())}).then(function(d){
+  da.busy="";
   da.msg=typeof ok==="function"?ok(d):(ok||label+"完成（后端已确认）。");
   render()}).catch(function(e){
+  da.busy="";
   da.msg=label+"失败："+JarvisAdapter.errorText(e)+"（未假装成功）";
   render()})}
 function dataJson(attr,label){
@@ -14187,13 +14195,17 @@ function lifeBody(){
   pre.setAttribute("style","white-space:pre-wrap;word-break:break-all");
   card.appendChild(pre)}
  return card}
-function lifeRun(label,fn,ok){
+function lifeRun(label,fn,ok){/* beauty6-b63: drop re-entry while a cluster act is in flight; double-click duplicated mutating acts (comments, ledgers, watches, trips, quotes, sessions, keys, audit) */
  var lf=st.life;
  if(!live()){lf.msg="还没连接后端，「"+label+"」未执行。";render();return}
  if(!spaceId()){lf.msg="先选一个空间再用生活工具。";render();return}
- fn(JarvisAdapter,spaceId()).then(function(d){
+ if(lf.busy){lf.msg="上一条生活操作还在处理，请稍候，不要重复点。";render();return}
+ lf.busy=label;
+ Promise.resolve().then(function(){return fn(JarvisAdapter,spaceId())}).then(function(d){
+  lf.busy="";
   lf.msg=typeof ok==="function"?ok(d):(ok||label+"完成（后端已确认）。");
   render()}).catch(function(e){
+  lf.busy="";
   lf.msg=label+"失败："+JarvisAdapter.errorText(e)+"（未假装成功）";
   render()})}
 function lifeDetail(d){st.life.detail=JSON.stringify(d,null,2).slice(0,4000)}
@@ -14234,15 +14246,19 @@ function f16ReadFiles(attr){
     data_b64:String(r.result||"").split(",")[1]||""})};
    r.onerror=function(){rej(new Error("文件读取失败："+f.name))};
    r.readAsDataURL(f)})}))}
-function f16Run(key,label,fn,ok,needSpace){
+function f16Run(key,label,fn,ok,needSpace){/* beauty6-b63: drop re-entry while a cluster act is in flight; double-click duplicated mutating acts (comments, ledgers, watches, trips, quotes, sessions, keys, audit) */
  var box=st[key];
  if(!live()){box.msg="还没连接后端，「"+label+"」未执行。";render();return}
+ if(box.busy){box.msg="上一条工具操作还在处理，请稍候，不要重复点。";render();return}
  if(needSpace!==false&&!spaceId()){
   box.msg="先选一个空间再用这个工具。";render();return}
+ box.busy=label;
  Promise.resolve().then(function(){
   return fn(JarvisAdapter,spaceId())}).then(function(d){
+  box.busy="";
   box.msg=typeof ok==="function"?ok(d):(ok||label+"完成（后端已确认）。");
   render()}).catch(function(e){
+  box.busy="";
   if(e&&(e.status===404||e.status===405))
    box.msg=label+"未连接：后端入口还没接通（HTTP "+e.status+
     "），没有显示假数据。";
@@ -14669,15 +14685,19 @@ function intelBody(){
   pre.setAttribute("style","white-space:pre-wrap;word-break:break-all");
   card.appendChild(pre)}
  return card}
-function intelRun(label,fn,ok){
+function intelRun(label,fn,ok){/* beauty6-b63: drop re-entry while a cluster act is in flight; double-click duplicated mutating acts (comments, ledgers, watches, trips, quotes, sessions, keys, audit) */
  var it=st.intel;
  if(!live()){it.msg="还没连接后端，「"+label+"」未执行。";render();return}
  if(!spaceId()){it.msg="先选一个空间再用智能辅助。";render();return}
+ if(it.busy){it.msg="上一条智能辅助操作还在处理，请稍候，不要重复点。";render();return}
+ it.busy=label;
  Promise.resolve().then(function(){return fn(JarvisAdapter,spaceId())})
   .then(function(d){
+   it.busy="";
    it.detail=JSON.stringify(d,null,2).slice(0,4000);
    it.msg=typeof ok==="function"?ok(d):(ok||label+"完成（后端已确认，只建议未自动执行，见下方）。");
    render()}).catch(function(e){
+   it.busy="";
    it.msg=label+"失败："+JarvisAdapter.errorText(e)+"（未假装成功）";
    render()})}
 function intelVal(attr){return officeVal(attr)}
