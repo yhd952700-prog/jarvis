@@ -463,6 +463,41 @@ def judged_token_params(value: Any) -> Optional[Dict[str, Any]]:
     return cleaned if isinstance(cleaned, dict) else None
 
 
+# --- token-check-f: search-tokens judgement contract shapes ---
+# Same residual face as e on the search-tokens contract.  The
+# domain ``codes`` fact (per-character class codes) legitimately
+# exceeds the generic 1000-item list cap on long text, so it is
+# judged separately with its own bound; every other key goes
+# through the same cleaner (secret-named keys drop).
+
+_SEARCH_CODES_CAP = 200000
+
+
+def judged_search_token_params(
+        value: Any) -> Optional[Dict[str, Any]]:
+    """Search-tokens params: mapping only, codes fact preserved."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        from collections.abc import Mapping
+        if not isinstance(value, Mapping):
+            return None
+        value = dict(value)
+    codes = value.get("codes")
+    rest = {k: v for k, v in value.items() if k != "codes"}
+    cleaned = _token_param_clean(rest)
+    if not isinstance(cleaned, dict):
+        return None
+    if codes is not None:
+        if not isinstance(codes, (list, tuple)) \
+                or len(codes) > _SEARCH_CODES_CAP \
+                or any(not isinstance(c, int) or isinstance(c, bool)
+                       for c in codes):
+            return None
+        cleaned["codes"] = list(codes)
+    return cleaned
+
+
 def token_error_parts(error: Any, fallback: str) -> Dict[str, Any]:
     from src.common.failure_value import failure_error_parts
     parts = failure_error_parts(error)
