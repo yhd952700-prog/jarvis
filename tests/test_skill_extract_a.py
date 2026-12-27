@@ -204,6 +204,17 @@ EXTRACTED = {
     "laravel-security": "MIT",
     "laravel-tdd": "MIT",
     "mybatis-patterns": "MIT",
+    # 2026-12-26 skills-connect-i: ECC remaining suitable batch.
+    "kotlin-coroutines-flows": "MIT",
+    "kotlin-exposed-patterns": "MIT",
+    "kotlin-ktor-patterns": "MIT",
+    "laravel-verification": "MIT",
+    "nextjs-turbopack": "MIT",
+    "nuxt4-patterns": "MIT",
+    "perl-patterns": "MIT",
+    "perl-security": "MIT",
+    "perl-testing": "MIT",
+    "quarkus-patterns": "MIT",
 }
 
 SUPERPOWERS = {
