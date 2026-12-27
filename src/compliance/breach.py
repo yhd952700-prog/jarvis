@@ -17,8 +17,8 @@ global_legacy 信封（进程全局判定）。
 
 from __future__ import annotations
 
-import math
 import time
+from collections.abc import Mapping
 from typing import Any, ClassVar
 
 __all__ = ["BreachDeadlineMixin", "BreachWindowMixin"]
@@ -29,17 +29,6 @@ def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
 
     return contract.default_client().call(
         method, contract.GLOBAL_SPACE, params)
-
-
-def _computed_deadline(value: Any) -> float:
-    # 非有限计算结果以字符串回传（JSON 载不了 nan/inf）。
-    if value == "nan":
-        return math.nan
-    if value == "inf":
-        return math.inf
-    if value == "-inf":
-        return -math.inf
-    return float(value)
 
 
 class BreachDeadlineMixin:
@@ -59,9 +48,20 @@ class BreachDeadlineMixin:
             "window_seconds": numeric_fact(
                 self._notification_window_seconds),
         })
+        # Tampered verdict fails closed: only a real bool decides,
+        # only a true finite computed deadline is stored (a stored
+        # inf/nan/container deadline would never read overdue).
+        from src.common.deadline_value import computed_deadline_or_none
+
+        if not isinstance(verdict, Mapping) \
+                or not isinstance(verdict.get("use_computed"), bool):
+            raise ValueError("breach deadline verdict malformed")
         if verdict["use_computed"]:
-            self.notification_deadline = _computed_deadline(
-                verdict["notification_deadline"])
+            computed = computed_deadline_or_none(
+                verdict.get("notification_deadline"))
+            if computed is None:
+                raise ValueError("breach deadline verdict malformed")
+            self.notification_deadline = computed
 
 
 class BreachWindowMixin:
@@ -72,12 +72,22 @@ class BreachWindowMixin:
     def is_within_notification_window(self, breach_id: str) -> bool:
         from src.dual_engine.breach_window import numeric_fact
 
-        breach = self._breaches.get(breach_id)
+        breaches = self._breaches if isinstance(
+            self._breaches, Mapping) else {}
+        try:
+            breach = breaches.get(breach_id)
+        except TypeError:  # unhashable id reads not-found
+            breach = None
         verdict = _judge("window", {
             "found": breach is not None,
             "now": numeric_fact(time.time()),
             "notification_deadline": numeric_fact(
-                breach.notification_deadline if breach is not None
-                else 0.0),
+                getattr(breach, "notification_deadline", None)
+                if breach is not None else 0.0),
         })
-        return bool(verdict["within"])
+        # Only a real True is inside; "false"/tampered reads outside.
+        from src.common.deadline_value import deadline_flag
+
+        return deadline_flag(
+            verdict.get("within") if isinstance(verdict, Mapping)
+            else None)

@@ -14,6 +14,7 @@ fail-closed 抛错，绝不本地伪造可见性。
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any, Optional, Tuple
 
@@ -46,6 +47,34 @@ def _from_epoch_us(us: int, tz: Any) -> datetime:
     return (_EPOCH + timedelta(microseconds=us)).astimezone(tz)
 
 
+def _judged_now(now: Any) -> datetime:
+    """Caller now: real datetime only; garbage reads current time."""
+    if isinstance(now, datetime):
+        try:
+            current = now if now.tzinfo is not None else now.replace(
+                tzinfo=timezone.utc)
+            current.astimezone(timezone.utc)
+            return current
+        except Exception:
+            pass
+    return datetime.now(timezone.utc)
+
+
+def _verdict_epoch_us(verdict: Any, key: str) -> Optional[int]:
+    """Tampered verdict epoch-us: malformed fails closed neutrally."""
+    from .deadline_value import epoch_us_or_none
+
+    if not isinstance(verdict, Mapping) or key not in verdict:
+        raise ValueError("legacy deadline verdict malformed")
+    value = verdict[key]
+    if value is None:
+        return None
+    judged = epoch_us_or_none(value)
+    if judged is None:
+        raise ValueError("legacy deadline verdict malformed")
+    return judged
+
+
 def parse_iso(value: Any) -> Optional[datetime]:
     """解析 ISO 时间；无时区按 UTC。解析不了返回 None。"""
     if isinstance(value, datetime):
@@ -69,10 +98,12 @@ def legacy_deadline(registered_at: Any) -> Optional[datetime]:
         "registered_us": _epoch_us(registered)
         if registered is not None else None,
     })
-    deadline_us = verdict.get("deadline_us")
+    deadline_us = _verdict_epoch_us(verdict, "deadline_us")
     if deadline_us is None:
         return None
-    return _from_epoch_us(int(deadline_us), registered.tzinfo)
+    return _from_epoch_us(
+        deadline_us,
+        registered.tzinfo if registered is not None else timezone.utc)
 
 
 def legacy_visible(
@@ -86,17 +117,19 @@ def legacy_visible(
     已认领恒可见；global_legacy 登记后窗口内可见、逾期默认
     不可见；未登记视为可见。
     """
+    from .deadline_value import deadline_flag, judged_deadline_space
+
     registered = parse_iso(legacy_registered_at)
-    current = now or datetime.now(timezone.utc)
-    if current.tzinfo is None:
-        current = current.replace(tzinfo=timezone.utc)
+    current = _judged_now(now)
     verdict = _judge("visible", {
-        "claimed": bool(str(space_id or "").strip()),
+        # Container/garbage space never reads claimed.
+        "claimed": judged_deadline_space(space_id) is not None,
         "registered_us": _epoch_us(registered)
         if registered is not None else None,
         "now_us": _epoch_us(current),
     })
-    return bool(verdict["visible"])
+    return deadline_flag(
+        verdict.get("visible") if isinstance(verdict, Mapping) else None)
 
 
 def legacy_sql_visible_clause(
@@ -109,12 +142,12 @@ def legacy_sql_visible_clause(
 
     返回的片段用 ``?`` 占位；命名参数风格的调用方自行替换。
     """
-    current = now or datetime.now(timezone.utc)
-    if current.tzinfo is None:
-        current = current.replace(tzinfo=timezone.utc)
+    current = _judged_now(now)
     verdict = _judge("cutoff", {"now_us": _epoch_us(current)})
-    cutoff = _from_epoch_us(
-        int(verdict["cutoff_us"]), current.tzinfo).isoformat()
+    cutoff_us = _verdict_epoch_us(verdict, "cutoff_us")
+    if cutoff_us is None:
+        raise ValueError("legacy deadline verdict malformed")
+    cutoff = _from_epoch_us(cutoff_us, current.tzinfo).isoformat()
     clause = (
         f"({space_column} <> ''"
         f" OR {registered_column} IS NULL"

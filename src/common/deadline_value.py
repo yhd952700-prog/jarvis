@@ -21,9 +21,17 @@ from .clock_value import monotonic_reading, wall_reading
 from .timestamp_value import judged_epoch, judged_finite_number
 
 __all__ = [
+    "computed_deadline_or_none",
+    "deadline_error_parts",
+    "deadline_flag",
     "derived_epoch_deadline",
     "epoch_deadline_or_none",
+    "epoch_us_or_none",
+    "judged_deadline_method",
+    "judged_deadline_params",
+    "judged_deadline_space",
     "monotonic_deadline",
+    "upcoming_deadline_row",
     "wait_seconds_or_default",
     "wall_deadline",
 ]
@@ -88,3 +96,88 @@ def derived_epoch_deadline(start: Any, window_seconds: Any) -> Optional[float]:
     if epoch is None or window is None or window <= 0:
         return None
     return judged_epoch(epoch + window, minimum=0.0)
+
+
+# --- deadline-check-b: residual deadline verdict/contract shapes ---
+# Envelope/method/params/error judgement delegates to failure_value
+# (the contract-shape sole authority); no second copy here.
+
+def judged_deadline_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_deadline_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_deadline_params(value: Any) -> Optional[dict]:
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def deadline_error_parts(error: Any, fallback: str) -> dict:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = fallback
+    return parts
+
+
+def deadline_flag(value: Any) -> bool:
+    """Only a real True is true; "false"/1/containers never pass."""
+    return value is True
+
+
+def computed_deadline_or_none(value: Any) -> Optional[float]:
+    """Computed breach deadline: true finite number only.
+
+    The TS core encodes non-finite results as "nan"/"inf" strings;
+    storing those would mint a deadline that never reads overdue
+    (or never reads inside), so garbage/non-finite reads None and
+    the caller fails closed instead of fabricating a deadline.
+    """
+    return judged_finite_number(value)
+
+
+#: datetime-representable epoch microseconds (year 1 .. 9999).
+_MIN_EPOCH_US = -62135596800000000
+_MAX_EPOCH_US = 253402300799999999
+
+
+def epoch_us_or_none(value: Any) -> Optional[int]:
+    """True int epoch microseconds in datetime range, else None.
+
+    Bool/string/float/container/tampered-astronomical verdict
+    values read None; the caller fails closed, never int()-crashes
+    or truncates a float into a fake deadline.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if _MIN_EPOCH_US <= value <= _MAX_EPOCH_US else None
+
+
+def upcoming_deadline_row(gap: Any) -> Optional[dict]:
+    """Judged upcoming-deadline presentation row, else None.
+
+    A tampered gap row (non-object, container description/severity,
+    NaN/inf/astronomical target_date) never crashes the dashboard,
+    rides repr to the frontend, or sorts as a fake deadline.
+    """
+    from src.common.failure_value import failure_text_or_empty
+
+    if getattr(gap, "status", None) != "open":
+        return None
+    target = epoch_deadline_or_none(getattr(gap, "target_date", None))
+    gap_id = failure_text_or_empty(getattr(gap, "gap_id", None), 128)
+    if target is None or not gap_id:
+        return None
+    return {
+        "gap_id": gap_id,
+        "description": failure_text_or_empty(
+            getattr(gap, "description", None), 10000)[:50],
+        "target_date": target,
+        "severity": failure_text_or_empty(
+            getattr(gap, "severity", None), 128),
+    }

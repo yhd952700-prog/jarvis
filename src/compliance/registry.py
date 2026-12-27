@@ -595,10 +595,15 @@ class ComplianceRegistry(ListenerRegistryMixin):
             key = evidence.status.value
             evidence_status_counts[key] = evidence_status_counts.get(key, 0) + 1
 
-        # Gaps
-        open_gaps = [g for g in self._gaps.values() if g.status == "open"]
-        critical_gaps = [g for g in open_gaps if g.severity == "critical"]
-        high_gaps = [g for g in open_gaps if g.severity == "high"]
+        # Gaps (one tampered row never poisons the report)
+        gap_rows = list(self._gaps.values()) \
+            if isinstance(self._gaps, dict) else []
+        open_gaps = [g for g in gap_rows
+                     if getattr(g, "status", None) == "open"]
+        critical_gaps = [g for g in open_gaps
+                         if getattr(g, "severity", None) == "critical"]
+        high_gaps = [g for g in open_gaps
+                     if getattr(g, "severity", None) == "high"]
 
         # Framework scores
         framework_scores: dict[str, float] = {}
@@ -673,18 +678,16 @@ class ComplianceRegistry(ListenerRegistryMixin):
         # Recent activities (last 10)
         recent = self._activity_log[-10:]
 
-        # Upcoming deadlines (gap target dates)
-        deadlines = []
-        for gap in self._gaps.values():
-            if gap.status == "open" and isinstance(
-                    gap.target_date, (int, float)) and not isinstance(
-                    gap.target_date, bool):
-                deadlines.append({
-                    "gap_id": gap.gap_id,
-                    "description": str(gap.description)[:50],
-                    "target_date": gap.target_date,
-                    "severity": gap.severity,
-                })
+        # Upcoming deadlines (gap target dates): judged rows only;
+        # NaN/inf/astronomical targets and container fields never
+        # ride to the frontend or sort as fake deadlines.
+        from src.common.deadline_value import upcoming_deadline_row
+
+        gap_rows = list(self._gaps.values()) \
+            if isinstance(self._gaps, dict) else []
+        deadlines = [row for row in
+                     (upcoming_deadline_row(gap) for gap in gap_rows)
+                     if row is not None]
         deadlines.sort(key=lambda d: d["target_date"])
 
         return DashboardData(
