@@ -10,7 +10,7 @@ import math
 from typing import Any, Optional
 from src.common.upgrade_value import judged_flag
 
-__all__ = ["clean_context","judged_count","judged_enum","judged_flag","judged_id","judged_limit","judged_score","judged_str_list","judged_text"]
+__all__ = ["clean_context","judged_count","judged_duration_ms","judged_enum","judged_flag","judged_id","judged_limit","judged_score","judged_str_list","judged_text","judged_timestamp"]
 _SENSITIVE = {"token","approval_id","password","secret","api_key","apikey","authorization","credential","credentials","private_key","access_token","refresh_token"}
 
 def judged_text(value: Any, what: str, cap: int = 10000) -> str:
@@ -52,10 +52,28 @@ def judged_enum(value: Any, enum_cls: Any, what: str) -> Any:
         except ValueError: pass
     raise ValueError(f"invalid memory {what}")
 
+def judged_timestamp(value: Any, default: float = 0.0) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    number = float(value)
+    return number if math.isfinite(number) and number >= 0 else default
+
+def judged_duration_ms(value: Any) -> float:
+    if isinstance(value, bool):
+        return 0.0
+    try: number = float(value)
+    except (TypeError, ValueError): return 0.0
+    if not math.isfinite(number):
+        return 0.0
+    return min(86400000.0, max(0.0, number))
+
+def _sensitive_key(key: Any) -> bool:
+    return isinstance(key, str) and key.strip().lower().replace("-", "_") in _SENSITIVE
+
 def _clean(value: Any, depth: int = 0) -> Any:
     if depth > 6: return None
     if isinstance(value, dict):
-        return {k: _clean(v, depth+1) for k, v in value.items() if isinstance(k, str) and k.lower() not in _SENSITIVE}
+        return {k: _clean(v, depth+1) for k, v in value.items() if isinstance(k, str) and not _sensitive_key(k)}
     if isinstance(value, (list, tuple)): return [_clean(v, depth+1) for v in value[:100]]
     if isinstance(value, float) and not math.isfinite(value): return None
     if isinstance(value, (str, int, float, bool)) or value is None: return value

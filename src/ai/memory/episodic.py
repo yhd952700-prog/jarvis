@@ -26,7 +26,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import math
 import time
 import uuid
-from src.common.memory_value import clean_context, judged_count, judged_enum, judged_flag, judged_id, judged_limit, judged_score, judged_str_list, judged_text
+from src.common.memory_value import clean_context, judged_count, judged_duration_ms, judged_enum, judged_flag, judged_id, judged_limit, judged_score, judged_str_list, judged_text, judged_timestamp
 
 
 def _finite_importance(value: Any, default: float = 0.5) -> float:
@@ -52,6 +52,25 @@ class EpisodeEvent:
     data: Dict[str, Any] = field(default_factory=dict)
     duration_ms: float = 0.0  # How long this event took
 
+    def __post_init__(self):
+        self.id = judged_id(self.id) or ""
+        self.timestamp = judged_timestamp(self.timestamp)
+        self.event_type = self.event_type.strip()[:100] if isinstance(self.event_type, str) else ""
+        self.content = self.content.strip()[:10000] if isinstance(self.content, str) else ""
+        self.data = clean_context(self.data) if isinstance(self.data, dict) else {}
+        self.duration_ms = judged_duration_ms(self.duration_ms)
+
+
+def _clean_events(value: Any) -> List[EpisodeEvent]:
+    if not isinstance(value, list):
+        return []
+    out = []
+    for event in value:
+        if isinstance(event, EpisodeEvent):
+            event.__post_init__()
+            out.append(event)
+    return out
+
 
 @dataclass
 class Episode:
@@ -69,23 +88,26 @@ class Episode:
     importance: float = 0.5  # 0-1, how "important" this episode is
 
     def __post_init__(self):
+        self.id = judged_id(self.id) or ""
         self.goal = judged_text(self.goal, "goal") if isinstance(self.goal, str) and self.goal.strip() else ""
-        if not isinstance(self.start_time, (int, float)) or isinstance(self.start_time, bool) or not math.isfinite(self.start_time):
-            self.start_time = 0.0
+        self.start_time = judged_timestamp(self.start_time)
+        self.end_time = judged_timestamp(self.end_time, -1.0) if self.end_time is not None else None
+        if self.end_time is not None and self.end_time < 0:
+            self.end_time = None
         try: self.outcome = judged_enum(self.outcome, EpisodeOutcome, "outcome")
         except ValueError: self.outcome = EpisodeOutcome.ONGOING
-        self.lessons = judged_str_list(self.lessons)
-        self.tags = judged_str_list(self.tags)
+        self.lessons = list(dict.fromkeys(judged_str_list(self.lessons)))
+        self.tags = list(dict.fromkeys(judged_str_list(self.tags)))
         self.context = clean_context(self.context) if isinstance(self.context, dict) else {}
         self.replay_count = judged_count(self.replay_count, 0, 0, 1000000)
         self.importance = judged_score(self.importance)
-        if not isinstance(self.events, list): self.events = []
+        self.events = _clean_events(self.events)
 
     @property
     def duration_ms(self) -> float:
-        if self.end_time is None:
-            return (time.time() - self.start_time) * 1000
-        return (self.end_time - self.start_time) * 1000
+        start = judged_timestamp(self.start_time)
+        end = time.time() if self.end_time is None else judged_timestamp(self.end_time, start)
+        return max(0.0, (end - start) * 1000)
 
     @property
     def event_count(self) -> int:
@@ -105,7 +127,7 @@ class Episode:
             event_type=judged_text(event_type, "event_type", 100),
             content=judged_text(content, "content"),
             data=clean_context(data),
-            duration_ms=judged_score(duration_ms, 0.0) if not isinstance(duration_ms,(int,float)) or isinstance(duration_ms,bool) or not math.isfinite(duration_ms) else max(0.0,float(duration_ms)),
+            duration_ms=judged_duration_ms(duration_ms),
         )
         self.events.append(event)
         return event
@@ -114,7 +136,9 @@ class Episode:
         """Mark the episode as finished."""
         self.outcome = judged_enum(outcome, EpisodeOutcome, "outcome")
         self.end_time = time.time()
-        self.lessons.extend(judged_str_list(lessons))
+        for lesson in judged_str_list(lessons):
+            if lesson not in self.lessons:
+                self.lessons.append(lesson)
 
 
 @dataclass
@@ -127,6 +151,14 @@ class EpisodeSequence:
     created_at: float = field(default_factory=time.time)
     tags: List[str] = field(default_factory=list)
 
+    def __post_init__(self):
+        self.id = judged_id(self.id) or ""
+        self.title = self.title.strip()[:1000] if isinstance(self.title, str) else ""
+        self.episodes = list(dict.fromkeys(judged_str_list(self.episodes)))
+        self.description = self.description.strip()[:10000] if isinstance(self.description, str) else ""
+        self.created_at = judged_timestamp(self.created_at)
+        self.tags = list(dict.fromkeys(judged_str_list(self.tags)))
+
 
 @dataclass
 class ReplayResult:
@@ -136,6 +168,13 @@ class ReplayResult:
     lessons_extracted: List[str]
     insights: List[str]
     replay_time_ms: float
+
+    def __post_init__(self):
+        self.episode_id = judged_id(self.episode_id) or ""
+        self.events_replayed = judged_count(self.events_replayed, 0, 0, 1000000)
+        self.lessons_extracted = judged_str_list(self.lessons_extracted)
+        self.insights = judged_str_list(self.insights)
+        self.replay_time_ms = judged_duration_ms(self.replay_time_ms)
 
 
 class EpisodicMemory:
@@ -206,8 +245,11 @@ class EpisodicMemory:
         self._access_order.append(episode_id)
 
         # Evict if over capacity
-        if len(self._episodes) > self.max_episodes:
+        while len(self._episodes) > judged_count(self.max_episodes, 1000):
+            before = len(self._episodes)
             self._evict_oldest()
+            if len(self._episodes) >= before:
+                break
 
         return episode
 
@@ -238,11 +280,11 @@ class EpisodicMemory:
             else:
                 episode.importance = 0.4
 
-        # Update outcome index
-        if outcome not in self._outcome_index:
-            self._outcome_index[outcome] = []
-        if episode_id not in self._outcome_index[outcome]:
-            self._outcome_index[outcome].append(episode_id)
+        # Update outcome index (refinish moves, never duplicates across outcomes)
+        for ids in self._outcome_index.values():
+            while episode_id in ids:
+                ids.remove(episode_id)
+        self._outcome_index.setdefault(outcome, []).append(episode_id)
 
         self._touch(episode_id)
         return episode
@@ -260,20 +302,28 @@ class EpisodicMemory:
         if episode is None:
             return None
 
-        if len(episode.events) >= self.max_events_per_episode:
-            # Trim: keep first and last N events
-            keep_first = self.max_events_per_episode // 2
-            keep_last = self.max_events_per_episode // 2 - 1
-            episode.events = (
-                episode.events[:keep_first]
-                + [EpisodeEvent(
-                    id="evt_truncated",
-                    timestamp=time.time(),
-                    event_type="system",
-                    content=f"... {len(episode.events) - keep_first - keep_last} events truncated ...",
-                )]
-                + episode.events[-keep_last:]
-            )
+        episode.events = _clean_events(episode.events)
+        cap = judged_count(self.max_events_per_episode, 1000)
+        if len(episode.events) >= cap:
+            budget = cap - 1  # room for the new event
+            if budget >= 3:
+                keep_first = budget // 2
+                keep_last = budget - keep_first - 1
+                dropped = len(episode.events) - keep_first - keep_last
+                episode.events = (
+                    episode.events[:keep_first]
+                    + [EpisodeEvent(
+                        id="evt_truncated",
+                        timestamp=time.time(),
+                        event_type="system",
+                        content=f"... {dropped} events truncated ...",
+                    )]
+                    + (episode.events[-keep_last:] if keep_last else [])
+                )
+            elif budget > 0:
+                episode.events = episode.events[:budget]
+            else:
+                episode.events = []
 
         event = episode.add_event(event_type, content, data)
         self._touch(episode_id)
@@ -354,7 +404,8 @@ class EpisodicMemory:
             if ep:
                 results.append(ep)
         # Most recent first
-        results.sort(key=lambda e: e.start_time, reverse=True)
+        results = [e for e in results if e.outcome == outcome]
+        results.sort(key=lambda e: judged_timestamp(e.start_time), reverse=True)
         return results
 
     # ------------------------------------------------------------------
@@ -384,6 +435,7 @@ class EpisodicMemory:
         if episode is None:
             return None
         extract_lessons = judged_flag(extract_lessons)
+        episode.events = _clean_events(episode.events)
         start_time = time.time()
         episode.replay_count = judged_count(episode.replay_count, 0, 0, 1000000) + 1
 
@@ -457,12 +509,12 @@ class EpisodicMemory:
             # Sort by importance * recency
             now = time.time()
             candidates.sort(
-                key=lambda e: _finite_importance(e.importance) * (1.0 / (1.0 + (now - e.start_time) / 86400)),
+                key=lambda e: _finite_importance(e.importance) * (1.0 / (1.0 + max(0.0, now - judged_timestamp(e.start_time)) / 86400)),
                 reverse=True,
             )
         else:
             # Just recency
-            candidates.sort(key=lambda e: e.start_time, reverse=True)
+            candidates.sort(key=lambda e: judged_timestamp(e.start_time), reverse=True)
 
         results = []
         for ep in candidates[:count]:
@@ -502,10 +554,11 @@ class EpisodicMemory:
         """Get episodic memory statistics."""
         total_events = sum(len(e.events) if isinstance(e.events,list) else 0 for e in self._episodes.values())
         total_replays = sum(judged_count(e.replay_count,0,0,1000000) for e in self._episodes.values())
-        outcome_counts = {
-            (outcome.value if isinstance(outcome,EpisodeOutcome) else str(outcome)): len(ids)
-            for outcome, ids in self._outcome_index.items()
-        }
+        outcome_counts: Dict[str, int] = {}
+        for episode in self._episodes.values():
+            try: key = judged_enum(episode.outcome, EpisodeOutcome, "outcome").value
+            except ValueError: key = EpisodeOutcome.ONGOING.value
+            outcome_counts[key] = outcome_counts.get(key, 0) + 1
         avg_importance = (
             sum(judged_score(e.importance) for e in self._episodes.values())
             / max(1, len(self._episodes))
@@ -569,7 +622,10 @@ class EpisodicMemory:
             key=lambda eid: self._episodes[eid].importance if eid in self._episodes else 1.0
         )
 
-        if to_evict in self._episodes:
-            del self._episodes[to_evict]
-        if to_evict in self._access_order:
-            self._access_order.remove(to_evict)
+        self._episodes.pop(to_evict, None)
+        self._access_order = [eid for eid in self._access_order if eid != to_evict]
+        for index in (self._tag_index, self._goal_index, self._outcome_index):
+            for key in list(index):
+                index[key] = [eid for eid in index[key] if eid != to_evict]
+                if not index[key]:
+                    del index[key]
