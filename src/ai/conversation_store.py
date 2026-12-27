@@ -39,10 +39,11 @@ from ..common.search_value import (
     known_principals_clean, search_identity_or_none, search_limit,
     search_offset, search_query_or_none)
 from ..common.chat_value import (
-    chat_content_or_none, chat_label_or_none, chat_limit_or_none,
-    chat_principal_or_none, chat_role_or_none, chat_status_or_none,
-    chat_turn_or_none, stored_content, stored_epoch, stored_role,
-    stored_status, stored_turn)
+    chat_attachments_or_none, chat_content_or_none, chat_label_or_none,
+    chat_limit_or_none, chat_principal_or_none, chat_role_or_none,
+    chat_snippet_width, chat_status_or_none, chat_turn_or_none,
+    stored_attachments, stored_content, stored_epoch, stored_flag,
+    stored_label, stored_role, stored_status, stored_turn)
 from ..common.principal_names import (
     HUMAN_ID_PREFIX, normalize_principal, principal_or_none)
 from ..common.session_value import (
@@ -186,12 +187,25 @@ SHORT_QUERY_NOTICE = "单字查询用不了索引，改为逐行扫描，会明�
 
 
 def _fts_index_text(text: str) -> str:
-    """把原文转成 FTS5 索引文本（无空格脚本双字 + 其余原词，小写化）。"""
-    return _segment_text(text or "")
+    """把原文转成 FTS5 索引文本（无空格脚本双字 + 其余原词，小写化）。
+
+    分词依赖缺失时降级为原文小写（索引仍可重建），绝不崩写面。
+    """
+    try:
+        return _segment_text(text or "")
+    except Exception:  # noqa: BLE001 - tokenizer unavailable: degrade
+        return (text or "").lower()
 
 
 def _fts_query(text: str) -> Optional[str]:
     """把用户查询转成 FTS5 MATCH 表达式；``None`` 表示必须走逐行扫描。"""
+    try:
+        return _fts_query_terms(text)
+    except Exception:  # noqa: BLE001 - tokenizer unavailable: scan
+        return None
+
+
+def _fts_query_terms(text: str) -> Optional[str]:
     terms: List[str] = []
     for token in (text or "").split():
         pieces: List[str] = []
@@ -206,13 +220,20 @@ def _fts_query(text: str) -> Optional[str]:
 
 
 def _query_terms(text: str) -> List[str]:
-    """摘要用的查询词（保留中文、英文、数字，忽略其它标点）。"""
-    return [run.text for run in _token_runs(text or "")]
+    """摘要用的查询词（保留中文、英文、数字，忽略其它标点）。
+
+    分词依赖缺失时降级为空格切分，摘要不崩。
+    """
+    try:
+        return [run.text for run in _token_runs(text or "")]
+    except Exception:  # noqa: BLE001 - tokenizer unavailable: degrade
+        return [t for t in (text or "").split() if t]
 
 
 def _snippet(content: str, query: str, width: int = 60) -> str:
     """从正文里截一段带上下文的摘要；找不到时就给开头一段。"""
-    raw = str(content or "")
+    raw = stored_content(content)
+    width = chat_snippet_width(width)
     lowered = raw.lower()
     hit = -1
     hit_len = 0
@@ -294,54 +315,61 @@ _CHAT_SESSION_COLS = (
 
 
 def _chat_session_dict(row: Sequence[Any]) -> Dict[str, Any]:
+    # Stored-row cleaning (chat check 2026-12-27): container/blob
+    # fields never repr-ride, garbage epochs read 0, archived
+    # "false" never reads True.
     session_id, agent_id, owner, title, archived = row[:5]
     space_id, created, updated = row[5], row[6], row[7]
     extra = list(row[8:16]) + [None] * max(0, 16 - len(row))
     (title_source, lifecycle, end_reason, ended_at, activity_label,
      activity_at, parent_session_id, source) = extra[:8]
+    clean_session = stored_label(session_id, 512)
+    clean_owner = normalize_principal(owner)
     return {
-        "session_id": str(session_id),
+        "session_id": clean_session,
         "bare_session_id": _bare_session_from_key(
-            str(session_id), str(owner or "")
+            clean_session, clean_owner
         ),
-        "agent_id": str(agent_id or "jarvis"),
-        "owner_principal": normalize_principal(owner),
-        "title": str(title or ""),
-        "archived": bool(archived),
-        "space_id": space_id,
-        "created_at": float(created or 0),
-        "updated_at": float(updated or 0),
+        "agent_id": stored_label(agent_id, 256) or "jarvis",
+        "owner_principal": clean_owner,
+        "title": stored_label(title, 4096),
+        "archived": stored_flag(archived),
+        "space_id": stored_label(space_id, 512) or None,
+        "created_at": stored_epoch(created),
+        "updated_at": stored_epoch(updated),
         # Hermes lifecycle model (core fusion batch3 D): title provenance,
         # terminal ended state, bounded activity label, lineage parent.
-        "title_source": str(title_source or "") or None,
-        "lifecycle_status": str(lifecycle or "active"),
-        "end_reason": str(end_reason or ""),
-        "ended_at": float(ended_at or 0),
-        "activity_label": str(activity_label or ""),
-        "activity_at": float(activity_at or 0),
-        "parent_session_id": str(parent_session_id or ""),
-        "source": str(source or ""),
+        "title_source": stored_label(title_source, 128) or None,
+        "lifecycle_status": stored_label(lifecycle, 64) or "active",
+        "end_reason": stored_label(end_reason, 512),
+        "ended_at": stored_epoch(ended_at),
+        "activity_label": stored_label(activity_label, 512),
+        "activity_at": stored_epoch(activity_at),
+        "parent_session_id": stored_label(parent_session_id, 512),
+        "source": stored_label(source, 128),
     }
 
 
 def _attachments_json(
     attachments: Optional[Sequence[Dict[str, Any]]],
 ) -> str:
-    """附件列表 → 库内 JSON 文本；空/None 存 ``'[]'``。"""
-    if not attachments:
-        return "[]"
-    return json.dumps(list(attachments), ensure_ascii=False)
+    """附件列表 → 库内 JSON 文本；判定不过抛错，绝不 str() 化/骑行。"""
+    judged = chat_attachments_or_none(attachments)
+    if judged is None:
+        raise ConversationStoreError("聊天附件不合规，未保存。")
+    return json.dumps(judged, ensure_ascii=False)
+
+
+def _judged_attachments(attachments):
+    judged = chat_attachments_or_none(attachments)
+    if judged is None:
+        raise ConversationStoreError("聊天附件不合规，未保存。")
+    return judged
 
 
 def _parse_attachments(raw: Any) -> List[Dict[str, Any]]:
-    """库内附件 JSON → 列表；损坏/非列表时回空列表，不阻断历史读取。"""
-    if not raw:
-        return []
-    try:
-        parsed = json.loads(str(raw))
-    except (ValueError, TypeError):
-        return []
-    return [dict(item) for item in parsed if isinstance(item, dict)]
+    """库内附件 JSON → 清洗列表；坏行/密钥键不回吐，不阻断读取。"""
+    return stored_attachments(raw)
 
 
 def _judged_message(principal_id, turn, role, content, status):
@@ -1537,6 +1565,7 @@ class ConversationStore:
         """
         (principal_id, turn, role, content, status) = _judged_message(
             principal_id, turn, role, content, status)
+        attachments = _judged_attachments(attachments)
         with self._lock:
             def _write():
                 cursor = self._conn.execute(
@@ -1599,6 +1628,7 @@ class ConversationStore:
         (_p, _t, _r, assistant_content, assistant_status) = \
             _judged_message(principal_id, turn, "assistant",
                             assistant_content, assistant_status)
+        attachments = _judged_attachments(attachments)
         with self._lock:
             def _write():
                 seqs = []
@@ -1668,6 +1698,7 @@ class ConversationStore:
             raise ConversationStoreError("聊天消息不合规，未保存。")
         (principal_id, _t, _r, content, _s) = _judged_message(
             principal_id, 1, "user", content, "pending")
+        attachments = _judged_attachments(attachments)
         with self._lock:
             if key:
                 row = self._conn.execute(
@@ -2500,7 +2531,7 @@ class ConversationStore:
                                 [
                                     {"doc_id": str(int(r[0])),
                                      "group_id": str(int(r[0])),
-                                     "title": "", "body": r[1]}
+                                     "title": "", "body": stored_content(r[1])}
                                     for r in new_rows
                                 ],
                                 fingerprint,
@@ -2518,7 +2549,7 @@ class ConversationStore:
                             (
                                 {"doc_id": str(int(r[0])),
                                  "group_id": str(int(r[0])),
-                                 "title": "", "body": r[1]}
+                                 "title": "", "body": stored_content(r[1])}
                                 for r in rows
                             ),
                             fingerprint,
@@ -2529,7 +2560,12 @@ class ConversationStore:
                 logger.warning(
                     "conversation tantivy unavailable, FTS5 fallback: %s", exc)
                 return None
-            seqs = [int(doc_id) for doc_id, _score in hits]
+            seqs = []
+            for doc_id, _score in hits:
+                try:
+                    seqs.append(int(doc_id))
+                except (TypeError, ValueError):
+                    continue
             rows = []
             if seqs:
                 placeholders = ", ".join("?" for _ in seqs)
@@ -2543,9 +2579,10 @@ class ConversationStore:
             page = rows[offset:offset + limit]
             results = [
                 {
-                    "session_id": _session_id_from_key(principal_id, principal),
-                    "turn": int(turn),
-                    "role": str(role),
+                    "session_id": _session_id_from_key(
+                        stored_label(principal_id, 512), principal),
+                    "turn": stored_turn(turn),
+                    "role": stored_role(role),
                     "snippet": _snippet(content, text),
                     "created_at": stored_epoch(created_at),
                 }
@@ -2689,9 +2726,10 @@ class ConversationStore:
 
         results = [
             {
-                "session_id": _session_id_from_key(principal_id, principal),
-                "turn": int(turn),
-                "role": str(role),
+                "session_id": _session_id_from_key(
+                    stored_label(principal_id, 512), principal),
+                "turn": stored_turn(turn),
+                "role": stored_role(role),
                 "snippet": _snippet(content, text),
                 "created_at": stored_epoch(created_at),
             }

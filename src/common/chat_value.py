@@ -21,8 +21,9 @@ never feed the model, blob/garbage fields read empty/zero.
 """
 from __future__ import annotations
 
+import json
 import math
-from typing import Any, Optional
+from typing import Any, Dict, List, Optional
 
 from .draft_value import draft_body_or_none, draft_label_or_none
 
@@ -125,3 +126,97 @@ def chat_limit_or_none(value: Any) -> Optional[int]:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
     return value if value >= 0 else None
+
+
+# -- attachments (chat check 2026-12-27 residual b) --
+# Canonical stored shape is the gateway-validated triple
+# path/name/size (ChatAttachment + disk-measured backfill).
+# Before this the store json-dumped whatever it was handed:
+# a bare string split into characters, a dict stored its keys,
+# secret-named extra keys rode verbatim into the DB and back
+# out to the frontend, counts/sizes were unbounded, NaN wrote
+# invalid JSON and a non-serializable value crashed the write.
+CHAT_ATTACHMENTS_MAX = 10
+CHAT_ATTACHMENT_PATH_MAX_CHARS = 1024
+CHAT_ATTACHMENT_NAME_MAX_CHARS = 255
+CHAT_ATTACHMENT_SIZE_MAX = 2 ** 63 - 1
+
+
+def _judged_attachment(item: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(item, dict):
+        return None
+    path = chat_label_or_none(item.get("path"),
+                              CHAT_ATTACHMENT_PATH_MAX_CHARS)
+    if not path:
+        return None
+    judged: Dict[str, Any] = {"path": path}
+    if item.get("name") is not None:
+        name = chat_label_or_none(item.get("name"),
+                                  CHAT_ATTACHMENT_NAME_MAX_CHARS)
+        if not name:
+            return None
+        judged["name"] = name
+    if item.get("size") is not None:
+        size = item.get("size")
+        if isinstance(size, bool) or not isinstance(size, int):
+            return None
+        if not 0 <= size <= CHAT_ATTACHMENT_SIZE_MAX:
+            return None
+        judged["size"] = size
+    return judged
+
+
+def chat_attachments_or_none(
+        value: Any) -> Optional[List[Dict[str, Any]]]:
+    """Write face: judged attachment list, None refuses.
+
+    Extra keys (secret-named or otherwise) never survive --
+    only path/name/size are stored.
+    """
+    if value is None:
+        return []
+    if not isinstance(value, (list, tuple)):
+        return None
+    if len(value) > CHAT_ATTACHMENTS_MAX:
+        return None
+    judged: List[Dict[str, Any]] = []
+    for item in value:
+        clean = _judged_attachment(item)
+        if clean is None:
+            return None
+        judged.append(clean)
+    return judged
+
+
+def stored_attachments(raw: Any) -> List[Dict[str, Any]]:
+    """Read face: stored JSON cleaned, bad rows never crash/ride."""
+    if not isinstance(raw, str) or not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+    except (ValueError, TypeError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    cleaned: List[Dict[str, Any]] = []
+    for item in parsed[:CHAT_ATTACHMENTS_MAX]:
+        clean = _judged_attachment(item)
+        if clean is not None:
+            cleaned.append(clean)
+    return cleaned
+
+
+def stored_label(value: Any, max_chars: int) -> str:
+    label = chat_label_or_none(value, max_chars)
+    return label if label else ""
+
+
+def stored_flag(value: Any) -> bool:
+    """Only true True / DB 1 reads set; "false" never does."""
+    return value is True or (type(value) is int and value == 1)
+
+
+def chat_snippet_width(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 60
+    return max(0, min(value, 500))
