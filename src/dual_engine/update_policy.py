@@ -46,6 +46,12 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.policy_value import (
+    mapping_or_empty,
+    single_line_text,
+    text_or_empty,
+)
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
@@ -82,8 +88,9 @@ class UpdatePolicyRefusalError(UpdatePolicyContractError):
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    # policy-check-c: a container space id must never repr into the
+    # envelope bucket; non-string reads as the global bucket.
+    return text_or_empty(space_id).strip() or GLOBAL_SPACE
 
 
 def build_request(
@@ -92,9 +99,13 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    if not isinstance(method, str) or method not in METHODS:
         raise UpdatePolicyContractError(
-            f"unknown update policy method: {method}")
+            "unknown update policy method: "
+            f"{single_line_text(method, 64) or type(method).__name__}")
+    if params is not None and not isinstance(params, Mapping):
+        raise UpdatePolicyContractError(
+            "update policy params must be a mapping")
     return {
         "method": method,
         "space_id": require_space_id(space_id),
@@ -103,11 +114,15 @@ def build_request(
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    # policy-check-c: garbage response/error shapes are a typed
+    # contract refusal, never an AttributeError crash.
+    response = mapping_or_empty(response)
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "update policy core refused")
+    error = mapping_or_empty(response.get("error"))
+    name = single_line_text(error.get("name"), 128) or "Error"
+    message = (single_line_text(error.get("message"), 512)
+               or "update policy core refused")
     reason = error.get("reason")
     if name == "UpdatePolicyCoreError" and isinstance(reason, str) and reason:
         raise UpdatePolicyRefusalError(reason, message)
@@ -143,7 +158,8 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        request = mapping_or_empty(request)
+        space_id = text_or_empty(request.get("space_id")).strip()
         if not space_id:
             raise SidecarUnavailableError(
                 "update policy op has no IPC envelope without a Space"
@@ -154,7 +170,8 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 {
                     "space_id": space_id,
                     "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "payload": dict(mapping_or_empty(
+                        request.get("params"))),
                 },
                 space_id=space_id,
             )
@@ -168,6 +185,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 f"update policy sidecar unavailable: {message}") from exc
+        outcome = mapping_or_empty(outcome)
+        if "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "update policy sidecar returned a malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport

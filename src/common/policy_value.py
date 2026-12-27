@@ -188,3 +188,26 @@ def prefix_entries(value: Any) -> tuple:
         if canon and canon not in out:
             out.append(canon)
     return tuple(out)
+
+
+def mapping_or_empty(value: Any) -> dict:
+    """Dict rows only; a stored string/list row reads empty."""
+    return value if isinstance(value, dict) else {}
+
+
+def scope_set(value: Any) -> set:
+    """Held-scope shape: a bare string is ONE scope, sequences keep
+    string entries only, dict keys are not scopes."""
+    return {item.strip() for item in str_entries(value) if item.strip()}
+
+
+def pending_seq_or_none(value: Any):
+    """Audit seq for a pending id: a real non-negative int only.
+
+    A dict/list seq must never repr into ``pending:{...}`` -- such a
+    card could neither be approved nor rejected reliably.
+    """
+    seq = strict_int(value)
+    if seq is None or seq < 0:
+        return None
+    return seq

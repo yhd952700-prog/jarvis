@@ -35,6 +35,16 @@ from typing import Any, Dict, List, Optional, Tuple
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from ..common.policy_value import (
+    finite_number,
+    mapping_or_empty,
+    pending_seq_or_none,
+    scope_set,
+    single_line_text,
+    str_entries,
+    text_or_empty,
+    true_bool,
+)
 from ..common.request_context import current_origin
 from ..common.token_value import bearer_token_or_none
 from ..kernels._enforcement import describe as describe_enforcement
@@ -554,19 +564,24 @@ def principal_may_write(principal: str) -> bool:
     The identity kernel being momentarily unavailable fails closed
     (``False``).
     """
+    # policy-check-c: shape judgement via policy_value -- a stored
+    # is_root="false" must never truthy-read as root, a bare-string
+    # held scope is one scope, and any identity failure (including
+    # held_scopes raising) fails closed, never crashes open-ended.
     try:
         from ..kernels.identity import get_identity_manager, normalize_principal
 
         manager = get_identity_manager()
         node = manager.get_account(
-            normalize_principal(str(principal or "")).strip())
+            normalize_principal(text_or_empty(principal)).strip())
         if node is None:
             return not manager.account_nodes()
+        if true_bool(node.is_root):
+            return True
+        return bool(scope_set(node.held_scopes())
+                    & _WRITE_PERMISSION_SCOPES)
     except Exception:  # noqa: BLE001 - identity unavailable -> fail closed
         return False
-    if node.is_root:
-        return True
-    return bool(node.held_scopes() & _WRITE_PERMISSION_SCOPES)
 
 
 def require_write_principal(payload=Depends(require_bearer_payload)) -> str:
@@ -822,42 +837,56 @@ def _pending_items(now: float) -> List[Dict[str, Any]]:
     )
 
     # Actions already covered by a live grant are not waiting on anybody.
+    # policy-check-c: stored shapes judged via policy_value -- a
+    # bare-string grant action is ONE action (never its characters
+    # covering single-letter actions), garbage event/details rows
+    # read empty instead of crashing the approval centre.
     covered: Dict[str, str] = {}
     for grant in list_grants():
-        for action in grant.actions:
-            covered.setdefault(action, grant.grant_id)
+        for action in str_entries(getattr(grant, "actions", None)):
+            covered.setdefault(action, text_or_empty(
+                getattr(grant, "grant_id", None)))
 
     items: List[Dict[str, Any]] = []
     seen: set = set()
-    for event in events:
-        details = event.get("details") or {}
+    for raw_event in events if isinstance(events, (list, tuple)) else []:
+        event = mapping_or_empty(raw_event)
+        details = mapping_or_empty(event.get("details"))
         if details.get("policy_decision") != "defer":
             continue
-        action = details.get("action") or event.get("action")
-        if not action:
+        action = (text_or_empty(details.get("action")).strip()
+                  or text_or_empty(event.get("action")).strip())
+        seq = pending_seq_or_none(event.get("seq"))
+        if not action or seq is None:
             continue
-        dedupe_key = (action, event.get("correlation_id") or "")
+        correlation_id = text_or_empty(
+            event.get("correlation_id")).strip() or None
+        dedupe_key = (action, correlation_id or "")
         if dedupe_key in seen:
             # Same action blocked again in the same execution -- one card, not N.
             continue
         seen.add(dedupe_key)
         if action in covered:
             continue
-        risk = details.get("risk_level") or "UNKNOWN"
-        pending_id = f"pending:{event.get('seq')}"
+        risk = _canonical_risk(details.get("risk_level"))
+        pending_id = f"pending:{seq}"
         items.append({
             "pending_id": pending_id,
             "action": action,
             "risk_level": risk,
             # 这条动作是谁、从哪触发的：local（本机）/ lan（同一 Wi-Fi 的手机）。
-            "source_channel": details.get("source_channel") or "local",
-            "source_device": details.get("source_device"),
+            "source_channel": single_line_text(
+                details.get("source_channel"), 64) or "local",
+            "source_device": single_line_text(
+                details.get("source_device"), 128) or None,
             # 手机端据此禁用"批准"：HIGH/CRITICAL 只能回电脑确认。
-            "remote_approvable": _canonical_risk(risk) in ("LOW", "MEDIUM"),
-            "policy_rule": details.get("policy_rule"),
-            "correlation_id": event.get("correlation_id"),
-            "blocked_at": event.get("timestamp"),
-            "blocked_by": event.get("principal_id"),
+            "remote_approvable": risk in ("LOW", "MEDIUM"),
+            "policy_rule": single_line_text(
+                details.get("policy_rule"), 256) or None,
+            "correlation_id": correlation_id,
+            "blocked_at": finite_number(event.get("timestamp")),
+            "blocked_by": single_line_text(
+                event.get("principal_id"), 256) or None,
             "reason": "动作被策略暂缓，需要你确认后才能继续执行",
             "summary": f"{action}（风险 {risk}）正在等待你确认",
             "approve": {
@@ -887,11 +916,11 @@ def _rejected_pending_ids(now: float) -> set:
         limit=_PENDING_SCAN_LIMIT,
         reverse=True,
     )
-    for event in events:
-        details = event.get("details") or {}
+    for raw_event in events if isinstance(events, (list, tuple)) else []:
+        details = mapping_or_empty(mapping_or_empty(raw_event).get("details"))
         if details.get("policy_decision") != _REJECT_DECISION:
             continue
-        pending_id = str(details.get("pending_id") or "")
+        pending_id = text_or_empty(details.get("pending_id")).strip()
         if pending_id:
             rejected.add(pending_id)
     return rejected
