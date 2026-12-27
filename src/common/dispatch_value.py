@@ -23,7 +23,10 @@ __all__ = [
     "judged_dispatch_flag", "judged_dispatch_id",
     "judged_dispatch_method", "judged_dispatch_params",
     "judged_dispatch_space", "judged_dispatch_status_code",
-    "judged_dispatch_text", "judged_now", "judged_view_text",
+    "judged_dispatch_text", "judged_now", "judged_view_text", "judged_dispatch_member",
+    "clean_dispatch_spec", "judged_data_level",
+    "clean_dispatch_verdict", "clean_dispatch_kwargs",
+    "dispatch_last_message",
 ]
 
 
@@ -139,3 +142,106 @@ def judged_view_text(value: Any, cap: int = 2000) -> Optional[str]:
     if not text or text[0] in "{[":
         return None
     return text
+
+
+# ── dispatch-check-c 20261227: orchestration/governance/integrators ──
+# Residual faces: pool hidden="false" bypassed cross-Space gate,
+# container space repr (secret) rode error text, non-dict members
+# crashed, preassigned specs repr'd container id/description and
+# split bare-string depends_on, junk task metadata crashed
+# register, classify level crossed IPC unbounded and verdict
+# extras rode back, AutoGen/AG2 echoed api_key + container prompts.
+
+def judged_dispatch_member(value: Any) -> Optional[Dict[str, Any]]:
+    """Pool member: mapping only; id/space judged, hidden true-only."""
+    if not isinstance(value, dict):
+        return None
+    member = clean_context(value)
+    member["id"] = judged_dispatch_id(value.get("id"))
+    member["space_id"] = judged_dispatch_id(value.get("space_id"))
+    member["hidden"] = value.get("hidden") is True
+    name = judged_dispatch_text(value.get("name"), 200)
+    if name:
+        member["name"] = name
+    elif "name" in member:
+        member.pop("name", None)
+    return member
+
+
+def clean_dispatch_spec(value: Any) -> Optional[Dict[str, Any]]:
+    """Preassigned spec: judged id/text/depends/metadata or None."""
+    if not isinstance(value, dict):
+        return None
+    spec_id = judged_dispatch_id(value.get("id"))
+    if not spec_id:
+        return None
+    raw_meta = value.get("metadata")
+    metadata = clean_context(raw_meta) if isinstance(raw_meta, dict) else {}
+    depends: List[str] = []
+    raw_depends = value.get("depends_on")
+    if isinstance(raw_depends, (list, tuple)):
+        for item in raw_depends:
+            dep = judged_dispatch_id(item)
+            if dep and dep not in depends:
+                depends.append(dep)
+    return {
+        "id": spec_id,
+        "description": judged_dispatch_text(value.get("description"), 4000),
+        "task_type": judged_dispatch_text(value.get("task_type"), 64)
+        or "general",
+        "bot_id": judged_dispatch_id(value.get("bot_id")),
+        "depends_on": depends,
+        "metadata": metadata,
+    }
+
+
+_DATA_LEVELS = ("public", "internal", "sensitive")
+
+
+def judged_data_level(value: Any) -> Optional[str]:
+    """Data level crossing IPC: known token or None (core: internal)."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        return None
+    level = value.strip().lower()[:64]
+    return level if level in _DATA_LEVELS else None
+
+
+def clean_dispatch_verdict(value: Any) -> Optional[Dict[str, Any]]:
+    """Classify verdict: known fields only, flags real bool or None."""
+    if not isinstance(value, dict):
+        return None
+    level = judged_data_level(value.get("level"))
+    channel = judged_dispatch_text(value.get("channel"), 64)
+    policy = judged_dispatch_text(value.get("model_policy"), 64)
+    cloud = value.get("cloud_fallback")
+    creds = value.get("credentials_in_context")
+    if (level is None or not channel or not policy
+            or not isinstance(cloud, bool)
+            or not isinstance(creds, bool)):
+        return None
+    return {
+        "level": level,
+        "channel": channel,
+        "model_policy": policy,
+        "cloud_fallback": cloud,
+        "credentials_in_context": creds,
+    }
+
+
+def clean_dispatch_kwargs(value: Any) -> Dict[str, Any]:
+    """Generate kwargs: mapping only, sensitive keys stripped."""
+    if not isinstance(value, dict):
+        return {}
+    return clean_context(value)
+
+
+def dispatch_last_message(value: Any) -> str:
+    """Last chat message text: judged text or empty, never repr."""
+    if not isinstance(value, (list, tuple)) or not value:
+        return ""
+    last = value[-1]
+    if isinstance(last, dict):
+        return judged_dispatch_text(last.get("content"), 32000)
+    return judged_dispatch_text(last, 32000)

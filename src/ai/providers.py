@@ -4668,20 +4668,29 @@ class AutoGenIntegrator:
         self.provider = provider
 
     def create_agent(self, name: str, system_prompt: str) -> Dict[str, Any]:
-        """Create an AutoGen-compatible agent configuration."""
+        """Create an AutoGen-compatible agent configuration.
+
+        The provider api_key never rides the returned config.
+        """
+        from src.common.dispatch_value import judged_dispatch_text
+
         return {
-            "name": name,
-            "system_prompt": system_prompt,
-            "model": self.provider.model,
-            "api_key": self.provider.api_key,
-            "provider": self.provider.name,
+            "name": judged_dispatch_text(name, 200),
+            "system_prompt": judged_dispatch_text(system_prompt, 32000),
+            "model": judged_dispatch_text(
+                getattr(self.provider, "model", ""), 200),
+            "provider": judged_dispatch_text(
+                getattr(self.provider, "name", ""), 200),
         }
 
     def generate_response(self, messages: list, **kwargs) -> str:
         """Generate response using provider through AutoGen pipeline."""
-        # Last message in conversation
-        last_msg = messages[-1]["content"] if messages else ""
-        return self.provider.generate(last_msg, **kwargs)
+        from src.common.dispatch_value import (
+            clean_dispatch_kwargs, dispatch_last_message)
+
+        return self.provider.generate(
+            dispatch_last_message(messages),
+            **clean_dispatch_kwargs(kwargs))
 
 
 # AG2 integrator
@@ -4692,20 +4701,31 @@ class AG2Integrator:
         self.provider = provider
 
     def create_agent_profile(self, name: str, instructions: str) -> Dict[str, Any]:
-        """Create an AG2 agent profile."""
+        """Create an AG2 agent profile (judged text, cleaned caps)."""
+        from src.common.dispatch_value import (
+            clean_dispatch_kwargs, judged_dispatch_text)
+
+        caps = self.provider.get_capabilities()
         return {
-            "name": name,
-            "instructions": instructions,
-            "model": self.provider.model,
-            "provider": self.provider.name,
-            "capabilities": self.provider.get_capabilities(),
+            "name": judged_dispatch_text(name, 200),
+            "instructions": judged_dispatch_text(instructions, 32000),
+            "model": judged_dispatch_text(
+                getattr(self.provider, "model", ""), 200),
+            "provider": judged_dispatch_text(
+                getattr(self.provider, "name", ""), 200),
+            "capabilities": clean_dispatch_kwargs(caps),
         }
 
     def dispatch_task(self, agent_name: str, task: str, **kwargs) -> str:
-        """Dispatch a task to an AG2 agent."""
+        """Dispatch a task to an AG2 agent (judged prompt/kwargs)."""
+        from src.common.dispatch_value import (
+            clean_dispatch_kwargs, judged_dispatch_text)
+
+        agent = judged_dispatch_text(agent_name, 200) or "default"
         return self.provider.generate(
-            f"Agent {agent_name} executing task: {task}",
-            **kwargs
+            f"Agent {agent} executing task: "
+            f"{judged_dispatch_text(task, 32000)}",
+            **clean_dispatch_kwargs(kwargs)
         )
 
 
@@ -5152,7 +5172,8 @@ def with_autogen(func):
     def wrapper(*args, **kwargs):
         provider = get_provider()
         integrator = ProviderFactory.create_integrator(Framework.AUTOgen, provider)
-        return integrator.generate_response(kwargs.get("messages", []), **kwargs)
+        messages = kwargs.pop("messages", [])
+        return integrator.generate_response(messages, **kwargs)
     return wrapper
 
 
@@ -5161,5 +5182,7 @@ def with_ag2(func):
     def wrapper(*args, **kwargs):
         provider = get_provider()
         integrator = ProviderFactory.create_integrator(Framework.AG2, provider)
-        return integrator.dispatch_task(kwargs.get("agent", "default"), str(kwargs.get("task", "")), **kwargs)
+        agent = kwargs.pop("agent", "default")
+        task = kwargs.pop("task", "")
+        return integrator.dispatch_task(agent, task, **kwargs)
     return wrapper

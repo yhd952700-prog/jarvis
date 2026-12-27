@@ -246,8 +246,12 @@ def classify_dispatch(level: Any) -> Dict[str, Any]:
     """
     if level is not None and not isinstance(level, str):
         raise GovernanceError(400, "INVALID_DATA_LEVEL", "数据分级无效")
-    verdict = _governance_core_call("classify_dispatch", {"level": level})
-    if not isinstance(verdict, dict) or verdict.get("level") not in DATA_LEVELS:
+    from src.common.dispatch_value import (
+        clean_dispatch_verdict, judged_data_level)
+
+    verdict = clean_dispatch_verdict(_governance_core_call(
+        "classify_dispatch", {"level": judged_data_level(level)}))
+    if verdict is None:
         raise GovernanceError(
             503, "GOVERNANCE_DISPATCH_UNAVAILABLE",
             "治理判定核心返回了无法识别的裁定，已按安全口径拒绝。")

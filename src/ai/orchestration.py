@@ -621,16 +621,21 @@ def build_preassigned_graph(
         goal=GoalDefinition(id=goal_id, description=description),
         enable_observability=False,
     )
+    from src.common.dispatch_value import clean_dispatch_spec
+
     nodes = []
-    for spec in specs:
-        metadata = dict(spec.get("metadata") or {})
-        metadata["bot_id"] = str(spec.get("bot_id") or "")
+    for raw_spec in specs if isinstance(specs, (list, tuple)) else []:
+        spec = clean_dispatch_spec(raw_spec)
+        if spec is None:
+            continue
+        metadata = dict(spec["metadata"])
+        metadata["bot_id"] = spec["bot_id"]
         nodes.append(TaskNode(
-            id=str(spec["id"]),
-            description=str(spec.get("description") or ""),
-            task_type=str(spec.get("task_type") or "general"),
-            depends_on=list(spec.get("depends_on") or []),
-            assigned_agent=metadata["bot_id"] or None,
+            id=spec["id"],
+            description=spec["description"],
+            task_type=spec["task_type"],
+            depends_on=spec["depends_on"],
+            assigned_agent=spec["bot_id"] or None,
             metadata=metadata,
         ))
     graph._store_tasks(goal_id, nodes)
@@ -658,7 +663,13 @@ class TeamOrchestrator:
         synthesize: bool = True,
     ) -> None:
         self.graph = graph
-        self.members = [dict(m) for m in members]
+        from src.common.dispatch_value import (
+            judged_dispatch_id, judged_dispatch_member)
+
+        self.members = [m for m in (
+            judged_dispatch_member(m)
+            for m in members if isinstance(members, (list, tuple)))
+            if m is not None]
         self.runner = runner
         self.lead_id = lead_id
         self.lead_name = lead_name
@@ -668,7 +679,7 @@ class TeamOrchestrator:
         self.state_path = state_path
         #: 序6：本编排所属 Space（空 = 由成员 space_id 归属/global_legacy）；
         #: 每次派活经委派登记唯一面登记，跨 Space/环/超深 fail-closed。
-        self.space_id = str(space_id or "").strip()
+        self.space_id = judged_dispatch_id(space_id)
         self.delegation_registry = delegation_registry or _DELEGATION_REGISTRY
         #: 预绑定执行者场景（单任务派活/小队子任务）不换人、不汇总：
         #: 失败如实回调用方处置，汇总由调用方自己的账面完成。
@@ -731,9 +742,11 @@ class TeamOrchestrator:
         （零执行）。hidden 成员不进池、不计；空 Space 成员是
         global_legacy 未绑桶，不构成跨界。
         """
+        from src.common.dispatch_value import judged_dispatch_id
+
         spaces = {
-            str(m.get("space_id") or "").strip()
-            for m in self.members if not m.get("hidden")
+            judged_dispatch_id(m.get("space_id"))
+            for m in self.members if m.get("hidden") is not True
         } - {""}
         if len(spaces) > 1:
             return (
@@ -759,15 +772,24 @@ class TeamOrchestrator:
         pool_error = self._pool_space_error()
         if pool_error:
             raise DelegationRejected(pool_error)
-        member = next((m for m in self.members if str(m.get("id")) == bot_id), {})
-        member_space = str(member.get("space_id") or "").strip()
+        from src.common.dispatch_value import judged_dispatch_id
+
+        bot_id = judged_dispatch_id(bot_id)
+        member = next(
+            (m for m in self.members
+             if judged_dispatch_id(m.get("id")) == bot_id), {})
+        member_space = judged_dispatch_id(member.get("space_id"))
+        if not isinstance(task.metadata, dict):
+            task.metadata = {}
         record = self.delegation_registry.register(
             parent_agent_id=self.lead_id,
             child_agent_id=bot_id,
             space_id=self.space_id or member_space,
             child_space_id=member_space or None,
             goal=self.graph.goal.description if self.graph.goal else "",
-            task_id=str(task.metadata.get("delegation_task_id") or task.id),
+            task_id=(judged_dispatch_id(
+                task.metadata.get("delegation_task_id"))
+                or judged_dispatch_id(task.id)),
             chain=current_chain(),
         )
         task.metadata["_delegation_record"] = record
