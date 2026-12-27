@@ -49,6 +49,13 @@ def _int_verdict(verdict, key):
     raise ValueError(f"pagination verdict missing {key}")
 
 
+def _bool_verdict(verdict, key):
+    value = verdict.get(key) if isinstance(verdict, dict) else None
+    if not isinstance(value, bool):
+        raise ValueError(f"pagination verdict missing {key}")
+    return value
+
+
 def clamp_limit(limit=None, *, default=DEFAULT_LIMIT, max_limit=MAX_LIMIT):
     """limit 归一到 [1, max_limit]；None/畸形回落 default（再钳制）。"""
     try:
@@ -97,6 +104,10 @@ def paginate(items, limit=None, offset=0, total=None):
     元判定（total/has_more/next_offset/truncated/page 范围）
     在 TS 核心；核心不可用抛 RuntimeError 明示，不静默截断。
     """
+    # page-check: bare string char-split / None crash; only a
+    # real sequence of items pages.
+    if isinstance(items, (str, bytes)) or items is None:
+        raise TypeError("paginate items must be a sequence")
     items = list(items)
     try:
         verdict = _judge("paginate", {
@@ -120,8 +131,9 @@ def paginate(items, limit=None, offset=0, total=None):
             "has_more": has_more,
             "next_offset": (None if next_offset is None
                             else _int_verdict(verdict, "next_offset")),
-            "truncated": bool(verdict.get("truncated")),
+            "truncated": _bool_verdict(verdict, "truncated"),
         }
     except Exception as exc:
         raise RuntimeError(
-            f"pagination core unavailable: {exc}") from exc
+            "pagination core unavailable: "
+            f"{type(exc).__name__}") from exc
