@@ -39,7 +39,6 @@ from src.common.descriptive_stats import (
 
 __all__ = ["ForecastError", "ForecastResult", "forecast_series"]
 
-_SAFE_INT = 2**53 - 1
 
 
 class ForecastError(ValueError):
@@ -57,14 +56,14 @@ class ForecastResult:
 
 
 def _steps_fact(steps: Any) -> Dict[str, Any]:
-    """事实提取（非判定）：步数编码，拒绝文案 repr 由核心拼。"""
-    if isinstance(steps, bool):
-        return {"t": "bool", "repr": repr(steps)}
-    if isinstance(steps, int):
-        if abs(steps) <= _SAFE_INT:
-            return {"t": "int", "v": steps}
-        return {"t": "bigint", "text": str(steps)}
-    return {"t": "other", "repr": repr(steps)}
+    """事实提取（非判定）：步数编码，内容不进 IPC。
+
+    forecast-check 2026-12-27: container/string steps repr
+    rode into IPC; judgement in forecast_value sole authority.
+    """
+    from src.common.forecast_value import forecast_steps_fact
+
+    return forecast_steps_fact(steps)
 
 
 # 数值事实编码唯一权威在 descriptive_stats（backend-five23）；
@@ -95,11 +94,19 @@ def forecast_series(values: Iterable[Any], steps: Any = 1) -> ForecastResult:
         if exc.reason == "forecast_invalid":
             raise ForecastError(str(exc)) from exc
         raise
+    # forecast-check 2026-12-27: tampered verdict backfill
+    # char-split projected, rode container trend, accepted
+    # NaN confidence; only the TS-emitted shape passes.
+    from src.common.forecast_value import forecast_verdict_or_none
+
+    verdict = forecast_verdict_or_none(result, expected_steps=steps)
+    if verdict is None:
+        raise ForecastError("预测判定结果不合法")
     return ForecastResult(
-        projected=[float(v) for v in result["projected"]],
-        historical_avg=float(result["historical_avg"]),
-        trend=str(result["trend"]),
-        confidence=float(result["confidence"]),
-        basis_points=int(result["basis_points"]),
-        slope=float(result["slope"]),
+        projected=verdict["projected"],
+        historical_avg=verdict["historical_avg"],
+        trend=verdict["trend"],
+        confidence=verdict["confidence"],
+        basis_points=verdict["basis_points"],
+        slope=verdict["slope"],
     )

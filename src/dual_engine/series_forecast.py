@@ -49,12 +49,19 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.forecast_value import (
+    forecast_error_parts,
+    judged_forecast_method,
+    judged_forecast_params,
+    judged_forecast_space,
+)
+
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -84,9 +91,12 @@ class SeriesForecastRefusalError(SeriesForecastContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: explicit space, else global bucket.
+
+    forecast-check 2026-12-27: container space stringified
+    (secret included); garbage reads global.
+    """
+    return judged_forecast_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -94,27 +104,39 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    forecast-check 2026-12-27: unhashable method crashed,
+    unknown echoed, bare params crashed, secret params rode,
+    100k space accepted. All judged.
+    """
+    judged_method = judged_forecast_method(method, METHODS)
+    if judged_method is None:
         raise SeriesForecastContractError(
-            f"unknown series forecast method: {method}")
-    return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
-    }
+            "unknown series forecast method")
+    judged_space = judged_forecast_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_forecast_params(params)
+    if judged_params is None:
+        raise SeriesForecastContractError(
+            "series forecast params must be a mapping")
+    return {"method": judged_method, "space_id": judged_space,
+            "params": judged_params}
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise SeriesForecastContractError(
+            "series forecast core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "series forecast core refused")
-    reason = error.get("reason")
-    if name == "ForecastCoreError" and isinstance(reason, str) and reason:
-        raise SeriesForecastRefusalError(reason, message)
-    raise SeriesForecastContractError(f"{name}: {message}")
+    parts = forecast_error_parts(response.get("error"))
+    if parts["name"] == "ForecastCoreError" and parts["reason"]:
+        raise SeriesForecastRefusalError(
+            parts["reason"], parts["message"])
+    raise SeriesForecastContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class SeriesForecastClient:
@@ -134,7 +156,8 @@ class SeriesForecastClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"series forecast sidecar unavailable: {exc}") from exc
+                "series forecast sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -146,18 +169,24 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # forecast-check 2026-12-27: garbage envelope rode IPC
+        # and touched the sidecar; judge first.
+        if not isinstance(request, Mapping):
             raise SidecarUnavailableError(
-                "series forecast op has no IPC envelope without a Space"
-            )
+                "series forecast op has no IPC envelope without a Space")
+        space_id = judged_forecast_space(request.get("space_id"))
+        method = judged_forecast_method(request.get("method"), METHODS)
+        params = judged_forecast_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "series forecast op has no IPC envelope without a Space")
         try:
             outcome = sidecar.call(
                 "forecast.series",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -170,7 +199,13 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
-                f"series forecast sidecar unavailable: {message}") from exc
+                "series forecast sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "series forecast sidecar unavailable: "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
