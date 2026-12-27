@@ -255,7 +255,7 @@ def generate_xlsx(sheets: Sequence[dict]) -> bytes:
     cell 为数字/布尔/空/文本，文本以 ``=`` 开头即公式（如
     ``=SUM(A1:A3)``），打开时由表格软件计算。
     """
-    if sheets is not None and not isinstance(sheets, (list, tuple)):
+    if sheets is not None and type(sheets) not in (list, tuple):
         raise ValueError("每张工作表必须是 {name, rows} 对象。")
     items = list(sheets or [])
     _judge("xlsx_count", {"count": len(items)})
@@ -273,7 +273,7 @@ def generate_xlsx(sheets: Sequence[dict]) -> bytes:
     facts = []
     planned = []
     for index, sheet in enumerate(items):
-        is_dict = isinstance(sheet, dict)
+        is_dict = type(sheet) is dict
         stripped, name_error = _extract(
             lambda sheet=sheet: _title_fact(sheet.get("name")),
             errors, ("name", index, -1), "") if is_dict else ("", False)
@@ -338,7 +338,8 @@ def generate_pptx(title: str, slides: Sequence[dict] = ()) -> bytes:
     title, title_error = _extract(
         lambda: _title_fact(title), errors, ("title", -1, -1), "")
     items, slides_error = _extract(
-        lambda: list(slides or []), errors, ("slides", -1, -1), [])
+        lambda: judged_document_sequence(slides, "幻灯片"),
+        errors, ("slides", -1, -1), [])
     _judge("pptx_head", {
         "title_error": title_error,
         "title_len": len(title),
@@ -351,7 +352,7 @@ def generate_pptx(title: str, slides: Sequence[dict] = ()) -> bytes:
     facts = []
     planned = []
     for index, item in enumerate(items):
-        is_dict = isinstance(item, dict)
+        is_dict = type(item) is dict
         slide_title, slide_title_error = (
             _extract(
                 lambda item=item: _title_fact(item.get("title")),

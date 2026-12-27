@@ -14,7 +14,6 @@ import re
 from typing import Any, Dict, Optional
 
 from src.common.knowledge_value import clean_metadata
-from src.common.sanitize_value import judged_text
 from src.common.upgrade_value import judged_count
 
 __all__ = [
@@ -38,11 +37,25 @@ __all__ = [
 _ILLEGAL_XML = re.compile(
     r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x84\x86-\x9f\ud800-\udfff\ufffe\uffff]"
 )
+# Normalized (lowercase, _/- removed) so accessToken/Api-Key/APIKEY
+# variants are stripped too, not only snake_case spellings.
 _SENSITIVE = {
-    "token", "approval_id", "password", "secret", "api_key", "apikey",
-    "authorization", "credential", "credentials", "private_key",
-    "access_token", "refresh_token",
+    "token", "approvalid", "password", "passwd", "secret", "apikey",
+    "xapikey", "authorization", "credential", "credentials",
+    "privatekey", "accesstoken", "refreshtoken", "cookie", "cookies",
+    "session", "sessionid", "bearer",
 }
+_MAX_CLEAN_TEXT = 100000
+_MAX_CELL_INT = 10 ** 15
+_MAX_TEXT_INT = 10 ** 18
+
+
+def _sensitive_key(key) -> bool:
+    return (
+        type(key) is str
+        and key.strip().lower().replace("_", "").replace("-", "")
+        in _SENSITIVE
+    )
 
 
 def _check_chars(text: str) -> str:
@@ -54,10 +67,15 @@ def _check_chars(text: str) -> str:
 def judged_document_title(value: Any) -> str:
     """标题/表名：str 原样 strip；None 读空（限额核心判空）；
     int 数字标题转文本；容器/bool/float 判坏，绝不 repr。"""
-    text = judged_text(value, allow_int=True)
-    if text is None:
+    if type(value) is int:
+        if abs(value) > _MAX_TEXT_INT:
+            raise ValueError("文档数字必须是有限数。")
+        return str(value)
+    if value is None:
+        return ""
+    if type(value) is not str:
         raise TypeError("文档标题必须是文本。")
-    return _check_chars(text).strip()
+    return _check_chars(value).strip()
 
 
 def judged_document_text(value: Any) -> str:
@@ -65,23 +83,26 @@ def judged_document_text(value: Any) -> str:
     转文本；容器/bool/非有限数判坏，绝不 repr/假空。"""
     if value is None:
         return ""
-    if isinstance(value, bool):
+    if type(value) is bool:
         raise TypeError("文档文本必须是文本。")
-    if isinstance(value, (int, float)):
-        if isinstance(value, float) and not math.isfinite(value):
+    if type(value) is int:
+        if abs(value) > _MAX_TEXT_INT:
             raise ValueError("文档数字必须是有限数。")
         return str(value)
-    text = judged_text(value)
-    if text is None:
+    if type(value) is float:
+        if not math.isfinite(value):
+            raise ValueError("文档数字必须是有限数。")
+        return str(value)
+    if type(value) is not str:
         raise TypeError("文档文本必须是文本。")
-    return _check_chars(text)
+    return _check_chars(value)
 
 
 def judged_document_sequence(value: Any, what: str) -> list:
     """序列只认 list/tuple；None 读空；裸串绝不逐字拆。"""
     if value is None:
         return []
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         raise TypeError(f"{what}必须是列表。")
     return list(value)
 
@@ -89,25 +110,32 @@ def judged_document_sequence(value: Any, what: str) -> list:
 def judged_document_cell(value: Any) -> Any:
     """XLSX 单元格：空/布尔/有限数字/文本原样（= 开头公式
     保留）；容器/非有限数/非法字符判坏，绝不 repr/静默空。"""
-    if value is None or isinstance(value, bool):
+    if value is None or type(value) is bool:
         return value
-    if isinstance(value, (int, float)):
-        if isinstance(value, float) and not math.isfinite(value):
+    if type(value) is int:
+        # Beyond Excel's exact-integer range openpyxl raises
+        # OverflowError (gateway 500); judge it a 400 instead.
+        if abs(value) > _MAX_CELL_INT:
+            raise ValueError("单元格数字超出可表示范围。")
+        return value
+    if type(value) is float:
+        if not math.isfinite(value):
             raise ValueError("单元格数字必须是有限数。")
         return value
-    text = judged_text(value)
-    if text is None:
+    if type(value) is not str:
         raise TypeError("单元格必须是文本或数字。")
-    return _check_chars(text)
+    return _check_chars(value)
 
 
 def judged_document_id(value: Any) -> Optional[str]:
     """文档 id 只认非空文本；容器/垃圾读 None，绝不 repr 匹配。"""
-    text = judged_text(value)
-    if text is None:
+    if type(value) is not str:
         return None
-    text = text.strip()
-    return text or None
+    text = value.strip()
+    if not text or len(text) > 512 or _ILLEGAL_XML.search(text) \
+            or any(ch.isspace() for ch in text):
+        return None
+    return text
 
 
 def judged_document_count(value: Any, default: int = 0) -> int:
@@ -118,17 +146,22 @@ def judged_document_count(value: Any, default: int = 0) -> int:
 def _clean_value(value: Any, depth: int = 0) -> Any:
     if depth > 6:
         return None
-    if isinstance(value, dict):
-        return {
-            str(k): _clean_value(v, depth + 1)
-            for k, v in value.items()
-            if isinstance(k, str) and k.strip().lower() not in _SENSITIVE
-        }
-    if isinstance(value, (list, tuple)):
+    if type(value) is dict:
+        out = {}
+        for k, v in list(value.items())[:100]:
+            if type(k) is str and len(k) <= 200 \
+                    and not _sensitive_key(k):
+                out[k] = _clean_value(v, depth + 1)
+        return out
+    if type(value) in (list, tuple):
         return [_clean_value(v, depth + 1) for v in value[:100]]
-    if isinstance(value, float) and not math.isfinite(value):
-        return None
-    if isinstance(value, (str, int, float, bool)) or value is None:
+    if type(value) is float:
+        return value if math.isfinite(value) else None
+    if type(value) is str:
+        return value[:_MAX_CLEAN_TEXT]
+    if type(value) is int:
+        return value if abs(value) <= _MAX_TEXT_INT else None
+    if type(value) is bool or value is None:
         return value
     return None
 
@@ -136,7 +169,7 @@ def _clean_value(value: Any, depth: int = 0) -> Any:
 def clean_document_row(value: Any) -> Optional[Dict[str, Any]]:
     """文档列表行清洗：非 dict/无合法 id 的行丢弃，敏感键
     剥离，chunks/page_count 计数判定，文本字段容器读空。"""
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return None
     doc_id = judged_document_id(value.get("document_id"))
     if doc_id is None:
@@ -162,14 +195,15 @@ def clean_document_row(value: Any) -> Optional[Dict[str, Any]]:
 def clean_document_chunk(value: Any) -> Optional[Dict[str, Any]]:
     """文档块清洗：非 dict 丢弃，敏感键剥离，heading_path
     裸串是一个标题绝不逐字拆，容器文本读空。"""
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return None
     chunk = _clean_value(value)
     heading = value.get("heading_path")
-    if isinstance(heading, str):
-        chunk["heading_path"] = [heading] if heading.strip() else []
-    elif isinstance(heading, (list, tuple)):
-        chunk["heading_path"] = [h for h in heading if isinstance(h, str)]
+    if type(heading) is str:
+        chunk["heading_path"] = [heading[:1000]] if heading.strip() else []
+    elif type(heading) in (list, tuple):
+        chunk["heading_path"] = [
+            h[:1000] for h in heading[:100] if type(h) is str]
     else:
         chunk["heading_path"] = []
     for key in ("text", "context_header", "owner_account_id", "space_id"):

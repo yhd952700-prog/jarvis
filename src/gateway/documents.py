@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from typing import Any, Dict, List
+from typing import Annotated, Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
@@ -35,9 +35,11 @@ logger = logging.getLogger(__name__)
 
 def _validated_space_id(context: AccountContext, space_id: str) -> str:
     # 容器 space 绝不 repr 成 id、更绝不静默降全局绕隔离。
-    if space_id is not None and not isinstance(space_id, str):
+    if space_id is not None and type(space_id) is not str:
         raise ValueError("space_id 必须是文本")
-    space = str(space_id or "").strip()
+    space = (space_id or "").strip()
+    if len(space) > 200 or any(ch.isspace() for ch in space):
+        raise ValueError("space_id 不合法")
     if not space or space == "global":
         return ""
     require_space_context(context, space)
@@ -46,12 +48,13 @@ def _validated_space_id(context: AccountContext, space_id: str) -> str:
 
 def _filename(title: str, ext: str) -> str:
     from src.common.filename_value import cap_filename
-    from src.common.sanitize_value import judged_text, windows_reserved
+    from src.common.sanitize_value import windows_reserved
 
-    if not isinstance(ext, str) or not re.fullmatch(r"[a-z0-9]{1,10}", ext):
+    if type(ext) is not str or not re.fullmatch(r"[a-z0-9]{1,10}", ext):
         raise ValueError("文档扩展名不合法")
     base = re.sub(
-        r"[^A-Za-z0-9._-]+", "-", judged_text(title) or "").strip("-.")
+        r"[^A-Za-z0-9._-]+", "-",
+        title if type(title) is str else "").strip("-.")
     base = cap_filename(base or "document", 180)
     if windows_reserved(base):
         base = "_" + base
@@ -60,8 +63,12 @@ def _filename(title: str, ext: str) -> str:
 
 class PdfRequest(BaseModel):
     title: str = Field(..., min_length=1, max_length=200)
-    paragraphs: List[str] = Field(default_factory=list, max_length=200)
-    table: List[List[str]] = Field(default_factory=list, max_length=500)
+    paragraphs: List[Annotated[str, Field(max_length=5000)]] = Field(
+        default_factory=list, max_length=200)
+    table: List[Annotated[
+        List[Annotated[str, Field(max_length=5000)]],
+        Field(max_length=32)]] = Field(
+        default_factory=list, max_length=500)
     space_id: str = Field(default="", max_length=200)
 
 
