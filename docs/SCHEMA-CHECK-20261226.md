@@ -49,3 +49,47 @@ defect below. Sole authority: `src/common/schema_value.py`
 - SchemaValidator still ignores undeclared record fields (no
   additionalProperties concept in this schema dialect); adding one
   is a product decision, not done here.
+
+## Residual batch b (2026-12-26 evening)
+
+Scope: dual-engine IPC contract validation
+(`src/dual_engine/protocol.py` validate/method_schema/signing) and
+OpenAPI client generation (`src/common/backend_suggest_a.py`);
+pipeline/arg-coercion surfaces from the first batch not redone.
+Judgement extended in the same sole authority
+`src/common/schema_value.py` (`json_schema_or_none`,
+`openapi_paths_or_none`); keyword semantics stay with jsonschema.
+
+True defects fixed (probe-proved):
+1. Garbage schema crashed/leaked: str/list/None schema
+   AttributeError, bad pattern re.error, bad/remote `$ref`
+   referencing error, garbage keyword shapes TypeError/
+   AttributeError, bool `True` schema passed anything, cyclic
+   schema passed, NaN `maximum` bound passed everything. Now
+   judged deep copy (dict only, string keys, finite floats,
+   cycle/depth/node caps) and every library failure is
+   `CONTRACT_INVALID: invalid schema`, no exception leak.
+2. NaN/Inf values passed `type: number` (NaN passes every bound).
+   The number type checker now requires finite; integer pin kept.
+3. Error text echoed payload: additionalProperties named payload
+   keys (a token-shaped key rode into logs), container `path`
+   repr rode, overlong location field names rode. Now generic
+   unknown-fields reason, judged path, bounded location parts.
+4. `method_schema` container method crashed unhashable, overlong
+   method echoed whole, and the returned schema aliased the
+   global contract (caller mutation rewrote it for later
+   requests). Now garbage is METHOD_UNKNOWN without echo and the
+   schema is a deep copy. Empty/container signing token crashed
+   AttributeError or signed with an empty key; now
+   AUTH_TOKEN_MISSING, verify reads False.
+5. `generate_ts_client` garbage spec crashed ValueError/
+   AttributeError, jsonschema ValidationError echoed the
+   instance, int path keys and container operationIds str()-ified
+   into the generated client. Now judged paths shape, fixed
+   ValueError messages, no instance echo.
+
+Guards: tests/test_schema_check_guards.py +3 (red 3 -> green 3);
+regression schema guards + backend_suggest_a + protocol
+jsonschema equivalence 22 passed + 1 sparse-tree env red
+(sidecar entry absent, parent stash same red), --noconftest
+high load, CI terminal proof.

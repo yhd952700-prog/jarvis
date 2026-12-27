@@ -223,3 +223,98 @@ def schema_fields_or_none(schema: Any) -> Optional[Dict[str, Dict[str, Any]]]:
             return None
         out[label] = judged
     return out
+
+
+MAX_JSON_SCHEMA_NODES = 4096
+MAX_JSON_SCHEMA_DEPTH = 64
+
+
+def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
+    """Judged deep copy of a JSON Schema dict, or None.
+
+    A bool/str/list schema, cyclic or over-deep schema, non-string
+    keys, and non-finite floats anywhere (a NaN ``maximum`` bound
+    passes everything) are garbage definitions, refused here so the
+    validator library never crashes or fail-opens on them.  Keyword
+    semantics stay with the mature jsonschema library.
+    """
+    if not isinstance(schema, dict):
+        return None
+    seen: set = set()
+    nodes = [0]
+
+    def walk(node: Any, depth: int) -> Any:
+        nodes[0] += 1
+        if nodes[0] > MAX_JSON_SCHEMA_NODES \
+                or depth > MAX_JSON_SCHEMA_DEPTH:
+            raise ValueError
+        if isinstance(node, dict):
+            if id(node) in seen:
+                raise ValueError
+            seen.add(id(node))
+            out = {}
+            for key, value in node.items():
+                if not isinstance(key, str):
+                    raise ValueError
+                out[key] = walk(value, depth + 1)
+            seen.discard(id(node))
+            return out
+        if isinstance(node, (list, tuple)):
+            if id(node) in seen:
+                raise ValueError
+            seen.add(id(node))
+            out_list = [walk(item, depth + 1) for item in node]
+            seen.discard(id(node))
+            return out_list
+        if isinstance(node, float) and not math.isfinite(node):
+            raise ValueError
+        if node is None or isinstance(node, (str, int, float, bool)):
+            return node
+        raise ValueError
+
+    try:
+        judged = walk(schema, 0)
+    except (ValueError, RecursionError):
+        return None
+    return judged if isinstance(judged, dict) else None
+
+
+def openapi_paths_or_none(spec: Any) -> Optional[Dict[str, Dict[str, str]]]:
+    """Judged ``{path: {method: operationId}}`` from an OpenAPI spec.
+
+    Non-mapping spec/paths/path-items, non-string path keys, garbage
+    operations and container operationIds are refused (None) instead
+    of crashing or str()-ifying into a generated client.  Version
+    judgement (``openapi: 3.x``) stays with the caller/library.
+    """
+    if not isinstance(spec, dict):
+        return None
+    paths = spec.get("paths")
+    if not isinstance(paths, dict) or len(paths) > 4096:
+        return None
+    methods = ("get", "post", "put", "delete", "patch", "head", "options")
+    out: Dict[str, Dict[str, str]] = {}
+    for path, item in paths.items():
+        if not isinstance(path, str) or not path or len(path) > 2048 \
+                or "\n" in path or "\r" in path:
+            return None
+        if item is None:
+            item = {}
+        if not isinstance(item, dict):
+            return None
+        ops: Dict[str, str] = {}
+        for method in methods:
+            if method not in item:
+                continue
+            op = item[method]
+            if not isinstance(op, dict):
+                return None
+            operation_id = op.get("operationId", "")
+            if operation_id is None:
+                operation_id = ""
+            if not isinstance(operation_id, str) \
+                    or len(operation_id) > 512:
+                return None
+            ops[method] = operation_id
+        out[path] = ops
+    return out

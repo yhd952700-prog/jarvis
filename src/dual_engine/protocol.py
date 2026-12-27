@@ -37,10 +37,13 @@ pass.
 
 from __future__ import annotations
 from src.common.hash_chain import canonical_bytes
+from src.common.schema_value import json_schema_or_none
 from functools import partial
 
+import copy
 import hashlib
 import hmac
+import math
 import ipaddress
 import json
 import re
@@ -52,7 +55,6 @@ from enum import StrEnum
 from typing import Any
 
 from jsonschema import Draft202012Validator, validators
-from jsonschema.exceptions import UnknownType
 
 PROTOCOL_VERSION = 1
 SIDECAR_VERSION = "1.0.0"
@@ -720,13 +722,20 @@ _ERROR_SCHEMA: dict[str, Any] = {
 # contract: a float is never an integer (JSON Schema proper accepts
 # 1.0), so timestamp_ms/pid/uptime_ms cannot be smuggled as floats.
 # bool is already excluded from integer/number by jsonschema itself.
+def _is_finite_number(_checker: Any, value: Any) -> bool:
+    # NaN/Inf are not JSON numbers: NaN passes every min/max bound.
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return isinstance(value, int) or math.isfinite(value)
+
+
 _CONTRACT_VALIDATOR = validators.extend(
     Draft202012Validator,
-    type_checker=Draft202012Validator.TYPE_CHECKER.redefine(
-        "integer",
-        lambda _checker, value: isinstance(value, int)
+    type_checker=Draft202012Validator.TYPE_CHECKER.redefine_many({
+        "integer": lambda _checker, value: isinstance(value, int)
         and not isinstance(value, bool),
-    ),
+        "number": _is_finite_number,
+    }),
 )
 
 
@@ -740,13 +749,21 @@ def validate(schema: dict[str, Any], value: Any, path: str = "$") -> None:
     offending value (only schema-side expectations and field names),
     so a rejected envelope cannot leak its payload into logs.
     """
-    try:
-        errors = list(_CONTRACT_VALIDATOR(schema).iter_errors(value))
-    except UnknownType:
-        # A schema naming a bogus type fails closed, never leaks the
-        # library exception to the caller.
+    if not isinstance(path, str) or len(path) > 200 \
+            or "\n" in path or "\r" in path:
+        path = "$"
+    judged = json_schema_or_none(schema)
+    if judged is None:
         raise SidecarError(
-            ErrorCode.CONTRACT_INVALID, f"{path}: unknown schema type"
+            ErrorCode.CONTRACT_INVALID, f"{path}: invalid schema"
+        )
+    try:
+        errors = list(_CONTRACT_VALIDATOR(judged).iter_errors(value))
+    except Exception:
+        # A bogus type/pattern/$ref or garbage keyword shape fails
+        # closed, never leaks the library exception to the caller.
+        raise SidecarError(
+            ErrorCode.CONTRACT_INVALID, f"{path}: invalid schema"
         ) from None
     if not errors:
         return
@@ -756,10 +773,19 @@ def validate(schema: dict[str, Any], value: Any, path: str = "$") -> None:
     )
     location = path
     for part in error.absolute_path:
-        location += f"[{part}]" if isinstance(part, int) else f".{part}"
-    if error.validator in ("required", "additionalProperties"):
-        # These messages name fields only, never values.
-        reason = error.message
+        if isinstance(part, int):
+            location += f"[{part}]"
+        elif isinstance(part, str) and len(part) <= 128 \
+                and "\n" not in part and "\r" not in part:
+            location += f".{part}"
+        else:
+            location += ".<field>"
+    if error.validator == "additionalProperties":
+        # The library message names payload keys; never echo them.
+        reason = "unknown fields are not allowed"
+    elif error.validator == "required":
+        # Names schema-side fields only, never values.
+        reason = error.message[:512]
     elif error.validator == "type":
         reason = f"must be of type {error.validator_value!r}"
     elif error.validator == "const":
@@ -772,7 +798,7 @@ def validate(schema: dict[str, Any], value: Any, path: str = "$") -> None:
 
 
 def method_schema(method: str) -> dict[str, Any]:
-    if method in FORBIDDEN_STATE_WRITE_METHODS:
+    if isinstance(method, str) and method in FORBIDDEN_STATE_WRITE_METHODS:
         # Explicit anti-double-write refusal, same wording as the
         # sidecar server (B-15): never a silent unknown-method shrug.
         raise SidecarError(
@@ -781,8 +807,13 @@ def method_schema(method: str) -> dict[str, Any]:
             "contract: task/session/approval truth lives only in "
             "the Python main engine (anti double-write)",
         )
+    if not isinstance(method, str) or not method or len(method) > 128 \
+            or "\n" in method or "\r" in method:
+        raise SidecarError(ErrorCode.METHOD_UNKNOWN, "unknown method")
     try:
-        return METHOD_SCHEMAS[method]
+        # Deep copy: a caller mutating the returned schema must not
+        # rewrite the contract for every later request.
+        return copy.deepcopy(METHOD_SCHEMAS[method])
     except KeyError:
         raise SidecarError(
             ErrorCode.METHOD_UNKNOWN, f"unknown method {method!r}"
@@ -798,6 +829,10 @@ canonical_json = partial(canonical_bytes, ensure_ascii=False)
 
 
 def _hmac_hex(token: str, message: bytes) -> str:
+    if not isinstance(token, str) or not token:
+        raise SidecarError(
+            ErrorCode.AUTH_TOKEN_MISSING, "sidecar token is missing"
+        )
     return hmac.new(token.encode("utf-8"), message, hashlib.sha256).hexdigest()
 
 
@@ -816,7 +851,8 @@ def sign_response(token: str, request_id: str, body: bytes) -> str:
 def verify_response_signature(
     token: str, request_id: str, body: bytes, header_value: str | None
 ) -> bool:
-    if not header_value:
+    if not header_value or not isinstance(header_value, str) \
+            or not isinstance(token, str) or not token:
         return False
     expected = sign_response(token, request_id, body)
     return hmac.compare_digest(expected, header_value.strip())

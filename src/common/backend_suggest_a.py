@@ -50,23 +50,35 @@ def _op_name(method: str, path: str, operation_id: str = "") -> str:
 
 
 def generate_ts_client(spec: Mapping[str, Any]) -> str:
-    """Deterministic TS client from an OpenAPI 3 spec; fail-closed."""
+    """Deterministic TS client from an OpenAPI 3 spec; fail-closed.
+
+    Garbage shapes raise ValueError with a fixed message: the
+    jsonschema ValidationError text echoes the offending instance,
+    and container shapes used to crash with AttributeError or
+    str()-ify into the generated client.
+    """
     import jsonschema
 
-    jsonschema.validate(dict(spec), _OPENAPI_MIN_SCHEMA)
+    from .schema_value import openapi_paths_or_none
+
+    paths = openapi_paths_or_none(spec)
+    if paths is None:
+        raise ValueError("invalid OpenAPI spec shape")
+    try:
+        jsonschema.validate(
+            {"openapi": spec.get("openapi"), "paths": paths},
+            _OPENAPI_MIN_SCHEMA)
+    except Exception:
+        raise ValueError("invalid OpenAPI spec") from None
     lines = [
         "// GENERATED from openapi.yaml by scripts/generate_api_client.py — do not edit.",
         "export interface ApiOperation { method: string; path: string }",
         "export const API_OPERATIONS: Record<string, ApiOperation> = {",
     ]
     seen: Dict[str, str] = {}
-    for path in sorted(spec["paths"]):
-        item = spec["paths"][path] or {}
-        for method in _METHODS:
-            op = item.get(method)
-            if not isinstance(op, Mapping):
-                continue
-            name = _op_name(method, path, str(op.get("operationId") or ""))
+    for path in sorted(paths):
+        for method, operation_id in paths[path].items():
+            name = _op_name(method, path, operation_id)
             if name in seen and seen[name] != f"{method} {path}":
                 name = f"{name}_{len(seen)}"
             seen[name] = f"{method} {path}"
