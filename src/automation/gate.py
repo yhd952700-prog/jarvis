@@ -128,40 +128,45 @@ class AutomationGate:
                 default_client,
             )
 
-            verdict = default_client().call(
-                "evaluate_gate",
-                GLOBAL_SPACE,
-                {
-                    "assembly_value": self._get(ASSEMBLY_ENV),
-                    "backend_value": identity_or_none(
-                        self._get(BACKEND_ENV)
-                        or self._get(BACKEND_KIND_ENV)) or "",
-                    "backend_kinds": list(self._backend_kinds),
-                    "principal_present": bool(
-                        identity_or_none(principal)),
-                    "principal_kind": principal_kind,
-                    "space_present": bool(space),
-                    "member_ok": member_ok,
-                    "desktop_open": desktop_open,
-                },
-            )
-            if not isinstance(verdict, Mapping):
+            facts = {
+                "assembly_value": self._get(ASSEMBLY_ENV),
+                "backend_value": identity_or_none(
+                    self._get(BACKEND_ENV)
+                    or self._get(BACKEND_KIND_ENV)) or "",
+                "backend_kinds": list(self._backend_kinds),
+                "principal_present": bool(
+                    identity_or_none(principal)),
+                "principal_kind": principal_kind,
+                "space_present": bool(space),
+                "member_ok": member_ok,
+                "desktop_open": desktop_open,
+            }
+            # gate-check-c: verdict backfill judged against
+            # the staged facts; a tampered allowed=True with
+            # every sub-gate closed opened the gate before.
+            from src.common.gate_value import (
+                automation_verdict_or_none)
+
+            verdict = automation_verdict_or_none(
+                default_client().call(
+                    "evaluate_gate", GLOBAL_SPACE, facts),
+                facts)
+            if verdict is None:
                 raise ValueError("garbage_verdict")
             backend_kind = (
                 BackendKind(verdict["backend_kind"])
-                if verdict.get("backend_kind") in
-                tuple(k.value for k in BackendKind)
+                if verdict["backend_kind"] is not None
                 else None
             )
             return GateDecision(
-                allowed=verdict_flag(verdict.get("allowed")),
-                reason=identity_or_none(verdict.get("reason")) or "core_unavailable",
-                assembly_open=verdict_flag(verdict.get("assembly_open")),
-                backend_open=verdict_flag(verdict.get("backend_open")),
-                principal_open=verdict_flag(verdict.get("principal_open")),
+                allowed=verdict["allowed"],
+                reason=verdict["reason"],
+                assembly_open=verdict["assembly_open"],
+                backend_open=verdict["backend_open"],
+                principal_open=verdict["principal_open"],
                 backend_kind=backend_kind,
-                principal_kind=kind_or_unknown(verdict.get("principal_kind")),
-                space_open=verdict_flag(verdict.get("space_open")),
+                principal_kind=verdict["principal_kind"],
+                space_open=verdict["space_open"],
                 space_id=space,
             )
         except Exception:  # noqa: BLE001 - core down: fail closed

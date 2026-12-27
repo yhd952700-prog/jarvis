@@ -271,22 +271,30 @@ class ObservationGate:
                 default_client,
             )
 
-            verdict = default_client().call(
-                "evaluate_observation",
-                GLOBAL_SPACE,
-                {
-                    "enabled": bool(enabled),
-                    "principal_present": bool(
-                        identity_or_none(principal)),
-                    "principal_kind": principal_kind,
-                },
-            )
+            facts = {
+                "enabled": bool(enabled),
+                "principal_present": bool(
+                    identity_or_none(principal)),
+                "principal_kind": principal_kind,
+            }
+            # gate-check-c: bool("false") allowed and a
+            # container reason/kind rode before; verdict is
+            # judged against the staged facts fail-closed.
+            from src.common.gate_value import (
+                observation_verdict_or_none)
+
+            verdict = observation_verdict_or_none(
+                default_client().call(
+                    "evaluate_observation", GLOBAL_SPACE, facts),
+                facts)
+            if verdict is None:
+                raise ValueError("garbage_verdict")
             return ObservationGateDecision(
-                allowed=bool(verdict["allowed"]),
-                reason=str(verdict["reason"]),
-                enabled=bool(verdict["enabled"]),
-                principal_open=bool(verdict["principal_open"]),
-                principal_kind=str(verdict["principal_kind"]),
+                allowed=verdict["allowed"],
+                reason=verdict["reason"],
+                enabled=verdict["enabled"],
+                principal_open=verdict["principal_open"],
+                principal_kind=verdict["principal_kind"],
             )
         except Exception:  # noqa: BLE001 - core down: fail closed
             return ObservationGateDecision(

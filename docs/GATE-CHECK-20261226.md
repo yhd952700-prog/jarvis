@@ -14,3 +14,10 @@ golden allowed="false" 假 pass; golden 判定异常崩
 源码扫描垃圾崩、裸串路径逐字迭代; ACP 容器拼写 str() 碰撞判定
 修复: 判定扩唯一权威 gate_value(gate_enforce/gate_registry_owner/gate_path_segment), gate.py 全判定 fail-closed
 未验: CI终态/全量conftest/常驻旧树/Windows真机/真sidecar; 存量坏行不回写不删
+
+## 续批 c 20261227
+范围: ops_guard/automation_gate/canary_gate_judgement 三双引擎门禁适配信封/build/unwrap/client/sidecar + 调用方 verdict 回填 (ops_console owner/export/batch, automation gate/observe, canary_gate); gate a/b 已判定未重做; TS 核不动
+真缺陷: 容器 space repr 进 IPC/十万字照收; unhashable method/裸串 params/非映射 response 崩; secret params 骑行; 容器 error repr 回吐; transport/sidecar 异常原文回吐; 垃圾信封触达 sidecar; forbidden_entry=-1 回绕无辜键/bool/越界崩/容器 error 崩; flush/empty/ok="false" 真值; 篡改 automation allowed=True 四闸全关照开; observe bool("false") 放行容器 reason 骑行; canary bypasses_release_gate=True/容器 decision/垃圾 action 落 decision; owner encode 无界递归 evil 子类钩子
+修复: 判定扩唯一权威 gate_value (judged_gate_space/method/params 委托 failure_value, 清洗截断/成环/过深 fail-closed; ops/automation/observation/canary verdict_or_none 只认 TS 真形状且与 staged facts 精确对账)
+验证: 守卫先红6后绿6; 窄回归 gate a/b/c+dual automation/canary 26 passed, dual ops+observe+automation-check 33 passed/1 skipped (--noconftest高载标注); 真 TS oneshot 合法 owner/export/batch/gate/observe/canary 全通判定; ruff F,E9 净
+未验: CI终态/全量conftest/常驻旧树/Windows真机/真账号; 存量坏行不回写不删

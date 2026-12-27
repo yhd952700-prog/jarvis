@@ -1273,23 +1273,46 @@ def drilldown(*, usage_rows: Optional[List[Dict[str, Any]]] = None,
 # caller stay Python.
 
 def _guard_raise(verdict: dict[str, Any]) -> None:
+    # gate-check-c: verdict is judged before this runs, so
+    # error is None or a known conversion error name; a
+    # container error crashed unhashable / echoed raw before.
     error = verdict.get("error")
     if error:
         raise {"ValueError": ValueError, "TypeError": TypeError,
                "OverflowError": OverflowError,
-               "AttributeError": AttributeError}.get(
-                   error, ValueError)(
-                       f"ops guard conversion failed: {error}")
+               "AttributeError": AttributeError}[error](
+                   f"ops guard conversion failed: {error}")
+
+
+def _guard_verdict(method: str, verdict: Any,
+                   facts: dict[str, Any]) -> dict[str, Any]:
+    """gate-check-c: verdict backfill judged fail-closed.
+
+    forbidden_entry=-1 wrapped to an innocent key, flush /
+    empty / ok "false" read truthy, container format rode
+    the export. Only the exact TS shape consistent with
+    the staged facts passes; garbage raises neutral.
+    """
+    from src.common.gate_value import ops_verdict_or_none
+
+    judged = ops_verdict_or_none(method, verdict, facts)
+    if judged is None:
+        raise ValueError("ops guard verdict rejected")
+    _guard_raise(judged)
+    return judged
 
 
 def export_drilldown(fmt: str, **kwargs: Any) -> Dict[str, Any]:
     from src.dual_engine.ops_guard import GLOBAL_SPACE, default_client
 
     data = drilldown(**kwargs)
-    verdict = default_client().call("export_format", GLOBAL_SPACE, {
-        "fmt_text": str(fmt),
-    })
-    _guard_raise(verdict)
+    fmt_text = fmt if type(fmt) is str else ""
+    verdict = _guard_verdict(
+        "export_format",
+        default_client().call("export_format", GLOBAL_SPACE, {
+            "fmt_text": fmt_text,
+        }),
+        {"fmt_text": fmt_text})
     if verdict["format"] == "csv":
         # CSV formula injection: model/key/session text starting
         # =,+,-,@ executes on spreadsheet open; judgement sole
@@ -1643,10 +1666,12 @@ class BatchMerger:
                                     "error": None}
         except Exception as exc:  # noqa: BLE001 - error name is the fact
             fact = {"value": None, "error": type(exc).__name__}
-        verdict = default_client().call("batch_init", GLOBAL_SPACE, {
-            "max_batch": fact,
-        })
-        _guard_raise(verdict)
+        verdict = _guard_verdict(
+            "batch_init",
+            default_client().call("batch_init", GLOBAL_SPACE, {
+                "max_batch": fact,
+            }),
+            fact)
         self._max_batch = int(verdict["max_batch"])
         self._queue: List[str] = []
         self.calls_made = 0
@@ -1655,11 +1680,14 @@ class BatchMerger:
         from src.dual_engine.ops_guard import GLOBAL_SPACE, default_client
 
         self._queue.append(str(prompt))
-        verdict = default_client().call("batch_add", GLOBAL_SPACE, {
-            "queue_len": len(self._queue),
-            "max_batch": str(self._max_batch),
-        })
-        _guard_raise(verdict)
+        verdict = _guard_verdict(
+            "batch_add",
+            default_client().call("batch_add", GLOBAL_SPACE, {
+                "queue_len": len(self._queue),
+                "max_batch": str(self._max_batch),
+            }),
+            {"queue_len": len(self._queue),
+             "max_batch": self._max_batch})
         if verdict["flush"]:
             return self.flush()
         return None
@@ -1667,20 +1695,25 @@ class BatchMerger:
     def flush(self) -> List[str]:
         from src.dual_engine.ops_guard import GLOBAL_SPACE, default_client
 
-        verdict = default_client().call("batch_flush", GLOBAL_SPACE, {
-            "queue_len": len(self._queue),
-        })
-        _guard_raise(verdict)
+        verdict = _guard_verdict(
+            "batch_flush",
+            default_client().call("batch_flush", GLOBAL_SPACE, {
+                "queue_len": len(self._queue),
+            }),
+            {"queue_len": len(self._queue)})
         if verdict["empty"]:
             return []
         batch, self._queue = self._queue, []
         self.calls_made += 1
         results = list(self._caller(list(batch)))
-        check = default_client().call("batch_validate", GLOBAL_SPACE, {
-            "batch_size": len(batch),
-            "result_count": len(results),
-        })
-        _guard_raise(check)
+        check = _guard_verdict(
+            "batch_validate",
+            default_client().call("batch_validate", GLOBAL_SPACE, {
+                "batch_size": len(batch),
+                "result_count": len(results),
+            }),
+            {"batch_size": len(batch),
+             "result_count": len(results)})
         if not check["ok"]:
             raise ValueError("batch caller must return one result per prompt")
         return results
@@ -1960,34 +1993,53 @@ def assert_owner_clean(payload: Any) -> None:
 
     codes: dict[str, int] = {}
     entry_keys: list[Any] = []
+    entry_texts: list[str] = []
 
     def code_of(text: str) -> int:
         if text not in codes:
             codes[text] = len(codes)
         return codes[text]
 
-    def encode(node: Any) -> dict[str, Any]:
-        if isinstance(node, dict):
+    # gate-check-c: encode was unbounded recursion over
+    # evil dict/list subclasses (hooks crash, deep payload
+    # RecursionError); exact containers, bounded depth/nodes,
+    # garbage fails closed instead of judging a partial tree.
+    nodes = [0]
+
+    def encode(node: Any, depth: int = 0) -> dict[str, Any]:
+        nodes[0] += 1
+        if nodes[0] > 200000 or depth > 32:
+            raise ValueError("owner payload too deep or large")
+        if type(node) is dict:
             entries = []
-            for key, value in node.items():
+            for key, value in dict.items(node):
                 entry_id = len(entry_keys)
                 entry_keys.append(key)
+                text = key if type(key) is str else str(key)
+                entry_texts.append(text)
                 entries.append({"id": entry_id,
-                                "key_code": code_of(str(key)),
-                                "value": encode(value)})
+                                "key_code": code_of(text),
+                                "value": encode(value, depth + 1)})
             return {"kind": "dict", "entries": entries}
-        if isinstance(node, list):
+        if type(node) is list:
             return {"kind": "list",
-                    "items": [encode(item) for item in node]}
+                    "items": [encode(item, depth + 1)
+                              for item in list.__iter__(node)]}
         return {"kind": "other"}
 
     root = encode(payload)
-    verdict = default_client().call("owner_clean", GLOBAL_SPACE, {
-        "root": root,
-        "forbidden_codes": [code_of(name)
-                            for name in FORBIDDEN_OWNER_KEYS],
-    })
-    _guard_raise(verdict)
+    forbidden = frozenset(FORBIDDEN_OWNER_KEYS)
+    first = next(
+        (i for i, text in enumerate(entry_texts)
+         if text in forbidden), None)
+    verdict = _guard_verdict(
+        "owner_clean",
+        default_client().call("owner_clean", GLOBAL_SPACE, {
+            "root": root,
+            "forbidden_codes": [code_of(name)
+                                for name in FORBIDDEN_OWNER_KEYS],
+        }),
+        {"forbidden_first": first})
     forbidden_entry = verdict.get("forbidden_entry")
     if forbidden_entry is not None:
         raise ValueError(

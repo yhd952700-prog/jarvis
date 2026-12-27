@@ -54,10 +54,16 @@ from typing import Any
 
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
+)
+from src.common.gate_value import (
+    gate_error_parts,
+    judged_gate_method,
+    judged_gate_params,
+    judged_gate_space,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -88,9 +94,13 @@ class OpsGuardRefusalError(OpsGuardContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: explicit space, else global bucket.
+
+    gate-check-c: a container space must never repr-ride
+    into the IPC envelope and a huge space never rides;
+    garbage reads the global bucket.
+    """
+    return judged_gate_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -98,27 +108,46 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    gate-check-c: unhashable method crashed, unknown method
+    echoed, bare-string params crashed, secret params rode,
+    huge space rode. All judged fail-closed, nothing echoes;
+    missing/garbage Space still MissingSpaceError.
+    """
+    judged_method = judged_gate_method(method, METHODS)
+    if judged_method is None:
         raise OpsGuardContractError(
-            f"unknown ops guard method: {method}")
+            "unknown ops guard method")
+    judged_space = judged_gate_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_gate_params(params)
+    if judged_params is None:
+        raise OpsGuardContractError(
+            "ops guard params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    # gate-check-c: non-mapping response/error crashed and
+    # container error reprs (secret included) rode the raised
+    # error; judged parts, true TS refusal stays typed.
+    if not isinstance(response, Mapping):
+        raise OpsGuardContractError(
+            "ops guard core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "ops guard core refused")
-    reason = error.get("reason")
-    if name == "OpsGuardCoreError" and isinstance(reason, str) and reason:
-        raise OpsGuardRefusalError(reason, message)
-    raise OpsGuardContractError(f"{name}: {message}")
+    parts = gate_error_parts(response.get("error"), "ops guard")
+    if parts["name"] == "OpsGuardCoreError" and parts["reason"]:
+        raise OpsGuardRefusalError(
+            parts["reason"], parts["message"])
+    raise OpsGuardContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class OpsGuardClient:
@@ -138,7 +167,9 @@ class OpsGuardClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"ops guard sidecar unavailable: {exc}") from exc
+                "ops guard sidecar unavailable: "
+                f"{type(exc).__name__}"
+            ) from exc
         return unwrap_response(response)
 
 
@@ -150,18 +181,30 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # gate-check-c: garbage envelope fields rode IPC
+        # (secret included), a non-mapping outcome crashed,
+        # and sidecar exceptions echoed raw. Garbage raises
+        # before the call (zero sidecar touch); exceptions
+        # keep only the type name, except a typed TS refusal
+        # mapped to envelope.
+        if not isinstance(request, Mapping):
             raise SidecarUnavailableError(
-                "ops guard op has no IPC envelope without a Space"
-            )
+                "ops guard op has no IPC envelope "
+                "without a Space")
+        space_id = judged_gate_space(request.get("space_id"))
+        method = judged_gate_method(request.get("method"), METHODS)
+        params = judged_gate_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "ops guard op has no IPC envelope "
+                "without a Space")
         try:
             outcome = sidecar.call(
                 "ops.guard",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -174,7 +217,13 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
-                f"ops guard sidecar unavailable: {message}") from exc
+                "ops guard sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "ops guard sidecar unavailable: "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport

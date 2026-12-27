@@ -36,14 +36,23 @@ def _judge(params: dict[str, Any],
            errors: dict[str, BaseException]) -> dict[str, Any]:
     from src.dual_engine.canary_gate_judgement import judge
 
-    verdict = judge("canary_gate_judgement", params)
+    # gate-check-c: verdict backfill judged against the
+    # staged facts; bypasses_release_gate=True, a container
+    # decision/reason, garbage action falling through to a
+    # decision, and a non-mapping verdict crash all rode
+    # before. Garbage fails closed, never promotes.
+    from src.common.gate_value import canary_verdict_or_none
+
+    verdict = canary_verdict_or_none(
+        judge("canary_gate_judgement", params), params)
+    if verdict is None:
+        raise TypeError("canary gate verdict rejected")
     if verdict.get("action") == "raise":
-        source = str(verdict.get("source"))
+        source = verdict.get("source")
         if source in errors:
             raise errors[source]
         raise TypeError(
-            f"canary gate probe {source} failed "
-            "without a captured error")
+            "canary gate probe failed without a captured error")
     return verdict
 
 
@@ -124,7 +133,7 @@ def decide_canary(metrics: dict) -> dict:
     verdict = _judge(decide, errors)
     if verdict.get("action") == "refuse":
         raise ValueError(
-            f"{verdict.get('check')} must be number >= 0")
+            f"{verdict['check']} must be number >= 0")
     return {"decision": verdict.get("decision"),
             "reason": verdict.get("reason"),
             "channel_from": metrics.get("channel_from"),
