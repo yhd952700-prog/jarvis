@@ -58,6 +58,13 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.backup_value import (
+    backup_error_parts,
+    judged_backup_method,
+    judged_backup_params,
+    judged_backup_space,
+)
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
@@ -90,14 +97,13 @@ class DrReadinessRefusalError(DrReadinessContractError):
     def __init__(self, reason: str, message: str,
                  params: Mapping[str, Any] | None = None):
         self.reason = reason
-        self.params = dict(params or {})
+        self.params = judged_backup_params(params) or {}
         super().__init__(message or reason)
 
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    return judged_backup_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -106,27 +112,29 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
-        raise DrReadinessContractError(
-            f"unknown dr readiness method: {method}")
+    judged_method = judged_backup_method(method, METHODS)
+    judged_params = judged_backup_params(params)
+    if judged_method is None or judged_params is None:
+        raise DrReadinessContractError("unknown dr readiness method")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": require_space_id(
+            judged_backup_space(space_id) or ""),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise DrReadinessContractError("dr readiness core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "dr readiness core refused")
-    reason = error.get("reason")
-    if name == "DrReadinessCoreError" \
-            and isinstance(reason, str) and reason:
-        raise DrReadinessRefusalError(reason, message, error.get("params"))
-    raise DrReadinessContractError(f"{name}: {message}")
+    parts = backup_error_parts(
+        response.get("error"), "dr readiness core refused")
+    if parts["name"] == "DrReadinessCoreError" and parts["reason"]:
+        raise DrReadinessRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise DrReadinessContractError(f"{parts['name']}: {parts['message']}")
 
 
 class DrReadinessClient:
@@ -147,7 +155,8 @@ class DrReadinessClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"dr readiness sidecar unavailable: {exc}"
+                "dr readiness sidecar unavailable: "
+                f"{type(exc).__name__}"
             ) from exc
         return unwrap_response(response)
 
@@ -160,8 +169,15 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        if not isinstance(request, Mapping):
+            raise SidecarUnavailableError(
+                "dr readiness op has no IPC envelope "
+                "without a Space"
+            )
+        space_id = judged_backup_space(request.get("space_id"))
+        method = judged_backup_method(request.get("method"), METHODS)
+        params = judged_backup_params(request.get("params"))
+        if space_id is None or method is None or params is None:
             raise SidecarUnavailableError(
                 "dr readiness op has no IPC envelope "
                 "without a Space"
@@ -171,8 +187,8 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "dr.readiness",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -188,7 +204,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "dr readiness sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "dr readiness sidecar unavailable: "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -300,4 +321,4 @@ def judge(
     """One judgement call to the TS core. Fail closed;
     no verdict is fabricated locally."""
     return default_client().call(
-        method, GLOBAL_SPACE, dict(params or {}))
+        method, GLOBAL_SPACE, params)

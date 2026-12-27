@@ -42,7 +42,16 @@ def _judge(params: dict[str, Any]) -> dict[str, Any]:
         judge,
     )
 
-    return judge("path_rewrite", GLOBAL_SPACE, params)
+    from src.common.backup_value import (
+        path_rewrite_verdict_or_none)
+
+    verdict = path_rewrite_verdict_or_none(
+        judge("path_rewrite", GLOBAL_SPACE, params),
+        params.get("phase"))
+    if verdict is None:
+        raise ValueError(
+            "path rewrite core refused: malformed verdict")
+    return verdict
 
 
 def _prefix_same_probe(value: str, old: str) -> bool:
@@ -129,6 +138,12 @@ def rewrite_json_text(raw: str, old_root: str, new_root: str) -> tuple[str, int]
         raise parse_error  # type: ignore[misc]
     if verdict.get("action") != "rewrite":
         return raw, 0
+    from src.common.backup_value import judged_rewrite_tree
+
+    if judged_rewrite_tree(parsed, verdict.get("tree")) \
+            != verdict.get("count"):
+        raise ValueError(
+            "path rewrite core refused: malformed verdict")
     rewritten = _apply_tree(parsed, verdict.get("tree"), old, new)
     return (
         json.dumps(rewritten, ensure_ascii=False),
@@ -178,6 +193,9 @@ def rewrite_sqlite_json_column(
             ],
         })
         attempt = rows_gate.get("attempt") or []
+        if len(attempt) != len(rows):
+            raise ValueError(
+                "path rewrite core refused: malformed verdict")
         for (rowid, raw), should_attempt in zip(rows, attempt, strict=True):
             if not should_attempt:
                 continue

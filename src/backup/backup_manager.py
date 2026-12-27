@@ -2112,8 +2112,17 @@ class BackupManager:
                 "now": contract.numeric_fact(time.time()),
             },
         )
+        from src.common.backup_value import (
+            backup_retention_verdict_or_none)
+
+        indices = backup_retention_verdict_or_none(
+            verdict, len(backups))
+        if indices is None:
+            raise contract.BackupRetentionContractError(
+                "backup retention core refused: "
+                "malformed verdict")
         deleted = 0
-        for index in verdict["remove_indices"]:
+        for index in indices:
             self._delete_backup(backups[index].backup_id)
             deleted += 1
         return deleted

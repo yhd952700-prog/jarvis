@@ -50,7 +50,14 @@ def _judge(params: dict[str, Any],
            errors: dict[str, BaseException]) -> dict[str, Any]:
     from src.dual_engine.dr_readiness_judgement import judge
 
-    verdict = judge("dr_readiness_judgement", params)
+    from src.common.backup_value import dr_verdict_or_none
+
+    verdict = dr_verdict_or_none(
+        judge("dr_readiness_judgement", params),
+        params.get("phase"))
+    if verdict is None:
+        raise ValueError(
+            "dr readiness core refused: malformed verdict")
     if verdict.get("action") == "raise":
         source = str(verdict.get("source"))
         if source in errors:

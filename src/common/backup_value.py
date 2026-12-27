@@ -305,3 +305,274 @@ def judged_kdf_iterations(value: Any) -> Optional[int]:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
     return value if 100_000 <= value <= 1_000_000 else None
+
+
+# --- backup-check-c: dual backup adapters ---
+
+def judged_backup_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_backup_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def _judged_tree_fact(value: Any, depth: int = 0) -> bool:
+    if depth > 200 or not isinstance(value, list) or not value:
+        return False
+    if value[0] == "s":
+        return len(value) == 3 and all(
+            isinstance(v, bool) for v in value[1:])
+    if value == ["o"]:
+        return True
+    if value[0] in ("l", "d") and len(value) == 2 \
+            and isinstance(value[1], list) \
+            and len(value[1]) <= 100000:
+        return all(_judged_tree_fact(c, depth + 1)
+                   for c in value[1])
+    return False
+
+
+def judged_backup_params(value: Any) -> Optional[dict]:
+    """typed facts 保活、secret 键丢弃、垃圾 None。
+
+    通用清洗深度 6 会截断深层 path-rewrite tree 事实
+    （深节点读 None 致 TS 拒真请求），tree/is_str/
+    probe_hits/max_age 先自判定形状再原样保留。
+    """
+    from collections.abc import Mapping
+
+    from src.common.failure_value import failure_params_or_none
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        return None
+    special = {}
+    rest = {}
+    for key, item in value.items():
+        if key in ("tree", "is_str", "probe_hits", "max_age"):
+            special[key] = item
+        else:
+            rest[key] = item
+    cleaned = failure_params_or_none(rest)
+    if cleaned is None:
+        return None
+    if "tree" in special:
+        tree = special["tree"]
+        if tree is not None and not _judged_tree_fact(tree):
+            return None
+        cleaned["tree"] = tree
+    if "is_str" in special:
+        rows = special["is_str"]
+        if not isinstance(rows, list) or len(rows) > 1000000 \
+                or not all(isinstance(r, bool) for r in rows):
+            return None
+        cleaned["is_str"] = list(rows)
+    if "probe_hits" in special:
+        rows = special["probe_hits"]
+        if not isinstance(rows, list) or len(rows) > 1000000 \
+                or not all(
+                    isinstance(r, list) and len(r) == 3
+                    and all(isinstance(v, bool) for v in r)
+                    for r in rows):
+            return None
+        cleaned["probe_hits"] = [list(r) for r in rows]
+    if "max_age" in special:
+        limit = special["max_age"]
+        if not isinstance(limit, dict) or limit.get("kind") not in (
+                "bool", "int", "float", "decimal",
+                "decimal_nan", "decimal_inf", "rational",
+                "other"):
+            return None
+        cleaned["max_age"] = limit
+    return cleaned
+
+
+def backup_error_parts(error: Any, label: str) -> dict:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = label
+    return parts
+
+
+def backup_retention_verdict_or_none(
+        value: Any, count: Any) -> Optional[list]:
+    """只认 TS 核真发形状：界内真 int、升序去重、计数一致。
+
+    负 index 回绕删错备份、bool 删 index1、重复/越界部分
+    删除后崩，一律 None 由调用方 fail-closed 一份不删。
+    """
+    if not isinstance(value, dict) \
+            or set(value) != {"remove_indices", "remove_count"} \
+            or not isinstance(count, int) \
+            or isinstance(count, bool) or count < 0:
+        return None
+    indices = value["remove_indices"]
+    if not isinstance(indices, list) \
+            or value["remove_count"] != len(indices) \
+            or isinstance(value["remove_count"], bool):
+        return None
+    if any(not isinstance(i, int) or isinstance(i, bool)
+           or not 0 <= i < count for i in indices):
+        return None
+    if indices != sorted(set(indices)):
+        return None
+    return list(indices)
+
+
+_DR_FINDINGS = {
+    ("no_local_backup", "high",
+     "从未完成自动备份，先跑一次本地备份"),
+    ("stale_backup", "high", None),
+    ("unencrypted_backup", "high",
+     "最近备份未加密，不可作灾备副本"),
+    ("restore_drill_unverified", "medium",
+     "恢复演练未验证（run_temp_restore_drill）"),
+    ("offsite_not_configured", "medium",
+     "异地副本未配置：涉及花费/数据出境，"
+     "须 Hughes 批准目标后再接 restic 异地仓"),
+}
+_DR_TRIGGER = (
+    "Hughes 批准异地目标（花费+数据出境）后，"
+    "restic 异地仓 + age 加密 + 恢复演练为验收门")
+_DR_RAISE_SOURCES = frozenset({
+    "now_probe", "latest_probe", "timestamp_probe",
+    "encrypted_probe", "offsite_p1", "offsite_p2",
+    "offsite_p3", "offsite_p4"})
+
+
+def dr_verdict_or_none(value: Any, phase: Any) -> Optional[dict]:
+    """只认 TS 核每 phase 真发形状；垃圾 None fail-closed。
+
+    ``local_ready="false"``/``ready="false"`` 真值读成灾备
+    就绪是假就绪，容器 finding/offsite 骑行，一律拒绝。
+    """
+    if not isinstance(value, dict) or not isinstance(phase, str):
+        return None
+    action = value.get("action")
+    if action == "raise" and set(value) == {"action", "source"} \
+            and value.get("source") in _DR_RAISE_SOURCES:
+        return dict(value)
+    if phase == "gate" and value in (
+            {"action": "proceed"}, {"action": "refuse_status"}):
+        return dict(value)
+    if phase in ("now", "timestamp", "encrypted") \
+            and value == {"action": "proceed"}:
+        return dict(value)
+    if phase == "latest" and value in (
+            {"action": "probe_timestamp"},
+            {"action": "no_backup"}):
+        return dict(value)
+    if phase == "age":
+        if value == {"action": "raise_decimal_nan"}:
+            return dict(value)
+        if set(value) == {"action", "message"} \
+                and action == "raise_type" \
+                and isinstance(value["message"], str) \
+                and value["message"].startswith(
+                    "'>' not supported between instances of "
+                    "'float' and '") \
+                and value["message"].endswith("'") \
+                and len(value["message"]) <= 200:
+            return dict(value)
+        if set(value) == {"action", "stale", "age_bits"} \
+                and action == "age" \
+                and isinstance(value["stale"], bool) \
+                and isinstance(value["age_bits"], str) \
+                and value["age_bits"].isdigit() \
+                and len(value["age_bits"]) <= 20 \
+                and int(value["age_bits"]) < 2**64:
+            return dict(value)
+        return None
+    if phase == "local" and set(value) == {"action", "local_ready"} \
+            and action == "local" \
+            and isinstance(value["local_ready"], bool):
+        return dict(value)
+    if phase == "final" and set(value) == {
+            "action", "local_ready", "ready", "findings",
+            "offsite"} and action == "verdict" \
+            and isinstance(value["local_ready"], bool) \
+            and isinstance(value["ready"], bool) \
+            and (not value["ready"] or value["local_ready"]) \
+            and isinstance(value["findings"], list) \
+            and len(value["findings"]) <= 5 \
+            and all(
+                isinstance(f, dict)
+                and set(f) == {"kind", "severity", "detail"}
+                and (f["kind"], f["severity"], f["detail"])
+                in _DR_FINDINGS
+                for f in value["findings"]) \
+            and len({f["kind"] for f in value["findings"]}) \
+            == len(value["findings"]):
+        offsite = value["offsite"]
+        if isinstance(offsite, dict) and set(offsite) == {
+                "configured", "uploaded", "action", "trigger"} \
+                and isinstance(offsite["configured"], bool) \
+                and offsite["uploaded"] is False \
+                and offsite["action"] in (
+                    "none", "hughes_approval_required") \
+                and offsite["trigger"] == _DR_TRIGGER:
+            return value
+    return None
+
+
+def path_rewrite_verdict_or_none(
+        value: Any, phase: Any) -> Optional[dict]:
+    """只认 TS 核每 phase 真发形状；垃圾 None fail-closed。"""
+    if not isinstance(value, dict) or not isinstance(phase, str):
+        return None
+    if phase == "column_gate" and set(value) == {"proceed"} \
+            and isinstance(value["proceed"], bool):
+        return dict(value)
+    if phase == "rows_gate" and set(value) == {"attempt"} \
+            and isinstance(value["attempt"], list) \
+            and len(value["attempt"]) <= 1000000 \
+            and all(isinstance(a, bool) for a in value["attempt"]):
+        return {"attempt": list(value["attempt"])}
+    if phase == "rewrite_text":
+        if value == {"action": "unchanged", "count": 0}:
+            return dict(value)
+        if value == {"action": "raise", "source": "parse_type"}:
+            return dict(value)
+        if set(value) == {"action", "count", "tree"} \
+                and value.get("action") == "rewrite" \
+                and isinstance(value["count"], int) \
+                and not isinstance(value["count"], bool) \
+                and value["count"] > 0:
+            return value
+    return None
+
+
+def judged_rewrite_tree(parsed: Any, tree: Any) -> Optional[int]:
+    """verdict tree 须镜像解析树且 count 等于真叶数。
+
+    形状不镜像时 _apply_tree zip 崩或改错字符串；
+    返回真叶数，垃圾 None。
+    """
+    if isinstance(parsed, str):
+        return int(tree) if isinstance(tree, bool) else None
+    if isinstance(parsed, list):
+        if not isinstance(tree, list) or len(tree) != len(parsed):
+            return None
+        total = 0
+        for item, child in zip(parsed, tree, strict=True):
+            judged = judged_rewrite_tree(item, child)
+            if judged is None:
+                return None
+            total += judged
+        return total
+    if isinstance(parsed, dict):
+        if not isinstance(tree, list) or len(tree) != len(parsed):
+            return None
+        total = 0
+        for item, child in zip(
+                parsed.values(), tree, strict=True):
+            judged = judged_rewrite_tree(item, child)
+            if judged is None:
+                return None
+            total += judged
+        return total
+    return 0 if tree is False else None

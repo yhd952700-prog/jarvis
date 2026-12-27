@@ -58,6 +58,13 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.backup_value import (
+    backup_error_parts,
+    judged_backup_method,
+    judged_backup_params,
+    judged_backup_space,
+)
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
@@ -90,7 +97,7 @@ class PathRewriteRefusalError(PathRewriteContractError):
     def __init__(self, reason: str, message: str,
                  params: Mapping[str, Any] | None = None):
         self.reason = reason
-        self.params = dict(params or {})
+        self.params = judged_backup_params(params) or {}
         super().__init__(message or reason)
 
 
@@ -100,27 +107,29 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
-        raise PathRewriteContractError(
-            f"unknown path rewrite method: {method}")
+    judged_method = judged_backup_method(method, METHODS)
+    judged_params = judged_backup_params(params)
+    if judged_method is None or judged_params is None:
+        raise PathRewriteContractError("unknown path rewrite method")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": require_space_id(
+            judged_backup_space(space_id) or ""),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise PathRewriteContractError("path rewrite core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "path rewrite core refused")
-    reason = error.get("reason")
-    if name == "PathRewriteCoreError" \
-            and isinstance(reason, str) and reason:
-        raise PathRewriteRefusalError(reason, message, error.get("params"))
-    raise PathRewriteContractError(f"{name}: {message}")
+    parts = backup_error_parts(
+        response.get("error"), "path rewrite core refused")
+    if parts["name"] == "PathRewriteCoreError" and parts["reason"]:
+        raise PathRewriteRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise PathRewriteContractError(f"{parts['name']}: {parts['message']}")
 
 
 class PathRewriteClient:
@@ -141,7 +150,8 @@ class PathRewriteClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"path rewrite sidecar unavailable: {exc}"
+                "path rewrite sidecar unavailable: "
+                f"{type(exc).__name__}"
             ) from exc
         return unwrap_response(response)
 
@@ -154,8 +164,15 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        if not isinstance(request, Mapping):
+            raise SidecarUnavailableError(
+                "path rewrite op has no IPC envelope "
+                "without a Space"
+            )
+        space_id = judged_backup_space(request.get("space_id"))
+        method = judged_backup_method(request.get("method"), METHODS)
+        params = judged_backup_params(request.get("params"))
+        if space_id is None or method is None or params is None:
             raise SidecarUnavailableError(
                 "path rewrite op has no IPC envelope "
                 "without a Space"
@@ -165,8 +182,8 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "backup.path_rewrite",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -182,7 +199,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "path rewrite sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "path rewrite sidecar unavailable: "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -296,4 +318,4 @@ def judge(
     given envelope Space. Fail closed; no verdict
     is fabricated locally."""
     return default_client().call(
-        method, space_id, dict(params or {}))
+        method, space_id, params)
