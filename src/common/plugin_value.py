@@ -123,3 +123,62 @@ def text_or_empty(value: Any, high: int = MAX_TEXT) -> str:
 def true_flag(value: Any) -> bool:
     """Auto-start/internet/singleton on only for the real True."""
     return value is True
+
+
+def label_or_empty(value: Any, high: int = MAX_LABEL) -> str:
+    return label_or_none(value, high) or ""
+
+
+def tools_or_empty(value: Any) -> list:
+    """Declared tools read surface: dict rows with a real name only.
+
+    A bare string is never split into single-character tools and
+    container name/description never rides to the frontend.
+    """
+    if not isinstance(value, (list, tuple)):
+        return []
+    out: list = []
+    for item in list(value)[:MAX_CAPABILITIES]:
+        if not isinstance(item, dict):
+            continue
+        name = label_or_none(item.get("name"), 64)
+        if name is None or any(t["name"] == name for t in out):
+            continue
+        out.append({"name": name,
+                    "description": text_or_empty(item.get("description"))})
+    return out
+
+
+def tool_names_or_empty(value: Any) -> set:
+    return {tool["name"] for tool in tools_or_empty(value)}
+
+
+def permissions_or_empty(value: Any, allowed: Any) -> list:
+    """Declared permissions: allowed labels only, bare string empty."""
+    allowed_set = {a for a in allowed if isinstance(a, str)} \
+        if isinstance(allowed, (list, tuple, set, frozenset)) else set()
+    return [p for p in capabilities_or_empty(value) if p in allowed_set]
+
+
+def vault_ref_or_none(value: Any) -> Optional[Any]:
+    """Public vault_ref: only the declared reference fields ride.
+
+    Extra/container fields (a stored secret included) never reach
+    the frontend; garbage reads None.
+    """
+    def _one(item: Any) -> Optional[dict]:
+        if not isinstance(item, dict):
+            return None
+        entry = label_or_none(item.get("entry_id"), MAX_ID)
+        field = label_or_none(item.get("field"), 64)
+        inject = label_or_none(item.get("inject_as"), 64)
+        if entry is None or field is None or inject is None:
+            return None
+        return {"entry_id": entry, "field": field, "inject_as": inject}
+
+    if isinstance(value, dict):
+        return _one(value)
+    if isinstance(value, (list, tuple)) and value:
+        refs = [_one(item) for item in list(value)[:8]]
+        return refs if all(ref is not None for ref in refs) else None
+    return None

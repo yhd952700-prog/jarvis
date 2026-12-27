@@ -90,6 +90,10 @@ from .skill_runtime import _sha256_file, data_root
 from src._time import utc_now_iso_z as _now_iso
 from src.common.bool_value import parse_bool
 from src.common.sandbox_value import true_flag
+from src.common.plugin_value import (
+    label_or_empty, permissions_or_empty, text_or_empty,
+    tool_names_or_empty, tools_or_empty, vault_ref_or_none,
+)
 from src.common.uninstall_value import (
     uninstall_dir_target,
     uninstall_plugin_record,
@@ -157,23 +161,30 @@ def _save_registry(data: Dict[str, Any]) -> None:
 
 
 def _public(record: Dict[str, Any]) -> Dict[str, Any]:
+    # Stored-row read surface (plugin-check-b): one bad row never
+    # crashes the list, bare tools/permissions never split into
+    # characters, containers never ride to the frontend.
+    if not isinstance(record, dict):
+        record = {}
     return {
-        "plugin_id": record["id"],
-        "name": record["name"],
-        "version": record["version"],
-        "description": record.get("description", ""),
-        "status": record["status"],
-        "entrypoint": record["entrypoint"],
-        "tools": list(record.get("tools") or []),
-        "permissions": list(record.get("permissions") or []),
+        "plugin_id": label_or_empty(record.get("id"), 200),
+        "name": label_or_empty(record.get("name")),
+        "version": label_or_empty(record.get("version")),
+        "description": text_or_empty(record.get("description")),
+        "status": label_or_empty(record.get("status"), 64),
+        "entrypoint": label_or_empty(record.get("entrypoint"), 200),
+        "tools": tools_or_empty(record.get("tools")),
+        "permissions": permissions_or_empty(
+            record.get("permissions"), ALLOWED_PERMISSIONS),
         "network": true_flag(record.get("network")),
         "approved": parse_bool(record.get("approved")),
         "approved_network": true_flag(record.get("approved_network")),
-        "entrypoint_sha256": record.get("entrypoint_sha256", ""),
-        "installed_at": record.get("installed_at", ""),
-        "approved_at": record.get("approved_at", ""),
-        "space_id": str(record.get("space_id") or ""),
-        "vault_ref": record.get("vault_ref"),
+        "entrypoint_sha256": label_or_empty(
+            record.get("entrypoint_sha256"), 128),
+        "installed_at": label_or_empty(record.get("installed_at"), 64),
+        "approved_at": label_or_empty(record.get("approved_at"), 64),
+        "space_id": label_or_empty(record.get("space_id"), 200),
+        "vault_ref": vault_ref_or_none(record.get("vault_ref")),
     }
 
 
@@ -314,18 +325,18 @@ def _validate_manifest(raw: Any) -> Dict[str, Any]:
             raise ValueError(
                 "vault_ref.inject_as 大小写不敏感重复：env 注入名会碰撞。")
         vault_ref = refs[0] if isinstance(raw["vault_ref"], dict) else refs
-    plugin_id = str(raw.get("id") or "")
+    plugin_id = raw.get("id") if isinstance(raw.get("id"), str) else ""
     if not _ID_RE.match(plugin_id):
         raise ValueError(
             "manifest.id 非法：只允许小写字母/数字/下划线/连字符，首字符须为字母或数字。"
         )
-    name = str(raw.get("name") or "").strip()
+    name = raw.get("name").strip() if isinstance(raw.get("name"), str) else ""
     if not name:
         raise ValueError("manifest.name 不能为空。")
-    version = str(raw.get("version") or "").strip()
+    version = raw.get("version").strip() if isinstance(raw.get("version"), str) else ""
     if not version:
         raise ValueError("manifest.version 不能为空。")
-    entrypoint = str(raw.get("entrypoint") or "")
+    entrypoint = raw.get("entrypoint") if isinstance(raw.get("entrypoint"), str) else ""
     if (
         not entrypoint.endswith(".py")
         or os.path.isabs(entrypoint)
@@ -340,7 +351,7 @@ def _validate_manifest(raw: Any) -> Dict[str, Any]:
     for tool in tools:
         if not isinstance(tool, dict):
             raise ValueError("manifest.tools 每一项必须是对象。")
-        tool_name = str(tool.get("name") or "")
+        tool_name = tool.get("name") if isinstance(tool.get("name"), str) else ""
         if not _TOOL_RE.match(tool_name):
             raise ValueError(f"工具名 {tool_name!r} 非法：只允许小写字母/数字/下划线。")
         if tool_name in seen:
@@ -349,7 +360,7 @@ def _validate_manifest(raw: Any) -> Dict[str, Any]:
         clean_tools.append(
             {
                 "name": tool_name,
-                "description": str(tool.get("description") or ""),
+                "description": tool.get("description") if isinstance(tool.get("description"), str) else "",
             }
         )
     permissions = raw.get("permissions") or []
@@ -361,6 +372,10 @@ def _validate_manifest(raw: Any) -> Dict[str, Any]:
             + ", ".join(ALLOWED_PERMISSIONS)
             + "；未知权限一律拒绝安装。"
         )
+    if "description" in raw and not isinstance(raw.get("description"), str):
+        raise ValueError("manifest.description 必须是文本。")
+    if any(not isinstance(t.get("description", ""), str) for t in tools):
+        raise ValueError("manifest.tools.description 必须是文本。")
     network = raw.get("network", False)
     if not isinstance(network, bool):
         raise ValueError("manifest.network 必须是布尔值。")
@@ -370,7 +385,7 @@ def _validate_manifest(raw: Any) -> Dict[str, Any]:
         "id": plugin_id,
         "name": name,
         "version": version,
-        "description": str(raw.get("description") or ""),
+        "description": raw.get("description") or "",
         "entrypoint": entrypoint,
         "tools": clean_tools,
         "permissions": list(permissions),
@@ -429,7 +444,8 @@ def list_external_plugins(
     with _lock:
         data = _load_registry()
     plugins = [_public(r) for r in data.get("plugins", [])
-               if scope is None or _record_space(r) == scope]
+               if isinstance(r, dict)
+               and (scope is None or _record_space(r) == scope)]
     return {"total": len(plugins), "plugins": plugins}
 
 
@@ -482,7 +498,7 @@ def install_external_plugin(
         raise _err(400, "space_required", "Space 标识非法，拒绝安装。")
     with _lock:
         data = _load_registry()
-        if any(str(r.get("id") or "") == manifest["id"]
+        if any(isinstance(r, dict) and r.get("id") == manifest["id"]
                and _record_space(r) == space_id
                for r in data.get("plugins", [])):
             raise _err(409, "plugin_exists",
@@ -526,11 +542,13 @@ def register_external_plugin(
         data = _load_registry()
         record = _find_guarded(data, plugin_id, context, space_id,
                                mutate=True)
-        if record["status"] == "registered":
+        if label_or_empty(record.get("status"), 64) == "registered":
             return {"plugin": _public(record)}
-        if record["status"] != "installed":
-            raise _err(409, "bad_status",
-                       f"插件状态为 {record['status']}，不能注册。")
+        if label_or_empty(record.get("status"), 64) != "installed":
+            raise _err(409, "bad_status", "插件状态不允许注册。")
+        if not isinstance(record.get("install_dir"), str) \
+                or not isinstance(record.get("entrypoint"), str):
+            raise _err(409, "entrypoint_missing", "入口脚本已被删除，请重新安装。")
         entry_path = Path(record["install_dir"]) / record["entrypoint"]
         if not entry_path.is_file():
             raise _err(409, "entrypoint_missing", "入口脚本已被删除，请重新安装。")
@@ -538,16 +556,17 @@ def register_external_plugin(
         if current_sha != record.get("entrypoint_sha256"):
             raise _err(409, "hash_mismatch",
                        "入口脚本与安装时记录的哈希不一致，请重新安装。")
-        wanted = {t["name"] for t in record.get("tools") or []}
+        wanted = tool_names_or_empty(record.get("tools"))
         for other in data.get("plugins", []):
-            if (other["id"] == plugin_id
-                    or other.get("status") != "registered"
+            if (not isinstance(other, dict)
+                    or other.get("id") == plugin_id
+                    or label_or_empty(other.get("status"), 64) != "registered"
                     or _record_space(other) != _record_space(record)):
                 continue
-            clash = wanted & {t["name"] for t in other.get("tools") or []}
+            clash = wanted & tool_names_or_empty(other.get("tools"))
             if clash:
                 raise _err(409, "tool_conflict",
-                           f"工具名冲突：{sorted(clash)} 已被插件「{other['id']}」注册。")
+                           f"工具名冲突：{sorted(clash)} 已被其他插件注册。")
         record["status"] = "registered"
         _save_registry(data)
     return {"plugin": _public(record)}
@@ -566,7 +585,7 @@ def approve_external_plugin(
         data = _load_registry()
         record = _find_guarded(data, plugin_id, context, space_id,
                                mutate=True)
-        if record["status"] != "registered":
+        if label_or_empty(record.get("status"), 64) != "registered":
             raise _err(409, "not_registered", "插件须先注册才能批准运行。")
         if body.network and not true_flag(record.get("network")):
             raise _err(400, "network_not_declared",
@@ -691,15 +710,18 @@ def execute_external_plugin(
         record = _find_guarded(data, plugin_id, context, space_id,
                                mutate=True)
         snapshot = dict(record)
-    if snapshot["status"] != "registered":
+    if label_or_empty(snapshot.get("status"), 64) != "registered":
         raise _err(409, "not_registered", "插件尚未注册，不能执行。")
     if not parse_bool(snapshot.get("approved")):
         raise _err(403, "approval_required",
                    "首次运行须先经机主/管理员批准（fail-closed）。")
-    tool_names = {t["name"] for t in snapshot.get("tools") or []}
+    tool_names = tool_names_or_empty(snapshot.get("tools"))
     if body.tool not in tool_names:
         raise _err(404, "tool_not_found",
                    f"插件「{plugin_id}」没有声明工具「{body.tool}」。")
+    if not isinstance(snapshot.get("install_dir"), str) \
+            or not isinstance(snapshot.get("entrypoint"), str):
+        raise _err(409, "entrypoint_missing", "入口脚本已被删除，请重新安装。")
     entry_path = Path(snapshot["install_dir"]) / snapshot["entrypoint"]
     if not entry_path.is_file():
         raise _err(409, "entrypoint_missing", "入口脚本已被删除，请重新安装。")

@@ -13,6 +13,9 @@ from abc import ABC, abstractmethod
 from typing import Dict, Any, Optional, List
 from dataclasses import dataclass, field
 
+from src.common.plugin_value import (
+    capabilities_or_empty, label_or_empty, text_or_empty, true_flag)
+
 
 @dataclass
 class PluginMetadata:
@@ -36,6 +39,27 @@ class PluginMetadata:
     auto_start: bool = True
     requires_internet: bool = False
     is_singleton: bool = False
+
+    def __post_init__(self) -> None:
+        # Direct-construction shape judgement (plugin-check-b):
+        # containers never ride as name/version, bare scopes never
+        # split into characters, a stored "false" never auto-starts
+        # or grants internet. Defaults stay as declared.
+        self.name = label_or_empty(self.name)
+        self.version = label_or_empty(self.version)
+        self.description = text_or_empty(self.description)
+        self.author = label_or_empty(self.author)
+        self.license = label_or_empty(self.license)
+        self.url = text_or_empty(self.url, 500)
+        self.scopes = capabilities_or_empty(self.scopes)
+        self.resource_types = capabilities_or_empty(self.resource_types)
+        self.minimum_jarvis_version = label_or_empty(
+            self.minimum_jarvis_version) or "1.0.0"
+        self.maximum_jarvis_version = label_or_empty(
+            self.maximum_jarvis_version) or "99.99.99"
+        self.auto_start = true_flag(self.auto_start)
+        self.requires_internet = true_flag(self.requires_internet)
+        self.is_singleton = true_flag(self.is_singleton)
 
 
 class PluginBaseStatus:

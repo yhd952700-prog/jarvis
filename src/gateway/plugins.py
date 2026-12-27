@@ -42,6 +42,10 @@ from .account_context import AccountContext, require_account_principal
 from .policy import admin_claim_ok, require_bearer_payload, require_human_principal
 from .space_guard import require_space_context
 from src.kernels._crosscutting import bind_request_principal
+from src.common.plugin_value import (
+    capabilities_or_empty, label_or_empty, scope_or_none,
+    text_or_empty, true_flag,
+)
 from src.kernels.plugin import PluginStatus, get_plugin_registry
 
 router = APIRouter(prefix="/v1/plugins", tags=["plugins"])
@@ -63,21 +67,30 @@ class TranslateRequest(BaseModel):
 
 
 def _serialize(info: Any) -> Dict[str, Any]:
-    """Turn a PluginInfo into an honest, frontend-friendly dict."""
-    status = info.status.value if isinstance(info.status, PluginStatus) else info.status
+    """Turn a PluginInfo into an honest, frontend-friendly dict.
+
+    Stored-shape read surface (plugin-check-b): bare capabilities
+    never split into characters, a stored "false" never reads
+    activatable/builtin, containers never ride to the frontend.
+    """
+    raw_status = getattr(info, "status", None)
+    status = raw_status.value if isinstance(raw_status, PluginStatus) \
+        else label_or_empty(raw_status, 64)
+    error = text_or_empty(getattr(info, "error", None))
     return {
-        "plugin_id": info.plugin_id,
-        "name": info.name,
-        "version": info.version,
-        "kernel_type": info.kernel_type,
+        "plugin_id": label_or_empty(getattr(info, "plugin_id", None), 200),
+        "name": label_or_empty(getattr(info, "name", None)),
+        "version": label_or_empty(getattr(info, "version", None)),
+        "kernel_type": label_or_empty(getattr(info, "kernel_type", None)),
         "status": status,
         "active": status == PluginStatus.ACTIVE.value,
-        "activatable": bool(getattr(info, "activatable", False)),
-        "builtin": bool(getattr(info, "is_builtin", False)),
-        "capabilities": list(info.capabilities),
-        "scope": info.scope,
+        "activatable": true_flag(getattr(info, "activatable", False)),
+        "builtin": true_flag(getattr(info, "is_builtin", False)),
+        "capabilities": capabilities_or_empty(
+            getattr(info, "capabilities", None)),
+        "scope": scope_or_none(getattr(info, "scope", None)) or "",
         "space_id": "",
-        "error": info.error,
+        "error": error or None,
     }
 
 

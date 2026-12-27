@@ -49,3 +49,43 @@ unregister 保留 UNLOADED 行既有口径未动；双 PluginRegistry
 
 如实未验：CI 终态、全量 conftest、常驻旧树未含修复、真插件
 激活端到端。
+
+## 续批 b（20261227，plugin-check-b）
+
+范围：残留面——外部插件 registry 读面/_public/manifest 写面、
+register/approve/execute 形状、网关插件 _serialize、
+PluginMetadata 直构。首批内核/src.plugins registry+manager、
+sandbox-check、migration-check 已覆盖面未重做，探针先实证。
+判定扩唯一权威 `src/common/plugin_value.py`
+（label_or_empty/tools/tool_names/permissions/vault_ref）。
+
+真缺陷与修复：
+1. `_public` 坏行 KeyError 崩整表；tools/permissions 裸串逐字
+   拆；name/version/status/description 容器骑行前端；
+   space_id 容器 repr 化；vault_ref 额外字段（含 secret）骑行。
+   现逐字段判定清洗，tools 只收真名行、permissions 只收允许
+   名、vault_ref 只留 entry_id/field/inject_as，list 跳非 dict 行。
+2. manifest 写面 str() 强转：name/version/description/tool
+   description 容器 repr 落盘。现非文本拒绝，id/entrypoint/
+   tool name 非文本读空后被既有正则拒。
+3. register/approve/execute：status 容器 repr 进错误、tools
+   裸串/坏行崩工具名集、install_dir/entrypoint 容器 Path 崩、
+   install 重复查非 dict 行崩、tool_conflict 回吐他插件 id。
+   现全判定 fail-closed、错误中性。
+4. 网关 `_serialize`：capabilities 裸串逐字拆、None 崩、
+   activatable/is_builtin `"false"` 读 True、error/name 容器
+   骑行。现判定清洗、旗标只认真 True。
+5. `PluginMetadata` 直构：name/version 容器照存、scopes/
+   resource_types 裸串、auto_start/requires_internet/
+   is_singleton `"false"` 照存。现 __post_init__ 判定清洗，
+   默认 auto_start True 不变。
+
+验证：守卫 `tests/test_plugin_check_b_guards.py` 先红 4 后绿 4，
+与首批合跑 8 passed（临时 AUDIT_DB_PATH，`--noconftest` 高载
+标注，终态以 CI 为准）；external/surface/auto-start 回归
+21 passed、8 红为 Go 引擎二进制缺失既有环境（install 哈希
+fail-closed，单跑同证）；ruff F,E9 净。
+
+残留：存量坏行只清洗不回写（删数据待 Hughes 批）。
+如实未验：CI 终态、全量 conftest、常驻旧树、真插件激活/
+执行端到端（Go 二进制缺失）。
