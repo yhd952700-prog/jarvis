@@ -32,6 +32,7 @@ import re
 from typing import Any, List, Optional, Sequence
 
 from src.common.document_value import (
+    document_verdict_or_none,
     judged_document_cell,
     judged_document_sequence,
     judged_document_text,
@@ -88,7 +89,13 @@ def _judge(method: str, params: dict, errors: Optional[dict] = None) -> dict:
     Core unavailable raises (fail-closed), never a local
     fallback verdict."""
     try:
-        return _limits.judge(method, _limits.GLOBAL_SPACE, params)
+        verdict = _limits.judge(method, _limits.GLOBAL_SPACE, params)
+        expected = len(params.get("sheets") or []) \
+            if method == "xlsx_sheets" else None
+        judged = document_verdict_or_none(method, verdict, expected)
+        if judged is None:
+            raise ValueError("文档判定结果不合法。")
+        return judged
     except _limits.DocumentLimitsRefusalError as exc:
         if exc.reason == "extraction_error" and errors is not None:
             key = (exc.params.get("stage"), exc.params.get("sheet", -1),
@@ -295,6 +302,8 @@ def generate_xlsx(sheets: Sequence[dict]) -> bytes:
         verdict = _judge("xlsx_sheets", {"sheets": facts}, errors)
     except _limits.DocumentLimitsRefusalError as exc:
         index = exc.params.get("sheet", 0)
+        if type(index) is not int or not 0 <= index < len(planned):
+            raise
         stripped, default_name = planned[index][0], planned[index][1]
         name = default_name if exc.params.get("use_default") else stripped
         if exc.reason == "sheet_name_invalid":

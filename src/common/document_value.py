@@ -26,6 +26,12 @@ __all__ = [
     "judged_document_sequence",
     "judged_document_text",
     "judged_document_title",
+    "document_error_parts",
+    "document_verdict_or_none",
+    "judged_document_method",
+    "judged_document_params",
+    "judged_document_refusal_params",
+    "judged_document_space",
 ]
 
 # XML 1.0 非法字符（openpyxl/pptx/pdf 共同底线）。
@@ -175,3 +181,75 @@ def clean_document_chunk(value: Any) -> Optional[Dict[str, Any]]:
         except ValueError:
             chunk["metadata"] = {}
     return chunk
+
+
+# --- document-limits adapter judgement (pdf-check 20261227) ---
+# Envelope/method/params/error delegate failure_value; verdict and
+# refusal params only accept the TS core's real shapes.
+
+def judged_document_space(value):
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_document_method(value, methods):
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_document_params(value):
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def document_error_parts(error):
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "document limits core refused"
+    parts["params"] = judged_document_refusal_params(parts["params"])
+    return parts
+
+
+def judged_document_refusal_params(value):
+    """Only typed refusal params; garbage/secret keys dropped."""
+    if type(value) is not dict:
+        return {}
+    out = {}
+    for key in ("sheet", "row", "index"):
+        v = value.get(key)
+        if type(v) is int and 0 <= v <= 100000:
+            out[key] = v
+    stage = value.get("stage")
+    if type(stage) is str and re.fullmatch(r"[a-z_]{1,32}", stage):
+        out["stage"] = stage
+    if type(value.get("use_default")) is bool:
+        out["use_default"] = value["use_default"]
+    return out
+
+
+def document_verdict_or_none(method, verdict, expected_plans=None):
+    """Only the TS document-limits core's real verdict shape."""
+    if type(verdict) is not dict or verdict.get("ok") is not True:
+        return None
+    if method == "xlsx_sheets":
+        if set(verdict) != {"ok", "name_plans"}:
+            return None
+        plans = verdict["name_plans"]
+        if type(plans) is not list or len(plans) > 20:
+            return None
+        if expected_plans is not None and len(plans) != expected_plans:
+            return None
+        for plan in plans:
+            if type(plan) is not dict or set(plan) != {
+                    "use_default", "final_code"}:
+                return None
+            if type(plan["use_default"]) is not bool:
+                return None
+            if type(plan["final_code"]) is not int \
+                    or not 0 <= plan["final_code"] <= 100000:
+                return None
+        return {"ok": True, "name_plans": [dict(p) for p in plans]}
+    if set(verdict) != {"ok"}:
+        return None
+    return {"ok": True}

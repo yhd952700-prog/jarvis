@@ -58,6 +58,15 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.document_value import (
+    document_error_parts,
+    document_verdict_or_none,
+    judged_document_method,
+    judged_document_params,
+    judged_document_refusal_params,
+    judged_document_space,
+)
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
@@ -93,8 +102,10 @@ class DocumentLimitsRefusalError(DocumentLimitsContractError):
 
     def __init__(self, reason: str, message: str,
                  params: Mapping[str, Any] | None = None):
-        self.reason = reason
-        self.params = dict(params or {})
+        self.reason = reason if type(reason) is str else "refused"
+        self.params = judged_document_refusal_params(
+            dict(params) if type(params) is dict else {})
+        message = message if type(message) is str else self.reason
         if "index" not in self.params:
             match = re.search(r"\(row (\d+)\)", message or "")
             if match:
@@ -114,13 +125,12 @@ class DocumentLimitsRefusalError(DocumentLimitsContractError):
                               message or "")
             if match:
                 self.params["use_default"] = match.group(1) == "true"
-        super().__init__(message or reason)
+        super().__init__(message[:2000] or self.reason)
 
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    return judged_document_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -129,29 +139,34 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    judged = judged_document_method(method, METHODS)
+    if judged is None:
         raise DocumentLimitsContractError(
-            f"unknown document limits method: {method}")
+            "unknown document limits method")
+    cleaned = judged_document_params(params)
+    if cleaned is None:
+        raise DocumentLimitsContractError(
+            "document limits params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged,
+        "space_id": require_space_id(
+            judged_document_space(space_id)),
+        "params": cleaned,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if type(response) is not dict:
+        raise DocumentLimitsContractError(
+            "document limits core returned a malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(
-        error.get("message") or "document limits core refused")
-    reason = error.get("reason")
-    if name == "DocumentLimitsCoreError" \
-            and isinstance(reason, str) and reason:
+    parts = document_error_parts(response.get("error"))
+    if parts["name"] == "DocumentLimitsCoreError" and parts["reason"]:
         raise DocumentLimitsRefusalError(
-            reason, message, error.get("params"))
-    raise DocumentLimitsContractError(f"{name}: {message}")
+            parts["reason"], parts["message"], parts["params"])
+    raise DocumentLimitsContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class DocumentLimitsClient:
@@ -172,9 +187,15 @@ class DocumentLimitsClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"document limits sidecar unavailable: {exc}"
-            ) from exc
-        return unwrap_response(response)
+                "document limits sidecar unavailable: "
+                f"{type(exc).__name__}"
+            ) from None
+        result = unwrap_response(response)
+        verdict = document_verdict_or_none(request["method"], result)
+        if verdict is None:
+            raise DocumentLimitsContractError(
+                "document limits core returned a malformed verdict")
+        return verdict
 
 
 def sidecar_transport(sidecar: Any) -> Transport:
@@ -185,7 +206,9 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        space_id = judged_document_space(
+            request.get("space_id") if type(request) is dict
+            else None) or ""
         if not space_id:
             raise SidecarUnavailableError(
                 "document limits op has no IPC envelope "
@@ -196,8 +219,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "documents.limits",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": judged_document_method(
+                        request.get("method"), METHODS),
+                    "payload": judged_document_params(
+                        request.get("params")) or {},
                 },
                 space_id=space_id,
             )
@@ -213,7 +238,11 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "document limits sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from None
+        if type(outcome) is not dict or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "document limits sidecar returned a "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -325,5 +354,9 @@ def judge(
 ) -> dict[str, Any]:
     """One judgement call to the TS core. Fail closed;
     no verdict is fabricated locally."""
+    cleaned = judged_document_params(params)
+    if cleaned is None:
+        raise DocumentLimitsContractError(
+            "document limits params must be a mapping")
     return default_client().call(
-        method, envelope_space_id(space_id), dict(params or {}))
+        method, envelope_space_id(space_id), cleaned)
