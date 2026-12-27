@@ -117,6 +117,12 @@ from src._time import utc_now
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common import backoff_value as _bv
 from src.common.transaction_value import rollback_quietly
+from src.common.cancel_value import (
+    MAX_CANCEL_REQUESTED as _MAX_CANCEL_REQUESTED,
+    cancel_prefix_or_none as _cancel_prefix_or_none,
+    job_id_or_none as _cancel_job_id_or_none,
+    job_ids as _cancel_job_ids,
+)
 from src.common.dead_letter import DeadLetterHook, DeadLetterHooksMixin
 from src.common.duration_value import bounded_duration
 from src.common.lease_value import id_or_none as _lease_id_or_none
@@ -781,10 +787,12 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         已知边界：取消在 await 点抛出，后续步骤不再执行。
         """
         delivered = 0
-        for job_id in job_ids:
+        for job_id in _cancel_job_ids(job_ids):
             with self._cancel_lock:
-                self._cancel_requested.add(int(job_id))
-                entry = self._running_tasks.get(int(job_id))
+                if job_id in self._cancel_requested or len(
+                        self._cancel_requested) < _MAX_CANCEL_REQUESTED:
+                    self._cancel_requested.add(job_id)
+                entry = self._running_tasks.get(job_id)
             if entry is None:
                 continue
             loop, task = entry
@@ -810,10 +818,11 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         不要再执行后续副作用。缺省查当前正在执行的 job。
         """
         target = job_id if job_id is not None else _CURRENT_JOB_ID.get()
-        if target is None:
+        judged = _cancel_job_id_or_none(target)
+        if judged is None:
             return False
         with self._cancel_lock:
-            return int(target) in self._cancel_requested
+            return judged in self._cancel_requested
 
     def raise_if_cancel_requested(self, job_id: Optional[int] = None) -> None:
         """协作式检查点（抛错式）：已请求取消则抛 JobCancelledError。
@@ -1253,7 +1262,8 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         lease token + 向 handler 投递取消信号），handler 后续步骤不再
         执行、完成写被 fencing 拒绝，不会重复响。
         """
-        if not prefix:
+        prefix = _cancel_prefix_or_none(prefix)
+        if prefix is None:
             raise ValueError("prefix must be non-empty")
         now = self._now().isoformat()
         # LIKE 通配符必须转义：prefix 里的 %/_ 若原样进 LIKE，
@@ -1302,6 +1312,10 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         对付吞掉第一次取消的不合作 handler。to_thread 线程杀不掉：
         已在线程内的同步副作用可能跑完，后续步骤不再执行。
         """
+        judged_id = _cancel_job_id_or_none(job_id)
+        if judged_id is None:
+            return None
+        job_id = judged_id
         scope_sql, scope_params = _scope_clause(space_id)
         now = self._now().isoformat()
         was_running = False
@@ -1310,7 +1324,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             try:
                 row = self._conn.execute(
                     "SELECT status FROM local_jobs WHERE id = ?" + scope_sql,
-                    (int(job_id), *scope_params),
+                    (job_id, *scope_params),
                 ).fetchone()
                 if row is None:
                     self._conn.execute("COMMIT")
@@ -1324,7 +1338,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                         " lease_token = NULL"
                         " WHERE id = ? AND status IN"
                         " ('pending','running','retry_wait')",
-                        (CANCELLED, now, int(job_id)),
+                        (CANCELLED, now, job_id),
                     )
                     status = CANCELLED
                 self._conn.execute("COMMIT")
@@ -1333,10 +1347,10 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 raise
         signal_delivered = False
         if was_running or (
-            status == CANCELLED and self.is_cancel_requested(int(job_id))
+            status == CANCELLED and self.is_cancel_requested(job_id)
         ):
-            signal_delivered = self._signal_cancel([int(job_id)]) > 0
-        job = self.get_job(int(job_id), space_id=space_id)
+            signal_delivered = self._signal_cancel([job_id]) > 0
+        job = self.get_job(job_id, space_id=space_id)
         if job is None:  # pragma: no cover - 事务内刚确认存在
             return None
         job["cancelled"] = status == CANCELLED

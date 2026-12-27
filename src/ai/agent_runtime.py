@@ -54,6 +54,10 @@ from src.kernels.memory import (
     get_memory_kernel,
 )
 from .runtime_scope import bind_space_scope
+from src.common.cancel_value import (
+    cancel_label_or_none as _cancel_label_or_none,
+    stop_event_or_none as _stop_event_or_none,
+)
 from src.kernels.event import (
     Event,
     EventScope,
@@ -645,7 +649,10 @@ class AgentRuntime:
         finished, or never started). The execution loop observes the flag and
         terminates as CANCELLED.
         """
-        event = self._stop_events.get(goal_id)
+        judged = _cancel_label_or_none(goal_id)
+        if judged is None or not isinstance(self._stop_events, dict):
+            return False
+        event = _stop_event_or_none(self._stop_events.get(judged))
         if event is None:
             return False
         event.set()

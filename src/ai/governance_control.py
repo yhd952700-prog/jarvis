@@ -47,6 +47,10 @@ from src.common.governance_value import (
     gov_key_or_empty, gov_prompt_parts, gov_source_label,
     gov_timestamp_or_none)
 from src.common.owner_value import owner_actor_or_empty, owner_flag, stored_flag
+from src.common.cancel_value import (
+    cancel_error_text as _cancel_error_text,
+    op_ids as _cancel_op_ids,
+)
 
 logger = logging.getLogger("jarvis.ai.governance_control")
 
@@ -612,15 +616,17 @@ class GovernanceControl:
         已请求、未确认，该操作留在 pending 直到 complete_inflight。
         不可取消操作不发取消、直接标 stop_requested。"""
         results: List[Dict[str, Any]] = []
-        for oid in op_ids:
+        for oid in _cancel_op_ids(op_ids):
             with self._lock:
                 entry = self._inflight.get(oid)
-                if entry is None:
+                if not isinstance(entry, dict):
                     continue
                 entry["state"] = "stop_requested"
-                cancellable = bool(entry.get("cancellable"))
+                cancellable = entry.get("cancellable") is True
                 cancel_fn = entry.get("cancel_fn")
-                surface = entry.get("surface", "")
+                if not callable(cancel_fn):
+                    cancel_fn = None
+                surface = gov_source_label(entry.get("surface", ""))
             confirmed = False
             error = ""
             if cancellable and cancel_fn is not None:
@@ -630,7 +636,7 @@ class GovernanceControl:
                                  if isinstance(out, dict)
                                  else parse_bool(out))
                 except Exception as exc:  # noqa: BLE001 - 取消失败如实记未确认
-                    error = f"{type(exc).__name__}: {exc}"[:200]
+                    error = _cancel_error_text(exc)
             if confirmed:
                 with self._lock:
                     self._inflight.pop(oid, None)

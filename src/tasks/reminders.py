@@ -64,6 +64,7 @@ from src.common.pagination import clamp_limit
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteCloseMixin
 from src.common.transaction_value import rollback_quietly
+from src.common.cancel_value import cancel_label_or_none as _cancel_label
 
 REMINDER_FIRE_JOB = "jarvis.reminder.fire"
 # 错过提醒合并成一条摘要（关机几天后开机不轰炸）。
@@ -474,6 +475,10 @@ class ReminderStore(SqliteCloseMixin):
         return [item for row in rows if (item := self.get(str(row[0])))]  # type: ignore[misc]
 
     def cancel(self, reminder_id: str, user_id: str, now_iso: str) -> bool:
+        if (_cancel_label(reminder_id) is None
+                or _cancel_label(user_id) is None
+                or _cancel_label(now_iso) is None):
+            return False
         with self._lock:
             cursor = self._conn.execute(
                 "UPDATE reminders SET status = 'cancelled', updated_at = ?"
