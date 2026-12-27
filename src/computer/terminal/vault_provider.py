@@ -37,25 +37,30 @@ class VaultSecretLease(CloseContextMixin):
         from src.common.terminal_value import env_map_or_none, terminal_id_or_none
 
         judged_env = env_map_or_none(env)
+        judged_agent = terminal_id_or_none(agent_id)
         if judged_env is None or not isinstance(claim_ids, (list, tuple)) \
                 or len(claim_ids) > 64 \
-                or any(terminal_id_or_none(c) is None for c in claim_ids):
+                or any(terminal_id_or_none(c) is None for c in claim_ids) \
+                or (claim_ids and judged_agent is None):
             raise ValueError("vault lease shape invalid")
         self.env = judged_env
-        self._claim_ids = [terminal_id_or_none(c) for c in claim_ids]
-        self._agent_id = agent_id if isinstance(agent_id, str) else ""
+        self._claim_ids = list(dict.fromkeys(
+            terminal_id_or_none(c) for c in claim_ids))
+        self._agent_id = judged_agent or ""
         self._closed = False
 
     def close(self) -> None:
         if self._closed:
             return
-        self._closed = True
         self.env = {}
         if self._claim_ids:
             from src.ai.vault_runtime import complete_vault_claims
 
+            # Complete first: a failure keeps the claim ids so a
+            # retry close can finish, never stuck closed-but-uncompleted.
             complete_vault_claims(self._claim_ids, agent_id=self._agent_id)
             self._claim_ids = []
+        self._closed = True
 
 
 def vault_secret_provider(space_id: str, names: List[str], *,

@@ -250,12 +250,13 @@ def _settle_retry_claim(task: Dict[str, Any], run_id: str,
 
 def _heartbeat_interval_seconds() -> float:
     """续租间隔：远小于 900s 租约；env 可调（测试注入小间隔）。"""
+    from src.common.lease_value import heartbeat_interval_seconds
     try:
         value = float(os.environ.get(
             "JARVIS_DISPATCH_HEARTBEAT_SECONDS", "300"))
     except (TypeError, ValueError):
         return 300.0
-    return min(max(value, 0.01), 600.0)
+    return heartbeat_interval_seconds(value)
 
 
 class _DispatchLeaseRenewer:
@@ -269,9 +270,12 @@ class _DispatchLeaseRenewer:
 
     def __init__(self, run_id: str, space_id: str,
                  interval: Optional[float] = None) -> None:
-        self._run_id = run_id
-        self._space_id = space_id
-        self._interval = (interval if interval is not None
+        from src.common.lease_value import (
+            heartbeat_interval_seconds, id_or_none)
+        self._run_id = id_or_none(run_id) or ""
+        self._space_id = id_or_none(space_id) or ""
+        self._interval = (heartbeat_interval_seconds(interval)
+                          if interval is not None
                           else _heartbeat_interval_seconds())
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None

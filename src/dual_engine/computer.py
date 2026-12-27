@@ -912,12 +912,12 @@ class ComputerRecoveryClient:
         self, method: str, space_id: str, params: Mapping[str, Any] | None = None
     ) -> dict[str, Any]:
         """One lease verdict from the TS core (allowed/reason dict)."""
-        if method not in LEASE_METHODS:
-            raise ComputerContractError(f"unknown computer lease method: {method}")
+        if not isinstance(method, str) or method not in LEASE_METHODS:
+            raise ComputerContractError("unknown computer lease method")
         result = self.call(method, space_id, params)
         if not isinstance(result, dict) or "allowed" not in result:
             raise SidecarUnavailableError(
-                f"computer lease core returned malformed verdict: {result!r}"
+                "computer lease core returned malformed verdict"
             )
         return result
 
@@ -959,11 +959,19 @@ class ComputerRecoveryClient:
         now_ms: int,
         own: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
+        from src.common.lease_value import (
+            expiry_ms_or_none, id_or_none, mapping_list_or_none)
+        judged_leases = mapping_list_or_none(leases)
+        if judged_leases is None or id_or_none(computer_id) is None \
+                or id_or_none(bot_id) is None \
+                or expiry_ms_or_none(now_ms) is None \
+                or (own is not None and not isinstance(own, Mapping)):
+            raise ComputerContractError("invalid computer lease check shape")
         return self.call(
             "lease_check",
             space_id,
             {
-                "leases": [dict(lease) for lease in leases],
+                "leases": judged_leases,
                 "computerId": computer_id,
                 "botId": bot_id,
                 "nowMs": now_ms,
@@ -978,20 +986,42 @@ class ComputerRecoveryClient:
         now_ms: int,
         hold_for_takeover: bool = False,
     ) -> int | None:
+        from src.common.lease_value import expiry_ms_or_none
+        if not isinstance(lease, Mapping) \
+                or expiry_ms_or_none(now_ms) is None:
+            raise ComputerContractError("invalid computer lease renew shape")
         result = self.call(
             "lease_renew",
             space_id,
-            {"lease": dict(lease), "nowMs": now_ms, "holdForTakeover": hold_for_takeover},
+            {"lease": dict(lease), "nowMs": now_ms,
+             "holdForTakeover": hold_for_takeover is True},
         )
+        if not isinstance(result, dict) or "expiresAtMs" not in result:
+            raise SidecarUnavailableError(
+                "computer lease core returned malformed renew verdict")
         expiry = result["expiresAtMs"]
-        return int(expiry) if expiry is not None else None
+        if expiry is None:
+            return None
+        judged = expiry_ms_or_none(expiry)
+        if judged is None:
+            raise SidecarUnavailableError(
+                "computer lease core returned malformed renew verdict")
+        return judged
 
     def lease_release(
         self, space_id: str, lease: Mapping[str, Any], now_ms: int
     ) -> dict[str, Any]:
+        from src.common.lease_value import expiry_ms_or_none
+        if not isinstance(lease, Mapping) \
+                or expiry_ms_or_none(now_ms) is None:
+            raise ComputerContractError("invalid computer lease release shape")
         result = self.call(
             "lease_release", space_id, {"lease": dict(lease), "nowMs": now_ms}
         )
+        if not isinstance(result, dict) \
+                or not isinstance(result.get("lease"), dict):
+            raise SidecarUnavailableError(
+                "computer lease core returned malformed release verdict")
         return result["lease"]
 
     def lifecycle_claim(

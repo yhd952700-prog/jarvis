@@ -237,14 +237,25 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         return self._computer_registry
 
     def _assert_lease(self, sess: Dict[str, Any]) -> None:
+        from src.common.lease_value import fence_or_none, id_or_none
+        if not isinstance(sess, dict):
+            raise SpaceDesktopDisabledError(
+                "lease_invalid", "desktop session lease shape invalid")
+        computer_id = id_or_none(sess.get("computer_id"))
+        space_id = id_or_none(sess.get("space_id"))
+        bot_id = id_or_none(sess.get("bot_key")) or id_or_none(sess.get("actor"))
+        fence_raw = sess.get("lease_fence")
+        fence = fence_or_none(fence_raw) if fence_raw is not None else None
+        if computer_id is None or space_id is None or bot_id is None \
+                or (fence_raw is not None and fence is None):
+            raise SpaceDesktopDisabledError(
+                "lease_invalid", "desktop session lease shape invalid")
         try:
             # Fence (epoch) pinned at session start: if the lease
             # was re-acquired since (fence bumped), this stale
             # session/proposal must not act on the new lease.
             self._registry().assert_action_allowed(
-                sess["computer_id"], space_id=sess["space_id"],
-                bot_id=sess["bot_key"] or sess["actor"],
-                fence=sess.get("lease_fence"))
+                computer_id, space_id=space_id, bot_id=bot_id, fence=fence)
         except LeaseError as exc:
             raise SpaceDesktopDisabledError(exc.reason, str(exc)) from exc
 
@@ -268,11 +279,13 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
                       company_id: str = "") -> Dict[str, Any]:
         self._check_whitelist(bot_key)
         # Per-Space desktop switch + lease (default off, fail-closed).
-        space = str(space_id or "").strip()
-        bot = str(bot_key or actor or "").strip()
+        from src.common.lease_value import id_or_none
+        space = id_or_none(space_id) or ""
+        bot = id_or_none(bot_key) or id_or_none(actor) or ""
+        company = id_or_none(company_id) or space
         try:
             lease = self._registry().acquire(
-                company_id=str(company_id or space), space_id=space,
+                company_id=company, space_id=space,
                 bot_id=bot, backend_kind="local")
         except LeaseError as exc:
             raise SpaceDesktopDisabledError(exc.reason, str(exc)) from exc
@@ -299,11 +312,11 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
             raise
         with self._guard:
             self._sessions[session_id] = {
-                "session_id": session_id, "bot_key": str(bot_key or ""),
+                "session_id": session_id, "bot_key": id_or_none(bot_key) or "",
                 "space_id": space, "company_id": lease.company_id,
                 "computer_id": lease.computer_id,
                 "lease_fence": getattr(lease, "fence", None),
-                "actor": str(actor or ""), "owner_account_id": str(owner_account_id or ""),
+                "actor": id_or_none(actor) or "", "owner_account_id": id_or_none(owner_account_id) or "",
                 "status": "active", "created_at": time.time(),
                 "controller": controller, "stack": stack,
                 "pending_approval_id": "",

@@ -109,3 +109,43 @@ def id_list_or_none(value: Any) -> Optional[List[str]]:
             return None
         out.append(judged)
     return out
+
+
+def heartbeat_interval_seconds(value: Any, default: float = 300.0) -> float:
+    """Renewal interval clamped [0.01, 600]; garbage reads default.
+
+    A NaN interval made ``Event.wait(nan)`` return immediately, so the
+    renewer busy-looped heartbeats; a container/string interval
+    crashed the thread. Only a finite real number is honoured.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    number = float(value)
+    if number != number or number in (float("inf"), float("-inf")) \
+            or number <= 0:
+        return default
+    return min(max(number, 0.01), 600.0)
+
+
+def expiry_ms_or_none(value: Any) -> Optional[int]:
+    """TS verdict expiry: real non-negative int ms, or None.
+
+    ``int("123")``/``int(True)``/``int(1.9)`` coerced garbage verdicts
+    into a held lease expiry; NaN crashed the caller.
+    """
+    if isinstance(value, int) and not isinstance(value, bool) \
+            and 0 <= value <= 2**63 - 1:
+        return value
+    return None
+
+
+def mapping_list_or_none(value: Any) -> Optional[List[dict]]:
+    """Lease snapshot list: only a real list/tuple of mappings."""
+    if not isinstance(value, (list, tuple)) or len(value) > 4096:
+        return None
+    out: List[dict] = []
+    for item in value:
+        if not isinstance(item, dict):
+            return None
+        out.append(dict(item))
+    return out

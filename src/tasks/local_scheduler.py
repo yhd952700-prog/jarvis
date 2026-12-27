@@ -117,6 +117,8 @@ from src._time import utc_now
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.dead_letter import DeadLetterHook, DeadLetterHooksMixin
 from src.common.duration_value import bounded_duration
+from src.common.lease_value import id_or_none as _lease_id_or_none
+from src.common.lease_value import true_flag as _lease_true_flag
 from src.common.env_parse import env_failfast_int
 from src.common.query_text import like_escape
 from src.common.input_guard import (
@@ -519,7 +521,13 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         self._ready = False
         #: tick 抛错（宿主租约丢失等）经触发器回调登记，run() 上抛。
         self._tick_error = None
-        self.owner = owner or f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
+        if owner is None or owner == "":
+            self.owner = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
+        else:
+            judged_owner = _lease_id_or_none(owner)
+            if judged_owner is None:
+                raise ValueError("owner must be a bounded single-line identity")
+            self.owner = judged_owner
         self._now = now_fn
         self._audit_sink = audit_sink or _default_audit
         #: shedding 信号函数（FULLMARKS Phase 2）：返回 True 表示当前高负载，
@@ -637,7 +645,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                         self._conn.execute("ROLLBACK")
                         raise SchedulerHostLeaseBusy(
                             "本地排程器已有宿主在运行"
-                            f"（owner={row[0]}，租约至 {row[2]}）；"
+                            f"（owner={_lease_id_or_none(row[0]) or 'unknown'}，租约至 {_lease_id_or_none(row[2]) or 'unknown'}）；"
                             "本进程不重复运行，提醒由该宿主触发")
                 self._conn.execute(
                     "INSERT INTO local_scheduler_host_lease"
@@ -712,14 +720,25 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         """当前宿主租约行（无租约返回 None）；只读观测面。"""
         with self._lock:
             row = self._conn.execute(
-                "SELECT owner, heartbeat_at, expires_at"
+                "SELECT owner, token, heartbeat_at, expires_at"
                 " FROM local_scheduler_host_lease WHERE id = 1"
             ).fetchone()
         if row is None:
             return None
-        return {"owner": row[0], "heartbeat_at": row[1],
-                "expires_at": row[2],
-                "held_by_self": self._host_lease_token is not None}
+        held = False
+        if self._host_lease_token is not None and row[1] == self._host_lease_token:
+            try:
+                held_until = datetime.fromisoformat(str(row[3]))
+                if held_until.tzinfo is not None:
+                    held_until = held_until.astimezone(
+                        timezone.utc).replace(tzinfo=None)
+                held = held_until > self._now()
+            except ValueError:
+                held = False
+        return {"owner": _lease_id_or_none(row[0]),
+                "heartbeat_at": _lease_id_or_none(row[2]),
+                "expires_at": _lease_id_or_none(row[3]),
+                "held_by_self": held}
 
     # -- registration -----------------------------------------------------
 
@@ -1505,6 +1524,9 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         """
         if lease_token is _UNSET:
             return "", ()
+        if lease_token is not None and _lease_id_or_none(lease_token) is None:
+            # Garbage token matches nothing (never bind a container).
+            return " AND 1 = 0", ()
         return " AND lease_token IS ?", (lease_token,)
 
     def _complete(
@@ -1709,7 +1731,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
-                if force:
+                if _lease_true_flag(force):
                     rows = self._conn.execute(
                         "SELECT id, attempts, max_attempts, reentrant, exec_started_at,"
                         " job_key, job_name, payload, space_id, lease_token"
