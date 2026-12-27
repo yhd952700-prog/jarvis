@@ -6190,6 +6190,61 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     return request("/v1/auth/idle-lock/settings",
       { method: "PUT", body: { idle_timeout_seconds: Number(seconds) || 0 } });
   }
+  /* beauty6-b23 后端所有前端体现: 没体现5族真路由
+     (multimodal/sync/tech-ops/trust/workspace), 唯一适配器出口。 */
+  function multimodalStatus() { return request("/v1/multimodal/status"); }
+  function multimodalPerceive(file, note) {
+    var fd = new FormData();
+    fd.append("files", file);
+    var t = String((file && file.type) || "");
+    fd.append("modalities", t.indexOf("audio/") === 0 ? "audio"
+      : t.indexOf("video/") === 0 ? "video" : "image");
+    fd.append("note", String(note || ""));
+    return request("/v1/multimodal/perceive",
+      { method: "POST", body: fd, formData: true, timeoutMs: 120000 });
+  }
+  function syncStatus() { return request("/v1/sync/status"); }
+  function syncPairingToken() {
+    return request("/v1/sync/pairing-token", { method: "POST", body: {} });
+  }
+  function syncAddPeer(name, baseUrl, token) {
+    return request("/v1/sync/peers", { method: "POST", body: {
+      name: needId(name, "对端名字"), base_url: needId(baseUrl, "对端地址"),
+      token: needId(token, "配对令牌") } });
+  }
+  function syncEnable(enabled) {
+    return request("/v1/sync/enable",
+      { method: "POST", body: { enabled: !!enabled } });
+  }
+  function syncRun(peer) {
+    return request("/v1/sync/run",
+      { method: "POST", body: { peer: String(peer || "") },
+        timeoutMs: 120000 });
+  }
+  function techOpsLogAnalyze(spaceId, lines) {
+    return request("/v1/tech-ops/logs/analyze", { method: "POST",
+      body: { space_id: needId(spaceId, "空间"),
+        lines: Array.isArray(lines) ? lines : [] } });
+  }
+  function techOpsApiDebug(spaceId, method, url) {
+    return request("/v1/tech-ops/api-debug/execute", { method: "POST",
+      body: { space_id: needId(spaceId, "空间"),
+        method: String(method || "GET"), url: needId(url, "地址") } });
+  }
+  function techOpsDbQuery(spaceId, db, sql) {
+    return request("/v1/tech-ops/db/query", { method: "POST",
+      body: { space_id: needId(spaceId, "空间"),
+        db: needId(db, "数据库"), sql: needId(sql, "查询") } });
+  }
+  function trustStatus(entityId) {
+    return request("/v1/trust/" + enc(needId(entityId, "实体")));
+  }
+  function workspaceName() { return request("/v1/workspace/name"); }
+  function workspaceNameSet(nameZh, nameEn) {
+    return request("/v1/workspace/name", { method: "PUT", body: {
+      name_zh: needId(nameZh, "中文名"),
+      name_en: nameEn ? String(nameEn) : null } });
+  }
   function searchBots(query, spaceId) {
     return request("/v1/workbench/bots?q=" + enc(needId(query, "搜索词")) +
       (spaceId ? "&space_id=" + enc(spaceId) : ""));
@@ -7637,7 +7692,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     opsDiagnostics: opsDiagnostics,
     startupPlugins: startupPlugins,
     listRoutines: listRoutines, createRoutine: createRoutine, updateRoutine: updateRoutine, setRoutineEnabled: setRoutineEnabled, runRoutine: runRoutine, skipNextRoutine: skipNextRoutine, deleteRoutine: deleteRoutine, routineRuns: routineRuns, shareRoutine: shareRoutine, importRoutineShare: importRoutineShare, setRoutinesPauseAll: setRoutinesPauseAll, listReminders: listReminders, createReminder: createReminder, deleteReminder: deleteReminder,
-    listTeachDrafts: listTeachDrafts, listEvidence: listEvidence, confirmTeachDraft: confirmTeachDraft, discardTeachDraft: discardTeachDraft, listInbox: listInbox, inboxSummary: inboxSummary, markInboxRead: markInboxRead, governanceStatus: governanceStatus, governancePause: governancePause, governanceResume: governanceResume, governanceEmergencyStop: governanceEmergencyStop, governanceEmergencyStopClear: governanceEmergencyStopClear, governanceClaims: governanceClaims, grantTool: grantTool, revokeTool: revokeTool, verificationChecklist: verificationChecklist, checkVerificationItem: checkVerificationItem, listSkillBindings: listSkillBindings, setSkillEnabled: setSkillEnabled, listMemoryEntries: listMemoryEntries, memoryLayers: memoryLayers, exportMemory: exportMemory, deleteMemoryEntry: deleteMemoryEntry, knowledgeStatus: knowledgeStatus, listKnowledgeDocuments: listKnowledgeDocuments, searchKnowledge: searchKnowledge, deleteKnowledgeDocument: deleteKnowledgeDocument, readFileContent: readFileContent, saveFileContent: saveFileContent, downloadFile: downloadFile, aboutInfo: aboutInfo, systemHealth: systemHealth, connectionDetail: connectionDetail, startConnectionOAuth: startConnectionOAuth, revokeConnection: revokeConnection, setConnectionVisibleBots: setConnectionVisibleBots, connectWordpress: connectWordpress, connectNotion: connectNotion, connectSlack: connectSlack, opsLayer0: opsLayer0, opsUnitCost: opsUnitCost, opsBalanceAlerts: opsBalanceAlerts, opsTokenWeekly: opsTokenWeekly, opsLockStatus: opsLockStatus, opsLock: opsLock, opsUnlock: opsUnlock, opsSetLockPassword: opsSetLockPassword, opsClearLockPassword: opsClearLockPassword, opsControl: opsControl, setEmployeeBudget: setEmployeeBudget, hostAllowlist: hostAllowlist, hostAllowlistVersions: hostAllowlistVersions, addHostAllowlist: addHostAllowlist, deleteHostAllowlist: deleteHostAllowlist, rollbackHostAllowlist: rollbackHostAllowlist, backupStatus: backupStatus, backupRunNow: backupRunNow, backupRestoreLatest: backupRestoreLatest, backupExportBundle: backupExportBundle, submitFeedback: submitFeedback, listSupportTickets: listSupportTickets, setSupportTicketStatus: setSupportTicketStatus, closeSupportTicket: closeSupportTicket, myDataExport: myDataExport, deleteMyDataPreview: deleteMyDataPreview, deleteMyDataConfirm: deleteMyDataConfirm, dashboardSummary: dashboardSummary, systemMetrics: systemMetrics, listAlerts: listAlerts, alertRules: alertRules, dashboardActivity: dashboardActivity, dashboardRoster: dashboardRoster, pendingPolicyApprovals: pendingPolicyApprovals, productionPreflight: productionPreflight, listSelfModProposals: listSelfModProposals, getSelfModProposal: getSelfModProposal, selfModConfirmTest: selfModConfirmTest, selfModRunOnCopy: selfModRunOnCopy, selfModConfirmPromote: selfModConfirmPromote, selfModFinalize: selfModFinalize, selfModRollback: selfModRollback, vaultGeneratePassword: vaultGeneratePassword, vaultPasswordStrength: vaultPasswordStrength, vaultExportMasked: vaultExportMasked, accountSettings: accountSettings, updateAccountSettings: updateAccountSettings, saveTimezone: saveTimezone, idleLockStatus: idleLockStatus, idleLockSet: idleLockSet, recoveryLocal: recoveryLocal, globalSearch: globalSearch, healthBar: healthBar, downloadMyDataZip: downloadMyDataZip, downloadOpsLedger: downloadOpsLedger, importSkill: importSkill, desktopDownloadLink: desktopDownloadLink, loadConnections: loadConnections,
+    listTeachDrafts: listTeachDrafts, listEvidence: listEvidence, confirmTeachDraft: confirmTeachDraft, discardTeachDraft: discardTeachDraft, listInbox: listInbox, inboxSummary: inboxSummary, markInboxRead: markInboxRead, governanceStatus: governanceStatus, governancePause: governancePause, governanceResume: governanceResume, governanceEmergencyStop: governanceEmergencyStop, governanceEmergencyStopClear: governanceEmergencyStopClear, governanceClaims: governanceClaims, grantTool: grantTool, revokeTool: revokeTool, verificationChecklist: verificationChecklist, checkVerificationItem: checkVerificationItem, listSkillBindings: listSkillBindings, setSkillEnabled: setSkillEnabled, listMemoryEntries: listMemoryEntries, memoryLayers: memoryLayers, exportMemory: exportMemory, deleteMemoryEntry: deleteMemoryEntry, knowledgeStatus: knowledgeStatus, listKnowledgeDocuments: listKnowledgeDocuments, searchKnowledge: searchKnowledge, deleteKnowledgeDocument: deleteKnowledgeDocument, readFileContent: readFileContent, saveFileContent: saveFileContent, downloadFile: downloadFile, aboutInfo: aboutInfo, systemHealth: systemHealth, connectionDetail: connectionDetail, startConnectionOAuth: startConnectionOAuth, revokeConnection: revokeConnection, setConnectionVisibleBots: setConnectionVisibleBots, connectWordpress: connectWordpress, connectNotion: connectNotion, connectSlack: connectSlack, opsLayer0: opsLayer0, opsUnitCost: opsUnitCost, opsBalanceAlerts: opsBalanceAlerts, opsTokenWeekly: opsTokenWeekly, opsLockStatus: opsLockStatus, opsLock: opsLock, opsUnlock: opsUnlock, opsSetLockPassword: opsSetLockPassword, opsClearLockPassword: opsClearLockPassword, opsControl: opsControl, setEmployeeBudget: setEmployeeBudget, hostAllowlist: hostAllowlist, hostAllowlistVersions: hostAllowlistVersions, addHostAllowlist: addHostAllowlist, deleteHostAllowlist: deleteHostAllowlist, rollbackHostAllowlist: rollbackHostAllowlist, backupStatus: backupStatus, backupRunNow: backupRunNow, backupRestoreLatest: backupRestoreLatest, backupExportBundle: backupExportBundle, submitFeedback: submitFeedback, listSupportTickets: listSupportTickets, setSupportTicketStatus: setSupportTicketStatus, closeSupportTicket: closeSupportTicket, myDataExport: myDataExport, deleteMyDataPreview: deleteMyDataPreview, deleteMyDataConfirm: deleteMyDataConfirm, dashboardSummary: dashboardSummary, systemMetrics: systemMetrics, listAlerts: listAlerts, alertRules: alertRules, dashboardActivity: dashboardActivity, dashboardRoster: dashboardRoster, pendingPolicyApprovals: pendingPolicyApprovals, productionPreflight: productionPreflight, listSelfModProposals: listSelfModProposals, getSelfModProposal: getSelfModProposal, selfModConfirmTest: selfModConfirmTest, selfModRunOnCopy: selfModRunOnCopy, selfModConfirmPromote: selfModConfirmPromote, selfModFinalize: selfModFinalize, selfModRollback: selfModRollback, vaultGeneratePassword: vaultGeneratePassword, vaultPasswordStrength: vaultPasswordStrength, vaultExportMasked: vaultExportMasked, accountSettings: accountSettings, updateAccountSettings: updateAccountSettings, saveTimezone: saveTimezone, idleLockStatus: idleLockStatus, idleLockSet: idleLockSet, multimodalStatus: multimodalStatus, multimodalPerceive: multimodalPerceive, syncStatus: syncStatus, syncPairingToken: syncPairingToken, syncAddPeer: syncAddPeer, syncEnable: syncEnable, syncRun: syncRun, techOpsLogAnalyze: techOpsLogAnalyze, techOpsApiDebug: techOpsApiDebug, techOpsDbQuery: techOpsDbQuery, trustStatus: trustStatus, workspaceName: workspaceName, workspaceNameSet: workspaceNameSet, recoveryLocal: recoveryLocal, globalSearch: globalSearch, healthBar: healthBar, downloadMyDataZip: downloadMyDataZip, downloadOpsLedger: downloadOpsLedger, importSkill: importSkill, desktopDownloadLink: desktopDownloadLink, loadConnections: loadConnections,
     listSkillDrafts: listSkillDrafts, decideSkillDraft: decideSkillDraft,
     listSkillDraftApprovals: listSkillDraftApprovals,
     decideSkillDraftApproval: decideSkillDraftApproval,

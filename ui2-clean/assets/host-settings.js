@@ -205,6 +205,72 @@ function acctSetToggle(field){
  }).catch(function(e){acctSet.busy="";
   toast("保存失败："+(JarvisAdapter.errorText?JarvisAdapter.errorText(e):e));
   window.renderSettings()})}
+/* beauty6-b23 后端所有前端体现: 没体现5族状态+动作
+   (图片理解/多端同步/技术运维/信任状态/工作区名字)。
+   状态只读后端真值, 动作写后端确认后才更新, 未连接诚实标注。 */
+var b23St={loaded:false,loading:false,multimodal:"",sync:"",
+ syncEnabled:null,workspace:"",msg:"",busy:""};
+function b23Brief(d,n){try{return JSON.stringify(d).slice(0,n||240)}
+ catch(e){return String(d).slice(0,n||240)}}
+function b23Load(){
+ if(b23St.loaded||b23St.loading)return;
+ if(!(window.JarvisAdapter&&JarvisAdapter.live))return;
+ b23St.loading=true;
+ Promise.allSettled([JarvisAdapter.multimodalStatus(),
+  JarvisAdapter.syncStatus(),JarvisAdapter.workspaceName()])
+ .then(function(rs){
+  var mm=rs[0],sy=rs[1],ws=rs[2];
+  b23St.multimodal=mm.status==="fulfilled"
+   ?"本机识别引擎状态："+b23Brief(mm.value,200)
+   :"读取失败："+(JarvisAdapter.errorText?JarvisAdapter.errorText(mm.reason):mm.reason);
+  if(sy.status==="fulfilled"){var d=sy.value||{};
+   b23St.syncEnabled=d.enabled===true;
+   b23St.sync="同步"+(b23St.syncEnabled?"已开启":"未开启")
+    +" · 对端 "+((d.peers||[]).length)+" 台"
+    +(d.last_sync_at?" · 上次同步 "+String(d.last_sync_at).slice(0,16):"");
+  }else b23St.sync="读取失败："
+   +(JarvisAdapter.errorText?JarvisAdapter.errorText(sy.reason):sy.reason);
+  b23St.workspace=ws.status==="fulfilled"
+   ?"当前名字："+((ws.value&&(ws.value.lockup||ws.value.name_zh))||"—")
+   :"读取失败："+(JarvisAdapter.errorText?JarvisAdapter.errorText(ws.reason):ws.reason);
+  b23St.loaded=true;b23St.loading=false;
+  if(window.renderSettings)renderSettings()})}
+function b23Action(act,p){
+ p=p||{};
+ if(!(window.JarvisAdapter&&JarvisAdapter.live)){
+  b23St.msg="还没连接后端，连接后才能用这一项，不显示假结果。";
+  window.renderSettings();return}
+ if(b23St.busy)return;
+ var A=JarvisAdapter,run=null,label="";
+ if(act==="perceive"){if(!p.file){b23St.msg="先选一张图片或一段音频/视频再理解。";window.renderSettings();return}
+  label="图片理解";run=A.multimodalPerceive(p.file,p.note||"")}
+ else if(act==="sync-toggle"){label=b23St.syncEnabled?"关闭多端同步":"开启多端同步";
+  run=A.syncEnable(!b23St.syncEnabled)}
+ else if(act==="sync-token"){label="生成配对令牌";run=A.syncPairingToken()}
+ else if(act==="sync-peer"){label="登记对端";
+  run=A.syncAddPeer(p.name,p.url,p.token)}
+ else if(act==="sync-run"){label="立即同步";run=A.syncRun(p.peer||"")}
+ else if(act==="tech-log"){label="日志分析";
+  run=A.techOpsLogAnalyze(curSpaceId(),
+   String(p.lines||"").split("\n").filter(Boolean))}
+ else if(act==="tech-api"){label="接口调试";
+  run=A.techOpsApiDebug(curSpaceId(),p.method||"GET",p.url)}
+ else if(act==="tech-db"){label="只读查询";
+  run=A.techOpsDbQuery(curSpaceId(),p.db,p.sql)}
+ else if(act==="trust"){label="信任状态";run=A.trustStatus(p.entity)}
+ else if(act==="workspace-name"){label="保存工作区名字";
+  run=A.workspaceNameSet(p.nameZh,p.nameEn||"")}
+ else return;
+ b23St.busy=act;b23St.msg=label+"中…";window.renderSettings();
+ run.then(function(d){
+  b23St.busy="";
+  if(act==="sync-token")b23St.msg="配对令牌（只显示这一次，抄到另一台设备登记）："
+   +((d&&d.token)||"后端未返回")+"。"+((d&&d.note)||"");
+  else b23St.msg=label+"完成（后端已确认）："+b23Brief(d,300);
+  b23St.loaded=false;b23Load();window.renderSettings();
+ }).catch(function(e){b23St.busy="";
+  b23St.msg=label+"失败："+(A.errorText?A.errorText(e):e);
+  window.renderSettings()})}
 function settingsSnapshot(){
  var live=!!(window.JarvisAdapter&&JarvisAdapter.live);
  if(live)acctSetLoad();
@@ -245,7 +311,8 @@ function settingsSnapshot(){
   p35:window.p35Snapshot?p35Snapshot():null,
   ops35:window.p35OpsSnapshot?p35OpsSnapshot():null,
   pwa:window.pwaSnapshot?pwaSnapshot():null,
-  pair:window.pairSnapshot?pairSnapshot():null}}
+  pair:window.pairSnapshot?pairSnapshot():null,
+  b23:(function(){if(live)b23Load();return{multimodal:b23St.multimodal,sync:b23St.sync,syncEnabled:b23St.syncEnabled,workspace:b23St.workspace,msg:b23St.msg,busy:b23St.busy}})()}}
 var settingsBridge={
  onGroup:function(g){window.setGroup(g)},
  onFold:function(id,open){
@@ -308,6 +375,7 @@ var settingsBridge={
  onP35Ops:function(p){return window.p35OpsAction?p35OpsAction(p):undefined},
  onPair:function(act,a,b){if(window.pairAction)pairAction(act,a,b)},
  onPwa:function(act){if(window.pwaAction)pwaAction(act)},
+ onB23:function(act,p){b23Action(act,p)},
  onOwnerAction:function(a,p){
   if(!window.jcOwnerActionDispatch)
    return Promise.reject(new Error("主人隐私/语音管理未就绪，请重新打开设置页"));

@@ -140,6 +140,10 @@ export interface SettingsSnapshot {
     updateReady: boolean; checking: boolean;
     installText: string; netText: string;
   } | null;
+  b23?: {
+    multimodal: string; sync: string; syncEnabled: boolean | null;
+    workspace: string; msg: string; busy: string;
+  } | null;
   pair: {
     live: boolean; busy: string; code: string; codeMins: number;
     claimCode: string; claimResult: string; claimError: string;
@@ -187,6 +191,7 @@ export interface SettingsBridge {
   onP35Ops(p: P35OpsPayload): Promise<void> | void;
   onPair(act: string, a: string, b: string): void;
   onPwa(act: string): void;
+  onB23?(act: string, payload: Record<string, unknown>): void;
   onOwnerAction?: OrgActionFn;
   onEAction?: OrgActionFn;
   // iface338 F: network/devices + memory management panel.
@@ -1636,6 +1641,96 @@ function PwaFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
   );
 }
 
+
+/* beauty6-b23 后端所有前端体现: 没体现5族收进设置通用组既有页,
+   不新增一级入口。状态读后端真值, 未连接诚实标注。 */
+function B23Card({ snap, bridge }: {
+  snap: SettingsSnapshot; bridge: SettingsBridge;
+}) {
+  const b = snap.b23;
+  const [file, setFile] = useState<File | null>(null);
+  const [peerName, setPeerName] = useState("");
+  const [peerUrl, setPeerUrl] = useState("");
+  const [peerToken, setPeerToken] = useState("");
+  const [logLines, setLogLines] = useState("");
+  const [apiUrl, setApiUrl] = useState("");
+  const [dbName, setDbName] = useState("");
+  const [dbSql, setDbSql] = useState("");
+  const [entity, setEntity] = useState("");
+  const [wsName, setWsName] = useState("");
+  const act = (a: string, payload: Record<string, unknown>) =>
+    bridge.onB23 && bridge.onB23(a, payload);
+  const dis = !snap.live || !!(b && b.busy);
+  const inp = (v: string, set: (x: string) => void, ph: string,
+    label: string) => (
+    <input className="set-in" style={{ flex: "1 1 140px" }}
+      value={v} placeholder={ph}
+      aria-label={label} disabled={dis}
+      onChange={(e) => set(e.target.value)} />
+  );
+  const btn = (a: string, label: string,
+    payload: Record<string, unknown>) => (
+    <button className="set-btn" disabled={dis}
+      onClick={() => act(a, payload)}>{label}</button>
+  );
+  return (
+    <div className="card" data-set-card="backend-all">
+      <div className="k">后端能力全体现</div>
+      <Line t="图片理解" d={snap.live
+        ? (b && b.multimodal) || "正在读取本机识别引擎状态…"
+        : "还没连接后端：连接后选图片、音频或视频在这里理解，本机识别不送上云"}>
+        <input className="set-in" type="file" aria-label="选择要理解的文件"
+          accept="image/*,audio/*,video/*" disabled={dis}
+          onChange={(e) => setFile(
+            e.target.files && e.target.files[0] || null)} />
+        {btn("perceive", "理解这个文件", { file })}
+      </Line>
+      <Line t="多端同步" d={snap.live
+        ? (b && b.sync) || "正在读取同步状态…"
+        : "还没连接后端：连接后在这里开关多端同步、生成配对令牌、登记对端"}>
+        {btn("sync-toggle", b && b.syncEnabled ? "关闭同步" : "开启同步", {})}
+        {btn("sync-token", "生成配对令牌", {})}
+        {btn("sync-run", "立即同步", {})}
+      </Line>
+      <Line t="登记对端" d="把另一台设备生成的配对令牌填进来登记">
+        {inp(peerName, setPeerName, "对端名字", "对端名字")}
+        {inp(peerUrl, setPeerUrl, "对端地址", "对端地址")}
+        {inp(peerToken, setPeerToken, "配对令牌", "配对令牌")}
+        {btn("sync-peer", "登记", {
+          name: peerName, url: peerUrl, token: peerToken })}
+      </Line>
+      <Line t="技术运维" d={snap.live
+        ? "日志分析、接口调试（外发目标需批准，后端会拒绝未批准的）、数据库只读查询，都按当前空间"
+        : "还没连接后端：连接后在这里做日志分析、接口调试和只读查询"}>
+        {inp(logLines, setLogLines, "粘贴日志行", "日志行")}
+        {btn("tech-log", "分析日志", { lines: logLines })}
+      </Line>
+      <Line t="接口调试" d="只调本机回环地址，外发目标需批准">
+        {inp(apiUrl, setApiUrl, "接口地址", "接口地址")}
+        {btn("tech-api", "调试接口", { method: "GET", url: apiUrl })}
+      </Line>
+      <Line t="数据库只读查询" d="只读查询当前空间的数据库，不改数据">
+        {inp(dbName, setDbName, "数据库名", "数据库名")}
+        {inp(dbSql, setDbSql, "只读查询语句", "只读查询语句")}
+        {btn("tech-db", "只读查询", { db: dbName, sql: dbSql })}
+      </Line>
+      <Line t="信任状态" d={snap.live
+        ? "查某个实体（员工或账号）的信任分与是否被撤销，只读"
+        : "还没连接后端：连接后在这里查信任分与撤销状态"}>
+        {inp(entity, setEntity, "实体名", "实体名")}
+        {btn("trust", "查询信任", { entity })}
+      </Line>
+      <Line t="工作区名字" d={snap.live
+        ? (b && b.workspace) || "正在读取当前名字…"
+        : "还没连接后端：连接后在这里看和改工作台名字（最高权限账号才能改）"}>
+        {inp(wsName, setWsName, "新中文名", "新中文名")}
+        {btn("workspace-name", "保存名字", { nameZh: wsName })}
+      </Line>
+      {b && b.msg && <Line t="结果" d={b.msg} />}
+    </div>
+  );
+}
+
 function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBridge }) {
   const p = snap.prefs;
   const now = new Date();
@@ -1757,6 +1852,7 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
           )}
         </div>
       </Fold>
+      <B23Card snap={snap} bridge={bridge} />
       <P35Card group="a" snap={snap} bridge={bridge} />
       <P35Card group="b" snap={snap} bridge={bridge} />
       <P35Card group="c" snap={snap} bridge={bridge} />
