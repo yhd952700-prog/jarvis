@@ -191,3 +191,10 @@ NO-VISUAL-CHANGE: beauty6-b29 two symmetry CSS fixes only, shape unchanged, base
 - 右侧工作空间：卡片间距统一 sp-3，六键（暂停/停止/接管/成果/日志/刷新）grid 三列等宽加 min-width:0 防 nowrap 挤压不等。
 - 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：真创建第一个Bot后聊天真收发、建议真发、右侧真画面与六键真生效、通知真到达、CI 终态。
 NO-VISUAL-CHANGE: beauty6-b30 Hughes screenshot symmetry fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b30-20261226.md.
+
+### 逐页审第六批（b31：通知 / 审计 / 员工资料，设计规范横比）
+- 横比量测：设置 h2 24px 左缘 x304、员工卡列宽 760px、键全 44px/fs-14；审计日志空态标题 fs-15/正文 fs-13 与空态档一致，收起/刷新键 44px；通知标题 fs-15、关闭键 44px，面板左缘 x16 与菜单/应用弹层同轴。
+- 量到不对称一：桌面通知面板宽 224px、手机 320px，桌面长句折行断词、空态小字折两行；修桌面与手机同宽 320px。通知条目动作键 ctl-sm 36px（后置规则盖过 ctl）、kind 标签 fs-12，与关闭/审批键 44px、chip fs-13 不齐；修条目键 ctl、kind fs-13。
+- 量到不对称二：员工资料高级折叠 summary ctl 44px，其余 adv 折叠 ctl-lg 52px/fs-14（b29）；资料头像 92px 与吉祥物档 96px 不齐；修折叠 ctl-lg/fs-14、头像 96px。无员工时资料弹窗不渲染，CSS 档位对齐、渲染态待连后端有员工后真点。
+- 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：通知真到达与条目动作真生效、审计真记录筛选导出、员工资料有员工态真改保存、CI 终态。
+NO-VISUAL-CHANGE: beauty6-b31 two symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b31-20261226.md.
