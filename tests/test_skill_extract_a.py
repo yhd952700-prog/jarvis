@@ -313,6 +313,17 @@ EXTRACTED = {
     "pricing": "MIT",
     "product-marketing": "MIT",
     "sales-enablement": "MIT",
+    # 2026-12-26 skills-connect-t: evilmartians + huggingface + cloudflare suitable batch.
+    "good-readme": "MIT",
+    "llms-visibility": "MIT",
+    "secure-npm-package": "MIT",
+    "skills-visibility": "MIT",
+    "tailwind-best-practices": "MIT",
+    "huggingface-gradio": "Apache-2.0",
+    "huggingface-datasets": "Apache-2.0",
+    "transformers-js": "Apache-2.0",
+    "workers-best-practices": "Apache-2.0",
+    "durable-objects": "Apache-2.0",
 }
 
 SUPERPOWERS = {
