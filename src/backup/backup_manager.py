@@ -202,14 +202,14 @@ def safe_join(root: Path, rel: str) -> Path:
     """
     raw = str(rel or "").replace("\\", "/")
     if not raw or raw.startswith("/") or ":" in raw.split("/")[0]:
-        raise ValueError(f"backup entry path escapes target: {rel!r}")
+        raise ValueError("backup entry path escapes target")
     parts = [seg for seg in raw.split("/") if seg not in ("", ".")]
     if not parts or any(seg == ".." for seg in parts):
-        raise ValueError(f"backup entry path escapes target: {rel!r}")
+        raise ValueError("backup entry path escapes target")
     root_resolved = Path(root).resolve()
     candidate = root_resolved.joinpath(*parts)
     if candidate != root_resolved and root_resolved not in candidate.parents:
-        raise ValueError(f"backup entry path escapes target: {rel!r}")
+        raise ValueError("backup entry path escapes target")
     return Path(root).joinpath(*parts)
 
 
@@ -831,7 +831,7 @@ class BackupManager:
 
     def _decrypt_blob(self, raw: bytes, meta: "BackupMetadata") -> bytes:
         """按元数据把归档字节流还原成压缩/明文 JSON（加密时先解密）。"""
-        if not meta.encrypted:
+        if not judged_flag(meta.encrypted):
             return raw
         key = self._require_encryption_key()
         return decrypt_backup_bytes(raw, key)
@@ -1744,6 +1744,7 @@ class BackupManager:
         backup_id: str,
         sources: Optional[List[BackupSource]] = None,
         target_dir: Optional[Path] = None,
+        _chain: frozenset = frozenset(),
     ) -> RestoreResult:
         """Restore from a backup.
 
@@ -1777,9 +1778,22 @@ class BackupManager:
                 error_message=f"Backup '{judged_id or ''}' not found",
                 status=RestoreStatus.FAILED,
             )
-        backup_id = meta.backup_id
-
-        if meta.file_path is None:
+        # 存量/篡改 meta 行用时复判定（restore-check-c）：容器
+        # file_path 绝不崩、裸串 sources 绝不逐字拆、compressed
+        # 只有真 True 才解压、父链环/过深绝不递归崩。
+        backup_id = judged_backup_id(meta.backup_id)
+        meta_sources = judged_sources(meta.sources, BackupSource)
+        meta_type = judged_enum(meta.backup_type, BackupType)
+        meta_parent = judged_optional_id(meta.parent_backup_id)
+        meta_path = judged_optional_path_text(meta.file_path)
+        if (backup_id is None or meta_sources is None or meta_type is None
+                or meta_parent is False or meta_path is False
+                or backup_id in _chain or len(_chain) >= 64):
+            return RestoreResult(
+                success=False, backup_id=judged_id or "",
+                error_message="invalid backup metadata shape",
+                status=RestoreStatus.FAILED)
+        if meta_path is None:
             return RestoreResult(
                 success=False,
                 backup_id=backup_id,
@@ -1787,12 +1801,12 @@ class BackupManager:
                 status=RestoreStatus.FAILED,
             )
 
-        filepath = Path(meta.file_path)
-        if not filepath.exists():
+        filepath = Path(meta_path)
+        if not filepath.is_file():
             return RestoreResult(
                 success=False,
                 backup_id=backup_id,
-                error_message=f"Backup file not found at {filepath}",
+                error_message="Backup file not found",
                 status=RestoreStatus.FAILED,
             )
 
@@ -1800,19 +1814,20 @@ class BackupManager:
         # 在本机时拒绝——否则恢复出的只是增量部分的残缺态。
         parent_files = 0
         parent_bytes = 0
-        if meta.backup_type in (
+        if meta_type in (
             BackupType.INCREMENTAL,
             BackupType.DIFFERENTIAL,
-        ) and meta.parent_backup_id:
+        ) and meta_parent:
             parent_result = self.restore_backup(
-                meta.parent_backup_id, sources=sources, target_dir=target_dir
+                meta_parent, sources=sources, target_dir=target_dir,
+                _chain=_chain | {backup_id},
             )
             if not parent_result.success:
                 return RestoreResult(
                     success=False,
                     backup_id=backup_id,
                     error_message=(
-                        f"父备份 {meta.parent_backup_id} 恢复失败："
+                        f"父备份 {meta_parent} 恢复失败："
                         f"{parent_result.error_message}"
                     ),
                     status=RestoreStatus.FAILED,
@@ -1821,24 +1836,43 @@ class BackupManager:
             parent_bytes = parent_result.total_bytes_restored
 
         try:
-            # Read, decrypt (when encrypted), then decompress.
+            # Read (bounded), decrypt (when encrypted), decompress
+            # (bounded), then judged archive parse: garbage shapes
+            # refuse the whole archive before writing anything.
+            from src.common.restore_value import parse_archive_json
+
+            if filepath.stat().st_size > 2 * 1024**3:
+                raise ValueError("backup archive too large")
             raw = filepath.read_bytes()
             try:
                 raw = self._decrypt_blob(raw, meta)
-            except ValueError as exc:
+            except ValueError:
                 return RestoreResult(
                     success=False,
                     backup_id=backup_id,
-                    error_message=str(exc),
+                    error_message="backup decrypt failed",
                     duration_seconds=time.time() - start_time,
                     status=RestoreStatus.FAILED,
                 )
-            if meta.compressed:
-                raw = gzip.decompress(raw)
+            if judged_flag(meta.compressed):
+                import zlib
 
-            backup_data = json.loads(raw.decode("utf-8"))
+                inflater = zlib.decompressobj(31)
+                raw = inflater.decompress(raw, 2 * 1024**3 + 1)
+                if len(raw) > 2 * 1024**3 or inflater.unconsumed_tail:
+                    raise ValueError("backup archive too large")
 
-            sources_to_restore = sources if sources else meta.sources
+            backup_data = parse_archive_json(raw)
+            if backup_data is None:
+                return RestoreResult(
+                    success=False,
+                    backup_id=backup_id,
+                    error_message="invalid backup archive shape",
+                    duration_seconds=time.time() - start_time,
+                    status=RestoreStatus.FAILED,
+                )
+
+            sources_to_restore = sources if sources else meta_sources
             restored_sources: List[BackupSource] = []
             total_files = 0
             total_bytes = 0
@@ -1941,7 +1975,7 @@ class BackupManager:
             return RestoreResult(
                 success=False,
                 backup_id=backup_id,
-                error_message=str(exc),
+                error_message=f"restore failed ({type(exc).__name__})",
                 duration_seconds=time.time() - start_time,
                 status=RestoreStatus.FAILED,
             )
@@ -1999,8 +2033,8 @@ class BackupManager:
                     "backup entry content_b64 is not valid base64; "
                     "archive is corrupted, refusing to restore"
                 ) from exc
-        if "content" in entry:
-            return str(entry.get("content") or "").encode("utf-8")
+        if type(entry.get("content")) is str:
+            return entry["content"].encode("utf-8")
         raise ValueError(
             "backup entry carries neither content_b64 nor content; refusing "
             "to restore a file whose bytes are unknown"
@@ -2015,13 +2049,13 @@ class BackupManager:
         """
         raw = BackupManager._decode_file_entry(entry)
         size = entry.get("size_bytes")
-        if size is not None and int(size) != len(raw):
+        if size is not None and (type(size) is not int or size != len(raw)):
             raise ValueError(
-                "backup entry size mismatch "
-                f"({len(raw)} != {size}); archive is corrupted"
-            )
+                "backup entry size mismatch; archive is corrupted")
         digest = entry.get("sha256")
-        if digest and hashlib.sha256(raw).hexdigest() != str(digest):
+        if digest is not None and (
+                type(digest) is not str
+                or hashlib.sha256(raw).hexdigest() != digest):
             raise ValueError(
                 "backup entry sha256 mismatch; archive is corrupted "
                 "or tampered, refusing to restore"

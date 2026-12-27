@@ -11,3 +11,17 @@
 - 回收站：_read_trash_record 读面清洗，容器 account/space/path/stored_name 绝不 repr 骑行进可见性/列表/恢复，垃圾 deleted_at 读 None；backup_id 只认真文本。
 - 项目：get/exists/archive/restore/delete/add_goal/remove_goal id 判定（不可哈希不崩），存量非 dict 行/非 list goal_ids fail-closed。
 未验：CI 终态、全量 conftest、常驻旧树、真账号恢复、Windows 真机。
+
+续批 c（restore-check-c 20261227）：backup_manager.restore_backup
+归档内形状 + 父链 + 篡改 meta，判定扩 restore_value 唯一权威
+（parse_archive_json/clean_archive_data）。
+- 归档旗标只有真 bool：deleted="false" 不删真文件、exists="false"
+  不恢复、from_parent="false" 不假成功、sqlite="false" 不删
+  sidecar；任一垃圾整包拒绝（写第一个文件之前）。
+- 容器 content 绝不 repr 落盘、size bool/串不冒充、未知 type
+  不假成功、非 dict data/files 不崩不回吐、重复 JSON 键/
+  NaN/Infinity 整包拒绝、归档读/解压 2GiB 有界。
+- 父链环/深度≥64 拒绝不递归崩；篡改 meta（容器 file_path、
+  裸串 sources、compressed="false"）用时复判定，报错中性
+  不回吐归档内容/路径。
+未验：CI 终态、全量 conftest、常驻旧树、真账号恢复、Windows 真机。

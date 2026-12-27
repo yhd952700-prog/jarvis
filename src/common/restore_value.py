@@ -17,7 +17,8 @@ from src.common.backup_value import judged_backup_id
 from src.common.upgrade_value import judged_flag, judged_required_text
 
 __all__ = [
-    "clean_drill_record", "clean_trash_record", "in_window",
+    "clean_archive_data", "clean_drill_record", "clean_trash_record",
+    "in_window", "parse_archive_json",
     "judged_collection", "judged_entry_path", "judged_entry_size",
     "judged_restore_id", "judged_sources",
     "judged_dry_run", "judged_item_id", "judged_row_text",
@@ -228,3 +229,121 @@ def clean_trash_record(record: Any) -> Optional[dict]:
         "deleted_at": deleted_at,
         "stored_name": _text("stored_name"),
     }
+
+
+# --- restore-check-c: 归档内形状（backup_manager.restore_backup 输入面） ---
+# 归档是破坏性恢复的输入：exists/deleted/from_parent/sqlite 只有真
+# bool，假值串 "false" 真值读会删真文件/假成功；容器 content 绝不
+# repr 落盘；未知 type 绝不假成功；重复 JSON 键绝不后者胜。判定
+# 不过整包拒绝（写第一个文件之前），绝不静默部分恢复还报成功。
+
+_ARCHIVE_TYPES = frozenset({"file", "directory"})
+_ARCHIVE_ABSENT_TYPES = frozenset(
+    {"file", "directory", "unknown", "skipped_protected"})
+_ARCHIVE_FLAGS = ("deleted", "from_parent", "sqlite")
+_ARCHIVE_MAX_FILES = 1_000_000
+
+
+def _exact_bool(value: Any) -> bool:
+    return type(value) is bool
+
+
+def _judged_archive_entry(entry: Any) -> bool:
+    """单文件条目形状：旗标真 bool、内容真文本、尺寸真 int。"""
+    if type(entry) is not dict:
+        return False
+    for flag in _ARCHIVE_FLAGS:
+        if flag in entry and not _exact_bool(entry[flag]):
+            return False
+    if "machine_bound" in entry and type(entry["machine_bound"]) is not dict:
+        return False
+    for key in ("path", "encoding"):
+        if key in entry and type(entry[key]) is not str:
+            return False
+    if entry.get("deleted") is True or entry.get("from_parent") is True:
+        return True
+    content_b64 = entry.get("content_b64")
+    if content_b64 is not None:
+        if type(content_b64) is not str:
+            return False
+    elif type(entry.get("content")) is not str:
+        return False
+    size = entry.get("size_bytes")
+    if size is not None and (
+            type(size) is not int or not 0 <= size <= 2**63 - 1):
+        return False
+    digest = entry.get("sha256")
+    if digest is not None and (
+            type(digest) is not str or not digest or len(digest) > 128):
+        return False
+    return True
+
+
+def clean_archive_data(backup_data: Any) -> Optional[dict]:
+    """归档顶层/data/来源/条目全判定；任一垃圾整包读 None 拒绝。"""
+    if type(backup_data) is not dict:
+        return None
+    data = backup_data.get("data")
+    if type(data) is not dict or len(data) > 64:
+        return None
+    total_files = 0
+    for source_name, source_data in data.items():
+        if type(source_name) is not str or type(source_data) is not dict:
+            return None
+        exists = source_data.get("exists")
+        if not _exact_bool(exists):
+            return None
+        entry_type = source_data.get("type")
+        if not exists:
+            if entry_type is not None and entry_type not in (
+                    _ARCHIVE_ABSENT_TYPES):
+                return None
+            continue
+        if entry_type not in _ARCHIVE_TYPES:
+            return None
+        if entry_type == "file":
+            if not _judged_archive_entry(source_data):
+                return None
+            total_files += 1
+        else:
+            files = source_data.get("files")
+            if type(files) is not dict:
+                return None
+            total_files += len(files)
+            if total_files > _ARCHIVE_MAX_FILES:
+                return None
+            for rel_path, file_info in files.items():
+                if type(rel_path) is not str or not _judged_archive_entry(
+                        file_info):
+                    return None
+    return backup_data
+
+
+def parse_archive_json(raw: Any) -> Optional[dict]:
+    """归档 JSON 判定解析：重复键/NaN/Infinity/非 dict 整包拒绝。"""
+    import json
+
+    if type(raw) is not bytes:
+        return None
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+    def _no_dup(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError("duplicate archive key")
+            out[key] = value
+        return out
+
+    def _no_constant(value):
+        raise ValueError("non-finite archive constant")
+
+    try:
+        parsed = json.loads(text, object_pairs_hook=_no_dup,
+                            parse_constant=_no_constant)
+    except (ValueError, RecursionError):
+        return None
+    return clean_archive_data(parsed)
