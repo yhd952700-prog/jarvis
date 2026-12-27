@@ -29,6 +29,10 @@ import threading
 import json
 
 from src.common.global_legacy import legacy_deadline, legacy_visible
+from src.common.memory_value import (
+    judged_access_count, judged_enum, judged_identity, judged_limit,
+    judged_metadata, judged_str_list, judged_text, judged_text_or_none,
+)
 
 from src.kernels._crosscutting import kernel_action
 from src.kernels.memory.graph import (
@@ -113,9 +117,7 @@ _space_context: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
 @contextlib.contextmanager
 def memory_space_context(space_id: Optional[str]) -> Iterator[None]:
     """在上下文内把 kernel 读写绑定到 ``space_id``（None/'' = legacy 桶）。"""
-    token = _space_context.set(
-        str(space_id).strip() if space_id is not None else None
-    )
+    token = _space_context.set(judged_identity(space_id))
     try:
         yield
     finally:
@@ -130,9 +132,13 @@ def current_memory_space_id() -> Optional[str]:
 def _resolve_space(space_id: Optional[str]) -> str:
     """解析一次调用的 Space：显式参数 > 上下文 > ''（global_legacy）。"""
     if space_id is not None:
-        return str(space_id).strip()
-    ctx = _space_context.get()
-    return str(ctx).strip() if ctx else ""
+        if isinstance(space_id, str) and not space_id.strip():
+            return ""
+        judged = judged_identity(space_id)
+        if judged is None:
+            raise ValueError("invalid memory space")
+        return judged
+    return judged_identity(_space_context.get()) or ""
 
 
 def _key_hash(tier: MemoryTier, key: str, space_id: str) -> str:
@@ -149,7 +155,7 @@ def _entry_visible(entry: "MemoryEntry", resolved_space: str, now: datetime) -> 
     精确相等 fail-closed：跨 Space 与 global_legacy 互不可见；
     legacy 桶内逾期（登记满 30 天未认领）默认不可见。
     """
-    if str(entry.space_id or "") != resolved_space:
+    if (judged_identity(entry.space_id) or "") != resolved_space:
         return False
     if resolved_space:
         return True
@@ -251,18 +257,18 @@ def _entry_to_row(entry: MemoryEntry, key_hash: str) -> Dict[str, Any]:
     return {
         "key_hash": key_hash,
         "entry_id": entry.id,
-        "key": entry.key,
+        "key": judged_text(entry.key, "key", cap=1000),
         "value": json.dumps(entry.value, ensure_ascii=False, default=str),
-        "tier": entry.tier.value,
-        "scope": entry.scope.value,
+        "tier": judged_enum(entry.tier, MemoryTier, "tier").value,
+        "scope": judged_enum(entry.scope, MemoryScope, "scope").value,
         "created_at": entry.created_at.isoformat(),
         "expires_at": entry.expires_at.isoformat() if entry.expires_at else None,
-        "tags": json.dumps(sorted(entry.tags)) if entry.tags else "[]",
+        "tags": json.dumps(sorted(judged_str_list(entry.tags))),
         "correlation_id": entry.correlation_id,
-        "access_count": entry.access_count,
+        "access_count": judged_access_count(entry.access_count),
         "last_accessed": entry.last_accessed.isoformat() if entry.last_accessed else None,
-        "provenance": json.dumps(entry.provenance, default=str) if entry.provenance else None,
-        "space_id": str(entry.space_id or ""),
+        "provenance": json.dumps(judged_metadata(entry.provenance)) if entry.provenance else None,
+        "space_id": judged_identity(entry.space_id) or "",
         "legacy_registered_at": (
             entry.legacy_registered_at.isoformat()
             if entry.legacy_registered_at else None
@@ -275,21 +281,21 @@ def _entry_from_row(row: Dict[str, Any]) -> MemoryEntry:
     def _load(value: Any) -> Any:
         return json.loads(value) if isinstance(value, str) and value else None
 
-    tags = _load(row["tags"]) or []
     return MemoryEntry(
-        id=row["entry_id"],
-        key=row["key"],
+        id=judged_text(row["entry_id"], "id", cap=256),
+        key=judged_text(row["key"], "key", cap=1000),
         value=_load(row["value"]),
-        tier=MemoryTier(row["tier"]),
-        scope=MemoryScope(row["scope"]),
+        tier=judged_enum(row["tier"], MemoryTier, "tier"),
+        scope=judged_enum(row["scope"], MemoryScope, "scope"),
         created_at=datetime.fromisoformat(row["created_at"]),
         expires_at=datetime.fromisoformat(row["expires_at"]) if row["expires_at"] else None,
-        tags=set(tags),
-        correlation_id=row["correlation_id"],
-        access_count=row["access_count"],
+        tags=set(judged_str_list(_load(row["tags"]))),
+        correlation_id=judged_text_or_none(row["correlation_id"], cap=256) or "",
+        access_count=judged_access_count(row["access_count"]),
         last_accessed=datetime.fromisoformat(row["last_accessed"]) if row["last_accessed"] else None,
-        provenance=_load(row["provenance"]),
-        space_id=str(row.get("space_id") or ""),
+        provenance=(judged_metadata(_load(row["provenance"]))
+                    if isinstance(_load(row["provenance"]), dict) else None),
+        space_id=judged_identity(row.get("space_id")) or "",
         legacy_registered_at=(
             datetime.fromisoformat(row["legacy_registered_at"])
             if row.get("legacy_registered_at") else None
@@ -419,6 +425,10 @@ class MemoryKernel(Kernel):
         global_legacy 桶（登记时刻 = 本次写入，30 天内可认领，
         逾期默认不可见、绝不自动删除），不进任何 Space。
         """
+        key = judged_text(key, "key", cap=1000)
+        tier = judged_enum(tier, MemoryTier, "tier")
+        scope = judged_enum(scope, MemoryScope, "scope")
+        tags = set(judged_str_list(tags))
         with self._lock:
             expires_at = None
             if ttl is not None:
@@ -451,7 +461,7 @@ class MemoryKernel(Kernel):
                 scope=scope,
                 created_at=utc_now(),
                 expires_at=expires_at,
-                tags=tags or set(),
+                tags=tags,
                 space_id=resolved_space,
                 legacy_registered_at=utc_now() if not resolved_space else None,
             )
@@ -496,16 +506,28 @@ class MemoryKernel(Kernel):
         Expired entries (``expires_at <= now``) are never returned: a ``ttl``
         is enforced on read, not merely by an explicit ``auto_cleanup``.
         """
+        judged_key = judged_text_or_none(key, cap=1000)
+        if judged_key is None:
+            return None
+        key = judged_key
+        try:
+            scope = judged_enum(scope, MemoryScope, "scope")
+        except ValueError:
+            return None
+        tags = set(judged_str_list(tags)) if tags is not None else None
         resolved_space = _resolve_space(space_id)
         with self._lock:
             now = utc_now()
             # Normalize tier_filter into a set of admissible tiers (or None).
             allowed_tiers: Optional[Set[MemoryTier]] = None
             if tier_filter is not None:
-                if isinstance(tier_filter, (list, tuple, set)):
-                    allowed_tiers = set(tier_filter)
-                else:
-                    allowed_tiers = {tier_filter}
+                raw = tier_filter if isinstance(tier_filter, (list, tuple, set)) else [tier_filter]
+                allowed_tiers = set()
+                for item in raw:
+                    try:
+                        allowed_tiers.add(judged_enum(item, MemoryTier, "tier"))
+                    except ValueError:
+                        continue
 
             candidates: List[MemoryEntry] = []
             for entry in self._entries.values():
@@ -519,7 +541,7 @@ class MemoryKernel(Kernel):
                     continue
                 if not self._scope_matches(entry.scope, scope):
                     continue
-                if tags is not None and not tags.issubset(entry.tags):
+                if tags is not None and not tags.issubset(set(judged_str_list(entry.tags))):
                     continue
                 candidates.append(entry)
 
@@ -538,7 +560,7 @@ class MemoryKernel(Kernel):
                         continue
                     if not self._scope_matches(entry.scope, scope):
                         continue
-                    if tags is not None and not tags.issubset(entry.tags):
+                    if tags is not None and not tags.issubset(set(judged_str_list(entry.tags))):
                         continue
                     candidates.append(entry)
 
@@ -547,7 +569,7 @@ class MemoryKernel(Kernel):
 
             # When several tiers match, prefer the most recently created.
             chosen = max(candidates, key=lambda e: e.created_at)
-            chosen.access_count += 1
+            chosen.access_count = judged_access_count(chosen.access_count) + 1
             chosen.last_accessed = utc_now()
             # Cache the chosen entry (a refilled one lands here; an
             # in-memory hit is touched) so a repeat recall is a cache hit.
@@ -573,8 +595,8 @@ class MemoryKernel(Kernel):
         space_id: Optional[str] = None,
     ) -> MemoryEntry:
         """Store an entry under a logical memory type (tier+tag convention)."""
-        tier, tag = _TYPE_MAP[memory_type]
-        merged = set(tags or ()) | {tag}
+        tier, tag = _TYPE_MAP[judged_enum(memory_type, MemoryType, "type")]
+        merged = set(judged_str_list(tags)) | {tag}
         return self.store(
             key, value, tier=tier, scope=scope, tags=merged, ttl=ttl,
             space_id=space_id,
@@ -588,16 +610,22 @@ class MemoryKernel(Kernel):
         space_id: Optional[str] = None,
     ) -> Optional[MemoryEntry]:
         """Recall an entry stored via ``remember`` for the same memory type."""
-        tier, tag = _TYPE_MAP[memory_type]
+        try:
+            tier, tag = _TYPE_MAP[judged_enum(memory_type, MemoryType, "type")]
+        except ValueError:
+            return None
         entry = self.recall(key, scope=scope, tier_filter=[tier], space_id=space_id)
-        if entry is None or tag not in entry.tags:
+        if entry is None or tag not in judged_str_list(entry.tags):
             return None
         return entry
 
     def _scope_matches(self, entry_scope: MemoryScope, query_scope: MemoryScope) -> bool:
         """Check if entry scope satisfies query scope constraint."""
         scope_order = {s: i for i, s in enumerate(MemoryScope)}
-        return scope_order[entry_scope] >= scope_order[query_scope]
+        try:
+            return scope_order[judged_enum(entry_scope, MemoryScope, "scope")] >= scope_order[judged_enum(query_scope, MemoryScope, "scope")]
+        except ValueError:
+            return False
 
     def scope_filter(
         self,
@@ -615,21 +643,27 @@ class MemoryKernel(Kernel):
         ``max_age`` only *older* ones, the exact inverse of the names.) Expired
         entries are excluded, consistent with ``recall``.
         """
+        try:
+            query_scope = judged_enum(query_scope, MemoryScope, "scope")
+        except ValueError:
+            return []
+        if max_access_count is not None and (isinstance(max_access_count, bool) or not isinstance(max_access_count, int)):
+            return []
+        if (min_age is not None and not isinstance(min_age, timedelta)) or (max_age is not None and not isinstance(max_age, timedelta)):
+            return []
         with self._lock:
             now = utc_now()
-            scope_order = {s: i for i, s in enumerate(MemoryScope)}
-            min_idx = scope_order[query_scope]
 
             resolved_space = _resolve_space(space_id)
             results = [
                 entry for entry in self._entries.values()
-                if scope_order[entry.scope] >= min_idx
+                if self._scope_matches(entry.scope, query_scope)
                 and (entry.expires_at is None or entry.expires_at > now)
                 and _entry_visible(entry, resolved_space, now)
             ]
 
             if max_access_count is not None:
-                results = [e for e in results if e.access_count <= max_access_count]
+                results = [e for e in results if judged_access_count(e.access_count) <= max_access_count]
 
             if min_age is not None:
                 # "at least this old": created at or before now - min_age.
@@ -658,13 +692,14 @@ class MemoryKernel(Kernel):
             ]
 
             for entry in visible:
-                tier_name = entry.tier.value
+                try:
+                    tier_name = judged_enum(entry.tier, MemoryTier, "tier").value
+                    scope_name = judged_enum(entry.scope, MemoryScope, "scope").value
+                except ValueError:
+                    continue
                 by_tier[tier_name] = by_tier.get(tier_name, 0) + 1
-
-                scope_name = entry.scope.value
                 by_scope[scope_name] = by_scope.get(scope_name, 0) + 1
-
-                total_access += entry.access_count
+                total_access += judged_access_count(entry.access_count)
 
             return {
                 "total_entries": len(visible),
@@ -802,6 +837,15 @@ class MemoryKernel(Kernel):
         Returns ``None`` (honest "nothing to do") when there are no candidates
         or when ``source_tier`` has no higher tier to promote into.
         """
+        source_tier = judged_enum(source_tier, MemoryTier, "tier")
+        scope = judged_enum(scope, MemoryScope, "scope")
+        if target_tier is not None:
+            target_tier = judged_enum(target_tier, MemoryTier, "tier")
+        if older_than is not None and not isinstance(older_than, timedelta):
+            raise ValueError("invalid memory older_than")
+        if summarizer is not None and not callable(summarizer):
+            raise ValueError("invalid memory summarizer")
+        target_key = judged_text_or_none(target_key, cap=1000)
         if target_tier is None:
             idx = _TIER_ORDER.index(source_tier)
             if idx + 1 >= len(_TIER_ORDER):
@@ -821,7 +865,7 @@ class MemoryKernel(Kernel):
             # Newest first, then cap.
             candidates.sort(key=lambda e: e.created_at, reverse=True)
             if max_entries is not None:
-                candidates = candidates[:max_entries]
+                candidates = candidates[:judged_limit(max_entries, default=0)]
 
             if not candidates:
                 return None
@@ -896,7 +940,7 @@ class MemoryKernel(Kernel):
         用于「删除画像 / 纠正记忆」的删穿：画像 SQLite 清空后，PERSISTENT
         副本也必须一起消失，否则 ``search_memory`` 仍能检索到已删除事实。
         """
-        prefix = str(prefix or "")
+        prefix = judged_text_or_none(prefix, cap=1000) or ""
         if not prefix:
             return 0
         resolved_space = _resolve_space(space_id)
@@ -904,8 +948,8 @@ class MemoryKernel(Kernel):
             targets = [
                 key_hash
                 for key_hash, entry in self._entries.items()
-                if str(entry.key).startswith(prefix)
-                and str(entry.space_id or "") == resolved_space
+                if (judged_text_or_none(entry.key, cap=1000) or "").startswith(prefix)
+                and (judged_identity(entry.space_id) or "") == resolved_space
             ]
             if not targets:
                 return 0
@@ -931,7 +975,7 @@ class MemoryKernel(Kernel):
         ``profile:u:fact:city`` 与 ``profile:u:fact:city_code`` 必须互不影响。
         画像里「删除单条事实/偏好」走这里，「清空整份画像」才走前缀删。
         """
-        key = str(key or "")
+        key = judged_text_or_none(key, cap=1000) or ""
         if not key:
             return 0
         resolved_space = _resolve_space(space_id)
@@ -940,8 +984,8 @@ class MemoryKernel(Kernel):
                 (
                     key_hash
                     for key_hash, entry in self._entries.items()
-                    if str(entry.key) == key
-                    and str(entry.space_id or "") == resolved_space
+                    if judged_text_or_none(entry.key, cap=1000) == key
+                    and (judged_identity(entry.space_id) or "") == resolved_space
                 ),
                 None,
             )
@@ -972,7 +1016,10 @@ class MemoryKernel(Kernel):
             for key_hash, entry in self._entries.items():
                 if entry.expires_at is not None and entry.expires_at <= now:
                     dead.append(key_hash)
-                    per_tier[entry.tier.value] += 1
+                    try:
+                        per_tier[judged_enum(entry.tier, MemoryTier, "tier").value] += 1
+                    except ValueError:
+                        pass
             removed = {key_hash: self._entries.pop(key_hash, None) for key_hash in dead}
             try:
                 for key_hash in dead:
@@ -992,7 +1039,7 @@ class MemoryKernel(Kernel):
         """全部 Space 桶（含 '' legacy）；夜间作业逐桶跑，绝不跨桶合并。"""
         with self._lock:
             rows = self._store.load_all()
-            return sorted({str(r.get("space_id") or "") for r in rows})
+            return sorted({judged_identity(r.get("space_id")) or "" for r in rows if isinstance(r, dict)})
 
     @kernel_action("memory.sleep_consolidate", system_actor=True)
     def sleep_consolidate(
@@ -1265,7 +1312,7 @@ class MemoryKernel(Kernel):
             targets = [
                 key_hash
                 for key_hash, entry in self._entries.items()
-                if str(entry.space_id or "") == resolved_space
+                if (judged_identity(entry.space_id) or "") == resolved_space
             ]
             removed = {
                 key_hash: self._entries.pop(key_hash) for key_hash in targets
@@ -1291,7 +1338,7 @@ class MemoryKernel(Kernel):
         with self._lock:
             rows = self._store.load_all()
         for row in rows:
-            if str(row.get("space_id") or ""):
+            if judged_identity(row.get("space_id")):
                 continue
             try:
                 entry = _entry_from_row(row)
@@ -1305,7 +1352,7 @@ class MemoryKernel(Kernel):
                 "value": entry.value,
                 "tier": entry.tier.value,
                 "scope": entry.scope.value,
-                "tags": sorted(entry.tags),
+                "tags": sorted(judged_str_list(entry.tags)),
                 "created_at": entry.created_at.isoformat(),
                 "space_id": "",
                 "space_scope": "global_legacy",
@@ -1319,7 +1366,7 @@ class MemoryKernel(Kernel):
                 ),
             })
         items.sort(key=lambda item: item["created_at"], reverse=True)
-        return items[: max(1, int(limit))]
+        return items[: max(1, judged_limit(limit, default=200))]
 
     @kernel_action("memory.claim_global_legacy", system_actor=True)
     def claim_global_legacy(self, entry_id: str, space_id: str) -> Optional[MemoryEntry]:
@@ -1328,21 +1375,21 @@ class MemoryKernel(Kernel):
         只改归属不改内容；认领后按该 Space 隔离（其它 Space 与
         legacy 桶都读不到）。条目不存在或已认领返回 None。
         """
-        target_space = str(space_id or "").strip()
+        target_space = judged_identity(space_id) or ""
         if not target_space:
             raise ValueError("认领必须指定目标 Space")
         with self._lock:
             found: Optional[MemoryEntry] = None
             old_hash: Optional[str] = None
             for key_hash, entry in self._entries.items():
-                if entry.id == str(entry_id) and not str(entry.space_id or ""):
+                if entry.id == judged_text_or_none(entry_id, cap=256) and not judged_identity(entry.space_id):
                     found, old_hash = entry, key_hash
                     break
             if found is None:
                 for row in self._store.load_all():
-                    if str(row.get("space_id") or ""):
+                    if judged_identity(row.get("space_id")):
                         continue
-                    if str(row.get("entry_id")) == str(entry_id):
+                    if judged_text_or_none(row.get("entry_id"), cap=256) == judged_text_or_none(entry_id, cap=256):
                         found = _entry_from_row(row)
                         old_hash = str(row["key_hash"])
                         break

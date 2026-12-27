@@ -72,3 +72,37 @@ live sidecar memory judgement, Windows real machine. Not
 pushed public, no tags. Stock bad rows untouched (Hughes
 approved deletion; backup + list + CI-green round still
 required, not done in this line).
+
+## Memory-check-c residual — memory kernel
+
+Episodic/meta, curated/sleep/watchdog, knowledge-memory and
+dual-engine memory contracts not redone. Residual surface:
+`src/kernels/memory/__init__.py` MemoryKernel store/recall/
+remember/scope_filter/stats/compress/delete/clear/legacy
+list+claim and entry row round-trip. Judgement stays in the
+sole authority `src/common/memory_value.py`.
+
+Probe-proven defects fixed: container/huge space_id str()
+repr (secret included) became a real Space bucket via explicit
+arg and context; container key crashed persistence; bare-string
+tags stored as text; garbage tier/scope/type crashed with
+AttributeError/KeyError; recall bare-string tags crashed,
+garbage scope/tier_filter crashed; tampered access_count/tags
+crashed stats/recall; compress garbage tier/max_entries;
+legacy list garbage limit crashed, claim container space
+became repr bucket. Garbage now fails closed: judged identity
+space (explicit garbage refused, context garbage legacy),
+judged key/tier/scope/type/tags, read faces return None/[]
+on garbage, tampered rows/entries read-cleaned.
+
+Guards `tests/test_memory_check_c_20261227.py` red 6 -> green 6.
+Regression guards + kernel memory + compression 46 passed,
+1 red pre-existing without conftest (stash before/after same
+red: global-kernel helper state), `--noconftest` under high
+load, terminal proof is CI.
+
+Unverified: CI terminal, full conftest, resident old tree,
+live graph/mem0, Windows real machine. Not pushed public,
+no tags. Stock bad rows read-cleaned/skipped, not rewritten
+or deleted (Hughes approved deletion; backup + list +
+CI-green round still required, not done in this line).
