@@ -839,11 +839,20 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
                 (limits_cfg or {}).get("rate_limit_per_minute")
             ),
         },
-        "trusted_proxies": [
-            str(item).strip()
-            for item in (server_cfg.get("trusted_proxies") or [])
-            if str(item).strip()
-        ],
+        # proxy-check: bare string is one entry (never per-character),
+        # non-string items dropped, never str()-ified into networks.
+        "trusted_proxies": (
+            [server_cfg["trusted_proxies"].strip()]
+            if isinstance(server_cfg.get("trusted_proxies"), str)
+            and server_cfg["trusted_proxies"].strip()
+            else [
+                item.strip()
+                for item in (server_cfg.get("trusted_proxies") or [])
+                if isinstance(item, str) and item.strip()
+            ]
+            if isinstance(server_cfg.get("trusted_proxies"), (list, tuple))
+            else []
+        ),
         # ``idle_seconds`` 由 ``__main__.py`` 映射为 uvicorn 的
         # ``timeout_keep_alive``（真实生效）；``read_seconds/write_seconds``
         # 是套接字级 deadline，uvicorn 不提供对应参数，启动时会显式告警

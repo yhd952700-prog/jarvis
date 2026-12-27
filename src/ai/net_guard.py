@@ -513,8 +513,10 @@ def request_uses_proxy(
     ``NO_PROXY`` 按最宽口径判绕过（见 :func:`_no_proxy_bypasses`）：
     任一客户端（urllib/httpx）会绕过的写法都算绕过，宁可多做 DNS 校验。
     """
+    if not isinstance(url, str):
+        return False
     try:
-        parsed = urlparse((url or "").strip())
+        parsed = urlparse(url.strip())
         host = (parsed.hostname or "").lower()
         scheme = (parsed.scheme or "").lower()
     except ValueError:
@@ -523,15 +525,19 @@ def request_uses_proxy(
         return False
     if _host_is_loopback(host):
         return False
-    if explicit_proxy:
+    from src.common.proxy_value import proxy_url_or_none
+
+    if proxy_url_or_none(explicit_proxy) is not None:
         return True
-    if not trust_env:
+    if trust_env is not True:
         return False
     try:
         import urllib.request
 
         proxies = urllib.request.getproxies()
-        if not proxies.get(scheme):
+        # Garbage env proxy: the client direct-connects or fails, so
+        # the guard must not skip its DNS layer as "proxied".
+        if proxy_url_or_none(proxies.get(scheme)) is None:
             return False
         return not _no_proxy_bypasses(host, proxies.get("no") or "")
     except Exception:  # noqa: BLE001 - 代理判断本身异常按不走代理处理
@@ -541,34 +547,13 @@ def request_uses_proxy(
 def _no_proxy_bypasses(host: str, no_proxy: str) -> bool:
     """``NO_PROXY`` 是否让任一在用客户端对 ``host`` 绕过代理。
 
-    urllib ``proxy_bypass_environment`` 只认后缀/整串 ``*``；httpx 还认
-    列表中的 ``*``、``*.example.com`` 通配与 ``example.com:443`` 带端口
-    条目（urllib 在请求主机带非默认端口时也认带端口条目）。两套口径
-    取并集：条目主机部分（剥端口/通配/前导点）与 ``host`` 相同或为其
-    后缀即算绕过——端口是否与本次请求一致不细究，fail-closed。
+    判定唯一权威 ``src.common.proxy_value.no_proxy_bypasses``
+    （proxy-check 收敛：urllib/httpx 并集 + CIDR/scheme 形条目，
+    宽绕过 fail-closed）。本名保留供既有调用方。
     """
-    normalized = _normalize_host(host)
-    for raw in (no_proxy or "").split(","):
-        entry = raw.strip().lower()
-        if not entry:
-            continue
-        if entry == "*":
-            return True
-        # 带端口条目：example.com:443 / [::1]:443，只取主机部分。
-        if entry.startswith("["):
-            closing = entry.find("]")
-            entry_host = entry[1:closing] if closing > 0 else entry
-        elif entry.count(":") == 1:
-            entry_host = entry.split(":", 1)[0]
-        else:
-            entry_host = entry
-        entry_host = _normalize_host(entry_host.lstrip("*.").lstrip("."))
-        if not entry_host:
-            continue
-        if normalized == entry_host or normalized.endswith("." + entry_host):
-            return True
-    return False
+    from src.common.proxy_value import no_proxy_bypasses
 
+    return no_proxy_bypasses(host, no_proxy)
 
 _PIN_STATE = threading.local()
 _REAL_GETADDRINFO = getattr(socket.getaddrinfo, "_jarvis_real", socket.getaddrinfo)

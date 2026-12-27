@@ -93,25 +93,16 @@ Transport = Callable[..., HttpResponse]
 
 
 def _env_proxy_for(url: str) -> Optional[str]:
-    """该 URL 按环境配置应走的代理（无则 None；回环目标永不走代理）。"""
-    try:
-        import urllib.request
+    """该 URL 按环境配置应走的代理（无则 None；回环目标永不走代理）。
 
-        parsed = parse_absolute_url(url or "")
-        host = parsed.host
-        scheme = parsed.scheme
-        if not host or host in ("localhost", "127.0.0.1", "::1"):
-            return None
-        proxies = urllib.request.getproxies()
-        proxy = proxies.get(scheme) or proxies.get(
-            "https" if scheme == "http" else "http"
-        )
-        if not proxy or urllib.request.proxy_bypass_environment(host):
-            return None
-        return proxy
-    except Exception:  # noqa: BLE001 - 代理判断异常按直连处理
-        return None
+    判定唯一权威 ``src.common.proxy_value.env_proxy_for_url``
+    （proxy-check 收敛：exact scheme 不跨回退、NO_PROXY 并集口径、
+    回环全形、垃圾代理读直连）。此前自写版跨 scheme 回退把只为
+    http 配的代理挂到 https 凭证请求上，且不认 NO_PROXY 通配。
+    """
+    from src.common.proxy_value import env_proxy_for_url
 
+    return env_proxy_for_url(url)
 
 def default_transport(
     method: str,

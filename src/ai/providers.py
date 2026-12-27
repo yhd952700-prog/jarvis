@@ -3509,8 +3509,13 @@ def _guarded_transport_cls(module):
                 "allow_loopback": allow_loopback,
                 "allow_private_service": allow_private_service,
             }
-            self._proxied = kwargs.get("proxy") is not None
-            self._explicit_proxy = kwargs.get("proxy")
+            # proxy-check: only a judged proxy URL counts as proxied;
+            # garbage/empty must not skip the guard DNS layer while
+            # the transport direct-connects or crashes.
+            self._explicit_proxy = _pv.proxy_or_none(kwargs.get("proxy"))
+            self._proxied = self._explicit_proxy is not None
+            if "proxy" in kwargs:
+                kwargs["proxy"] = self._explicit_proxy
             super().__init__(**kwargs)
 
         def handle_request(self, request):
@@ -3586,7 +3591,10 @@ class OpenAIProvider(BaseProvider):
         # in ``.env`` actually takes effect: ConfigManager loads .env into its own
         # store WITHOUT exporting to ``os.environ``, so reading only os.environ
         # here silently ignored OPENAI_BASE_URL / OPENAI_PROXY from ``.env``.
-        self.proxy = kwargs.get("proxy") or _provider_env("OPENAI_PROXY") or None
+        # proxy-check: judged, never raw kwargs/env override of the
+        # BaseProvider-judged value (list/javascript: rode through).
+        self.proxy = (_pv.proxy_or_none(kwargs.get("proxy"))
+                      or _pv.proxy_or_none(_provider_env("OPENAI_PROXY")))
         self.base_url = kwargs.get("base_url") or _provider_env("OPENAI_BASE_URL") or None
         # W3: 显式 CA 上下文（企业/沙箱代理 MITM 自定义 CA 经
         # SSL_CERT_FILE 注入时由调用方传入）；缺省 True 保持系统信任。
@@ -4044,13 +4052,16 @@ class AnthropicProvider(BaseProvider):
                     # 与 OpenAI 兼容路径同一条策略：不跟随重定向；建连经守卫
                     # 传输层强制使用已校验地址，且不继承环境/系统代理（代理
                     # 进程自行解析域名会让线程钉住失效）。SSL 上下文沿用
-                    # trust_env=True 的既有语义，显式代理本 provider 不支持。
+                    # trust_env=True 的既有语义；显式 proxy 真挂载。
                     "http_client": _anthropic_http.Client(
                         follow_redirects=False,
                         timeout=self.first_token_timeout,
                         transport=_guarded_transport_cls(_anthropic_http)(
                             verify=True,
                             trust_env=True,
+                            # proxy-check: explicit proxy was stored
+                            # but silently ignored (direct connect).
+                            proxy=self.proxy,
                             context="模型服务",
                             has_credential=bool(self.api_key),
                         ),

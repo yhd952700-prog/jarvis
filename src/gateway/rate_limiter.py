@@ -250,50 +250,54 @@ def limit_code(info: Dict[str, any]) -> str:
     return "RATE_LIMITED_IP" if key_id.startswith("ip:") else "RATE_LIMITED_PRINCIPAL"
 
 
-def _parse_trusted_proxies(values: Iterable[str]) -> Tuple:
-    networks = []
-    for raw in values or ():
-        value = str(raw or "").strip()
-        if not value:
-            continue
-        try:
-            networks.append(ipaddress.ip_network(value, strict=False))
-        except ValueError:
-            continue
-    return tuple(networks)
+def _parse_trusted_proxies(values) -> Tuple:
+    # proxy-check: judgement sole authority proxy_value (bare string
+    # is one entry, /0 refused, non-strings never str()-ified).
+    from src.common.proxy_value import trusted_networks
+
+    return trusted_networks(values)
 
 
 def resolve_client_ip(peer_host: str, forwarded_for: Optional[str],
-                      trusted_proxies: Iterable[str]) -> str:
+                      trusted_proxies) -> str:
     """Return the effective client address, honouring ``X-Forwarded-For`` only
     when the *direct peer* is an explicitly configured trusted proxy.
 
     Without this, any caller can spoof ``X-Forwarded-For`` and either frame
-    another IP or dodge per-IP throttling.
+    another IP or dodge per-IP throttling. A malformed hop anywhere in
+    the chain voids the whole header (proxy-check: skipping a garbage
+    right-most hop and trusting the next one leftwards let a spoofed
+    hop through); IPv4-mapped peers/hops coerce to IPv4.
     """
-    peer = str(peer_host or "unknown")
+    peer = peer_host.strip() if isinstance(peer_host, str) \
+        and peer_host.strip() else "unknown"
     networks = _parse_trusted_proxies(trusted_proxies)
     if not networks:
         return peer
-    try:
-        peer_addr = ipaddress.ip_address(peer)
-    except ValueError:
-        return peer
-    if not any(peer_addr in net for net in networks):
-        return peer
-    hops = [h.strip() for h in (forwarded_for or "").split(",") if h.strip()]
-    if not hops:
-        return peer
-    # Walk right-to-left: the right-most untrusted hop is the client.
-    for hop in reversed(hops):
-        try:
-            hop_addr = ipaddress.ip_address(hop)
-        except ValueError:
-            continue
-        if not any(hop_addr in net for net in networks):
-            return str(hop_addr)
-    return hops[0]
+    from src.common.proxy_value import ip_in_networks
 
+    if not ip_in_networks(peer, networks):
+        return peer
+    if not isinstance(forwarded_for, str):
+        return peer
+    hops = [h.strip() for h in forwarded_for.split(",") if h.strip()]
+    if not hops or len(hops) > 32:
+        return peer
+    parsed = []
+    for hop in hops:
+        try:
+            addr = ipaddress.ip_address(hop)
+        except ValueError:
+            return peer
+        if isinstance(addr, ipaddress.IPv6Address) \
+                and addr.ipv4_mapped is not None:
+            addr = addr.ipv4_mapped
+        parsed.append(addr)
+    # Walk right-to-left: the right-most untrusted hop is the client.
+    for addr in reversed(parsed):
+        if not ip_in_networks(addr, networks):
+            return str(addr)
+    return str(parsed[0])
 
 class TokenBucket:
     """限流计数壳（trigger 分片A）：判定唯一权威 limits。

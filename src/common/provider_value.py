@@ -87,10 +87,10 @@ def base_url_or_none(value: Any) -> Optional[str]:
 
 
 def proxy_or_none(value: Any) -> Optional[str]:
-    text = _single_line(value, MAX_BASE_URL)
-    if not text or any(ch.isspace() for ch in text):
-        return None
-    return text
+    # Proxy URL judgement sole authority: proxy_value (proxy-check).
+    from src.common.proxy_value import proxy_url_or_none
+
+    return proxy_url_or_none(value)
 
 
 def timeout_or_none(value: Any) -> Optional[float]:

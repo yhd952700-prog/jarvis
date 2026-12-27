@@ -86,6 +86,7 @@ def httpx_client(
     base_url: Any = None,
     headers: Any = None,
     auth: Any = None,
+    proxy: Any = None,
 ):
     import httpx
 
@@ -114,6 +115,18 @@ def httpx_client(
         kwargs["headers"] = http_headers_or_raise(headers)
     if auth is not None:
         kwargs["auth"] = http_auth_or_raise(auth)
+    if proxy is not None:
+        # proxy-check: explicit proxy surface judged via proxy_value;
+        # garbage raises instead of silently direct-connecting, and
+        # transport+proxy raises instead of silently ignoring proxy.
+        from src.common.proxy_value import proxy_url_or_none
+
+        judged = proxy_url_or_none(proxy)
+        if judged is None:
+            raise ValueError("invalid proxy URL")
+        if transport is not None:
+            raise ValueError("proxy and transport are mutually exclusive")
+        kwargs["proxy"] = judged
     try:
         return _credential_safe_client_class()(**kwargs)
     except httpx.InvalidURL:
@@ -186,6 +199,7 @@ def http_request(
     transport: Any = None,
     follow_redirects: bool = True,
     trust_env: bool = True,
+    proxy: Any = None,
 ):
     """一次性同步 HTTP 请求（旧 ``requests.request`` 的等价单出口）。
 
@@ -209,6 +223,7 @@ def http_request(
         timeout=timeout,
         follow_redirects=follow_redirects,
         trust_env=trust_env,
+        proxy=proxy,
     ) as client:
         return client.request(method, url, **kwargs)
 
@@ -293,6 +308,7 @@ def http_stream(
     transport: Any = None,
     follow_redirects: bool = True,
     trust_env: bool = True,
+    proxy: Any = None,
 ) -> _HttpStreamResponse:
     """流式同步 HTTP 请求（旧 ``requests.post(stream=True)`` 等价单出口）。
 
@@ -313,6 +329,7 @@ def http_stream(
         timeout=timeout,
         follow_redirects=follow_redirects,
         trust_env=trust_env,
+        proxy=proxy,
     )
     stream_cm = client.stream(method, url, **kwargs)
     try:
