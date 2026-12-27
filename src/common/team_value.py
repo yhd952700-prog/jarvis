@@ -61,3 +61,28 @@ def team_total(value: Any, fallback: int) -> int:
     if type(value) is not int or value < 0:
         return fallback
     return min(value, 10**9)
+
+
+def judged_team_space(value: Any):
+    """Bounded single-token envelope Space; garbage reads None."""
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_team_method(value: Any, methods: Any):
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_team_params(value: Any):
+    """Real mapping params, secret-named keys dropped; else None."""
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def team_error_parts(error: Any) -> dict:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "team summary core refused"
+    return parts

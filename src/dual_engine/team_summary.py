@@ -51,12 +51,19 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.team_value import (
+    judged_team_method,
+    judged_team_params,
+    judged_team_space,
+    team_error_parts,
+)
+
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -88,9 +95,12 @@ class TeamSummaryRefusalError(TeamSummaryContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space for a call: explicit space, else global bucket.
+
+    team-check-b: a container space str()-repr'd (secret included)
+    into the envelope and a 100k-char space rode along; garbage
+    now reads the global bucket."""
+    return judged_team_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -98,28 +108,43 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    team-check-b: unhashable method crashed, unknown method echoed,
+    bare-string params crashed, secret-named params rode IPC and a
+    huge space passed. All judged fail-closed, nothing echoes."""
+    judged_method = judged_team_method(method, METHODS)
+    if judged_method is None:
         raise TeamSummaryContractError(
-            f"unknown team summary method: {method}")
+            "unknown team summary method")
+    judged_space = judged_team_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_team_params(params)
+    if judged_params is None:
+        raise TeamSummaryContractError(
+            "team summary params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    # team-check-b: non-mapping response/error crashed and container
+    # error name/message/reason/params repr rode into the error.
+    if not isinstance(response, Mapping):
+        raise TeamSummaryContractError(
+            "team summary core refused")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "team summary core refused")
-    reason = error.get("reason")
-    if name == "TeamSummaryCoreError" \
-            and isinstance(reason, str) and reason:
-        raise TeamSummaryRefusalError(reason, message, error.get("params"))
-    raise TeamSummaryContractError(f"{name}: {message}")
+    parts = team_error_parts(response.get("error"))
+    if parts["name"] == "TeamSummaryCoreError" and parts["reason"]:
+        raise TeamSummaryRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise TeamSummaryContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class TeamSummaryClient:
@@ -139,8 +164,10 @@ class TeamSummaryClient:
         except ComputerContractError:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
+            # team-check-b: raw transport text (secret included) echoed.
             raise SidecarUnavailableError(
-                f"team summary sidecar unavailable: {exc}"
+                "team summary sidecar unavailable: "
+                f"{type(exc).__name__}"
             ) from exc
         return unwrap_response(response)
 
@@ -153,8 +180,20 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # team-check-b: garbage envelope fields rode IPC (secret
+        # included), a non-mapping outcome crashed, and sidecar
+        # exceptions echoed raw. Garbage raises before the call
+        # (zero sidecar touch); exceptions keep only the type name,
+        # except a typed TS refusal mapped back to the envelope.
+        if not isinstance(request, Mapping):
+            raise SidecarUnavailableError(
+                "team summary op has no IPC envelope "
+                "without a Space"
+            )
+        space_id = judged_team_space(request.get("space_id"))
+        method = judged_team_method(request.get("method"), METHODS)
+        params = judged_team_params(request.get("params"))
+        if space_id is None or method is None or params is None:
             raise SidecarUnavailableError(
                 "team summary op has no IPC envelope "
                 "without a Space"
@@ -164,8 +203,8 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "team.summary",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -181,7 +220,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "team summary sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "team summary sidecar unavailable: "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -294,7 +338,7 @@ def judge(
     """One judgement call to the TS core. Fail closed;
     no verdict is fabricated locally."""
     return default_client().call(
-        method, envelope_space_id(space_id), dict(params or {}))
+        method, envelope_space_id(space_id), params)
 
 
 def _error_fact(exc: Exception) -> dict[str, Any]:
