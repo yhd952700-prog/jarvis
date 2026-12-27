@@ -55,12 +55,18 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.registry_value import (
+    judged_registry_method,
+    judged_model_registry_params,
+    judged_registry_space,
+    registry_error_parts,
+)
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -88,15 +94,17 @@ class ModelRegistryRefusalError(ModelRegistryContractError):
 
     def __init__(self, reason: str, message: str,
                  params: Mapping[str, Any] | None = None):
-        self.reason = reason
-        self.params = dict(params or {})
-        super().__init__(message or reason)
+        parts = registry_error_parts({
+            "name": "ModelRegistryCoreError", "reason": reason,
+            "message": message, "params": params})
+        self.reason = parts["reason"] or "refused"
+        self.params = parts["params"]
+        super().__init__(parts["message"])
 
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    return judged_registry_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -104,28 +112,41 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    registry-check-g: method/space/params judged (registry_value
+    sole authority, secret-named params dropped); garbage fails
+    closed neutrally, never unhashable crash or secret echo. Typed
+    fact lists may hold a whole registry, hence the wider item cap.
+    """
+    judged_method = judged_registry_method(method, METHODS)
+    judged_space = judged_registry_space(space_id)
+    judged_params = judged_model_registry_params(judged_method, params)
+    if judged_method is None or judged_space is None \
+            or judged_params is None:
         raise ModelRegistryContractError(
-            f"unknown model registry method: {method}")
+            "model registry request shape invalid")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
-        return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "model registry core refused")
-    reason = error.get("reason")
-    if name == "ModelRegistryCoreError" \
-            and isinstance(reason, str) and reason:
-        raise ModelRegistryRefusalError(reason, message, error.get("params"))
-    raise ModelRegistryContractError(f"{name}: {message}")
+    if type(response) is dict and response.get("ok") is True:
+        result = response.get("result")
+        if type(result) is not dict:
+            raise ModelRegistryContractError(
+                "model registry core refused")
+        return result
+    error = response.get("error") if type(response) is dict else None
+    parts = registry_error_parts(error)
+    if parts["name"] == "ModelRegistryCoreError" and parts["reason"]:
+        raise ModelRegistryRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise ModelRegistryContractError(
+        "model registry core refused")
 
 
 class ModelRegistryClient:
@@ -146,8 +167,9 @@ class ModelRegistryClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"model registry sidecar unavailable: {exc}"
-            ) from exc
+                "model registry sidecar unavailable: "
+                f"{type(exc).__name__}"
+            ) from None
         return unwrap_response(response)
 
 
@@ -159,35 +181,46 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        if type(request) is not dict:
             raise SidecarUnavailableError(
-                "model registry op has no IPC envelope "
-                "without a Space"
-            )
+                "model registry op has no IPC envelope")
+        space_id = judged_registry_space(request.get("space_id"))
+        method = judged_registry_method(request.get("method"), METHODS)
+        params = judged_model_registry_params(
+            method, request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "model registry op has no IPC envelope")
         try:
             outcome = sidecar.call(
                 "model.registry",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
+            message = str(getattr(exc, "message", "")) \
+                if type(getattr(exc, "message", None)) is str else ""
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
                              message, re.S)
             if match and match.group(1) == \
                     "ModelRegistryCoreError":
-                return {"ok": False, "error": {
+                parts = registry_error_parts({
                     "name": "ModelRegistryCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": match.group(3)})
+                return {"ok": False, "error": parts}
             raise SidecarUnavailableError(
                 "model registry sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from None
+        if type(outcome) is not dict \
+                or type(outcome.get("outcome")) is not dict:
+            raise SidecarUnavailableError(
+                "model registry sidecar unavailable: "
+                "invalid outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport

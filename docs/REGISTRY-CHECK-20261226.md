@@ -86,3 +86,38 @@ egress="false" 计入真实出站。现全判定 fail-closed：形似回环的
 --noconftest 高载标注，终态 CI）；ruff F,E9 净。存量坏行不删
 （Hughes 已批删，备份+清单+CI 绿轮）。未验：CI 终态、全量
 conftest、常驻旧树、Windows 真机。
+
+
+## 续批 g（2026-12-27 registry-check）
+范围：网关模型注册表残留面（model_gateway/model_registry 直构/
+register 重复索引/to_dict/persist/load、dual_engine/
+model_registry_judgement 适配信封/verdict 回填、
+model_registry_extended 直构/register/update/query/compare/
+stats；version/migration/error-code/registry_fields/egress/
+integration/metrics/device/compliance 已判定不重做）。判定扩
+唯一权威 registry_value（selected/capability/merge verdict 精确
+形状+索引/token 对账、typed-fact params 精确判定不误删
+*_token 事实键），模型字段委托 model_value、严格 JSON 委托
+atomic_value，不另立副本。探针只临时目录先实证。
+真缺陷：直构容器 identity/secret owner/caps 垃圾照收 repr/to_dict
+骑行或崩；重复 register 旧 provider/status 索引残留、篡改
+provider 注销 KeyError 且行已删；篡改/垃圾行 to_dict/list/len
+崩或骑行；容器 storage_path 崩、load/merge 重复键后者胜；
+双引擎适配信封容器 method unhashable 崩、secret params 照进、
+非映射 response/error 崩且容器 repr 骑行、transport/sidecar
+异常原文回吐、verdict selected=-1 回绕选错模型/999 崩/重复/
+额外 secret 键照收；扩展表直构 tier/status/caps/cost/benchmark
+垃圾照收、register 容器 id 崩、contains/filter 容器崩、query
+裸串 caps/垃圾 tier/串 min_context 崩或误读、compare 裸串/
+容器崩、篡改行 stats/compare/best 崩或骑行、垃圾行 query
+骑行。现全判定 fail-closed：直构同 from_dict 判定、重复登记
+先清旧索引、读面只回判定行、落盘路径判定+严格 JSON、信封/
+params/verdict 精确判定、扩展查询垃圾过滤读空。
+验证：守卫先红 5 后绿 5 passed
+（tests/test_registry_check_g_guards.py）；回归 registry 五批+
+model 守卫 29 passed、dual model-registry+persistence 选集
+16 passed（--noconftest 高载标注，终态 CI）；model-gateway-deep/
+mlops 组合 163 passed/56 红为 venv 缺 pybreaker/rouge 既有环境；
+ruff F,E9 净。存量坏行不回写不删（Hughes 已批删，须备份+
+清单+CI 绿轮）。未验：CI 终态、全量 conftest、常驻旧树、
+Windows 真机、真 provider/账号。

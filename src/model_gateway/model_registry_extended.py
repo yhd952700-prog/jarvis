@@ -28,6 +28,45 @@ from src.common.model_value import (
 )
 
 
+def _enum_or_default(enum, value, default):
+    if isinstance(value, enum):
+        return value
+    if type(value) is str:
+        try:
+            return enum(value)
+        except ValueError:
+            return default
+    return default
+
+
+def _enum_or_none(enum, value):
+    if isinstance(value, enum):
+        return value
+    if type(value) is str:
+        try:
+            return enum(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _capabilities_or_empty(value):
+    if isinstance(value, Capability) or type(value) is str:
+        value = [value]
+    if type(value) not in (list, tuple, set, frozenset):
+        return set()
+    out = set()
+    for item in list(value)[:100]:
+        cap = _enum_or_none(Capability, item)
+        if cap is not None:
+            out.add(cap)
+    return out
+
+
+def _count_or_default(value, default, cap=100_000_000):
+    return value if type(value) is int and 0 < value <= cap else default
+
+
 class Capability(str, Enum):
     """Model capabilities."""
 
@@ -217,93 +256,178 @@ class RegisteredModelExtended:
     metadata: Dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        """Post-initialization setup."""
-        if not self.versions:
-            self.versions = [
-                ModelVersion(version=self.current_version, is_latest=True)
-            ]
+        """Judge direct construction like from_dict (registry-check-g)."""
+        model_id = model_id_or_none(self.model_id)
+        model_name = model_label_or_none(self.model_name)
+        provider = model_label_or_none(self.provider)
+        if model_id is None or model_name is None or provider is None:
+            raise ValueError("model identity shape invalid")
+        self.model_id = model_id
+        self.model_name = model_name
+        self.provider = provider
+        self.tier = _enum_or_default(
+            GatewayModelTier, self.tier, GatewayModelTier.STANDARD)
+        self.status = _enum_or_default(
+            GatewayModelStatus, self.status, GatewayModelStatus.ACTIVE)
+        self.capabilities = _capabilities_or_empty(self.capabilities)
+        self.context_window = _count_or_default(self.context_window, 8192)
+        self.max_output_tokens = _count_or_default(
+            self.max_output_tokens, 2048)
+        self.cost_per_1k_input = model_cost_or_default(
+            self.cost_per_1k_input, 0.001)
+        self.cost_per_1k_output = model_cost_or_default(
+            self.cost_per_1k_output, 0.002)
+        if not isinstance(self.pricing, ModelPricing):
+            self.pricing = ModelPricing()
+        self.pricing.cost_per_1k_input = model_cost_or_default(
+            self.pricing.cost_per_1k_input, 0.0)
+        self.pricing.cost_per_1k_output = model_cost_or_default(
+            self.pricing.cost_per_1k_output, 0.0)
+        self.pricing.cost_per_image = model_cost_or_default(
+            self.pricing.cost_per_image, 0.0)
+        self.pricing.cost_per_minute_audio = model_cost_or_default(
+            self.pricing.cost_per_minute_audio, 0.0)
+        self.pricing.currency = model_label_or_none(
+            self.pricing.currency) or "USD"
+        if not isinstance(self.performance, ModelPerformance):
+            self.performance = ModelPerformance()
+        for attr, default in (
+                ("avg_latency_ms", 500.0), ("p50_latency_ms", 400.0),
+                ("p95_latency_ms", 1200.0), ("p99_latency_ms", 2500.0),
+                ("throughput_tokens_per_sec", 50.0)):
+            setattr(self.performance, attr, model_cost_or_default(
+                getattr(self.performance, attr, None), default))
+        self.performance.max_requests_per_minute = _count_or_default(
+            self.performance.max_requests_per_minute, 3500, 10_000_000)
+        self.performance.max_tokens_per_minute = _count_or_default(
+            self.performance.max_tokens_per_minute, 90000, 100_000_000)
+        self.benchmarks = model_benchmarks_or_empty(self.benchmarks)
+        self.current_version = model_version_or_default(
+            self.current_version)
+        versions = []
+        if type(self.versions) in (list, tuple):
+            for item in list(self.versions)[:100]:
+                if isinstance(item, ModelVersion):
+                    versions.append(ModelVersion(
+                        version=model_version_or_default(item.version),
+                        release_date=model_text_or_empty(
+                            item.release_date) or None,
+                        changelog=model_tags_or_empty(item.changelog),
+                        is_latest=item.is_latest is True,
+                        deprecation_date=model_text_or_empty(
+                            item.deprecation_date) or None))
+        self.versions = versions or [
+            ModelVersion(version=self.current_version, is_latest=True)]
+        if not isinstance(self.feature_flags, FeatureFlags):
+            self.feature_flags = FeatureFlags()
+        for attr in ("enabled", "streaming_enabled",
+                     "function_calling_enabled", "vision_enabled",
+                     "fine_tuning_enabled"):
+            setattr(self.feature_flags, attr,
+                    getattr(self.feature_flags, attr, False) is True)
+        self.feature_flags.beta_features = set(model_tags_or_empty(
+            self.feature_flags.beta_features))
+        self.feature_flags.experimental_features = set(
+            model_tags_or_empty(
+                self.feature_flags.experimental_features))
+        self.description = model_text_or_empty(self.description)
+        self.tags = model_tags_or_empty(self.tags)
+        self.owner = model_text_or_empty(self.owner)
+        now = datetime.now(timezone.utc).isoformat()
+        self.created_at = model_text_or_empty(self.created_at) or now
+        self.updated_at = model_text_or_empty(self.updated_at) or now
+        from src.common.registry_value import judged_registry_params
+        self.metadata = judged_registry_params(self.metadata) or {}
         # Sync pricing fields
-        if self.pricing.cost_per_1k_input == 0.0 and self.cost_per_1k_input > 0:
+        if self.pricing.cost_per_1k_input == 0.0 \
+                and self.cost_per_1k_input > 0:
             self.pricing.cost_per_1k_input = self.cost_per_1k_input
-        if self.pricing.cost_per_1k_output == 0.0 and self.cost_per_1k_output > 0:
+        if self.pricing.cost_per_1k_output == 0.0 \
+                and self.cost_per_1k_output > 0:
             self.pricing.cost_per_1k_output = self.cost_per_1k_output
-        # Sync performance latency
-        if self.performance.avg_latency_ms == 500.0:
-            pass  # Keep default
+
+    def _cleaned(self):
+        """Re-judged copy, or None for a tampered/invalid row."""
+        try:
+            return RegisteredModelExtended(
+                model_id=self.model_id, model_name=self.model_name,
+                provider=self.provider, tier=self.tier,
+                status=self.status, capabilities=self.capabilities,
+                context_window=self.context_window,
+                max_output_tokens=self.max_output_tokens,
+                cost_per_1k_input=self.cost_per_1k_input,
+                cost_per_1k_output=self.cost_per_1k_output,
+                pricing=self.pricing, performance=self.performance,
+                benchmarks=self.benchmarks, versions=self.versions,
+                current_version=self.current_version,
+                feature_flags=self.feature_flags,
+                description=self.description, tags=self.tags,
+                owner=self.owner, created_at=self.created_at,
+                updated_at=self.updated_at)
+        except Exception:
+            return None
 
     @property
     def avg_latency_ms(self) -> float:
-        """Average latency in milliseconds."""
-        return self.performance.avg_latency_ms
+        """Average latency in milliseconds (judged)."""
+        perf = getattr(self, "performance", None)
+        return model_cost_or_default(
+            getattr(perf, "avg_latency_ms", None), 500.0)
 
     @property
     def is_active(self) -> bool:
         """Whether the model is active and available."""
-        return (
-            self.status == GatewayModelStatus.ACTIVE and self.feature_flags.enabled
-        )
+        flags = getattr(self, "feature_flags", None)
+        return self.status is GatewayModelStatus.ACTIVE \
+            and getattr(flags, "enabled", False) is True
 
     def has_capability(self, capability: Capability) -> bool:
-        """Check if the model has a specific capability.
-
-        Args:
-            capability: Capability to check
-
-        Returns:
-            True if the model has the capability
-        """
-        return capability in self.capabilities
+        """Check if the model has a specific capability."""
+        cap = _enum_or_none(Capability, capability)
+        return cap is not None and cap in _capabilities_or_empty(
+            getattr(self, "capabilities", None))
 
     def has_all_capabilities(self, required: Set[Capability]) -> bool:
-        """Check if the model has all required capabilities.
-
-        Args:
-            required: Set of required capabilities
-
-        Returns:
-            True if the model has all required capabilities
-        """
-        return required.issubset(self.capabilities)
+        """Check if the model has all required capabilities."""
+        if type(required) not in (list, tuple, set, frozenset):
+            return False
+        wanted = _capabilities_or_empty(required)
+        if len(wanted) != len(list(required)[:100]):
+            return False
+        return wanted.issubset(_capabilities_or_empty(
+            getattr(self, "capabilities", None)))
 
     def estimate_cost(self, input_tokens: int, output_tokens: int) -> float:
-        """Estimate the cost for a given token count.
-
-        Args:
-            input_tokens: Number of input tokens
-            output_tokens: Number of output tokens
-
-        Returns:
-            Estimated cost in dollars
-        """
+        """Estimate the cost for a given token count."""
         def _tokens(v):
             return v if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf") and v > 0 else 0
         return (_tokens(input_tokens) / 1000.0 * model_cost_or_default(self.cost_per_1k_input, 0.0)
                 + _tokens(output_tokens) / 1000.0 * model_cost_or_default(self.cost_per_1k_output, 0.0))
 
     def to_dict(self) -> Dict[str, Any]:
-        """Serialize to dictionary.
-
-        Returns:
-            Dictionary representation
-        """
+        """Serialize to dictionary (judged row)."""
+        cleaned = self._cleaned()
+        if cleaned is None:
+            raise ValueError("model row shape invalid")
         return {
-            "model_id": self.model_id,
-            "model_name": self.model_name,
-            "provider": self.provider,
-            "tier": self.tier.value,
-            "status": self.status.value,
-            "capabilities": [c.value for c in self.capabilities],
-            "context_window": self.context_window,
-            "max_output_tokens": self.max_output_tokens,
-            "cost_per_1k_input": self.cost_per_1k_input,
-            "cost_per_1k_output": self.cost_per_1k_output,
-            "benchmarks": dict(self.benchmarks),
-            "current_version": self.current_version,
-            "description": self.description,
-            "tags": list(self.tags),
-            "owner": self.owner,
-            "created_at": self.created_at,
-            "updated_at": self.updated_at,
+            "model_id": cleaned.model_id,
+            "model_name": cleaned.model_name,
+            "provider": cleaned.provider,
+            "tier": cleaned.tier.value,
+            "status": cleaned.status.value,
+            "capabilities": sorted(
+                c.value for c in cleaned.capabilities),
+            "context_window": cleaned.context_window,
+            "max_output_tokens": cleaned.max_output_tokens,
+            "cost_per_1k_input": cleaned.cost_per_1k_input,
+            "cost_per_1k_output": cleaned.cost_per_1k_output,
+            "benchmarks": dict(cleaned.benchmarks),
+            "current_version": cleaned.current_version,
+            "description": cleaned.description,
+            "tags": list(cleaned.tags),
+            "owner": cleaned.owner,
+            "created_at": cleaned.created_at,
+            "updated_at": cleaned.updated_at,
         }
 
     @classmethod
@@ -360,18 +484,37 @@ class ModelDictMixin:
     ModelRegistryExtended 与 router.SmartRouter 此前各写一份
     相同的 get/list（持 ``_models`` 字典按 id 取、列全部）。
     注册/索引/路由判定仍归各自，本 mixin 只收查询面。
+    registry-check-g: 只回判定行，垃圾行/键不一致不骑行。
     """
 
     _models: Dict[str, "RegisteredModelExtended"]
 
+    def _valid_models(self) -> List["RegisteredModelExtended"]:
+        if type(getattr(self, "_models", None)) is not dict:
+            return []
+        out = []
+        for key, model in list(self._models.items())[:10000]:
+            if not isinstance(model, RegisteredModelExtended):
+                continue
+            cleaned = model._cleaned()
+            if cleaned is not None and cleaned.model_id == key:
+                out.append(model)
+        return out
+
     def get(self, model_id: str) -> Optional["RegisteredModelExtended"]:
         """Get a model by ID, or None if not registered."""
         judged = model_id_or_none(model_id)
-        return self._models.get(judged) if judged else None
+        if not judged or type(getattr(self, "_models", None)) is not dict:
+            return None
+        model = self._models.get(judged)
+        if not isinstance(model, RegisteredModelExtended):
+            return None
+        cleaned = model._cleaned()
+        return model if cleaned and cleaned.model_id == judged else None
 
     def list_all(self) -> List["RegisteredModelExtended"]:
-        """List all registered models."""
-        return list(self._models.values())
+        """List all registered models (judged rows only)."""
+        return self._valid_models()
 
 
 class ModelRegistryExtended(ModelDictMixin):
@@ -398,45 +541,36 @@ class ModelRegistryExtended(ModelDictMixin):
     # ------------------------------------------------------------------
 
     def register(self, model: RegisteredModelExtended) -> None:
-        """Register a model.
-
-        Args:
-            model: Model to register
-
-        Raises:
-            ValueError: If model ID already exists
-        """
+        """Register a model. Raises ValueError if ID already exists."""
+        if not isinstance(model, RegisteredModelExtended) \
+                or model._cleaned() is None:
+            raise ValueError("model identity shape invalid")
+        model.__post_init__()
         if model.model_id in self._models:
-            raise ValueError(f"Model {model.model_id} already registered")
-
+            raise ValueError("model already registered")
+        if len(self._valid_models()) >= 10000:
+            raise ValueError("model registry full")
         self._models[model.model_id] = model
         self._update_indexes(model)
 
     def unregister(self, model_id: str) -> None:
-        """Unregister a model.
-
-        Args:
-            model_id: ID of model to remove
-        """
+        """Unregister a model."""
         judged = model_id_or_none(model_id)
         model = self._models.pop(judged, None) if judged else None
-        if model:
+        if isinstance(model, RegisteredModelExtended):
             self._remove_from_indexes(model)
 
     def update(self, model: RegisteredModelExtended) -> None:
-        """Update an existing model.
-
-        Args:
-            model: Updated model data
-
-        Raises:
-            ValueError: If model doesn't exist
-        """
+        """Update an existing model. Raises ValueError if missing."""
+        if not isinstance(model, RegisteredModelExtended) \
+                or model._cleaned() is None:
+            raise ValueError("model identity shape invalid")
+        model.__post_init__()
         if model.model_id not in self._models:
-            raise ValueError(f"Model {model.model_id} not found")
-
+            raise ValueError("model not found")
         old_model = self._models[model.model_id]
-        self._remove_from_indexes(old_model)
+        if isinstance(old_model, RegisteredModelExtended):
+            self._remove_from_indexes(old_model)
         model.updated_at = datetime.now(timezone.utc).isoformat()
         self._models[model.model_id] = model
         self._update_indexes(model)
@@ -451,11 +585,14 @@ class ModelRegistryExtended(ModelDictMixin):
         此前 _update_indexes/_remove_from_indexes 各把 provider/
         capability/tier/status 四段逐字复制一遍。
         """
+        cleaned = model._cleaned()
+        if cleaned is None:
+            return ()
         return (
-            (self._provider_index, (model.provider,)),
-            (self._capability_index, tuple(model.capabilities)),
-            (self._tier_index, (model.tier,)),
-            (self._status_index, (model.status,)),
+            (self._provider_index, (cleaned.provider,)),
+            (self._capability_index, tuple(cleaned.capabilities)),
+            (self._tier_index, (cleaned.tier,)),
+            (self._status_index, (cleaned.status,)),
         )
 
     def _update_indexes(self, model: RegisteredModelExtended) -> None:
@@ -479,62 +616,53 @@ class ModelRegistryExtended(ModelDictMixin):
     # Query and filtering
     # ------------------------------------------------------------------
 
-    def _models_from_index(self, index, key) -> List[RegisteredModelExtended]:
-        """索引 -> 模型列表唯一判定（backend-five24）。"""
-        model_ids = index.get(key, [])
-        return [self._models[mid] for mid in model_ids]
+    def _cleaned_models(self):
+        pairs = []
+        for model in self._valid_models():
+            cleaned = model._cleaned()
+            if cleaned is not None:
+                pairs.append((model, cleaned))
+        return pairs
 
     def filter_by_capability(
         self, capability: Capability
     ) -> List[RegisteredModelExtended]:
-        """Filter models by capability.
-
-        Args:
-            capability: Required capability
-
-        Returns:
-            List of models with the capability
-        """
-        return self._models_from_index(self._capability_index, capability)
+        """Filter models by capability."""
+        cap = _enum_or_none(Capability, capability)
+        if cap is None:
+            return []
+        return [m for m, c in self._cleaned_models()
+                if cap in c.capabilities]
 
     def filter_by_tier(
         self, tier: GatewayModelTier
     ) -> List[RegisteredModelExtended]:
-        """Filter models by tier.
-
-        Args:
-            tier: Model tier
-
-        Returns:
-            List of models in the tier
-        """
-        return self._models_from_index(self._tier_index, tier)
+        """Filter models by tier."""
+        judged = _enum_or_none(GatewayModelTier, tier)
+        if judged is None:
+            return []
+        return [m for m, c in self._cleaned_models()
+                if c.tier is judged]
 
     def filter_by_status(
         self, status: GatewayModelStatus
     ) -> List[RegisteredModelExtended]:
-        """Filter models by status.
-
-        Args:
-            status: Model status
-
-        Returns:
-            List of models with the status
-        """
-        return self._models_from_index(self._status_index, status)
+        """Filter models by status."""
+        judged = _enum_or_none(GatewayModelStatus, status)
+        if judged is None:
+            return []
+        return [m for m, c in self._cleaned_models()
+                if c.status is judged]
 
     def filter_by_provider(
         self, provider: str
     ) -> List[RegisteredModelExtended]:
-        """Filter models by provider.
-
-        Args:
-            provider: Provider name
-
-        Returns:
-            List of models from the provider
-        """
-        return self._models_from_index(self._provider_index, provider)
+        """Filter models by provider."""
+        judged = model_label_or_none(provider)
+        if judged is None:
+            return []
+        return [m for m, c in self._cleaned_models()
+                if c.provider == judged]
 
     def query(
         self,
@@ -546,88 +674,85 @@ class ModelRegistryExtended(ModelDictMixin):
         min_context_window: Optional[int] = None,
         max_cost_per_1k_input: Optional[float] = None,
     ) -> List[RegisteredModelExtended]:
-        """Query models with multiple filters.
-
-        Args:
-            capabilities: Required capabilities (all must be present)
-            tier: Model tier
-            status: Model status
-            provider: Provider name
-            min_context_window: Minimum context window size
-            max_cost_per_1k_input: Maximum cost per 1K input tokens
-
-        Returns:
-            List of matching models
-        """
-        results = set(self._models.keys())
-
-        if capabilities:
-            cap_results: Optional[Set[str]] = None
-            for cap in capabilities:
-                cap_models = set(self._capability_index.get(cap, []))
-                if cap_results is None:
-                    cap_results = cap_models
-                else:
-                    cap_results = cap_results & cap_models
-            if cap_results is not None:
-                results = results & cap_results
-
-        if tier:
-            results = results & set(self._tier_index.get(tier, []))
-
-        if status:
-            results = results & set(self._status_index.get(status, []))
-
-        if provider:
-            results = results & set(self._provider_index.get(provider, []))
-
-        models = [self._models[mid] for mid in results]
-
-        if min_context_window:
-            models = [
-                m for m in models if m.context_window >= min_context_window
-            ]
-
-        if max_cost_per_1k_input is not None:
-            models = [
-                m for m in models
-                if m.cost_per_1k_input <= max_cost_per_1k_input
-            ]
-
-        return models
-
-    # ------------------------------------------------------------------
-    # Comparison utilities
-    # ------------------------------------------------------------------
+        """Query models with multiple filters (garbage filter: none)."""
+        wanted_caps = None
+        if capabilities is not None:
+            if type(capabilities) not in (list, tuple, set, frozenset):
+                return []
+            if capabilities:
+                wanted_caps = _capabilities_or_empty(capabilities)
+                if len(wanted_caps) != len(list(capabilities)[:100]):
+                    return []
+        judged_tier = judged_status = judged_provider = None
+        if tier is not None:
+            judged_tier = _enum_or_none(GatewayModelTier, tier)
+            if judged_tier is None:
+                return []
+        if status is not None:
+            judged_status = _enum_or_none(GatewayModelStatus, status)
+            if judged_status is None:
+                return []
+        if provider is not None:
+            judged_provider = model_label_or_none(provider)
+            if judged_provider is None:
+                return []
+        if min_context_window is not None and (
+                type(min_context_window) is not int
+                or not 0 <= min_context_window <= 100_000_000):
+            return []
+        if max_cost_per_1k_input is not None and (
+                type(max_cost_per_1k_input) not in (int, float)
+                or max_cost_per_1k_input != max_cost_per_1k_input
+                or abs(max_cost_per_1k_input) == float("inf")):
+            return []
+        out = []
+        for model, cleaned in self._cleaned_models():
+            if wanted_caps and not wanted_caps.issubset(
+                    cleaned.capabilities):
+                continue
+            if judged_tier is not None and cleaned.tier is not judged_tier:
+                continue
+            if judged_status is not None \
+                    and cleaned.status is not judged_status:
+                continue
+            if judged_provider is not None \
+                    and cleaned.provider != judged_provider:
+                continue
+            if min_context_window is not None \
+                    and cleaned.context_window < min_context_window:
+                continue
+            if max_cost_per_1k_input is not None \
+                    and cleaned.cost_per_1k_input > max_cost_per_1k_input:
+                continue
+            out.append(model)
+        return out
 
     def compare(
         self, model_ids: List[str]
     ) -> Dict[str, Dict[str, Any]]:
-        """Compare multiple models side by side.
-
-        Args:
-            model_ids: List of model IDs to compare
-
-        Returns:
-            Dictionary of model_id -> comparison data
-        """
+        """Compare multiple models side by side (judged ids/rows)."""
+        if type(model_ids) not in (list, tuple):
+            return {}
         result: Dict[str, Dict[str, Any]] = {}
-        for mid in model_ids:
-            model = self._models.get(mid)
-            if model:
-                result[mid] = {
-                    "name": model.model_name,
-                    "provider": model.provider,
-                    "tier": model.tier.value,
-                    "status": model.status.value,
-                    "context_window": model.context_window,
-                    "max_output_tokens": model.max_output_tokens,
-                    "cost_per_1k_input": model.cost_per_1k_input,
-                    "cost_per_1k_output": model.cost_per_1k_output,
-                    "avg_latency_ms": model.avg_latency_ms,
-                    "capabilities": sorted([c.value for c in model.capabilities]),
-                    "benchmarks": dict(model.benchmarks),
-                }
+        for mid in list(model_ids)[:1000]:
+            model = self.get(mid)
+            if model is None:
+                continue
+            cleaned = model._cleaned()
+            result[cleaned.model_id] = {
+                "name": cleaned.model_name,
+                "provider": cleaned.provider,
+                "tier": cleaned.tier.value,
+                "status": cleaned.status.value,
+                "context_window": cleaned.context_window,
+                "max_output_tokens": cleaned.max_output_tokens,
+                "cost_per_1k_input": cleaned.cost_per_1k_input,
+                "cost_per_1k_output": cleaned.cost_per_1k_output,
+                "avg_latency_ms": cleaned.avg_latency_ms,
+                "capabilities": sorted(
+                    c.value for c in cleaned.capabilities),
+                "benchmarks": dict(cleaned.benchmarks),
+            }
         return result
 
     def get_best_for_task(
@@ -637,62 +762,50 @@ class ModelRegistryExtended(ModelDictMixin):
         capabilities: Optional[Set[Capability]] = None,
         tier: Optional[GatewayModelTier] = None,
     ) -> Optional[RegisteredModelExtended]:
-        """Get the best model for a specific task based on benchmarks.
-
-        Args:
-            task_type: Type of task
-            capabilities: Required capabilities
-            tier: Preferred tier
-
-        Returns:
-            Best model for the task, or None if no eligible models
-        """
+        """Get the best model for a task based on benchmarks."""
+        judged_task = _enum_or_none(TaskType, task_type)
+        if judged_task is None:
+            return None
         candidates = self.query(
-            capabilities=capabilities,
-            tier=tier,
-            status=GatewayModelStatus.ACTIVE,
-        )
-
+            capabilities=capabilities, tier=tier,
+            status=GatewayModelStatus.ACTIVE)
         if not candidates:
             return None
-
         return max(
             candidates,
-            key=lambda m: m.benchmarks.get(task_type.value, 0.0),
-        )
-
-    # ------------------------------------------------------------------
-    # Statistics
-    # ------------------------------------------------------------------
+            key=lambda m: m._cleaned().benchmarks.get(
+                judged_task.value, 0.0))
 
     def get_stats(self) -> Dict[str, Any]:
-        """Get registry statistics.
-
-        Returns:
-            Dictionary of statistics
-        """
+        """Get registry statistics (judged rows only)."""
+        pairs = self._cleaned_models()
+        by_provider: Dict[str, int] = {}
+        by_tier: Dict[str, int] = {}
+        by_status: Dict[str, int] = {}
+        by_capability: Dict[str, int] = {}
+        for _, cleaned in pairs:
+            by_provider[cleaned.provider] = \
+                by_provider.get(cleaned.provider, 0) + 1
+            by_tier[cleaned.tier.value] = \
+                by_tier.get(cleaned.tier.value, 0) + 1
+            by_status[cleaned.status.value] = \
+                by_status.get(cleaned.status.value, 0) + 1
+            for cap in cleaned.capabilities:
+                by_capability[cap.value] = \
+                    by_capability.get(cap.value, 0) + 1
         return {
-            "total_models": len(self._models),
-            "by_provider": {
-                p: len(ids) for p, ids in self._provider_index.items()
-            },
-            "by_tier": {
-                t.value: len(ids) for t, ids in self._tier_index.items()
-            },
-            "by_status": {
-                s.value: len(ids) for s, ids in self._status_index.items()
-            },
-            "by_capability": {
-                c.value: len(ids)
-                for c, ids in self._capability_index.items()
-            },
+            "total_models": len(pairs),
+            "by_provider": by_provider,
+            "by_tier": by_tier,
+            "by_status": by_status,
+            "by_capability": by_capability,
         }
 
     def __len__(self) -> int:
-        return len(self._models)
+        return len(self._valid_models())
 
     def __contains__(self, model_id: str) -> bool:
-        return model_id in self._models
+        return self.get(model_id) is not None
 
     def __repr__(self) -> str:
-        return f"ModelRegistryExtended(models={len(self._models)})"
+        return f"ModelRegistryExtended(models={len(self)})"

@@ -91,6 +91,8 @@ __all__ = [
     "egress_disclosed_in_or_none", "egress_host_or_none",
     "egress_is_loopback", "egress_personal_data_or_none",
     "egress_text_or_none",
+    "capability_verdict_or_none", "judged_model_registry_params",
+    "merge_verdict_or_none", "selected_verdict_or_none",
 ]
 
 
@@ -120,10 +122,13 @@ def judged_registry_method(value: Any, methods: Any) -> Optional[str]:
     return failure_method_or_none(value, methods)
 
 
-def judged_registry_params(value: Any) -> Optional[dict]:
+def judged_registry_params(value: Any,
+                           max_items: int = 1000) -> Optional[dict]:
     """Real mapping params, secret-named keys dropped; else None."""
     from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+    if type(max_items) is not int or not 1 <= max_items <= 1000000:
+        return None
+    return failure_params_or_none(value, max_items=max_items)
 
 
 def registry_error_parts(error: Any) -> dict:
@@ -222,3 +227,266 @@ def egress_disclosed_in_or_none(value: Any) -> Optional[tuple]:
             return None
         out.append(text)
     return tuple(out)
+
+
+# --- gateway model registry verdict refill (registry-check-g) -----------
+# TS core is the judgement authority; Python only accepts the exact
+# verdict shapes it emits, with indices/tokens reconciled against the
+# staged facts. Garbage (negative/wrapping/duplicate/out-of-range
+# indices, extra secret keys) reads None and the caller fails closed.
+
+def _indices_or_none(value: Any, count: Any) -> Optional[list]:
+    if type(count) is not int or count < 0 or count > 1000000:
+        return None
+    if type(value) is not list or len(value) > count:
+        return None
+    out = []
+    for item in value:
+        if type(item) is not int or not 0 <= item < count:
+            return None
+        if out and item <= out[-1]:
+            return None
+        out.append(item)
+    return out
+
+
+def selected_verdict_or_none(verdict: Any, present: Any) -> Optional[list]:
+    """select_index verdict: exact keys, selected only present rows."""
+    if type(present) is not list or len(present) > 1000000:
+        return None
+    if any(type(p) is not bool for p in present):
+        return None
+    if type(verdict) is not dict or set(verdict) != {"selected"}:
+        return None
+    selected = _indices_or_none(verdict["selected"], len(present))
+    if selected is None:
+        return None
+    if any(not present[i] for i in selected):
+        return None
+    return selected
+
+
+def capability_verdict_or_none(verdict: Any, count: Any) -> Optional[dict]:
+    """find_capability verdict: exact keys, bounded error index."""
+    if type(verdict) is not dict or set(verdict) != {
+            "compare_error_index", "selected"}:
+        return None
+    selected = _indices_or_none(verdict["selected"], count)
+    error = verdict["compare_error_index"]
+    if selected is None or type(error) is not int:
+        return None
+    if error == -1:
+        return {"compare_error_index": -1, "selected": selected}
+    if type(count) is int and 0 <= error < count and not selected:
+        return {"compare_error_index": error, "selected": []}
+    return None
+
+
+def merge_verdict_or_none(verdict: Any, *, id_tokens: Any,
+                          label_tokens: Any,
+                          item_count: Any) -> Optional[dict]:
+    """merge verdict: exact keys, tokens reconciled with staged facts."""
+    if type(verdict) is not dict or set(verdict) != {
+            "merged", "by_provider", "by_status", "group_error_item"}:
+        return None
+    if type(id_tokens) not in (set, frozenset) \
+            or type(label_tokens) not in (set, frozenset) \
+            or type(item_count) is not int or item_count < 0:
+        return None
+    merged_raw = verdict["merged"]
+    if type(merged_raw) is not list or len(merged_raw) > len(id_tokens):
+        return None
+    merged, seen = [], set()
+    for entry in merged_raw:
+        if type(entry) is not dict or set(entry) != {
+                "id_token", "item_index"}:
+            return None
+        token, index = entry["id_token"], entry["item_index"]
+        if type(token) is not int or token not in id_tokens \
+                or token in seen or type(index) is not int \
+                or not 0 <= index < item_count:
+            return None
+        seen.add(token)
+        merged.append({"id_token": token, "item_index": index})
+    groups = {}
+    for key in ("by_provider", "by_status"):
+        raw = verdict[key]
+        if type(raw) is not list or len(raw) > len(label_tokens):
+            return None
+        out, group_seen = [], set()
+        for group in raw:
+            if type(group) is not dict or set(group) != {"token", "ids"}:
+                return None
+            token = group["token"]
+            if type(token) is not int or token not in label_tokens \
+                    or token in group_seen:
+                return None
+            ids = group["ids"]
+            if type(ids) is not list or len(ids) > len(seen) \
+                    or any(type(i) is not int or i not in seen
+                           for i in ids) \
+                    or len(set(ids)) != len(ids):
+                return None
+            group_seen.add(token)
+            out.append({"token": token, "ids": list(ids)})
+        groups[key] = out
+    error = verdict["group_error_item"]
+    if type(error) is not int or not (
+            error == -1 or 0 <= error < item_count):
+        return None
+    if error != -1 and (groups["by_provider"] or groups["by_status"]):
+        return None
+    return {"merged": merged, "by_provider": groups["by_provider"],
+            "by_status": groups["by_status"],
+            "group_error_item": error}
+
+
+def _token_or_none(value: Any) -> Optional[int]:
+    return value if type(value) is int and 0 <= value <= 1000000000 \
+        else None
+
+
+def _bool_list_or_none(value: Any, cap: int = 100000) -> Optional[list]:
+    if type(value) is not list or len(value) > cap:
+        return None
+    if any(type(item) is not bool for item in value):
+        return None
+    return list(value)
+
+
+def _num_fact_or_none(value: Any) -> Optional[dict]:
+    if type(value) is not dict:
+        return None
+    kind = value.get("kind")
+    if kind == "finite" and set(value) == {"kind", "value"}:
+        number = value["value"]
+        if type(number) in (int, float) and math.isfinite(number):
+            return {"kind": "finite", "value": number}
+        return None
+    if kind in ("nan", "other") and set(value) == {"kind"}:
+        return {"kind": kind}
+    if kind == "inf" and set(value) == {"kind", "sign"} \
+            and value["sign"] in (1, -1) \
+            and type(value["sign"]) is int:
+        return {"kind": "inf", "sign": value["sign"]}
+    return None
+
+
+def judged_model_registry_params(method: Any,
+                                 params: Any) -> Optional[dict]:
+    """Exact typed-fact params for the model-registry TS core.
+
+    No free text crosses IPC, so secret-named generic cleaning must
+    not drop the opaque ``*_token`` fact keys; instead every field
+    is judged to its exact typed shape and anything else reads None.
+    """
+    if type(params) is not dict:
+        return None
+    if method == "select_index":
+        if set(params) != {"present"}:
+            return None
+        present = _bool_list_or_none(params["present"])
+        return {"present": present} if present is not None else None
+    if method == "find_capability":
+        if set(params) != {"matches", "entries", "min", "max"}:
+            return None
+        matches = _bool_list_or_none(params["matches"], 5)
+        if matches is None or len(matches) != 5:
+            return None
+        raw_entries = params["entries"]
+        if type(raw_entries) is not list or len(raw_entries) > 100000:
+            return None
+        entries = []
+        for raw in raw_entries:
+            if type(raw) is not dict or set(raw) != {
+                    "supports", "context", "min_cmp", "max_cmp"}:
+                return None
+            supports = _bool_list_or_none(raw["supports"], 5)
+            context = _num_fact_or_none(raw["context"])
+            if supports is None or len(supports) != 5 \
+                    or context is None:
+                return None
+            entry = {"supports": supports, "context": context}
+            for key, flag in (("min_cmp", "lt"), ("max_cmp", "gt")):
+                cmp_raw = raw[key]
+                if cmp_raw is None:
+                    entry[key] = None
+                elif type(cmp_raw) is dict and set(cmp_raw) == {
+                        flag, "error"} and type(
+                        cmp_raw[flag]) is bool and type(
+                        cmp_raw["error"]) is bool:
+                    entry[key] = {flag: cmp_raw[flag],
+                                  "error": cmp_raw["error"]}
+                else:
+                    return None
+            entries.append(entry)
+        bounds = {}
+        for key in ("min", "max"):
+            if params[key] is None:
+                bounds[key] = None
+            else:
+                bounds[key] = _num_fact_or_none(params[key])
+                if bounds[key] is None:
+                    return None
+        return {"matches": matches, "entries": entries, **bounds}
+    if method == "merge":
+        if set(params) != {"disk_mode", "disk", "deleted",
+                           "memory", "items"}:
+            return None
+        if params["disk_mode"] not in ("none", "dict", "list"):
+            return None
+
+        def entries(raw):
+            if type(raw) is not list or len(raw) > 100000:
+                return None
+            out = []
+            for item in raw:
+                if type(item) is not dict or set(item) != {
+                        "id_token", "item_index", "included"}:
+                    return None
+                id_token = _token_or_none(item["id_token"])
+                item_index = _token_or_none(item["item_index"])
+                if id_token is None or item_index is None \
+                        or type(item["included"]) is not bool:
+                    return None
+                out.append({"id_token": id_token,
+                            "item_index": item_index,
+                            "included": item["included"]})
+            return out
+
+        disk = entries(params["disk"])
+        memory = entries(params["memory"])
+        deleted_raw = params["deleted"]
+        if disk is None or memory is None \
+                or type(deleted_raw) is not list \
+                or len(deleted_raw) > 100000:
+            return None
+        deleted = [_token_or_none(v) for v in deleted_raw]
+        if any(v is None for v in deleted):
+            return None
+        raw_items = params["items"]
+        if type(raw_items) is not list or len(raw_items) > 100000:
+            return None
+        items = []
+        for raw in raw_items:
+            if type(raw) is not dict or set(raw) != {
+                    "provider_token", "provider_truthy",
+                    "status_token", "status_truthy", "item_error"}:
+                return None
+            item = {}
+            for key in ("provider_token", "status_token"):
+                if raw[key] is None:
+                    item[key] = None
+                else:
+                    item[key] = _token_or_none(raw[key])
+                    if item[key] is None:
+                        return None
+            for key in ("provider_truthy", "status_truthy",
+                        "item_error"):
+                if type(raw[key]) is not bool:
+                    return None
+                item[key] = raw[key]
+            items.append(item)
+        return {"disk_mode": params["disk_mode"], "disk": disk,
+                "deleted": deleted, "memory": memory, "items": items}
+    return None

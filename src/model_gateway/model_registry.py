@@ -33,10 +33,16 @@ from src.common.model_value import (
     model_status_or_none,
     model_version_or_default,
 )
+from src.common.atomic_value import strict_json_loads
 from src.common.atomic_write import (
     atomic_write_text,
     exclusive_file_lock,
     read_text_with_retry,
+)
+from src.common.registry_value import (
+    capability_verdict_or_none,
+    merge_verdict_or_none,
+    selected_verdict_or_none,
 )
 
 from .provider_adapter import GatewayProviderCapabilities
@@ -124,39 +130,90 @@ class GatewayRegisteredModel:
         status: str = "active",
         owner: Optional[str] = None,
     ):
-        self.model_id = model_id
-        self.provider = provider
-        self.model_name = model_name
-        self.version = version
-        self.capabilities = capabilities or GatewayProviderCapabilities()
-        self.status = status
-        self.owner = owner
+        # registry-check-g: direct construction judged like from_dict;
+        # garbage identity refuses, other garbage normalises neutrally.
+        judged_id = model_id_or_none(model_id)
+        judged_provider = model_label_or_none(provider)
+        judged_name = model_label_or_none(model_name)
+        if judged_id is None or judged_provider is None \
+                or judged_name is None:
+            raise ValueError("model identity shape invalid")
+        self.model_id = judged_id
+        self.provider = judged_provider
+        self.model_name = judged_name
+        self.version = model_version_or_default(version)
+        self.capabilities = capabilities if isinstance(
+            capabilities, GatewayProviderCapabilities) \
+            else GatewayProviderCapabilities()
+        self.status = model_status_or_active(status)
+        self.owner = model_owner_or_none(owner)
         self.created_at = datetime.now(timezone.utc)
         self.last_seen = self.created_at
 
-    def to_dict(self) -> Dict[str, Any]:
-        """Convert to dictionary for serialization."""
+    def _cleaned(self) -> Optional[Dict[str, Any]]:
+        """Judged row dict, or None for a tampered/invalid row."""
+        model_id = model_id_or_none(getattr(self, "model_id", None))
+        provider = model_label_or_none(getattr(self, "provider", None))
+        model_name = model_label_or_none(
+            getattr(self, "model_name", None))
+        if model_id is None or provider is None or model_name is None:
+            return None
+        caps = getattr(self, "capabilities", None)
+        if not isinstance(caps, GatewayProviderCapabilities):
+            caps = GatewayProviderCapabilities()
+        else:
+            # Re-judge tampered capability fields through the ctor.
+            caps = GatewayProviderCapabilities(
+                supports_streaming=getattr(caps, "supports_streaming", False),
+                supports_structured_output=getattr(
+                    caps, "supports_structured_output", False),
+                supports_function_calling=getattr(
+                    caps, "supports_function_calling", False),
+                supports_vision=getattr(caps, "supports_vision", False),
+                supports_embeddings=getattr(
+                    caps, "supports_embeddings", False),
+                max_context_tokens=getattr(caps, "max_context_tokens", 4096),
+                max_output_tokens=getattr(caps, "max_output_tokens", 1024),
+                rate_limit_rpm=getattr(caps, "rate_limit_rpm", 60),
+                rate_limit_tpm=getattr(caps, "rate_limit_tpm", 10000),
+            )
+        created = getattr(self, "created_at", None)
+        seen = getattr(self, "last_seen", None)
+        if not isinstance(created, datetime) \
+                or not isinstance(seen, datetime):
+            return None
         return {
-            "model_id": self.model_id,
-            "provider": self.provider,
-            "model_name": self.model_name,
-            "version": self.version,
+            "model_id": model_id,
+            "provider": provider,
+            "model_name": model_name,
+            "version": model_version_or_default(
+                getattr(self, "version", None)),
             "capabilities": {
-                "supports_streaming": self.capabilities.supports_streaming,
-                "supports_structured_output": self.capabilities.supports_structured_output,
-                "supports_function_calling": self.capabilities.supports_function_calling,
-                "supports_vision": self.capabilities.supports_vision,
-                "supports_embeddings": self.capabilities.supports_embeddings,
-                "max_context_tokens": self.capabilities.max_context_tokens,
-                "max_output_tokens": self.capabilities.max_output_tokens,
-                "rate_limit_rpm": self.capabilities.rate_limit_rpm,
-                "rate_limit_tpm": self.capabilities.rate_limit_tpm,
+                "supports_streaming": caps.supports_streaming,
+                "supports_structured_output":
+                    caps.supports_structured_output,
+                "supports_function_calling":
+                    caps.supports_function_calling,
+                "supports_vision": caps.supports_vision,
+                "supports_embeddings": caps.supports_embeddings,
+                "max_context_tokens": caps.max_context_tokens,
+                "max_output_tokens": caps.max_output_tokens,
+                "rate_limit_rpm": caps.rate_limit_rpm,
+                "rate_limit_tpm": caps.rate_limit_tpm,
             },
-            "status": self.status,
-            "owner": self.owner,
-            "created_at": self.created_at.isoformat(),
-            "last_seen": self.last_seen.isoformat(),
+            "status": model_status_or_active(
+                getattr(self, "status", None)),
+            "owner": model_owner_or_none(getattr(self, "owner", None)),
+            "created_at": created.isoformat(),
+            "last_seen": seen.isoformat(),
         }
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for serialization (judged row)."""
+        cleaned = self._cleaned()
+        if cleaned is None:
+            raise ValueError("model row shape invalid")
+        return cleaned
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> GatewayRegisteredModel:
@@ -198,7 +255,12 @@ class GatewayRegisteredModel:
         return model
 
     def __repr__(self) -> str:
-        return f"GatewayRegisteredModel(model_id={self.model_id}, provider={self.provider}, status={self.status})"
+        cleaned = self._cleaned()
+        if cleaned is None:
+            return "GatewayRegisteredModel(invalid)"
+        return (f"GatewayRegisteredModel(model_id={cleaned['model_id']}, "
+                f"provider={cleaned['provider']}, "
+                f"status={cleaned['status']})")
 
 
 class GatewayModelRegistry:
@@ -223,18 +285,53 @@ class GatewayModelRegistry:
         # 旧快照复活。
         self._deleted_ids: Set[str] = set()
 
+    def _valid_models(self) -> List[GatewayRegisteredModel]:
+        """Only judged rows whose key matches their identity."""
+        if type(getattr(self, "_models", None)) is not dict:
+            return []
+        out = []
+        for key, model in list(self._models.items())[:10000]:
+            if not isinstance(model, GatewayRegisteredModel):
+                continue
+            cleaned = model._cleaned()
+            if cleaned is not None and cleaned["model_id"] == key:
+                out.append(model)
+        return out
+
+    def _drop_from_indexes(self, model_id: str) -> None:
+        for index in (self._by_provider, self._by_status):
+            if type(index) is not dict:
+                continue
+            for key in list(index):
+                bucket = index.get(key)
+                if isinstance(bucket, set):
+                    bucket.discard(model_id)
+                    if not bucket:
+                        del index[key]
+
     def register(self, model: GatewayRegisteredModel) -> None:
-        """Register a new model."""
-        if model_id_or_none(getattr(model, "model_id", None)) is None or model_label_or_none(getattr(model, "provider", None)) is None:
+        """Register a new model (re-register replaces indexes)."""
+        if not isinstance(model, GatewayRegisteredModel) \
+                or model._cleaned() is None:
             raise ValueError("model identity shape invalid")
-        model.status = model_status_or_active(getattr(model, "status", None))
+        cleaned = model._cleaned()
+        # Normalise tampered fields back onto the row.
+        model.model_id = cleaned["model_id"]
+        model.provider = cleaned["provider"]
+        model.model_name = cleaned["model_name"]
+        model.version = cleaned["version"]
+        model.status = cleaned["status"]
+        model.owner = cleaned["owner"]
+        if model.model_id not in self._models \
+                and len(self._valid_models()) >= 10000:
+            raise ValueError("model registry full")
+        self._drop_from_indexes(model.model_id)
         self._models[model.model_id] = model
-        if model.provider not in self._by_provider:
-            self._by_provider[model.provider] = set()
-        self._by_provider[model.provider].add(model.model_id)
-        if model.status not in self._by_status:
-            self._by_status[model.status] = set()
-        self._by_status[model.status].add(model.model_id)
+        self._by_provider.setdefault(model.provider, set()).add(
+            model.model_id)
+        self._by_status.setdefault(model.status, set()).add(
+            model.model_id)
+        self._deleted_ids.discard(model.model_id)
         self._dirty = True
 
     def unregister(self, model_id: str) -> Optional[GatewayRegisteredModel]:
@@ -243,32 +340,35 @@ class GatewayModelRegistry:
         if model_id is None or model_id not in self._models:
             return None
         model = self._models.pop(model_id)
-        self._by_provider[model.provider].discard(model_id)
-        if not self._by_provider[model.provider]:
-            del self._by_provider[model.provider]
-        self._by_status[model.status].discard(model_id)
-        if not self._by_status[model.status]:
-            del self._by_status[model.status]
+        self._drop_from_indexes(model_id)
         self._deleted_ids.add(model_id)
         self._dirty = True
-        return model
+        return model if isinstance(
+            model, GatewayRegisteredModel) else None
 
     def get(self, model_id: str) -> Optional[GatewayRegisteredModel]:
         """Get a model by model_id."""
         judged = model_id_or_none(model_id)
-        return self._models.get(judged) if judged else None
+        if not judged:
+            return None
+        model = self._models.get(judged) \
+            if type(getattr(self, "_models", None)) is dict else None
+        if not isinstance(model, GatewayRegisteredModel):
+            return None
+        cleaned = model._cleaned()
+        return model if cleaned and cleaned["model_id"] == judged \
+            else None
 
     def _select_index(self, model_ids):
-        ordered = list(model_ids)
-        verdict = _judge("select_index", {
-            "present": [
-                mid in self._models for mid in ordered
-            ],
-        })
-        return [
-            self._models[ordered[i]]
-            for i in verdict["selected"]
-        ]
+        ordered = [mid for mid in list(model_ids)[:10000]
+                   if model_id_or_none(mid) is not None] \
+            if isinstance(model_ids, (set, list, tuple)) else []
+        present = [self.get(mid) is not None for mid in ordered]
+        verdict = _judge("select_index", {"present": present})
+        selected = selected_verdict_or_none(verdict, present)
+        if selected is None:
+            raise TypeError("model registry verdict shape invalid")
+        return [self._models[ordered[i]] for i in selected]
 
     def get_by_provider(
         self, provider: str
@@ -287,8 +387,8 @@ class GatewayModelRegistry:
         return self._select_index(model_ids)
 
     def list_all(self) -> List[GatewayRegisteredModel]:
-        """List all registered models."""
-        return list(self._models.values())
+        """List all registered models (judged rows only)."""
+        return self._valid_models()
 
     def list_active(self) -> List[GatewayRegisteredModel]:
         """List all active models."""
@@ -342,18 +442,18 @@ class GatewayModelRegistry:
         Returns:
             List of models matching the capability criteria
         """
-        models = list(self._models.values())
+        models = self._valid_models()
         matches = [
             capability == name
             for name in _CAPABILITY_NAMES
         ]
         entries = []
         for model in models:
-            caps = model.capabilities
-            context = caps.max_context_tokens
+            cleaned_caps = model._cleaned()["capabilities"]
+            context = cleaned_caps["max_context_tokens"]
             entry = {
                 "supports": [
-                    bool(getattr(caps, attr))
+                    cleaned_caps[attr] is True
                     for attr in _CAPABILITY_ATTRS
                 ],
                 "context": _num_fact(context),
@@ -397,35 +497,36 @@ class GatewayModelRegistry:
                 else _num_fact(max_context)
             ),
         })
-        error_index = verdict["compare_error_index"]
+        judged = capability_verdict_or_none(verdict, len(models))
+        if judged is None:
+            raise TypeError("model registry verdict shape invalid")
+        error_index = judged["compare_error_index"]
         if error_index >= 0:
-            caps = models[error_index].capabilities
-            if min_context is not None and \
-                    caps.max_context_tokens < min_context:
-                pass
-            if max_context is not None and \
-                    caps.max_context_tokens > max_context:
-                pass
             raise TypeError(
                 "model registry context comparison "
                 "could not be replayed")
-        return [models[i] for i in verdict["selected"]]
+        return [models[i] for i in judged["selected"]]
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert registry to dictionary for serialization."""
+        rows = [m._cleaned() for m in self._valid_models()]
+        by_provider: Dict[str, List[str]] = {}
+        by_status: Dict[str, List[str]] = {}
+        for row in rows:
+            by_provider.setdefault(row["provider"], []).append(
+                row["model_id"])
+            by_status.setdefault(row["status"], []).append(
+                row["model_id"])
         return {
-            "model_ids": [m.model_id for m in self._models.values()],
-            "models": {m.model_id: m.to_dict() for m in self._models.values()},
-            # ``_by_provider`` / ``_by_status`` hold model-id strings, not
-            # GatewayRegisteredModel objects (this used to raise AttributeError on
-            # every persist() with a non-empty registry).
+            "model_ids": [row["model_id"] for row in rows],
+            "models": {row["model_id"]: row for row in rows},
             "by_provider": {
-                provider: sorted(model_ids)
-                for provider, model_ids in self._by_provider.items()
+                provider: sorted(ids)
+                for provider, ids in by_provider.items()
             },
             "by_status": {
-                (status.value if hasattr(status, "value") else status): sorted(model_ids)
-                for status, model_ids in self._by_status.items()
+                status: sorted(ids)
+                for status, ids in by_status.items()
             },
         }
 
@@ -464,9 +565,16 @@ class GatewayModelRegistry:
         （同 id 以内存为准，磁盘上其它进程刚注册的模型保留）→ 原子替换。
         写成功后清除 ``_dirty``；失败向上抛，不谎报"已持久化"。
         """
-        if not (self._storage_path and self._dirty):
+        if self._dirty is not True:
             return
-        path = str(self._storage_path)
+        if type(self._storage_path) is not str \
+                or not self._storage_path.strip() \
+                or len(self._storage_path) > 4096 \
+                or any(ord(c) < 0x20 for c in self._storage_path):
+            if self._storage_path is None:
+                return
+            raise ValueError("model registry storage path invalid")
+        path = self._storage_path
         with _PROCESS_WRITE_LOCK:
             with exclusive_file_lock(f"{path}.lock", description="模型注册表"):
                 payload = self.to_dict()
@@ -517,8 +625,11 @@ class GatewayModelRegistry:
         disk_entries = []
         disk_mode = "none"
         if os.path.exists(str(self._storage_path)):
-            disk = json.loads(
+            ok, disk = strict_json_loads(
                 read_text_with_retry(str(self._storage_path)))
+            if not ok:
+                raise ValueError(
+                    "model registry disk snapshot invalid")
             if isinstance(disk, dict):
                 disk_models = disk.get("models") or {}
                 if isinstance(disk_models, dict):
@@ -564,9 +675,17 @@ class GatewayModelRegistry:
             "memory": memory_entries,
             "items": item_facts,
         })
+        verdict = merge_verdict_or_none(
+            verdict, id_tokens=set(id_tokens.values()),
+            label_tokens=set(label_tokens.values()),
+            item_count=len(items))
+        if verdict is None:
+            raise TypeError("model registry verdict shape invalid")
         group_error = verdict["group_error_item"]
         if group_error >= 0:
-            raise item_errors[group_error]
+            raise item_errors.get(
+                group_error,
+                TypeError("model registry merge item invalid"))
         id_by_token = {
             token: value
             for value, token in id_tokens.items()
@@ -601,16 +720,21 @@ class GatewayModelRegistry:
 
     @classmethod
     def load(cls, storage_path: str) -> GatewayModelRegistry:
-        """Load registry from disk."""
-        data = json.loads(read_text_with_retry(storage_path))
-        return cls.from_dict(data)
+        """Load registry from disk (strict JSON, judged rows)."""
+        ok, data = strict_json_loads(
+            read_text_with_retry(storage_path))
+        if not ok or type(data) is not dict:
+            raise ValueError("model registry snapshot invalid")
+        registry = cls.from_dict(data)
+        registry._storage_path = storage_path \
+            if type(storage_path) is str else None
+        return registry
 
     def __len__(self) -> int:
-        return len(self._models)
+        return len(self._valid_models())
 
     def __contains__(self, model_id: str) -> bool:
-        judged = model_id_or_none(model_id)
-        return judged in self._models if judged else False
+        return self.get(model_id) is not None
 
     def __repr__(self) -> str:
         return f"GatewayModelRegistry(num_models={len(self._models)}, active={len(self.get_active())})"
