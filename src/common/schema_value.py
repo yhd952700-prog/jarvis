@@ -248,13 +248,16 @@ def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
         if nodes[0] > MAX_JSON_SCHEMA_NODES \
                 or depth > MAX_JSON_SCHEMA_DEPTH:
             raise ValueError
+        # Unbound base-class access (argument-check): an evil
+        # dict/list/str subclass nested in a schema never gets its
+        # items/iteration hooks run or its secret thrown.
         if isinstance(node, dict):
             if id(node) in seen:
                 raise ValueError
             seen.add(id(node))
             out = {}
-            for key, value in node.items():
-                if not isinstance(key, str):
+            for key, value in dict.items(node):
+                if type(key) is not str:
                     raise ValueError
                 out[key] = walk(value, depth + 1)
             seen.discard(id(node))
@@ -263,12 +266,14 @@ def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
             if id(node) in seen:
                 raise ValueError
             seen.add(id(node))
-            out_list = [walk(item, depth + 1) for item in node]
+            base = list if isinstance(node, list) else tuple
+            out_list = [walk(base.__getitem__(node, i), depth + 1)
+                        for i in range(base.__len__(node))]
             seen.discard(id(node))
             return out_list
-        if isinstance(node, float) and not math.isfinite(node):
+        if type(node) is float and not math.isfinite(node):
             raise ValueError
-        if node is None or isinstance(node, (str, int, float, bool)):
+        if node is None or type(node) in (str, int, float, bool):
             return node
         raise ValueError
 

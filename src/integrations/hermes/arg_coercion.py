@@ -64,19 +64,21 @@ def _schema_types(spec: Mapping[str, Any], _seen=None, _depth=0) -> list:
     if id(spec) in seen:
         return []
     seen = seen | {id(spec)}
+    # Exact shapes only (argument-check): evil subclasses never get
+    # their strip/lower/get/items hooks run.
     declared = spec.get("type")
-    if isinstance(declared, str):
+    if type(declared) is str:
         name = declared.strip().lower()
         return [name] if name in _TYPE_NAMES else []
-    if isinstance(declared, (list, tuple)):
+    if type(declared) is list:
         return [t.strip().lower() for t in declared
-                if isinstance(t, str) and t.strip().lower() in _TYPE_NAMES]
+                if type(t) is str and t.strip().lower() in _TYPE_NAMES]
     types: list = []
     for key in ("anyOf", "oneOf"):
         branches = spec.get(key)
-        if isinstance(branches, (list, tuple)):
+        if type(branches) is list:
             for branch in branches[:64]:
-                if isinstance(branch, Mapping):
+                if type(branch) is dict:
                     types.extend(_schema_types(branch, seen, _depth + 1))
     if spec.get("nullable") is True and "null" not in types:
         types.append("null")
@@ -116,6 +118,27 @@ def _coerce_scalar(value: str, expected: str) -> Any:
 def _coerce_json_string(value: str, expected: str) -> Any:
     if len(value) > MAX_JSON_STRING_CHARS:
         return value
+    # Over-deep JSON is never repaired into a structure later dumps
+    # or validation would recursion-crash on (argument-check).
+    depth = 0
+    in_string = False
+    escaped = False
+    for char in value:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char in "[{":
+            depth += 1
+            if depth > 64:
+                return value
+        elif char in "]}":
+            depth -= 1
     text = value.strip()
     if not text.startswith(("[", "{")):
         return value
@@ -143,7 +166,7 @@ def _coerce_value(value: Any, spec: Mapping[str, Any], _depth=0) -> Any:
         return value  # already valid as a string; never reinterpret
     if value is None:
         return value
-    if isinstance(value, str):
+    if type(value) is str:
         for expected in types:
             if expected in ("array", "object"):
                 coerced = _coerce_json_string(value, expected)
@@ -157,33 +180,34 @@ def _coerce_value(value: Any, spec: Mapping[str, Any], _depth=0) -> Any:
             # Bare scalar where an array is expected: wrap (upstream rule).
             return [_coerce_items(value, spec, _depth)]
         return value
-    if isinstance(value, (list, tuple)) and "array" in types:
+    if type(value) in (list, tuple) and "array" in types:
         return _coerce_container(list(value), spec, "array", _depth)
-    if isinstance(value, Mapping) and "object" in types:
+    if type(value) is dict and "object" in types:
         return _coerce_container(dict(value), spec, "object", _depth)
     return value
 
 
 def _coerce_items(value: Any, spec: Mapping[str, Any], _depth=0) -> Any:
     items = spec.get("items")
-    if isinstance(items, Mapping):
+    if type(items) is dict:
         return _coerce_value(value, items, _depth + 1)
     return value
 
 
 def _coerce_container(value: Any, spec: Mapping[str, Any], expected: str, _depth=0) -> Any:
-    if expected == "array" and isinstance(value, list):
+    if expected == "array" and type(value) is list:
         return [_coerce_items(item, spec, _depth) for item in value]
-    if expected == "object" and isinstance(value, dict):
+    if expected == "object" and type(value) is dict:
         properties = spec.get("properties")
-        if isinstance(properties, Mapping):
+        if type(properties) is dict:
             return {
                 key: (
                     _coerce_value(item, properties[key], _depth + 1)
-                    if isinstance(properties.get(key), Mapping)
+                    if type(properties.get(key)) is dict
                     else item
                 )
                 for key, item in value.items()
+                if type(key) is str
             }
     return value
 
@@ -195,20 +219,31 @@ def coerce_tool_args(
 
     Undeclared fields pass through untouched; the input is not mutated.
     """
-    if not isinstance(args, Mapping):
+    if type(args) is dict:
+        plain = dict(args)
+    elif isinstance(args, dict):
+        # Evil subclass: plain copy via unbound access, hooks
+        # never run (argument-check).
+        plain = dict(dict.items(args))
+    else:
         return {}
+    # Only exact text keys are argument names; a container key is
+    # garbage and drops instead of riding to the executor.
+    plain = {k: v for k, v in plain.items() if type(k) is str}
     # Deep copy: nested undeclared values must not alias the input.
+    # An undeepcopyable value fails closed (no args) rather than
+    # aliasing the caller's input.
     try:
-        result = copy.deepcopy(dict(args))
+        result = copy.deepcopy(plain)
     except Exception:
-        result = dict(args)
-    if not isinstance(schema, Mapping):
+        return {}
+    if type(schema) is not dict:
         return result
     properties = schema.get("properties")
-    if not isinstance(properties, Mapping):
+    if type(properties) is not dict:
         return result
     for key, value in list(result.items()):
         spec = properties.get(key)
-        if isinstance(spec, Mapping):
+        if type(spec) is dict:
             result[key] = _coerce_value(value, spec)
     return result

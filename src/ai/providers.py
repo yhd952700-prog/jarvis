@@ -1758,43 +1758,70 @@ def _coalesce_stream(tokens, *, interval: Optional[float] = None):
 
 
 def _tools_wire(tools):
-    """host 工具清单 {name,description,parameters} -> OpenAI wire。"""
+    """host 工具清单 {name,description,parameters} -> OpenAI wire。
+
+    形状判定唯一权威 argument_value（argument-check）：plain dict
+    行、id 判定 name、有界 description、判定 parameters schema，
+    容器/evil 子类/secret 顶层键不骑行，工具数封顶。"""
+    from src.common.argument_value import (
+        MAX_TOOLS, plain_rows_or_empty, tool_description_or_empty,
+        tool_id_or_empty, tool_parameters_or_default)
+    from src.common.stream_value import plain_mapping_or_none
+
     wire = []
-    for t in tools or []:
-        if not isinstance(t, dict) or not t.get("name"):
+    for t in plain_rows_or_empty(tools, MAX_TOOLS):
+        if plain_mapping_or_none(t) is None:
+            continue
+        name = tool_id_or_empty(t.get("name"))
+        if not name:
             continue
         wire.append({
             "type": "function",
             "function": {
-                "name": str(t["name"]),
-                "description": str(t.get("description") or ""),
-                "parameters": t.get("parameters")
-                or {"type": "object", "properties": {}},
+                "name": name,
+                "description": tool_description_or_empty(
+                    t.get("description")),
+                "parameters": tool_parameters_or_default(
+                    t.get("parameters")),
             },
         })
     return wire
 
 
 def _messages_wire(messages):
-    """历史 tool_calls {id,name,arguments} -> OpenAI wire；其余逐字。"""
+    """历史 tool_calls {id,name,arguments} -> OpenAI wire；其余逐字。
+
+    tool_calls 面判定唯一权威 argument_value（argument-check）：
+    plain dict 行、封顶、id/name 判定、arguments 判定后上行，
+    容器不 stringify、不可序列化不崩、secret 键不回 provider。"""
+    from src.common.argument_value import (
+        MAX_TOOL_CALLS, arguments_wire_or_empty, plain_rows_or_empty,
+        tool_id_or_empty)
+    from src.common.stream_value import plain_mapping_or_none
+
     out = []
-    for m in messages or []:
-        if not isinstance(m, dict) or not m.get("tool_calls"):
+    for m in plain_rows_or_empty(messages, 100000):
+        if type(m) is not dict:
+            if isinstance(m, dict):
+                # Evil subclass: plain copy via unbound access, hooks
+                # never run; non-dict rows are garbage and drop.
+                m = dict(dict.items(m))
+            else:
+                continue
+        if not m.get("tool_calls"):
             out.append(m)
             continue
         calls = []
-        for c in m["tool_calls"]:
-            if not isinstance(c, dict):
+        for c in plain_rows_or_empty(m.get("tool_calls"), MAX_TOOL_CALLS):
+            if plain_mapping_or_none(c) is None:
                 continue
-            args = c.get("arguments", {})
-            if not isinstance(args, str):
-                args = json.dumps(args, ensure_ascii=False)
             calls.append({
-                "id": str(c.get("id") or ""),
+                "id": tool_id_or_empty(c.get("id")),
                 "type": "function",
                 "function": {
-                    "name": str(c.get("name") or ""),
-                    "arguments": args,
+                    "name": tool_id_or_empty(c.get("name")),
+                    "arguments": arguments_wire_or_empty(
+                        c.get("arguments", {})),
                 },
             })
         msg = dict(m)
@@ -1805,31 +1832,46 @@ def _messages_wire(messages):
 
 
 def _accumulate_tool_call_delta(store, delta_calls):
-    """SSE delta.tool_calls 分片按 index 累积 id/name/arguments。"""
-    for entry in delta_calls or []:
-        if not isinstance(entry, dict):
+    """SSE delta.tool_calls 分片按 index 累积 id/name/arguments。
+
+    形状判定唯一权威 argument_value（argument-check）：plain dict
+    条目/function、index 归一封顶槽位、id/name/arguments 只认
+    exact 有界文本分片且累积封顶，容器/evil 子类不 stringify
+    不崩、secret 不进槽。"""
+    from src.common.argument_value import (
+        MAX_ARGUMENTS_CHARS, argument_fragment_or_empty,
+        plain_rows_or_empty, tool_call_index_or_none,
+        tool_id_or_empty)
+    from src.common.stream_value import plain_mapping_or_none
+
+    if type(store) is not dict:
+        return
+    for entry in plain_rows_or_empty(delta_calls, 10000):
+        if plain_mapping_or_none(entry) is None:
             continue
-        # index 归一为非负 int 槽位：混型（"1" 与 0）会在 sorted(store)
-        # 崩流，bool/float 与 int 槽位别名合并；畸形 index 整条跳过，
-        # 不建槽不污染合法调用。
-        raw_idx = entry.get("index", 0)
-        if isinstance(raw_idx, bool):
+        idx = tool_call_index_or_none(entry.get("index", 0))
+        if idx is None:
             continue
-        if isinstance(raw_idx, str) and raw_idx.strip().isdigit():
-            raw_idx = int(raw_idx.strip())
-        if isinstance(raw_idx, float) and raw_idx.is_integer():
-            raw_idx = int(raw_idx)
-        if not isinstance(raw_idx, int) or raw_idx < 0:
+        slot = store.setdefault(
+            idx, {"id": "", "name": "", "arguments": ""})
+        if type(slot) is not dict:
             continue
-        idx = raw_idx
-        slot = store.setdefault(idx, {"id": "", "name": "", "arguments": ""})
-        if entry.get("id"):
-            slot["id"] = str(entry["id"])
-        fn = entry.get("function") or {}
-        if fn.get("name"):
-            slot["name"] += str(fn["name"])
-        if fn.get("arguments"):
-            slot["arguments"] += str(fn["arguments"])
+        for field in ("id", "name", "arguments"):
+            if type(slot.get(field)) is not str:
+                slot[field] = ""
+        call_id = tool_id_or_empty(entry.get("id"))
+        if call_id:
+            slot["id"] = call_id
+        fn = entry.get("function")
+        if plain_mapping_or_none(fn) is None:
+            continue
+        name = argument_fragment_or_empty(fn.get("name"))
+        if name and len(slot.get("name", "")) + len(name) <= 256:
+            slot["name"] = slot.get("name", "") + name
+        fragment = argument_fragment_or_empty(fn.get("arguments"))
+        if fragment and len(slot.get("arguments", "")) \
+                + len(fragment) <= MAX_ARGUMENTS_CHARS:
+            slot["arguments"] = slot.get("arguments", "") + fragment
 
 
 def _iter_sse_text(
