@@ -22,6 +22,8 @@ import sys
 from pathlib import Path
 from typing import Iterable, List, Sequence, Tuple
 
+from src.common.selfmod_value import command_tokens_or_none
+
 from .errors import TestCommandNotAllowed
 
 _PYTHON_BASENAMES = frozenset(
@@ -76,9 +78,10 @@ DEFAULT_GATE_COMMANDS: Tuple[Tuple[str, ...], ...] = (
 
 def normalise_command(command: Sequence[str]) -> List[str]:
     """Return the command as tokens with the interpreter pinned to this runtime."""
-    tokens = [str(item) for item in command]
-    if not tokens:
-        raise TestCommandNotAllowed("测试命令为空")
+    judged = command_tokens_or_none(command)
+    if judged is None:
+        raise TestCommandNotAllowed("测试命令形状无效")
+    tokens = judged
     head = Path(tokens[0]).name.lower()
     if head in _PYTHON_BASENAMES:
         tokens[0] = sys.executable

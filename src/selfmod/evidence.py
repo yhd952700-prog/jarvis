@@ -25,6 +25,7 @@ from src.common.hash_chain import sha256_text
 from src.common.hash_chain import canonical_bytes
 from src._time import utc_now_iso_aware_seconds as _utc_now
 from src.common.atomic_write import atomic_write_text
+from src.common.selfmod_value import edits_or_none, extra_or_empty
 
 SCHEMA = "jarvis.selfevolution.evidence/1"
 
@@ -87,9 +88,10 @@ def build_evidence(
     extra: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """组装证据件；``content_sha256`` 最后计算，任何后续改动都会导致校验失败。"""
-    edit_list = [
-        {"path": str(e.get("path", "")), "content": e.get("content")} for e in edits
-    ]
+    judged = edits_or_none(list(edits) if isinstance(edits, (list, tuple)) else edits)
+    if judged is None:
+        raise ValueError("证据件 edits 形状无效")
+    edit_list = judged
     doc: Dict[str, Any] = {
         "schema": SCHEMA,
         "proposal_id": proposal_id,
@@ -113,14 +115,13 @@ def build_evidence(
         "snapshot": dict(snapshot or {}),
         "rollback_command": rollback_command(proposal_id),
     }
-    if extra:
-        doc.update(extra)
+    doc.update(extra_or_empty(extra))
     doc["content_sha256"] = content_digest(doc)
     return doc
 
 
 def evidence_path(state_dir: Path, proposal_id: str) -> Path:
-    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", proposal_id) or "unknown"
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", proposal_id if isinstance(proposal_id, str) else "") or "unknown"
     return Path(state_dir) / "evidence" / f"{safe}.json"
 
 

@@ -14,6 +14,8 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from src.common.atomic_write import atomic_write_text
 
+from src.common.selfmod_value import edit_shape_ok
+
 from .errors import InvalidEdit
 from .models import FileEdit
 from .paths import PathPolicy
@@ -53,6 +55,8 @@ def generate_diff(
     seen: set[str] = set()
     total = 0
     for edit in edits:
+        if not edit_shape_ok(getattr(edit, "path", None), getattr(edit, "content", None)):
+            raise InvalidEdit("编辑项 path/content 形状无效")
         rel = policy.normalise(edit.path)
         if rel in seen:
             raise InvalidEdit(f"同一路径被重复修改：{rel}")
@@ -62,6 +66,8 @@ def generate_diff(
         if old is None and edit.content is None:
             raise InvalidEdit(f"试图删除不存在的文件：{rel}")
         if edit.content is not None:
+            if len(edit.content.encode("utf-8", "surrogatepass")) > max_file_bytes:
+                raise InvalidEdit(f"新内容过大（>{max_file_bytes} 字节），拒绝生成补丁：{rel}")
             try:
                 edit.content.encode("utf-8")
             except UnicodeEncodeError as exc:
@@ -95,7 +101,7 @@ def render(proposal) -> str:
         f"提案 {value('id')} [{status_text}]",
         f"标题：{value('title')}",
         f"理由：{value('rationale')}",
-        f"测试命令：{' '.join(command) if command else '未配置'}",
+        f"测试命令：{' '.join(command) if isinstance(command, (list, tuple)) and all(isinstance(c, str) for c in command) and command else '未配置'}",
         "",
     ]
     return "\n".join(header) + (value("diff", "") or "（无差异）")
@@ -110,6 +116,8 @@ def apply_edits(
     copy_policy = PathPolicy(tree_root, blocked_prefixes=policy.blocked_prefixes)
     applied: List[str] = []
     for edit in edits:
+        if not edit_shape_ok(getattr(edit, "path", None), getattr(edit, "content", None)):
+            raise InvalidEdit("编辑项 path/content 形状无效")
         rel = copy_policy.normalise(edit.path)
         target = copy_policy.workspace / rel
         if edit.content is None:

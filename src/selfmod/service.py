@@ -28,6 +28,9 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from src._time import utc_now_iso_aware as _utc_now
 from src.common.atomic_write import atomic_write_bytes
+from src.common.selfmod_value import (
+    backup_entries_or_none, bounded_positive_int, edit_shape_ok,
+    text_or_none, true_only)
 
 from .commands import DEFAULT_ALLOWED_TEST_COMMANDS, TestCommandPolicy
 from .errors import (
@@ -92,17 +95,20 @@ def _read_project_version(workspace: Path) -> Optional[str]:
 
 
 def _normalise_edits(edits: Iterable[FileEdit | Dict[str, Any]]) -> List[FileEdit]:
+    if isinstance(edits, (str, bytes, dict)) or edits is None:
+        raise InvalidEdit("编辑项必须是列表")
     result: List[FileEdit] = []
     for item in edits:
         if isinstance(item, FileEdit):
+            if not edit_shape_ok(item.path, item.content):
+                raise InvalidEdit("编辑项 path/content 形状无效")
             result.append(item)
             continue
         if not isinstance(item, dict):
             raise InvalidEdit(f"无法识别的编辑项：{item!r}")
-        content = item.get("content")
-        if content is not None and not isinstance(content, str):
-            raise InvalidEdit("编辑项 content 必须是字符串或 null（删除）")
-        result.append(FileEdit(path=str(item.get("path", "")), content=content))
+        if not edit_shape_ok(item.get("path"), item.get("content")) or "content" not in item:
+            raise InvalidEdit("编辑项 path/content 形状无效")
+        result.append(FileEdit(path=item["path"], content=item["content"]))
     if not result:
         raise InvalidEdit("提案至少需要一项文件编辑")
     return result
@@ -153,10 +159,16 @@ class SelfModService:
         self.state_dir.mkdir(parents=True, exist_ok=True)
         (self.state_dir / "backups").mkdir(parents=True, exist_ok=True)
         self.ledger = SelfModLedger(self.state_dir / "selfmod.db")
-        self.allow_promote = allow_promote
+        self.allow_promote = true_only(allow_promote)
+        if limits is not None and not isinstance(limits, ResourceLimits):
+            raise ValueError("limits 形状无效")
         self.limits = limits or ResourceLimits()
-        self.max_file_bytes = max_file_bytes
-        self.max_diff_bytes = max_diff_bytes
+        judged_file = bounded_positive_int(max_file_bytes)
+        judged_diff = bounded_positive_int(max_diff_bytes)
+        if judged_file is None or judged_diff is None:
+            raise ValueError("文件/补丁上限形状无效")
+        self.max_file_bytes = judged_file
+        self.max_diff_bytes = judged_diff
         self.policy = PathPolicy(
             self.workspace,
             blocked_prefixes=blocked_prefixes or PathPolicy(self.workspace).blocked_prefixes,
@@ -184,9 +196,11 @@ class SelfModService:
         edits: Iterable[FileEdit | Dict[str, Any]],
         test_command: str | Sequence[str] | None = None,
     ) -> Dict[str, Any]:
-        title = (title or "").strip()
-        if not title:
+        if text_or_none(title, 500) is None or not title.strip():
             raise InvalidEdit("提案标题不能为空")
+        title = title.strip()
+        if text_or_none(rationale, 10000) is None:
+            raise InvalidEdit("提案理由形状无效")
         normalised = _normalise_edits(edits)
         raw_command = (
             command_from(test_command)
@@ -242,7 +256,9 @@ class SelfModService:
     def confirm(self, proposal_id: str, *, approver: str, stage: str = "test") -> str:
         if stage not in ("test", "promote"):
             raise ValueError("stage 只能是 test 或 promote")
-        approver = (approver or "").strip()
+        if text_or_none(approver, 512) is None:
+            raise ConfirmationRequired("确认人不能为空")
+        approver = approver.strip()
         if not approver:
             raise ConfirmationRequired("确认人不能为空")
         proposal = self.get(proposal_id)
@@ -611,7 +627,7 @@ class SelfModService:
         if proposal["status"] != ProposalStatus.APPLIED.value:
             raise SelfModError(f"当前状态 {proposal['status']} 没有可回滚的应用")
         backup_dir = proposal.get("backup_dir")
-        if not backup_dir:
+        if not isinstance(backup_dir, str) or not backup_dir:
             raise SelfModError("提案没有备份记录，无法回滚")
         self._restore_backup(Path(backup_dir))
         doc = read_evidence(self.state_dir, proposal_id)
@@ -671,10 +687,13 @@ class SelfModService:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise SelfModError(f"自改备份无法读取：{exc}") from exc
-        if manifest.get("schema") != _BACKUP_SCHEMA:
+        if not isinstance(manifest, dict) or manifest.get("schema") != _BACKUP_SCHEMA:
             raise SelfModError("自改备份 schema 不匹配")
-        for entry in manifest.get("entries", []):
-            rel = self.policy.normalise(str(entry.get("path", "")))
+        entries = backup_entries_or_none(manifest)
+        if entries is None:
+            raise SelfModError("自改备份 entries 形状无效")
+        for entry in entries:
+            rel = self.policy.normalise(entry["path"])
             target = self.workspace / rel
             if entry.get("existed"):
                 source = backup_dir / "files" / rel

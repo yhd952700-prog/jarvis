@@ -33,6 +33,8 @@ from typing import Any, Dict, List
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from src.common.selfmod_value import phase1_rel_or_none, public_files, public_text, true_only
+
 from ..selfmod.errors import SelfModError
 from ..selfmod.models import FileEdit
 from ..selfmod.service import SelfModService
@@ -61,15 +63,16 @@ DEFAULT_TEST_COMMAND = "npm --prefix frontend run build:islands"
 
 def is_phase1_allowed(path: str) -> bool:
     """一期是否允许自改改这个文件：前端样式/文案类，且在 allowlist 根下。"""
-    rel = str(path or "").replace("\\", "/").strip().lstrip("/")
-    if not rel.startswith(PHASE1_ROOT):
+    rel = phase1_rel_or_none(path)
+    if rel is None or not rel.startswith(PHASE1_ROOT):
         return False
     rest = rel[len(PHASE1_ROOT):]
     suffix = Path(rest).suffix.lower()
     if suffix in PHASE1_STYLE_EXTS:
         return True
+    segments = rest.split("/")[:-1]
     if suffix == ".json" and any(
-        part in rest for part in PHASE1_COPY_DIRS
+        segment in ("locales", "i18n", "copy") for segment in segments
     ):
         return True
     return False
@@ -95,7 +98,7 @@ def _is_owner(principal: str) -> bool:
     from .auth import _account_is_root
 
     try:
-        return bool(_account_is_root(principal).get("is_root"))
+        return true_only(_account_is_root(principal).get("is_root"))
     except Exception:  # noqa: BLE001 - 查不到就按非 Owner 处理
         return False
 
@@ -161,13 +164,15 @@ def _git_snapshot(workspace: Path) -> Dict[str, Any]:
 
 
 def _public(proposal: Dict[str, Any]) -> Dict[str, Any]:
+    if not isinstance(proposal, dict):
+        proposal = {}
     return {
-        "proposal_id": proposal.get("proposal_id"),
-        "title": proposal.get("title"),
-        "rationale": proposal.get("rationale"),
-        "status": proposal.get("status"),
-        "reason": proposal.get("reason"),
-        "files": [edit.get("path") for edit in proposal.get("edits") or []],
+        "proposal_id": public_text(proposal.get("proposal_id") or proposal.get("id")),
+        "title": public_text(proposal.get("title")),
+        "rationale": public_text(proposal.get("rationale")),
+        "status": public_text(proposal.get("status")),
+        "reason": public_text(proposal.get("reason")),
+        "files": public_files(proposal.get("edits")),
         "base_version": proposal.get("base_version"),
         "backup_dir": proposal.get("backup_dir"),
         "applied_at": proposal.get("applied_at"),

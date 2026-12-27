@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+
+from src.common.selfmod_value import command_tokens_or_none, finite_number, run_passed
 from enum import Enum
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -94,15 +96,15 @@ class RunResult:
 
     @property
     def passed(self) -> bool:
-        return self.returncode == 0 and not self.timed_out and not self.limit_reason
+        return run_passed(self.returncode, self.timed_out, self.limit_reason)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
-            "command": list(self.command),
+            "command": command_tokens_or_none(self.command) or [],
             "returncode": self.returncode,
             "timed_out": self.timed_out,
             "limit_reason": self.limit_reason,
-            "duration_seconds": round(self.duration_seconds, 3),
+            "duration_seconds": round(finite_number(self.duration_seconds), 3),
             "output_tail": self.output_tail,
             "passed": self.passed,
         }
