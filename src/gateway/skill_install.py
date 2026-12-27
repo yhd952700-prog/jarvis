@@ -47,6 +47,12 @@ import zipfile
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from src.common.file_hash import sha256_file as _sha256_file
+from src.common.install_value import (
+    install_bytes,
+    install_entrypoints,
+    install_hashes,
+    install_text,
+)
 from src.common.path_guard import resolve_guarded
 
 from .skill_runtime import packages_dir
@@ -133,8 +139,10 @@ def _guarded(root: str, rel: str) -> Optional[str]:
     返回真实绝对路径；越界/空/UNC/设备名/等于 root 本身一律 None
     （fail-closed，调用方按自身口径拒绝）。判定不本地复刻。
     """
+    if install_text(rel) is None or install_text(root) is None:
+        return None
     try:
-        resolved = resolve_guarded(str(rel or ""), root)
+        resolved = resolve_guarded(rel, root)
     except Exception:  # WorkspaceViolation 等一律拒绝，不放行
         return None
     if os.path.realpath(resolved) == os.path.realpath(root):
@@ -171,7 +179,10 @@ def _hash_files(root: str, files: Iterable[str]) -> Dict[str, str]:
 
 
 def compute_package_hash(hashes: Dict[str, str]) -> str:
-    payload = "".join(f"{rel}\0{digest}\n" for rel, digest in sorted(hashes.items()))
+    judged = install_hashes(hashes)
+    if judged is None:
+        _fail("技能包文件哈希表不合法，拒绝安装。")
+    payload = "".join(f"{rel}\0{digest}\n" for rel, digest in sorted(judged.items()))
     return _sha256_bytes(payload.encode("utf-8"))
 
 
@@ -197,6 +208,15 @@ class StagedPackage:
         main_file: str,
         hint: str = "",
     ) -> None:
+        # Shape judgement (install_value sole authority): container
+        # origin/format/main/hint previously rode into manifest_name
+        # repr and commit paths.
+        if (install_text(staging_root) is None
+                or install_text(origin, allow_empty=True) is None
+                or install_text(fmt) is None
+                or install_text(main_file) is None
+                or install_text(hint, allow_empty=True) is None):
+            _fail("技能包暂存信息不合法，拒绝安装。")
         self._staging_root = staging_root
         self.origin = origin
         self.format = fmt
@@ -245,13 +265,16 @@ class StagedPackage:
 
     def finalize(self, entrypoints: Optional[List[Dict[str, Any]]] = None) -> None:
         """统计文件、算哈希，并把每个入口脚本的 sha256 绑进去。"""
+        judged = install_entrypoints(entrypoints)
+        if judged is None:
+            _fail("技能包入口声明不合法，拒绝安装。")
         self.files = sorted(_walk_files(self._staging_root))
         if not self.files:
             _fail("技能包里没有任何文件，拒绝安装。")
         self.hashes = _hash_files(self._staging_root, self.files)
         self.package_hash = compute_package_hash(self.hashes)
-        for entry in entrypoints or []:
-            script = str(entry.get("script") or "")
+        for entry in judged:
+            script = entry["script"]
             if script not in self.hashes:
                 _fail(
                     f"runtime 声明的脚本「{script}」不在技能包里，"
@@ -262,12 +285,14 @@ class StagedPackage:
     # ---------------------------------------------------------------- #
     def commit(self, skill_id: str, *, overwrite: bool = False) -> str:
         """把暂存目录整体改名到 ``<data>/skills/<skill_id>``。"""
+        if install_text(skill_id) is None:
+            _fail("技能包标识不合法，拒绝安装。")
         target = _guarded(packages_dir(), skill_id)
         if target is None:
             _fail(f"技能包标识「{skill_id}」不合法，拒绝安装。")
         os.makedirs(packages_dir(), exist_ok=True)
         if os.path.exists(target):
-            if not overwrite:
+            if overwrite is not True:
                 _fail(f"已经存在技能包目录「{skill_id}」，未选择覆盖，安装已中止。")
             backup = f"{target}.backup-{uuid.uuid4().hex[:8]}"
             try:
@@ -377,6 +402,11 @@ def stage_upload(filename: str, data: bytes, space_id=None) -> StagedPackage:
 
     分类判定在 TS 核心（classify_upload）；核心不可用 fail-closed。
     """
+    if install_text(filename, allow_empty=True) is None:
+        _fail("技能包文件名不合法，拒绝安装。")
+    data = install_bytes(data)
+    if data is None:
+        _fail("技能包内容不合法，拒绝安装。")
     kind = _call(
         "classify_upload",
         {"filename": filename or "", "mode": "upload"},
@@ -473,6 +503,8 @@ def _stage_zip(filename: str, data: bytes, space_id=None) -> StagedPackage:
 
 def stage_directory(source: str, space_id=None) -> StagedPackage:
     """从一个本机目录暂存技能包；链接、越界、超限一律拒绝。"""
+    if install_text(source) is None:
+        _fail("技能包目录路径不合法，拒绝安装。")
     source = os.path.abspath(source)
     if not os.path.isdir(source):
         _fail(f"目录「{source}」不存在。")
@@ -529,6 +561,8 @@ def stage_directory(source: str, space_id=None) -> StagedPackage:
 
 def stage_path(path: str, space_id=None) -> StagedPackage:
     """本机路径安装：目录按目录走，``.zip`` / ``.md`` / ``.json`` 按文件读。"""
+    if install_text(path) is None:
+        _fail("技能包路径不合法，拒绝安装。")
     path = os.path.abspath(os.path.expanduser(path))
     if os.path.isdir(path):
         return stage_directory(path, space_id)
@@ -579,7 +613,8 @@ def read_installed_files(skill_id: str, space_id=None) -> Dict[str, bytes]:
     """
     root = installed_dir(skill_id)
     if not root:
-        _fail(f"技能「{skill_id}」没有已安装的包目录，无法导出。")
+        label = skill_id if install_text(skill_id) is not None else "?"
+        _fail(f"技能「{label}」没有已安装的包目录，无法导出。")
     files = _walk_files(root)
     # 真实大小进计划判定（旧实现传 size=0，超限包导出时整读进内存）；
     # 读取再按计划限额 cap+1 复核，防计划后文件被换大。
