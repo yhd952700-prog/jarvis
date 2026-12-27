@@ -25,7 +25,7 @@ import time
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from ..automation.audit import AutomationAudit
 from ..computer.backends import ALLOWED_APPS, create_computer_backend
@@ -146,7 +146,7 @@ class ActionRequestBody(BaseModel):
     action: str = Field(..., description="open | focus | close | foreground | list_windows")
     app: str = Field("", description="open 时的程序名：notepad | explorer | browser")
     window_title: str = Field("", description="focus / close 时的窗口标题（子串匹配）")
-    confirmed: bool = Field(False, description="前端确认框点了确定（open/focus/close 必填）")
+    confirmed: StrictBool = Field(False, description="前端确认框点了确定（open/focus/close 必填）")
 
 
 @router.post("/action", response_model=Dict[str, Any])

@@ -61,7 +61,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from ..common.excerpt_value import excerpt_text as _excerpt_text
 from ..common.restore_value import clean_trash_record as _clean_trash_record
@@ -2131,7 +2131,7 @@ def restore_deleted_file(
 
 
 class TrashPurgeRequest(BaseModel):
-    confirm: bool = Field(
+    confirm: StrictBool = Field(
         False, description="必须显式传 true 才彻底删除（不可逆）")
 
 

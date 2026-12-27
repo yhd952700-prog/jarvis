@@ -22,7 +22,7 @@ from importlib import metadata as _metadata
 from typing import Any, Callable, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from .approvals import require_root_principal
 from src.kernels.audit.state_change import make_state_auditor
@@ -74,7 +74,7 @@ class MCPExternalCallRequest(BaseModel):
     arguments: Dict[str, Any] = Field(default_factory=dict)
     # S3-3 的 confirm 落点已被 S3-4 正式审批流取代：confirm 不再能放行
     # 写类调用（保留字段只为兼容旧客户端，置 true 也只会建待批单）。
-    confirm: bool = False
+    confirm: StrictBool = False
     approval_id: Optional[str] = Field(default=None, max_length=128)
     agent_id: Optional[str] = Field(default=None, max_length=128)
     space_id: Optional[str] = Field(default=None, max_length=128)

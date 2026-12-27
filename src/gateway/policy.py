@@ -33,7 +33,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from ..common.policy_value import (
     finite_number,
@@ -644,7 +644,7 @@ class PolicyApprovalRequest(BaseModel):
             f"授权全部 target 需显式写 '{WILDCARD_TARGET}' 并同时置 confirm_wildcard=true。"
         ),
     )
-    confirm_wildcard: bool = Field(
+    confirm_wildcard: StrictBool = Field(
         False,
         description=(
             f"把 target 设为 '{WILDCARD_TARGET}' 时的二次确认。仅为全目标授权时需要；"
@@ -1119,7 +1119,7 @@ class AuthorityModeRequest(BaseModel):
     # 置 confirm=True，表示「我知道这会放开高风险动作的逐次确认」；只传
     # mode=full 不带 confirm 会被 400 拒绝，什么都不改。收回（→ standard）
     # 不需要 confirm（收紧方向越容易越好）。
-    confirm: bool = Field(False, description="开启全权时的二次确认")
+    confirm: StrictBool = Field(False, description="开启全权时的二次确认")
 
 
 @router.get("/policy/authority-mode", response_model=dict[str, Any])

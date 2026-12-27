@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import urljoin, urlparse
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator
 
 from .display import model_display_name, model_display_status, provider_label
 from ..common.input_guard import normalize_required_name
@@ -126,7 +126,7 @@ class ModelUpdatePayload(BaseModel):
     enabled: Optional[bool] = None
     is_default: Optional[bool] = None
     owner_principal: Optional[str] = Field(None, max_length=64, description="转移 Key 归属")
-    confirm_key_resend: bool = Field(
+    confirm_key_resend: StrictBool = Field(
         False,
         description=(
             "接口地址变更且该模型已有 Key 时，显式确认“把已保存的 Key 发送到新地址”。"

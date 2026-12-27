@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from src.common.name_clean import clean_required_name
 from src.common.query_text import like_escape
 from src._time import utc_now_iso_z as _now_iso
@@ -69,7 +69,7 @@ class ImportRequest(BaseModel):
     config: Any = Field(description="导出的员工配置（JSON 对象或 JSON 文本）")
     on_conflict: str = Field(default="skip")
     as_name: Optional[str] = Field(default=None, max_length=_NAME_LIMIT)
-    confirm: bool = False
+    confirm: StrictBool = False
 
 
 class BudgetUpdateRequest(BaseModel):

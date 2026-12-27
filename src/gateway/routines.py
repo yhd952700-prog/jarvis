@@ -16,7 +16,7 @@ import time
 from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, StrictBool, ValidationError
 
 from src.common.coded_error import CodedError
 from src.tasks.natural_schedule import (
@@ -157,7 +157,7 @@ class RoutineCreateRequest(BaseModel):
     # R6 Fix-C (R6-7): 同名例程确认 -- 新建时已有同名例程，先回 409 请
     # 客户端弹确认框；用户点确认后带 confirm_duplicate=true 再调一次，
     # 允许建第二条。缺省 false，绝不悄悄建重名。
-    confirm_duplicate: bool = False
+    confirm_duplicate: StrictBool = False
     e6: Dict[str, Any] = Field(default_factory=dict)
     # 队列生产者接线: 显式 Space 归属(服务端验 membership; 不带时
     # 触发作业按 agent_bot 绑定推导, 再无=全局)
@@ -205,7 +205,7 @@ class RoutineUpdateRequest(BaseModel):
     agent_bot: Optional[str] = Field(default=None, max_length=200)
     space_id: Optional[str] = Field(default=None, max_length=200)
     # 改名成已有同名与新建同门：未确认 409，确认后带 true 再调。
-    confirm_duplicate: bool = False
+    confirm_duplicate: StrictBool = False
 
 
 def build_router(
