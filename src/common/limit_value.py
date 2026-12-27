@@ -56,3 +56,33 @@ def token_limit_or_none(value: Any) -> Optional[int]:
             return None
         value = int(text)
     return bounded_limit(value, low=0, high=MAX_TOKEN_LIMIT)
+
+
+def judged_quota_owner(value: Any) -> Optional[str]:
+    """Quota owner identity: bounded real text, else None.
+
+    A container owner used to partially write a quota, then crash
+    unhashable in the owner index, leaving the secret-bearing row
+    behind. Identity judgement delegates to the open-text authority.
+    """
+    from .open_value import judged_text
+
+    text = judged_text(value, 256)
+    return text or None
+
+
+def judged_quota_metadata(value: Any) -> dict:
+    """Quota/allocation metadata: judged copy, secret keys dropped."""
+    if not isinstance(value, dict):
+        return {}
+    from .log_value import judged_jsonable
+
+    cleaned = judged_jsonable(value)
+    return cleaned if isinstance(cleaned, dict) else {}
+
+
+def judged_quota_purpose(value: Any) -> str:
+    """Allocation purpose: bounded real text, else empty."""
+    from .open_value import judged_text
+
+    return judged_text(value, 500)

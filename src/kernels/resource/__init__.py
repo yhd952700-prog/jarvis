@@ -79,6 +79,24 @@ class ResourceScope(str, Enum):
     L7 = "L7"
 
 
+def _judged_owner(value: Any) -> Optional[str]:
+    from src.common.limit_value import judged_quota_owner
+    return judged_quota_owner(value)
+
+
+def _judged_metadata(value: Any) -> Dict[str, Any]:
+    from src.common.limit_value import judged_quota_metadata
+    return judged_quota_metadata(value)
+
+
+def _scope_or_none(value: Any) -> Optional["ResourceScope"]:
+    return value if isinstance(value, ResourceScope) else None
+
+
+def _type_or_none(value: Any) -> Optional["ResourceType"]:
+    return value if isinstance(value, ResourceType) else None
+
+
 def _quota_number(value: Any) -> Optional[float]:
     """Normalized quota number via the money-amount authority.
 
@@ -104,6 +122,15 @@ class Quota:
     updated_at: datetime = field(default_factory=utc_now)
 
     def __post_init__(self) -> None:
+        if _scope_or_none(self.scope) is None:
+            raise ValueError("quota scope is invalid")
+        if _type_or_none(self.resource_type) is None:
+            raise ValueError("quota resource type is invalid")
+        owner = _judged_owner(self.owner)
+        if owner is None:
+            raise ValueError("quota owner is invalid")
+        self.owner = owner
+        self.metadata = _judged_metadata(self.metadata)
         # A NaN/Inf/negative/bool limit is not an unlimited quota and
         # a negative used/reserved must not grant capacity.
         for name in ("limit", "used", "reserved"):
@@ -221,13 +248,22 @@ class ResourceQuotaManager(Kernel):
         if normalized is None:
             raise ValueError("quota limit must be finite and >= 0")
         limit = normalized
+        if _scope_or_none(scope) is None:
+            raise ValueError("quota scope is invalid")
+        if _type_or_none(resource_type) is None:
+            raise ValueError("quota resource type is invalid")
+        judged_owner = _judged_owner(owner)
+        if judged_owner is None:
+            raise ValueError("quota owner is invalid")
+        owner = judged_owner
+        clean_metadata = _judged_metadata(metadata)
         key = self._quota_key(scope, owner, resource_type)
 
         with self._lock:
             if key in self._quotas:
                 quota = self._quotas[key]
                 quota.limit = limit
-                quota.metadata = metadata or {}
+                quota.metadata = clean_metadata
                 quota.updated_at = utc_now()
             else:
                 quota = Quota(
@@ -235,7 +271,7 @@ class ResourceQuotaManager(Kernel):
                     scope=scope,
                     owner=owner,
                     limit=limit,
-                    metadata=metadata or {},
+                    metadata=clean_metadata,
                 )
                 self._quotas[key] = quota
 
@@ -253,7 +289,12 @@ class ResourceQuotaManager(Kernel):
         resource_type: ResourceType
     ) -> Optional[Quota]:
         """Get quota by scope, owner, and resource type."""
-        key = self._quota_key(scope, owner, resource_type)
+        if _scope_or_none(scope) is None or _type_or_none(resource_type) is None:
+            return None
+        judged_owner = _judged_owner(owner)
+        if judged_owner is None:
+            return None
+        key = self._quota_key(scope, judged_owner, resource_type)
         with self._lock:
             return self._quotas.get(key)
 
@@ -274,6 +315,17 @@ class ResourceQuotaManager(Kernel):
             mark_action_denied("allocate rejected: amount must be finite and > 0")
             return None
         amount = normalized
+        if _scope_or_none(scope) is None or _type_or_none(resource_type) is None:
+            mark_action_denied("allocate rejected: scope or resource type is invalid")
+            return None
+        judged_owner = _judged_owner(owner)
+        if judged_owner is None:
+            mark_action_denied("allocate rejected: owner is invalid")
+            return None
+        owner = judged_owner
+        from src.common.limit_value import judged_quota_purpose
+        purpose = judged_quota_purpose(purpose)
+        clean_metadata = _judged_metadata(metadata)
 
         quota = self.get_quota(scope, owner, resource_type)
         if not quota:
@@ -291,8 +343,11 @@ class ResourceQuotaManager(Kernel):
             return None
 
         with self._lock:
+            if not quota.can_allocate(amount):
+                mark_action_denied("allocate rejected: insufficient quota")
+                return None
             # Reserve from quota
-            quota.reserved += amount
+            quota.reserved = _quota_number(quota.reserved) + amount
             quota.updated_at = utc_now()
 
             # Create allocation.
@@ -309,7 +364,7 @@ class ResourceQuotaManager(Kernel):
                 owner=owner,
                 purpose=purpose,
                 expires_at=expires_at,
-                metadata=metadata or {},
+                metadata=clean_metadata,
             )
             self._allocations[allocation.id] = allocation
 
@@ -340,6 +395,9 @@ class ResourceQuotaManager(Kernel):
     @kernel_action("resource.commit")
     def commit(self, allocation_id: str) -> bool:
         """Commit a reserved allocation (move from reserved to used)."""
+        if not isinstance(allocation_id, str) or not allocation_id or len(allocation_id) > 256:
+            mark_action_denied("commit rejected: allocation id is invalid")
+            return False
         with self._lock:
             allocation = self._allocations.get(allocation_id)
             if not allocation:
@@ -411,6 +469,8 @@ class ResourceQuotaManager(Kernel):
         if normalized is None or normalized <= 0:
             return 0
         amount = normalized
+        if _type_or_none(resource_type) is None or _judged_owner(owner) is None:
+            return 0
 
         try:
             quotas = [
@@ -424,11 +484,16 @@ class ResourceQuotaManager(Kernel):
         if not quotas:
             return 0
 
+        charged = 0
         with self._lock:
             for quota in quotas:
-                quota.used += amount
+                used = _quota_number(quota.used)
+                if used is None:
+                    continue  # mutated bucket: fail closed, never crash
+                quota.used = used + amount
                 quota.updated_at = utc_now()
-        return len(quotas)
+                charged += 1
+        return charged
 
     @kernel_action("resource.release")
     def release(
@@ -454,6 +519,19 @@ class ResourceQuotaManager(Kernel):
             mark_action_denied("release rejected: amount must be finite and > 0")
             return False
         amount = normalized
+        if allocation_id is not None and (
+                not isinstance(allocation_id, str)
+                or not allocation_id or len(allocation_id) > 256):
+            mark_action_denied("release rejected: allocation id is invalid")
+            return False
+        if _scope_or_none(scope) is None or _type_or_none(resource_type) is None:
+            mark_action_denied("release rejected: scope or resource type is invalid")
+            return False
+        judged_owner = _judged_owner(owner)
+        if judged_owner is None:
+            mark_action_denied("release rejected: owner is invalid")
+            return False
+        owner = judged_owner
         with self._lock:
             if allocation_id:
                 allocation = self._allocations.get(allocation_id)
@@ -469,18 +547,23 @@ class ResourceQuotaManager(Kernel):
                     return False
 
                 # Release from the bucket that actually holds the capacity.
+                bucket = _quota_number(
+                    quota.used if allocation.committed else quota.reserved)
+                if bucket is None:
+                    mark_action_denied("release rejected: quota bucket is invalid")
+                    return False
                 if allocation.committed:
-                    release_amount = min(amount, quota.used)
+                    release_amount = min(amount, bucket)
                     if release_amount <= 0:
                         mark_action_denied("release rejected: nothing committed to release")
                         return False
-                    quota.used -= release_amount
+                    quota.used = bucket - release_amount
                 else:
-                    release_amount = min(amount, quota.reserved)
+                    release_amount = min(amount, bucket)
                     if release_amount <= 0:
                         mark_action_denied("release rejected: nothing reserved to release")
                         return False
-                    quota.reserved -= release_amount
+                    quota.reserved = bucket - release_amount
                 quota.updated_at = utc_now()
 
                 # Remove allocation if fully released
@@ -500,13 +583,17 @@ class ResourceQuotaManager(Kernel):
                 mark_action_denied(f"release rejected: no quota for {scope.value}/{owner}/{resource_type.value}")
                 return False
 
-            release_amount = min(amount, quota.used)
+            used = _quota_number(quota.used)
+            if used is None:
+                mark_action_denied("release rejected: quota bucket is invalid")
+                return False
+            release_amount = min(amount, used)
             if release_amount <= 0:
                 # Nothing to release: report it honestly rather than dressing a
                 # no-op up as success. HC-01 must not record this as a success.
                 mark_action_denied("release rejected: nothing to release")
                 return False
-            quota.used -= release_amount
+            quota.used = used - release_amount
             quota.updated_at = utc_now()
 
             return True
@@ -518,10 +605,24 @@ class ResourceQuotaManager(Kernel):
         resource_type: Optional[ResourceType] = None
     ) -> List[ResourceUsage]:
         """Get resource usage with optional filters."""
+        if scope is not None and _scope_or_none(scope) is None:
+            return []
+        if resource_type is not None and _type_or_none(resource_type) is None:
+            return []
+        if owner is not None:
+            owner = _judged_owner(owner)
+            if owner is None:
+                return []
         with self._lock:
             results = []
 
             for quota in self._quotas.values():
+                if _scope_or_none(quota.scope) is None:
+                    continue
+                if _type_or_none(quota.resource_type) is None:
+                    continue
+                if _judged_owner(quota.owner) is None:
+                    continue
                 if scope and quota.scope != scope:
                     continue
                 if owner and quota.owner != owner:
@@ -539,9 +640,9 @@ class ResourceQuotaManager(Kernel):
                     resource_type=quota.resource_type,
                     scope=quota.scope,
                     owner=quota.owner,
-                    limit=quota.limit,
-                    used=quota.used,
-                    reserved=quota.reserved,
+                    limit=_quota_number(quota.limit) or 0.0,
+                    used=_quota_number(quota.used) or 0.0,
+                    reserved=_quota_number(quota.reserved) or 0.0,
                     available=quota.available,
                     utilization=quota.utilization,
                     allocations=quota_allocations,
@@ -552,6 +653,10 @@ class ResourceQuotaManager(Kernel):
 
     def get_all_quotas(self, owner: Optional[str] = None) -> List[Quota]:
         """Get all quotas, optionally filtered by owner."""
+        if owner is not None:
+            owner = _judged_owner(owner)
+            if owner is None:
+                return []
         with self._lock:
             if owner:
                 keys = self._owner_quotas.get(owner, set())
@@ -560,11 +665,17 @@ class ResourceQuotaManager(Kernel):
 
     def get_allocation(self, allocation_id: str) -> Optional[Allocation]:
         """Get allocation by ID."""
+        if not isinstance(allocation_id, str) or len(allocation_id) > 256:
+            return None
         with self._lock:
             return self._allocations.get(allocation_id)
 
     def get_allocations_by_owner(self, owner: str) -> List[Allocation]:
         """Get all allocations for an owner."""
+        judged = _judged_owner(owner)
+        if judged is None:
+            return []
+        owner = judged
         with self._lock:
             return [a for a in self._allocations.values() if a.owner == owner]
 
@@ -576,6 +687,10 @@ class ResourceQuotaManager(Kernel):
         owner: str
     ) -> bool:
         """Check if resources are available without allocating."""
+        if _scope_or_none(scope) is None or _type_or_none(resource_type) is None:
+            return False
+        if _judged_owner(owner) is None:
+            return False
         quota = self.get_quota(scope, owner, resource_type)
         if not quota:
             quota = self._find_parent_quota(scope, owner, resource_type)
@@ -599,6 +714,8 @@ class ResourceQuotaManager(Kernel):
             total_allocations = len(self._allocations)
             by_type = {}
             for quota in self._quotas.values():
+                if _type_or_none(quota.resource_type) is None:
+                    continue
                 t = quota.resource_type.value
                 if t not in by_type:
                     by_type[t] = {"count": 0, "total_limit": 0, "total_used": 0}
