@@ -19,8 +19,8 @@ import socket
 from typing import Any, Dict, Optional
 
 from src.common.enterprise_value import (
-    ent_allow_private, ent_approval_id, ent_limit, ent_plain,
-    ent_service, ent_text,
+    ent_allow_private, ent_approval_id, ent_count, ent_cursor,
+    ent_error_message, ent_limit, ent_plain, ent_service, ent_text,
 )
 from .base_adapter import AuthType, IntegrationConfig, IntegrationError
 
@@ -60,6 +60,10 @@ def _guard_base_url(base_url: str, allow_private: bool) -> str:
         raise EnterpriseAppError("ssrf_blocked", "服务地址必须使用 https")
     if parsed.has_userinfo:
         raise EnterpriseAppError("config_error", "服务地址里不要带账号密码")
+    if parsed.query_string or parsed.has_fragment:
+        # query/fragment 此前骑行且尾斜杠拼到残片后，地址被改写。
+        raise EnterpriseAppError(
+            "config_error", "服务地址不要带查询参数或片段")
     if allow_private:
         return url if url.endswith("/") else url + "/"
     from src.ai.net_guard import classify_address, pin_validated_resolution
@@ -69,12 +73,16 @@ def _guard_base_url(base_url: str, allow_private: bool) -> str:
                                    proto=socket.IPPROTO_TCP)
     except OSError as exc:
         raise EnterpriseAppError(
-            "network_error", f"服务域名解析失败：{exc}") from exc
+            "network_error", "服务域名解析失败") from exc
     if not infos:
         raise EnterpriseAppError("network_error", "服务域名解析为空")
     addresses = []
     for info in infos:
-        address = ipaddress.ip_address(info[4][0])
+        try:
+            address = ipaddress.ip_address(info[4][0])
+        except (ValueError, IndexError, TypeError) as exc:
+            raise EnterpriseAppError(
+                "network_error", "服务域名解析结果形状不对") from exc
         cls, _seg = classify_address(address)
         if cls != "C":
             raise EnterpriseAppError(
@@ -90,8 +98,9 @@ def _adapter(service: str, base_url: str, username: str, token: str,
              allow_private: bool):
     try:
         service = ent_service(service, SERVICES)
-        token = ent_text(token, "token", 4096, required=True)
-        username = ent_text(username, "username", 255)
+        token = ent_text(token, "token", 4096, required=True,
+                         no_space=True)
+        username = ent_text(username, "username", 255, no_space=True)
         base_url = ent_text(base_url, "base_url", 512)
     except ValueError:
         raise EnterpriseAppError(
@@ -106,6 +115,9 @@ def _adapter(service: str, base_url: str, username: str, token: str,
             name="jira", base_url=url, auth_type=AuthType.BASIC_AUTH,
             username=username, password=token, timeout=15, max_retries=0))
     if service == "hubspot":
+        if username:
+            raise EnterpriseAppError(
+                "config_error", "HubSpot 只用令牌连接，不要填账号")
         from .hubspot_adapter import HubSpotAdapter
         return HubSpotAdapter(IntegrationConfig(
             name="hubspot", base_url=url,
@@ -130,17 +142,38 @@ def _run(fn):
         raise
     except ValueError as exc:
         # 适配器本体判定（crm_value 等）垃圾形状是配置错，
-        # 不再原样冒泡成网关 500。
-        raise EnterpriseAppError("config_error", str(exc)) from exc
+        # 不再原样冒泡成网关 500；消息脱敏不回显凭据。
+        raise EnterpriseAppError(
+            "config_error", ent_error_message(str(exc))) from exc
     except IntegrationError as exc:
         from .approval_gate import ApprovalRequiredError
         if isinstance(exc, ApprovalRequiredError):
             raise
         code = getattr(exc, "status_code", None)
+        if isinstance(code, bool) or not isinstance(code, int):
+            code = None
         kind = {401: "auth_error", 403: "auth_error",
                 404: "not_found", 429: "rate_limited"}.get(
                     code, "upstream_error")
-        raise EnterpriseAppError(kind, str(exc)) from exc
+        raise EnterpriseAppError(
+            kind, ent_error_message(str(exc))) from exc
+    except (OSError, TimeoutError) as exc:
+        raise EnterpriseAppError(
+            "network_error", "企业应用网络调用失败") from exc
+    except (TypeError, AttributeError, KeyError, IndexError) as exc:
+        # 适配器形状/接线错诚实分档，不冒泡 500、不回显原文。
+        raise EnterpriseAppError(
+            "upstream_error", "企业应用上游返回形状不对") from exc
+
+
+def _service_or_raise(service: str) -> str:
+    # 分流前先归一：此前 " jira " 在 _adapter 内 strip 成 jira，
+    # 调用方仍按原串分流落到 Zendesk 分支 AttributeError 崩面。
+    try:
+        return ent_service(service, SERVICES)
+    except ValueError:
+        raise EnterpriseAppError(
+            "config_error", "企业应用连接参数形状不对") from None
 
 
 def status() -> Dict[str, Any]:
@@ -165,17 +198,22 @@ def status() -> Dict[str, Any]:
 def test_connection(service: str, base_url: str, username: str,
                     token: str, *, allow_private: bool = False
                     ) -> Dict[str, Any]:
+    service = _service_or_raise(service)
     adapter = _adapter(service, base_url, username, token, allow_private)
-    _run(adapter.connect)
+    if _run(adapter.connect) is not True:
+        raise EnterpriseAppError(
+            "upstream_error", "企业应用连接未确认成功")
     st = adapter.get_status()
+    extra = getattr(st, "extra", None)
     return {"service": service, "status": "connected",
-            "detail": _plain(st.extra)}
+            "detail": _plain(extra if isinstance(extra, dict) else {})}
 
 
 def list_items(service: str, base_url: str, username: str, token: str,
                *, limit: int = 20, query: str = "",
                allow_private: bool = False) -> Dict[str, Any]:
     """读面：Jira 搜议题 / HubSpot 列联系人 / Zendesk 列工单。"""
+    service = _service_or_raise(service)
     try:
         limit = ent_limit(limit)
         query = ent_text(query, "query", 1000)
@@ -189,13 +227,27 @@ def list_items(service: str, base_url: str, username: str, token: str,
             jql = query or "ORDER BY updated DESC"
             result = adapter.search_issues(jql, max_results=limit)
             return {"items": _plain(result.issues),
-                    "total": result.total}
+                    "total": ent_count(result.total)}
         if service == "hubspot":
+            if query:
+                # 此前 query 静默忽略、照列全部联系人冒充搜索结果。
+                contacts = adapter.search_contacts(query, limit=limit)
+                return {"items": _plain(contacts),
+                        "next_cursor": None, "has_more": False}
             contacts, cursor, has_more = adapter.list_contacts(limit=limit)
-            return {"items": _plain(contacts), "next_cursor": cursor,
-                    "has_more": has_more}
+            return {"items": _plain(contacts),
+                    "next_cursor": ent_cursor(cursor),
+                    "has_more": has_more is True}
+        if query:
+            tickets = adapter.search_tickets(query, page_size=limit)
+            return {"items": _plain(tickets),
+                    "total": ent_count(len(tickets)
+                                       if isinstance(tickets, list)
+                                       else 0),
+                    "pages": 1 if tickets else 0}
         tickets, count, pages = adapter.list_tickets(page_size=limit)
-        return {"items": _plain(tickets), "total": count, "pages": pages}
+        return {"items": _plain(tickets), "total": ent_count(count),
+                "pages": ent_count(pages)}
 
     out = _run(_list)
     out["service"] = service
@@ -207,15 +259,27 @@ def create_item(service: str, base_url: str, username: str, token: str,
                 email: str = "", approval_id: Optional[str] = None,
                 allow_private: bool = False) -> Dict[str, Any]:
     """写面：恒经审批守卫，未批 fail-closed 不执行。"""
+    service = _service_or_raise(service)
     try:
         title = ent_text(title, "title", 500, required=True)
         body = ent_text(body, "body", 20000, multiline=True)
-        project_key = ent_text(project_key, "project_key", 64)
-        email = ent_text(email, "email", 320)
+        project_key = ent_text(project_key, "project_key", 64,
+                               no_space=True)
+        email = ent_text(email, "email", 320, no_space=True)
         approval_id = ent_approval_id(approval_id)
     except ValueError:
         raise EnterpriseAppError(
             "config_error", "创建参数形状不对") from None
+    # 无关字段填了诚实拒绝，不静默忽略冒充已生效。
+    irrelevant = {
+        "jira": (("email", email),),
+        "hubspot": (("project_key", project_key), ("body", body)),
+        "zendesk": (("project_key", project_key), ("email", email)),
+    }[service]
+    for name, value in irrelevant:
+        if value:
+            raise EnterpriseAppError(
+                "config_error", f"{service} 创建不用 {name}，请留空")
     adapter = _adapter(service, base_url, username, token, allow_private)
 
     def _create():

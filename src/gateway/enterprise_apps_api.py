@@ -31,24 +31,45 @@ class AppConnIn(BaseModel):
     username: str = Field(default="", max_length=255)
     token: str = Field(..., min_length=1, max_length=1024)
 
+    @field_validator("space_id", "username")
+    @classmethod
+    def _identity_bounded(cls, value: str) -> str:
+        text = value.strip()
+        if any(ch.isspace() or ord(ch) < 0x20 for ch in text):
+            raise ValueError("invalid identity field")
+        if len(text) > 256:
+            raise ValueError("invalid space_id")
+        return text
+
     @field_validator("space_id")
     @classmethod
-    def _space_id_bounded(cls, value: str) -> str:
-        if not value.strip() or len(value) > 256:
+    def _space_id_required(cls, value: str) -> str:
+        if not value:
             raise ValueError("invalid space_id")
         return value
 
     @field_validator("token")
     @classmethod
     def _token_nonblank(cls, value: str) -> str:
-        if not value.strip():
+        text = value.strip()
+        if not text or any(ch.isspace() for ch in text):
             raise ValueError("invalid token")
-        return value
+        return text
+
+    @field_validator("base_url")
+    @classmethod
+    def _base_url_stripped(cls, value: str) -> str:
+        return value.strip()
 
 
 class AppListIn(AppConnIn):
     limit: StrictInt = 20
     query: str = Field(default="", max_length=1000)
+
+    @field_validator("query")
+    @classmethod
+    def _query_stripped(cls, value: str) -> str:
+        return value.strip()
 
     @field_validator("limit")
     @classmethod
@@ -65,19 +86,43 @@ class AppCreateIn(AppConnIn):
     email: str = Field(default="", max_length=320)
     approval_id: Optional[str] = None
 
+    @field_validator("title")
+    @classmethod
+    def _title_nonblank(cls, value: str) -> str:
+        text = value.strip()
+        if not text:
+            raise ValueError("invalid title")
+        return text
+
+    @field_validator("project_key", "email")
+    @classmethod
+    def _key_fields_stripped(cls, value: str) -> str:
+        text = value.strip()
+        if any(ch.isspace() for ch in text):
+            raise ValueError("invalid key field")
+        return text
+
     @field_validator("approval_id")
     @classmethod
     def _approval_bounded(cls, value: Optional[str]) -> Optional[str]:
-        if value is not None and len(value) > 256:
+        if value is None:
+            return None
+        text = value.strip()
+        if not text:
+            return None
+        if len(text) > 256 or any(ch.isspace() for ch in text):
             raise ValueError("invalid approval_id")
-        return value
+        return text
 
 
 def _call(fn, *args, **kwargs):
     try:
         return fn(*args, **kwargs)
     except ApprovalRequiredError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
+        from ..common.enterprise_value import ent_error_message
+        raise HTTPException(
+            status_code=403,
+            detail=ent_error_message(str(exc))) from exc
     except apps.EnterpriseAppError as exc:
         code = {"auth_error": 401, "config_error": 422,
                 "ssrf_blocked": 422, "not_found": 404,
