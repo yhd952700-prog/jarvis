@@ -262,3 +262,37 @@ def shorten_units_or_none(verdict: Any, text_len: int) -> Optional[list]:
         if unit != -1 and not 0 <= unit < text_len:
             return None
     return units
+
+
+# --- push-check 2026-12-27: approval/reminder residual faces ---
+# Approval payload builders str()-ified container ids into deep
+# links/tags and crashed on non-dict/evil records; the reminder
+# WebPush channel read sent by truthiness/comparison (True and
+# "false" mishandled, non-dict result crashed, exception text
+# rode out) and Multi/Console channels crashed or stored
+# container reprs. Judgement stays here, no second copy.
+
+def push_field_text(value: Any) -> str:
+    """Bounded real text for push fields; garbage reads empty."""
+    text = shorten_text_or_none(value)
+    return text or ""
+
+
+def approval_id_or_none(value: Any) -> Optional[str]:
+    """Approval id fitting tag/url caps; garbage is None."""
+    text = push_identity_or_none(value)
+    if not text or len(text) > 100 or any(c.isspace() for c in text):
+        return None
+    return text
+
+
+def push_sent_count(value: Any) -> int:
+    """Delivered count: real non-negative int only, else 0."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return 0
+    return value
+
+
+def push_reason_or_empty(value: Any) -> str:
+    """Machine reason token; garbage/container reads empty."""
+    return _label(value, 64) or ""

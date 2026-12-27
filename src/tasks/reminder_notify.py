@@ -134,6 +134,12 @@ class ConsoleOutboxNotifier:
         *,
         idempotency_key: Optional[str] = None,
     ) -> List[NotifyResult]:
+        from src.common.notify_value import push_field_text, push_identity_or_none
+
+        title, body = push_field_text(title), push_field_text(body)
+        if not title and not body:
+            return [NotifyResult(self.channel, False, "invalid_notification")]
+        idempotency_key = push_identity_or_none(idempotency_key)
         record = {
             "created_at": utc_now().isoformat(),
             "title": title,
@@ -254,10 +260,15 @@ class WindowsBalloonNotifier:
         *,
         idempotency_key: Optional[str] = None,
     ) -> List[NotifyResult]:
+        from src.common.notify_value import push_field_text
+
+        title, body = push_field_text(title), push_field_text(body)
+        if not title and not body:
+            return [NotifyResult(self.channel, False, "invalid_notification")]
         # 托盘气泡是系统级弹窗，没有可复用的去重 token；跨进程去重由调用方的
         # dispatch marker 保证（这里只接受参数，保持接口一致）。
         if idempotency_key:
-            self._queue_balloon(str(title), str(body))
+            self._queue_balloon(title, body)
             return [
                 NotifyResult(
                     self.channel,
@@ -265,7 +276,7 @@ class WindowsBalloonNotifier:
                     "queued (non-blocking, merged); outbox is the durable record",
                 )
             ]
-        return self._notify_now(str(title), str(body))
+        return self._notify_now(title, body)
 
     def _queue_balloon(self, title: str, body: str) -> None:
         with self._pending_lock:
@@ -311,7 +322,10 @@ class WindowsBalloonNotifier:
             return [NotifyResult(self.channel, False, "powershell not found")]
 
         # 气泡标题/正文有长度限制，超长会被系统截断甚至拒绝。
-        payload = {"title": str(title)[:63], "body": str(body)[:255]}
+        from src.common.notify_value import push_field_text
+
+        payload = {"title": push_field_text(title)[:63],
+                   "body": push_field_text(body)[:255]}
         handle, payload_path = tempfile.mkstemp(
             prefix=f"jarvis_reminder_{os.getpid()}_", suffix=".json"
         )
@@ -370,19 +384,24 @@ class MultiNotifier:
         idempotency_key: Optional[str] = None,
     ) -> List[NotifyResult]:
         results: List[NotifyResult] = []
-        for notifier in self.notifiers:
+        for notifier in self.notifiers if isinstance(self.notifiers, list) else []:
             try:
-                results.extend(
-                    notifier.notify(title, body, idempotency_key=idempotency_key)
-                )
+                channel = notifier.channel
+            except Exception:  # noqa: BLE001 - evil channel reads unknown
+                channel = "unknown"
+            from src.common.notify_value import push_reason_or_empty
+
+            channel = push_reason_or_empty(channel) or "unknown"
+            try:
+                got = notifier.notify(
+                    title, body, idempotency_key=idempotency_key)
+                if not isinstance(got, list) or not all(
+                        isinstance(r, NotifyResult) for r in got):
+                    raise TypeError("bad notifier result")
+                results.extend(got)
             except Exception as exc:  # noqa: BLE001 - 单通道异常不能拖垮其它通道
                 results.append(
-                    NotifyResult(
-                        getattr(notifier, "channel", "unknown"),
-                        False,
-                        f"{type(exc).__name__}: {exc}",
-                    )
-                )
+                    NotifyResult(channel, False, type(exc).__name__))
             # 冒烟用：第一条通道成功后再卡住，模拟"响了一次、终态还没落盘"。
             if any(result.ok for result in results):
                 maybe_test_crash("during_notify")
@@ -410,19 +429,23 @@ class WebPushNotifier:
         *,
         idempotency_key: Optional[str] = None,
     ) -> List[NotifyResult]:
+        from src.common.notify_value import (
+            push_account_or_none, push_reason_or_empty, push_sent_count)
+
         try:
             from src.tasks import webpush
 
-            result = webpush.send_push(webpush.REMINDER_PUSH, account=self.account)
+            result = webpush.send_push(
+                webpush.REMINDER_PUSH,
+                account=push_account_or_none(self.account))
         except Exception as exc:  # noqa: BLE001 - 通道失败如实上报
-            return [NotifyResult(self.channel, False, f"{type(exc).__name__}: {exc}")]
-        if result.get("sent", 0) > 0:
+            return [NotifyResult(self.channel, False, type(exc).__name__)]
+        if not isinstance(result, dict):
+            return [NotifyResult(self.channel, False, "push_not_sent:failed")]
+        if push_sent_count(result.get("sent")) > 0:
             return [NotifyResult(self.channel, True, "")]
-        return [
-            NotifyResult(
-                self.channel, False, f"push_not_sent:{result.get('reason') or 'failed'}"
-            )
-        ]
+        reason = push_reason_or_empty(result.get("reason")) or "failed"
+        return [NotifyResult(self.channel, False, f"push_not_sent:{reason}")]
 
 
 def build_default_notifier(

@@ -65,7 +65,10 @@ def approval_deep_link(approval_id: str) -> str:
     ``window.JARVIS_APPROVAL_LINK``；处置仍在既有审批面完成、写回
     同一审批账，本链接不携带任何第二套状态。
     """
-    return "/?approval=" + quote(str(approval_id), safe="")
+    from src.common.notify_value import approval_id_or_none
+
+    judged = approval_id_or_none(approval_id)
+    return "/?approval=" + quote(judged, safe="") if judged else "/"
 
 
 # --------------------------------------------------------------------------- #
@@ -75,12 +78,20 @@ def approval_deep_link(approval_id: str) -> str:
 
 def workflow_approval_payload(approval: Dict[str, Any]) -> Dict[str, str]:
     """工作流审批记录 → 推送负载（标题/正文与审批记录同源同值）。"""
-    approval_id = str(approval.get("approval_id") or "")
-    title = _shorten(approval.get("title"), _TITLE_LIMIT) or "有一件事等你拍板"
-    who = _shorten(approval.get("submitted_by"), 20)
-    summary = _shorten(
-        approval.get("reason") or approval.get("operation"), _SUMMARY_LIMIT
-    )
+    from src.common.notify_value import approval_id_or_none, push_field_text
+
+    record = approval if isinstance(approval, dict) else {}
+    try:
+        get = record.get
+        raw_id, raw_title = get("approval_id"), get("title")
+        raw_who = get("submitted_by")
+        raw_summary = get("reason") or get("operation")
+    except Exception:  # noqa: BLE001 - evil mapping reads empty
+        raw_id = raw_title = raw_who = raw_summary = None
+    approval_id = approval_id_or_none(raw_id) or ""
+    title = _shorten(push_field_text(raw_title), _TITLE_LIMIT) or "有一件事等你拍板"
+    who = _shorten(push_field_text(raw_who), 20)
+    summary = _shorten(push_field_text(raw_summary), _SUMMARY_LIMIT)
     body_bits = []
     if who:
         body_bits.append(f"{who} 提交")
@@ -100,10 +111,18 @@ def workflow_approval_payload(approval: Dict[str, Any]) -> Dict[str, str]:
 
 def ai_approval_payload(request: Any) -> Dict[str, str]:
     """``ApprovalWorkflow`` 的 ApprovalRequest → 推送负载。"""
-    approval_id = str(getattr(request, "id", "") or "")
-    subject = _shorten(getattr(request, "subject", ""), _TITLE_LIMIT) or "试用期动作"
-    requester = _shorten(getattr(request, "requester", ""), 20)
-    action = _shorten(getattr(request, "action", ""), _SUMMARY_LIMIT)
+    from src.common.notify_value import approval_id_or_none, push_field_text
+
+    def _field(name):
+        try:
+            return getattr(request, name, "")
+        except Exception:  # noqa: BLE001 - evil property reads empty
+            return ""
+
+    approval_id = approval_id_or_none(_field("id")) or ""
+    subject = _shorten(push_field_text(_field("subject")), _TITLE_LIMIT) or "试用期动作"
+    requester = _shorten(push_field_text(_field("requester")), 20)
+    action = _shorten(push_field_text(_field("action")), _SUMMARY_LIMIT)
     body_bits = []
     if requester:
         body_bits.append(f"{requester} 申请")
@@ -187,7 +206,11 @@ def notify_workflow_approval_pending(
     """
     try:
         payload = workflow_approval_payload(approval)
-        account = str(approval.get("owner_account_id") or "") or None
+        from src.common.notify_value import push_account_or_none
+
+        account = push_account_or_none(
+            approval.get("owner_account_id")
+            if isinstance(approval, dict) else None)
         return _notify(
             kind=KIND_WORKFLOW,
             approval_id=payload["approval_id"],
@@ -213,11 +236,16 @@ def notify_ai_approval_pending(
     """
     try:
         payload = ai_approval_payload(request)
-        account = str(
-            getattr(request, "owner_account_id", "")
-            or getattr(request, "account_id", "")
-            or ""
-        ).strip() or None
+        from src.common.notify_value import push_account_or_none
+
+        def _acct(name):
+            try:
+                return getattr(request, name, "")
+            except Exception:  # noqa: BLE001
+                return ""
+
+        account = push_account_or_none(
+            _acct("owner_account_id") or _acct("account_id"))
         return _notify(
             kind=KIND_AI,
             approval_id=payload["approval_id"],
