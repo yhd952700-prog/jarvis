@@ -45,6 +45,12 @@ from logging.handlers import RotatingFileHandler
 from tkinter import messagebox
 from typing import Any
 
+from ..common.login_value import (
+    clean_login_session,
+    login_event_or_empty,
+    login_expires_or_zero,
+    login_token_or_empty,
+)
 from ..common.open_value import judged_base_url, judged_open_url, open_result_ok
 from ..common.pool_bounds import BoundedDropOldestQueue
 from ..common.quit_value import (
@@ -382,19 +388,11 @@ class _NativeBridge:
     def remember_login(self, principal: Any = "", secret: Any = "", token: Any = "") -> None:
         """前端登录成功后把凭据交给桌面壳（**不打印任何参数**）。
 
-        真正是否需要保存由桌面壳按"同意状态"决定；这里只做长度边界检查，
-        防止异常页面塞入超大对象。
+        真正是否需要保存由桌面壳按"同意状态"决定；字段判定走
+        login_value（容器 repr 不骑行、超长不截断整单读空）。
         """
         self._app.events.put(
-            (
-                "auth",
-                {
-                    "action": "login",
-                    "principal": str(principal or "")[:256],
-                    "secret": str(secret or "")[:1024],
-                    "token": str(token or "")[:4096],
-                },
-            )
+            ("auth", login_event_or_empty(principal, secret, token))
         )
 
     def signed_out(self) -> None:
@@ -2098,12 +2096,9 @@ class DesktopApp:
         base = self.service.base_url or ""
         if auto is None or not base or not auto.supported():
             return None
-        session = auto.bootstrap(base)
+        session = clean_login_session(auto.bootstrap(base))
         if session:
-            self._set_token(
-                str(session.get("token") or ""),
-                float(session.get("expiresAt") or 0.0),
-            )
+            self._set_token(session["token"], session["expiresAt"])
             logger.info("evt=autologin.ready")
         elif auto.has_credential() and auto.consent() == "granted":
             logger.warning("evt=autologin.fallback 免密登录失败，托盘状态不可见（工作台不受影响）")
@@ -2115,10 +2110,9 @@ class DesktopApp:
 
     def _set_token(self, token: str, expires: float = 0.0) -> None:
         with (self._auth_lock or contextlib.nullcontext()):
-            self._token = str(token or "")
-            from src.common.expiry import finite_epoch
-
-            self._token_expires = finite_epoch(expires) or 0.0
+            self._token = login_token_or_empty(token)
+            self._token_expires = (
+                login_expires_or_zero(expires) if self._token else 0.0)
 
     def _clear_token(self) -> None:
         with (self._auth_lock or contextlib.nullcontext()):
@@ -2309,7 +2303,9 @@ class DesktopApp:
         )
 
     def _handle_auth_event(self, payload: dict[str, Any]) -> None:
-        action = str((payload or {}).get("action") or "")
+        if type(payload) is not dict:
+            return
+        action = payload.get("action")
         if action == "login":
             self._remember_login(payload)
         elif action == "logout":
@@ -2317,9 +2313,13 @@ class DesktopApp:
 
     def _remember_login(self, payload: dict[str, Any]) -> None:
         """前端刚登录成功：按"一次明确同意"决定是否保存本机免密。"""
-        principal = str(payload.get("principal") or "")
-        secret = str(payload.get("secret") or "")
-        token = str(payload.get("token") or "")
+        if type(payload) is not dict:
+            return
+        event = login_event_or_empty(payload.get("principal"),
+                                     payload.get("secret"),
+                                     payload.get("token"))
+        principal, secret, token = (event["principal"], event["secret"],
+                                    event["token"])
         if token:
             self._set_token(token)
         auto = self._auto_login

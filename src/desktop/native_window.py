@@ -27,6 +27,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from src.common.login_value import clean_login_session
 from src.common.quit_value import quit_flag
 from src.common.show_value import display_text, html_text, judged_port, show_flag
 from src.version import APP_VERSION
@@ -47,8 +48,14 @@ def session_bootstrap_js(session: dict[str, Any]) -> str:
     只在**隐藏窗口**里执行然后 reload，用户看不到登录页闪一下；会话内容来自
     本机 ``POST /v1/auth/login``，与前端自己登录后写入的结构完全一致。
     """
-    payload = json.dumps(dict(session), ensure_ascii=False)
-    principal = json.dumps(str(session.get("principal") or ""), ensure_ascii=False)
+    # login-check: whitelist Session fields only -- extra secret
+    # fields never ride into localStorage, NaN never emitted.
+    cleaned = clean_login_session(session) or {
+        "token": "", "principal": "", "displayName": "", "scope": "",
+        "permissions": [], "expiresAt": 0.0, "client": "desktop",
+        "isRoot": False, "canRotateRecovery": False}
+    payload = json.dumps(cleaned, ensure_ascii=False, allow_nan=False)
+    principal = json.dumps(cleaned["principal"], ensure_ascii=False)
     key = json.dumps(SESSION_STORAGE_KEY)
     last_key = json.dumps(LAST_PRINCIPAL_KEY)
     return (
@@ -81,27 +88,37 @@ def auth_hook_js() -> str:
     try { if (init && typeof init.body === 'string') body = init.body; } catch(e) {}
     var promise = original.apply(this, arguments);
     try {
-      var isLogin = method === 'POST' && url.indexOf('/v1/auth/login') !== -1;
-      var isRegister = method === 'POST' && url.indexOf('/v1/accounts/self-register') !== -1;
+      // login-check: exact same-origin pathname only -- a URL merely
+      // containing the login path (evil host / suffix) never captures
+      // credentials or triggers signed_out.
+      var pathname = '';
+      try { pathname = new URL(url, window.location.href).pathname; } catch(e) {}
+      var sameOrigin = false;
+      try { sameOrigin = new URL(url, window.location.href).origin === window.location.origin; } catch(e) {}
+      var isLogin = method === 'POST' && sameOrigin && pathname === '/v1/auth/login';
+      var isRegister = method === 'POST' && sameOrigin && pathname === '/v1/accounts/self-register';
       if (isLogin || isRegister) {
         var parsed = null;
-        try { parsed = body ? JSON.parse(body) : null; } catch(e) {}
+        try { parsed = (body && body.length <= 65536) ? JSON.parse(body) : null; } catch(e) {}
         var principal = parsed && (parsed.principal || parsed.login_name);
         var secret = parsed && (parsed.secret || parsed.password);
-        if (principal && secret) {
+        if (typeof principal === 'string' && principal.length <= 256 &&
+            typeof secret === 'string' && secret.length <= 8192 &&
+            principal && secret) {
           promise.then(function(resp){
             if (!resp || !resp.ok) return;
             resp.clone().json().then(function(data){
               var bridge = window.pywebview && window.pywebview.api;
               if (bridge && bridge.remember_login) {
-                bridge.remember_login(String(principal), String(secret),
-                  data && data.access_token ? String(data.access_token) : '');
+                var tok = data && typeof data.access_token === 'string' &&
+                  data.access_token.length <= 8192 ? data.access_token : '';
+                bridge.remember_login(principal, secret, tok);
               }
             }).catch(function(){});
           }).catch(function(){});
         }
       }
-      if (method === 'POST' && url.indexOf('/v1/auth/logout') !== -1) {
+      if (method === 'POST' && sameOrigin && pathname === '/v1/auth/logout') {
         promise.then(function(){
           var bridge = window.pywebview && window.pywebview.api;
           if (bridge && bridge.signed_out) bridge.signed_out();
