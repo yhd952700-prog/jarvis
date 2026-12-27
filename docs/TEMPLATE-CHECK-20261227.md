@@ -37,3 +37,10 @@ label, terminal state by CI); ruff F,E9 clean.
 Unverified: CI terminal, full conftest, resident old tree,
 Windows real machine. Stock bad rows not rewritten (deletion
 needs Hughes approval).
+
+## 续批 b（2026-12-27 routine templates）
+- 范围：briefing 例行模板库 + kernel routine_templates 工具适配面；org/office/confluence/permission 模板已判定不重做。
+- 真缺陷：`enabled="false"` 经 `bool()` 读 True 启用并创建例程；容器 template_id repr（含 secret）进错误；容器 owner `str()` 化送 store；非 dict 例程行崩 `list_template_states`；容器 routine_id 原样回吐；kernel 工具 `str()` 强转 action/template_id、回吐未知动作与异常原文。
+- 修复：扩唯一权威 `src/common/template_value.py`（`template_key_or_empty`/`template_owner_or_empty`/`template_flag`/`template_routine_id_or_none`，委托 `principal_or_none`+`judged_flag`），briefing+kernel 委托 fail-closed，matched 索引有界。
+- 验证：守卫先红 7 后绿 24 passed；回归 briefing 8 passed、2 红既有缺 croniter（stash 前后同红，`--noconftest` 高载标注，终态以 CI 为准）；ruff F,E9 净。
+- 残留：存量坏行只跳过不回写（Hughes 已批删坏行，须备份+清单+CI 绿轮，本线未删数据）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真 sidecar 判定。

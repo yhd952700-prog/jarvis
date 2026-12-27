@@ -23,13 +23,19 @@ import re
 import string
 from typing import Any, Mapping, Optional, Sequence
 
+from .principal_names import principal_or_none
 from .render_value import render_scalar
+from .restart_value import judged_flag
 
 __all__ = [
     "MAX_SPEC_WIDTH",
     "MAX_TEMPLATE_CHARS",
     "judged_template",
     "render_judged_template",
+    "template_flag",
+    "template_key_or_empty",
+    "template_owner_or_empty",
+    "template_routine_id_or_none",
 ]
 
 MAX_TEMPLATE_CHARS = 20000
@@ -90,3 +96,29 @@ def render_judged_template(
     if len(rendered) > MAX_RENDERED_CHARS:
         return None
     return rendered
+
+
+def template_key_or_empty(value: Any) -> str:
+    """Bounded single-token template id; containers/garbage empty."""
+    if not isinstance(value, str):
+        return ""
+    key = value.strip()
+    if not key or len(key) > 128 or any(c.isspace() for c in key):
+        return ""
+    return key
+
+
+def template_owner_or_empty(value: Any) -> str:
+    """Judged principal for template ownership; garbage empty."""
+    return principal_or_none(value) or ""
+
+
+def template_flag(value: Any) -> bool:
+    """Only a real True enables a template (delegates judged_flag)."""
+    return judged_flag(value)
+
+
+def template_routine_id_or_none(value: Any) -> Optional[str]:
+    """Bounded routine id from a stored row; garbage None."""
+    key = template_key_or_empty(value)
+    return key or None

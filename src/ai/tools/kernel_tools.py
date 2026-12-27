@@ -1549,7 +1549,9 @@ def make_tools(
 
             store = get_routine_store()
             account = _account()
-            verb = str(action or "list").strip().lower()
+            # template-check-b: container action/id never str()-ified.
+            from src.common.template_value import template_key_or_empty
+            verb = template_key_or_empty(action).lower() or "list"
             if verb == "list":
                 return _serialize({
                     "status": "ok",
@@ -1561,16 +1563,17 @@ def make_tools(
                     store,
                     account,
                     created_by=account,
-                    template_id=str(template_id or ""),
+                    template_id=template_key_or_empty(template_id),
                     enabled=verb == "enable",
                 )
                 return _serialize({"status": "ok", **result})
             return _serialize({
                 "status": "failed",
-                "error": f"未知动作：{action}（只支持 list / enable / disable）",
+                "error": "未知动作（只支持 list / enable / disable）",
             })
         except Exception as exc:  # noqa: BLE001
-            return _serialize({"status": "failed", "error": str(exc)})
+            return _serialize({"status": "failed",
+                               "error": type(exc).__name__})
 
     tools.append(
         Tool(

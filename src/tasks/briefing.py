@@ -29,6 +29,9 @@ from datetime import datetime, time, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 from zoneinfo import ZoneInfo
 from src.common.bool_value import parse_bool
+from src.common.template_value import (
+    template_flag, template_key_or_empty,
+    template_owner_or_empty, template_routine_id_or_none)
 
 logger = logging.getLogger("jarvis.tasks.briefing")
 
@@ -414,16 +417,18 @@ _TEMPLATE_BY_ID = {item["id"]: item for item in ROUTINE_TEMPLATES}
 def _template_routine_facts(store: Any, owner: str, template: Dict[str, Any]):
     """Typed match facts + local routine objects for one template."""
     routines = store.list_routines(owners=[owner], limit=500)
+    if not isinstance(routines, (list, tuple)):
+        routines = []
     rows = []
     routine_objs = []
     for index, routine in enumerate(routines):
-        routine_objs.append(routine)
-        action_eq = str(routine.get("action_kind") or "") \
-            == template["action_kind"]
+        # template-check-b: tampered rows never crash or match.
+        routine_objs.append(routine if isinstance(routine, dict) else {})
+        row = routine if isinstance(routine, dict) else {}
+        action_eq = row.get("action_kind") == template["action_kind"]
         name_eq = False
         if action_eq and template.get("match_name"):
-            name_eq = str(routine.get("name") or "") \
-                == template["match_name"]
+            name_eq = row.get("name") == template["match_name"]
         rows.append({
             "index": index,
             "action_eq": bool(action_eq),
@@ -434,7 +439,7 @@ def _template_routine_facts(store: Any, owner: str, template: Dict[str, Any]):
 
 def list_template_states(store: Any, owner_account_id: str) -> List[Dict[str, Any]]:
     """每个模板当前状态：enabled / disabled / not_created（默认全是未创建）。"""
-    owner = str(owner_account_id or "")
+    owner = template_owner_or_empty(owner_account_id)
     templates_facts = []
     routines_by_template = []
     for template_index, template in enumerate(ROUTINE_TEMPLATES):
@@ -453,7 +458,9 @@ def list_template_states(store: Any, owner_account_id: str) -> List[Dict[str, An
         matched = item["matched"]
         routine = None
         enabled = False
-        if matched >= 0:
+        if isinstance(matched, int) and not isinstance(matched, bool) \
+                and 0 <= matched < len(
+                    routines_by_template[template_index]):
             routine = routines_by_template[template_index][matched]
             enabled = parse_bool(routine.get("enabled"))
         matched_routines.append(routine)
@@ -473,7 +480,8 @@ def list_template_states(store: Any, owner_account_id: str) -> List[Dict[str, An
             "schedule": template["schedule"],
             "description": template["description"],
             "state": item["state"],
-            "routine_id": (routine or {}).get("routine_id"),
+            "routine_id": template_routine_id_or_none(
+                (routine or {}).get("routine_id")),
         })
     return states
 
@@ -487,9 +495,9 @@ def set_template_enabled(
     enabled: bool,
 ) -> Dict[str, Any]:
     """启用/停用一个模板。启用且不存在时按模板创建例程；只改 enabled 语义。"""
-    key = str(template_id or "")
+    key = template_key_or_empty(template_id)
     template_eq = [key == item["id"] for item in ROUTINE_TEMPLATES]
-    owner = str(owner_account_id or "")
+    owner = template_owner_or_empty(owner_account_id)
     template = _TEMPLATE_BY_ID.get(key)
     rows: List[Dict[str, Any]] = []
     routine_objs: List[Any] = []
@@ -497,23 +505,25 @@ def set_template_enabled(
         rows, routine_objs = _template_routine_facts(store, owner, template)
     verdict = _judge("template_set", {
         "template_eq": template_eq,
-        "enabled_truthy": bool(enabled),
+        "enabled_truthy": template_flag(enabled),
         "match_name_present": bool(
             template.get("match_name")) if template else False,
         "routines": rows,
     })
     if verdict["action"] == "unknown_template":
-        raise ValueError(f"没有这个模板：{template_id}")
+        raise ValueError("没有这个模板")
     if verdict["action"] == "not_created":
-        return {"id": template_id, "state": verdict["state"]}
+        return {"id": key, "state": verdict["state"]}
     routine = None
-    if verdict["matched"] >= 0:
-        routine = routine_objs[verdict["matched"]]
+    matched = verdict.get("matched")
+    if isinstance(matched, int) and not isinstance(matched, bool) \
+            and 0 <= matched < len(routine_objs):
+        routine = routine_objs[matched]
     if verdict["action"] == "create_then_update":
         routine = store.create_routine(
             name=template["match_name"] or template["name"],
             owner_account_id=owner,
-            created_by=str(created_by or owner),
+            created_by=template_owner_or_empty(created_by) or owner,
             trigger_type="schedule",
             schedule=template["schedule"],
             timezone_name=BRIEFING_TIMEZONE,
@@ -523,11 +533,15 @@ def set_template_enabled(
             plan_goal="",
             plan_steps=[],
         )
+    routine_id = template_routine_id_or_none(
+        (routine or {}).get("routine_id"))
+    if routine_id is None:
+        raise ValueError("模板例程不可用")
     store.update_routine(
-        str(routine["routine_id"]), enabled=verdict["update_enabled"])
+        routine_id, enabled=template_flag(verdict["update_enabled"]))
     return {
         "id": template["id"],
         "name": template["name"],
         "state": verdict["state"],
-        "routine_id": routine["routine_id"],
+        "routine_id": routine_id,
     }
