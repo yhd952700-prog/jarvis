@@ -37,6 +37,10 @@ from pathlib import Path
 from typing import List, Optional
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+import sys as _sys
+
+if str(REPO_ROOT) not in _sys.path:
+    _sys.path.insert(0, str(REPO_ROOT))
 DEFAULT_CERT_DIR = REPO_ROOT / "deploy" / "cloud" / "certs"
 DEFAULT_CERT = DEFAULT_CERT_DIR / "jarvis-local.pem"
 DEFAULT_KEY = DEFAULT_CERT_DIR / "jarvis-local.key"
@@ -89,15 +93,17 @@ def tailscale_ipv4_addresses() -> List[str]:
         return []
     if proc.returncode != 0:
         return []
+    from src.common.remote_value import tailscale_ipv4_or_none
+
     found: List[str] = []
-    for line in (proc.stdout or "").splitlines():
-        candidate = line.strip()
-        try:
-            parsed = ipaddress.ip_address(candidate)
-        except ValueError:
-            continue
-        if isinstance(parsed, ipaddress.IPv4Address) and candidate not in found:
-            found.append(candidate)
+    stdout = proc.stdout if type(proc.stdout) is str else ""
+    for line in stdout.splitlines()[:64]:
+        # 只认 CGNAT 段 Tailscale 地址进 SAN，判定归 remote_value。
+        ip = tailscale_ipv4_or_none(line)
+        if ip and ip not in found:
+            found.append(ip)
+            if len(found) >= 16:
+                break
     return found
 
 

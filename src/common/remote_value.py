@@ -32,7 +32,7 @@ _WILDCARD_HOSTS = ("0.0.0.0", "::", "[::]", "*")
 
 def remote_mode_or_none(value: Any) -> Optional[str]:
     """远程模式只认 off/tailscale 字符串；垃圾读 None（调用方按 off）。"""
-    if not isinstance(value, str) or len(value) > 32:
+    if type(value) is not str or len(value) > 32:
         return None
     mode = value.strip().lower()
     return mode if mode in REMOTE_MODES else None
@@ -159,7 +159,7 @@ def probe_timeout(value: Any, default: float = 5.0) -> float:
 
 def ipv4_or_none(value: Any) -> Optional[str]:
     """只认规范 IPv4 字符串，返回规范形；垃圾读 None。"""
-    if not isinstance(value, str) or len(value) > 45:
+    if type(value) is not str or len(value) > 45:
         return None
     try:
         parsed = ipaddress.ip_address(value.strip())
@@ -208,7 +208,7 @@ def private_lan_ipv4_or_none(value: Any) -> Optional[str]:
 
 def lan_subnet_or_none(value: Any) -> Optional[str]:
     """存量网段：只认私有/CGNAT IPv4 网络，0.0.0.0/0 与公网读 None。"""
-    if not isinstance(value, str) or len(value) > 64:
+    if type(value) is not str or len(value) > 64:
         return None
     try:
         network = ipaddress.ip_network(value.strip(), strict=False)
@@ -234,7 +234,7 @@ def lan_host_or_none(value: Any, *,
     private = private_lan_ipv4_or_none(value)
     if private is not None:
         return private
-    if isinstance(value, str):
+    if type(value) is str:
         host = value.strip()
         if allow_wildcard and host in ("", "0.0.0.0", "::"):
             return host
@@ -245,7 +245,7 @@ def lan_host_or_none(value: Any, *,
 
 def external_bind(value: Any) -> bool:
     """监听地址是否对外绑定（通配或非回环）；空/垃圾形状读 False。"""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return False
     host = value.strip().lower()
     if not host:
@@ -257,8 +257,42 @@ def external_bind(value: Any) -> bool:
 
 def string_items(value: Any) -> List[str]:
     """容器判定：裸字符串是一个条目（不逐字拆），只收字符串项。"""
-    if isinstance(value, str):
+    if type(value) is str:
         return [value]
-    if isinstance(value, (list, tuple)):
-        return [item for item in value if isinstance(item, str)]
+    if type(value) in (list, tuple):
+        return [item for item in value if type(item) is str]
     return []
+
+
+_TAILSCALE_CGNAT = ipaddress.ip_network("100.64.0.0/10")
+
+
+def tailscale_ipv4_or_none(value: Any) -> Optional[str]:
+    """只认 Tailscale 虚拟 IPv4（CGNAT 100.64.0.0/10）。
+
+    ``tailscale ip`` / 网卡枚举返回的公网或局域网地址不是 Tailscale
+    地址：照收会把公网 IP 拼进远程 URL、进 Host 白名单与证书 SAN。
+    """
+    ip = ipv4_or_none(value)
+    if ip is None:
+        return None
+    return ip if ipaddress.IPv4Address(ip) in _TAILSCALE_CGNAT else None
+
+
+_LISTEN_HOST_RE = re.compile(r"[a-z0-9._\-:%\[\]*]+")
+
+
+def listen_host_or_none(value: Any) -> Optional[str]:
+    """监听主机只认有界主机名/IP 字面形；垃圾读 None。
+
+    带空格/控制符/``@``/``/``/端口的 env 值不是监听地址：照收会
+    骑行进状态响应并读成对外绑定误开 LAN 放行。
+    """
+    if type(value) is not str or len(value) > 255:
+        return None
+    host = value.strip().lower()
+    if not host or _LISTEN_HOST_RE.fullmatch(host) is None:
+        return None
+    if host.count(":") == 1:
+        return None  # host:port 不是监听主机（IPv6 多冒号/方括号形保活）
+    return host

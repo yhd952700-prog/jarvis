@@ -1141,14 +1141,14 @@ def _tailscale_ipv4() -> str | None:
         return None
     if proc.returncode != 0:
         return None
-    for line in (proc.stdout or "").splitlines():
-        candidate = line.strip()
-        try:
-            parsed = ipaddress.ip_address(candidate)
-        except ValueError:
-            continue
-        if isinstance(parsed, ipaddress.IPv4Address):
-            return str(parsed)
+    from src.common.remote_value import tailscale_ipv4_or_none
+
+    stdout = proc.stdout if type(proc.stdout) is str else ""
+    for line in stdout.splitlines()[:64]:
+        # 只认 CGNAT 段 Tailscale 地址，判定归 remote_value 唯一权威。
+        ip = tailscale_ipv4_or_none(line)
+        if ip:
+            return ip
     return None
 
 

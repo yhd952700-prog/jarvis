@@ -38,7 +38,6 @@ Tailscale 地址的探测（尽力而为，探测不到就老实报“未检测�
 from __future__ import annotations
 
 import ipaddress
-import json
 import os
 import shutil
 import socket
@@ -53,11 +52,13 @@ from pydantic import BaseModel
 from ..common.atomic_write import atomic_write_json, exclusive_file_lock
 from ..common.remote_value import (
     external_bind,
-    ipv4_or_none,
+    listen_host_or_none,
     listen_port_or_none,
     probe_timeout,
     remote_mode_or_none,
+    tailscale_ipv4_or_none,
 )
+from ..common.upgrade_value import read_marker_json_file
 from .policy import require_admin_principal
 
 #: 环境变量：``off``（默认）或 ``tailscale``。环境变量优先于持久化设置。
@@ -84,8 +85,9 @@ router = APIRouter(prefix="/v1/remote-access", tags=["remote-access"])
 
 
 def _valid_ipv4(value: object) -> Optional[str]:
-    # 判定归 remote_value 唯一权威：非字符串/非规范 IPv4 读 None 不崩。
-    return ipv4_or_none(value)
+    # 判定归 remote_value 唯一权威：只认 CGNAT 段 Tailscale 地址，
+    # 公网/局域网地址不拼远程 URL、不进 Host 白名单。
+    return tailscale_ipv4_or_none(value)
 
 
 def _tailscale_ip_from_cli(timeout: float = 5.0) -> List[str]:
@@ -109,10 +111,13 @@ def _tailscale_ip_from_cli(timeout: float = 5.0) -> List[str]:
     if proc.returncode != 0:
         return []
     found: List[str] = []
-    for line in (proc.stdout or "").splitlines():
+    stdout = proc.stdout if type(proc.stdout) is str else ""
+    for line in stdout.splitlines()[:64]:
         ip = _valid_ipv4(line)
         if ip and ip not in found:
             found.append(ip)
+            if len(found) >= 16:
+                break
     return found
 
 
@@ -129,12 +134,12 @@ def _tailscale_ip_from_interfaces() -> List[str]:
         return found
     if not isinstance(interfaces, dict):
         return found
-    for name, addrs in interfaces.items():
-        is_tailscale_iface = isinstance(name, str) \
+    for name, addrs in list(interfaces.items())[:256]:
+        is_tailscale_iface = type(name) is str \
             and name.lower().startswith("tailscale")
         if not isinstance(addrs, (list, tuple)):
             continue
-        for addr in addrs:
+        for addr in addrs[:64]:
             if getattr(addr, "family", None) != socket.AF_INET:
                 continue
             ip = _valid_ipv4(getattr(addr, "address", None))
@@ -185,17 +190,14 @@ def _settings_path() -> Path:
 
 
 def load_persisted_remote_mode() -> Tuple[str, str]:
-    """读持久化设置。返回 ``(mode, source)``；文件缺失/损坏按 off 处理。"""
-    path = _settings_path()
-    try:
-        if path.stat().st_size > 65536:
-            return "off", "default"
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return "off", "default"
-    # 只认 dict 里的字符串 mode；存量垃圾读 off 且 source 不冒充 persisted。
-    mode = remote_mode_or_none(raw.get("mode")) \
-        if isinstance(raw, dict) else None
+    """读持久化设置。返回 ``(mode, source)``；文件缺失/损坏按 off 处理。
+
+    读面判定委托 upgrade_value.read_marker_json_file 唯一权威：
+    符号链接不跟随、64KiB 有界、重复键/NaN 拒绝——重复键后写
+    ``tailscale`` 不能把远程模式翻开。
+    """
+    _state, raw = read_marker_json_file(_settings_path())
+    mode = remote_mode_or_none(raw.get("mode")) if raw is not None else None
     if mode is None:
         return "off", "default"
     return mode, "persisted"
@@ -255,10 +257,11 @@ def effective_bind_host(requested_host: str, mode: str) -> str:
     默认回环在 off 模式下绝不改动。
     """
     tailscale = remote_mode_or_none(mode) == "tailscale"
-    if not isinstance(requested_host, str) or not requested_host.strip():
+    if type(requested_host) is not str or not requested_host.strip():
         # 空 host 原样透传给 uvicorn 等于绑全部网卡；无显式地址时
-        # off 回环、tailscale 才通配。垃圾形状 fail-closed 回环。
-        return "0.0.0.0" if tailscale and isinstance(requested_host, str) \
+        # off 回环、tailscale 才通配。垃圾形状（含 evil 子类）
+        # fail-closed 回环，钩子不跑。
+        return "0.0.0.0" if tailscale and type(requested_host) is str \
             else "127.0.0.1"
     if tailscale and _is_loopback_host(requested_host):
         return "0.0.0.0"
@@ -266,22 +269,21 @@ def effective_bind_host(requested_host: str, mode: str) -> str:
 
 
 def _listen_host() -> str:
-    return (
-        os.environ.get("JARVIS_LISTEN_HOST") or os.environ.get("HOST") or "127.0.0.1"
-    ).strip().lower()
+    raw = os.environ.get("JARVIS_LISTEN_HOST") or os.environ.get("HOST") or ""
+    # 垃圾监听主机不骑行进状态响应、不读对外绑定；判定归 remote_value。
+    return listen_host_or_none(raw) or "127.0.0.1"
 
 
 def _listen_port() -> Optional[int]:
     raw = os.environ.get("JARVIS_LISTEN_PORT") or ""
     if raw.strip():
         return listen_port_or_none(raw)
-    try:
-        payload = json.loads((_data_dir() / "gateway.port").read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError):
+    # 读面同持久化设置：符号链接不跟随、64KiB 有界、重复键拒绝。
+    _state, payload = read_marker_json_file(_data_dir() / "gateway.port")
+    if payload is None:
         return None
     # 端口判定归 remote_value：true/99999/8080.5 不拼远程 URL。
-    return listen_port_or_none(payload.get("port")) \
-        if isinstance(payload, dict) else None
+    return listen_port_or_none(payload.get("port"))
 
 
 def _external_bind_active() -> bool:

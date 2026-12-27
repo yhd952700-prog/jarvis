@@ -32,7 +32,7 @@ _ZONE = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
 
 def is_loopback_host(host: object) -> bool:
     """绑定地址是否只覆盖本机回环（名字或字面 IP）。"""
-    if not isinstance(host, str):
+    if type(host) is not str:
         return False
     value = host.strip().lower()
     if not value or len(value) > 255:

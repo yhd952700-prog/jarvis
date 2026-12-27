@@ -53,6 +53,7 @@ from ..common.size_value import size_or_default as _size_or_default  # noqa: E40
 from ..common.remote_value import (  # noqa: E402
     external_bind as _external_bind,
     lan_ipv4_or_none as _lan_ipv4_or_none,
+    listen_host_or_none as _listen_host_or_none,
     listen_port_or_none as _listen_port_or_none,
     string_items as _string_items,
 )
@@ -403,9 +404,9 @@ def _lan_ipv4_addresses() -> list:
 
 def resolve_listen_host() -> str:
     """本次进程真正绑定的地址（``__main__._run`` 会写 ``JARVIS_LISTEN_HOST``）。"""
-    return (
-        os.environ.get("JARVIS_LISTEN_HOST") or os.environ.get("HOST") or ""
-    ).strip().lower()
+    raw = os.environ.get("JARVIS_LISTEN_HOST") or os.environ.get("HOST") or ""
+    # 垃圾监听主机读空（不对外绑定），判定归 remote_value 唯一权威。
+    return _listen_host_or_none(raw) or ""
 
 
 def external_bind_enabled() -> bool:
