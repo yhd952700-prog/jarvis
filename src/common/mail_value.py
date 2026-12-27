@@ -6,8 +6,13 @@ crm_value，不重判。垃圾形状抛 ValueError（零调用），
 """
 from __future__ import annotations
 
+import base64
+import binascii
+import ipaddress
 import json
+import re
 import unicodedata
+from datetime import date, datetime
 from typing import Any, Optional
 from urllib.parse import urlsplit
 
@@ -96,6 +101,21 @@ def mail_recipients_or_raise(value: Any, what: str,
     return [mail_recipient_or_raise(v) for v in value]
 
 
+_SENSITIVE = {"approval_id", "api_key", "apikey", "access_token",
+              "password", "secret", "token"}
+
+
+def _reject_sensitive(value: Any, what: str) -> None:
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if isinstance(k, str) and k.lower() in _SENSITIVE:
+                raise ValueError(f"invalid mail {what} sensitive key")
+            _reject_sensitive(v, what)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            _reject_sensitive(v, what)
+
+
 def mail_extra_or_raise(value: Any) -> dict:
     """extra/kwargs：保留键（覆盖/审批单漏入）一律拒绝。"""
     if value is None or value == {}:
@@ -104,6 +124,7 @@ def mail_extra_or_raise(value: Any) -> dict:
         raise ValueError("invalid mail extra")
     if set(value) & _RESERVED:
         raise ValueError("invalid mail extra reserved key")
+    _reject_sensitive(value, "extra")
     try:
         encoded = json.dumps(value, allow_nan=False)
     except (TypeError, ValueError) as exc:
@@ -256,6 +277,7 @@ def mail_email_value(value: Any) -> str:
 
 
 def mail_json_or_raise(value: Any, what: str) -> Any:
+    _reject_sensitive(value, what)
     try:
         encoded = json.dumps(value, allow_nan=False)
     except (TypeError, ValueError) as exc:
@@ -268,6 +290,71 @@ def mail_json_or_raise(value: Any, what: str) -> Any:
 
 def mail_date_or_raise(value: Any, what: str = "date") -> str:
     text = mail_text_or_raise(value, what, 64)
-    if any(ch.isspace() for ch in text):
+    try:
+        parsed = date.fromisoformat(text)
+    except ValueError as exc:
+        raise ValueError(f"invalid mail {what}") from exc
+    if parsed.isoformat() != text:
         raise ValueError(f"invalid mail {what}")
     return text
+
+
+def mail_scheduled_or_raise(value: Any) -> str:
+    if value is None or value == "":
+        return ""
+    text = mail_text_or_raise(value, "scheduled_at", 64)
+    try:
+        datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError("invalid mail scheduled_at") from exc
+    return text
+
+
+def mail_phone_or_raise(value: Any, what: str = "recipient") -> str:
+    text = mail_text_or_raise(value, what, 32)
+    if not re.fullmatch(r"\+?[0-9]{7,15}", text):
+        raise ValueError(f"invalid mail {what}")
+    return text
+
+
+def mail_attachments_or_raise(value: Any) -> list:
+    if value is None or value == []:
+        return []
+    if not isinstance(value, (list, tuple)) or len(value) > 20:
+        raise ValueError("invalid mail attachment")
+    out = []
+    for item in value:
+        if not isinstance(item, dict) \
+                or not set(item) <= {"content", "name", "url"}:
+            raise ValueError("invalid mail attachment")
+        _reject_sensitive(item, "attachment")
+        name = mail_text_or_raise(item.get("name"), "attachment", 255)
+        if "/" in name or "\\" in name:
+            raise ValueError("invalid mail attachment")
+        has_content = "content" in item
+        has_url = "url" in item
+        if has_content == has_url:
+            raise ValueError("invalid mail attachment")
+        if has_content:
+            content = item["content"]
+            if not isinstance(content, str) or not content \
+                    or len(content) > 20_000_000:
+                raise ValueError("invalid mail attachment")
+            try:
+                base64.b64decode(content, validate=True)
+            except (binascii.Error, ValueError) as exc:
+                raise ValueError("invalid mail attachment") from exc
+            out.append({"content": content, "name": name})
+        else:
+            url = mail_url_or_raise(item["url"], "attachment")
+            host = urlsplit(url).hostname or ""
+            if host.lower() in ("localhost",) or host.endswith(".local"):
+                raise ValueError("invalid mail attachment")
+            try:
+                addr = ipaddress.ip_address(host)
+            except ValueError:
+                addr = None
+            if addr is not None and not addr.is_global:
+                raise ValueError("invalid mail attachment")
+            out.append({"url": url, "name": name})
+    return out

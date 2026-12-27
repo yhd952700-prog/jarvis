@@ -28,14 +28,17 @@ from .base_adapter import (
 )
 from src.common.path_quote import quote_segment
 from src.common.mail_value import (
-    mail_body_or_raise, mail_date_or_raise, mail_dict_value,
+    mail_attachments_or_raise, mail_body_or_raise,
+    mail_date_or_raise, mail_dict_value,
     mail_email_or_raise, mail_email_value, mail_extra_or_raise,
     mail_flag_or_raise, mail_flag_value, mail_headers_or_raise,
     mail_id_list_or_raise, mail_id_list_value, mail_id_or_raise,
     mail_int_value, mail_json_or_raise, mail_limit_or_raise,
     mail_name_or_raise, mail_offset_or_raise,
-    mail_optional_text_or_raise, mail_recipient_or_raise,
-    mail_recipients_or_raise, mail_rows, mail_str_list_or_raise,
+    mail_optional_text_or_raise, mail_phone_or_raise,
+    mail_recipient_or_raise,
+    mail_recipients_or_raise, mail_rows,
+    mail_scheduled_or_raise, mail_str_list_or_raise,
     mail_str_list_value, mail_subject_or_raise,
     mail_text_or_raise, mail_text_value, mail_url_or_raise,
 )
@@ -137,12 +140,7 @@ class BrevoSendEmailRequest:
         mail_recipients_or_raise(self.bcc, "bcc")
         if self.reply_to is not None:
             mail_recipient_or_raise(self.reply_to)
-        if not isinstance(self.attachment, (list, tuple)) \
-                or len(self.attachment) > 20 or not all(
-                    isinstance(a, dict) for a in self.attachment):
-            raise ValueError("invalid mail attachment")
-        self.attachment = mail_json_or_raise(
-            list(self.attachment), "attachment")
+        self.attachment = mail_attachments_or_raise(self.attachment)
         self.headers = mail_headers_or_raise(self.headers)
         if not isinstance(self.params, dict):
             raise ValueError("invalid mail params")
@@ -152,8 +150,7 @@ class BrevoSendEmailRequest:
                 or self.template_id < 0:
             raise ValueError("invalid mail template_id")
         self.tags = mail_str_list_or_raise(self.tags, "tags")
-        self.scheduled_at = mail_optional_text_or_raise(
-            self.scheduled_at, "scheduled_at", 64)
+        self.scheduled_at = mail_scheduled_or_raise(self.scheduled_at)
         self.extra = mail_extra_or_raise(self.extra)
 
 
@@ -469,8 +466,14 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         if not isinstance(result, dict):
             raise ValueError("invalid mail account response")
         plan = result.get("plan")
+        if isinstance(plan, dict):
+            plan = mail_dict_value(plan)
+        elif isinstance(plan, list):
+            plan = mail_dict_value({"plan": plan}).get("plan", [])
+        else:
+            plan = []
         return BrevoAccountStats(
-            plan=plan if isinstance(plan, (list, dict)) else [],
+            plan=plan,
             relay=mail_dict_value(result.get("relay")),
             marketing=mail_dict_value(result.get("marketing")),
             extra=mail_dict_value(result),
@@ -543,6 +546,8 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             payload["unlinkListIds"] = mail_id_list_or_raise(
                 unlink_list_ids, "unlink_list_ids")
         payload.update(mail_extra_or_raise(kwargs))
+        if not payload:
+            raise ValueError("invalid mail empty update")
 
         self._api_call(
             f"contacts/{quote_segment(identifier)}", data=payload, http_method="PUT"
@@ -596,6 +601,8 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                 file_body, "file_body")
         if file_url:
             payload["fileUrl"] = mail_url_or_raise(file_url)
+        if bool(file_body) == bool(file_url):
+            raise ValueError("invalid mail import file source")
         payload.update(mail_extra_or_raise(kwargs))
 
         result = self._api_call(
@@ -684,6 +691,8 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         if folder_id is not None:
             payload["folderId"] = mail_id_or_raise(
                 folder_id, "folder_id")
+        if not payload:
+            raise ValueError("invalid mail empty update")
 
         self._api_call(
             f"contacts/lists/{quote_segment(list_id)}", data=payload, http_method="PUT"
@@ -836,20 +845,19 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             raise ValueError("invalid mail sms type")
         payload: Dict[str, Any] = {
             "sender": mail_text_or_raise(message.sender, "sender", 64),
-            "recipient": mail_text_or_raise(
-                message.recipient, "recipient", 32),
+            "recipient": mail_phone_or_raise(message.recipient),
             "content": mail_body_or_raise(message.content, "content"),
             "type": message.type,
         }
-        if not payload["content"]:
+        if not payload["content"] or len(payload["content"]) > 1600:
             raise ValueError("invalid mail sms content")
         if message.tag:
             payload["tag"] = mail_text_or_raise(message.tag, "tag", 128)
         if message.web_url:
             payload["webUrl"] = mail_url_or_raise(message.web_url)
         if message.scheduled_at:
-            payload["scheduledAt"] = mail_optional_text_or_raise(
-                message.scheduled_at, "scheduled_at", 64)
+            payload["scheduledAt"] = mail_scheduled_or_raise(
+                message.scheduled_at)
 
         result = self._api_call(
             "transactionalSMS/sms", data=payload, http_method="POST"
@@ -864,7 +872,9 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             used_credits=mail_int_value(result.get("usedCredits")),
             remaining_credits=float(credits) if isinstance(
                 credits, (int, float))
-                and not isinstance(credits, bool) else 0.0,
+                and not isinstance(credits, bool)
+                and credits == credits
+                and abs(credits) != float("inf") else 0.0,
             extra=mail_dict_value(result),
         )
 
@@ -887,8 +897,8 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             "limit": mail_limit_or_raise(limit),
             "offset": mail_offset_or_raise(offset)}
         if phone_number:
-            params["phoneNumber"] = mail_text_or_raise(
-                phone_number, "phone_number", 32)
+            params["phoneNumber"] = mail_phone_or_raise(
+                phone_number, "phone_number")
         if event:
             if not isinstance(event, BrevoSmsEventType):
                 raise ValueError("invalid mail sms event")
@@ -981,6 +991,8 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         if text_content:
             payload["textContent"] = mail_body_or_raise(
                 text_content, "text_content")
+        if not payload["htmlContent"] and not payload.get("textContent"):
+            raise ValueError("invalid mail campaign content")
         if list_ids:
             payload["recipients"] = {
                 "listIds": mail_id_list_or_raise(list_ids)}
@@ -1151,6 +1163,8 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             "startDate": mail_date_or_raise(start_date, "start_date"),
             "endDate": mail_date_or_raise(end_date, "end_date"),
         }
+        if params["startDate"] > params["endDate"]:
+            raise ValueError("invalid mail report date range")
         if tag:
             params["tag"] = mail_text_or_raise(tag, "tag", 128)
         params.update(mail_extra_or_raise(kwargs))
