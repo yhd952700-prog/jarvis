@@ -11,11 +11,14 @@ from pathlib import Path
 import json
 import time
 from src.common.atomic_write import atomic_write_text
-from src.common.hash_chain import DEFAULT_HASH_ALG, HashChainStoreMixin
+from src.common.hash_chain import (
+    DEFAULT_HASH_ALG, HASH_ALGORITHMS, HashChainStoreMixin)
 import uuid
 from typing import Dict, List, Optional, Any
 
-from src.common.audit_value import epoch_filter_or_none, token_or_none
+from src.common.audit_value import (
+    epoch_filter_or_none, event_kwargs_or_none, hash_chain_or_none,
+    token_or_none, vocab_or_none)
 from src.common.retention_value import epoch_or_none
 
 from .models import AuditLogEvent
@@ -69,19 +72,21 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
                     raise ValueError("audit store shape invalid: event id")
                 events[event.event_id] = event
             hash_chain = data.get("hash_chain")
-            if hash_chain is not None and (
-                    not isinstance(hash_chain, list)
-                    or any(not isinstance(h, str) for h in hash_chain)):
-                raise ValueError("audit store shape invalid: hash chain")
+            if hash_chain is not None:
+                hash_chain = hash_chain_or_none(hash_chain)
+                if hash_chain is None:
+                    raise ValueError(
+                        "audit store shape invalid: hash chain")
             hash_alg = data.get("hash_alg")
-            if hash_alg is not None and not isinstance(hash_alg, str):
+            if hash_alg is not None and vocab_or_none(
+                    hash_alg, HASH_ALGORITHMS) is None:
                 raise ValueError("audit store shape invalid: hash alg")
         except ValueError:
             raise
         except Exception as exc:
             raise ValueError(
-                f"audit store unreadable, refusing to overwrite: {exc}"
-            ) from exc
+                "audit store unreadable, refusing to overwrite: "
+                + type(exc).__name__) from None
         self._events = events
         self._hash_chain = hash_chain
         # P0-8c: NO default fallback. An envelope that declares
@@ -167,7 +172,12 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
         Returns:
             The event ID
         """
-        # Extract known kwargs, ignore unknown ones
+        kwargs = event_kwargs_or_none(kwargs, (
+            'event_id', 'user_id', 'session_id', 'severity',
+            'status', 'message', 'details', 'request_id',
+            'trace_id', 'extra'))
+        if kwargs is None:
+            raise ValueError("audit event shape invalid: unknown kwarg")
         event_id = kwargs.pop('event_id', str(uuid.uuid4()))
         user_id = kwargs.get('user_id')
         severity = kwargs.get('severity', 'medium')
@@ -183,12 +193,14 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
             timestamp=time.time(),
             source=source,
             user_id=user_id,
+            session_id=kwargs.get('session_id'),
             severity=severity,
             status=status,
             message=message,
             details=details,
             request_id=request_id,
             trace_id=trace_id,
+            extra=kwargs.get('extra', {}),
         )
         return self.emit(event)
 
@@ -240,20 +252,35 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
         return result
 
     def filter_by_type(self, event_type: str) -> List[AuditLogEvent]:
-        """Filter events by type."""
-        return [e for e in self._events.values() if e.event_type == event_type]
+        """Filter events by type; garbage raises, never widens."""
+        judged = token_or_none(event_type)
+        if judged is None:
+            return []
+        return [e for e in self._events.values()
+                if e.event_type == judged]
 
     def filter_by_severity(self, severity: str) -> List[AuditLogEvent]:
-        """Filter events by severity."""
-        return [e for e in self._events.values() if e.severity == severity]
+        judged = vocab_or_none(
+            severity, ("low", "medium", "high", "critical"))
+        if judged is None:
+            return []
+        return [e for e in self._events.values()
+                if e.severity == judged]
 
     def filter_by_status(self, status: str) -> List[AuditLogEvent]:
-        """Filter events by status."""
-        return [e for e in self._events.values() if e.status == status]
+        judged = vocab_or_none(
+            status, ("success", "failure", "blocked"))
+        if judged is None:
+            return []
+        return [e for e in self._events.values()
+                if e.status == judged]
 
     def filter_by_user(self, user_id: str) -> List[AuditLogEvent]:
-        """Filter events by user ID."""
-        return [e for e in self._events.values() if e.user_id == user_id]
+        judged = token_or_none(user_id, 256)
+        if judged is None:
+            return []
+        return [e for e in self._events.values()
+                if e.user_id == judged]
 
     def filter_by_time_range(self, start_time: float, end_time: float) -> List[AuditLogEvent]:
         """Filter events by timestamp range; garbage raises."""
@@ -287,9 +314,16 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
         by_status: Dict[str, int] = {}
 
         for event in events:
-            by_type[event.event_type] = by_type.get(event.event_type, 0) + 1
-            by_severity[event.severity] = by_severity.get(event.severity, 0) + 1
-            by_status[event.status] = by_status.get(event.status, 0) + 1
+            etype = token_or_none(event.event_type)
+            sev = vocab_or_none(
+                event.severity, ("low", "medium", "high", "critical"))
+            stat = vocab_or_none(
+                event.status, ("success", "failure", "blocked"))
+            if etype is None or sev is None or stat is None:
+                raise ValueError("audit event shape invalid")
+            by_type[etype] = by_type.get(etype, 0) + 1
+            by_severity[sev] = by_severity.get(sev, 0) + 1
+            by_status[stat] = by_status.get(stat, 0) + 1
 
         return {
             "total": len(events),

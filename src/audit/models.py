@@ -15,6 +15,7 @@ from typing import Dict, Any, Optional
 from src.common.audit_value import (
     MAX_ID,
     details_copy_or_none,
+    event_kwargs_or_none,
     message_or_none,
     optional_token_or_none,
     token_or_none,
@@ -108,32 +109,47 @@ class AuditLogEvent:
         self.extra = judged_extra
 
     def to_dict(self) -> Dict[str, Any]:
-        """Convert to dictionary for serialization."""
+        """Convert to dictionary; mutated garbage never rides."""
+        judged = AuditLogEvent(
+            event_id=self.event_id, event_type=self.event_type,
+            timestamp=self.timestamp, source=self.source,
+            user_id=self.user_id, session_id=self.session_id,
+            severity=self.severity, status=self.status,
+            message=self.message, details=self.details,
+            request_id=self.request_id, trace_id=self.trace_id,
+            extra=self.extra)
         return {
-            "event_id": self.event_id,
-            "event_type": self.event_type,
-            "timestamp": self.timestamp,
-            "source": self.source,
-            "user_id": self.user_id,
-            "session_id": self.session_id,
-            "severity": self.severity,
-            "status": self.status,
-            "message": self.message,
-            "details": details_copy_or_none(self.details) or {},
-            "request_id": self.request_id,
-            "trace_id": self.trace_id,
-            "extra": details_copy_or_none(self.extra) or {},
+            "event_id": judged.event_id,
+            "event_type": judged.event_type,
+            "timestamp": judged.timestamp,
+            "source": judged.source,
+            "user_id": judged.user_id,
+            "session_id": judged.session_id,
+            "severity": judged.severity,
+            "status": judged.status,
+            "message": judged.message,
+            "details": judged.details,
+            "request_id": judged.request_id,
+            "trace_id": judged.trace_id,
+            "extra": judged.extra,
         }
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "AuditLogEvent":
         """Create from dictionary; garbage shapes raise ValueError."""
-        if not isinstance(data, dict):
+        known = {"event_id", "event_type", "timestamp", "source",
+                 "user_id", "session_id", "severity", "status",
+                 "message", "details", "request_id", "trace_id",
+                 "extra"}
+        if not isinstance(data, dict) or set(data) - known or \
+                not {"event_id", "event_type", "timestamp",
+                     "source"} <= set(data):
+            # Never invent identity/time for a tampered row.
             raise ValueError("audit event shape invalid")
         return cls(
-            event_id=data.get("event_id", str(uuid.uuid4())),
+            event_id=data.get("event_id"),
             event_type=data.get("event_type", ""),
-            timestamp=data.get("timestamp", time.time()),
+            timestamp=data.get("timestamp"),
             source=data.get("source", ""),
             user_id=data.get("user_id"),
             session_id=data.get("session_id"),
@@ -152,6 +168,11 @@ def auth_event(
     event_type: str, user_id: str, success: bool, source: str = "auth_module", **kwargs
 ) -> AuditLogEvent:
     """Create an authentication/authorization event."""
+    kwargs = event_kwargs_or_none(kwargs, (
+        "message", "details", "request_id", "trace_id",
+        "session_id", "extra"))
+    if kwargs is None:
+        raise ValueError("audit event shape invalid: unknown kwarg")
     if not isinstance(success, bool):
         # success="false" previously read as a successful
         # low-severity event.
@@ -168,12 +189,19 @@ def auth_event(
         details=kwargs.get("details", {}),
         request_id=kwargs.get("request_id"),
         trace_id=kwargs.get("trace_id"),
+        session_id=kwargs.get("session_id"),
+        extra=kwargs.get("extra", {}),
     )
 
 
 def system_event(event_type: str, source: str, severity: str = "medium",
                  status: str = "success", **kwargs) -> AuditLogEvent:
     """Create a system-level event."""
+    kwargs = event_kwargs_or_none(kwargs, (
+        "message", "details", "request_id", "trace_id",
+        "user_id", "session_id", "extra"))
+    if kwargs is None:
+        raise ValueError("audit event shape invalid: unknown kwarg")
     return AuditLogEvent(
         event_id=str(uuid.uuid4()),
         event_type=event_type,
@@ -187,12 +215,18 @@ def system_event(event_type: str, source: str, severity: str = "medium",
         trace_id=kwargs.get("trace_id"),
         user_id=kwargs.get("user_id"),
         session_id=kwargs.get("session_id"),
+        extra=kwargs.get("extra", {}),
     )
 
 
 def security_violation_event(event_type: str, user_id: str, detail: str,
                              **kwargs) -> AuditLogEvent:
     """Create a security violation event."""
+    kwargs = event_kwargs_or_none(kwargs, (
+        "source", "details", "request_id", "trace_id",
+        "session_id", "extra"))
+    if kwargs is None:
+        raise ValueError("audit event shape invalid: unknown kwarg")
     return AuditLogEvent(
         event_id=str(uuid.uuid4()),
         event_type=event_type,
@@ -205,4 +239,6 @@ def security_violation_event(event_type: str, user_id: str, detail: str,
         details=kwargs.get("details", {}),
         request_id=kwargs.get("request_id"),
         trace_id=kwargs.get("trace_id"),
+        session_id=kwargs.get("session_id"),
+        extra=kwargs.get("extra", {}),
     )

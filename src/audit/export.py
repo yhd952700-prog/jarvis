@@ -52,14 +52,25 @@ def export_jsonl(events, legal_hold_ids=()) -> str:
         raise ValueError("audit export shape invalid")
     hold_set = set(hold)
     lines = []
+    seen_ids = set()
     for e in events:
-        raw = e.to_dict() if hasattr(e, "to_dict") else e
+        try:
+            raw = e.to_dict() if hasattr(e, "to_dict") else e
+        except Exception as exc:
+            raise ValueError(
+                "audit export shape invalid: " + type(exc).__name__
+            ) from None
         if not isinstance(raw, dict):
             raise ValueError("audit export shape invalid: event not a dict")
         d = _redact(raw)
         event_id = d.get("event_id")
         if event_id is not None and record_id_or_none(event_id) is None:
             raise ValueError("audit export shape invalid: event_id shape")
+        if event_id is not None:
+            if event_id in seen_ids:
+                raise ValueError(
+                    "audit export shape invalid: duplicate event_id")
+            seen_ids.add(event_id)
         d["legal_hold"] = event_id in hold_set
         lines.append(json.dumps(d, ensure_ascii=False, sort_keys=True))
     return "\n".join(lines) + ("\n" if lines else "")

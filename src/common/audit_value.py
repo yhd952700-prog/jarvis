@@ -524,3 +524,31 @@ def separation_verdict_or_none(value: Any,
         return None
     return {"ok": value["ok"], "layout": layout,
             "checks": out_checks}
+
+
+# --- audit-check-c 20261227: legacy audit residual shapes ---
+def event_kwargs_or_none(kwargs: Any, allowed) -> Optional[dict]:
+    """Known event kwargs only; unknown keys are garbage.
+
+    Previously emit_simple/auth_event silently dropped
+    session_id/extra and any unknown kwarg, reporting success
+    while losing audit fields.
+    """
+    if not isinstance(kwargs, dict):
+        return None
+    if set(kwargs) - set(allowed):
+        return None
+    return dict(kwargs)
+
+
+def hash_chain_or_none(value: Any) -> Optional[list]:
+    """Bounded hash-chain list of bounded tokens, else None."""
+    if not isinstance(value, list) or len(value) > MAX_EVENTS_CAP:
+        return None
+    out = []
+    for item in value:
+        judged = token_or_none(item, 128)
+        if judged is None:
+            return None
+        out.append(judged)
+    return out
