@@ -19,6 +19,11 @@ from enum import Enum
 from typing import Any, Optional
 
 from src.common.pagination import clamp_page
+from src.common.retention_value import (
+    nonempty_text_or_none,
+    retention_days_or_none,
+    text_or_none,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -149,6 +154,33 @@ class AuditRetentionPolicy:
     event_types: Optional[list[AuditEventType]] = None  # None = all
     archive_after_days: Optional[int] = None  # Move to archive after N days
     legal_hold: bool = False  # If true, never delete
+
+    def __post_init__(self) -> None:
+        # Shape judgement (legalhold-check): a negative horizon
+        # deleted fresh events, legal_hold="false" rode through as
+        # a truthy string, and garbage severity/archive values
+        # were stored as if configured.
+        name = nonempty_text_or_none(self.name, 256)
+        days = retention_days_or_none(self.retention_days)
+        description = text_or_none(self.description, 1024)
+        archive = (None if self.archive_after_days is None
+                   else retention_days_or_none(self.archive_after_days))
+        types = self.event_types
+        if isinstance(types, AuditEventType):
+            types = [types]
+        if name is None or days is None or description is None \
+                or not isinstance(self.legal_hold, bool) \
+                or not isinstance(self.min_severity, AuditSeverity) \
+                or (self.archive_after_days is not None and archive is None) \
+                or (types is not None and (
+                    not isinstance(types, (list, tuple))
+                    or len(types) > 100
+                    or any(not isinstance(t, AuditEventType) for t in types))):
+            raise ValueError("audit retention policy shape invalid")
+        self.name, self.retention_days = name, days
+        self.description = description
+        self.archive_after_days = archive
+        self.event_types = list(types) if types is not None else None
 
 
 @dataclass
@@ -673,6 +705,9 @@ class AuditTrailManager:
             detector: Suspicious activity detector.
             retention_policy: Log retention policy.
         """
+        if retention_policy is not None and not isinstance(
+                retention_policy, AuditRetentionPolicy):
+            raise ValueError("audit retention policy shape invalid")
         self._store = store or InMemoryAuditStore()
         self._hash_chain = hash_chain or HashChainAuditor(self._store)
         self._detector = detector or SuspiciousActivityDetector()
@@ -885,6 +920,10 @@ class AuditTrailManager:
 
     def add_retention_policy(self, policy: AuditRetentionPolicy) -> None:
         """Add a retention policy."""
+        if not isinstance(policy, AuditRetentionPolicy):
+            raise ValueError("audit retention policy shape invalid")
+        if len(self._retention_policies) >= 1000:
+            raise ValueError("audit retention policy registry full")
         self._retention_policies.append(policy)
 
     def apply_retention(self) -> int:
@@ -892,10 +931,26 @@ class AuditTrailManager:
 
         Returns the count of removed events.
         """
+        # Legal hold overrides retention (legalhold-check): this
+        # previously ignored legal_hold entirely and deleted held
+        # events.  Any held policy -- or any policy mutated into a
+        # garbage shape after construction -- fails closed: delete
+        # nothing.
+        days = []
+        for policy in self._retention_policies:
+            if not isinstance(policy, AuditRetentionPolicy) \
+                    or policy.legal_hold is True \
+                    or not isinstance(policy.legal_hold, bool):
+                return 0
+            judged = retention_days_or_none(policy.retention_days)
+            if judged is None:
+                return 0
+            days.append(judged)
+        if not days:
+            return 0
         now = time.time()
         # Find the longest retention period
-        max_retention_days = max(p.retention_days for p in self._retention_policies)
-        cutoff = now - (max_retention_days * 86400)
+        cutoff = now - (max(days) * 86400)
         return self._store.cleanup(cutoff)
 
     # ---- Compliance Reporting ----

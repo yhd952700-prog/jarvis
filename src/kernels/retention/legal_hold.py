@@ -49,8 +49,9 @@ from typing import Dict, List, Optional
 from src.common.retention_value import (
     MAX_HOLDS,
     epoch_or_none,
+    hold_scope_or_none,
+    nonempty_text_or_none,
     record_id_or_none,
-    text_or_none,
     ttl_days_or_none,
 )
 
@@ -71,15 +72,21 @@ class LegalHold:
         # matched any record, so the hold silently protected
         # nothing; garbage reason/placed_by rode into snapshots.
         hold_id = record_id_or_none(self.hold_id)
-        reason = text_or_none(self.reason)
-        placed_by = text_or_none(self.placed_by)
-        scope = record_id_or_none(self.scope)
+        # Empty reason/placed_by: an unattributable hold is not a
+        # hold anyone can audit or release with confidence.
+        reason = nonempty_text_or_none(self.reason)
+        placed_by = nonempty_text_or_none(self.placed_by)
+        scope = hold_scope_or_none(self.scope)
         placed_at = epoch_or_none(self.placed_at)
         expires_at = None if self.expires_at is None else epoch_or_none(
             self.expires_at)
         if hold_id is None or reason is None or placed_by is None \
                 or scope is None or placed_at is None \
-                or (self.expires_at is not None and expires_at is None):
+                or (self.expires_at is not None and expires_at is None) \
+                or (expires_at is not None and placed_at is not None
+                    and expires_at <= placed_at):
+            # expires_at <= placed_at: already inactive at
+            # placement -- protection that silently never existed.
             raise ValueError("legal hold shape invalid")
         self.hold_id, self.reason = hold_id, reason
         self.placed_by, self.scope = placed_by, scope

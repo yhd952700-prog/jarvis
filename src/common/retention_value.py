@@ -201,3 +201,40 @@ def payload_bytes_or_none(value: Any) -> Optional[bytes]:
     if isinstance(value, (bytes, bytearray, memoryview)):
         return bytes(value)
     return None
+
+
+MAX_RETENTION_DAYS = 36_500
+
+
+def retention_days_or_none(value: Any) -> Optional[int]:
+    """Retention horizon: strict int days in [0, MAX_RETENTION_DAYS].
+
+    A negative horizon previously made every record -- including
+    future ones -- due for deletion; bool/float/str/huge values
+    crashed or silently shortened the horizon.
+    """
+    num = strict_int(value)
+    if num is None or not 0 <= num <= MAX_RETENTION_DAYS:
+        return None
+    return num
+
+
+def hold_scope_or_none(value: Any) -> Optional[str]:
+    """Legal-hold scope: ``global`` (any case) or one record id.
+
+    ``scope="GLOBAL"`` previously protected only a record literally
+    named GLOBAL -- a global hold that silently protected nothing
+    else.  Case variants of the reserved word normalize to it; a
+    record actually named e.g. ``Global`` cannot be singled out,
+    which fails closed (held) rather than open.
+    """
+    one = record_id_or_none(value)
+    if one is None:
+        return None
+    return "global" if one.casefold() == "global" else one
+
+
+def nonempty_text_or_none(value: Any, cap: int = MAX_TEXT) -> Optional[str]:
+    """Bounded single-line text that must say something."""
+    text = text_or_none(value, cap)
+    return text if text else None
