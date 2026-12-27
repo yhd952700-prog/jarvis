@@ -160,6 +160,17 @@ EXTRACTED = {
     "metric-reconciliation": "MIT",
     "product-capability": "MIT",
     "project-flow-ops": "MIT",
+    # 2026-12-26 skills-connect-e: ECC remaining suitable batch.
+    "blueprint": "MIT",
+    "brand-discovery": "MIT",
+    "brownfield-retrospective": "MIT",
+    "content-hash-cache-pattern": "MIT",
+    "growth-log": "MIT",
+    "intent-driven-development": "MIT",
+    "living-docs-governance": "MIT",
+    "product-lens": "MIT",
+    "recursive-decision-ledger": "MIT",
+    "regex-vs-llm-structured-text": "MIT",
 }
 
 SUPERPOWERS = {
