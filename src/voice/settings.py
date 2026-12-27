@@ -30,6 +30,8 @@ from typing import Any, Dict
 
 from src.common.atomic_write import atomic_write_json, exclusive_file_lock
 from src.common.engines import data_dir
+from src.common.settings_value import (
+    voice_load_verdict, voice_validate_verdict)
 
 #: 7-5 §5.1 的调参办法：min_silence_duration_ms 只在这四档里跑，
 #: 数“切早了”和“切晚了”各多少次，取两者都最少的那档写进设置。
@@ -97,7 +99,7 @@ def validate_voice_settings(
         "interrupt_min": _fact(interrupt_min_ms),
         "cooldown": _fact(interrupt_cooldown_ms),
     })
-    return None if verdict.get("ok") else str(verdict.get("field"))
+    return voice_validate_verdict(verdict)
 
 
 def load_voice_settings(client: Any = None) -> Dict[str, Any]:
@@ -120,21 +122,18 @@ def load_voice_settings(client: Any = None) -> Dict[str, Any]:
         "cooldown": _fact(cooldown),
         "env_raw": os.environ.get(_ENV_MIN_SILENCE),
     })
+    resolved = voice_load_verdict(verdict, {
+        "silence": None if silence is _MISSING else silence,
+        "interrupt_min": None if interrupt_min is _MISSING
+        else interrupt_min,
+        "cooldown": None if cooldown is _MISSING else cooldown,
+    })
     return {
-        "min_silence_duration_ms": (
-            silence if verdict["silence_source"] == "stored"
-            else verdict["silence_value"]
-        ),
-        "interrupt_min_ms": (
-            interrupt_min if verdict["interrupt_source"] == "stored"
-            else verdict["interrupt_value"]
-        ),
-        "interrupt_cooldown_ms": (
-            cooldown if verdict["cooldown_source"] == "stored"
-            else verdict["cooldown_value"]
-        ),
+        "min_silence_duration_ms": resolved["min_silence_duration_ms"],
+        "interrupt_min_ms": resolved["interrupt_min_ms"],
+        "interrupt_cooldown_ms": resolved["interrupt_cooldown_ms"],
         "env_override": {
-            "min_silence_duration_ms": bool(verdict["env_override"])
+            "min_silence_duration_ms": resolved["env_override"]
         },
         "silence_options_ms": list(SILENCE_OPTIONS_MS),
         "note": (
@@ -159,14 +158,11 @@ def save_voice_settings(
         client=client,
     )
     if refused == "silence":
-        raise ValueError(
-            "静音阈值只能是 400 / 600 / 800 / 1200（毫秒），"
-            f"收到 {min_silence_duration_ms}。"
-        )
+        raise ValueError("静音阈值只能是 400 / 600 / 800 / 1200（毫秒）。")
     if refused == "interrupt_min":
-        raise ValueError(f"插话持续时长只能是 100–1000 毫秒，收到 {interrupt_min_ms}。")
+        raise ValueError("插话持续时长只能是 100–1000 毫秒。")
     if refused == "cooldown":
-        raise ValueError(f"打断冷却只能是 0–2000 毫秒，收到 {interrupt_cooldown_ms}。")
+        raise ValueError("打断冷却只能是 0–2000 毫秒。")
     path = settings_path()
     payload = {
         "min_silence_duration_ms": min_silence_duration_ms,

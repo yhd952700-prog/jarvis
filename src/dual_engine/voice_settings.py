@@ -48,6 +48,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.log_value import judged_jsonable
+from src.common.open_value import judged_text
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
@@ -84,8 +87,10 @@ class VoiceSettingsRefusalError(VoiceSettingsContractError):
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    space = judged_text(space_id, 200)
+    if not space or any(ch.isspace() for ch in space):
+        return GLOBAL_SPACE
+    return space
 
 
 def build_request(
@@ -94,26 +99,39 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    if not isinstance(method, str) or method not in METHODS:
         raise VoiceSettingsContractError(
-            f"unknown voice settings method: {method}")
+            "unknown voice settings method")
+    space = judged_text(space_id, 200)
+    if not space or any(ch.isspace() for ch in space):
+        raise VoiceSettingsContractError("space_id is required")
+    if params is not None and not isinstance(params, Mapping):
+        raise VoiceSettingsContractError("params malformed")
     return {
         "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "space_id": require_space_id(space),
+        "params": judged_jsonable(dict(params or {})),
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise VoiceSettingsContractError(
+            "voice settings core response malformed")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "voice settings core refused")
-    reason = error.get("reason")
-    if name == "VoiceSettingsCoreError" and isinstance(reason, str) and reason:
+    error = response.get("error")
+    if not isinstance(error, Mapping):
+        raise VoiceSettingsContractError(
+            "voice settings core refused")
+    name = judged_text(error.get("name"), 128)
+    message = judged_text(error.get("message"), 500) \
+        or "voice settings core refused"
+    reason = judged_text(error.get("reason"), 128)
+    if name == "VoiceSettingsCoreError" and reason:
         raise VoiceSettingsRefusalError(reason, message)
-    raise VoiceSettingsContractError(f"{name}: {message}")
+    raise VoiceSettingsContractError(
+        f"{name or 'Error'}: {message}")
 
 
 class VoiceSettingsClient:
@@ -133,7 +151,8 @@ class VoiceSettingsClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"voice settings sidecar unavailable: {exc}") from exc
+                "voice settings sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -145,7 +164,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        if not isinstance(request, Mapping):
+            raise SidecarUnavailableError(
+                "voice settings op request malformed")
+        space_id = judged_text(request.get("space_id"), 200)
         if not space_id:
             raise SidecarUnavailableError(
                 "voice settings op has no IPC envelope without a Space"
@@ -155,13 +177,18 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "voice.settings",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": judged_text(request.get("method"), 64),
+                    "payload": judged_jsonable(
+                        dict(request.get("params") or {})
+                        if isinstance(request.get("params"), Mapping)
+                        else {}),
                 },
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
+            message = judged_text(
+                getattr(exc, "message", None), 500) \
+                or type(exc).__name__
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
             if match and match.group(1) == "VoiceSettingsCoreError":
                 return {"ok": False, "error": {
@@ -169,7 +196,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
-                f"voice settings sidecar unavailable: {message}") from exc
+                "voice settings sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "voice settings sidecar outcome malformed")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport

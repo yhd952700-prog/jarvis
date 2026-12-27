@@ -1,0 +1,46 @@
+# SETTINGS-CHECK 20261227 设置核查
+
+范围：设置残留面——聊天工具开关（chat_tool_settings）、系统设置
+聚合（system_settings）、语音调参适配（voice/settings）+
+双引擎 voice 契约。账号策略开关（lock-check-c 已判定）、日志
+保留（retention 判定已在）、模型配置（config-check-b）未重做。
+探针先实证后修，形状判定新唯一权威
+`src/common/settings_value.py`（旗标委托 restart_value、文本
+委托 open_value、params 清洗委托 log_value.judged_jsonable）；
+语音调参语义仍归 TS 核心，Python 只判 verdict 形状。
+
+## 真缺陷与修复
+
+1. **开关假值读真**：`set_chat_tool_enabled(tid, "false")`
+   经 `bool()` 落盘 true、工具被启用。现只认真 bool，垃圾
+   ValueError 零写入；容器 tool_id repr（含 secret）进拒绝
+   文案，现判定 token 不回吐；容器 path 裸 TypeError，现判定。
+2. **存量覆盖键永生**：未知工具键与 10 万字键每次写入原样
+   重写。现只留登记工具的真 bool 覆盖，坏键丢弃不回写源文件
+   以外的数据。
+3. **聚合回吐/崩**：system settings 单项失败 `error` 原样回吐
+   异常文案（含 secret），容器模型 id/provider `str()` repr
+   上屏，非 dict 行崩整段，`key_present="false"` 读已配置，
+   容器 principal/is_root 裸串 subtree 假根。现全判定，错误
+   只留类型名，坏行跳过。
+4. **voice verdict 篡改**：`ok="false"` 读通过、垃圾 verdict
+   KeyError、stored 源缺值泄漏 sentinel 对象、
+   `env_override="false"` 读真、保存拒绝文案回吐容器原值。
+   现 verdict 形状判定 fail-closed，stored 数值形状判定
+   （float/bool quirks 既有语义保留），文案不回吐。
+5. **双引擎契约崩/骑行**：容器 space str() 化、容器 method
+   unhashable 崩、非映射 response/error 崩、容器 error
+   name/message repr 进抛错、transport/sidecar 异常原文回吐、
+   非映射 sidecar outcome KeyError。现全判定，错误只留类型名，
+   params 经 judged_jsonable 清洗（secret 键丢弃）。
+
+## 验证
+
+守卫先红 5 后绿 5 passed；回归 dual-voice + log-retention +
+download-tool-guards + 本守卫 21 passed（`--noconftest` 高载
+标注，终态以 CI 为准；system-settings 两例为 --noconftest
+fixture 环境 error）；ruff F,E9 净。
+
+残留：存量坏行只跳过/清洗不回写（Hughes 已批删坏行，须
+备份+清单+CI 绿轮，本线未删数据）。如实未验：CI 终态、
+全量 conftest、常驻旧树、Windows 真机、真 sidecar 语音环。

@@ -39,6 +39,8 @@ import threading
 from typing import Any, Dict, List, Optional
 
 from src.common.data_paths import workspace_store_path
+from src.common.settings_value import (
+    judged_enabled, judged_overrides, judged_path, judged_tool_id)
 from src._time import utc_now_iso_aware_seconds as _now
 
 logger = logging.getLogger(__name__)
@@ -673,7 +675,7 @@ def settings_path() -> str:
 
 def grade_for(tool_id: str) -> Dict[str, Any]:
     """返回某工具的分档；表里没有的一律按未知（C 档）处理。"""
-    entry = CHAT_TOOL_GRADES.get(str(tool_id))
+    entry = CHAT_TOOL_GRADES.get(judged_tool_id(tool_id))
     if entry is None:
         return dict(UNKNOWN_GRADE)
     return dict(entry)
@@ -685,7 +687,9 @@ def _read_overrides(path: Optional[str] = None) -> Dict[str, bool]:
     文件缺失 / 损坏 / 不是对象时返回空 dict（只用默认档），并记一条警告；
     损坏的文件绝不静默改写——下一次显式开关时才会整体重写。
     """
-    target = path or settings_path()
+    target = judged_path(path) if path is not None else settings_path()
+    if target is None:
+        raise ValueError("聊天工具开关路径无效。")
     try:
         with open(target, "r", encoding="utf-8") as handle:
             payload = json.load(handle)
@@ -699,15 +703,13 @@ def _read_overrides(path: Optional[str] = None) -> Dict[str, bool]:
     overrides = payload.get("tools")
     if not isinstance(overrides, dict):
         return {}
-    return {
-        str(tool_id): bool(value)
-        for tool_id, value in overrides.items()
-        if isinstance(value, bool)
-    }
+    return judged_overrides(overrides, CHAT_TOOL_GRADES)
 
 
 def _write_overrides(overrides: Dict[str, bool], path: Optional[str] = None) -> None:
-    target = path or settings_path()
+    target = judged_path(path) if path is not None else settings_path()
+    if target is None:
+        raise ValueError("聊天工具开关路径无效。")
     directory = os.path.dirname(os.path.abspath(target))
     os.makedirs(directory, exist_ok=True)
     document = {"version": 1, "updated_at": _now(), "tools": dict(overrides)}
@@ -727,7 +729,7 @@ def _write_overrides(overrides: Dict[str, bool], path: Optional[str] = None) -> 
         os.replace(tmp_path, target)
         tmp_path = ""
     except OSError as exc:
-        raise OSError(f"聊天工具开关写入失败：{target}（{exc}）。本次修改没有落盘。") from exc
+        raise OSError("聊天工具开关写入失败。本次修改没有落盘。") from exc
     finally:
         if handle is not None:
             try:
@@ -747,7 +749,9 @@ def is_chat_tool_enabled(tool_id: str, *, path: Optional[str] = None) -> bool:
     ``jarvis.web.search`` 走 ``web_research.enabled()``（与设置页同一开关，
     环境变量可强制覆盖）；未知工具一律返回 False（默认关）。
     """
-    tool_id = str(tool_id)
+    tool_id = judged_tool_id(tool_id)
+    if not tool_id:
+        return False
     if tool_id == WEB_SEARCH_TOOL_ID:
         from src.ai import web_research
 
@@ -768,18 +772,21 @@ def set_chat_tool_enabled(
     前端/网关层对未知 id 应返回 404 而不是悄悄建一条。
     ``jarvis.web.search`` 转调 ``web_research.set_research_enabled``。
     """
-    tool_id = str(tool_id)
+    tool_id = judged_tool_id(tool_id)
     if tool_id not in CHAT_TOOL_GRADES:
-        raise ValueError(f"未知聊天工具：{tool_id}，没有可开关的登记。")
+        raise ValueError("未知聊天工具，没有可开关的登记。")
+    judged = judged_enabled(enabled)
+    if judged is None:
+        raise ValueError("聊天工具开关须为布尔值。")
     previous = is_chat_tool_enabled(tool_id, path=path)
     if tool_id == WEB_SEARCH_TOOL_ID:
         from src.ai import web_research
 
-        web_research.set_research_enabled(bool(enabled))
+        web_research.set_research_enabled(judged)
         return previous
     with _WRITE_LOCK:
         overrides = _read_overrides(path)
-        overrides[tool_id] = bool(enabled)
+        overrides[tool_id] = judged
         _write_overrides(overrides, path)
     return previous
 

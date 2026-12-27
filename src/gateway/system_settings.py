@@ -21,6 +21,8 @@ from typing import Any, Dict, List
 from fastapi import APIRouter, Depends
 
 from .account_context import AccountContext, require_account_principal
+from ..common.open_value import judged_text
+from ..common.restart_value import judged_flag
 
 logger = logging.getLogger(__name__)
 
@@ -39,22 +41,31 @@ def _models_section(principal: str) -> Dict[str, Any]:
         visible_to=scope.visible_to, allow_unowned=scope.allow_unowned
     )
     entries: List[Dict[str, Any]] = []
-    for record in models:
+    for record in models if isinstance(models, (list, tuple)) else []:
+        if not isinstance(record, dict):
+            continue
+        model_id = judged_text(record.get("id"), 200)
+        if not model_id:
+            continue
         status = key_status_payload(record)
+        if not isinstance(status, dict):
+            status = {}
         entries.append(
             {
-                "id": str(record.get("id") or ""),
-                "provider": str(record.get("provider") or ""),
-                "configured": bool(status.get("key_present")),
+                "id": model_id,
+                "provider": judged_text(record.get("provider"), 200),
+                "configured": judged_flag(status.get("key_present")),
                 "key_status": status,
             }
         )
+    default_id = judged_text(
+        store.default_id(
+            visible_to=scope.visible_to, allow_unowned=scope.allow_unowned
+        ), 200)
     return {
         "models": entries,
         "count": len(entries),
-        "default_id": store.default_id(
-            visible_to=scope.visible_to, allow_unowned=scope.allow_unowned
-        ),
+        "default_id": default_id or None,
     }
 
 
@@ -69,17 +80,22 @@ def _usage_section(context: AccountContext) -> Dict[str, Any]:
 
     return usage_summary(
         context.principal,
-        include_callers=bool(context.is_root),
-        owners=list(context.subtree) if context.is_root else None,
+        include_callers=judged_flag(context.is_root),
+        owners=(list(context.subtree)
+                if judged_flag(context.is_root)
+                and isinstance(context.subtree, (list, tuple)) else None),
     )
 
 
 def _account_section(context: AccountContext) -> Dict[str, Any]:
+    subtree = context.subtree
     return {
-        "principal": context.principal,
-        "is_root": bool(context.is_root),
-        "standalone": bool(context.standalone),
-        "subtree_size": len(context.subtree),
+        "principal": judged_text(context.principal, 200),
+        "is_root": judged_flag(context.is_root),
+        "standalone": judged_flag(context.standalone),
+        "subtree_size": (len(subtree)
+                         if isinstance(subtree, (list, tuple, set))
+                         else 0),
     }
 
 
@@ -90,7 +106,8 @@ def get_system_settings(
     """一次调用返回模型 Key、日志、用量、账号四项（只读聚合）。"""
     sections: Dict[str, Any] = {}
     builders = (
-        ("models", lambda: _models_section(context.principal)),
+        ("models", lambda: _models_section(
+                judged_text(context.principal, 200))),
         ("logs", _logs_section),
         ("usage", lambda: _usage_section(context)),
         ("account", lambda: _account_section(context)),
@@ -99,8 +116,10 @@ def get_system_settings(
         try:
             sections[name] = build()
         except Exception as exc:  # noqa: BLE001 - 单项失败不拖垮聚合
-            logger.warning("system settings section %s failed: %s", name, exc)
-            sections[name] = {"error": str(exc)}
+            logger.warning(
+                "system settings section %s failed: %s",
+                name, type(exc).__name__)
+            sections[name] = {"error": type(exc).__name__}
     sections["ok"] = all(
         isinstance(value, dict) and "error" not in value
         for value in sections.values()
