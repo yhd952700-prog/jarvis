@@ -340,3 +340,90 @@ def device_record(value: Any) -> Optional[dict]:
         "last_active_at": label_or_none(
             value.get("last_active_at"), MAX_ROUTE_ID) or "",
     }
+
+
+# --- router-check e: sensitive routing marks / local model / audit ---
+SENSITIVE_MARKS = frozenset({
+    "sensitive", "high", "confidential", "private", "restricted",
+    "secret", "true", "1", "yes", "on",
+})
+MAX_MODELS = 256
+MAX_AUDIT_KEYS = 64
+
+
+def sensitivity_mark(value: Any) -> bool:
+    """敏感标记读面：真 True/1/高敏感词算敏感，假值永不算。
+
+    隐私路由 fail-closed：high/confidential/private 等标记
+    必须留本机，绝不因词表不认而改走云端。
+    """
+    if value is True:
+        return True
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value == 1
+    if isinstance(value, str):
+        return value.strip().lower() in SENSITIVE_MARKS
+    return False
+
+
+def sensitivity_from_mapping(value: Any, _depth: int = 0) -> bool:
+    """metadata/role-card 敏感声明读面：循环/evil mapping 不崩。"""
+    if _depth > 4 or not isinstance(value, dict):
+        return False
+    try:
+        for key in ("sensitivity", "sensitive", "is_sensitive",
+                    "data_sensitivity"):
+            if key in value and sensitivity_mark(value.get(key)):
+                return True
+        for key in ("metadata", "profile", "role_card", "bot_card"):
+            nested = value.get(key)
+            if isinstance(nested, dict) and nested is not value \
+                    and sensitivity_from_mapping(nested, _depth + 1):
+                return True
+    except Exception:
+        return False
+    return False
+
+
+def model_names(value: Any, *, strict: bool = False) -> tuple:
+    """本地模型名单：裸串是一个不逐字拆，垃圾行跳过/拒绝。"""
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)) or len(value) > MAX_MODELS:
+        if strict:
+            raise ValueError("models must be a bounded list of names")
+        return ()
+    out = []
+    for item in value:
+        cleaned = label_or_none(item, MAX_ROUTE_ID)
+        if cleaned is None:
+            if strict:
+                raise ValueError("models entries must be bounded labels")
+            continue
+        if cleaned not in out:
+            out.append(cleaned)
+    return tuple(out)
+
+
+def audit_event(value: Any) -> dict:
+    """敏感路由审计事件：有界拷贝，secret 键丢弃不进日志。"""
+    if not isinstance(value, dict) or len(value) > MAX_AUDIT_KEYS:
+        raise ValueError("audit event must be a bounded mapping")
+    out = {}
+    for key, item in value.items():
+        cleaned_key = label_or_none(key, MAX_ROUTE_ID)
+        if cleaned_key is None:
+            raise ValueError("audit event keys must be bounded labels")
+        low = cleaned_key.lower()
+        if any(tok in low for tok in
+               ("secret", "token", "password", "api_key", "apikey",
+                "credential", "authorization")):
+            continue
+        if isinstance(item, (str, int, float, bool)) or item is None:
+            out[cleaned_key] = item if not isinstance(item, str) \
+                else item[:512]
+        else:
+            out[cleaned_key] = type(item).__name__
+    return out

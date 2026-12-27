@@ -26,24 +26,13 @@ SENSITIVE = "sensitive"
 
 
 def _truthy(v: Any) -> bool:
-    if v is True:
-        return True
-    if isinstance(v, str):
-        return v.strip().lower() in {"sensitive", "true", "1", "yes", "on"}
-    return bool(v) if isinstance(v, bool) else False
+    from src.common.router_value import sensitivity_mark
+    return sensitivity_mark(v)
 
 
 def _from_mapping(m: Optional[Mapping[str, Any]]) -> bool:
-    if not isinstance(m, Mapping):
-        return False
-    for k in ("sensitivity", "sensitive", "is_sensitive", "data_sensitivity"):
-        if k in m and _truthy(m[k]):
-            return True
-    # Bot role cards may nest the declaration
-    for k in ("metadata", "profile", "role_card", "bot_card"):
-        if isinstance(m.get(k), Mapping) and _from_mapping(m[k]):
-            return True
-    return False
+    from src.common.router_value import sensitivity_from_mapping
+    return sensitivity_from_mapping(m)
 
 
 def resolve_sensitivity(explicit: Any = None, metadata: Optional[Mapping[str, Any]] = None,
@@ -83,6 +72,13 @@ _LABELS = {OllamaState.NOT_INSTALLED: "未安装", OllamaState.INSTALLED_NOT_RUN
 class OllamaStatus:
     state: OllamaState
     models: Sequence[str] = field(default_factory=tuple)
+
+    def __post_init__(self) -> None:
+        from src.common.router_value import enum_member, model_names
+        object.__setattr__(
+            self, "state", enum_member(self.state, OllamaState, "state"))
+        object.__setattr__(
+            self, "models", model_names(self.models, strict=True))
 
     @property
     def available(self) -> bool:
@@ -159,28 +155,43 @@ def _ollama_installed() -> bool:
 def probe_ollama(*, installed: Optional[bool] = None, fetch: Optional[Callable[[str], List[str]]] = None,
                  base_url: Optional[str] = None) -> OllamaStatus:
     """Three-state (+available) probe; installed/fetch injectable for tests."""
+    from src.common.router_value import model_names
     base = base_url or os.environ.get("OLLAMA_BASE_URL") or "http://127.0.0.1:11434"
-    is_installed = _ollama_installed() if installed is None else installed
+    if not isinstance(base, str) or not base.strip():
+        base = "http://127.0.0.1:11434"
+        if base_url is not None:
+            return OllamaStatus(
+                OllamaState.INSTALLED_NOT_RUNNING
+                if installed is True else OllamaState.NOT_INSTALLED)
+    is_installed = _ollama_installed() if installed is None \
+        else installed is True
     try:
-        models = (fetch or _default_fetch)(base)
+        raw = (fetch or _default_fetch)(base)
+        models = model_names(raw)
     except Exception:
         return OllamaStatus(OllamaState.INSTALLED_NOT_RUNNING if is_installed else OllamaState.NOT_INSTALLED)
     if not models:
         return OllamaStatus(OllamaState.RUNNING_NO_MODEL)
-    return OllamaStatus(OllamaState.AVAILABLE, tuple(models))
+    return OllamaStatus(OllamaState.AVAILABLE, models)
 
 
 # --- audit (in-memory record + log line; durable store is S3-4 governance) ---
 _AUDIT: List[Dict[str, Any]] = []
 
 
+_AUDIT_MAX = 1000
+
+
 def record_audit(event: Dict[str, Any]) -> None:
-    _AUDIT.append(dict(event))
-    logger.info("sensitive routing audit: %s", event)
+    from src.common.router_value import audit_event
+    cleaned = audit_event(event)
+    _AUDIT.append(cleaned)
+    del _AUDIT[:-_AUDIT_MAX]
+    logger.info("sensitive routing audit: %s", cleaned)
 
 
 def audit_records() -> List[Dict[str, Any]]:
-    return list(_AUDIT)
+    return [dict(r) for r in _AUDIT]
 
 
 def clear_audit() -> None:

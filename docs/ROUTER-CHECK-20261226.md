@@ -155,3 +155,35 @@ device_record），探针先实证：
 残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI
 绿轮，本线未删数据）；难度判定本体归 TS 核心未动。未验：
 CI 终态、全量 conftest、常驻旧树、真模型/真设备/Windows。
+
+## 续批 e（敏感任务本地路由残留面，2026-12-27）
+
+前批已覆盖 SmartRouter/model_gateway/ChannelRouter/ToolRouter/
+路由质量账/难度路由/网络总线/设备响铃——不重做。本批查
+`src/ai/sensitive_routing.py`（敏感任务只走本机、绝不云回落）。
+判定扩唯一权威 `src/common/router_value.py`
+（sensitivity_mark/sensitivity_from_mapping/model_names/
+audit_event），探针先实证：
+
+1. **高敏感标记不认改走云端**：`sensitivity="high"`/
+   `"confidential"`/`1` 读非敏感。现高敏感词表+真 True/1
+   算敏感，假值永不算；循环/evil metadata 不崩路由。
+2. **本地模型假可用**：fetch 裸串逐字拆成单字模型照报
+   available；OllamaStatus 裸串 models 同样、垃圾 state
+   迟崩 payload。现裸串是一个模型、垃圾行跳过、state
+   枚举判定、models 严格判定。
+3. **installed 假值读已装**：`installed="false"` 真值；
+   非 callable fetch/容器 base_url 崩。现只有真 True，
+   垃圾 fail-closed 读未装/未运行。
+4. **审计 secret 骑行无界**：record_audit 原样存+打日志、
+   无界增长、读面浅拷贝可改。现 secret 键丢弃、有界
+   1000、读面拷贝、非 dict 拒绝。
+
+验证：守卫先红 4 后绿 4，见
+`tests/test_router_check_e_20261227.py`；回归 router
+a–e 23 passed + sensitive s3-3 含本批 18 passed
+（`--noconftest` 高载标注，终态以 CI 为准）；ruff F,E9 净。
+
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+
+CI 绿轮，本线未删数据）。未验：CI 终态、全量 conftest、
+常驻旧树、真 Ollama/真模型、Windows。
