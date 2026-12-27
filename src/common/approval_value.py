@@ -348,3 +348,93 @@ def rule_record_or_none(value: Any) -> Optional[dict]:
     if created is not None:
         out["created_at"] = created
     return out
+
+
+#: Decision-approval建单面 (approval-check-d 2026-12-27).
+#: extra_inputs may carry execution payload (command/path/...), never
+#: override what the human was shown (title/operation/reason) and
+#: never carry secret-named keys into run inputs.
+DECISION_RESERVED_INPUT_KEYS = frozenset({"title", "operation", "reason"})
+MAX_DECISION_EXTRA_KEYS = 32
+
+
+def decision_extra_or_none(value: Any) -> Optional[dict]:
+    """Judged extra_inputs copy, or None when garbage/reserved/secret.
+
+    ``None``/empty reads ``{}``.  A non-dict, a reserved key, or a
+    secret-named key refuses the whole建单 before any store call --
+    silently dropping would execute a different payload than the
+    caller built, silently overriding would show the human one
+    title/operation and run another.
+    """
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or len(value) > MAX_DECISION_EXTRA_KEYS:
+        return None
+    from .log_value import judged_jsonable
+    out: dict = {}
+    for key, item in value.items():
+        if not isinstance(key, str) or not key or len(key) > 64:
+            return None
+        if key in DECISION_RESERVED_INPUT_KEYS:
+            return None
+        # secret-named key: judged_jsonable drops it -- a dropped
+        # key refuses the whole建单, never silently executes less.
+        if judged_jsonable({key: item}) == {}:
+            return None
+        judged = judged_jsonable(item)
+        if judged is None and item is not None:
+            return None
+        out[key] = judged
+    return out
+
+
+def host_summary_clean(value: Any) -> dict:
+    """Whitelist-clean host-command fingerprint summary (read/audit).
+
+    Stored/tampered summaries: only fingerprint fields survive, each
+    judged; containers read empty/sentinel, extra secret keys drop.
+    A cleaned garbage summary can never match a real request
+    (command/actor read ""), and audit payloads built from it never
+    ride container reprs.
+    """
+    from .shell_value import (
+        actor_or_none, capabilities_or_none, command_or_none,
+        cwd_or_none, max_seconds_or_none, optional_id_or_none,
+        secret_names_judged, shell_flag, token_or_none)
+    if not isinstance(value, dict):
+        value = {}
+    command = command_or_none(value.get("command")) or ""
+    actor = actor_or_none(value.get("actor")) or ""
+    adapter = token_or_none(value.get("adapter"), 64) or ""
+    cwd_raw = value.get("cwd")
+    cwd = cwd_or_none(cwd_raw) if cwd_raw is not None else None
+    caps = capabilities_or_none(value.get("capabilities_required"))
+    secrets = secret_names_judged(value.get("secret_names"))
+    timeout_raw = value.get("timeout_seconds")
+    timeout = (max_seconds_or_none(timeout_raw)
+               if timeout_raw is not None else None)
+    space = optional_id_or_none(value.get("space_id"))
+    bot = optional_id_or_none(value.get("bot_key"))
+    return {
+        "command": command,
+        "adapter": adapter,
+        "use_shell": shell_flag(value.get("use_shell")),
+        "actor": actor,
+        "cwd": cwd,
+        "capabilities_required": sorted(caps) if caps is not None
+        else ["\x00invalid-stored"],
+        # Legacy summaries missing source read the legacy default;
+        # a present-but-garbage source reads "other", never matches
+        # a real source claim.
+        "source": (value.get("source")
+                   if token_or_none(value.get("source"), 64)
+                   else "owner_direct" if "source" not in value
+                   else "other"),
+        "space_id": space if space is not None else "\x00invalid-stored",
+        "bot_key": bot if bot is not None else "\x00invalid-stored",
+        "secret_names": sorted(secrets) if secrets is not None
+        else ["\x00invalid-stored"],
+        "timeout_seconds": timeout if timeout_raw is None
+        or timeout is not None else "\x00invalid-stored",
+    }

@@ -69,6 +69,60 @@ def create_decision_approval(
     时调用方必须同时把 ``owner_account_id`` 设成 Owner，否则提交人
     仍能以“归属人”身份自己批掉。
     """
+    # approval-check-d: judge EVERYTHING before the first store
+    # call -- a rejected approval must not leave an orphan run/step,
+    # approvers="alice" is ONE approver (never its characters), and
+    # extra_inputs can never override title/operation/reason (what
+    # the human sees) or carry secret keys into run inputs.
+    import math
+
+    from src.common.approval_value import (
+        decision_extra_or_none, identity_or_invalid, text_or_empty,
+        body_or_empty, INVALID_IDENTITY)
+    from src.common.principal_names import (
+        principal_or_none, principals_list_or_none)
+    from src.common.shell_value import token_or_none
+    from src.common.ttl_value import approval_timeout_or_raise
+
+    judged_title = text_or_empty(title)
+    judged_operation = text_or_empty(operation)
+    judged_reason = body_or_empty(reason)
+    judged_submitted = principal_or_none(submitted_by)
+    judged_owner = principal_or_none(owner_account_id)
+    judged_def = token_or_none(def_id, 128)
+    judged_extra = decision_extra_or_none(extra_inputs)
+    judged_approvers = (principals_list_or_none(approvers)
+                        if approvers is not None
+                        else ([judged_submitted] if judged_submitted
+                              else None))
+    judged_space = identity_or_invalid(space_id)
+    judged_agent = identity_or_invalid(agent_id)
+    try:
+        judged_timeout = approval_timeout_or_raise(timeout_seconds)
+    except Exception:
+        judged_timeout = None
+    judged_amount = amount
+    if amount is not None and (isinstance(amount, bool)
+                               or not isinstance(amount, (int, float))
+                               or not math.isfinite(float(amount))
+                               or float(amount) < 0):
+        judged_amount = "invalid"
+    if (not judged_title or not judged_operation or not judged_reason
+            or judged_submitted is None or judged_owner is None
+            or judged_def is None or judged_extra is None
+            or judged_approvers is None
+            or judged_space == INVALID_IDENTITY
+            or judged_agent == INVALID_IDENTITY
+            or judged_timeout is None and timeout_seconds is not None
+            or judged_amount == "invalid"):
+        raise ValueError("decision approval shape invalid")
+    title, operation, reason = judged_title, judged_operation, judged_reason
+    submitted_by, owner_account_id, def_id = (
+        judged_submitted, judged_owner, judged_def)
+    space_id, agent_id = judged_space, judged_agent
+    amount = float(amount) if amount is not None else None
+    timeout_seconds = judged_timeout
+
     from src.workflow.store import get_workflow_store
 
     store = get_workflow_store()
@@ -77,8 +131,7 @@ def create_decision_approval(
         "operation": operation,
         "reason": reason,
     }
-    if extra_inputs:
-        inputs.update(extra_inputs)
+    inputs.update(judged_extra)
     run = store.create_run(
         _definition(title),
         def_id=def_id,
@@ -104,7 +157,7 @@ def create_decision_approval(
         title=title,
         operation=operation,
         reason=reason,
-        approvers=list(approvers) if approvers is not None else [submitted_by],
+        approvers=judged_approvers,
         submitted_by=submitted_by,
         owner_account_id=owner_account_id,
         timeout_seconds=timeout_seconds,
@@ -119,9 +172,13 @@ def create_decision_approval(
 
 def decision_status(approval_id: str) -> Optional[Dict[str, Any]]:
     """读一条拍板待办的最新状态；不存在返回 None。"""
+    from src.common.approval_value import approval_id_or_none
     from src.workflow.store import get_workflow_store
 
-    return get_workflow_store().get_approval(approval_id)
+    judged = approval_id_or_none(approval_id)
+    if judged is None:
+        return None
+    return get_workflow_store().get_approval(judged)
 
 
 __all__ = [

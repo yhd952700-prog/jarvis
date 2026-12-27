@@ -79,6 +79,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, FrozenSet, Optional
 
+from src.common.approval_value import body_or_empty, host_summary_clean
 from src.common.clock_value import wall_reading_or_none
 from src.common.duration_value import bounded_duration
 from src.common.owner_value import decider_allowed
@@ -277,6 +278,10 @@ class ApprovalInterface:
         if persist_path is not None and not isinstance(
                 persist_path, (str, Path)):
             raise ValueError("persist_path must be a path")
+        if persist_path is not None and not str(persist_path).strip():
+            # approval-check-d: an empty path silently degraded to
+            # in-memory (no durability, no audit) -- refuse instead.
+            raise ValueError("persist_path must not be empty")
         self._persist_path: Optional[str] = (
             str(persist_path) if persist_path is not None else None
         )
@@ -332,17 +337,29 @@ class ApprovalInterface:
             "SELECT approval_id, reason, summary_json, status,"
             " created_at, expires_at, decided_by, decided_at, consumed_at"
             " FROM host_command_approvals").fetchall()
+        skipped = 0
         for row in rows:
+            # approval-check-d: one bad legacy row never bricks the
+            # ledger and container fields never str()-repr into
+            # title/submitted_by; summary is whitelist-cleaned.
+            if id_or_none(row[0]) is None:
+                skipped += 1
+                continue
+            raw_summary = row[2] if isinstance(row[2], str) else ""
             try:
-                summary = json.loads(row[2] or "{}")
+                summary = json.loads(raw_summary[:524288] or "{}")
             except ValueError:
                 summary = {}
-            if not isinstance(summary, dict):
-                summary = {}
-            actor = str(summary.get("actor") or "")
-            command = str(summary.get("command") or "")
-            created = float(row[4] or 0)
-            decided = row[7]
+            summary = host_summary_clean(summary)
+            actor = summary["actor"]
+            command = summary["command"]
+            def _num(v):
+                if isinstance(v, bool) or not isinstance(v, (int, float)):
+                    return None
+                f = float(v)
+                return f if f == f and abs(f) != float("inf") else None
+            created = _num(row[4]) or 0.0
+            decided = _num(row[7])
             conn.execute(
                 "INSERT OR IGNORE INTO workflow_approvals"
                 " (approval_id, run_id, step_id, node_id, def_id, title,"
@@ -354,13 +371,20 @@ class ApprovalInterface:
                 " VALUES (?,'','','','host-command',?,?,?,'[]',?,?, '',?,"
                 "         '',?,?,?,?, 'host_command',?,?, 'host_command',"
                 "         '','',?,?,?)",
-                (row[0], command, str(summary.get("adapter") or ""),
-                 row[1] or "", row[3] or "pending", actor,
-                 row[6] or "", created, row[5], decided,
-                 decided or created, actor, command, actor,
-                 row[2] or "{}", row[8]),
+                (row[0], command, summary["adapter"],
+                 body_or_empty(row[1]) if isinstance(row[1], str) else "",
+                 row[3] if row[3] in ("pending", "granted", "denied",
+                                      "revoked", "consumed", "expired")
+                 else "pending", actor,
+                 principal_or_none(row[6]) or "", created, _num(row[5]),
+                 decided, decided or created, actor, command, actor,
+                 json.dumps(summary, ensure_ascii=False), _num(row[8])),
             )
-        conn.execute("DROP TABLE host_command_approvals")
+        # Stock bad rows are not deleted here (Hughes-approved
+        # deletion needs backup+list+CI-green round): keep the
+        # legacy table while any row could not migrate.
+        if not skipped:
+            conn.execute("DROP TABLE host_command_approvals")
         conn.commit()
 
     def _load_persisted(self) -> None:
@@ -390,10 +414,15 @@ class ApprovalInterface:
                         "pending", "granted", "denied", "revoked",
                         "consumed", "expired"):
                     continue
+                raw_summary = row["summary_json"]
+                if not isinstance(raw_summary, str) \
+                        or len(raw_summary) > 524288:
+                    raw_summary = "{}"
                 try:
-                    summary = json.loads(row["summary_json"] or "{}")
+                    summary = json.loads(raw_summary or "{}")
                 except ValueError:
                     summary = {}
+                summary = host_summary_clean(summary)
 
                 def _epoch(value):
                     if isinstance(value, bool) or not isinstance(
@@ -405,16 +434,15 @@ class ApprovalInterface:
                 expires = _epoch(row["expires_at"])
                 ar = HostCommandApprovalRequest(
                     approval_id=row["approval_id"],
-                    reason=row["reason"] if isinstance(
-                        row["reason"], str) else "",
-                    request_summary=summary if isinstance(summary, dict) else {},
+                    reason=body_or_empty(row["reason"])
+                    if isinstance(row["reason"], str) else "",
+                    request_summary=summary,
                     created_at=_epoch(row["created_at"]) or 0.0,
                     status=row["status"],
                     # Garbage expiry on a live row reads expired.
                     expires_at=expires if expires is not None else (
                         0.0 if row["expires_at"] is not None else None),
-                    decided_by=row["decided_by"] if isinstance(
-                        row["decided_by"], str) else None,
+                    decided_by=principal_or_none(row["decided_by"]),
                     decided_at=_epoch(row["decided_at"]),
                     consumed_at=_epoch(row["consumed_at"]),
                 )
@@ -436,16 +464,17 @@ class ApprovalInterface:
     def _audit(self, event: str, ar: HostCommandApprovalRequest, by: str, outcome: str) -> None:
         if self._audit_hook is None:
             return
+        clean = host_summary_clean(ar.request_summary)
         payload = {
             "event": event,
             "approval_id": ar.approval_id,
             "status": ar.status,
-            "by": by,
+            "by": principal_or_none(by) or "system",
             "outcome": outcome,
-            "actor": ar.request_summary.get("actor"),
-            "command": ar.request_summary.get("command"),
-            "cwd": ar.request_summary.get("cwd"),
-            "capabilities_required": ar.request_summary.get("capabilities_required"),
+            "actor": clean["actor"],
+            "command": clean["command"],
+            "cwd": clean["cwd"],
+            "capabilities_required": clean["capabilities_required"],
         }
         try:
             self._audit_hook(payload)
@@ -487,7 +516,7 @@ class ApprovalInterface:
                     except Exception:  # noqa: BLE001 - expiry still enforced in memory
                         logger.warning(
                             "host approval expire persist failed: %s",
-                            ar.approval_id, exc_info=True,
+                            ar.approval_id,
                         )
                 ar.status = "expired"
                 self._granted.discard(ar.approval_id)
@@ -646,7 +675,7 @@ class ApprovalInterface:
                         "host-command approval request persist failed"
                     ) from exc
             self._pending[ar.approval_id] = ar
-            return ar
+            return self._copy(ar)
 
     def grant(self, approval_id: str, by: str = "human") -> bool:
         # principal-check-b: canonical decider only; garbage by
@@ -772,11 +801,19 @@ class ApprovalInterface:
                 return False
             return self._transition_locked(
                 ar, from_statuses=("granted",), to_status="consumed",
-                by=str(ar.decided_by or "human"), outcome="allow",
+                by=principal_or_none(ar.decided_by) or "human", outcome="allow",
                 event="consumed",
             )
+
+    @staticmethod
+    def _copy(ar: HostCommandApprovalRequest) -> HostCommandApprovalRequest:
+        # approval-check-d: callers get a copy -- mutating the
+        # returned object/summary must never mint a grant or rewrite
+        # the fingerprint the human approved.
+        import copy as _copy_mod
+        return _copy_mod.deepcopy(ar)
 
     def pending(self) -> Dict[str, HostCommandApprovalRequest]:
         with self._lock:
             self._refresh_locked()
-            return dict(self._pending)
+            return {k: self._copy(v) for k, v in self._pending.items()}
