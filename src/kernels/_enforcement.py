@@ -117,7 +117,13 @@ def parse_spec(spec: str) -> FrozenSet[str]:
         RiskTier,
     )
 
-    text = (spec or "").strip()
+    if spec is None:
+        spec = ""
+    if not isinstance(spec, str):
+        # Fail loud with the documented error type, not an
+        # AttributeError from .strip() on a list/int spec.
+        raise ValueError(f"{ENV_VAR}: spec must be a string")
+    text = spec.strip()
     if not text:
         return frozenset()
 
@@ -174,13 +180,15 @@ def is_enforced(action: str, tier: Optional[str] = None) -> bool:
     ``tier`` is optional and only ever *narrows* the answer: LOW/MEDIUM can
     never be enforced, whatever the configuration says.
     """
+    if not isinstance(action, str) or not action:
+        return False
     if tier is not None:
         from src.kernels._risk_classification import ENFORCED_TIERS, RiskTier
 
         try:
             if RiskTier(tier) not in ENFORCED_TIERS:
                 return False
-        except ValueError:
+        except (ValueError, TypeError):
             return False
     return action in enforced_actions()
 
@@ -196,7 +204,9 @@ def describe() -> Dict[str, object]:
         error = str(exc)
     return {
         "env_var": ENV_VAR,
-        "spec": spec,
+        # Bounded echo: a giant env spec must not ride whole into
+        # dashboards/audit snapshots.
+        "spec": spec[:512],
         "enabled": bool(actions),
         "enforced_actions": actions,
         "count": len(actions),

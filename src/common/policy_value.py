@@ -71,3 +71,59 @@ def claim_set(value: Any) -> set:
         return set()
     return {item.strip().lower() for item in value
             if isinstance(item, str) and item.strip()}
+
+
+def single_line_text(value: Any, cap: int) -> str:
+    """Bounded single-line text for audit/log surfaces.
+
+    Non-strings read empty (never repr); control characters --
+    including newlines that would forge a second audit/log line --
+    become spaces; result is capped.
+    """
+    if not isinstance(value, str):
+        return ""
+    cleaned = "".join(ch if ch.isprintable() else " " for ch in value)
+    return cleaned.strip()[:cap]
+
+
+def bounded_value_ok(value: Any, _depth: int = 0, _budget=None) -> bool:
+    """JSON-like condition/metadata value within sane bounds.
+
+    A rule condition value or metadata blob is copied on every
+    registration/evaluation; an unbounded list/string/nesting is a
+    memory-amplification shape, not a policy.  Scalars pass;
+    strings cap at 4096, containers at 1000 entries, depth at 6,
+    and the whole tree at 4096 nodes.
+    """
+    if _budget is None:
+        _budget = [4096]
+    _budget[0] -= 1
+    if _budget[0] < 0 or _depth > 6:
+        return False
+    if value is None or isinstance(value, bool):
+        return True
+    if isinstance(value, int):
+        return abs(value) <= 10 ** 18
+    if isinstance(value, float):
+        return value == value and abs(value) != float("inf")
+    if isinstance(value, str):
+        return len(value) <= 4096
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return len(value) <= 1000 and all(
+            bounded_value_ok(v, _depth + 1, _budget) for v in value)
+    if isinstance(value, dict):
+        return len(value) <= 256 and all(
+            isinstance(k, str) and len(k) <= 256
+            and bounded_value_ok(v, _depth + 1, _budget)
+            for k, v in value.items())
+    return False
+
+
+def finite_number(value: Any):
+    """Finite real number (never bool/str/NaN/Inf), else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    out = float(value)
+    if out != out or out in (float("inf"), float("-inf")):
+        return None
+    return out

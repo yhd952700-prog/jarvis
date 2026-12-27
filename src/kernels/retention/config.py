@@ -101,6 +101,8 @@ def parse_policy_spec(spec: Optional[str]) -> RetentionConfig:
         default_client,
     )
 
+    if spec is not None and not isinstance(spec, str):
+        raise ValueError("retention policy spec must be a string")
     try:
         verdict = default_client().call(
             "parse_spec", GLOBAL_SPACE, {"spec": spec})
@@ -117,10 +119,37 @@ def parse_policy_spec(spec: Optional[str]) -> RetentionConfig:
             note="core_unavailable: retention planning judgement "
                  "unavailable, failing closed as NO_DELETE",
         )
+    # Verdict shape judgement (policy-check-b): a garbled verdict
+    # (delete_after_days="false"/-5, bogus mode, repr note) must
+    # fail closed as NO_DELETE, never crash or fabricate a horizon.
+    from src.common.policy_value import single_line_text
+    if not isinstance(verdict, dict) \
+            or verdict.get("mode") not in RetentionMode.__members__ \
+            or not isinstance(verdict.get("note"), str) \
+            or len(verdict["note"]) > 512:
+        return RetentionConfig(
+            mode=RetentionMode.NO_DELETE,
+            note="invalid_verdict: retention planning verdict shape "
+                 "invalid, failing closed as NO_DELETE")
+    mode = RetentionMode[verdict["mode"]]
+    delete_after = verdict.get("delete_after_days")
+    if mode is RetentionMode.DELETE_AFTER_DAYS:
+        if isinstance(delete_after, bool) \
+                or not isinstance(delete_after, int) \
+                or not 0 <= delete_after <= 36500:
+            return RetentionConfig(
+                mode=RetentionMode.NO_DELETE,
+                note="invalid_verdict: delete horizon shape invalid, "
+                     "failing closed as NO_DELETE")
+    elif delete_after is not None:
+        return RetentionConfig(
+            mode=RetentionMode.NO_DELETE,
+            note="invalid_verdict: horizon without delete mode, "
+                 "failing closed as NO_DELETE")
     return RetentionConfig(
-        mode=RetentionMode(str(verdict["mode"])),
-        delete_after_days=verdict["delete_after_days"],
-        note=str(verdict["note"]),
+        mode=mode,
+        delete_after_days=delete_after,
+        note=single_line_text(verdict["note"], 512),
     )
 
 

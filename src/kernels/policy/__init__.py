@@ -38,8 +38,8 @@ import copy
 import threading
 import logging
 import uuid
-from src.common.bool_value import parse_bool
 from src.common.grant_value import grant_id_or_none
+from src.common.policy_value import bounded_value_ok, single_line_text
 from src.common.rbac_value import abac_compare, precedence_or_none
 
 logger = logging.getLogger("jarvis.kernel.policy")
@@ -401,11 +401,22 @@ class PolicyRule:
     action: PolicyAction
     scope: PolicyScope = PolicyScope.L0
     precedence: int = 0  # Higher = more important
-    effect: PolicyEffect = PolicyEffect.ALLOW
+    # Derived from action when not given (policy-check-b): a DENY
+    # rule previously carried effect=ALLOW by default, and an
+    # explicit contradictory effect registered fine while
+    # evaluation followed action -- two verdicts on one rule.
+    effect: Optional[PolicyEffect] = None
     metadata: Dict[str, Any] = field(default_factory=dict)
     created_at: datetime = field(default_factory=utc_now)
     updated_at: datetime = field(default_factory=utc_now)
     enabled: bool = True
+
+    def __post_init__(self):
+        if self.effect is None:
+            self.effect = {
+                PolicyAction.ALLOW: PolicyEffect.ALLOW,
+                PolicyAction.DENY: PolicyEffect.DENY,
+            }.get(self.action, PolicyEffect.NOT_APPLICABLE)
 
     def matches(self, context: Dict[str, Any]) -> bool:
         """Check if all conditions match (enabled only true True)."""
@@ -445,11 +456,13 @@ class PolicyDecision:
 
     @property
     def is_allowed(self) -> bool:
-        return self.decision == PolicyEffect.ALLOW
+        # Identity, not ==: PolicyEffect is a str Enum, so a plain
+        # "allow" string compared equal and read as allowed.
+        return self.decision is PolicyEffect.ALLOW
 
     @property
     def is_denied(self) -> bool:
-        return self.decision == PolicyEffect.DENY
+        return self.decision is PolicyEffect.DENY
 
 
 @dataclass
@@ -459,6 +472,11 @@ class PolicySet:
     name: str
     description: str
     rules: List[PolicyRule] = field(default_factory=list)
+    # Membership by id, resolved against the CURRENT registry at
+    # evaluation (policy-check-b): the rules list is a display
+    # snapshot; a snapshot alone kept allowing after the rule was
+    # unregistered/disabled in the registry.
+    rule_ids: List[str] = field(default_factory=list)
     scope: PolicyScope = PolicyScope.L0
     created_at: datetime = field(default_factory=utc_now)
     updated_at: datetime = field(default_factory=utc_now)
@@ -480,11 +498,16 @@ def _audit_safe_action(context: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(action, dict):
         return {}
     out: Dict[str, Any] = {}
-    name = action.get("name")
-    if isinstance(name, str):
-        out["name"] = name[:128]
+    name = single_line_text(action.get("name"), 128)
+    if name:
+        out["name"] = name
     risk = action.get("risk_level")
-    if isinstance(risk, (str, int)) and not isinstance(risk, bool):
+    if isinstance(risk, str):
+        cleaned = single_line_text(risk, 32)
+        if cleaned:
+            out["risk_level"] = cleaned
+    elif isinstance(risk, int) and not isinstance(risk, bool) \
+            and 0 <= risk <= 100:
         out["risk_level"] = risk
     return out
 
@@ -495,13 +518,16 @@ def _audit_safe_actor(context: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(actor, dict):
         return {}
     out: Dict[str, Any] = {}
-    actor_type = actor.get("type")
-    if isinstance(actor_type, str):
-        out["type"] = actor_type[:64]
+    actor_type = single_line_text(actor.get("type"), 64)
+    if actor_type:
+        out["type"] = actor_type
     ref = actor.get("principal") or actor.get("id") or actor.get("identity_id")
-    if isinstance(ref, str):
-        out["principal"] = ref[:128]
-    out["verified"] = parse_bool(actor.get("verified"))
+    principal = single_line_text(ref, 128)
+    if principal:
+        out["principal"] = principal
+    # Only the recomputed real True is verified in the audit record;
+    # parse_bool(1) read a caller-shaped 1 as verified.
+    out["verified"] = actor.get("verified") is True
     return out
 
 
@@ -518,7 +544,7 @@ def _audit_safe_rule_meta(rule: "PolicyRule") -> Dict[str, Any]:
     try:
         return {
             "id": rule.id,
-            "name": (rule.name or "")[:128],
+            "name": single_line_text(rule.name, 128),
             "action": getattr(rule.action, "value", str(rule.action)),
             "scope": getattr(rule.scope, "value", str(rule.scope)),
             "precedence": precedence_or_none(rule.precedence),
@@ -592,7 +618,8 @@ def _rule_shape_ok(rule: Any) -> bool:
                 or not isinstance(cond.attribute, str) \
                 or not cond.attribute or len(cond.attribute) > 256 \
                 or not isinstance(cond.operator, PolicyOperator) \
-                or not isinstance(cond.negate, bool):
+                or not isinstance(cond.negate, bool) \
+                or not bounded_value_ok(cond.value):
             return False
     if not isinstance(rule.action, PolicyAction):
         return False
@@ -602,9 +629,19 @@ def _rule_shape_ok(rule: Any) -> bool:
         return False
     if not isinstance(rule.effect, PolicyEffect):
         return False
+    expected_effect = {
+        PolicyAction.ALLOW: PolicyEffect.ALLOW,
+        PolicyAction.DENY: PolicyEffect.DENY,
+    }.get(rule.action, PolicyEffect.NOT_APPLICABLE)
+    if rule.effect is not expected_effect:
+        return False
+    if not isinstance(rule.created_at, datetime) \
+            or not isinstance(rule.updated_at, datetime):
+        return False
     if not isinstance(rule.enabled, bool):
         return False
-    if not isinstance(rule.metadata, dict) or len(rule.metadata) > 256:
+    if not isinstance(rule.metadata, dict) or len(rule.metadata) > 256 \
+            or not bounded_value_ok(rule.metadata):
         return False
     return True
 
@@ -818,11 +855,12 @@ class PolicyEngine(Kernel):
         ``"define_policy_rule"`` / ``"register_rule"``) so "where did this rule
         come from" is answerable in the chain.
         """
+        source = single_line_text(source, 64) or "register_rule"
         if not _rule_shape_ok(rule):
             self._record_rule_mutation(
                 grant_id_or_none(getattr(rule, "id", None)) or "invalid",
                 added=False, removed=False, reason="invalid_rule",
-                source=source if isinstance(source, str) else "register_rule",
+                source=source,
                 rule_meta=_audit_safe_rule_meta(rule)
                 if isinstance(rule, PolicyRule) else {},
             )
@@ -899,7 +937,9 @@ class PolicyEngine(Kernel):
         with self._lock:
             rules = [_copy_rule(r) for r in self._rules.values()
                      if _rule_shape_ok(r) or r.id in _PROTECTED_RULE_IDS]
-            if enabled_only is True:
+            # Only a real False lists disabled rules; a garbage
+            # "false" string previously listed them too.
+            if enabled_only is not False:
                 rules = [r for r in rules
                          if r.enabled is True
                          or r.id in _PROTECTED_RULE_IDS]
@@ -935,13 +975,18 @@ class PolicyEngine(Kernel):
                 raise ValueError("policy set already exists")
             if len(self._policy_sets) >= 1000:
                 raise ValueError("policy set registry full")
-            rules = [_copy_rule(self._rules[rid]) for rid in rule_ids
-                     if isinstance(rid, str) and rid in self._rules]
+            member_ids = []
+            for rid in rule_ids:
+                if isinstance(rid, str) and rid in self._rules \
+                        and rid not in member_ids:
+                    member_ids.append(rid)
+            rules = [_copy_rule(self._rules[rid]) for rid in member_ids]
             policy_set = PolicySet(
                 id=id,
                 name=name,
                 description=description,
                 rules=rules,
+                rule_ids=member_ids,
                 scope=scope,
             )
             self._policy_sets[id] = policy_set
@@ -953,7 +998,16 @@ class PolicyEngine(Kernel):
             return None
         with self._lock:
             found = self._policy_sets.get(set_id)
-            return _copy_set(found) if found is not None else None
+            if found is None:
+                return None
+            refreshed = _copy_set(found)
+            member_ids = refreshed.rule_ids or \
+                [r.id for r in refreshed.rules if isinstance(r, PolicyRule)]
+            refreshed.rule_ids = [rid for rid in member_ids
+                                  if rid in self._rules]
+            refreshed.rules = [_copy_rule(self._rules[rid])
+                               for rid in refreshed.rule_ids]
+            return refreshed
 
     @kernel_action("policy.evaluate", policy=False, audit=False)
     def evaluate(
@@ -1020,18 +1074,24 @@ class PolicyEngine(Kernel):
         # actor/agent context so the human_sovereignty rule can gate
         # on it (P10). We never trust a caller-supplied "verified"
         # flag: it is recomputed from the identity kernel here.
-        context = dict(context)
-        actor = context.get("actor")
-        if isinstance(actor, dict):
-            actor = dict(actor)
-            verified = self._compute_verified(actor)
-            actor["verified"] = verified
-            context["actor"] = actor
-            agent = context.get("agent")
-            if isinstance(agent, dict):
-                agent = dict(agent)
-                agent["verified"] = verified
-                context["agent"] = agent
+        # Deep copy: the decision carries this context, and a
+        # shallow copy let the caller rewrite the judged context
+        # (and the audit extract) after the verdict.
+        try:
+            context = copy.deepcopy(context)
+        except Exception:
+            context = dict(context)
+        # actor.verified AND agent.verified are reserved signals:
+        # each is recomputed from its own identity claim, never
+        # trusted from the caller.  Previously agent.verified was
+        # only overwritten when actor was a dict, so a bare
+        # {"agent": {"verified": true}} satisfied verified rules.
+        for key in ("actor", "agent"):
+            party = context.get(key)
+            if isinstance(party, dict):
+                party["verified"] = self._compute_verified(party)
+            elif key in context:
+                context[key] = {}
 
         with self._lock:
             if not is_servable(self):
@@ -1064,7 +1124,15 @@ class PolicyEngine(Kernel):
                         denied_rules=[], abstained_rules=[],
                         traceability=["unknown-policy-set"],
                         context=dict(context))
-                rules = list(self._policy_sets[policy_set_id].rules)
+                policy_set = self._policy_sets[policy_set_id]
+                member_ids = policy_set.rule_ids or [
+                    r.id for r in policy_set.rules
+                    if isinstance(r, PolicyRule)]
+                # Resolve against the current registry: a rule
+                # unregistered/disabled since set creation must
+                # not keep deciding from the snapshot.
+                rules = [self._rules[rid] for rid in member_ids
+                         if rid in self._rules]
             else:
                 rules = list(self._rules.values())
             # Stored garbage (direct insertion) never decides;
@@ -1294,6 +1362,8 @@ class PolicyEngine(Kernel):
         successful removal; a blocked attempt (protected-rule refusal, or a
         duplicate-id registration) sets neither but carries a ``reason``.
         """
+        source = single_line_text(source, 64) or "unknown"
+        rule_id = single_line_text(rule_id, 128) or "invalid"
         if getattr(_evaluation_audit_guard, "active", False):
             # Nested: we are already inside an audit write triggered by an outer
             # decision evaluation. Recording again would recurse.
