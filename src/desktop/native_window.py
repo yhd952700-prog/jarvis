@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from src.common.quit_value import quit_flag
+from src.common.show_value import display_text, html_text, judged_port, show_flag
 from src.version import APP_VERSION
 
 logger = logging.getLogger(__name__)
@@ -213,7 +214,7 @@ def _page(title: str, body: str) -> str:
     return f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title}</title>
+<title>{html_text(title, 200)}</title>
 <style>
   :root {{ color-scheme: dark; }}
   * {{ box-sizing: border-box; }}
@@ -292,15 +293,13 @@ def splash_page() -> str:
 
 
 def error_page(title: str, reason: str) -> str:
-    safe = (
-        reason.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        or "服务没有在预期时间内就绪。"
-    )
+    safe = html_text(reason) or "服务没有在预期时间内就绪。"
+    safe_title = html_text(title, 200) or "贾维斯启动遇到问题"
     return _page(
         "贾维斯",
         f"""
   <div class="brand">JARVIS<span>贾维斯</span></div>
-  <h1>{title}</h1>
+  <h1>{safe_title}</h1>
   <p class="reason">{safe}</p>
   <p>贾维斯正在等本地服务（网关）就绪：端口要能连上，核心组件也要加载完成。
      首次启动一般需要 10–30 秒，最长约 60 秒。</p>
@@ -313,16 +312,15 @@ def error_page(title: str, reason: str) -> str:
 
 
 def conflict_page(port: int, owner: str) -> str:
-    safe_owner = (
-        owner.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        or "未知"
-    )
-    suggestion = port + 1 if port < 65535 else 8080
+    safe_owner = html_text(owner, 500) or "未知"
+    judged = judged_port(port)
+    shown_port = judged if judged is not None else "未知"
+    suggestion = judged + 1 if judged is not None and judged < 65535 else 8080
     return _page(
         "贾维斯：网关端口被占用",
         f"""
   <div class="brand">JARVIS<span>贾维斯</span></div>
-  <h1>网关端口 {port} 已被占用</h1>
+  <h1>网关端口 {shown_port} 已被占用</h1>
   <p class="reason">占用者：{safe_owner}</p>
   <p>为避免地址变化，贾维斯不会自动换端口。请选一个继续：</p>
   <div class="actions">
@@ -453,7 +451,7 @@ class NativeWindow:
         if cb is None:
             return
         with contextlib.suppress(Exception):
-            cb(bool(visible))
+            cb(show_flag(visible))
 
     def _on_shown(self) -> None:
         self._visible = True
@@ -517,9 +515,14 @@ class NativeWindow:
         """加载控制台；传 ``session`` 时先写会话再刷新（免密直达主界面）。"""
         if self._window is None:
             return
+        judged_url = display_text(url, 2048)
+        if not judged_url:
+            return
+        url = judged_url
+        show = show_flag(show)
         self._loaded_url = url
         logger.info("原生窗口加载控制台：%s", self._masked_url(url))
-        if session:
+        if isinstance(session, dict) and session:
             self._pending_session = dict(session)
             self._load_state = "inject"
             self._show_after_load = show
@@ -541,11 +544,11 @@ class NativeWindow:
     def _load_page(self, html: str, *, show: bool = True) -> None:
         """整页 HTML 加载唯一判定（backend-five23）：splash/error/
         conflict 三处此前逐字复制无窗口守卫+load_html+show。"""
-        if self._window is None:
+        if self._window is None or not isinstance(html, str) or not html:
             return
         self._show_after_load = False
         self._window.load_html(html)
-        if show:
+        if show_flag(show):
             self.show()
 
     def retry_splash(self, *, show: bool = True) -> None:
@@ -566,7 +569,7 @@ class NativeWindow:
         self._show_after_load = False
         with contextlib.suppress(Exception):
             self._window.evaluate_js(clear_session_js())
-        if show:
+        if show_flag(show):
             self.show()
 
     def show(self) -> None:
@@ -597,12 +600,12 @@ class NativeWindow:
 
     @property
     def loaded_url(self) -> str | None:
-        return self._loaded_url
+        return display_text(self._loaded_url, 2048) or None
 
     @staticmethod
     def _masked_url(url: str) -> str:
         """日志里不带一次性的本机恢复令牌（fragment 可能含恢复码）。"""
-        return url.split("#", 1)[0]
+        return display_text(url, 2048).split("#", 1)[0]
 
 
 def ask_missing_webview2() -> str:

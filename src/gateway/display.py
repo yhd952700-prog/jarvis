@@ -21,6 +21,14 @@ from typing import Any, Dict, List, Mapping, Tuple
 
 from fastapi import HTTPException
 
+from src.common.show_value import (
+    display_text,
+    enabled_label,
+    mapping_or_empty,
+    redacted_payload,
+    trace_id_text,
+)
+
 #: 用户可见的账号文案禁用词：任何 ``detail`` / ``notice`` / 提示里都不应出现
 #: 这些层级或角色结构词（主账号自己的管理页除外，见产品约定）。
 ACCOUNT_HIERARCHY_WORDS: Tuple[str, ...] = (
@@ -276,40 +284,41 @@ def machine_fragments(text: Any) -> List[str]:
 
     只用来检查用户主界面字段，不检查 ``technical_detail``。
     """
-    raw = str(text or "")
+    raw = display_text(text, 4000)
     return [match.group(0) for pattern in _MACHINE_PATTERNS for match in pattern.finditer(raw)]
 
 
 def subsystem_label(name: Any) -> str:
-    raw = str(name or "").strip()
+    raw = display_text(name)
     return SUBSYSTEM_LABELS.get(raw.lower(), "子系统")
 
 
 def status_label(value: Any) -> str:
     """机器状态 -> 中文；未知值回落到"未知状态"（原值留在 technical_detail）。"""
-    raw = str(value or "").strip()
+    raw = display_text(value)
     if not raw:
         return "未知状态"
     return STATUS_LABELS.get(raw.lower(), "未知状态")
 
 
 def severity_label(value: Any) -> str:
-    raw = str(value or "").strip()
+    raw = display_text(value)
     if not raw:
         return "提示"
     return SEVERITY_LABELS.get(raw.lower(), "提示")
 
 
 def provider_label(provider: Any) -> str:
-    raw = str(provider or "").strip()
+    raw = display_text(provider)
     if not raw:
         return "未指定服务商"
     return PROVIDER_LABELS.get(raw.lower(), f"服务商 {raw}")
 
 
 def model_display_name(model: Mapping[str, Any]) -> str:
+    row = mapping_or_empty(model)
     for key in ("name", "model", "id"):
-        value = str(model.get(key) or "").strip()
+        value = display_text(row.get(key))
         if value:
             return value
     return "未命名模型"
@@ -320,13 +329,9 @@ def model_display_status(model: Mapping[str, Any]) -> str:
 
     优先用 ``vendor``（真实厂商）；缺失时回退旧字段 ``provider``。
     """
-    provider = provider_label(model.get("vendor") or model.get("provider"))
-    enabled = model.get("enabled")
-    if enabled is None:
-        state = "可用"
-    else:
-        state = "已启用" if bool(enabled) else "未启用"
-    return f"{provider} · {state}"
+    row = mapping_or_empty(model)
+    provider = provider_label(row.get("vendor") or row.get("provider"))
+    return f"{provider} · {enabled_label(row.get('enabled'))}"
 
 
 def _humanize_action(action: str) -> str:
@@ -349,7 +354,7 @@ def _humanize_action(action: str) -> str:
         return f"{domain} · 操作"
     if tail:
         return tail
-    return parts[-1].replace("_", " ")
+    return "系统事件"
 
 
 #: 无动作名的内核事件类型 -> 人话（登录等事件只有 event_type）。
@@ -369,27 +374,29 @@ def event_display_title(event: Mapping[str, Any]) -> str:
     ``target`` 是"对什么做的"，必须和动作、结果一起出现在同一句里，
     否则普通人只知道"发生了一次更新"，不知道改的是谁/哪个对象。
     """
-    action = str(event.get("action") or "").strip()
-    event_type = str(event.get("type") or event.get("event_type") or "").strip()
+    row = mapping_or_empty(event)
+    action = display_text(row.get("action"))
+    event_type = display_text(row.get("type") or row.get("event_type"))
     title = (
         _humanize_action(action)
         if action
         else EVENT_TYPE_TITLES.get(event_type, _humanize_action(event_type))
     )
-    target = str(event.get("target") or "").strip()
+    target = display_text(row.get("target"))
     if target:
         title = f"{title}：{target}"
-    outcome = str(event.get("outcome") or "").strip()
+    outcome = display_text(row.get("outcome"))
     return f"{title}（{status_label(outcome)}）" if outcome else title
 
 
 def event_status_label(event: Mapping[str, Any]) -> str:
-    return status_label(event.get("outcome") or event.get("status") or "unknown")
+    row = mapping_or_empty(event)
+    return status_label(row.get("outcome") or row.get("status") or "unknown")
 
 
 def health_check_user_message(name: str, check: Mapping[str, Any]) -> str:
-    label = HEALTH_CHECK_LABELS.get(name, "检查项")
-    state = str(check.get("status") or "").strip()
+    label = HEALTH_CHECK_LABELS.get(display_text(name), "检查项")
+    state = display_text(mapping_or_empty(check).get("status"))
     readable = status_label(state)
     if state == "healthy":
         return f"{label}{readable}"
@@ -399,9 +406,10 @@ def health_check_user_message(name: str, check: Mapping[str, Any]) -> str:
 def technical_detail(payload: Any) -> str:
     """原始机器字段的 JSON 文本；供诊断页，不进主界面。"""
     try:
-        return json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
+        return json.dumps(redacted_payload(payload), ensure_ascii=False,
+                          sort_keys=True)
     except Exception:  # noqa: BLE001 - 诊断信息不能反过来打断接口
-        return str(payload)
+        return "{}"
 
 
 def decorate_health_check(name: str, check: Dict[str, Any]) -> Dict[str, Any]:
@@ -422,8 +430,9 @@ def _metric_reading(alert: Mapping[str, Any]) -> Tuple[str, str, str, str]:
 
     原始 ``message`` 只用于抽取，绝不整段进入 ``user_message``。
     """
-    metric = str(alert.get("metric_name") or "").strip()
-    message = str(alert.get("message") or "")
+    row = mapping_or_empty(alert)
+    metric = display_text(row.get("metric_name"))
+    message = display_text(row.get("message"), 4000)
     for pattern in _METRIC_VALUE_PATTERNS:
         match = pattern.search(message)
         if not match:
@@ -436,9 +445,10 @@ def _metric_reading(alert: Mapping[str, Any]) -> Tuple[str, str, str, str]:
 
 def alert_user_message(alert: Mapping[str, Any]) -> str:
     """告警主界面文案：只有人话，机器串只留在 ``technical_detail``。"""
-    name = str(alert.get("name") or "系统告警").strip()
-    severity = severity_label(alert.get("severity"))
-    state = status_label(alert.get("state"))
+    row = mapping_or_empty(alert)
+    name = display_text(row.get("name")) or "系统告警"
+    severity = severity_label(row.get("severity"))
+    state = status_label(row.get("state"))
     metric, value, threshold, op = _metric_reading(alert)
     label = METRIC_LABELS.get(metric.lower(), "")
     if label and value and threshold:
@@ -480,7 +490,7 @@ def decorate_finding(finding: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(finding, dict):
         return finding
     label = severity_label(finding.get("severity"))
-    code = str(finding.get("code") or "").strip().lower()
+    code = display_text(finding.get("code")).lower()
     title = CONFIG_FINDING_LABELS.get(code, "存在一条需要处理的安全配置问题")
     finding.setdefault("severity_label", label)
     finding.setdefault("display_title", title)
@@ -564,8 +574,9 @@ def internal_error_body(trace_id: Any = None) -> Dict[str, Any]:
         "error": "internal_server_error",
         "detail": INTERNAL_ERROR_MESSAGE,
     }
-    if trace_id:
-        body["trace_id"] = str(trace_id)
+    judged_trace = trace_id_text(trace_id)
+    if judged_trace:
+        body["trace_id"] = judged_trace
     return body
 
 

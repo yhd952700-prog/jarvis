@@ -37,6 +37,7 @@ from typing import Any
 
 from ..brand import BRAND_LOCKUP
 from ..common.quit_value import join_thread_quietly, menu_id_or_none, menu_items_clean
+from ..common.show_value import display_text
 from ..common.tray_value import (
     count_or_none,
     duration_or_default,
@@ -183,7 +184,8 @@ def tray_class_name(instance_key: str) -> str:
     （旧实现）只能保证"不冲突"，做不到"找得到"，于是第二次双击只能报失败。
     ``instance_key`` 取数据目录：同一份数据 = 同一个实例，不同数据目录互不干扰。
     """
-    digest = hashlib.sha1(str(instance_key).lower().encode("utf-8"), usedforsecurity=False).hexdigest()[:12]
+    judged_key = display_text(instance_key, 1024)
+    digest = hashlib.sha1(judged_key.lower().encode("utf-8"), usedforsecurity=False).hexdigest()[:12]
     return f"{TRAY_CLASS_PREFIX}_{digest}"
 
 
@@ -204,7 +206,7 @@ def request_show(instance_key: str, timeout: float = 5.0) -> bool:
     ``timeout`` 用于覆盖启动竞态：两个实例几乎同时起来时，赢家可能还没来得及
     创建窗口，输家短暂等待后再放弃（放弃前由调用方退回"打开控制台"）。
     """
-    if not available():
+    if not display_text(instance_key, 1024) or not available():
         return False
     try:
         _, _, win32gui = _load_win32()
@@ -813,8 +815,14 @@ class SystemTray:
         menu = win32gui.CreatePopupMenu()
         try:
             with self._menu_lock:
-                disabled = set(self._disabled_actions)
-                items = tuple(self._menu_items)
+                raw_disabled = self._disabled_actions
+                disabled = (
+                    {item for item in raw_disabled
+                     if isinstance(item, str) and item}
+                    if isinstance(raw_disabled, (set, frozenset, list, tuple))
+                    else set()
+                )
+                items = menu_items_clean(self._menu_items)
             for menu_id, action, label in items:
                 flags = win32con.MF_STRING
                 if action in disabled:
@@ -858,16 +866,19 @@ class SystemTray:
         judged_label = tray_text_or_empty(label, 128)
         if not judged_label:
             return
+        if not display_text(action, 128):
+            return
         with self._menu_lock:
             self._menu_items = tuple(
                 (menu_id, item_action, judged_label if item_action == action else item_label)
-                for menu_id, item_action, item_label in self._menu_items
+                for menu_id, item_action, item_label in menu_items_clean(self._menu_items)
             )
 
     def action_labels(self) -> dict[str, str]:
         """当前菜单文案快照（测试与排障用）。"""
         with self._menu_lock:
-            return {action: label for _menu_id, action, label in self._menu_items}
+            return {action: label for _menu_id, action, label
+                    in menu_items_clean(self._menu_items)}
 
     def handle_command(self, menu_id: int) -> None:
         """菜单命令入口（右键菜单与 ``WM_COMMAND`` 共用；测试直接调用它）。"""
