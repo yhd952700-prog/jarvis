@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from src.ai import perception as P
-from src.ai.perception import Observation, TextPerceiver, WorldModel
+from src.ai.perception import PerceptionObservation, TextPerceiver, WorldModel
 from src.dual_engine import perception as dp
 
 
@@ -19,7 +19,7 @@ def test_world_model_entities_capped_events_copied_last_seen_monotonic():
     w = WorldModel()
     now = datetime.now(timezone.utc)
     for i in range(10050):
-        w.apply(Observation(id=str(i), source="text", timestamp=now,
+        w.apply(PerceptionObservation(id=str(i), source="text", timestamp=now,
                             entity=f"e{i}"))
     assert len(w.entities()) <= 10000
     assert w.state()["entity_count"] == len(w.entities())
@@ -28,20 +28,20 @@ def test_world_model_entities_capped_events_copied_last_seen_monotonic():
     ev[0].attributes["x"] = 1
     assert w.events()[0].entity != "HACKED"
     w2 = WorldModel()
-    w2.apply(Observation(id="1", source="text", timestamp=now,
+    w2.apply(PerceptionObservation(id="1", source="text", timestamp=now,
                          entity="e", attributes={"a": 1}))
-    w2.apply(Observation(id="2", source="text",
+    w2.apply(PerceptionObservation(id="2", source="text",
                          timestamp=now - timedelta(days=1),
                          entity="e", attributes={"b": 2}))
     assert w2.entities()[0]["last_seen"] == now.isoformat()
 
 
 def test_observation_timestamp_and_state_judged():
-    naive = Observation(id="x", source="text",
+    naive = PerceptionObservation(id="x", source="text",
                         timestamp=datetime(2026, 1, 1), entity=None)
     assert naive.timestamp.tzinfo is not None
     assert naive.to_dict()["timestamp"].endswith("+00:00")
-    future = Observation(id="x", source="text",
+    future = PerceptionObservation(id="x", source="text",
                          timestamp=datetime(2999, 1, 1,
                                             tzinfo=timezone.utc),
                          entity=None)
@@ -49,7 +49,7 @@ def test_observation_timestamp_and_state_judged():
     for raw, want in [("understood", "UNDERSTOOD"),
                       (" UNDERSTOOD ", "UNDERSTOOD"),
                       ("BOGUS", "NEW"), ("", "NEW")]:
-        obs = Observation(id="x", source="text",
+        obs = PerceptionObservation(id="x", source="text",
                           timestamp=datetime.now(timezone.utc),
                           entity=None, state=raw)
         assert obs.state == want, raw

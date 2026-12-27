@@ -16,7 +16,7 @@ from src.common.sandbox_value import first_timeout
 from .base import (
     SandboxBackendBase,
     SandboxBackendType,
-    ResourceLimits,
+    SandboxBackendResourceLimits,
     ExecutionResult,
     validate_backend_execute,
 )
@@ -70,7 +70,7 @@ class SubprocessBackend(SandboxBackendBase):
         self,
         execution_id: str,
         command: List[str],
-        resource_limits: Optional[ResourceLimits] = None,
+        resource_limits: Optional[SandboxBackendResourceLimits] = None,
         environment: Optional[Dict[str, str]] = None,
         working_directory: Optional[str] = None,
         timeout: Optional[int] = None,
@@ -85,7 +85,7 @@ class SubprocessBackend(SandboxBackendBase):
             command=command)
         if rejection is not None:
             return rejection
-        limits = resource_limits or ResourceLimits()
+        limits = resource_limits or SandboxBackendResourceLimits()
         timeout = first_timeout(timeout, limits.execution_time_limit, default=60)
 
         # Windows / non-Unix gap (U39): `preexec_fn` + `resource.setrlimit` are

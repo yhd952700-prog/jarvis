@@ -72,7 +72,7 @@ components:
           type: string
       title: AckRequest
       type: object
-    ActionRequest:
+    DesktopActionRequest:
       properties:
         approval_id:
           default: ''
@@ -90,7 +90,7 @@ components:
           type: object
       required:
       - kind
-      title: ActionRequest
+      title: DesktopActionRequest
       type: object
     ActionRequestBody:
       properties:
@@ -634,7 +634,7 @@ components:
       - pending_id
       title: ApprovalRejection
       type: object
-    ApprovalRequest:
+    PolicyApprovalRequest:
       description: '审批凭据签发请求。
 
 
@@ -688,7 +688,7 @@ components:
       required:
       - actions
       - target
-      title: ApprovalRequest
+      title: PolicyApprovalRequest
       type: object
     ApprovalRequestCreate:
       properties:
@@ -30076,7 +30076,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ActionRequest'
+              $ref: '#/components/schemas/DesktopActionRequest'
         required: true
       responses:
         '200':
@@ -53798,7 +53798,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ApprovalRequest'
+              $ref: '#/components/schemas/PolicyApprovalRequest'
         required: true
       responses:
         '200':

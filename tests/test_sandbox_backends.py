@@ -22,7 +22,7 @@ from src.plugins.sandbox.backends.base import (
     SandboxBackendBase,
     SandboxBackendType,
     SandboxBackendStatus,
-    ResourceLimits,
+    SandboxBackendResourceLimits,
     ExecutionResult,
 )
 from src.plugins.sandbox.backends.subprocess_backend import SubprocessBackend, IS_UNIX
@@ -98,7 +98,7 @@ class TestSubprocessBackend:
         # command. The previous 1MB never worked on Linux CI -- RLIMIT_AS of
         # 1MB cannot even start a dynamically linked binary. It passed locally
         # only because IS_UNIX is False on Windows, so no limit was applied.
-        limits = ResourceLimits(memory_limit=128 * 1024 * 1024)
+        limits = SandboxBackendResourceLimits(memory_limit=128 * 1024 * 1024)
         result = self.backend.execute(
             execution_id="test-006",
             command=["echo", "test"],
@@ -110,7 +110,7 @@ class TestSubprocessBackend:
         # 1MB address space cannot start a dynamically linked binary, so the
         # child must fail -- this is the positive proof that the limit
         # actually reaches the process instead of being silently ignored.
-        limits = ResourceLimits(memory_limit=1024 * 1024)
+        limits = SandboxBackendResourceLimits(memory_limit=1024 * 1024)
         result = self.backend.execute(
             execution_id="test-006-memcap",
             command=["echo", "test"],
@@ -160,16 +160,16 @@ class TestSubprocessBackend:
 
 
 class TestResourceLimits:
-    """Test ResourceLimits model."""
+    """Test SandboxBackendResourceLimits model."""
 
     def test_default_limits(self):
-        limits = ResourceLimits()
+        limits = SandboxBackendResourceLimits()
         assert limits.cpu_limit is None
         assert limits.memory_limit is None
         assert limits.network_access is False
 
     def test_custom_limits(self):
-        limits = ResourceLimits(
+        limits = SandboxBackendResourceLimits(
             cpu_limit=0.5,
             memory_limit=100 * 1024 * 1024,
             execution_time_limit=30,
@@ -181,14 +181,14 @@ class TestResourceLimits:
         assert limits.execution_time_limit == 30
 
     def test_to_dict_and_back(self):
-        original = ResourceLimits(
+        original = SandboxBackendResourceLimits(
             cpu_limit=1.0,
             memory_limit=512 * 1024 * 1024,
             execution_time_limit=60,
             network_access=True,
         )
         d = original.to_dict()
-        restored = ResourceLimits.from_dict(d)
+        restored = SandboxBackendResourceLimits.from_dict(d)
         assert restored.cpu_limit == original.cpu_limit
         assert restored.memory_limit == original.memory_limit
         assert restored.execution_time_limit == original.execution_time_limit

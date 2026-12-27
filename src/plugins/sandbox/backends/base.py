@@ -52,7 +52,7 @@ class SandboxBackendStatus(str, Enum):
     UNKNOWN = "unknown"
 
 
-class ResourceLimits:
+class SandboxBackendResourceLimits:
     """Resource limits for sandbox execution."""
 
     def __init__(
@@ -103,7 +103,7 @@ class ResourceLimits:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "ResourceLimits":
+    def from_dict(cls, data: Dict[str, Any]) -> "SandboxBackendResourceLimits":
         if not isinstance(data, dict):
             return cls()
         return cls(**{k: v for k, v in data.items() if k in cls.__init__.__code__.co_varnames})
@@ -321,7 +321,7 @@ class SandboxBackendBase(ABC):
         self,
         execution_id: str,
         command: List[str],
-        resource_limits: Optional[ResourceLimits] = None,
+        resource_limits: Optional[SandboxBackendResourceLimits] = None,
         environment: Optional[Dict[str, str]] = None,
         working_directory: Optional[str] = None,
         timeout: Optional[int] = None,

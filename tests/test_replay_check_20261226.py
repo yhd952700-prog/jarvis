@@ -81,10 +81,10 @@ def test_audit_replay_limit_chain_params_judged():
 
 def test_evolution_replay_container_never_ok():
     from src.ai.evolution import (
-        EvolutionEngine, Experiment, ExperimentStatus)
+        EvolutionEngine, EvolutionExperiment, ExperimentStatus)
 
     engine = EvolutionEngine()
-    exp = Experiment(
+    exp = EvolutionExperiment(
         id="e1", description="d",
         status=ExperimentStatus.APPROVED, baseline_metric=1,
         proposed_change="c", approver={"token": "sek"},

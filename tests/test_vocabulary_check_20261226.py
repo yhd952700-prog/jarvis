@@ -11,7 +11,7 @@ def test_remote_approval_unknown_or_padded_risk_refused(monkeypatch):
     from fastapi import HTTPException
     from src.gateway import policy
 
-    req = policy.ApprovalRequest(
+    req = policy.PolicyApprovalRequest(
         actions=["x"], target="*", pending_id="pending:1")
     for risk in (" HIGH ", "bogus", "UNKNOWN", "", None, ["HIGH"]):
         monkeypatch.setattr(

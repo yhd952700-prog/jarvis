@@ -5,7 +5,7 @@ full workflow, capability boundary and rollback procedure.
 
 Public entry point::
 
-    from src.selfmod import SelfModService, FileEdit, ResourceLimits
+    from src.selfmod import SelfModService, FileEdit, SelfModResourceLimits
 
     service = SelfModService(".", default_test_command=[...])
     proposal = service.propose(title="...", rationale="...", edits=[FileEdit(...) ])
@@ -33,7 +33,7 @@ from .evidence import (
     write_evidence,
 )
 from .gates import GateReport, GateResult, diff_stat, run_gates
-from .models import FileEdit, Proposal, ProposalStatus, ResourceLimits, RunResult
+from .models import FileEdit, Proposal, ProposalStatus, SelfModResourceLimits, RunResult
 from .patcher import generate_diff, render
 from .paths import PathPolicy
 from .sandbox import command_from, run_isolated
@@ -53,7 +53,7 @@ __all__ = [
     "ProposalNotFound",
     "ProposalStatus",
     "PromotionDisabled",
-    "ResourceLimits",
+    "SelfModResourceLimits",
     "RunResult",
     "SandboxError",
     "SelfModError",

@@ -11,7 +11,7 @@ from .models import (  # noqa: F401
     Span,
     SpanContext,
     AttributeValue,
-    Event,
+    ObservabilityEvent,
     Link,
     Resource,
     InstrumentationScope,

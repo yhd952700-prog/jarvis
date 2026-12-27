@@ -14,7 +14,7 @@ from src.common.sandbox_value import first_timeout
 from .base import (
     SandboxBackendBase,
     SandboxBackendType,
-    ResourceLimits,
+    SandboxBackendResourceLimits,
     ExecutionResult,
     validate_backend_execute,
 )
@@ -82,7 +82,7 @@ class DockerBackend(SandboxBackendBase):
         self,
         execution_id: str,
         command: List[str],
-        resource_limits: Optional[ResourceLimits] = None,
+        resource_limits: Optional[SandboxBackendResourceLimits] = None,
         environment: Optional[Dict[str, str]] = None,
         working_directory: Optional[str] = None,
         timeout: Optional[int] = None,
@@ -91,7 +91,7 @@ class DockerBackend(SandboxBackendBase):
         space_id: Optional[str] = None,
     ) -> ExecutionResult:
         start_time = time.time()
-        limits = resource_limits or ResourceLimits()
+        limits = resource_limits or SandboxBackendResourceLimits()
         # Same single validation layer as the manager (direct callers
         # must not bypass it): real Space binding fail-closed,
         # dangerous binds refused, secret-shaped env stripped.

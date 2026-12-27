@@ -1,13 +1,13 @@
 """MLOps trainer module for the Phase 4 feedback and continuous learning pipeline."""
 
 from typing import Any, Dict
-from .experiment import Experiment, TrainingJob
+from .experiment import MlopsExperiment, TrainingJob
 
 
 class Trainer:
     """Trainer that executes a TrainingJob and returns results."""
 
-    def train(self, experiment: Experiment) -> Dict[str, Any]:
+    def train(self, experiment: MlopsExperiment) -> Dict[str, Any]:
         """Run the training job for the given experiment."""
         job = TrainingJob(experiment)
         result = job.run()

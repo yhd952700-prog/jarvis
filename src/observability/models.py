@@ -127,7 +127,7 @@ class Span:
 
 
 @dataclass
-class Event:
+class ObservabilityEvent:
     """An event within a span."""
     name: str
     time: Optional[int] = None
@@ -144,8 +144,8 @@ class Event:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "Event":
-        """Create Event from dictionary."""
+    def from_dict(cls, data: Dict[str, Any]) -> "ObservabilityEvent":
+        """Create ObservabilityEvent from dictionary."""
         return cls(
             name=data.get("name", ""),
             time=data.get("time"),

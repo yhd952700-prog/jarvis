@@ -408,7 +408,7 @@ class Metric(Base):
     updated_at = Column(DateTime, nullable=False, default=utc_now, onupdate=utc_now)
 
 
-class Alert(Base):
+class OrmAlert(Base):
     __tablename__ = "alerts"
     id = Column(String(36), primary_key=True, default=gen_uuid)
     alert_type = Column(String(50), nullable=False, index=True)
@@ -528,7 +528,7 @@ class PluginConflict(Base):
 
 # --- AI / Workflow Models ---
 
-class Goal(Base):
+class OrmGoal(Base):
     __tablename__ = "goals"
     id = Column(String(36), primary_key=True, default=gen_uuid)
     description = Column(Text, nullable=False)
@@ -991,10 +991,10 @@ SessionLocal = get_session
 ALL_MODELS = [
     OrmAPIKey, JWTToken, OrmRBACRole, RBACPermission, RBACRolePermission,
     RBACUser, RBACUserRole, AuditLog,
-    Span, Metric, Alert,
+    Span, Metric, OrmAlert,
     OrmPlugin, PluginVersion, SandboxExecution, OrmSandboxResult,
     PluginDependency, PluginConflict,
-    Goal, Task, WorkflowExecution,
+    OrmGoal, Task, WorkflowExecution,
     OrmMemoryItem, OrmStorageEntry, DeploymentConfig, DeploymentRelease,
     AIModel, CostTracking, DeviceAdapter, ConfigSnapshot,
     Deployment, Budget,
@@ -1031,14 +1031,14 @@ __all__ = [
     "AuditLog",
     "Span",
     "Metric",
-    "Alert",
+    "OrmAlert",
     "OrmPlugin",
     "PluginVersion",
     "SandboxExecution",
     "OrmSandboxResult",
     "PluginDependency",
     "PluginConflict",
-    "Goal",
+    "OrmGoal",
     "Task",
     "WorkflowExecution",
     "OrmMemoryItem",

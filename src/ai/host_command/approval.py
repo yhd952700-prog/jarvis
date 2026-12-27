@@ -109,7 +109,7 @@ class HostApprovalPersistError(RuntimeError):
 
 
 @dataclass
-class ApprovalRequest:
+class HostCommandApprovalRequest:
     """A pending human-approval request for one host command."""
 
     approval_id: str
@@ -264,7 +264,7 @@ class ApprovalInterface:
         audit_hook: Optional[Callable[[Dict[str, Any]], None]] = None,
         now_fn: Optional[Callable[[], float]] = None,
     ) -> None:
-        self._pending: Dict[str, ApprovalRequest] = {}
+        self._pending: Dict[str, HostCommandApprovalRequest] = {}
         self._granted: set = set()
         self._lock = threading.RLock()
         ttl = bounded_duration(ttl_seconds, low=1.0, high=30 * 86400.0)
@@ -402,7 +402,7 @@ class ApprovalInterface:
                     return number if number == number and abs(
                         number) != float("inf") else None
                 expires = _epoch(row["expires_at"])
-                ar = ApprovalRequest(
+                ar = HostCommandApprovalRequest(
                     approval_id=row["approval_id"],
                     reason=row["reason"] if isinstance(
                         row["reason"], str) else "",
@@ -432,7 +432,7 @@ class ApprovalInterface:
         if self._persist_path:
             self._load_persisted()
 
-    def _audit(self, event: str, ar: ApprovalRequest, by: str, outcome: str) -> None:
+    def _audit(self, event: str, ar: HostCommandApprovalRequest, by: str, outcome: str) -> None:
         if self._audit_hook is None:
             return
         payload = {
@@ -453,7 +453,7 @@ class ApprovalInterface:
                 f"host-command approval audit failed for {ar.approval_id}"
             ) from exc
 
-    def _is_expired(self, ar: ApprovalRequest) -> bool:
+    def _is_expired(self, ar: HostCommandApprovalRequest) -> bool:
         from src.common.expiry import epoch_expired
 
         return epoch_expired(ar.expires_at, now=self._now())
@@ -489,7 +489,7 @@ class ApprovalInterface:
 
     def _transition_locked(
         self,
-        ar: ApprovalRequest,
+        ar: HostCommandApprovalRequest,
         *,
         from_statuses: tuple,
         to_status: str,
@@ -511,7 +511,7 @@ class ApprovalInterface:
             return False
         now = self._now()
         # Audit evidence before state (same order as ai gate).
-        probe = ApprovalRequest(
+        probe = HostCommandApprovalRequest(
             approval_id=ar.approval_id, reason=ar.reason,
             request_summary=ar.request_summary, created_at=ar.created_at,
             status=to_status, expires_at=ar.expires_at,
@@ -560,7 +560,7 @@ class ApprovalInterface:
             self._granted.discard(ar.approval_id)
         return True
 
-    def _decider_allowed(self, ar: ApprovalRequest, by: str) -> bool:
+    def _decider_allowed(self, ar: HostCommandApprovalRequest, by: str) -> bool:
         """No self-approval: the requesting actor cannot decide its own
         sensitive command; only a human principal (or a decider
         distinct from the requester) may grant/deny/revoke."""
@@ -568,7 +568,7 @@ class ApprovalInterface:
 
     # -- public API --------------------------------------------------
 
-    def request(self, req: HostCommandRequest, reason: str) -> ApprovalRequest:
+    def request(self, req: HostCommandRequest, reason: str) -> HostCommandApprovalRequest:
         # Shape judgement before any audit/ledger write: garbage
         # capabilities/secrets/identity never become an approval
         # a human could grant (shell-check 2026-12-26).
@@ -585,7 +585,7 @@ class ApprovalInterface:
             raise ValueError("host-command approval request shape invalid")
         with self._lock:
             now = self._now()
-            ar = ApprovalRequest(
+            ar = HostCommandApprovalRequest(
                 approval_id=f"approval-{uuid.uuid4().hex[:12]}",
                 reason=reason,
                 # Fingerprint ALL of the request: a summary that omits a
@@ -761,7 +761,7 @@ class ApprovalInterface:
                 event="consumed",
             )
 
-    def pending(self) -> Dict[str, ApprovalRequest]:
+    def pending(self) -> Dict[str, HostCommandApprovalRequest]:
         with self._lock:
             self._refresh_locked()
             return dict(self._pending)

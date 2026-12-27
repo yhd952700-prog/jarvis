@@ -16,7 +16,7 @@ from .arg_coercion import coerce_tool_args
 from .bounded_memory import (
     CuratedSnapshot,
     HermesMemoryDisabled,
-    MemoryScope,
+    HermesMemoryScope,
     bound_curated_texts,
     curated_add,
     curated_entries,
@@ -59,7 +59,7 @@ __all__ = [
     "HermesMemoryDisabled",
     "HermesSkillDraftDisabled",
     "HermesTextSanitizeDisabled",
-    "MemoryScope",
+    "HermesMemoryScope",
     "SkillDraft",
     "SkillDraftCoreError",
     "approve_skill_draft",

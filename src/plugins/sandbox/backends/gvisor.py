@@ -18,7 +18,7 @@ from src.common.sandbox_value import first_timeout
 from .base import (
     SandboxBackendBase,
     SandboxBackendType,
-    ResourceLimits,
+    SandboxBackendResourceLimits,
     ExecutionResult,
     validate_backend_execute,
 )
@@ -103,7 +103,7 @@ class GVisorBackend(SandboxBackendBase):
         self,
         execution_id: str,
         command: List[str],
-        resource_limits: Optional[ResourceLimits] = None,
+        resource_limits: Optional[SandboxBackendResourceLimits] = None,
         environment: Optional[Dict[str, str]] = None,
         working_directory: Optional[str] = None,
         timeout: Optional[int] = None,
@@ -118,7 +118,7 @@ class GVisorBackend(SandboxBackendBase):
         For simplicity on dev, we use runsc do which runs in a temp rootfs.
         """
         start_time = time.time()
-        limits = resource_limits or ResourceLimits()
+        limits = resource_limits or SandboxBackendResourceLimits()
         rejection, environment, volumes = validate_backend_execute(
             execution_id, "gvisor", environment, volumes, space_id,
             command=command)
@@ -202,7 +202,7 @@ class GVisorBackend(SandboxBackendBase):
         self,
         execution_id: str,
         command: List[str],
-        limits: ResourceLimits,
+        limits: SandboxBackendResourceLimits,
         environment: Optional[Dict[str, str]],
         working_directory: Optional[str],
         timeout: int,

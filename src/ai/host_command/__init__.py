@@ -18,7 +18,7 @@ Public API
   (default empty => deny-all).
 * :class:`HostCommandPolicy`, :class:`DenyAllPolicy`, :class:`CapabilityBasedPolicy`
   -- policy engine.
-* :class:`ApprovalInterface`, :class:`ApprovalRequest` -- human-sovereign approval.
+* :class:`ApprovalInterface`, :class:`HostCommandApprovalRequest` -- human-sovereign approval.
 * :func:`is_enabled`, :func:`reload`, :func:`describe`, :data:`ENV_VAR` --
   future enablement gate (default OFF).
 * :class:`HostCommandBroker` -- authorization pipeline + execution.
@@ -30,7 +30,7 @@ is NOT taken here; only the safe, default-DENY machinery is provided.
 
 from __future__ import annotations
 
-from .approval import ApprovalInterface, ApprovalRequest, HostApprovalPersistError
+from .approval import ApprovalInterface, HostCommandApprovalRequest, HostApprovalPersistError
 from .broker import CommandExecutor, HostCommandBroker
 from .capability import CapabilityCatalog, HostCommandCapability
 from .enablement import ENV_VAR, describe, is_enabled, parse_enablement, reload
@@ -57,7 +57,7 @@ __all__ = [
     "DenyAllPolicy",
     "CapabilityBasedPolicy",
     "ApprovalInterface",
-    "ApprovalRequest",
+    "HostCommandApprovalRequest",
     "HostApprovalPersistError",
     "ENV_VAR",
     "is_enabled",

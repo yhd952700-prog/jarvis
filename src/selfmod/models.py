@@ -77,7 +77,7 @@ class Proposal:
 
 
 @dataclass(frozen=True)
-class ResourceLimits:
+class SelfModResourceLimits:
     timeout_seconds: float = 300.0
     memory_mb: int = 2048
     cpu_seconds: float = 0.0  # 0 = disabled

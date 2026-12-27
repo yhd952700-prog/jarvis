@@ -25,7 +25,7 @@ from .model_registry_mlops import (
     MlopsApprovalStatus,
     ModelVersionMLOps,
     ModelLineage,
-    ApprovalRequest,
+    MlopsApprovalRequest,
     StageTransition,
     MLOpsModelRegistry,
 )
@@ -71,7 +71,7 @@ __all__ = [
     "MlopsApprovalStatus",
     "ModelVersionMLOps",
     "ModelLineage",
-    "ApprovalRequest",
+    "MlopsApprovalRequest",
     "StageTransition",
     "MLOpsModelRegistry",
     # Monitoring

@@ -83,7 +83,7 @@ class HermesMemoryDisabled(RuntimeError):
     """Raised when the Hermes bounded-memory layer is explicitly disabled."""
 
 
-class MemoryScope(str, Enum):
+class HermesMemoryScope(str, Enum):
     GLOBAL = "global"
     USER = "user"
     PROJECT = "project"
@@ -149,7 +149,7 @@ class CuratedSnapshot:
     """Immutable curated view for one Space/scope (frozen-snapshot rule)."""
 
     space_id: str
-    scope: MemoryScope
+    scope: HermesMemoryScope
     entries: tuple
 
     def render(self) -> str:
@@ -167,14 +167,14 @@ def _check_space_scope(space_id, scope, employee_id, project_id) -> str:
             "space_id is required for curated memory (fail-closed: "
             "the global_legacy bucket is never used here)"
         )
-    if scope in (MemoryScope.AGENT, MemoryScope.USER) and not employee_id:
+    if scope in (HermesMemoryScope.AGENT, HermesMemoryScope.USER) and not employee_id:
         raise ValueError(f"{scope.value} scope requires employee_id")
-    if scope is MemoryScope.PROJECT and not project_id:
+    if scope is HermesMemoryScope.PROJECT and not project_id:
         raise ValueError("project scope requires project_id")
     return space
 
 
-def curated_key(scope: MemoryScope, employee_id=None, project_id=None) -> str:
+def curated_key(scope: HermesMemoryScope, employee_id=None, project_id=None) -> str:
     owner = employee_id or project_id or "-"
     return f"hermes:curated:{scope.value}:{owner}"
 

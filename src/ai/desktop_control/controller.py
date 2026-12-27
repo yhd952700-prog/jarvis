@@ -26,7 +26,7 @@ from typing import Any, Callable, Dict, Optional
 from src.computer import guard
 from src.common.owner_value import owner_actor_or_empty, owner_flag
 from .backend import BrowserBackend, DesktopBackend
-from .models import (RECORD_KINDS, ActionResult, AuditEntry, BlockedError,
+from .models import (RECORD_KINDS, ActionResult, DesktopAuditEntry, BlockedError,
                      DesktopPausedError, LockBusyError,
                      VerificationFailedError, make_record_event)
 
@@ -42,7 +42,7 @@ class DesktopController:
                  approver: Optional[Callable[[str, Dict[str, Any]], bool]] = None,
                  allowed_kinds: Optional[set] = None,
                  record_hook: Optional[Callable[[Dict[str, Any]], None]] = None,
-                 audit_sink: Optional[Callable[[AuditEntry], None]] = None,
+                 audit_sink: Optional[Callable[[DesktopAuditEntry], None]] = None,
                  cross_lock=None,
                  clock: Callable[[], float] = time.monotonic):
         # 平台 seam 契约（backend.py 的 Protocol）在此真接线：注入的后端
@@ -176,7 +176,7 @@ class DesktopController:
                 raise BlockedError("approval_required_no_approver", kind)
 
     def _log(self, kind, params, ok, verified, error=None):
-        e = AuditEntry(kind=kind, params=dict(params), ok=ok, verified=verified, error=error, actor=self.actor)
+        e = DesktopAuditEntry(kind=kind, params=dict(params), ok=ok, verified=verified, error=error, actor=self.actor)
         self.audit.append(e)
         if self._audit_sink:
             try:

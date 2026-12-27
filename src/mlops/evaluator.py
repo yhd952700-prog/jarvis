@@ -1,14 +1,14 @@
 """MLOps evaluator module for the Phase 4 feedback and continuous learning pipeline."""
 
 from typing import Dict, Any
-from .experiment import Experiment
+from .experiment import MlopsExperiment
 
 
 class MlopsEvaluator:
     """MlopsEvaluator with deterministic metrics such as accuracy, task_success_rate,
     human_score, and execution_quality."""
 
-    def evaluate(self, experiment: Experiment) -> Dict[str, Any]:
+    def evaluate(self, experiment: MlopsExperiment) -> Dict[str, Any]:
         """Evaluate the experiment and return deterministic metrics."""
         return {
             "experiment_id": experiment.experiment_id,

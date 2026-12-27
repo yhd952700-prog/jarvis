@@ -1,5 +1,5 @@
 """
-Tests for Perception / Observation / World Model (MASTER-SPEC 29-31).
+Tests for Perception / PerceptionObservation / World Model (MASTER-SPEC 29-31).
 
 Asserts REAL behaviour: deterministic TextPerceiver attributes, honest
 NOT_IMPLEMENTED stub perceivers, and WorldModel upsert/query semantics.
@@ -9,7 +9,7 @@ import pytest
 from datetime import datetime, timezone
 
 from src.ai.perception import (
-    Observation,
+    PerceptionObservation,
     Perceiver,
     StubPerceiver,
     TextPerceiver,
@@ -20,7 +20,7 @@ from src.ai.perception import (
 class TestTextPerceiver:
     def test_returns_real_observation(self):
         obs = TextPerceiver().perceive("the quick brown fox")
-        assert isinstance(obs, Observation)
+        assert isinstance(obs, PerceptionObservation)
         assert obs.source == "text"
         assert obs.state == "UNDERSTOOD"
         assert obs.confidence == 1.0
@@ -64,7 +64,7 @@ class TestStubPerceiver:
 
 class TestWorldModel:
     def _obs(self, oid, entity, attrs, rels=None):
-        return Observation(
+        return PerceptionObservation(
             id=oid,
             source="text",
             timestamp=datetime.now(timezone.utc),

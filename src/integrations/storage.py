@@ -23,7 +23,7 @@ import logging
 
 from src.integrations.orm_models import (
     BaseModel, get_session, AIModel, OrmAPIKey, RBACUser, OrmRBACRole, RBACPermission,
-    RBACUserRole, RBACRolePermission, OrmPlugin, Goal, Task, Span,
+    RBACUserRole, RBACRolePermission, OrmPlugin, OrmGoal, Task, Span,
     OrmMemoryItem, Metric, AuditLog,
 )
 
@@ -311,19 +311,19 @@ class StorageManager:
         )
         return self._session.execute(stmt).scalar_one_or_none()
 
-    # --- Goal/Task Management ---
+    # --- OrmGoal/Task Management ---
 
     @property
-    def goals(self) -> OrmRepository[Goal]:
-        return self.get_repository(Goal)
+    def goals(self) -> OrmRepository[OrmGoal]:
+        return self.get_repository(OrmGoal)
 
     @property
     def tasks(self) -> OrmRepository[Task]:
         return self.get_repository(Task)
 
-    def get_user_goals(self, user_id: str) -> List[Goal]:
+    def get_user_goals(self, user_id: str) -> List[OrmGoal]:
         """Get all goals for a user."""
-        stmt = select(Goal).where(Goal.user_id == user_id)
+        stmt = select(OrmGoal).where(OrmGoal.user_id == user_id)
         return self._session.execute(stmt).scalars().all()
 
     # --- Observability ---

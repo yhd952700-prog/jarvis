@@ -114,7 +114,7 @@ class ModelLineage:
 
 
 @dataclass
-class ApprovalRequest:
+class MlopsApprovalRequest:
     """An approval request for a model version.
 
     Attributes:
@@ -180,7 +180,7 @@ class MLOpsModelRegistry:
         self._models: Dict[str, List[str]] = {}  # model_name -> list of version IDs
         self._versions: Dict[str, ModelVersionMLOps] = {}
         self._lineage: Dict[str, ModelLineage] = {}
-        self._approvals: Dict[str, ApprovalRequest] = {}
+        self._approvals: Dict[str, MlopsApprovalRequest] = {}
         self._transitions: List[StageTransition] = []
         self._production_versions: Dict[str, str] = {}  # model_name -> version_id
         self._staging_versions: Dict[str, str] = {}  # model_name -> version_id
@@ -524,7 +524,7 @@ class MLOpsModelRegistry:
         *,
         requester: str = "",
         approver: str = "",
-    ) -> Optional[ApprovalRequest]:
+    ) -> Optional[MlopsApprovalRequest]:
         """Request approval for a model version.
 
         Args:
@@ -539,7 +539,7 @@ class MLOpsModelRegistry:
         if not version:
             return None
 
-        request = ApprovalRequest(
+        request = MlopsApprovalRequest(
             version_id=version_id,
             requester=requester,
             approver=approver,
@@ -557,7 +557,7 @@ class MLOpsModelRegistry:
         *,
         reviewer: str = "",
         comments: str = "",
-    ) -> Optional[ApprovalRequest]:
+    ) -> Optional[MlopsApprovalRequest]:
         """Mark an approval request as being reviewed.
 
         Args:
@@ -594,7 +594,7 @@ class MLOpsModelRegistry:
         *,
         approver: str = "",
         comments: str = "",
-    ) -> Optional[ApprovalRequest]:
+    ) -> Optional[MlopsApprovalRequest]:
         """Approve a model version.
 
         Args:
@@ -635,7 +635,7 @@ class MLOpsModelRegistry:
         *,
         approver: str = "",
         reason: str = "",
-    ) -> Optional[ApprovalRequest]:
+    ) -> Optional[MlopsApprovalRequest]:
         """Reject a model version.
 
         Args:

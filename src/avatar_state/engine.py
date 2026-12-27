@@ -54,7 +54,7 @@ connection.* 被锁定拦截，审批未决须由审批队列重发 approval.req
   cancelled）：queued 不是员工状态，task.queued 不改变员工状态。
 - Collaborating 是 Working 的活动类型（snapshot.activity），不是第 14
   状态：collaboration.started/step/ended 维护协作员工/任务/步骤。
-- Event 带 employee_id（agent_id 别名）/task_id/run_id/时间/seq；
+- AvatarEvent 带 employee_id（agent_id 别名）/task_id/run_id/时间/seq；
   乱序/重复/过期处理与原 11 状态一致。export_state/restore 支持恢复。
 """
 
@@ -97,7 +97,7 @@ __all__ = [
     "LOCKED_STATES",
     "UNLOCK_EVENTS",
     "EVENT_STATE_MAP",
-    "Event",
+    "AvatarEvent",
     "ApplyReason",
     "AvatarApplyResult",
     "Snapshot",
@@ -293,7 +293,7 @@ _TASK_STATUS_BY_EVENT: Dict[str, TaskStatus] = {
 
 
 @dataclass(frozen=True)
-class Event:
+class AvatarEvent:
     """状态事件实体。
 
     event_id 为 UUID 字符串（缺省自动生成）；seq 为全局单调序号，0 表示
@@ -476,7 +476,7 @@ class AvatarApplyResult:
 
     applied: bool
     reason: ApplyReason
-    event: Event
+    event: AvatarEvent
     snapshot: Snapshot
 
     @property
@@ -514,8 +514,8 @@ class _Agent:
 
 
 # 订阅回调签名：callback(snapshot, event)；tick 到期通知时 event 为 None。
-Subscriber = Callable[[Snapshot, Optional[Event]], None]
-_Notification = Tuple[Snapshot, Optional[Event]]
+Subscriber = Callable[[Snapshot, Optional[AvatarEvent]], None]
+_Notification = Tuple[Snapshot, Optional[AvatarEvent]]
 
 
 class AvatarStateEngine:
@@ -535,7 +535,7 @@ class AvatarStateEngine:
         clock: Optional[Callable[[], float]] = None,
         completed_ttl_seconds: float = 3.0,
         event_ttl_seconds: Optional[float] = None,
-        event_sink: Callable[[Event, AvatarApplyResult], None] | None = None,
+        event_sink: Callable[[AvatarEvent, AvatarApplyResult], None] | None = None,
     ) -> None:
         if bounded_duration(completed_ttl_seconds, low=0.0) is None:
             raise ValueError(
@@ -576,7 +576,7 @@ class AvatarStateEngine:
         del errors[:-MAX_RETAINED_ERRORS]
 
     def set_event_sink(
-        self, sink: Callable[[Event, AvatarApplyResult], None] | None
+        self, sink: Callable[[AvatarEvent, AvatarApplyResult], None] | None
     ) -> None:
         """挂/摘事件日志 sink（持久化层重放完成后再挂，避免重放重记）。"""
         with self._lock:
@@ -606,7 +606,7 @@ class AvatarStateEngine:
             agent_id = employee_id
         if not agent_id:
             raise ValueError("agent_id/employee_id is required")
-        event = Event(
+        event = AvatarEvent(
             agent_id=agent_id,
             type=type,
             event_id=event_id or str(uuid.uuid4()),
@@ -617,10 +617,10 @@ class AvatarStateEngine:
         )
         return self.apply(event)
 
-    def apply(self, event: Event) -> AvatarApplyResult:
+    def apply(self, event: AvatarEvent) -> AvatarApplyResult:
         """应用一个事件实体（外部投递/重放亦走此路，含幂等/乱序判定）。"""
-        if not isinstance(event, Event):
-            raise TypeError("event must be an Event")
+        if not isinstance(event, AvatarEvent):
+            raise TypeError("event must be an AvatarEvent")
         with self._lock:
             now = float(self._clock())
             notifications: List[_Notification] = []
@@ -639,7 +639,7 @@ class AvatarStateEngine:
     ingest = apply
 
     def _apply_locked(
-        self, event: Event, now: float, notifications: List[_Notification]
+        self, event: AvatarEvent, now: float, notifications: List[_Notification]
     ) -> AvatarApplyResult:
         # 大写事件名别名归一（USER_INPUT_REQUIRED 等 -> 点分规范名）。
         canonical = EVENT_ALIASES.get(event.type)
@@ -719,7 +719,7 @@ class AvatarStateEngine:
         return AvatarApplyResult(True, ApplyReason.APPLIED, event, snapshot)
 
     @staticmethod
-    def _detail_from_payload(event: Event, target: AvatarState) -> dict:
+    def _detail_from_payload(event: AvatarEvent, target: AvatarState) -> dict:
         payload = event.payload
         detail: Dict[str, object] = {}
 
@@ -754,7 +754,7 @@ class AvatarStateEngine:
         return detail
 
     def _update_scope_detail(
-        self, scope: _Scope, event: Event, target: AvatarState
+        self, scope: _Scope, event: AvatarEvent, target: AvatarState
     ) -> None:
         if target in (AvatarState.WAITING_FOR_INPUT, AvatarState.BLOCKED):
             scope.detail = self._detail_from_payload(event, target)
@@ -802,7 +802,7 @@ class AvatarStateEngine:
             scope.activity = None
 
     def _update_task_layer(
-        self, agent: _Agent, event: Event, now: float
+        self, agent: _Agent, event: AvatarEvent, now: float
     ) -> None:
         if not event.task_id:
             return
@@ -856,7 +856,7 @@ class AvatarStateEngine:
         task.updated_at = now
 
     def _resolve_target(
-        self, event: Event, agent: _Agent, scope_key: Optional[str]
+        self, event: AvatarEvent, agent: _Agent, scope_key: Optional[str]
     ) -> AvatarState:
         if event.type == "tool.end":
             for key in ("has_active_task", "task_active", "still_working"):

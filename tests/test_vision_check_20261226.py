@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import pytest
 
 from src.ai.perception import (
-    AudioPerceiver, ImagePerceiver, Observation, ScreenPerceiver,
+    AudioPerceiver, ImagePerceiver, PerceptionObservation, ScreenPerceiver,
     StubPerceiver, TextPerceiver, VideoPerceiver, WorldModel,
     get_perceiver, perceive_many,
 )
@@ -75,7 +75,7 @@ def test_perceive_many_shape_judged():
 
 
 def test_observation_direct_shape_judged():
-    obs = Observation(
+    obs = PerceptionObservation(
         id=["x"], source=["image"], timestamp="2026", entity=["e"],
         attributes=[1], relations="rel", state=["UNDERSTOOD"],
         confidence=math.nan, provenance=[1])
@@ -87,13 +87,13 @@ def test_observation_direct_shape_judged():
     assert row["confidence"] == 0.0 and row["provenance"] == {}
     assert "T" in row["timestamp"]
     for conf, want in ((5, 1.0), (-1, 0.0), (True, 0.0), ("0.9", 0.0)):
-        got = Observation(
+        got = PerceptionObservation(
             id="1", source="image",
             timestamp=datetime.now(timezone.utc), entity=None,
             confidence=conf).confidence
         assert got == want, conf
     # to_dict 深拷贝：改返回不毒化本体
-    obs = Observation(
+    obs = PerceptionObservation(
         id="1", source="text", timestamp=datetime.now(timezone.utc),
         entity="e", attributes={"nested": {"x": 1}},
         relations=[{"subject": "e", "predicate": "p", "object": "o",
@@ -109,12 +109,12 @@ def test_observation_direct_shape_judged():
 
 def test_world_model_shape_and_alias_judged():
     wm = WorldModel()
-    wm.apply(Observation(
+    wm.apply(PerceptionObservation(
         id="1", source="text", timestamp=datetime.now(timezone.utc),
         entity=["e"], attributes=[("a", 1)], relations="abc"))
     assert wm.state()["entity_count"] == 0
     assert wm.state()["relationship_count"] == 0
-    wm.apply(Observation(
+    wm.apply(PerceptionObservation(
         id="2", source="text", timestamp=datetime.now(timezone.utc),
         entity="e", attributes={"nested": {"x": 1}},
         relations=[{"subject": "e", "predicate": "p", "object": "o",

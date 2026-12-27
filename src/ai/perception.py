@@ -1,9 +1,9 @@
 """
-Perception / Observation / World Model for Jarvis AI OS (MASTER-SPEC 29-31).
+Perception / PerceptionObservation / World Model for Jarvis AI OS (MASTER-SPEC 29-31).
 
 §29 Perception ("ADA eyes"): turns Vision/Image/Video/Audio/Document/Browser/Screen
     input into a uniform understanding signal.
-§30 Observation Model: one uniform output record for every perception.
+§30 PerceptionObservation Model: one uniform output record for every perception.
 §31 World Model: a verifiable, queryable model of world state.
 
 Honesty contract (CODER-CONTRACT / §158 NO FAKE AI):
@@ -68,8 +68,8 @@ def _fact_number(fact: dict[str, Any]) -> float:
 
 
 @dataclass
-class Observation:
-    """§30 Observation Model - uniform output of every Perceiver.
+class PerceptionObservation:
+    """§30 PerceptionObservation Model - uniform output of every Perceiver.
 
     Fields:
         id:           stable observation identifier (UUID)
@@ -131,8 +131,8 @@ class Perceiver(ABC):
     modality: str = "base"
 
     @abstractmethod
-    def perceive(self, data: Any) -> Observation:
-        """Turn raw modality input into a single Observation."""
+    def perceive(self, data: Any) -> PerceptionObservation:
+        """Turn raw modality input into a single PerceptionObservation."""
         ...
 
 
@@ -152,7 +152,7 @@ class TextPerceiver(Perceiver):
 
     @observe("text_perceiver.perceive")
     @audited("p11.perception.perceive", module="src.ai.perception")
-    def perceive(self, data: Any) -> Observation:
+    def perceive(self, data: Any) -> PerceptionObservation:
         # Non-text reads empty, never a repr that reads UNDERSTOOD.
         text = _vv.text_or_empty(data)
         char_count = len(text)
@@ -185,7 +185,7 @@ class TextPerceiver(Perceiver):
         state = _pv.verdict_state(verdict["state"])
         confidence = _pv.verdict_confidence(verdict["confidence"])
 
-        return Observation(
+        return PerceptionObservation(
             id=str(uuid.uuid4()),
             source="text",
             timestamp=datetime.now(timezone.utc),
@@ -207,7 +207,7 @@ class StubPerceiver(Perceiver):
 
     Only modalities without a real engine yet (e.g. browser) land here;
     image/screen/audio/video have real perceivers below.
-    Per §158 we must not fake comprehension: the returned Observation carries
+    Per §158 we must not fake comprehension: the returned PerceptionObservation carries
     state="NOT_IMPLEMENTED" and confidence=0.0 and an empty understanding.
     """
 
@@ -215,11 +215,11 @@ class StubPerceiver(Perceiver):
         self.modality = _vv.modality_or_none(modality) or "unknown"
 
     @observe("stub_perceiver.perceive")
-    def perceive(self, data: Any) -> Observation:
+    def perceive(self, data: Any) -> PerceptionObservation:
         verdict = _pv.verdict_or_raise(_judge("stub", {}),
                                        ("entity_kind", "state",
                                         "confidence"))
-        return Observation(
+        return PerceptionObservation(
             id=str(uuid.uuid4()),
             source=self.modality,
             timestamp=datetime.now(timezone.utc),
@@ -240,25 +240,25 @@ class WorldModel:
     """§31 World Model - a verifiable, queryable model of world state.
 
     Maintains entities, relationships and a chronological event log of every
-    Observation that has been applied. apply() is idempotent per-entity for
+    PerceptionObservation that has been applied. apply() is idempotent per-entity for
     attributes (latest overwrite) so the model reflects current state.
     """
 
     def __init__(self) -> None:
         self._entities: Dict[str, Dict[str, Any]] = {}
         self._relationships: List[Dict[str, Any]] = []
-        self._events: List[Observation] = []
+        self._events: List[PerceptionObservation] = []
 
     @observe("world_model.apply")
-    def apply(self, observation: Observation) -> None:
-        """Ingest an Observation: upsert its entity + record its relations."""
-        if not isinstance(observation, Observation):
-            raise ValueError("WorldModel.apply 只收 Observation")
+    def apply(self, observation: PerceptionObservation) -> None:
+        """Ingest an PerceptionObservation: upsert its entity + record its relations."""
+        if not isinstance(observation, PerceptionObservation):
+            raise ValueError("WorldModel.apply 只收 PerceptionObservation")
         # Snapshot re-judged at apply: fields mutated after
         # construction are judged again, and mutating the
         # caller's object after apply cannot rewrite the log
         # (the live object was previously stored).
-        snapshot = Observation(
+        snapshot = PerceptionObservation(
             id=observation.id, source=observation.source,
             timestamp=observation.timestamp,
             entity=observation.entity,
@@ -310,10 +310,10 @@ class WorldModel:
     def relationships(self) -> List[Dict[str, Any]]:
         return [_vv.deep_copy(r) for r in self._relationships]
 
-    def events(self) -> List[Observation]:
+    def events(self) -> List[PerceptionObservation]:
         # Copies: mutating a returned event never rewrites
         # the model's own log.
-        return [Observation(
+        return [PerceptionObservation(
             id=obs.id, source=obs.source, timestamp=obs.timestamp,
             entity=obs.entity,
             attributes=_vv.deep_copy(obs.attributes),
@@ -340,8 +340,8 @@ class WorldModel:
 # 引擎缺失诚实 ENGINE_UNAVAILABLE，绝不编造理解结果。
 # ---------------------------------------------------------------------------
 
-def _unavailable(modality: str, perceiver: str, exc: Exception) -> Observation:
-    return Observation(
+def _unavailable(modality: str, perceiver: str, exc: Exception) -> PerceptionObservation:
+    return PerceptionObservation(
         id=str(uuid.uuid4()), source=modality,
         timestamp=datetime.now(timezone.utc), entity=None,
         attributes={"error": _vv.label_or_empty(str(exc), 500)},
@@ -352,7 +352,7 @@ def _unavailable(modality: str, perceiver: str, exc: Exception) -> Observation:
 
 
 def _ocr_observation(modality: str, perceiver: str, data: bytes,
-                     filename: str) -> Observation:
+                     filename: str) -> PerceptionObservation:
     from src.common.engines import EngineUnavailableError
     from src.ocr import ocr_image_bytes
     try:
@@ -369,7 +369,7 @@ def _ocr_observation(modality: str, perceiver: str, data: bytes,
         "confidences": [_num_fact(ln.confidence)
                         for ln in result.lines],
     }), ("entity_kind", "state", "confidence"))
-    return Observation(
+    return PerceptionObservation(
         id=str(uuid.uuid4()), source=modality,
         timestamp=datetime.now(timezone.utc),
         entity=_vv.label_or_empty(verdict["entity_kind"]) or None,
@@ -393,7 +393,7 @@ class ImagePerceiver(Perceiver):
 
     @observe("image_perceiver.perceive")
     @audited("p11.perception.perceive", module="src.ai.perception")
-    def perceive(self, data: Any) -> Observation:
+    def perceive(self, data: Any) -> PerceptionObservation:
         raw = _vv.bytes_or_none(data)
         if raw is not None:
             return _ocr_observation("image", "ImagePerceiver",
@@ -408,7 +408,7 @@ class ScreenPerceiver(Perceiver):
 
     @observe("screen_perceiver.perceive")
     @audited("p11.perception.perceive", module="src.ai.perception")
-    def perceive(self, data: Any) -> Observation:
+    def perceive(self, data: Any) -> PerceptionObservation:
         raw = _vv.bytes_or_none(data)
         if raw is not None:
             return _ocr_observation("screen", "ScreenPerceiver",
@@ -427,7 +427,7 @@ class AudioPerceiver(Perceiver):
 
     @observe("audio_perceiver.perceive")
     @audited("p11.perception.perceive", module="src.ai.perception")
-    def perceive(self, data: Any) -> Observation:
+    def perceive(self, data: Any) -> PerceptionObservation:
         from src.common.engines import EngineUnavailableError
         from src.voice.stt import transcribe_audio
         raw = _vv.bytes_or_none(data)
@@ -442,7 +442,7 @@ class AudioPerceiver(Perceiver):
         verdict = _pv.verdict_or_raise(
             _judge("audio", {"has_text": bool(result.text)}),
             ("entity_kind", "state", "confidence"))
-        return Observation(
+        return PerceptionObservation(
             id=str(uuid.uuid4()), source="audio",
             timestamp=datetime.now(timezone.utc),
             entity=_vv.label_or_empty(verdict["entity_kind"]) or None,
@@ -475,7 +475,7 @@ class VideoPerceiver(Perceiver):
 
     @observe("video_perceiver.perceive")
     @audited("p11.perception.perceive", module="src.ai.perception")
-    def perceive(self, data: Any) -> Observation:
+    def perceive(self, data: Any) -> PerceptionObservation:
         from src.common.engines import EngineUnavailableError
         raw = _vv.bytes_or_none(data)
         if raw is None:
@@ -512,7 +512,7 @@ class VideoPerceiver(Perceiver):
         timeline = [{"text": group_texts[row["group"]],
                      "first_seen_seconds": _fact_number(row["first_seen"])}
                     for row in verdict["timeline"]]
-        return Observation(
+        return PerceptionObservation(
             id=str(uuid.uuid4()), source="video",
             timestamp=datetime.now(timezone.utc),
             entity=_vv.label_or_empty(verdict["entity_kind"]) or None,

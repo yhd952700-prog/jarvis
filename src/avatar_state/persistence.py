@@ -29,7 +29,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .engine import AvatarApplyResult, AvatarStateEngine, Event
+from .engine import AvatarApplyResult, AvatarStateEngine, AvatarEvent
 from src.common.duration_value import bounded_duration
 from src.common.mascot_value import epoch_or_none, seq_or_none
 from src.common.sqlite_store import SqliteCloseMixin
@@ -174,7 +174,7 @@ class AvatarStateStore(SqliteCloseMixin):
                         continue
                     replay_now[0] = judged_ts
                     try:
-                        result = engine.apply(Event(
+                        result = engine.apply(AvatarEvent(
                             agent_id=agent_id, type=etype,
                             event_id=event_id, seq=judged_seq,
                             task_id=task_id, session_id=session_id,
@@ -216,7 +216,7 @@ class AvatarStateStore(SqliteCloseMixin):
     # ------------------------------------------------------------------ #
     # 落盘：引擎 event_sink
     # ------------------------------------------------------------------ #
-    def record(self, event: Event, result: AvatarApplyResult) -> None:
+    def record(self, event: AvatarEvent, result: AvatarApplyResult) -> None:
         """同步写一行日志 + 推进 meta next_seq（同事务）。
 
         duplicate 事件 INSERT OR IGNORE（原行保留），但 meta 仍

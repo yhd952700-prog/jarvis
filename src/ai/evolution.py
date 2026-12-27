@@ -4,10 +4,10 @@ Evolution engine for Jarvis AI OS (MASTER-SPEC 80).
 §80 EVOLUTION ENGINE lifecycle:
 
     Observe -> Measure -> Detect Bottleneck -> Generate Improvement Proposal ->
-    Experiment -> Benchmark -> Approve -> Deploy -> Monitor
+    EvolutionExperiment -> Benchmark -> Approve -> Deploy -> Monitor
 
 This module implements the *controlled* half of that loop: a self-improvement
-proposal is turned into an Experiment that can only reach production (APPLIED)
+proposal is turned into an EvolutionExperiment that can only reach production (APPLIED)
 through a guarded, audited pipeline.
 
 HARD GUARD (MASTER-SPEC 80): NO "Production Self-modification Without
@@ -33,7 +33,7 @@ State machine:
     to REJECTED. rollback() is only valid from APPLIED.
 
 Every transition is recorded as an immutable audit event in
-Experiment.history. history() returns the full trail.
+EvolutionExperiment.history. history() returns the full trail.
 
 NO FAKE AI: benchmark/monitor arithmetic is real; improvement is a real
 subtraction; deploy permissions are real and enforced, never simulated.
@@ -119,7 +119,7 @@ _TERMINAL = {
 
 
 @dataclass
-class Experiment:
+class EvolutionExperiment:
     """A single self-improvement proposal tracked by the EvolutionEngine.
 
     Attributes:
@@ -191,7 +191,7 @@ class EvolutionEngine:
     def __init__(self, store_path: Optional[str] = None,
                  deploy_gate_creator=None,
                  golden_status_provider=None) -> None:
-        self._experiments: Dict[str, Experiment] = {}
+        self._experiments: Dict[str, EvolutionExperiment] = {}
         self._store_path = store_path
         #: 高风险 deploy 待办建单口（gateway 注入 workflow_approvals
         #: 建卡）；未注入时高风险 deploy fail-closed，绝不直改生产。
@@ -211,7 +211,7 @@ class EvolutionEngine:
             return
         for row in rows if isinstance(rows, list) else []:
             try:
-                exp = Experiment(
+                exp = EvolutionExperiment(
                     id=row["id"], description=row["description"],
                     status=ExperimentStatus(row["status"]),
                     baseline_metric=float(row["baseline_metric"]),
@@ -286,7 +286,7 @@ class EvolutionEngine:
         return hashlib.sha256(
             (prev_hash + dumps_json(body)).encode("utf-8")).hexdigest()
 
-    def _record(self, exp: Experiment, event: str, **details: object) -> None:
+    def _record(self, exp: EvolutionExperiment, event: str, **details: object) -> None:
         rec = self._event(event, **details)
         rec["seq"] = len(exp.history)
         rec["prev_hash"] = exp.history[-1].get("hash", "") if exp.history else ""
@@ -358,7 +358,7 @@ class EvolutionEngine:
         改自己前先在隔离进程试；结果入账本，medium/high deploy
         须最近一次演练通过。命令不经 shell（command_from）。
         """
-        from ..selfmod.models import ResourceLimits
+        from ..selfmod.models import SelfModResourceLimits
         from ..selfmod.sandbox import command_from, run_isolated
 
         exp = self._get(experiment_id)
@@ -367,7 +367,7 @@ class EvolutionEngine:
         argv = command_from(command)
         result = run_isolated(
             argv, cwd=cwd,
-            limits=ResourceLimits(timeout_seconds=float(timeout_seconds)))
+            limits=SelfModResourceLimits(timeout_seconds=float(timeout_seconds)))
         passed = result.passed
         exp.rehearsal = {
             "passed": passed, "returncode": result.returncode,
@@ -398,7 +398,7 @@ class EvolutionEngine:
         if not description or not proposed_change:
             raise ValueError("description and proposed_change must be non-empty")
         exp_id = f"exp-{uuid.uuid4().hex[:12]}"
-        exp = Experiment(
+        exp = EvolutionExperiment(
             id=exp_id,
             description=description,
             status=ExperimentStatus.PROPOSED,
@@ -768,12 +768,12 @@ class EvolutionEngine:
         return list(self._get(experiment_id).history)
 
     # --- internal -------------------------------------------------------------
-    def _get(self, experiment_id: str) -> Experiment:
+    def _get(self, experiment_id: str) -> EvolutionExperiment:
         exp = self._experiments.get(experiment_id)
         if exp is None:
             raise KeyError(f"unknown experiment id: {experiment_id}")
         return exp
 
-    def get(self, experiment_id: str) -> Experiment:
-        """Public accessor returning the Experiment (or raising KeyError)."""
+    def get(self, experiment_id: str) -> EvolutionExperiment:
+        """Public accessor returning the EvolutionExperiment (or raising KeyError)."""
         return self._get(experiment_id)

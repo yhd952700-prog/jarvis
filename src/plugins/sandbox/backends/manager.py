@@ -13,7 +13,7 @@ from .base import (
     ExecutionStatus,
     SandboxBackendBase,
     SandboxBackendType,
-    ResourceLimits,
+    SandboxBackendResourceLimits,
     ExecutionResult,
     validate_backend_execute,
 )
@@ -320,7 +320,7 @@ class SandboxBackendManager:
         self,
         execution_id: str,
         command: List[str],
-        resource_limits: Optional[ResourceLimits] = None,
+        resource_limits: Optional[SandboxBackendResourceLimits] = None,
         environment: Optional[Dict[str, str]] = None,
         working_directory: Optional[str] = None,
         timeout: Optional[int] = None,

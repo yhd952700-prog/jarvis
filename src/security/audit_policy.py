@@ -85,7 +85,7 @@ class AuditEventType(str, Enum):
 
 
 @dataclass
-class AuditEntry:
+class AuditPolicyEntry:
     """Single audit log entry with hash chain linkage."""
     id: str
     timestamp: datetime
@@ -227,7 +227,7 @@ class AuditKernel(HwmSaveMixin, PersistenceHealthMixin):
         reason: str = "",
         correlation_id: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
-    ) -> AuditEntry:
+    ) -> AuditPolicyEntry:
         """Log an audit event with full chain linkage."""
         judged_type = enum_or_none(event_type, AuditEventType)
         if judged_type is None:
@@ -244,7 +244,7 @@ class AuditKernel(HwmSaveMixin, PersistenceHealthMixin):
             else:
                 prev_hash = self._entries[-1].hash
 
-            entry = AuditEntry(
+            entry = AuditPolicyEntry(
                 id=str(uuid.uuid4())[:16],
                 timestamp=datetime.now(timezone.utc),
                 event_type=judged_type,
@@ -326,7 +326,7 @@ class AuditKernel(HwmSaveMixin, PersistenceHealthMixin):
         filter_since: Optional[datetime] = None,
         filter_until: Optional[datetime] = None,
         event_types: Optional[List[AuditEventType]] = None,
-    ) -> List[AuditEntry]:
+    ) -> List[AuditPolicyEntry]:
         """Query audit entries with flexible filtering."""
         # Filter judgement (audit-check-b): None means no
         # filter; empty string / empty type list are real
@@ -368,7 +368,7 @@ class AuditKernel(HwmSaveMixin, PersistenceHealthMixin):
             # Return sorted by timestamp descending (newest first)
             return sorted(results, key=lambda e: e.timestamp, reverse=True)
 
-    def get_correlation_path(self, correlation_id: str) -> List[AuditEntry]:
+    def get_correlation_path(self, correlation_id: str) -> List[AuditPolicyEntry]:
         """Get all entries sharing a correlation ID (cross-kernel trace)."""
         judged = token_or_none(correlation_id, MAX_ID)
         if judged is None:

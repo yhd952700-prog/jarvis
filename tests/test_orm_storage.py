@@ -14,10 +14,10 @@ from src.integrations.orm_models import (
     Base, get_engine, get_session, ALL_MODELS, gen_uuid,
     OrmAPIKey, JWTToken, OrmRBACRole, RBACPermission,
     RBACUser, RBACRolePermission, RBACUserRole,
-    AuditLog, Span, Metric, Alert,
+    AuditLog, Span, Metric, OrmAlert,
     OrmPlugin, PluginVersion, SandboxExecution, OrmSandboxResult,
     PluginDependency, PluginConflict,
-    Goal, Task, WorkflowExecution,
+    OrmGoal, Task, WorkflowExecution,
     OrmMemoryItem, OrmStorageEntry, DeploymentConfig, DeploymentRelease,
     AIModel, CostTracking, DeviceAdapter, ConfigSnapshot,
     Deployment, Budget,
@@ -111,9 +111,9 @@ class TestModelsImport:
         assert "plugin_type" in OrmPlugin.__table__.columns
         assert "is_active" in OrmPlugin.__table__.columns
 
-        assert "description" in Goal.__table__.columns
-        assert "priority" in Goal.__table__.columns
-        assert "status" in Goal.__table__.columns
+        assert "description" in OrmGoal.__table__.columns
+        assert "priority" in OrmGoal.__table__.columns
+        assert "status" in OrmGoal.__table__.columns
 
         assert "trace_id" in Span.__table__.columns
         assert "name" in Span.__table__.columns
@@ -358,7 +358,7 @@ class TestCRUDOperations:
         assert retrieved.name == "test-plugin"
 
     def test_goal_and_task_crud(self, storage):
-        """Goal and Task CRUD with FK relationship."""
+        """OrmGoal and Task CRUD with FK relationship."""
         goal = storage.goals.create(
             description="Test goal", priority="high", status="pending"
         )

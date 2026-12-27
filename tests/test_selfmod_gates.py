@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from src.selfmod import FileEdit, PathPolicy, ResourceLimits, run_gates
+from src.selfmod import FileEdit, PathPolicy, SelfModResourceLimits, run_gates
 from src.selfmod.gates import (
     _execute,
     console_build_gate,
@@ -28,7 +28,7 @@ from src.selfmod.gates import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-LIMITS = ResourceLimits(timeout_seconds=120)
+LIMITS = SelfModResourceLimits(timeout_seconds=120)
 
 
 def _repo(tmp_path: Path) -> Path:

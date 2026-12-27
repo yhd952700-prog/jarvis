@@ -52,7 +52,7 @@ from .evidence import (
 )
 from .gates import diff_stat, is_repo_workspace, parse_test_counts, run_gates, validate_snapshot
 from .ledger import SelfModLedger
-from .models import FileEdit, ProposalStatus, ResourceLimits, RunResult
+from .models import FileEdit, ProposalStatus, SelfModResourceLimits, RunResult
 from .patcher import apply_edits, generate_diff, hash_text, read_text, render
 from .paths import PathPolicy
 from .sandbox import command_from, run_isolated
@@ -144,7 +144,7 @@ class SelfModService:
         state_dir: str | Path | None = None,
         allow_promote: bool = False,
         default_test_command: str | Sequence[str] | None = None,
-        limits: Optional[ResourceLimits] = None,
+        limits: Optional[SelfModResourceLimits] = None,
         max_file_bytes: int = 1024 * 1024,
         max_diff_bytes: int = 4 * 1024 * 1024,
         blocked_prefixes: Optional[Sequence[str]] = None,
@@ -160,9 +160,9 @@ class SelfModService:
         (self.state_dir / "backups").mkdir(parents=True, exist_ok=True)
         self.ledger = SelfModLedger(self.state_dir / "selfmod.db")
         self.allow_promote = true_only(allow_promote)
-        if limits is not None and not isinstance(limits, ResourceLimits):
+        if limits is not None and not isinstance(limits, SelfModResourceLimits):
             raise ValueError("limits 形状无效")
-        self.limits = limits or ResourceLimits()
+        self.limits = limits or SelfModResourceLimits()
         judged_file = bounded_positive_int(max_file_bytes)
         judged_diff = bounded_positive_int(max_diff_bytes)
         if judged_file is None or judged_diff is None:

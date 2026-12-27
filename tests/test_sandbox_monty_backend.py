@@ -14,7 +14,7 @@ import pytest
 from src.plugins.sandbox.backends import (
     ExecutionResult,
     ExecutionStatus,
-    ResourceLimits,
+    SandboxBackendResourceLimits,
     SandboxBackendStatus,
     SandboxBackendType,
     SandboxBackendManager,
@@ -123,7 +123,7 @@ class TestMontyBackend:
         assert result.status is ExecutionStatus.UNSUPPORTED
 
     def test_resource_limits_are_supported(self):
-        limits = ResourceLimits(execution_time_limit=3)
+        limits = SandboxBackendResourceLimits(execution_time_limit=3)
         assert limits.execution_time_limit == 3
 
 

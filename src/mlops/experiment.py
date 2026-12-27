@@ -6,7 +6,7 @@ from uuid import uuid4
 
 
 @dataclass
-class Experiment:
+class MlopsExperiment:
     """Lightweight experiment metadata object."""
     experiment_id: str = field(default_factory=lambda: str(uuid4()))
     name: str = ""
@@ -23,7 +23,7 @@ class Experiment:
 class TrainingJob:
     """Simulated training job that returns a completed training marker."""
 
-    def __init__(self, experiment: Experiment):
+    def __init__(self, experiment: MlopsExperiment):
         self.experiment = experiment
         self.status = "pending"
 

@@ -13,7 +13,7 @@ import pathlib
 
 import pytest
 
-from src.avatar_state import AvatarState, AvatarStateEngine, Event, TaskStatus
+from src.avatar_state import AvatarState, AvatarStateEngine, AvatarEvent, TaskStatus
 from src.avatar_state.engine import ApplyReason
 from src.avatar_state_adapters import (
     emit_runtime_event,
@@ -145,23 +145,23 @@ def test_waiting_and_blocked_channels_do_not_cross_unlock():
 
 def test_duplicate_stale_expired_waiting_events_dropped():
     engine = AvatarStateEngine(clock=lambda: 1000.0, event_ttl_seconds=10)
-    event = Event(
+    event = AvatarEvent(
         agent_id=EMP, type="USER_INPUT_REQUIRED", seq=5, task_id="t1",
         run_id="r1", session_id="s1", timestamp=1000.0,
         payload={"prompt": "?"})
     assert engine.apply(event).applied
     assert engine.apply(event).reason is ApplyReason.DUPLICATE
-    stale = engine.apply(Event(
+    stale = engine.apply(AvatarEvent(
         agent_id=EMP, type="USER_INPUT_RECEIVED", seq=3, task_id="t1",
         timestamp=1000.0))
     assert stale.reason is ApplyReason.STALE
     assert engine.state(EMP) is AvatarState.WAITING_FOR_INPUT
-    expired = engine.apply(Event(
+    expired = engine.apply(AvatarEvent(
         agent_id=EMP, type="USER_INPUT_RECEIVED", seq=9, task_id="t1",
         timestamp=989.0))
     assert expired.reason is ApplyReason.EXPIRED
     assert engine.state(EMP) is AvatarState.WAITING_FOR_INPUT
-    fresh = engine.apply(Event(
+    fresh = engine.apply(AvatarEvent(
         agent_id=EMP, type="USER_INPUT_RECEIVED", seq=9, task_id="t1",
         timestamp=1000.0))
     assert fresh.applied

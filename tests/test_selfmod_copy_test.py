@@ -11,7 +11,7 @@ from src.selfmod import (
     ConfirmationRequired,
     FileEdit,
     PromotionDisabled,
-    ResourceLimits,
+    SelfModResourceLimits,
     SelfModError,
     SelfModService,
 )
@@ -125,7 +125,7 @@ def test_timeout_kills_test_and_rejects(workspace: Path, tmp_path: Path) -> None
     service = _service(
         workspace,
         tmp_path,
-        limits=ResourceLimits(timeout_seconds=2.0, memory_mb=1024),
+        limits=SelfModResourceLimits(timeout_seconds=2.0, memory_mb=1024),
     )
     try:
         proposal = service.propose(
@@ -229,7 +229,7 @@ def test_cpu_limit_is_enforced(workspace: Path, tmp_path: Path) -> None:
     service = _service(
         workspace,
         tmp_path,
-        limits=ResourceLimits(
+        limits=SelfModResourceLimits(
             timeout_seconds=20.0,
             memory_mb=1024,
             cpu_seconds=0.5,

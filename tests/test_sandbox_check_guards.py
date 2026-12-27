@@ -57,8 +57,8 @@ def test_external_allow_network_false_string_and_secret_shape(
 
 def test_backend_limits_and_result_shape():
     from src.plugins.sandbox.backends.base import (
-        ExecutionResult, ExecutionStatus, ResourceLimits)
-    limits = ResourceLimits.from_dict({
+        ExecutionResult, ExecutionStatus, SelfModResourceLimits)
+    limits = SelfModResourceLimits.from_dict({
         "network_access": "false", "file_system_access": 1,
         "read_only_rootfs": "false", "memory_limit": -5,
         "cpu_limit": "x", "execution_time_limit": float("inf"),
@@ -71,9 +71,9 @@ def test_backend_limits_and_result_shape():
     assert limits.execution_time_limit is None
     assert limits.max_pids is None
     assert limits.allowed_syscalls == ["read"]
-    assert ResourceLimits.from_dict([1]).network_access is False
-    assert ResourceLimits(network_access=True).network_access is True
-    assert ResourceLimits(read_only_rootfs=False).read_only_rootfs is False
+    assert SelfModResourceLimits.from_dict([1]).network_access is False
+    assert SelfModResourceLimits(network_access=True).network_access is True
+    assert SelfModResourceLimits(read_only_rootfs=False).read_only_rootfs is False
 
     result = ExecutionResult.from_dict({
         "execution_id": "e1", "success": "false", "stdout": [1],
@@ -110,16 +110,16 @@ def test_validate_backend_execute_shape_rejected():
 
 def test_models_and_store_bad_rows():
     from src.plugins.sandbox.models import (
-        ResourceLimits, SandboxExecutionContext, SandboxResult,
+        SelfModResourceLimits, SandboxExecutionContext, SandboxResult,
         SandboxStatus)
-    limits = ResourceLimits.from_dict({
+    limits = SelfModResourceLimits.from_dict({
         "network_access": "false", "memory_limit": "x",
         "cpu_quota": -1, "pids_limit": True})
     assert limits.network_access is False
     assert limits.memory_limit is None
     assert limits.cpu_quota is None
     assert limits.pids_limit is None
-    assert ResourceLimits.from_dict([1]).network_access is False
+    assert SelfModResourceLimits.from_dict([1]).network_access is False
 
     result = SandboxResult.from_dict({
         "sandbox_id": "s", "status": "bogus", "stdout": [1],
@@ -216,7 +216,7 @@ def test_manager_backend_shape():
 
 def test_selfmod_sandbox_shape():
     from src.selfmod.errors import SandboxError
-    from src.selfmod.models import ResourceLimits
+    from src.selfmod.models import SelfModResourceLimits
     from src.selfmod.sandbox import command_from, run_isolated
     assert command_from(["true"]) == ["true"]
     for bad in ([123], [None], {"a": 1}, [], [""], 123, None):
@@ -224,15 +224,15 @@ def test_selfmod_sandbox_shape():
             command_from(bad)
     with pytest.raises(SandboxError):
         run_isolated("true", cwd="/tmp",
-                     limits=ResourceLimits(timeout_seconds=2))
+                     limits=SelfModResourceLimits(timeout_seconds=2))
     for limits in (
-            ResourceLimits(timeout_seconds="5"),
-            ResourceLimits(timeout_seconds=float("nan")),
-            ResourceLimits(timeout_seconds=float("inf")),
-            ResourceLimits(timeout_seconds=2, memory_mb="x"),
-            ResourceLimits(timeout_seconds=2, cpu_seconds="y"),
-            ResourceLimits(timeout_seconds=2, poll_interval_seconds="z"),
-            ResourceLimits(timeout_seconds=2, memory_mb=-1),
+            SelfModResourceLimits(timeout_seconds="5"),
+            SelfModResourceLimits(timeout_seconds=float("nan")),
+            SelfModResourceLimits(timeout_seconds=float("inf")),
+            SelfModResourceLimits(timeout_seconds=2, memory_mb="x"),
+            SelfModResourceLimits(timeout_seconds=2, cpu_seconds="y"),
+            SelfModResourceLimits(timeout_seconds=2, poll_interval_seconds="z"),
+            SelfModResourceLimits(timeout_seconds=2, memory_mb=-1),
     ):
         with pytest.raises(SandboxError):
             run_isolated(["true"], cwd="/tmp", limits=limits)

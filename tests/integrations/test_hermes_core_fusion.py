@@ -80,7 +80,7 @@ def _kernel(tmp_path):
 
 def test_curated_layer_is_kernel_backed_and_space_isolated(tmp_path):
     from src.integrations.hermes.bounded_memory import (
-        MemoryScope,
+        HermesMemoryScope,
         curated_add,
         curated_entries,
         curated_render,
@@ -88,39 +88,39 @@ def test_curated_layer_is_kernel_backed_and_space_isolated(tmp_path):
     )
 
     kernel = _kernel(tmp_path)
-    curated_add(kernel, space_id="space-a", scope=MemoryScope.AGENT,
+    curated_add(kernel, space_id="space-a", scope=HermesMemoryScope.AGENT,
                 employee_id="emp-1", content="space A note")
-    curated_add(kernel, space_id="space-b", scope=MemoryScope.AGENT,
+    curated_add(kernel, space_id="space-b", scope=HermesMemoryScope.AGENT,
                 employee_id="emp-1", content="space B note")
     assert curated_entries(kernel, space_id="space-a",
-                           scope=MemoryScope.AGENT,
+                           scope=HermesMemoryScope.AGENT,
                            employee_id="emp-1") == ("space A note",)
     assert "space B" not in curated_render(
-        kernel, space_id="space-a", scope=MemoryScope.AGENT,
+        kernel, space_id="space-a", scope=HermesMemoryScope.AGENT,
         employee_id="emp-1")
     # No Space = fail closed, never the legacy bucket.
     with pytest.raises(ValueError, match="space_id"):
-        curated_add(kernel, space_id="", scope=MemoryScope.GLOBAL,
+        curated_add(kernel, space_id="", scope=HermesMemoryScope.GLOBAL,
                     content="orphan")
     with pytest.raises(ValueError, match="space_id"):
-        curated_entries(kernel, space_id=None, scope=MemoryScope.GLOBAL)
+        curated_entries(kernel, space_id=None, scope=HermesMemoryScope.GLOBAL)
     # Frozen snapshot: later writes do not mutate it.
     snap = curated_snapshot(kernel, space_id="space-a",
-                            scope=MemoryScope.AGENT, employee_id="emp-1")
-    curated_add(kernel, space_id="space-a", scope=MemoryScope.AGENT,
+                            scope=HermesMemoryScope.AGENT, employee_id="emp-1")
+    curated_add(kernel, space_id="space-a", scope=HermesMemoryScope.AGENT,
                 employee_id="emp-1", content="later note")
     assert snap.render() == "space A note"
     # Persistence is the kernel's alone: a fresh kernel on the same DB
     # sees the curated entries (no in-memory second truth).
     kernel2 = _kernel(tmp_path)
     assert "later note" in curated_render(
-        kernel2, space_id="space-a", scope=MemoryScope.AGENT,
+        kernel2, space_id="space-a", scope=HermesMemoryScope.AGENT,
         employee_id="emp-1")
 
 
 def test_curated_bounds_scan_duplicate_patch_remove(tmp_path):
     from src.integrations.hermes.bounded_memory import (
-        MemoryScope,
+        HermesMemoryScope,
         curated_add,
         curated_entries,
         curated_patch,
@@ -128,7 +128,7 @@ def test_curated_bounds_scan_duplicate_patch_remove(tmp_path):
     )
 
     kernel = _kernel(tmp_path)
-    kw = dict(space_id="s1", scope=MemoryScope.USER, employee_id="emp-1")
+    kw = dict(space_id="s1", scope=HermesMemoryScope.USER, employee_id="emp-1")
     curated_add(kernel, content="favourite colour is blue", **kw)
     with pytest.raises(ValueError, match="duplicate"):
         curated_add(kernel, content="favourite colour is blue", **kw)
@@ -144,7 +144,7 @@ def test_curated_bounds_scan_duplicate_patch_remove(tmp_path):
     assert curated_entries(kernel, **kw) == ("favourite colour is green",)
     # Cross-Space patch/remove cannot touch another Space's entry.
     with pytest.raises(ValueError, match="no entry"):
-        curated_remove(kernel, space_id="s2", scope=MemoryScope.USER,
+        curated_remove(kernel, space_id="s2", scope=HermesMemoryScope.USER,
                        employee_id="emp-1", old_text="green")
 
 

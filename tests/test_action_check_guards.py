@@ -198,7 +198,7 @@ def test_session_backend_garbage_capability_irreversible():
 
 def test_desktop_action_models_judged():
     from src.ai.desktop_control.models import (
-        ActionResult, AuditEntry, make_record_event,
+        ActionResult, DesktopAuditEntry, make_record_event,
     )
 
     assert ActionResult("wait", True, verified=True).ok is True
@@ -210,7 +210,7 @@ def test_desktop_action_models_judged():
         with pytest.raises(ValueError):
             ActionResult(**base)
     with pytest.raises(ValueError):
-        AuditEntry("wait", {}, ok="false", verified=False)
+        DesktopAuditEntry("wait", {}, ok="false", verified=False)
     with pytest.raises(ValueError):
         make_record_event("wait", [("a", 1)])
     with pytest.raises(ValueError):

@@ -1,21 +1,21 @@
 """Tests for Phase 4 MLOps pipeline."""
 
-from src.mlops.experiment import Experiment, TrainingJob
+from src.mlops.experiment import MlopsExperiment, TrainingJob
 from src.mlops.trainer import Trainer
 from src.mlops.evaluator import MlopsEvaluator
 from src.mlops.model_registry import FeedbackModelRegistry, FeedbackRegisteredModel
 
 
 def test_experiment_creation():
-    """Test Experiment can be created."""
-    exp = Experiment(name="test", description="test desc")
+    """Test MlopsExperiment can be created."""
+    exp = MlopsExperiment(name="test", description="test desc")
     assert exp.name == "test"
     assert exp.version == "v1"
 
 
 def test_training_job_runs():
     """Test TrainingJob returns completion marker."""
-    exp = Experiment(name="test")
+    exp = MlopsExperiment(name="test")
     job = TrainingJob(exp)
     result = job.run()
     assert result["status"] == "completed"
@@ -23,7 +23,7 @@ def test_training_job_runs():
 
 def test_trainer_train():
     """Test Trainer returns training result."""
-    exp = Experiment(name="test")
+    exp = MlopsExperiment(name="test")
     trainer = Trainer()
     result = trainer.train(exp)
     assert result["training_status"] == "completed"
@@ -31,7 +31,7 @@ def test_trainer_train():
 
 def test_evaluator_metrics():
     """Test MlopsEvaluator returns deterministic metrics."""
-    exp = Experiment(name="test")
+    exp = MlopsExperiment(name="test")
     evaluator = MlopsEvaluator()
     metrics = evaluator.evaluate(exp)
     assert metrics["accuracy"] == 0.85

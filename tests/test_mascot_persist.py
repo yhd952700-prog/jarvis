@@ -13,7 +13,7 @@ import sqlite3
 
 import pytest
 
-from src.avatar_state import AvatarState, AvatarStateEngine, Event
+from src.avatar_state import AvatarState, AvatarStateEngine, AvatarEvent
 from src.avatar_state.persistence import AvatarStateStore, attach_persistence
 
 
@@ -143,7 +143,7 @@ def test_duplicate_event_id_rejected_after_restart(db_path):
     store.close()
 
     engine2, store2 = _reopen(db_path)
-    again = engine2.apply(Event(
+    again = engine2.apply(AvatarEvent(
         agent_id="bot", type="msg.sent",
         event_id=first.event.event_id))
     assert not again.applied
@@ -153,11 +153,11 @@ def test_duplicate_event_id_rejected_after_restart(db_path):
 
 def test_stale_seq_rejected_after_restart(db_path):
     engine, store = _open(db_path)
-    engine.apply(Event(agent_id="bot", type="msg.sent", seq=10))
+    engine.apply(AvatarEvent(agent_id="bot", type="msg.sent", seq=10))
     store.close()
 
     engine2, store2 = _reopen(db_path)
-    stale = engine2.apply(Event(agent_id="bot", type="plan.started",
+    stale = engine2.apply(AvatarEvent(agent_id="bot", type="plan.started",
                                 seq=5))
     assert not stale.applied
     assert stale.reason.value == "stale"

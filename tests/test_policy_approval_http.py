@@ -221,9 +221,9 @@ class TestPrincipalIsTokenOnly:
     def test_request_model_has_no_approver_field(self):
         # Guards the test above from rotting: if someone adds ``principal`` to
         # the model, the body would start winning and this fails loudly.
-        from src.gateway.policy import ApprovalRequest
+        from src.gateway.policy import PolicyApprovalRequest
 
-        fields = set(ApprovalRequest.model_fields)
+        fields = set(PolicyApprovalRequest.model_fields)
         # Exact set (still fails loudly on any unexpected field). ``target`` and
         # ``confirm_wildcard`` are the governance-required authorisation scope
         # (2026-10-05): the grant names the resource it covers, and an all-target

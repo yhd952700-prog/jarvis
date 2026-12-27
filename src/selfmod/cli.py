@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, List, Optional
 
 from .errors import SelfModError
-from .models import ResourceLimits
+from .models import SelfModResourceLimits
 from .patcher import render
 from .service import SelfModService
 
@@ -87,7 +87,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         args.workspace,
         state_dir=args.state_dir,
         allow_promote=bool(getattr(args, "allow_promote", False)),
-        limits=ResourceLimits(timeout_seconds=args.timeout, memory_mb=args.memory_mb),
+        limits=SelfModResourceLimits(timeout_seconds=args.timeout, memory_mb=args.memory_mb),
     )
     try:
         if args.command == "propose":

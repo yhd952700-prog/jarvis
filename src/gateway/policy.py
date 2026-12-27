@@ -619,7 +619,7 @@ def require_write_principal(payload=Depends(require_bearer_payload)) -> str:
     )
 
 
-class ApprovalRequest(BaseModel):
+class PolicyApprovalRequest(BaseModel):
     """审批凭据签发请求。
 
     注意：**没有** ``principal`` 字段 —— 主体只能来自身份令牌。
@@ -680,7 +680,7 @@ def _canonical_risk(value) -> str:
     return risk_level_or_none(value) or "UNKNOWN"
 
 
-def _approval_risk_tier(req: ApprovalRequest) -> str:
+def _approval_risk_tier(req: PolicyApprovalRequest) -> str:
     """这条批准请求对应的风险档：优先按待确认卡片，否则按动作白名单取最高档。"""
     if req.pending_id:
         now = time.time()
@@ -696,7 +696,7 @@ def _approval_risk_tier(req: ApprovalRequest) -> str:
     return max(tiers, key=lambda tier: _RISK_ORDER.get(tier, 3))
 
 
-def _refuse_remote_approval(req: ApprovalRequest) -> None:
+def _refuse_remote_approval(req: PolicyApprovalRequest) -> None:
     """手机（局域网来源）只能拒绝，不能批准高风险动作。
 
     拒绝没有副作用、可以远程做；批准意味着"人类当面对这件事点了头"，
@@ -723,7 +723,7 @@ def _refuse_remote_approval(req: ApprovalRequest) -> None:
 
 @router.post("/policy/approvals", response_model=Dict[str, Any])
 def create_approval(
-    req: ApprovalRequest,
+    req: PolicyApprovalRequest,
     principal: str = Depends(require_admin_principal),
 ) -> Dict[str, Any]:
     """签发一条审批凭据（审计留痕）。主体取自令牌，请求体无法指定。"""

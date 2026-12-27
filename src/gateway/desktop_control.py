@@ -45,7 +45,7 @@ class SessionStartRequest(BaseModel):
     company_id: str = Field(default="", max_length=200)
 
 
-class ActionRequest(BaseModel):
+class DesktopActionRequest(BaseModel):
     kind: str = Field(min_length=1, max_length=40)
     params: Dict[str, Any] = Field(default_factory=dict)
     approval_id: str = Field(default="", max_length=100)
@@ -182,7 +182,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             raise _map_error(exc)
 
     @router.post("/sessions/{session_id}/actions")
-    def run_action(session_id: str, payload: ActionRequest,
+    def run_action(session_id: str, payload: DesktopActionRequest,
                    viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _require_owner(viewer)
         try:

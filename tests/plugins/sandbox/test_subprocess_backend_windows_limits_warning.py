@@ -13,7 +13,7 @@ import pytest
 
 from src.plugins.sandbox.backends import subprocess_backend
 from src.plugins.sandbox.backends.subprocess_backend import (
-    ResourceLimits,
+    SandboxBackendResourceLimits,
     SubprocessBackend,
 )
 
@@ -23,7 +23,7 @@ _LOG = "src.plugins.sandbox.backends.subprocess_backend"
 def test_windows_limits_not_enforced_emits_warning(monkeypatch, caplog):
     monkeypatch.setattr(subprocess_backend.os, "name", "nt")
     backend = SubprocessBackend()
-    limits = ResourceLimits(
+    limits = SandboxBackendResourceLimits(
         memory_limit=1024 * 1024,
         max_pids=4,
         max_output_size=4096,

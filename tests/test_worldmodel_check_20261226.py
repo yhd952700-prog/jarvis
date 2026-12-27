@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from src.ai.perception import Observation, WorldModel
+from src.ai.perception import PerceptionObservation, WorldModel
 from src.intelligence import IntelError
 from src.intelligence.causal_world import causal_check, state_sandbox
 
@@ -11,7 +11,7 @@ S = "space-a"
 
 
 def _obs(oid="o1", entity="alice", attrs=None, rels=None, ts=None):
-    return Observation(
+    return PerceptionObservation(
         id=oid, source="text",
         timestamp=ts or datetime.now(timezone.utc),
         entity=entity, attributes=attrs or {},

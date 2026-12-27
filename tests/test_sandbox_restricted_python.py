@@ -17,7 +17,7 @@ from src.plugins.sandbox.backends import (
 from src.plugins.sandbox.backends import restricted_python_backend as mod
 from src.plugins.sandbox.backends.base import (
     ExecutionStatus,
-    ResourceLimits,
+    SandboxBackendResourceLimits,
 )
 from src.plugins.sandbox.backends.restricted_python_backend import (
     RestrictedPythonBackend,
@@ -40,7 +40,7 @@ def backend() -> RestrictedPythonBackend:
 
 
 def run(backend: RestrictedPythonBackend, code: str, timeout: int = EXEC_TIMEOUT,
-        limits: ResourceLimits = None):
+        limits: SandboxBackendResourceLimits = None):
     return backend.execute(
         f"exec-{abs(hash(code)) % 10**6}",
         command=["python", "-c", code],
@@ -117,7 +117,7 @@ class TestResourceBoundaries:
         assert r.backend_info["memory_limit_enforced"] is False
 
     def test_unenforced_limits_are_reported_not_silently_ignored(self, backend):
-        limits = ResourceLimits(memory_limit=1024, cpu_limit=1.0)
+        limits = SandboxBackendResourceLimits(memory_limit=1024, cpu_limit=1.0)
         r = run(backend, "result = 1 + 1", limits=limits)
         assert r.success is True
         unenforced = r.backend_info.get("unenforced_limits") or []

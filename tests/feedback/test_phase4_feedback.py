@@ -9,7 +9,7 @@ from src.feedback.feedback_repository import FeedbackRepository
 from src.datasets.dataset_model import DatasetSample
 from src.datasets.dataset_service import DatasetService
 from src.datasets.dataset_builder import DatasetBuilder
-from src.mlops.experiment import Experiment, TrainingJob
+from src.mlops.experiment import MlopsExperiment, TrainingJob
 from src.mlops.trainer import Trainer
 from src.mlops.evaluator import MlopsEvaluator
 from src.mlops.model_registry import FeedbackModelRegistry, FeedbackRegisteredModel
@@ -101,8 +101,8 @@ def test_dataset_builder():
 
 
 def test_experiment():
-    """Test Experiment creation."""
-    exp = Experiment(name="test_exp", description="Test experiment")
+    """Test MlopsExperiment creation."""
+    exp = MlopsExperiment(name="test_exp", description="Test experiment")
     assert exp.name == "test_exp"
     assert exp.version == "v1"
     assert exp.experiment_id is not None
@@ -110,7 +110,7 @@ def test_experiment():
 
 def test_training_job():
     """Test TrainingJob run."""
-    exp = Experiment(name="test_exp")
+    exp = MlopsExperiment(name="test_exp")
     job = TrainingJob(exp)
     result = job.run()
     assert result["status"] == "completed"
@@ -119,7 +119,7 @@ def test_training_job():
 
 def test_trainer():
     """Test Trainer train."""
-    exp = Experiment(name="test_exp")
+    exp = MlopsExperiment(name="test_exp")
     trainer = Trainer()
     result = trainer.train(exp)
     assert result["training_status"] == "completed"
@@ -128,7 +128,7 @@ def test_trainer():
 
 def test_evaluator():
     """Test MlopsEvaluator evaluate."""
-    exp = Experiment(name="test_exp")
+    exp = MlopsExperiment(name="test_exp")
     evaluator = MlopsEvaluator()
     metrics = evaluator.evaluate(exp)
     assert "accuracy" in metrics

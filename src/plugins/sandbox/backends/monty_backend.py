@@ -37,7 +37,7 @@ from src.common.sandbox_value import first_timeout
 from .base import (
     ExecutionResult,
     ExecutionStatus,
-    ResourceLimits,
+    SandboxBackendResourceLimits,
     SandboxBackendBase,
     SandboxBackendType,
     validate_backend_execute,
@@ -128,7 +128,7 @@ class MontyBackend(SandboxBackendBase):
         self,
         execution_id: str,
         command: List[str],
-        resource_limits: Optional[ResourceLimits] = None,
+        resource_limits: Optional[SandboxBackendResourceLimits] = None,
         environment: Optional[Dict[str, str]] = None,
         working_directory: Optional[str] = None,
         timeout: Optional[int] = None,

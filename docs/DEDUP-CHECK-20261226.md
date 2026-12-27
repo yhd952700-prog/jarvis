@@ -279,3 +279,36 @@ DTO/枚举/ORM 行/私有类，职责域内自洽）。本批处置权威类六�
 守卫 `tests/test_dedup_check_m_guards.py`（先红 2 后绿）。
 剩余如实：同名 38 组其余多为域内 DTO/枚举/ORM/私有，
 后续逐组复审；A57/B1/C44 不清零，B15 真门不变。
+
+## dedup-check-n 同名组续批（2026-12-26）
+复扫 src 顶层类 3956 个、唯一名 3893、同名 38 组。本批处置
+权威类十组，规范名各恰一份，生产调用方全迁，处置后同名
+28 组：
+- Alert 唯一 `src/observability/alerts/models`；ORM 行
+  →`OrmAlert`（表名 alerts 不变）。
+- Goal 唯一 `src/kernels/execution`；ORM 行
+  →`OrmGoal`（表名 goals 不变，storage 同步）。
+- MemoryScope 唯一 `src/kernels/memory`；Hermes
+  →`HermesMemoryScope`（包导出同步）。
+- Experiment 唯一 `src/mlops/experiment_tracker`（包导出）；
+  演化 →`EvolutionExperiment`，MLOps 轻量
+  →`MlopsExperiment`。
+- ResourceLimits 唯一 `src/plugins/sandbox/models`；后端
+  →`SandboxBackendResourceLimits`（backends 包导出同步），
+  自改 →`SelfModResourceLimits`（包导出同步）。
+- Observation 唯一 `src/automation/contracts`；感知
+  →`PerceptionObservation`。
+- AuditEntry 唯一 `src/kernels/identity`；桌面
+  →`DesktopAuditEntry`，审计策略 →`AuditPolicyEntry`。
+- Event 唯一 `src/kernels/event`；吉祥物 →`AvatarEvent`
+  （包导出/persistence 同步），可观测
+  →`ObservabilityEvent`（包导出同步）。
+- ActionRequest 唯一 `src/automation/contracts`；桌面网关
+  →`DesktopActionRequest`。
+- ApprovalRequest 唯一 `src/ai/approval`；主机命令
+  →`HostCommandApprovalRequest`（包导出同步），网关策略
+  →`PolicyApprovalRequest`，MLOps →`MlopsApprovalRequest`
+  （包导出同步）。
+守卫 `tests/test_dedup_check_n_guards.py`（先红 2 后绿）。
+剩余如实：同名 28 组其余多为域内 DTO/枚举/ORM/私有，
+后续逐组复审；A57/B1/C44 不清零，B15 真门不变。

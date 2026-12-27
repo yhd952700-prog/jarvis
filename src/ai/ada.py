@@ -24,7 +24,7 @@ from src.common.descriptive_stats import (
     descriptive_summary,
     zscore_outlier_indices,
 )
-from src.plugins.sandbox.backends.base import ExecutionResult, ResourceLimits
+from src.plugins.sandbox.backends.base import ExecutionResult, SandboxBackendResourceLimits
 from src.plugins.sandbox.backends.subprocess_backend import SubprocessBackend
 from .observability import observe
 from .audit import audited
@@ -66,7 +66,7 @@ class ComputeEngine:
         effective_timeout = timeout if timeout is not None else _DEFAULT_TIMEOUT
         effective_memory = memory_limit if memory_limit is not None else _DEFAULT_MEMORY_LIMIT
 
-        limits = ResourceLimits(
+        limits = SandboxBackendResourceLimits(
             execution_time_limit=effective_timeout,
             memory_limit=effective_memory,
             network_access=False,

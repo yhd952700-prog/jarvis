@@ -65,7 +65,7 @@ class ActionResult:
 
 
 @dataclass
-class AuditEntry:
+class DesktopAuditEntry:
     kind: str
     params: Dict[str, Any]
     ok: bool

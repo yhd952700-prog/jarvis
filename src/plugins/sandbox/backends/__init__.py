@@ -5,7 +5,7 @@ Exports:
 - SandboxBackendBase: Abstract base for all backends
 - SandboxBackendType: Enum of supported backends
 - SandboxBackendStatus: Health status enum
-- ResourceLimits: Resource constraint model
+- SandboxBackendResourceLimits: Resource constraint model
 - ExecutionResult: Result of sandboxed execution
 - GVisorBackend: gVisor (runsc) implementation
 - SubprocessBackend: Fallback subprocess implementation
@@ -17,7 +17,7 @@ from .base import (
     SandboxBackendBase,
     SandboxBackendType,
     SandboxBackendStatus,
-    ResourceLimits,
+    SandboxBackendResourceLimits,
     ExecutionResult,
 )
 from .gvisor import GVisorBackend
@@ -31,7 +31,7 @@ __all__ = [
     "SandboxBackendBase",
     "SandboxBackendType",
     "SandboxBackendStatus",
-    "ResourceLimits",
+    "SandboxBackendResourceLimits",
     "ExecutionResult",
     "GVisorBackend",
     "SubprocessBackend",

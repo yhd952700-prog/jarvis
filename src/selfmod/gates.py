@@ -32,7 +32,7 @@ from src.common.policy_value import canonical_rel_path, path_key
 
 from .commands import GateCommandPolicy
 from .evidence import validate_evidence
-from .models import FileEdit, ResourceLimits
+from .models import FileEdit, SelfModResourceLimits
 from .sandbox import run_isolated
 
 SCHEMA = "jarvis.se-gate/1"
@@ -416,7 +416,7 @@ def _execute(
     command: Sequence[str],
     *,
     cwd: Path,
-    limits: ResourceLimits,
+    limits: SelfModResourceLimits,
     timeout_seconds: float,
 ) -> CommandResult:
     started = time.monotonic()
@@ -574,7 +574,7 @@ def run_gates(
     edits: Sequence[FileEdit],
     diff: str,
     policy: Any,
-    limits: ResourceLimits,
+    limits: SelfModResourceLimits,
     stage: str = "copy",
     snapshot: Optional[Path] = None,
     evidence: Optional[Dict[str, Any]] = None,
@@ -671,7 +671,7 @@ def _run_copy_stage(
     changed: Sequence[str],
     stat: Dict[str, Any],
     policy: Any,
-    limits: ResourceLimits,
+    limits: SelfModResourceLimits,
     run_cmd: Any,
     input_manifest: Optional[Dict[str, Any]],
 ) -> GateResult:

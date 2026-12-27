@@ -301,17 +301,17 @@ def test_bot_lifecycle_create_archive_restore_delete(tmp_path,
 
 def test_out_of_order_duplicate_expired_do_not_regress():
     engine = get_avatar_engine()
-    from src.avatar_state import Event
+    from src.avatar_state import AvatarEvent
 
     first = engine.emit("bot-s", "plan.started", task_id="t1")
     seq = first.event.seq
     # 重复 event_id 丢弃
-    dup = engine.apply(Event(agent_id="bot-s", type="task.done",
+    dup = engine.apply(AvatarEvent(agent_id="bot-s", type="task.done",
                              event_id=first.event.event_id, task_id="t1"))
     assert not dup.applied
     assert _state("bot-s") is AvatarState.PLANNING
     # 乱序旧 seq 丢弃
-    stale = engine.apply(Event(agent_id="bot-s", type="task.done",
+    stale = engine.apply(AvatarEvent(agent_id="bot-s", type="task.done",
                                seq=max(1, seq - 1) if seq > 1 else 1,
                                task_id="t1"))
     if seq > 1:

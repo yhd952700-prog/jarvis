@@ -33,7 +33,7 @@ from src.common.sandbox_value import (
 from src.common.size_value import clamped_size
 
 from .errors import SandboxError
-from .models import ResourceLimits, RunResult
+from .models import SelfModResourceLimits, RunResult
 
 # Environment variables whose *names* look like credentials are dropped before
 # the test process starts. This narrows accidental leakage (an inherited
@@ -222,7 +222,7 @@ def _close_windows_job(handle) -> None:
         pass
 
 
-def _posix_limits(limits: ResourceLimits):
+def _posix_limits(limits: SelfModResourceLimits):
     if os.name == "nt":
         return None, None
 
@@ -249,7 +249,7 @@ def run_isolated(
     command: Sequence[str],
     *,
     cwd: str | Path,
-    limits: ResourceLimits,
+    limits: SelfModResourceLimits,
 ) -> RunResult:
     """Run ``command`` in ``cwd`` with timeout and resource ceilings."""
     # Shape judgement (sandbox-check): a bare-string command, garbage
