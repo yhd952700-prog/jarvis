@@ -404,8 +404,14 @@ class ExperienceLedger:
 
     def add(self, space_id: str, *, key: str, text: str, evidence_ref: str,
             scope: str, expires_at: str | None = None) -> dict:
-        envelope = _space_gate("experience_add", space_id)
-        space = space_id
+        from src.common.experience_value import (
+            judged_expires, judged_field, judged_rows, judged_space,
+            next_id)
+
+        space = judged_space(space_id)
+        if space is None:
+            raise IntelError("space_id required")
+        envelope = _space_gate("experience_add", space)
         for name, val in (("key", key), ("text", text),
                           ("evidence_ref", evidence_ref), ("scope", scope)):
             is_str, strip_truthy, errors = _text_probe(val)
@@ -419,10 +425,26 @@ class ExperienceLedger:
                 raise IntelError(f"{name} required")
             if verdict.get("action") != "continue":
                 raise _unexpected("field", verdict)
+        cleaned = {}
+        for name, val in (("key", key), ("text", text),
+                          ("evidence_ref", evidence_ref),
+                          ("scope", scope)):
+            judged = judged_field(name, val)
+            if judged is None:
+                raise IntelError(f"{name} required")
+            cleaned[name] = judged
+        key, text = cleaned["key"], cleaned["text"]
+        evidence_ref, scope = cleaned["evidence_ref"], cleaned["scope"]
+        expires_ok, expires_at = judged_expires(expires_at)
+        if not expires_ok:
+            raise IntelError("expires_at invalid")
+        existing = judged_rows(self._rows)
         conflict = False
         iterator_errors: dict[str, BaseException] = {}
         try:
-            iterator = iter(self._rows)
+            iterator = iter(
+                row for row in existing
+                if row["status"] == "candidate")
         except BaseException as exc:  # noqa: BLE001 - TS selects
             iterator = iter(())
             iterator_errors["row_probe"] = exc
@@ -461,20 +483,32 @@ class ExperienceLedger:
                 break
             if verdict.get("action") != "continue":
                 raise _unexpected("conflict_row", verdict)
-        row = {"id": next(self._ids), "space_id": space, "key": key,
-               "text": text, "evidence_ref": evidence_ref, "scope": scope,
-               "expires_at": expires_at, "status": "candidate",
-               "conflict": conflict, "auto_applied": False}
+        from src.common.experience_value import judged_row
+
+        row = judged_row({
+            "id": next_id(self._ids, existing), "space_id": space,
+            "key": key, "text": text, "evidence_ref": evidence_ref,
+            "scope": scope, "expires_at": expires_at,
+            "status": "candidate", "conflict": conflict,
+            "auto_applied": False})
+        if row is None:  # judged above; fail closed, never fake
+            raise IntelError("experience candidate invalid")
+        if not isinstance(self._rows, list):
+            self._rows = list(existing)
         self._rows.append(row)
         return dict(row)
 
     def list(self, space_id: str) -> list[dict]:
-        envelope = _space_gate("experience_list", space_id)
-        space = space_id
+        from src.common.experience_value import judged_rows, judged_space
+
+        space = judged_space(space_id)
+        if space is None:
+            raise IntelError("space_id required")
+        envelope = _space_gate("experience_list", space)
         out: list[dict] = []
         iterator_errors: dict[str, BaseException] = {}
         try:
-            iterator = iter(self._rows)
+            iterator = iter(judged_rows(self._rows))
         except BaseException as exc:  # noqa: BLE001 - TS selects
             iterator = iter(())
             iterator_errors["row_probe"] = exc
