@@ -27,6 +27,8 @@ from __future__ import annotations
 import html as _html
 from typing import Any, Dict
 
+from .text_value import exact_text_or_none
+
 __all__ = [
     "HtmlSanitizeError",
     "clean_html_document",
@@ -97,15 +99,12 @@ def _nh3() -> Any:
 
 
 def _check(value: Any) -> str:
-    if not isinstance(value, str):
-        raise HtmlSanitizeError(
-            f"HTML 输入类型不支持：{type(value).__name__}"
-        )
-    if len(value) > MAX_INPUT_CHARS:
-        raise HtmlSanitizeError(
-            f"HTML 输入超限：{len(value)} > {MAX_INPUT_CHARS} 字符"
-        )
-    return value
+    # Exact text only (text-check): str subclasses carry hooks and
+    # an attacker-chosen type name must never echo into the error.
+    text = exact_text_or_none(value, MAX_INPUT_CHARS)
+    if text is None:
+        raise HtmlSanitizeError("HTML 输入类型不支持或超限")
+    return text
 
 
 def clean_html_fragment(value: str) -> str:
@@ -200,7 +199,8 @@ def html_sanitize_status() -> Dict[str, Any]:
     try:
         import nh3
 
-        version = str(getattr(nh3, "__version__", "") or "")
+        version = exact_text_or_none(
+            getattr(nh3, "__version__", ""), 64) or ""
         return {"engine": "nh3", "enabled": True,
                 "version": version or None}
     except ImportError:

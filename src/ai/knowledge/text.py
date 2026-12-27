@@ -17,10 +17,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PosixPath, WindowsPath
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.common.chunking_value import excerpt_limit_or_raise, text_or_raise
+from src.common.text_value import (
+    error_parts_or_none,
+    exact_text_or_none,
+    extracted_parts_or_none,
+    filetype_verdict_or_none,
+    filename_or_none,
+    supported_verdict_or_none,
+)
 from src.common.search_tokens import query_terms as _common_query_terms
 from src.common.search_tokens import segment_text as _common_segment_text
 from src.common.search_tokens import token_runs as _token_runs
@@ -76,29 +84,47 @@ def _filetype_verdict(suffix: str) -> dict[str, Any]:
 
     return judge(
         "knowledge_filetype_judgement",
-        {"phase": "classify", "suffix": suffix if isinstance(suffix, str) else ""},
+        {"phase": "classify", "suffix": suffix},
     )
+
+
+def _judged_verdict(suffix: str) -> dict[str, Any]:
+    verdict = filetype_verdict_or_none(_filetype_verdict(suffix), suffix)
+    if verdict is None:
+        raise TextExtractionError(
+            "文件类型判定不可用", code="extraction_failed", status=503)
+    return verdict
 
 
 def filetype_action(filename: str) -> str:
     """TS 判定动作：delegated / image / unsupported。"""
-    return str(_filetype_verdict(suffix_of(filename))["action"])
+    return _judged_verdict(suffix_of(filename))["action"]
 
 
 def supported_types() -> list[str]:
     from src.dual_engine.knowledge_filetype_judgement import judge
 
-    verdict = judge(
-        "knowledge_filetype_judgement", {"phase": "supported"})
-    return list(verdict["supported_types"])
+    types = supported_verdict_or_none(
+        judge("knowledge_filetype_judgement", {"phase": "supported"}))
+    if types is None:
+        raise TextExtractionError(
+            "文件类型判定不可用", code="extraction_failed", status=503)
+    return types
 
 
 def mime_for(filename: str) -> str:
-    return str(_filetype_verdict(suffix_of(filename))["mime"])
+    return _judged_verdict(suffix_of(filename))["mime"]
 
 
 def suffix_of(filename: str) -> str:
-    return Path(filename).suffix.lower()
+    name = filename_or_none(filename)
+    if name is None:
+        raise TypeError("filename must be bounded exact text")
+    suffix = Path(name).suffix.lower()
+    # A garbage suffix (overlong/control) is simply unknown.
+    if len(suffix) > 17 or any(ord(ch) < 32 for ch in suffix):
+        return ""
+    return suffix
 
 
 def _raise_unsupported(suffix: str, verdict: dict[str, Any]) -> None:
@@ -112,7 +138,7 @@ def _raise_unsupported(suffix: str, verdict: dict[str, Any]) -> None:
 
 def validate_suffix(filename: str) -> None:
     suffix = suffix_of(filename)
-    verdict = _filetype_verdict(suffix)
+    verdict = _judged_verdict(suffix)
     if verdict["action"] == "unsupported":
         _raise_unsupported(suffix, verdict)
 
@@ -125,8 +151,16 @@ def extract_content(
     allow_low_quality: bool = False,
 ) -> ExtractedContent:
     """按后缀提取可检索文本。图片没有 OCR，只索引文件名/尺寸/人工说明。"""
+    name = filename_or_none(filename)
+    desc = exact_text_or_none(description, 4096)
+    if name is None or desc is None or type(path) not in (Path, PosixPath, WindowsPath):
+        raise TextExtractionError(
+            "提取输入无效", code="extraction_failed", status=422)
+    filename = name
+    description = desc
+    allow_low_quality = allow_low_quality is True
     suffix = suffix_of(filename)
-    verdict = _filetype_verdict(suffix)
+    verdict = _judged_verdict(suffix)
     if verdict["action"] == "unsupported":
         _raise_unsupported(suffix, verdict)
     if verdict["action"] == "delegated":
@@ -135,16 +169,21 @@ def extract_content(
                 path, filename, allow_low_quality=allow_low_quality
             )
         except ExtractionError as exc:
+            code, status = error_parts_or_none(exc)
             raise TextExtractionError(
-                str(exc), code=getattr(exc, "code", "extraction_failed"),
-                status=getattr(exc, "http_status", 422),
+                "文件提取失败", code=code, status=status,
             ) from exc
+        parts = extracted_parts_or_none(extracted)
+        if parts is None:
+            raise TextExtractionError(
+                "文件提取结果无效", code="extraction_failed", status=422)
+        text, file_type, title, page_count, metadata = parts
         return ExtractedContent(
-            text=extracted.text,
-            file_type=extracted.file_type,
-            title=extracted.title,
-            page_count=extracted.page_count,
-            metadata=dict(extracted.metadata or {}),
+            text=text,
+            file_type=file_type,
+            title=title,
+            page_count=page_count,
+            metadata=metadata,
         )
     if verdict["action"] == "image":
         data = path.read_bytes()
