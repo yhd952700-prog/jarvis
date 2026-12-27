@@ -36,6 +36,17 @@ from .sources import (
     validate_remote_url,
 )
 from src.common.base64_codec import b64_decode
+from src.common.download_value import (
+    artifact_filename as _judged_artifact_filename,
+    judged_location,
+    judged_max_bytes,
+    judged_public_key,
+    judged_release_size,
+    judged_sha256,
+    judged_signature,
+    judged_target_dir,
+    judged_timeout,
+)
 
 _USER_AGENT = "Jarvis-AI-OS-Updater/1.0"
 _CHUNK = 1024 * 1024
@@ -45,13 +56,7 @@ _MAX_IN_MEMORY_SIGNATURE_BYTES = 512 * 1024 * 1024
 
 
 def _artifact_filename(release: ReleaseInfo, location: str) -> str:
-    name = Path(location.split("?", 1)[0]).name if "://" not in location else Path(
-        location.split("?", 1)[0]
-    ).name
-    if not name or name in (".", ".."):
-        name = f"jarvis-{release.version}.zip"
-    name = "".join(ch for ch in name if ch.isalnum() or ch in "._-")
-    return name or f"jarvis-{release.version}.zip"
+    return _judged_artifact_filename(release.version, location)
 
 
 def _is_http(location: str) -> bool:
@@ -61,7 +66,8 @@ def _is_http(location: str) -> bool:
 
 def _copy_local(source: Path, target: Path, max_bytes: int) -> int:
     written = 0
-    with open(source, "rb") as src, open(target, "wb") as dst:
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with open(source, "rb") as src, os.fdopen(fd, "wb") as dst:
         while True:
             chunk = src.read(_CHUNK)
             if not chunk:
@@ -81,19 +87,22 @@ def _download_http(url: str, target: Path, timeout: float, max_bytes: int) -> in
     try:
         with open_validated_redirect(request, timeout=timeout) as response:
             status = getattr(response, "status", 200)
-            if status != 200:
-                raise ManifestError(f"下载发布包返回 HTTP {status}")
+            if isinstance(status, bool) or status != 200:
+                raise ManifestError(f"下载发布包返回 HTTP {status!r}")
             length = response.headers.get("Content-Length")
+            expected = None
             if length is not None:
-                try:
-                    expected = int(length)
-                except ValueError:
-                    expected = None
-                if expected is not None and expected > max_bytes:
+                text = str(length).strip()
+                if not text.isdigit():
+                    raise ManifestError(
+                        f"下载发布包 Content-Length 不合法：{length!r}")
+                expected = int(text)
+                if expected > max_bytes:
                     raise ChecksumMismatch(
                         f"发布包声明大小 {expected} 超过上限 {max_bytes} 字节"
                     )
-            with open(target, "wb") as dst:
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as dst:
                 while True:
                     chunk = response.read(_CHUNK)
                     if not chunk:
@@ -104,6 +113,10 @@ def _download_http(url: str, target: Path, timeout: float, max_bytes: int) -> in
                             f"发布包超过允许的大小上限（{max_bytes} 字节）"
                         )
                     dst.write(chunk)
+            if expected is not None and written != expected:
+                raise ManifestError(
+                    f"下载中断：声明 {expected} 字节，只收到 {written} 字节；"
+                    "未做任何安装。")
     except urllib.error.HTTPError as exc:
         raise ManifestError(f"下载发布包返回 HTTP {exc.code}") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
@@ -139,26 +152,38 @@ def verify_signature(
     public_key: Optional[str | bytes],
 ) -> tuple[bool, str]:
     """Return ``(verified, note)`` without ever claiming an unverified signature."""
-    if not release.signature:
+    signature = judged_signature(release.signature)
+    if signature == "":
+        raise SignatureError("发布清单 signature 形状不合法")
+    if not signature:
         return False, "仅哈希校验，无签名"
-    if not public_key:
+    key_value = judged_public_key(public_key)
+    if key_value is False:
+        raise SignatureError("配置的 Ed25519 公钥形状不合法")
+    if not key_value:
         return False, "发布清单包含签名，但未配置可信公钥，未验证签名（仅哈希校验）"
-    if (release.signature_algorithm or "ed25519").lower() != "ed25519":
+    algorithm = release.signature_algorithm
+    if algorithm is not None and not isinstance(algorithm, str):
+        raise SignatureError("发布清单 signature_algorithm 形状不合法")
+    if (algorithm or "ed25519").lower() != "ed25519":
         raise SignatureError(
-            f"不支持的签名算法：{release.signature_algorithm!r}（当前仅支持 ed25519）"
+            f"不支持的签名算法：{algorithm!r}（当前仅支持 ed25519）"
         )
-    size = artifact.stat().st_size
+    try:
+        size = artifact.stat().st_size
+    except OSError as exc:
+        raise SignatureError(f"发布包无法读取，签名未验证：{exc}") from exc
     if size > _MAX_IN_MEMORY_SIGNATURE_BYTES:
         raise SignatureError(
             f"发布包 {size} 字节过大，无法在内存中完成签名验证；拒绝声称签名已验证"
         )
-    key = _decode_public_key(public_key)
+    key = _decode_public_key(key_value)
     try:
-        signature = b64_decode(release.signature.encode("utf-8"))
+        signature_bytes = b64_decode(signature.encode("utf-8"))
     except (ValueError, binascii.Error) as exc:
         raise SignatureError(f"发布清单 signature 不是合法 base64：{exc}") from exc
     try:
-        key.verify(signature, artifact.read_bytes())
+        key.verify(signature_bytes, artifact.read_bytes())
     except InvalidSignature as exc:
         raise SignatureError("签名验证失败：发布包与签名不匹配，可能被篡改") from exc
     return True, "已使用配置的 Ed25519 公钥验证签名"
@@ -174,17 +199,37 @@ def download_release(
     max_bytes: int = 2 * 1024 * 1024 * 1024,
 ) -> DownloadResult:
     """Download ``release`` and verify size, SHA256 and (if configured) signature."""
-    location = source.resolve_artifact(release)
+    timeout = judged_timeout(timeout)
+    if timeout is None:
+        raise ManifestError("下载 timeout 不合法")
+    max_bytes = judged_max_bytes(max_bytes)
+    if max_bytes is None:
+        raise ManifestError("下载 max_bytes 不合法")
+    release_size = judged_release_size(release.size)
+    if release_size == -1:
+        raise ManifestError("发布清单 size 不合法")
+    release_sha = judged_sha256(release.sha256)
+    if release_sha is None:
+        raise ManifestError("发布清单 sha256 不合法")
+    signature = judged_signature(release.signature)
+    if signature == "":
+        raise SignatureError("发布清单 signature 形状不合法")
+    key_value = judged_public_key(public_key)
+    if key_value is False:
+        raise SignatureError("配置的 Ed25519 公钥形状不合法")
+    location = judged_location(source.resolve_artifact(release))
+    if location is None:
+        raise ManifestError("发布包位置不合法")
     remote = _is_http(location)
     if remote:
         # 远端发布包是供应链边界：https + 私网拒绝 + 清单签名 + 可信公钥，
         # 缺一项就拒绝下载，不再允许“无签名只做哈希就继续”。
         validate_remote_url(location, context="发布包", resolve=False)
-        if not release.signature:
+        if not signature:
             raise SignatureError(
                 "远端发布包必须带 Ed25519 签名；清单未提供 signature，已拒绝下载。"
             )
-        if not public_key:
+        if not key_value:
             raise SignatureError(
                 "远端发布包必须配置可信 Ed25519 公钥（JARVIS_UPGRADE_PUBLIC_KEY），"
                 "否则无法验证来源，已拒绝下载。"
@@ -196,11 +241,19 @@ def download_release(
             tempfile.mkdtemp(prefix=f"jarvis-upgrade-download-{os.getpid()}-")
         )
     else:
-        temp_root = Path(target_dir)
+        judged_dir = judged_target_dir(target_dir)
+        if judged_dir is None:
+            raise ManifestError("下载 target_dir 不合法")
+        temp_root = judged_dir
         temp_root.mkdir(parents=True, exist_ok=True)
     temporary = target_dir is None
     target = temp_root / _artifact_filename(release, location)
     part = target.with_name(target.name + ".part")
+    if target.is_symlink() or target.exists() or part.is_symlink() or part.exists():
+        # 预存文件绝不覆盖/删除：同名已存在就拒绝，换目录重试。
+        if temporary:
+            shutil.rmtree(temp_root, ignore_errors=True)
+        raise ManifestError(f"下载目标已存在，拒绝覆盖：{target}")
 
     try:
         if _is_http(location):
@@ -212,23 +265,23 @@ def download_release(
             written = _copy_local(source_path, part, max_bytes)
         os.replace(part, target)
 
-        if release.size is not None and written != release.size:
-            if written < release.size:
+        if release_size is not None and written != release_size:
+            if written < release_size:
                 # 只收到一部分：绝大多数是网络中途断开。旧版本一个字节都没动。
                 raise ChecksumMismatch(
-                    f"下载未完成：清单 {release.size} 字节，实际只收到 {written} 字节"
+                    f"下载未完成：清单 {release_size} 字节，实际只收到 {written} 字节"
                     "（连接中断）。程序未做任何改动，请重试。"
                 )
             raise ChecksumMismatch(
-                f"发布包大小不符：清单 {release.size} 字节，实际 {written} 字节"
+                f"发布包大小不符：清单 {release_size} 字节，实际 {written} 字节"
                 "（包被追加了内容或清单与包不匹配）"
             )
         digest = _sha256_file(target)
-        if digest != release.sha256:
+        if digest != release_sha:
             raise ChecksumMismatch(
-                f"SHA256 校验失败：清单 {release.sha256}，实际 {digest}"
+                f"SHA256 校验失败：清单 {release_sha}，实际 {digest}"
             )
-        verified, note = verify_signature(target, release, public_key)
+        verified, note = verify_signature(target, release, key_value)
         return DownloadResult(
             path=str(target),
             sha256=digest,
@@ -247,9 +300,18 @@ def download_release(
 
 
 def cleanup_download(result: DownloadResult) -> None:
-    """Remove a temporary download directory (safe to call twice)."""
-    if not result.temporary:
+    """Remove a temporary download directory (safe to call twice).
+
+    只认真 True 且父目录是本模块建的 jarvis-upgrade-download-* 临时
+    目录；"false" 字符串/普通目录一律不删，防误删用户目录。
+    """
+    if getattr(result, "temporary", None) is not True:
         return
-    path = Path(result.path)
-    if path.exists():
-        shutil.rmtree(path.parent, ignore_errors=True)
+    raw = getattr(result, "path", None)
+    if not isinstance(raw, str) or not raw:
+        return
+    parent = Path(raw).parent
+    if not parent.name.startswith("jarvis-upgrade-download-"):
+        return
+    if parent.exists() and not parent.is_symlink():
+        shutil.rmtree(parent, ignore_errors=True)
