@@ -24,6 +24,9 @@ from typing import (
     Set,
 )
 
+from src.common.model_value import (model_datetime_or_none, model_id_or_none,
+    model_label_or_none, model_owner_or_none, model_status_or_active,
+    model_status_or_none, model_version_or_default)
 from src.common.atomic_write import (
     atomic_write_text,
     exclusive_file_lock,
@@ -151,8 +154,17 @@ class GatewayRegisteredModel:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> GatewayRegisteredModel:
-        """Create from dictionary."""
+        """Create from dictionary; shapes judged (model-check)."""
+        if not isinstance(data, dict):
+            raise ValueError("model row shape invalid")
+        model_id = model_id_or_none(data.get("model_id"))
+        provider = model_label_or_none(data.get("provider"))
+        model_name = model_label_or_none(data.get("model_name"))
+        if model_id is None or provider is None or model_name is None:
+            raise ValueError("model identity shape invalid")
         caps_data = data.get("capabilities", {})
+        if not isinstance(caps_data, dict):
+            caps_data = {}
         from .provider_adapter import GatewayProviderCapabilities
         caps = GatewayProviderCapabilities(
             supports_streaming=caps_data.get("supports_streaming", False),
@@ -165,25 +177,15 @@ class GatewayRegisteredModel:
             rate_limit_rpm=caps_data.get("rate_limit_rpm", 60),
             rate_limit_tpm=caps_data.get("rate_limit_tpm", 10000),
         )
-        from datetime import datetime
-        from zoneinfo import ZoneInfo
-        created_at = datetime.fromisoformat(
-            data["created_at"]
-        ).replace(tzinfo=ZoneInfo("UTC"))
-        last_seen = datetime.fromisoformat(
-            data["last_seen"]
-        ).replace(tzinfo=ZoneInfo("UTC"))
-        model = cls(
-            model_id=data["model_id"],
-            provider=data["provider"],
-            model_name=data["model_name"],
-            version=data.get("version", "1.0.0"),
-            capabilities=caps,
-            status=data.get("status", "active"),
-            owner=data.get("owner"),
-        )
-        model.created_at = created_at
-        model.last_seen = last_seen
+        created_at = model_datetime_or_none(data.get("created_at"))
+        last_seen = model_datetime_or_none(data.get("last_seen"))
+        if created_at is None or last_seen is None:
+            raise ValueError("model timestamp shape invalid")
+        model = cls(model_id=model_id, provider=provider, model_name=model_name,
+            version=model_version_or_default(data.get("version")), capabilities=caps,
+            status=model_status_or_active(data.get("status")),
+            owner=model_owner_or_none(data.get("owner")))
+        model.created_at = created_at; model.last_seen = last_seen
         return model
 
     def __repr__(self) -> str:
@@ -214,6 +216,9 @@ class GatewayModelRegistry:
 
     def register(self, model: GatewayRegisteredModel) -> None:
         """Register a new model."""
+        if model_id_or_none(getattr(model, "model_id", None)) is None or model_label_or_none(getattr(model, "provider", None)) is None:
+            raise ValueError("model identity shape invalid")
+        model.status = model_status_or_active(getattr(model, "status", None))
         self._models[model.model_id] = model
         if model.provider not in self._by_provider:
             self._by_provider[model.provider] = set()
@@ -225,7 +230,8 @@ class GatewayModelRegistry:
 
     def unregister(self, model_id: str) -> Optional[GatewayRegisteredModel]:
         """Unregister a model. Returns the model if found, None otherwise."""
-        if model_id not in self._models:
+        model_id = model_id_or_none(model_id)
+        if model_id is None or model_id not in self._models:
             return None
         model = self._models.pop(model_id)
         self._by_provider[model.provider].discard(model_id)
@@ -240,7 +246,8 @@ class GatewayModelRegistry:
 
     def get(self, model_id: str) -> Optional[GatewayRegisteredModel]:
         """Get a model by model_id."""
-        return self._models.get(model_id)
+        judged = model_id_or_none(model_id)
+        return self._models.get(judged) if judged else None
 
     def _select_index(self, model_ids):
         ordered = list(model_ids)
@@ -258,14 +265,16 @@ class GatewayModelRegistry:
         self, provider: str
     ) -> List[GatewayRegisteredModel]:
         """Get all models from a specific provider."""
-        model_ids = self._by_provider.get(provider, [])
+        judged = model_label_or_none(provider)
+        model_ids = self._by_provider.get(judged, []) if judged else []
         return self._select_index(model_ids)
 
     def get_by_status(
         self, status: str
     ) -> List[GatewayRegisteredModel]:
         """Get all models with a specific status."""
-        model_ids = self._by_status.get(status, set())
+        judged = model_status_or_none(status)
+        model_ids = self._by_status.get(judged, set()) if judged else set()
         return self._select_index(model_ids)
 
     def list_all(self) -> List[GatewayRegisteredModel]:
@@ -288,10 +297,13 @@ class GatewayModelRegistry:
         self, model_id: str, status: str
     ) -> Optional[GatewayRegisteredModel]:
         """Update a model's status."""
+        judged_status = model_status_or_none(status)
+        if judged_status is None:
+            return None
         model = self.get(model_id)
         if model is None:
             return None
-        model.status = status
+        model.status = judged_status  # index quirk preserved (dual parity)
         model.last_seen = datetime.now(timezone.utc)
         self._dirty = True
         return model
@@ -413,11 +425,18 @@ class GatewayModelRegistry:
         """Create registry from dictionary."""
         registry = GatewayModelRegistry()
 
+        if not isinstance(data, dict):
+            return registry
         raw_models = data.get("models") or {}
         if isinstance(raw_models, dict):
             raw_models = list(raw_models.values())
-        for md in raw_models:
-            model = GatewayRegisteredModel.from_dict(md)
+        if not isinstance(raw_models, (list, tuple)):
+            return registry
+        for md in list(raw_models)[:10000]:
+            try:
+                model = GatewayRegisteredModel.from_dict(md)
+            except ValueError:
+                continue  # bad stored row skipped, not rewritten
             registry._models[model.model_id] = model
             if model.provider not in registry._by_provider:
                 registry._by_provider[model.provider] = set()
@@ -581,7 +600,8 @@ class GatewayModelRegistry:
         return len(self._models)
 
     def __contains__(self, model_id: str) -> bool:
-        return model_id in self._models
+        judged = model_id_or_none(model_id)
+        return judged in self._models if judged else False
 
     def __repr__(self) -> str:
         return f"GatewayModelRegistry(num_models={len(self._models)}, active={len(self.get_active())})"

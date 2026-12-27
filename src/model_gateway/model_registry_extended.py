@@ -17,6 +17,10 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional, Set
 
+from src.common.model_value import (model_benchmarks_or_empty,
+    model_cost_or_default, model_id_or_none, model_label_or_none,
+    model_tags_or_empty, model_text_or_empty, model_version_or_default)
+
 
 class Capability(str, Enum):
     """Model capabilities."""
@@ -265,10 +269,10 @@ class RegisteredModelExtended:
         Returns:
             Estimated cost in dollars
         """
-        return (
-            input_tokens / 1000.0 * self.cost_per_1k_input
-            + output_tokens / 1000.0 * self.cost_per_1k_output
-        )
+        def _tokens(v):
+            return v if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf") and v > 0 else 0
+        return (_tokens(input_tokens) / 1000.0 * model_cost_or_default(self.cost_per_1k_input, 0.0)
+                + _tokens(output_tokens) / 1000.0 * model_cost_or_default(self.cost_per_1k_output, 0.0))
 
     def to_dict(self) -> Dict[str, Any]:
         """Serialize to dictionary.
@@ -298,38 +302,48 @@ class RegisteredModelExtended:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "RegisteredModelExtended":
-        """Deserialize from dictionary.
-
-        Args:
-            data: Dictionary representation
-
-        Returns:
-            RegisteredModelExtended instance
-        """
+        """Deserialize; shapes judged fail-closed (model-check)."""
+        if not isinstance(data, dict):
+            raise ValueError("model row shape invalid")
+        model_id = model_id_or_none(data.get("model_id"))
+        model_name = model_label_or_none(data.get("model_name"))
+        provider = model_label_or_none(data.get("provider"))
+        if model_id is None or model_name is None or provider is None:
+            raise ValueError("model identity shape invalid")
+        def _enum(enum, value, default):
+            try:
+                return enum(value)
+            except Exception:
+                return default
+        caps_raw = data.get("capabilities", [])
+        if isinstance(caps_raw, str):
+            caps_raw = [caps_raw]
+        caps = set()
+        if isinstance(caps_raw, (list, tuple, set)):
+            for item in list(caps_raw)[:100]:
+                try:
+                    caps.add(Capability(item))
+                except Exception:
+                    continue
+        def _count(value, default):
+            return value if isinstance(value, int) and not isinstance(value, bool) and 0 < value <= 100_000_000 else default
         return cls(
-            model_id=data["model_id"],
-            model_name=data["model_name"],
-            provider=data["provider"],
-            tier=GatewayModelTier(data.get("tier", "standard")),
-            status=GatewayModelStatus(data.get("status", "active")),
-            capabilities={Capability(c) for c in data.get("capabilities", [])},
-            context_window=data.get("context_window", 8192),
-            max_output_tokens=data.get("max_output_tokens", 2048),
-            cost_per_1k_input=data.get("cost_per_1k_input", 0.001),
-            cost_per_1k_output=data.get("cost_per_1k_output", 0.002),
-            benchmarks=data.get("benchmarks", {}),
-            current_version=data.get("current_version", "1.0.0"),
-            description=data.get("description", ""),
-            tags=data.get("tags", []),
-            owner=data.get("owner", ""),
-            created_at=data.get(
-                "created_at", datetime.now(timezone.utc).isoformat()
-            ),
-            updated_at=data.get(
-                "updated_at", datetime.now(timezone.utc).isoformat()
-            ),
+            model_id=model_id, model_name=model_name, provider=provider,
+            tier=_enum(GatewayModelTier, data.get("tier"), GatewayModelTier.STANDARD),
+            status=_enum(GatewayModelStatus, data.get("status"), GatewayModelStatus.ACTIVE),
+            capabilities=caps,
+            context_window=_count(data.get("context_window"), 8192),
+            max_output_tokens=_count(data.get("max_output_tokens"), 2048),
+            cost_per_1k_input=model_cost_or_default(data.get("cost_per_1k_input"), 0.001),
+            cost_per_1k_output=model_cost_or_default(data.get("cost_per_1k_output"), 0.002),
+            benchmarks=model_benchmarks_or_empty(data.get("benchmarks")),
+            current_version=model_version_or_default(data.get("current_version")),
+            description=model_text_or_empty(data.get("description")),
+            tags=model_tags_or_empty(data.get("tags")),
+            owner=model_text_or_empty(data.get("owner")),
+            created_at=model_text_or_empty(data.get("created_at")) or datetime.now(timezone.utc).isoformat(),
+            updated_at=model_text_or_empty(data.get("updated_at")) or datetime.now(timezone.utc).isoformat(),
         )
-
 
 class ModelDictMixin:
     """模型字典查询唯一权威（backend-five20 分片 B）。
@@ -343,7 +357,8 @@ class ModelDictMixin:
 
     def get(self, model_id: str) -> Optional["RegisteredModelExtended"]:
         """Get a model by ID, or None if not registered."""
-        return self._models.get(model_id)
+        judged = model_id_or_none(model_id)
+        return self._models.get(judged) if judged else None
 
     def list_all(self) -> List["RegisteredModelExtended"]:
         """List all registered models."""
@@ -394,7 +409,8 @@ class ModelRegistryExtended(ModelDictMixin):
         Args:
             model_id: ID of model to remove
         """
-        model = self._models.pop(model_id, None)
+        judged = model_id_or_none(model_id)
+        model = self._models.pop(judged, None) if judged else None
         if model:
             self._remove_from_indexes(model)
 
