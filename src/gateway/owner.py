@@ -62,6 +62,13 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query
 
+from ..common.goal_value import (
+    MAX_SNAPSHOT_GOALS,
+    goal_assignees,
+    goal_label,
+    goal_rows,
+    goal_title,
+)
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import AccountContext, deny, require_account_principal
 
@@ -182,42 +189,39 @@ def _goals_snapshot(context: AccountContext) -> List[Dict[str, Any]]:
             standalone=context.standalone,
         )
         with manager._goal_lock:
-            goals = [dict(goal) for goal in manager._goals.values() if isinstance(goal, dict)]
+            goals = [dict(goal) for goal in list(manager._goals.values())[:MAX_SNAPSHOT_GOALS]
+                     if isinstance(goal, dict)]
     except Exception as exc:  # noqa: BLE001 - 读不到任务库时调用方如实标注
         logger.warning("owner tasks snapshot unavailable: %s", exc)
         return []
     visible: List[Dict[str, Any]] = []
-    for goal in goals:
+    for goal in goals[:MAX_SNAPSHOT_GOALS]:
         try:
             if not viewer.sees(goal):
                 continue
         except Exception:  # noqa: BLE001 - 归属判不了就不把它算进结论
             continue
-        tasks: List[Dict[str, Any]] = []
-        for task in goal.get("tasks") or []:
-            if not isinstance(task, dict):
-                continue
-            assignees: List[str] = []
-            if task.get("assigned_employee"):
-                assignees.append(str(task.get("assigned_employee")))
-            assignees.extend(str(name) for name in task.get("assigned_employees") or [] if name)
-            tasks.append(
-                {
-                    "task_id": task.get("task_id"),
-                    "status": str(task.get("status") or ""),
-                    "assignees": sorted(set(assignees)),
-                }
-            )
+        tasks = [
+            {
+                "task_id": goal_label(task.get("task_id")),
+                "status": goal_label(task.get("status"), 64),
+                "assignees": goal_assignees(task),
+            }
+            for task in goal_rows(goal.get("tasks"))
+        ]
         visible.append(
             {
-                "goal_id": goal.get("goal_id"),
-                "owner_account_id": owner_of_entry(goal),
-                "state": str(goal.get("state") or ""),
-                "title": str(goal.get("natural_language") or "")[:200],
+                "goal_id": goal_label(goal.get("goal_id")),
+                # Raw owner judged first: a container owner must not
+                # become a repr identity via owner_of_entry's str().
+                "owner_account_id": goal_label(goal.get("owner_account_id"))
+                or owner_of_entry({}),
+                "state": goal_label(goal.get("state"), 64),
+                "title": goal_title(goal.get("natural_language")),
                 "tasks": tasks,
             }
         )
-    visible.sort(key=lambda item: str(item.get("goal_id") or ""))
+    visible.sort(key=lambda item: item["goal_id"])
     return visible
 
 

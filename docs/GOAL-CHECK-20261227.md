@@ -60,3 +60,26 @@ authority `goal_value` (delegates failure_value). Guards
 goal guards + dual-engine goal-notify 17 passed (`--noconftest`).
 Stock bad rows not deleted. Unverified: CI terminal, full conftest,
 resident old tree, Windows, real sidecar/model.
+
+## 续批 c (goal-check-c)
+Scope: owner goal snapshot (`src/gateway/owner.py` `_goals_snapshot`)
++ a3m goal faces (`_goal_bot_id`/`_find_bot`/`dispatch_bot`/
+`pause_bot`/`collect_bot_result`). Graph/agent_goal/goal-notify
+judged faces not redone. Probe first.
+Defects: snapshot crashed whole-table on non-iterable `tasks`,
+rode container goal/task/state/title/assignee reprs (secrets
+included) to the owner page, character-split bare-string
+assignees, unbounded goals/tasks/assignees; a3m str()-ified
+container bot/goal/state ids (repr fake-matching in `_find_bot`),
+crashed on non-dict goal/bot rows and garbage collect limit,
+rode container result and dispatch/list exception text into
+records/replies. Judgement extends sole authority `goal_value`
+(label/title/rows/assignees/limit; result delegates
+`judged_jsonable`). Snapshot capped 1000 goals/1000 tasks/100
+assignees. Guards `tests/test_goal_check_c_guards.py` red 7 ->
+green 7; regression goal guards a+b+c 20 passed
+(`--noconftest`, high load; owner model test uncollectable in
+sparse tree, missing tests.auth_fixture/conftest registry,
+pre-existing). Stock bad rows not deleted. Unverified: CI
+terminal, full conftest, resident old tree, Windows, real
+account/Bot dispatch.

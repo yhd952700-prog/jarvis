@@ -194,3 +194,60 @@ def goal_count_text(value: Any) -> str:
 def goal_entry_or_empty(value: Any) -> Dict[str, Any]:
     """Adapter entry row: real mapping only, else empty (fail closed)."""
     return value if isinstance(value, dict) else {}
+
+
+# ── goal-check-c 20261227: owner snapshot + a3m goal faces ──
+# Residual faces: owner _goals_snapshot crashed whole-table on a
+# non-iterable tasks field, rode container goal/task/state/title/
+# assignee reprs (secrets included) to the owner page, character-
+# split bare-string assignees and was unbounded; a3m goal faces
+# str()-ified container bot/goal/state ids (repr fake-matching in
+# _find_bot), crashed on non-dict goal/bot rows and garbage limit,
+# and rode container result + exception text into records/replies.
+
+MAX_SNAPSHOT_GOALS = 1000
+MAX_SNAPSHOT_TASKS = 1000
+MAX_ASSIGNEES = 100
+
+
+def goal_label(value: Any, max_chars: int = MAX_ID_CHARS) -> str:
+    """Bounded single-line label, else "" (never a container repr)."""
+    return judge_single_line(value, max_chars) or ""
+
+
+def goal_title(value: Any, max_chars: int = 200) -> str:
+    """Bounded goal title text, else "" (container never reprs)."""
+    text = goal_text_or_none(value, MAX_DESCRIPTION_CHARS)
+    return text[:max_chars] if text else ""
+
+
+def goal_rows(value: Any, cap: int = MAX_SNAPSHOT_TASKS) -> List[Dict[str, Any]]:
+    """Dict rows only, capped; bare/dict/scalar shapes read empty."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [row for row in value[:cap] if isinstance(row, dict)]
+
+
+def goal_assignees(task: Any) -> List[str]:
+    """Judged assignee labels: bare string is ONE name, deduped."""
+    if not isinstance(task, dict):
+        return []
+    names: List[str] = []
+    single = goal_label(task.get("assigned_employee"))
+    if single:
+        names.append(single)
+    raw = task.get("assigned_employees")
+    items: List[Any] = [raw] if isinstance(raw, str) else (
+        list(raw) if isinstance(raw, (list, tuple, set)) else [])
+    for item in items[:MAX_ASSIGNEES]:
+        judged = goal_label(item)
+        if judged and judged not in names:
+            names.append(judged)
+    return sorted(names[:MAX_ASSIGNEES])
+
+
+def goal_limit(value: Any, default: int = 5, cap: int = 100) -> int:
+    """True-int limit clamped 0..cap; garbage reads the default."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return default
+    return max(0, min(cap, value))

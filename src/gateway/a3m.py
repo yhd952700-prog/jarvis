@@ -86,6 +86,14 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
 from ..common.filter_value import split_filter_list
+from ..common.goal_value import (
+    goal_label,
+    goal_limit,
+    goal_result,
+    goal_rows,
+    goal_text_or_none,
+    goal_title,
+)
 from ..common.trash_value import (
     clean_account_trash as _clean_account_trash,
     clean_account_trash_entry as _clean_account_trash_entry,
@@ -1046,10 +1054,10 @@ def list_absorbed(source: Optional[str] = None, limit: int = 100) -> List[Dict[s
 # --------------------------------------------------------------------------- #
 
 def _find_bot(target: str, bot_id: str) -> Dict[str, Any]:
-    for bot in _target_bots(target):
-        wanted = str(bot_id or "").strip()
+    wanted = goal_label(bot_id)
+    for bot in goal_rows(_target_bots(target), cap=10000):
         if wanted and wanted in {
-            str(bot.get(key) or "").strip()
+            goal_label(bot.get(key))
             for key in ("employee_id", "agent_id", "id", "name")
         } - {""}:
             return bot
@@ -1091,46 +1099,53 @@ def dispatch_bot(owner: str, target: str, bot_id: str, instruction: str) -> Dict
     在本模块的 ``bot_controls`` 里（主账号可见）。Bot 的忙闲状态本身会
     变（那是它自己的状态，不是派活记录）。
     """
-    instruction = (instruction or "").strip()
+    judged_instruction = goal_text_or_none(instruction)
+    instruction = judged_instruction.strip() if judged_instruction else ""
     if not instruction:
         raise deny(400, "A3M_INSTRUCTION_EMPTY", "派活内容不能为空。")
     manager = _manager()
     _target_node(manager, target)
     bot = _find_bot(target, bot_id)
-    stable_id = str(bot.get("employee_id") or bot.get("name") or bot_id)
+    stable_id = (goal_label(bot.get("employee_id"))
+                 or goal_label(bot.get("name")) or goal_label(bot_id))
     try:
         outcome = _ai_state_manager().create_and_execute_goal(
             instruction,
             owner_account_id=owner,
             pinned_agent=stable_id,
             background=True,
-            avatar_bot_id=str(bot_id),
+            avatar_bot_id=goal_label(bot_id),
         )
     except Exception as exc:  # noqa: BLE001 - 派活没下去要如实说，不假装已派
-        record = _record_bot_control(
+        _record_bot_control(
             owner, target, bot_id, "dispatch", instruction=instruction,
-            status="failed", reason=str(exc),
+            status="failed", reason=type(exc).__name__,
         )
-        raise deny(502, "A3M_DISPATCH_FAILED", f"派活没有成功：{exc}") from exc
+        raise deny(502, "A3M_DISPATCH_FAILED",
+                   f"派活没有成功（{type(exc).__name__}）") from exc
+    outcome = outcome if isinstance(outcome, dict) else {}
     record = _record_bot_control(
         owner, target, bot_id, "dispatch", instruction=instruction,
-        status=str(outcome.get("state") or "running"),
-        goal_id=str(outcome.get("goal_id") or ""),
+        status=goal_label(outcome.get("state"), 64) or "running",
+        goal_id=goal_label(outcome.get("goal_id")),
     )
     _owner_audit("bot.dispatch", owner, target, {"bot_id": bot_id, "goal_id": record.get("goal_id")})
     return record
 
 
 def _goal_bot_id(goal: Dict[str, Any]) -> str:
+    if not isinstance(goal, dict):
+        return ""
     for key in ("employee_id", "pinned_agent", "employee", "agent_name", "bot_id"):
-        value = goal.get(key)
-        if value:
-            return str(value)
-    attribution = goal.get("employee_attribution") or {}
+        judged = goal_label(goal.get(key))
+        if judged:
+            return judged
+    attribution = goal.get("employee_attribution")
     if isinstance(attribution, dict):
         for key in ("employee_id", "stable_id", "name"):
-            if attribution.get(key):
-                return str(attribution[key])
+            judged = goal_label(attribution.get(key))
+            if judged:
+                return judged
     return ""
 
 
@@ -1145,19 +1160,22 @@ def pause_bot(owner: str, target: str, bot_id: str) -> Dict[str, Any]:
     manager = _manager()
     _target_node(manager, target)
     bot = _find_bot(target, bot_id)
-    stable_id = str(bot.get("employee_id") or bot.get("name") or bot_id)
+    stable_id = (goal_label(bot.get("employee_id"))
+                 or goal_label(bot.get("name")) or goal_label(bot_id))
     viewer = GoalViewer(principal=owner, subtree=tuple(manager.subtree_principals(owner)) or (owner,), is_root=True)
     stopped: List[str] = []
     try:
         goals = _ai_state_manager().list_goals(viewer)
     except Exception as exc:  # noqa: BLE001
-        raise deny(502, "A3M_BOT_STATUS_FAILED", f"读不到 Bot 的任务：{exc}") from exc
-    for goal in goals:
-        if str(goal.get("state") or "") != "running":
+        raise deny(502, "A3M_BOT_STATUS_FAILED",
+                   f"读不到 Bot 的任务（{type(exc).__name__}）") from exc
+    for goal in goal_rows(goals, cap=10000):
+        if goal_label(goal.get("state"), 64) != "running":
             continue
-        if _goal_bot_id(goal) not in (stable_id, str(bot.get("name") or ""), str(bot_id)):
+        if _goal_bot_id(goal) not in (stable_id, goal_label(bot.get("name")),
+                                      goal_label(bot_id)):
             continue
-        goal_id = str(goal.get("goal_id") or "")
+        goal_id = goal_label(goal.get("goal_id"))
         if not goal_id:
             continue
         try:
@@ -1190,23 +1208,30 @@ def collect_bot_result(owner: str, target: str, bot_id: str, *, limit: int = 5) 
     manager = _manager()
     _target_node(manager, target)
     bot = _find_bot(target, bot_id)
-    stable_id = str(bot.get("employee_id") or bot.get("name") or bot_id)
+    stable_id = (goal_label(bot.get("employee_id"))
+                 or goal_label(bot.get("name")) or goal_label(bot_id))
     viewer = GoalViewer(principal=owner, subtree=tuple(manager.subtree_principals(owner)) or (owner,), is_root=True)
     try:
         goals = _ai_state_manager().list_goals(viewer)
     except Exception as exc:  # noqa: BLE001
-        raise deny(502, "A3M_BOT_STATUS_FAILED", f"读不到 Bot 的任务：{exc}") from exc
+        raise deny(502, "A3M_BOT_STATUS_FAILED",
+                   f"读不到 Bot 的任务（{type(exc).__name__}）") from exc
     mine = [
-        goal for goal in goals
-        if _goal_bot_id(goal) in (stable_id, str(bot.get("name") or ""), str(bot_id))
+        goal for goal in goal_rows(goals, cap=10000)
+        if _goal_bot_id(goal) in (stable_id, goal_label(bot.get("name")),
+                                  goal_label(bot_id))
     ]
-    mine = sorted(mine, key=lambda item: str(item.get("created_at") or ""), reverse=True)[: max(0, int(limit))]
+    mine = sorted(mine, key=lambda item: goal_label(item.get("created_at")),
+                  reverse=True)[:goal_limit(limit)]
     results = [
         {
-            "goal_id": str(goal.get("goal_id") or ""),
-            "state": str(goal.get("state") or ""),
-            "task": str(goal.get("natural_language") or goal.get("name") or ""),
-            "result": goal.get("result") or goal.get("summary") or "",
+            "goal_id": goal_label(goal.get("goal_id")),
+            "state": goal_label(goal.get("state"), 64),
+            "task": goal_title(goal.get("natural_language"), 20000)
+            or goal_title(goal.get("name"), 20000),
+            "result": goal_result(goal.get("result")
+                                  if goal.get("result") not in (None, "")
+                                  else goal.get("summary")) or "",
         }
         for goal in mine
     ]
@@ -1215,7 +1240,7 @@ def collect_bot_result(owner: str, target: str, bot_id: str, *, limit: int = 5) 
         status="collected", goal_ids=[item["goal_id"] for item in results],
     )
     _owner_audit("bot.collect", owner, target, {"bot_id": bot_id, "count": len(results)})
-    return {"bot_id": str(bot_id), "target_account": str(target), "results": results, "control": record}
+    return {"bot_id": goal_label(bot_id), "target_account": goal_label(target), "results": results, "control": record}
 
 
 # --------------------------------------------------------------------------- #
