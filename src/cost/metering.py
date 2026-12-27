@@ -75,7 +75,19 @@ def record_mock_usage(
     tokens_out: int,
     model: str = "mock-provider",
 ) -> dict[str, Any]:
-    """记一条 mock 用量（默认关；开启才写账本，模型名强制 mock: 前缀）。"""
+    """记一条 mock 用量（默认关；开启才写账本，模型名强制 mock: 前缀）。
+
+    billing-check: container bot/model stringified (secret
+    included) toward the ledger write / crashed prefix
+    concatenation; identity judged first, garbage refused
+    neutrally before any write."""
+    from src.common.billing_value import judged_billing_identity
+
+    judged_bot = judged_billing_identity(bot_id)
+    judged_model = judged_billing_identity(model)
+    if judged_bot is None or judged_model is None:
+        raise ValueError("bot_id/model 身份不合法")
+    bot_id, model = judged_bot, judged_model
     tin_fact, _v, tin_exc = _probe(lambda: tokens_in < 0)
     tout_fact: dict[str, Any] | None = None
     tout_exc: BaseException | None = None
