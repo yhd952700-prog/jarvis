@@ -1364,14 +1364,6 @@ class KeyLimitsPayload(BaseModel):
     period_days: Optional[int] = Field(None, ge=1, le=366)
 
 
-class CustomPresetPayload(BaseModel):
-    id: str = Field(..., min_length=1, max_length=64)
-    label: str = Field(..., min_length=1, max_length=128)
-    base_url: str = Field(..., max_length=512)
-    model: str = Field(..., min_length=1, max_length=128)
-    hint: Optional[str] = Field("", max_length=512)
-
-
 def register_model_price(model_name: str, price_per_1k_tokens: float) -> Dict[str, Any]:
     """把价格登记进价目文件（新厂商接入流程的"账本可计价"一步）。
 

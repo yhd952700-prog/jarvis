@@ -349,3 +349,33 @@ DTO/枚举/ORM 行/私有类，职责域内自洽）。本批处置权威类六�
 守卫 `tests/test_dedup_check_o_guards.py`（先红 2 后绿）。
 剩余如实：同名 18 组余为网关 DTO 与私有类，后续逐组复审；
 A57/B1/C44 不清零，B15 真门不变。
+
+## dedup-check-p 同名组续批（2026-12-26）
+复扫 src 顶层类 3958 个、唯一名 3933、同名 18 组。本批处置
+权威类十组，规范名各恰一份，生产调用方全迁，处置后同名
+8 组：
+- AllowlistEntryIn/AllowlistReplaceIn 唯一
+  `src/gateway/host_command_allowlist`；网络守卫
+  →`NetGuardAllowlistEntryIn`/`NetGuardAllowlistReplaceIn`。
+- CustomPresetPayload 唯一 `src/gateway/model_hub_api`；
+  `src/gateway/models` 逐字相同且零引用死副本删除。
+- DispatchBody 唯一 `src/gateway/a2a`；a3m
+  →`A3mDispatchBody`。
+- EnableRequest 唯一 `src/gateway/workflow`；局域网
+  →`LanAccessEnableRequest`。
+- GlobalDefaultPut 唯一 `src/gateway/model_hub_api`；权限中心
+  →`PermissionGlobalDefaultPut`。
+- MigrateRequest 唯一 `src/gateway/tasks_api`；工作台
+  →`WorkbenchMigrateRequest`。
+- OfferIn 唯一 `src/gateway/biz_api`；生活
+  →`LifeOfferIn`。
+- PauseRequest 唯一 `src/gateway/governance_control`；桌面
+  →`DesktopPauseRequest`。
+- RollbackRequest 唯一 `src/upgrade/api`；任务迁移
+  →`TaskMigrationRollbackRequest`。
+openapi.yaml schema 名/引用同轮同步（模块限定名改规范名，
+regen 等价性待 CI 验）。守卫
+`tests/test_dedup_check_p_guards.py`（先红 2 后绿）。
+剩余如实：同名 8 组（RunBody/SearchRequest/SpaceIn/
+TranslateRequest 与私有 _DownloadState/_Facts/_Probe/_Probes），
+后续逐组复审；A57/B1/C44 不清零，B15 真门不变。

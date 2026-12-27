@@ -307,7 +307,7 @@ class JarvisRoutinesRequest(BaseModel):
     routines: List[str] = Field(default_factory=list)
 
 
-class MigrateRequest(BaseModel):
+class WorkbenchMigrateRequest(BaseModel):
     bots: List[Dict[str, Any]] = Field(default_factory=list)
     groups: List[Dict[str, Any]] = Field(default_factory=list)
     group_chats: List[Dict[str, Any]] = Field(default_factory=list)
@@ -2711,7 +2711,7 @@ def save_jarvis_routines(
 
 @router.post("/migrate")
 def migrate_snapshot(
-    body: MigrateRequest,
+    body: WorkbenchMigrateRequest,
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     counts = get_workbench_store().migrate_snapshot(

@@ -75,7 +75,7 @@ def _err(exc: PermissionCenterError) -> HTTPException:
     return HTTPException(status_code=status, detail=exc.to_envelope())
 
 
-class GlobalDefaultPut(BaseModel):
+class PermissionGlobalDefaultPut(BaseModel):
     permission_grants: Optional[Dict[str, Any]] = None
     approval_mode: Optional[str] = None
     approval_tier: Optional[str] = None
@@ -160,7 +160,7 @@ def get_global_default(context: AccountContext = Depends(require_account_princip
 
 
 @router.put("/api/v2/permissions/global-default")
-def put_global_default(body: GlobalDefaultPut, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def put_global_default(body: PermissionGlobalDefaultPut, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
     try:
         return get_service().set_global_default(

@@ -156,7 +156,7 @@ def trip_summary(trip_id: str,
 
 # ------------------------------------------------------------ 购物比价
 
-class OfferIn(SpaceIn):
+class LifeOfferIn(SpaceIn):
     item: str = Field(min_length=1, max_length=200)
     merchant: str = Field(min_length=1, max_length=200)
     price: str = Field(min_length=1, max_length=32)
@@ -168,7 +168,7 @@ class OfferIn(SpaceIn):
 
 
 @router.post("/shopping/offers", status_code=201)
-def add_offer(body: OfferIn,
+def add_offer(body: LifeOfferIn,
               ctx: AccountContext = Depends(
                   require_write_account_principal)):
     """只收人工录入报价（来源+日期必填）；无爬电商路径。"""

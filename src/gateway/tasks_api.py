@@ -208,7 +208,7 @@ class MigrateRequest(BaseModel):
     force: bool = Field(default=False, description="源指纹未变也重跑一次")
 
 
-class RollbackRequest(BaseModel):
+class TaskMigrationRollbackRequest(BaseModel):
     migration_id: str = Field(min_length=1)
 
 
@@ -432,7 +432,7 @@ def build_router(
 
     @router.post("/ledger/rollback")
     def ledger_rollback(
-        req: RollbackRequest,
+        req: TaskMigrationRollbackRequest,
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         """回滚一次迁移：删掉该次导入的台账行，源文件不受影响。"""

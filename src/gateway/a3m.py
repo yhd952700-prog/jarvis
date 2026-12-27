@@ -1362,7 +1362,7 @@ class OptOutBody(BaseModel):
     opt_out: bool = True
 
 
-class DispatchBody(BaseModel):
+class A3mDispatchBody(BaseModel):
     instruction: str = Field(..., min_length=1, max_length=2000)
 
 

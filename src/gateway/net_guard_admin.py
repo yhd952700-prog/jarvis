@@ -42,7 +42,7 @@ CODE_ALLOWLIST_LIMIT = "ALLOWLIST_LIMIT"
 CODE_ALLOWLIST_NOT_FOUND = "ALLOWLIST_NOT_FOUND"
 
 
-class AllowlistEntryIn(BaseModel):
+class NetGuardAllowlistEntryIn(BaseModel):
     """一条 Owner 白名单条目（写接口输入）。"""
 
     host: str = Field(..., description="单个主机名，如 api.example-vendor.com")
@@ -53,10 +53,10 @@ class AllowlistEntryIn(BaseModel):
     )
 
 
-class AllowlistReplaceIn(BaseModel):
+class NetGuardAllowlistReplaceIn(BaseModel):
     """整表替换（写接口输入）。"""
 
-    entries: List[AllowlistEntryIn] = Field(default_factory=list)
+    entries: List[NetGuardAllowlistEntryIn] = Field(default_factory=list)
 
 
 def _save(entries: List[Dict[str, Optional[str]]], principal: str) -> None:
@@ -97,7 +97,7 @@ def get_allowlist(context: AccountContext = Depends(require_owner)) -> Dict[str,
 
 @router.post("/allowlist", status_code=201)
 def add_allowlist_entry(
-    body: AllowlistEntryIn, context: AccountContext = Depends(require_owner)
+    body: NetGuardAllowlistEntryIn, context: AccountContext = Depends(require_owner)
 ) -> Dict[str, Any]:
     """Owner 加一条白名单；写后立即生效（守卫缓存已刷新）。"""
     normalized, error = validate_allowlist_entry(body.model_dump())
@@ -126,7 +126,7 @@ def add_allowlist_entry(
 
 @router.put("/allowlist")
 def replace_allowlist(
-    body: AllowlistReplaceIn, context: AccountContext = Depends(require_owner)
+    body: NetGuardAllowlistReplaceIn, context: AccountContext = Depends(require_owner)
 ) -> Dict[str, Any]:
     """Owner 整表替换白名单（前端“保存”一次提交）。"""
     if len(body.entries) > ALLOWLIST_MAX_ENTRIES:

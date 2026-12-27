@@ -11272,7 +11272,7 @@ components:
       - query
       title: SearchRequest
       type: object
-    src__gateway__biz_api__OfferIn:
+    OfferIn:
       properties:
         currency:
           default: USD
@@ -11323,14 +11323,14 @@ components:
       - unit_cost
       title: OfferIn
       type: object
-    src__gateway__desktop_control__PauseRequest:
+    DesktopPauseRequest:
       properties:
         reason:
           default: manual
           maxLength: 500
           title: Reason
           type: string
-      title: PauseRequest
+      title: DesktopPauseRequest
       type: object
     src__gateway__golden_api__RunBody:
       properties:
@@ -11347,7 +11347,7 @@ components:
           title: Outputs
       title: RunBody
       type: object
-    src__gateway__governance_control__PauseRequest:
+    PauseRequest:
       properties:
         reason:
           default: ''
@@ -11366,7 +11366,7 @@ components:
           type: string
       title: PauseRequest
       type: object
-    src__gateway__host_command_allowlist__AllowlistEntryIn:
+    AllowlistEntryIn:
       additionalProperties: false
       description: 一条白名单条目（写接口输入；字段含义见 allowlist.py）。
       properties:
@@ -11464,7 +11464,7 @@ components:
       - program
       title: AllowlistEntryIn
       type: object
-    src__gateway__host_command_allowlist__AllowlistReplaceIn:
+    AllowlistReplaceIn:
       additionalProperties: false
       description: 整表替换（写接口输入）+ 二次确认。
       properties:
@@ -11475,7 +11475,7 @@ components:
           type: boolean
         entries:
           items:
-            $ref: '#/components/schemas/src__gateway__host_command_allowlist__AllowlistEntryIn'
+            $ref: '#/components/schemas/AllowlistEntryIn'
           maxItems: 50
           title: Entries
           type: array
@@ -11532,15 +11532,15 @@ components:
       - query
       title: SearchRequest
       type: object
-    src__gateway__lan_access__EnableRequest:
+    LanAccessEnableRequest:
       properties:
         confirm_risk:
           default: false
           title: Confirm Risk
           type: boolean
-      title: EnableRequest
+      title: LanAccessEnableRequest
       type: object
-    src__gateway__life_api__OfferIn:
+    LifeOfferIn:
       properties:
         currency:
           default: CNY
@@ -11596,9 +11596,9 @@ components:
       - price
       - source
       - recorded_at
-      title: OfferIn
+      title: LifeOfferIn
       type: object
-    src__gateway__model_hub_api__GlobalDefaultPut:
+    GlobalDefaultPut:
       properties:
         fallback_model_pk:
           anyOf:
@@ -11612,7 +11612,7 @@ components:
           title: Model Pk
       title: GlobalDefaultPut
       type: object
-    src__gateway__net_guard_admin__AllowlistEntryIn:
+    NetGuardAllowlistEntryIn:
       description: 一条 Owner 白名单条目（写接口输入）。
       properties:
         expires_at:
@@ -11637,19 +11637,19 @@ components:
       - host
       - label
       - reason
-      title: AllowlistEntryIn
+      title: NetGuardAllowlistEntryIn
       type: object
-    src__gateway__net_guard_admin__AllowlistReplaceIn:
+    NetGuardAllowlistReplaceIn:
       description: 整表替换（写接口输入）。
       properties:
         entries:
           items:
-            $ref: '#/components/schemas/src__gateway__net_guard_admin__AllowlistEntryIn'
+            $ref: '#/components/schemas/NetGuardAllowlistEntryIn'
           title: Entries
           type: array
-      title: AllowlistReplaceIn
+      title: NetGuardAllowlistReplaceIn
       type: object
-    src__gateway__permission_center_api__GlobalDefaultPut:
+    PermissionGlobalDefaultPut:
       properties:
         approval_mode:
           anyOf:
@@ -11673,7 +11673,7 @@ components:
             type: object
           - type: 'null'
           title: Permission Grants
-      title: GlobalDefaultPut
+      title: PermissionGlobalDefaultPut
       type: object
     src__gateway__plugins__TranslateRequest:
       description: 翻译请求体（R5-16 / R3 翻译 UI 入口）。
@@ -11698,7 +11698,7 @@ components:
       - target_language
       title: TranslateRequest
       type: object
-    src__gateway__tasks_api__MigrateRequest:
+    MigrateRequest:
       properties:
         force:
           default: false
@@ -11707,7 +11707,7 @@ components:
           type: boolean
       title: MigrateRequest
       type: object
-    src__gateway__tasks_api__RollbackRequest:
+    TaskMigrationRollbackRequest:
       properties:
         migration_id:
           minLength: 1
@@ -11715,7 +11715,7 @@ components:
           type: string
       required:
       - migration_id
-      title: RollbackRequest
+      title: TaskMigrationRollbackRequest
       type: object
     src__gateway__voice__TranslateRequest:
       properties:
@@ -11749,7 +11749,7 @@ components:
       - target_language
       title: TranslateRequest
       type: object
-    src__gateway__workbench__MigrateRequest:
+    WorkbenchMigrateRequest:
       properties:
         bots:
           items:
@@ -11769,9 +11769,9 @@ components:
             type: object
           title: Groups
           type: array
-      title: MigrateRequest
+      title: WorkbenchMigrateRequest
       type: object
-    src__gateway__workflow__EnableRequest:
+    EnableRequest:
       properties:
         enabled:
           description: true=启用，false=停用（停用后不能再启动新运行）
@@ -11781,7 +11781,7 @@ components:
       - enabled
       title: EnableRequest
       type: object
-    src__upgrade__api__RollbackRequest:
+    RollbackRequest:
       properties:
         backup_id:
           anyOf:
@@ -13947,7 +13947,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__gateway__model_hub_api__GlobalDefaultPut'
+              $ref: '#/components/schemas/GlobalDefaultPut'
         required: true
       responses:
         '200':
@@ -15857,7 +15857,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__gateway__permission_center_api__GlobalDefaultPut'
+              $ref: '#/components/schemas/PermissionGlobalDefaultPut'
         required: true
       responses:
         '200':
@@ -21671,7 +21671,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__gateway__biz_api__OfferIn'
+              $ref: '#/components/schemas/OfferIn'
         required: true
       responses:
         '201':
@@ -30239,7 +30239,7 @@ paths:
           application/json:
             schema:
               anyOf:
-              - $ref: '#/components/schemas/src__gateway__desktop_control__PauseRequest'
+              - $ref: '#/components/schemas/DesktopPauseRequest'
               - type: 'null'
               title: Payload
       responses:
@@ -37171,7 +37171,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__gateway__governance_control__PauseRequest'
+              $ref: '#/components/schemas/PauseRequest'
         required: true
       responses:
         '200':
@@ -37254,7 +37254,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__gateway__governance_control__PauseRequest'
+              $ref: '#/components/schemas/PauseRequest'
         required: true
       responses:
         '200':
@@ -37298,7 +37298,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__gateway__governance_control__PauseRequest'
+              $ref: '#/components/schemas/PauseRequest'
         required: true
       responses:
         '200':
@@ -42269,7 +42269,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__gateway__lan_access__EnableRequest'
+              $ref: '#/components/schemas/LanAccessEnableRequest'
         required: true
       responses:
         '200':
@@ -43603,7 +43603,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__gateway__life_api__OfferIn'
+              $ref: '#/components/schemas/LifeOfferIn'
         required: true
       responses:
         '201':
@@ -52033,7 +52033,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__gateway__host_command_allowlist__AllowlistReplaceIn'
+              $ref: '#/components/schemas/AllowlistReplaceIn'
         required: true
       responses:
         '200':
@@ -52339,7 +52339,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__gateway__net_guard_admin__AllowlistEntryIn'
+              $ref: '#/components/schemas/NetGuardAllowlistEntryIn'
         required: true
       responses:
         '201':
@@ -52391,7 +52391,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__gateway__net_guard_admin__AllowlistReplaceIn'
+              $ref: '#/components/schemas/NetGuardAllowlistReplaceIn'
         required: true
       responses:
         '200':
@@ -64136,7 +64136,7 @@ paths:
           application/json:
             schema:
               anyOf:
-              - $ref: '#/components/schemas/src__gateway__tasks_api__MigrateRequest'
+              - $ref: '#/components/schemas/MigrateRequest'
               - type: 'null'
               title: Req
       responses:
@@ -64239,7 +64239,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__gateway__tasks_api__RollbackRequest'
+              $ref: '#/components/schemas/TaskMigrationRollbackRequest'
         required: true
       responses:
         '200':
@@ -68365,7 +68365,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__upgrade__api__RollbackRequest'
+              $ref: '#/components/schemas/RollbackRequest'
         required: true
       responses:
         '200':
@@ -73657,7 +73657,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__gateway__workbench__MigrateRequest'
+              $ref: '#/components/schemas/WorkbenchMigrateRequest'
         required: true
       responses:
         '200':
@@ -74027,7 +74027,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__gateway__workflow__EnableRequest'
+              $ref: '#/components/schemas/EnableRequest'
         required: true
       responses:
         '200':

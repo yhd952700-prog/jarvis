@@ -382,14 +382,14 @@ def lan_access_status(_: str = Depends(require_admin_principal)) -> Dict:
         return _state._status_locked()
 
 
-class EnableRequest(BaseModel):
+class LanAccessEnableRequest(BaseModel):
     #: 用户必须显式确认风险提示；缺省或 false 一律拒绝，避免"顺手打开"。
     confirm_risk: bool = False
 
 
 @router.post("/enable", response_model=Dict)
 def lan_access_enable(
-    req: EnableRequest,
+    req: LanAccessEnableRequest,
     principal: str = Depends(require_admin_principal),
 ) -> Dict:
     _require_local()

@@ -51,7 +51,7 @@ class DesktopActionRequest(BaseModel):
     approval_id: str = Field(default="", max_length=100)
 
 
-class PauseRequest(BaseModel):
+class DesktopPauseRequest(BaseModel):
     reason: str = Field(default="manual", max_length=500)
 
 
@@ -192,7 +192,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             raise _map_error(exc)
 
     @router.post("/sessions/{session_id}/pause")
-    def pause_session(session_id: str, payload: Optional[PauseRequest] = Body(default=None),
+    def pause_session(session_id: str, payload: Optional[DesktopPauseRequest] = Body(default=None),
                       viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _require_owner(viewer)
         try:
