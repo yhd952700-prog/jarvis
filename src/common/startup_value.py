@@ -206,3 +206,76 @@ def sanitize_payload(value: Any, redact: Callable[[str], str],
         finally:
             seen.discard(id(value))
     return None
+
+
+# --- startup-check 20261227 残留面：生命周期 + 启动清扫 ---
+_MAX_EPOCH = 4_102_444_800.0  # 2100-01-01
+_MAX_AGE_LIMIT = 10 * 365 * 24 * 3600.0
+
+
+def judged_epoch(value: Any) -> float | None:
+    """真有限 epoch [0, 2100]；垃圾/NaN/inf/串/bool 读 None。"""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number < 0 or number > _MAX_EPOCH:
+        return None
+    return number
+
+
+def judged_age_limit(value: Any, default: float) -> float:
+    """保留期判定：有限非负真数（显式 0 保留），垃圾回落默认。
+
+    NaN/负数此前让 cutoff 读未来/NaN，新目录（含取证沙箱密钥）
+    被当过期删掉；垃圾一律回落默认保留期，宁可不删。
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    number = float(value)
+    if not math.isfinite(number) or number < 0:
+        return default
+    return min(number, _MAX_AGE_LIMIT)
+
+
+def judged_directory(value: Any) -> str | None:
+    """目录只认真文本路径；容器/数字/bool 读 None（不崩、不扫）。"""
+    if isinstance(value, str):
+        return clean_text(value, max_len=4096)
+    # os.PathLike 真路径对象
+    fspath = getattr(value, "__fspath__", None)
+    if callable(fspath):
+        try:
+            resolved = fspath()
+        except Exception:
+            return None
+        if isinstance(resolved, str):
+            return clean_text(resolved, max_len=4096)
+    return None
+
+
+def judged_candidate_limit(value: Any, default: int = 64) -> int:
+    """单次候选上限：真 int 钳 [1, 64]，垃圾回落默认。"""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return default
+    return max(1, min(value, 64))
+
+
+def clean_status_payload(value: Any) -> dict[str, Any]:
+    """健康/就绪载荷清洗：非 dict 读 unknown，敏感键剔除。"""
+    if not isinstance(value, dict):
+        return {"status": "unknown"}
+    cleaned = sanitize_payload(value, lambda text: clean_text(text) or "")
+    if not isinstance(cleaned, dict) or not cleaned:
+        return {"status": "unknown"}
+    status = clean_text(cleaned.get("status"))
+    cleaned["status"] = status or "unknown"
+    return cleaned
+
+
+def status_callable_or_none(owner: Any, name: str):
+    """垃圾 owner/非 callable 方法读 None，绝不假 started。"""
+    if owner is None or isinstance(
+            owner, (dict, list, tuple, set, str, bytes, int, float, bool)):
+        return None
+    method = getattr(owner, name, None)
+    return method if callable(method) else None

@@ -82,6 +82,12 @@ from typing import Iterator, Optional, Tuple
 from src.common.env_compat import platform_data_dir
 from src.common.env_parse import env_flag, env_positive_float
 from src.common.pid_probe import pid_is_alive
+from src.common.startup_value import (
+    judged_age_limit,
+    judged_candidate_limit,
+    judged_directory,
+    judged_epoch,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -325,8 +331,9 @@ def _evidence_roots(directory: Optional[str]) -> Tuple[str, ...]:
 
     仍然只认「完全同名 + 内容指纹」的直接子项，绝不递归或扫描别人的目录。
     """
-    if directory:
-        return (directory,)
+    judged = judged_directory(directory) if directory is not None else None
+    if directory is not None:
+        return (judged,) if judged else ()
     roots = [tempfile.gettempdir()]
     local = (os.environ.get("LOCALAPPDATA") or "").strip()
     if local:
@@ -363,8 +370,12 @@ def _sweep_one_evidence_sandbox(
         stats["kept"] = 1
         logger.debug("取证沙箱内容超出扫描预算，按保留处理：%s", path)
         return stats
-    cutoff = (now if now is not None else time.time()) - (
-        evidence_min_age_seconds() if age_limit is None else age_limit
+    # startup-check: garbage age/now falls back to defaults; NaN or
+    # negative age previously deleted a fresh evidence sandbox.
+    epoch = judged_epoch(now) if now is not None else None
+    cutoff = (epoch if epoch is not None else time.time()) - (
+        evidence_min_age_seconds() if age_limit is None
+        else judged_age_limit(age_limit, evidence_min_age_seconds())
     )
     if newest > cutoff:
         stats["kept"] = 1
@@ -477,8 +488,8 @@ def _sweep_is_redundant(directory: str, mtime_ns: Optional[int]) -> bool:
         return False
     if stamp.get("mtime_ns") != mtime_ns:
         return False
-    swept_at = stamp.get("swept_at")
-    if not isinstance(swept_at, (int, float)):
+    swept_at = judged_epoch(stamp.get("swept_at"))
+    if swept_at is None:
         return False
     if abs(time.time() - swept_at) > _STAMP_MAX_AGE_SECONDS:
         return False
@@ -551,7 +562,9 @@ def sweep_stale_temp_artifacts(
         ``{"matched": 匹配数, "removed": 删除数, "kept": 保留数}``。
         ``kept`` 包含"pid 仍存活"和"未到保留期"两类。
     """
-    target_dir = directory or tempfile.gettempdir()
+    if directory is not None and judged_directory(directory) is None:
+        return {"matched": 0, "removed": 0, "kept": 0}
+    target_dir = judged_directory(directory) or tempfile.gettempdir()
     # 临时目录自上次清扫后没有任何变化 → pid 残留不必再遍历（见模块 docstring）。
     # 取证沙箱仍然处理：它只需要对固定路径做几次 stat（实测 ~1ms），而且是
     # "保留期内也要收紧密钥 ACL"的唯一时机，不能跟着 24h 缓存一起延后。
@@ -559,11 +572,12 @@ def sweep_stale_temp_artifacts(
     if _sweep_is_redundant(target_dir, before_mtime):
         logger.debug("临时目录自上次清扫后无变化，跳过本轮扫描：%s", target_dir)
         return sweep_stale_evidence_sandboxes(directory=directory, now=now)
-    cutoff = (now if now is not None else time.time()) - (
-        min_age_seconds() if age_limit is None else age_limit
-    )
+    epoch = judged_epoch(now) if now is not None else None
+    age = min_age_seconds() if age_limit is None else judged_age_limit(
+        age_limit, min_age_seconds())
+    cutoff = (epoch if epoch is not None else time.time()) - age
     stats = {"matched": 0, "removed": 0, "kept": 0}
-    limit = max(1, int(max_candidates))
+    limit = judged_candidate_limit(max_candidates, MAX_CANDIDATES)
     candidates = _iter_candidates(target_dir)
     try:
         for path, pid, is_dir in candidates:
@@ -594,7 +608,7 @@ def sweep_stale_temp_artifacts(
         logger.info(
             "启动清扫：删除 %d 个过期临时产物（pid 已退出且超过 %.0fs）",
             stats["removed"],
-            min_age_seconds() if age_limit is None else age_limit,
+            age,
         )
     # 唯一没有 pid 的自产目录：人工/取证沙箱，判据与保留期见模块 docstring。
     evidence = sweep_stale_evidence_sandboxes(directory=directory, now=now)
@@ -615,7 +629,7 @@ def run_startup_temp_sweep() -> dict[str, int]:
     绝不让清理失败影响启动：任何异常都只记 ``debug``。
     """
     global _swept
-    if _swept:
+    if _swept is True:
         return {"matched": 0, "removed": 0, "kept": 0}
     _swept = True
     try:
