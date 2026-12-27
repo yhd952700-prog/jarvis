@@ -33,7 +33,11 @@ def _limit_facts(limit: Any) -> tuple[str, str, str]:
 
 def shorten_text(text: Any, limit: int) -> str:
     """折叠空白后截断到 ``limit`` 字，超长以省略号收尾。"""
-    value = str(text or "")
+    from src.common.notify_value import shorten_text_or_none
+
+    value = shorten_text_or_none(text)
+    if value is None:
+        raise TypeError("notification text must be bounded text")
     classes = [1 if ch.isspace() else 0 for ch in value]
     limit_kind, limit_text, limit_type = _limit_facts(limit)
     from src.dual_engine import notify_shorten as _core
@@ -51,8 +55,12 @@ def shorten_text(text: Any, limit: int) -> str:
         )
     except Exception as exc:
         raise RuntimeError(
-            f"notify shorten core unavailable: {exc}") from exc
-    if not isinstance(verdict, dict) or "units" not in verdict:
+            "notify shorten core unavailable: "
+            f"{type(exc).__name__}") from exc
+    from src.common.notify_value import shorten_units_or_none
+
+    units = shorten_units_or_none(verdict, len(value))
+    if units is None:
         raise RuntimeError("notify shorten core unavailable: bad verdict")
     error = verdict.get("error")
     if error == "limit_compare":
@@ -64,8 +72,8 @@ def shorten_text(text: Any, limit: int) -> str:
             "slice indices must be integers or None or have "
             "an __index__ method")
     out = "".join(
-        " " if unit == -1 else value[unit] for unit in verdict["units"]
+        " " if unit == -1 else value[unit] for unit in units
     )
-    if verdict.get("ellipsis"):
+    if verdict.get("ellipsis") is True:
         out += "…"
     return out

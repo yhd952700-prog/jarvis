@@ -187,3 +187,78 @@ def push_identity_or_none(value: Any) -> Optional[str]:
     """Push kind/item id: bounded single-line token, else None."""
     text = _label(value, _PUSH_ID_MAX)
     return text or None
+
+
+# --- notify-check 2026-12-27: dual-engine notify-shorten adapter ---
+# The adapter took tampered shapes straight through (container
+# space secret repr into IPC, unhashable/echoed method, bare
+# params crash, secret params riding, non-mapping unwrap crash,
+# container error repr, transport/sidecar raw echo, garbage
+# envelope touching the sidecar) and notify_text mapped verdict
+# units unchecked (out-of-range/negative/bool units, "false"
+# ellipsis truthy, unknown error silently ignored, container
+# text repr into the notification). Judgement delegates to
+# failure_value; no second copy.
+
+def judged_notify_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+
+    return failure_space_or_none(value)
+
+
+def judged_notify_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+
+    return failure_method_or_none(value, methods)
+
+
+def judged_notify_params(value: Any) -> Optional[dict]:
+    """Real mapping params, secret-named keys dropped; else None."""
+    from src.common.failure_value import failure_params_or_none
+
+    return failure_params_or_none(value)
+
+
+def notify_error_parts(error: Any) -> dict:
+    from src.common.failure_value import failure_error_parts
+
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "notify shorten core refused"
+    return parts
+
+
+#: Notification text fed to shortening is bounded; classes IPC
+#: payload stays proportional (real notices are far smaller).
+SHORTEN_TEXT_MAX = 20000
+
+
+def shorten_text_or_none(value: Any) -> Optional[str]:
+    """Real bounded text (None reads empty); containers refuse."""
+    if value is None:
+        return ""
+    if not isinstance(value, str) or len(value) > SHORTEN_TEXT_MAX:
+        return None
+    return value
+
+
+def shorten_units_or_none(verdict: Any, text_len: int) -> Optional[list]:
+    """Judged verdict units: -1 (space) or in-range index only.
+
+    Unknown error kinds and oversized unit lists refuse; only
+    canonical True ellipsis is honoured by the caller.
+    """
+    if not isinstance(verdict, dict) or "units" not in verdict:
+        return None
+    if verdict.get("error") not in (None, "limit_compare",
+                                     "slice_type"):
+        return None
+    units = verdict["units"]
+    if not isinstance(units, list) or len(units) > text_len + 1:
+        return None
+    for unit in units:
+        if isinstance(unit, bool) or not isinstance(unit, int):
+            return None
+        if unit != -1 and not 0 <= unit < text_len:
+            return None
+    return units
