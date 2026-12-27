@@ -54,6 +54,7 @@ from src.common.json_codec import json_safe_inputs
 from src.kernels.trust import get_trust_manager
 
 from ..common.limit_value import clamped_limit
+from ..common.retry_value import count_or_zero as _retry_count_or_zero
 from ..common.input_guard import (
     normalize_required_name,
     normalize_required_text,
@@ -5341,12 +5342,12 @@ class AIStateManager(SingletonMixin):
                     # retry_count+1，未执行（pending/skipped）为 0。
                     _status = t.status.value if hasattr(
                         t.status, 'value') else str(t.status)
-                    _attempt = int(getattr(t, "attempt_count", 0) or 0)
+                    _attempt = _retry_count_or_zero(getattr(t, "attempt_count", 0))
                     if not _attempt and _status in (
                             "completed", "completed_unattributed",
                             "failed", "cancelled"):
-                        _retry = int(getattr(t, "retry_count", 0) or 0)
-                        _max = int(getattr(t, "max_retries", 0) or 0)
+                        _retry = _retry_count_or_zero(getattr(t, "retry_count", 0))
+                        _max = _retry_count_or_zero(getattr(t, "max_retries", 0))
                         _attempt = _retry if _retry > _max else _retry + 1
                     _class = task_error_classification(t.error)
                     _code = getattr(t, "error_code", None) or _class["code"]

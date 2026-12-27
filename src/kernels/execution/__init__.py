@@ -20,6 +20,11 @@ from datetime import datetime
 from src._time import utc_now
 from src.common.json_codec import json_safe_inputs as _json_safe_inputs
 from src.common.pool_bounds import bounded_workers
+from src.common.retry_value import (
+    count_or_zero as _retry_count_or_zero,
+    max_retries_or_default as _max_retries_or_default,
+    timeout_or_default as _timeout_or_default,
+)
 from src.common.executor_value import (
     action_shape_or_none as _action_shape_or_none,
     attempt_or_zero as _attempt_or_zero,
@@ -684,6 +689,14 @@ class Task:
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
     correlation_id: str = field(default_factory=lambda: str(uuid.uuid4()))
+
+    def __post_init__(self) -> None:
+        # retry-check: garbage retry shapes from snapshots/stock rows
+        # must never reach the retry loop or the frontend as-is.
+        self.max_retries = _max_retries_or_default(self.max_retries)
+        self.retry_count = _retry_count_or_zero(self.retry_count)
+        self.attempt_count = _retry_count_or_zero(self.attempt_count)
+        self.timeout_seconds = _timeout_or_default(self.timeout_seconds)
 
 
 @dataclass
@@ -2860,8 +2873,8 @@ class ExecutionEngine(Kernel):
                 dependencies=[str(d) for d in (spec.get("dependencies") or [])],
                 inputs=_json_safe_inputs(spec.get("inputs")),
                 scope=goal.scope,
-                max_retries=int(spec.get("max_retries") or 3),
-                timeout_seconds=int(spec.get("timeout_seconds") or 300),
+                max_retries=_max_retries_or_default(spec.get("max_retries")),
+                timeout_seconds=_timeout_or_default(spec.get("timeout_seconds")),
             ))
         return tasks
 
@@ -2887,7 +2900,7 @@ class ExecutionEngine(Kernel):
                 "inputs": _json_safe_inputs(t.inputs),
                 "dependencies": list(t.dependencies or []),
                 "max_retries": t.max_retries,
-                "attempt_count": int(getattr(t, "attempt_count", 0) or 0),
+                "attempt_count": _retry_count_or_zero(getattr(t, "attempt_count", 0)),
                 "error_code": getattr(t, "error_code", None),
                 "retryable": getattr(t, "retryable", None),
                 "timeout_seconds": t.timeout_seconds,

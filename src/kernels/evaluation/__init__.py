@@ -24,6 +24,7 @@ import threading
 
 from src.common.money_amount import finite_nonnegative
 from src.common.ratio_value import unit_ratio
+from src.common.retry_value import max_retries_or_default
 from src.kernels._crosscutting import kernel_action
 
 
@@ -105,6 +106,7 @@ class EvaluationCriteria:
     custom_weights: Dict[str, float] = field(default_factory=dict)  # criterion -> weight
 
     def __post_init__(self) -> None:
+        self.max_retries = max_retries_or_default(self.max_retries)
         for name in ("success_threshold", "partial_threshold",
                      "off_track_threshold"):
             value = unit_ratio(getattr(self, name))
