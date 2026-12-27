@@ -16,7 +16,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import shutil
 import threading
 import uuid
@@ -26,6 +25,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from src.common.filename_value import single_component_name
+from src.common.hash_value import judged_sha256, sha256_matches
 from src.common.hub_value import (
     hub_label_or_none, sha256_or_none, size_or_zero,
     weight_source_or_empty, weight_status_or_missing,
@@ -49,7 +49,6 @@ STATUSES = ("available", "partial", "missing", "corrupt")
 _CHUNK = 1024 * 1024
 #: 单权重下载硬上限：无 expected_size 时也绝不无界填盘。
 MAX_WEIGHT_BYTES = 256 * 1024 * 1024 * 1024
-_SHA_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
 class WeightsError(Exception):
@@ -334,7 +333,8 @@ class LocalWeightsManager:
         if urlsplit(url).scheme not in ("http", "https"):
             raise WeightsError("下载地址必须是 http/https",
                                code="bad_download_url")
-        if expected_sha256 and not _SHA_RE.match(expected_sha256):
+        if expected_sha256 is not None and expected_sha256 != "" \
+                and judged_sha256(expected_sha256) is None:
             raise WeightsError("expected_sha256 必须是 64 位十六进制",
                                code="bad_sha256")
         # 尺寸判定唯一权威：坏 expected_size 下载前就拒，
@@ -425,7 +425,7 @@ class LocalWeightsManager:
                     "（保留 .part，不冒充完整）",
                     code="size_mismatch")
             sha = _sha256_file(part) if part.is_file() else ""
-            if expected_sha256 and sha.lower() != expected_sha256.lower():
+            if expected_sha256 and not sha256_matches(sha, expected_sha256):
                 self._mark_partial(name, url, space_id)
                 raise WeightsError(
                     "sha256 校验失败（保留 .part，不冒充完整权重）",
@@ -491,7 +491,9 @@ class LocalWeightsManager:
             path = self._guarded_path(row.get("filename"))
             if not path.is_file():
                 row["status"] = "missing"
-            elif row.get("sha256") and _sha256_file(path) != row["sha256"]:
+            elif not sha256_matches(_sha256_file(path), row.get("sha256")):
+                # Empty/garbage recorded hash is unverifiable, never
+                # available+verified (hash-check).
                 row["status"] = "corrupt"
             else:
                 row["status"] = "available"

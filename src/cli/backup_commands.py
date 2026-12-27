@@ -41,6 +41,7 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from src.common.base64_codec import b64_encode as _b64, b64_decode
 from src.common.pagination import clamp_page
 from src.common.file_hash import sha256_file as _sha256_file
+from src.common.hash_value import sha256_matches
 from src.backup.backup_manager import (
     BackupManager as _FileBackupManager,
     BackupMetadata,
@@ -264,8 +265,10 @@ def _open_archive(path: Path, *, password: str) -> bytes:
         raise ValueError(
             "口令错误，或备份包已损坏/被篡改，无法解密；现有数据未被改动。"
         ) from exc
-    expected = str(document.get("payload_sha256") or "")
-    if expected and hashlib.sha256(raw).hexdigest() != expected:
+    # Writer always stamps payload_sha256; stripped/garbage hash
+    # is tampering, never a skipped check (hash-check).
+    if not sha256_matches(hashlib.sha256(raw).hexdigest(),
+                          document.get("payload_sha256")):
         raise ValueError(
             "备份包内容已损坏（哈希不符），无法恢复；现有数据未被改动。"
         )

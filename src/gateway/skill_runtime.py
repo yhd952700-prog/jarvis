@@ -39,6 +39,7 @@ from src.common.file_hash import sha256_file as _sha256_file
 # 公开名再导出（供 skills.py 安装校验复用，backend-five16 单权威）。
 from src.common.file_hash import sha256_file  # noqa: F401
 from src.common.bool_value import parse_bool as _parse_bool
+from src.common.hash_value import sha256_matches
 from src.common.sandbox_value import true_flag as _true_flag
 
 logger = logging.getLogger(__name__)
@@ -1302,9 +1303,10 @@ def run_package(
     prefix = os.path.abspath(install_dir).rstrip("\\/") + os.sep
     if not script_path.startswith(prefix) or not os.path.isfile(script_path):
         raise SkillRunRefused("技能脚本不在包目录内或已被删除，拒绝运行。")
-    expected = str(entry.get("script_sha256") or "")
+    # Install always stamps script_sha256; missing/garbage record
+    # is unverified code, never a skipped check (hash-check).
     actual = _sha256_file(script_path)
-    if expected and actual != expected:
+    if not sha256_matches(actual, entry.get("script_sha256")):
         raise SkillRunRefused(
             "技能脚本与安装时记录的哈希不一致（可能被改动），已拒绝运行，请重新安装。"
         )

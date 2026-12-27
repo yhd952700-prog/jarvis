@@ -47,6 +47,7 @@ import uuid
 from typing import Any, Dict, Optional
 
 from src.common.bool_value import parse_bool
+from src.common.hash_value import sha256_matches
 from src.common.sandbox_value import (
     dict_or_empty, first_timeout, str_list, true_flag)
 
@@ -172,10 +173,8 @@ def run_entrypoint_sandboxed(
 
     # R5-4：运行时重算脚本哈希（与正式路径 run_package 同口径）。审批后
     # 改了脚本文件、安装记录没更新时，旧审批不能再放行改后的脚本。
-    expected_sha = entry.get("script_sha256") \
-        if isinstance(entry.get("script_sha256"), str) else ""
     actual_sha = _sha256_file(script_path)
-    if expected_sha and actual_sha != expected_sha:
+    if not sha256_matches(actual_sha, entry.get("script_sha256")):
         raise SkillRunRefused(
             "技能脚本与安装时记录的哈希不一致（可能被改动），已拒绝运行，请重新安装。"
         )
