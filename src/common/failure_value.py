@@ -45,7 +45,7 @@ _MAX_TEXT_CHARS = 2000
 def failure_text_or_empty(value: Any,
                           limit: int = _MAX_TEXT_CHARS) -> str:
     """Bounded single-line real text only; garbage reads empty."""
-    if not isinstance(value, str) or not value.strip() \
+    if type(value) is not str or not value.strip() \
             or len(value) > limit \
             or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
         return ""
@@ -61,7 +61,7 @@ def failure_space_or_none(value: Any) -> Optional[str]:
 
 
 def failure_method_or_none(value: Any, methods: Any) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     try:
         return value if value in methods else None
@@ -69,7 +69,9 @@ def failure_method_or_none(value: Any, methods: Any) -> Optional[str]:
         return None
 
 
-def failure_params_or_none(value: Any) -> Optional[Dict[str, Any]]:
+def failure_params_or_none(
+        value: Any, *, max_depth: int = 6,
+        max_items: int = 1000) -> Optional[Dict[str, Any]]:
     """Real mapping params, secret-named keys dropped; else None.
 
     ``None`` params read as the empty mapping (existing contract);
@@ -79,23 +81,41 @@ def failure_params_or_none(value: Any) -> Optional[Dict[str, Any]]:
         return {}
     if not isinstance(value, Mapping):
         return None
-    cleaned = judged_jsonable(dict(value))
+    try:
+        plain = dict(dict.items(value)) if isinstance(value, dict) \
+            else dict(value)
+    except Exception:
+        return None
+    cleaned = judged_jsonable(
+        plain, max_depth=max_depth, max_items=max_items)
     return cleaned if isinstance(cleaned, dict) else None
 
 
 def failure_error_parts(error: Any) -> Dict[str, Any]:
     """Judged error envelope parts; garbage reads neutral defaults."""
+    neutral = {"name": "Error",
+               "message": "model failure core refused",
+               "reason": None, "params": {}}
     if not isinstance(error, Mapping):
-        return {"name": "Error",
-                "message": "model failure core refused",
-                "reason": None, "params": {}}
-    return {
-        "name": failure_text_or_empty(error.get("name"), 128) or "Error",
-        "message": failure_text_or_empty(error.get("message"))
-        or "model failure core refused",
-        "reason": failure_text_or_empty(error.get("reason"), 128) or None,
-        "params": failure_params_or_none(error.get("params")) or {},
-    }
+        return neutral
+    try:
+        if isinstance(error, dict):
+            fields = {key: dict.get(error, key) for key in
+                      ("name", "message", "reason", "params")}
+        else:
+            fields = {key: error.get(key) for key in
+                      ("name", "message", "reason", "params")}
+        return {
+            "name": failure_text_or_empty(fields["name"], 128)
+            or "Error",
+            "message": failure_text_or_empty(fields["message"])
+            or "model failure core refused",
+            "reason": failure_text_or_empty(fields["reason"], 128)
+            or None,
+            "params": failure_params_or_none(fields["params"]) or {},
+        }
+    except Exception:
+        return neutral
 
 
 def failure_verdict_text(verdict: Any, key: str) -> str:
@@ -108,7 +128,7 @@ def failure_verdict_text(verdict: Any, key: str) -> str:
 def failure_multiline_text_or_empty(value: Any,
                                     limit: int = 10000) -> str:
     """Bounded real prose (newlines kept); garbage reads empty."""
-    if not isinstance(value, str) or not value.strip() \
+    if type(value) is not str or not value.strip() \
             or len(value) > limit \
             or any((ord(c) < 0x20 and c not in "\n\t")
                    or ord(c) == 0x7F for c in value):

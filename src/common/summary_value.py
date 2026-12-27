@@ -15,7 +15,11 @@ from datetime import date
 from typing import Any, Mapping, Optional
 
 __all__ = ["summary_space", "summary_metric", "summary_number",
-           "summary_recorded_at", "summary_source", "summary_point"]
+           "summary_recorded_at", "summary_source", "summary_point",
+           "judged_summary_space", "judged_summary_method",
+           "judged_summary_params", "summary_error_parts",
+           "summary_status_fact", "summary_stamp_fact",
+           "summary_counts_or_none"]
 
 _MAX_TEXT = 200
 _MAX_ABS_VALUE = 1e12
@@ -114,14 +118,106 @@ def judged_summary_method(value: Any, methods: Any) -> Optional[str]:
 
 
 def judged_summary_params(value: Any) -> Optional[dict]:
-    """Real mapping params, secret-named keys dropped; else None."""
+    """Real mapping params, secret-named keys dropped; else None.
+
+    Summary typed facts nest deeper than the generic log cleaner
+    (project > goals > tasks/artifacts > entries) and list more
+    than a thousand facts legitimately, so wider explicit bounds:
+    the generic depth silently truncated entry dicts to None
+    (summary-check-c probe). Secret keys still drop."""
     from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+    return failure_params_or_none(
+        value, max_depth=12, max_items=100000)
 
 
-def summary_error_parts(error: Any) -> dict:
+def summary_error_parts(
+        error: Any, label: str = "daily summary") -> dict:
     from src.common.failure_value import failure_error_parts
     parts = failure_error_parts(error)
     if parts["message"] == "model failure core refused":
-        parts["message"] = "daily summary core refused"
+        parts["message"] = f"{label} core refused"
     return parts
+
+
+def _fact_text(value: Any) -> Optional[str]:
+    """Exact bounded single-line text for a typed fact; else None."""
+    if type(value) is not str or len(value) > _MAX_TEXT:
+        return None
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        return None
+    return value
+
+
+def summary_status_fact(value: Any) -> dict:
+    """Typed status fact; only a bounded exact status string
+    crosses IPC, garbage reads other (summary-check-c: a huge or
+    evil-subclass status rode whole)."""
+    text = _fact_text(value)
+    if text is not None:
+        return {"kind": "str", "value": text}
+    if value is None:
+        return {"kind": "null", "value": None}
+    return {"kind": "other", "value": None}
+
+
+def summary_stamp_fact(value: Any) -> dict:
+    """Typed updated_at fact preserving Python max() semantics.
+
+    Exact types only; a huge int stamp overflowed float() and
+    crashed the summary (summary-check-c), now it encodes as
+    Infinity like an infinite float stamp already did."""
+    if type(value) is bool:
+        return {"kind": "bool", "py_type": "bool", "value": value}
+    if type(value) in (int, float):
+        try:
+            number = float(value)
+        except OverflowError:
+            encoded: Any = "Infinity" if value > 0 else "-Infinity"
+            return {"kind": "number",
+                    "py_type": type(value).__name__, "value": encoded}
+        encoded = number
+        if math.isnan(number):
+            encoded = "NaN"
+        elif math.isinf(number):
+            encoded = "Infinity" if number > 0 else "-Infinity"
+        return {"kind": "number",
+                "py_type": type(value).__name__, "value": encoded}
+    text = _fact_text(value)
+    if text is not None:
+        return {"kind": "str", "py_type": "str", "value": text}
+    if value is None:
+        return {"kind": "null", "py_type": "NoneType", "value": None}
+    return {"kind": "other", "py_type": type(value).__name__,
+            "value": None}
+
+
+def summary_counts_or_none(entries: Any) -> Optional[dict]:
+    """Judged count entries -> counts dict; garbage reads None.
+
+    A bare string char-split crashed, a container status crashed
+    unhashable, and a garbage/negative/duplicate count rode into
+    the summary (summary-check-c verdict backfill). Only exact
+    bounded status keys (or the null bucket) with exact bounded
+    non-negative counts, each once, are a real verdict shape."""
+    if type(entries) not in (list, tuple) or len(entries) > 10000:
+        return None
+    counts: dict = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            return None
+        kind = dict.get(entry, "kind")
+        count = dict.get(entry, "count")
+        if type(count) is not int or not 0 <= count <= 10 ** 9:
+            return None
+        if kind == "str":
+            key = _fact_text(dict.get(entry, "value"))
+            if key is None:
+                return None
+        elif kind in ("other", "null"):
+            key = None
+        else:
+            return None
+        if key in counts:
+            return None
+        counts[key] = count
+    return counts

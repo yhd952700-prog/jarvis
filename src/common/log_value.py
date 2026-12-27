@@ -141,31 +141,47 @@ def judged_jsonable(
     _depth: int = 0,
     _seen: Optional[set] = None,
     stringify: bool = False,
+    *,
+    max_depth: int = MAX_JSON_DEPTH,
+    max_items: int = MAX_JSON_ITEMS,
 ) -> Any:
     """JSON-safe bounded copy: cycles/deep/NaN/garbage read None,
     secret-named keys drop, non-token keys drop, strings redacted.
     Log surfaces pass stringify=True: a non-JSON object field is
     rendered as its redacted str() (the log contract), never
-    silently nulled; metadata surfaces keep the None default."""
+    silently nulled; metadata surfaces keep the None default.
+    Deep typed-fact params (summary-check-c project facts nest
+    past the log depth) pass wider bounds explicitly; defaults
+    are unchanged. Subclass hooks never run: unbound base-class
+    access reads the stored value, so an evil dict/list/str
+    subclass cannot crash the cleaner or throw its secret."""
     if value is None or isinstance(value, bool):
         return value
     if isinstance(value, int):
-        return value if abs(value) <= 10**18 else None
+        number = int.__int__(value)
+        return number if abs(number) <= 10**18 else None
     if isinstance(value, float):
-        return value if math.isfinite(value) else None
+        number = float.__float__(value)
+        return number if math.isfinite(number) else None
     if isinstance(value, str):
-        return redact(value[:MAX_LOG_MESSAGE_CHARS])
-    if _depth > MAX_JSON_DEPTH:
+        return redact(str.__getitem__(
+            value, slice(MAX_LOG_MESSAGE_CHARS)))
+    if _depth > max_depth:
         return None
     seen = _seen if _seen is not None else set()
     if id(value) in seen:
         return None
     if isinstance(value, (list, tuple)):
+        base = list if isinstance(value, list) else tuple
         seen.add(id(value))
         try:
             return [
-                judged_jsonable(item, redact, _depth + 1, seen, stringify)
-                for item in list(value)[:MAX_JSON_ITEMS]
+                judged_jsonable(
+                    base.__getitem__(value, index), redact,
+                    _depth + 1, seen, stringify,
+                    max_depth=max_depth, max_items=max_items)
+                for index in range(
+                    min(base.__len__(value), max_items))
             ]
         finally:
             seen.discard(id(value))
@@ -173,12 +189,16 @@ def judged_jsonable(
         seen.add(id(value))
         try:
             out = {}
-            for key, item in list(value.items())[:MAX_JSON_ITEMS]:
+            for key, item in list(dict.items(value))[:max_items]:
                 judged = log_field_key_or_none(key)
-                if judged is None or _secret_key(judged, item):
+                if judged is None:
+                    continue
+                judged = str.__getitem__(judged, slice(None))
+                if _secret_key(judged, item):
                     continue
                 out[judged] = judged_jsonable(
-                    item, redact, _depth + 1, seen, stringify)
+                    item, redact, _depth + 1, seen, stringify,
+                    max_depth=max_depth, max_items=max_items)
             return out
         finally:
             seen.discard(id(value))

@@ -61,12 +61,22 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.summary_value import (
+    judged_summary_method,
+    judged_summary_params,
+    judged_summary_space,
+    summary_counts_or_none,
+    summary_error_parts,
+    summary_stamp_fact,
+    summary_status_fact,
+)
+
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -98,9 +108,13 @@ class ConnectAppsSummaryRefusalError(ConnectAppsSummaryContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space for a call: explicit space, else global bucket.
+
+    summary-check-c: a container space stringified (secret fields
+    included) into the IPC envelope and a huge space rode; garbage
+    reads the global bucket, never repr.
+    """
+    return judged_summary_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -108,28 +122,38 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
-        raise ConnectAppsSummaryContractError(
-            f"unknown connect apps summary method: {method}")
+    """Structural contract validation only; semantics are the TS core's.
+
+    summary-check-c: unhashable method crashed, unknown method
+    echoed, bare-string params crashed, secret params rode, huge
+    space rode. All judged fail-closed, nothing echoes.
+    """
+    judged_method = judged_summary_method(method, METHODS)
+    if judged_method is None:
+        raise ConnectAppsSummaryContractError("unknown connect apps summary method")
+    judged_space = judged_summary_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_summary_params(params)
+    if judged_params is None:
+        raise ConnectAppsSummaryContractError("connect apps summary params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise ConnectAppsSummaryContractError("connect apps summary core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "connect apps summary core refused")
-    reason = error.get("reason")
-    if name == "ConnectAppsSummaryCoreError" \
-            and isinstance(reason, str) and reason:
-        raise ConnectAppsSummaryRefusalError(reason, message, error.get("params"))
-    raise ConnectAppsSummaryContractError(f"{name}: {message}")
+    parts = summary_error_parts(response.get("error"), "connect apps summary")
+    if parts["name"] == "ConnectAppsSummaryCoreError" and parts["reason"]:
+        raise ConnectAppsSummaryRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise ConnectAppsSummaryContractError(f"{parts['name']}: {parts['message']}")
 
 
 class ConnectAppsSummaryClient:
@@ -150,8 +174,8 @@ class ConnectAppsSummaryClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"connect apps summary sidecar unavailable: {exc}"
-            ) from exc
+                "connect apps summary sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -163,19 +187,27 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # summary-check-c: garbage envelope fields rode IPC (secret
+        # included), a non-mapping outcome crashed, and sidecar
+        # exceptions echoed raw. Garbage raises before the call
+        # (zero sidecar touch); exceptions keep only the type name,
+        # except a typed TS refusal mapped back to the envelope.
+        if not isinstance(request, Mapping):
             raise SidecarUnavailableError(
-                "connect apps summary op has no IPC envelope "
-                "without a Space"
-            )
+                "connect apps summary op has no IPC envelope without a Space")
+        space_id = judged_summary_space(request.get("space_id"))
+        method = judged_summary_method(request.get("method"), METHODS)
+        params = judged_summary_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "connect apps summary op has no IPC envelope without a Space")
         try:
             outcome = sidecar.call(
                 "connectapps.summary",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -183,17 +215,18 @@ def sidecar_transport(sidecar: Any) -> Transport:
             message = str(getattr(exc, "message", exc))
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
                              message, re.S)
-            if match and match.group(1) == \
-                    "ConnectAppsSummaryCoreError":
+            if match and match.group(1) == "ConnectAppsSummaryCoreError":
                 return {"ok": False, "error": {
                     "name": "ConnectAppsSummaryCoreError",
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "connect apps summary sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "connect apps summary sidecar unavailable: malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
-
     return transport
 
 
@@ -304,50 +337,35 @@ def judge(
     """One judgement call to the TS core. Fail closed;
     no verdict is fabricated locally."""
     return default_client().call(
-        method, envelope_space_id(space_id), dict(params or {}))
+        method, envelope_space_id(space_id), params)
 
 
 def status_fact(value: Any) -> dict[str, Any]:
-    """Typed status fact; only the status string crosses IPC."""
-    if isinstance(value, str):
-        return {"kind": "str", "value": value}
-    if value is None:
-        return {"kind": "null", "value": None}
-    return {"kind": "other", "value": None}
+    """Typed status fact; only the status string crosses IPC.
+
+    Judged in summary_value (summary-check-c): a huge or
+    evil-subclass status rode whole before."""
+    return summary_status_fact(value)
 
 
 def stamp_fact(value: Any) -> dict[str, Any]:
-    """Typed updated_at fact preserving Python max() semantics."""
-    import math
+    """Typed updated_at fact preserving Python max() semantics.
 
-    if isinstance(value, bool):
-        return {"kind": "bool", "py_type": "bool", "value": value}
-    if isinstance(value, (int, float)):
-        number = float(value)
-        encoded: Any = number
-        if math.isnan(number):
-            encoded = "NaN"
-        elif math.isinf(number):
-            encoded = "Infinity" if number > 0 else "-Infinity"
-        return {
-            "kind": "number",
-            "py_type": type(value).__name__,
-            "value": encoded,
-        }
-    if isinstance(value, str):
-        return {"kind": "str", "py_type": "str", "value": value}
-    if value is None:
-        return {"kind": "null", "py_type": "NoneType", "value": None}
-    return {"kind": "other", "py_type": type(value).__name__,
-            "value": None}
+    Judged in summary_value (summary-check-c): a huge int stamp
+    overflowed float() and crashed before."""
+    return summary_stamp_fact(value)
 
 
 def counts_from_entries(entries: Any) -> dict[Any, int]:
-    """Rebuild the counts dict locally from TS count entries."""
-    counts: dict[Any, int] = {}
-    for entry in entries or []:
-        key = entry.get("value") if entry.get("kind") == "str" else None
-        counts[key] = entry.get("count")
+    """Rebuild the counts dict locally from TS count entries.
+
+    Judged in summary_value (summary-check-c): garbage entries
+    crashed or rode fake counts into the summary; a malformed
+    verdict fails closed, never a fabricated count."""
+    counts = summary_counts_or_none(entries)
+    if counts is None:
+        raise ConnectAppsSummaryContractError(
+            "connect apps summary core refused: malformed counts")
     return counts
 
 
