@@ -13,6 +13,8 @@ from __future__ import annotations
 import threading
 from typing import Any, Callable, Generic, Optional, TypeVar
 
+from .reload_value import generation_or_zero
+
 T = TypeVar("T")
 
 
@@ -96,10 +98,12 @@ class ReloadableCache(Generic[T]):
         self._generation = 0
 
     def get(self, key: Any, loader: Callable[[], T]) -> T:
+        if not callable(loader):
+            raise TypeError("loader must be callable")
         with self._lock:
             if self._key is not _MISSING and self._key == key:
                 return self._value  # type: ignore[return-value]
-            generation = self._generation
+            generation = generation_or_zero(self._generation)
         value = loader()
         with self._lock:
             if self._generation != generation:
@@ -115,13 +119,13 @@ class ReloadableCache(Generic[T]):
 
     def set(self, value: T, key: Any = None) -> None:
         with self._lock:
-            self._generation += 1
+            self._generation = generation_or_zero(self._generation) + 1
             self._key = key
             self._value = value
 
     def reload(self) -> None:
         """Drop the cached value (call after changing the environment)."""
         with self._lock:
-            self._generation += 1
+            self._generation = generation_or_zero(self._generation) + 1
             self._key = _MISSING
             self._value = None

@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from ..common.atomic_write import atomic_write_text, read_text_with_retry
+from ..common.reload_value import mode_or_none
 
 logger = logging.getLogger(__name__)
 
@@ -142,7 +143,9 @@ def current_mode() -> str:
     """
     global _snapshot, _snapshot_source
     with _lock:
-        if _snapshot is None:
+        # Tampered snapshot is no snapshot (reload-check): only a
+        # whitelisted mode string is ever served as current.
+        if mode_or_none(_snapshot) is None:
             _snapshot, _snapshot_source = _resolve()
         return _snapshot
 
@@ -158,9 +161,10 @@ def reload() -> None:
     仅供测试与「进程启动完成后立刻初始化」使用；产品运行期没有任何调用点，
     以保证不出现热切。
     """
-    global _snapshot
+    global _snapshot, _snapshot_source
     with _lock:
         _snapshot = None
+        _snapshot_source = None
 
 
 def revoke_now(reason: str = "") -> None:

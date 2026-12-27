@@ -104,14 +104,22 @@ class PluginManager:
         self._load_state()
 
     def _load_state(self) -> None:
-        """Load plugin state from persistent storage."""
-        if self._state_file.exists():
+        """Load plugin state from persistent storage.
+
+        Reload replaces (reload-check): deleted metadata leaves;
+        a corrupt file keeps last-known state; a missing file clears.
+        """
+        if not self._state_file.exists():
+            self._metadata = {}
+            return
+        if True:
             try:
                 data = json.loads(read_text_with_retry(str(self._state_file)))
-                rows = data.get("metadata", {}) \
-                    if isinstance(data, dict) else {}
-                if not isinstance(rows, dict):
-                    rows = {}
+                if not isinstance(data, dict) or not isinstance(
+                        data.get("metadata", {}), dict):
+                    raise ValueError("plugin state is not a metadata mapping")
+                rows = data.get("metadata", {})
+                fresh: Dict[str, PluginMetadata] = {}
                 for raw_name, meta_data in rows.items():
                     name = plugin_id_or_none(raw_name)
                     if name is None or not isinstance(meta_data, dict):
@@ -121,7 +129,7 @@ class PluginManager:
                         meta_data.get("version", "0.1.0"))
                     if meta_name is None or version is None:
                         continue
-                    self._metadata[name] = PluginMetadata(
+                    fresh[name] = PluginMetadata(
                         name=meta_name,
                         version=version,
                         description=text_or_empty(
@@ -132,8 +140,10 @@ class PluginManager:
                         auto_start=true_flag(meta_data.get("auto_start", True))
                         if "auto_start" in meta_data else True,
                     )
+                self._metadata = fresh
             except Exception as e:
-                print(f"Warning: Failed to load plugin state: {e}")
+                print("Warning: Failed to load plugin state: "
+                      f"{type(e).__name__}")
 
     def _save_state(self) -> None:
         """Persist plugin state to storage.
@@ -412,15 +422,14 @@ class PluginManager:
             print(f"Plugin {plugin_name} not loaded")
             return False
 
-        # Stop currently running plugin
-        await self.stop_plugin(plugin_name)
-
-        # Reinitialize
-        await self.initialize_plugin(plugin_name)
-
-        # Restart
-        await self.start_plugin(plugin_name)
-
+        # Every stage must truly succeed (reload-check): a failed
+        # stop/initialize/start is a failed reload, never fake success.
+        if await self.stop_plugin(plugin_name) is not True:
+            return False
+        if await self.initialize_plugin(plugin_name) is not True:
+            return False
+        if await self.start_plugin(plugin_name) is not True:
+            return False
         print(f"Plugin {plugin_name} reloaded successfully")
         return True
 
@@ -535,7 +544,7 @@ def create_plugin(plugin_name: str, **kwargs) -> Optional[Plugin]:
     return None
 
 
-def reload_plugin(plugin_name: str) -> bool:
-    """Convenience function to reload a plugin"""
+async def reload_plugin(plugin_name: str) -> bool:
+    """Convenience function to reload a plugin (async, like the manager)."""
     manager = get_plugin_manager()
-    return manager.reload_plugin(plugin_name)
+    return await manager.reload_plugin(plugin_name)

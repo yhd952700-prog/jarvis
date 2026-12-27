@@ -69,8 +69,9 @@ class ConfigManager(SingletonMixin):
             self._merge_configs()
             self._validate_configs()
         except Exception as e:
-            # 如果配置加载失败，使用最小化默认配置
-            print(f"[ConfigManager] 配置加载警告: {e}")
+            # 如果配置加载失败，使用最小化默认配置（不回吐异常原文，
+            # reload-check：原文可能带 secret）
+            print(f"[ConfigManager] 配置加载警告: {type(e).__name__}")
             self._load_defaults()
 
     def _apply_legacy_aliases(self):
@@ -203,12 +204,16 @@ class ConfigManager(SingletonMixin):
         """获取所有配置"""
         return dict(self._final_config)
 
+    def _load_defaults(self):
+        """最小化默认配置（加载/校验失败回落，reload-check 补齐）。"""
+        self._configs = self._get_defaults()
+        self._final_config = dict(self._configs)
+
     def reload(self):
-        """重新加载配置"""
-        self._instance = None
+        """重新加载配置；返回副本，调用方改动不污染生效配置。"""
         ConfigManager._configured = False
-        self._instance = ConfigManager()
-        return self._instance._final_config
+        ConfigManager()
+        return self.get_all()
 
     def __getitem__(self, key: str) -> Any:
         return self.get(key)

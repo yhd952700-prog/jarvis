@@ -23,6 +23,7 @@ from src.common.atomic_write import (
     exclusive_file_lock,
     read_text_with_retry,
 )
+from src.common.reload_value import clean_model_row
 
 logger = logging.getLogger(__name__)
 
@@ -248,51 +249,38 @@ class ModelRegistry:
         )
 
     def _load_state(self) -> None:
-        """Load registry state from persistent storage."""
-        if self.storage_path.exists():
-            try:
-                data = json.loads(read_text_with_retry(self.storage_path))
+        """Load registry state from persistent storage.
 
-                for model_data in data.get("models", []):
-                    metadata = ModelMetadata(
-                        model_id=model_data["model_id"],
-                        version=model_data["version"],
-                        model_type=model_data["model_type"],
-                        name=model_data["name"],
-                        description=model_data.get("description", ""),
-                        author=model_data.get("author", ""),
-                        license=model_data.get("license", ""),
-                        max_tokens=model_data.get("max_tokens", 4096),
-                        temperature=model_data.get("temperature", 0.0),
-                        capabilities=model_data.get("capabilities", []),
-                        source=model_data.get("source", "local"),
-                        training_data_hash=model_data.get("training_data_hash", ""),
-                        created_at=model_data.get("created_at", time.time()),
-                        created_by=model_data.get("created_by", ""),
-                        parent_version=model_data.get("parent_version"),
-                        derivative_of=model_data.get("derivative_of"),
-                        status=model_data.get("status", ModelStatus.REGISTERED),
-                        tags=model_data.get("tags", []),
-                        eval_metrics=model_data.get("eval_metrics", {}),
-                        baseline_metrics=model_data.get("baseline_metrics"),
-                        estimated_latency_ms=model_data.get("estimated_latency_ms", 1000),
-                        estimated_cost_per_1k=model_data.get("estimated_cost_per_1k", 0.01),
-                    )
-
-                    self._models[metadata.model_id] = metadata
-
-                    # Index by version
-                    if metadata.version not in self._version_index:
-                        self._version_index[metadata.version] = []
-                    self._version_index[metadata.version].append(metadata.model_id)
-
-                    # Index by name
-                    if metadata.name not in self._name_index:
-                        self._name_index[metadata.name] = []
-                    self._name_index[metadata.name].append(metadata.model_id)
-
-            except Exception as e:
-                logger.error(f"Failed to load model registry: {e}")
+        Reload replaces (reload-check): fresh dicts built from judged
+        rows and swapped in, so deleted models leave and indexes
+        never duplicate; a corrupt/non-dict file keeps last-known
+        state; a missing file clears. Bad rows are skipped, never
+        abort the rest.
+        """
+        if not self.storage_path.exists():
+            self._models, self._version_index, self._name_index = {}, {}, {}
+            return
+        try:
+            data = json.loads(read_text_with_retry(self.storage_path))
+        except Exception as e:
+            logger.error("Failed to load model registry: %s", type(e).__name__)
+            return
+        rows = data.get("models") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            logger.error("Failed to load model registry: not a models list")
+            return
+        models: Dict[str, ModelMetadata] = {}
+        for row in rows:
+            cleaned = clean_model_row(row)
+            if cleaned is not None:
+                models[cleaned["model_id"]] = ModelMetadata(**cleaned)
+        version_index: Dict[str, List[str]] = {}
+        name_index: Dict[str, List[str]] = {}
+        for metadata in models.values():
+            version_index.setdefault(metadata.version, []).append(metadata.model_id)
+            name_index.setdefault(metadata.name, []).append(metadata.model_id)
+        self._models, self._version_index, self._name_index = (
+            models, version_index, name_index)
 
     def _save_state(self) -> None:
         """Save registry state to persistent storage.
@@ -526,8 +514,9 @@ class ModelRegistry:
     # ==================== Persistence ====================
 
     def reload(self) -> None:
-        """Reload registry state from disk."""
+        """Reload registry state from disk (pricing overlay reapplied)."""
         self._load_state()
+        self._apply_pricing_config()
 
     def export_registry(self, path: Optional[str] = None) -> str:
         """Export registry to JSON file path."""
@@ -545,53 +534,27 @@ class ModelRegistry:
         try:
             with open(path, 'r', encoding='utf-8') as f:
                 data = json.load(f)
-
+            rows = data.get("models") if isinstance(data, dict) else None
+            if not isinstance(rows, list):
+                return 0
             count = 0
-            for model_data in data.get("models", []):
-                metadata = ModelMetadata(
-                    model_id=model_data["model_id"],
-                    version=model_data["version"],
-                    model_type=model_data["model_type"],
-                    name=model_data["name"],
-                    description=model_data.get("description", ""),
-                    author=model_data.get("author", ""),
-                    license=model_data.get("license", ""),
-                    max_tokens=model_data.get("max_tokens", 4096),
-                    temperature=model_data.get("temperature", 0.0),
-                    capabilities=model_data.get("capabilities", []),
-                    source=model_data.get("source", "local"),
-                    training_data_hash=model_data.get("training_data_hash", ""),
-                    created_at=model_data.get("created_at", time.time()),
-                    created_by=model_data.get("created_by", ""),
-                    parent_version=model_data.get("parent_version"),
-                    derivative_of=model_data.get("derivative_of"),
-                    status=model_data.get("status", ModelStatus.REGISTERED),
-                    tags=model_data.get("tags", []),
-                    eval_metrics=model_data.get("eval_metrics", {}),
-                    baseline_metrics=model_data.get("baseline_metrics"),
-                    estimated_latency_ms=model_data.get("estimated_latency_ms", 1000),
-                    estimated_cost_per_1k=model_data.get("estimated_cost_per_1k", 0.01),
-                )
-
+            for row in rows:
+                cleaned = clean_model_row(row)
+                if cleaned is None:
+                    continue
+                metadata = ModelMetadata(**cleaned)
                 self._models[metadata.model_id] = metadata
-
-                if metadata.version not in self._version_index:
-                    self._version_index[metadata.version] = []
-                self._version_index[metadata.version].append(metadata.model_id)
-
-                if metadata.name not in self._name_index:
-                    self._name_index[metadata.name] = []
-                self._name_index[metadata.name].append(metadata.model_id)
-
+                for index, key in ((self._version_index, metadata.version),
+                                   (self._name_index, metadata.name)):
+                    ids = index.setdefault(key, [])
+                    if metadata.model_id not in ids:
+                        ids.append(metadata.model_id)
                 count += 1
-
             self._save_state()
             return count
-
         except Exception as e:
-            logger.error(f"Failed to import registry: {e}")
+            logger.error("Failed to import registry: %s", type(e).__name__)
             return 0
-
 
 # Module-level convenience
 _default_registry: Optional[ModelRegistry] = None
