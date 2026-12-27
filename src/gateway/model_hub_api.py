@@ -884,12 +884,34 @@ def discover_preview(body: DiscoverPreview, context: AccountContext = Depends(re
     不存 Key、不持久化模型；失败返回真错误，UI 仍可手动填 Model ID。
     SSRF/协议适配与正式发现同一路径（discovery.discover_models）。"""
     require_owner_admin(context)
-    default_protocol, default_base = provider_defaults(body.adapter_type)
-    protocol = (body.protocol or "").strip() or default_protocol
-    base_url = (body.base_url or "").strip() or default_base or ""
+    from src.common import preview_value as _pv
+
+    adapter_type = _pv.label_or_empty(
+        getattr(body, "adapter_type", None), 128) or "openai_compatible"
+    default_protocol, default_base = provider_defaults(adapter_type)
+    protocol = _pv.label_or_empty(
+        getattr(body, "protocol", None), 128) or default_protocol
+    raw_base = getattr(body, "base_url", None)
+    if isinstance(raw_base, str) and raw_base.strip():
+        base_url = _pv.safe_base_url_echo(raw_base) or ""
+    elif raw_base is None or (isinstance(raw_base, str)
+                              and not raw_base.strip()):
+        base_url = _pv.safe_base_url_echo(default_base) or ""
+    else:
+        base_url = ""
+    key_value = _pv.label_or_empty(getattr(body, "api_key", None), 4096)
     result = _discovery.discover_models(
-        protocol=protocol, base_url=base_url, api_key=body.api_key,
-        provider_type=body.adapter_type)
+        protocol=protocol, base_url=base_url, api_key=key_value,
+        provider_type=adapter_type)
+    if not isinstance(result, dict):
+        result = {
+            "discovery_supported": False,
+            "models": [],
+            "error": {
+                "code": "invalid_discovery_result",
+                "message": "模型发现返回不合法，请手动填写模型 ID。",
+            },
+        }
     return {**result, "protocol": protocol, "base_url": base_url or None,
             "persisted": []}
 

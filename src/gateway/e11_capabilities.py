@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import logging
 from typing import Any, Dict, List
-from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
@@ -172,20 +171,22 @@ class TransmissionPreviewRequest(BaseModel):
     include_memory: bool = False
 
 
-def _host_of(value: str) -> str:
-    raw = str(value or "").strip().lower()
-    if "://" in raw:
-        return (urlparse(raw).hostname or "").lower()
-    return raw.split("/")[0].split(":")[0]
+def _host_of(value: Any) -> str:
+    # Judged hostname or "" (preview-check): containers/control text
+    # never repr-ride into the transmission notice.
+    from src.common import preview_value as _pv
+
+    return _pv.host_or_none(value) or ""
 
 
 def transmission_preview(
     context: AccountContext, payload: TransmissionPreviewRequest
 ) -> Dict[str, Any]:
     """调用前预告：将向哪个第三方传什么。登记表为准，自定义端点明示。"""
+    from src.common import preview_value as _pv
     from src.security.egress_registry import EGRESS_REGISTRY
 
-    host = _host_of(payload.host)
+    host = _host_of(getattr(payload, "host", None))
     entry = EGRESS_REGISTRY.get(host) if host else None
     # 自定义端点：查本账号登记的自定义端点主机（纳入登记视图）。
     custom_match = None
@@ -193,21 +194,25 @@ def transmission_preview(
         from .a3s import list_custom_endpoints
 
         for endpoint in list_custom_endpoints(context.principal):
-            if _host_of(str(endpoint.get("base_url") or "")) == host and host:
+            if not isinstance(endpoint, dict):
+                continue
+            if host and _host_of(endpoint.get("base_url")) == host:
                 custom_match = {
-                    "endpoint_id": endpoint.get("id"),
-                    "name": endpoint.get("name"),
+                    "endpoint_id": _pv.label_or_empty(
+                        endpoint.get("id"), 128) or None,
+                    "name": _pv.label_or_empty(endpoint.get("name"))
+                    or None,
                     "base_url_host": host,
                 }
                 break
     except Exception:  # noqa: BLE001
         custom_match = None
     will_send = ["当前问题"]
-    if payload.include_history:
+    if _pv.flag_is_true(getattr(payload, "include_history", None)):
         will_send.append("最近对话")
-    if payload.include_knowledge:
+    if _pv.flag_is_true(getattr(payload, "include_knowledge", None)):
         will_send.append("知识片段")
-    if payload.include_memory:
+    if _pv.flag_is_true(getattr(payload, "include_memory", None)):
         will_send.append("记忆片段")
     will_send.append("系统提示")
     if entry is not None:
@@ -231,12 +236,13 @@ def transmission_preview(
         registered = False
     return {
         "host": host,
-        "provider": payload.provider,
-        "model": payload.model,
+        "provider": _pv.label_or_empty(getattr(payload, "provider", None)),
+        "model": _pv.label_or_empty(getattr(payload, "model", None)),
         "registered_in_egress_registry": registered,
         "custom_endpoint": custom_match,
         "will_send": will_send,
-        "message_chars": payload.message_chars,
+        "message_chars": _pv.message_chars_or_zero(
+            getattr(payload, "message_chars", None)),
         "registry_entry": (
             {
                 "feature": entry.feature,
@@ -266,15 +272,20 @@ def egress_with_custom(
     """出站登记表 + 本账号自定义端点（明确标注是否在登记表内）。"""
     from src.security.egress_registry import EGRESS_REGISTRY, grouped_egress
 
+    from src.common import preview_value as _pv
+
     custom: List[Dict[str, Any]] = []
     try:
         from .a3s import list_custom_endpoints
 
         for endpoint in list_custom_endpoints(context.principal):
-            host = _host_of(str(endpoint.get("base_url") or ""))
+            if not isinstance(endpoint, dict):
+                continue
+            host = _host_of(endpoint.get("base_url"))
             custom.append({
-                "endpoint_id": endpoint.get("id"),
-                "name": endpoint.get("name"),
+                "endpoint_id": _pv.label_or_empty(
+                    endpoint.get("id"), 128) or None,
+                "name": _pv.label_or_empty(endpoint.get("name")) or None,
                 "host": host,
                 "registered_in_egress_registry": host in EGRESS_REGISTRY,
                 "notice": (

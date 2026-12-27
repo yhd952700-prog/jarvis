@@ -557,47 +557,70 @@ def _make_preview_tools(root: str):
     预览不是一个通用执行器：它只能在这个工作区上起内置静态文件服务，
     路径参数只能是工作区内的相对页面，且启动后会立刻自检一次可访问性。
     """
-    fs_root = os.path.abspath(root)
+    from src.common import preview_value as _pv
+
+    judged_root = _pv.entry_or_none(root)
+    if judged_root is None:
+        raise ValueError("preview workspace root is invalid")
+    fs_root = os.path.abspath(judged_root)
+
+    def _rejected(error: str) -> Dict[str, Any]:
+        return {"success": False, "status": "rejected", "error": error}
 
     def preview_start(**inputs: Any) -> Dict[str, Any]:
         # 明确拒绝任何自定义静态根：根在注册时已固定，调用方不能改。
+        # 垃圾形状同样拒绝且不回吐 repr（preview-check）。
         for key in ("root", "base", "directory", "dir"):
-            if str(inputs.get(key) or "").strip():
-                return {
-                    "success": False,
-                    "status": "rejected",
-                    "error": (
-                        "preview_start 只以当前任务工作区为静态根，不接受自定义根路径"
-                        f"（收到 {key}={inputs.get(key)!r}）。"
-                    ),
-                }
-        entry = inputs.get("entry") or inputs.get("path") or inputs.get("file") or ""
+            value = inputs.get(key)
+            if value is None or (isinstance(value, str)
+                                  and not value.strip()):
+                continue
+            return _rejected(
+                "preview_start 只以当前任务工作区为静态根，"
+                "不接受自定义根路径。")
+        entry = ""
+        for key in ("entry", "path", "file"):
+            if key not in inputs or inputs[key] is None:
+                continue
+            judged = _pv.entry_or_none(inputs[key])
+            if judged is None:
+                if isinstance(inputs[key], str) \
+                        and not inputs[key].strip():
+                    continue
+                return _rejected("预览入口必须是工作区内的相对页面路径。")
+            entry = judged
+            break
         idle_raw = inputs.get("idle_seconds")
         idle_seconds: Optional[float] = None
-        if idle_raw not in (None, ""):
-            try:
-                idle_seconds = float(idle_raw)
-            except (TypeError, ValueError):
-                return {
-                    "success": False,
-                    "status": "rejected",
-                    "error": f"idle_seconds 必须是数字（收到 {idle_raw!r}）。",
-                }
+        if idle_raw is not None and idle_raw != "":
+            idle_seconds = _pv.idle_input_or_none(idle_raw)
+            if idle_seconds is None:
+                return _rejected("idle_seconds 必须是有限数字。")
         from .preview_server import get_preview_manager
 
         result = get_preview_manager().start(
-            fs_root, entry=str(entry), idle_seconds=idle_seconds
+            fs_root, entry=entry, idle_seconds=idle_seconds
         )
         result["workspace_root"] = fs_root
         return result
 
     def preview_stop(**inputs: Any) -> Dict[str, Any]:
-        handle = (
-            inputs.get("handle")
-            or inputs.get("preview_id")
-            or inputs.get("id")
-        )
-        handle_text = str(handle).strip() if handle else None
+        # 显式给了句柄却为空/垃圾：拒绝，绝不扩大为停全部。
+        handle_text: Optional[str] = None
+        for key in ("handle", "preview_id", "id"):
+            if key not in inputs or inputs[key] is None:
+                continue
+            judged = _pv.handle_or_none(inputs[key])
+            if judged is None:
+                return {
+                    "success": False,
+                    "status": "rejected",
+                    "error": "预览句柄不合法；不带句柄调用才会停止全部预览。",
+                    "stopped": [],
+                    "stopped_all": False,
+                }
+            handle_text = judged
+            break
         from .preview_server import get_preview_manager
 
         stopped = get_preview_manager().stop(
