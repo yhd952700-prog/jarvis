@@ -24238,7 +24238,10 @@ const gA = [
   documents: "文档",
   trade: "贸易",
   productivity: "效率",
-  marketing: "营销"
+  marketing: "营销",
+  design: "设计",
+  product: "产品",
+  creative: "创意"
 }, Vo = 24;
 function Jv({ title: e, items: t, live: n, bridge: r }) {
   return t.length ? /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
@@ -24279,10 +24282,6 @@ function Jv({ title: e, items: t, live: n, bridge: r }) {
           /* @__PURE__ */ i.jsx("p", { children: o.description }),
           /* @__PURE__ */ i.jsxs("div", { className: "jc-builtin-foot", children: [
             o.category ? /* @__PURE__ */ i.jsx("span", { className: "jc-builtin-cat", children: o.category }) : null,
-            /* @__PURE__ */ i.jsxs("span", { className: "jc-builtin-status", children: [
-              /* @__PURE__ */ i.jsx("span", { className: "jc-builtin-dot" + (o.on ? "" : " off"), "aria-hidden": "true" }),
-              o.on ? o.onLabel : "已停用"
-            ] }),
             /* @__PURE__ */ i.jsx(
               "button",
               {
@@ -24557,7 +24556,7 @@ function xA({ snap: e, bridge: t }) {
   ), h = Dl.filter((p) => (l === "all" || p[1] === l) && (!n || (p[0] + p[1] + p[2] + p[3] + p[4] + (ad[p[1]] || "")).toLowerCase().includes(n.toLowerCase())));
   return /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
     e.err ? /* @__PURE__ */ i.jsx("p", { role: "alert", children: e.err }) : null,
-    /* @__PURE__ */ i.jsx("p", { className: "sub", children: e.tab === "skills" ? "技能是员工的工作手册，已经装好；你派活时员工会自动调用，不用逐个点。下面「常用能力」是开关，「全部技能」是目录，查员工有什么本事。" : "工具管干活的家伙：浏览器、电脑、文件、终端和外部接口在这里开关。聊天渠道在应用菜单里，管对话。" }),
+    /* @__PURE__ */ i.jsx("p", { className: "sub", children: e.tab === "skills" ? "技能已装好，派活时员工自动调用。" : "工具在这里开关。" }),
     e.tab === "skills" && e.drafts ? /* @__PURE__ */ i.jsx(bA, { d: e.drafts, bridge: t }) : null,
     e.tab === "skills" ? /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
       /* @__PURE__ */ i.jsxs("div", { className: "jc-card-acts jc-mb", children: [
@@ -24639,7 +24638,7 @@ function xA({ snap: e, bridge: t }) {
         Dl.length,
         " 个）"
       ] }),
-      /* @__PURE__ */ i.jsx("p", { className: "sub", children: "这是目录：按分类找或搜索（中文英文都行）看员工有什么本事，不用在这里逐个启用，派活时自动调用；未连接也能看全，连接后端后可在这里开关、绑定员工。" }),
+      /* @__PURE__ */ i.jsx("p", { className: "sub", children: "按分类或搜索找技能。" }),
       /* @__PURE__ */ i.jsxs("div", { className: "jc-skill-cats", role: "tablist", "aria-label": "技能分类", children: [
         /* @__PURE__ */ i.jsxs(
           "button",
@@ -24677,7 +24676,6 @@ function xA({ snap: e, bridge: t }) {
       h.length ? /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
         /* @__PURE__ */ i.jsx("div", { className: "cards", children: h.slice(0, c).map((p) => /* @__PURE__ */ i.jsxs("div", { className: "app-card jc-skill-card", children: [
           /* @__PURE__ */ i.jsx("b", { className: "jc-skill-zh", children: p[3] }),
-          /* @__PURE__ */ i.jsx("small", { className: "jc-skill-en", children: p[0] }),
           /* @__PURE__ */ i.jsx("p", { children: p[4] }),
           /* @__PURE__ */ i.jsx("span", { className: "chip", children: ad[p[1]] || p[1] })
         ] }, p[0])) }),
@@ -24788,7 +24786,7 @@ function xA({ snap: e, bridge: t }) {
         Uv.length,
         " 个）"
       ] }),
-      /* @__PURE__ */ i.jsx("p", { className: "sub", children: "后端登记的全部工具都在这里（含图片/视频生成，视频走本机 FFmpeg；OCR 与下载在文件/浏览器工具里），未连接也能看全；连接后在这里开关。来源：后端工具登记表。" }),
+      /* @__PURE__ */ i.jsx("p", { className: "sub", children: "全部工具目录，连接后可开关。" }),
       /* @__PURE__ */ i.jsx("div", { className: "cards", children: Uv.map((p) => /* @__PURE__ */ i.jsxs("div", { className: "app-card", children: [
         /* @__PURE__ */ i.jsx("b", { children: p[0] }),
         /* @__PURE__ */ i.jsx("p", { children: p[2] }),
@@ -24799,7 +24797,7 @@ function xA({ snap: e, bridge: t }) {
         /* @__PURE__ */ i.jsx("span", { className: "chip", children: p[3] ? "本机目录" : "暂未开放" })
       ] }, p[0])) }),
       /* @__PURE__ */ i.jsx("h3", { className: "jc-sec-h", children: "外部工具接口" }),
-      /* @__PURE__ */ i.jsx("p", { className: "sub", children: "给工具接外部服务用的接口（MCP）：未绑定的服务只有你能用，员工看不到。" }),
+      /* @__PURE__ */ i.jsx("p", { className: "sub", children: "给工具接外部服务的接口；未绑定的只有你能用。" }),
       /* @__PURE__ */ i.jsx("div", { className: "jc-mb", children: /* @__PURE__ */ i.jsx("button", { className: "btn-p", onClick: () => t.onMcpAdd(), children: "＋ 添加外部工具接口" }) }),
       e.servers.length ? /* @__PURE__ */ i.jsx("div", { className: "cards", children: e.servers.map((p) => /* @__PURE__ */ i.jsxs("div", { className: "card", "data-sk-server": p.name, children: [
         /* @__PURE__ */ i.jsxs("div", { className: "jc-card-head", children: [
@@ -24891,7 +24889,7 @@ function xA({ snap: e, bridge: t }) {
       He,
       {
         title: ae.externalPluginsMcp,
-        sub: "外部插件与外部工具接口（MCP）调用都走后端真调用；删除与停用类动作执行前先确认。",
+        sub: "外部插件与外部工具接口调用都走后端真调用；删除与停用类动作执行前先确认。",
         actions: E_,
         onAction: t.onFAction
       }
@@ -24906,7 +24904,7 @@ function xA({ snap: e, bridge: t }) {
       }
     ) : null,
     e.live ? null : /* @__PURE__ */ i.jsxs("div", { className: "card jc-honest", children: [
-      /* @__PURE__ */ i.jsx("b", { className: "jc-card-title", children: "外部插件、外部工具接口（MCP）与技能库管理" }),
+      /* @__PURE__ */ i.jsx("b", { className: "jc-card-title", children: "外部插件、外部工具接口与技能库管理" }),
       /* @__PURE__ */ i.jsx("p", { className: "sub jc-card-sub", children: "还没连接后端：连接后在这里管理外部插件、外部工具接口和技能库，现在不显示假数据。上面开关也一样，连接后才能打开。" })
     ] })
   ] });
@@ -25208,7 +25206,7 @@ function wA({ modal: e, live: t, bridge: n }) {
       ] })
     ] }) });
   if (e.kind === "mcp-delete")
-    return /* @__PURE__ */ i.jsx(Mn, { title: "删除 MCP 服务", err: o, acts: /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
+    return /* @__PURE__ */ i.jsx(Mn, { title: "删除外部工具接口", err: o, acts: /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
       C,
       /* @__PURE__ */ i.jsx(
         "button",
@@ -25228,7 +25226,7 @@ function wA({ modal: e, live: t, bridge: n }) {
   return /* @__PURE__ */ i.jsxs(
     Mn,
     {
-      title: r ? "编辑 MCP 服务" : "添加 MCP 服务",
+      title: r ? "编辑外部工具接口" : "添加外部工具接口",
       err: o,
       acts: /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
         C,

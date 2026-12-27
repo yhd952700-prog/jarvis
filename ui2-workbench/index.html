@@ -1760,6 +1760,18 @@ body.mobile .jc-npanel{bottom:calc(var(--ctl-lg) + var(--sp-8));left:var(--sp-3)
 #view-apps .adv-fold>summary,#phAppsWrap .adv-fold>summary{background:var(--raised);border:1px solid var(--line);border-radius:var(--rd-16)}
 #view-apps .btn-p,#phAppsWrap .btn-p{background:var(--surface-selected);color:var(--amber);border:1px solid var(--amber2);box-shadow:none}
 #view-apps .sub,#phAppsWrap .sub{max-width:720px;line-height:var(--lh-relaxed)}
+
+/* beauty6-b73 skills page taste: bg fresh not beige, card wall
+   calmer (denser grid, desc clamp), detail ghost-small, cats soft. */
+#view-skills,#view-tools,#phSkillsWrap,#phToolsWrap{background:color-mix(in srgb,var(--paper) 42%,var(--raised))}
+#view-skills .jc-skill-card,#phSkillsWrap .jc-skill-card{background:var(--raised);border:1px solid var(--line);padding:var(--sp-4)}
+#view-skills .jc-skill-card p,#phSkillsWrap .jc-skill-card p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--ink2);line-height:var(--lh-normal)}
+.jc-builtin-detail{min-height:32px;padding:0 var(--sp-2);border:none;background:transparent;color:var(--ink3);font-size:var(--fs-13)}
+.jc-builtin-detail:hover{background:var(--surface-hover);color:var(--ink)}
+.jc-skill-cats{display:flex;gap:var(--sp-2);flex-wrap:wrap;margin-bottom:var(--sp-4)}
+.jc-skill-cats .chip{background:var(--raised);border-color:var(--line);color:var(--ink2)}
+.jc-skill-cats .chip.chip-ok{background:var(--surface-selected);border-color:var(--amber2);color:var(--amber)}
+.jc-comp-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-4);text-align:center;padding:var(--sp-8) var(--sp-4);min-height:280px}.jc-comp-empty-line{color:var(--ink2);font-size:var(--fs-14);line-height:var(--lh-relaxed);margin:0}
 @media(prefers-reduced-motion:reduce){.jc-crumb-back{transition:none}}
 
 </style><script>
@@ -8972,22 +8984,14 @@ function compContainer(panelId,boxId){
 }
 function renderEmptyComp(panel){
  if(!panel||panel.querySelector(".empty-comp"))return;
- const d=document.createElement("div");d.className="empty-comp";
- const mk=function(tag,cls,text){const e=document.createElement(tag);
-  if(cls)e.className=cls;if(text)e.textContent=text;return e};
- const head=mk("div");head.append(mk("h2","","团队电脑区"),
-  mk("p","st","独立工作空间 · 与其他员工隔离"));
- const card=mk("div","screen-card");card.append(mk("b","","电脑未连接"),
-  mk("p","","创建后显示他的电脑画面"));
- const rows=mk("div","rows");
- rows.append("当前员工：还没有员工",mk("br"),"权限：安全默认",mk("br"),
-  "审批："+JCOPY.approvalAskRisky);
- const acts=mk("div","acts");acts.setAttribute("aria-label","电脑操作（创建员工后可用）");
- ["暂停","停止","接管","成果","日志","刷新"].forEach(function(k){
-  const b=mk("span","act-off",""+k);b.setAttribute("aria-disabled","true");
-  b.title="创建员工后可用";acts.append(b)});
- const note=mk("p","acts-note","还没有员工，上面六键创建员工后可用，刷新也一样；创建后这里显示他的电脑与成果。");
- d.append(head,card,rows,acts,note);
+ const d=document.createElement("div");d.className="empty-comp jc-comp-empty";
+ const brand=document.querySelector(".empty-brand,.work-empty-brand,.roster-empty-brand");
+ if(brand){const img=brand.cloneNode(true);img.className="empty-brand";d.append(img)}
+ const line=document.createElement("p");line.className="jc-comp-empty-line";
+ line.textContent="还没有员工，创建后这里是他的电脑。";d.append(line);
+ const btn=document.createElement("button");btn.type="button";
+ btn.className="btn-p";btn.textContent="＋ 创建员工";
+ JarvisClean.on(btn,"click",function(){openCreate()});d.append(btn);
  panel.replaceChildren(d);
 }
 function renderComputerIsland(boxId,e){

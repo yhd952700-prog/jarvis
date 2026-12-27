@@ -8370,7 +8370,15 @@ const e = {
   "← 返回": "← Back",
   好: "OK",
   "正在读取技能分类…": "Reading skill categories…",
-  "正在读取操作记录…": "Reading activity log…"
+  "正在读取操作记录…": "Reading activity log…",
+  "技能已装好，派活时员工自动调用。": "Skills are installed; employees use them automatically on tasks.",
+  "工具在这里开关。": "Turn tools on or off here.",
+  "按分类或搜索找技能。": "Find skills by category or search.",
+  "全部工具目录，连接后可开关。": "All tools; connect to switch them.",
+  删除外部工具接口: "Delete external tool interface",
+  编辑外部工具接口: "Edit external tool interface",
+  添加外部工具接口: "Add external tool interface",
+  "给工具接外部服务的接口；未绑定的只有你能用。": "Interfaces to external services; unbound ones are yours only."
 }, t = e;
 export {
   t as dict

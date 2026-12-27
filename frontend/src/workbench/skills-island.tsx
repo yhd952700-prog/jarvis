@@ -30,6 +30,7 @@ const SKILL_CAT_ZH: Record<string, string> = {
   engineering: "工程", general: "通用", security: "安全",
   data: "数据", research: "调研", documents: "文档",
   trade: "贸易", productivity: "效率", marketing: "营销",
+  design: "设计", product: "产品", creative: "创意",
 };
 const SKILL_PAGE = 24;
 export interface SkillItem {
@@ -171,9 +172,6 @@ function BuiltinCards({ title, items, live, bridge }:
           <p>{it.description}</p>
           <div className="jc-builtin-foot">
             {it.category ? <span className="jc-builtin-cat">{it.category}</span> : null}
-            <span className="jc-builtin-status">
-              <span className={"jc-builtin-dot" + (it.on ? "" : " off")} aria-hidden="true" />
-              {it.on ? it.onLabel : "已停用"}</span>
             <button type="button" className="chip jc-builtin-detail"
               aria-label={it.name + "，详情"}
               onClick={() => bridge.onBuiltinDetail?.(it.kind, it.name)}>详情</button>
@@ -346,7 +344,7 @@ function SkillsPage({ snap, bridge }:
         .includes(q.toLowerCase())));
   return (<>
     {snap.err ? <p role="alert">{snap.err}</p> : null}
-    <p className="sub">{snap.tab === "skills" ? "技能是员工的工作手册，已经装好；你派活时员工会自动调用，不用逐个点。下面「常用能力」是开关，「全部技能」是目录，查员工有什么本事。" : "工具管干活的家伙：浏览器、电脑、文件、终端和外部接口在这里开关。聊天渠道在应用菜单里，管对话。"}</p>
+    <p className="sub">{snap.tab === "skills" ? "技能已装好，派活时员工自动调用。" : "工具在这里开关。"}</p>
     {snap.tab === "skills" && snap.drafts
       ? <Drafts d={snap.drafts} bridge={bridge} /> : null}
     {snap.tab === "skills" ? (<>
@@ -401,7 +399,7 @@ function SkillsPage({ snap, bridge }:
       <BuiltinCards title="常用能力" items={snap.builtinSkills}
         live={snap.live} bridge={bridge} />
       <h3 className="jc-sec-h">全部技能（{SKILL_CATALOG.length} 个）</h3>
-      <p className="sub">这是目录：按分类找或搜索（中文英文都行）看员工有什么本事，不用在这里逐个启用，派活时自动调用；未连接也能看全，连接后端后可在这里开关、绑定员工。</p>
+      <p className="sub">按分类或搜索找技能。</p>
       <div className="jc-skill-cats" role="tablist" aria-label="技能分类">
         <button className={"chip" + (cat === "all" ? " chip-ok" : "")}
           aria-pressed={cat === "all"}
@@ -419,7 +417,6 @@ function SkillsPage({ snap, bridge }:
           {catalogHits.slice(0, shown).map((c) => (
             <div className="app-card jc-skill-card" key={c[0]}>
               <b className="jc-skill-zh">{c[3]}</b>
-              <small className="jc-skill-en">{c[0]}</small>
               <p>{c[4]}</p>
               <span className="chip">{SKILL_CAT_ZH[c[1]] || c[1]}</span>
             </div>
@@ -481,7 +478,7 @@ function SkillsPage({ snap, bridge }:
       <BuiltinCards title="内置工具" items={snap.builtinTools}
         live={snap.live} bridge={bridge} />
       <h3 className="jc-sec-h">全部工具目录（{TOOL_CATALOG.length} 个）</h3>
-      <p className="sub">后端登记的全部工具都在这里（含图片/视频生成，视频走本机 FFmpeg；OCR 与下载在文件/浏览器工具里），未连接也能看全；连接后在这里开关。来源：后端工具登记表。</p>
+      <p className="sub">全部工具目录，连接后可开关。</p>
       <div className="cards">
         {TOOL_CATALOG.map((c) => (
           <div className="app-card" key={c[0]}>
@@ -493,7 +490,7 @@ function SkillsPage({ snap, bridge }:
         ))}
       </div>
       <h3 className="jc-sec-h">外部工具接口</h3>
-      <p className="sub">给工具接外部服务用的接口（MCP）：未绑定的服务只有你能用，员工看不到。</p>
+      <p className="sub">给工具接外部服务的接口；未绑定的只有你能用。</p>
       <div className="jc-mb">
         <button className="btn-p" onClick={() => bridge.onMcpAdd()}>
           ＋ 添加外部工具接口</button>
@@ -574,7 +571,7 @@ function SkillsPage({ snap, bridge }:
     </>) : null}
     {snap.live && bridge.onFAction ? (
       <ActionPanel title={COPY.externalPluginsMcp}
-        sub="外部插件与外部工具接口（MCP）调用都走后端真调用；删除与停用类动作执行前先确认。"
+        sub="外部插件与外部工具接口调用都走后端真调用；删除与停用类动作执行前先确认。"
         actions={F_SKILLS_ACTIONS} onAction={bridge.onFAction} />
     ) : null}
     {snap.live && bridge.onGAction ? (
@@ -584,7 +581,7 @@ function SkillsPage({ snap, bridge }:
     ) : null}
     {!snap.live ? (
       <div className="card jc-honest">
-        <b className="jc-card-title">外部插件、外部工具接口（MCP）与技能库管理</b>
+        <b className="jc-card-title">外部插件、外部工具接口与技能库管理</b>
         <p className="sub jc-card-sub">还没连接后端：连接后在这里管理外部插件、外部工具接口和技能库，现在不显示假数据。上面开关也一样，连接后才能打开。</p>
       </div>
     ) : null}
@@ -810,7 +807,7 @@ function SkillsModalView({ modal, live, bridge }:
   }
   if (modal.kind === "mcp-delete") {
     return (
-      <ModalShell title="删除 MCP 服务" err={err} acts={<>
+      <ModalShell title="删除外部工具接口" err={err} acts={<>
         {cancel}
         <button className="btn-p ic-danger" disabled={busy}
           onClick={() => void run(() => bridge.onMcpDeleteConfirm(modal.name))}>
@@ -826,7 +823,7 @@ function SkillsModalView({ modal, live, bridge }:
   const mcpSpaces = modal.kind === "mcp-add" || modal.kind === "mcp-edit"
     ? modal.spaces : [];
   return (
-    <ModalShell title={editing ? "编辑 MCP 服务" : "添加 MCP 服务"}
+    <ModalShell title={editing ? "编辑外部工具接口" : "添加外部工具接口"}
       err={err} acts={<>
       {cancel}
       <button className="btn-p" disabled={busy} onClick={() => void run(() => editing
