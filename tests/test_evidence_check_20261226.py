@@ -56,7 +56,9 @@ def test_legacy_bad_rows_do_not_crash(tmp_path):
         {"run_id": "r1", "space_id": "s", "question": "dup"}]}))
     rows = ev.list_runs(space_id="s", path=path)
     assert len(rows) == 1 and rows[0]["status"] == "unverified"
-    assert rows[0]["claims"] == [] and rows[0]["counts"] == {}
+    assert rows[0]["claims"] == [] and rows[0]["counts"] == {
+        "supported": 0, "conflict": 0, "not_found": 0,
+        "unverified": 0}
     assert ev.latest_evidence(space_id="s", path=path)["run_id"] == "r1"
     assert ev.status(space_id="s", path=path)["runs"] == 1
     assert ev.get_run(["r1"], space_id="s", path=path) is None

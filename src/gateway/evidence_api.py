@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from ..ai import evidence_chain as ev
 from ..company_space import SPACE_WRITE_ROLES
@@ -78,7 +78,7 @@ class ResearchCreate(BaseModel):
     task_id: str = ""
     session_id: str = ""
     max_results: int = 6
-    include_scholarly: bool = True
+    include_scholarly: StrictBool = True
     deep_read_top: int = 3
 
 

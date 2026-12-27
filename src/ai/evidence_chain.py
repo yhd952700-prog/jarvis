@@ -37,7 +37,6 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from src.common.redirect_guard import CredentialSafeRedirectHandler
-from src.common.bool_value import parse_bool
 from src.common import evidence_value as evv
 
 logger = logging.getLogger("jarvis.evidence_chain")
@@ -163,15 +162,8 @@ def classify_tier(url: str, provider: str = "", *,
 
 
 def _valid_url(url: str) -> bool:
-    # 判定归 url_parse 唯一权威：空 userinfo/坏端口/制表剥离/
-    # 反斜杠/非规范 IP 此前 urlsplit 全照收（url-sweep）。
-    from src.common.url_parse import UrlParseError, parse_absolute_url
-
-    try:
-        parsed = parse_absolute_url(url or "", allowed_schemes=("http", "https"))
-    except UrlParseError:
-        return False
-    return not parsed.has_userinfo
+    # 判定归 evidence_value -> url_parse 唯一权威。
+    return evv.valid_http_url(url)
 
 
 def normalize_source(raw: Dict[str, Any], *, fetched_at: str = "",
@@ -180,7 +172,7 @@ def normalize_source(raw: Dict[str, Any], *, fetched_at: str = "",
     """把一条来源证据规范化；链接/摘录缺一即标 invalid（不丢弃、
     不补造，守卫据此拒绝 supported）。形状判定归 evidence_value：
     非字符串字段不 str() 化成 repr 证据，抓取时间必须是真日期。"""
-    if not isinstance(raw, dict):
+    if type(raw) is not dict:
         raw = {}
     url = evv.text_or_empty(raw.get("url"), evv.MAX_URL, single_line=True)
     excerpt = re.sub(r"\s+", " ",
@@ -207,13 +199,13 @@ def normalize_source(raw: Dict[str, Any], *, fetched_at: str = "",
             if excerpt else ""
     stamp = evv.stamp_or_empty(raw.get("fetched_at"), fetched=True) or \
         evv.stamp_or_empty(fetched_at, fetched=True)
-    file_path = evv.text_or_empty(raw.get("file_path"), 1024,
-                                  single_line=True)
+    # claim-check: traversal/absolute file paths and non-http
+    # screenshot URLs never read as valid evidence, never ride.
+    file_path = evv.safe_file_path_or_empty(raw.get("file_path"))
     screenshot_url = evv.text_or_empty(raw.get("screenshot_url"),
                                        evv.MAX_URL, single_line=True)
-    valid = bool(excerpt and stamp and (
-        _valid_url(url) or (kind in ("file", "screenshot")
-                            and (file_path or screenshot_url))))
+    if not evv.valid_http_url(screenshot_url):
+        screenshot_url = ""
     publisher = evv.text_or_empty(
         raw.get("publisher") or raw.get("site"), 200, single_line=True)
     if not publisher and url:
@@ -221,7 +213,7 @@ def normalize_source(raw: Dict[str, Any], *, fetched_at: str = "",
             publisher = urllib.parse.urlsplit(url).hostname or ""
         except ValueError:
             publisher = ""
-    return {
+    judged = {
         "source_id": evv.id_or_empty(raw.get("source_id"))
         or uuid.uuid4().hex[:16],
         "title": evv.text_or_empty(raw.get("title"), evv.MAX_TITLE,
@@ -243,17 +235,14 @@ def normalize_source(raw: Dict[str, Any], *, fetched_at: str = "",
         "provider": provider,
         "extract_method": evv.text_or_empty(
             raw.get("extract_method"), 128, single_line=True),
-        "valid": valid,
+        "valid": False,
     }
+    judged["valid"] = evv.source_valid(judged)
+    return judged
 
 
 def _norm_value(value: Any) -> str:
-    judged = evv.claim_value_or_none(value)
-    if judged is None:
-        # 摘录文本走同一入口时是长字符串：只认字符串原文。
-        judged = value if isinstance(value, str) else ""
-    text = re.sub(r"\s+", "", judged).strip().lower()
-    return text.replace(",", "")
+    return evv.norm_claim_text(value)
 
 
 def _apply_verdict(claims, verdict):
@@ -299,7 +288,7 @@ def _claim_facts(claims):
                                        single_line=True) or "_default",
             "value": value,
             "sources": [{
-                "valid": parse_bool(s.get("valid")),
+                "valid": s.get("valid") is True,
                 "stance": evv.text_or_empty(s.get("stance"), 32,
                                             single_line=True),
                 "excerpt_contains_value": bool(
@@ -320,14 +309,37 @@ def evaluate_claims(claims: List[Dict[str, Any]], *,
     - 同 topic 数值互异且各有证据 → 相关结论 conflict 并排；
     - 其余有证据 → supported。调用方自报 status 一律不采信。
     """
-    claims = evv.dict_rows(claims, evv.MAX_CLAIMS)
-    for claim in claims:
-        if not evv.id_or_empty(claim.get("claim_id")):
-            claim["claim_id"] = uuid.uuid4().hex[:16]
-        claim["sources"] = evv.dict_rows(claim.get("sources"),
-                                         evv.MAX_SOURCES)
-    verdict = _judge([], _claim_facts(claims), space_id=space_id)
-    return _apply_verdict(claims, verdict)
+    # claim-check: caller-reported valid/status/extra keys never
+    # trusted; claims rebuilt whitelist in place, sources
+    # normalized (validity recomputed) like record_run.
+    rows = claims[:evv.MAX_CLAIMS] if type(claims) in (list, tuple) \
+        else []
+    judged_claims = []
+    for raw in rows:
+        if type(raw) is not dict:
+            continue
+        sources = [normalize_source(s, _defer_tier=True)
+                   for s in evv.dict_rows(
+                       raw.get("sources") or raw.get("evidence"),
+                       evv.MAX_SOURCES)]
+        judged = {
+            "claim_id": evv.id_or_empty(raw.get("claim_id"))
+            or uuid.uuid4().hex[:16],
+            "text": evv.text_or_empty(raw.get("text"), evv.MAX_TEXT),
+            "topic": evv.text_or_empty(raw.get("topic"),
+                                       evv.MAX_TOPIC,
+                                       single_line=True),
+            "value": evv.claim_value_or_none(raw.get("value")),
+            "status": "unverified",
+            "guard_note": "",
+            "sources": sources,
+        }
+        raw.clear()
+        raw.update(judged)
+        judged_claims.append(raw)
+    verdict = _judge([], _claim_facts(judged_claims),
+                     space_id=space_id)
+    return _apply_verdict(judged_claims, verdict)
 
 
 def record_run(*, space_id: str, question: str,
@@ -490,7 +502,9 @@ def _fill_tiers(sources: List[Dict[str, Any]]) -> None:
         return
     verdict = _judge(
         [{"host": _host_of(s.get("url") or ""),
-          "provider": str(s.get("provider") or "")} for s in sources], [])
+          "provider": evv.text_or_empty(s.get("provider"), 128,
+                                        single_line=True)}
+         for s in sources], [])
     for source, tier in zip(sources, verdict["tiers"]):
         source["trust_tier"] = tier
 
@@ -750,11 +764,18 @@ def research(*, space_id: str, question: str,
         for raw in evv.dict_rows(claims, evv.MAX_CLAIMS):
             urls = raw.get("evidence_urls")
             attached = [by_url[u] for u in urls[:evv.MAX_SOURCES]
-                        if isinstance(u, str) and u in by_url] \
-                if isinstance(urls, (list, tuple)) else []
-            attached.extend(s for s in evv.dict_rows(
-                raw.get("sources"), evv.MAX_SOURCES)
-                if s.get("url") in by_url)
+                        if type(u) is str and u in by_url] \
+                if type(urls) in (list, tuple) else []
+            # claim-check: caller sources only name a fetched URL;
+            # the fetched source itself attaches, never the
+            # caller-supplied excerpt riding a real link.
+            for s in evv.dict_rows(raw.get("sources"),
+                                   evv.MAX_SOURCES):
+                fetched = by_url.get(
+                    evv.text_or_empty(s.get("url"), evv.MAX_URL,
+                                      single_line=True))
+                if fetched is not None and fetched not in attached:
+                    attached.append(fetched)
             built.append({**raw, "sources": attached})
     else:
         built = [{

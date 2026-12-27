@@ -7,6 +7,13 @@ deliverable_value. Garbage is never str()-ified into evidence: a
 repr excerpt, a non-date fetched_at, or a NaN claim value must
 never read as valid/supported evidence, and one legacy bad run
 row never crashes the whole ledger read.
+
+Claim-check 20261227: exact types only (evil subclass hooks never
+run), stored run/claim/source/conflict rows are whitelist-judged
+(extra secret keys never ride), source validity is recomputed
+from shape (caller/tampered ``valid`` flags never trusted), and
+stored claim/run status + counts must tally with the judged
+facts or downgrade fail-closed.
 """
 from __future__ import annotations
 
@@ -29,7 +36,12 @@ MAX_SOURCES = 50
 MAX_ERRORS = 20
 MAX_RUNS_SCAN = 10000
 CLAIM_STATUSES = ("supported", "conflict", "not_found", "unverified")
+TRUST_TIERS = ("primary", "authoritative", "secondary", "community",
+               "unknown")
+STANCES = ("supports", "contradicts", "neutral")
+SOURCE_KINDS = ("web", "file", "screenshot")
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
+_SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 def _has_control(value: str) -> bool:
@@ -38,9 +50,9 @@ def _has_control(value: str) -> bool:
 
 def text_or_empty(value: Any, max_len: int = MAX_FIELD, *,
                   single_line: bool = False) -> str:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return ""
-    text = value.strip()
+    text = str.strip(value)
     if single_line:
         text = re.sub(r"\s+", " ", text)
     if _has_control(text):
@@ -50,18 +62,18 @@ def text_or_empty(value: Any, max_len: int = MAX_FIELD, *,
 
 
 def id_or_empty(value: Any) -> str:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return ""
-    text = value.strip()
+    text = str.strip(value)
     if not text or len(text) > MAX_ID or not _TOKEN_RE.match(text):
         return ""
     return text
 
 
 def space_or_empty(value: Any) -> str:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return ""
-    text = value.strip()
+    text = str.strip(value)
     if not text or len(text) > MAX_SPACE or _has_control(text):
         return ""
     return text
@@ -70,9 +82,9 @@ def space_or_empty(value: Any) -> str:
 def stamp_or_empty(value: Any, *, fetched: bool = False) -> str:
     """ISO date/datetime only; garbage/far-future fetch stamps are
     not evidence of when a source was fetched."""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return ""
-    text = value.strip()
+    text = str.strip(value)
     if not text or len(text) > 64 or _has_control(text):
         return ""
     candidate = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
@@ -88,26 +100,34 @@ def stamp_or_empty(value: Any, *, fetched: bool = False) -> str:
 
 
 def claim_value_or_none(value: Any) -> Optional[str]:
-    if isinstance(value, bool) or value is None:
+    if value is None or type(value) is bool:
         return None
-    if isinstance(value, int):
+    if type(value) is int:
         return str(value) if abs(value) <= 2**63 - 1 else None
-    if isinstance(value, float):
+    if type(value) is float:
         return repr(value) if math.isfinite(value) else None
-    if isinstance(value, str):
+    if type(value) is str:
         text = text_or_empty(value, 200, single_line=True)
         return text or None
     return None
 
 
+def norm_claim_text(value: Any) -> str:
+    """Value/excerpt comparison normal form (sole authority)."""
+    judged = claim_value_or_none(value)
+    if judged is None:
+        judged = value if type(value) is str else ""
+    return re.sub(r"\s+", "", judged).strip().lower().replace(",", "")
+
+
 def dict_rows(value: Any, cap: int) -> List[Dict[str, Any]]:
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
-    return [row for row in value[:cap] if isinstance(row, dict)]
+    return [dict(row) for row in value[:cap] if type(row) is dict]
 
 
 def provider_errors_or_empty(value: Any) -> List[str]:
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out = []
     for item in value[:MAX_ERRORS]:
@@ -118,13 +138,13 @@ def provider_errors_or_empty(value: Any) -> List[str]:
 
 
 def bounded_int(value: Any, default: int, low: int, high: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return default
     return max(low, min(value, high))
 
 
 def timeout_or_default(value: Any, default: float = 12.0) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return default
     number = float(value)
     if not math.isfinite(number):
@@ -132,65 +152,224 @@ def timeout_or_default(value: Any, default: float = 12.0) -> float:
     return max(0.2, min(number, 120.0))
 
 
-def _counts_or_empty(value: Any) -> Dict[str, int]:
-    if not isinstance(value, dict):
-        return {}
-    out = {}
-    for key, item in list(value.items())[:32]:
-        name = text_or_empty(key, 64, single_line=True)
-        if name and isinstance(item, int) and not isinstance(item, bool) \
-                and 0 <= item <= 1_000_000:
-            out[name] = item
+def valid_http_url(value: Any) -> bool:
+    """URL judgement delegates to url_parse sole authority."""
+    url = text_or_empty(value, MAX_URL, single_line=True)
+    if not url:
+        return False
+    from src.common.url_parse import UrlParseError, parse_absolute_url
+
+    try:
+        parsed = parse_absolute_url(url, allowed_schemes=("http", "https"))
+    except UrlParseError:
+        return False
+    return not parsed.has_userinfo
+
+
+def safe_file_path_or_empty(value: Any) -> str:
+    """Relative evidence file path only: no absolute/drive/
+    backslash/traversal/empty segment ever reads as evidence."""
+    text = text_or_empty(value, 1024, single_line=True)
+    if not text or "\\" in text or text.startswith(("/", "~")) \
+            or re.match(r"^[A-Za-z]:", text):
+        return ""
+    parts = text.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return ""
+    return text
+
+
+def source_valid(source: Dict[str, Any]) -> bool:
+    """Recompute validity from judged shape; stored/caller
+    ``valid`` flags are never trusted."""
+    if type(source) is not dict:
+        return False
+    if not text_or_empty(dict.get(source, "excerpt"), MAX_EXCERPT):
+        return False
+    if not stamp_or_empty(dict.get(source, "fetched_at"), fetched=True):
+        return False
+    kind = text_or_empty(dict.get(source, "kind"), 32,
+                         single_line=True).lower() or "web"
+    if kind == "file":
+        return bool(safe_file_path_or_empty(
+            dict.get(source, "file_path")))
+    if kind == "screenshot":
+        return valid_http_url(dict.get(source, "screenshot_url"))
+    return valid_http_url(dict.get(source, "url"))
+
+
+def source_row_or_none(row: Any) -> Optional[Dict[str, Any]]:
+    """Whitelist-judge one stored source row; extra keys dropped,
+    validity recomputed."""
+    if type(row) is not dict:
+        return None
+    kind = text_or_empty(dict.get(row, "kind"), 32,
+                         single_line=True).lower()
+    if kind not in SOURCE_KINDS:
+        kind = "web"
+    tier = text_or_empty(dict.get(row, "trust_tier"), 32,
+                         single_line=True).lower()
+    stance = text_or_empty(dict.get(row, "stance"), 32,
+                           single_line=True).lower()
+    sha = text_or_empty(dict.get(row, "sha256"), 128,
+                        single_line=True).lower()
+    screenshot = text_or_empty(dict.get(row, "screenshot_url"),
+                               MAX_URL, single_line=True)
+    judged = {
+        "source_id": id_or_empty(dict.get(row, "source_id")),
+        "title": text_or_empty(dict.get(row, "title"), MAX_TITLE,
+                               single_line=True),
+        "url": text_or_empty(dict.get(row, "url"), MAX_URL,
+                             single_line=True),
+        "publisher": text_or_empty(dict.get(row, "publisher"), 200,
+                                   single_line=True),
+        "excerpt": text_or_empty(dict.get(row, "excerpt"), MAX_EXCERPT),
+        "fetched_at": stamp_or_empty(dict.get(row, "fetched_at"),
+                                     fetched=True),
+        "published_at": stamp_or_empty(dict.get(row, "published_at")),
+        "trust_tier": tier if tier in TRUST_TIERS else "unknown",
+        "stance": stance if stance in STANCES else "neutral",
+        "kind": kind,
+        "file_path": safe_file_path_or_empty(
+            dict.get(row, "file_path")),
+        "file_version": text_or_empty(dict.get(row, "file_version"),
+                                      256, single_line=True),
+        "sha256": sha if _SHA_RE.match(sha) else "",
+        "screenshot_url": screenshot if valid_http_url(screenshot)
+        else "",
+        "provider": text_or_empty(dict.get(row, "provider"), 128,
+                                  single_line=True),
+        "extract_method": text_or_empty(
+            dict.get(row, "extract_method"), 128, single_line=True),
+    }
+    judged["valid"] = source_valid(judged)
+    return judged
+
+
+def _claim_status_consistent(claim: Dict[str, Any]) -> str:
+    status = claim["status"]
+    valid = [s for s in claim["sources"]
+             if s["valid"] is True and s["stance"] != "contradicts"]
+    if status in ("supported", "conflict") and not valid:
+        return "not_found"
+    if status == "supported" and claim["value"]:
+        needle = norm_claim_text(claim["value"])
+        if not needle or not any(
+                needle in norm_claim_text(s["excerpt"]) for s in valid):
+            return "not_found"
+    return status
+
+
+def _conflict_rows(value: Any, claims: List[Dict[str, Any]]
+                   ) -> List[Dict[str, Any]]:
+    """Whitelist conflict groups referencing judged claims only."""
+    by_id = {c["claim_id"]: c for c in claims if c["claim_id"]}
+    out = []
+    for group in dict_rows(value, MAX_CLAIMS):
+        topic = text_or_empty(dict.get(group, "topic"), MAX_TOPIC,
+                              single_line=True)
+        entries = []
+        for entry in dict_rows(dict.get(group, "values"), MAX_CLAIMS):
+            claim_ids = [i for i in (
+                id_or_empty(x) for x in
+                (dict.get(entry, "claim_ids")
+                 if type(dict.get(entry, "claim_ids")) in (list, tuple)
+                 else [])[:MAX_CLAIMS]) if i in by_id]
+            if not claim_ids:
+                continue
+            sources = [s for s in (source_row_or_none(x) for x in
+                                   dict_rows(dict.get(entry, "sources"),
+                                             MAX_SOURCES)) if s]
+            source_ids = [i for i in (
+                id_or_empty(x) for x in
+                (dict.get(entry, "source_ids")
+                 if type(dict.get(entry, "source_ids")) in (list, tuple)
+                 else [])[:MAX_SOURCES]) if i]
+            entries.append({
+                "value": claim_value_or_none(dict.get(entry, "value")),
+                "claim_ids": claim_ids,
+                "source_ids": source_ids,
+                "sources": sources,
+            })
+        if topic and len(entries) >= 2:
+            out.append({"topic": topic, "status": "conflict",
+                        "values": entries})
     return out
 
 
 def run_row_or_none(row: Any) -> Optional[Dict[str, Any]]:
     """Clean one stored run row for reading; bad rows are skipped,
-    never rewritten, and never crash list/latest/status."""
-    if not isinstance(row, dict):
+    never rewritten, and never crash list/latest/status. Extra
+    keys never ride; status/counts tally with judged facts."""
+    if type(row) is not dict:
         return None
-    run_id = id_or_empty(row.get("run_id"))
-    space = space_or_empty(row.get("space_id"))
+    run_id = id_or_empty(dict.get(row, "run_id"))
+    space = space_or_empty(dict.get(row, "space_id"))
     if not run_id or not space:
         return None
     claims = []
-    for claim in dict_rows(row.get("claims"), MAX_CLAIMS):
-        sources = [dict(s) for s in dict_rows(claim.get("sources"),
-                                              MAX_SOURCES)]
-        status = claim.get("status")
-        claims.append({
-            **claim,
-            "claim_id": id_or_empty(claim.get("claim_id")),
-            "text": text_or_empty(claim.get("text"), MAX_TEXT),
-            "topic": text_or_empty(claim.get("topic"), MAX_TOPIC),
-            "value": claim_value_or_none(claim.get("value")),
-            "status": status if status in CLAIM_STATUSES else "unverified",
-            "guard_note": text_or_empty(claim.get("guard_note"), 500),
+    for claim in dict_rows(dict.get(row, "claims"), MAX_CLAIMS):
+        sources = [s for s in (source_row_or_none(x) for x in
+                               dict_rows(dict.get(claim, "sources"),
+                                         MAX_SOURCES)) if s]
+        status = dict.get(claim, "status")
+        judged = {
+            "claim_id": id_or_empty(dict.get(claim, "claim_id")),
+            "text": text_or_empty(dict.get(claim, "text"), MAX_TEXT),
+            "topic": text_or_empty(dict.get(claim, "topic"), MAX_TOPIC,
+                                   single_line=True),
+            "value": claim_value_or_none(dict.get(claim, "value")),
+            "status": status if status in CLAIM_STATUSES
+            else "unverified",
+            "guard_note": text_or_empty(dict.get(claim, "guard_note"),
+                                        500),
             "sources": sources,
-        })
-    status = row.get("status")
+        }
+        judged["status"] = _claim_status_consistent(judged)
+        claims.append(judged)
+    conflicts = _conflict_rows(dict.get(row, "conflicts"), claims)
+    grouped = {cid for g in conflicts for e in g["values"]
+               for cid in e["claim_ids"]}
+    for claim in claims:
+        if claim["status"] == "conflict" \
+                and claim["claim_id"] not in grouped:
+            claim["status"] = "unverified"
+    counts = {s: sum(1 for c in claims if c["status"] == s)
+              for s in CLAIM_STATUSES}
+    if dict.get(row, "status") not in CLAIM_STATUSES:
+        # Garbage stored status reads unverified, never a
+        # fabricated tally status.
+        status = "unverified"
+    elif conflicts:
+        status = "conflict"
+    elif claims and counts["supported"] == len(claims):
+        status = "supported"
+    elif not claims or counts["supported"] == 0:
+        status = "not_found"
+    else:
+        status = "unverified"
     return {
-        **row,
         "run_id": run_id,
         "space_id": space,
-        "task_id": id_or_empty(row.get("task_id")),
-        "session_id": id_or_empty(row.get("session_id")),
-        "question": text_or_empty(row.get("question"), MAX_QUESTION),
-        "status": status if status in CLAIM_STATUSES else "unverified",
-        "not_found_reason": text_or_empty(
-            row.get("not_found_reason"), 500),
+        "task_id": id_or_empty(dict.get(row, "task_id")),
+        "session_id": id_or_empty(dict.get(row, "session_id")),
+        "question": text_or_empty(dict.get(row, "question"),
+                                  MAX_QUESTION),
+        "status": status,
+        "not_found_reason": "" if status == "supported" else
+        text_or_empty(dict.get(row, "not_found_reason"), 500),
         "claims": claims,
-        "conflicts": dict_rows(row.get("conflicts"), MAX_CLAIMS),
-        "counts": _counts_or_empty(row.get("counts")),
+        "conflicts": conflicts,
+        "counts": counts,
         "provider_errors": provider_errors_or_empty(
-            row.get("provider_errors")),
-        "created_at": stamp_or_empty(row.get("created_at")),
-        "checked_at": stamp_or_empty(row.get("checked_at")),
+            dict.get(row, "provider_errors")),
+        "created_at": stamp_or_empty(dict.get(row, "created_at")),
+        "checked_at": stamp_or_empty(dict.get(row, "checked_at")),
     }
 
 
 def clean_runs(value: Any) -> List[Dict[str, Any]]:
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
     out, seen = [], set()
     for row in value[:MAX_RUNS_SCAN]:
