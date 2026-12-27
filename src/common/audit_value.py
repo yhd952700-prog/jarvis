@@ -1,0 +1,239 @@
+"""Audit shape judgement sole authority (audit-check-b 2026-12-26).
+
+The authoritative evidence chain is ``src.kernels.audit``; this
+module judges shapes crossing the remaining audit surfaces
+(legacy ``src.audit``, security trail/policy/crypto loggers and
+audit export) so garbage cannot rewrite history, read as
+success, widen a query, delete everything, or leak credentials.
+
+Probes before this module: a duplicate legacy event id silently
+rewrote the stored event; a corrupt legacy store read empty and
+the next emit overwrote the prior file; ``success="false"``
+recorded a successful low-severity auth event; trail hash
+canonical form excluded actor_type/resource/ip/user_agent so
+tampering those fields still verified; ``cleanup(NaN)`` deleted
+every event; empty-string query filters matched everything;
+export leaked cookie/otp/pin/dsn/x-api-key values.
+
+Generic epoch/text/JSON judgement delegates to
+``retention_value`` / ``policy_value``; credential redaction
+delegates to ``redaction``.  Identity text is refused when
+overlong or control-bearing, never truncated into a collision.
+"""
+from __future__ import annotations
+
+import copy
+import unicodedata
+from enum import Enum
+from typing import Any, Optional
+
+from src.common.policy_value import bounded_value_ok, strict_int
+from src.common.redaction import redact_text
+from src.common.retention_value import epoch_or_none
+
+MAX_ID = 256
+MAX_TOKEN = 128
+MAX_TEXT = 1024
+MAX_MESSAGE = 8192
+MAX_EVENTS_CAP = 1_000_000
+
+_FORMAT_KEEP = frozenset("\u200c\u200d")
+
+
+def _unsafe(char: str, *, body: bool = False) -> bool:
+    code = ord(char)
+    if 0xD800 <= code <= 0xDFFF:
+        return True
+    if body and char in "\n\t\r":
+        return False
+    category = unicodedata.category(char)
+    if category == "Cc":
+        return True
+    return category == "Cf" and char not in _FORMAT_KEEP
+
+
+def token_or_none(value: Any, cap: int = MAX_TOKEN) -> Optional[str]:
+    """One bounded single-token identity/type, else None."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or len(text) > cap:
+        return None
+    if any(char.isspace() or _unsafe(char) for char in text):
+        return None
+    return text
+
+
+def optional_token_or_none(value: Any, cap: int = MAX_TOKEN):
+    """None stays None; a present value must be one token.
+
+    Returns ``(ok, value)`` so garbage is distinguishable from
+    an absent optional field.
+    """
+    if value is None:
+        return True, None
+    text = token_or_none(value, cap)
+    return (text is not None), text
+
+
+def text_or_none(value: Any, cap: int = MAX_TEXT) -> Optional[str]:
+    """Bounded single-line text (may be empty), else None."""
+    if not isinstance(value, str) or len(value) > cap:
+        return None
+    if any(_unsafe(char) or char in "\n\r" for char in value):
+        return None
+    return value.strip()
+
+
+def optional_text_or_none(value: Any, cap: int = MAX_TEXT):
+    if value is None:
+        return True, None
+    text = text_or_none(value, cap)
+    return (text is not None), text
+
+
+def message_or_none(value: Any) -> Optional[str]:
+    """Bounded multiline message verbatim, else None."""
+    if value is None:
+        return ""
+    if not isinstance(value, str) or len(value) > MAX_MESSAGE:
+        return None
+    if any(_unsafe(char, body=True) for char in value):
+        return None
+    return value
+
+
+def vocab_or_none(value: Any, vocab) -> Optional[str]:
+    """Exact vocabulary word (enum members read as their value)."""
+    if isinstance(value, Enum):
+        value = value.value
+    if isinstance(value, str) and value in vocab:
+        return value
+    return None
+
+
+def enum_or_none(value: Any, enum_cls):
+    """Enum member, or exact value string normalized to member."""
+    if isinstance(value, enum_cls):
+        return value
+    if isinstance(value, str):
+        try:
+            return enum_cls(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _normalize_json(value: Any) -> Any:
+    if isinstance(value, Enum):
+        return value.value
+    if isinstance(value, dict):
+        return {k: _normalize_json(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_normalize_json(v) for v in value]
+    return value
+
+
+def details_copy_or_none(value: Any) -> Optional[dict]:
+    """Bounded JSON-like details dict, deep-copied, else None.
+
+    ``None`` reads unset ``{}``.  Enum values normalize to their
+    value (detector alerts carry severity enums); sets, bytes,
+    non-finite numbers and other non-JSON shapes are garbage,
+    never ``default=str`` repr-ified into the hash canonical form.
+    """
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        return None
+    normalized = _normalize_json(value)
+    if not bounded_value_ok(normalized):
+        return None
+    return copy.deepcopy(normalized)
+
+
+def epoch_filter_or_none(value: Any):
+    """Optional epoch filter: ``(ok, value)``, 0 honoured."""
+    if value is None:
+        return True, None
+    epoch = epoch_or_none(value)
+    return (epoch is not None), epoch
+
+
+def count_cap_or_none(value: Any, cap: int = MAX_EVENTS_CAP) -> Optional[int]:
+    """Strict int capacity in [1, cap], else None."""
+    num = strict_int(value)
+    if num is None or not 1 <= num <= cap:
+        return None
+    return num
+
+
+def limit_or_none(value: Any, cap: int = MAX_EVENTS_CAP) -> Optional[int]:
+    """Strict int limit in [0, cap] (0 means none), else None."""
+    num = strict_int(value)
+    if num is None or not 0 <= num <= cap:
+        return None
+    return num
+
+
+def duration_ms_or_none(value: Any):
+    """Optional finite non-negative duration: ``(ok, value)``."""
+    if value is None:
+        return True, None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False, None
+    num = float(value)
+    if num != num or num in (float("inf"), float("-inf")) \
+            or not 0.0 <= num <= 86_400_000.0:
+        return False, None
+    return True, num
+
+
+# Credential-field judgement delegates to redaction's token
+# vocabulary; export must not truncate non-secret evidence the
+# way redact_secrets (log surface, 512-char cap) does, so the
+# walk lives here over the shared key judgement + redact_text.
+from src.common.redaction import _is_secret_key  # noqa: E402
+
+_EXPORT_MAX_DEPTH = 32
+
+
+def export_redact_or_none(obj: Any, _depth: int = 0):
+    """Export-safe copy: credential fields masked, quoted
+    secrets in string values masked, other evidence verbatim.
+
+    Garbage shapes (non-string keys, non-finite numbers,
+    unexportable values, excessive nesting) read None so the
+    caller refuses instead of exporting a partial record.
+    """
+    if _depth > _EXPORT_MAX_DEPTH:
+        return None
+    if isinstance(obj, dict):
+        out = {}
+        for key, value in obj.items():
+            if not isinstance(key, str):
+                return None
+            if _is_secret_key(key):
+                out[key] = "[redacted]"
+                continue
+            cleaned = export_redact_or_none(value, _depth + 1)
+            if cleaned is None and value is not None:
+                return None
+            out[key] = cleaned
+        return out
+    if isinstance(obj, (list, tuple)):
+        out = []
+        for value in obj:
+            cleaned = export_redact_or_none(value, _depth + 1)
+            if cleaned is None and value is not None:
+                return None
+            out.append(cleaned)
+        return out
+    if isinstance(obj, float) and (
+            obj != obj or obj in (float("inf"), float("-inf"))):
+        return None
+    if isinstance(obj, str):
+        return redact_text(obj)
+    if obj is None or isinstance(obj, (int, bool)):
+        return obj
+    return None

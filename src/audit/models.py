@@ -12,6 +12,19 @@ import time
 import uuid
 from typing import Dict, Any, Optional
 
+from src.common.audit_value import (
+    MAX_ID,
+    details_copy_or_none,
+    message_or_none,
+    optional_token_or_none,
+    token_or_none,
+    vocab_or_none,
+)
+from src.common.retention_value import epoch_or_none
+
+_SEVERITIES = ("low", "medium", "high", "critical")
+_STATUSES = ("success", "failure", "blocked")
+
 
 class EventType:
     """Enumeration of event types."""
@@ -53,19 +66,46 @@ class AuditEvent:
                  request_id: Optional[str] = None,
                  trace_id: Optional[str] = None,
                  extra: Optional[Dict[str, Any]] = None):
-        self.event_id = event_id
-        self.event_type = event_type
-        self.timestamp = timestamp
-        self.source = source
-        self.user_id = user_id
-        self.session_id = session_id
-        self.severity = severity
-        self.status = status
-        self.message = message
-        self.details = details if details is not None else {}
-        self.request_id = request_id
-        self.trace_id = trace_id
-        self.extra = extra if extra is not None else {}
+        # Shape judgement (audit-check-b): garbage identities,
+        # timestamps, vocabularies or details are refused, never
+        # stored/repr-ified.  Previously a list event_id crashed
+        # the store unhashable and NaN/str timestamps rode along.
+        judged_id = token_or_none(event_id, MAX_ID)
+        judged_type = token_or_none(event_type)
+        judged_ts = epoch_or_none(timestamp)
+        judged_source = token_or_none(source)
+        judged_severity = vocab_or_none(severity, _SEVERITIES)
+        judged_status = vocab_or_none(status, _STATUSES)
+        judged_message = message_or_none(message)
+        judged_details = details_copy_or_none(details)
+        judged_extra = details_copy_or_none(extra)
+        optionals = {}
+        ok = True
+        for name, value in (("user_id", user_id),
+                            ("session_id", session_id),
+                            ("request_id", request_id),
+                            ("trace_id", trace_id)):
+            good, judged = optional_token_or_none(value, MAX_ID)
+            ok = ok and good
+            optionals[name] = judged
+        if judged_id is None or judged_type is None or judged_ts is None \
+                or judged_source is None or judged_severity is None \
+                or judged_status is None or judged_message is None \
+                or judged_details is None or judged_extra is None or not ok:
+            raise ValueError("audit event shape invalid")
+        self.event_id = judged_id
+        self.event_type = judged_type
+        self.timestamp = judged_ts
+        self.source = judged_source
+        self.user_id = optionals["user_id"]
+        self.session_id = optionals["session_id"]
+        self.severity = judged_severity
+        self.status = judged_status
+        self.message = judged_message
+        self.details = judged_details
+        self.request_id = optionals["request_id"]
+        self.trace_id = optionals["trace_id"]
+        self.extra = judged_extra
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for serialization."""
@@ -79,15 +119,17 @@ class AuditEvent:
             "severity": self.severity,
             "status": self.status,
             "message": self.message,
-            "details": self.details,
+            "details": details_copy_or_none(self.details) or {},
             "request_id": self.request_id,
             "trace_id": self.trace_id,
-            "extra": self.extra,
+            "extra": details_copy_or_none(self.extra) or {},
         }
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "AuditEvent":
-        """Create from dictionary."""
+        """Create from dictionary; garbage shapes raise ValueError."""
+        if not isinstance(data, dict):
+            raise ValueError("audit event shape invalid")
         return cls(
             event_id=data.get("event_id", str(uuid.uuid4())),
             event_type=data.get("event_type", ""),
@@ -104,11 +146,14 @@ class AuditEvent:
             extra=data.get("extra", {}),
         )
 
-
 # Convenience functions
 def auth_event(event_type: str, user_id: str, success: bool,
                source: str = "auth_module", **kwargs) -> AuditEvent:
     """Create an authentication/authorization event."""
+    if not isinstance(success, bool):
+        # success="false" previously read as a successful
+        # low-severity event.
+        raise ValueError("audit event shape invalid: success must be bool")
     return AuditEvent(
         event_id=str(uuid.uuid4()),
         event_type=event_type,

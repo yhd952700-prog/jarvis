@@ -15,7 +15,16 @@ tamper-evident audit (HC-01 runtime integrity currently UNVERIFIED), use
 src.kernels.audit.
 """
 
+from src.common.audit_value import (
+    MAX_ID,
+    duration_ms_or_none,
+    enum_or_none,
+    limit_or_none,
+    optional_token_or_none,
+    token_or_none,
+)
 from src.common.hash_chain import HASH_ALGORITHMS as _CHAIN_HASH_ALGORITHMS
+from src.common.retention_value import epoch_or_none
 from src.security.hwm_counter import HwmSaveMixin
 from src.security.persistence_health import (
     ALERTING_STATES,
@@ -79,9 +88,32 @@ class CryptoAuditEvent:
     #: the event.
     canon_version: ClassVar[str] = "CURRENT"
 
+    def __post_init__(self) -> None:
+        # Shape judgement (audit-check-b): success="false" rode
+        # as truthy, string operation crashed after append path,
+        # garbage duration/details entered the hash.
+        judged_id = token_or_none(self.event_id, MAX_ID)
+        judged_op = self.operation if isinstance(
+            self.operation, CryptoOperation) else None
+        judged_component = token_or_none(self.component)
+        ok_key, judged_key = optional_token_or_none(self.key_name, MAX_ID)
+        ok_kid, judged_kid = optional_token_or_none(self.key_id, MAX_ID)
+        judged_ts = epoch_or_none(self.timestamp)
+        ok_dur, judged_dur = duration_ms_or_none(self.duration_ms)
+        if judged_id is None or judged_op is None \
+                or judged_component is None or not ok_key or not ok_kid \
+                or not isinstance(self.success, bool) or judged_ts is None \
+                or not ok_dur or not isinstance(self.details, dict):
+            raise ValueError("crypto audit event shape invalid")
+        self.event_id, self.operation = judged_id, judged_op
+        self.component, self.key_name, self.key_id = (
+            judged_component, judged_key, judged_kid)
+        self.timestamp, self.duration_ms = judged_ts, judged_dur
+
     def to_dict(self) -> Dict[str, Any]:
         data = asdict(self)
-        data["operation"] = self.operation.value
+        judged = enum_or_none(self.operation, CryptoOperation)
+        data["operation"] = judged.value if judged is not None else "unknown"
         return data
 
     def compute_hash(self) -> str:
@@ -92,6 +124,8 @@ class CryptoAuditEvent:
         closed (raises) -- it is never silently recomputed with sha256.
         """
         # Canonicalize: sort keys, remove event_hash and prev_event_hash
+        if not isinstance(self.details, dict):
+            raise ValueError("crypto audit event shape invalid")
         canonical = self.to_dict()
         canonical.pop("event_hash", None)
         canonical.pop("prev_event_hash", None)
@@ -131,7 +165,11 @@ class CryptoAuditLogger(HwmSaveMixin, PersistenceHealthMixin):
     _persistence_buffer_attr = "_events"
 
     def __init__(self, component_name: str = "crypto", hwm_path: Optional[str] = None):
-        self._component = component_name
+        judged_component = token_or_none(component_name)
+        if judged_component is None or (
+                hwm_path is not None and not isinstance(hwm_path, str)):
+            raise ValueError("crypto audit logger shape invalid")
+        self._component = judged_component
         # D19: bounded ring buffer -> old events are evicted (telemetry, not
         # evidence). See ``dropped_count`` / ``high_water_mark``.
         self._events: collections.deque = collections.deque(maxlen=10000)
@@ -190,6 +228,16 @@ class CryptoAuditLogger(HwmSaveMixin, PersistenceHealthMixin):
         ``self._lock`` so concurrent callers from a thread pool cannot corrupt
         the chain or silently drop the eviction counter.
         """
+        if not isinstance(operation, CryptoOperation) \
+                or not isinstance(success, bool) \
+                or (details is not None and not isinstance(details, dict)):
+            # success="false" previously logged as truthy;
+            # list details silently read as {}.
+            raise ValueError("crypto audit event shape invalid")
+        ok_dur, judged_dur = duration_ms_or_none(duration_ms)
+        if not ok_dur:
+            raise ValueError("crypto audit event shape invalid")
+        duration_ms = judged_dur
         # Sanitize: never log secrets, keys, or full tokens
         safe_details = redact_secrets(details) if details else {}
 
@@ -242,7 +290,11 @@ class CryptoAuditLogger(HwmSaveMixin, PersistenceHealthMixin):
         **kwargs: Any,
     ) -> CryptoAuditEvent:
         """crypto 操作留痕唯一判定（backend-five24）。"""
-        details = details or {}
+        if details is not None and not isinstance(details, dict):
+            raise ValueError("crypto audit event shape invalid")
+        if token_or_none(algorithm) is None:
+            raise ValueError("crypto audit event shape invalid")
+        details = dict(details or {})
         details.setdefault("algorithm", algorithm)
         return self.log(
             operation,
@@ -310,9 +362,18 @@ class CryptoAuditLogger(HwmSaveMixin, PersistenceHealthMixin):
             key_id=key_id, success=success, details=details, **kwargs)
 
     def get_events(self, limit: Optional[int] = None) -> List[CryptoAuditEvent]:
-        """Get recent audit events (newest first)."""
+        """Get recent audit events (newest first).
+
+        Limit 0 means none (previously falsy read as all);
+        garbage limits raise instead of int()-coercing.
+        """
         events = list(reversed(self._events))
-        return events[:max(0, int(limit))] if limit else events
+        if limit is None:
+            return events
+        judged = limit_or_none(limit, 10000)
+        if judged is None:
+            raise ValueError("crypto audit query shape invalid")
+        return events[:judged]
 
     def verify_chain(self) -> bool:
         """
@@ -332,7 +393,7 @@ class CryptoAuditLogger(HwmSaveMixin, PersistenceHealthMixin):
                 return False
             try:
                 expected_hash = event.compute_hash()
-            except ValueError as exc:
+            except (ValueError, TypeError, AttributeError) as exc:
                 # P0-8c: an event declaring an algorithm this build cannot
                 # perform is UNVERIFIABLE -- fail closed, never assume sha256.
                 logger.error("audit event %s is unverifiable: %s", event.event_id, exc)

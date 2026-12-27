@@ -15,6 +15,9 @@ from src.common.hash_chain import DEFAULT_HASH_ALG, HashChainStoreMixin
 import uuid
 from typing import Dict, List, Optional, Any
 
+from src.common.audit_value import epoch_filter_or_none, token_or_none
+from src.common.retention_value import epoch_or_none
+
 from .models import AuditEvent
 from ..ai.observability import observe
 
@@ -33,6 +36,8 @@ class AuditStore(HashChainStoreMixin):
     _hash_chain_records_attr = "_events"
 
     def __init__(self, storage_path: str = "data/audit/events.json"):
+        if not isinstance(storage_path, (str, Path)) or not str(storage_path):
+            raise ValueError("audit store shape invalid: storage path")
         self.storage_path = Path(storage_path)
         self.storage_path.parent.mkdir(parents=True, exist_ok=True)
         self._events: Dict[str, AuditEvent] = {}
@@ -41,29 +46,53 @@ class AuditStore(HashChainStoreMixin):
         self._load()
 
     def _load(self) -> None:
-        """Load existing events from storage."""
-        if self.storage_path.exists():
-            try:
-                with open(self.storage_path, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                self._events = {
-                    k: AuditEvent.from_dict(v) for k, v in data.get("events", {}).items()
-                }
-                self._hash_chain = data.get("hash_chain")
-                # P0-8c: NO default fallback. An envelope that declares
-                # no algorithm is UNVERIFIED, never silently read as sha256.
-                self._hash_alg = data.get("hash_alg")
-                # Rebuild hash chain if missing or inconsistent
-                if self._hash_alg and (
-                    not self._hash_chain or len(self._hash_chain) != len(self._events)
-                ):
-                    self._hash_chain = None
-                    self._build_hash_chain()
+        """Load existing events from storage.
 
-            except Exception as e:
-                print(f"Warning: Failed to load audit store: {e}")
-                self._events = {}
-                self._hash_chain = None
+        A corrupt/unreadable existing file fails closed
+        (audit-check-b): previously it read as an empty store
+        and the next emit overwrote the prior audit file,
+        destroying the history it could not parse.
+        """
+        if not self.storage_path.exists():
+            return
+        try:
+            with open(self.storage_path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            if not isinstance(data, dict) \
+                    or not isinstance(data.get("events", {}), dict):
+                raise ValueError("audit store shape invalid")
+            events = {}
+            for key, value in data.get("events", {}).items():
+                event = AuditEvent.from_dict(value)
+                if token_or_none(key, 256) != event.event_id \
+                        or event.event_id in events:
+                    raise ValueError("audit store shape invalid: event id")
+                events[event.event_id] = event
+            hash_chain = data.get("hash_chain")
+            if hash_chain is not None and (
+                    not isinstance(hash_chain, list)
+                    or any(not isinstance(h, str) for h in hash_chain)):
+                raise ValueError("audit store shape invalid: hash chain")
+            hash_alg = data.get("hash_alg")
+            if hash_alg is not None and not isinstance(hash_alg, str):
+                raise ValueError("audit store shape invalid: hash alg")
+        except ValueError:
+            raise
+        except Exception as exc:
+            raise ValueError(
+                f"audit store unreadable, refusing to overwrite: {exc}"
+            ) from exc
+        self._events = events
+        self._hash_chain = hash_chain
+        # P0-8c: NO default fallback. An envelope that declares
+        # no algorithm is UNVERIFIED, never silently read as sha256.
+        self._hash_alg = hash_alg
+        # Rebuild hash chain if missing or inconsistent
+        if self._hash_alg and (
+            not self._hash_chain or len(self._hash_chain) != len(self._events)
+        ):
+            self._hash_chain = None
+            self._build_hash_chain()
 
     def _save(self) -> None:
         """Persist events to storage with hash chain."""
@@ -101,7 +130,12 @@ class AuditStore(HashChainStoreMixin):
         Returns:
             The event ID
         """
+        if not isinstance(event, AuditEvent):
+            raise ValueError("audit event shape invalid")
         eid = event.event_id
+        if eid in self._events:
+            # Duplicate ids previously rewrote stored history.
+            raise ValueError("audit event id already exists")
         self._events[eid] = event
         try:
             self._save()
@@ -159,36 +193,50 @@ class AuditStore(HashChainStoreMixin):
         return self.emit(event)
 
     def get(self, event_id: str) -> Optional[AuditEvent]:
-        """Get a single event by ID."""
-        return self._events.get(event_id)
+        """Get a single event by ID; garbage id reads None."""
+        judged = token_or_none(event_id, 256)
+        return self._events.get(judged) if judged is not None else None
 
     def list(self, filters: Optional[Dict[str, Any]] = None) -> List[AuditEvent]:
         """
         List events with optional filters.
 
         Supported filter keys:
-        - event_type
-        - severity
-        - status
-        - source
-        - user_id
-        - start_time / end_time (timestamp range)
+        - event_type / severity / status / source / user_id
+          (exact match; a present empty/garbage value matches
+          nothing, never everything)
+        - start_time / end_time (inclusive timestamp range)
+
+        Unknown keys and garbage shapes raise ValueError
+        (audit-check-b): previously ``start_time``/``end_time``
+        were compared by equality against a missing attribute
+        (range filters matched nothing) and an unknown key with
+        value None matched every event.
         """
         events = list(self._events.values())
-
-        if not filters:
+        if filters is None:
             return events
-
+        if not isinstance(filters, dict):
+            raise ValueError("audit filter shape invalid")
+        exact_keys = {"event_type", "severity", "status", "source", "user_id"}
+        unknown = set(filters) - exact_keys - {"start_time", "end_time"}
+        if unknown:
+            raise ValueError("audit filter shape invalid: unknown key")
+        ok_start, start = epoch_filter_or_none(filters.get("start_time"))
+        ok_end, end = epoch_filter_or_none(filters.get("end_time"))
+        if not ok_start or not ok_end:
+            raise ValueError("audit filter shape invalid: time range")
         result = []
         for event in events:
-            match = True
-            for key, value in filters.items():
-                event_value = getattr(event, key, None)
-                if event_value != value:
-                    match = False
-                    break
-            if match:
-                result.append(event)
+            if start is not None and event.timestamp < start:
+                continue
+            if end is not None and event.timestamp > end:
+                continue
+            if any(key in filters
+                   and getattr(event, key) != filters[key]
+                   for key in exact_keys):
+                continue
+            result.append(event)
         return result
 
     def filter_by_type(self, event_type: str) -> List[AuditEvent]:
@@ -208,8 +256,12 @@ class AuditStore(HashChainStoreMixin):
         return [e for e in self._events.values() if e.user_id == user_id]
 
     def filter_by_time_range(self, start_time: float, end_time: float) -> List[AuditEvent]:
-        """Filter events by timestamp range."""
-        return [e for e in self._events.values() if start_time <= e.timestamp <= end_time]
+        """Filter events by timestamp range; garbage raises."""
+        start = epoch_or_none(start_time)
+        end = epoch_or_none(end_time)
+        if start is None or end is None:
+            raise ValueError("audit filter shape invalid: time range")
+        return [e for e in self._events.values() if start <= e.timestamp <= end]
 
     # ==================== Integrity ====================
 

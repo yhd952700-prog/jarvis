@@ -18,6 +18,16 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
+from src.common.audit_value import (
+    MAX_ID,
+    count_cap_or_none,
+    details_copy_or_none,
+    enum_or_none,
+    epoch_filter_or_none,
+    optional_text_or_none,
+    optional_token_or_none,
+    token_or_none,
+)
 from src.common.pagination import clamp_page
 from src.common.retention_value import (
     nonempty_text_or_none,
@@ -99,6 +109,46 @@ class AuditEvent:
     previous_hash: Optional[str] = None  # For hash chain
     event_hash: Optional[str] = None  # Hash of this event
 
+    def __post_init__(self) -> None:
+        # Shape judgement (audit-check-b): string event_type
+        # crashed to_dict (.value), garbage timestamps/ids/
+        # details rode into the hash canonical form via
+        # default=str repr.
+        judged_id = token_or_none(self.event_id, MAX_ID)
+        judged_type = enum_or_none(self.event_type, AuditEventType) \
+            if isinstance(self.event_type, AuditEventType) else None
+        judged_severity = enum_or_none(self.severity, AuditSeverity) \
+            if isinstance(self.severity, AuditSeverity) else None
+        from src.common.retention_value import epoch_or_none
+        judged_ts = epoch_or_none(self.timestamp)
+        judged_details = details_copy_or_none(self.details)
+        optionals = {}
+        ok = True
+        for name, cap in (("actor_id", MAX_ID), ("actor_type", 128),
+                          ("target_type", 128), ("target_id", MAX_ID),
+                          ("action", 256), ("status", 128)):
+            good, judged = optional_token_or_none(getattr(self, name), cap)
+            ok = ok and good
+            optionals[name] = judged
+        for name, cap in (("resource", 1024), ("ip_address", 128),
+                          ("user_agent", 1024)):
+            good, judged = optional_text_or_none(getattr(self, name), cap)
+            ok = ok and good
+            optionals[name] = judged
+        for name in ("previous_hash", "event_hash"):
+            good, judged = optional_token_or_none(getattr(self, name), 256)
+            ok = ok and good
+            optionals[name] = judged
+        if judged_id is None or judged_type is None \
+                or judged_severity is None or judged_ts is None \
+                or judged_details is None or not ok:
+            raise ValueError("audit event shape invalid")
+        self.event_id, self.event_type = judged_id, judged_type
+        self.severity, self.timestamp = judged_severity, judged_ts
+        self.details = judged_details
+        for name, judged in optionals.items():
+            setattr(self, name, judged)
+
     def to_dict(self) -> dict[str, Any]:
         """Serialize event to dictionary."""
         return {
@@ -115,33 +165,39 @@ class AuditEvent:
             "ip_address": self.ip_address,
             "user_agent": self.user_agent,
             "status": self.status,
-            "details": self.details,
+            "details": details_copy_or_none(self.details) or {},
             "previous_hash": self.previous_hash,
             "event_hash": self.event_hash,
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "AuditEvent":
-        """Deserialize event from dictionary."""
-        return cls(
-            event_id=data["event_id"],
-            event_type=AuditEventType(data["event_type"]),
-            severity=AuditSeverity(data["severity"]),
-            timestamp=data["timestamp"],
-            actor_id=data.get("actor_id"),
-            actor_type=data.get("actor_type"),
-            target_type=data.get("target_type"),
-            target_id=data.get("target_id"),
-            action=data.get("action"),
-            resource=data.get("resource"),
-            ip_address=data.get("ip_address"),
-            user_agent=data.get("user_agent"),
-            status=data.get("status"),
-            details=data.get("details", {}),
-            previous_hash=data.get("previous_hash"),
-            event_hash=data.get("event_hash"),
-        )
-
+        """Deserialize event; garbage shapes raise ValueError."""
+        if not isinstance(data, dict):
+            raise ValueError("audit event shape invalid")
+        try:
+            event_type = AuditEventType(data["event_type"])
+            severity = AuditSeverity(data["severity"])
+            return cls(
+                event_id=data["event_id"],
+                event_type=event_type,
+                severity=severity,
+                timestamp=data["timestamp"],
+                actor_id=data.get("actor_id"),
+                actor_type=data.get("actor_type"),
+                target_type=data.get("target_type"),
+                target_id=data.get("target_id"),
+                action=data.get("action"),
+                resource=data.get("resource"),
+                ip_address=data.get("ip_address"),
+                user_agent=data.get("user_agent"),
+                status=data.get("status"),
+                details=data.get("details", {}),
+                previous_hash=data.get("previous_hash"),
+                event_hash=data.get("event_hash"),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("audit event shape invalid") from exc
 
 @dataclass
 class AuditRetentionPolicy:
@@ -278,22 +334,33 @@ class InMemoryAuditStore(AuditStore):
     """
 
     def __init__(self, max_events: int = 100000) -> None:
+        judged = count_cap_or_none(max_events)
+        if judged is None:
+            raise ValueError("audit store shape invalid: max_events")
         self._events: dict[str, AuditEvent] = {}
         self._event_list: list[AuditEvent] = []
-        self._max_events = max_events
+        self._max_events = judged
         self._latest_hash: Optional[str] = None
 
     def append(self, event: AuditEvent) -> None:
+        if not isinstance(event, AuditEvent):
+            raise ValueError("audit event shape invalid")
+        if event.event_id in self._events:
+            # Duplicate ids previously overwrote the dict entry
+            # while both rows stayed in the list.
+            raise ValueError("audit event id already exists")
         self._events[event.event_id] = event
         self._event_list.append(event)
         self._latest_hash = event.event_hash
         # Trim to max events
-        if len(self._event_list) > self._max_events:
+        while len(self._event_list) > self._max_events:
             removed = self._event_list.pop(0)
-            self._events.pop(removed.event_id, None)
+            if self._events.get(removed.event_id) is removed:
+                self._events.pop(removed.event_id, None)
 
     def get_event(self, event_id: str) -> Optional[AuditEvent]:
-        return self._events.get(event_id)
+        judged = token_or_none(event_id, MAX_ID)
+        return self._events.get(judged) if judged is not None else None
 
     def query(
         self,
@@ -308,23 +375,34 @@ class InMemoryAuditStore(AuditStore):
         limit: int = 100,
         offset: int = 0,
     ) -> list[AuditEvent]:
+        # Filter judgement (audit-check-b): None means no
+        # filter; a present empty string / 0 is a real filter.
+        # Previously falsy filters matched everything.
+        if event_type is not None and not isinstance(event_type, AuditEventType):
+            raise ValueError("audit query shape invalid")
+        if severity is not None and not isinstance(severity, AuditSeverity):
+            raise ValueError("audit query shape invalid")
+        ok_start, start = epoch_filter_or_none(start_time)
+        ok_end, end = epoch_filter_or_none(end_time)
+        if not ok_start or not ok_end:
+            raise ValueError("audit query shape invalid")
         results = []
         for event in self._event_list:
-            if event_type and event.event_type != event_type:
+            if event_type is not None and event.event_type != event_type:
                 continue
-            if severity and event.severity != severity:
+            if severity is not None and event.severity != severity:
                 continue
-            if actor_id and event.actor_id != actor_id:
+            if actor_id is not None and event.actor_id != actor_id:
                 continue
-            if target_id and event.target_id != target_id:
+            if target_id is not None and event.target_id != target_id:
                 continue
-            if start_time and event.timestamp < start_time:
+            if start is not None and event.timestamp < start:
                 continue
-            if end_time and event.timestamp > end_time:
+            if end is not None and event.timestamp > end:
                 continue
-            if ip_address and event.ip_address != ip_address:
+            if ip_address is not None and event.ip_address != ip_address:
                 continue
-            if status and event.status != status:
+            if status is not None and event.status != status:
                 continue
             results.append(event)
 
@@ -340,15 +418,23 @@ class InMemoryAuditStore(AuditStore):
         start_time: Optional[float] = None,
         end_time: Optional[float] = None,
     ) -> int:
+        if event_type is not None and not isinstance(event_type, AuditEventType):
+            raise ValueError("audit query shape invalid")
+        if severity is not None and not isinstance(severity, AuditSeverity):
+            raise ValueError("audit query shape invalid")
+        ok_start, start = epoch_filter_or_none(start_time)
+        ok_end, end = epoch_filter_or_none(end_time)
+        if not ok_start or not ok_end:
+            raise ValueError("audit query shape invalid")
         count = 0
         for event in self._event_list:
-            if event_type and event.event_type != event_type:
+            if event_type is not None and event.event_type != event_type:
                 continue
-            if severity and event.severity != severity:
+            if severity is not None and event.severity != severity:
                 continue
-            if start_time and event.timestamp < start_time:
+            if start is not None and event.timestamp < start:
                 continue
-            if end_time and event.timestamp > end_time:
+            if end is not None and event.timestamp > end:
                 continue
             count += 1
         return count
@@ -359,13 +445,25 @@ class InMemoryAuditStore(AuditStore):
     def get_events_in_range(
         self, start_time: float, end_time: float
     ) -> list[AuditEvent]:
+        from src.common.retention_value import epoch_or_none
+        start = epoch_or_none(start_time)
+        end = epoch_or_none(end_time)
+        if start is None or end is None:
+            raise ValueError("audit query shape invalid")
         return [
             e
             for e in self._event_list
-            if start_time <= e.timestamp <= end_time
+            if start <= e.timestamp <= end
         ]
 
     def cleanup(self, older_than: float) -> int:
+        from src.common.retention_value import epoch_or_none
+        cutoff = epoch_or_none(older_than)
+        if cutoff is None:
+            # cleanup(NaN) previously deleted every event
+            # (timestamp >= NaN is always False).
+            raise ValueError("audit cleanup shape invalid")
+        older_than = cutoff
         original_len = len(self._event_list)
         self._event_list = [e for e in self._event_list if e.timestamp >= older_than]
         removed = original_len - len(self._event_list)
@@ -401,8 +499,14 @@ class HashChainAuditor:
             store: Audit log storage backend.
             secret_key: Optional HMAC key for additional integrity.
         """
+        if secret_key is not None and (
+                not isinstance(secret_key, (bytes, bytearray))
+                or not secret_key):
+            # Empty key previously downgraded HMAC to plain
+            # SHA-256 silently; a str key crashed mid-record.
+            raise ValueError("audit hash chain shape invalid: secret_key")
         self._store = store
-        self._secret_key = secret_key
+        self._secret_key = bytes(secret_key) if secret_key is not None else None
 
     def compute_hash(self, event: AuditEvent, previous_hash: Optional[str]) -> str:
         """Compute the hash for an event.
@@ -410,20 +514,32 @@ class HashChainAuditor:
         Includes the previous hash to form a chain.
         Uses HMAC-SHA256 if a secret key is provided, otherwise SHA-256.
         """
-        # Create a canonical representation of the event
+        # Canonical form covers EVERY event field
+        # (audit-check-b): actor_type/resource/ip_address/
+        # user_agent were excluded, so tampering them still
+        # verified.  Details are judged JSON, never default=str.
+        if not isinstance(event, AuditEvent):
+            raise ValueError("audit event shape invalid")
+        details = details_copy_or_none(event.details)
+        if details is None:
+            raise ValueError("audit event shape invalid")
         event_data = {
             "event_id": event.event_id,
             "event_type": event.event_type.value,
             "severity": event.severity.value,
             "timestamp": event.timestamp,
             "actor_id": event.actor_id,
+            "actor_type": event.actor_type,
             "target_type": event.target_type,
             "target_id": event.target_id,
             "action": event.action,
+            "resource": event.resource,
+            "ip_address": event.ip_address,
+            "user_agent": event.user_agent,
             "status": event.status,
-            "details": event.details,
+            "details": details,
         }
-        canonical = json.dumps(event_data, sort_keys=True, default=str)
+        canonical = json.dumps(event_data, sort_keys=True)
 
         if self._secret_key:
             # HMAC-SHA256 with previous hash as part of message
@@ -439,6 +555,11 @@ class HashChainAuditor:
 
         Sets previous_hash and event_hash on the event before storing.
         """
+        if not isinstance(event, AuditEvent):
+            raise ValueError("audit event shape invalid")
+        get_event = getattr(self._store, "get_event", None)
+        if callable(get_event) and get_event(event.event_id) is not None:
+            raise ValueError("audit event id already exists")
         previous_hash = self._store.get_latest_hash()
         event.previous_hash = previous_hash
         event.event_hash = self.compute_hash(event, previous_hash)
@@ -453,27 +574,37 @@ class HashChainAuditor:
         Returns:
             Tuple of (is_valid, verified_count, errors)
         """
+        ok_start, start = epoch_filter_or_none(start_time)
+        ok_end, end = epoch_filter_or_none(end_time)
+        if not ok_start or not ok_end:
+            raise ValueError("audit query shape invalid")
         events = self._store.get_events_in_range(
-            start_time or 0, end_time or time.time()
+            0 if start is None else start,
+            time.time() if end is None else end,
         )
         if not events:
             return True, 0, []
 
         errors: list[str] = []
         previous_hash: Optional[str] = events[0].previous_hash
-
+        verified = 0
         for i, event in enumerate(events):
-            expected_hash = self.compute_hash(event, previous_hash)
+            try:
+                expected_hash = self.compute_hash(event, previous_hash)
+            except ValueError:
+                errors.append(f"Unverifiable event {event.event_id} (index {i})")
+                break
             if event.event_hash != expected_hash:
                 errors.append(
                     f"Hash mismatch at event {event.event_id} (index {i}): "
                     f"expected {expected_hash}, got {event.event_hash}"
                 )
                 break
+            verified += 1
             previous_hash = event.event_hash
 
         is_valid = len(errors) == 0
-        return is_valid, len(events), errors
+        return is_valid, verified, errors
 
 
 # ---------------------------------------------------------------------------
@@ -498,15 +629,27 @@ class SuspiciousActivityDetector:
         failed_login_window: int = 300,  # 5 minutes
         unusual_hours: Optional[tuple[int, int]] = None,
     ) -> None:
-        self._failed_login_threshold = failed_login_threshold
-        self._failed_login_window = failed_login_window
-        self._unusual_hours = unusual_hours or (0, 5)  # Midnight to 5 AM
+        threshold = count_cap_or_none(failed_login_threshold, 100000)
+        window = count_cap_or_none(failed_login_window, 86400 * 7)
+        hours = (0, 5) if unusual_hours is None else unusual_hours
+        if threshold is None or window is None or not (
+                isinstance(hours, (list, tuple)) and len(hours) == 2
+                and all(isinstance(h, int) and not isinstance(h, bool)
+                        and 0 <= h <= 24 for h in hours)):
+            raise ValueError("audit detector shape invalid")
+        self._failed_login_threshold = threshold
+        self._failed_login_window = window
+        self._unusual_hours = tuple(hours)
 
     def analyze_events(self, events: list[AuditEvent]) -> list[dict[str, Any]]:
         """Analyze audit events for suspicious activity patterns.
 
         Returns a list of detected alerts.
         """
+        if not isinstance(events, (list, tuple)) or any(
+                not isinstance(e, AuditEvent) for e in events):
+            raise ValueError("audit detector shape invalid")
+        events = list(events)
         alerts: list[dict[str, Any]] = []
 
         alerts.extend(self._detect_brute_force(events))
@@ -880,6 +1023,8 @@ class AuditTrailManager:
             offset=offset,
         )
 
+        if query is not None and not isinstance(query, str):
+            raise ValueError("audit query shape invalid")
         if query:
             # Filter by text search in details
             query_lower = query.lower()

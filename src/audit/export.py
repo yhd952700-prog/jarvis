@@ -14,11 +14,11 @@ closed (never due) on any garbage input.
 """
 from __future__ import annotations
 import json
-import math
 import time
 from datetime import datetime, timezone
 from dateutil.relativedelta import relativedelta
 
+from src.common.audit_value import export_redact_or_none
 from src.common.retention_value import (
     epoch_or_none,
     hold_ids_or_none,
@@ -26,30 +26,18 @@ from src.common.retention_value import (
     retention_days_or_none,
 )
 
-_SECRET_KEYS = ("password", "secret", "token", "api_key", "credential", "private_key")
-_MAX_DEPTH = 32
 _MAX_EVENTS = 1_000_000
 
 
 def _redact(obj, depth=0):
-    if depth > _MAX_DEPTH:
-        raise ValueError("audit export shape invalid: nesting too deep")
-    if isinstance(obj, dict):
-        out = {}
-        for k, v in obj.items():
-            if not isinstance(k, str):
-                raise ValueError("audit export shape invalid: non-string key")
-            out[k] = ("[redacted]"
-                      if any(s in k.lower() for s in _SECRET_KEYS)
-                      else _redact(v, depth + 1))
-        return out
-    if isinstance(obj, (list, tuple)):
-        return [_redact(v, depth + 1) for v in obj]
-    if isinstance(obj, float) and not math.isfinite(obj):
-        raise ValueError("audit export shape invalid: non-finite number")
-    if obj is None or isinstance(obj, (str, int, float, bool)):
-        return obj
-    raise ValueError("audit export shape invalid: unexportable value")
+    # Credential judgement delegates to redaction's shared key
+    # vocabulary via audit_value (audit-check-b): the old local
+    # substring list leaked cookie/otp/pin/dsn/x-api-key and
+    # quoted secrets in string values.
+    cleaned = export_redact_or_none(obj, depth)
+    if cleaned is None and obj is not None:
+        raise ValueError("audit export shape invalid")
+    return cleaned
 
 
 def export_jsonl(events, legal_hold_ids=()) -> str:

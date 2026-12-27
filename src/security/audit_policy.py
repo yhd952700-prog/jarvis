@@ -41,6 +41,14 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from enum import Enum
 from dataclasses import dataclass, field
+from src.common.audit_value import (
+    MAX_ID,
+    details_copy_or_none,
+    enum_or_none,
+    optional_token_or_none,
+    text_or_none,
+    token_or_none,
+)
 from src.common.hash_chain import HASH_ALGORITHMS as _CHAIN_HASH_ALGORITHMS
 from src.security.hwm_counter import HwmSaveMixin
 from src.security.persistence_health import (
@@ -101,16 +109,50 @@ class AuditEntry:
     #: non-authoritative (see module docstring).
     canon_version: str = "CURRENT"
 
+    def __post_init__(self) -> None:
+        # Shape judgement (audit-check-b): list principal/scope
+        # and string event_type rode into the chain; stats then
+        # crashed on .value.  Exact value strings normalize.
+        judged_type = enum_or_none(self.event_type, AuditEventType)
+        judged_id = token_or_none(self.id, MAX_ID)
+        judged_principal = token_or_none(self.principal_id, MAX_ID)
+        judged_scope = token_or_none(self.scope)
+        judged_result = token_or_none(self.result)
+        judged_reason = text_or_none(self.reason, 1024)
+        judged_corr = token_or_none(self.correlation_id, MAX_ID)
+        judged_metadata = details_copy_or_none(self.metadata)
+        ok_perm, judged_perm = optional_token_or_none(self.permission, 256)
+        ok_prev, judged_prev = optional_token_or_none(self.prev_hash, 256)
+        # prev_hash genesis label / hash are tokens; empty reads unset
+        if self.prev_hash == "":
+            ok_prev, judged_prev = True, ""
+        if self.hash == "":
+            ok_hash, judged_hash = True, ""
+        else:
+            ok_hash, judged_hash = optional_token_or_none(self.hash, 256)
+        if judged_type is None or judged_id is None \
+                or judged_principal is None or judged_scope is None \
+                or judged_result is None or judged_reason is None \
+                or judged_corr is None or judged_metadata is None \
+                or not ok_perm or not ok_prev or not ok_hash \
+                or not isinstance(self.timestamp, datetime):
+            raise ValueError("audit entry shape invalid")
+        self.event_type, self.id = judged_type, judged_id
+        self.principal_id, self.scope = judged_principal, judged_scope
+        self.result, self.reason = judged_result, judged_reason
+        self.correlation_id, self.metadata = judged_corr, judged_metadata
+        self.permission = judged_perm
+        self.prev_hash = judged_prev or ""
+        self.hash = judged_hash or ""
+
     def compute_hash(self) -> str:
         """Compute the cryptographic hash for this entry, chaining to previous."""
-        # Handle both AuditEventType enum and plain string event_type
-        etype = self.event_type
-        if isinstance(etype, Enum):
-            et = etype.value
-        elif isinstance(etype, str):
-            et = etype
-        else:
-            et = str(etype)
+        judged_type = enum_or_none(self.event_type, AuditEventType)
+        metadata = details_copy_or_none(self.metadata)
+        if judged_type is None or metadata is None \
+                or not isinstance(self.timestamp, datetime):
+            raise ValueError("audit entry shape invalid")
+        et = judged_type.value
 
         chain_data = {
             "id": self.id,
@@ -123,7 +165,7 @@ class AuditEntry:
             "reason": self.reason,
             "correlation_id": self.correlation_id,
             "prev_hash": self.prev_hash,
-            "metadata": self.metadata,
+            "metadata": metadata,
             "canon_version": self.canon_version,
         }
         chain_string = json.dumps(chain_data, sort_keys=True, separators=(",", ":"))
@@ -187,6 +229,11 @@ class AuditKernel(HwmSaveMixin, PersistenceHealthMixin):
         metadata: Optional[Dict[str, Any]] = None,
     ) -> AuditEntry:
         """Log an audit event with full chain linkage."""
+        judged_type = enum_or_none(event_type, AuditEventType)
+        if judged_type is None:
+            raise ValueError("audit entry shape invalid")
+        if reason is None or reason == "":
+            reason = f"{judged_type.value} event processed"
         with self._lock:
             if correlation_id is None:
                 correlation_id = str(uuid.uuid4())[:8]
@@ -200,15 +247,15 @@ class AuditKernel(HwmSaveMixin, PersistenceHealthMixin):
             entry = AuditEntry(
                 id=str(uuid.uuid4())[:16],
                 timestamp=datetime.now(timezone.utc),
-                event_type=event_type,
+                event_type=judged_type,
                 principal_id=principal_id,
                 permission=permission,
                 scope=scope,
                 result=result,
-                reason=reason or f"{event_type if isinstance(event_type, str) else event_type.value} event processed",
+                reason=reason,
                 correlation_id=correlation_id,
                 prev_hash=prev_hash,
-                metadata=metadata or {},
+                metadata=metadata,
             )
 
             entry.set_hash()
@@ -256,7 +303,7 @@ class AuditKernel(HwmSaveMixin, PersistenceHealthMixin):
                 # Recompute hash and compare
                 try:
                     recomputed = entry.compute_hash()
-                except ValueError:
+                except (ValueError, TypeError, AttributeError):
                     # P0-8c: an entry declaring an algorithm this build cannot
                     # perform is UNVERIFIABLE -- fail closed, never assume sha256.
                     return False, entry.id
@@ -281,30 +328,41 @@ class AuditKernel(HwmSaveMixin, PersistenceHealthMixin):
         event_types: Optional[List[AuditEventType]] = None,
     ) -> List[AuditEntry]:
         """Query audit entries with flexible filtering."""
+        # Filter judgement (audit-check-b): None means no
+        # filter; empty string / empty type list are real
+        # filters matching nothing, never everything.
+        if filter_principal is not None and not isinstance(filter_principal, str):
+            raise ValueError("audit query shape invalid")
+        if filter_scope is not None and not isinstance(filter_scope, str):
+            raise ValueError("audit query shape invalid")
+        for bound in (filter_since, filter_until):
+            if bound is not None and not isinstance(bound, datetime):
+                raise ValueError("audit query shape invalid")
+        judged_types = None
+        if event_types is not None:
+            if isinstance(event_types, (str, AuditEventType)) or not isinstance(
+                    event_types, (list, tuple)):
+                raise ValueError("audit query shape invalid")
+            judged_types = []
+            for item in event_types:
+                judged = enum_or_none(item, AuditEventType)
+                if judged is None:
+                    raise ValueError("audit query shape invalid")
+                judged_types.append(judged)
         with self._lock:
             results = []
-
             for entry in self._entries:
-                # Principal filter
-                if filter_principal and entry.principal_id != filter_principal:
+                if filter_principal is not None \
+                        and entry.principal_id != filter_principal:
                     continue
-
-                # Scope filter
-                if filter_scope and entry.scope != filter_scope:
+                if filter_scope is not None and entry.scope != filter_scope:
                     continue
-
-                # Time since filter
-                if filter_since and entry.timestamp < filter_since:
+                if filter_since is not None and entry.timestamp < filter_since:
                     continue
-
-                # Time until filter
-                if filter_until and entry.timestamp > filter_until:
+                if filter_until is not None and entry.timestamp > filter_until:
                     continue
-
-                # Event type filter
-                if event_types and entry.event_type not in event_types:
+                if judged_types is not None and entry.event_type not in judged_types:
                     continue
-
                 results.append(entry)
 
             # Return sorted by timestamp descending (newest first)
@@ -312,10 +370,13 @@ class AuditKernel(HwmSaveMixin, PersistenceHealthMixin):
 
     def get_correlation_path(self, correlation_id: str) -> List[AuditEntry]:
         """Get all entries sharing a correlation ID (cross-kernel trace)."""
+        judged = token_or_none(correlation_id, MAX_ID)
+        if judged is None:
+            return []
         with self._lock:
             return [
                 e for e in self._entries
-                if e.correlation_id == correlation_id
+                if e.correlation_id == judged
             ]
 
     def stats(self) -> Dict[str, Any]:
@@ -329,14 +390,14 @@ class AuditKernel(HwmSaveMixin, PersistenceHealthMixin):
             by_principal: Dict[str, int] = {}
 
             for entry in self._entries:
-                et = entry.event_type.value
+                judged = enum_or_none(entry.event_type, AuditEventType)
+                et = judged.value if judged is not None else "unknown"
                 by_type[et] = by_type.get(et, 0) + 1
-
-                by_result[entry.result] = by_result.get(entry.result, 0) + 1
-
-                by_scope[entry.scope] = by_scope.get(entry.scope, 0) + 1
-
-                by_principal[entry.principal_id] = by_principal.get(entry.principal_id, 0) + 1
+                for table, value in ((by_result, entry.result),
+                                     (by_scope, entry.scope),
+                                     (by_principal, entry.principal_id)):
+                    key = value if isinstance(value, str) else "unknown"
+                    table[key] = table.get(key, 0) + 1
 
             # Chain integrity status
             is_valid, broken_id = self.verify_integrity()
@@ -418,13 +479,8 @@ def get_audit_kernel() -> AuditKernel:
 def audit_log(event_type, principal_id, permission=None, scope="L1", result="unknown",
               reason="", correlation_id=None, metadata=None):
     """Convenience function to log an audit event."""
-    # Ensure event_type is AuditEventType enum for kernel compatibility
-    if isinstance(event_type, str):
-        try:
-            event_type = AuditEventType(event_type)
-        except ValueError:
-            # Unknown event type - pass as string, kernel will handle
-            pass
+    # Exact value strings normalize in the kernel; unknown
+    # types are refused there, never passed through as strings.
     # Call kernel's log method
     return get_audit_kernel().log(
         event_type=event_type,
@@ -530,4 +586,4 @@ def export_report(format: str = "json") -> str:
         return output.getvalue()
 
     else:
-        raise ValueError(f"Unsupported export format: {format}. Use 'json' or 'csv'.")
+        raise ValueError("Unsupported export format. Use 'json' or 'csv'.")
