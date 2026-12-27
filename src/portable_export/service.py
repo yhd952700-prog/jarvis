@@ -40,6 +40,21 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .sentinel import assert_clean
+from src.common.export_value import (
+    clean_export_value,
+    judged_content,
+    judged_export_count,
+    judged_files_pair,
+    judged_include_files,
+    judged_mapping,
+    judged_payloads,
+    judged_principal,
+    judged_relpath,
+    judged_rows,
+    judged_stamp,
+    text_or_empty,
+)
+from src.common.memory_value import judged_limit, judged_str_list
 from src.common.safe_name import safe_file_name as _safe_name
 from src.common.csv_guard import csv_safe_cell as _csv_cell
 from src.common.atomic_write import fsync_directory as _fsync_dir
@@ -64,7 +79,7 @@ NEVER_EXPORT_BASENAMES = frozenset(_BACKUP_NEVER_ARCHIVE)
 #: 登记「配没配 Key」这类结构字段可以留，值本身永不进导出包）。
 _SECRET_FIELD_RE = re.compile(
     r"(?i)(api[_-]?key|secret|password|passwd|credential|token|"
-    r"private[_-]?key|_enc$|encryption)"
+    r"private[_-]?key|_enc$|encryption|cookie|authorization|session|bearer)"
 )
 
 
@@ -175,20 +190,28 @@ def collect_audit_summary(limit: int = 5000) -> Dict[str, Any]:
 
     store = get_audit_store()
     stats = store.get_stats()
-    events = store.query_events(limit=limit, reverse=True)
-    index = [
-        {
-            "event_id": e.get("event_id"),
-            "event_type": str(e.get("event_type")),
-            "timestamp": e.get("timestamp"),
-            "source": e.get("scope") or "",
-            "user_id": e.get("principal_id") or "",
-            "severity": (e.get("details") or {}).get("severity", ""),
-            "status": e.get("outcome") or "",
-        }
-        for e in events
-    ]
-    return {"stats": stats, "events": index, "events_total": store.count_events()}
+    events = store.query_events(limit=judged_limit(limit, default=5000, cap=100000), reverse=True)
+    index = []
+    for e in events if isinstance(events, (list, tuple)) else []:
+        if not isinstance(e, dict):
+            continue
+        details = e.get("details") if isinstance(e.get("details"), dict) else {}
+        index.append(
+            {
+                "event_id": text_or_empty(e.get("event_id")) or None,
+                "event_type": text_or_empty(e.get("event_type")),
+                "timestamp": e.get("timestamp") if isinstance(e.get("timestamp"), (int, float, str)) else None,
+                "source": text_or_empty(e.get("scope")),
+                "user_id": text_or_empty(e.get("principal_id")),
+                "severity": text_or_empty(details.get("severity")),
+                "status": text_or_empty(e.get("outcome")),
+            }
+        )
+    return {
+        "stats": clean_export_value(stats) if isinstance(stats, dict) else {},
+        "events": index,
+        "events_total": judged_export_count(store.count_events()),
+    }
 
 
 # --------------------------------------------------------------------------- #
@@ -196,7 +219,11 @@ def collect_audit_summary(limit: int = 5000) -> Dict[str, Any]:
 # --------------------------------------------------------------------------- #
 
 def _json_bytes(payload: Any) -> bytes:
-    return json.dumps(payload, ensure_ascii=False, indent=2, default=str).encode("utf-8")
+    # 严格 JSON：NaN/Infinity 与非 JSON 形状判错，绝不 default=str
+    # 把容器 repr 骑行进导出包（入包数据已由 export_value 清洗）。
+    return json.dumps(
+        payload, ensure_ascii=False, indent=2, allow_nan=False
+    ).encode("utf-8")
 
 
 def _csv_bytes(header: List[str], rows: List[List[Any]]) -> bytes:
@@ -208,9 +235,16 @@ def _csv_bytes(header: List[str], rows: List[List[Any]]) -> bytes:
     return stream.getvalue().encode("utf-8")
 
 
-def strip_secret_fields(value: Any, path: str = "") -> Tuple[Any, List[str]]:
-    """递归剥离 Bot 配置中的凭据类字段，返回 (净化值, 被剥离字段路径)。"""
+def strip_secret_fields(
+    value: Any, path: str = "", _depth: int = 0
+) -> Tuple[Any, List[str]]:
+    """递归剥离 Bot 配置中的凭据类字段，返回 (净化值, 被剥离字段路径)。
+
+    tuple 同 list 递归（旧实现 tuple 内凭据原样骑行）；超深读 None。
+    """
     stripped: List[str] = []
+    if _depth > 8:
+        return None, stripped
     if isinstance(value, dict):
         out: Dict[str, Any] = {}
         for key, item in value.items():
@@ -218,14 +252,14 @@ def strip_secret_fields(value: Any, path: str = "") -> Tuple[Any, List[str]]:
             if _SECRET_FIELD_RE.search(str(key)):
                 stripped.append(key_path)
                 continue
-            cleaned, sub = strip_secret_fields(item, key_path)
+            cleaned, sub = strip_secret_fields(item, key_path, _depth + 1)
             out[key] = cleaned
             stripped.extend(sub)
         return out, stripped
-    if isinstance(value, list):
+    if isinstance(value, (list, tuple)):
         out_list = []
         for index, item in enumerate(value):
-            cleaned, sub = strip_secret_fields(item, f"{path}[{index}]")
+            cleaned, sub = strip_secret_fields(item, f"{path}[{index}]", _depth + 1)
             out_list.append(cleaned)
             stripped.extend(sub)
         return out_list, stripped
@@ -252,7 +286,7 @@ def assemble_export(
     写任何文件（组装全在内存），天然无半成品。
     """
     sources = sources or default_sources()
-    principal = str(getattr(context, "principal", "") or "")
+    principal = judged_principal(getattr(context, "principal", ""))
     exported_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
     payloads: Dict[str, bytes] = {}
@@ -263,8 +297,8 @@ def assemble_export(
         payloads[relpath] = data
 
     # ---- 记忆：记忆条目（JSON 可回读 + Markdown 人读）+ 知识库文档 ----
-    memories = list(sources.memories(context) or [])
-    knowledge = list(sources.knowledge(context) or [])
+    memories = judged_rows(sources.memories(context), "memories")
+    knowledge = judged_rows(sources.knowledge(context), "knowledge")
     add(
         "记忆",
         "memory/memories.json",
@@ -278,8 +312,8 @@ def assemble_export(
     )
     md_lines = [f"# 记忆导出（{principal}）", "", f"- 条数：{len(memories)}", ""]
     for entry in memories:
-        md_lines.append(f"## {entry.get('created_at') or '时间未知'}")
-        md_lines.append(str(entry.get("text") or ""))
+        md_lines.append(f"## {text_or_empty(entry.get('created_at')) or '时间未知'}")
+        md_lines.append(text_or_empty(entry.get("text")))
         md_lines.append("")
     add("记忆", "memory/memories.md", ("\n".join(md_lines).rstrip() + "\n").encode("utf-8"))
     add(
@@ -294,9 +328,12 @@ def assemble_export(
         ),
     )
     for index, doc in enumerate(knowledge, start=1):
-        name = _safe_name(doc.get("title") or doc.get("document_id"), f"document-{index}")
+        name = _safe_name(
+            text_or_empty(doc.get("title")) or text_or_empty(doc.get("document_id")),
+            f"document-{index}",
+        )
         body = (
-            f"# {doc.get('title') or name}\n\n{doc.get('text') or ''}\n"
+            f"# {text_or_empty(doc.get('title')) or name}\n\n{text_or_empty(doc.get('text'))}\n"
         ).encode("utf-8")
         add("记忆", f"memory/knowledge/{index:03d}-{name}.md", body)
     categories["memory"] = {"items": len(memories) + len(knowledge)}
@@ -304,29 +341,32 @@ def assemble_export(
     # ---- 文件：用户文件/知识库产物原文件（按原相对路径） ----
     file_entries: List[Dict[str, Any]] = []
     file_manifest: Dict[str, Any] = {"files": 0, "bytes": 0, "skipped": []}
-    if include_files:
-        file_entries, file_manifest = sources.files(context)
+    if judged_include_files(include_files):
+        file_entries, file_manifest = judged_files_pair(sources.files(context))
     kept_files = 0
     excluded_names: List[str] = []
+    seen_paths = set()
     for entry in file_entries:
-        rel = str(entry.get("path") or "").replace("\\", "/").strip("/")
-        if not rel:
+        raw_path = entry.get("path")
+        if raw_path is None or (isinstance(raw_path, str) and not raw_path.strip()):
             continue
+        rel = judged_relpath(raw_path)
         basename = rel.rsplit("/", 1)[-1]
         if basename in NEVER_EXPORT_BASENAMES:
             # 备份排除清单同源纪律：模型 Key 文件永不入导出包。
             excluded_names.append(rel)
             continue
-        content = entry.get("content") or b""
-        if isinstance(content, str):
-            content = content.encode("utf-8")
-        add("文件", f"files/{rel}", bytes(content))
+        if rel in seen_paths:
+            raise ValueError("导出文件路径重复")
+        seen_paths.add(rel)
+        add("文件", f"files/{rel}", judged_content(entry.get("content")))
         kept_files += 1
     categories["files"] = {"items": kept_files}
 
     # ---- Bot 配置：员工/Bot 定义，凭据字段先剥离再入包 ----
-    raw_bots = list(sources.bots(context) or [])
+    raw_bots = judged_rows(sources.bots(context), "bots", clean=False)
     bots, stripped_fields = strip_secret_fields(raw_bots)
+    bots = clean_export_value(bots)
     add(
         "Bot 配置",
         "bots/bots.json",
@@ -343,23 +383,27 @@ def assemble_export(
     for bot in bots if isinstance(bots, list) else []:
         if isinstance(bot, dict):
             bot_lines.append(
-                f"## {bot.get('display_name') or bot.get('name') or '未命名 Bot'}"
+                f"## {text_or_empty(bot.get('display_name')) or text_or_empty(bot.get('name')) or '未命名 Bot'}"
             )
-            bot_lines.append(f"- 标识：{bot.get('name') or ''}")
-            bot_lines.append(f"- 角色：{bot.get('role_description') or '（未填写）'}")
-            bot_lines.append(f"- 状态：{bot.get('status') or bot.get('status_label') or ''}")
-            caps = bot.get("default_capabilities") or []
+            bot_lines.append(f"- 标识：{text_or_empty(bot.get('name'))}")
             bot_lines.append(
-                "- 能力：" + ("、".join(str(c) for c in caps) or "（未设置）")
+                f"- 角色：{text_or_empty(bot.get('role_description')) or '（未填写）'}"
+            )
+            bot_lines.append(
+                f"- 状态：{text_or_empty(bot.get('status')) or text_or_empty(bot.get('status_label'))}"
+            )
+            caps = judged_str_list(bot.get("default_capabilities"))
+            bot_lines.append(
+                "- 能力：" + ("、".join(caps) or "（未设置）")
             )
             bot_lines.append("")
     add("Bot 配置", "bots/bots.md", ("\n".join(bot_lines).rstrip() + "\n").encode("utf-8"))
     categories["bots"] = {"items": len(raw_bots)}
 
     # ---- 台账：任务（JSON+CSV）/ 用量（JSON+CSV）/ 审计摘要 ----
-    tasks = list(sources.tasks(context) or [])
-    usage = dict(sources.usage(context) or {})
-    audit = dict(sources.audit(context) or {})
+    tasks = judged_rows(sources.tasks(context), "tasks")
+    usage = judged_mapping(sources.usage(context), "usage")
+    audit = judged_mapping(sources.audit(context), "audit")
     add(
         "台账",
         "ledger/tasks.json",
@@ -373,9 +417,13 @@ def assemble_export(
              "first_event_at", "last_event_at"],
             [
                 [
-                    row.get("journal"), row.get("execution_id"), row.get("events"),
-                    row.get("tasks_completed"), row.get("tasks_failed"),
-                    row.get("first_event_at"), row.get("last_event_at"),
+                    text_or_empty(row.get("journal")),
+                    text_or_empty(row.get("execution_id")),
+                    judged_export_count(row.get("events")),
+                    judged_export_count(row.get("tasks_completed")),
+                    judged_export_count(row.get("tasks_failed")),
+                    text_or_empty(row.get("first_event_at")),
+                    text_or_empty(row.get("last_event_at")),
                 ]
                 for row in tasks
             ],
@@ -384,16 +432,21 @@ def assemble_export(
     add("台账", "ledger/usage.json", _json_bytes(usage))
     usage_rows = [
         [
-            "按 Key 归属", row.get("key_owner") or "（无归属）", row.get("calls", 0),
-            row.get("tokens_in", 0), row.get("tokens_out", 0), row.get("total_tokens", 0),
+            "按 Key 归属", text_or_empty(row.get("key_owner")) or "（无归属）",
+            judged_export_count(row.get("calls")),
+            judged_export_count(row.get("tokens_in")),
+            judged_export_count(row.get("tokens_out")),
+            judged_export_count(row.get("total_tokens")),
         ]
-        for row in (usage.get("by_key_owner") or [])
+        for row in judged_rows(usage.get("by_key_owner"), "usage.by_key_owner")
     ]
     usage_rows.append(
         [
-            "合计", usage.get("principal") or principal, usage.get("calls", 0),
-            usage.get("tokens_in", 0), usage.get("tokens_out", 0),
-            usage.get("total_tokens", 0),
+            "合计", text_or_empty(usage.get("principal")) or principal,
+            judged_export_count(usage.get("calls")),
+            judged_export_count(usage.get("tokens_in")),
+            judged_export_count(usage.get("tokens_out")),
+            judged_export_count(usage.get("total_tokens")),
         ]
     )
     add(
@@ -409,30 +462,31 @@ def assemble_export(
         "ledger/audit-summary.json",
         _json_bytes({"format": "jarvis.ledger.audit.v1", **audit}),
     )
-    audit_events = audit.get("events") or []
+    audit_events = judged_rows(audit.get("events"), "audit.events")
     audit_lines = [
         "# 审计摘要",
         "",
-        f"- 事件总数：{audit.get('events_total', len(audit_events))}",
+        f"- 事件总数：{judged_export_count(audit.get('events_total')) or len(audit_events)}",
         f"- 本包索引条数：{len(audit_events)}",
         "",
         "| 时间 | 类型 | 来源 | 状态 |",
         "| ---- | ---- | ---- | ---- |",
     ]
     for event in audit_events:
+        ts = event.get("timestamp")
         audit_lines.append(
             "| {ts} | {t} | {s} | {st} |".format(
-                ts=event.get("timestamp", ""),
-                t=event.get("event_type", ""),
-                s=event.get("source", ""),
-                st=event.get("status", ""),
+                ts=ts if isinstance(ts, (int, float, str)) and not isinstance(ts, bool) else "",
+                t=text_or_empty(event.get("event_type")),
+                s=text_or_empty(event.get("source")),
+                st=text_or_empty(event.get("status")),
             )
         )
     add("台账", "ledger/audit.md", ("\n".join(audit_lines) + "\n").encode("utf-8"))
     categories["ledger"] = {
         "items": len(tasks) + len(audit_events),
         "task_executions": len(tasks),
-        "usage_calls": int(usage.get("calls") or 0),
+        "usage_calls": judged_export_count(usage.get("calls")),
         "audit_events": len(audit_events),
     }
 
@@ -515,10 +569,11 @@ class ExportResult:
 
 def build_zip_bytes(assembled: AssembledExport) -> bytes:
     """把组装结果打成 ZIP 字节（网关下载用；内容与落盘包一致）。"""
+    payloads = judged_payloads(assembled.payloads)
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for relpath in sorted(assembled.payloads):
-            archive.writestr(relpath, assembled.payloads[relpath])
+        for relpath in sorted(payloads):
+            archive.writestr(relpath, payloads[relpath])
     return buffer.getvalue()
 
 
@@ -532,42 +587,56 @@ def write_export_package(
 
     失败时清理暂存与 .part，``dest_parent`` 下不留半成品。
     """
+    if not isinstance(dest_parent, (str, os.PathLike)):
+        raise ValueError("导出目标目录形状无效")
+    payloads = judged_payloads(assembled.payloads)
+    manifest = judged_mapping(assembled.manifest, "manifest")
     dest_parent = Path(dest_parent)
     dest_parent.mkdir(parents=True, exist_ok=True)
-    stamp = stamp or datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    stamp = judged_stamp(stamp) or datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     final_dir = dest_parent / f"jarvis-portable-export-{stamp}"
     final_zip = dest_parent / f"jarvis-portable-export-{stamp}.zip"
+    if final_dir.exists() or final_zip.exists():
+        # 已有导出绝不覆盖、绝不在失败清理时被删（旧实现 rmtree
+        # final_dir 会把先前完整包一并清掉）。
+        raise FileExistsError("导出目标已存在")
     staging = dest_parent / f".staging-{uuid.uuid4().hex[:12]}"
-    zip_part = dest_parent / f".{final_zip.name}.part"
+    zip_part = dest_parent / f".{final_zip.name}.{uuid.uuid4().hex[:12]}.part"
+    created_dir = False
+    created_zip = False
     try:
         staging.mkdir(parents=True)
-        for relpath in sorted(assembled.payloads):
+        for relpath in sorted(payloads):
             target = staging / relpath
             target.parent.mkdir(parents=True, exist_ok=True)
             with open(target, "wb") as handle:
-                handle.write(assembled.payloads[relpath])
+                handle.write(payloads[relpath])
                 handle.flush()
                 os.fsync(handle.fileno())
         _fsync_dir(staging)
         os.replace(staging, final_dir)
+        created_dir = True
         with open(zip_part, "wb") as handle:
             handle.write(build_zip_bytes(assembled))
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(zip_part, final_zip)
+        created_zip = True
         _fsync_dir(dest_parent)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
-        # 目录已改名成正式名后 ZIP 步骤失败时，正式目录同样是半成品，
-        # 一并清掉：目标位置只许出现完整包，不许出现一半。
-        shutil.rmtree(final_dir, ignore_errors=True)
-        for leftover in (zip_part, final_zip):
+        # 只清本轮创建的半成品；先前存在的包上面已拒绝，永不触碰。
+        if created_dir:
+            shutil.rmtree(final_dir, ignore_errors=True)
+        for leftover in (zip_part, final_zip if created_zip else None):
+            if leftover is None:
+                continue
             try:
                 leftover.unlink()
             except OSError:
                 pass
         raise
-    return ExportResult(directory=final_dir, zip_path=final_zip, manifest=assembled.manifest)
+    return ExportResult(directory=final_dir, zip_path=final_zip, manifest=manifest)
 
 
 def run_export(

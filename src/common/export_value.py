@@ -1,0 +1,187 @@
+"""导出形状判定唯一权威（export-check 20261226）。
+
+便携导出残留面：数据源裸串绝不逐字拆、非 dict 行绝不崩
+AttributeError、文件路径 ``../`` 绝不穿越出导出包（ZIP 与落盘
+同判）、重复路径绝不静默覆盖计数造假、整数 content 绝不
+``bytes(5)`` 造假零字节、``include_files="false"`` 绝不真值读
+带上文件、容器 principal 绝不 repr 进 manifest、敏感键
+（含 cookie/authorization/session）绝不骑行、NaN 绝不写成
+非法 JSON、stamp 穿越绝不逃出目标目录、已存在的导出目录
+绝不在失败清理时被删。通用旗标/计数/单行文本委托
+upgrade_value/capability_value，不另立副本。
+"""
+from __future__ import annotations
+
+import math
+import re
+from typing import Any, Dict, List, Optional, Tuple
+
+from src.common.capability_value import single_line_or_none
+from src.common.upgrade_value import judged_count, judged_flag
+
+__all__ = [
+    "clean_export_value",
+    "judged_content",
+    "judged_export_count",
+    "judged_files_pair",
+    "judged_include_files",
+    "judged_mapping",
+    "judged_payloads",
+    "judged_principal",
+    "judged_relpath",
+    "judged_rows",
+    "judged_stamp",
+    "text_or_empty",
+]
+
+_SENSITIVE = {
+    "token", "approval_id", "password", "passwd", "secret", "api_key",
+    "apikey", "x_api_key", "authorization", "credential", "credentials",
+    "private_key", "access_token", "refresh_token", "cookie", "cookies",
+    "session", "session_id", "bearer",
+}
+_STAMP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_DRIVE_RE = re.compile(r"^[A-Za-z]:")
+
+
+def _sensitive_key(key: Any) -> bool:
+    return (
+        isinstance(key, str)
+        and key.strip().lower().replace("-", "_") in _SENSITIVE
+    )
+
+
+def clean_export_value(value: Any, depth: int = 0) -> Any:
+    """JSON 安全清洗：敏感键剥离、tuple 归 list、非有限数与
+    非标量读 None、非文本键丢弃；绝不 repr 骑行。"""
+    if depth > 8:
+        return None
+    if isinstance(value, dict):
+        return {
+            k: clean_export_value(v, depth + 1)
+            for k, v in value.items()
+            if isinstance(k, str) and not _sensitive_key(k)
+        }
+    if isinstance(value, (list, tuple)):
+        return [clean_export_value(v, depth + 1) for v in value[:10000]]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    return None
+
+
+def judged_rows(
+    value: Any, what: str, *, clean: bool = True
+) -> List[Dict[str, Any]]:
+    """数据源行表：None 读空，list/tuple 且每行 dict 才收；
+    裸串/容器/非 dict 行判 ValueError（fail-closed）。
+    clean=False 时只判形状不清洗（Bot 配置由 strip_secret_fields
+    剥离并计数，预清洗会让剥离计数失真）。"""
+    if value is None:
+        return []
+    if not isinstance(value, (list, tuple)):
+        raise ValueError(f"导出数据源形状无效：{what}")
+    rows: List[Dict[str, Any]] = []
+    for row in value:
+        if not isinstance(row, dict):
+            raise ValueError(f"导出数据源形状无效：{what}")
+        rows.append(clean_export_value(row) if clean else dict(row))
+    return rows
+
+
+def judged_mapping(value: Any, what: str) -> Dict[str, Any]:
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError(f"导出数据源形状无效：{what}")
+    return clean_export_value(value)
+
+
+def judged_files_pair(value: Any) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        raise ValueError("导出数据源形状无效：files")
+    entries, manifest = value
+    rows = judged_rows(entries, "files", clean=False)
+    cleaned_rows = []
+    for row in rows:
+        cleaned = clean_export_value(row)
+        if "content" in row:
+            # content 是 bytes 原文件，JSON 清洗会读 None 丢内容；
+            # 形状由 judged_content 在入包时判定。
+            cleaned["content"] = row["content"]
+        cleaned_rows.append(cleaned)
+    return cleaned_rows, judged_mapping(manifest, "files manifest")
+
+
+def judged_principal(value: Any) -> str:
+    """principal 只认有界单行文本，容器/垃圾读空绝不 repr。"""
+    return single_line_or_none(value) or ""
+
+
+def judged_include_files(value: Any) -> bool:
+    return judged_flag(value)
+
+
+def judged_export_count(value: Any) -> int:
+    count = judged_count(value)
+    return 0 if count is None else count
+
+
+def text_or_empty(value: Any) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def judged_relpath(value: Any) -> str:
+    """导出包内相对路径：拒绝绝对路径、盘符、``..``/``.`` 段、
+    空段与控制字符，绝不穿越出包。"""
+    if not isinstance(value, str):
+        raise ValueError("导出路径形状无效")
+    rel = value.replace("\\", "/").strip()
+    if (
+        not rel
+        or rel.startswith("/")
+        or _DRIVE_RE.match(rel)
+        or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in rel)
+    ):
+        raise ValueError("导出路径形状无效")
+    parts = rel.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise ValueError("导出路径形状无效")
+    return "/".join(parts)
+
+
+def judged_content(value: Any) -> bytes:
+    """文件内容只认 bytes/bytearray/memoryview/str；整数等
+    垃圾判 ValueError，绝不 bytes(n) 造假零字节。"""
+    if value is None:
+        return b""
+    if isinstance(value, str):
+        return value.encode("utf-8")
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bytes(value)
+    raise ValueError("导出文件内容形状无效")
+
+
+def judged_payloads(value: Any) -> Dict[str, bytes]:
+    """组装产物：dict 且路径逐件判定、内容逐件判定、
+    归一后重复路径判 ValueError 不静默覆盖。"""
+    if not isinstance(value, dict):
+        raise ValueError("导出产物形状无效")
+    out: Dict[str, bytes] = {}
+    for path, data in value.items():
+        rel = judged_relpath(path)
+        if rel in out:
+            raise ValueError("导出产物路径重复")
+        out[rel] = judged_content(data)
+    return out
+
+
+def judged_stamp(value: Any) -> Optional[str]:
+    """落盘 stamp：None 由调用方生成；文本只认安全字符且
+    不含 ``..``，绝不穿越目标目录。"""
+    if value is None:
+        return None
+    if not isinstance(value, str) or not _STAMP_RE.match(value) or ".." in value:
+        raise ValueError("导出 stamp 形状无效")
+    return value
