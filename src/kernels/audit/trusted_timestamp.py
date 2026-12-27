@@ -70,6 +70,13 @@ from src.common.asn1_der import (
     extract_gen_time,
     extract_token_from_response,
 )
+from src.common.anchor_value import (
+    bytes_or_none,
+    count_or_none,
+    index_or_none,
+    record_or_none,
+    token_text_or_none,
+)
 from src.common.base64_codec import b64_decode
 
 der_generalized_time = encode_generalized_time  # der_* 薄别名面（__all_der__）
@@ -93,6 +100,11 @@ __all_der__ = [
 
 def build_timestamp_query(data: bytes, nonce: int) -> bytes:
     """Build an RFC 3161 TimeStampReq (version 1) over SHA-256(data)."""
+    judged = bytes_or_none(data, 64 * 1024 * 1024)
+    judged_nonce = index_or_none(nonce, (1 << 63) - 1)
+    if judged is None or judged_nonce is None:
+        raise ValueError("timestamp query data/nonce shape is invalid")
+    data, nonce = judged, judged_nonce
     digest = hashlib.sha256(data).digest()
     algorithm = der_sequence(der_oid(_OID_SHA256), der_null())
     message_imprint = der_sequence(algorithm, der_octet_string(digest))
@@ -133,6 +145,10 @@ def _mint_via_openssl(
     signer_key_pem: bytes,
     chain_cert_pem: bytes,
 ) -> bytes:
+    for blob in (query_der, signer_cert_pem, signer_key_pem,
+                 chain_cert_pem):
+        if bytes_or_none(blob, 1024 * 1024) is None:
+            raise ValueError("timestamp minting input shape is invalid")
     exe = _openssl()
     with tempfile.TemporaryDirectory() as d:
         import pathlib
@@ -180,7 +196,16 @@ def _verify_via_openssl(
     ca_cert_pem: bytes,
     untrusted_cert_pem: Optional[bytes] = None,
 ) -> Tuple[bool, str]:
-    exe = _openssl()
+    for blob in (token_der, data, ca_cert_pem):
+        if bytes_or_none(blob, 64 * 1024 * 1024) is None:
+            return False, "timestamp verification input shape is invalid"
+    if untrusted_cert_pem is not None and bytes_or_none(
+            untrusted_cert_pem, 1024 * 1024) is None:
+        return False, "timestamp verification input shape is invalid"
+    try:
+        exe = _openssl()
+    except RuntimeError:
+        return False, "openssl ts engine is unavailable"
     with tempfile.TemporaryDirectory() as d:
         import pathlib
 
@@ -227,16 +252,26 @@ class TimestampToken:
         gen_time: Optional[_dt.datetime],
         tsa_cert_id: str,
     ):
-        self.token_der = token_der
+        der = bytes_or_none(token_der)
+        cert_id = token_text_or_none(tsa_cert_id, 256)
+        if der is None or cert_id is None or not (
+                gen_time is None
+                or isinstance(gen_time, _dt.datetime)):
+            raise ValueError("timestamp token shape is invalid")
+        self.token_der = der
         self.gen_time = gen_time
-        self.tsa_cert_id = tsa_cert_id
-        self.token_b64 = base64.b64encode(token_der).decode("ascii")
+        self.tsa_cert_id = cert_id
+        self.token_b64 = base64.b64encode(der).decode("ascii")
 
     def to_record(self) -> dict:
+        # Re-judge: slots are mutable after construction.
+        judged = TimestampToken(self.token_der, self.gen_time,
+                                self.tsa_cert_id)
         return {
-            "tsa_token": self.token_b64,
-            "tsa_gen_time": self.gen_time.isoformat() if self.gen_time else None,
-            "tsa_cert_id": self.tsa_cert_id,
+            "tsa_token": judged.token_b64,
+            "tsa_gen_time": judged.gen_time.isoformat()
+            if judged.gen_time else None,
+            "tsa_cert_id": judged.tsa_cert_id,
         }
 
 
@@ -254,34 +289,81 @@ class TimestampTokenBundle:
     members: int
     tokens: List[dict]  # each is a TimestampToken.to_record() dict
 
+    def _judged_tokens(self):
+        """Cleaned token records, else None (never crash on garbage)."""
+        if count_or_none(self.threshold) is None \
+                or count_or_none(self.members) is None \
+                or self.threshold > self.members:
+            return None
+        if not isinstance(self.tokens, (list, tuple)) \
+                or len(self.tokens) > 1024:
+            return None
+        out = []
+        seen = set()
+        for rec in self.tokens:
+            judged = record_or_none(
+                rec, {"tsa_token", "tsa_gen_time", "tsa_cert_id"})
+            if judged is None:
+                return None
+            token = token_text_or_none(judged["tsa_token"], 2_000_000)
+            cert_id = token_text_or_none(judged["tsa_cert_id"], 256)
+            gen_time = judged["tsa_gen_time"]
+            if token is None or cert_id is None or cert_id in seen:
+                return None
+            if gen_time is not None:
+                if token_text_or_none(gen_time, 64) is None:
+                    return None
+                try:
+                    _dt.datetime.fromisoformat(gen_time)
+                except ValueError:
+                    return None
+            try:
+                if bytes_or_none(b64_decode(token)) is None:
+                    return None
+            except Exception:
+                return None
+            seen.add(cert_id)
+            out.append({"tsa_token": token, "tsa_gen_time": gen_time,
+                        "tsa_cert_id": cert_id})
+        return out
+
     @property
     def token_b64(self) -> Optional[str]:
-        return self.tokens[0]["tsa_token"] if self.tokens else None
+        tokens = self._judged_tokens()
+        return tokens[0]["tsa_token"] if tokens else None
 
     @property
     def tsa_cert_id(self) -> Optional[str]:
-        return self.tokens[0]["tsa_cert_id"] if self.tokens else None
+        tokens = self._judged_tokens()
+        return tokens[0]["tsa_cert_id"] if tokens else None
 
     @property
     def gen_time(self) -> Optional["_dt.datetime"]:
-        g = self.tokens[0].get("tsa_gen_time") if self.tokens else None
-        return _dt.datetime.fromisoformat(g) if g else None
+        tokens = self._judged_tokens()
+        if not tokens or not tokens[0]["tsa_gen_time"]:
+            return None
+        return _dt.datetime.fromisoformat(tokens[0]["tsa_gen_time"])
 
     def to_record(self) -> dict:
+        tokens = self._judged_tokens()
+        if tokens is None:
+            raise ValueError("timestamp token bundle shape is invalid")
         return {
             "threshold": self.threshold,
             "members": self.members,
-            "tokens": [dict(t) for t in self.tokens],
+            "tokens": tokens,
         }
 
     @classmethod
     def from_record(cls, d: dict) -> "TimestampTokenBundle":
-        return cls(
-            threshold=int(d["threshold"]),
-            members=int(d["members"]),
-            tokens=[dict(t) for t in d["tokens"]],
-        )
-
+        rec = record_or_none(d, {"threshold", "members", "tokens"})
+        if rec is None:
+            raise ValueError("timestamp token bundle record is invalid")
+        bundle = cls(threshold=rec["threshold"], members=rec["members"],
+                     tokens=rec["tokens"])
+        judged = bundle.to_record()
+        return cls(threshold=judged["threshold"],
+                   members=judged["members"], tokens=judged["tokens"])
 
 class QuorumTimestampAuthority:
     """A TSA that requires K-of-M independent TSAs to agree (high availability).
@@ -295,27 +377,42 @@ class QuorumTimestampAuthority:
     """
 
     def __init__(self, members: List["TrustedTimestampAuthority"], quorum: int):
-        if not members:
-            raise ValueError("QuorumTimestampAuthority needs at least one TSA member")
-        if not (1 <= quorum <= len(members)):
-            raise ValueError(
-                "quorum %d out of range for %d members" % (quorum, len(members))
-            )
+        if not isinstance(members, (list, tuple)) or not members \
+                or len(members) > 1024:
+            raise ValueError("QuorumTimestampAuthority needs TSA members")
+        judged_quorum = count_or_none(quorum, len(members))
+        cert_ids = []
+        for member in members:
+            cert_id = token_text_or_none(
+                getattr(member, "cert_id", None), 256)
+            if cert_id is None or not callable(
+                    getattr(member, "verify_token", None)) or not callable(
+                    getattr(member, "request_token", None)):
+                raise ValueError("quorum member shape is invalid")
+            cert_ids.append(cert_id)
+        if judged_quorum is None or len(set(cert_ids)) != len(cert_ids):
+            raise ValueError("quorum threshold/members shape is invalid")
         self._members = list(members)
-        self._quorum = quorum
+        self._quorum = judged_quorum
 
     def request_token(
         self, data: bytes, *, require_full: bool = False
     ) -> TimestampTokenBundle:
         """Mint from each reachable member; require >= quorum successes."""
+        if bytes_or_none(data, 64 * 1024 * 1024) is None \
+                or not isinstance(require_full, bool):
+            raise ValueError("quorum request shape is invalid")
         collected: List[dict] = []
         errors: List[str] = []
         for m in self._members:
             try:
                 tok = m.request_token(data)
-                collected.append(tok.to_record())
+                record = tok.to_record()
+                if record.get("tsa_cert_id") != m.cert_id:
+                    raise ValueError("member token cert mismatch")
+                collected.append(record)
             except Exception as exc:  # noqa: BLE001
-                errors.append(str(exc))
+                errors.append(type(exc).__name__)
         if require_full and len(collected) != len(self._members):
             raise RuntimeError(
                 "quorum request: %d/%d TSAs succeeded; require_full=True: %r"
@@ -333,34 +430,49 @@ class QuorumTimestampAuthority:
     def verify_bundle(
         self, bundle: TimestampTokenBundle, data: bytes
     ) -> Tuple[bool, str]:
-        """Fail-closed quorum verification: >= threshold DISTINCT members."""
+        """Fail-closed quorum verification: >= threshold DISTINCT members.
+
+        The authority's own quorum is the bar: a stored bundle cannot
+        lower it (threshold=0 previously verified with zero members).
+        """
         if not isinstance(bundle, TimestampTokenBundle):
             return False, "not a TimestampTokenBundle"
-        if len(bundle.tokens) < bundle.threshold:
+        if bytes_or_none(data, 64 * 1024 * 1024) is None:
+            return False, "timestamp payload shape is invalid"
+        try:
+            rec = bundle.to_record()
+        except (ValueError, AttributeError):
+            return False, "timestamp token bundle shape is invalid"
+        if rec["threshold"] != self._quorum \
+                or rec["members"] != len(self._members):
+            return False, "bundle quorum does not match this authority"
+        if len(rec["tokens"]) < self._quorum:
             return False, "bundle holds %d tokens, threshold %d" % (
-                len(bundle.tokens), bundle.threshold)
+                len(rec["tokens"]), self._quorum)
         ok_count = 0
         seen_certs: set = set()
-        for rec in bundle.tokens:
-            cid = rec.get("tsa_cert_id")
+        for token_rec in rec["tokens"]:
+            cid = token_rec["tsa_cert_id"]
             member = self._member_by_cert_id(cid)
-            if member is None:
-                # Token from an unknown / untrusted TSA -> ignored (fail-closed).
+            if member is None or cid in seen_certs:
                 continue
-            tok = TimestampToken(
-                token_der=b64_decode(rec["tsa_token"]),
-                gen_time=None,
-                tsa_cert_id=cid,
-            )
-            ok, _reason = member.verify_token(tok, data)
-            if ok and cid not in seen_certs:
+            try:
+                tok = TimestampToken(
+                    token_der=b64_decode(token_rec["tsa_token"]),
+                    gen_time=None,
+                    tsa_cert_id=cid,
+                )
+                ok, _reason = member.verify_token(tok, data)
+            except Exception:
+                ok = False
+            if ok is True:
                 ok_count += 1
                 seen_certs.add(cid)
-        if ok_count >= bundle.threshold:
+        if ok_count >= self._quorum:
             return True, "ok (%d/%d members verified)" % (
                 ok_count, len(self._members))
         return False, "only %d/%d members verified, threshold %d" % (
-            ok_count, len(self._members), bundle.threshold)
+            ok_count, len(self._members), self._quorum)
 
     def _member_by_cert_id(self, cid) -> Optional["TrustedTimestampAuthority"]:
         for m in self._members:
@@ -386,11 +498,28 @@ class TrustedTimestampAuthority:
         signer_cert_pem: Optional[bytes] = None,
         signer_key_pem: Optional[bytes] = None,
     ):
-        self._ca = tsa_cert_pem
+        ca = bytes_or_none(tsa_cert_pem, 1024 * 1024)
+        signer_cert = bytes_or_none(signer_cert_pem, 1024 * 1024) \
+            if signer_cert_pem is not None else ca
+        signer_key = bytes_or_none(signer_key_pem, 1024 * 1024) \
+            if signer_key_pem is not None else None
+        if ca is None or signer_cert is None or (
+                signer_key_pem is not None and signer_key is None):
+            raise ValueError("TSA certificate/key shape is invalid")
+        if tsa_url is not None:
+            from urllib.parse import urlsplit
+            if token_text_or_none(tsa_url, 2048) is None:
+                raise ValueError("TSA URL shape is invalid")
+            parts = urlsplit(tsa_url)
+            if parts.scheme not in ("http", "https") \
+                    or not parts.hostname or parts.username \
+                    or parts.password:
+                raise ValueError("TSA URL shape is invalid")
+        self._ca = ca
         self._url = tsa_url
-        self._signer_cert = signer_cert_pem or tsa_cert_pem
-        self._signer_key = signer_key_pem
-        self._cert_id = hashlib.sha256(tsa_cert_pem).hexdigest()[:32]
+        self._signer_cert = signer_cert
+        self._signer_key = signer_key
+        self._cert_id = hashlib.sha256(ca).hexdigest()[:32]
 
     @property
     def cert_id(self) -> str:
@@ -413,6 +542,8 @@ class TrustedTimestampAuthority:
 
     def request_token(self, data: bytes) -> TimestampToken:
         """Obtain an RFC 3161 token binding the SHA-256 of ``data`` to a time."""
+        if bytes_or_none(data, 64 * 1024 * 1024) is None:
+            raise ValueError("timestamp payload shape is invalid")
         import secrets
 
         query = build_timestamp_query(data, nonce=secrets.randbits(63))
@@ -441,7 +572,9 @@ class TrustedTimestampAuthority:
             },
         )
         with urllib.request.urlopen(req, timeout=15) as resp:  # nosec B310
-            body = resp.read()
+            body = resp.read(1024 * 1024 + 1)
+            if len(body) > 1024 * 1024:
+                raise RuntimeError("TSA response exceeds size bounds")
         token = extract_token_from_response(body)
         if token is None:
             # Some TSAs return the bare token directly.
@@ -455,6 +588,13 @@ class TrustedTimestampAuthority:
         hash mismatch, wrong/untrusted TSA cert, or missing openssl. Never
         returns (True, ...) unless ``openssl ts -verify`` returns 0.
         """
+        if not isinstance(token, TimestampToken) \
+                or bytes_or_none(data, 64 * 1024 * 1024) is None:
+            return False, "timestamp token/payload shape is invalid"
+        try:
+            token.to_record()
+        except (ValueError, AttributeError):
+            return False, "timestamp token shape is invalid"
         ok, reason = _verify_via_openssl(token.token_der, data, self._ca, self._signer_cert)
         if not ok:
             return False, reason or "openssl ts -verify failed"
@@ -478,6 +618,9 @@ def generate_test_tsa_keypair(key_size: int = 2048) -> Tuple[bytes, bytes, bytes
     use a real, independently operated TSA whose cert is pinned via
     JARVIS_AUDIT_TSA_CERT.
     """
+    if key_size not in (2048, 3072, 4096) \
+            or isinstance(key_size, bool):
+        raise ValueError("test TSA key size is invalid")
     exe = _openssl()
     with tempfile.TemporaryDirectory() as d:
         import pathlib

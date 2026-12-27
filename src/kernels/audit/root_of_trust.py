@@ -335,7 +335,10 @@ class ChainRootOfTrust:
                     "attestation carries a TSA bundle but no "
                     "QuorumTimestampAuthority is configured"
                 )
-            bundle = TimestampTokenBundle.from_record(att.tsa_bundle)
+            try:
+                bundle = TimestampTokenBundle.from_record(att.tsa_bundle)
+            except ValueError:
+                return False, "timestamp bundle record is invalid"
             return authority.verify_bundle(bundle, data)
         if att.tsa_token is None:
             return True, "no timestamp attached (opt-in skipped)"

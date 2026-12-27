@@ -44,6 +44,18 @@ from .dual_signature import (
     canonical_bytes,
     key_id_of,
 )
+from src.common.anchor_value import (
+    bytes_or_none,
+    count_or_none,
+    hex_digest_or_none,
+    index_or_none,
+    leaves_or_none,
+    proof_hex_or_none,
+    read_jsonl_records,
+    record_or_none,
+    siblings_or_none,
+    token_text_or_none,
+)
 from src.common.base64_codec import b64_decode
 
 
@@ -67,9 +79,11 @@ def _largest_power_of_two_less_than(n: int) -> int:
 
 def merkle_root(leaves_data: List[bytes]) -> bytes:
     """RFC 6962 Merkle tree root over a list of raw leaf data blobs."""
+    judged = leaves_or_none(leaves_data)
+    if judged is None:
+        raise ValueError("cannot compute Merkle root of an empty/invalid tree")
+    leaves_data = judged
     n = len(leaves_data)
-    if n == 0:
-        raise ValueError("cannot compute Merkle root of an empty tree")
     if n == 1:
         return _leaf_hash(leaves_data[0])
     k = _largest_power_of_two_less_than(n)
@@ -80,9 +94,13 @@ def merkle_root(leaves_data: List[bytes]) -> bytes:
 
 def merkle_inclusion_proof(leaves_data: List[bytes], index: int) -> List[bytes]:
     """RFC 6962 inclusion proof: list of sibling subtree-root hashes."""
-    n = len(leaves_data)
-    if index < 0 or index >= n:
+    judged = leaves_or_none(leaves_data)
+    idx = index_or_none(index)
+    if judged is None or idx is None or idx >= len(judged):
         raise IndexError("leaf index out of range")
+    leaves_data = judged
+    index = idx
+    n = len(leaves_data)
     if n == 1:
         return []
     k = _largest_power_of_two_less_than(n)
@@ -103,9 +121,16 @@ def verify_inclusion_proof(
     root: bytes,
 ) -> Tuple[bool, str]:
     """Verify a leaf's RFC 6962 inclusion proof against ``root`` (fail-closed)."""
-    n = tree_size
-    if index < 0 or index >= n:
-        return False, "leaf index out of tree range"
+    leaf = bytes_or_none(leaf_data)
+    idx = index_or_none(index)
+    judged_proof = siblings_or_none(proof)
+    n = count_or_none(tree_size)
+    judged_root = root if isinstance(root, (bytes, bytearray)) \
+        and len(root) == 32 else None
+    if leaf is None or idx is None or judged_proof is None \
+            or n is None or judged_root is None or idx >= n:
+        return False, "inclusion proof shape is invalid"
+    leaf_data, index, proof, root = leaf, idx, judged_proof, bytes(judged_root)
     computed, ok = _verify_inclusion(leaf_data, index, proof, n)
     if not ok:
         return False, "inclusion proof does not reach the root"
@@ -165,38 +190,55 @@ class SignedTreeHead:
         }
 
     def verify(self, external_pub_pem: bytes) -> Tuple[bool, str]:
-        alg = SIGN_ALGORITHMS.get(self.sig_alg)
+        try:
+            rec = self.to_record()
+        except (ValueError, AttributeError):
+            return False, "signed tree head shape is invalid"
+        pub = bytes_or_none(external_pub_pem, 65536)
+        if pub is None:
+            return False, "pinned external key shape is invalid"
+        alg = SIGN_ALGORITHMS.get(rec["sig_alg"])
         if alg is None:
-            return False, "unknown sig_alg: %s" % self.sig_alg
-        if self.key_id != key_id_of(external_pub_pem):
+            return False, "unknown sig_alg"
+        if rec["key_id"] != key_id_of(pub):
             return False, "STH key_id does not match the pinned external key"
-        ok = alg.verify(
-            external_pub_pem,
-            canonical_bytes(self._payload()),
-            b64_decode(self.signature),
-        )
+        try:
+            signature = b64_decode(rec["signature"])
+        except Exception:
+            return False, "STH signature encoding is invalid"
+        ok = alg.verify(pub, canonical_bytes(self._payload()), signature)
         return ok, ("ok" if ok else "STH signature invalid (log key mismatch / forged)")
 
     def to_record(self) -> dict:
+        tree_size = count_or_none(self.tree_size)
+        root_hash = hex_digest_or_none(self.root_hash)
+        timestamp = token_text_or_none(self.timestamp, 64)
+        sig_alg = token_text_or_none(self.sig_alg, 64)
+        key_id = token_text_or_none(self.key_id, 256)
+        signature = token_text_or_none(self.signature, 8192)
+        if None in (tree_size, root_hash, timestamp, sig_alg,
+                    key_id, signature):
+            raise ValueError("signed tree head shape is invalid")
         return {
-            "tree_size": self.tree_size,
-            "root_hash": self.root_hash,
-            "timestamp": self.timestamp,
-            "sig_alg": self.sig_alg,
-            "key_id": self.key_id,
-            "signature": self.signature,
+            "tree_size": tree_size,
+            "root_hash": root_hash,
+            "timestamp": timestamp,
+            "sig_alg": sig_alg,
+            "key_id": key_id,
+            "signature": signature,
         }
 
     @classmethod
     def from_record(cls, d: dict) -> "SignedTreeHead":
-        return cls(
-            tree_size=int(d["tree_size"]),
-            root_hash=d["root_hash"],
-            timestamp=d["timestamp"],
-            sig_alg=d["sig_alg"],
-            key_id=d["key_id"],
-            signature=d["signature"],
-        )
+        rec = record_or_none(d, {"tree_size", "root_hash", "timestamp",
+                                 "sig_alg", "key_id", "signature"})
+        if rec is None:
+            raise ValueError("signed tree head record is invalid")
+        head = cls(
+            tree_size=rec["tree_size"], root_hash=rec["root_hash"],
+            timestamp=rec["timestamp"], sig_alg=rec["sig_alg"],
+            key_id=rec["key_id"], signature=rec["signature"])
+        return cls(**head.to_record())
 
 
 # --------------------------------------------------------------------------- #
@@ -252,14 +294,22 @@ class LocalReferenceLog(ExternalLogTransport):
         log_pub: bytes,
         sig_alg: str = DEFAULT_SIGN_ALG,
     ):
-        self._priv = log_priv
-        self._pub = log_pub
+        priv = bytes_or_none(log_priv, 65536)
+        pub = bytes_or_none(log_pub, 65536)
+        if priv is None or pub is None \
+                or token_text_or_none(sig_alg, 64) not in SIGN_ALGORITHMS:
+            raise ValueError("reference log key/algorithm shape is invalid")
+        self._priv = priv
+        self._pub = pub
         self._sig_alg = sig_alg
-        self._key_id = key_id_of(log_pub)
+        self._key_id = key_id_of(pub)
         self._leaves: List[bytes] = []  # raw notary-root-hash bytes
 
     def submit_root(self, root_hash_hex: str) -> AnchorHandle:
-        raw = bytes.fromhex(root_hash_hex)
+        judged = hex_digest_or_none(root_hash_hex)
+        if judged is None:
+            raise ValueError("root hash must be a 64-hex digest")
+        raw = bytes.fromhex(judged)
         idx = len(self._leaves)
         self._leaves.append(raw)
         return AnchorHandle(receipt_id=idx, index=idx)
@@ -267,13 +317,18 @@ class LocalReferenceLog(ExternalLogTransport):
     def get_inclusion_proof(
         self, handle: AnchorHandle
     ) -> Tuple[int, List[str], SignedTreeHead]:
-        proof = [p.hex() for p in merkle_inclusion_proof(self._leaves, handle.index)]
-        return handle.index, proof, self._make_sth()
+        idx = index_or_none(getattr(handle, "index", None))
+        if idx is None or idx >= len(self._leaves):
+            raise IndexError("anchor handle index out of range")
+        proof = [p.hex() for p in merkle_inclusion_proof(self._leaves, idx)]
+        return idx, proof, self._make_sth()
 
     def get_signed_tree_head(self) -> SignedTreeHead:
         return self._make_sth()
 
     def _make_sth(self) -> SignedTreeHead:
+        if not self._leaves:
+            raise ValueError("reference log holds no anchored roots")
         root = merkle_root(self._leaves)
         ts = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         payload = canonical_bytes(
@@ -301,20 +356,33 @@ class ExternalAnchorReceipt:
     self_attested: bool
 
     def to_record(self) -> dict:
+        idx = index_or_none(self.index)
+        proof = proof_hex_or_none(self.proof)
+        if idx is None or proof is None \
+                or not isinstance(self.self_attested, bool) \
+                or not isinstance(self.sth, SignedTreeHead):
+            raise ValueError("external anchor receipt shape is invalid")
         return {
-            "index": self.index,
-            "proof": list(self.proof),
+            "index": idx,
+            "proof": proof,
             "sth": self.sth.to_record(),
             "self_attested": self.self_attested,
         }
 
     @classmethod
     def from_record(cls, d: dict) -> "ExternalAnchorReceipt":
+        rec = record_or_none(
+            d, {"index", "proof", "sth", "self_attested"})
+        idx = index_or_none(rec.get("index")) if rec else None
+        proof = proof_hex_or_none(rec.get("proof")) if rec else None
+        if idx is None or proof is None or not isinstance(
+                rec.get("self_attested"), bool):
+            raise ValueError("external anchor receipt record is invalid")
         return cls(
-            index=int(d["index"]),
-            proof=list(d["proof"]),
-            sth=SignedTreeHead.from_record(d["sth"]),
-            self_attested=bool(d["self_attested"]),
+            index=idx,
+            proof=proof,
+            sth=SignedTreeHead.from_record(rec["sth"]),
+            self_attested=rec["self_attested"],
         )
 
 
@@ -341,17 +409,23 @@ class ExternalTransparencyAnchor:
         self_attested: bool = False,
         sig_alg: str = DEFAULT_SIGN_ALG,
     ):
-        if external_pub_pem is None:
+        pub = bytes_or_none(external_pub_pem, 65536)
+        if pub is None:
             raise ValueError(
                 "ExternalTransparencyAnchor requires a pinned EXTERNAL public key "
                 "(configured out-of-band) -- it must never be generated by the "
                 "audit process"
             )
-        self._pub = external_pub_pem
-        self._key_id = key_id_of(external_pub_pem)
+        if not isinstance(self_attested, bool) \
+                or token_text_or_none(sig_alg, 64) not in SIGN_ALGORITHMS:
+            raise ValueError("anchor flag/algorithm shape is invalid")
+        self._pub = pub
+        self._key_id = key_id_of(pub)
         self._self_attested = self_attested
         self._sig_alg = sig_alg
-        if transport is None:
+        if transport is None or not callable(
+                getattr(transport, "submit_root", None)) or not callable(
+                getattr(transport, "get_inclusion_proof", None)):
             raise ValueError(
                 "a transport must be provided (LocalReferenceLog for CI, or a real "
                 "external endpoint in production)"
@@ -369,37 +443,44 @@ class ExternalTransparencyAnchor:
         return [r for r, _ in self._anchored]
 
     def publish(self, notary_root_hash: str) -> ExternalAnchorReceipt:
-        handle = self._transport.submit_root(notary_root_hash)
+        judged = hex_digest_or_none(notary_root_hash)
+        if judged is None:
+            raise ValueError("notary root must be a 64-hex digest")
+        handle = self._transport.submit_root(judged)
         index, proof, sth = self._transport.get_inclusion_proof(handle)
         receipt = ExternalAnchorReceipt(
-            index=index, proof=proof, sth=sth, self_attested=self._self_attested
-        )
-        self._anchored.append((notary_root_hash, receipt))
-        return receipt
+            index=index, proof=proof, sth=sth,
+            self_attested=self._self_attested)
+        receipt.to_record()  # transport garbage never enters the log
+        self._anchored.append((judged, receipt))
+        return ExternalAnchorReceipt.from_record(receipt.to_record())
 
     def verify_receipt(
         self,
         receipt: ExternalAnchorReceipt,
         notary_root_hash: Optional[str] = None,
     ) -> Tuple[bool, str]:
-        if notary_root_hash is None:
+        judged = hex_digest_or_none(notary_root_hash)
+        if judged is None:
             return False, "notary_root_hash is required to verify a receipt"
+        if not isinstance(receipt, ExternalAnchorReceipt):
+            return False, "external anchor receipt shape is invalid"
+        try:
+            rec = receipt.to_record()
+        except (ValueError, AttributeError):
+            return False, "external anchor receipt shape is invalid"
         # 1. STH signature against the pinned external key (operator cannot forge).
         ok, reason = receipt.sth.verify(self._pub)
         if not ok:
             return False, reason
         # 2. Merkle inclusion proof against the STH root (operator cannot drop/
         #    reorder / rewrite the leaf without breaking this).
-        try:
-            raw = bytes.fromhex(notary_root_hash)
-        except ValueError:
-            return False, "notary_root_hash is not valid hex"
         ok, reason = verify_inclusion_proof(
-            raw,
-            receipt.index,
-            [bytes.fromhex(p) for p in receipt.proof],
-            receipt.sth.tree_size,
-            bytes.fromhex(receipt.sth.root_hash),
+            bytes.fromhex(judged),
+            rec["index"],
+            [bytes.fromhex(p) for p in rec["proof"]],
+            rec["sth"]["tree_size"],
+            bytes.fromhex(rec["sth"]["root_hash"]),
         )
         if not ok:
             return False, reason
@@ -416,6 +497,11 @@ class ExternalTransparencyAnchor:
 
     # -- persistence (fail-closed) ---------------------------------------- #
     def save(self, path: str) -> None:
+        import os
+        if isinstance(path, os.PathLike):
+            path = os.fspath(path)
+        if not isinstance(path, str) or not path or "\x00" in path:
+            raise ValueError("external anchor file path is invalid")
         ok, reason = self.verify_consistency()
         if not ok:
             raise ValueError("refusing to save an inconsistent external anchor: %s" % reason)
@@ -441,16 +527,19 @@ class ExternalTransparencyAnchor:
             self_attested=self_attested,
             sig_alg=sig_alg,
         )
-        with open(path, "r", encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                obj = json.loads(line)
-                if obj.get("t") != "extanchor":
-                    continue
-                receipt = ExternalAnchorReceipt.from_record(obj)
-                anchor._anchored.append((obj["root"], receipt))
+        for obj in read_jsonl_records(path, "extanchor"):
+            rec = record_or_none(
+                obj, {"t", "root", "index", "proof", "sth",
+                      "self_attested"})
+            root = hex_digest_or_none(rec.get("root")) if rec else None
+            if root is None:
+                raise ValueError("corrupted external anchor record")
+            receipt = ExternalAnchorReceipt.from_record(
+                {k: v for k, v in rec.items() if k not in ("t", "root")})
+            if receipt.self_attested is not anchor._self_attested:
+                raise ValueError(
+                    "external anchor self-attested flag mismatch")
+            anchor._anchored.append((root, receipt))
         ok, reason = anchor.verify_consistency()
         if not ok:
             raise ValueError("refusing to load a tampered external anchor: %s" % reason)

@@ -55,6 +55,14 @@ from .dual_signature import (
     canonical_bytes,
     key_id_of,
 )
+from src.common.anchor_value import (
+    bytes_or_none,
+    hex_digest_or_none,
+    index_or_none,
+    read_jsonl_records,
+    record_or_none,
+    token_text_or_none,
+)
 from src.common.base64_codec import b64_decode
 
 _GENESIS_PREV = "0" * 64
@@ -104,29 +112,43 @@ class AnchorLogEntry:
         return hashlib.sha256(canonical_bytes(self._full_payload())).hexdigest()
 
     def to_record(self) -> dict:
+        seq = index_or_none(self.seq)
+        prev = hex_digest_or_none(self.prev)
+        root = hex_digest_or_none(self.notary_root_hash)
+        gen_time = token_text_or_none(self.gen_time, 64)
+        sig_alg = token_text_or_none(self.sig_alg, 64)
+        key_id = token_text_or_none(self.key_id, 256)
+        signature = token_text_or_none(self.signature, 8192)
+        digest = hex_digest_or_none(self.digest) \
+            if self.digest != "" else ""
+        if None in (seq, prev, root, gen_time, sig_alg, key_id,
+                    signature, digest):
+            raise ValueError("anchor log entry shape is invalid")
         return {
-            "seq": self.seq,
-            "prev": self.prev,
-            "notary_root_hash": self.notary_root_hash,
-            "gen_time": self.gen_time,
-            "sig_alg": self.sig_alg,
-            "key_id": self.key_id,
-            "signature": self.signature,
-            "digest": self.digest,
+            "seq": seq,
+            "prev": prev,
+            "notary_root_hash": root,
+            "gen_time": gen_time,
+            "sig_alg": sig_alg,
+            "key_id": key_id,
+            "signature": signature,
+            "digest": digest,
         }
 
     @classmethod
     def from_record(cls, d: dict) -> "AnchorLogEntry":
-        return cls(
-            seq=int(d["seq"]),
-            prev=d["prev"],
-            notary_root_hash=d["notary_root_hash"],
-            gen_time=d["gen_time"],
-            sig_alg=d["sig_alg"],
-            key_id=d["key_id"],
-            signature=d["signature"],
-            digest=d.get("digest", ""),
-        )
+        rec = record_or_none(
+            d, {"seq", "prev", "notary_root_hash", "gen_time",
+                "sig_alg", "key_id", "signature"}, {"digest"})
+        if rec is None:
+            raise ValueError("anchor log entry record is invalid")
+        entry = cls(
+            seq=rec["seq"], prev=rec["prev"],
+            notary_root_hash=rec["notary_root_hash"],
+            gen_time=rec["gen_time"], sig_alg=rec["sig_alg"],
+            key_id=rec["key_id"], signature=rec["signature"],
+            digest=rec.get("digest", ""))
+        return cls(**entry.to_record())
 
 
 @dataclass
@@ -141,15 +163,26 @@ class AnchorReceipt:
     prev_entry: Optional[AnchorLogEntry] = None
 
     def to_record(self) -> dict:
+        if not isinstance(self.entry, AnchorLogEntry) or (
+                self.prev_entry is not None
+                and not isinstance(self.prev_entry, AnchorLogEntry)):
+            raise ValueError("anchor receipt shape is invalid")
         return {
             "entry": self.entry.to_record(),
-            "prev_entry": self.prev_entry.to_record() if self.prev_entry else None,
+            "prev_entry": self.prev_entry.to_record()
+            if self.prev_entry is not None else None,
         }
 
     @classmethod
     def from_record(cls, d: dict) -> "AnchorReceipt":
-        prev = AnchorLogEntry.from_record(d["prev_entry"]) if d.get("prev_entry") else None
-        return cls(entry=AnchorLogEntry.from_record(d["entry"]), prev_entry=prev)
+        rec = record_or_none(d, {"entry"}, {"prev_entry"})
+        if rec is None:
+            raise ValueError("anchor receipt record is invalid")
+        prev_raw = rec.get("prev_entry")
+        prev = AnchorLogEntry.from_record(prev_raw) \
+            if prev_raw is not None else None
+        return cls(entry=AnchorLogEntry.from_record(rec["entry"]),
+                   prev_entry=prev)
 
 
 class TransparencyAnchorLog:
@@ -165,12 +198,22 @@ class TransparencyAnchorLog:
         anchor_pub: Optional[bytes] = None,
         sig_alg: str = DEFAULT_SIGN_ALG,
     ):
+        if token_text_or_none(sig_alg, 64) not in SIGN_ALGORITHMS:
+            raise ValueError("anchor algorithm shape is invalid")
         self._sig_alg = sig_alg
         if anchor_priv is None and anchor_pub is None:
             anchor_priv, anchor_pub = SIGN_ALGORITHMS[self._sig_alg].generate_keypair()
-        self._priv = anchor_priv
-        self._pub = anchor_pub
-        self._key_id = key_id_of(self._pub) if self._pub else ""
+        priv = bytes_or_none(anchor_priv, 65536) \
+            if anchor_priv is not None else None
+        pub = bytes_or_none(anchor_pub, 65536) \
+            if anchor_pub is not None else None
+        if (anchor_priv is not None and priv is None) \
+                or (anchor_pub is not None and pub is None) \
+                or (priv is not None and pub is None):
+            raise ValueError("anchor key shape is invalid")
+        self._priv = priv
+        self._pub = pub
+        self._key_id = key_id_of(pub) if pub else ""
         self._entries: List[AnchorLogEntry] = []
 
     @property
@@ -196,6 +239,12 @@ class TransparencyAnchorLog:
         """
         if self._priv is None:
             raise RuntimeError("TransparencyAnchorLog not configured (no anchor key)")
+        judged_root = hex_digest_or_none(notary_root_hash)
+        if judged_root is None:
+            raise ValueError("notary root must be a 64-hex digest")
+        notary_root_hash = judged_root
+        if gen_time is not None and token_text_or_none(gen_time, 64) is None:
+            raise ValueError("gen_time shape is invalid")
         seq = len(self._entries)
         prev = self._entries[-1].digest if self._entries else _GENESIS_PREV
         gt = gen_time or _now_iso()
@@ -214,7 +263,34 @@ class TransparencyAnchorLog:
         entry.signature = base64.b64encode(sig).decode("ascii")
         entry.digest = entry.compute_digest()
         self._entries.append(entry)
-        return AnchorReceipt(entry=entry, prev_entry=self._entries[-2] if seq > 0 else None)
+        return AnchorReceipt(
+            entry=entry,
+            prev_entry=self._entries[-2] if seq > 0 else None)
+
+    def _verify_entry(self, entry) -> Tuple[bool, str]:
+        if self._pub is None:
+            return False, "no anchor public key configured"
+        if not isinstance(entry, AnchorLogEntry):
+            return False, "anchor entry shape is invalid"
+        try:
+            rec = entry.to_record()
+        except (ValueError, AttributeError):
+            return False, "anchor entry shape is invalid"
+        alg = SIGN_ALGORITHMS.get(rec["sig_alg"])
+        if alg is None or rec["sig_alg"] != self._sig_alg:
+            return False, "unknown sig_alg"
+        if rec["key_id"] != self._key_id:
+            return False, "entry key_id does not match the anchor key"
+        try:
+            signature = b64_decode(rec["signature"])
+        except Exception:
+            return False, "anchor signature encoding is invalid"
+        payload = canonical_bytes(entry._linkage_payload())
+        if not alg.verify(self._pub, payload, signature):
+            return False, "anchor signature invalid (entry forged or tampered)"
+        if entry.compute_digest() != rec["digest"] or not rec["digest"]:
+            return False, "entry digest mismatch (tampered after signing)"
+        return True, "ok"
 
     def verify_receipt(
         self, receipt: AnchorReceipt, notary_root_hash: Optional[str] = None
@@ -224,34 +300,29 @@ class TransparencyAnchorLog:
         Checks: (1) the signature verifies against the anchor public key; (2) the
         entry's digest is internally consistent (signature matches the digest);
         (3) the notary root matches (if a value is supplied); (4) the chain
-        linkage to the presented predecessor (or genesis) holds.
+        linkage to the presented predecessor (or genesis) holds.  The
+        predecessor itself is signature- and digest-verified: a copied
+        digest field alone never proves linkage.
         """
-        if self._pub is None:
-            return False, "no anchor public key configured"
+        if not isinstance(receipt, AnchorReceipt):
+            return False, "anchor receipt shape is invalid"
         entry = receipt.entry
-        alg = SIGN_ALGORITHMS.get(entry.sig_alg)
-        if alg is None:
-            return False, "unknown sig_alg: %s" % entry.sig_alg
-        if entry.key_id != self._key_id:
-            return False, "entry key_id does not match the anchor key"
-        payload = canonical_bytes(entry._linkage_payload())
-        ok = alg.verify(self._pub, payload, b64_decode(entry.signature))
+        ok, reason = self._verify_entry(entry)
         if not ok:
-            return False, "anchor signature invalid (entry forged or tampered)"
-        if entry.compute_digest() != entry.digest:
-            return False, "entry digest mismatch (tampered after signing)"
-        # Linkage: genesis expects zeros; otherwise expect the prev entry's digest.
-        expected_prev = _GENESIS_PREV
+            return False, reason
         if receipt.prev_entry is not None:
-            if receipt.prev_entry.digest != entry.prev:
-                return False, "chain linkage broken (prev entry digest mismatch)"
-            expected_prev = receipt.prev_entry.digest
-        elif entry.seq > 0:
+            prev = receipt.prev_entry
+            ok, reason = self._verify_entry(prev)
+            if not ok:
+                return False, "predecessor entry is not authentic"
+            if prev.seq != entry.seq - 1 or prev.digest != entry.prev:
+                return False, "chain linkage broken (prev entry mismatch)"
+        elif entry.seq != 0 or entry.prev != _GENESIS_PREV:
             return False, "non-genesis entry presented without its predecessor"
-        if entry.prev != expected_prev:
-            return False, "chain linkage broken (prev hash mismatch)"
-        if notary_root_hash is not None and entry.notary_root_hash != notary_root_hash:
-            return False, "anchored root does not match the supplied notary root"
+        if notary_root_hash is not None:
+            judged = hex_digest_or_none(notary_root_hash)
+            if judged is None or entry.notary_root_hash != judged:
+                return False, "anchored root does not match the supplied notary root"
         return True, "ok"
 
     def verify_consistency(self) -> Tuple[bool, str]:
@@ -262,25 +333,26 @@ class TransparencyAnchorLog:
         """
         if self._pub is None:
             return False, "no anchor public key configured"
-        alg = SIGN_ALGORITHMS[self._sig_alg]
         prev = _GENESIS_PREV
         for i, entry in enumerate(self._entries):
-            if entry.seq != i:
+            if not isinstance(entry, AnchorLogEntry) \
+                    or index_or_none(entry.seq) != i:
                 return False, "sequence gap/reorder at position %d" % i
             if entry.prev != prev:
                 return False, "prev linkage mismatch at seq %d" % i
-            if entry.key_id != self._key_id:
-                return False, "key_id mismatch at seq %d" % i
-            payload = canonical_bytes(entry._linkage_payload())
-            if not alg.verify(self._pub, payload, b64_decode(entry.signature)):
-                return False, "invalid anchor signature at seq %d" % i
-            if entry.compute_digest() != entry.digest:
-                return False, "digest mismatch at seq %d" % i
+            ok, reason = self._verify_entry(entry)
+            if not ok:
+                return False, reason
             prev = entry.digest
         return True, "ok (%d entries)" % len(self._entries)
 
     # -- persistence (fail-closed) ---------------------------------------- #
     def save(self, path: str) -> None:
+        import os
+        if isinstance(path, os.PathLike):
+            path = os.fspath(path)
+        if not isinstance(path, str) or not path or "\x00" in path:
+            raise ValueError("anchor log file path is invalid")
         ok, reason = self.verify_consistency()
         if not ok:
             raise ValueError("refusing to save an inconsistent anchor log: %s" % reason)
@@ -291,16 +363,15 @@ class TransparencyAnchorLog:
     @classmethod
     def load(cls, path: str, anchor_pub: bytes, sig_alg: str = DEFAULT_SIGN_ALG) -> "TransparencyAnchorLog":
         log = cls(anchor_priv=None, anchor_pub=anchor_pub, sig_alg=sig_alg)
-        with open(path, "r", encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                obj = json.loads(line)
-                if obj.get("t") != "anchor":
-                    continue
-                entry = AnchorLogEntry.from_record(obj)
-                log._entries.append(entry)
+        for obj in read_jsonl_records(path, "anchor"):
+            rec = record_or_none(
+                obj, {"t", "seq", "prev", "notary_root_hash", "gen_time",
+                      "sig_alg", "key_id", "signature"}, {"digest"})
+            if rec is None:
+                raise ValueError("corrupted anchor log record")
+            entry = AnchorLogEntry.from_record(
+                {k: v for k, v in rec.items() if k != "t"})
+            log._entries.append(entry)
         ok, reason = log.verify_consistency()
         if not ok:
             raise ValueError("refusing to load a tampered anchor log: %s" % reason)

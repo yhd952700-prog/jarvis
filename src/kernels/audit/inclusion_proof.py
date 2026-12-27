@@ -58,6 +58,17 @@ from typing import List, Optional, Tuple
 
 from .dual_signature import canonical_bytes
 from .root_of_trust import RootOfTrustAttestation
+from src.common.anchor_value import (
+    count_or_none,
+    hex_bytes_or_none,
+    hex_digest_or_none,
+    index_or_none,
+    proof_hex_or_none,
+    provenance_or_none,
+    read_jsonl_records,
+    record_or_none,
+    siblings_or_none,
+)
 
 
 # --------------------------------------------------------------------------- #
@@ -80,11 +91,18 @@ def merkle_root(leaves: List[bytes]) -> bytes:
     Odd levels are resolved by duplicating the last node (deterministic, matches
     the proof construction). A single leaf has root == the leaf itself.
     """
-    if not leaves:
-        raise ValueError("merkle_root: empty leaf set")
-    for lf in leaves:
-        _validate_leaf(lf)
-    level: List[bytes] = list(leaves)
+    judged = siblings_or_none(leaves) if isinstance(
+        leaves, (list, tuple)) and len(leaves) <= 1_000_000 else None
+    # siblings_or_none caps proof depth; leaves need their own bound.
+    if judged is None:
+        if not isinstance(leaves, (list, tuple)) or not leaves \
+                or len(leaves) > 1_000_000:
+            raise ValueError("merkle_root: empty or invalid leaf set")
+        judged = []
+        for lf in leaves:
+            _validate_leaf(lf)
+            judged.append(bytes(lf))
+    level: List[bytes] = list(judged)
     while len(level) > 1:
         if len(level) % 2 == 1:
             level.append(level[-1])  # duplicate last for odd count
@@ -101,12 +119,22 @@ def merkle_proof(leaves: List[bytes], index: int, root_hash: Optional[bytes] = N
     ``root_hash`` is the published root the proof binds to (informational; the
     verifier still checks against the *trusted* published root, not this field).
     """
-    if not leaves:
-        raise ValueError("merkle_proof: empty leaf set")
-    if index < 0 or index >= len(leaves):
-        raise IndexError("leaf index out of range: %d" % index)
+    if not isinstance(leaves, (list, tuple)) or not leaves \
+            or len(leaves) > 1_000_000:
+        raise ValueError("merkle_proof: empty or invalid leaf set")
+    idx0 = index_or_none(index)
+    if idx0 is None or idx0 >= len(leaves):
+        raise IndexError("leaf index out of range")
+    index = idx0
+    if root_hash is not None and not (
+            isinstance(root_hash, (bytes, bytearray))
+            and len(root_hash) == 32):
+        raise ValueError("root_hash must be a 32-byte digest")
+    judged = []
     for lf in leaves:
         _validate_leaf(lf)
+        judged.append(bytes(lf))
+    leaves = judged
 
     level: List[bytes] = list(leaves)
     idx = index
@@ -126,7 +154,8 @@ def merkle_proof(leaves: List[bytes], index: int, root_hash: Optional[bytes] = N
         idx = idx // 2
         level = next_level
 
-    root = root_hash if root_hash is not None else merkle_root(leaves)
+    root = bytes(root_hash) if root_hash is not None \
+        else merkle_root(leaves)
     return InclusionProof(leaf_index=index, siblings=siblings, root=root)
 
 
@@ -141,14 +170,23 @@ def verify_merkle_proof(
     """
     try:
         _validate_leaf(leaf)
-        if len(proof.siblings) == 0:
+        if not isinstance(proof, InclusionProof):
+            return False
+        idx = index_or_none(proof.leaf_index)
+        siblings = siblings_or_none(proof.siblings)
+        if idx is None or siblings is None:
+            return False
+        if not isinstance(expected_root, (bytes, bytearray)) \
+                or len(expected_root) != 32:
+            return False
+        expected_root = bytes(expected_root)
+        if len(siblings) == 0:
             # single-leaf tree: root is the leaf itself
-            return leaf == expected_root
+            return idx == 0 and leaf == expected_root
+        if idx >= (1 << len(siblings)):
+            return False
         h = leaf
-        idx = proof.leaf_index
-        for depth, sib in enumerate(proof.siblings):
-            if not isinstance(sib, bytes) or len(sib) != 32:
-                return False
+        for depth, sib in enumerate(siblings):
             if (idx >> depth) & 1 == 1:
                 h = _pair_hash(sib, h)  # sibling on the left
             else:
@@ -180,18 +218,31 @@ class InclusionProof:
         return verify_merkle_proof(leaf, self, expected_root)
 
     def to_record(self) -> dict:
+        idx = index_or_none(self.leaf_index)
+        siblings = siblings_or_none(self.siblings)
+        root = self.root if isinstance(
+            self.root, (bytes, bytearray)) and len(self.root) == 32 \
+            else None
+        if idx is None or siblings is None or root is None:
+            raise ValueError("inclusion proof shape is invalid")
         return {
-            "leaf_index": self.leaf_index,
-            "siblings": [s.hex() for s in self.siblings],
-            "root": self.root.hex(),
+            "leaf_index": idx,
+            "siblings": [s.hex() for s in siblings],
+            "root": bytes(root).hex(),
         }
 
     @classmethod
     def from_record(cls, d: dict) -> "InclusionProof":
+        rec = record_or_none(d, {"leaf_index", "siblings", "root"})
+        idx = index_or_none(rec.get("leaf_index")) if rec else None
+        proof = proof_hex_or_none(rec.get("siblings")) if rec else None
+        root = hex_bytes_or_none(rec.get("root")) if rec else None
+        if idx is None or proof is None or root is None:
+            raise ValueError("inclusion proof record is invalid")
         return cls(
-            leaf_index=int(d["leaf_index"]),
-            siblings=[bytes.fromhex(s) for s in d["siblings"]],
-            root=bytes.fromhex(d["root"]),
+            leaf_index=idx,
+            siblings=[bytes.fromhex(s) for s in proof],
+            root=root,
         )
 
 
@@ -210,20 +261,38 @@ class PublishedRoot:
     provenance: Optional[dict] = None
 
     def to_record(self) -> dict:
+        root_index = index_or_none(self.root_index)
+        leaf_count = count_or_none(self.leaf_count)
+        root_hash = hex_digest_or_none(self.root_hash)
+        ok, provenance = provenance_or_none(self.provenance)
+        if root_index is None or leaf_count is None \
+                or root_hash is None or not ok:
+            raise ValueError("published root shape is invalid")
         return {
-            "root_index": self.root_index,
-            "leaf_count": self.leaf_count,
-            "root_hash": self.root_hash,
-            "provenance": self.provenance,
+            "root_index": root_index,
+            "leaf_count": leaf_count,
+            "root_hash": root_hash,
+            "provenance": provenance,
         }
 
     @classmethod
     def from_record(cls, d: dict) -> "PublishedRoot":
+        rec = record_or_none(
+            d, {"root_index", "leaf_count", "root_hash"},
+            {"provenance"})
+        root_index = index_or_none(rec.get("root_index")) if rec else None
+        leaf_count = count_or_none(rec.get("leaf_count")) if rec else None
+        root_hash = hex_digest_or_none(rec.get("root_hash")) if rec else None
+        ok, provenance = provenance_or_none(
+            rec.get("provenance")) if rec else (False, None)
+        if root_index is None or leaf_count is None \
+                or root_hash is None or not ok:
+            raise ValueError("published root record is invalid")
         return cls(
-            root_index=int(d["root_index"]),
-            leaf_count=int(d["leaf_count"]),
-            root_hash=str(d["root_hash"]),
-            provenance=d.get("provenance"),
+            root_index=root_index,
+            leaf_count=leaf_count,
+            root_hash=root_hash,
+            provenance=provenance,
         )
 
 
@@ -241,8 +310,10 @@ class ChainHeadNotary:
     """
 
     def __init__(self, checkpoint_interval: int = 64):
-        if checkpoint_interval < 1:
-            raise ValueError("checkpoint_interval must be >= 1")
+        judged = count_or_none(checkpoint_interval)
+        if judged is None:
+            raise ValueError("checkpoint_interval must be a strict int >= 1")
+        checkpoint_interval = judged
         self._leaves: List[bytes] = []
         self._roots: List[PublishedRoot] = []
         self._checkpoint_interval = checkpoint_interval
@@ -283,21 +354,29 @@ class ChainHeadNotary:
         """
         if not self._leaves:
             raise ValueError("cannot publish a root over zero leaves")
+        ok, judged_provenance = provenance_or_none(provenance)
+        if not ok:
+            raise ValueError("provenance must be a bounded JSON dict")
         root = merkle_root(self._leaves)
         rec = PublishedRoot(
             root_index=len(self._roots),
             leaf_count=len(self._leaves),
             root_hash=root.hex(),
-            provenance=provenance,
+            provenance=judged_provenance,
         )
         self._roots.append(rec)
-        return rec
+        return PublishedRoot.from_record(rec.to_record())
 
     def latest_published_root(self) -> Optional[PublishedRoot]:
-        return self._roots[-1] if self._roots else None
+        if not self._roots:
+            return None
+        return PublishedRoot.from_record(self._roots[-1].to_record())
 
     def published_root(self, root_index: int) -> PublishedRoot:
-        return self._roots[root_index]
+        idx = index_or_none(root_index)
+        if idx is None or idx >= len(self._roots):
+            raise IndexError("root index out of range")
+        return PublishedRoot.from_record(self._roots[idx].to_record())
 
     # -- proof / verify (fail-closed) --------------------------------------- #
 
@@ -312,13 +391,17 @@ class ChainHeadNotary:
         be proven (fail-closed: we never claim inclusion of an uncheckpointed
         head).
         """
-        if leaf_index < 0 or leaf_index >= len(self._leaves):
-            raise IndexError("leaf index out of range: %d" % leaf_index)
-        root = (
-            self._roots[root_index]
-            if root_index is not None
-            else self.latest_published_root()
-        )
+        leaf_idx = index_or_none(leaf_index)
+        if leaf_idx is None or leaf_idx >= len(self._leaves):
+            raise IndexError("leaf index out of range")
+        leaf_index = leaf_idx
+        if root_index is not None:
+            root_idx = index_or_none(root_index)
+            if root_idx is None or root_idx >= len(self._roots):
+                raise IndexError("root index out of range")
+            root = self._roots[root_idx]
+        else:
+            root = self._roots[-1] if self._roots else None
         if root is None:
             raise ValueError("no published root; cannot prove inclusion")
         if leaf_index >= root.leaf_count:
@@ -327,7 +410,8 @@ class ChainHeadNotary:
                 % (leaf_index, root.root_index, root.leaf_count)
             )
         return merkle_proof(
-            self._leaves, leaf_index, root_hash=bytes.fromhex(root.root_hash)
+            self._leaves[:root.leaf_count], leaf_index,
+            root_hash=bytes.fromhex(root.root_hash),
         )
 
     def resolve_trusted_root(self, proof: InclusionProof) -> Optional[bytes]:
@@ -336,7 +420,10 @@ class ChainHeadNotary:
         Returns ``None`` if the proof binds to a root the notary never published
         (a forged/tampered proof) -- the caller must treat ``None`` as a reject.
         """
-        target = proof.root.hex()
+        if not isinstance(proof, InclusionProof) or not isinstance(
+                proof.root, (bytes, bytearray)) or len(proof.root) != 32:
+            return None
+        target = bytes(proof.root).hex()
         for r in self._roots:
             if r.root_hash == target:
                 return bytes.fromhex(r.root_hash)
@@ -348,6 +435,10 @@ class ChainHeadNotary:
         The proof is only trusted if it binds to a root this notary actually
         published; then the Merkle proof is checked against that trusted root.
         """
+        if not isinstance(proof, InclusionProof) \
+                or index_or_none(proof.leaf_index) is None \
+                or siblings_or_none(proof.siblings) is None:
+            return False, "inclusion proof shape is invalid"
         trusted = self.resolve_trusted_root(proof)
         if trusted is None:
             return False, "proof binds to an unknown/unpublished root (forged?)"
@@ -355,7 +446,8 @@ class ChainHeadNotary:
             return False, "proof leaf_index out of range"
         # confirm the trusted root actually covers this leaf
         covers = any(
-            r.root_hash == proof.root.hex() and proof.leaf_index < r.leaf_count
+            r.root_hash == bytes(proof.root).hex()
+            and proof.leaf_index < r.leaf_count
             for r in self._roots
         )
         if not covers:
@@ -372,23 +464,31 @@ class ChainHeadNotary:
         with what the leaves actually produce). Fail-closed: a mismatch is
         reported, not hidden.
         """
-        for r in self._roots:
-            if r.leaf_count < 0 or r.leaf_count > len(self._leaves):
-                return False, "published root %d leaf_count out of range" % r.root_index
-            actual = merkle_root(self._leaves[: r.leaf_count]).hex()
-            if actual != r.root_hash:
-                return (
-                    False,
-                    "published root %d mismatch (recorded %s, recomputed %s)"
-                    % (r.root_index, r.root_hash, actual),
-                )
+        for pos, r in enumerate(self._roots):
+            try:
+                rec = r.to_record()
+            except (ValueError, AttributeError):
+                return False, "published root shape is invalid"
+            if rec["root_index"] != pos \
+                    or rec["leaf_count"] > len(self._leaves):
+                return False, "published root leaf_count out of range"
+            actual = merkle_root(self._leaves[:rec["leaf_count"]]).hex()
+            if actual != rec["root_hash"]:
+                return False, "published root mismatch (tampered root)"
         return True, "ok"
 
     # -- persistence (fail-closed load) ------------------------------------- #
 
     def save(self, path: str) -> None:
         """Persist leaves + published roots to a JSONL file (append-friendly)."""
-        # Atomic-ish rewrite: write leaves then roots in order.
+        if isinstance(path, os.PathLike):
+            path = os.fspath(path)
+        if not isinstance(path, str) or not path or "\x00" in path:
+            raise ValueError("notary file path is invalid")
+        ok, reason = self.verify_self_consistency()
+        if not ok:
+            raise ValueError(
+                "refusing to save an inconsistent notary: %s" % reason)
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             for i, leaf in enumerate(self._leaves):
@@ -403,41 +503,44 @@ class ChainHeadNotary:
     def load(cls, path: str, checkpoint_interval: int = 64) -> "ChainHeadNotary":
         """Load a notary file. Fail-closed: recompute every root and refuse a
         file whose recorded root disagrees with the re-derived leaves."""
+        if isinstance(path, os.PathLike):
+            path = os.fspath(path)
+        if not isinstance(path, str) or not path or "\x00" in path:
+            raise ValueError("notary file path is invalid")
         if not os.path.exists(path):
             raise FileNotFoundError(path)
         notary = cls(checkpoint_interval=checkpoint_interval)
         leaves: List[bytes] = []
         roots: List[PublishedRoot] = []
-        with open(path, "r", encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                obj = json.loads(line)
-                if obj["t"] == "leaf":
-                    leaves.append(bytes.fromhex(obj["h"]))
-                elif obj["t"] == "root":
-                    roots.append(PublishedRoot.from_record(obj))
-                else:
-                    raise ValueError("unknown notary record type: %r" % obj.get("t"))
-        # Recompute-and-refuse: every recorded root must match the leaves.
+        for obj in read_jsonl_records(path, ("leaf", "root")):
+            if obj["t"] == "leaf":
+                rec = record_or_none(obj, {"t", "i", "h"})
+                idx = index_or_none(rec.get("i")) if rec else None
+                leaf = hex_bytes_or_none(rec.get("h")) if rec else None
+                if idx != len(leaves) or leaf is None or roots:
+                    raise ValueError("corrupted notary leaf record")
+                leaves.append(leaf)
+            else:
+                rec = record_or_none(
+                    obj, {"t", "root_index", "leaf_count", "root_hash"},
+                    {"provenance"})
+                if rec is None:
+                    raise ValueError("corrupted notary root record")
+                root = PublishedRoot.from_record(
+                    {k: v for k, v in rec.items() if k != "t"})
+                if root.root_index != len(roots) \
+                        or root.leaf_count > len(leaves):
+                    raise ValueError("corrupted notary root sequence")
+                roots.append(root)
         for r in roots:
-            if r.leaf_count > len(leaves):
-                raise ValueError(
-                    "corrupted notary file: root %d leaf_count %d > leaves %d"
-                    % (r.root_index, r.leaf_count, len(leaves))
-                )
-            actual = merkle_root(leaves[: r.leaf_count]).hex()
+            actual = merkle_root(leaves[:r.leaf_count]).hex()
             if actual != r.root_hash:
                 raise ValueError(
-                    "refusing to load tampered notary file: published root %d "
-                    "recorded %s but leaves recompute %s"
-                    % (r.root_index, r.root_hash, actual)
-                )
+                    "refusing to load tampered notary file: "
+                    "published root mismatch")
         notary._leaves = leaves
         notary._roots = roots
         return notary
-
 
 # --------------------------------------------------------------------------- #
 # Integration helper: derive a stable head digest from a U53 attestation
@@ -451,4 +554,10 @@ def head_digest_of(att: RootOfTrustAttestation) -> bytes:
     so an inclusion proof proves "this signed head was in the canonical
     timeline" rather than merely "some 32 bytes were included".
     """
-    return hashlib.sha256(canonical_bytes(att.to_record())).digest()
+    to_record = getattr(att, "to_record", None)
+    if not callable(to_record):
+        raise ValueError("attestation shape is invalid")
+    record = to_record()
+    if not isinstance(record, dict):
+        raise ValueError("attestation shape is invalid")
+    return hashlib.sha256(canonical_bytes(record)).digest()
