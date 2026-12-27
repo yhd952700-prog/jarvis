@@ -121,6 +121,8 @@ __all__ = [
     "judged_release_size", "clean_commit_marker", "clean_journal_data",
     "clean_mapping", "clean_request",
     "judged_required_text", "judged_sha256", "judged_signature",
+    "judged_busy_timeout_ms", "judged_dotted_name", "judged_attr_name",
+    "judged_data_paths", "judged_expected_tables",
 ]
 
 
@@ -233,4 +235,72 @@ def clean_request(data: Any, schema: str) -> Optional[dict]:
     if port is None:
         return None
     out["port"] = port
+    return out
+
+
+def judged_busy_timeout_ms(value: Any) -> Optional[int]:
+    """SQLite busy_timeout 只认真 int 0..600000，绝不进 f-string 拼接垃圾。"""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 0 <= value <= 600000 else None
+
+
+def judged_dotted_name(value: Any) -> Optional[str]:
+    """模块名只认点分标识符；容器/空白/换行一律 None。"""
+    text = judged_required_text(value)
+    if text is None:
+        return None
+    parts = text.strip().split(".")
+    if not parts or any(not part.isidentifier() for part in parts):
+        return None
+    return ".".join(parts)
+
+
+def judged_attr_name(value: Any) -> Optional[str]:
+    text = judged_required_text(value)
+    if text is None:
+        return None
+    text = text.strip()
+    return text if text.isidentifier() else None
+
+
+def judged_data_paths(value: Any) -> Optional[list]:
+    """裸串/单个 Path 是一个路径（逐字拆扫全盘是缺陷）；表须全为路径文本。"""
+    import os
+    if isinstance(value, (str, os.PathLike)):
+        text = judged_path_text(value)
+        return [text] if text is not None else None
+    if not isinstance(value, (list, tuple)):
+        return None
+    out = []
+    for item in value:
+        text = judged_path_text(item)
+        if text is None:
+            return None
+        out.append(text)
+    return out
+
+
+def judged_expected_tables(value: Any) -> Optional[dict]:
+    """{db路径: [表名]}；裸串表名是一个表，垃圾条目整单拒绝。"""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        return None
+    out = {}
+    for key, tables in value.items():
+        path = judged_path_text(key)
+        if path is None:
+            return None
+        if isinstance(tables, str):
+            tables = [tables]
+        if not isinstance(tables, (list, tuple)):
+            return None
+        names = []
+        for table in tables:
+            name = judged_required_text(table)
+            if name is None:
+                return None
+            names.append(name.strip())
+        out[path] = names
     return out
