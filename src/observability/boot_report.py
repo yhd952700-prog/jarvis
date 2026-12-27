@@ -34,6 +34,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from ..common import observe_value as _ov
+
 logger = logging.getLogger("jarvis.boot")
 
 _DEGRADED: List[Dict[str, str]] = []
@@ -52,13 +54,14 @@ def display_path(path: Any, data_dir: Any = None, tail: int = 1) -> str:
     结构；但"哪个子系统 / 哪个文件"这个排障线索一定保留（例如
     ``<本地路径>/console/console/dist``）。
     """
-    if path in (None, ""):
+    raw = _ov.path_text(path)
+    if raw is None:
         return "unset"
-    raw = str(path)
     candidate = Path(raw).expanduser()
-    if data_dir not in (None, ""):
+    data_text = _ov.path_text(data_dir)
+    if data_text is not None:
         try:
-            relative = candidate.resolve().relative_to(Path(str(data_dir)).expanduser().resolve())
+            relative = candidate.resolve().relative_to(Path(data_text).expanduser().resolve())
             text = relative.as_posix()
             return f"data/{text}" if text and text != "." else "data"
         except (ValueError, OSError):
@@ -67,14 +70,14 @@ def display_path(path: Any, data_dir: Any = None, tail: int = 1) -> str:
         # 已经是相对路径 / 占位符（例如 "<AUDIT_DB_PATH 未配置>"）原样保留。
         return raw
     parts = [part for part in candidate.parts if part not in (candidate.anchor, "\\", "/")]
-    keep = max(1, int(tail))
+    keep = _ov.tail_count(tail)
     name = "/".join(parts[-keep:]) if parts else (candidate.name or raw)
     return f"<本地路径>/{name}"
 
 
 def key_fingerprint(api_key: Optional[str]) -> str:
     """密钥指纹（``sha256:`` + 前 8 位十六进制），绝不出密钥本身。"""
-    value = (api_key or "").strip()
+    value = _ov.key_text(api_key)
     if not value or value == "[REDACTED]":
         return "none"
     return "sha256:" + hashlib.sha256(value.encode("utf-8")).hexdigest()[:8]
@@ -90,6 +93,8 @@ def fold_local_paths(text: str, tail: int = 2) -> str:
     用于"异常原文"这类无法预先知道形状的字符串：保留最后 ``tail`` 段
     （通常是 ``logs/jarvis.log`` 这种能对上自己文件的线索），丢掉盘符与用户名目录。
     """
+    if not isinstance(text, str):
+        return ""
     def _replacement(match: "re.Match[str]") -> str:
         return display_path(match.group(0), tail=tail)
 
@@ -102,8 +107,11 @@ def path_kind(path: Any) -> str:
     故障 1（数据目录被同名普通文件挡住）里 ``winerror=183`` 只说明"已存在"，
     真正要告诉用户的是"它存在，但不是文件夹"——所以类型必须显式落盘。
     """
+    text = _ov.path_text(path)
+    if text is None:
+        return "missing"
     try:
-        candidate = Path(str(path)).expanduser()
+        candidate = Path(text).expanduser()
         if candidate.is_dir():
             return "directory"
         if candidate.is_file():
@@ -117,11 +125,11 @@ def path_kind(path: Any) -> str:
 
 def exc_text(exc: Optional[BaseException], target: Any = None, tail: int = 2) -> str:
     """异常原文（类型 + 消息），路径已折叠，可直接写进日志/诊断包。"""
-    if exc is None:
+    if not isinstance(exc, BaseException):
         return "-"
     text = f"{type(exc).__name__}: {exc}"
-    if target not in (None, ""):
-        raw = str(target)
+    raw = _ov.path_text(target)
+    if raw is not None:
         if raw:
             text = text.replace(raw, display_path(raw, tail=tail))
     return fold_local_paths(text.replace('"', "'"), tail=tail)
@@ -129,8 +137,11 @@ def exc_text(exc: Optional[BaseException], target: Any = None, tail: int = 2) ->
 
 def free_bytes(path: Any) -> Optional[int]:
     """``path`` 所在卷的剩余字节；取不到返回 None（不让自检变成失败源）。"""
+    text = _ov.path_text(path)
+    if text is None:
+        return None
     try:
-        probe = Path(str(path)).expanduser()
+        probe = Path(text).expanduser()
         while not probe.exists() and probe != probe.parent:
             probe = probe.parent
         return int(shutil.disk_usage(str(probe)).free)
@@ -358,11 +369,15 @@ def _open_db(candidate: Path) -> None:
 
 def port_bindable(host: str, port: int) -> bool:
     """``host:port`` 当前是否可绑定（与网关真实绑定的口径一致）。"""
-    probe_host = host if host not in ("0.0.0.0", "::", "[::]", "::0") else "127.0.0.1"
+    judged_host = _ov.host_text(host)
+    judged_port = _ov.port_or_none(port)
+    if judged_host is None or judged_port is None:
+        return False
+    probe_host = judged_host if judged_host not in ("0.0.0.0", "::", "[::]", "::0") else "127.0.0.1"
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.settimeout(0.5)
     try:
-        sock.bind((probe_host, int(port)))
+        sock.bind((probe_host, judged_port))
         return True
     except OSError:
         return False
@@ -380,9 +395,13 @@ def port_state(host: str, port: int) -> Tuple[bool, str]:
     """
     if port_bindable(host, port):
         return True, "free"
-    probe_host = host if host not in ("0.0.0.0", "::", "[::]", "::0") else "127.0.0.1"
+    judged_host = _ov.host_text(host)
+    judged_port = _ov.port_or_none(port)
+    if judged_host is None or judged_port is None:
+        return False, "occupied"
+    probe_host = judged_host if judged_host not in ("0.0.0.0", "::", "[::]", "::0") else "127.0.0.1"
     try:
-        with socket.create_connection((probe_host, int(port)), timeout=0.5):
+        with socket.create_connection((probe_host, judged_port), timeout=0.5):
             return False, "serving"
     except OSError:
         return False, "occupied"
@@ -426,10 +445,10 @@ def provider_summary() -> Dict[str, str]:
 def add_degraded(subsystem: str, path: str, message: str, action: str) -> None:
     """登记一个降级组件（按 subsystem 去重，保留首次失败原因）。"""
     entry = {
-        "subsystem": str(subsystem),
-        "path": str(path),
-        "sqlite_msg": str(message),
-        "action": str(action),
+        "subsystem": _ov.bounded_text(subsystem),
+        "path": _ov.bounded_text(path, "unset"),
+        "sqlite_msg": _ov.bounded_text(message, "-"),
+        "action": _ov.bounded_text(action, "-"),
     }
     with _LOCK:
         if any(item["subsystem"] == entry["subsystem"] for item in _DEGRADED):
@@ -444,7 +463,7 @@ def clear_degraded(subsystem: str) -> None:
     磁盘已恢复后仍报启动期降级。
     """
     with _LOCK:
-        _DEGRADED[:] = [item for item in _DEGRADED if item["subsystem"] != str(subsystem)]
+        _DEGRADED[:] = [item for item in _DEGRADED if item["subsystem"] != _ov.bounded_text(subsystem)]
 
 
 def degraded_components() -> List[Dict[str, str]]:

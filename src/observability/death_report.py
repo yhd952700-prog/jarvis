@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import Any
 from src.common.iso_time import parse_iso_or_none as _parse_iso
 from src._time import utc_now_iso_z as _now_iso
+from src.common import observe_value as _ov
 
 SCHEMA_VERSION = 1
 LOG_TAIL_LINES = 50
@@ -178,10 +179,12 @@ def read_proc_snapshot(pid: int) -> dict[str, Any] | None:
 
 def tail_log(path: Path | str | None, lines: int = LOG_TAIL_LINES) -> list[str]:
     """读日志文件最后 ``lines`` 行；文件缺失 / 不可读返回空列表。"""
-    if not path:
+    text = _ov.path_text(path)
+    if text is None or not isinstance(lines, int) \
+            or isinstance(lines, bool):
         return []
     try:
-        with open(path, "rb") as fh:
+        with open(text, "rb") as fh:
             fh.seek(0, os.SEEK_END)
             size = fh.tell()
             fh.seek(max(0, size - LOG_TAIL_MAX_BYTES))
@@ -194,10 +197,11 @@ def tail_log(path: Path | str | None, lines: int = LOG_TAIL_LINES) -> list[str]:
 
 def read_sample_file(path: Path | str | None) -> dict[str, Any] | None:
     """读看门狗 per-port 采样文件（JSON）；缺失 / 损坏返回 None。"""
-    if not path:
+    text = _ov.path_text(path)
+    if text is None:
         return None
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = json.loads(Path(text).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
@@ -602,13 +606,15 @@ def validate_report(report: dict[str, Any]) -> list[str]:
 
 def render_summary(report: dict[str, Any]) -> str:
     """人读摘要（Markdown，与 JSON 同名 .md 落盘）。"""
-    death = report.get("death", {})
-    rss = report.get("rss", {})
-    system = report.get("system", {})
-    heartbeat = report.get("last_heartbeat", {})
-    diagnosis = report.get("diagnosis", {})
+    report = _ov.report_mapping(report)
+    death = _ov.report_mapping(report.get("death"))
+    rss = _ov.report_mapping(report.get("rss"))
+    system = _ov.report_mapping(report.get("system"))
+    heartbeat = _ov.report_mapping(report.get("last_heartbeat"))
+    diagnosis = _ov.report_mapping(report.get("diagnosis"))
     lines = [
-        f"# Death report: {report.get('name')} (pid {report.get('pid')})",
+        f"# Death report: {_ov.bounded_text(report.get('name'), '-')} "
+        f"(pid {report.get('pid') if isinstance(report.get('pid'), int) and not isinstance(report.get('pid'), bool) else '-'})",
         "",
         f"- report_id: `{report.get('report_id')}`",
         f"- kind: {report.get('kind')} / death: {death.get('kind')}",
@@ -618,7 +624,7 @@ def render_summary(report: dict[str, Any]) -> str:
         f"- exit_code: {death.get('exit_code')} / signal: "
         f"{death.get('signal_name') or death.get('signal_number')}",
         f"- reason: {death.get('reason') or '-'} / killed_by: {death.get('killed_by') or '-'}",
-        f"- command: {' '.join(report.get('command') or []) or '-'}",
+        f"- command: {' '.join(_ov.text_list(report.get('command'))) or '-'}",
         f"- RSS peak: {rss.get('peak_kb')} KB / last: {rss.get('last_kb')} KB "
         f"/ limit: {rss.get('limit_kb')} KB",
         f"- loadavg: {system.get('loadavg')} / cpu_count: {system.get('cpu_count')} / "
@@ -633,12 +639,12 @@ def render_summary(report: dict[str, Any]) -> str:
         f"- located: **{diagnosis.get('located')}** (confidence: {diagnosis.get('confidence')})",
         f"- cause: {diagnosis.get('cause')}",
     ]
-    for item in diagnosis.get("evidence") or []:
+    for item in _ov.text_list(diagnosis.get("evidence")):
         lines.append(f"- evidence: {item}")
-    for item in diagnosis.get("follow_up") or []:
+    for item in _ov.text_list(diagnosis.get("follow_up")):
         lines.append(f"- follow_up: {item}")
     lines += ["", "## Log tail (last 50 lines)", "", "```"]
-    lines.extend(report.get("log_tail") or [])
+    lines.extend(_ov.text_list(report.get("log_tail")))
     lines.append("```")
     lines.append("")
     return "\n".join(lines)
@@ -684,7 +690,12 @@ def write_report(report_dir: Path | str, report: dict[str, Any]) -> Path:
 
 def latest_report(report_dir: Path | str, name: str) -> dict[str, Any] | None:
     """读某程序的最新一份死亡报告；不存在返回 None。"""
-    path = Path(report_dir) / f"{name}-latest.json"
+    directory = _ov.path_text(report_dir)
+    judged_name = _ov.bounded_text(name, "")
+    if directory is None or not judged_name or "/" in judged_name \
+            or "\\" in judged_name or judged_name in (".", ".."):
+        return None
+    path = Path(directory) / f"{judged_name}-latest.json"
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except (FileNotFoundError, OSError, ValueError):

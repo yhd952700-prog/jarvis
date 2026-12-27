@@ -22,6 +22,8 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
+from src.common import observe_value as _ov
+
 logger = logging.getLogger("jarvis.observability.production")
 
 #: Prometheus 文本格式的 Content-Type（0.0.4 是 prometheus_client 现行版本）。
@@ -51,7 +53,7 @@ class ProductionConfigError(ProductionError):
 
 def prometheus_enabled(env: Optional[Mapping[str, str]] = None) -> bool:
     """端点是否启用。默认**启用**（导出是只读、可安全被抓取的操作）。"""
-    source = env if env is not None else _os_environ()
+    source = _ov.env_mapping(env) if env is not None else _os_environ()
     from src.common.bool_value import parse_bool
     return parse_bool(source.get(PROMETHEUS_ENV), True)
 
@@ -211,8 +213,15 @@ def check_subsystems(
     probes: Optional[Tuple[Tuple[str, str, str], ...]] = None,
 ) -> SubsystemReport:
     """逐个探测内核子系统，返回汇总报告。**永不抛异常。**"""
-    chosen = probes if probes is not None else SUBSYSTEM_PROBES
-    return SubsystemReport([_probe_one(*p) for p in chosen])
+    if probes is None:
+        chosen = list(SUBSYSTEM_PROBES)
+    else:
+        chosen = _ov.probe_rows(probes)
+    return SubsystemReport([
+        _probe_one(*row) if row else SubsystemStatus(
+            "unknown", STATUS_UNAVAILABLE,
+            {"stage": "probe", "error": "invalid probe row"})
+        for row in chosen])
 
 
 # ============================================================
@@ -324,7 +333,9 @@ def validate_production_config(
     :param strict: ``True`` 且存在 critical 时抛 :class:`ProductionConfigError`。
     :returns: :class:`PreflightReport`
     """
-    source = env if env is not None else _os_environ()
+    raw_source = _ov.env_mapping(env) if env is not None else _os_environ()
+    source = {k: v for k, v in raw_source.items()
+              if isinstance(k, str) and isinstance(v, str)}
     placeholders = _placeholder_set()
 
     # Production posture is resolved through the single source of truth
@@ -336,12 +347,12 @@ def validate_production_config(
     # findings, it does not decide process-wide posture.
     from src.security.posture import is_production as _is_production
     is_prod = _is_production(source, strict=False)
-    app_env = (source.get(APP_ENV_ENV) or "").strip()
+    app_env = _ov.env_text(source, APP_ENV_ENV).strip()
 
     findings: List[ConfigFinding] = []
 
     # --- SECRET_KEY ---
-    secret_key = source.get(SECRET_KEY_ENV, "") or ""
+    secret_key = _ov.env_text(source, SECRET_KEY_ENV)
     if not secret_key.strip():
         findings.append(ConfigFinding(
             SECRET_KEY_ENV, SEVERITY_CRITICAL, "secret_key_missing",
@@ -357,7 +368,7 @@ def validate_production_config(
     usable_jwt = False
     placeholder_jwt: List[str] = []
     for name in JWT_SECRET_ENVS:
-        raw = (source.get(name) or "").strip()
+        raw = _ov.env_text(source, name).strip()
         if not raw:
             continue
         if _is_placeholder(raw, placeholders):
@@ -379,20 +390,20 @@ def validate_production_config(
 
     # --- 以下仅在 production 环境以下才有意义 ---
     if is_prod:
-        db_url = (source.get(DATABASE_URL_ENV) or "").strip()
+        db_url = _ov.env_text(source, DATABASE_URL_ENV).strip()
         if not db_url or db_url.lower().startswith("sqlite"):
             findings.append(ConfigFinding(
                 DATABASE_URL_ENV, SEVERITY_WARNING, "sqlite_in_production",
                 "生产环境使用 SQLite（或未声明 DATABASE_URL）：不适合多实例并发写入。",
             ))
 
-        if (source.get(LOG_LEVEL_ENV) or "").strip().upper() == "DEBUG":
+        if _ov.env_text(source, LOG_LEVEL_ENV).strip().upper() == "DEBUG":
             findings.append(ConfigFinding(
                 LOG_LEVEL_ENV, SEVERITY_WARNING, "debug_logging_in_production",
                 "生产环境开启 DEBUG 日志：可能泄露内部路径与载荷。",
             ))
 
-        enforce = (source.get(POLICY_ENFORCE_ENV) or "").strip().upper()
+        enforce = _ov.env_text(source, POLICY_ENFORCE_ENV).strip().upper()
         if enforce not in {"LOW", "MEDIUM", "HIGH", "CRITICAL"}:
             findings.append(ConfigFinding(
                 POLICY_ENFORCE_ENV, SEVERITY_WARNING, "policy_enforcement_off",
@@ -401,7 +412,7 @@ def validate_production_config(
 
     report = PreflightReport(findings=findings, app_env=app_env)
 
-    if strict and not report.ok:
+    if strict is True and not report.ok:
         codes = ", ".join(f.code for f in findings if f.severity == SEVERITY_CRITICAL)
         raise ProductionConfigError(f"生产配置预检失败，critical 项: {codes}")
 
