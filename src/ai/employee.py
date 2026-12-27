@@ -13,9 +13,12 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeou
 
 from ..common.pool_bounds import bounded_workers
 from ..common.agent_value import (
-    agent_count_judged, bounded_text, employee_name_or_none,
-    entries_or_empty, epoch_judged, last_activity_clean,
-    priority_judged, prompts_clean)
+    agent_count_judged, bounded_text, clean_record, counter_judged,
+    employee_name_or_none, entries_or_empty, epoch_judged,
+    id_list_or_empty, last_activity_clean, priority_judged,
+    prompts_clean,
+    registry_or_empty, result_row_clean, task_ids_or_empty,
+    timeout_or_default)
 from .providers import BaseProvider, get_provider
 
 # 重依赖一律按需导入 —— 本模块会被 ``EmployeeStore`` 拉进名册读取路径，而名册
@@ -120,7 +123,8 @@ def _correction_rules_block(agent: "Agent") -> str:
 
         bot_key = ""
         if isinstance(getattr(agent, "metadata", None), dict):
-            bot_key = str(agent.metadata.get("bot_key") or "")
+            bot_key = employee_name_or_none(
+            agent.metadata.get("bot_key")) or ""
         return correction_rules_block(bot_key)
     except Exception:  # noqa: BLE001 - 规矩注入失败不打断执行（模块内已记日志）
         return ""
@@ -468,9 +472,9 @@ class Employee:
         )
         # 试用期记录随员工本体持久化（见 src/ai/probation.py）；None 表示
         # 存量员工没有这个字段，probation_state() 按 promoted 解读。
-        self.probation: Optional[Dict[str, Any]] = (
-            dict(probation) if isinstance(probation, dict) else None
-        )
+        # employee-check: judged copy, secret keys dropped, no
+        # nested alias back into the caller's record.
+        self.probation: Optional[Dict[str, Any]] = clean_record(probation)
         # 每 Bot 模型（B11）：该员工专用的模型配置 id；None = 用全局默认。
         self.model: Optional[str] = employee_name_or_none(model)
 
@@ -561,7 +565,8 @@ class Employee:
 
     def stable_id(self) -> str:
         """跨改名稳定的员工 id（老数据没有 id 时退回名字）。"""
-        return self.employee_id or self.name
+        return (employee_name_or_none(getattr(self, "employee_id", None))
+                or employee_name_or_none(getattr(self, "name", None)) or "")
 
     def record_activity(
         self, description: str, outcome: str, when: Optional[float] = None
@@ -601,7 +606,17 @@ class Employee:
     def add_task(self, description: str, task_type: str = "general",
                  priority: int = 0, depends_on: Optional[List[str]] = None) -> str:
         """Add a task to the queue."""
-        task_id = f"task_{len(self.tasks)}"
+        # employee-check: tampered registries/counters judged;
+        # a deleted id is never reused over a live task.
+        self.tasks = registry_or_empty(getattr(self, "tasks", None))
+        self.task_queue = id_list_or_empty(
+            getattr(self, "task_queue", None))
+        self.total_tasks_submitted = counter_judged(
+            getattr(self, "total_tasks_submitted", None))
+        _n = len(self.tasks)
+        while f"task_{_n}" in self.tasks:
+            _n += 1
+        task_id = f"task_{_n}"
         task = EmployeeTask(
             id=task_id,
             description=bounded_text(description),
@@ -644,6 +659,11 @@ class Employee:
     def record_goal_submitted(self, goal_id: str) -> None:
         """Register a goal as submitted (counted once per goal_id)."""
         judged = employee_name_or_none(goal_id)
+        # employee-check: bare-string goals is one entry (never
+        # substring membership), tampered counter judged.
+        self.goals = entries_or_empty(getattr(self, "goals", None))
+        self.total_goals_submitted = counter_judged(
+            getattr(self, "total_goals_submitted", None))
         if judged and judged not in self.goals:
             self.goals.append(judged)
             self.total_goals_submitted += 1
@@ -658,9 +678,15 @@ class Employee:
         if judged is None:
             return
         finished = getattr(self, "_finished_goals", None)
-        if finished is None:
+        if not isinstance(finished, (set, list, tuple)):
             finished = set()
-            self._finished_goals = finished
+        else:
+            finished = set(entries_or_empty(list(finished)))
+        self._finished_goals = finished
+        self.total_goals_completed = counter_judged(
+            getattr(self, "total_goals_completed", None))
+        self.total_goals_failed = counter_judged(
+            getattr(self, "total_goals_failed", None))
         if judged in finished:
             return
         self.record_goal_submitted(judged)
@@ -696,20 +722,33 @@ class Employee:
         Returns:
             Mapping of agent_id -> task_id
         """
+        self.tasks = registry_or_empty(getattr(self, "tasks", None))
+        self.agents = registry_or_empty(getattr(self, "agents", None))
         if tasks is None:
-            tasks = [t for t in self.task_queue if self.tasks[t].status == EmployeeTaskStatus.PENDING]
+            tasks = [t for t in id_list_or_empty(
+                getattr(self, "task_queue", None))
+                if t in self.tasks and getattr(
+                    self.tasks[t], "status", None)
+                == EmployeeTaskStatus.PENDING]
+        else:
+            tasks = task_ids_or_empty(tasks)
 
         distribution = {}
         # COMPLETED/FAILED 是上一任务的终态、不是不可用：只认 IDLE 时
         # 第一波后全员非 IDLE，第二波分派为空，run_workflow 无进展死循环。
+        from ..common.lifecycle_value import agent_status_value
         available_agents = [
             a for a in self.agents.values()
-            if a.status in (AgentStatus.IDLE, AgentStatus.COMPLETED, AgentStatus.FAILED)
+            if agent_status_value(getattr(a, "status", None)) in (
+                AgentStatus.IDLE.value, AgentStatus.COMPLETED.value,
+                AgentStatus.FAILED.value)
+            and employee_name_or_none(getattr(a, "id", None))
+            and callable(getattr(a, "execute", None))
         ]
 
         agent_idx = 0
-        for task_id in tasks if isinstance(tasks, (list, tuple)) else []:
-            task = self.tasks.get(task_id) if isinstance(task_id, str) else None
+        for task_id in tasks:
+            task = self.tasks.get(task_id)
             if task is None:
                 continue
 
@@ -727,18 +766,20 @@ class Employee:
             self._notify_task_unblocked(task)
 
             task.status = EmployeeTaskStatus.ASSIGNED
-            task.assigned_agent = agent.id
+            task.assigned_agent = employee_name_or_none(agent.id)
             agent.current_task = task_id
-            distribution[agent.id] = task_id
+            distribution[task.assigned_agent] = task_id
 
         return distribution
 
     def _dependencies_met(self, task: EmployeeTask) -> bool:
         """Check if all task dependencies are completed."""
-        for dep_id in task.depends_on:
-            if dep_id not in self.tasks:
-                return False
-            if self.tasks[dep_id].status != EmployeeTaskStatus.COMPLETED:
+        tasks = registry_or_empty(getattr(self, "tasks", None))
+        for dep_id in entries_or_empty(
+                getattr(task, "depends_on", None)):
+            dep = tasks.get(dep_id)
+            if dep is None or getattr(dep, "status", None) \
+                    != EmployeeTaskStatus.COMPLETED:
                 return False
         return True
 
@@ -756,14 +797,20 @@ class Employee:
     def _unmet_dependencies(self, task: EmployeeTask) -> List[str]:
         """未满足的前置任务的人话清单（描述优先，缺失/失败写明）。"""
         unmet = []
-        for dep_id in task.depends_on:
-            dep = self.tasks.get(dep_id)
+        tasks = registry_or_empty(getattr(self, "tasks", None))
+        for dep_id in entries_or_empty(
+                getattr(task, "depends_on", None)):
+            dep = tasks.get(dep_id)
             if dep is None:
                 unmet.append(f"不存在的前置任务 {dep_id}")
-            elif dep.status == EmployeeTaskStatus.FAILED:
-                unmet.append(f"已失败的前置任务「{dep.description}」")
-            elif dep.status != EmployeeTaskStatus.COMPLETED:
-                unmet.append(f"前置任务「{dep.description}」")
+            elif getattr(dep, "status", None) \
+                    == EmployeeTaskStatus.FAILED:
+                unmet.append(
+                    f"已失败的前置任务「{bounded_text(getattr(dep, 'description', None), 200)}」")
+            elif getattr(dep, "status", None) \
+                    != EmployeeTaskStatus.COMPLETED:
+                unmet.append(
+                    f"前置任务「{bounded_text(getattr(dep, 'description', None), 200)}」")
         return unmet
 
     def _notify_task_blocked(self, task: EmployeeTask) -> None:
@@ -816,8 +863,28 @@ class Employee:
         Returns:
             Aggregated results
         """
+        # employee-check: bare-string ids one task, garbage
+        # timeout reads the default (never crash/fake timeout),
+        # tampered registries/counters/lists judged.
+        self.tasks = registry_or_empty(getattr(self, "tasks", None))
+        self.agents = registry_or_empty(getattr(self, "agents", None))
+        self.completed_tasks = id_list_or_empty(
+            getattr(self, "completed_tasks", None))
+        self.failed_tasks = id_list_or_empty(
+            getattr(self, "failed_tasks", None))
+        self.total_tasks_completed = counter_judged(
+            getattr(self, "total_tasks_completed", None))
+        self.total_tasks_failed = counter_judged(
+            getattr(self, "total_tasks_failed", None))
+        timeout_seconds = timeout_or_default(timeout_seconds, 3600.0)
         if tasks is None:
-            tasks = [t for t in self.task_queue if self.tasks[t].status == EmployeeTaskStatus.ASSIGNED]
+            tasks = [t for t in id_list_or_empty(
+                getattr(self, "task_queue", None))
+                if t in self.tasks and getattr(
+                    self.tasks[t], "status", None)
+                == EmployeeTaskStatus.ASSIGNED]
+        else:
+            tasks = task_ids_or_empty(tasks)
 
         max_workers = bounded_workers(max_workers, default=len(self.agents) or 1)
         results = {}
@@ -831,19 +898,26 @@ class Employee:
             future_to_task = {}
 
             for task_id in tasks:
-                task = self.tasks[task_id]
-                if task.status != EmployeeTaskStatus.ASSIGNED:
+                task = self.tasks.get(task_id)
+                if task is None or getattr(task, "status", None) \
+                        != EmployeeTaskStatus.ASSIGNED:
                     continue
 
-                agent = self.agents.get(task.assigned_agent)
-                if not agent:
+                agent = self.agents.get(employee_name_or_none(
+                    getattr(task, "assigned_agent", None)) or "")
+                if agent is None or not callable(
+                        getattr(agent, "execute", None)):
                     continue
 
                 task.status = EmployeeTaskStatus.RUNNING
                 task.started_at = time.time()
 
-                future = executor.submit(agent.execute, task.description)
-                future_to_task[future] = (task_id, agent.id)
+                future = executor.submit(
+                    agent.execute, bounded_text(
+                        getattr(task, "description", None)))
+                future_to_task[future] = (
+                    task_id, employee_name_or_none(
+                        getattr(agent, "id", None)) or "")
 
             collected = set()
             try:
@@ -855,8 +929,10 @@ class Employee:
                     collected.add(future)
                     task_id, agent_id = future_to_task[future]
                     try:
-                        result = future.result()
                         task = self.tasks[task_id]
+                        result = result_row_clean(
+                            future.result(), agent_id,
+                            getattr(task, "description", None))
                         task.result = result
                         task.status = EmployeeTaskStatus.COMPLETED if result["status"] == "completed" else EmployeeTaskStatus.FAILED
                         task.completed_at = time.time()
@@ -875,11 +951,13 @@ class Employee:
                             from ..knowledge.memory import KnowledgeMemoryTier
 
                             self._memory.remember(
-                                content=f"Task {task_id}: {task.description}",
+                                content=f"Task {task_id}: {bounded_text(getattr(task, 'description', None), 500)}",
                                 tier=KnowledgeMemoryTier.EPISODIC,
                                 importance=0.7,
                                 tags=["task", task.status.value],
-                                metadata={"task_id": task_id, "result": str(result)[:500]}
+                                metadata={"task_id": task_id,
+                                          "result": bounded_text(
+                                              result.get("result"), 500)}
                             )
 
                     except Exception as e:
@@ -888,12 +966,15 @@ class Employee:
                         task.completed_at = time.time()
                         self.failed_tasks.append(task_id)
                         self.total_tasks_failed += 1
+                        # Exception text may carry secrets; type
+                        # name only (employee-check).
                         results[task_id] = {
                             "agent_id": agent_id,
-                            "task": task.description,
-                            "result": str(e),
+                            "task": bounded_text(
+                                getattr(task, "description", None)),
+                            "result": None,
                             "status": "failed",
-                            "error": str(e),
+                            "error": type(e).__name__,
                         }
             except FuturesTimeout:
                 for future, (task_id, agent_id) in future_to_task.items():
@@ -907,7 +988,8 @@ class Employee:
                     self.total_tasks_failed += 1
                     results[task_id] = {
                         "agent_id": agent_id,
-                        "task": task.description,
+                        "task": bounded_text(
+                            getattr(task, "description", None)),
                         "result": f"执行超时（{timeout_seconds} 秒）未返回，已按失败收尾",
                         "status": "failed",
                         "error": f"timeout after {timeout_seconds}s",
@@ -1146,6 +1228,8 @@ class AgentPool:
     def distribute_workload(self, tasks: List[Dict[str, Any]]) -> Dict[str, List[str]]:
         """Distribute tasks across employees based on capacity."""
         # Simple round-robin for now
+        self.employees = registry_or_empty(
+            getattr(self, "employees", None))
         employee_names = list(self.employees.keys())
         if not employee_names:
             return {}
@@ -1167,6 +1251,7 @@ class AgentPool:
     ) -> Dict[str, Any]:
         """Execute tasks across all employees in parallel."""
         distribution = self.distribute_workload(tasks)
+        timeout_seconds = timeout_or_default(timeout_seconds, None)
         all_results = {}
 
         # 内层每波已有界（execute_tasks 默认 3600s）且任务有限，总时长有限；
@@ -1177,8 +1262,12 @@ class AgentPool:
             future_to_emp = {}
 
             for emp_name, emp_tasks in distribution.items():
-                employee = self.employees[emp_name]
-                future = executor.submit(employee.run_workflow, emp_tasks)
+                employee = self.employees.get(emp_name)
+                run = getattr(employee, "run_workflow", None)
+                if not callable(run):
+                    all_results[emp_name] = {"error": "invalid employee"}
+                    continue
+                future = executor.submit(run, emp_tasks)
                 future_to_emp[future] = emp_name
 
             collected = set()
@@ -1193,7 +1282,8 @@ class AgentPool:
                         result = future.result()
                         all_results[emp_name] = result
                     except Exception as e:
-                        all_results[emp_name] = {"error": str(e)}
+                        all_results[emp_name] = {
+                            "error": type(e).__name__}
             except FuturesTimeout:
                 for future, emp_name in future_to_emp.items():
                     if future in collected:

@@ -198,3 +198,83 @@ def prompts_clean(value: Any) -> dict:
         if key and isinstance(v, str):
             out[key] = v[:20000]
     return out
+
+
+# --- employee-check residual shapes (20261227) ---
+# execute/distribute/pool/goal faces read caller/tampered shapes:
+# a bare-string task list char-split into KeyError, garbage
+# timeout crashed or fake-timed-out, container result secret
+# rode into task records, tampered registries/counters crashed,
+# a deleted task id was reused overwriting a live task, and a
+# shallow probation copy aliased nested secret fields.
+
+MAX_TIMEOUT_SECONDS = 86400.0
+
+
+def task_ids_or_empty(value: Any) -> List[str]:
+    """Task ids: a bare string is ONE id, never its characters."""
+    return entries_or_empty(value)
+
+
+def timeout_or_default(value: Any, default: Any) -> Optional[float]:
+    """Finite positive timeout seconds; None stays None (no
+    bound), garbage (str/bool/NaN/inf/negative) reads the
+    caller's default -- never a crash or a fake instant timeout."""
+    if value is None:
+        return None
+    if type(value) in (int, float) and _math.isfinite(value) \
+            and 0 < value <= MAX_TIMEOUT_SECONDS:
+        return float(value)
+    return default
+
+
+def counter_judged(value: Any) -> int:
+    from src.common.count_value import nonneg_int
+    return nonneg_int(value)
+
+
+def registry_or_empty(value: Any) -> dict:
+    """Real dict registry with judged text keys; a bare string
+    or garbage container reads empty, never char/key-split."""
+    if type(value) is not dict:
+        return {}
+    out = {}
+    for key, item in list(value.items())[:10000]:
+        judged = judge_single_line(key, MAX_AGENT_ID_CHARS)
+        if judged:
+            out[judged] = item
+    return out
+
+
+def clean_record(value: Any) -> Optional[dict]:
+    """Plain-dict record copy, secret-named keys dropped at any
+    depth (log_value authority); garbage reads None.  No live
+    alias back into the caller's nested shapes."""
+    if type(value) is not dict:
+        return None
+    from src.common.log_value import judged_jsonable
+    cleaned = judged_jsonable(dict(list(value.items())[:1000]))
+    return cleaned if isinstance(cleaned, dict) else None
+
+
+def result_row_clean(value: Any, agent_id: Any, task: Any) -> dict:
+    """One execution result row: plain dict only, secret keys
+    dropped, status only completed/failed (else failed),
+    identity fields judged text -- a subclass/container result
+    never rides secret into the task record."""
+    row = clean_record(value) or {}
+    if row.get("status") not in ("completed", "failed"):
+        row["status"] = "failed"
+    row["agent_id"] = employee_name_or_none(
+        row.get("agent_id")) or employee_name_or_none(agent_id) or ""
+    if not isinstance(row.get("task"), str):
+        row["task"] = bounded_text(task)
+    return row
+
+
+def id_list_or_empty(value: Any) -> List[str]:
+    """Internal id list: real list/tuple only; a tampered bare
+    string reads empty (it is not a caller naming one task)."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    return entries_or_empty(list(value))
