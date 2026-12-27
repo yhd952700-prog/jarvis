@@ -467,6 +467,17 @@ EXTRACTED = {
     "n8n-debugging-official": "Apache-2.0",
     "n8n-error-handling-official": "Apache-2.0",
     "n8n-credentials-and-security-official": "Apache-2.0",
+    # 2026-12-26 skills-connect-ah: archify/taste/hyperframes/contentful suitable batch.
+    "archify": "Apache-2.0",
+    "simplify-codebase": "Apache-2.0",
+    "test-value": "Apache-2.0",
+    "design-taste-frontend": "MIT",
+    "taste-data-picture": "MIT",
+    "taste-image-direction": "MIT",
+    "captions-overlay": "Apache-2.0",
+    "motion-doctrine": "Apache-2.0",
+    "contentful-guide": "MIT",
+    "contentful-env-analysis": "MIT",
 }
 
 SUPERPOWERS = {
