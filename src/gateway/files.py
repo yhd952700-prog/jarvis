@@ -297,15 +297,25 @@ def _neutral_not_found() -> HTTPException:
 
 
 def _normalise_rel_path(path: str) -> str:
-    return str(path or "").replace("\\", "/").strip().strip("/")
+    from src.common.sanitize_value import judged_text
+
+    text = judged_text(path)
+    if text is None:
+        raise _neutral_not_found()
+    return text.replace("\\", "/").strip().strip("/")
 
 
 def _safe_owner(name: Optional[str]) -> Optional[str]:
     """账号目录名：拒绝分隔符与 ``..``，避免用账号名做路径逃逸。"""
-    text = str(name or "").strip()
-    if not text:
+    from src.common.file_value import judged_principal
+    from src.common.sanitize_value import judged_text
+
+    if judged_text(name) is None:
+        raise _neutral_not_found()
+    if not (name or "").strip():
         return None
-    if "/" in text or "\\" in text or text in (".", ".."):
+    text = judged_principal(name)
+    if text is None:
         raise _neutral_not_found()
     return text
 

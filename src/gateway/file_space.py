@@ -23,7 +23,6 @@ membership，非成员一律中性 404（与不存在同形）。
 """
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re
@@ -34,14 +33,24 @@ logger = logging.getLogger(__name__)
 
 #: space_id 进路径前必须过此形（真实 id 为 ``sp-<hex>``；放宽到
 #: 安全字符集兼容历史/测试 id，拒绝分隔符与 ``..`` 穿越）。
-SPACE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+from src.common.file_value import (
+    judged_area,
+    judged_flag,
+    judged_label,
+    judged_manifest,
+    judged_principal,
+    judged_principals,
+    judged_role,
+    judged_row,
+    judged_space_id,
+)
 
 _STORAGE_RE = re.compile(
     r"(?:\.db|\.sqlite|\.sqlite3)(?:-shm|-wal)?$", re.IGNORECASE)
 
 
 def valid_space_id(space_id: Optional[str]) -> bool:
-    return bool(SPACE_ID_RE.match(str(space_id or "")))
+    return judged_space_id(space_id) is not None
 
 
 def _store():
@@ -71,15 +80,18 @@ def space_role_for(principal: str, subtree, is_root: bool,
     if store is None:
         return None
     try:
-        space = store.get_space(space_id)
+        space = judged_row(store.get_space(space_id))
         if not space:
             return None
-        membership = store.get_membership(space_id, principal)
+        membership = judged_row(store.get_membership(space_id, principal))
         if membership:
-            return str(membership.get("role") or "member")
-        if is_root:
-            owners = {principal, *[str(p) for p in (subtree or ()) if p]}
-            if str(space.get("owner") or "") in owners:
+            return judged_role(membership.get("role"))
+        if judged_flag(is_root):
+            owners = judged_principals(subtree)
+            judged = judged_principal(principal)
+            if judged:
+                owners.add(judged)
+            if judged_principal(space.get("owner")) in owners:
                 return "owner"
             # 子树成员是该 Space 成员时根亦可管理（list_spaces 口径）。
             if store.get_space(space_id, sorted(owners)):
@@ -92,7 +104,7 @@ def space_role_for(principal: str, subtree, is_root: bool,
 
 def context_space_role(context, space_id: str) -> Optional[str]:
     return space_role_for(context.principal, context.subtree,
-                          bool(context.is_root), space_id)
+                          context.is_root, space_id)
 
 
 def caller_spaces(context) -> List[Dict[str, Any]]:
@@ -102,27 +114,37 @@ def caller_spaces(context) -> List[Dict[str, Any]]:
         return []
     out: Dict[str, Dict[str, Any]] = {}
     try:
-        for m in store.list_memberships(context.principal):
-            sid = str(m.get("space_id") or "")
-            if not valid_space_id(sid):
+        for raw in store.list_memberships(context.principal) or []:
+            m = judged_row(raw)
+            if m is None:
                 continue
-            space = store.get_space(sid) or {}
+            sid = judged_space_id(m.get("space_id"))
+            role = judged_role(m.get("role"))
+            if sid is None or role is None:
+                continue
+            space = judged_row(store.get_space(sid)) or {}
             out[sid] = {
                 "space_id": sid,
-                "company_id": str(m.get("company_id") or ""),
-                "name": str(space.get("name") or ""),
-                "role": str(m.get("role") or "member"),
+                "company_id": judged_label(m.get("company_id")),
+                "name": judged_label(space.get("name")),
+                "role": role,
             }
-        if context.is_root:
-            owners = sorted({context.principal,
-                             *[str(p) for p in (context.subtree or ()) if p]})
-            for space in store.list_spaces(owners):
-                sid = str(space.get("space_id") or "")
-                if valid_space_id(sid) and sid not in out:
+        if judged_flag(context.is_root):
+            owners_set = judged_principals(context.subtree)
+            judged = judged_principal(context.principal)
+            if judged:
+                owners_set.add(judged)
+            owners = sorted(owners_set)
+            for raw in store.list_spaces(owners) or []:
+                space = judged_row(raw)
+                if space is None:
+                    continue
+                sid = judged_space_id(space.get("space_id"))
+                if sid is not None and sid not in out:
                     out[sid] = {
                         "space_id": sid,
-                        "company_id": str(space.get("company_id") or ""),
-                        "name": str(space.get("name") or ""),
+                        "company_id": judged_label(space.get("company_id")),
+                        "name": judged_label(space.get("name")),
                         "role": "owner",
                     }
     except Exception:  # noqa: BLE001
@@ -131,26 +153,31 @@ def caller_spaces(context) -> List[Dict[str, Any]]:
     return sorted(out.values(), key=lambda s: s["space_id"])
 
 
-def owner_space_ids(owner: str) -> List[str]:
+def owner_space_ids(owner: str, store=None) -> List[str]:
     """owner（账号 principal 或员工 bot_id）所属 Space，服务端推导。
 
     顺序：员工绑定 Space 优先（员工归属权威），其后 membership
     按加入时间。无公司库/无归属返回空（旧账号口径）。
     """
-    owner = str(owner or "").strip()
-    if not owner:
+    owner = judged_principal(owner)
+    if owner is None:
         return []
-    store = _store()
+    store = store or _store()
     if store is None:
         return []
     out: List[str] = []
     try:
-        binding = store.bot_binding(owner)
-        if binding and valid_space_id(binding.get("space_id")):
-            out.append(str(binding["space_id"]))
-        for m in store.list_memberships(owner):
-            sid = str(m.get("space_id") or "")
-            if valid_space_id(sid) and sid not in out:
+        binding = judged_row(store.bot_binding(owner))
+        if binding:
+            sid = judged_space_id(binding.get("space_id"))
+            if sid is not None:
+                out.append(sid)
+        for raw in store.list_memberships(owner) or []:
+            m = judged_row(raw)
+            if m is None:
+                continue
+            sid = judged_space_id(m.get("space_id"))
+            if sid is not None and sid not in out:
                 out.append(sid)
     except Exception:  # noqa: BLE001
         logger.warning("owner spaces lookup failed", exc_info=True)
@@ -168,10 +195,10 @@ def space_owner(space_id: str) -> Optional[str]:
     if store is None or not valid_space_id(space_id):
         return None
     try:
-        space = store.get_space(space_id)
+        space = judged_row(store.get_space(space_id))
     except Exception:  # noqa: BLE001
         return None
-    return str(space.get("owner") or "") or None if space else None
+    return judged_principal(space.get("owner")) if space else None
 
 
 def legacy_private_allowed(principal: str, subtree, is_root: bool,
@@ -182,12 +209,15 @@ def legacy_private_allowed(principal: str, subtree, is_root: bool,
     owner 已属 Space 时，调用者须本人/共享 Space/根子树管理视图，
     否则即使猜中旧路径也拒——旧数据不因迁移前形态绕过 Space 隔离。
     """
-    if not owner or owner == principal:
+    owner = judged_principal(owner)
+    if owner is None:
+        return False
+    if owner == judged_principal(principal):
         return True
     spaces = owner_space_ids(owner)
     if not spaces:
         return True
-    if is_root and owner in {str(p) for p in (subtree or ())}:
+    if judged_flag(is_root) and owner in judged_principals(subtree):
         return True
     return any(
         space_role_for(principal, subtree, is_root, sid) is not None
@@ -245,7 +275,12 @@ def parse_space_rel(rel: str) -> Optional[Tuple[str, str, str, str]]:
     None；形似 spaces 但结构非法返回 ``("", "invalid", "", "")``
     交调用方中性 404（不把猜测结构当普通文件路径放行）。
     """
-    parts = [p for p in str(rel or "").split("/") if p]
+    from src.common.sanitize_value import judged_text
+
+    text = judged_text(rel)
+    if text is None:
+        return None
+    parts = [p for p in text.replace("\\", "/").split("/") if p]
     if not parts or parts[0] != "spaces":
         return None
     if len(parts) == 1:
@@ -260,7 +295,10 @@ def parse_space_rel(rel: str) -> Optional[Tuple[str, str, str, str]]:
     if parts[2] == "accounts":
         if len(parts) == 3:
             return (sid, "accounts_root", "", "")
-        return (sid, "private", parts[3], "/".join(parts[4:]))
+        owner = judged_principal(parts[3])
+        if owner is None:
+            return ("", "invalid", "", "")
+        return (sid, "private", owner, "/".join(parts[4:]))
     return ("", "invalid", "", "")
 
 
@@ -315,6 +353,8 @@ def migrate_legacy_accounts(workspace_root: str, store=None,
       跳过并报告，绝不猜。
     * 幂等：重跑只补缺失文件，manifest 取并集；dry_run 只报计划。
     """
+    dry_run = judged_flag(dry_run)
+    include_public = judged_flag(include_public)
     store = store or _store()
     report: Dict[str, Any] = {
         "dry_run": dry_run, "migrated": [], "unmapped": [],
@@ -331,7 +371,7 @@ def migrate_legacy_accounts(workspace_root: str, store=None,
             if os.path.isdir(os.path.join(accounts_root, n))
             and not os.path.islink(os.path.join(accounts_root, n)))
     for owner in owners:
-        spaces = owner_space_ids(owner)
+        spaces = owner_space_ids(owner, store=store)
         if not spaces:
             report["unmapped"].append(
                 {"owner": owner, "reason": "owner has no space"})
@@ -340,13 +380,10 @@ def migrate_legacy_accounts(workspace_root: str, store=None,
         src = legacy_private_dir(workspace_root, owner)
         dst = space_private_dir(workspace_root, sid, owner)
         copied = _copy_tree_no_overwrite(src, dst, dry_run, report)
-        existing = store.get_file_space_map(owner, sid)
+        existing = judged_row(store.get_file_space_map(owner, sid))
         manifest = list(copied)
         if existing:
-            try:
-                manifest += json.loads(existing.get("manifest") or "[]")
-            except ValueError:
-                pass
+            manifest += judged_manifest(existing.get("manifest"))
         if not dry_run:
             store.put_file_space_map(
                 owner, sid, "private", f"accounts/{owner}",
@@ -366,13 +403,14 @@ def migrate_legacy_accounts(workspace_root: str, store=None,
 
 def _migrate_public(workspace_root: str, store, dry_run: bool,
                     report: Dict[str, Any]) -> Dict[str, Any]:
-    spaces = store.list_all_spaces()
+    spaces = [r for r in (store.list_all_spaces() or [])
+              if judged_row(r) is not None]
     if len(spaces) != 1:
         return {"skipped": True,
                 "reason": f"{len(spaces)} spaces; public area ownership "
                 "ambiguous, not guessed"}
-    sid = str(spaces[0]["space_id"])
-    if not valid_space_id(sid):
+    sid = judged_space_id(spaces[0].get("space_id"))
+    if sid is None:
         return {"skipped": True, "reason": "invalid space_id"}
     dst = shared_dir(workspace_root, sid)
     copied: List[str] = []
@@ -396,13 +434,10 @@ def _migrate_public(workspace_root: str, store, dry_run: bool,
             if not dry_run:
                 os.makedirs(dst, exist_ok=True)
                 shutil.copy2(src, os.path.join(dst, name))
-    existing = store.get_file_space_map("", sid, "shared")
+    existing = judged_row(store.get_file_space_map("", sid, "shared"))
     manifest = list(copied)
     if existing:
-        try:
-            manifest += json.loads(existing.get("manifest") or "[]")
-        except ValueError:
-            pass
+        manifest += judged_manifest(existing.get("manifest"))
     if not dry_run:
         store.put_file_space_map("", sid, "shared", "",
                                  f"spaces/{sid}/shared", manifest)
@@ -417,6 +452,13 @@ def rollback_file_space(workspace_root: str, owner: str, space_id: str,
     新区文件保留不删（非破坏）；删映射后文件面私有根切回旧区，
     回拷保证迁移后在新区产生的文件在旧区也可读。重复回滚幂等。
     """
+    area_judged = judged_area(area)
+    sid = judged_space_id(space_id)
+    owner_judged = judged_principal(owner) if area_judged == "private" \
+        else ("" if owner == "" else judged_principal(owner))
+    if area_judged is None or sid is None or owner_judged is None:
+        return {"rolled_back": False, "reason": "invalid rollback identity"}
+    area, space_id, owner = area_judged, sid, owner_judged
     store = store or _store()
     if store is None:
         return {"rolled_back": False, "reason": "no company_space store"}
