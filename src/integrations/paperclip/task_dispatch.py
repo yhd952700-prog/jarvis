@@ -79,9 +79,11 @@ from __future__ import annotations
 import os
 import sqlite3
 import threading
-import time
 import uuid
 from typing import Any, Dict, List, Optional
+
+from src.common.dispatch_value import (
+    judged_approval_state, judged_dispatch_flag)
 
 ENABLED_ENV = "JARVIS_PAPERCLIP_DISPATCH_ENABLED"
 DB_ENV = "JARVIS_TASK_DISPATCH_DB"
@@ -197,7 +199,13 @@ CREATE INDEX IF NOT EXISTS idx_claim_task
 
 
 def _s(value: Any) -> str:
-    return str(value or "").strip()
+    from src.common.dispatch_value import judged_dispatch_text
+    return judged_dispatch_text(value)
+
+
+def _now(value: Any) -> float:
+    from src.common.dispatch_value import judged_now
+    return judged_now(value)
 
 
 class TaskDispatchStore:
@@ -210,7 +218,7 @@ class TaskDispatchStore:
     """
 
     def __init__(self, db_path: Optional[str] = None) -> None:
-        self._db_path = str(db_path or default_dispatch_path())
+        self._db_path = _s(db_path) or default_dispatch_path()
         self._lock = threading.RLock()
         self._conn: Optional[sqlite3.Connection] = None
         self._ensure_schema()
@@ -292,7 +300,7 @@ class TaskDispatchStore:
             raise DispatchError(422, "task_id_required", "task_id 必填")
         space_id, agent_id = _s(space_id), _s(agent_id)
         key = _s(idempotency_key) or None
-        ts = time.time() if now is None else float(now)
+        ts = _now(now)
         with self._lock:
             conn = self._connection()
             conn.execute("BEGIN IMMEDIATE")
@@ -316,7 +324,7 @@ class TaskDispatchStore:
                             (row["wake_id"],)).fetchone())
                         view.update(coalesced=True, duplicate=True)
                         return view
-                if not force_fresh:
+                if not judged_dispatch_flag(force_fresh):
                     row = conn.execute(
                         "SELECT * FROM wake_requests WHERE space_id=? "
                         "AND agent_id=? AND task_id=? AND status IN "
@@ -392,7 +400,7 @@ class TaskDispatchStore:
         if not task_id:
             raise DispatchError(422, "task_id_required", "task_id 必填")
         run_id = _s(run_id) or uuid.uuid4().hex
-        ts = time.time() if now is None else float(now)
+        ts = _now(now)
         lease = _lease_seconds(lease_seconds)
         with self._lock:
             conn = self._connection()
@@ -455,11 +463,11 @@ class TaskDispatchStore:
                                 "wake_id=? AND status='claimed'",
                                 (ts, old_wake_id))
                     live = None
-                if _s(approval_state).lower() not in APPROVAL_OK:
+                approval = judged_approval_state(approval_state)
+                if approval not in APPROVAL_OK:
                     conn.execute("COMMIT")
                     return {"claimed": False,
-                            "reason": _s(approval_state).lower()
-                            or "approval_pending",
+                            "reason": approval or "approval_pending",
                             "wake": self._wake_view(wake) if wake else None,
                             "claim": None}
                 if is_process_run_admission_closed():
@@ -543,7 +551,7 @@ class TaskDispatchStore:
         now: Optional[float] = None,
     ) -> Dict[str, Any]:
         """Renew a live claim's lease (only its own Space/run)."""
-        ts = time.time() if now is None else float(now)
+        ts = _now(now)
         lease = _lease_seconds(lease_seconds)
         with self._lock:
             conn = self._connection()
@@ -567,7 +575,7 @@ class TaskDispatchStore:
         if outcome not in ("completed", "failed", "cancelled", "expired"):
             raise DispatchError(422, "outcome_invalid",
                                 f"未知结算结果：{outcome}")
-        ts = time.time() if now is None else float(now)
+        ts = _now(now)
         with self._lock:
             conn = self._connection()
             conn.execute("BEGIN IMMEDIATE")
@@ -617,7 +625,7 @@ class TaskDispatchStore:
         reported untouched; nothing is killed, the slot is freed
         and one wake is requeued so the task can dispatch again.
         """
-        ts = time.time() if now is None else float(now)
+        ts = _now(now)
         expired: List[Dict[str, Any]] = []
         with self._lock:
             conn = self._connection()

@@ -65,6 +65,9 @@ from src.common.markdown_structure import categorized_bullet_items
 from src.common.token_value import (
     invite_role_or_raise, invite_row_clean, invite_ttl_days_or_raise,
     subject_or_none, token_text_or_none)
+from src.common.dispatch_value import (
+    clean_dispatch_item, clean_overflow, judged_cap,
+    judged_dispatch_id, judged_now)
 from src.common.task_priority import (
     DEFAULT_PRIORITY, normalize_priority, priority_sort_key)
 from src._time import utc_now_iso_aware as _now_iso
@@ -1580,30 +1583,45 @@ class DispatchQueue:
 
     def __init__(self, max_concurrency: int = DISPATCH_MAX_CONCURRENCY,
                  max_queue: int = DISPATCH_MAX_QUEUE) -> None:
-        self.max_concurrency = int(max_concurrency)
-        self.max_queue = int(max_queue)
+        self.max_concurrency = judged_cap(
+            max_concurrency, DISPATCH_MAX_CONCURRENCY)
+        self.max_queue = judged_cap(max_queue, DISPATCH_MAX_QUEUE)
         self._lock = threading.Lock()
         self._running: Dict[str, Dict[str, Any]] = {}
         self._queued: "deque[Dict[str, Any]]" = deque()
 
     def submit(self, task: Dict[str, Any]) -> Dict[str, Any]:
-        item = dict(task)
-        item.setdefault("id", str(uuid.uuid4()))
+        item = clean_dispatch_item(task)
+        item["id"] = judged_dispatch_id(item.get("id")) or str(uuid.uuid4())
         item["priority"] = (normalize_priority(item.get("priority"))
                             or DEFAULT_PRIORITY)
         item["submitted_at"] = _now_iso()
         # aging 计时锚：调用方给了 created_at_epoch（真任务创建时间）
         # 就沿用，否则以提交时刻计。内部字段不改对外 id/状态口径。
-        try:
-            item["_submitted_epoch"] = float(
-                item.get("created_at_epoch") or time.time())
-        except (TypeError, ValueError):
-            item["_submitted_epoch"] = time.time()
+        item["_submitted_epoch"] = judged_now(
+            item.get("created_at_epoch"))
         with self._lock:
+            # 同 id 已排队/在跑：不重复派，回报既有位置。
+            if item["id"] in self._running:
+                return {"id": item["id"], "state": "running",
+                        "duplicate": True,
+                        "message": "这个任务已经在跑了，不重复派。"}
+            ordered0 = sorted(self._queued, key=self._sort_key)
+            for idx, existing in enumerate(ordered0):
+                if existing.get("id") == item["id"]:
+                    return {"id": item["id"], "state": "queued",
+                            "position": idx + 1, "duplicate": True,
+                            "message": "这个任务已经在排队了，不重复派。"}
             if len(self._queued) >= self.max_queue:
                 state = load_state()
-                overflow = state.setdefault("dispatch_overflow", [])
+                overflow = clean_overflow(
+                    state.get("dispatch_overflow", []))
+                if any(x.get("id") == item["id"] for x in overflow):
+                    return {"id": item["id"], "state": "overflow",
+                            "duplicate": True,
+                            "message": "这个任务已在溢出区等着，不重复派。"}
                 overflow.append(item)
+                state["dispatch_overflow"] = overflow
                 save_state(state)
                 return {
                     "id": item["id"], "state": "overflow",
@@ -1611,8 +1629,8 @@ class DispatchQueue:
                 }
             self._queued.append(item)
             ordered = sorted(self._queued, key=self._sort_key)
-            position = [str(x.get("id")) for x in ordered].index(
-                str(item["id"])) + 1
+            position = [x.get("id") for x in ordered].index(
+                item["id"]) + 1
         return {"id": item["id"], "state": "queued", "position": position,
                 "message": f"已排队，前面还有 {position - 1} 个任务。" if position > 1 else "已排队，马上就派。"}
 
@@ -1621,12 +1639,10 @@ class DispatchQueue:
         epoch = item.get("_submitted_epoch")
         if epoch is None:
             epoch = item.get("created_at_epoch")
-        try:
-            epoch = float(epoch) if epoch is not None else None
-        except (TypeError, ValueError):
-            epoch = None
-        return priority_sort_key(item.get("priority"), epoch,
-                                 str(item.get("id") or ""))
+        from src.common.delegate_value import judged_timestamp
+        return priority_sort_key(
+            item.get("priority"), judged_timestamp(epoch),
+            judged_dispatch_id(item.get("id")))
 
     def start_next(self) -> Optional[Dict[str, Any]]:
         """按调度序取下一件开始跑（有效优先级降序、同档 FIFO；
@@ -1650,8 +1666,11 @@ class DispatchQueue:
         with self._lock:
             if len(self._running) >= self.max_concurrency:
                 return None
+            wanted = judged_dispatch_id(task_id)
+            if not wanted:
+                return None
             for item in self._queued:
-                if str(item.get("id")) == str(task_id):
+                if item.get("id") == wanted:
                     self._queued.remove(item)
                     self._running[item["id"]] = item
                     return item
@@ -1659,17 +1678,23 @@ class DispatchQueue:
 
     def finish(self, task_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:
-            done = self._running.pop(str(task_id), None)
+            done = self._running.pop(
+                judged_dispatch_id(task_id), None)
             if done is None:
                 return None
             # 溢出区有任务就补进主队列：按调度序挑下一件
             # （重要先做，aging 同口径），不按落盘先后硬排。
             state = load_state()
-            overflow = state.get("dispatch_overflow", [])
+            overflow = clean_overflow(
+                state.get("dispatch_overflow", []))
             if overflow and len(self._queued) < self.max_queue:
                 nxt = min(overflow, key=self._sort_key)
                 overflow.remove(nxt)
-                self._queued.append(nxt)
+                if nxt.get("id") not in self._running and all(
+                        x.get("id") != nxt.get("id")
+                        for x in self._queued):
+                    self._queued.append(nxt)
+                state["dispatch_overflow"] = overflow
                 save_state(state)
             return done
 
@@ -1681,7 +1706,8 @@ class DispatchQueue:
                 "max_queue": self.max_queue,
                 "running": len(self._running),
                 "queued": len(self._queued),
-                "overflow": len(state.get("dispatch_overflow", [])),
+                "overflow": len(clean_overflow(
+                    state.get("dispatch_overflow", []))),
                 "running_ids": sorted(self._running),
                 "message": "派活排队正常。" if len(self._queued) < self.max_queue else "派活队列已满，新任务先进溢出区等着，不会丢。",
             }
