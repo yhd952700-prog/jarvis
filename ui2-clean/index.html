@@ -1999,6 +1999,18 @@ body.no-emp:not(.mobile):has(.view.on:not(#view-chat)) .roster-empty-note b{marg
 #workTasksIsland:has(.empty-state) .work-form{display:none}
 #phWorkTasksIsland:has(.empty-state) .work-form{display:none}
 body.no-emp:not(.mobile):has(#view-work.on) .roster-empty-note,body.no-emp:not(.mobile):has(#view-org.on) .roster-empty-note{display:none}
+/*beauty6-b96 roster fill/empty fill/mobile wrap*/
+body.no-emp:not(.mobile):has(.view.on:not(#view-chat)) .roster-empty-note{min-height:calc(100dvh - 262px);justify-content:flex-start}
+body.no-emp:not(.mobile):has(.view.on:not(#view-chat)) .roster-empty-note b{order:-1}
+body.no-emp:not(.mobile):has(.view.on:not(#view-chat)) .roster-empty-note .roster-empty-brand{display:block;width:44px;height:44px;margin:auto;opacity:.85}
+body.no-emp:not(.mobile):has(.view.on:not(#view-chat)) .roster-empty-note::after{content:"员工名单将显示在这里";color:var(--ink3);font-size:var(--fs-12)}
+html[lang=en] body.no-emp:not(.mobile):has(.view.on:not(#view-chat)) .roster-empty-note::after{content:"Your employee list will appear here"}
+body.no-emp:not(.mobile):has(#view-work.on) .roster-empty-note,body.no-emp:not(.mobile):has(#view-org.on) .roster-empty-note{display:flex}
+body.no-emp:not(.mobile):has(#view-work.on) .roster-empty-note b,body.no-emp:not(.mobile):has(#view-org.on) .roster-empty-note b{display:none}
+#workWrap .empty-state{justify-content:space-evenly;max-width:min(760px,100%);gap:var(--sp-3)}
+#workWrap .empty-state::after{content:"创建后，这里显示任务、审批与成果";color:var(--ink3);font-size:var(--fs-12)}
+html[lang=en] #workWrap .empty-state::after{content:"Tasks, approvals and results will appear here"}
+@media(max-width:640px){.work-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--sp-2)}.work-tabs .chip{width:100%;box-sizing:border-box}.org-empty-chain{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-2);width:100%}.org-empty-chain i{display:none}.org-empty-chain span{text-align:center}.jc-cal .fc-header-toolbar{flex-wrap:nowrap;gap:var(--sp-1)}.jc-cal .fc .fc-toolbar-title{font-size:var(--fs-15);white-space:nowrap}body .jc-cal .fc .fc-button{padding:0 6px}.jc-cal .fc-toolbar-chunk{display:flex;flex-wrap:nowrap;align-items:center;gap:var(--sp-1)}}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/

@@ -8507,5 +8507,7 @@
  "查数据库，只看不改": "Query a database, read only",
  "把文件夹打包成备份": "Pack a folder into a backup",
  "看一个网址还活着没": "Check if a website is alive",
- "在电脑桌面弹通知": "Show a desktop notification"
+ "在电脑桌面弹通知": "Show a desktop notification",
+ "员工名单将显示在这里": "Your employee list will appear here",
+ "创建后，这里显示任务、审批与成果": "Tasks, approvals and results will appear here"
 }
