@@ -138,6 +138,17 @@ EXTRACTED = {
     "i18n-sync": "MIT",
     "marketing-campaign": "MIT",
     "postgres-patterns": "MIT",
+    # 2026-12-26 skills-connect-c: ECC remaining suitable batch.
+    "dashboard-builder": "MIT",
+    "hexagonal-architecture": "MIT",
+    "kubernetes-patterns": "MIT",
+    "mysql-patterns": "MIT",
+    "redis-patterns": "MIT",
+    "terraform-patterns": "MIT",
+    "vue-patterns": "MIT",
+    "react-performance": "MIT",
+    "prisma-patterns": "MIT",
+    "research-ops": "MIT",
 }
 
 SUPERPOWERS = {
