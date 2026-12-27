@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import math
 import unicodedata
-from collections.abc import Mapping
 from typing import Any
 
 __all__ = [
@@ -37,6 +36,7 @@ __all__ = [
     "applied_flag",
     "seen_ids_or_empty",
     "meta_seq_or_none",
+    "presentation_verdict_or_none",
     "judged_avatar_space",
     "judged_avatar_method",
     "judged_avatar_params",
@@ -149,19 +149,33 @@ def _json_value_or_none(value: Any, depth: int) -> Any:
                for item, original in zip(items, value)):
             return None
         return items
-    if isinstance(value, Mapping):
+    if _plain_mapping(value):
         return _payload_mapping_or_none(value, depth + 1)
     return None
 
 
+def _plain_mapping(value: Any) -> bool:
+    # Evil dict subclasses run hooks on items()/get() and throw
+    # secret-bearing text; only plain dict / mappingproxy judge.
+    from types import MappingProxyType
+    return type(value) is dict or type(value) is MappingProxyType
+
+
+def _secret_key(key: str, value: Any) -> bool:
+    from src.common.log_value import _secret_key as judge
+    return judge(key, value)
+
+
 def _payload_mapping_or_none(value: Any, depth: int) -> dict | None:
-    if not isinstance(value, Mapping) or len(value) > _MAX_PAYLOAD_KEYS:
+    if not _plain_mapping(value) or len(value) > _MAX_PAYLOAD_KEYS:
         return None
     result: dict[str, Any] = {}
     for key, item in value.items():
         judged_key = mascot_id_or_none(key, cap=100)
         if judged_key is None:
             return None
+        if _secret_key(judged_key, item):
+            continue  # secret material never rides journal/snapshot
         judged = _json_value_or_none(item, depth)
         if judged is None and item is not None:
             return None
@@ -184,12 +198,12 @@ def payload_or_none(value: Any) -> dict | None:
 def detail_or_empty(value: Any) -> dict:
     """Stored scope/task detail: known display keys judged, other
     JSON-native bounded entries kept; bad shapes read empty."""
-    if not isinstance(value, Mapping):
+    if not _plain_mapping(value):
         return {}
     result: dict[str, Any] = {}
     for key, item in value.items():
         judged_key = mascot_id_or_none(key, cap=100)
-        if judged_key is None:
+        if judged_key is None or _secret_key(judged_key, item):
             continue
         if judged_key in ("prompt", "waiting_for", "reason", "waiting_on"):
             result[judged_key] = detail_text(item)
@@ -211,7 +225,7 @@ def detail_or_empty(value: Any) -> dict:
 
 def activity_or_none(value: Any) -> dict | None:
     """Stored collaborating activity: judged shape or None."""
-    if not isinstance(value, Mapping):
+    if not _plain_mapping(value):
         return None
     if value.get("type") != "collaborating":
         return None
@@ -275,6 +289,62 @@ def meta_seq_or_none(value: Any) -> int | None:
     if not text.isdigit() or len(text) > 19:
         return None
     return seq_or_none(int(text))
+
+
+_PRESENTATION_DETAIL_KEYS = frozenset(
+    {"waiting_prompt", "blocked_reason", "blocked_waiting_on"})
+_ACTIVITY_BADGE_KEYS = (
+    "activity", "label_zh", "icon", "tone", "animation_class",
+    "reduced_motion_class", "static_badge")
+
+
+def presentation_verdict_or_none(value: Any, state: str) -> dict | None:
+    """TS presentation verdict backfill: only the shape the core
+    really emits; tampered badge/class/detail_keys read None so
+    the caller fails closed instead of riding containers or
+    crashing on unknown detail keys."""
+    if type(value) is not dict or value.get("state", state) != state:
+        return None
+    badge = value.get("badge")
+    if type(badge) is not dict:
+        return None
+    icon = mascot_id_or_none(badge.get("icon"), cap=64)
+    tone = mascot_id_or_none(badge.get("tone"), cap=64)
+    animation = mascot_id_or_none(value.get("animation_class"), cap=128)
+    reduced = mascot_id_or_none(value.get("reduced_motion_class"), cap=128)
+    static = value.get("static_badge")
+    if (icon is None or tone is None or animation is None
+            or reduced is None or not isinstance(static, str)
+            or not static.strip() or len(static) > 64
+            or _has_control(static)):
+        return None
+    detail_keys = value.get("detail_keys")
+    if (type(detail_keys) is not list
+            or len(detail_keys) != len(set(detail_keys))
+            or any(k not in _PRESENTATION_DETAIL_KEYS
+                   for k in detail_keys)):
+        return None
+    activity = value.get("activity_badge")
+    if activity is not None:
+        if type(activity) is not dict or set(activity) != set(
+                _ACTIVITY_BADGE_KEYS):
+            return None
+        cleaned = {}
+        for key in _ACTIVITY_BADGE_KEYS:
+            text = activity.get(key)
+            if (not isinstance(text, str) or not text.strip()
+                    or len(text) > 128 or _has_control(text)):
+                return None
+            cleaned[key] = text
+        activity = cleaned
+    return {
+        "badge": {"icon": icon, "tone": tone},
+        "animation_class": animation,
+        "reduced_motion_class": reduced,
+        "static_badge": static,
+        "activity_badge": activity,
+        "detail_keys": list(detail_keys),
+    }
 
 
 # avatar-check 2026-12-27: dual-engine avatar adapter envelope

@@ -1405,6 +1405,10 @@ class AvatarStateEngine:
         cancelled 的条目；锁定态、执行态、员工级作用域、员工本身
         （含 seq 高水位）永不清。返回清理的任务数。
         """
+        judged_before = epoch_or_none(before_ts)
+        if judged_before is None:
+            raise ValueError("before_ts must be a finite epoch")
+        before_ts = judged_before
         terminal = (
             AvatarTaskStatus.COMPLETED,
             AvatarTaskStatus.FAILED,
@@ -1447,6 +1451,12 @@ class AvatarStateEngine:
         """
         if not callable(callback):
             raise TypeError("callback must be callable")
+        if agent_id is not None:
+            judged_agent = mascot_id_or_none(agent_id)
+            if judged_agent is None:
+                raise ValueError(
+                    "agent_id must be None or a bounded single-line string")
+            agent_id = judged_agent
         with self._lock:
             subscriber_id = self._next_subscriber_id
             self._next_subscriber_id += 1

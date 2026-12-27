@@ -18,7 +18,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from src.common.mascot_value import detail_text
+from src.common.mascot_value import (
+    detail_text,
+    mascot_id_or_none,
+    presentation_verdict_or_none,
+)
 
 from .engine import STATE_LABELS_ZH, AvatarState
 
@@ -46,11 +50,17 @@ def _present_batch(items: list[dict]) -> list[dict]:
 
     result = default_client().call(
         "present", GLOBAL_SPACE, {"items": items})
-    return list(result["presentations"])
+    presentations = result.get("presentations") if type(result) is dict else None
+    if type(presentations) is not list or len(presentations) != len(items):
+        raise ValueError("avatar presentation core refused")
+    return presentations
 
 
-def _assemble(avatar_id, state, verdict, detail) -> dict:
+def _assemble(avatar_id, state, raw_verdict, detail) -> dict:
+    verdict = presentation_verdict_or_none(raw_verdict, state.value)
     label = STATE_LABELS_ZH[state]
+    if verdict is None or verdict["static_badge"] != label:
+        raise ValueError("avatar presentation core refused")
     result = {
         "avatar_id": avatar_id or "",
         "state": state.value,
@@ -65,7 +75,7 @@ def _assemble(avatar_id, state, verdict, detail) -> dict:
         "static_badge": verdict["static_badge"],
         "activity_badge": verdict["activity_badge"],
     }
-    if not isinstance(detail, Mapping):
+    if type(detail) is not dict:
         detail = {}
     for key in verdict["detail_keys"]:
         result[key] = detail_text(detail.get(_DETAIL_SOURCES[key]))
@@ -79,12 +89,14 @@ def presentation_for(
     detail: Mapping | None = None,
 ) -> dict:
     """单吉祥物单状态表现；未知 avatar_id 按通用占位仍给状态表现。"""
-    clean_avatar = avatar_id if isinstance(avatar_id, str) else ""
+    if type(state) is not AvatarState:
+        raise ValueError("state must be an AvatarState")
+    clean_avatar = mascot_id_or_none(avatar_id) or ""
     verdict = _present_batch([{
         "mascot_index": _mascot_index(clean_avatar),
         "state": state.value,
         "activity_collaborating": bool(
-            isinstance(activity, Mapping)
+            type(activity) is dict
             and activity.get("type") == "collaborating"),
     }])[0]
     return _assemble(clean_avatar, state, verdict, detail)
