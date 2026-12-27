@@ -29,6 +29,10 @@ from src.model_gateway.provider_normalization import (
 from src.security.secret_store import SecretStore
 from src.security.secret_store import ownership_view as _ownership_view
 
+from src.common.catalog_value import (
+    base_url_or_none, capability_map_or_empty, context_length_or_none,
+    enabled_or_false, label_or_none, pricing_or_none, task_rules_or_none,
+)
 from src.common.ids import new_uuid as _new_id
 from src.common.require_agent import RequireAgentMixin
 
@@ -193,13 +197,21 @@ def _default_secret_store() -> SecretStore:
 
 
 def normalize_capabilities(capabilities: Optional[Dict[str, Any]]) -> Dict[str, bool]:
+    # catalog-check-c: {"text_chat": "false"} is not capable and a
+    # container key never str()-ifies into a capability name.
     caps = {name: False for name in KNOWN_CAPABILITIES}
     if capabilities:
         if not isinstance(capabilities, dict):
             raise ValidationError("capabilities 必须是对象")
-        for key, value in capabilities.items():
-            caps[str(key)] = bool(value)
+        caps.update(capability_map_or_empty(capabilities))
     return caps
+
+
+def _label(value: Any, field: str, high: int = 200) -> str:
+    judged = label_or_none(value, high)
+    if judged is None:
+        raise ValidationError(f"{field} 形状不合法")
+    return judged
 
 
 class ModelHubService(RequireAgentMixin):
@@ -430,13 +442,17 @@ class ModelHubService(RequireAgentMixin):
         agent_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         ownership = self._validate_ownership(space_id, company_id, agent_id)
-        _require(display_name, "display_name")
-        _require(adapter_type, "adapter_type")  # 可扩展，不限于 KNOWN_ADAPTER_TYPES
+        display_name = _label(display_name, "display_name")
+        adapter_type = _label(adapter_type, "adapter_type", 64)
+        if oauth_config is not None and not isinstance(oauth_config, dict):
+            raise ValidationError("oauth_config 必须是对象")
         # 未显式给协议/Base URL 时按 adapter 类型补官方默认（只填
         # Key 也能发现/聊天）；显式值永远优先，不覆盖用户配置。
         default_protocol, default_base = provider_defaults(adapter_type)
-        protocol = (protocol or "").strip() or default_protocol
-        base_url = (base_url or "").strip() or default_base
+        protocol = (label_or_none(protocol, 64) or "") or default_protocol
+        base_url = (label_or_none(base_url, 2000) or "") or default_base
+        if base_url and base_url_or_none(base_url) is None:
+            raise ValidationError("base_url 形状不合法")
         _check_enum(protocol, PROTOCOLS, "protocol")
         _check_enum(auth_kind, AUTH_KINDS, "auth_kind")
         if api_key is not None and auth_kind == "none":
@@ -513,7 +529,21 @@ class ModelHubService(RequireAgentMixin):
         if "auth_kind" in changes:
             _check_enum(changes["auth_kind"], AUTH_KINDS, "auth_kind")
         if "display_name" in changes:
-            _require(changes["display_name"], "display_name")
+            changes["display_name"] = _label(
+                changes["display_name"], "display_name")
+        if "adapter_type" in changes:
+            changes["adapter_type"] = _label(
+                changes["adapter_type"], "adapter_type", 64)
+        if "base_url" in changes and changes["base_url"] is not None:
+            judged_url = base_url_or_none(changes["base_url"])
+            if judged_url is None:
+                raise ValidationError("base_url 形状不合法")
+            changes["base_url"] = judged_url or None
+        if "oauth_config" in changes and changes["oauth_config"] is not None \
+                and not isinstance(changes["oauth_config"], dict):
+            raise ValidationError("oauth_config 必须是对象")
+        if "is_mock" in changes:
+            changes["is_mock"] = changes["is_mock"] is True
         # 配置真变更（与现值不同）使旧 connected 失效：旧验证结论
         # 只对旧配置成立，换 Key/base_url/协议等必须真实重测。
         config_changed = any(
@@ -604,7 +634,9 @@ class ModelHubService(RequireAgentMixin):
         径）；手动 PATCH 等无验证证据的路径置 connected 一律拒绝。
         """
         _check_enum(status, PROVIDER_STATUSES, "status")
-        if status == "connected" and not verified:
+        if error is not None and not isinstance(error, dict):
+            raise ValidationError("error 必须是对象")
+        if status == "connected" and verified is not True:
             raise ValidationError(
                 "已连接只能由真实连接测试成功置位，不能手动设置；"
                 "请先运行测试连接。",
@@ -920,15 +952,20 @@ class ModelHubService(RequireAgentMixin):
         space_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         self._require_provider_visible(provider_id, space_id)
-        _require(upstream_model_id, "upstream_model_id")
+        upstream_model_id = _label(upstream_model_id, "upstream_model_id")
+        if display_name is not None:
+            display_name = _label(display_name, "display_name")
         _check_enum(capability_source, CAPABILITY_SOURCES, "capability_source")
         _check_enum(source, MODEL_SOURCES, "source")
         if account_id is not None:
             account = self.store.get_account(account_id)
             if account is None or account["provider_id"] != provider_id:
                 raise ValidationError("account_id 不属于该供应商", code="account_mismatch")
-        if context_length is not None and (not isinstance(context_length, int) or context_length <= 0):
+        if context_length is not None and \
+                context_length_or_none(context_length) is None:
             raise ValidationError("context_length 必须是正整数或 null")
+        if pricing is not None and pricing_or_none(pricing) is None:
+            raise ValidationError("pricing 形状不合法")
         now = utc_now_iso()
         try:
             model = self.store.insert_model({
@@ -941,7 +978,7 @@ class ModelHubService(RequireAgentMixin):
                 "capability_source": capability_source,
                 "context_length": context_length,
                 "pricing": pricing,
-                "enabled": bool(enabled),
+                "enabled": enabled_or_false(enabled),
                 "source": source,
                 "created_at": now,
                 "updated_at": now,
@@ -971,9 +1008,11 @@ class ModelHubService(RequireAgentMixin):
                        for p in self.list_providers(space_id=space_id)}
             models = [m for m in models if m["provider_id"] in visible]
         if capability:
-            models = [m for m in models if m["capabilities"].get(capability)]
+            cap = label_or_none(capability, 64)
+            models = [m for m in models
+                      if cap and m["capabilities"].get(cap)]
         if q:
-            needle = q.lower()
+            needle = (label_or_none(q, 200) or "\x00").lower()
             models = [m for m in models
                       if needle in m["upstream_model_id"].lower()
                       or needle in m["display_name"].lower()]
@@ -998,6 +1037,20 @@ class ModelHubService(RequireAgentMixin):
             _check_enum(changes["source"], MODEL_SOURCES, "source")
         if "capabilities" in changes:
             changes["capabilities"] = normalize_capabilities(changes["capabilities"])
+        if "upstream_model_id" in changes:
+            changes["upstream_model_id"] = _label(
+                changes["upstream_model_id"], "upstream_model_id")
+        if "display_name" in changes:
+            changes["display_name"] = _label(
+                changes["display_name"], "display_name")
+        if changes.get("context_length") is not None and \
+                context_length_or_none(changes["context_length"]) is None:
+            raise ValidationError("context_length 必须是正整数或 null")
+        if changes.get("pricing") is not None and \
+                pricing_or_none(changes["pricing"]) is None:
+            raise ValidationError("pricing 形状不合法")
+        if "enabled" in changes:
+            changes["enabled"] = enabled_or_false(changes["enabled"])
         if changes.get("account_id") is not None:
             account = self.store.get_account(changes["account_id"])
             if account is None or account["provider_id"] != model["provider_id"]:
@@ -1110,13 +1163,12 @@ class ModelHubService(RequireAgentMixin):
         _check_enum(fallback_policy, FALLBACK_POLICIES, "fallback_policy")
         self._validate_model_ref(default_model_pk, "default_model_pk", space_id)
         self._validate_model_ref(fallback_model_pk, "fallback_model_pk", space_id)
-        rules = []
-        for rule in task_rules or []:
-            if not isinstance(rule, dict) or not rule.get("task_type") or not rule.get("model_pk"):
-                raise ValidationError("task_rules 每项须含 task_type 与 model_pk")
+        rules = task_rules_or_none(task_rules)
+        if rules is None:
+            raise ValidationError("task_rules 每项须含 task_type 与 model_pk")
+        for rule in rules:
             self._validate_model_ref(rule["model_pk"], "task_rules.model_pk",
                                      space_id)
-            rules.append({"task_type": str(rule["task_type"]), "model_pk": rule["model_pk"]})
         agent_id = self._require_agent(agent_id)
         existing = self.store.get_binding(agent_id)
         now = utc_now_iso()
@@ -1172,8 +1224,9 @@ class ModelHubService(RequireAgentMixin):
         只留这些员工（Space 过滤在 API 层按绑定表解析）。"""
         rows = self.store.list_bindings()
         if agent_ids is not None:
-            keep = {str(a) for a in agent_ids}
-            rows = [r for r in rows if str(r.get("agent_id")) in keep]
+            raw = [agent_ids] if isinstance(agent_ids, str) else agent_ids
+            keep = {a for a in (label_or_none(x, 200) for x in raw) if a}
+            rows = [r for r in rows if r.get("agent_id") in keep]
         return [self._binding_public(r) for r in rows]
 
     def delete_binding(self, agent_id: str, actor: str = "owner") -> Dict[str, Any]:

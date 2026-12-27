@@ -35,7 +35,12 @@ from src._time import utc_now_iso_aware as utc_now_iso
 from src.common.data_paths import hidden_repo_store_path
 from src.common.json_codec import dumps_json
 from src.common.json_codec import loads_or as _loads
-from src.common.catalog_value import enabled_or_false, preset_row_or_none
+from src.common.catalog_value import (
+    base_url_or_none, capability_map_or_empty, capability_map_or_none,
+    context_length_or_none, enabled_or_false, label_or_empty,
+    label_or_none, preset_row_or_none, pricing_or_none,
+    task_rules_or_empty, task_rules_or_none,
+)
 from src.common.close_context import CloseContextMixin
 from src.common.sqlite_store import SqliteCloseMixin
 
@@ -162,29 +167,113 @@ def _provider_row(row: sqlite3.Row) -> Dict[str, Any]:
     d = dict(row)
     from src.common.mock_value import stored_is_mock
     d["is_mock"] = stored_is_mock(d["is_mock"])
-    d["oauth_config"] = _loads(d["oauth_config"], None)
-    d["last_error"] = _loads(d["last_error"], None)
+    # catalog-check-c: stored garbage never rides into the catalogue
+    # payload (javascript: base_url, list oauth_config, repr names).
+    for key in ("provider_id", "display_name", "adapter_type", "protocol",
+                "auth_kind", "status"):
+        d[key] = label_or_empty(d.get(key), 200)
+    d["base_url"] = base_url_or_none(d.get("base_url")) or None
+    oauth = _loads(d["oauth_config"], None)
+    d["oauth_config"] = oauth if isinstance(oauth, dict) else None
+    error = _loads(d["last_error"], None)
+    d["last_error"] = error if isinstance(error, dict) else None
     return d
 
 
 def _account_row(row: sqlite3.Row) -> Dict[str, Any]:
     d = dict(row)
-    d["credential_present"] = bool(d["credential_present"])
+    d["credential_present"] = enabled_or_false(d["credential_present"])
     return d
 
 
 def _model_row(row: sqlite3.Row) -> Dict[str, Any]:
     d = dict(row)
-    d["capabilities"] = _loads(d["capabilities"], {})
-    d["pricing"] = _loads(d["pricing"], None)
-    d["enabled"] = bool(d["enabled"])
+    d["capabilities"] = capability_map_or_empty(_loads(d["capabilities"], {}))
+    d["pricing"] = pricing_or_none(_loads(d["pricing"], None))
+    d["context_length"] = context_length_or_none(d.get("context_length"))
+    d["enabled"] = enabled_or_false(d["enabled"])
     return d
 
 
 def _binding_row(row: sqlite3.Row) -> Dict[str, Any]:
     d = dict(row)
-    d["task_rules"] = _loads(d["task_rules"], [])
+    d["task_rules"] = task_rules_or_empty(_loads(d["task_rules"], []))
     return d
+
+
+# catalog-check-c: Hub catalogue write shapes judged at the store
+# boundary (service validation stays, this is defence in depth so a
+# list name / javascript: base_url / banana enum never crashes
+# sqlite binding or rides into the catalogue).
+_ENUMS = {
+    "auth_kind": ("api_key", "subscription_oauth", "none"),
+    "status": ("not_connected", "testing", "connected", "failed", "disabled"),
+    "capability_source": ("provider", "manual", "unknown"),
+    "source": ("discovered", "manual", "subscription", "local_weights"),
+    "mode": ("inherit_global", "independent"),
+    "fallback_policy": ("on_error", "on_rate_limit", "never"),
+}
+_LABEL_FIELDS = {
+    "provider_id", "display_name", "adapter_type", "protocol",
+    "account_id", "label", "credential_ref", "space_id", "company_id",
+    "agent_id", "model_pk", "upstream_model_id", "default_model_pk",
+    "fallback_model_pk", "created_at", "updated_at",
+}
+_NULLABLE_LABELS = {"account_id", "space_id", "company_id", "agent_id",
+                    "default_model_pk", "fallback_model_pk"}
+
+
+def _judge_field(key, value):
+    """Judged write value or raise ValueError (never sqlite-crash)."""
+    if key in _ENUMS:
+        if value not in _ENUMS[key]:
+            raise ValueError(f"{key} shape is invalid")
+        return value
+    if key == "base_url":
+        judged = base_url_or_none(value)
+        if judged is None:
+            raise ValueError("base_url shape is invalid")
+        return judged or None
+    if key in _LABEL_FIELDS:
+        if value is None and key in _NULLABLE_LABELS:
+            return None
+        judged = label_or_none(value, 512 if key.endswith("_at") else 200)
+        if judged is None:
+            raise ValueError(f"{key} shape is invalid")
+        return judged
+    if key == "capabilities":
+        judged = capability_map_or_none(value)
+        if judged is None:
+            raise ValueError("capabilities shape is invalid")
+        return judged
+    if key == "pricing":
+        if value is None:
+            return None
+        judged = pricing_or_none(value)
+        if judged is None:
+            raise ValueError("pricing shape is invalid")
+        return judged
+    if key == "context_length":
+        if value is None:
+            return None
+        judged = context_length_or_none(value)
+        if judged is None:
+            raise ValueError("context_length shape is invalid")
+        return judged
+    if key in ("oauth_config", "last_error"):
+        if value is not None and not isinstance(value, dict):
+            raise ValueError(f"{key} shape is invalid")
+        return value
+    if key == "task_rules":
+        judged = task_rules_or_none(value)
+        if judged is None:
+            raise ValueError("task_rules shape is invalid")
+        return judged
+    return value
+
+
+def _judge_row(row, keys):
+    return {k: _judge_field(k, row.get(k)) for k in keys}
 
 
 class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
@@ -275,10 +364,15 @@ class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
     # Provider
     # ------------------------------------------------------------------ #
     def insert_provider(self, row: Dict[str, Any]) -> Dict[str, Any]:
+        row = {**row, **_judge_row(row, (
+            "provider_id", "display_name", "adapter_type", "protocol",
+            "base_url", "auth_kind", "oauth_config", "last_error",
+            "created_at", "updated_at")),
+            "status": _judge_field("status", row.get("status", "not_connected"))}
         values = (
             row["provider_id"], row["display_name"], row["adapter_type"],
             row["protocol"], row.get("base_url"), row["auth_kind"],
-            1 if enabled_or_false(row.get("is_mock")) else 0, row.get("status", "not_connected"),
+            1 if enabled_or_false(row.get("is_mock")) else 0, row["status"],
             dumps_json(row["oauth_config"]) if row.get("oauth_config") is not None else None,
             dumps_json(row["last_error"]) if row.get("last_error") is not None else None,
             row["created_at"], row["updated_at"],
@@ -329,6 +423,7 @@ class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
         for key, value in fields.items():
             if key not in allowed:
                 continue
+            value = _judge_field(key, value)
             if key in json_fields:
                 value = dumps_json(value) if value is not None else None
             elif key in bool_fields:
@@ -407,6 +502,10 @@ class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
     # ProviderAccount
     # ------------------------------------------------------------------ #
     def insert_account(self, row: Dict[str, Any]) -> Dict[str, Any]:
+        row = {**row, **_judge_row(row, (
+            "account_id", "provider_id", "label", "credential_ref",
+            "space_id", "company_id", "agent_id",
+            "created_at", "updated_at"))}
         values = (
             row["account_id"], row["provider_id"], row["label"],
             row["credential_ref"],
@@ -442,14 +541,21 @@ class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
     # Model
     # ------------------------------------------------------------------ #
     def insert_model(self, row: Dict[str, Any]) -> Dict[str, Any]:
+        row = {**row, **_judge_row(row, (
+            "model_pk", "provider_id", "account_id", "upstream_model_id",
+            "display_name", "capabilities", "context_length", "pricing",
+            "created_at", "updated_at")),
+            "capability_source": _judge_field(
+                "capability_source", row.get("capability_source", "unknown")),
+            "source": _judge_field("source", row.get("source", "manual"))}
         values = (
             row["model_pk"], row["provider_id"], row.get("account_id"),
             row["upstream_model_id"], row["display_name"],
-            dumps_json(row.get("capabilities") or {}),
-            row.get("capability_source", "unknown"), row.get("context_length"),
-            dumps_json(row["pricing"]) if row.get("pricing") is not None else None,
+            dumps_json(row["capabilities"]),
+            row["capability_source"], row["context_length"],
+            dumps_json(row["pricing"]) if row["pricing"] is not None else None,
             1 if enabled_or_false(row.get("enabled", True)) else 0,
-            row.get("source", "manual"),
+            row["source"],
             row["created_at"], row["updated_at"],
         )
         self._execute(
@@ -488,6 +594,12 @@ class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
     # AgentModelBinding / GlobalDefault（不设 FK，删除后悬空待 resolve 报错）
     # ------------------------------------------------------------------ #
     def upsert_binding(self, row: Dict[str, Any]) -> Dict[str, Any]:
+        row = {**row, **_judge_row(row, (
+            "agent_id", "default_model_pk", "fallback_model_pk",
+            "task_rules", "created_at", "updated_at")),
+            "mode": _judge_field("mode", row.get("mode", "inherit_global")),
+            "fallback_policy": _judge_field(
+                "fallback_policy", row.get("fallback_policy", "on_error"))}
         self._execute(
             f"INSERT INTO agent_model_bindings ({', '.join(_BINDING_COLS)}) "
             f"VALUES ({', '.join('?' * len(_BINDING_COLS))}) "
@@ -497,10 +609,10 @@ class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
             "fallback_policy = excluded.fallback_policy, "
             "task_rules = excluded.task_rules, updated_at = excluded.updated_at",
             (
-                row["agent_id"], row.get("mode", "inherit_global"),
+                row["agent_id"], row["mode"],
                 row.get("default_model_pk"), row.get("fallback_model_pk"),
-                row.get("fallback_policy", "on_error"),
-                dumps_json(row.get("task_rules") or []),
+                row["fallback_policy"],
+                dumps_json(row["task_rules"]),
                 row["created_at"], row["updated_at"],
             ),
         )
@@ -525,6 +637,10 @@ class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
     def set_global_default_pk(self, model_pk: Optional[str],
                               fallback_model_pk: Any = ...) -> None:
         """fallback_model_pk 省略（...）= 保持原备用；显式 None = 清除。"""
+        model_pk = _judge_field("default_model_pk", model_pk)
+        if fallback_model_pk is not ...:
+            fallback_model_pk = _judge_field(
+                "fallback_model_pk", fallback_model_pk)
         if fallback_model_pk is ...:
             self._execute(
                 "INSERT INTO global_default (id, model_pk, updated_at) "

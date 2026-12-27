@@ -182,3 +182,106 @@ def preset_row_or_none(item: Any) -> Optional[dict]:
         "model": label_or_empty(item.get("model"), 128),
         "hint": label_or_empty(item.get("hint"), 512),
     }
+
+
+def capability_map_or_none(value: Any) -> Optional[dict]:
+    """Model capability map write shape: dict of label -> real flag.
+
+    ``{"vision": "false"}`` must never read as vision-capable and a
+    list of names is not a map; garbage rejects the write (None).
+    None means unset ({}).
+    """
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or len(value) > 64:
+        return None
+    out: dict = {}
+    for key, flag in value.items():
+        label = label_or_none(key, 64)
+        judged = flag_or_none(flag)
+        if label is None or judged is None:
+            return None
+        out[label] = judged
+    return out
+
+
+def capability_map_or_empty(value: Any) -> dict:
+    """Stored capability map read surface: garbage reads {}, flags
+    only real True/1 (a stored ``"false"`` is not a capability)."""
+    if not isinstance(value, dict):
+        return {}
+    out: dict = {}
+    for key, flag in list(value.items())[:64]:
+        label = label_or_none(key, 64)
+        if label is not None:
+            out[label] = enabled_or_false(flag)
+    return out
+
+
+def context_length_or_none(value: Any) -> Optional[int]:
+    """Context length: real positive int (True is not 1 token)."""
+    if type(value) is not int or not 1 <= value <= 100_000_000:
+        return None
+    return value
+
+
+def pricing_or_none(value: Any) -> Optional[dict]:
+    """Model pricing map: finite non-negative numbers / currency label.
+
+    A stored ``"free"`` string or negative price must never price a
+    model; garbage reads None (unpriced, caller rejects writes).
+    """
+    if value is None:
+        return None
+    if not isinstance(value, dict) or not value or len(value) > 32:
+        return None
+    out: dict = {}
+    for key, item in value.items():
+        label = label_or_none(key, 64)
+        if label is None:
+            return None
+        if type(item) in (int, float):
+            amount = float(item)
+            if amount != amount or amount in (float("inf"),) or amount < 0:
+                return None
+            out[label] = amount
+        else:
+            text = label_or_none(item, 16)
+            if text is None:
+                return None
+            out[label] = text
+    return out
+
+
+def task_rules_or_none(value: Any) -> Optional[list]:
+    """Binding task rules: list of {task_type, model_pk} labels.
+
+    A bare string must never iterate per character into routing;
+    garbage rejects the write (None). None means unset ([]).
+    """
+    if value is None:
+        return []
+    if not isinstance(value, (list, tuple)) or len(value) > 128:
+        return None
+    out: list = []
+    for rule in value:
+        if not isinstance(rule, dict):
+            return None
+        task_type = label_or_none(rule.get("task_type"), 64)
+        model_pk = label_or_none(rule.get("model_pk"), 200)
+        if task_type is None or model_pk is None:
+            return None
+        out.append({"task_type": task_type, "model_pk": model_pk})
+    return out
+
+
+def task_rules_or_empty(value: Any) -> list:
+    """Stored task rules read surface: bad rows skipped, never crash."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    out: list = []
+    for rule in list(value)[:128]:
+        judged = task_rules_or_none([rule])
+        if judged:
+            out.extend(judged)
+    return out
