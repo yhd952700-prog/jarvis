@@ -27,6 +27,10 @@ import uuid
 from typing import Any, Callable, Dict, List, Optional
 
 from src.common.coded_error import CodedError
+from src.common.goal_value import (
+    MAX_DESCRIPTION_CHARS, goal_count, goal_flag, goal_id_or_none,
+    goal_text_or_none,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -50,11 +54,8 @@ def default_chat_runner(bot_id: str, brief: str, *, idempotency_key: str) -> str
         idempotency_key=idempotency_key,
     )
     if getattr(resp, "status", "") != "completed":
-        raise RuntimeError(
-            getattr(resp, "error", None) or getattr(resp, "reason", None)
-            or "member did not complete the task"
-        )
-    return str(resp.reply)
+        raise RuntimeError("member did not complete the task")
+    return goal_text_or_none(getattr(resp, "reply", None), 100000) or ""
 
 
 def _members_for(bot_id: str) -> List[Dict[str, Any]]:
@@ -67,7 +68,7 @@ def _members_for(bot_id: str) -> List[Dict[str, Any]]:
     members: List[Dict[str, Any]] = [
         {"id": JARVIS_ID, "name": "贾维斯", "job": "lead", "hidden": False}
     ]
-    bot = str(bot_id or "").strip()
+    bot = goal_id_or_none(bot_id) or ""
     if bot and bot != JARVIS_ID:
         name, job, space_id = bot, "general", ""
         try:
@@ -75,12 +76,18 @@ def _members_for(bot_id: str) -> List[Dict[str, Any]]:
 
             store = get_workbench_store()
             for chat in store.list_group_chats(None) or []:
-                for member_id in chat.get("member_bot_ids") or []:
+                if not isinstance(chat, dict):
+                    continue
+                member_ids = chat.get("member_bot_ids")
+                for member_id in member_ids if isinstance(
+                        member_ids, (list, tuple)) else []:
                     row = store.get_bot(None, member_id)
-                    if row and str(row.get("id")) == bot:
-                        name = str(row.get("name") or bot)
-                        job = str(row.get("job") or row.get("role") or "general")
-                        space_id = str(row.get("space_id") or "").strip()
+                    if isinstance(row, dict) and goal_id_or_none(
+                            row.get("id")) == bot:
+                        name = goal_text_or_none(row.get("name"), 256) or bot
+                        job = goal_text_or_none(
+                            row.get("job") or row.get("role"), 128) or "general"
+                        space_id = goal_id_or_none(row.get("space_id")) or ""
         except Exception:  # noqa: BLE001 - lookup is best-effort; name still usable
             logger.debug("agent_goal member lookup failed for %s", bot, exc_info=True)
         members.append({"id": bot, "name": name, "job": job, "hidden": False,
@@ -104,10 +111,16 @@ def execute_agent_goal(
     Raises AgentGoalError(422) on an empty goal; execution failures are
     returned with status="failed" (callers record them as failed runs).
     """
-    goal = str(goal_text or "").strip()
+    # goal-check: container/oversized goal text refused, never
+    # str()-ified into a repr goal; flags only real True.
+    judged_goal = goal_text_or_none(goal_text, MAX_DESCRIPTION_CHARS)
+    goal = judged_goal.strip() if judged_goal else ""
     if not goal:
         raise AgentGoalError(422, "empty_goal", "agent_goal 的目标描述不能为空")
-    run = runner or default_chat_runner
+    run = runner if callable(runner) else default_chat_runner
+    submit_to_queue = goal_flag(submit_to_queue)
+    bot_id = goal_id_or_none(bot_id) or ""
+    owner_account_id = goal_id_or_none(owner_account_id) or ""
 
     if graph is None:
         from src.ai.goal_task_graph import GoalDefinition, GoalTaskGraph
@@ -117,17 +130,18 @@ def execute_agent_goal(
             enable_observability=False,
         )
     tasks = graph.decompose_goal()
-    if not tasks:
+    if not isinstance(tasks, (list, tuple)) or not tasks:
         return {
             "status": "failed",
             "result_text": f"目标「{goal}」没能拆成子任务，未执行。",
-            "goal_id": str(graph.goal.id if graph.goal else ""),
+            "goal_id": goal_id_or_none(
+                getattr(graph.goal, "id", None)) or "",
             "tokens_used": 0,
             "artifacts": [],
             "aggregate": None,
             "error": "decomposition_empty",
         }
-    goal_id = str(graph.goal.id if graph.goal else "")
+    goal_id = goal_id_or_none(getattr(graph.goal, "id", None)) or ""
 
     queue_item_id = ""
     if submit_to_queue:
@@ -140,11 +154,13 @@ def execute_agent_goal(
             "goal_id": goal_id,
             "title": goal[:120],
             "description": goal,
-            "bot_id": str(bot_id or ""),
+            "bot_id": bot_id,
             "owner_account_id": owner_account_id,
             "source": "agent_goal",
         })
-        queue_item_id = str(submitted.get("id") or f"agentgoal-{goal_id}")
+        queue_item_id = (goal_id_or_none(submitted.get("id"))
+                         if isinstance(submitted, dict) else None) \
+            or f"agentgoal-{goal_id}"
         # Claim only our own entry (start_by_id never steals the pump's
         # FIFO head). If it cannot be claimed (queue overflowed to disk),
         # we still execute and say so in the log — execution is real,
@@ -161,8 +177,9 @@ def execute_agent_goal(
 
         members = _members_for(bot_id)
         orch_space = next(
-            (str(m.get("space_id") or "").strip() for m in members
-             if str(m.get("space_id") or "").strip()), "")
+            (goal_id_or_none(m.get("space_id")) for m in members
+             if isinstance(m, dict) and goal_id_or_none(
+                 m.get("space_id"))), "")
         orch = TeamOrchestrator(graph, members, run, space_id=orch_space)
         result = orch.run(goal_id)
     finally:
@@ -172,11 +189,18 @@ def execute_agent_goal(
             except Exception:  # noqa: BLE001
                 pass
 
-    usage = result.get("usage_total") or {}
-    tokens = int(usage.get("tokens_in") or 0) + int(usage.get("tokens_out") or 0)
-    status = str(result.get("status") or "failed")
-    synthesis = result.get("synthesis")
-    done, failed = int(result.get("completed") or 0), int(result.get("failed") or 0)
+    if not isinstance(result, dict):
+        result = {}
+    usage = result.get("usage_total")
+    usage = usage if isinstance(usage, dict) else {}
+    tokens = goal_count(usage.get("tokens_in")) + goal_count(
+        usage.get("tokens_out"))
+    status = result.get("status")
+    status = status if status in ("completed", "partial", "failed") \
+        else "failed"
+    synthesis = goal_text_or_none(result.get("synthesis"), 20000)
+    done, failed = goal_count(result.get("completed")), goal_count(
+        result.get("failed"))
     if status == "completed":
         text = synthesis or f"目标「{goal}」已完成（{done} 件子任务全部完成）。"
     elif status == "partial":
@@ -186,8 +210,10 @@ def execute_agent_goal(
         )
     else:
         text = f"目标「{goal}」没能完成：{done} 件完成、{failed} 件失败。"
-        if result.get("synthesis_error"):
-            text += f"（汇总也失败：{result['synthesis_error']}）"
+        synthesis_error = goal_text_or_none(
+            result.get("synthesis_error"), 500)
+        if synthesis_error:
+            text += f"（汇总也失败：{synthesis_error}）"
     return {
         "status": status,
         "result_text": text,

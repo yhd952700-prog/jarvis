@@ -21,6 +21,11 @@ from src.common.atomic_write import (
     read_text_with_retry,
 )
 from src.common.data_paths import workspace_store_path
+from src.common.goal_value import (
+    depends_on_list, goal_epoch, goal_flag, goal_id_or_none,
+    goal_metadata, goal_priority, goal_result, goal_status_name,
+    goal_text_or_none, task_priority, task_status_name, task_type_name,
+)
 from src.common.limit_value import clamped_limit
 from src.common.pool_bounds import bounded_workers
 from src.common.topo_sort import has_cycle as _topo_has_cycle
@@ -95,8 +100,23 @@ class GoalDefinition:
     updated_at: float = field(default_factory=time.time)
 
     def __post_init__(self):
-        if not self.id:
+        # goal-check: judged shapes, garbage id/description refused
+        # (never repr-riding), the rest fail closed to safe defaults.
+        if self.id in (None, ""):
             self.id = f"goal_{uuid.uuid4().hex[:8]}"
+        judged_id = goal_id_or_none(self.id)
+        if judged_id is None:
+            raise ValueError("invalid goal id")
+        self.id = judged_id
+        description = goal_text_or_none(self.description)
+        if description is None:
+            raise ValueError("invalid goal description")
+        self.description = description
+        self.priority = goal_priority(self.priority)
+        self.status = GoalStatus(goal_status_name(self.status))
+        self.metadata = goal_metadata(self.metadata)
+        self.created_at = goal_epoch(self.created_at)
+        self.updated_at = goal_epoch(self.updated_at)
 
 
 @dataclass
@@ -117,16 +137,39 @@ class TaskNode:
     completed_at: Optional[float] = None
 
     def __post_init__(self):
-        if not self.id:
+        # goal-check: same judgement as GoalDefinition; a bare-string
+        # depends_on is one dependency, never its characters.
+        if self.id in (None, ""):
             self.id = f"task_{uuid.uuid4().hex[:8]}"
+        judged_id = goal_id_or_none(self.id)
+        if judged_id is None:
+            raise ValueError("invalid task id")
+        self.id = judged_id
+        description = goal_text_or_none(self.description)
+        if description is None:
+            raise ValueError("invalid task description")
+        self.description = description
+        self.task_type = task_type_name(self.task_type)
+        self.depends_on = depends_on_list(self.depends_on)
+        self.status = GraphTaskStatus(task_status_name(self.status))
+        self.assigned_agent = goal_id_or_none(self.assigned_agent)
+        self.error = goal_text_or_none(self.error, 2000)
+        self.priority = task_priority(self.priority)
+        self.metadata = goal_metadata(self.metadata)
+        self.created_at = goal_epoch(self.created_at)
+        self.started_at = goal_epoch(self.started_at, default_now=False)
+        self.completed_at = goal_epoch(self.completed_at, default_now=False)
 
 
 def _merged_predecessors(tasks: List[TaskNode]) -> Dict[str, List[str]]:
     """同 id 任务重复出现时依赖取并集（旧手写面逐条建边同义）。"""
     merged: Dict[str, List[str]] = {}
-    for task in tasks:
-        deps = merged.setdefault(task.id, [])
-        for dep in task.depends_on:
+    for task in tasks if isinstance(tasks, (list, tuple)) else []:
+        task_id = goal_id_or_none(getattr(task, "id", None))
+        if task_id is None:
+            continue
+        deps = merged.setdefault(task_id, [])
+        for dep in depends_on_list(getattr(task, "depends_on", None)):
             if dep not in deps:
                 deps.append(dep)
     return merged
@@ -168,7 +211,7 @@ class GoalTaskGraph:
         self.goal = goal
         self.max_decomposition_depth = clamped_limit(max_decomposition_depth, default=3, high=10)
         self.max_tasks_per_goal = clamped_limit(max_tasks_per_goal, default=20, high=200)
-        self.enable_observability = enable_observability
+        self.enable_observability = goal_flag(enable_observability)
 
         # Task graph storage
         self.tasks: Dict[str, TaskNode] = {}
@@ -219,6 +262,9 @@ Example output format:
 
     def set_goal(self, goal: GoalDefinition):
         """Set the goal to decompose."""
+        if not isinstance(goal, GoalDefinition):
+            raise ValueError("invalid goal")
+        goal.__post_init__()  # re-judge tampered fields
         self.goal = goal
         self.goal.status = GoalStatus.PENDING
 
@@ -238,7 +284,9 @@ Example output format:
 
         if not self.goal:
             raise ValueError("No goal set for decomposition")
-
+        if not isinstance(self.goal, GoalDefinition):
+            raise ValueError("invalid goal")
+        self.goal.__post_init__()  # re-judge tampered fields
         self.goal.status = GoalStatus.DECOMPOSING
 
         # Build prompt (template-check: judged template/scalars,
@@ -274,17 +322,39 @@ Example output format:
             # Parse response
             tasks = self._parse_decomposition_response(response)
 
-            # Create TaskNodes
+            # Create TaskNodes (goal-check: LLM rows judged, garbage
+            # rows skipped, duplicate ids first-wins, count capped at
+            # max_tasks_per_goal; none surviving -> honest fallback)
             task_nodes = []
-            for task_data in tasks:
-                task = TaskNode(
-                    id=task_data.get("id", f"task_{len(task_nodes)}"),
-                    description=task_data.get("description", ""),
-                    task_type=task_data.get("type", "general"),
-                    depends_on=task_data.get("depends_on", []),
-                    priority=task_data.get("priority", 0),
-                )
+            seen_ids = set()
+            for task_data in tasks if isinstance(tasks, list) else []:
+                if len(task_nodes) >= self.max_tasks_per_goal:
+                    break
+                if not isinstance(task_data, dict):
+                    continue
+                try:
+                    task = TaskNode(
+                        id=task_data.get("id") or f"task_{len(task_nodes)}",
+                        description=task_data.get("description", ""),
+                        task_type=task_data.get("type", "general"),
+                        depends_on=task_data.get("depends_on", []),
+                        priority=task_data.get("priority", 0),
+                    )
+                except ValueError:
+                    continue
+                if not task.description.strip() or task.id in seen_ids:
+                    continue
+                seen_ids.add(task.id)
                 task_nodes.append(task)
+            if not task_nodes:
+                for task_data in self._fallback_decomposition():
+                    task_nodes.append(TaskNode(
+                        id=task_data["id"],
+                        description=task_data["description"],
+                        task_type=task_data["type"],
+                        depends_on=task_data["depends_on"],
+                        priority=task_data["priority"],
+                    ))
 
             # Store tasks
             self._store_tasks(self.goal.id, task_nodes)
@@ -322,7 +392,10 @@ Example output format:
             if span:
                 end_span(span, error=e)
 
-            raise RuntimeError(f"Goal decomposition failed: {e}")
+            # goal-check: provider error text may carry secrets;
+            # only the type name rides.
+            raise RuntimeError(
+                f"Goal decomposition failed: {type(e).__name__}") from None
 
     def _parse_decomposition_response(self, response: str) -> List[Dict[str, Any]]:
         """Parse AI response into task list.
@@ -354,20 +427,32 @@ Example output format:
 
     def _store_tasks(self, goal_id: str, tasks: List[TaskNode]):
         """Store tasks in the graph."""
+        judged_goal = goal_id_or_none(goal_id)
+        if judged_goal is None:
+            return
         task_ids = []
-        for task in tasks:
+        for task in tasks if isinstance(tasks, (list, tuple)) else []:
+            if not isinstance(task, TaskNode):
+                continue
+            task.__post_init__()
+            if task.id in task_ids:
+                continue
             self.tasks[task.id] = task
             task_ids.append(task.id)
-            # Build reverse dependency map
             for dep in task.depends_on:
                 self.task_dependencies[dep].add(task.id)
-
-        self.goal_tasks[goal_id] = task_ids
+        self.goal_tasks[judged_goal] = task_ids
 
     def get_tasks_for_goal(self, goal_id: str) -> List[TaskNode]:
         """Get all tasks for a specific goal."""
-        task_ids = self.goal_tasks.get(goal_id, [])
-        return [self.tasks[tid] for tid in task_ids if tid in self.tasks]
+        judged = goal_id_or_none(goal_id)
+        if judged is None:
+            return []
+        task_ids = self.goal_tasks.get(judged, [])
+        if not isinstance(task_ids, (list, tuple)):
+            return []
+        return [self.tasks[tid] for tid in task_ids
+                if isinstance(tid, str) and tid in self.tasks]
 
     def get_execution_order(self, tasks: Optional[List[TaskNode]] = None) -> List[TaskNode]:
         """
@@ -385,6 +470,9 @@ Example output format:
         # 拓扑排序唯一权威 src.common.topo_sort（graphlib）；
         # 环时 best-effort：无环前缀真拓扑序，环及依赖环者按
         # 输入序殿后（旧手写 Kahn + set remaining 非确定序已删）。
+        tasks = [t for t in tasks if isinstance(t, TaskNode)
+                 and goal_id_or_none(t.id) is not None] \
+            if isinstance(tasks, (list, tuple)) else []
         task_ids = [t.id for t in tasks]
         predecessors = _merged_predecessors(tasks)
         order = topological_order_best_effort(task_ids, predecessors)
@@ -404,6 +492,9 @@ Example output format:
             tasks = list(self.tasks.values())
         # 环判定唯一权威 src.common.topo_sort（graphlib，迭代式）；
         # 旧递归 DFS 深链 RecursionError 已删。
+        tasks = [t for t in tasks if isinstance(t, TaskNode)
+                 and goal_id_or_none(t.id) is not None] \
+            if isinstance(tasks, (list, tuple)) else []
         return _topo_has_cycle(
             [t.id for t in tasks], _merged_predecessors(tasks)
         )
@@ -414,14 +505,14 @@ Example output format:
             tasks = list(self.tasks.values())
 
         ready = []
-        for task in tasks:
-            if task.status != GraphTaskStatus.PENDING:
+        for task in tasks if isinstance(tasks, (list, tuple)) else []:
+            if not isinstance(task, TaskNode):
                 continue
-
-            # Check if all dependencies are completed
+            if task_status_name(task.status) != "pending":
+                continue
             deps_met = all(
                 dep_id in self.completed_tasks
-                for dep_id in task.depends_on
+                for dep_id in depends_on_list(task.depends_on)
             )
 
             if deps_met:
@@ -575,7 +666,7 @@ Example output format:
                         "error": task.error or "任务超时，迟到结果已丢弃",
                         "late_result_discarded": True,
                     }
-                task.error = str(e)
+                task.error = type(e).__name__
                 task.status = GraphTaskStatus.FAILED
                 task.completed_at = time.time()
                 self.failed_tasks.add(task_id)
@@ -591,7 +682,8 @@ Example output format:
                     tier=KnowledgeMemoryTier.EPISODIC,
                     importance=0.8,
                     tags=["task", task.task_type, "failed"],
-                    metadata={"task_id": task_id, "error": str(e)}
+                    metadata={"task_id": task_id,
+                              "error": type(e).__name__}
                 )
 
             if span:
@@ -600,7 +692,7 @@ Example output format:
             return {
                 "task_id": task_id,
                 "status": "failed",
-                "error": str(e),
+                "error": type(e).__name__,
                 "latency_ms": latency_ms,
             }
 
@@ -715,7 +807,8 @@ Example output format:
                             result = future.result()
                             results[tid] = result
                         except Exception as e:
-                            results[tid] = {"task_id": tid, "status": "failed", "error": str(e)}
+                            results[tid] = {"task_id": tid, "status": "failed",
+                                            "error": type(e).__name__}
                 except concurrent.futures.TimeoutError:
                     for future, tid in future_to_task.items():
                         if tid in collected:
@@ -839,10 +932,12 @@ Example output format:
 
     def _is_ready(self, task_id: str) -> bool:
         """Check if task is ready to execute."""
-        task = self.tasks.get(task_id)
-        if not task or task.status != GraphTaskStatus.PENDING:
+        judged = goal_id_or_none(task_id)
+        task = self.tasks.get(judged) if judged else None
+        if not task or task_status_name(task.status) != "pending":
             return False
-        return all(dep_id in self.completed_tasks for dep_id in task.depends_on)
+        return all(dep_id in self.completed_tasks
+                   for dep_id in depends_on_list(task.depends_on))
 
     def get_graph_summary(self, goal_id: str) -> Dict[str, Any]:
         """Get summary of the task graph for a goal."""
@@ -853,33 +948,38 @@ Example output format:
 
         type_counts = defaultdict(int)
         for task in tasks:
-            type_counts[task.task_type] += 1
+            type_counts[task_type_name(task.task_type)] += 1
 
         return {
-            "goal_id": goal_id,
-            "goal_description": self.goal.description if self.goal else "unknown",
-            "goal_status": self.goal.status.value if self.goal else "unknown",
+            "goal_id": goal_id_or_none(goal_id),
+            "goal_description": (goal_text_or_none(self.goal.description)
+                                 if self.goal else None) or "unknown",
+            "goal_status": (goal_status_name(self.goal.status)
+                            if self.goal else "unknown"),
             "task_count": len(tasks),
             "task_types": dict(type_counts),
             "has_cycle": self.has_cycle(tasks),
             "execution_order": [t.id for t in self.get_execution_order(tasks)],
             "completed": len([t for t in tasks if t.id in self.completed_tasks]),
             "failed": len([t for t in tasks if t.id in self.failed_tasks]),
-            "pending": len([t for t in tasks if t.status == GraphTaskStatus.PENDING]),
+            "pending": len([t for t in tasks
+                            if task_status_name(t.status) == "pending"]),
             # 目标的步骤记录：目标本身没有独立的 steps 表，步骤就是分解出的
             # TaskNode（B组第二轮透出）。每一步含状态/优先级/负责人/依赖，
             # 调用方不用再拼 get_tasks_for_goal 才能看到步骤明细。
             "steps": [
                 {
-                    "id": t.id,
-                    "description": t.description,
-                    "task_type": t.task_type,
-                    "status": t.status.value,
-                    "priority": t.priority,
-                    "assigned_agent": t.assigned_agent,
-                    "depends_on": list(t.depends_on),
-                    "started_at": t.started_at,
-                    "completed_at": t.completed_at,
+                    "id": goal_id_or_none(t.id),
+                    "description": goal_text_or_none(t.description) or "",
+                    "task_type": task_type_name(t.task_type),
+                    "status": task_status_name(t.status),
+                    "priority": task_priority(t.priority),
+                    "assigned_agent": goal_id_or_none(t.assigned_agent),
+                    "depends_on": depends_on_list(t.depends_on),
+                    "started_at": goal_epoch(t.started_at,
+                                             default_now=False),
+                    "completed_at": goal_epoch(t.completed_at,
+                                               default_now=False),
                 }
                 for t in tasks
             ],
@@ -902,37 +1002,35 @@ Example output format:
         if goal is None:
             return None
         return {
-            "id": goal.id,
-            "description": goal.description,
-            "priority": goal.priority,
-            "status": goal.status.value,
-            "metadata": goal.metadata,
-            "created_at": goal.created_at,
-            "updated_at": goal.updated_at,
+            "id": goal_id_or_none(goal.id),
+            "description": goal_text_or_none(goal.description) or "",
+            "priority": goal_priority(goal.priority),
+            "status": goal_status_name(goal.status),
+            "metadata": goal_metadata(goal.metadata),
+            "created_at": goal_epoch(goal.created_at),
+            "updated_at": goal_epoch(goal.updated_at),
         }
 
     def _serialize_task(self, task: TaskNode) -> Dict[str, Any]:
         # result may be an arbitrary object; keep it JSON-safe or fall back to a
         # stringified form so the dump never raises during restart recovery.
-        try:
-            json.dumps(task.result)
-            result = task.result
-        except (TypeError, ValueError):
-            result = {"__unserializable__": str(task.result)}
+        # goal-check: result/metadata cleaned (secret keys dropped,
+        # NaN/containers never persisted), fields judged.
         return {
-            "id": task.id,
-            "description": task.description,
-            "task_type": task.task_type,
-            "depends_on": list(task.depends_on),
-            "status": task.status.value,
-            "assigned_agent": task.assigned_agent,
-            "result": result,
-            "error": task.error,
-            "priority": task.priority,
-            "metadata": task.metadata,
-            "created_at": task.created_at,
-            "started_at": task.started_at,
-            "completed_at": task.completed_at,
+            "id": goal_id_or_none(task.id),
+            "description": goal_text_or_none(task.description) or "",
+            "task_type": task_type_name(task.task_type),
+            "depends_on": depends_on_list(task.depends_on),
+            "status": task_status_name(task.status),
+            "assigned_agent": goal_id_or_none(task.assigned_agent),
+            "result": goal_result(task.result),
+            "error": goal_text_or_none(task.error, 2000),
+            "priority": task_priority(task.priority),
+            "metadata": goal_metadata(task.metadata),
+            "created_at": goal_epoch(task.created_at),
+            "started_at": goal_epoch(task.started_at, default_now=False),
+            "completed_at": goal_epoch(task.completed_at,
+                                       default_now=False),
         }
 
     @staticmethod
@@ -992,12 +1090,13 @@ Example output format:
         }
         tasks: Dict[str, Dict[str, Any]] = {}
         for item in disk.get("tasks") or []:
-            if isinstance(item, dict) and item.get("id"):
-                tasks[item["id"]] = item
+            if isinstance(item, dict) and goal_id_or_none(item.get("id")):
+                tasks[goal_id_or_none(item["id"])] = item
         for item in memory.get("tasks") or []:
-            if not (isinstance(item, dict) and item.get("id")):
+            if not (isinstance(item, dict)
+                    and goal_id_or_none(item.get("id"))):
                 continue
-            existing = tasks.get(item["id"])
+            existing = tasks.get(goal_id_or_none(item["id"]))
             # 磁盘已是终态，而内存持有的是非终态旧快照：保留磁盘，不回退。
             if (
                 isinstance(existing, dict)
@@ -1005,7 +1104,7 @@ Example output format:
                 and item.get("status") not in terminal_task
             ):
                 continue
-            tasks[item["id"]] = item
+            tasks[goal_id_or_none(item["id"])] = item
 
         terminal_goal = {
             GoalStatus.COMPLETED.value,
@@ -1079,34 +1178,45 @@ Example output format:
             raise FileNotFoundError(f"planner state not found: {resolved}")
         data = json.loads(read_text_with_retry(resolved))
 
+        if not isinstance(data, dict):
+            raise PlannerStateError("planner state is not an object")
         graph = cls(**init_kwargs)
         goal_data = data.get("goals")
-        if goal_data:
-            graph.goal = GoalDefinition(
-                id=goal_data["id"],
-                description=goal_data.get("description", ""),
-                priority=goal_data.get("priority", "medium"),
-                status=GoalStatus(goal_data.get("status", "pending")),
-                metadata=goal_data.get("metadata", {}) or {},
-                created_at=goal_data.get("created_at", time.time()),
-                updated_at=goal_data.get("updated_at", time.time()),
-            )
-        for td in data.get("tasks", []):
-            task = TaskNode(
-                id=td["id"],
-                description=td.get("description", ""),
-                task_type=td.get("task_type", "general"),
-                depends_on=list(td.get("depends_on", []) or []),
-                status=GraphTaskStatus(td.get("status", "pending")),
-                assigned_agent=td.get("assigned_agent"),
-                result=td.get("result"),
-                error=td.get("error"),
-                priority=td.get("priority", 0),
-                metadata=td.get("metadata", {}) or {},
-                created_at=td.get("created_at", time.time()),
-                started_at=td.get("started_at"),
-                completed_at=td.get("completed_at"),
-            )
+        if isinstance(goal_data, dict):
+            try:
+                graph.goal = GoalDefinition(
+                    id=goal_data.get("id"),
+                    description=goal_data.get("description", ""),
+                    priority=goal_data.get("priority", "medium"),
+                    status=goal_data.get("status", "pending"),
+                    metadata=goal_data.get("metadata", {}),
+                    created_at=goal_data.get("created_at"),
+                    updated_at=goal_data.get("updated_at"),
+                )
+            except ValueError:
+                graph.goal = None  # stock bad goal row: skip, no rewrite
+        raw_tasks = data.get("tasks")
+        for td in raw_tasks if isinstance(raw_tasks, list) else []:
+            if not isinstance(td, dict):
+                continue
+            try:
+                task = TaskNode(
+                    id=td.get("id"),
+                    description=td.get("description", ""),
+                    task_type=td.get("task_type", "general"),
+                    depends_on=td.get("depends_on", []),
+                    status=td.get("status", "pending"),
+                    assigned_agent=td.get("assigned_agent"),
+                    result=goal_result(td.get("result")),
+                    error=td.get("error"),
+                    priority=td.get("priority", 0),
+                    metadata=td.get("metadata", {}),
+                    created_at=td.get("created_at"),
+                    started_at=td.get("started_at"),
+                    completed_at=td.get("completed_at"),
+                )
+            except ValueError:
+                continue  # stock bad task row: skip, no rewrite
             graph.tasks[task.id] = task
             if graph.goal is not None:
                 graph.goal_tasks[graph.goal.id].append(task.id)
