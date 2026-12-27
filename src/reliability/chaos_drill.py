@@ -42,6 +42,7 @@ from typing import Any, Callable, Dict, List
 
 from src.common.atomic_write import atomic_write_text, is_database_busy
 from src.common.disk_pressure import is_disk_full_error, probe_write
+from src.common.simulation_value import chaos_verdict_or_none
 from src.dual_engine import chaos_drill_judgement as _contract
 from src.dual_engine.chaos_drill_judgement import judge as _judge
 
@@ -74,7 +75,11 @@ def _num_fact(value: Any) -> Dict[str, Any]:
 def _check(method: str, params: Dict[str, Any],
            messages: Dict[str, str]) -> None:
     """One TS verdict; failure raises the original local message."""
-    outcome = _judge(method, params)
+    outcome = chaos_verdict_or_none(_judge(method, params),
+                                    method, params)
+    if outcome is None:
+        raise _contract.ChaosDrillContractError(
+            "chaos drill verdict shape is invalid (fail-closed)")
     if outcome.get("error_kind") == "TypeError":
         kind = str(outcome.get("error_before_kind") or "")
         if kind in ("str", "list"):
@@ -108,12 +113,18 @@ def _scenario(sid: str, label: str, fn: Callable[[Path], Dict[str, Any]],
         failed = True
         error_text = f"{type(exc).__name__}: {exc}"
         evidence = {}
-    outcome = _judge("scenario", {
+    scenario_params = {
         "failed": failed,
         "detail_present": detail_present,
         "error_len": len(error_text),
         "elapsed_ms": repr((time.monotonic() - started) * 1000),
-    })
+    }
+    outcome = chaos_verdict_or_none(
+        _judge("scenario", scenario_params),
+        "scenario", scenario_params)
+    if outcome is None:
+        raise _contract.ChaosDrillContractError(
+            "chaos drill verdict shape is invalid (fail-closed)")
     if failed:
         evidence = {"error": error_text[:outcome["error_keep"]]}
     detail = {
@@ -307,8 +318,12 @@ def run_chaos_drill() -> Dict[str, Any]:
         root = Path(tmp)
         scenarios = [_scenario(sid, label, fn, root)
                      for sid, label, fn in _DRILLS]
-    outcome = _judge("report", {
-        "statuses": [s["status"] for s in scenarios]})
+    report_params = {"statuses": [s["status"] for s in scenarios]}
+    outcome = chaos_verdict_or_none(
+        _judge("report", report_params), "report", report_params)
+    if outcome is None:
+        raise _contract.ChaosDrillContractError(
+            "chaos drill verdict shape is invalid (fail-closed)")
     return {
         "schema": "jarvis.chaos-drill/v1",
         "drill_id": uuid.uuid4().hex[:16],

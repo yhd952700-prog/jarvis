@@ -22,19 +22,19 @@ CAPABILITIES = frozenset({"chat", "generate", "embeddings", "streaming"})
 
 
 def text_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str) or len(value) > MAX_TEXT:
+    if type(value) is not str or len(value) > MAX_TEXT:
         return None
     return value
 
 
 def last_content_or_none(messages: Any) -> Optional[str]:
     """Last message content, or None for any garbage shape."""
-    if not isinstance(messages, (list, tuple)) or not messages:
+    if type(messages) not in (list, tuple) or not messages:
         return None
     if len(messages) > MAX_MESSAGES:
         return None
     last = messages[-1]
-    if not isinstance(last, dict):
+    if type(last) is not dict:
         return None
     return text_or_none(last.get("content", ""))
 
@@ -44,7 +44,7 @@ def prompt_or_none(value: Any) -> Optional[str]:
 
 
 def texts_or_none(value: Any) -> Optional[List[str]]:
-    if not isinstance(value, (list, tuple)) or not value:
+    if type(value) not in (list, tuple) or not value:
         return None
     if len(value) > MAX_TEXTS:
         return None
@@ -58,7 +58,7 @@ def texts_or_none(value: Any) -> Optional[List[str]]:
 
 
 def dimension_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     if value < 1 or value > MAX_DIMENSION:
         return None
@@ -66,16 +66,224 @@ def dimension_or_none(value: Any) -> Optional[int]:
 
 
 def temperature_ok(value: Any) -> bool:
-    return (not isinstance(value, bool)
-            and isinstance(value, (int, float))
+    return (type(value) in (int, float)
             and math.isfinite(value) and 0 <= value <= 2)
 
 
 def max_tokens_ok(value: Any) -> bool:
     return value is None or (
-        not isinstance(value, bool) and isinstance(value, int)
+        type(value) is int
         and 1 <= value <= 1_000_000)
 
 
 def capability_ok(value: Any) -> bool:
-    return isinstance(value, str) and value in CAPABILITIES
+    return type(value) is str and value in CAPABILITIES
+
+
+# --- simulation-check 20261227: chaos drill adapter + verdict refill ---
+# The dual-engine chaos drill adapter took tampered shapes straight
+# through: container space repr into the IPC envelope, unhashable /
+# unknown method echo, bare-string/secret params, non-mapping
+# response, container error repr, transport/sidecar exception echo,
+# garbage envelopes touching the sidecar, and tampered verdict
+# backfill (a fake ok passed a refused drill check, unknown failure
+# KeyError, scenario error_keep/duration garbage, fake report
+# counts/tier). Judgement only: the TS core stays the authority;
+# envelope judgement delegates failure_value, verdicts only accept
+# the shape the TS core emits and that agrees with the facts sent.
+# Garbage fails closed.
+from types import MappingProxyType as _MappingProxyType
+
+_CHAOS_REASONS = frozenset({
+    "space_mismatch", "space_missing", "unknown_method"})
+_CHAOS_FAILURES = {
+    "spawn_ready": frozenset({"not_ready"}),
+    "process_count": frozenset({"count"}),
+    "network_outage": frozenset({"reachable", "queue_lost"}),
+    "network_recovered": frozenset({"not_recovered"}),
+    "disk": frozenset({"not_classified", "damaged"}),
+    "db_busy": frozenset({"not_busy"}),
+    "db_recovered": frozenset({"rows_integrity"}),
+}
+
+
+def judged_simulation_space(value: Any) -> Optional[str]:
+    """Exact bounded single-token Space; None/blank unbound."""
+    if value is None:
+        return "global_legacy"
+    if type(value) is not str:
+        return None
+    if not value.strip():
+        return "global_legacy"
+    from .failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_simulation_method(value: Any, methods: Any) -> Optional[str]:
+    if type(value) is not str:
+        return None
+    from .failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_simulation_params(value: Any) -> Optional[dict]:
+    """Plain mapping params, secret-named keys dropped; an evil
+    dict subclass never runs its hooks."""
+    from .failure_value import failure_params_or_none
+    if value is not None and type(value) not in (dict, _MappingProxyType):
+        return None
+    return failure_params_or_none(value)
+
+
+def simulation_error_parts(error: Any) -> dict:
+    """Judged error parts; a refusal reason only from the TS set,
+    message text never echoes (reason carries the refusal)."""
+    fallback = "chaos drill core refused"
+    if type(error) not in (dict, _MappingProxyType):
+        return {"name": "Error", "message": fallback,
+                "reason": None, "params": {}}
+    from .failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["name"] != "ChaosDrillCoreError" \
+            or parts["reason"] not in _CHAOS_REASONS:
+        parts["name"] = "Error"
+        parts["reason"] = None
+    parts["message"] = fallback
+    return parts
+
+
+def _num_fact_parts(value: Any):
+    if type(value) is not dict:
+        return "", ""
+    kind, num = value.get("kind"), value.get("num")
+    return (kind if type(kind) is str else "",
+            num if type(num) is str else "")
+
+
+def _expected_failure(method: str, params: dict):
+    """(ok, failure, error_kind, error_before_kind) the TS core
+    emits for these facts; used only to reject a tampered verdict
+    that disagrees with the facts sent."""
+    def fact(key):
+        return params.get(key) is True
+    if method == "spawn_ready":
+        return (True, None, None, None) if fact("ready_present") \
+            else (False, "not_ready", None, None)
+    if method == "network_outage":
+        if not fact("error_present"):
+            return False, "reachable", None, None
+        if not fact("queue_preserved"):
+            return False, "queue_lost", None, None
+        return True, None, None, None
+    if method == "network_recovered":
+        return (True, None, None, None) if fact("ok_is_true") \
+            else (False, "not_recovered", None, None)
+    if method == "disk":
+        if not fact("classified"):
+            return False, "not_classified", None, None
+        if not fact("intact"):
+            return False, "damaged", None, None
+        return True, None, None, None
+    if method == "db_busy":
+        return (True, None, None, None) if fact("busy") \
+            else (False, "not_busy", None, None)
+    if method == "process_count":
+        b_kind, b_num = _num_fact_parts(params.get("before"))
+        a_kind, a_num = _num_fact_parts(params.get("after"))
+        if b_kind not in ("int", "bool", "float"):
+            return False, None, "TypeError", b_kind
+        try:
+            if b_kind in ("int", "bool") and a_kind in ("int", "bool"):
+                equal = int(a_num or "0") == int(b_num or "0") + 1
+            elif a_kind in ("int", "bool", "float"):
+                equal = float(a_num) == float(b_num) + 1
+            else:
+                equal = False
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return (True, None, None, None) if equal \
+            else (False, "count", None, None)
+    if method == "db_recovered":
+        r_kind, r_num = _num_fact_parts(params.get("rows"))
+        try:
+            rows_ok = (int(r_num or "0") == 2
+                       if r_kind in ("int", "bool")
+                       else r_kind == "float" and float(r_num) == 2)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        ok = rows_ok and fact("integrity_ok")
+        return (True, None, None, None) if ok \
+            else (False, "rows_integrity", None, None)
+    return None
+
+
+def chaos_verdict_or_none(value: Any, method: Any,
+                          params: Any) -> Optional[dict]:
+    """TS chaos verdict: exact emitted shape, agreeing with facts."""
+    if type(value) is not dict or type(method) is not str \
+            or type(params) is not dict:
+        return None
+    if value.get("error") is not None or value.get("code") is not None:
+        return None
+    if method in _CHAOS_FAILURES:
+        expected = _expected_failure(method, params)
+        if expected is None:
+            return None
+        ok, failure, error_kind, before_kind = expected
+        keys = {"error", "code", "ok", "failure", "error_kind"}
+        if error_kind is not None:
+            keys.add("error_before_kind")
+        if set(value) != keys or value.get("ok") is not ok \
+                or value.get("failure") != failure \
+                or value.get("error_kind") != error_kind:
+            return None
+        if error_kind is not None \
+                and value.get("error_before_kind") != before_kind:
+            return None
+        return value
+    if method == "scenario":
+        if set(value) != {"error", "code", "status",
+                          "detail_source", "error_keep",
+                          "duration_ms"}:
+            return None
+        failed = params.get("failed") is True
+        status = "failed" if failed else "passed"
+        source = "failed" if failed else (
+            "evidence" if params.get("detail_present") is True
+            else "default")
+        error_len = params.get("error_len")
+        if type(error_len) is not int:
+            return None
+        keep = min(max(error_len, 0), 300)
+        try:
+            duration = round(float(params.get("elapsed_ms")))
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if value.get("status") != status \
+                or value.get("detail_source") != source \
+                or type(value.get("error_keep")) is not int \
+                or value.get("error_keep") != keep \
+                or type(value.get("duration_ms")) is not int \
+                or value.get("duration_ms") != duration \
+                or duration < 0:
+            return None
+        return value
+    if method == "report":
+        if set(value) != {"error", "code", "counts", "tier"}:
+            return None
+        statuses = params.get("statuses")
+        if type(statuses) is not list or len(statuses) > 1000 \
+                or any(type(s) is not str for s in statuses):
+            return None
+        passed = sum(1 for s in statuses if s == "passed")
+        total = len(statuses)
+        counts = {"total": total, "passed": passed,
+                  "failed": total - passed}
+        tier = "ready" if passed == total else "degraded"
+        got = value.get("counts")
+        if type(got) is not dict or got != counts \
+                or any(type(v) is not int for v in got.values()) \
+                or value.get("tier") != tier:
+            return None
+        return value
+    return None

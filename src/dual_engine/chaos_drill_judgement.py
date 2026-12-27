@@ -61,12 +61,21 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from types import MappingProxyType
+
+from src.common.simulation_value import (
+    judged_simulation_method,
+    judged_simulation_params,
+    judged_simulation_space,
+    simulation_error_parts,
+)
+
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -108,9 +117,15 @@ class ChaosDrillRefusalError(ChaosDrillContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: explicit space, else global bucket.
+
+    simulation-check 20261227: a container/huge space never
+    repr-ifies into an envelope identity; garbage fails closed.
+    """
+    judged = judged_simulation_space(space_id)
+    if judged is None:
+        raise ChaosDrillContractError("space_id shape is invalid")
+    return judged
 
 
 def build_request(
@@ -118,28 +133,39 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    simulation-check 20261227: unhashable/unknown method, huge
+    space and bare-string/secret params judged fail-closed.
+    """
+    judged_method = judged_simulation_method(method, METHODS)
+    if judged_method is None:
         raise ChaosDrillContractError(
-            f"unknown chaos drill method: {method}")
-    return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
-    }
+            "unknown chaos drill method")
+    judged_space = judged_simulation_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_simulation_params(params)
+    if judged_params is None:
+        raise ChaosDrillContractError(
+            "chaos drill params must be an object")
+    return {"method": judged_method, "space_id": judged_space,
+            "params": judged_params}
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    # Plain dict only: an evil Mapping subclass never runs hooks.
+    if type(response) not in (dict, MappingProxyType):
+        raise ChaosDrillContractError(
+            "chaos drill response shape is invalid")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "chaos drill core refused")
-    reason = error.get("reason")
-    if name == "ChaosDrillCoreError" \
-            and isinstance(reason, str) and reason:
-        raise ChaosDrillRefusalError(reason, message, error.get("params"))
-    raise ChaosDrillContractError(f"{name}: {message}")
+    parts = simulation_error_parts(response.get("error"))
+    if parts["name"] == "ChaosDrillCoreError" and parts["reason"]:
+        raise ChaosDrillRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise ChaosDrillContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class ChaosDrillClient:
@@ -160,8 +186,8 @@ class ChaosDrillClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"chaos drill sidecar unavailable: {exc}"
-            ) from exc
+                "chaos drill sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -173,19 +199,25 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # simulation-check 20261227: garbage envelope never
+        # touches the sidecar; judge first.
+        if type(request) not in (dict, MappingProxyType):
             raise SidecarUnavailableError(
-                "chaos drill op has no IPC envelope "
-                "without a Space"
-            )
+                "chaos drill op has no IPC envelope without a Space")
+        space_id = judged_simulation_space(request.get("space_id"))
+        method = judged_simulation_method(
+            request.get("method"), METHODS)
+        params = judged_simulation_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "chaos drill op has no IPC envelope without a Space")
         try:
             outcome = sidecar.call(
                 "chaos.drill",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -201,7 +233,11 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "chaos drill sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if type(outcome) not in (dict, MappingProxyType) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "chaos drill sidecar outcome shape is invalid")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -312,5 +348,9 @@ def judge(
 ) -> dict[str, Any]:
     """One judgement call to the TS core. Fail closed;
     no verdict is fabricated locally."""
+    judged_params = judged_simulation_params(params)
+    if judged_params is None:
+        raise ChaosDrillContractError(
+            "chaos drill params must be an object")
     return default_client().call(
-        method, GLOBAL_SPACE, dict(params or {}))
+        method, GLOBAL_SPACE, judged_params)
