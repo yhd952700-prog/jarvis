@@ -38,6 +38,10 @@ from src.common.clock_value import (
     monotonic_or_none, monotonic_reading, wall_reading)
 from src.common.duration_value import bounded_duration
 from src.common.limit_value import bounded_limit
+from src.common.window_value import (
+    window_bounds_or_none, window_elements_or_empty,
+    window_row_data, window_rows_or_empty,
+    window_summary_or_empty, window_text_or_empty)
 
 OBSERVE_ENV = "JARVIS_AUTOMATION_OBSERVE_ENABLED"
 
@@ -399,15 +403,28 @@ class FakeWindowObserver:
         summary: Optional[Mapping[str, Any]] = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        self._windows = tuple(_coerce_window(item) for item in windows)
+        # Window-check-b: exact shapes only -- a bare string
+        # never splits into rows, container handles/reasons
+        # never crash or ride, "false" never reads supported,
+        # summary secret keys drop.
+        self._windows = tuple(
+            _coerce_window(item)
+            for item in window_rows_or_empty(windows))
         self._elements = {
-            int(handle): tuple(_coerce_element(item) for item in values)
-            for handle, values in (elements or {}).items()
+            handle: tuple(_coerce_element(item) for item in values)
+            for handle, values in
+            window_elements_or_empty(elements).items()
         }
-        self._foreground_handle = foreground_handle
-        self._elements_supported = elements_supported
-        self._elements_reason = str(elements_reason or "")
-        self._summary = dict(summary or {})
+        self._foreground_handle = (
+            foreground_handle
+            if type(foreground_handle) is int
+            and foreground_handle >= 0 else None)
+        self._elements_supported = (
+            elements_supported
+            if type(elements_supported) is bool else
+            False if elements_supported is not None else None)
+        self._elements_reason = window_text_or_empty(elements_reason)
+        self._summary = window_summary_or_empty(summary)
         self._clock = clock
         self.calls = 0
 
@@ -463,8 +480,9 @@ class FakeWindowObserver:
             reason = "调用方未请求元素"
 
         summary = dict(self._summary)
-        summary.setdefault("window_count", len(windows))
-        summary.setdefault("fake", True)
+        # Counts are facts, never caller-claimed.
+        summary["window_count"] = len(windows)
+        summary["fake"] = True
 
         return Observation(
             focus=(foreground.process_name or foreground.title)
@@ -486,7 +504,7 @@ class FakeWindowObserver:
     def _resolve_foreground(self) -> Optional[WindowInfo]:
         if self._foreground_handle is not None:
             for item in self._windows:
-                if item.handle == int(self._foreground_handle):
+                if item.handle == self._foreground_handle:
                     return replace(item, foreground=True)
             return None
         for item in self._windows:
@@ -513,43 +531,41 @@ class FakeWindowObserver:
 def _coerce_window(value: WindowInfo | Mapping[str, Any]) -> WindowInfo:
     if isinstance(value, WindowInfo):
         return value
-    data = dict(value)
-    bounds = data.get("bounds")
-    if bounds is not None:
-        bounds = tuple(int(part) for part in bounds)
+    # Raw judged values into the contract read surface: never
+    # str()/bool()/int() pre-coerce (that stringified container
+    # secrets into titles and read "false" flags as on).
+    data = window_row_data(value)
     return WindowInfo(
-        handle=int(data.get("handle", 0)),
-        title=str(data.get("title", "") or ""),
-        process_name=str(data.get("process_name", "") or ""),
-        executable_path=str(data.get("executable_path", "") or ""),
+        handle=data.get("handle", 0),
+        title=window_text_or_empty(data.get("title")),
+        process_name=window_text_or_empty(data.get("process_name")),
+        executable_path=window_text_or_empty(
+            data.get("executable_path")),
         pid=data.get("pid"),
-        foreground=bool(data.get("foreground", False)),
-        fullscreen=bool(data.get("fullscreen", False)),
-        visible=bool(data.get("visible", True)),
-        minimized=bool(data.get("minimized", False)),
-        bounds=bounds,
-        elements_supported=bool(data.get("elements_supported", False)),
-        element_count=int(data.get("element_count", 0) or 0),
-        process_error=str(data.get("process_error", "") or ""),
-        fullscreen_error=str(data.get("fullscreen_error", "") or ""),
+        foreground=data.get("foreground", False),
+        fullscreen=data.get("fullscreen", False),
+        visible=data.get("visible", True),
+        minimized=data.get("minimized", False),
+        bounds=window_bounds_or_none(data.get("bounds")),
+        elements_supported=data.get("elements_supported", False),
+        element_count=data.get("element_count", 0),
+        process_error=window_text_or_empty(data.get("process_error")),
+        fullscreen_error=window_text_or_empty(
+            data.get("fullscreen_error")),
     )
 
 
 def _coerce_element(value: ElementInfo | Mapping[str, Any]) -> ElementInfo:
     if isinstance(value, ElementInfo):
         return value
-    data = dict(value)
-    bounds = data.get("bounds")
-    if bounds is not None:
-        bounds = tuple(int(part) for part in bounds)
-    control_id = data.get("control_id")
+    data = window_row_data(value)
     return ElementInfo(
-        handle=int(data.get("handle", 0)),
-        class_name=str(data.get("class_name", "") or ""),
-        control_id=int(control_id) if control_id is not None else None,
+        handle=data.get("handle", 0),
+        class_name=window_text_or_empty(data.get("class_name")),
+        control_id=data.get("control_id"),
         enabled=parse_bool(data.get("enabled", True), True),
-        visible=bool(data.get("visible", True)),
-        bounds=bounds,
+        visible=data.get("visible", True),
+        bounds=window_bounds_or_none(data.get("bounds")),
     )
 
 

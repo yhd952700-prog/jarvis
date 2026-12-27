@@ -49,9 +49,11 @@ def _judge(params: dict[str, Any],
     )
 
     verdict = judge("windowing", GLOBAL_SPACE, params)
-    # window-check: a non-mapping verdict crashed .get and a
-    # container action/source rode repr into the error.
-    if not isinstance(verdict, dict):
+    # window-check-b: backfill judged against staged facts --
+    # a tampered continue/plan or extra keys never ride.
+    from src.common.window_value import windowing_verdict_or_none
+    verdict = windowing_verdict_or_none(verdict, params)
+    if verdict is None:
         raise TypeError(
             "sliding window verdict malformed")
     if verdict.get("action") == "raise":
@@ -65,19 +67,17 @@ def _judge(params: dict[str, Any],
 
 
 def _positive_int(value: Any, phase: str, label: str) -> int:
-    if isinstance(value, bool):
+    # Exact types only: an int subclass __lt__ hook must
+    # never run (it threw its secret) -- subclasses are
+    # "other" and the TS gate refuses them.
+    if type(value) is bool:
         kind = "bool"
-    elif isinstance(value, int):
+    elif type(value) is int:
         kind = "int"
     else:
         kind = "other"
     errors: dict[str, BaseException] = {}
-    lt_one: Any = None
-    if kind == "int":
-        try:
-            lt_one = bool(value < 1)
-        except BaseException as exc:  # noqa: BLE001 - TS selects
-            errors[f"{phase}_probe"] = exc
+    lt_one: Any = value < 1 if kind == "int" else None
     verdict = _judge(
         {"phase": phase, "kind": kind, "lt_one": lt_one,
          "error_source": f"{phase}_probe" if errors else None},

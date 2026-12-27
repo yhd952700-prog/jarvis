@@ -43,3 +43,113 @@ def window_error_parts(error: Any, label: str) -> dict:
     if parts["message"] == "model failure core refused":
         parts["message"] = f"{label} core refused"
     return parts
+
+
+def windowing_verdict_or_none(verdict: Any, params: Any) -> Optional[dict]:
+    """Exact TS windowing verdict for the staged facts, else None.
+
+    Window-check judged the envelope; the caller backfill was
+    not: a tampered ``continue`` windowed a zero size / string
+    size / mapping input, a tampered plan dropped
+    complete-only, and extra secret keys rode. Only the exact
+    shape the TS core emits for these facts is accepted.
+    """
+    if type(verdict) is not dict or type(params) is not dict:
+        return None
+    phase = params.get("phase")
+    source = params.get("error_source")
+    if phase in ("size", "step"):
+        if type(source) is str and source:
+            expected: dict = {"action": "raise", "source": source}
+        elif params.get("kind") != "int":
+            if params.get("kind") not in ("bool", "other"):
+                return None
+            expected = {"action": f"raise_{phase}"}
+        elif params.get("lt_one") is True:
+            expected = {"action": f"raise_{phase}"}
+        elif params.get("lt_one") is False:
+            expected = {"action": "continue"}
+        else:
+            return None
+    elif phase == "items":
+        kind = params.get("kind")
+        if kind not in ("none", "bytes", "bytearray", "dict", "other"):
+            return None
+        expected = {"action": "continue" if kind == "other"
+                    else "raise_items"}
+    elif phase == "iter":
+        if type(source) is str and source:
+            expected = {"action": "raise", "source": source}
+        elif params.get("outcome") == "type_error":
+            expected = {"action": "raise_not_iterable"}
+        elif params.get("outcome") == "ok":
+            expected = {"action": "continue"}
+        else:
+            return None
+    elif phase == "plan":
+        size, step = params.get("size"), params.get("step")
+        for text in (size, step):
+            if type(text) is not str or not text.lstrip("-").isdigit():
+                return None
+        expected = {"action": "plan", "size": size, "step": step,
+                    "complete_only": True}
+    else:
+        return None
+    if set(verdict) != set(expected):
+        return None
+    for key, want in expected.items():
+        got = verdict[key]
+        if type(got) is not type(want) or got != want:
+            return None
+    return dict(verdict)
+
+
+def window_row_data(value: Any) -> dict:
+    """Exact dict row copy (hooks never run); garbage reads {}."""
+    if not isinstance(value, dict):
+        return {}
+    try:
+        return dict(dict.items(value))
+    except Exception:
+        return {}
+
+
+def window_text_or_empty(value: Any) -> str:
+    """Exact text only; containers/subclasses read empty."""
+    return value if type(value) is str else ""
+
+
+def window_bounds_or_none(value: Any) -> Optional[tuple]:
+    """Exact 4-int bounds; a bare string never splits to ints."""
+    if type(value) not in (list, tuple) or len(value) != 4:
+        return None
+    if any(type(part) is not int for part in value):
+        return None
+    return tuple(value)
+
+
+def window_rows_or_empty(value: Any, cap: int = 1000) -> tuple:
+    """Exact list/tuple rows capped; bare strings never split."""
+    if type(value) not in (list, tuple):
+        return ()
+    return tuple(value[:cap])
+
+
+def window_elements_or_empty(value: Any) -> dict:
+    """Exact handle -> exact rows map; garbage entries drop."""
+    if not isinstance(value, dict):
+        return {}
+    out: dict = {}
+    for handle, rows in list(window_row_data(value).items())[:1000]:
+        if type(handle) is int and handle >= 0:
+            judged = window_rows_or_empty(rows)
+            if judged or type(rows) in (list, tuple):
+                out[handle] = judged
+    return out
+
+
+def window_summary_or_empty(value: Any) -> dict:
+    """Judged summary: secret-named keys dropped, deep copy."""
+    from src.common.action_value import clean_summary
+    judged = judged_window_params(value)
+    return clean_summary(judged) if judged is not None else {}
