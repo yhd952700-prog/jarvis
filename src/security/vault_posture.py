@@ -13,34 +13,45 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from .secret_store import UNSCOPED
+from src.common.vault_value import vault_flag, vault_text
 
 
 def vault_posture(store: Any, *, space_id: Any = UNSCOPED) -> Dict[str, Any]:
     """元数据姿态：健康、后端、隔离/legacy 计数。绝不读 secret 值。"""
     if not callable(getattr(store, "list_metadata", None)):
         raise ValueError("vault posture needs store.list_metadata")
-    entries = store.list_metadata(space_id=space_id)
-    isolated = sum(1 for e in entries
-                   if (e.get("ownership") or {}).get("isolated"))
+    raw = store.list_metadata(space_id=space_id)
+    entries = []
+    if isinstance(raw, list):
+        for e in raw:
+            if not isinstance(e, dict):
+                continue
+            name = vault_text(e.get("name"))
+            if not name:
+                continue
+            own = e.get("ownership") if isinstance(
+                e.get("ownership"), dict) else {}
+            entries.append({
+                "name": name,
+                "scope": vault_text(own.get("scope")) or None,
+                "isolated": vault_flag(own.get("isolated")),
+            })
+    isolated = sum(1 for e in entries if e["isolated"])
     legacy = len(entries) - isolated
-    health = bool(store.health()) if callable(
+    health = vault_flag(store.health()) if callable(
         getattr(store, "health", None)) else None
     return {
         "values_read": False,
-        "backend": getattr(store, "backend_name", "unknown"),
-        "production_safe": bool(getattr(store, "is_production_safe", False)),
+        "backend": vault_text(getattr(store, "backend_name", "")) or "unknown",
+        "production_safe": vault_flag(
+            getattr(store, "is_production_safe", False)),
         "health": health,
         "summary": {
             "entries": len(entries),
             "space_isolated": isolated,
             "global_legacy": legacy,
         },
-        "entries": [
-            {"name": e.get("name"),
-             "scope": (e.get("ownership") or {}).get("scope"),
-             "isolated": bool((e.get("ownership") or {}).get("isolated"))}
-            for e in entries
-        ],
+        "entries": entries,
         "findings": (
             [{"kind": "global_legacy_entries", "count": legacy,
               "detail": "legacy 全局条目未绑 Space，认领后隔离"}]

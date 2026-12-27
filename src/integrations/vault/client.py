@@ -15,6 +15,9 @@ from datetime import datetime
 
 from ...common.redaction import redact_log_text
 from src.common.base64_codec import b64_decode
+from src.common.vault_value import (
+    vault_addr, vault_dict, vault_flag, vault_kv_version, vault_path,
+    vault_segment, vault_text)
 
 logger = logging.getLogger(__name__)
 
@@ -52,11 +55,14 @@ class VaultConfig:
         kv_version: str = VAULT_KV_VERSION,
         skip_tls_verify: bool = False,
     ):
-        self.addr = addr
-        self.token = token
-        self.mount = mount
-        self.kv_version = int(kv_version)
-        self.skip_tls_verify = skip_tls_verify
+        self.addr = vault_addr(addr)
+        self.token = vault_text(token, cap=8192)
+        self.mount = vault_segment(mount)
+        self.kv_version = vault_kv_version(kv_version)
+        # 只有真 True 才跳过 TLS 校验（"false" 串此前真值禁用校验）。
+        self.skip_tls_verify = vault_flag(skip_tls_verify)
+        if not self.addr or not self.mount or not self.kv_version:
+            raise ValueError("invalid vault config")
 
     @classmethod
     def from_env(cls) -> "VaultConfig":
@@ -107,7 +113,7 @@ class VaultClient:
     @property
     def connected(self) -> bool:
         """Check if connected to Vault."""
-        return self._connected
+        return self._connected is True
 
     @property
     def config(self) -> VaultConfig:
@@ -127,7 +133,7 @@ class VaultClient:
                 verify=not self._config.skip_tls_verify,
             )
 
-            if self._client.is_authenticated():
+            if self._client.is_authenticated() is True:
                 self._connected = True
                 logger.info(f"Connected to Vault at {self._config.addr}")
                 return True
@@ -170,6 +176,10 @@ class VaultClient:
 
     def write_secret(self, path: str, data: Dict[str, Any]) -> bool:
         """Write a secret to the KV store."""
+        path = vault_path(path)
+        if not path or not isinstance(data, dict):
+            return False
+        data = vault_dict(data)
         if not self._enforce_usable_backend():
             # Dev/test only: cache in memory (explicitly non-production).
             self._offline_cache[path] = {
@@ -200,10 +210,13 @@ class VaultClient:
 
     def read_secret(self, path: str) -> Optional[Dict[str, Any]]:
         """Read a secret from the KV store."""
+        path = vault_path(path)
+        if not path:
+            return None
         if not self._enforce_usable_backend():
             cached = self._offline_cache.get(path)
-            if cached:
-                return cached["data"]
+            if isinstance(cached, dict) and isinstance(cached.get("data"), dict):
+                return vault_dict(cached["data"])
             return None
 
         try:
@@ -212,13 +225,15 @@ class VaultClient:
                     path=path,
                     mount_point=self._config.mount,
                 )
-                return response["data"]["data"]
+                data = response["data"]["data"]
+                return vault_dict(data) if isinstance(data, dict) else None
             else:
                 response = self._client.secrets.kv.v1.read_secret(
                     path=path,
                     mount_point=self._config.mount,
                 )
-                return response["data"]
+                data = response["data"]
+                return vault_dict(data) if isinstance(data, dict) else None
         except _InvalidPath:
             return None
         except Exception as e:
@@ -232,6 +247,9 @@ class VaultClient:
 
     def delete_secret(self, path: str) -> bool:
         """Delete a secret from the KV store."""
+        path = vault_path(path)
+        if not path:
+            return False
         if not self._enforce_usable_backend():
             self._offline_cache.pop(path, None)
             return True
@@ -255,6 +273,12 @@ class VaultClient:
     def list_secrets(self, prefix: str = "") -> List[str]:
         """List secrets under a given prefix (keys relative to prefix,
         matching real Vault KV LIST semantics online and offline)."""
+        if not isinstance(prefix, str):
+            return []
+        prefix = prefix.strip().strip("/")
+        if prefix and not vault_path(prefix):
+            return []
+        prefix = prefix + "/" if prefix else ""
         if not self._enforce_usable_backend():
             return [k[len(prefix):] for k in self._offline_cache
                     if k.startswith(prefix)]
@@ -271,7 +295,9 @@ class VaultClient:
                     mount_point=self._config.mount,
                 )
 
-            return response["data"]["keys"]
+            keys = response["data"]["keys"]
+            return [k for k in keys if isinstance(k, str)] \
+                if isinstance(keys, list) else []
         except _InvalidPath:
             return []
         except Exception as e:
@@ -285,6 +311,9 @@ class VaultClient:
 
     def encrypt(self, key_name: str, plaintext: str) -> Optional[str]:
         """Encrypt plaintext using Vault Transit engine."""
+        key_name = vault_segment(key_name)
+        if not key_name or not isinstance(plaintext, str):
+            return None
         if not self._enforce_usable_backend():
             # Dev/test only: REAL AES-GCM under an ephemeral per-process key.
             # The previous sha256 "encryption" was irreversible and NOT
@@ -315,6 +344,9 @@ class VaultClient:
 
     def decrypt(self, key_name: str, ciphertext: str) -> Optional[str]:
         """Decrypt ciphertext using Vault Transit engine."""
+        key_name = vault_segment(key_name)
+        if not key_name or not isinstance(ciphertext, str):
+            return None
         if not self._enforce_usable_backend():
             if isinstance(ciphertext, str) and ciphertext.startswith(
                 "offline-encrypted:"
