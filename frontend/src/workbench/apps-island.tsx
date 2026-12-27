@@ -380,7 +380,14 @@ function AppsModalView({ modal, live, bridge }:
       ? modal.employees[0].id : "");
   const [aOp, setAOp] = useState("read");
   const [authResult, setAuthResult] = useState("");
-  const run = async (p: Promise<string>) => setErr(await p);
+  const [busy, setBusy] = useState(false); // b59 double-submit guard
+  const busyRef = useRef(false);
+  const run = async (fn: () => Promise<string>) => {
+    if (busyRef.current) return;
+    busyRef.current = true; setBusy(true);
+    try { setErr(await fn()); }
+    finally { busyRef.current = false; setBusy(false); }
+  };
   const cancel = (
     <button className="btn-g" onClick={() => bridge.onModalClose()}>取消</button>
   );
@@ -391,8 +398,8 @@ function AppsModalView({ modal, live, bridge }:
     return (
       <Shell title="添加连接账号" err={err} acts={<>
         {cancel}
-        <button className="btn-p" onClick={() => void run(
-          bridge.onAddSave({ serviceId, customId, label, spaceId }))}>
+        <button className="btn-p" disabled={busy} onClick={() => void run(
+          () => bridge.onAddSave({ serviceId, customId, label, spaceId }))}>
           添加</button>
       </>}>
         <p className="sub jc-modal-sub">{live ? "账号先建为未连接，连接真验通过才显示已连接。"
@@ -443,10 +450,10 @@ function AppsModalView({ modal, live, bridge }:
     return (
       <Shell title={"连接 · " + modal.title} err={err} acts={<>
         {cancel}
-        <button className="btn-p" onClick={() => {
+        <button className="btn-p" disabled={busy} onClick={() => {
           const body = fields();
           setApiKey(""); setF1(""); setF2("");
-          void run(bridge.onKeySave(modal.id, body));
+          void run(() => bridge.onKeySave(modal.id, body));
         }}>连接</button>
       </>}>
         <p className="sub jc-modal-sub">{multi
@@ -479,8 +486,8 @@ function AppsModalView({ modal, live, bridge }:
     return (
       <Shell title="撤销连接" err={err} acts={<>
         {cancel}
-        <button className="btn-p ic-danger"
-          onClick={() => void run(bridge.onRevokeConfirm(modal.id))}>
+        <button className="btn-p ic-danger" disabled={busy}
+          onClick={() => void run(() => bridge.onRevokeConfirm(modal.id))}>
           确认撤销</button>
       </>}>
         <p className="sub jc-modal-sub">确定撤销「{modal.title}」？凭据删除，旧 Key 不能重连，员工立即不能用。</p>
@@ -528,8 +535,8 @@ function AppsModalView({ modal, live, bridge }:
           <option value="write">可写</option>
           <option value="none">禁止</option>
         </FormSelect>
-        <button className="btn-g jc-block-btn" onClick={() => void run(
-          bridge.onGrantSpace(modal.id, gSpace, gMax))}>
+        <button className="btn-g jc-block-btn" disabled={busy} onClick={() => void run(
+          () => bridge.onGrantSpace(modal.id, gSpace, gMax))}>
           保存空间授权</button>
       </>) : <p className="jc-empty-line">先建空间再授权。</p>}
       <h4 className="jc-modal-h4">员工授权（第三级勾选）</h4>
@@ -559,8 +566,8 @@ function AppsModalView({ modal, live, bridge }:
           <option value="read_only">只读</option>
           <option value="deny">禁止</option>
         </FormSelect>
-        <button className="btn-g jc-block-btn" onClick={() => void run(
-          bridge.onGrantTool(modal.id, gEmp, gTool, gAccess, gPolicy))}>
+        <button className="btn-g jc-block-btn" disabled={busy} onClick={() => void run(
+          () => bridge.onGrantTool(modal.id, gEmp, gTool, gAccess, gPolicy))}>
           保存员工授权</button>
         <h4 className="jc-modal-h4">试一下能不能用</h4>
         <label>员工</label>

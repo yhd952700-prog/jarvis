@@ -349,3 +349,8 @@ NO-VISUAL-CHANGE: beauty6-b57 Enter-submit IME composing guards only, shape unch
 - [x] 真缺陷修（30类 快捷键/无障碍，b54 残留）：六处岛侧卡片键盘激活（技能常用/技能卡/已安装/工具、电脑区展开、空间卡）无长按 repeat 守卫，长按回车/空格重复开详情/展开闪烁；卡内开关/按钮/下拉按键冒泡误开详情。修六处跳 repeat 且只认卡片自身焦点（target===currentTarget）；守卫 test_beauty6_b58_card_key 先红后绿；islands 重建注入+双入口 md5 一致+build:sw；形状不动。
 - [ ] 未验如实：真浏览器截图/真键盘实测（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes 视觉验收。
 NO-VISUAL-CHANGE: beauty6-b58 island card keyboard repeat/nested guards only, shape unchanged.
+
+## 第三十一批 beauty6-b59 弹窗防双击重复提交（2026-12-27）
+- [x] 真缺陷修（30类 派活/审批/连接）：连接应用/技能两岛弹窗 run(promise) 先求值 bridge 调用、无 busy 禁用，双击添加/连接/撤销/启用/删除/保存重复发变更（重复账号/技能/MCP、双撤销双启用）。修 run 改 thunk+busyRef 重入丢弃，十处提交按钮 disabled={busy}；守卫 test_beauty6_b59_modal_busy 先红3后绿，b5x 守卫共42 passed --noconftest（高载标注，终态 CI）；secondary islands 重建（借 fix-b2 node_modules symlink 已撤）+双入口同步+build:sw；形状不动。
+- [ ] 未验如实：真浏览器双击实测/截图（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes 视觉验收。
+NO-VISUAL-CHANGE: beauty6-b59 modal double-submit busy guards only, shape unchanged.

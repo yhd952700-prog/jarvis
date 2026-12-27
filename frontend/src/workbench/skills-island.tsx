@@ -622,7 +622,14 @@ function SkillsModalView({ modal, live, bridge }:
   const [command, setCommand] = useState(editing ? editing.command : "");
   const [url, setUrl] = useState(editing ? editing.url : "");
   const [spaceId, setSpaceId] = useState(editing ? editing.spaceId : "");
-  const run = async (p: Promise<string>) => setErr(await p);
+  const [busy, setBusy] = useState(false); // b59 double-submit guard
+  const busyRef = useRef(false);
+  const run = async (fn: () => Promise<string>) => {
+    if (busyRef.current) return;
+    busyRef.current = true; setBusy(true);
+    try { setErr(await fn()); }
+    finally { busyRef.current = false; setBusy(false); }
+  };
   const close = (
     <button className="btn-g" onClick={() => bridge.onModalClose()}>关闭</button>
   );
@@ -747,8 +754,8 @@ function SkillsModalView({ modal, live, bridge }:
     return (
       <ModalShell title="新建技能" err={err} acts={<>
         {cancel}
-        <button className="btn-p"
-          onClick={() => void run(bridge.onSkillAddSave(name, desc))}>
+        <button className="btn-p" disabled={busy}
+          onClick={() => void run(() => bridge.onSkillAddSave(name, desc))}>
           新建</button>
       </>}>
         <p className="sub jc-modal-sub">{live ? "先登记名称与说明，启用与首跑另行审批。"
@@ -769,8 +776,8 @@ function SkillsModalView({ modal, live, bridge }:
       <ModalShell title={"确认启用" + modal.riskLabel + "技能"} err={err}
         acts={<>
           {cancel}
-          <button className="btn-p ic-danger"
-            onClick={() => void run(bridge.onSkillEnableConfirm(modal.id))}>
+          <button className="btn-p ic-danger" disabled={busy}
+            onClick={() => void run(() => bridge.onSkillEnableConfirm(modal.id))}>
             我确认，启用</button>
         </>}>
         <div className="jc-detail-rows">
@@ -788,8 +795,8 @@ function SkillsModalView({ modal, live, bridge }:
     return (
       <ModalShell title="确认启用 C 档工具" err={err} acts={<>
         {cancel}
-        <button className="btn-p ic-danger"
-          onClick={() => void run(bridge.onToolEnableConfirm(modal.id))}>
+        <button className="btn-p ic-danger" disabled={busy}
+          onClick={() => void run(() => bridge.onToolEnableConfirm(modal.id))}>
           我确认，启用</button>
       </>}>
         <div className="jc-detail-rows">
@@ -805,8 +812,8 @@ function SkillsModalView({ modal, live, bridge }:
     return (
       <ModalShell title="删除 MCP 服务" err={err} acts={<>
         {cancel}
-        <button className="btn-p ic-danger"
-          onClick={() => void run(bridge.onMcpDeleteConfirm(modal.name))}>
+        <button className="btn-p ic-danger" disabled={busy}
+          onClick={() => void run(() => bridge.onMcpDeleteConfirm(modal.name))}>
           确认删除</button>
       </>}>
         <p className="sub jc-modal-sub">确定删除「{modal.name}」？员工将立即不能再用它的工具。</p>
@@ -822,7 +829,7 @@ function SkillsModalView({ modal, live, bridge }:
     <ModalShell title={editing ? "编辑 MCP 服务" : "添加 MCP 服务"}
       err={err} acts={<>
       {cancel}
-      <button className="btn-p" onClick={() => void run(editing
+      <button className="btn-p" disabled={busy} onClick={() => void run(() => editing
         ? bridge.onMcpEditSave(editing.name,
             { transport, command, url, spaceId })
         : bridge.onMcpAddSave({ name, transport, command, url, spaceId }))}>
