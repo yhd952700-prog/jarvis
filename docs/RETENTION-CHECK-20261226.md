@@ -108,3 +108,42 @@ Residuals: stored bad anchor lines remain corrupt by design
 legal-hold durability residual from the first batch unchanged;
 CI terminal / full conftest / resident old tree unverified
 (`--noconftest`, host load).
+
+## Retention-check-c residual faces
+
+First batch covered kernels/retention + data_retention prune, b the
+anchor witness / claim sweeper / dated archive, policy-check-d the
+dual retention-policy contract. This batch covers the two remaining
+hand-rolled dual-engine retention contracts: retention planning
+(`retention.planning`) and backup retention (`backup.retention`).
+Probes first; guard `tests/test_retention_check_c_20261227.py`
+red 5 -> green 5. Shape judgement extends the sole authority
+`src/common/retention_value.py` (judged space/method/params, error
+parts), delegating to `failure_value`; no second copy, TS judgement
+unchanged.
+
+True defects fixed (both contracts):
+
+1. Envelope: a container space id was stringified (secret fields
+   included) into the IPC envelope and astronomic space accepted.
+   Only a bounded single token crosses; garbage reads
+   `global_legacy`.
+2. Build: unhashable method crashed, bare-string/container params
+   crashed, secret-named params rode into the request, unknown
+   method echoed. Judged fail-closed, no echo, secret keys dropped.
+3. Unwrap: non-mapping response/error crashed, container error
+   name/message reprs rode into the raised error. Neutral judged
+   parts; a real TS refusal stays typed with its reason.
+4. Client/sidecar: transport and sidecar exception text (secrets
+   included) echoed, non-callable transport echoed, a non-mapping
+   sidecar outcome crashed, and container space/method/params rode
+   into the sidecar call. Only the exception type name surfaces,
+   malformed outcome fails closed, garbage envelope never reaches
+   the sidecar.
+
+Residuals: stored bad rows not rewritten/deleted (Hughes approved
+deletion; backup + list + CI-green round, not done here);
+legal-hold durability residual unchanged; CI terminal / full
+conftest / resident old tree / Windows unverified (`--noconftest`,
+host load; one TS-core regression test timed out on the disk-full
+sidecar deadline under load and passed on rerun).

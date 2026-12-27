@@ -315,3 +315,34 @@ def archive_segment_or_none(value: Any) -> Optional[str]:
             or any(not ch.isprintable() for ch in text)):
         return None
     return text
+
+
+def judged_retention_space(value: Any) -> Optional[str]:
+    """Bounded single-token envelope Space; garbage reads None.
+
+    Retention-check-c: the hand-rolled retention planning / backup
+    retention contracts stringified a container space (secret fields
+    included) into the IPC envelope and accepted astronomic space.
+    Delegates to failure_value, no second copy.
+    """
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_retention_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_retention_params(value: Any) -> Optional[dict]:
+    """Real mapping params, secret-named keys dropped; else None."""
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def retention_error_parts(error: Any, fallback: str) -> dict:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = fallback
+    return parts

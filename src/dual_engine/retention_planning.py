@@ -86,8 +86,8 @@ class RetentionPlanningRefusalError(RetentionPlanningContractError):
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    from src.common.retention_value import judged_retention_space
+    return judged_retention_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -96,26 +96,31 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
-        raise RetentionPlanningContractError(
-            f"unknown retention planning method: {method}")
+    from src.common.retention_value import (
+        judged_retention_method, judged_retention_params)
+    judged_method = judged_retention_method(method, METHODS)
+    if judged_method is None:
+        raise RetentionPlanningContractError("unknown retention planning method")
+    judged_params = judged_retention_params(params)
+    if judged_params is None:
+        raise RetentionPlanningContractError("retention planning params must be a mapping")
     return {
-        "method": method,
+        "method": judged_method,
         "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
+    from src.common.retention_value import retention_error_parts
+    if isinstance(response, Mapping) and response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "retention planning core refused")
-    reason = error.get("reason")
-    if name == "RetentionPlanningCoreError" and isinstance(reason, str) and reason:
-        raise RetentionPlanningRefusalError(reason, message)
-    raise RetentionPlanningContractError(f"{name}: {message}")
+    error = response.get("error") if isinstance(response, Mapping) else None
+    parts = retention_error_parts(error, "retention planning core refused")
+    if parts["name"] == "RetentionPlanningCoreError" and parts["reason"]:
+        raise RetentionPlanningRefusalError(
+            parts["reason"], parts["message"])
+    raise RetentionPlanningContractError(f"{parts['name']}: {parts['message']}")
 
 
 class RetentionPlanningClient:
@@ -135,7 +140,8 @@ class RetentionPlanningClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"retention planning sidecar unavailable: {exc}") from exc
+                "retention planning sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -147,7 +153,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        from src.common.retention_value import (
+            judged_retention_method, judged_retention_params,
+            judged_retention_space, retention_error_parts)
+        space_id = judged_retention_space(
+            request.get("space_id")) if isinstance(request, Mapping) else None
+        space_id = space_id or ""
         if not space_id:
             raise SidecarUnavailableError(
                 "retention planning op has no IPC envelope without a Space"
@@ -157,8 +168,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "retention.planning",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": judged_retention_method(
+                        request.get("method"), METHODS) or "",
+                    "payload": judged_retention_params(
+                        request.get("params")) or {},
                 },
                 space_id=space_id,
             )
@@ -166,12 +179,17 @@ def sidecar_transport(sidecar: Any) -> Transport:
             message = str(getattr(exc, "message", exc))
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
             if match and match.group(1) == "RetentionPlanningCoreError":
-                return {"ok": False, "error": {
+                return {"ok": False, "error": retention_error_parts({
                     "name": "RetentionPlanningCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": match.group(3)},
+                    "retention planning core refused")}
             raise SidecarUnavailableError(
-                f"retention planning sidecar unavailable: {message}") from exc
+                "retention planning sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "retention planning sidecar unavailable: malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
