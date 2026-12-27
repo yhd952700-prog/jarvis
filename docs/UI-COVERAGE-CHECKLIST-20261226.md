@@ -170,3 +170,10 @@ NO-VISUAL-CHANGE: beauty6-b26 two symmetry CSS fixes only, shape unchanged, base
 - 量到不对称二：技能/连接应用搜索输入实测 fs-15（.page input[type=search]），三页其余输入 fs-14；修搜索输入统一 fs-14。
 - 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：技能开关真启停、工具真执行、连接应用真授权连接、通知真到达、CI 终态。
 NO-VISUAL-CHANGE: beauty6-b27 two symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b27-20261226.md.
+
+### 逐页审第四批（b28：聊天渠道页 / 保险库页 / 审批，设计规范横比）
+- 横比量测：三页 h2 24px 左缘 x304、节标题 17px 对齐；渠道卡桌面 316x78 与技能/工具卡同宽；保险库主 CTA（添加条目）48px/fs-15 主档保留、其余键 44px、输入 fs-14；审批中心管理展开态控件全 44px/fs-14。
+- 量到不对称一：聊天渠道状态 chip 实测 fs-12（fs-13 chip 规则列了连接应用/技能/工具/保险库漏了渠道），其余页 chip fs-13；修渠道 chip 双端统一 fs-13。
+- 量到不对称二：手机聊天渠道卡仍三列挤压约 110px、未连接标签折行（700px 单列卡规则列了技能/工具/保险库漏了渠道），手机技能/工具/连接应用卡全宽单列；修渠道卡手机单列。
+- 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：渠道真账号授权收发、保险库真条目解锁查看、审批真批准拒绝、通知真到达、CI 终态。
+NO-VISUAL-CHANGE: beauty6-b28 two symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b28-20261226.md.

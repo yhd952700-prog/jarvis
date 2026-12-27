@@ -1,9 +1,9 @@
-var Rh = (e) => {
+var Eh = (e) => {
   throw TypeError(e);
 };
-var Ph = (e, t, n) => t.has(e) || Rh("Cannot " + n);
-var Ge = (e, t, n) => (Ph(e, t, "read from private field"), n ? n.call(e) : t.get(e)), _h = (e, t, n) => t.has(e) ? Rh("Cannot add the same private member more than once") : t instanceof WeakSet ? t.add(e) : t.set(e, n), Rc = (e, t, n, r) => (Ph(e, t, "write to private field"), r ? r.call(e, n) : t.set(e, n), n);
-function Qj(e, t) {
+var Ph = (e, t, n) => t.has(e) || Eh("Cannot " + n);
+var Ge = (e, t, n) => (Ph(e, t, "read from private field"), n ? n.call(e) : t.get(e)), _h = (e, t, n) => t.has(e) ? Eh("Cannot add the same private member more than once") : t instanceof WeakSet ? t.add(e) : t.set(e, n), Ec = (e, t, n, r) => (Ph(e, t, "write to private field"), r ? r.call(e, n) : t.set(e, n), n);
+function Xj(e, t) {
   for (var n = 0; n < t.length; n++) {
     const r = t[n];
     if (typeof r != "string" && !Array.isArray(r)) {
@@ -56,11 +56,11 @@ ti.prototype.forceUpdate = function(e) {
 function vv() {
 }
 vv.prototype = ti.prototype;
-function Rf(e, t, n) {
+function Ef(e, t, n) {
   this.props = e, this.context = t, this.refs = gv, this.updater = n || hv;
 }
-var Pf = Rf.prototype = new vv();
-Pf.constructor = Rf;
+var Pf = Ef.prototype = new vv();
+Pf.constructor = Ef;
 mv(Pf, ti.prototype);
 Pf.isPureReactComponent = !0;
 var Th = Array.isArray, yv = Object.prototype.hasOwnProperty, _f = { current: null }, bv = { key: !0, ref: !0, __self: !0, __source: !0 };
@@ -164,7 +164,7 @@ ie.Children = { map: Us, forEach: function(e, t, n) {
 ie.Component = ti;
 ie.Fragment = ek;
 ie.Profiler = nk;
-ie.PureComponent = Rf;
+ie.PureComponent = Ef;
 ie.StrictMode = tk;
 ie.Suspense = sk;
 ie.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED = pk;
@@ -263,7 +263,7 @@ ie.useTransition = function() {
 ie.version = "18.3.1";
 pv.exports = ie;
 var m = pv.exports;
-const Z = /* @__PURE__ */ dv(m), vn = /* @__PURE__ */ Qj({
+const Z = /* @__PURE__ */ dv(m), vn = /* @__PURE__ */ Xj({
   __proto__: null,
   default: Z
 }, [m]);
@@ -421,24 +421,24 @@ var kv = { exports: {} }, It = {}, Sv = { exports: {} }, Cv = {};
       try {
         _ = C(!0, P);
       } finally {
-        _ ? R() : (N = !1, C = null);
+        _ ? E() : (N = !1, C = null);
       }
     } else N = !1;
   }
-  var R;
-  if (typeof v == "function") R = function() {
+  var E;
+  if (typeof v == "function") E = function() {
     v(T);
   };
   else if (typeof MessageChannel < "u") {
-    var I = new MessageChannel(), E = I.port2;
-    I.port1.onmessage = T, R = function() {
-      E.postMessage(null);
+    var I = new MessageChannel(), R = I.port2;
+    I.port1.onmessage = T, E = function() {
+      R.postMessage(null);
     };
-  } else R = function() {
+  } else E = function() {
     w(T, 0);
   };
   function L(P) {
-    C = P, N || (N = !0, R());
+    C = P, N || (N = !0, E());
   }
   function $(P, _) {
     j = w(function() {
@@ -547,7 +547,7 @@ function Zr(e, t) {
 function qo(e, t) {
   for (es[e] = t, e = 0; e < t.length; e++) Nv.add(t[e]);
 }
-var Rn = !(typeof window > "u" || typeof window.document > "u" || typeof window.document.createElement > "u"), Bu = Object.prototype.hasOwnProperty, jk = /^[:A-Z_a-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD][:A-Z_a-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\-.0-9\u00B7\u0300-\u036F\u203F-\u2040]*$/, Mh = {}, Oh = {};
+var En = !(typeof window > "u" || typeof window.document > "u" || typeof window.document.createElement > "u"), Bu = Object.prototype.hasOwnProperty, jk = /^[:A-Z_a-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD][:A-Z_a-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\-.0-9\u00B7\u0300-\u036F\u203F-\u2040]*$/, Mh = {}, Oh = {};
 function kk(e) {
   return Bu.call(Oh, e) ? !0 : Bu.call(Mh, e) ? !1 : jk.test(e) ? Oh[e] = !0 : (Mh[e] = !0, !1);
 }
@@ -581,34 +581,34 @@ function Ck(e, t, n, r) {
 function at(e, t, n, r, i, s, l) {
   this.acceptsBooleans = t === 2 || t === 3 || t === 4, this.attributeName = r, this.attributeNamespace = i, this.mustUseProperty = n, this.propertyName = e, this.type = t, this.sanitizeURL = s, this.removeEmptyString = l;
 }
-var Xe = {};
+var Ye = {};
 "children dangerouslySetInnerHTML defaultValue defaultChecked innerHTML suppressContentEditableWarning suppressHydrationWarning style".split(" ").forEach(function(e) {
-  Xe[e] = new at(e, 0, !1, e, null, !1, !1);
+  Ye[e] = new at(e, 0, !1, e, null, !1, !1);
 });
 [["acceptCharset", "accept-charset"], ["className", "class"], ["htmlFor", "for"], ["httpEquiv", "http-equiv"]].forEach(function(e) {
   var t = e[0];
-  Xe[t] = new at(t, 1, !1, e[1], null, !1, !1);
+  Ye[t] = new at(t, 1, !1, e[1], null, !1, !1);
 });
 ["contentEditable", "draggable", "spellCheck", "value"].forEach(function(e) {
-  Xe[e] = new at(e, 2, !1, e.toLowerCase(), null, !1, !1);
+  Ye[e] = new at(e, 2, !1, e.toLowerCase(), null, !1, !1);
 });
 ["autoReverse", "externalResourcesRequired", "focusable", "preserveAlpha"].forEach(function(e) {
-  Xe[e] = new at(e, 2, !1, e, null, !1, !1);
+  Ye[e] = new at(e, 2, !1, e, null, !1, !1);
 });
 "allowFullScreen async autoFocus autoPlay controls default defer disabled disablePictureInPicture disableRemotePlayback formNoValidate hidden loop noModule noValidate open playsInline readOnly required reversed scoped seamless itemScope".split(" ").forEach(function(e) {
-  Xe[e] = new at(e, 3, !1, e.toLowerCase(), null, !1, !1);
+  Ye[e] = new at(e, 3, !1, e.toLowerCase(), null, !1, !1);
 });
 ["checked", "multiple", "muted", "selected"].forEach(function(e) {
-  Xe[e] = new at(e, 3, !0, e, null, !1, !1);
+  Ye[e] = new at(e, 3, !0, e, null, !1, !1);
 });
 ["capture", "download"].forEach(function(e) {
-  Xe[e] = new at(e, 4, !1, e, null, !1, !1);
+  Ye[e] = new at(e, 4, !1, e, null, !1, !1);
 });
 ["cols", "rows", "size", "span"].forEach(function(e) {
-  Xe[e] = new at(e, 6, !1, e, null, !1, !1);
+  Ye[e] = new at(e, 6, !1, e, null, !1, !1);
 });
 ["rowSpan", "start"].forEach(function(e) {
-  Xe[e] = new at(e, 5, !1, e.toLowerCase(), null, !1, !1);
+  Ye[e] = new at(e, 5, !1, e.toLowerCase(), null, !1, !1);
 });
 var Tf = /[\-:]([a-z])/g;
 function Af(e) {
@@ -619,28 +619,28 @@ function Af(e) {
     Tf,
     Af
   );
-  Xe[t] = new at(t, 1, !1, e, null, !1, !1);
+  Ye[t] = new at(t, 1, !1, e, null, !1, !1);
 });
 "xlink:actuate xlink:arcrole xlink:role xlink:show xlink:title xlink:type".split(" ").forEach(function(e) {
   var t = e.replace(Tf, Af);
-  Xe[t] = new at(t, 1, !1, e, "http://www.w3.org/1999/xlink", !1, !1);
+  Ye[t] = new at(t, 1, !1, e, "http://www.w3.org/1999/xlink", !1, !1);
 });
 ["xml:base", "xml:lang", "xml:space"].forEach(function(e) {
   var t = e.replace(Tf, Af);
-  Xe[t] = new at(t, 1, !1, e, "http://www.w3.org/XML/1998/namespace", !1, !1);
+  Ye[t] = new at(t, 1, !1, e, "http://www.w3.org/XML/1998/namespace", !1, !1);
 });
 ["tabIndex", "crossOrigin"].forEach(function(e) {
-  Xe[e] = new at(e, 1, !1, e.toLowerCase(), null, !1, !1);
+  Ye[e] = new at(e, 1, !1, e.toLowerCase(), null, !1, !1);
 });
-Xe.xlinkHref = new at("xlinkHref", 1, !1, "xlink:href", "http://www.w3.org/1999/xlink", !0, !1);
+Ye.xlinkHref = new at("xlinkHref", 1, !1, "xlink:href", "http://www.w3.org/1999/xlink", !0, !1);
 ["src", "href", "action", "formAction"].forEach(function(e) {
-  Xe[e] = new at(e, 1, !1, e.toLowerCase(), null, !0, !0);
+  Ye[e] = new at(e, 1, !1, e.toLowerCase(), null, !0, !0);
 });
 function Mf(e, t, n, r) {
-  var i = Xe.hasOwnProperty(t) ? Xe[t] : null;
+  var i = Ye.hasOwnProperty(t) ? Ye[t] : null;
   (i !== null ? i.type !== 0 : r || !(2 < t.length) || t[0] !== "o" && t[0] !== "O" || t[1] !== "n" && t[1] !== "N") && (Ck(t, n, i, r) && (n = null), r || i === null ? kk(t) && (n === null ? e.removeAttribute(t) : e.setAttribute(t, "" + n)) : i.mustUseProperty ? e[i.propertyName] = n === null ? i.type === 3 ? !1 : "" : n : (t = i.attributeName, r = i.attributeNamespace, n === null ? e.removeAttribute(t) : (i = i.type, n = i === 3 || i === 4 && n === !0 ? "" : "" + n, r ? e.setAttributeNS(r, t, n) : e.setAttribute(t, n))));
 }
-var Fn = wk.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED, Hs = Symbol.for("react.element"), jo = Symbol.for("react.portal"), ko = Symbol.for("react.fragment"), Of = Symbol.for("react.strict_mode"), qu = Symbol.for("react.profiler"), Iv = Symbol.for("react.provider"), Ev = Symbol.for("react.context"), Ff = Symbol.for("react.forward_ref"), Uu = Symbol.for("react.suspense"), Hu = Symbol.for("react.suspense_list"), Lf = Symbol.for("react.memo"), Jn = Symbol.for("react.lazy"), Rv = Symbol.for("react.offscreen"), Fh = Symbol.iterator;
+var Fn = wk.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED, Hs = Symbol.for("react.element"), jo = Symbol.for("react.portal"), ko = Symbol.for("react.fragment"), Of = Symbol.for("react.strict_mode"), qu = Symbol.for("react.profiler"), Iv = Symbol.for("react.provider"), Rv = Symbol.for("react.context"), Ff = Symbol.for("react.forward_ref"), Uu = Symbol.for("react.suspense"), Hu = Symbol.for("react.suspense_list"), Lf = Symbol.for("react.memo"), Jn = Symbol.for("react.lazy"), Ev = Symbol.for("react.offscreen"), Fh = Symbol.iterator;
 function hi(e) {
   return e === null || typeof e != "object" ? null : (e = Fh && e[Fh] || e["@@iterator"], typeof e == "function" ? e : null);
 }
@@ -752,7 +752,7 @@ function Wu(e) {
       return "SuspenseList";
   }
   if (typeof e == "object") switch (e.$$typeof) {
-    case Ev:
+    case Rv:
       return (e.displayName || "Context") + ".Consumer";
     case Iv:
       return (e._context.displayName || "Context") + ".Provider";
@@ -837,7 +837,7 @@ function Pv(e) {
   var t = e.type;
   return (e = e.nodeName) && e.toLowerCase() === "input" && (t === "checkbox" || t === "radio");
 }
-function Ek(e) {
+function Rk(e) {
   var t = Pv(e) ? "checked" : "value", n = Object.getOwnPropertyDescriptor(e.constructor.prototype, t), r = "" + e[t];
   if (!e.hasOwnProperty(t) && typeof n < "u" && typeof n.get == "function" && typeof n.set == "function") {
     var i = n.get, s = n.set;
@@ -855,7 +855,7 @@ function Ek(e) {
   }
 }
 function Ws(e) {
-  e._valueTracker || (e._valueTracker = Ek(e));
+  e._valueTracker || (e._valueTracker = Rk(e));
 }
 function _v(e) {
   if (!e) return !1;
@@ -864,7 +864,7 @@ function _v(e) {
   var n = t.getValue(), r = "";
   return e && (r = Pv(e) ? e.checked ? "true" : "false" : e.value), e = r, e !== n ? (t.setValue(e), !0) : !1;
 }
-function Xl(e) {
+function Yl(e) {
   if (e = e || (typeof document < "u" ? document : void 0), typeof e > "u") return null;
   try {
     return e.activeElement || e.body;
@@ -902,7 +902,7 @@ function zh(e, t, n) {
   n = e.name, n !== "" && (e.name = ""), e.defaultChecked = !!e._wrapperState.initialChecked, n !== "" && (e.name = n);
 }
 function Ju(e, t, n) {
-  (t !== "number" || Xl(e.ownerDocument) !== e) && (n == null ? e.defaultValue = "" + e._wrapperState.initialValue : e.defaultValue !== "" + n && (e.defaultValue = "" + n));
+  (t !== "number" || Yl(e.ownerDocument) !== e) && (n == null ? e.defaultValue = "" + e._wrapperState.initialValue : e.defaultValue !== "" + n && (e.defaultValue = "" + n));
 }
 var Oi = Array.isArray;
 function Ao(e, t, n, r) {
@@ -921,7 +921,7 @@ function Ao(e, t, n, r) {
     t !== null && (t.selected = !0);
   }
 }
-function Yu(e, t) {
+function Qu(e, t) {
   if (t.dangerouslySetInnerHTML != null) throw Error(W(91));
   return Pe({}, t, { value: void 0, defaultValue: void 0, children: "" + e._wrapperState.initialValue });
 }
@@ -958,7 +958,7 @@ function Av(e) {
       return "http://www.w3.org/1999/xhtml";
   }
 }
-function Xu(e, t) {
+function Yu(e, t) {
   return e == null || e === "http://www.w3.org/1999/xhtml" ? Av(t) : e === "http://www.w3.org/2000/svg" && t === "foreignObject" ? "http://www.w3.org/1999/xhtml" : e;
 }
 var Gs, Mv = function(e) {
@@ -1028,9 +1028,9 @@ var zi = {
   strokeMiterlimit: !0,
   strokeOpacity: !0,
   strokeWidth: !0
-}, Rk = ["Webkit", "ms", "Moz", "O"];
+}, Ek = ["Webkit", "ms", "Moz", "O"];
 Object.keys(zi).forEach(function(e) {
-  Rk.forEach(function(t) {
+  Ek.forEach(function(t) {
     t = t + e.charAt(0).toUpperCase() + e.substring(1), zi[t] = zi[e];
   });
 });
@@ -1045,7 +1045,7 @@ function Fv(e, t) {
   }
 }
 var Pk = Pe({ menuitem: !0 }, { area: !0, base: !0, br: !0, col: !0, embed: !0, hr: !0, img: !0, input: !0, keygen: !0, link: !0, meta: !0, param: !0, source: !0, track: !0, wbr: !0 });
-function Qu(e, t) {
+function Xu(e, t) {
   if (t) {
     if (Pk[e] && (t.children != null || t.dangerouslySetInnerHTML != null)) throw Error(W(137, e));
     if (t.dangerouslySetInnerHTML != null) {
@@ -1135,7 +1135,7 @@ function ns(e, t) {
   return n;
 }
 var nd = !1;
-if (Rn) try {
+if (En) try {
   var mi = {};
   Object.defineProperty(mi, "passive", { get: function() {
     nd = !0;
@@ -1151,17 +1151,17 @@ function _k(e, t, n, r, i, s, l, a, c) {
     this.onError(d);
   }
 }
-var $i = !1, Ql = null, Zl = !1, rd = null, Dk = { onError: function(e) {
-  $i = !0, Ql = e;
+var $i = !1, Xl = null, Zl = !1, rd = null, Dk = { onError: function(e) {
+  $i = !0, Xl = e;
 } };
 function Tk(e, t, n, r, i, s, l, a, c) {
-  $i = !1, Ql = null, _k.apply(Dk, arguments);
+  $i = !1, Xl = null, _k.apply(Dk, arguments);
 }
 function Ak(e, t, n, r, i, s, l, a, c) {
   if (Tk.apply(this, arguments), $i) {
     if ($i) {
-      var u = Ql;
-      $i = !1, Ql = null;
+      var u = Xl;
+      $i = !1, Xl = null;
     } else throw Error(W(198));
     Zl || (Zl = !0, rd = u);
   }
@@ -1264,7 +1264,7 @@ function $k(e) {
   } catch {
   }
 }
-var Qt = Math.clz32 ? Math.clz32 : qk, Vk = Math.log, Bk = Math.LN2;
+var Xt = Math.clz32 ? Math.clz32 : qk, Vk = Math.log, Bk = Math.LN2;
 function qk(e) {
   return e >>>= 0, e === 0 ? 32 : 31 - (Vk(e) / Bk | 0) | 0;
 }
@@ -1328,7 +1328,7 @@ function ta(e, t) {
   } else l = n & ~i, l !== 0 ? r = Fi(l) : s !== 0 && (r = Fi(s));
   if (r === 0) return 0;
   if (t !== 0 && t !== r && !(t & i) && (i = r & -r, s = t & -t, i >= s || i === 16 && (s & 4194240) !== 0)) return t;
-  if (r & 4 && (r |= n & 16), t = e.entangledLanes, t !== 0) for (e = e.entanglements, t &= r; 0 < t; ) n = 31 - Qt(t), i = 1 << n, r |= e[n], t &= ~i;
+  if (r & 4 && (r |= n & 16), t = e.entangledLanes, t !== 0) for (e = e.entanglements, t &= r; 0 < t; ) n = 31 - Xt(t), i = 1 << n, r |= e[n], t &= ~i;
   return r;
 }
 function Uk(e, t) {
@@ -1374,7 +1374,7 @@ function Uk(e, t) {
 }
 function Hk(e, t) {
   for (var n = e.suspendedLanes, r = e.pingedLanes, i = e.expirationTimes, s = e.pendingLanes; 0 < s; ) {
-    var l = 31 - Qt(s), a = 1 << l, c = i[l];
+    var l = 31 - Xt(s), a = 1 << l, c = i[l];
     c === -1 ? (!(a & n) || a & r) && (i[l] = Uk(a, t)) : c <= t && (e.expiredLanes |= a), s &= ~a;
   }
 }
@@ -1389,30 +1389,30 @@ function Mc(e) {
   for (var t = [], n = 0; 31 > n; n++) t.push(e);
   return t;
 }
-function Es(e, t, n) {
-  e.pendingLanes |= t, t !== 536870912 && (e.suspendedLanes = 0, e.pingedLanes = 0), e = e.eventTimes, t = 31 - Qt(t), e[t] = n;
+function Rs(e, t, n) {
+  e.pendingLanes |= t, t !== 536870912 && (e.suspendedLanes = 0, e.pingedLanes = 0), e = e.eventTimes, t = 31 - Xt(t), e[t] = n;
 }
 function Wk(e, t) {
   var n = e.pendingLanes & ~t;
   e.pendingLanes = t, e.suspendedLanes = 0, e.pingedLanes = 0, e.expiredLanes &= t, e.mutableReadLanes &= t, e.entangledLanes &= t, t = e.entanglements;
   var r = e.eventTimes;
   for (e = e.expirationTimes; 0 < n; ) {
-    var i = 31 - Qt(n), s = 1 << i;
+    var i = 31 - Xt(n), s = 1 << i;
     t[i] = 0, r[i] = -1, e[i] = -1, n &= ~s;
   }
 }
 function Vf(e, t) {
   var n = e.entangledLanes |= t;
   for (e = e.entanglements; n; ) {
-    var r = 31 - Qt(n), i = 1 << r;
+    var r = 31 - Xt(n), i = 1 << r;
     i & t | e[r] & t && (e[r] |= t), n &= ~i;
   }
 }
 var me = 0;
-function Yv(e) {
+function Qv(e) {
   return e &= -e, 1 < e ? 4 < e ? e & 268435455 ? 16 : 536870912 : 4 : 1;
 }
-var Xv, Bf, Qv, Zv, ey, id = !1, Ys = [], ir = null, sr = null, lr = null, rs = /* @__PURE__ */ new Map(), os = /* @__PURE__ */ new Map(), Zn = [], Gk = "mousedown mouseup touchcancel touchend touchstart auxclick dblclick pointercancel pointerdown pointerup dragend dragstart drop compositionend compositionstart keydown keypress keyup input textInput copy cut paste click change contextmenu reset submit".split(" ");
+var Yv, Bf, Xv, Zv, ey, id = !1, Qs = [], ir = null, sr = null, lr = null, rs = /* @__PURE__ */ new Map(), os = /* @__PURE__ */ new Map(), Zn = [], Gk = "mousedown mouseup touchcancel touchend touchstart auxclick dblclick pointercancel pointerdown pointerup dragend dragstart drop compositionend compositionstart keydown keypress keyup input textInput copy cut paste click change contextmenu reset submit".split(" ");
 function Hh(e, t) {
   switch (e) {
     case "focusin":
@@ -1463,7 +1463,7 @@ function ty(e) {
       if (t = n.tag, t === 13) {
         if (t = qv(n), t !== null) {
           e.blockedOn = t, ey(e.priority, function() {
-            Qv(n);
+            Xv(n);
           });
           return;
         }
@@ -1501,10 +1501,10 @@ function is(e) {
   function t(i) {
     return vi(i, e);
   }
-  if (0 < Ys.length) {
-    vi(Ys[0], e);
-    for (var n = 1; n < Ys.length; n++) {
-      var r = Ys[n];
+  if (0 < Qs.length) {
+    vi(Qs[0], e);
+    for (var n = 1; n < Qs.length; n++) {
+      var r = Qs[n];
       r.blockedOn === e && (r.blockedOn = null);
     }
   }
@@ -1512,7 +1512,7 @@ function is(e) {
   for (; 0 < Zn.length && (n = Zn[0], n.blockedOn === null); ) ty(n), n.blockedOn === null && Zn.shift();
 }
 var Fo = Fn.ReactCurrentBatchConfig, na = !0;
-function Yk(e, t, n, r) {
+function Qk(e, t, n, r) {
   var i = me, s = Fo.transition;
   Fo.transition = null;
   try {
@@ -1521,7 +1521,7 @@ function Yk(e, t, n, r) {
     me = i, Fo.transition = s;
   }
 }
-function Xk(e, t, n, r) {
+function Yk(e, t, n, r) {
   var i = me, s = Fo.transition;
   Fo.transition = null;
   try {
@@ -1538,7 +1538,7 @@ function qf(e, t, n, r) {
     else if (Hh(e, r), t & 4 && -1 < Gk.indexOf(e)) {
       for (; i !== null; ) {
         var s = Ps(i);
-        if (s !== null && Xv(s), s = sd(e, t, n, r), s === null && Hc(e, t, r, ra, n), s === i) break;
+        if (s !== null && Yv(s), s = sd(e, t, n, r), s === null && Hc(e, t, r, ra, n), s === i) break;
         i = s;
       }
       i !== null && r.stopPropagation();
@@ -1649,52 +1649,52 @@ function ny(e) {
       return 16;
   }
 }
-var nr = null, Uf = null, El = null;
+var nr = null, Uf = null, Rl = null;
 function ry() {
-  if (El) return El;
+  if (Rl) return Rl;
   var e, t = Uf, n = t.length, r, i = "value" in nr ? nr.value : nr.textContent, s = i.length;
   for (e = 0; e < n && t[e] === i[e]; e++) ;
   var l = n - e;
   for (r = 1; r <= l && t[n - r] === i[s - r]; r++) ;
-  return El = i.slice(e, 1 < r ? 1 - r : void 0);
+  return Rl = i.slice(e, 1 < r ? 1 - r : void 0);
 }
-function Rl(e) {
+function El(e) {
   var t = e.keyCode;
   return "charCode" in e ? (e = e.charCode, e === 0 && t === 13 && (e = 13)) : e = t, e === 10 && (e = 13), 32 <= e || e === 13 ? e : 0;
 }
-function Xs() {
+function Ys() {
   return !0;
 }
 function Gh() {
   return !1;
 }
-function Et(e) {
+function Rt(e) {
   function t(n, r, i, s, l) {
     this._reactName = n, this._targetInst = i, this.type = r, this.nativeEvent = s, this.target = l, this.currentTarget = null;
     for (var a in e) e.hasOwnProperty(a) && (n = e[a], this[a] = n ? n(s) : s[a]);
-    return this.isDefaultPrevented = (s.defaultPrevented != null ? s.defaultPrevented : s.returnValue === !1) ? Xs : Gh, this.isPropagationStopped = Gh, this;
+    return this.isDefaultPrevented = (s.defaultPrevented != null ? s.defaultPrevented : s.returnValue === !1) ? Ys : Gh, this.isPropagationStopped = Gh, this;
   }
   return Pe(t.prototype, { preventDefault: function() {
     this.defaultPrevented = !0;
     var n = this.nativeEvent;
-    n && (n.preventDefault ? n.preventDefault() : typeof n.returnValue != "unknown" && (n.returnValue = !1), this.isDefaultPrevented = Xs);
+    n && (n.preventDefault ? n.preventDefault() : typeof n.returnValue != "unknown" && (n.returnValue = !1), this.isDefaultPrevented = Ys);
   }, stopPropagation: function() {
     var n = this.nativeEvent;
-    n && (n.stopPropagation ? n.stopPropagation() : typeof n.cancelBubble != "unknown" && (n.cancelBubble = !0), this.isPropagationStopped = Xs);
+    n && (n.stopPropagation ? n.stopPropagation() : typeof n.cancelBubble != "unknown" && (n.cancelBubble = !0), this.isPropagationStopped = Ys);
   }, persist: function() {
-  }, isPersistent: Xs }), t;
+  }, isPersistent: Ys }), t;
 }
 var ni = { eventPhase: 0, bubbles: 0, cancelable: 0, timeStamp: function(e) {
   return e.timeStamp || Date.now();
-}, defaultPrevented: 0, isTrusted: 0 }, Hf = Et(ni), Rs = Pe({}, ni, { view: 0, detail: 0 }), Qk = Et(Rs), Oc, Fc, yi, Ba = Pe({}, Rs, { screenX: 0, screenY: 0, clientX: 0, clientY: 0, pageX: 0, pageY: 0, ctrlKey: 0, shiftKey: 0, altKey: 0, metaKey: 0, getModifierState: Wf, button: 0, buttons: 0, relatedTarget: function(e) {
+}, defaultPrevented: 0, isTrusted: 0 }, Hf = Rt(ni), Es = Pe({}, ni, { view: 0, detail: 0 }), Xk = Rt(Es), Oc, Fc, yi, Ba = Pe({}, Es, { screenX: 0, screenY: 0, clientX: 0, clientY: 0, pageX: 0, pageY: 0, ctrlKey: 0, shiftKey: 0, altKey: 0, metaKey: 0, getModifierState: Wf, button: 0, buttons: 0, relatedTarget: function(e) {
   return e.relatedTarget === void 0 ? e.fromElement === e.srcElement ? e.toElement : e.fromElement : e.relatedTarget;
 }, movementX: function(e) {
   return "movementX" in e ? e.movementX : (e !== yi && (yi && e.type === "mousemove" ? (Oc = e.screenX - yi.screenX, Fc = e.screenY - yi.screenY) : Fc = Oc = 0, yi = e), Oc);
 }, movementY: function(e) {
   return "movementY" in e ? e.movementY : Fc;
-} }), Kh = Et(Ba), Zk = Pe({}, Ba, { dataTransfer: 0 }), eS = Et(Zk), tS = Pe({}, Rs, { relatedTarget: 0 }), Lc = Et(tS), nS = Pe({}, ni, { animationName: 0, elapsedTime: 0, pseudoElement: 0 }), rS = Et(nS), oS = Pe({}, ni, { clipboardData: function(e) {
+} }), Kh = Rt(Ba), Zk = Pe({}, Ba, { dataTransfer: 0 }), eS = Rt(Zk), tS = Pe({}, Es, { relatedTarget: 0 }), Lc = Rt(tS), nS = Pe({}, ni, { animationName: 0, elapsedTime: 0, pseudoElement: 0 }), rS = Rt(nS), oS = Pe({}, ni, { clipboardData: function(e) {
   return "clipboardData" in e ? e.clipboardData : window.clipboardData;
-} }), iS = Et(oS), sS = Pe({}, ni, { data: 0 }), Jh = Et(sS), lS = {
+} }), iS = Rt(oS), sS = Pe({}, ni, { data: 0 }), Jh = Rt(sS), lS = {
   Esc: "Escape",
   Spacebar: " ",
   Left: "ArrowLeft",
@@ -1752,19 +1752,19 @@ function uS(e) {
 function Wf() {
   return uS;
 }
-var dS = Pe({}, Rs, { key: function(e) {
+var dS = Pe({}, Es, { key: function(e) {
   if (e.key) {
     var t = lS[e.key] || e.key;
     if (t !== "Unidentified") return t;
   }
-  return e.type === "keypress" ? (e = Rl(e), e === 13 ? "Enter" : String.fromCharCode(e)) : e.type === "keydown" || e.type === "keyup" ? aS[e.keyCode] || "Unidentified" : "";
+  return e.type === "keypress" ? (e = El(e), e === 13 ? "Enter" : String.fromCharCode(e)) : e.type === "keydown" || e.type === "keyup" ? aS[e.keyCode] || "Unidentified" : "";
 }, code: 0, location: 0, ctrlKey: 0, shiftKey: 0, altKey: 0, metaKey: 0, repeat: 0, locale: 0, getModifierState: Wf, charCode: function(e) {
-  return e.type === "keypress" ? Rl(e) : 0;
+  return e.type === "keypress" ? El(e) : 0;
 }, keyCode: function(e) {
   return e.type === "keydown" || e.type === "keyup" ? e.keyCode : 0;
 }, which: function(e) {
-  return e.type === "keypress" ? Rl(e) : e.type === "keydown" || e.type === "keyup" ? e.keyCode : 0;
-} }), fS = Et(dS), pS = Pe({}, Ba, { pointerId: 0, width: 0, height: 0, pressure: 0, tangentialPressure: 0, tiltX: 0, tiltY: 0, twist: 0, pointerType: 0, isPrimary: 0 }), Yh = Et(pS), hS = Pe({}, Rs, { touches: 0, targetTouches: 0, changedTouches: 0, altKey: 0, metaKey: 0, ctrlKey: 0, shiftKey: 0, getModifierState: Wf }), mS = Et(hS), gS = Pe({}, ni, { propertyName: 0, elapsedTime: 0, pseudoElement: 0 }), vS = Et(gS), yS = Pe({}, Ba, {
+  return e.type === "keypress" ? El(e) : e.type === "keydown" || e.type === "keyup" ? e.keyCode : 0;
+} }), fS = Rt(dS), pS = Pe({}, Ba, { pointerId: 0, width: 0, height: 0, pressure: 0, tangentialPressure: 0, tiltX: 0, tiltY: 0, twist: 0, pointerType: 0, isPrimary: 0 }), Qh = Rt(pS), hS = Pe({}, Es, { touches: 0, targetTouches: 0, changedTouches: 0, altKey: 0, metaKey: 0, ctrlKey: 0, shiftKey: 0, getModifierState: Wf }), mS = Rt(hS), gS = Pe({}, ni, { propertyName: 0, elapsedTime: 0, pseudoElement: 0 }), vS = Rt(gS), yS = Pe({}, Ba, {
   deltaX: function(e) {
     return "deltaX" in e ? e.deltaX : "wheelDeltaX" in e ? -e.wheelDeltaX : 0;
   },
@@ -1773,9 +1773,9 @@ var dS = Pe({}, Rs, { key: function(e) {
   },
   deltaZ: 0,
   deltaMode: 0
-}), bS = Et(yS), xS = [9, 13, 27, 32], Gf = Rn && "CompositionEvent" in window, Vi = null;
-Rn && "documentMode" in document && (Vi = document.documentMode);
-var wS = Rn && "TextEvent" in window && !Vi, oy = Rn && (!Gf || Vi && 8 < Vi && 11 >= Vi), Xh = " ", Qh = !1;
+}), bS = Rt(yS), xS = [9, 13, 27, 32], Gf = En && "CompositionEvent" in window, Vi = null;
+En && "documentMode" in document && (Vi = document.documentMode);
+var wS = En && "TextEvent" in window && !Vi, oy = En && (!Gf || Vi && 8 < Vi && 11 >= Vi), Yh = " ", Xh = !1;
 function iy(e, t) {
   switch (e) {
     case "keyup":
@@ -1799,15 +1799,15 @@ function jS(e, t) {
     case "compositionend":
       return sy(t);
     case "keypress":
-      return t.which !== 32 ? null : (Qh = !0, Xh);
+      return t.which !== 32 ? null : (Xh = !0, Yh);
     case "textInput":
-      return e = t.data, e === Xh && Qh ? null : e;
+      return e = t.data, e === Yh && Xh ? null : e;
     default:
       return null;
   }
 }
 function kS(e, t) {
-  if (So) return e === "compositionend" || !Gf && iy(e, t) ? (e = ry(), El = Uf = nr = null, So = !1, e) : null;
+  if (So) return e === "compositionend" || !Gf && iy(e, t) ? (e = ry(), Rl = Uf = nr = null, So = !1, e) : null;
   switch (e) {
     case "paste":
       return null;
@@ -1843,9 +1843,9 @@ function NS(e, t) {
   if (e === "change") return t;
 }
 var ay = !1;
-if (Rn) {
+if (En) {
   var zc;
-  if (Rn) {
+  if (En) {
     var $c = "oninput" in document;
     if (!$c) {
       var em = document.createElement("div");
@@ -1867,10 +1867,10 @@ function cy(e) {
 function IS(e, t, n) {
   e === "focusin" ? (tm(), Bi = t, ss = n, Bi.attachEvent("onpropertychange", cy)) : e === "focusout" && tm();
 }
-function ES(e) {
+function RS(e) {
   if (e === "selectionchange" || e === "keyup" || e === "keydown") return qa(ss);
 }
-function RS(e, t) {
+function ES(e, t) {
   if (e === "click") return qa(t);
 }
 function PS(e, t) {
@@ -1920,7 +1920,7 @@ function uy(e, t) {
   return e && t ? e === t ? !0 : e && e.nodeType === 3 ? !1 : t && t.nodeType === 3 ? uy(e, t.parentNode) : "contains" in e ? e.contains(t) : e.compareDocumentPosition ? !!(e.compareDocumentPosition(t) & 16) : !1 : !1;
 }
 function dy() {
-  for (var e = window, t = Xl(); t instanceof e.HTMLIFrameElement; ) {
+  for (var e = window, t = Yl(); t instanceof e.HTMLIFrameElement; ) {
     try {
       var n = typeof t.contentWindow.location.href == "string";
     } catch {
@@ -1928,7 +1928,7 @@ function dy() {
     }
     if (n) e = t.contentWindow;
     else break;
-    t = Xl(e.document);
+    t = Yl(e.document);
   }
   return t;
 }
@@ -1956,17 +1956,17 @@ function DS(e) {
     for (typeof n.focus == "function" && n.focus(), n = 0; n < t.length; n++) e = t[n], e.element.scrollLeft = e.left, e.element.scrollTop = e.top;
   }
 }
-var TS = Rn && "documentMode" in document && 11 >= document.documentMode, Co = null, ld = null, qi = null, ad = !1;
+var TS = En && "documentMode" in document && 11 >= document.documentMode, Co = null, ld = null, qi = null, ad = !1;
 function om(e, t, n) {
   var r = n.window === n ? n.document : n.nodeType === 9 ? n : n.ownerDocument;
-  ad || Co == null || Co !== Xl(r) || (r = Co, "selectionStart" in r && Kf(r) ? r = { start: r.selectionStart, end: r.selectionEnd } : (r = (r.ownerDocument && r.ownerDocument.defaultView || window).getSelection(), r = { anchorNode: r.anchorNode, anchorOffset: r.anchorOffset, focusNode: r.focusNode, focusOffset: r.focusOffset }), qi && ls(qi, r) || (qi = r, r = oa(ld, "onSelect"), 0 < r.length && (t = new Hf("onSelect", "select", null, t, n), e.push({ event: t, listeners: r }), t.target = Co)));
+  ad || Co == null || Co !== Yl(r) || (r = Co, "selectionStart" in r && Kf(r) ? r = { start: r.selectionStart, end: r.selectionEnd } : (r = (r.ownerDocument && r.ownerDocument.defaultView || window).getSelection(), r = { anchorNode: r.anchorNode, anchorOffset: r.anchorOffset, focusNode: r.focusNode, focusOffset: r.focusOffset }), qi && ls(qi, r) || (qi = r, r = oa(ld, "onSelect"), 0 < r.length && (t = new Hf("onSelect", "select", null, t, n), e.push({ event: t, listeners: r }), t.target = Co)));
 }
-function Qs(e, t) {
+function Xs(e, t) {
   var n = {};
   return n[e.toLowerCase()] = t.toLowerCase(), n["Webkit" + e] = "webkit" + t, n["Moz" + e] = "moz" + t, n;
 }
-var No = { animationend: Qs("Animation", "AnimationEnd"), animationiteration: Qs("Animation", "AnimationIteration"), animationstart: Qs("Animation", "AnimationStart"), transitionend: Qs("Transition", "TransitionEnd") }, Vc = {}, fy = {};
-Rn && (fy = document.createElement("div").style, "AnimationEvent" in window || (delete No.animationend.animation, delete No.animationiteration.animation, delete No.animationstart.animation), "TransitionEvent" in window || delete No.transitionend.transition);
+var No = { animationend: Xs("Animation", "AnimationEnd"), animationiteration: Xs("Animation", "AnimationIteration"), animationstart: Xs("Animation", "AnimationStart"), transitionend: Xs("Transition", "TransitionEnd") }, Vc = {}, fy = {};
+En && (fy = document.createElement("div").style, "AnimationEvent" in window || (delete No.animationend.animation, delete No.animationiteration.animation, delete No.animationstart.animation), "TransitionEvent" in window || delete No.transitionend.transition);
 function Ua(e) {
   if (Vc[e]) return Vc[e];
   if (!No[e]) return e;
@@ -2047,10 +2047,10 @@ function as(e) {
 function by(e, t, n, r) {
   switch (ny(t)) {
     case 1:
-      var i = Yk;
+      var i = Qk;
       break;
     case 4:
-      i = Xk;
+      i = Yk;
       break;
     default:
       i = qf;
@@ -2089,7 +2089,7 @@ function Hc(e, t, n, r, i) {
         var f = Hf, y = e;
         switch (e) {
           case "keypress":
-            if (Rl(n) === 0) break e;
+            if (El(n) === 0) break e;
           case "keydown":
           case "keyup":
             f = fS;
@@ -2141,7 +2141,7 @@ function Hc(e, t, n, r, i) {
             f = vS;
             break;
           case "scroll":
-            f = Qk;
+            f = Xk;
             break;
           case "wheel":
             f = bS;
@@ -2159,7 +2159,7 @@ function Hc(e, t, n, r, i) {
           case "pointerout":
           case "pointerover":
           case "pointerup":
-            f = Yh;
+            f = Qh;
         }
         var b = (t & 4) !== 0, w = !b && e === "scroll", g = b ? p !== null ? p + "Capture" : null : p;
         b = [];
@@ -2176,7 +2176,7 @@ function Hc(e, t, n, r, i) {
       e: {
         if (p = e === "mouseover" || e === "pointerover", f = e === "mouseout" || e === "pointerout", p && n !== ed && (y = n.relatedTarget || n.fromElement) && (Or(y) || y[Pn])) break e;
         if ((f || p) && (p = d.window === d ? d : (p = d.ownerDocument) ? p.defaultView || p.parentWindow : window, f ? (y = n.relatedTarget || n.toElement, f = u, y = y ? Or(y) : null, y !== null && (w = eo(y), y !== w || y.tag !== 5 && y.tag !== 6) && (y = null)) : (f = null, y = u), f !== y)) {
-          if (b = Kh, k = "onMouseLeave", g = "onMouseEnter", v = "mouse", (e === "pointerout" || e === "pointerover") && (b = Yh, k = "onPointerLeave", g = "onPointerEnter", v = "pointer"), w = f == null ? p : Io(f), x = y == null ? p : Io(y), p = new b(k, v + "leave", f, n, d), p.target = w, p.relatedTarget = x, k = null, Or(d) === u && (b = new b(g, v + "enter", y, n, d), b.target = x, b.relatedTarget = w, k = b), w = k, f && y) t: {
+          if (b = Kh, k = "onMouseLeave", g = "onMouseEnter", v = "mouse", (e === "pointerout" || e === "pointerover") && (b = Qh, k = "onPointerLeave", g = "onPointerEnter", v = "pointer"), w = f == null ? p : Io(f), x = y == null ? p : Io(y), p = new b(k, v + "leave", f, n, d), p.target = w, p.relatedTarget = x, k = null, Or(d) === u && (b = new b(g, v + "enter", y, n, d), b.target = x, b.relatedTarget = w, k = b), w = k, f && y) t: {
             for (b = f, g = y, v = 0, x = b; x; x = uo(x)) v++;
             for (x = 0, k = g; k; k = uo(k)) x++;
             for (; 0 < v - x; ) b = uo(b), v--;
@@ -2195,10 +2195,10 @@ function Hc(e, t, n, r, i) {
         if (p = u ? Io(u) : window, f = p.nodeName && p.nodeName.toLowerCase(), f === "select" || f === "input" && p.type === "file") var S = NS;
         else if (Zh(p)) if (ay) S = PS;
         else {
-          S = ES;
+          S = RS;
           var N = IS;
         }
-        else (f = p.nodeName) && f.toLowerCase() === "input" && (p.type === "checkbox" || p.type === "radio") && (S = RS);
+        else (f = p.nodeName) && f.toLowerCase() === "input" && (p.type === "checkbox" || p.type === "radio") && (S = ES);
         if (S && (S = S(e, u))) {
           ly(h, S, n, d);
           break e;
@@ -2360,15 +2360,15 @@ function Io(e) {
 function Ha(e) {
   return e[us] || null;
 }
-var hd = [], Eo = -1;
+var hd = [], Ro = -1;
 function kr(e) {
   return { current: e };
 }
 function Ce(e) {
-  0 > Eo || (e.current = hd[Eo], hd[Eo] = null, Eo--);
+  0 > Ro || (e.current = hd[Ro], hd[Ro] = null, Ro--);
 }
 function je(e, t) {
-  Eo++, hd[Eo] = e.current, e.current = t;
+  Ro++, hd[Ro] = e.current, e.current = t;
 }
 var vr = {}, rt = kr(vr), pt = kr(!1), Br = vr;
 function Uo(e, t) {
@@ -2433,27 +2433,27 @@ function Sr() {
   }
   return null;
 }
-var Ro = [], Po = 0, aa = null, ca = 0, Dt = [], Tt = 0, qr = null, Nn = 1, In = "";
+var Eo = [], Po = 0, aa = null, ca = 0, Dt = [], Tt = 0, qr = null, Nn = 1, In = "";
 function Dr(e, t) {
-  Ro[Po++] = ca, Ro[Po++] = aa, aa = e, ca = t;
+  Eo[Po++] = ca, Eo[Po++] = aa, aa = e, ca = t;
 }
 function jy(e, t, n) {
   Dt[Tt++] = Nn, Dt[Tt++] = In, Dt[Tt++] = qr, qr = e;
   var r = Nn;
   e = In;
-  var i = 32 - Qt(r) - 1;
+  var i = 32 - Xt(r) - 1;
   r &= ~(1 << i), n += 1;
-  var s = 32 - Qt(t) + i;
+  var s = 32 - Xt(t) + i;
   if (30 < s) {
     var l = i - i % 5;
-    s = (r & (1 << l) - 1).toString(32), r >>= l, i -= l, Nn = 1 << 32 - Qt(t) + i | n << i | r, In = s + e;
+    s = (r & (1 << l) - 1).toString(32), r >>= l, i -= l, Nn = 1 << 32 - Xt(t) + i | n << i | r, In = s + e;
   } else Nn = 1 << s | n << i | r, In = e;
 }
 function Jf(e) {
   e.return !== null && (Dr(e, 1), jy(e, 1, 0));
 }
-function Yf(e) {
-  for (; e === aa; ) aa = Ro[--Po], Ro[Po] = null, ca = Ro[--Po], Ro[Po] = null;
+function Qf(e) {
+  for (; e === aa; ) aa = Eo[--Po], Eo[Po] = null, ca = Eo[--Po], Eo[Po] = null;
   for (; e === qr; ) qr = Dt[--Tt], Dt[Tt] = null, In = Dt[--Tt], Dt[Tt] = null, Nn = Dt[--Tt], Dt[Tt] = null;
 }
 var St = null, kt = null, Ie = !1, Jt = null;
@@ -2533,7 +2533,7 @@ function Sy() {
 function Ho() {
   kt = St = null, Ie = !1;
 }
-function Xf(e) {
+function Yf(e) {
   Jt === null ? Jt = [e] : Jt.push(e);
 }
 var HS = Fn.ReactCurrentBatchConfig;
@@ -2754,9 +2754,9 @@ function Cy(e) {
   }
   return w;
 }
-var Wo = Cy(!0), Ny = Cy(!1), ua = kr(null), da = null, _o = null, Qf = null;
+var Wo = Cy(!0), Ny = Cy(!1), ua = kr(null), da = null, _o = null, Xf = null;
 function Zf() {
-  Qf = _o = da = null;
+  Xf = _o = da = null;
 }
 function ep(e) {
   var t = ua.current;
@@ -2770,11 +2770,11 @@ function vd(e, t, n) {
   }
 }
 function Lo(e, t) {
-  da = e, Qf = _o = null, e = e.dependencies, e !== null && e.firstContext !== null && (e.lanes & t && (ft = !0), e.firstContext = null);
+  da = e, Xf = _o = null, e = e.dependencies, e !== null && e.firstContext !== null && (e.lanes & t && (ft = !0), e.firstContext = null);
 }
 function Lt(e) {
   var t = e._currentValue;
-  if (Qf !== e) if (e = { context: e, memoizedValue: t, next: null }, _o === null) {
+  if (Xf !== e) if (e = { context: e, memoizedValue: t, next: null }, _o === null) {
     if (da === null) throw Error(W(308));
     _o = e, da.dependencies = { lanes: 0, firstContext: e };
   } else _o = _o.next = e;
@@ -2794,14 +2794,14 @@ function _n(e, t) {
   for (n !== null && (n.lanes |= t), n = e, e = e.return; e !== null; ) e.childLanes |= t, n = e.alternate, n !== null && (n.childLanes |= t), n = e, e = e.return;
   return n.tag === 3 ? n.stateNode : null;
 }
-var Yn = !1;
+var Qn = !1;
 function np(e) {
   e.updateQueue = { baseState: e.memoizedState, firstBaseUpdate: null, lastBaseUpdate: null, shared: { pending: null, interleaved: null, lanes: 0 }, effects: null };
 }
-function Ey(e, t) {
+function Ry(e, t) {
   e = e.updateQueue, t.updateQueue === e && (t.updateQueue = { baseState: e.baseState, firstBaseUpdate: e.firstBaseUpdate, lastBaseUpdate: e.lastBaseUpdate, shared: e.shared, effects: e.effects });
 }
-function En(e, t) {
+function Rn(e, t) {
   return { eventTime: e, lane: t, tag: 0, payload: null, callback: null, next: null };
 }
 function cr(e, t, n) {
@@ -2837,7 +2837,7 @@ function gm(e, t) {
 }
 function fa(e, t, n, r) {
   var i = e.updateQueue;
-  Yn = !1;
+  Qn = !1;
   var s = i.firstBaseUpdate, l = i.lastBaseUpdate, a = i.shared.pending;
   if (a !== null) {
     i.shared.pending = null;
@@ -2877,7 +2877,7 @@ function fa(e, t, n, r) {
               h = Pe({}, h, p);
               break e;
             case 2:
-              Yn = !0;
+              Qn = !0;
           }
         }
         a.callback !== null && a.lane !== 0 && (e.flags |= 64, p = i.effects, p === null ? i.effects = [a] : p.push(a));
@@ -2914,25 +2914,25 @@ function rp(e, t) {
   switch (je(fs, t), je(ds, e), je(mn, _s), e = t.nodeType, e) {
     case 9:
     case 11:
-      t = (t = t.documentElement) ? t.namespaceURI : Xu(null, "");
+      t = (t = t.documentElement) ? t.namespaceURI : Yu(null, "");
       break;
     default:
-      e = e === 8 ? t.parentNode : t, t = e.namespaceURI || null, e = e.tagName, t = Xu(t, e);
+      e = e === 8 ? t.parentNode : t, t = e.namespaceURI || null, e = e.tagName, t = Yu(t, e);
   }
   Ce(mn), je(mn, t);
 }
 function Go() {
   Ce(mn), Ce(ds), Ce(fs);
 }
-function Ry(e) {
+function Ey(e) {
   Lr(fs.current);
-  var t = Lr(mn.current), n = Xu(t, e.type);
+  var t = Lr(mn.current), n = Yu(t, e.type);
   t !== n && (je(ds, e), je(mn, n));
 }
 function op(e) {
   ds.current === e && (Ce(mn), Ce(ds));
 }
-var Ee = kr(0);
+var Re = kr(0);
 function pa(e) {
   for (var t = e; t !== null; ) {
     if (t.tag === 13) {
@@ -2958,7 +2958,7 @@ function ip() {
   for (var e = 0; e < Kc.length; e++) Kc[e]._workInProgressVersionPrimary = null;
   Kc.length = 0;
 }
-var _l = Fn.ReactCurrentDispatcher, Jc = Fn.ReactCurrentBatchConfig, Ur = 0, Re = null, Me = null, Be = null, ha = !1, Ui = !1, ps = 0, WS = 0;
+var _l = Fn.ReactCurrentDispatcher, Jc = Fn.ReactCurrentBatchConfig, Ur = 0, Ee = null, Me = null, Be = null, ha = !1, Ui = !1, ps = 0, WS = 0;
 function Ze() {
   throw Error(W(321));
 }
@@ -2968,14 +2968,14 @@ function sp(e, t) {
   return !0;
 }
 function lp(e, t, n, r, i, s) {
-  if (Ur = s, Re = t, t.memoizedState = null, t.updateQueue = null, t.lanes = 0, _l.current = e === null || e.memoizedState === null ? YS : XS, e = n(r, i), Ui) {
+  if (Ur = s, Ee = t, t.memoizedState = null, t.updateQueue = null, t.lanes = 0, _l.current = e === null || e.memoizedState === null ? QS : YS, e = n(r, i), Ui) {
     s = 0;
     do {
       if (Ui = !1, ps = 0, 25 <= s) throw Error(W(301));
-      s += 1, Be = Me = null, t.updateQueue = null, _l.current = QS, e = n(r, i);
+      s += 1, Be = Me = null, t.updateQueue = null, _l.current = XS, e = n(r, i);
     } while (Ui);
   }
-  if (_l.current = ma, t = Me !== null && Me.next !== null, Ur = 0, Be = Me = Re = null, ha = !1, t) throw Error(W(300));
+  if (_l.current = ma, t = Me !== null && Me.next !== null, Ur = 0, Be = Me = Ee = null, ha = !1, t) throw Error(W(300));
   return e;
 }
 function ap() {
@@ -2984,25 +2984,25 @@ function ap() {
 }
 function un() {
   var e = { memoizedState: null, baseState: null, baseQueue: null, queue: null, next: null };
-  return Be === null ? Re.memoizedState = Be = e : Be = Be.next = e, Be;
+  return Be === null ? Ee.memoizedState = Be = e : Be = Be.next = e, Be;
 }
 function zt() {
   if (Me === null) {
-    var e = Re.alternate;
+    var e = Ee.alternate;
     e = e !== null ? e.memoizedState : null;
   } else e = Me.next;
-  var t = Be === null ? Re.memoizedState : Be.next;
+  var t = Be === null ? Ee.memoizedState : Be.next;
   if (t !== null) Be = t, Me = e;
   else {
     if (e === null) throw Error(W(310));
-    Me = e, e = { memoizedState: Me.memoizedState, baseState: Me.baseState, baseQueue: Me.baseQueue, queue: Me.queue, next: null }, Be === null ? Re.memoizedState = Be = e : Be = Be.next = e;
+    Me = e, e = { memoizedState: Me.memoizedState, baseState: Me.baseState, baseQueue: Me.baseQueue, queue: Me.queue, next: null }, Be === null ? Ee.memoizedState = Be = e : Be = Be.next = e;
   }
   return Be;
 }
 function hs(e, t) {
   return typeof t == "function" ? t(e) : t;
 }
-function Yc(e) {
+function Qc(e) {
   var t = zt(), n = t.queue;
   if (n === null) throw Error(W(311));
   n.lastRenderedReducer = e;
@@ -3028,7 +3028,7 @@ function Yc(e) {
           eagerState: u.eagerState,
           next: null
         };
-        c === null ? (a = c = h, l = r) : c = c.next = h, Re.lanes |= d, Hr |= d;
+        c === null ? (a = c = h, l = r) : c = c.next = h, Ee.lanes |= d, Hr |= d;
       }
       u = u.next;
     } while (u !== null && u !== s);
@@ -3037,12 +3037,12 @@ function Yc(e) {
   if (e = n.interleaved, e !== null) {
     i = e;
     do
-      s = i.lane, Re.lanes |= s, Hr |= s, i = i.next;
+      s = i.lane, Ee.lanes |= s, Hr |= s, i = i.next;
     while (i !== e);
   } else i === null && (n.lanes = 0);
   return [t.memoizedState, n.dispatch];
 }
-function Xc(e) {
+function Yc(e) {
   var t = zt(), n = t.queue;
   if (n === null) throw Error(W(311));
   n.lastRenderedReducer = e;
@@ -3060,7 +3060,7 @@ function Xc(e) {
 function Py() {
 }
 function _y(e, t) {
-  var n = Re, r = zt(), i = t(), s = !tn(r.memoizedState, i);
+  var n = Ee, r = zt(), i = t(), s = !tn(r.memoizedState, i);
   if (s && (r.memoizedState = i, ft = !0), r = r.queue, cp(Ay.bind(null, n, r, e), [e]), r.getSnapshot !== t || s || Be !== null && Be.memoizedState.tag & 1) {
     if (n.flags |= 2048, ms(9, Ty.bind(null, n, r, i, t), void 0, null), He === null) throw Error(W(349));
     Ur & 30 || Dy(n, t, i);
@@ -3068,7 +3068,7 @@ function _y(e, t) {
   return i;
 }
 function Dy(e, t, n) {
-  e.flags |= 16384, e = { getSnapshot: t, value: n }, t = Re.updateQueue, t === null ? (t = { lastEffect: null, stores: null }, Re.updateQueue = t, t.stores = [e]) : (n = t.stores, n === null ? t.stores = [e] : n.push(e));
+  e.flags |= 16384, e = { getSnapshot: t, value: n }, t = Ee.updateQueue, t === null ? (t = { lastEffect: null, stores: null }, Ee.updateQueue = t, t.stores = [e]) : (n = t.stores, n === null ? t.stores = [e] : n.push(e));
 }
 function Ty(e, t, n, r) {
   t.value = n, t.getSnapshot = r, My(t) && Oy(e);
@@ -3094,17 +3094,17 @@ function Oy(e) {
 }
 function ym(e) {
   var t = un();
-  return typeof e == "function" && (e = e()), t.memoizedState = t.baseState = e, e = { pending: null, interleaved: null, lanes: 0, dispatch: null, lastRenderedReducer: hs, lastRenderedState: e }, t.queue = e, e = e.dispatch = JS.bind(null, Re, e), [t.memoizedState, e];
+  return typeof e == "function" && (e = e()), t.memoizedState = t.baseState = e, e = { pending: null, interleaved: null, lanes: 0, dispatch: null, lastRenderedReducer: hs, lastRenderedState: e }, t.queue = e, e = e.dispatch = JS.bind(null, Ee, e), [t.memoizedState, e];
 }
 function ms(e, t, n, r) {
-  return e = { tag: e, create: t, destroy: n, deps: r, next: null }, t = Re.updateQueue, t === null ? (t = { lastEffect: null, stores: null }, Re.updateQueue = t, t.lastEffect = e.next = e) : (n = t.lastEffect, n === null ? t.lastEffect = e.next = e : (r = n.next, n.next = e, e.next = r, t.lastEffect = e)), e;
+  return e = { tag: e, create: t, destroy: n, deps: r, next: null }, t = Ee.updateQueue, t === null ? (t = { lastEffect: null, stores: null }, Ee.updateQueue = t, t.lastEffect = e.next = e) : (n = t.lastEffect, n === null ? t.lastEffect = e.next = e : (r = n.next, n.next = e, e.next = r, t.lastEffect = e)), e;
 }
 function Fy() {
   return zt().memoizedState;
 }
 function Dl(e, t, n, r) {
   var i = un();
-  Re.flags |= e, i.memoizedState = ms(1 | t, n, void 0, r === void 0 ? null : r);
+  Ee.flags |= e, i.memoizedState = ms(1 | t, n, void 0, r === void 0 ? null : r);
 }
 function Ga(e, t, n, r) {
   var i = zt();
@@ -3117,7 +3117,7 @@ function Ga(e, t, n, r) {
       return;
     }
   }
-  Re.flags |= e, i.memoizedState = ms(1 | t, n, s, r);
+  Ee.flags |= e, i.memoizedState = ms(1 | t, n, s, r);
 }
 function bm(e, t) {
   return Dl(8390656, 8, e, t);
@@ -3157,7 +3157,7 @@ function qy(e, t) {
   return r !== null && t !== null && sp(t, r[1]) ? r[0] : (e = e(), n.memoizedState = [e, t], e);
 }
 function Uy(e, t, n) {
-  return Ur & 21 ? (tn(n, t) || (n = Jv(), Re.lanes |= n, Hr |= n, e.baseState = !0), t) : (e.baseState && (e.baseState = !1, ft = !0), e.memoizedState = n);
+  return Ur & 21 ? (tn(n, t) || (n = Jv(), Ee.lanes |= n, Hr |= n, e.baseState = !0), t) : (e.baseState && (e.baseState = !1, ft = !0), e.memoizedState = n);
 }
 function GS(e, t) {
   var n = me;
@@ -3201,7 +3201,7 @@ function JS(e, t, n) {
 }
 function Wy(e) {
   var t = e.alternate;
-  return e === Re || t !== null && t === Re;
+  return e === Ee || t !== null && t === Ee;
 }
 function Gy(e, t) {
   Ui = ha = !0;
@@ -3214,7 +3214,7 @@ function Ky(e, t, n) {
     r &= e.pendingLanes, n |= r, t.lanes = n, Vf(e, n);
   }
 }
-var ma = { readContext: Lt, useCallback: Ze, useContext: Ze, useEffect: Ze, useImperativeHandle: Ze, useInsertionEffect: Ze, useLayoutEffect: Ze, useMemo: Ze, useReducer: Ze, useRef: Ze, useState: Ze, useDebugValue: Ze, useDeferredValue: Ze, useTransition: Ze, useMutableSource: Ze, useSyncExternalStore: Ze, useId: Ze, unstable_isNewReconciler: !1 }, YS = { readContext: Lt, useCallback: function(e, t) {
+var ma = { readContext: Lt, useCallback: Ze, useContext: Ze, useEffect: Ze, useImperativeHandle: Ze, useInsertionEffect: Ze, useLayoutEffect: Ze, useMemo: Ze, useReducer: Ze, useRef: Ze, useState: Ze, useDebugValue: Ze, useDeferredValue: Ze, useTransition: Ze, useMutableSource: Ze, useSyncExternalStore: Ze, useId: Ze, unstable_isNewReconciler: !1 }, QS = { readContext: Lt, useCallback: function(e, t) {
   return un().memoizedState = [e, t === void 0 ? null : t], e;
 }, useContext: Lt, useEffect: bm, useImperativeHandle: function(e, t, n) {
   return n = n != null ? n.concat([e]) : null, Dl(
@@ -3232,7 +3232,7 @@ var ma = { readContext: Lt, useCallback: Ze, useContext: Ze, useEffect: Ze, useI
   return t = t === void 0 ? null : t, e = e(), n.memoizedState = [e, t], e;
 }, useReducer: function(e, t, n) {
   var r = un();
-  return t = n !== void 0 ? n(t) : t, r.memoizedState = r.baseState = t, e = { pending: null, interleaved: null, lanes: 0, dispatch: null, lastRenderedReducer: e, lastRenderedState: t }, r.queue = e, e = e.dispatch = KS.bind(null, Re, e), [r.memoizedState, e];
+  return t = n !== void 0 ? n(t) : t, r.memoizedState = r.baseState = t, e = { pending: null, interleaved: null, lanes: 0, dispatch: null, lastRenderedReducer: e, lastRenderedState: t }, r.queue = e, e = e.dispatch = KS.bind(null, Ee, e), [r.memoizedState, e];
 }, useRef: function(e) {
   var t = un();
   return e = { current: e }, t.memoizedState = e;
@@ -3243,7 +3243,7 @@ var ma = { readContext: Lt, useCallback: Ze, useContext: Ze, useEffect: Ze, useI
   return e = GS.bind(null, e[1]), un().memoizedState = e, [t, e];
 }, useMutableSource: function() {
 }, useSyncExternalStore: function(e, t, n) {
-  var r = Re, i = un();
+  var r = Ee, i = un();
   if (Ie) {
     if (n === void 0) throw Error(W(407));
     n = n();
@@ -3263,10 +3263,10 @@ var ma = { readContext: Lt, useCallback: Ze, useContext: Ze, useEffect: Ze, useI
   var e = un(), t = He.identifierPrefix;
   if (Ie) {
     var n = In, r = Nn;
-    n = (r & ~(1 << 32 - Qt(r) - 1)).toString(32) + n, t = ":" + t + "R" + n, n = ps++, 0 < n && (t += "H" + n.toString(32)), t += ":";
+    n = (r & ~(1 << 32 - Xt(r) - 1)).toString(32) + n, t = ":" + t + "R" + n, n = ps++, 0 < n && (t += "H" + n.toString(32)), t += ":";
   } else n = WS++, t = ":" + t + "r" + n.toString(32) + ":";
   return e.memoizedState = t;
-}, unstable_isNewReconciler: !1 }, XS = {
+}, unstable_isNewReconciler: !1 }, YS = {
   readContext: Lt,
   useCallback: By,
   useContext: Lt,
@@ -3275,10 +3275,10 @@ var ma = { readContext: Lt, useCallback: Ze, useContext: Ze, useEffect: Ze, useI
   useInsertionEffect: Ly,
   useLayoutEffect: zy,
   useMemo: qy,
-  useReducer: Yc,
+  useReducer: Qc,
   useRef: Fy,
   useState: function() {
-    return Yc(hs);
+    return Qc(hs);
   },
   useDebugValue: up,
   useDeferredValue: function(e) {
@@ -3286,20 +3286,20 @@ var ma = { readContext: Lt, useCallback: Ze, useContext: Ze, useEffect: Ze, useI
     return Uy(t, Me.memoizedState, e);
   },
   useTransition: function() {
-    var e = Yc(hs)[0], t = zt().memoizedState;
+    var e = Qc(hs)[0], t = zt().memoizedState;
     return [e, t];
   },
   useMutableSource: Py,
   useSyncExternalStore: _y,
   useId: Hy,
   unstable_isNewReconciler: !1
-}, QS = { readContext: Lt, useCallback: By, useContext: Lt, useEffect: cp, useImperativeHandle: Vy, useInsertionEffect: Ly, useLayoutEffect: zy, useMemo: qy, useReducer: Xc, useRef: Fy, useState: function() {
-  return Xc(hs);
+}, XS = { readContext: Lt, useCallback: By, useContext: Lt, useEffect: cp, useImperativeHandle: Vy, useInsertionEffect: Ly, useLayoutEffect: zy, useMemo: qy, useReducer: Yc, useRef: Fy, useState: function() {
+  return Yc(hs);
 }, useDebugValue: up, useDeferredValue: function(e) {
   var t = zt();
   return Me === null ? t.memoizedState = e : Uy(t, Me.memoizedState, e);
 }, useTransition: function() {
-  var e = Xc(hs)[0], t = zt().memoizedState;
+  var e = Yc(hs)[0], t = zt().memoizedState;
   return [e, t];
 }, useMutableSource: Py, useSyncExternalStore: _y, useId: Hy, unstable_isNewReconciler: !1 };
 function Wt(e, t) {
@@ -3317,15 +3317,15 @@ var Ka = { isMounted: function(e) {
   return (e = e._reactInternals) ? eo(e) === e : !1;
 }, enqueueSetState: function(e, t, n) {
   e = e._reactInternals;
-  var r = st(), i = dr(e), s = En(r, i);
+  var r = st(), i = dr(e), s = Rn(r, i);
   s.payload = t, n != null && (s.callback = n), t = cr(e, s, i), t !== null && (Zt(t, e, i, r), Pl(t, e, i));
 }, enqueueReplaceState: function(e, t, n) {
   e = e._reactInternals;
-  var r = st(), i = dr(e), s = En(r, i);
+  var r = st(), i = dr(e), s = Rn(r, i);
   s.tag = 1, s.payload = t, n != null && (s.callback = n), t = cr(e, s, i), t !== null && (Zt(t, e, i, r), Pl(t, e, i));
 }, enqueueForceUpdate: function(e, t) {
   e = e._reactInternals;
-  var n = st(), r = dr(e), i = En(n, r);
+  var n = st(), r = dr(e), i = Rn(n, r);
   i.tag = 2, t != null && (i.callback = t), t = cr(e, i, r), t !== null && (Zt(t, e, r, n), Pl(t, e, r));
 } };
 function xm(e, t, n, r, i, s, l) {
@@ -3358,7 +3358,7 @@ Error generating stack: ` + s.message + `
   }
   return { value: e, source: t, stack: i, digest: null };
 }
-function Qc(e, t, n) {
+function Xc(e, t, n) {
   return { value: e, source: null, stack: n ?? null, digest: t ?? null };
 }
 function xd(e, t) {
@@ -3371,15 +3371,15 @@ function xd(e, t) {
   }
 }
 var ZS = typeof WeakMap == "function" ? WeakMap : Map;
-function Yy(e, t, n) {
-  n = En(-1, n), n.tag = 3, n.payload = { element: null };
+function Qy(e, t, n) {
+  n = Rn(-1, n), n.tag = 3, n.payload = { element: null };
   var r = t.value;
   return n.callback = function() {
     va || (va = !0, Pd = r), xd(e, t);
   }, n;
 }
-function Xy(e, t, n) {
-  n = En(-1, n), n.tag = 3;
+function Yy(e, t, n) {
+  n = Rn(-1, n), n.tag = 3;
   var r = e.type.getDerivedStateFromError;
   if (typeof r == "function") {
     var i = t.value;
@@ -3414,7 +3414,7 @@ function km(e) {
   return null;
 }
 function Sm(e, t, n, r, i) {
-  return e.mode & 1 ? (e.flags |= 65536, e.lanes = i, e) : (e === t ? e.flags |= 65536 : (e.flags |= 128, n.flags |= 131072, n.flags &= -52805, n.tag === 1 && (n.alternate === null ? n.tag = 17 : (t = En(-1, 1), t.tag = 2, cr(n, t, 1))), n.lanes |= 1), e);
+  return e.mode & 1 ? (e.flags |= 65536, e.lanes = i, e) : (e === t ? e.flags |= 65536 : (e.flags |= 128, n.flags |= 131072, n.flags &= -52805, n.tag === 1 && (n.alternate === null ? n.tag = 17 : (t = Rn(-1, 1), t.tag = 2, cr(n, t, 1))), n.lanes |= 1), e);
 }
 var eC = Fn.ReactCurrentOwner, ft = !1;
 function it(e, t, n, r) {
@@ -3428,7 +3428,7 @@ function Cm(e, t, n, r, i) {
 function Nm(e, t, n, r, i) {
   if (e === null) {
     var s = n.type;
-    return typeof s == "function" && !yp(s) && s.defaultProps === void 0 && n.compare === null && n.defaultProps === void 0 ? (t.tag = 15, t.type = s, Qy(e, t, s, r, i)) : (e = Ol(n.type, null, r, t, t.mode, i), e.ref = t.ref, e.return = t, t.child = e);
+    return typeof s == "function" && !yp(s) && s.defaultProps === void 0 && n.compare === null && n.defaultProps === void 0 ? (t.tag = 15, t.type = s, Xy(e, t, s, r, i)) : (e = Ol(n.type, null, r, t, t.mode, i), e.ref = t.ref, e.return = t, t.child = e);
   }
   if (s = e.child, !(e.lanes & i)) {
     var l = s.memoizedProps;
@@ -3436,7 +3436,7 @@ function Nm(e, t, n, r, i) {
   }
   return t.flags |= 1, e = fr(s, r), e.ref = t.ref, e.return = t, t.child = e;
 }
-function Qy(e, t, n, r, i) {
+function Xy(e, t, n, r, i) {
   if (e !== null) {
     var s = e.memoizedProps;
     if (ls(s, r) && e.ref === t.ref) if (ft = !1, t.pendingProps = r = s, (e.lanes & i) !== 0) e.flags & 131072 && (ft = !0);
@@ -3474,15 +3474,15 @@ function Im(e, t, n, r, i) {
     var c = l.context, u = n.contextType;
     typeof u == "object" && u !== null ? u = Lt(u) : (u = ht(n) ? Br : rt.current, u = Uo(t, u));
     var d = n.getDerivedStateFromProps, h = typeof d == "function" || typeof l.getSnapshotBeforeUpdate == "function";
-    h || typeof l.UNSAFE_componentWillReceiveProps != "function" && typeof l.componentWillReceiveProps != "function" || (a !== r || c !== u) && wm(t, l, r, u), Yn = !1;
+    h || typeof l.UNSAFE_componentWillReceiveProps != "function" && typeof l.componentWillReceiveProps != "function" || (a !== r || c !== u) && wm(t, l, r, u), Qn = !1;
     var p = t.memoizedState;
-    l.state = p, fa(t, r, l, i), c = t.memoizedState, a !== r || p !== c || pt.current || Yn ? (typeof d == "function" && (yd(t, n, d, r), c = t.memoizedState), (a = Yn || xm(t, n, a, r, p, c, u)) ? (h || typeof l.UNSAFE_componentWillMount != "function" && typeof l.componentWillMount != "function" || (typeof l.componentWillMount == "function" && l.componentWillMount(), typeof l.UNSAFE_componentWillMount == "function" && l.UNSAFE_componentWillMount()), typeof l.componentDidMount == "function" && (t.flags |= 4194308)) : (typeof l.componentDidMount == "function" && (t.flags |= 4194308), t.memoizedProps = r, t.memoizedState = c), l.props = r, l.state = c, l.context = u, r = a) : (typeof l.componentDidMount == "function" && (t.flags |= 4194308), r = !1);
+    l.state = p, fa(t, r, l, i), c = t.memoizedState, a !== r || p !== c || pt.current || Qn ? (typeof d == "function" && (yd(t, n, d, r), c = t.memoizedState), (a = Qn || xm(t, n, a, r, p, c, u)) ? (h || typeof l.UNSAFE_componentWillMount != "function" && typeof l.componentWillMount != "function" || (typeof l.componentWillMount == "function" && l.componentWillMount(), typeof l.UNSAFE_componentWillMount == "function" && l.UNSAFE_componentWillMount()), typeof l.componentDidMount == "function" && (t.flags |= 4194308)) : (typeof l.componentDidMount == "function" && (t.flags |= 4194308), t.memoizedProps = r, t.memoizedState = c), l.props = r, l.state = c, l.context = u, r = a) : (typeof l.componentDidMount == "function" && (t.flags |= 4194308), r = !1);
   } else {
-    l = t.stateNode, Ey(e, t), a = t.memoizedProps, u = t.type === t.elementType ? a : Wt(t.type, a), l.props = u, h = t.pendingProps, p = l.context, c = n.contextType, typeof c == "object" && c !== null ? c = Lt(c) : (c = ht(n) ? Br : rt.current, c = Uo(t, c));
+    l = t.stateNode, Ry(e, t), a = t.memoizedProps, u = t.type === t.elementType ? a : Wt(t.type, a), l.props = u, h = t.pendingProps, p = l.context, c = n.contextType, typeof c == "object" && c !== null ? c = Lt(c) : (c = ht(n) ? Br : rt.current, c = Uo(t, c));
     var f = n.getDerivedStateFromProps;
-    (d = typeof f == "function" || typeof l.getSnapshotBeforeUpdate == "function") || typeof l.UNSAFE_componentWillReceiveProps != "function" && typeof l.componentWillReceiveProps != "function" || (a !== h || p !== c) && wm(t, l, r, c), Yn = !1, p = t.memoizedState, l.state = p, fa(t, r, l, i);
+    (d = typeof f == "function" || typeof l.getSnapshotBeforeUpdate == "function") || typeof l.UNSAFE_componentWillReceiveProps != "function" && typeof l.componentWillReceiveProps != "function" || (a !== h || p !== c) && wm(t, l, r, c), Qn = !1, p = t.memoizedState, l.state = p, fa(t, r, l, i);
     var y = t.memoizedState;
-    a !== h || p !== y || pt.current || Yn ? (typeof f == "function" && (yd(t, n, f, r), y = t.memoizedState), (u = Yn || xm(t, n, u, r, p, y, c) || !1) ? (d || typeof l.UNSAFE_componentWillUpdate != "function" && typeof l.componentWillUpdate != "function" || (typeof l.componentWillUpdate == "function" && l.componentWillUpdate(r, y, c), typeof l.UNSAFE_componentWillUpdate == "function" && l.UNSAFE_componentWillUpdate(r, y, c)), typeof l.componentDidUpdate == "function" && (t.flags |= 4), typeof l.getSnapshotBeforeUpdate == "function" && (t.flags |= 1024)) : (typeof l.componentDidUpdate != "function" || a === e.memoizedProps && p === e.memoizedState || (t.flags |= 4), typeof l.getSnapshotBeforeUpdate != "function" || a === e.memoizedProps && p === e.memoizedState || (t.flags |= 1024), t.memoizedProps = r, t.memoizedState = y), l.props = r, l.state = y, l.context = c, r = u) : (typeof l.componentDidUpdate != "function" || a === e.memoizedProps && p === e.memoizedState || (t.flags |= 4), typeof l.getSnapshotBeforeUpdate != "function" || a === e.memoizedProps && p === e.memoizedState || (t.flags |= 1024), r = !1);
+    a !== h || p !== y || pt.current || Qn ? (typeof f == "function" && (yd(t, n, f, r), y = t.memoizedState), (u = Qn || xm(t, n, u, r, p, y, c) || !1) ? (d || typeof l.UNSAFE_componentWillUpdate != "function" && typeof l.componentWillUpdate != "function" || (typeof l.componentWillUpdate == "function" && l.componentWillUpdate(r, y, c), typeof l.UNSAFE_componentWillUpdate == "function" && l.UNSAFE_componentWillUpdate(r, y, c)), typeof l.componentDidUpdate == "function" && (t.flags |= 4), typeof l.getSnapshotBeforeUpdate == "function" && (t.flags |= 1024)) : (typeof l.componentDidUpdate != "function" || a === e.memoizedProps && p === e.memoizedState || (t.flags |= 4), typeof l.getSnapshotBeforeUpdate != "function" || a === e.memoizedProps && p === e.memoizedState || (t.flags |= 1024), t.memoizedProps = r, t.memoizedState = y), l.props = r, l.state = y, l.context = c, r = u) : (typeof l.componentDidUpdate != "function" || a === e.memoizedProps && p === e.memoizedState || (t.flags |= 4), typeof l.getSnapshotBeforeUpdate != "function" || a === e.memoizedProps && p === e.memoizedState || (t.flags |= 1024), r = !1);
   }
   return jd(e, t, n, r, s, i);
 }
@@ -3498,17 +3498,17 @@ function tb(e) {
   var t = e.stateNode;
   t.pendingContext ? dm(e, t.pendingContext, t.pendingContext !== t.context) : t.context && dm(e, t.context, !1), rp(e, t.containerInfo);
 }
-function Em(e, t, n, r, i) {
-  return Ho(), Xf(i), t.flags |= 256, it(e, t, n, r), t.child;
+function Rm(e, t, n, r, i) {
+  return Ho(), Yf(i), t.flags |= 256, it(e, t, n, r), t.child;
 }
 var kd = { dehydrated: null, treeContext: null, retryLane: 0 };
 function Sd(e) {
   return { baseLanes: e, cachePool: null, transitions: null };
 }
 function nb(e, t, n) {
-  var r = t.pendingProps, i = Ee.current, s = !1, l = (t.flags & 128) !== 0, a;
-  if ((a = l) || (a = e !== null && e.memoizedState === null ? !1 : (i & 2) !== 0), a ? (s = !0, t.flags &= -129) : (e === null || e.memoizedState !== null) && (i |= 1), je(Ee, i & 1), e === null)
-    return gd(t), e = t.memoizedState, e !== null && (e = e.dehydrated, e !== null) ? (t.mode & 1 ? e.data === "$!" ? t.lanes = 8 : t.lanes = 1073741824 : t.lanes = 1, null) : (l = r.children, e = r.fallback, s ? (r = t.mode, s = t.child, l = { mode: "hidden", children: l }, !(r & 1) && s !== null ? (s.childLanes = 0, s.pendingProps = l) : s = Xa(l, r, 0, null), e = Vr(e, r, n, null), s.return = t, e.return = t, s.sibling = e, t.child = s, t.child.memoizedState = Sd(n), t.memoizedState = kd, e) : dp(t, l));
+  var r = t.pendingProps, i = Re.current, s = !1, l = (t.flags & 128) !== 0, a;
+  if ((a = l) || (a = e !== null && e.memoizedState === null ? !1 : (i & 2) !== 0), a ? (s = !0, t.flags &= -129) : (e === null || e.memoizedState !== null) && (i |= 1), je(Re, i & 1), e === null)
+    return gd(t), e = t.memoizedState, e !== null && (e = e.dehydrated, e !== null) ? (t.mode & 1 ? e.data === "$!" ? t.lanes = 8 : t.lanes = 1073741824 : t.lanes = 1, null) : (l = r.children, e = r.fallback, s ? (r = t.mode, s = t.child, l = { mode: "hidden", children: l }, !(r & 1) && s !== null ? (s.childLanes = 0, s.pendingProps = l) : s = Ya(l, r, 0, null), e = Vr(e, r, n, null), s.return = t, e.return = t, s.sibling = e, t.child = s, t.child.memoizedState = Sd(n), t.memoizedState = kd, e) : dp(t, l));
   if (i = e.memoizedState, i !== null && (a = i.dehydrated, a !== null)) return tC(e, t, l, r, a, i, n);
   if (s) {
     s = r.fallback, l = t.mode, i = e.child, a = i.sibling;
@@ -3518,18 +3518,18 @@ function nb(e, t, n) {
   return s = e.child, e = s.sibling, r = fr(s, { mode: "visible", children: r.children }), !(t.mode & 1) && (r.lanes = n), r.return = t, r.sibling = null, e !== null && (n = t.deletions, n === null ? (t.deletions = [e], t.flags |= 16) : n.push(e)), t.child = r, t.memoizedState = null, r;
 }
 function dp(e, t) {
-  return t = Xa({ mode: "visible", children: t }, e.mode, 0, null), t.return = e, e.child = t;
+  return t = Ya({ mode: "visible", children: t }, e.mode, 0, null), t.return = e, e.child = t;
 }
 function rl(e, t, n, r) {
-  return r !== null && Xf(r), Wo(t, e.child, null, n), e = dp(t, t.pendingProps.children), e.flags |= 2, t.memoizedState = null, e;
+  return r !== null && Yf(r), Wo(t, e.child, null, n), e = dp(t, t.pendingProps.children), e.flags |= 2, t.memoizedState = null, e;
 }
 function tC(e, t, n, r, i, s, l) {
   if (n)
-    return t.flags & 256 ? (t.flags &= -257, r = Qc(Error(W(422))), rl(e, t, l, r)) : t.memoizedState !== null ? (t.child = e.child, t.flags |= 128, null) : (s = r.fallback, i = t.mode, r = Xa({ mode: "visible", children: r.children }, i, 0, null), s = Vr(s, i, l, null), s.flags |= 2, r.return = t, s.return = t, r.sibling = s, t.child = r, t.mode & 1 && Wo(t, e.child, null, l), t.child.memoizedState = Sd(l), t.memoizedState = kd, s);
+    return t.flags & 256 ? (t.flags &= -257, r = Xc(Error(W(422))), rl(e, t, l, r)) : t.memoizedState !== null ? (t.child = e.child, t.flags |= 128, null) : (s = r.fallback, i = t.mode, r = Ya({ mode: "visible", children: r.children }, i, 0, null), s = Vr(s, i, l, null), s.flags |= 2, r.return = t, s.return = t, r.sibling = s, t.child = r, t.mode & 1 && Wo(t, e.child, null, l), t.child.memoizedState = Sd(l), t.memoizedState = kd, s);
   if (!(t.mode & 1)) return rl(e, t, l, null);
   if (i.data === "$!") {
     if (r = i.nextSibling && i.nextSibling.dataset, r) var a = r.dgst;
-    return r = a, s = Error(W(419)), r = Qc(s, r, void 0), rl(e, t, l, r);
+    return r = a, s = Error(W(419)), r = Xc(s, r, void 0), rl(e, t, l, r);
   }
   if (a = (l & e.childLanes) !== 0, ft || a) {
     if (r = He, r !== null) {
@@ -3571,11 +3571,11 @@ function tC(e, t, n, r, i, s, l) {
       }
       i = i & (r.suspendedLanes | l) ? 0 : i, i !== 0 && i !== s.retryLane && (s.retryLane = i, _n(e, i), Zt(r, e, i, -1));
     }
-    return vp(), r = Qc(Error(W(421))), rl(e, t, l, r);
+    return vp(), r = Xc(Error(W(421))), rl(e, t, l, r);
   }
   return i.data === "$?" ? (t.flags |= 128, t.child = e.child, t = hC.bind(null, e), i._reactRetry = t, null) : (e = s.treeContext, kt = ar(i.nextSibling), St = t, Ie = !0, Jt = null, e !== null && (Dt[Tt++] = Nn, Dt[Tt++] = In, Dt[Tt++] = qr, Nn = e.id, In = e.overflow, qr = t), t = dp(t, r.children), t.flags |= 4096, t);
 }
-function Rm(e, t, n) {
+function Em(e, t, n) {
   e.lanes |= t;
   var r = e.alternate;
   r !== null && (r.lanes |= t), vd(e.return, t, n);
@@ -3586,11 +3586,11 @@ function Zc(e, t, n, r, i) {
 }
 function rb(e, t, n) {
   var r = t.pendingProps, i = r.revealOrder, s = r.tail;
-  if (it(e, t, r.children, n), r = Ee.current, r & 2) r = r & 1 | 2, t.flags |= 128;
+  if (it(e, t, r.children, n), r = Re.current, r & 2) r = r & 1 | 2, t.flags |= 128;
   else {
     if (e !== null && e.flags & 128) e: for (e = t.child; e !== null; ) {
-      if (e.tag === 13) e.memoizedState !== null && Rm(e, n, t);
-      else if (e.tag === 19) Rm(e, n, t);
+      if (e.tag === 13) e.memoizedState !== null && Em(e, n, t);
+      else if (e.tag === 19) Em(e, n, t);
       else if (e.child !== null) {
         e.child.return = e, e = e.child;
         continue;
@@ -3604,7 +3604,7 @@ function rb(e, t, n) {
     }
     r &= 1;
   }
-  if (je(Ee, r), !(t.mode & 1)) t.memoizedState = null;
+  if (je(Re, r), !(t.mode & 1)) t.memoizedState = null;
   else switch (i) {
     case "forwards":
       for (n = t.child, i = null; n !== null; ) e = n.alternate, e !== null && pa(e) === null && (i = n), n = n.sibling;
@@ -3646,7 +3646,7 @@ function nC(e, t, n) {
       tb(t), Ho();
       break;
     case 5:
-      Ry(t);
+      Ey(t);
       break;
     case 1:
       ht(t.type) && la(t);
@@ -3660,15 +3660,15 @@ function nC(e, t, n) {
       break;
     case 13:
       if (r = t.memoizedState, r !== null)
-        return r.dehydrated !== null ? (je(Ee, Ee.current & 1), t.flags |= 128, null) : n & t.child.childLanes ? nb(e, t, n) : (je(Ee, Ee.current & 1), e = Dn(e, t, n), e !== null ? e.sibling : null);
-      je(Ee, Ee.current & 1);
+        return r.dehydrated !== null ? (je(Re, Re.current & 1), t.flags |= 128, null) : n & t.child.childLanes ? nb(e, t, n) : (je(Re, Re.current & 1), e = Dn(e, t, n), e !== null ? e.sibling : null);
+      je(Re, Re.current & 1);
       break;
     case 19:
       if (r = (n & t.childLanes) !== 0, e.flags & 128) {
         if (r) return rb(e, t, n);
         t.flags |= 128;
       }
-      if (i = t.memoizedState, i !== null && (i.rendering = null, i.tail = null, i.lastEffect = null), je(Ee, Ee.current), r) break;
+      if (i = t.memoizedState, i !== null && (i.rendering = null, i.tail = null, i.lastEffect = null), je(Re, Re.current), r) break;
       return null;
     case 22:
     case 23:
@@ -3707,12 +3707,12 @@ ib = function(e, t, n, r) {
         i = Pe({}, i, { value: void 0 }), r = Pe({}, r, { value: void 0 }), s = [];
         break;
       case "textarea":
-        i = Yu(e, i), r = Yu(e, r), s = [];
+        i = Qu(e, i), r = Qu(e, r), s = [];
         break;
       default:
         typeof i.onClick != "function" && typeof r.onClick == "function" && (e.onclick = ia);
     }
-    Qu(n, r);
+    Xu(n, r);
     var l;
     n = null;
     for (u in i) if (!r.hasOwnProperty(u) && i.hasOwnProperty(u) && i[u] != null) if (u === "style") {
@@ -3759,7 +3759,7 @@ function et(e) {
 }
 function rC(e, t, n) {
   var r = t.pendingProps;
-  switch (Yf(t), t.tag) {
+  switch (Qf(t), t.tag) {
     case 2:
     case 16:
     case 15:
@@ -3823,7 +3823,7 @@ function rC(e, t, n) {
             case "textarea":
               $h(r, s), Se("invalid", r);
           }
-          Qu(n, s), i = null;
+          Xu(n, s), i = null;
           for (var l in s) if (s.hasOwnProperty(l)) {
             var a = s[l];
             l === "children" ? typeof a == "string" ? r.textContent !== a && (s.suppressHydrationWarning !== !0 && el(r.textContent, a, e), i = ["children", a]) : typeof a == "number" && r.textContent !== "" + a && (s.suppressHydrationWarning !== !0 && el(
@@ -3887,12 +3887,12 @@ function rC(e, t, n) {
                 e._wrapperState = { wasMultiple: !!r.multiple }, i = Pe({}, r, { value: void 0 }), Se("invalid", e);
                 break;
               case "textarea":
-                $h(e, r), i = Yu(e, r), Se("invalid", e);
+                $h(e, r), i = Qu(e, r), Se("invalid", e);
                 break;
               default:
                 i = r;
             }
-            Qu(n, i), a = i;
+            Xu(n, i), a = i;
             for (s in a) if (a.hasOwnProperty(s)) {
               var c = a[s];
               s === "style" ? Fv(e, c) : s === "dangerouslySetInnerHTML" ? (c = c ? c.__html : void 0, c != null && Mv(e, c)) : s === "children" ? typeof c == "string" ? (n !== "textarea" || c !== "") && ts(e, c) : typeof c == "number" && ts(e, "" + c) : s !== "suppressContentEditableWarning" && s !== "suppressHydrationWarning" && s !== "autoFocus" && (es.hasOwnProperty(s) ? c != null && s === "onScroll" && Se("scroll", e) : c != null && Mf(e, s, c, l));
@@ -3954,7 +3954,7 @@ function rC(e, t, n) {
       }
       return et(t), null;
     case 13:
-      if (Ce(Ee), r = t.memoizedState, e === null || e.memoizedState !== null && e.memoizedState.dehydrated !== null) {
+      if (Ce(Re), r = t.memoizedState, e === null || e.memoizedState !== null && e.memoizedState.dehydrated !== null) {
         if (Ie && kt !== null && t.mode & 1 && !(t.flags & 128)) Sy(), Ho(), t.flags |= 98560, s = !1;
         else if (s = tl(t), r !== null && r.dehydrated !== null) {
           if (e === null) {
@@ -3966,7 +3966,7 @@ function rC(e, t, n) {
         } else Jt !== null && (Td(Jt), Jt = null), s = !0;
         if (!s) return t.flags & 65536 ? t : null;
       }
-      return t.flags & 128 ? (t.lanes = n, t) : (r = r !== null, r !== (e !== null && e.memoizedState !== null) && r && (t.child.flags |= 8192, t.mode & 1 && (e === null || Ee.current & 1 ? ze === 0 && (ze = 3) : vp())), t.updateQueue !== null && (t.flags |= 4), et(t), null);
+      return t.flags & 128 ? (t.lanes = n, t) : (r = r !== null, r !== (e !== null && e.memoizedState !== null) && r && (t.child.flags |= 8192, t.mode & 1 && (e === null || Re.current & 1 ? ze === 0 && (ze = 3) : vp())), t.updateQueue !== null && (t.flags |= 4), et(t), null);
     case 4:
       return Go(), Cd(e, t), e === null && as(t.stateNode.containerInfo), et(t), null;
     case 10:
@@ -3974,13 +3974,13 @@ function rC(e, t, n) {
     case 17:
       return ht(t.type) && sa(), et(t), null;
     case 19:
-      if (Ce(Ee), s = t.memoizedState, s === null) return et(t), null;
+      if (Ce(Re), s = t.memoizedState, s === null) return et(t), null;
       if (r = (t.flags & 128) !== 0, l = s.rendering, l === null) if (r) xi(s, !1);
       else {
         if (ze !== 0 || e !== null && e.flags & 128) for (e = t.child; e !== null; ) {
           if (l = pa(e), l !== null) {
             for (t.flags |= 128, xi(s, !1), r = l.updateQueue, r !== null && (t.updateQueue = r, t.flags |= 4), t.subtreeFlags = 0, r = n, n = t.child; n !== null; ) s = n, e = r, s.flags &= 14680066, l = s.alternate, l === null ? (s.childLanes = 0, s.lanes = e, s.child = null, s.subtreeFlags = 0, s.memoizedProps = null, s.memoizedState = null, s.updateQueue = null, s.dependencies = null, s.stateNode = null) : (s.childLanes = l.childLanes, s.lanes = l.lanes, s.child = l.child, s.subtreeFlags = 0, s.deletions = null, s.memoizedProps = l.memoizedProps, s.memoizedState = l.memoizedState, s.updateQueue = l.updateQueue, s.type = l.type, e = l.dependencies, s.dependencies = e === null ? null : { lanes: e.lanes, firstContext: e.firstContext }), n = n.sibling;
-            return je(Ee, Ee.current & 1 | 2), t.child;
+            return je(Re, Re.current & 1 | 2), t.child;
           }
           e = e.sibling;
         }
@@ -3992,7 +3992,7 @@ function rC(e, t, n) {
         } else 2 * Te() - s.renderingStartTime > Jo && n !== 1073741824 && (t.flags |= 128, r = !0, xi(s, !1), t.lanes = 4194304);
         s.isBackwards ? (l.sibling = t.child, t.child = l) : (n = s.last, n !== null ? n.sibling = l : t.child = l, s.last = l);
       }
-      return s.tail !== null ? (t = s.tail, s.rendering = t, s.tail = t.sibling, s.renderingStartTime = Te(), t.sibling = null, n = Ee.current, je(Ee, r ? n & 1 | 2 : n & 1), t) : (et(t), null);
+      return s.tail !== null ? (t = s.tail, s.rendering = t, s.tail = t.sibling, s.renderingStartTime = Te(), t.sibling = null, n = Re.current, je(Re, r ? n & 1 | 2 : n & 1), t) : (et(t), null);
     case 22:
     case 23:
       return gp(), r = t.memoizedState !== null, e !== null && e.memoizedState !== null !== r && (t.flags |= 8192), r && t.mode & 1 ? wt & 1073741824 && (et(t), t.subtreeFlags & 6 && (t.flags |= 8192)) : et(t), null;
@@ -4004,7 +4004,7 @@ function rC(e, t, n) {
   throw Error(W(156, t.tag));
 }
 function oC(e, t) {
-  switch (Yf(t), t.tag) {
+  switch (Qf(t), t.tag) {
     case 1:
       return ht(t.type) && sa(), e = t.flags, e & 65536 ? (t.flags = e & -65537 | 128, t) : null;
     case 3:
@@ -4012,13 +4012,13 @@ function oC(e, t) {
     case 5:
       return op(t), null;
     case 13:
-      if (Ce(Ee), e = t.memoizedState, e !== null && e.dehydrated !== null) {
+      if (Ce(Re), e = t.memoizedState, e !== null && e.dehydrated !== null) {
         if (t.alternate === null) throw Error(W(340));
         Ho();
       }
       return e = t.flags, e & 65536 ? (t.flags = e & -65537 | 128, t) : null;
     case 19:
-      return Ce(Ee), null;
+      return Ce(Re), null;
     case 4:
       return Go(), null;
     case 10:
@@ -4180,15 +4180,15 @@ function _m(e) {
     if (!(e.flags & 2)) return e.stateNode;
   }
 }
-function Ed(e, t, n) {
-  var r = e.tag;
-  if (r === 5 || r === 6) e = e.stateNode, t ? n.nodeType === 8 ? n.parentNode.insertBefore(e, t) : n.insertBefore(e, t) : (n.nodeType === 8 ? (t = n.parentNode, t.insertBefore(e, n)) : (t = n, t.appendChild(e)), n = n._reactRootContainer, n != null || t.onclick !== null || (t.onclick = ia));
-  else if (r !== 4 && (e = e.child, e !== null)) for (Ed(e, t, n), e = e.sibling; e !== null; ) Ed(e, t, n), e = e.sibling;
-}
 function Rd(e, t, n) {
   var r = e.tag;
-  if (r === 5 || r === 6) e = e.stateNode, t ? n.insertBefore(e, t) : n.appendChild(e);
+  if (r === 5 || r === 6) e = e.stateNode, t ? n.nodeType === 8 ? n.parentNode.insertBefore(e, t) : n.insertBefore(e, t) : (n.nodeType === 8 ? (t = n.parentNode, t.insertBefore(e, n)) : (t = n, t.appendChild(e)), n = n._reactRootContainer, n != null || t.onclick !== null || (t.onclick = ia));
   else if (r !== 4 && (e = e.child, e !== null)) for (Rd(e, t, n), e = e.sibling; e !== null; ) Rd(e, t, n), e = e.sibling;
+}
+function Ed(e, t, n) {
+  var r = e.tag;
+  if (r === 5 || r === 6) e = e.stateNode, t ? n.insertBefore(e, t) : n.appendChild(e);
+  else if (r !== 4 && (e = e.child, e !== null)) for (Ed(e, t, n), e = e.sibling; e !== null; ) Ed(e, t, n), e = e.sibling;
 }
 var Ke = null, Kt = !1;
 function Gn(e, t, n) {
@@ -4469,12 +4469,12 @@ function an(e) {
           var i = r.stateNode;
           r.flags & 32 && (ts(i, ""), r.flags &= -33);
           var s = _m(e);
-          Rd(e, s, i);
+          Ed(e, s, i);
           break;
         case 3:
         case 4:
           var l = r.stateNode.containerInfo, a = _m(e);
-          Ed(e, a, l);
+          Rd(e, a, l);
           break;
         default:
           throw Error(W(161));
@@ -4672,28 +4672,28 @@ function Mm(e) {
     J = t.return;
   }
 }
-var aC = Math.ceil, ga = Fn.ReactCurrentDispatcher, fp = Fn.ReactCurrentOwner, Ft = Fn.ReactCurrentBatchConfig, fe = 0, He = null, Ae = null, Ye = 0, wt = 0, To = kr(0), ze = 0, gs = null, Hr = 0, Ya = 0, pp = 0, Wi = null, dt = null, hp = 0, Jo = 1 / 0, kn = null, va = !1, Pd = null, ur = null, il = !1, rr = null, ya = 0, Gi = 0, _d = null, Al = -1, Ml = 0;
+var aC = Math.ceil, ga = Fn.ReactCurrentDispatcher, fp = Fn.ReactCurrentOwner, Ft = Fn.ReactCurrentBatchConfig, fe = 0, He = null, Ae = null, Qe = 0, wt = 0, To = kr(0), ze = 0, gs = null, Hr = 0, Qa = 0, pp = 0, Wi = null, dt = null, hp = 0, Jo = 1 / 0, kn = null, va = !1, Pd = null, ur = null, il = !1, rr = null, ya = 0, Gi = 0, _d = null, Al = -1, Ml = 0;
 function st() {
   return fe & 6 ? Te() : Al !== -1 ? Al : Al = Te();
 }
 function dr(e) {
-  return e.mode & 1 ? fe & 2 && Ye !== 0 ? Ye & -Ye : HS.transition !== null ? (Ml === 0 && (Ml = Jv()), Ml) : (e = me, e !== 0 || (e = window.event, e = e === void 0 ? 16 : ny(e.type)), e) : 1;
+  return e.mode & 1 ? fe & 2 && Qe !== 0 ? Qe & -Qe : HS.transition !== null ? (Ml === 0 && (Ml = Jv()), Ml) : (e = me, e !== 0 || (e = window.event, e = e === void 0 ? 16 : ny(e.type)), e) : 1;
 }
 function Zt(e, t, n, r) {
   if (50 < Gi) throw Gi = 0, _d = null, Error(W(185));
-  Es(e, n, r), (!(fe & 2) || e !== He) && (e === He && (!(fe & 2) && (Ya |= n), ze === 4 && er(e, Ye)), mt(e, r), n === 1 && fe === 0 && !(t.mode & 1) && (Jo = Te() + 500, Wa && Sr()));
+  Rs(e, n, r), (!(fe & 2) || e !== He) && (e === He && (!(fe & 2) && (Qa |= n), ze === 4 && er(e, Qe)), mt(e, r), n === 1 && fe === 0 && !(t.mode & 1) && (Jo = Te() + 500, Wa && Sr()));
 }
 function mt(e, t) {
   var n = e.callbackNode;
   Hk(e, t);
-  var r = ta(e, e === He ? Ye : 0);
+  var r = ta(e, e === He ? Qe : 0);
   if (r === 0) n !== null && Uh(n), e.callbackNode = null, e.callbackPriority = 0;
   else if (t = r & -r, e.callbackPriority !== t) {
     if (n != null && Uh(n), t === 1) e.tag === 0 ? US(Om.bind(null, e)) : wy(Om.bind(null, e)), $S(function() {
       !(fe & 6) && Sr();
     }), n = null;
     else {
-      switch (Yv(r)) {
+      switch (Qv(r)) {
         case 1:
           n = $f;
           break;
@@ -4718,7 +4718,7 @@ function fb(e, t) {
   if (Al = -1, Ml = 0, fe & 6) throw Error(W(327));
   var n = e.callbackNode;
   if (zo() && e.callbackNode !== n) return null;
-  var r = ta(e, e === He ? Ye : 0);
+  var r = ta(e, e === He ? Qe : 0);
   if (r === 0) return null;
   if (r & 30 || r & e.expiredLanes || t) t = ba(e, r);
   else {
@@ -4726,7 +4726,7 @@ function fb(e, t) {
     var i = fe;
     fe |= 2;
     var s = hb();
-    (He !== e || Ye !== t) && (kn = null, Jo = Te() + 500, $r(e, t));
+    (He !== e || Qe !== t) && (kn = null, Jo = Te() + 500, $r(e, t));
     do
       try {
         dC();
@@ -4735,7 +4735,7 @@ function fb(e, t) {
         pb(e, a);
       }
     while (!0);
-    Zf(), ga.current = s, fe = i, Ae !== null ? t = 0 : (He = null, Ye = 0, t = ze);
+    Zf(), ga.current = s, fe = i, Ae !== null ? t = 0 : (He = null, Qe = 0, t = ze);
   }
   if (t !== 0) {
     if (t === 2 && (i = od(e), i !== 0 && (r = i, t = Dd(e, i))), t === 1) throw n = gs, $r(e, 0), er(e, r), mt(e, Te()), n;
@@ -4764,7 +4764,7 @@ function fb(e, t) {
         case 4:
           if (er(e, r), (r & 4194240) === r) break;
           for (t = e.eventTimes, i = -1; 0 < r; ) {
-            var l = 31 - Qt(r);
+            var l = 31 - Xt(r);
             s = 1 << l, l = t[l], l > i && (i = l), r &= ~s;
           }
           if (r = i, r = Te() - r, r = (120 > r ? 120 : 480 > r ? 480 : 1080 > r ? 1080 : 1920 > r ? 1920 : 3e3 > r ? 3e3 : 4320 > r ? 4320 : 1960 * aC(r / 1960)) - r, 10 < r) {
@@ -4817,8 +4817,8 @@ function cC(e) {
   return !0;
 }
 function er(e, t) {
-  for (t &= ~pp, t &= ~Ya, e.suspendedLanes |= t, e.pingedLanes &= ~t, e = e.expirationTimes; 0 < t; ) {
-    var n = 31 - Qt(t), r = 1 << n;
+  for (t &= ~pp, t &= ~Qa, e.suspendedLanes |= t, e.pingedLanes &= ~t, e = e.expirationTimes; 0 < t; ) {
+    var n = 31 - Xt(t), r = 1 << n;
     e[n] = -1, t &= ~r;
   }
 }
@@ -4864,7 +4864,7 @@ function $r(e, t) {
   var n = e.timeoutHandle;
   if (n !== -1 && (e.timeoutHandle = -1, zS(n)), Ae !== null) for (n = Ae.return; n !== null; ) {
     var r = n;
-    switch (Yf(r), r.tag) {
+    switch (Qf(r), r.tag) {
       case 1:
         r = r.type.childContextTypes, r != null && sa();
         break;
@@ -4878,10 +4878,10 @@ function $r(e, t) {
         Go();
         break;
       case 13:
-        Ce(Ee);
+        Ce(Re);
         break;
       case 19:
-        Ce(Ee);
+        Ce(Re);
         break;
       case 10:
         ep(r.type._context);
@@ -4892,7 +4892,7 @@ function $r(e, t) {
     }
     n = n.return;
   }
-  if (He = e, Ae = e = fr(e.current, null), Ye = wt = t, ze = 0, gs = null, pp = Ya = Hr = 0, dt = Wi = null, Fr !== null) {
+  if (He = e, Ae = e = fr(e.current, null), Qe = wt = t, ze = 0, gs = null, pp = Qa = Hr = 0, dt = Wi = null, Fr !== null) {
     for (t = 0; t < Fr.length; t++) if (n = Fr[t], r = n.interleaved, r !== null) {
       n.interleaved = null;
       var i = r.next, s = n.pending;
@@ -4911,19 +4911,19 @@ function pb(e, t) {
     var n = Ae;
     try {
       if (Zf(), _l.current = ma, ha) {
-        for (var r = Re.memoizedState; r !== null; ) {
+        for (var r = Ee.memoizedState; r !== null; ) {
           var i = r.queue;
           i !== null && (i.pending = null), r = r.next;
         }
         ha = !1;
       }
-      if (Ur = 0, Be = Me = Re = null, Ui = !1, ps = 0, fp.current = null, n === null || n.return === null) {
+      if (Ur = 0, Be = Me = Ee = null, Ui = !1, ps = 0, fp.current = null, n === null || n.return === null) {
         ze = 1, gs = t, Ae = null;
         break;
       }
       e: {
         var s = e, l = n.return, a = n, c = t;
-        if (t = Ye, a.flags |= 32768, c !== null && typeof c == "object" && typeof c.then == "function") {
+        if (t = Qe, a.flags |= 32768, c !== null && typeof c == "object" && typeof c.then == "function") {
           var u = c, d = a, h = d.tag;
           if (!(d.mode & 1) && (h === 0 || h === 11 || h === 15)) {
             var p = d.alternate;
@@ -4948,7 +4948,7 @@ function pb(e, t) {
         } else if (Ie && a.mode & 1) {
           var w = km(l);
           if (w !== null) {
-            !(w.flags & 65536) && (w.flags |= 256), Sm(w, l, a, s, t), Xf(Ko(c, a));
+            !(w.flags & 65536) && (w.flags |= 256), Sm(w, l, a, s, t), Yf(Ko(c, a));
             break e;
           }
         }
@@ -4957,7 +4957,7 @@ function pb(e, t) {
           switch (s.tag) {
             case 3:
               s.flags |= 65536, t &= -t, s.lanes |= t;
-              var g = Yy(s, c, t);
+              var g = Qy(s, c, t);
               gm(s, g);
               break e;
             case 1:
@@ -4965,7 +4965,7 @@ function pb(e, t) {
               var v = s.type, x = s.stateNode;
               if (!(s.flags & 128) && (typeof v.getDerivedStateFromError == "function" || x !== null && typeof x.componentDidCatch == "function" && (ur === null || !ur.has(x)))) {
                 s.flags |= 65536, t &= -t, s.lanes |= t;
-                var k = Xy(s, a, t);
+                var k = Yy(s, a, t);
                 gm(s, k);
                 break e;
               }
@@ -4986,13 +4986,13 @@ function hb() {
   return ga.current = ma, e === null ? ma : e;
 }
 function vp() {
-  (ze === 0 || ze === 3 || ze === 2) && (ze = 4), He === null || !(Hr & 268435455) && !(Ya & 268435455) || er(He, Ye);
+  (ze === 0 || ze === 3 || ze === 2) && (ze = 4), He === null || !(Hr & 268435455) && !(Qa & 268435455) || er(He, Qe);
 }
 function ba(e, t) {
   var n = fe;
   fe |= 2;
   var r = hb();
-  (He !== e || Ye !== t) && (kn = null, $r(e, t));
+  (He !== e || Qe !== t) && (kn = null, $r(e, t));
   do
     try {
       uC();
@@ -5002,7 +5002,7 @@ function ba(e, t) {
     }
   while (!0);
   if (Zf(), fe = n, ga.current = r, Ae !== null) throw Error(W(261));
-  return He = null, Ye = 0, ze;
+  return He = null, Qe = 0, ze;
 }
 function uC() {
   for (; Ae !== null; ) mb(Ae);
@@ -5060,7 +5060,7 @@ function fC(e, t, n, r) {
   if (e.finishedWork = null, e.finishedLanes = 0, n === e.current) throw Error(W(177));
   e.callbackNode = null, e.callbackPriority = 0;
   var s = n.lanes | n.childLanes;
-  if (Wk(e, s), e === He && (Ae = He = null, Ye = 0), !(n.subtreeFlags & 2064) && !(n.flags & 2064) || il || (il = !0, bb(ea, function() {
+  if (Wk(e, s), e === He && (Ae = He = null, Qe = 0), !(n.subtreeFlags & 2064) && !(n.flags & 2064) || il || (il = !0, bb(ea, function() {
     return zo(), null;
   })), s = (n.flags & 15990) !== 0, n.subtreeFlags & 15990 || s) {
     s = Ft.transition, Ft.transition = null;
@@ -5075,7 +5075,7 @@ function fC(e, t, n, r) {
 }
 function zo() {
   if (rr !== null) {
-    var e = Yv(ya), t = Ft.transition, n = me;
+    var e = Qv(ya), t = Ft.transition, n = me;
     try {
       if (Ft.transition = null, me = 16 > e ? 16 : e, rr === null) var r = !1;
       else {
@@ -5185,7 +5185,7 @@ function zo() {
   return !1;
 }
 function Fm(e, t, n) {
-  t = Ko(n, t), t = Yy(e, t, 1), e = cr(e, t, 1), t = st(), e !== null && (Es(e, 1, t), mt(e, t));
+  t = Ko(n, t), t = Qy(e, t, 1), e = cr(e, t, 1), t = st(), e !== null && (Rs(e, 1, t), mt(e, t));
 }
 function _e(e, t, n) {
   if (e.tag === 3) Fm(e, e, n);
@@ -5196,7 +5196,7 @@ function _e(e, t, n) {
     } else if (t.tag === 1) {
       var r = t.stateNode;
       if (typeof t.type.getDerivedStateFromError == "function" || typeof r.componentDidCatch == "function" && (ur === null || !ur.has(r))) {
-        e = Ko(n, e), e = Xy(t, e, 1), t = cr(t, e, 1), e = st(), t !== null && (Es(t, 1, e), mt(t, e));
+        e = Ko(n, e), e = Yy(t, e, 1), t = cr(t, e, 1), e = st(), t !== null && (Rs(t, 1, e), mt(t, e));
         break;
       }
     }
@@ -5205,12 +5205,12 @@ function _e(e, t, n) {
 }
 function pC(e, t, n) {
   var r = e.pingCache;
-  r !== null && r.delete(t), t = st(), e.pingedLanes |= e.suspendedLanes & n, He === e && (Ye & n) === n && (ze === 4 || ze === 3 && (Ye & 130023424) === Ye && 500 > Te() - hp ? $r(e, 0) : pp |= n), mt(e, t);
+  r !== null && r.delete(t), t = st(), e.pingedLanes |= e.suspendedLanes & n, He === e && (Qe & n) === n && (ze === 4 || ze === 3 && (Qe & 130023424) === Qe && 500 > Te() - hp ? $r(e, 0) : pp |= n), mt(e, t);
 }
 function vb(e, t) {
   t === 0 && (e.mode & 1 ? (t = Js, Js <<= 1, !(Js & 130023424) && (Js = 4194304)) : t = 1);
   var n = st();
-  e = _n(e, t), e !== null && (Es(e, t, n), mt(e, n));
+  e = _n(e, t), e !== null && (Rs(e, t, n), mt(e, n));
 }
 function hC(e) {
   var t = e.memoizedState, n = 0;
@@ -5278,13 +5278,13 @@ yb = function(e, t, n) {
     case 3:
       e: {
         if (tb(t), e === null) throw Error(W(387));
-        r = t.pendingProps, s = t.memoizedState, i = s.element, Ey(e, t), fa(t, r, null, n);
+        r = t.pendingProps, s = t.memoizedState, i = s.element, Ry(e, t), fa(t, r, null, n);
         var l = t.memoizedState;
         if (r = l.element, s.isDehydrated) if (s = { element: r, isDehydrated: !1, cache: l.cache, pendingSuspenseBoundaries: l.pendingSuspenseBoundaries, transitions: l.transitions }, t.updateQueue.baseState = s, t.memoizedState = s, t.flags & 256) {
-          i = Ko(Error(W(423)), t), t = Em(e, t, r, n, i);
+          i = Ko(Error(W(423)), t), t = Rm(e, t, r, n, i);
           break e;
         } else if (r !== i) {
-          i = Ko(Error(W(424)), t), t = Em(e, t, r, n, i);
+          i = Ko(Error(W(424)), t), t = Rm(e, t, r, n, i);
           break e;
         } else for (kt = ar(t.stateNode.containerInfo.firstChild), St = t, Ie = !0, Jt = null, n = Ny(t, null, r, n), t.child = n; n; ) n.flags = n.flags & -3 | 4096, n = n.sibling;
         else {
@@ -5298,7 +5298,7 @@ yb = function(e, t, n) {
       }
       return t;
     case 5:
-      return Ry(t), e === null && gd(t), r = t.type, i = t.pendingProps, s = e !== null ? e.memoizedProps : null, l = i.children, dd(r, i) ? l = null : s !== null && dd(r, s) && (t.flags |= 32), eb(e, t), it(e, t, l, n), t.child;
+      return Ey(t), e === null && gd(t), r = t.type, i = t.pendingProps, s = e !== null ? e.memoizedProps : null, l = i.children, dd(r, i) ? l = null : s !== null && dd(r, s) && (t.flags |= 32), eb(e, t), it(e, t, l, n), t.child;
     case 6:
       return e === null && gd(t), null;
     case 13:
@@ -5327,7 +5327,7 @@ yb = function(e, t, n) {
             for (var c = a.firstContext; c !== null; ) {
               if (c.context === r) {
                 if (s.tag === 1) {
-                  c = En(-1, n & -n), c.tag = 2;
+                  c = Rn(-1, n & -n), c.tag = 2;
                   var u = s.updateQueue;
                   if (u !== null) {
                     u = u.shared;
@@ -5371,7 +5371,7 @@ yb = function(e, t, n) {
     case 14:
       return r = t.type, i = Wt(r, t.pendingProps), i = Wt(r.type, i), Nm(e, t, r, i, n);
     case 15:
-      return Qy(e, t, t.type, t.pendingProps, n);
+      return Xy(e, t, t.type, t.pendingProps, n);
     case 17:
       return r = t.type, i = t.pendingProps, i = t.elementType === r ? i : Wt(r, i), Tl(e, t), t.tag = 1, ht(r) ? (e = !0, la(t)) : e = !1, Lo(t, n), Jy(t, r, i), bd(t, r, i, n), jd(null, t, r, !0, e, n);
     case 19:
@@ -5421,14 +5421,14 @@ function Ol(e, t, n, r, i, s) {
       return e = Mt(13, n, t, i), e.elementType = Uu, e.lanes = s, e;
     case Hu:
       return e = Mt(19, n, t, i), e.elementType = Hu, e.lanes = s, e;
-    case Rv:
-      return Xa(n, i, s, t);
+    case Ev:
+      return Ya(n, i, s, t);
     default:
       if (typeof e == "object" && e !== null) switch (e.$$typeof) {
         case Iv:
           l = 10;
           break e;
-        case Ev:
+        case Rv:
           l = 9;
           break e;
         case Ff:
@@ -5448,8 +5448,8 @@ function Ol(e, t, n, r, i, s) {
 function Vr(e, t, n, r) {
   return e = Mt(7, e, r, t), e.lanes = n, e;
 }
-function Xa(e, t, n, r) {
-  return e = Mt(22, e, r, t), e.elementType = Rv, e.lanes = n, e.stateNode = { isHidden: !1 }, e;
+function Ya(e, t, n, r) {
+  return e = Mt(22, e, r, t), e.elementType = Ev, e.lanes = n, e.stateNode = { isHidden: !1 }, e;
 }
 function eu(e, t, n) {
   return e = Mt(6, e, null, t), e.lanes = n, e;
@@ -5495,11 +5495,11 @@ function xb(e) {
   return t;
 }
 function wb(e, t, n, r, i, s, l, a, c) {
-  return e = bp(n, r, !0, e, i, s, l, a, c), e.context = xb(null), n = e.current, r = st(), i = dr(n), s = En(r, i), s.callback = t ?? null, cr(n, s, i), e.current.lanes = i, Es(e, i, r), mt(e, r), e;
+  return e = bp(n, r, !0, e, i, s, l, a, c), e.context = xb(null), n = e.current, r = st(), i = dr(n), s = Rn(r, i), s.callback = t ?? null, cr(n, s, i), e.current.lanes = i, Rs(e, i, r), mt(e, r), e;
 }
-function Qa(e, t, n, r) {
+function Xa(e, t, n, r) {
   var i = t.current, s = st(), l = dr(i);
-  return n = xb(n), t.context === null ? t.context = n : t.pendingContext = n, t = En(s, l), t.payload = { element: e }, r = r === void 0 ? null : r, r !== null && (t.callback = r), e = cr(i, t, l), e !== null && (Zt(e, i, l, s), Pl(e, i, l)), l;
+  return n = xb(n), t.context === null ? t.context = n : t.pendingContext = n, t = Rn(s, l), t.payload = { element: e }, r = r === void 0 ? null : r, r !== null && (t.callback = r), e = cr(i, t, l), e !== null && (Zt(e, i, l, s), Pl(e, i, l)), l;
 }
 function xa(e) {
   if (e = e.current, !e.child) return null;
@@ -5531,7 +5531,7 @@ function wp(e) {
 Za.prototype.render = wp.prototype.render = function(e) {
   var t = this._internalRoot;
   if (t === null) throw Error(W(409));
-  Qa(e, t, null, null);
+  Xa(e, t, null, null);
 };
 Za.prototype.unmount = wp.prototype.unmount = function() {
   var e = this._internalRoot;
@@ -5539,7 +5539,7 @@ Za.prototype.unmount = wp.prototype.unmount = function() {
     this._internalRoot = null;
     var t = e.containerInfo;
     Wr(function() {
-      Qa(null, e, null, null);
+      Xa(null, e, null, null);
     }), t[Pn] = null;
   }
 };
@@ -5584,7 +5584,7 @@ function wC(e, t, n, r, i) {
   }
   var c = bp(e, 0, !1, null, null, !1, !1, "", zm);
   return e._reactRootContainer = c, e[Pn] = c.current, as(e.nodeType === 8 ? e.parentNode : e), Wr(function() {
-    Qa(t, c, n, r);
+    Xa(t, c, n, r);
   }), c;
 }
 function tc(e, t, n, r, i) {
@@ -5598,11 +5598,11 @@ function tc(e, t, n, r, i) {
         a.call(c);
       };
     }
-    Qa(t, l, e, i);
+    Xa(t, l, e, i);
   } else l = wC(n, t, e, i, r);
   return xa(l);
 }
-Xv = function(e) {
+Yv = function(e) {
   switch (e.tag) {
     case 3:
       var t = e.stateNode;
@@ -5631,7 +5631,7 @@ Bf = function(e) {
     xp(e, 134217728);
   }
 };
-Qv = function(e) {
+Xv = function(e) {
   if (e.tag === 13) {
     var t = dr(e), n = _n(e, t);
     if (n !== null) {
@@ -5868,7 +5868,7 @@ function Ib(...e) {
   return n.scopeName = t.scopeName, n;
 }
 At(Ib, "composeContextScopes");
-var EC = Object.defineProperty, kp = (e, t) => EC(e, "name", { value: t, configurable: !0 });
+var RC = Object.defineProperty, kp = (e, t) => RC(e, "name", { value: t, configurable: !0 });
 function Md(e, t) {
   if (typeof e == "function")
     return e(t);
@@ -5896,18 +5896,18 @@ function ke(...e) {
   return m.useCallback(Gr(...e), e);
 }
 kp(ke, "useComposedRefs");
-var RC = Object.defineProperty, Eb = (e, t) => RC(e, "name", { value: t, configurable: !0 });
+var EC = Object.defineProperty, Rb = (e, t) => EC(e, "name", { value: t, configurable: !0 });
 function PC(e) {
   return !(!e || {}.toString.call(e) !== "[object Function]");
 }
-Eb(PC, "isFunction");
-function Rb(e) {
+Rb(PC, "isFunction");
+function Eb(e) {
   return typeof e == "object" && e !== null && "then" in e;
 }
-Eb(Rb, "isPromiseLike");
+Rb(Eb, "isPromiseLike");
 var _C = Object.defineProperty, Pb = (e, t) => _C(e, "name", { value: t, configurable: !0 }), $m = vn[" use ".trim().toString()], DC = Symbol.for("react.lazy");
 function Sp(e) {
-  return e != null && typeof e == "object" && "$$typeof" in e && e.$$typeof === DC && "_payload" in e && Rb(e._payload);
+  return e != null && typeof e == "object" && "$$typeof" in e && e.$$typeof === DC && "_payload" in e && Eb(e._payload);
 }
 Pb(Sp, "isLazyComponent");
 function _b(e) {
@@ -6042,7 +6042,7 @@ var Bm = /* @__PURE__ */ new WeakMap(), De, jt, ll = (jt = class extends Map {
   constructor(n) {
     super(n);
     _h(this, De);
-    Rc(this, De, [...super.keys()]), Bm.set(this, !0);
+    Ec(this, De, [...super.keys()]), Bm.set(this, !0);
   }
   set(n, r) {
     return Bm.get(this) && !this.has(n) && Ge(this, De).push(n), super.set(n, r), this;
@@ -6110,7 +6110,7 @@ var Bm = /* @__PURE__ */ new WeakMap(), De, jt, ll = (jt = class extends Map {
     return this.entryAt(-1);
   }
   clear() {
-    return Rc(this, De, []), super.clear();
+    return Ec(this, De, []), super.clear();
   }
   delete(n) {
     const r = super.delete(n);
@@ -6300,7 +6300,7 @@ function zC(e) {
   const d = /* @__PURE__ */ Fe((N) => {
     const { scope: C, children: j, state: A } = N, D = m.useRef(null), [F, T] = m.useState(
       null
-    ), R = ke(D, T), [I, E] = A, L = m.useRef(
+    ), E = ke(D, T), [I, R] = A, L = m.useRef(
       new ll()
     ), $ = m.useCallback(() => {
       const P = L.current;
@@ -6310,7 +6310,7 @@ function zC(e) {
       if (!F)
         return;
       const P = Bb(() => {
-        E((_) => {
+        R((_) => {
           const M = _.toSorted(Ll);
           return M.some(([O], U) => _.keyAt(U) !== O) ? M : _;
         });
@@ -6321,14 +6321,14 @@ function zC(e) {
       }), () => {
         P.disconnect();
       };
-    }, [F, E]), /* @__PURE__ */ o.jsx(
+    }, [F, R]), /* @__PURE__ */ o.jsx(
       i,
       {
         scope: C,
-        collectionElementRef: R,
+        collectionElementRef: E,
         collectionElementRefObject: D,
         getCollection: $,
-        setCollection: E,
+        setCollection: R,
         registryRef: L,
         children: /* @__PURE__ */ o.jsx(
           l,
@@ -6352,13 +6352,13 @@ function zC(e) {
   f.displayName = h;
   const y = e + "CollectionItemSlot", b = "data-radix-collection-item", w = /* @__PURE__ */ Tn(y), g = m.forwardRef(
     (N, C) => {
-      const { scope: j, children: A, ...D } = N, F = m.useRef(null), T = s(y, j), { setCollection: R, registryRef: I } = T, E = m.useRef(D);
-      zb(E.current, D) || (E.current = D);
-      const L = E.current, $ = m.useCallback(
+      const { scope: j, children: A, ...D } = N, F = m.useRef(null), T = s(y, j), { setCollection: E, registryRef: I } = T, R = m.useRef(D);
+      zb(R.current, D) || (R.current = D);
+      const L = R.current, $ = m.useCallback(
         (M) => {
           const V = I.current;
           M ? V.set(M, {
-            ...E.current,
+            ...R.current,
             element: M
           }) : F.current && V.delete(F.current);
         },
@@ -6371,19 +6371,19 @@ function zC(e) {
       const _ = m.useRef(null);
       return m.useEffect(() => {
         const M = F.current, V = _.current;
-        ((V == null ? void 0 : V.element) ?? null) === M && (!M || (V == null ? void 0 : V.itemData) === L) || (_.current = M ? { element: M, itemData: L } : null, R((O) => {
+        ((V == null ? void 0 : V.element) ?? null) === M && (!M || (V == null ? void 0 : V.itemData) === L) || (_.current = M ? { element: M, itemData: L } : null, E((O) => {
           const U = new ll(O);
           return V && V.element !== M && U.delete(V.element), M && U.set(M, { ...L, element: M }), U.sort(Ll);
         }));
       }), m.useEffect(() => () => {
         const M = _.current;
-        _.current = null, M && R((V) => {
+        _.current = null, M && E((V) => {
           if (!V.has(M.element))
             return V;
           const O = new ll(V);
           return O.delete(M.element), O;
         });
-      }, [R]), /* @__PURE__ */ o.jsx(w, { [b]: "", ref: P, children: A });
+      }, [E]), /* @__PURE__ */ o.jsx(w, { [b]: "", ref: P, children: A });
     }
   );
   g.displayName = y;
@@ -6502,7 +6502,7 @@ function gn(e) {
   }, []);
 }
 KC(gn, "useCallbackRef");
-var JC = Object.defineProperty, Ne = (e, t) => JC(e, "name", { value: t, configurable: !0 }), Od = "dismissableLayer.update", YC = "dismissableLayer.pointerDownOutside", XC = "dismissableLayer.focusOutside", Um, Hb = m.createContext({
+var JC = Object.defineProperty, Ne = (e, t) => JC(e, "name", { value: t, configurable: !0 }), Od = "dismissableLayer.update", QC = "dismissableLayer.pointerDownOutside", YC = "dismissableLayer.focusOutside", Um, Hb = m.createContext({
   layers: /* @__PURE__ */ new Set(),
   layersWithOutsidePointerEventsDisabled: /* @__PURE__ */ new Set(),
   branches: /* @__PURE__ */ new Set(),
@@ -6536,7 +6536,7 @@ var JC = Object.defineProperty, Ne = (e, t) => JC(e, "name", { value: t, configu
         h.layersWithOutsidePointerEventsDisabled,
         (I) => x.indexOf(I)
       )
-    ), S = f ? x.indexOf(f) : -1, N = h.layersWithOutsidePointerEventsDisabled.size > 0 || r, C = S >= k, j = m.useRef(!1), A = Yb(
+    ), S = f ? x.indexOf(f) : -1, N = h.layersWithOutsidePointerEventsDisabled.size > 0 || r, C = S >= k, j = m.useRef(!1), A = Qb(
       (I) => {
         l == null || l(I), c == null || c(I), I.defaultPrevented || u == null || u();
       },
@@ -6549,10 +6549,10 @@ var JC = Object.defineProperty, Ne = (e, t) => JC(e, "name", { value: t, configu
           (I) => {
             if (!(I instanceof Node))
               return !1;
-            const E = [...h.branches].some(
+            const R = [...h.branches].some(
               (L) => L.contains(I)
             );
-            return C && !E;
+            return C && !R;
           },
           [h.branches, C]
         )
@@ -6565,18 +6565,18 @@ var JC = Object.defineProperty, Ne = (e, t) => JC(e, "name", { value: t, configu
       }, 0);
       return () => window.clearTimeout(I);
     }, []);
-    const F = Xb((I) => {
+    const F = Yb((I) => {
       if (i && j.current)
         return;
-      const E = I.target;
-      [...h.branches].some(($) => $.contains(E)) || D.current && Gb(h.parentLayerRefs, p, E) || (a == null || a(I), c == null || c(I), I.defaultPrevented || u == null || u());
-    }, w), T = f ? S === x.length - 1 : !1, R = gn((I) => {
+      const R = I.target;
+      [...h.branches].some(($) => $.contains(R)) || D.current && Gb(h.parentLayerRefs, p, R) || (a == null || a(I), c == null || c(I), I.defaultPrevented || u == null || u());
+    }, w), T = f ? S === x.length - 1 : !1, E = gn((I) => {
       I.key === "Escape" && (I.isComposing || I.keyCode === 229 || (s == null || s(I), !I.defaultPrevented && u && (I.preventDefault(), u())));
     });
     return m.useEffect(() => {
       if (T)
-        return w.addEventListener("keydown", R, { capture: !0 }), () => w.removeEventListener("keydown", R, { capture: !0 });
-    }, [w, T, R]), m.useEffect(() => {
+        return w.addEventListener("keydown", E, { capture: !0 }), () => w.removeEventListener("keydown", E, { capture: !0 });
+    }, [w, T, E]), m.useEffect(() => {
       if (f)
         return r && (h.layersWithOutsidePointerEventsDisabled.size === 0 && (Um = w.body.style.pointerEvents, w.body.style.pointerEvents = "none"), h.layersWithOutsidePointerEventsDisabled.add(f)), Wb(h, f, p), Fd(), () => {
           r && (h.layersWithOutsidePointerEventsDisabled.delete(f), h.layersWithOutsidePointerEventsDisabled.size === 0 && (w.body.style.pointerEvents = Um));
@@ -6654,14 +6654,14 @@ function Jb() {
   }, [t, e.dismissableSurfaces]), n;
 }
 Ne(Jb, "useDismissableLayerSurface");
-var QC = /* @__PURE__ */ Ne(() => !0, "IS_TRUE");
-function Yb(e, t) {
+var XC = /* @__PURE__ */ Ne(() => !0, "IS_TRUE");
+function Qb(e, t) {
   const {
     ownerDocument: n = globalThis == null ? void 0 : globalThis.document,
     deferPointerDownOutside: r = !1,
     isDeferredPointerDownOutsideRef: i,
     dismissableSurfaces: s,
-    shouldHandlePointerDownOutside: l = QC
+    shouldHandlePointerDownOutside: l = XC
   } = t, a = gn(e), c = m.useRef(!1), u = m.useRef(!1), d = m.useRef(/* @__PURE__ */ new Map()), h = m.useRef((p) => {
   });
   return m.useEffect(() => {
@@ -6697,7 +6697,7 @@ function Yb(e, t) {
           n.removeEventListener("click", h.current);
           const j = b();
           y(), j || Ip(
-            YC,
+            QC,
             a,
             C,
             { discrete: !0 }
@@ -6753,14 +6753,14 @@ function Yb(e, t) {
     onPointerDownCapture: /* @__PURE__ */ Ne(() => c.current = !0, "onPointerDownCapture")
   };
 }
-Ne(Yb, "usePointerDownOutside");
-function Xb(e, t = globalThis == null ? void 0 : globalThis.document) {
+Ne(Qb, "usePointerDownOutside");
+function Yb(e, t = globalThis == null ? void 0 : globalThis.document) {
   const n = gn(e), r = m.useRef(!1), i = m.useRef(null);
   return m.useEffect(() => {
     const s = t.defaultView;
     let l;
     const a = /* @__PURE__ */ Ne((d) => {
-      d.target && !r.current && d.target !== i.current && Ip(XC, n, { originalEvent: d }, {
+      d.target && !r.current && d.target !== i.current && Ip(YC, n, { originalEvent: d }, {
         discrete: !1
       });
     }, "handleFocus");
@@ -6783,7 +6783,7 @@ function Xb(e, t = globalThis == null ? void 0 : globalThis.document) {
     onBlurCapture: /* @__PURE__ */ Ne(() => r.current = !1, "onBlurCapture")
   };
 }
-Ne(Xb, "useFocusOutside");
+Ne(Yb, "useFocusOutside");
 function Fd() {
   const e = new CustomEvent(Od);
   document.dispatchEvent(e);
@@ -6794,11 +6794,11 @@ function Ip(e, t, n, { discrete: r }) {
   t && i.addEventListener(e, t, { once: !0 }), r ? Ub(i, s) : i.dispatchEvent(s);
 }
 Ne(Ip, "handleAndDispatchCustomEvent");
-var ZC = Object.defineProperty, Ep = (e, t) => ZC(e, "name", { value: t, configurable: !0 }), al = 0, cn = null;
+var ZC = Object.defineProperty, Rp = (e, t) => ZC(e, "name", { value: t, configurable: !0 }), al = 0, cn = null;
 function e0(e) {
   return Ds(), e.children;
 }
-Ep(e0, "FocusGuards");
+Rp(e0, "FocusGuards");
 function Ds() {
   m.useEffect(() => {
     cn || (cn = { start: Ld(), end: Ld() });
@@ -6808,15 +6808,15 @@ function Ds() {
     };
   }, []);
 }
-Ep(Ds, "useFocusGuards");
+Rp(Ds, "useFocusGuards");
 function Ld() {
   const e = document.createElement("span");
   return e.setAttribute("data-radix-focus-guard", ""), e.tabIndex = 0, e.style.outline = "none", e.style.opacity = "0", e.style.position = "fixed", e.style.pointerEvents = "none", e;
 }
-Ep(Ld, "createFocusGuard");
+Rp(Ld, "createFocusGuard");
 var t0 = Object.defineProperty, be = (e, t) => t0(e, "name", { value: t, configurable: !0 }), nu = "focusScope.autoFocusOnMount", ru = "focusScope.autoFocusOnUnmount", Gm = { bubbles: !1, cancelable: !0 }, zd = m.createContext(null);
 zd.displayName = "ParentFocusScopeContext";
-var Rp = /* @__PURE__ */ m.forwardRef(
+var Ep = /* @__PURE__ */ m.forwardRef(
   /* @__PURE__ */ be(function(t, n) {
     const {
       loop: r = !1,
@@ -6859,7 +6859,7 @@ var Rp = /* @__PURE__ */ m.forwardRef(
         if (!S) {
           S = !0;
           try {
-            Xn(f.current, { select: !0 });
+            Yn(f.current, { select: !0 });
           } finally {
             S = !1;
           }
@@ -6882,9 +6882,9 @@ var Rp = /* @__PURE__ */ m.forwardRef(
       be(j, "handleFocusOut");
       function A(F) {
         if (document.activeElement === document.body && !w(f.current)) {
-          for (const R of F)
-            if (R.removedNodes.length > 0) {
-              Xn(u);
+          for (const E of F)
+            if (E.removedNodes.length > 0) {
+              Yn(u);
               return;
             }
         }
@@ -6906,32 +6906,32 @@ var Rp = /* @__PURE__ */ m.forwardRef(
       be(N, "mount");
       function C(j, A, D) {
         cl.add(g);
-        const F = document.activeElement, T = j.contains(A), R = j.contains(F) ? A : F;
+        const F = document.activeElement, T = j.contains(A), E = j.contains(F) ? A : F;
         if (!T) {
           const L = new CustomEvent(nu, Gm);
-          j.addEventListener(nu, h), j.dispatchEvent(L), L.defaultPrevented || (ex(ix(Dp(j)), { select: !0 }), document.activeElement === F && !j.contains(F) && Xn(j));
+          j.addEventListener(nu, h), j.dispatchEvent(L), L.defaultPrevented || (ex(ix(Dp(j)), { select: !0 }), document.activeElement === F && !j.contains(F) && Yn(j));
         }
         const I = j.ownerDocument;
-        let E;
+        let R;
         if (D && !w(I.activeElement)) {
           cl.remove(g), g.pause();
           const L = /* @__PURE__ */ be(() => {
-            E == null || E(), g.resume(), cl.add(g);
+            R == null || R(), g.resume(), cl.add(g);
           }, "activate"), $ = /* @__PURE__ */ be((_) => {
             w(_.relatedTarget) && L();
           }, "handleFocusOut"), P = /* @__PURE__ */ be((_) => {
             w(_.target) && L();
           }, "handleFocusIn");
-          I.addEventListener("focusout", $, { capture: !0 }), I.addEventListener("focusin", P, { capture: !0 }), E = /* @__PURE__ */ be(() => {
-            I.removeEventListener("focusout", $, { capture: !0 }), I.removeEventListener("focusin", P, { capture: !0 }), E = void 0;
+          I.addEventListener("focusout", $, { capture: !0 }), I.addEventListener("focusin", P, { capture: !0 }), R = /* @__PURE__ */ be(() => {
+            I.removeEventListener("focusout", $, { capture: !0 }), I.removeEventListener("focusin", P, { capture: !0 }), R = void 0;
           }, "stopWaitingForFocus");
         }
         return () => {
-          E == null || E(), j.removeEventListener(nu, h);
+          R == null || R(), j.removeEventListener(nu, h);
           const L = CustomEvent;
           setTimeout(() => {
             const $ = new L(ru, Gm);
-            j.addEventListener(ru, p), j.dispatchEvent($), $.defaultPrevented || Xn(R ?? I.body, { select: !0 }), j.removeEventListener(ru, p), cl.remove(g);
+            j.addEventListener(ru, p), j.dispatchEvent($), $.defaultPrevented || Yn(E ?? I.body, { select: !0 }), j.removeEventListener(ru, p), cl.remove(g);
           }, 0);
         };
       }
@@ -6954,16 +6954,16 @@ var Rp = /* @__PURE__ */ m.forwardRef(
         const N = S.key === "Tab" && !S.altKey && !S.ctrlKey && !S.metaKey, C = document.activeElement;
         if (N && C) {
           const j = S.currentTarget, [A, D] = tx(j);
-          A && D ? !S.shiftKey && C === D ? (S.preventDefault(), r && Xn(A, { select: !0 })) : S.shiftKey && C === A && (S.preventDefault(), r && Xn(D, { select: !0 })) : C === j && S.preventDefault();
+          A && D ? !S.shiftKey && C === D ? (S.preventDefault(), r && Yn(A, { select: !0 })) : S.shiftKey && C === A && (S.preventDefault(), r && Yn(D, { select: !0 })) : C === j && S.preventDefault();
         }
       },
       [r, i, g.paused]
     );
     return /* @__PURE__ */ o.jsx(zd.Provider, { value: x, children: /* @__PURE__ */ o.jsx(we.div, { tabIndex: -1, ...c, ref: y, onKeyDown: k }) });
   }, "FocusScope")
-), Qb = m.createContext(null);
+), Xb = m.createContext(null);
 function Pp({ registry: e, children: t }) {
-  return e ? /* @__PURE__ */ o.jsx(Qb.Provider, { value: e, children: t }) : t;
+  return e ? /* @__PURE__ */ o.jsx(Xb.Provider, { value: e, children: t }) : t;
 }
 be(Pp, "FocusScopeBranchProvider");
 function _p() {
@@ -6978,7 +6978,7 @@ function _p() {
 }
 be(_p, "useFocusScopeBranchRegistry");
 function Zb(e) {
-  const t = m.useContext(Qb);
+  const t = m.useContext(Xb);
   m.useEffect(() => {
     if (!(!e || !t))
       return t.add(e), () => t.remove(e);
@@ -6988,7 +6988,7 @@ be(Zb, "useFocusScopeBranch");
 function ex(e, { select: t = !1 } = {}) {
   const n = document.activeElement;
   for (const r of e)
-    if (Xn(r, { select: t }), document.activeElement !== n) return;
+    if (Yn(r, { select: t }), document.activeElement !== n) return;
 }
 be(ex, "focusFirst");
 function tx(e) {
@@ -7029,13 +7029,13 @@ function rx(e) {
   return e.tagName === "INPUT" && typeof e.select == "function";
 }
 be(rx, "isSelectableInput");
-function Xn(e, { select: t = !1 } = {}) {
+function Yn(e, { select: t = !1 } = {}) {
   if (e && e.focus) {
     const r = (e.ownerDocument ?? document).activeElement;
     e.focus({ preventScroll: !0 }), e !== r && rx(e) && t && e.select();
   }
 }
-be(Xn, "focus");
+be(Yn, "focus");
 var cl = ox();
 function ox() {
   let e = [];
@@ -7101,12 +7101,12 @@ function Ap(e) {
 function ja(e) {
   return e === "y" ? "height" : "width";
 }
-function Yt(e) {
+function Qt(e) {
   const t = e[0];
   return t === "t" || t === "b" ? "y" : "x";
 }
 function Mp(e) {
-  return Ap(Yt(e));
+  return Ap(Qt(e));
 }
 function s0(e, t, n) {
   n === void 0 && (n = !1);
@@ -7122,7 +7122,7 @@ function Bd(e) {
   return e.includes("start") ? e.replace("start", "end") : e.replace("end", "start");
 }
 function a0(e, t, n) {
-  return Yt(e) === "y" ? t !== !!n ? ["left", "right"] : ["right", "left"] : t ? ["top", "bottom"] : ["bottom", "top"];
+  return Qt(e) === "y" ? t !== !!n ? ["left", "right"] : ["right", "left"] : t ? ["top", "bottom"] : ["bottom", "top"];
 }
 function c0(e, t, n, r) {
   const i = ii(e);
@@ -7173,7 +7173,7 @@ function Km(e, t, n) {
     reference: r,
     floating: i
   } = e;
-  const s = Yt(t), l = Mp(t), a = ja(s), c = ja(l), u = Jr(t), d = ii(t), h = r[c] / 2 - i[c] / 2;
+  const s = Qt(t), l = Mp(t), a = ja(s), c = ja(l), u = Jr(t), d = ii(t), h = r[c] / 2 - i[c] / 2;
   return {
     [s]: u === "top" || u === "left" ? r[s] - i[a] : r[s] + r[a],
     [l]: r[l] + r[c] / 2 - i[c] / 2 + (d ? h * (d === "end" ? 1 : -1) * (n && s === "y" ? -1 : 1) : 0)
@@ -7304,14 +7304,14 @@ const f0 = 50, p0 = async (e, t, n) => {
     const u = ux(c), d = Mp(n), h = ja(d), p = await i.getDimensions(a), f = d === "y", y = f ? "top" : "left", b = f ? "bottom" : "right", w = f ? "clientHeight" : "clientWidth", g = r.reference[h] + r.reference[d] - t[d] - r.floating[h], v = t[d] - r.reference[d], x = await (i.getOffsetParent == null ? void 0 : i.getOffsetParent(a));
     let k = x ? x[w] : 0;
     (!k || !await (i.isElement == null ? void 0 : i.isElement(x))) && (k = s.floating[w] || r.floating[h]);
-    const S = g / 2 - v / 2, N = k / 2 - p[h] / 2 - 1, C = Kr(u[y], N), j = Kr(u[b], N), A = k - p[h] - j, D = k / 2 - p[h] / 2 + S, F = Tp(C, D, A), T = !l.arrow && ii(n) != null && D !== F && r.reference[h] / 2 - (D < C ? C : j) - p[h] / 2 < 0, R = T ? D < C ? D - C : D - A : 0;
+    const S = g / 2 - v / 2, N = k / 2 - p[h] / 2 - 1, C = Kr(u[y], N), j = Kr(u[b], N), A = k - p[h] - j, D = k / 2 - p[h] / 2 + S, F = Tp(C, D, A), T = !l.arrow && ii(n) != null && D !== F && r.reference[h] / 2 - (D < C ? C : j) - p[h] / 2 < 0, E = T ? D < C ? D - C : D - A : 0;
     return {
-      [d]: t[d] + R,
+      [d]: t[d] + E,
       data: {
         [d]: F,
-        centerOffset: D - F - R,
+        centerOffset: D - F - E,
         ...T && {
-          alignmentOffset: R
+          alignmentOffset: E
         }
       },
       reset: T
@@ -7341,7 +7341,7 @@ const f0 = 50, p0 = async (e, t, n) => {
       } = An(e, t);
       if ((n = s.arrow) != null && n.alignmentOffset)
         return {};
-      const g = Jr(i), v = Yt(a), x = Jr(a) === a, k = await (c.isRTL == null ? void 0 : c.isRTL(u.floating)), S = p || (x || !b ? [ka(a)] : l0(a)), N = y !== "none";
+      const g = Jr(i), v = Qt(a), x = Jr(a) === a, k = await (c.isRTL == null ? void 0 : c.isRTL(u.floating)), S = p || (x || !b ? [ka(a)] : l0(a)), N = y !== "none";
       !p && N && S.push(...c0(a, b, y, k));
       const C = [a, ...S], j = await c.detectOverflow(t, w), A = [];
       let D = ((r = s.flip) == null ? void 0 : r.overflows) || [];
@@ -7354,29 +7354,29 @@ const f0 = 50, p0 = async (e, t, n) => {
         overflows: A
       }], !A.every((I) => I <= 0)) {
         var F, T;
-        const I = (((F = s.flip) == null ? void 0 : F.index) || 0) + 1, E = C[I];
-        if (E && (!(h === "alignment" ? v !== Yt(E) : !1) || // We leave the current main axis only if every placement on that axis
+        const I = (((F = s.flip) == null ? void 0 : F.index) || 0) + 1, R = C[I];
+        if (R && (!(h === "alignment" ? v !== Qt(R) : !1) || // We leave the current main axis only if every placement on that axis
         // overflows the main axis.
-        D.every((P) => Yt(P.placement) === v ? P.overflows[0] > 0 : !0)))
+        D.every((P) => Qt(P.placement) === v ? P.overflows[0] > 0 : !0)))
           return {
             data: {
               index: I,
               overflows: D
             },
             reset: {
-              placement: E
+              placement: R
             }
           };
         let L = (T = D.filter(($) => $.overflows[0] <= 0).sort(($, P) => $.overflows[1] - P.overflows[1])[0]) == null ? void 0 : T.placement;
         if (!L)
           if (f === "bestFit") {
-            var R;
-            L = (R = D.filter(($) => {
-              const P = Yt($.placement);
+            var E;
+            L = (E = D.filter(($) => {
+              const P = Qt($.placement);
               return !N || P === v || // Create a bias to the `y` side axis due to horizontal
               // reading directions favoring greater width.
               P === "y";
-            }).map(($) => [$.placement, $.overflows.reduce((P, _) => P + (_ > 0 ? _ : 0), 0)]).sort(($, P) => $[1] - P[1])[0]) == null ? void 0 : R[0];
+            }).map(($) => [$.placement, $.overflows.reduce((P, _) => P + (_ > 0 ? _ : 0), 0)]).sort(($, P) => $[1] - P[1])[0]) == null ? void 0 : E[0];
           } else f === "initialPlacement" && (L = a);
         if (i !== L)
           return {
@@ -7433,7 +7433,7 @@ async function b0(e, t) {
     placement: n,
     platform: r,
     elements: i
-  } = e, s = await (r.isRTL == null ? void 0 : r.isRTL(i.floating)), l = Jr(n), a = ii(n), c = Yt(n) === "y", u = dx.has(l) ? -1 : 1, d = s && c ? -1 : 1, h = An(t, e);
+  } = e, s = await (r.isRTL == null ? void 0 : r.isRTL(i.floating)), l = Jr(n), a = ii(n), c = Qt(n) === "y", u = dx.has(l) ? -1 : 1, d = s && c ? -1 : 1, h = An(t, e);
   let p, f = 0, y;
   return typeof h == "number" ? p = h : (p = h.mainAxis || 0, f = h.crossAxis || 0, y = h.alignmentAxis), a && typeof y == "number" && (f = a === "end" ? y * -1 : y), c ? {
     x: f * d,
@@ -7491,7 +7491,7 @@ const x0 = function(e) {
           }
         },
         ...u
-      } = An(e, t), d = await s.detectOverflow(t, u), h = Yt(i), p = Ap(h);
+      } = An(e, t), d = await s.detectOverflow(t, u), h = Qt(i), p = Ap(h);
       let f = t[p], y = t[h];
       const b = (g, v) => Tp(v + d[g === "y" ? "top" : "left"], v, v - d[g === "y" ? "bottom" : "right"]);
       l && (f = b(p, f)), a && (y = b(h, y));
@@ -7525,7 +7525,7 @@ const x0 = function(e) {
         offset: s = 0,
         mainAxis: l = !0,
         crossAxis: a = !0
-      } = An(e, t), c = Yt(n), u = Ap(c);
+      } = An(e, t), c = Qt(n), u = Ap(c);
       let d = t[u], h = t[c];
       const p = An(s, t), {
         mainAxis: f = 0,
@@ -7562,7 +7562,7 @@ const x0 = function(e) {
         apply: l = () => {
         },
         ...a
-      } = An(e, t), c = await i.detectOverflow(t, a), u = Jr(n), d = ii(n), h = Yt(n) === "y", {
+      } = An(e, t), c = await i.detectOverflow(t, a), u = Jr(n), d = ii(n), h = Qt(n) === "y", {
         width: p,
         height: f
       } = r.floating;
@@ -7636,27 +7636,27 @@ function oc(e) {
     }
   return !1;
 }
-const C0 = /transform|translate|scale|rotate|perspective|filter/, N0 = /paint|layout|strict|content/, Rr = (e) => !!e && e !== "none";
+const C0 = /transform|translate|scale|rotate|perspective|filter/, N0 = /paint|layout|strict|content/, Er = (e) => !!e && e !== "none";
 let iu;
 function Op(e) {
   const t = $t(e) ? nn(e) : e;
-  return Rr(t.transform) || Rr(t.translate) || Rr(t.scale) || Rr(t.rotate) || Rr(t.perspective) || !Fp() && (Rr(t.backdropFilter) || Rr(t.filter)) || C0.test(t.willChange || "") || N0.test(t.contain || "");
+  return Er(t.transform) || Er(t.translate) || Er(t.scale) || Er(t.rotate) || Er(t.perspective) || !Fp() && (Er(t.backdropFilter) || Er(t.filter)) || C0.test(t.willChange || "") || N0.test(t.contain || "");
 }
 function I0(e) {
-  let t = Yr(e);
-  for (; Nr(t) && !Yo(t); ) {
+  let t = Qr(e);
+  for (; Nr(t) && !Qo(t); ) {
     if (Op(t))
       return t;
     if (oc(t))
       return null;
-    t = Yr(t);
+    t = Qr(t);
   }
   return null;
 }
 function Fp() {
   return iu == null && (iu = typeof CSS < "u" && CSS.supports && CSS.supports("-webkit-backdrop-filter", "none")), iu;
 }
-function Yo(e) {
+function Qo(e) {
   return /^(html|body|#document)$/.test(Ts(e));
 }
 function nn(e) {
@@ -7671,7 +7671,7 @@ function Lp(e) {
     scrollTop: e.scrollY
   };
 }
-function Yr(e) {
+function Qr(e) {
   if (Ts(e) === "html")
     return e;
   const t = (
@@ -7684,10 +7684,10 @@ function Yr(e) {
   return Jm(t) ? t.host : t;
 }
 function px(e) {
-  const t = Yr(e);
-  return Yo(t) ? (e.ownerDocument || e).body || bn(e) : Nr(t) && rc(t) ? t : px(t);
+  const t = Qr(e);
+  return Qo(t) ? (e.ownerDocument || e).body || bn(e) : Nr(t) && rc(t) ? t : px(t);
 }
-function Xo(e, t, n) {
+function Yo(e, t, n) {
   var r;
   t === void 0 && (t = []), n === void 0 && (n = !0);
   const i = px(e), s = i === ((r = e.ownerDocument) == null ? void 0 : r.body) || i === bn(e), l = vt(i);
@@ -7698,10 +7698,10 @@ function Xo(e, t, n) {
       l.visualViewport || [],
       // A template content document has neither a body nor a document element.
       i && rc(i) ? i : [],
-      a && n ? Xo(a) : []
+      a && n ? Yo(a) : []
     );
   } else
-    return t.concat(i, Xo(i, [], n));
+    return t.concat(i, Yo(i, [], n));
 }
 function qd(e) {
   return e.parent && Object.getPrototypeOf(e.parent) ? e.frameElement : null;
@@ -7733,20 +7733,20 @@ function vs(e) {
     y: a && Number.isFinite(a) ? a : 1
   };
 }
-const E0 = /* @__PURE__ */ hr(0);
+const R0 = /* @__PURE__ */ hr(0);
 function mx(e) {
   const t = vt(e);
-  return !Fp() || !t.visualViewport ? E0 : {
+  return !Fp() || !t.visualViewport ? R0 : {
     x: t.visualViewport.offsetLeft,
     y: t.visualViewport.offsetTop
   };
 }
-function R0(e, t, n) {
+function E0(e, t, n) {
   return t === void 0 && (t = !1), !!n && t && n === vt(e);
 }
 function ys(e, t, n, r) {
   t === void 0 && (t = !1), n === void 0 && (n = !1);
-  const i = e.getBoundingClientRect(), s = zp(e), l = t && (!r || $t(r)) ? vs(r || e) : hr(1), a = R0(s, n, r) ? mx(s) : hr(0);
+  const i = e.getBoundingClientRect(), s = zp(e), l = t && (!r || $t(r)) ? vs(r || e) : hr(1), a = E0(s, n, r) ? mx(s) : hr(0);
   let c = (i.left + a.x) / l.x, u = (i.top + a.y) / l.y, d = i.width / l.x, h = i.height / l.y;
   if (s && r) {
     const p = vt(s), f = $t(r) ? vt(r) : r;
@@ -7847,7 +7847,7 @@ function M0(e, t) {
     y: u
   };
 }
-function Ym(e, t, n) {
+function Qm(e, t, n) {
   let r;
   if (t === "viewport" || t === "layoutViewport")
     r = A0(e, n, t);
@@ -7870,17 +7870,17 @@ function O0(e, t) {
   const n = t.get(e);
   if (n)
     return n;
-  let r = Xo(e, [], !1).filter((a) => $t(a) && !Yo(a)), i = null;
+  let r = Yo(e, [], !1).filter((a) => $t(a) && !Qo(a)), i = null;
   const s = nn(e).position === "fixed";
-  let l = s ? Yr(e) : e;
-  for (; $t(l) && !Yo(l); ) {
+  let l = s ? Qr(e) : e;
+  for (; $t(l) && !Qo(l); ) {
     const a = nn(l), c = Op(l), u = i ? i.position : s ? "fixed" : "";
     if (!c && (u === "fixed" || u === "absolute" && a.position === "static") ? r = r.filter((h) => h !== l) : i = a, oc(l)) {
-      const h = Xo(l, [], !1);
+      const h = Yo(l, [], !1);
       r = r.filter((p) => !h.includes(p));
       break;
     }
-    l = Yr(l);
+    l = Qr(l);
   }
   return t.set(e, r), r;
 }
@@ -7891,10 +7891,10 @@ function F0(e) {
     rootBoundary: r,
     strategy: i
   } = e;
-  const l = [...n === "clippingAncestors" ? oc(t) ? [] : O0(t, this._c) : [].concat(n), r], a = Ym(t, l[0], i);
+  const l = [...n === "clippingAncestors" ? oc(t) ? [] : O0(t, this._c) : [].concat(n), r], a = Qm(t, l[0], i);
   let c = a.top, u = a.right, d = a.bottom, h = a.left;
   for (let p = 1; p < l.length; p++) {
-    const f = Ym(t, l[p], i);
+    const f = Qm(t, l[p], i);
     c = pr(f.top, c), u = Kr(f.right, u), d = Kr(f.bottom, d), h = pr(f.left, h);
   }
   return {
@@ -7936,7 +7936,7 @@ function z0(e, t, n, r) {
 function su(e) {
   return nn(e).position === "static";
 }
-function Xm(e, t) {
+function Ym(e, t) {
   if (!Nr(e) || nn(e).position === "fixed")
     return null;
   if (t)
@@ -7949,18 +7949,18 @@ function vx(e, t) {
   if (oc(e))
     return n;
   if (!Nr(e)) {
-    let i = Yr(e);
-    for (; i && !Yo(i); ) {
+    let i = Qr(e);
+    for (; i && !Qo(i); ) {
       if ($t(i) && !su(i))
         return i;
-      i = Yr(i);
+      i = Qr(i);
     }
     return n;
   }
-  let r = Xm(e, t);
+  let r = Ym(e, t);
   for (; r && S0(r) && su(r); )
-    r = Xm(r, t);
-  return r && Yo(r) && su(r) && !Op(r) ? n : r || I0(e) || n;
+    r = Ym(r, t);
+  return r && Qo(r) && su(r) && !Op(r) ? n : r || I0(e) || n;
 }
 const $0 = async function(e) {
   const t = this.getOffsetParent || vx, n = this.getDimensions, r = await n(e.floating);
@@ -8051,7 +8051,7 @@ function U0(e, t, n, r) {
     elementResize: l = typeof ResizeObserver == "function",
     layoutShift: a = typeof IntersectionObserver == "function",
     animationFrame: c = !1
-  } = r, u = zp(e), d = i || s ? [...u ? Xo(u) : [], ...t ? Xo(t) : []] : [];
+  } = r, u = zp(e), d = i || s ? [...u ? Yo(u) : [], ...t ? Yo(t) : []] : [];
   d.forEach((S) => {
     i && S.addEventListener("scroll", n), s && S.addEventListener("resize", n);
   });
@@ -8092,7 +8092,7 @@ function U0(e, t, n, r) {
     }), h == null || h(), (S = f) == null || S.disconnect(), f = null, c && (x = !0, cancelAnimationFrame(g));
   };
 }
-const H0 = x0, W0 = w0, G0 = m0, K0 = k0, J0 = y0, Y0 = h0, X0 = j0, Q0 = (e, t, n) => {
+const H0 = x0, W0 = w0, G0 = m0, K0 = k0, J0 = y0, Q0 = h0, Y0 = j0, X0 = (e, t, n) => {
   const r = /* @__PURE__ */ new Map(), i = n ?? {}, s = {
     ...B0,
     ...i.platform,
@@ -8138,7 +8138,7 @@ function Na(e, t) {
 function bx(e) {
   return typeof window > "u" ? 1 : (e.ownerDocument.defaultView || window).devicePixelRatio || 1;
 }
-function Qm(e, t) {
+function Xm(e, t) {
   const n = bx(e);
   return Math.round(t * n) / n;
 }
@@ -8187,7 +8187,7 @@ function rN(e) {
     },
     open: u
   }), T = m.useCallback(() => {
-    !N.current || !C.current || Q0(N.current, C.current, F.current).then((P) => {
+    !N.current || !C.current || X0(N.current, C.current, F.current).then((P) => {
       const _ = {
         ...P,
         // The floating element's position may be recomputed while it's closed
@@ -8196,7 +8196,7 @@ function rN(e) {
         // setting it to `true` when `open === false` (must be specified).
         isPositioned: F.current.open !== !1
       };
-      R.current && !Na(j.current, _) && (j.current = _, Ot.flushSync(() => {
+      E.current && !Na(j.current, _) && (j.current = _, Ot.flushSync(() => {
         h(_);
       }));
     });
@@ -8207,9 +8207,9 @@ function rN(e) {
       isPositioned: !1
     })));
   }, [u]);
-  const R = m.useRef(!1);
-  dl(() => (R.current = !0, () => {
-    R.current = !1;
+  const E = m.useRef(!1);
+  dl(() => (E.current = !0, () => {
+    E.current = !1;
   }), []);
   const I = m.useRef(!1);
   dl(() => {
@@ -8221,7 +8221,7 @@ function rN(e) {
   }, [k, S, T, D, A]), dl(() => {
     k && S && !I.current && T(), I.current = !1;
   }, [k, S, T, A, t, n, p]);
-  const E = m.useMemo(() => ({
+  const R = m.useMemo(() => ({
     reference: N,
     floating: C,
     setReference: v,
@@ -8237,7 +8237,7 @@ function rN(e) {
     };
     if (!L.floating)
       return P;
-    const _ = Qm(L.floating, d.x), M = Qm(L.floating, d.y);
+    const _ = Xm(L.floating, d.x), M = Xm(L.floating, d.y);
     return a ? {
       ...P,
       transform: "translate(" + _ + "px, " + M + "px)",
@@ -8253,10 +8253,10 @@ function rN(e) {
   return m.useMemo(() => ({
     ...d,
     update: T,
-    refs: E,
+    refs: R,
     elements: L,
     floatingStyles: $
-  }), [d, T, E, L, $]);
+  }), [d, T, R, L, $]);
 }
 function oN(e) {
   return {}.hasOwnProperty.call(e, "current");
@@ -8269,7 +8269,7 @@ const iN = (e) => ({
       element: n,
       padding: r
     } = typeof e == "function" ? e(t) : e, i = n && oN(n) ? n.current : n;
-    return i ? Y0({
+    return i ? Q0({
       element: i,
       padding: r
     }).fn(t) : {};
@@ -8277,7 +8277,7 @@ const iN = (e) => ({
 }), to = (e) => (t, n) => ({
   ...e(t),
   options: [t, n]
-}), sN = /* @__PURE__ */ to(H0), lN = /* @__PURE__ */ to(W0), aN = /* @__PURE__ */ to(X0), cN = /* @__PURE__ */ to(G0), uN = /* @__PURE__ */ to(K0), dN = /* @__PURE__ */ to(J0), fN = /* @__PURE__ */ to(iN);
+}), sN = /* @__PURE__ */ to(H0), lN = /* @__PURE__ */ to(W0), aN = /* @__PURE__ */ to(Y0), cN = /* @__PURE__ */ to(G0), uN = /* @__PURE__ */ to(K0), dN = /* @__PURE__ */ to(J0), fN = /* @__PURE__ */ to(iN);
 var pN = Object.defineProperty, hN = (e, t) => pN(e, "name", { value: t, configurable: !0 });
 function $p(e) {
   const [t, n] = m.useState(void 0);
@@ -8386,7 +8386,7 @@ var mN = Object.defineProperty, mr = (e, t) => mN(e, "name", { value: t, configu
       ...g
     } = t, v = jx(Cx, r), [x, k] = m.useState(null), { anchorRef: S, subscribeToAnchorChange: N } = v;
     Ue(() => (k(S.current), N(k)), [S, N]);
-    const [C, j] = m.useState(null), A = ke(n, j), [D, F] = m.useState(null), T = $p(D), R = (T == null ? void 0 : T.width) ?? 0, I = (T == null ? void 0 : T.height) ?? 0, E = i + (l !== "center" ? "-" + l : ""), L = typeof h == "number" ? h : { top: 0, right: 0, bottom: 0, left: 0, ...h }, $ = Array.isArray(d) ? d : [d], P = $.length > 0, _ = {
+    const [C, j] = m.useState(null), A = ke(n, j), [D, F] = m.useState(null), T = $p(D), E = (T == null ? void 0 : T.width) ?? 0, I = (T == null ? void 0 : T.height) ?? 0, R = i + (l !== "center" ? "-" + l : ""), L = typeof h == "number" ? h : { top: 0, right: 0, bottom: 0, left: 0, ...h }, $ = Array.isArray(d) ? d : [d], P = $.length > 0, _ = {
       padding: L,
       boundary: $.filter(Ix),
       // with `strategy: 'fixed'`, this is the only way to get it to respect boundaries
@@ -8394,7 +8394,7 @@ var mN = Object.defineProperty, mr = (e, t) => mN(e, "name", { value: t, configu
     }, { refs: M, floatingStyles: V, placement: O, isPositioned: U, middlewareData: z } = rN({
       // default to `fixed` strategy so users don't have to pick and we also avoid focus scroll issues
       strategy: "fixed",
-      placement: E,
+      placement: R,
       whileElementsMounted: /* @__PURE__ */ mr((...Bn) => U0(...Bn, {
         animationFrame: b === tg.Always
       }), "whileElementsMounted"),
@@ -8414,13 +8414,13 @@ var mN = Object.defineProperty, mr = (e, t) => mN(e, "name", { value: t, configu
         u && p === lu.Flip && cN({ ..._ }),
         uN({
           ..._,
-          apply: /* @__PURE__ */ mr(({ elements: Bn, rects: Er, availableWidth: Bs, availableHeight: qs }) => {
-            const { width: Cc, height: Nc } = Er.reference, Bt = Bn.floating.style;
+          apply: /* @__PURE__ */ mr(({ elements: Bn, rects: Rr, availableWidth: Bs, availableHeight: qs }) => {
+            const { width: Cc, height: Nc } = Rr.reference, Bt = Bn.floating.style;
             Bt.setProperty("--radix-popper-available-width", `${Bs}px`), Bt.setProperty("--radix-popper-available-height", `${qs}px`), Bt.setProperty("--radix-popper-anchor-width", `${Cc}px`), Bt.setProperty("--radix-popper-anchor-height", `${Nc}px`);
           }, "apply")
         }),
         D && fN({ element: D, padding: c }),
-        bN({ arrowWidth: R, arrowHeight: I }),
+        bN({ arrowWidth: E, arrowHeight: I }),
         y && // `hide` detects whether the anchor (reference) is clipped, so when
         // no explicit `collisionBoundary` is set we omit `boundary` entirely
         // and fall back to Floating UI's default clipping ancestors (e.g. a
@@ -8446,7 +8446,7 @@ var mN = Object.defineProperty, mr = (e, t) => mN(e, "name", { value: t, configu
     Ue(() => {
       U && (se == null || se());
     }, [U, se]);
-    const ne = (ue = z.arrow) == null ? void 0 : ue.x, ve = (oe = z.arrow) == null ? void 0 : oe.y, Vn = ((re = z.arrow) == null ? void 0 : re.centerOffset) !== 0, [Y, ce] = m.useState();
+    const ne = (ue = z.arrow) == null ? void 0 : ue.x, ve = (oe = z.arrow) == null ? void 0 : oe.y, Vn = ((re = z.arrow) == null ? void 0 : re.centerOffset) !== 0, [Q, ce] = m.useState();
     return Ue(() => {
       C && ce(window.getComputedStyle(C).zIndex);
     }, [C]), /* @__PURE__ */ o.jsx(
@@ -8459,7 +8459,7 @@ var mN = Object.defineProperty, mr = (e, t) => mN(e, "name", { value: t, configu
           transform: U ? V.transform : "translate(0, -200%)",
           // keep off the page when measuring
           minWidth: "max-content",
-          zIndex: Y,
+          zIndex: Q,
           "--radix-popper-transform-origin": [
             (ge = z.transformOrigin) == null ? void 0 : ge.x,
             (xn = z.transformOrigin) == null ? void 0 : xn.y
@@ -8581,15 +8581,15 @@ function Ud(e, t) {
   n && e.cleanups.set(t, n);
 }
 no(Ud, "notifySubscription");
-var Ex = vn[" useSyncExternalStore ".trim().toString()];
-function Rx() {
+var Rx = vn[" useSyncExternalStore ".trim().toString()];
+function Ex() {
   return () => {
   };
 }
-no(Rx, "subscribe");
+no(Ex, "subscribe");
 function Px() {
-  return Ex(
-    Rx,
+  return Rx(
+    Ex,
     () => !0,
     () => !1
   );
@@ -8600,7 +8600,7 @@ function _x() {
   return Ue(() => t(!0), []), e;
 }
 no(_x, "useIsHydratedLegacy");
-var jN = typeof Ex == "function" ? Px : _x, kN = Object.defineProperty, Mn = (e, t) => kN(e, "name", { value: t, configurable: !0 });
+var jN = typeof Rx == "function" ? Px : _x, kN = Object.defineProperty, Mn = (e, t) => kN(e, "name", { value: t, configurable: !0 });
 function Dx(e, t) {
   const [n, r] = m.useState(e), i = m.useRef(n), s = m.useCallback(
     (l) => {
@@ -8733,8 +8733,8 @@ function Ox(e) {
   }, []);
 }
 NN(Ox, "useEffectEvent");
-var IN = Object.defineProperty, As = (e, t) => IN(e, "name", { value: t, configurable: !0 }), EN = vn[" useInsertionEffect ".trim().toString()] || Ue;
-function Qo({
+var IN = Object.defineProperty, As = (e, t) => IN(e, "name", { value: t, configurable: !0 }), RN = vn[" useInsertionEffect ".trim().toString()] || Ue;
+function Xo({
   prop: e,
   defaultProp: t,
   onChange: n = /* @__PURE__ */ As(() => {
@@ -8757,13 +8757,13 @@ function Qo({
   );
   return [c, u];
 }
-As(Qo, "useControllableState");
+As(Xo, "useControllableState");
 function Fx({
   defaultProp: e,
   onChange: t
 }) {
   const [n, r] = m.useState(e), i = m.useRef(n), s = m.useRef(t);
-  return EN(() => {
+  return RN(() => {
     s.current = t;
   }, [t]), m.useEffect(() => {
     var l;
@@ -8776,7 +8776,7 @@ function Lx(e) {
 }
 As(Lx, "isFunction");
 var og = Symbol("RADIX:SYNC_STATE");
-function RN(e, t, n, r) {
+function EN(e, t, n, r) {
   const { prop: i, defaultProp: s, onChange: l, caller: a } = t, c = i !== void 0, u = Ox(l), d = [{ ...n, state: s }];
   r && d.push(r);
   const [h, p] = m.useReducer(
@@ -8796,7 +8796,7 @@ function RN(e, t, n, r) {
     c && !Object.is(i, h.state) && p({ type: og, state: i });
   }, [i, h.state, c]), [b, p];
 }
-As(RN, "useControllableStateReducer");
+As(EN, "useControllableStateReducer");
 var PN = Object.freeze({
   // See: https://github.com/twbs/bootstrap/blob/main/scss/mixins/_visually-hidden.scss
   position: "absolute",
@@ -8920,14 +8920,14 @@ function Vl(e) {
   return t;
 }
 ae(Vl, "getRenderingSlots");
-function Yd(e, t, n) {
+function Qd(e, t, n) {
   $e().addEventListener.call(e, t, n);
 }
-ae(Yd, "addEventListener");
-function Xd(e, t, n) {
+ae(Qd, "addEventListener");
+function Yd(e, t, n) {
   $e().removeEventListener.call(e, t, n);
 }
-ae(Xd, "removeEventListener");
+ae(Yd, "removeEventListener");
 function Hp(e, t) {
   $e().dispatchEvent.call(e, t);
 }
@@ -8942,10 +8942,10 @@ function Bx(e) {
   return ((t = zr(e)) == null ? void 0 : t.host) ?? null;
 }
 ae(Bx, "unwrapHost");
-function Qd(e) {
+function Xd(e) {
   return e.composedPath()[0] ?? e.target;
 }
-ae(Qd, "getEventTarget");
+ae(Xd, "getEventTarget");
 function qx(e) {
   const t = bs(e);
   return t && $e().nodeType.call(t) === Node.DOCUMENT_FRAGMENT_NODE ? t.host ?? null : $x(e);
@@ -8971,120 +8971,120 @@ function Gp(e, t, n, r) {
   const i = Ux(t, e), s = cu.get(n) ?? /* @__PURE__ */ new WeakMap();
   cu.set(n, s);
   const l = /* @__PURE__ */ new Set(), a = /* @__PURE__ */ new WeakSet(), c = new Map(i);
-  for (const R of Jd(t, ig))
-    c.set(R, R);
+  for (const E of Jd(t, ig))
+    c.set(E, E);
   const u = /* @__PURE__ */ new Set();
-  for (const [R, I] of i) {
-    if (I === R)
+  for (const [E, I] of i) {
+    if (I === E)
       continue;
     a.add(I);
-    const E = zr(R);
-    E && !v(I) && (u.add(E), b(E));
+    const R = zr(E);
+    R && !v(I) && (u.add(R), b(R));
   }
   let d = /* @__PURE__ */ new Set(), h = /* @__PURE__ */ new Set(), p = !1;
   y(t, c.values());
-  for (const R of u)
-    w(R);
-  return au++, Yd(t, Hd, N), Yd(t, Wd, C), Object.assign(/* @__PURE__ */ ae(() => {
-    p = !0, Xd(t, Hd, N), Xd(t, Wd, C);
-    for (const R of l)
-      k(R);
+  for (const E of u)
+    w(E);
+  return au++, Qd(t, Hd, N), Qd(t, Wd, C), Object.assign(/* @__PURE__ */ ae(() => {
+    p = !0, Yd(t, Hd, N), Yd(t, Wd, C);
+    for (const E of l)
+      k(E);
     au--, au || (ji = /* @__PURE__ */ new WeakMap(), fl = /* @__PURE__ */ new WeakMap(), cu.clear());
   }, "undo"), {
-    keep(R) {
-      return p || j(R), () => A(R);
+    keep(E) {
+      return p || j(E), () => A(E);
     }
   });
-  function y(R, I) {
+  function y(E, I) {
     d = /* @__PURE__ */ new Set(), h = new Set(c.keys());
-    for (const E of I)
-      F(E);
-    T(R), d.clear(), h.clear();
+    for (const R of I)
+      F(R);
+    T(E), d.clear(), h.clear();
   }
-  function b(R) {
-    a.add(R.host);
-    for (const I of Jd(R, ig))
-      c.has(I) || c.set(I, R.host);
+  function b(E) {
+    a.add(E.host);
+    for (const I of Jd(E, ig))
+      c.has(I) || c.set(I, E.host);
   }
-  function w(R) {
-    const I = Vl(R);
-    for (const E of c.keys())
-      Pt(R, E) && I.push(E);
-    y(R, I);
+  function w(E) {
+    const I = Vl(E);
+    for (const R of c.keys())
+      Pt(E, R) && I.push(R);
+    y(E, I);
   }
-  function g(R, I) {
-    return R !== null && Pt(R, I) && Vl(I).length > 0;
+  function g(E, I) {
+    return E !== null && Pt(E, I) && Vl(I).length > 0;
   }
-  function v(R) {
+  function v(E) {
     for (const I of c.keys())
-      if (Pt(I, R))
+      if (Pt(I, E))
         return !0;
     return !1;
   }
-  function x(R) {
-    const I = Vx(R, r), E = r === "inert" ? I !== null : I !== null && I !== "false", L = (ji.get(R) || 0) + 1, $ = (s.get(R) || 0) + 1;
-    ji.set(R, L), s.set(R, $), l.add(R), L === 1 && E && fl.set(R, !0), $ === 1 && Gd(R, n, "true"), E || Gd(R, r, "true");
+  function x(E) {
+    const I = Vx(E, r), R = r === "inert" ? I !== null : I !== null && I !== "false", L = (ji.get(E) || 0) + 1, $ = (s.get(E) || 0) + 1;
+    ji.set(E, L), s.set(E, $), l.add(E), L === 1 && R && fl.set(E, !0), $ === 1 && Gd(E, n, "true"), R || Gd(E, r, "true");
   }
-  function k(R) {
-    const I = ji.get(R) - 1, E = s.get(R) - 1;
-    ji.set(R, I), s.set(R, E), l.delete(R), I || (fl.has(R) || Kd(R, r), fl.delete(R)), E || Kd(R, n);
+  function k(E) {
+    const I = ji.get(E) - 1, R = s.get(E) - 1;
+    ji.set(E, I), s.set(E, R), l.delete(E), I || (fl.has(E) || Kd(E, r), fl.delete(E)), R || Kd(E, n);
   }
-  function S(R) {
-    for (const [I, E] of c)
-      if (Pt(R, I) || E !== I && Pt(R, E))
+  function S(E) {
+    for (const [I, R] of c)
+      if (Pt(E, I) || R !== I && Pt(E, R))
         return !0;
     return !1;
   }
-  function N(R) {
-    j(Qd(R));
+  function N(E) {
+    j(Xd(E));
   }
-  function C(R) {
-    A(Qd(R));
+  function C(E) {
+    A(Xd(E));
   }
-  function j(R) {
-    if (c.has(R))
+  function j(E) {
+    if (c.has(E))
       return;
-    const I = Wp(t, R);
+    const I = Wp(t, E);
     if (!I)
       return;
-    let E = null, L = !1, $ = R;
+    let R = null, L = !1, $ = E;
     for (; $; ) {
       if (l.has($)) {
-        E = $;
+        R = $;
         break;
       }
       a.has($) && (L = !0), $ = D($);
     }
-    if (!E && !L || (c.set(R, I), I !== R && a.add(I), !E))
+    if (!R && !L || (c.set(E, I), I !== E && a.add(I), !R))
       return;
-    if (k(E), Pt(E, R)) {
-      const _ = zr(E) !== null;
-      y(E, [
-        R,
-        ..._ ? Vl(E) : []
+    if (k(R), Pt(R, E)) {
+      const _ = zr(R) !== null;
+      y(R, [
+        E,
+        ..._ ? Vl(R) : []
       ]);
       return;
     }
-    const P = zr(R);
-    P && b(P), y(E, [I]), P && w(P);
+    const P = zr(E);
+    P && b(P), y(R, [I]), P && w(P);
   }
-  function A(R) {
-    const I = c.get(R);
+  function A(E) {
+    const I = c.get(E);
     if (!I)
       return;
-    const E = [];
-    let L = D(R);
+    const R = [];
+    let L = D(E);
     for (; L; )
-      E.push(L), L = D(L);
-    const $ = I === R ? null : zr(R);
+      R.push(L), L = D(L);
+    const $ = I === E ? null : zr(E);
     queueMicrotask(() => {
-      if (p || $l(R))
+      if (p || $l(E))
         return;
-      c.delete(R);
+      c.delete(E);
       for (const [M, V] of c)
         V !== M && !$l(M) && c.delete(M);
       let P = null;
-      for (const M of E)
+      for (const M of R)
         if ($l(M)) {
           if (S(M) || v(M))
             break;
@@ -9098,16 +9098,16 @@ function Gp(e, t, n, r) {
       x(P);
     });
   }
-  function D(R) {
-    return bs(R) === t ? null : qx(R);
+  function D(E) {
+    return bs(E) === t ? null : qx(E);
   }
-  function F(R) {
-    !R || d.has(R) || (d.add(R), F(bs(R)));
+  function F(E) {
+    !E || d.has(E) || (d.add(E), F(bs(E)));
   }
-  function T(R) {
-    if (!(!R || h.has(R))) {
-      a.add(R);
-      for (let I = qp(R); I !== null; I = Up(I))
+  function T(E) {
+    if (!(!E || h.has(E))) {
+      a.add(E);
+      for (let I = qp(E); I !== null; I = Up(I))
         if (!DN.has(Ia(I)))
           if (d.has(I))
             T(I);
@@ -9288,7 +9288,7 @@ Jx.isSideCarExport = !0;
 function GN(e, t) {
   return e.useMedium(t), Jx;
 }
-var Yx = WN(), du = function() {
+var Qx = WN(), du = function() {
 }, dc = m.forwardRef(function(e, t) {
   var n = m.useRef(null), r = m.useState({
     onScrollCapture: du,
@@ -9298,7 +9298,7 @@ var Yx = WN(), du = function() {
   return m.createElement(
     m.Fragment,
     null,
-    d && m.createElement(S, { sideCar: Yx, removeScrollBar: u, shards: h, noRelative: f, noIsolation: y, inert: b, setCallbacks: s, allowPinchZoom: !!w, lockRef: n, gapMode: x }),
+    d && m.createElement(S, { sideCar: Qx, removeScrollBar: u, shards: h, noRelative: f, noIsolation: y, inert: b, setCallbacks: s, allowPinchZoom: !!w, lockRef: n, gapMode: x }),
     l ? m.cloneElement(m.Children.only(a), fn(fn({}, C), { ref: N })) : m.createElement(v, fn({}, C, { className: c, ref: N }), a)
   );
 });
@@ -9323,25 +9323,25 @@ function JN() {
   var t = KN();
   return t && e.setAttribute("nonce", t), e;
 }
-function YN(e, t) {
+function QN(e, t) {
   e.styleSheet ? e.styleSheet.cssText = t : e.appendChild(document.createTextNode(t));
 }
-function XN(e) {
+function YN(e) {
   var t = document.head || document.getElementsByTagName("head")[0];
   t.appendChild(e);
 }
-var QN = function() {
+var XN = function() {
   var e = 0, t = null;
   return {
     add: function(n) {
-      e == 0 && (t = JN()) && (YN(t, n), XN(t)), e++;
+      e == 0 && (t = JN()) && (QN(t, n), YN(t)), e++;
     },
     remove: function() {
       e--, !e && t && (t.parentNode && t.parentNode.removeChild(t), t = null);
     }
   };
 }, ZN = function() {
-  var e = QN();
+  var e = XN();
   return function(t, n) {
     m.useEffect(function() {
       return e.add(t), function() {
@@ -9349,7 +9349,7 @@ var QN = function() {
       };
     }, [t && n]);
   };
-}, Xx = function() {
+}, Yx = function() {
   var e = ZN(), t = function(n) {
     var r = n.styles, i = n.dynamic;
     return e(r, i), null;
@@ -9375,7 +9375,7 @@ var QN = function() {
     right: t[2],
     gap: Math.max(0, r - n + t[2] - t[0])
   };
-}, rI = Xx(), $o = "data-scroll-locked", oI = function(e, t, n, r) {
+}, rI = Yx(), $o = "data-scroll-locked", oI = function(e, t, n, r) {
   var i = e.left, s = e.top, l = e.right, a = e.gap;
   return n === void 0 && (n = "margin"), `
   .`.concat(zN, ` {
@@ -9450,7 +9450,7 @@ if (typeof window < "u")
   }
 var fo = ef ? { passive: !1 } : !1, lI = function(e) {
   return e.tagName === "TEXTAREA";
-}, Qx = function(e, t) {
+}, Xx = function(e, t) {
   if (!(e instanceof Element))
     return !1;
   var n = window.getComputedStyle(e);
@@ -9460,9 +9460,9 @@ var fo = ef ? { passive: !1 } : !1, lI = function(e) {
     !(n.overflowY === n.overflowX && !lI(e) && n[t] === "visible")
   );
 }, aI = function(e) {
-  return Qx(e, "overflowY");
+  return Xx(e, "overflowY");
 }, cI = function(e) {
-  return Qx(e, "overflowX");
+  return Xx(e, "overflowX");
 }, cg = function(e, t) {
   var n = t.ownerDocument, r = t;
   do {
@@ -9526,7 +9526,7 @@ var fo = ef ? { passive: !1 } : !1, lI = function(e) {
 `);
 }, gI = 0, po = [];
 function vI(e) {
-  var t = m.useRef([]), n = m.useRef([0, 0]), r = m.useRef(), i = m.useState(gI++)[0], s = m.useState(Xx)[0], l = m.useRef(e);
+  var t = m.useRef([]), n = m.useRef([0, 0]), r = m.useRef(), i = m.useState(gI++)[0], s = m.useState(Yx)[0], l = m.useRef(e);
   m.useEffect(function() {
     l.current = e;
   }, [e]), m.useEffect(function() {
@@ -9615,7 +9615,7 @@ function yI(e) {
     e instanceof ShadowRoot && (t = e.host, e = e.host), e = e.parentNode;
   return t;
 }
-const bI = GN(Yx, vI);
+const bI = GN(Qx, vI);
 var fc = m.forwardRef(function(e, t) {
   return m.createElement(dc, fn({}, e, { ref: t, sideCar: bI }));
 });
@@ -9647,20 +9647,20 @@ function tw(e) {
     form: y,
     // @ts-expect-error internal render prop used by `Select` to compose its default parts
     internal_do_not_use_render: b
-  } = e, w = Jp(t), [g, v] = m.useState(null), [x, k] = m.useState(null), [S, N] = m.useState(!1), C = qb(u), [j, A] = Qo({
+  } = e, w = Jp(t), [g, v] = m.useState(null), [x, k] = m.useState(null), [S, N] = m.useState(!1), C = qb(u), [j, A] = Xo({
     prop: r,
     defaultProp: i ?? !1,
     onChange: s,
     caller: Zo
-  }), [D, F] = Qo({
+  }), [D, F] = Xo({
     prop: l,
     defaultProp: a,
     onChange: c,
     caller: Zo
-  }), T = m.useRef(null), R = m.useRef(!1), [I, E] = m.useState(null), L = /* @__PURE__ */ he((G) => {
-    E({
+  }), T = m.useRef(null), E = m.useRef(!1), [I, R] = m.useState(null), L = /* @__PURE__ */ he((G) => {
+    R({
       value: G,
-      hasConsumerStoppedPropagation: R.current
+      hasConsumerStoppedPropagation: E.current
     }), F(G);
   }, "handleUserSelect"), $ = m.useRef(D);
   m.useEffect(() => {
@@ -9688,7 +9688,7 @@ function tw(e) {
     contentId: V,
     value: D,
     onValueChange: F,
-    hasConsumerStoppedPropagationRef: R,
+    hasConsumerStoppedPropagationRef: E,
     userSelection: I,
     onUserSelect: L,
     open: j,
@@ -9714,7 +9714,7 @@ function tw(e) {
   ) }) }) });
 }
 he(tw, "SelectProvider");
-var EI = /* @__PURE__ */ he((e) => {
+var RI = /* @__PURE__ */ he((e) => {
   const { __scopeSelect: t, children: n, ...r } = e;
   return /* @__PURE__ */ o.jsx(
     tw,
@@ -9724,7 +9724,7 @@ var EI = /* @__PURE__ */ he((e) => {
       internal_do_not_use_render: ({ isFormControl: i }) => /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
         n,
         i ? /* @__PURE__ */ o.jsx(
-          tE,
+          tR,
           {
             __scopeSelect: t
           }
@@ -9732,10 +9732,10 @@ var EI = /* @__PURE__ */ he((e) => {
       ] })
     }
   );
-}, "Select"), RI = "SelectTrigger", PI = /* @__PURE__ */ m.forwardRef(
+}, "Select"), EI = "SelectTrigger", PI = /* @__PURE__ */ m.forwardRef(
   /* @__PURE__ */ he(function(t, n) {
-    const { __scopeSelect: r, disabled: i = !1, ...s } = t, l = Jp(r), a = oo(RI, r), c = a.disabled || i, u = ke(n, a.onTriggerChange), d = Kp(r), h = m.useRef("touch"), [p, f, y] = Yp((w) => {
-      const g = d().filter((k) => !k.disabled), v = g.find((k) => k.value === a.value), x = Xp(g, w, v);
+    const { __scopeSelect: r, disabled: i = !1, ...s } = t, l = Jp(r), a = oo(EI, r), c = a.disabled || i, u = ke(n, a.onTriggerChange), d = Kp(r), h = m.useRef("touch"), [p, f, y] = Qp((w) => {
+      const g = d().filter((k) => !k.disabled), v = g.find((k) => k.value === a.value), x = Yp(g, w, v);
       x !== void 0 && a.onUserSelect(x.value);
     }), b = /* @__PURE__ */ he((w) => {
       c || (a.onOpenChange(!0), y()), w && (a.triggerPointerDownPosRef.current = {
@@ -9779,9 +9779,9 @@ var EI = /* @__PURE__ */ he((e) => {
 }), AI = /* @__PURE__ */ he((e) => {
   const { __scopeSelect: t, forceMount: n, ...r } = e;
   return /* @__PURE__ */ o.jsx(DI, { scope: e.__scopeSelect, forceMount: n, children: /* @__PURE__ */ o.jsx(Vp, { asChild: !0, ...r }) });
-}, "SelectPortal"), Xr = "SelectContent", MI = /* @__PURE__ */ m.forwardRef(
+}, "SelectPortal"), Yr = "SelectContent", MI = /* @__PURE__ */ m.forwardRef(
   /* @__PURE__ */ he(function(t, n) {
-    const r = TI(Xr, t.__scopeSelect), { forceMount: i = r.forceMount, ...s } = t, l = oo(Xr, t.__scopeSelect), [a, c] = m.useState();
+    const r = TI(Yr, t.__scopeSelect), { forceMount: i = r.forceMount, ...s } = t, l = oo(Yr, t.__scopeSelect), [a, c] = m.useState();
     return Ue(() => {
       c(new DocumentFragment());
     }, []), /* @__PURE__ */ o.jsx(si, { present: i || l.open, children: ({ present: u }) => u ? /* @__PURE__ */ o.jsx(LI, { ...s, ref: n }) : /* @__PURE__ */ o.jsx(OI, { ...s, fragment: a }) });
@@ -9792,7 +9792,7 @@ var EI = /* @__PURE__ */ he((e) => {
     /* @__PURE__ */ o.jsx(nw, { scope: r, children: /* @__PURE__ */ o.jsx(pc.Slot, { scope: r, children: /* @__PURE__ */ o.jsx("div", { ref: n, children: i }) }) }),
     s
   ) : null;
-}, "SelectContentFragment")), Ht = 10, [nw, hc] = ro(Xr), FI = /* @__PURE__ */ Tn("SelectContent.RemoveScroll"), LI = /* @__PURE__ */ m.forwardRef(
+}, "SelectContentFragment")), Ht = 10, [nw, hc] = ro(Yr), FI = /* @__PURE__ */ Tn("SelectContent.RemoveScroll"), LI = /* @__PURE__ */ m.forwardRef(
   // blank line to reduce diff noise
   /* @__PURE__ */ he(function(t, n) {
     const { __scopeSelect: r } = t, {
@@ -9815,18 +9815,18 @@ var EI = /* @__PURE__ */ he((e) => {
       avoidCollisions: v,
       //
       ...x
-    } = t, k = oo(Xr, r), [S, N] = m.useState(null), [C, j] = m.useState(null), A = ke(n, N), [D, F] = m.useState(null), [T, R] = m.useState(
+    } = t, k = oo(Yr, r), [S, N] = m.useState(null), [C, j] = m.useState(null), A = ke(n, N), [D, F] = m.useState(null), [T, E] = m.useState(
       null
-    ), I = Kp(r), [E, L] = m.useState(!1), $ = m.useRef(!1), P = m.useRef(!1), _ = m.useRef(!1), M = cc();
+    ), I = Kp(r), [R, L] = m.useState(!1), $ = m.useRef(!1), P = m.useRef(!1), _ = m.useRef(!1), M = cc();
     m.useEffect(() => {
       if (S) {
-        const Y = S.ownerDocument, ce = [...M.elements].filter(
-          (re) => re.ownerDocument === Y
+        const Q = S.ownerDocument, ce = [...M.elements].filter(
+          (re) => re.ownerDocument === Q
         ), ue = Ms(
           /* @__PURE__ */ new Set([S, ...ce]),
-          Y.body
+          Q.body
         ), oe = M.subscribe((re) => {
-          if (re.ownerDocument === Y)
+          if (re.ownerDocument === Q)
             return ue.keep(re);
         });
         return () => {
@@ -9835,9 +9835,9 @@ var EI = /* @__PURE__ */ he((e) => {
       }
     }, [S, M]), Ds();
     const V = m.useCallback(
-      (Y) => {
+      (Q) => {
         const [ce, ...ue] = I().map((ge) => ge.ref.current), [oe] = ue.slice(-1), re = document.activeElement;
-        for (const ge of Y)
+        for (const ge of Q)
           if (ge === re || (ge == null || ge.scrollIntoView({ block: "nearest" }), ge === ce && C && (C.scrollTop = 0), ge === oe && C && (C.scrollTop = C.scrollHeight), ge == null || ge.focus(), document.activeElement !== re)) return;
       },
       [I, C]
@@ -9846,52 +9846,52 @@ var EI = /* @__PURE__ */ he((e) => {
       [V, D, S]
     );
     m.useEffect(() => {
-      E && O();
-    }, [E, O]);
+      R && O();
+    }, [R, O]);
     const { onOpenChange: U, triggerPointerDownPosRef: z } = k;
     m.useEffect(() => {
       if (S) {
-        let Y = { x: 0, y: 0 };
+        let Q = { x: 0, y: 0 };
         const ce = /* @__PURE__ */ he((oe) => {
           var re, ge;
-          Y = {
+          Q = {
             x: Math.abs(Math.round(oe.pageX) - (((re = z.current) == null ? void 0 : re.x) ?? 0)),
             y: Math.abs(Math.round(oe.pageY) - (((ge = z.current) == null ? void 0 : ge.y) ?? 0))
           };
         }, "handlePointerMove"), ue = /* @__PURE__ */ he((oe) => {
-          Y.x <= 10 && Y.y <= 10 ? oe.preventDefault() : oe.composedPath().includes(S) || U(!1), document.removeEventListener("pointermove", ce), z.current = null;
+          Q.x <= 10 && Q.y <= 10 ? oe.preventDefault() : oe.composedPath().includes(S) || U(!1), document.removeEventListener("pointermove", ce), z.current = null;
         }, "handlePointerUp");
         return z.current !== null && (document.addEventListener("pointermove", ce), document.addEventListener("pointerup", ue, { capture: !0, once: !0 })), () => {
           document.removeEventListener("pointermove", ce), document.removeEventListener("pointerup", ue, { capture: !0 });
         };
       }
     }, [S, U, z]), m.useEffect(() => {
-      const Y = /* @__PURE__ */ he(() => U(!1), "close");
-      return window.addEventListener("blur", Y), window.addEventListener("resize", Y), () => {
-        window.removeEventListener("blur", Y), window.removeEventListener("resize", Y);
+      const Q = /* @__PURE__ */ he(() => U(!1), "close");
+      return window.addEventListener("blur", Q), window.addEventListener("resize", Q), () => {
+        window.removeEventListener("blur", Q), window.removeEventListener("resize", Q);
       };
     }, [U]);
-    const [q, G] = Yp((Y) => {
-      const ce = I().filter((re) => !re.disabled), ue = ce.find((re) => re.ref.current === document.activeElement), oe = Xp(ce, Y, ue);
+    const [q, G] = Qp((Q) => {
+      const ce = I().filter((re) => !re.disabled), ue = ce.find((re) => re.ref.current === document.activeElement), oe = Yp(ce, Q, ue);
       oe && setTimeout(() => {
         var re;
         return (re = oe.ref.current) == null ? void 0 : re.focus();
       });
     }), K = m.useCallback(
-      (Y, ce, ue) => {
+      (Q, ce, ue) => {
         const oe = !P.current;
         oe && (P.current = !0);
         const re = !$.current && !ue;
-        k.value !== void 0 && k.value === ce || re ? (F(Y), re && ($.current = !0)) : oe && F(Y);
+        k.value !== void 0 && k.value === ce || re ? (F(Q), re && ($.current = !0)) : oe && F(Q);
       },
       [k.value]
     ), se = m.useCallback(() => S == null ? void 0 : S.focus(), [S]), ne = m.useCallback(
-      (Y, ce, ue) => {
-        if (!Y) return;
+      (Q, ce, ue) => {
+        if (!Q) return;
         const oe = !_.current;
         oe && (_.current = !0);
         const re = !$.current && !ue;
-        (k.value !== void 0 && k.value === ce || re || oe) && R(Y);
+        (k.value !== void 0 && k.value === ce || re || oe) && E(Q);
       },
       [k.value]
     ), ve = i === fg.Popper ? pg : zI, Vn = ve === pg ? {
@@ -9921,19 +9921,19 @@ var EI = /* @__PURE__ */ he((e) => {
         focusSelectedItem: O,
         selectedItemText: T,
         position: i,
-        isPositioned: E,
+        isPositioned: R,
         searchRef: q,
         children: /* @__PURE__ */ o.jsx(ac, { registry: M, children: /* @__PURE__ */ o.jsx(fc, { as: FI, allowPinchZoom: !0, children: /* @__PURE__ */ o.jsx(
-          Rp,
+          Ep,
           {
             asChild: !0,
             trapped: k.open,
-            onMountAutoFocus: (Y) => {
-              Y.preventDefault();
+            onMountAutoFocus: (Q) => {
+              Q.preventDefault();
             },
-            onUnmountAutoFocus: xe(s, (Y) => {
+            onUnmountAutoFocus: xe(s, (Q) => {
               var ce;
-              (ce = k.trigger) == null || ce.focus({ preventScroll: !0 }), Y.preventDefault();
+              (ce = k.trigger) == null || ce.focus({ preventScroll: !0 }), Q.preventDefault();
             }),
             children: /* @__PURE__ */ o.jsx(
               Np,
@@ -9942,7 +9942,7 @@ var EI = /* @__PURE__ */ he((e) => {
                 disableOutsidePointerEvents: !0,
                 onEscapeKeyDown: l,
                 onPointerDownOutside: a,
-                onFocusOutside: (Y) => Y.preventDefault(),
+                onFocusOutside: (Q) => Q.preventDefault(),
                 onDismiss: () => k.onOpenChange(!1),
                 children: /* @__PURE__ */ o.jsx(
                   ve,
@@ -9951,7 +9951,7 @@ var EI = /* @__PURE__ */ he((e) => {
                     id: k.contentId,
                     "data-state": k.open ? "open" : "closed",
                     dir: k.dir,
-                    onContextMenu: (Y) => Y.preventDefault(),
+                    onContextMenu: (Q) => Q.preventDefault(),
                     ...x,
                     ...Vn,
                     onPlaced: () => L(!0),
@@ -9964,15 +9964,15 @@ var EI = /* @__PURE__ */ he((e) => {
                       outline: "none",
                       ...x.style
                     },
-                    onKeyDown: xe(x.onKeyDown, (Y) => {
-                      const ce = Y.ctrlKey || Y.altKey || Y.metaKey;
-                      if (Y.key === "Tab" && Y.preventDefault(), !ce && Y.key.length === 1 && G(Y.key), ["ArrowUp", "ArrowDown", "Home", "End"].includes(Y.key)) {
+                    onKeyDown: xe(x.onKeyDown, (Q) => {
+                      const ce = Q.ctrlKey || Q.altKey || Q.metaKey;
+                      if (Q.key === "Tab" && Q.preventDefault(), !ce && Q.key.length === 1 && G(Q.key), ["ArrowUp", "ArrowDown", "Home", "End"].includes(Q.key)) {
                         let oe = I().filter((re) => !re.disabled).map((re) => re.ref.current);
-                        if (["ArrowUp", "End"].includes(Y.key) && (oe = oe.slice().reverse()), ["ArrowUp", "ArrowDown"].includes(Y.key)) {
-                          const re = Y.target, ge = oe.indexOf(re);
+                        if (["ArrowUp", "End"].includes(Q.key) && (oe = oe.slice().reverse()), ["ArrowUp", "ArrowDown"].includes(Q.key)) {
+                          const re = Q.target, ge = oe.indexOf(re);
                           oe = oe.slice(ge + 1);
                         }
-                        setTimeout(() => V(oe)), Y.preventDefault();
+                        setTimeout(() => V(oe)), Q.preventDefault();
                       }
                     })
                   }
@@ -9985,11 +9985,11 @@ var EI = /* @__PURE__ */ he((e) => {
     );
   }, "SelectContentImpl")
 ), zI = /* @__PURE__ */ m.forwardRef(/* @__PURE__ */ he(function(t, n) {
-  const { __scopeSelect: r, onPlaced: i, ...s } = t, l = oo(Xr, r), a = hc(Xr, r), [c, u] = m.useState(null), [d, h] = m.useState(null), p = ke(n, h), f = Kp(r), y = m.useRef(!1), b = m.useRef(!0), { viewport: w, selectedItem: g, selectedItemText: v, focusSelectedItem: x } = a, k = m.useCallback(() => {
+  const { __scopeSelect: r, onPlaced: i, ...s } = t, l = oo(Yr, r), a = hc(Yr, r), [c, u] = m.useState(null), [d, h] = m.useState(null), p = ke(n, h), f = Kp(r), y = m.useRef(!1), b = m.useRef(!0), { viewport: w, selectedItem: g, selectedItemText: v, focusSelectedItem: x } = a, k = m.useCallback(() => {
     if (l.trigger && l.valueNode && c && d && w && g && v) {
       const j = l.trigger.getBoundingClientRect(), A = d.getBoundingClientRect(), D = l.valueNode.getBoundingClientRect(), F = v.getBoundingClientRect();
       if (l.dir !== wI.RTL) {
-        const Y = F.left - A.left, ce = D.left - Y, ue = j.left - ce, oe = j.width + ue, re = Math.max(oe, A.width), ge = window.innerWidth - Ht, xn = Zd(ce, [
+        const Q = F.left - A.left, ce = D.left - Q, ue = j.left - ce, oe = j.width + ue, re = Math.max(oe, A.width), ge = window.innerWidth - Ht, xn = Zd(ce, [
           Ht,
           // Prevents the content from going off the starting edge of the
           // viewport. It may still go off the ending edge, but this can be
@@ -10000,33 +10000,33 @@ var EI = /* @__PURE__ */ he((e) => {
         ]);
         c.style.minWidth = oe + "px", c.style.left = xn + "px";
       } else {
-        const Y = A.right - F.right, ce = window.innerWidth - D.right - Y, ue = window.innerWidth - j.right - ce, oe = j.width + ue, re = Math.max(oe, A.width), ge = window.innerWidth - Ht, xn = Zd(ce, [
+        const Q = A.right - F.right, ce = window.innerWidth - D.right - Q, ue = window.innerWidth - j.right - ce, oe = j.width + ue, re = Math.max(oe, A.width), ge = window.innerWidth - Ht, xn = Zd(ce, [
           Ht,
           Math.max(Ht, ge - re)
         ]);
         c.style.minWidth = oe + "px", c.style.right = xn + "px";
       }
-      const T = f(), R = window.innerHeight - Ht * 2, I = w.scrollHeight, E = window.getComputedStyle(d), L = parseInt(E.borderTopWidth, 10), $ = parseInt(E.paddingTop, 10), P = parseInt(E.borderBottomWidth, 10), _ = parseInt(E.paddingBottom, 10), M = L + $ + I + _ + P, V = Math.min(g.offsetHeight * 5, M), O = window.getComputedStyle(w), U = parseInt(O.paddingTop, 10), z = parseInt(O.paddingBottom, 10), q = j.top + j.height / 2 - Ht, G = R - q, K = g.offsetHeight / 2, se = g.offsetTop + K, ne = L + $ + se, ve = M - ne;
+      const T = f(), E = window.innerHeight - Ht * 2, I = w.scrollHeight, R = window.getComputedStyle(d), L = parseInt(R.borderTopWidth, 10), $ = parseInt(R.paddingTop, 10), P = parseInt(R.borderBottomWidth, 10), _ = parseInt(R.paddingBottom, 10), M = L + $ + I + _ + P, V = Math.min(g.offsetHeight * 5, M), O = window.getComputedStyle(w), U = parseInt(O.paddingTop, 10), z = parseInt(O.paddingBottom, 10), q = j.top + j.height / 2 - Ht, G = E - q, K = g.offsetHeight / 2, se = g.offsetTop + K, ne = L + $ + se, ve = M - ne;
       if (ne <= q) {
-        const Y = T.length > 0 && g === T[T.length - 1].ref.current;
+        const Q = T.length > 0 && g === T[T.length - 1].ref.current;
         c.style.bottom = "0px";
         const ce = d.clientHeight - w.offsetTop - w.offsetHeight, ue = Math.max(
           G,
           K + // viewport might have padding bottom, include it to avoid a scrollable viewport
-          (Y ? z : 0) + ce + P
+          (Q ? z : 0) + ce + P
         ), oe = ne + ue;
         c.style.height = oe + "px";
       } else {
-        const Y = T.length > 0 && g === T[0].ref.current;
+        const Q = T.length > 0 && g === T[0].ref.current;
         c.style.top = "0px";
         const ue = Math.max(
           q,
           L + w.offsetTop + // viewport might have padding top, include it to avoid a scrollable viewport
-          (Y ? U : 0) + K
+          (Q ? U : 0) + K
         ) + ve;
         c.style.height = ue + "px", w.scrollTop = ne - q + w.offsetTop;
       }
-      c.style.margin = `${Ht}px 0`, c.style.minHeight = V + "px", c.style.maxHeight = R + "px", i == null || i(), requestAnimationFrame(() => y.current = !0);
+      c.style.margin = `${Ht}px 0`, c.style.minHeight = V + "px", c.style.maxHeight = E + "px", i == null || i(), requestAnimationFrame(() => y.current = !0);
     }
   }, [
     f,
@@ -10114,7 +10114,7 @@ var EI = /* @__PURE__ */ he((e) => {
       }
     }
   );
-}, "SelectPopperPosition")), [$I, VI] = ro(Xr, {}), hg = "SelectViewport", BI = /* @__PURE__ */ m.forwardRef(
+}, "SelectPopperPosition")), [$I, VI] = ro(Yr, {}), hg = "SelectViewport", BI = /* @__PURE__ */ m.forwardRef(
   /* @__PURE__ */ he(function(t, n) {
     const { __scopeSelect: r, nonce: i, ...s } = t, l = hc(hg, r), a = VI(hg, r), c = ke(n, l.onViewportChange), u = m.useRef(0);
     return /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
@@ -10176,7 +10176,7 @@ var EI = /* @__PURE__ */ he((e) => {
     const { __scopeSelect: r, ...i } = t, s = HI(GI, r);
     return /* @__PURE__ */ o.jsx(we.div, { id: s.id, ...i, ref: n });
   }, "SelectLabel")
-), tf = "SelectItem", [JI, rw] = ro(tf), YI = /* @__PURE__ */ m.forwardRef(
+), tf = "SelectItem", [JI, rw] = ro(tf), QI = /* @__PURE__ */ m.forwardRef(
   /* @__PURE__ */ he(function(t, n) {
     const {
       __scopeSelect: r,
@@ -10254,7 +10254,7 @@ var EI = /* @__PURE__ */ he((e) => {
       }
     );
   }, "SelectItem")
-), ml = "SelectItemText", XI = /* @__PURE__ */ m.forwardRef(
+), ml = "SelectItemText", YI = /* @__PURE__ */ m.forwardRef(
   /* @__PURE__ */ he(function(t, n) {
     const { __scopeSelect: r, className: i, style: s, ...l } = t, a = oo(ml, r), c = hc(ml, r), u = rw(ml, r), d = II(ml, r), [h, p] = m.useState(null), f = gn(
       (x) => {
@@ -10275,16 +10275,16 @@ var EI = /* @__PURE__ */ he((e) => {
       u.isSelected && a.valueNode && !a.valueNodeHasChildren && !mc(a.value) ? Ot.createPortal(l.children, a.valueNode) : null
     ] });
   }, "SelectItemText")
-), QI = "SelectItemIndicator", ZI = /* @__PURE__ */ m.forwardRef(
+), XI = "SelectItemIndicator", ZI = /* @__PURE__ */ m.forwardRef(
   // blank line to reduce diff noise
   /* @__PURE__ */ he(function(t, n) {
     const { __scopeSelect: r, ...i } = t;
-    return rw(QI, r).isSelected ? /* @__PURE__ */ o.jsx(we.span, { "aria-hidden": !0, ...i, ref: n }) : null;
+    return rw(XI, r).isSelected ? /* @__PURE__ */ o.jsx(we.span, { "aria-hidden": !0, ...i, ref: n }) : null;
   }, "SelectItemIndicator")
-), eE = "SelectBubbleInput", tE = /* @__PURE__ */ m.forwardRef(
+), eR = "SelectBubbleInput", tR = /* @__PURE__ */ m.forwardRef(
   // blank line to reduce diff noise
   /* @__PURE__ */ he(function({ __scopeSelect: t, ...n }, r) {
-    const i = oo(eE, t), { value: s, onValueChange: l, required: a, disabled: c, name: u, autoComplete: d, form: h, userSelection: p } = i, { nativeOptions: f, nativeSelectKey: y } = i, b = m.useRef(null), w = ke(r, b), g = s ?? "", v = m.useRef(g), x = m.useRef(p), k = m.useRef(!1), S = Array.from(f).some(
+    const i = oo(eR, t), { value: s, onValueChange: l, required: a, disabled: c, name: u, autoComplete: d, form: h, userSelection: p } = i, { nativeOptions: f, nativeSelectKey: y } = i, b = m.useRef(null), w = ke(r, b), g = s ?? "", v = m.useRef(g), x = m.useRef(p), k = m.useRef(!1), S = Array.from(f).some(
       (N) => (N.props.value ?? "") === ""
     );
     return m.useEffect(() => {
@@ -10307,9 +10307,9 @@ var EI = /* @__PURE__ */ he((e) => {
         }
         return;
       }
-      const R = T && !p.hasConsumerStoppedPropagation;
+      const E = T && !p.hasConsumerStoppedPropagation;
       if (F && A) {
-        const I = new Event("change", { bubbles: R });
+        const I = new Event("change", { bubbles: E });
         A.call(N, g), N.dispatchEvent(I);
       }
     }, [g, p]), /* @__PURE__ */ o.jsxs(
@@ -10346,7 +10346,7 @@ function mc(e) {
   return e === "" || e === void 0;
 }
 he(mc, "shouldShowPlaceholder");
-function Yp(e) {
+function Qp(e) {
   const t = gn(e), n = m.useRef(""), r = m.useRef(0), i = m.useCallback(
     (l) => {
       const a = n.current + l;
@@ -10362,8 +10362,8 @@ function Yp(e) {
   }, []);
   return m.useEffect(() => () => window.clearTimeout(r.current), []), [n, i, s];
 }
-he(Yp, "useTypeaheadSearch");
-function Xp(e, t, n) {
+he(Qp, "useTypeaheadSearch");
+function Yp(e, t, n) {
   const i = t.length > 1 && Array.from(t).every((u) => u === t[0]) ? t[0] : t, s = n ? e.indexOf(n) : -1;
   let l = iw(e, Math.max(s, 0));
   i.length === 1 && (l = l.filter((u) => u !== n));
@@ -10372,25 +10372,25 @@ function Xp(e, t, n) {
   );
   return c !== n ? c : void 0;
 }
-he(Xp, "findNextItem");
+he(Yp, "findNextItem");
 function iw(e, t) {
   return e.map((n, r) => e[(t + r) % e.length]);
 }
 he(iw, "wrapArray");
-var nE = Object.defineProperty, Qp = (e, t) => nE(e, "name", { value: t, configurable: !0 }), pu = !1;
+var nR = Object.defineProperty, Xp = (e, t) => nR(e, "name", { value: t, configurable: !0 }), pu = !1;
 function sw() {
   const [e, t] = m.useState(pu);
   return m.useEffect(() => {
     pu || (pu = !0, t(!0));
   }, []), e;
 }
-Qp(sw, "useIsHydrated");
+Xp(sw, "useIsHydrated");
 var lw = vn[" useSyncExternalStore ".trim().toString()];
 function aw() {
   return () => {
   };
 }
-Qp(aw, "subscribe");
+Xp(aw, "subscribe");
 function cw() {
   return lw(
     aw,
@@ -10398,8 +10398,8 @@ function cw() {
     () => !1
   );
 }
-Qp(cw, "useIsHydratedModern");
-var rE = typeof lw == "function" ? cw : sw, oE = Object.defineProperty, yr = (e, t) => oE(e, "name", { value: t, configurable: !0 }), Zp = "Switch", [iE, JT] = /* @__PURE__ */ Cr(Zp), [sE, eh] = iE(Zp);
+Xp(cw, "useIsHydratedModern");
+var rR = typeof lw == "function" ? cw : sw, oR = Object.defineProperty, yr = (e, t) => oR(e, "name", { value: t, configurable: !0 }), Zp = "Switch", [iR, JT] = /* @__PURE__ */ Cr(Zp), [sR, eh] = iR(Zp);
 function uw(e) {
   const {
     __scopeSwitch: t,
@@ -10414,12 +10414,12 @@ function uw(e) {
     value: d = "on",
     // @ts-expect-error
     internal_do_not_use_render: h
-  } = e, [p, f] = Qo({
+  } = e, [p, f] = Xo({
     prop: n,
     defaultProp: i ?? !1,
     onChange: c,
     caller: Zp
-  }), [y, b] = m.useState(null), [w, g] = m.useState(null), [v, x] = m.useState(null), k = rE(), S = y ? !!l || !!y.closest("form") : (
+  }), [y, b] = m.useState(null), [w, g] = m.useState(null), [v, x] = m.useState(null), k = rR(), S = y ? !!l || !!y.closest("form") : (
     // We set this to true by default so that events bubble to forms without JS (SSR)
     !k
   ), N = {
@@ -10439,10 +10439,10 @@ function uw(e) {
     bubbleInput: w,
     setBubbleInput: g
   };
-  return /* @__PURE__ */ o.jsx(sE, { scope: t, ...N, children: dw(h) ? h(N) : r });
+  return /* @__PURE__ */ o.jsx(sR, { scope: t, ...N, children: dw(h) ? h(N) : r });
 }
 yr(uw, "SwitchProvider");
-var lE = "SwitchTrigger", aE = /* @__PURE__ */ m.forwardRef(
+var lR = "SwitchTrigger", aR = /* @__PURE__ */ m.forwardRef(
   /* @__PURE__ */ yr(function({ __scopeSwitch: t, onClick: n, ...r }, i) {
     const {
       control: s,
@@ -10456,7 +10456,7 @@ var lE = "SwitchTrigger", aE = /* @__PURE__ */ m.forwardRef(
       onUserClick: f,
       isFormControl: y,
       bubbleInput: b
-    } = eh(lE, t), w = ke(i, h), g = m.useRef(u);
+    } = eh(lR, t), w = ke(i, h), g = m.useRef(u);
     return m.useEffect(() => {
       const v = l ? s == null ? void 0 : s.ownerDocument.getElementById(l) : s == null ? void 0 : s.form;
       if (v instanceof HTMLFormElement) {
@@ -10483,7 +10483,7 @@ var lE = "SwitchTrigger", aE = /* @__PURE__ */ m.forwardRef(
       }
     );
   }, "SwitchTrigger")
-), cE = /* @__PURE__ */ m.forwardRef(
+), cR = /* @__PURE__ */ m.forwardRef(
   // blank line to reduce diff noise
   /* @__PURE__ */ yr(function(t, n) {
     const {
@@ -10512,7 +10512,7 @@ var lE = "SwitchTrigger", aE = /* @__PURE__ */ m.forwardRef(
         value: u,
         internal_do_not_use_render: ({ isFormControl: f }) => /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
           /* @__PURE__ */ o.jsx(
-            aE,
+            aR,
             {
               ...p,
               ref: n,
@@ -10520,7 +10520,7 @@ var lE = "SwitchTrigger", aE = /* @__PURE__ */ m.forwardRef(
             }
           ),
           f && /* @__PURE__ */ o.jsx(
-            pE,
+            pR,
             {
               __scopeSwitch: r
             }
@@ -10529,9 +10529,9 @@ var lE = "SwitchTrigger", aE = /* @__PURE__ */ m.forwardRef(
       }
     );
   }, "Switch")
-), uE = "SwitchThumb", dE = /* @__PURE__ */ m.forwardRef(
+), uR = "SwitchThumb", dR = /* @__PURE__ */ m.forwardRef(
   /* @__PURE__ */ yr(function(t, n) {
-    const { __scopeSwitch: r, ...i } = t, s = eh(uE, r);
+    const { __scopeSwitch: r, ...i } = t, s = eh(uR, r);
     return /* @__PURE__ */ o.jsx(
       we.span,
       {
@@ -10542,7 +10542,7 @@ var lE = "SwitchTrigger", aE = /* @__PURE__ */ m.forwardRef(
       }
     );
   }, "SwitchThumb")
-), fE = "SwitchBubbleInput", pE = /* @__PURE__ */ m.forwardRef(
+), fR = "SwitchBubbleInput", pR = /* @__PURE__ */ m.forwardRef(
   // blank line to reduce diff noise
   /* @__PURE__ */ yr(function({ __scopeSwitch: t, onClick: n, ...r }, i) {
     const {
@@ -10557,7 +10557,7 @@ var lE = "SwitchTrigger", aE = /* @__PURE__ */ m.forwardRef(
       form: f,
       bubbleInput: y,
       setBubbleInput: b
-    } = eh(fE, t), w = ke(i, b), g = $p(s), v = m.useRef(!1), x = m.useRef(a), k = m.useRef(l), S = m.useRef(null);
+    } = eh(fR, t), w = ke(i, b), g = $p(s), v = m.useRef(!1), x = m.useRef(a), k = m.useRef(l), S = m.useRef(null);
     m.useEffect(() => {
       const C = y;
       if (!C) return;
@@ -10575,12 +10575,12 @@ var lE = "SwitchTrigger", aE = /* @__PURE__ */ m.forwardRef(
           new Event("click", { bubbles: !l.hasConsumerStoppedPropagation })
         );
       else if (F) {
-        const R = S.current;
+        const E = S.current;
         S.current = null;
-        const I = (R == null ? void 0 : R.requestedChecked) === a;
+        const I = (E == null ? void 0 : E.requestedChecked) === a;
         v.current = !0, D.call(C, a), C.dispatchEvent(
           new Event("click", {
-            bubbles: !(I && R.hasConsumerStoppedPropagation)
+            bubbles: !(I && E.hasConsumerStoppedPropagation)
           })
         ), v.current = !1;
       }
@@ -10627,9 +10627,9 @@ function th(e) {
   return e ? "checked" : "unchecked";
 }
 yr(th, "getState");
-var hE = Object.defineProperty, Ln = (e, t) => hE(e, "name", { value: t, configurable: !0 }), nh = "Popover", [fw, YT] = /* @__PURE__ */ Cr(nh, [
+var hR = Object.defineProperty, Ln = (e, t) => hR(e, "name", { value: t, configurable: !0 }), nh = "Popover", [fw, QT] = /* @__PURE__ */ Cr(nh, [
   sc
-]), rh = sc(), [mE, li] = fw(nh), gE = /* @__PURE__ */ Ln((e) => {
+]), rh = sc(), [mR, li] = fw(nh), gR = /* @__PURE__ */ Ln((e) => {
   const {
     __scopePopover: t,
     children: n,
@@ -10637,14 +10637,14 @@ var hE = Object.defineProperty, Ln = (e, t) => hE(e, "name", { value: t, configu
     defaultOpen: i,
     onOpenChange: s,
     modal: l = !1
-  } = e, a = rh(t), c = m.useRef(null), [u, d] = m.useState(!1), [h, p] = m.useState(0), [f, y] = m.useState(0), [b, w] = Qo({
+  } = e, a = rh(t), c = m.useRef(null), [u, d] = m.useState(!1), [h, p] = m.useState(0), [f, y] = m.useState(0), [b, w] = Xo({
     prop: r,
     defaultProp: i ?? !1,
     onChange: s,
     caller: nh
   });
   return /* @__PURE__ */ o.jsx(kx, { ...a, children: /* @__PURE__ */ o.jsx(
-    mE,
+    mR,
     {
       scope: t,
       contentId: gt(),
@@ -10665,9 +10665,9 @@ var hE = Object.defineProperty, Ln = (e, t) => hE(e, "name", { value: t, configu
       children: n
     }
   ) });
-}, "Popover"), vE = "PopoverTrigger", yE = /* @__PURE__ */ m.forwardRef(
+}, "Popover"), vR = "PopoverTrigger", yR = /* @__PURE__ */ m.forwardRef(
   /* @__PURE__ */ Ln(function(t, n) {
-    const { __scopePopover: r, ...i } = t, s = li(vE, r), l = rh(r), a = ke(n, s.triggerRef), c = /* @__PURE__ */ o.jsx(
+    const { __scopePopover: r, ...i } = t, s = li(vR, r), l = rh(r), a = ke(n, s.triggerRef), c = /* @__PURE__ */ o.jsx(
       we.button,
       {
         type: "button",
@@ -10682,18 +10682,18 @@ var hE = Object.defineProperty, Ln = (e, t) => hE(e, "name", { value: t, configu
     );
     return s.hasCustomAnchor ? c : /* @__PURE__ */ o.jsx(Sx, { asChild: !0, ...l, children: c });
   }, "PopoverTrigger")
-), pw = "PopoverPortal", [bE, xE] = fw(pw, {
+), pw = "PopoverPortal", [bR, xR] = fw(pw, {
   forceMount: void 0
-}), wE = /* @__PURE__ */ Ln((e) => {
+}), wR = /* @__PURE__ */ Ln((e) => {
   const { __scopePopover: t, forceMount: n, children: r, container: i } = e, s = li(pw, t);
-  return /* @__PURE__ */ o.jsx(bE, { scope: t, forceMount: n, children: /* @__PURE__ */ o.jsx(si, { present: n || s.open, children: /* @__PURE__ */ o.jsx(Vp, { asChild: !0, container: i, children: r }) }) });
-}, "PopoverPortal"), xs = "PopoverContent", jE = /* @__PURE__ */ m.forwardRef(
+  return /* @__PURE__ */ o.jsx(bR, { scope: t, forceMount: n, children: /* @__PURE__ */ o.jsx(si, { present: n || s.open, children: /* @__PURE__ */ o.jsx(Vp, { asChild: !0, container: i, children: r }) }) });
+}, "PopoverPortal"), xs = "PopoverContent", jR = /* @__PURE__ */ m.forwardRef(
   // blank line to reduce diff noise
   /* @__PURE__ */ Ln(function(t, n) {
-    const r = xE(xs, t.__scopePopover), { forceMount: i = r.forceMount, ...s } = t, l = li(xs, t.__scopePopover);
-    return /* @__PURE__ */ o.jsx(si, { present: i || l.open, children: l.modal ? /* @__PURE__ */ o.jsx(SE, { ...s, ref: n }) : /* @__PURE__ */ o.jsx(CE, { ...s, ref: n }) });
+    const r = xR(xs, t.__scopePopover), { forceMount: i = r.forceMount, ...s } = t, l = li(xs, t.__scopePopover);
+    return /* @__PURE__ */ o.jsx(si, { present: i || l.open, children: l.modal ? /* @__PURE__ */ o.jsx(SR, { ...s, ref: n }) : /* @__PURE__ */ o.jsx(CR, { ...s, ref: n }) });
   }, "PopoverContent")
-), kE = /* @__PURE__ */ Tn("PopoverContent.RemoveScroll"), SE = /* @__PURE__ */ m.forwardRef(
+), kR = /* @__PURE__ */ Tn("PopoverContent.RemoveScroll"), SR = /* @__PURE__ */ m.forwardRef(
   // blank line to reduce diff noise
   /* @__PURE__ */ Ln(function(t, n) {
     const r = li(xs, t.__scopePopover), i = m.useRef(null), s = ke(n, i), l = m.useRef(!1);
@@ -10718,7 +10718,7 @@ var hE = Object.defineProperty, Ln = (e, t) => hE(e, "name", { value: t, configu
     }, [u]), /* @__PURE__ */ o.jsx(ac, { registry: u, children: /* @__PURE__ */ o.jsx(
       fc,
       {
-        as: kE,
+        as: kR,
         allowPinchZoom: !0,
         shards: m.useMemo(
           () => [i, ...a.map((d) => ({ current: d }))],
@@ -10755,7 +10755,7 @@ var hE = Object.defineProperty, Ln = (e, t) => hE(e, "name", { value: t, configu
       }
     ) });
   }, "PopoverContentModal")
-), CE = /* @__PURE__ */ m.forwardRef(
+), CR = /* @__PURE__ */ m.forwardRef(
   // blank line to reduce diff noise
   /* @__PURE__ */ Ln(function(t, n) {
     const r = li(xs, t.__scopePopover), i = m.useRef(!1), s = m.useRef(!1);
@@ -10798,7 +10798,7 @@ var hE = Object.defineProperty, Ln = (e, t) => hE(e, "name", { value: t, configu
       ...b
     } = t, w = li(xs, r), g = rh(r), [v, x] = m.useState(null), k = ke(n, x);
     return Zb(v), /* @__PURE__ */ o.jsx(Pp, { registry: y, children: /* @__PURE__ */ o.jsx(
-      Rp,
+      Ep,
       {
         asChild: !0,
         loop: !0,
@@ -10857,21 +10857,21 @@ function mw(...e) {
   return t.size > 0 ? Array.from(t).join(" ") : void 0;
 }
 Ln(mw, "concatAriaDescribedby");
-var mg = 1, NE = 0.9, IE = 0.8, EE = 0.17, hu = 0.1, mu = 0.999, RE = 0.9999, PE = 0.99, _E = /[\\\/_+.#"@\[\(\{&]/, DE = /[\\\/_+.#"@\[\(\{&]/g, TE = /[\s-]/, gw = /[\s-]/g;
+var mg = 1, NR = 0.9, IR = 0.8, RR = 0.17, hu = 0.1, mu = 0.999, ER = 0.9999, PR = 0.99, _R = /[\\\/_+.#"@\[\(\{&]/, DR = /[\\\/_+.#"@\[\(\{&]/g, TR = /[\s-]/, gw = /[\s-]/g;
 function nf(e, t, n, r, i, s, l) {
-  if (s === t.length) return i === e.length ? mg : PE;
+  if (s === t.length) return i === e.length ? mg : PR;
   var a = `${i},${s}`;
   if (l[a] !== void 0) return l[a];
-  for (var c = r.charAt(s), u = n.indexOf(c, i), d = 0, h, p, f, y; u >= 0; ) h = nf(e, t, n, r, u + 1, s + 1, l), h > d && (u === i ? h *= mg : _E.test(e.charAt(u - 1)) ? (h *= IE, f = e.slice(i, u - 1).match(DE), f && i > 0 && (h *= Math.pow(mu, f.length))) : TE.test(e.charAt(u - 1)) ? (h *= NE, y = e.slice(i, u - 1).match(gw), y && i > 0 && (h *= Math.pow(mu, y.length))) : (h *= EE, i > 0 && (h *= Math.pow(mu, u - i))), e.charAt(u) !== t.charAt(s) && (h *= RE)), (h < hu && n.charAt(u - 1) === r.charAt(s + 1) || r.charAt(s + 1) === r.charAt(s) && n.charAt(u - 1) !== r.charAt(s)) && (p = nf(e, t, n, r, u + 1, s + 2, l), p * hu > h && (h = p * hu)), h > d && (d = h), u = n.indexOf(c, u + 1);
+  for (var c = r.charAt(s), u = n.indexOf(c, i), d = 0, h, p, f, y; u >= 0; ) h = nf(e, t, n, r, u + 1, s + 1, l), h > d && (u === i ? h *= mg : _R.test(e.charAt(u - 1)) ? (h *= IR, f = e.slice(i, u - 1).match(DR), f && i > 0 && (h *= Math.pow(mu, f.length))) : TR.test(e.charAt(u - 1)) ? (h *= NR, y = e.slice(i, u - 1).match(gw), y && i > 0 && (h *= Math.pow(mu, y.length))) : (h *= RR, i > 0 && (h *= Math.pow(mu, u - i))), e.charAt(u) !== t.charAt(s) && (h *= ER)), (h < hu && n.charAt(u - 1) === r.charAt(s + 1) || r.charAt(s + 1) === r.charAt(s) && n.charAt(u - 1) !== r.charAt(s)) && (p = nf(e, t, n, r, u + 1, s + 2, l), p * hu > h && (h = p * hu)), h > d && (d = h), u = n.indexOf(c, u + 1);
   return l[a] = d, d;
 }
 function gg(e) {
   return e.toLowerCase().replace(gw, " ");
 }
-function AE(e, t, n) {
+function AR(e, t, n) {
   return e = n && n.length > 0 ? `${e + " " + n.join(" ")}` : e, nf(e, t, gg(e), gg(t), 0, 0, {});
 }
-var ME = Object.defineProperty, on = (e, t) => ME(e, "name", { value: t, configurable: !0 }), ih = "Dialog", [vw, XT] = /* @__PURE__ */ Cr(ih), [OE, io] = vw(ih), FE = /* @__PURE__ */ on((e) => {
+var MR = Object.defineProperty, on = (e, t) => MR(e, "name", { value: t, configurable: !0 }), ih = "Dialog", [vw, YT] = /* @__PURE__ */ Cr(ih), [OR, io] = vw(ih), FR = /* @__PURE__ */ on((e) => {
   const {
     __scopeDialog: t,
     children: n,
@@ -10879,14 +10879,14 @@ var ME = Object.defineProperty, on = (e, t) => ME(e, "name", { value: t, configu
     defaultOpen: i,
     onOpenChange: s,
     modal: l = !0
-  } = e, a = m.useRef(null), c = m.useRef(null), { nodes: u, registry: d } = _p(), [h, p] = Qo({
+  } = e, a = m.useRef(null), c = m.useRef(null), { nodes: u, registry: d } = _p(), [h, p] = Xo({
     prop: r,
     defaultProp: i ?? !1,
     onChange: s,
     caller: ih
   }), f = gt(), y = gt(), [b, w] = m.useState(f), [g, v] = m.useState(y), [x, k] = m.useState(() => /* @__PURE__ */ new Set()), [S, N] = m.useState(0);
   return /* @__PURE__ */ o.jsx(
-    OE,
+    OR,
     {
       scope: t,
       triggerRef: a,
@@ -10909,17 +10909,17 @@ var ME = Object.defineProperty, on = (e, t) => ME(e, "name", { value: t, configu
       children: n
     }
   );
-}, "Dialog"), yw = "DialogPortal", [LE, bw] = vw(yw, {
+}, "Dialog"), yw = "DialogPortal", [LR, bw] = vw(yw, {
   forceMount: void 0
-}), zE = /* @__PURE__ */ on((e) => {
+}), zR = /* @__PURE__ */ on((e) => {
   const { __scopeDialog: t, forceMount: n, children: r, container: i } = e, s = io(yw, t);
-  return /* @__PURE__ */ o.jsx(LE, { scope: t, forceMount: n, children: m.Children.map(r, (l) => /* @__PURE__ */ o.jsx(si, { present: n || s.open, children: /* @__PURE__ */ o.jsx(Vp, { asChild: !0, container: i, children: l }) })) });
-}, "DialogPortal"), rf = "DialogOverlay", $E = /* @__PURE__ */ m.forwardRef(
+  return /* @__PURE__ */ o.jsx(LR, { scope: t, forceMount: n, children: m.Children.map(r, (l) => /* @__PURE__ */ o.jsx(si, { present: n || s.open, children: /* @__PURE__ */ o.jsx(Vp, { asChild: !0, container: i, children: l }) })) });
+}, "DialogPortal"), rf = "DialogOverlay", $R = /* @__PURE__ */ m.forwardRef(
   /* @__PURE__ */ on(function(t, n) {
     const r = bw(rf, t.__scopeDialog), { forceMount: i = r.forceMount, ...s } = t, l = io(rf, t.__scopeDialog);
-    return l.modal ? /* @__PURE__ */ o.jsx(si, { present: i || l.open, children: /* @__PURE__ */ o.jsx(BE, { ...s, ref: n }) }) : null;
+    return l.modal ? /* @__PURE__ */ o.jsx(si, { present: i || l.open, children: /* @__PURE__ */ o.jsx(BR, { ...s, ref: n }) }) : null;
   }, "DialogOverlay")
-), VE = /* @__PURE__ */ Tn("DialogOverlay.RemoveScroll"), BE = /* @__PURE__ */ m.forwardRef(
+), VR = /* @__PURE__ */ Tn("DialogOverlay.RemoveScroll"), BR = /* @__PURE__ */ m.forwardRef(
   // blank line to reduce diff noise
   /* @__PURE__ */ on(function(t, n) {
     const { __scopeDialog: r, ...i } = t, s = io(rf, r), l = Jb(), a = ke(n, l);
@@ -10931,7 +10931,7 @@ var ME = Object.defineProperty, on = (e, t) => ME(e, "name", { value: t, configu
       /* @__PURE__ */ o.jsx(
         fc,
         {
-          as: VE,
+          as: VR,
           allowPinchZoom: !0,
           shards: m.useMemo(
             () => [s.contentRef, ...s.branchNodes.map((c) => ({ current: c }))],
@@ -10950,12 +10950,12 @@ var ME = Object.defineProperty, on = (e, t) => ME(e, "name", { value: t, configu
       )
     );
   }, "DialogOverlayImpl")
-), ws = "DialogContent", qE = /* @__PURE__ */ m.forwardRef(
+), ws = "DialogContent", qR = /* @__PURE__ */ m.forwardRef(
   /* @__PURE__ */ on(function(t, n) {
     const r = bw(ws, t.__scopeDialog), { forceMount: i = r.forceMount, ...s } = t, l = io(ws, t.__scopeDialog);
-    return /* @__PURE__ */ o.jsx(si, { present: i || l.open, children: l.modal ? /* @__PURE__ */ o.jsx(UE, { ...s, ref: n }) : /* @__PURE__ */ o.jsx(HE, { ...s, ref: n }) });
+    return /* @__PURE__ */ o.jsx(si, { present: i || l.open, children: l.modal ? /* @__PURE__ */ o.jsx(UR, { ...s, ref: n }) : /* @__PURE__ */ o.jsx(HR, { ...s, ref: n }) });
   }, "DialogContent")
-), UE = /* @__PURE__ */ m.forwardRef(
+), UR = /* @__PURE__ */ m.forwardRef(
   // blank line to reduce diff noise
   /* @__PURE__ */ on(function(t, n) {
     const r = io(ws, t.__scopeDialog), i = m.useRef(null), s = ke(n, r.contentRef, i), l = cc();
@@ -10997,7 +10997,7 @@ var ME = Object.defineProperty, on = (e, t) => ME(e, "name", { value: t, configu
       }
     ) });
   }, "DialogContentModal")
-), HE = /* @__PURE__ */ m.forwardRef(
+), HR = /* @__PURE__ */ m.forwardRef(
   // blank line to reduce diff noise
   /* @__PURE__ */ on(function(t, n) {
     const r = io(ws, t.__scopeDialog), i = m.useRef(!1), s = m.useRef(!1);
@@ -11037,7 +11037,7 @@ var ME = Object.defineProperty, on = (e, t) => ME(e, "name", { value: t, configu
     Ds();
     const { setContentId: p } = h;
     return Ue(() => (p(jw(u) || void 0), () => p(void 0)), [u, p]), /* @__PURE__ */ o.jsx(Pp, { registry: h.branchRegistry, children: /* @__PURE__ */ o.jsx(
-      Rp,
+      Ep,
       {
         asChild: !0,
         loop: !0,
@@ -11081,18 +11081,18 @@ function jw(e) {
   return typeof e == "number" ? String(e) : e;
 }
 on(jw, "toValidId");
-var ki = '[cmdk-group=""]', gu = '[cmdk-group-items=""]', WE = '[cmdk-group-heading=""]', kw = '[cmdk-item=""]', vg = `${kw}:not([aria-disabled="true"])`, of = "cmdk-item-select", xo = "data-value", GE = (e, t, n) => AE(e, t, n), Sw = m.createContext(void 0), Os = () => m.useContext(Sw), Cw = m.createContext(void 0), lh = () => m.useContext(Cw), Nw = m.createContext(void 0), Iw = m.forwardRef((e, t) => {
+var ki = '[cmdk-group=""]', gu = '[cmdk-group-items=""]', WR = '[cmdk-group-heading=""]', kw = '[cmdk-item=""]', vg = `${kw}:not([aria-disabled="true"])`, of = "cmdk-item-select", xo = "data-value", GR = (e, t, n) => AR(e, t, n), Sw = m.createContext(void 0), Os = () => m.useContext(Sw), Cw = m.createContext(void 0), lh = () => m.useContext(Cw), Nw = m.createContext(void 0), Iw = m.forwardRef((e, t) => {
   let n = wo(() => {
     var O, U;
     return { search: "", value: (U = (O = e.value) != null ? O : e.defaultValue) != null ? U : "", selectedItemId: void 0, filtered: { count: 0, items: /* @__PURE__ */ new Map(), groups: /* @__PURE__ */ new Set() } };
-  }), r = wo(() => /* @__PURE__ */ new Set()), i = wo(() => /* @__PURE__ */ new Map()), s = wo(() => /* @__PURE__ */ new Map()), l = wo(() => /* @__PURE__ */ new Set()), a = Ew(e), { label: c, children: u, value: d, onValueChange: h, filter: p, shouldFilter: f, loop: y, disablePointerSelection: b = !1, vimBindings: w = !0, ...g } = e, v = gt(), x = gt(), k = gt(), S = m.useRef(null), N = oR();
-  Qr(() => {
+  }), r = wo(() => /* @__PURE__ */ new Set()), i = wo(() => /* @__PURE__ */ new Map()), s = wo(() => /* @__PURE__ */ new Map()), l = wo(() => /* @__PURE__ */ new Set()), a = Rw(e), { label: c, children: u, value: d, onValueChange: h, filter: p, shouldFilter: f, loop: y, disablePointerSelection: b = !1, vimBindings: w = !0, ...g } = e, v = gt(), x = gt(), k = gt(), S = m.useRef(null), N = oE();
+  Xr(() => {
     if (d !== void 0) {
       let O = d.trim();
       n.current.value = O, C.emit();
     }
-  }, [d]), Qr(() => {
-    N(6, R);
+  }, [d]), Xr(() => {
+    N(6, E);
   }, []);
   let C = m.useMemo(() => ({ subscribe: (O) => (l.current.add(O), () => l.current.delete(O)), snapshot: () => n.current, setState: (O, U, z) => {
     var q, G, K, se;
@@ -11106,7 +11106,7 @@ var ki = '[cmdk-group=""]', gu = '[cmdk-group-items=""]', WE = '[cmdk-group-head
         if (N(7, () => {
           var ne;
           n.current.selectedItemId = (ne = I()) == null ? void 0 : ne.id, C.emit();
-        }), z || N(5, R), ((G = a.current) == null ? void 0 : G.value) !== void 0) {
+        }), z || N(5, E), ((G = a.current) == null ? void 0 : G.value) !== void 0) {
           let ne = U ?? "";
           (se = (K = a.current).onValueChange) == null || se.call(K, ne);
           return;
@@ -11134,7 +11134,7 @@ var ki = '[cmdk-group=""]', gu = '[cmdk-group-items=""]', WE = '[cmdk-group-head
   }), filter: () => a.current.shouldFilter, label: c || e["aria-label"], getDisablePointerSelection: () => a.current.disablePointerSelection, listId: v, inputId: k, labelId: x, listInnerRef: S }), []);
   function A(O, U) {
     var z, q;
-    let G = (q = (z = a.current) == null ? void 0 : z.filter) != null ? q : GE;
+    let G = (q = (z = a.current) == null ? void 0 : z.filter) != null ? q : GR;
     return O ? G(O, n.current.search, U) : 0;
   }
   function D() {
@@ -11148,7 +11148,7 @@ var ki = '[cmdk-group=""]', gu = '[cmdk-group-items=""]', WE = '[cmdk-group-head
       }), U.push([q, K]);
     });
     let z = S.current;
-    E().sort((q, G) => {
+    R().sort((q, G) => {
       var K, se;
       let ne = q.getAttribute("id"), ve = G.getAttribute("id");
       return ((K = O.get(ve)) != null ? K : 0) - ((se = O.get(ne)) != null ? se : 0);
@@ -11162,7 +11162,7 @@ var ki = '[cmdk-group=""]', gu = '[cmdk-group-items=""]', WE = '[cmdk-group-head
     });
   }
   function F() {
-    let O = E().find((z) => z.getAttribute("aria-disabled") !== "true"), U = O == null ? void 0 : O.getAttribute(xo);
+    let O = R().find((z) => z.getAttribute("aria-disabled") !== "true"), U = O == null ? void 0 : O.getAttribute(xo);
     C.setState("value", U || void 0);
   }
   function T() {
@@ -11183,34 +11183,34 @@ var ki = '[cmdk-group=""]', gu = '[cmdk-group-items=""]', WE = '[cmdk-group-head
     }
     n.current.filtered.count = G;
   }
-  function R() {
+  function E() {
     var O, U, z;
     let q = I();
-    q && (((O = q.parentElement) == null ? void 0 : O.firstChild) === q && ((z = (U = q.closest(ki)) == null ? void 0 : U.querySelector(WE)) == null || z.scrollIntoView({ block: "nearest" })), q.scrollIntoView({ block: "nearest" }));
+    q && (((O = q.parentElement) == null ? void 0 : O.firstChild) === q && ((z = (U = q.closest(ki)) == null ? void 0 : U.querySelector(WR)) == null || z.scrollIntoView({ block: "nearest" })), q.scrollIntoView({ block: "nearest" }));
   }
   function I() {
     var O;
     return (O = S.current) == null ? void 0 : O.querySelector(`${kw}[aria-selected="true"]`);
   }
-  function E() {
+  function R() {
     var O;
     return Array.from(((O = S.current) == null ? void 0 : O.querySelectorAll(vg)) || []);
   }
   function L(O) {
-    let U = E()[O];
+    let U = R()[O];
     U && C.setState("value", U.getAttribute(xo));
   }
   function $(O) {
     var U;
-    let z = I(), q = E(), G = q.findIndex((se) => se === z), K = q[G + O];
+    let z = I(), q = R(), G = q.findIndex((se) => se === z), K = q[G + O];
     (U = a.current) != null && U.loop && (K = G + O < 0 ? q[q.length - 1] : G + O === q.length ? q[0] : q[G + O]), K && C.setState("value", K.getAttribute(xo));
   }
   function P(O) {
     let U = I(), z = U == null ? void 0 : U.closest(ki), q;
-    for (; z && !q; ) z = O > 0 ? nR(z, ki) : rR(z, ki), q = z == null ? void 0 : z.querySelector(vg);
+    for (; z && !q; ) z = O > 0 ? nE(z, ki) : rE(z, ki), q = z == null ? void 0 : z.querySelector(vg);
     q ? C.setState("value", q.getAttribute(xo)) : $(O);
   }
-  let _ = () => L(E().length - 1), M = (O) => {
+  let _ = () => L(R().length - 1), M = (O) => {
     O.preventDefault(), O.metaKey ? _() : O.altKey ? P(1) : $(1);
   }, V = (O) => {
     O.preventDefault(), O.metaKey ? L(0) : O.altKey ? P(-1) : $(-1);
@@ -11255,14 +11255,14 @@ var ki = '[cmdk-group=""]', gu = '[cmdk-group-items=""]', WE = '[cmdk-group-head
         }
       }
     }
-  } }, m.createElement("label", { "cmdk-label": "", htmlFor: j.inputId, id: j.labelId, style: sR }, c), gc(e, (O) => m.createElement(Cw.Provider, { value: C }, m.createElement(Sw.Provider, { value: j }, O))));
-}), KE = m.forwardRef((e, t) => {
+  } }, m.createElement("label", { "cmdk-label": "", htmlFor: j.inputId, id: j.labelId, style: sE }, c), gc(e, (O) => m.createElement(Cw.Provider, { value: C }, m.createElement(Sw.Provider, { value: j }, O))));
+}), KR = m.forwardRef((e, t) => {
   var n, r;
-  let i = gt(), s = m.useRef(null), l = m.useContext(Nw), a = Os(), c = Ew(e), u = (r = (n = c.current) == null ? void 0 : n.forceMount) != null ? r : l == null ? void 0 : l.forceMount;
-  Qr(() => {
+  let i = gt(), s = m.useRef(null), l = m.useContext(Nw), a = Os(), c = Rw(e), u = (r = (n = c.current) == null ? void 0 : n.forceMount) != null ? r : l == null ? void 0 : l.forceMount;
+  Xr(() => {
     if (!u) return a.item(i, l == null ? void 0 : l.id);
   }, [u]);
-  let d = Rw(i, s, [e.value, e.children, s], e.keywords), h = lh(), p = br((N) => N.value && N.value === d.current), f = br((N) => u || a.filter() === !1 ? !0 : N.search ? N.filtered.items.get(i) > 0 : !0);
+  let d = Ew(i, s, [e.value, e.children, s], e.keywords), h = lh(), p = br((N) => N.value && N.value === d.current), f = br((N) => u || a.filter() === !1 ? !0 : N.search ? N.filtered.items.get(i) > 0 : !0);
   m.useEffect(() => {
     let N = s.current;
     if (!(!N || e.disabled)) return N.addEventListener(of, y), () => N.removeEventListener(of, y);
@@ -11277,22 +11277,22 @@ var ki = '[cmdk-group=""]', gu = '[cmdk-group-items=""]', WE = '[cmdk-group-head
   if (!f) return null;
   let { disabled: w, value: g, onSelect: v, forceMount: x, keywords: k, ...S } = e;
   return m.createElement(we.div, { ref: Gr(s, t), ...S, id: i, "cmdk-item": "", role: "option", "aria-disabled": !!w, "aria-selected": !!p, "data-disabled": !!w, "data-selected": !!p, onPointerMove: w || a.getDisablePointerSelection() ? void 0 : b, onClick: w ? void 0 : y }, e.children);
-}), JE = m.forwardRef((e, t) => {
+}), JR = m.forwardRef((e, t) => {
   let { heading: n, children: r, forceMount: i, ...s } = e, l = gt(), a = m.useRef(null), c = m.useRef(null), u = gt(), d = Os(), h = br((f) => i || d.filter() === !1 ? !0 : f.search ? f.filtered.groups.has(l) : !0);
-  Qr(() => d.group(l), []), Rw(l, a, [e.value, e.heading, c]);
+  Xr(() => d.group(l), []), Ew(l, a, [e.value, e.heading, c]);
   let p = m.useMemo(() => ({ id: l, forceMount: i }), [i]);
   return m.createElement(we.div, { ref: Gr(a, t), ...s, "cmdk-group": "", role: "presentation", hidden: h ? void 0 : !0 }, n && m.createElement("div", { ref: c, "cmdk-group-heading": "", "aria-hidden": !0, id: u }, n), gc(e, (f) => m.createElement("div", { "cmdk-group-items": "", role: "group", "aria-labelledby": n ? u : void 0 }, m.createElement(Nw.Provider, { value: p }, f))));
-}), YE = m.forwardRef((e, t) => {
+}), QR = m.forwardRef((e, t) => {
   let { alwaysRender: n, ...r } = e, i = m.useRef(null), s = br((l) => !l.search);
   return !n && !s ? null : m.createElement(we.div, { ref: Gr(i, t), ...r, "cmdk-separator": "", role: "separator" });
-}), XE = m.forwardRef((e, t) => {
+}), YR = m.forwardRef((e, t) => {
   let { onValueChange: n, ...r } = e, i = e.value != null, s = lh(), l = br((u) => u.search), a = br((u) => u.selectedItemId), c = Os();
   return m.useEffect(() => {
     e.value != null && s.setState("search", e.value);
   }, [e.value]), m.createElement(we.input, { ref: t, ...r, "cmdk-input": "", autoComplete: "off", autoCorrect: "off", spellCheck: !1, "aria-autocomplete": "list", role: "combobox", "aria-expanded": !0, "aria-controls": c.listId, "aria-labelledby": c.labelId, "aria-activedescendant": a, id: c.inputId, type: "text", value: i ? e.value : l, onChange: (u) => {
     i || s.setState("search", u.target.value), n == null || n(u.target.value);
   } });
-}), QE = m.forwardRef((e, t) => {
+}), XR = m.forwardRef((e, t) => {
   let { children: n, label: r = "Suggestions", ...i } = e, s = m.useRef(null), l = m.useRef(null), a = br((u) => u.selectedItemId), c = Os();
   return m.useEffect(() => {
     if (l.current && s.current) {
@@ -11307,34 +11307,34 @@ var ki = '[cmdk-group=""]', gu = '[cmdk-group-items=""]', WE = '[cmdk-group-head
       };
     }
   }, []), m.createElement(we.div, { ref: Gr(s, t), ...i, "cmdk-list": "", role: "listbox", tabIndex: -1, "aria-activedescendant": a, "aria-label": r, id: c.listId }, gc(e, (u) => m.createElement("div", { ref: Gr(l, c.listInnerRef), "cmdk-list-sizer": "" }, u)));
-}), ZE = m.forwardRef((e, t) => {
+}), ZR = m.forwardRef((e, t) => {
   let { open: n, onOpenChange: r, overlayClassName: i, contentClassName: s, container: l, ...a } = e;
-  return m.createElement(FE, { open: n, onOpenChange: r }, m.createElement(zE, { container: l }, m.createElement($E, { "cmdk-overlay": "", className: i }), m.createElement(qE, { "aria-label": e.label, "cmdk-dialog": "", className: s }, m.createElement(Iw, { ref: t, ...a }))));
-}), eR = m.forwardRef((e, t) => br((n) => n.filtered.count === 0) ? m.createElement(we.div, { ref: t, ...e, "cmdk-empty": "", role: "presentation" }) : null), tR = m.forwardRef((e, t) => {
+  return m.createElement(FR, { open: n, onOpenChange: r }, m.createElement(zR, { container: l }, m.createElement($R, { "cmdk-overlay": "", className: i }), m.createElement(qR, { "aria-label": e.label, "cmdk-dialog": "", className: s }, m.createElement(Iw, { ref: t, ...a }))));
+}), eE = m.forwardRef((e, t) => br((n) => n.filtered.count === 0) ? m.createElement(we.div, { ref: t, ...e, "cmdk-empty": "", role: "presentation" }) : null), tE = m.forwardRef((e, t) => {
   let { progress: n, children: r, label: i = "Loading...", ...s } = e;
   return m.createElement(we.div, { ref: t, ...s, "cmdk-loading": "", role: "progressbar", "aria-valuenow": n, "aria-valuemin": 0, "aria-valuemax": 100, "aria-label": i }, gc(e, (l) => m.createElement("div", { "aria-hidden": !0 }, l)));
-}), ho = Object.assign(Iw, { List: QE, Item: KE, Input: XE, Group: JE, Separator: YE, Dialog: ZE, Empty: eR, Loading: tR });
-function nR(e, t) {
+}), ho = Object.assign(Iw, { List: XR, Item: KR, Input: YR, Group: JR, Separator: QR, Dialog: ZR, Empty: eE, Loading: tE });
+function nE(e, t) {
   let n = e.nextElementSibling;
   for (; n; ) {
     if (n.matches(t)) return n;
     n = n.nextElementSibling;
   }
 }
-function rR(e, t) {
+function rE(e, t) {
   let n = e.previousElementSibling;
   for (; n; ) {
     if (n.matches(t)) return n;
     n = n.previousElementSibling;
   }
 }
-function Ew(e) {
+function Rw(e) {
   let t = m.useRef(e);
-  return Qr(() => {
+  return Xr(() => {
     t.current = e;
   }), t;
 }
-var Qr = typeof window > "u" ? m.useEffect : m.useLayoutEffect;
+var Xr = typeof window > "u" ? m.useEffect : m.useLayoutEffect;
 function wo(e) {
   let t = m.useRef();
   return t.current === void 0 && (t.current = e()), t;
@@ -11343,9 +11343,9 @@ function br(e) {
   let t = lh(), n = () => e(t.snapshot());
   return m.useSyncExternalStore(t.subscribe, n, n);
 }
-function Rw(e, t, n, r = []) {
+function Ew(e, t, n, r = []) {
   let i = m.useRef(), s = Os();
-  return Qr(() => {
+  return Xr(() => {
     var l;
     let a = (() => {
       var u;
@@ -11357,27 +11357,27 @@ function Rw(e, t, n, r = []) {
     s.value(e, a, c), (l = t.current) == null || l.setAttribute(xo, a), i.current = a;
   }), i;
 }
-var oR = () => {
+var oE = () => {
   let [e, t] = m.useState(), n = wo(() => /* @__PURE__ */ new Map());
-  return Qr(() => {
+  return Xr(() => {
     n.current.forEach((r) => r()), n.current = /* @__PURE__ */ new Map();
   }, [e]), (r, i) => {
     n.current.set(r, i), t({});
   };
 };
-function iR(e) {
+function iE(e) {
   let t = e.type;
   return typeof t == "function" ? t(e.props) : "render" in t ? t.render(e.props) : e;
 }
 function gc({ asChild: e, children: t }, n) {
-  return e && m.isValidElement(t) ? m.cloneElement(iR(t), { ref: t.ref }, n(t.props.children)) : n(t);
+  return e && m.isValidElement(t) ? m.cloneElement(iE(t), { ref: t.ref }, n(t.props.children)) : n(t);
 }
-var sR = { position: "absolute", width: "1px", height: "1px", padding: "0", margin: "-1px", overflow: "hidden", clip: "rect(0, 0, 0, 0)", whiteSpace: "nowrap", borderWidth: "0" };
-const Pw = "__jf_empty__", yg = (e) => e === "" ? Pw : e, lR = (e) => e === Pw ? "" : e;
+var sE = { position: "absolute", width: "1px", height: "1px", padding: "0", margin: "-1px", overflow: "hidden", clip: "rect(0, 0, 0, 0)", whiteSpace: "nowrap", borderWidth: "0" };
+const Pw = "__jf_empty__", yg = (e) => e === "" ? Pw : e, lE = (e) => e === Pw ? "" : e;
 function sf(e) {
   return e == null || typeof e == "boolean" ? "" : typeof e == "string" || typeof e == "number" ? String(e) : Array.isArray(e) ? e.map(sf).join("") : Z.isValidElement(e) ? sf(e.props.children) : "";
 }
-function aR(e) {
+function aE(e) {
   const t = [], n = (r, i) => {
     Z.Children.forEach(r, (s) => {
       if (!Z.isValidElement(s)) return;
@@ -11395,9 +11395,9 @@ function aR(e) {
   };
   return n(e), t;
 }
-function X(e) {
+function Y(e) {
   const t = m.useMemo(
-    () => aR(e.children),
+    () => aE(e.children),
     [e.children]
   ), [n, r] = m.useState(e.defaultValue ?? ""), i = e.value !== void 0 ? e.value : n, [s, l] = m.useState(!1), a = (f) => {
     var y;
@@ -11411,8 +11411,8 @@ function X(e) {
     y && y.label === f.group ? y.items.push(f) : h.push({ label: f.group, items: [f] });
   }
   if (e.searchable)
-    return /* @__PURE__ */ o.jsxs(gE, { open: s, onOpenChange: l, children: [
-      /* @__PURE__ */ o.jsx(yE, { asChild: !0, children: /* @__PURE__ */ o.jsx(
+    return /* @__PURE__ */ o.jsxs(gR, { open: s, onOpenChange: l, children: [
+      /* @__PURE__ */ o.jsx(yR, { asChild: !0, children: /* @__PURE__ */ o.jsx(
         "button",
         {
           type: "button",
@@ -11426,8 +11426,8 @@ function X(e) {
           children: d
         }
       ) }),
-      /* @__PURE__ */ o.jsx(wE, { children: /* @__PURE__ */ o.jsx(
-        jE,
+      /* @__PURE__ */ o.jsx(wR, { children: /* @__PURE__ */ o.jsx(
+        jR,
         {
           className: "jf-select-content jf-search-content",
           align: "start",
@@ -11476,11 +11476,11 @@ function X(e) {
     ] });
   const p = t.some((f) => f.value === i);
   return /* @__PURE__ */ o.jsxs(
-    EI,
+    RI,
     {
       value: p ? yg(i) : void 0,
       disabled: e.disabled,
-      onValueChange: (f) => a(lR(f)),
+      onValueChange: (f) => a(lE(f)),
       children: [
         /* @__PURE__ */ o.jsx(
           PI,
@@ -11501,13 +11501,13 @@ function X(e) {
             sideOffset: 4,
             children: /* @__PURE__ */ o.jsx(BI, { className: "jf-select-viewport", children: h.map((f, y) => {
               const b = f.items.map((w) => /* @__PURE__ */ o.jsxs(
-                YI,
+                QI,
                 {
                   className: "jf-select-item",
                   value: yg(w.value),
                   disabled: w.disabled,
                   children: [
-                    /* @__PURE__ */ o.jsx(XI, { children: w.label }),
+                    /* @__PURE__ */ o.jsx(YI, { children: w.label }),
                     /* @__PURE__ */ o.jsx(ZI, { className: "jf-select-check", children: "✓" })
                   ]
                 },
@@ -11527,7 +11527,7 @@ function X(e) {
 function ah(e) {
   const t = ((e.className ?? "") + (e.checked && !e.children ? " on" : "")).trim();
   return /* @__PURE__ */ o.jsx(
-    cE,
+    cR,
     {
       type: "button",
       className: t,
@@ -11535,11 +11535,11 @@ function ah(e) {
       disabled: e.disabled,
       "aria-label": e["aria-label"],
       onCheckedChange: e.onCheckedChange,
-      children: e.children ?? /* @__PURE__ */ o.jsx(dE, { asChild: !0, children: /* @__PURE__ */ o.jsx("span", {}) })
+      children: e.children ?? /* @__PURE__ */ o.jsx(dR, { asChild: !0, children: /* @__PURE__ */ o.jsx("span", {}) })
     }
   );
 }
-function cR({
+function cE({
   employees: e,
   employeeId: t,
   spaceLabel: n,
@@ -11573,7 +11573,7 @@ function cR({
     /* @__PURE__ */ o.jsxs("label", { children: [
       "派给谁 *",
       /* @__PURE__ */ o.jsx(
-        X,
+        Y,
         {
           "aria-label": "选择员工",
           value: y,
@@ -11618,7 +11618,7 @@ function cR({
 }
 var zn, bg = Ot;
 zn = bg.createRoot, bg.hydrateRoot;
-function uR(e) {
+function uE(e) {
   const t = window.__JARVIS_LAZY__;
   if (t && t[e]) return t[e];
   let n = window.location.pathname.replace(/\/index\.html$/, "/");
@@ -11627,11 +11627,11 @@ function uR(e) {
 function Fs(e) {
   return import(
     /* @vite-ignore */
-    uR(e)
+    uE(e)
   );
 }
 let Si = null;
-function dR() {
+function dE() {
   return Si || (Si = Fs("rich-text.js"), Si.catch(() => {
     Si = null;
   })), Si;
@@ -11643,7 +11643,7 @@ function lf({
   const n = m.useRef(null), r = m.useRef(null), [i, s] = m.useState(!1), l = m.useRef({ text: e, sources: t });
   return l.current = { text: e, sources: t }, m.useEffect(() => {
     let a = !0;
-    return dR().then((c) => {
+    return dE().then((c) => {
       !a || !n.current || r.current || (r.current = c.mount(n.current, l.current), s(!0));
     }).catch(() => {
     }), () => {
@@ -11791,8 +11791,8 @@ function Ir({
     ] }) : null
   ] });
 }
-const Ea = "未连接后端，连接后可用";
-function fR({
+const Ra = "未连接后端，连接后可用";
+function fE({
   title: e = "",
   text: t,
   actionLabel: n,
@@ -11855,7 +11855,7 @@ function Dw({ nodes: e }) {
     }
   );
 }
-const pR = {
+const pE = {
   work: /* @__PURE__ */ o.jsx("path", { d: "M4 6h16M4 12h16M4 18h10" }),
   org: /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
     /* @__PURE__ */ o.jsx("circle", { cx: "12", cy: "5", r: "2.4" }),
@@ -11876,8 +11876,8 @@ const pR = {
     /* @__PURE__ */ o.jsx("path", { d: "M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" })
   ] })
 };
-function hR({ view: e }) {
-  return /* @__PURE__ */ o.jsx("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.9", children: pR[e] });
+function hE({ view: e }) {
+  return /* @__PURE__ */ o.jsx("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.9", children: pE[e] });
 }
 const vu = /* @__PURE__ */ new Map();
 function so(e, t) {
@@ -11917,10 +11917,10 @@ function Nt(e, t) {
 function vc(e) {
   return e instanceof Function;
 }
-function mR(e) {
+function mE(e) {
   return Array.isArray(e) && e.every((t) => typeof t == "number");
 }
-function gR(e, t) {
+function gE(e, t) {
   const n = [], r = (i) => {
     i.forEach((s) => {
       n.push(s);
@@ -11964,7 +11964,7 @@ function te(e, t, n, r) {
     onChange: r
   };
 }
-function vR(e, t, n, r) {
+function vE(e, t, n, r) {
   const i = () => {
     var l;
     return (l = s.getValue()) != null ? l : e.options.renderFallbackValue;
@@ -11987,7 +11987,7 @@ function vR(e, t, n, r) {
     l.createCell == null || l.createCell(s, n, t, e);
   }, {}), s;
 }
-function yR(e, t, n, r) {
+function yE(e, t, n, r) {
   var i, s;
   const a = {
     ...e._getDefaultColumnDef(),
@@ -12057,7 +12057,7 @@ function wg(e, t, n) {
     l.createHeader == null || l.createHeader(s, e);
   }), s;
 }
-const bR = {
+const bE = {
   createTable: (e) => {
     e.getHeaderGroups = ee(() => [e.getAllColumns(), e.getVisibleLeafColumns(), e.getState().columnPinning.left, e.getState().columnPinning.right], (t, n, r, i) => {
       var s, l;
@@ -12170,7 +12170,7 @@ const ch = (e, t, n, r, i, s, l) => {
       return (u = a.getValue(c)) != null ? u : e.options.renderFallbackValue;
     },
     subRows: [],
-    getLeafRows: () => gR(a.subRows, (c) => c.subRows),
+    getLeafRows: () => gE(a.subRows, (c) => c.subRows),
     getParentRow: () => a.parentId ? e.getRow(a.parentId, !0) : void 0,
     getParentRows: () => {
       let c = [], u = a;
@@ -12181,7 +12181,7 @@ const ch = (e, t, n, r, i, s, l) => {
       }
       return c.reverse();
     },
-    getAllCells: ee(() => [e.getAllLeafColumns()], (c) => c.map((u) => vR(e, a, u, u.id)), te(e.options, "debugRows")),
+    getAllCells: ee(() => [e.getAllLeafColumns()], (c) => c.map((u) => vE(e, a, u, u.id)), te(e.options, "debugRows")),
     _getAllCellsByColumnId: ee(() => [a.getAllCells()], (c) => c.reduce((u, d) => (u[d.column.id] = d, u), {}), te(e.options, "debugRows"))
   };
   for (let c = 0; c < e._features.length; c++) {
@@ -12189,7 +12189,7 @@ const ch = (e, t, n, r, i, s, l) => {
     u == null || u.createRow == null || u.createRow(a, e);
   }
   return a;
-}, xR = {
+}, xE = {
   createColumn: (e, t) => {
     e._getFacetedRowModel = t.options.getFacetedRowModel && t.options.getFacetedRowModel(t, e.id), e.getFacetedRowModel = () => e._getFacetedRowModel ? e._getFacetedRowModel() : t.getPreFilteredRowModel(), e._getFacetedUniqueValues = t.options.getFacetedUniqueValues && t.options.getFacetedUniqueValues(t, e.id), e.getFacetedUniqueValues = () => e._getFacetedUniqueValues ? e._getFacetedUniqueValues() : /* @__PURE__ */ new Map(), e._getFacetedMinMaxValues = t.options.getFacetedMinMaxValues && t.options.getFacetedMinMaxValues(t, e.id), e.getFacetedMinMaxValues = () => {
       if (e._getFacetedMinMaxValues)
@@ -12259,7 +12259,7 @@ const Sn = {
 function en(e) {
   return e == null || e === "";
 }
-const wR = {
+const wE = {
   getDefaultColumnDef: () => ({
     filterFn: "auto"
   }),
@@ -12337,54 +12337,54 @@ const wR = {
 function jg(e, t, n) {
   return (e && e.autoRemove ? e.autoRemove(t, n) : !1) || typeof t > "u" || typeof t == "string" && !t;
 }
-const jR = (e, t, n) => n.reduce((r, i) => {
+const jE = (e, t, n) => n.reduce((r, i) => {
   const s = i.getValue(e);
   return r + (typeof s == "number" ? s : 0);
-}, 0), kR = (e, t, n) => {
+}, 0), kE = (e, t, n) => {
   let r;
   return n.forEach((i) => {
     const s = i.getValue(e);
     s != null && (r > s || r === void 0 && s >= s) && (r = s);
   }), r;
-}, SR = (e, t, n) => {
+}, SE = (e, t, n) => {
   let r;
   return n.forEach((i) => {
     const s = i.getValue(e);
     s != null && (r < s || r === void 0 && s >= s) && (r = s);
   }), r;
-}, CR = (e, t, n) => {
+}, CE = (e, t, n) => {
   let r, i;
   return n.forEach((s) => {
     const l = s.getValue(e);
     l != null && (r === void 0 ? l >= l && (r = i = l) : (r > l && (r = l), i < l && (i = l)));
   }), [r, i];
-}, NR = (e, t) => {
+}, NE = (e, t) => {
   let n = 0, r = 0;
   if (t.forEach((i) => {
     let s = i.getValue(e);
     s != null && (s = +s) >= s && (++n, r += s);
   }), n) return r / n;
-}, IR = (e, t) => {
+}, IE = (e, t) => {
   if (!t.length)
     return;
   const n = t.map((s) => s.getValue(e));
-  if (!mR(n))
+  if (!mE(n))
     return;
   if (n.length === 1)
     return n[0];
   const r = Math.floor(n.length / 2), i = n.sort((s, l) => s - l);
   return n.length % 2 !== 0 ? i[r] : (i[r - 1] + i[r]) / 2;
-}, ER = (e, t) => Array.from(new Set(t.map((n) => n.getValue(e))).values()), RR = (e, t) => new Set(t.map((n) => n.getValue(e))).size, PR = (e, t) => t.length, yu = {
-  sum: jR,
-  min: kR,
-  max: SR,
-  extent: CR,
-  mean: NR,
-  median: IR,
-  unique: ER,
-  uniqueCount: RR,
-  count: PR
-}, _R = {
+}, RE = (e, t) => Array.from(new Set(t.map((n) => n.getValue(e))).values()), EE = (e, t) => new Set(t.map((n) => n.getValue(e))).size, PE = (e, t) => t.length, yu = {
+  sum: jE,
+  min: kE,
+  max: SE,
+  extent: CE,
+  mean: NE,
+  median: IE,
+  unique: RE,
+  uniqueCount: EE,
+  count: PE
+}, _E = {
   getDefaultColumnDef: () => ({
     aggregatedCell: (e) => {
       var t, n;
@@ -12451,13 +12451,13 @@ const jR = (e, t, n) => n.reduce((r, i) => {
     };
   }
 };
-function DR(e, t, n) {
+function DE(e, t, n) {
   if (!(t != null && t.length) || !n)
     return e;
   const r = e.filter((s) => !t.includes(s.id));
   return n === "remove" ? r : [...t.map((s) => e.find((l) => l.id === s)).filter(Boolean), ...r];
 }
-const TR = {
+const TE = {
   getInitialState: (e) => ({
     columnOrder: [],
     ...e
@@ -12491,13 +12491,13 @@ const TR = {
         }
         s = [...s, ...a];
       }
-      return DR(s, n, r);
+      return DE(s, n, r);
     }, te(e.options, "debugTable"));
   }
 }, bu = () => ({
   left: [],
   right: []
-}), AR = {
+}), AE = {
   getInitialState: (e) => ({
     columnPinning: bu(),
     ...e
@@ -12574,7 +12574,7 @@ const TR = {
     }, te(e.options, "debugColumns"));
   }
 };
-function MR(e) {
+function ME(e) {
   return e || (typeof document < "u" ? document : null);
 }
 const vl = {
@@ -12588,7 +12588,7 @@ const vl = {
   deltaPercentage: null,
   isResizingColumn: !1,
   columnSizingStart: []
-}), OR = {
+}), OE = {
   getDefaultColumnDef: () => vl,
   getInitialState: (e) => ({
     columnSizing: {},
@@ -12668,7 +12668,7 @@ const vl = {
             deltaPercentage: null,
             columnSizingStart: []
           }));
-        }, f = MR(n), y = {
+        }, f = ME(n), y = {
           moveHandler: (g) => h(g.clientX),
           upHandler: (g) => {
             f == null || f.removeEventListener("mousemove", y.moveHandler), f == null || f.removeEventListener("mouseup", y.upHandler), p(g.clientX);
@@ -12679,7 +12679,7 @@ const vl = {
             var v;
             f == null || f.removeEventListener("touchmove", b.moveHandler), f == null || f.removeEventListener("touchend", b.upHandler), g.cancelable && (g.preventDefault(), g.stopPropagation()), p((v = g.touches[0]) == null ? void 0 : v.clientX);
           }
-        }, w = FR() ? {
+        }, w = FE() ? {
           passive: !1
         } : !1;
         wu(s) ? (f == null || f.addEventListener("touchmove", b.moveHandler, w), f == null || f.addEventListener("touchend", b.upHandler, w)) : (f == null || f.addEventListener("mousemove", y.moveHandler, w), f == null || f.addEventListener("mouseup", y.upHandler, w)), t.setColumnSizingInfo((g) => ({
@@ -12717,7 +12717,7 @@ const vl = {
   }
 };
 let yl = null;
-function FR() {
+function FE() {
   if (typeof yl == "boolean") return yl;
   let e = !1;
   try {
@@ -12736,7 +12736,7 @@ function FR() {
 function wu(e) {
   return e.type === "touchstart";
 }
-const LR = {
+const LE = {
   getInitialState: (e) => ({
     columnVisibility: {},
     ...e
@@ -12784,14 +12784,14 @@ const LR = {
 function Ki(e, t) {
   return t ? t === "center" ? e.getCenterVisibleLeafColumns() : t === "left" ? e.getLeftVisibleLeafColumns() : e.getRightVisibleLeafColumns() : e.getVisibleLeafColumns();
 }
-const zR = {
+const zE = {
   createTable: (e) => {
     e._getGlobalFacetedRowModel = e.options.getFacetedRowModel && e.options.getFacetedRowModel(e, "__global__"), e.getGlobalFacetedRowModel = () => e.options.manualFiltering || !e._getGlobalFacetedRowModel ? e.getPreFilteredRowModel() : e._getGlobalFacetedRowModel(), e._getGlobalFacetedUniqueValues = e.options.getFacetedUniqueValues && e.options.getFacetedUniqueValues(e, "__global__"), e.getGlobalFacetedUniqueValues = () => e._getGlobalFacetedUniqueValues ? e._getGlobalFacetedUniqueValues() : /* @__PURE__ */ new Map(), e._getGlobalFacetedMinMaxValues = e.options.getFacetedMinMaxValues && e.options.getFacetedMinMaxValues(e, "__global__"), e.getGlobalFacetedMinMaxValues = () => {
       if (e._getGlobalFacetedMinMaxValues)
         return e._getGlobalFacetedMinMaxValues();
     };
   }
-}, $R = {
+}, $E = {
   getInitialState: (e) => ({
     globalFilter: void 0,
     ...e
@@ -12824,7 +12824,7 @@ const zR = {
       e.setGlobalFilter(t ? void 0 : e.initialState.globalFilter);
     };
   }
-}, VR = {
+}, VE = {
   getInitialState: (e) => ({
     expanded: {},
     ...e
@@ -12914,7 +12914,7 @@ const zR = {
 }, af = 0, cf = 10, ju = () => ({
   pageIndex: af,
   pageSize: cf
-}), BR = {
+}), BE = {
   getInitialState: (e) => ({
     ...e,
     pagination: {
@@ -12997,7 +12997,7 @@ const zR = {
 }, ku = () => ({
   top: [],
   bottom: []
-}), qR = {
+}), qE = {
   getInitialState: (e) => ({
     rowPinning: ku(),
     ...e
@@ -13098,7 +13098,7 @@ const zR = {
       return t.filter((s) => !i.has(s.id));
     }, te(e.options, "debugRows"));
   }
-}, UR = {
+}, UE = {
   getInitialState: (e) => ({
     rowSelection: {},
     ...e
@@ -13254,10 +13254,10 @@ function df(e, t, n) {
     }
   }), i ? "all" : s ? "some" : !1;
 }
-const ff = /([0-9]+)/gm, HR = (e, t, n) => Vw(xr(e.getValue(n)).toLowerCase(), xr(t.getValue(n)).toLowerCase()), WR = (e, t, n) => Vw(xr(e.getValue(n)), xr(t.getValue(n))), GR = (e, t, n) => fh(xr(e.getValue(n)).toLowerCase(), xr(t.getValue(n)).toLowerCase()), KR = (e, t, n) => fh(xr(e.getValue(n)), xr(t.getValue(n))), JR = (e, t, n) => {
+const ff = /([0-9]+)/gm, HE = (e, t, n) => Vw(xr(e.getValue(n)).toLowerCase(), xr(t.getValue(n)).toLowerCase()), WE = (e, t, n) => Vw(xr(e.getValue(n)), xr(t.getValue(n))), GE = (e, t, n) => fh(xr(e.getValue(n)).toLowerCase(), xr(t.getValue(n)).toLowerCase()), KE = (e, t, n) => fh(xr(e.getValue(n)), xr(t.getValue(n))), JE = (e, t, n) => {
   const r = e.getValue(n), i = t.getValue(n);
   return r > i ? 1 : r < i ? -1 : 0;
-}, YR = (e, t, n) => fh(e.getValue(n), t.getValue(n));
+}, QE = (e, t, n) => fh(e.getValue(n), t.getValue(n));
 function fh(e, t) {
   return e === t ? 0 : e > t ? 1 : -1;
 }
@@ -13285,13 +13285,13 @@ function Vw(e, t) {
   return n.length - r.length;
 }
 const Ci = {
-  alphanumeric: HR,
-  alphanumericCaseSensitive: WR,
-  text: GR,
-  textCaseSensitive: KR,
-  datetime: JR,
-  basic: YR
-}, XR = {
+  alphanumeric: HE,
+  alphanumericCaseSensitive: WE,
+  text: GE,
+  textCaseSensitive: KE,
+  datetime: JE,
+  basic: QE
+}, YE = {
   getInitialState: (e) => ({
     sorting: [],
     ...e
@@ -13380,29 +13380,29 @@ const Ci = {
       e.setSorting(t ? [] : (n = (r = e.initialState) == null ? void 0 : r.sorting) != null ? n : []);
     }, e.getPreSortedRowModel = () => e.getGroupedRowModel(), e.getSortedRowModel = () => (!e._getSortedRowModel && e.options.getSortedRowModel && (e._getSortedRowModel = e.options.getSortedRowModel(e)), e.options.manualSorting || !e._getSortedRowModel ? e.getPreSortedRowModel() : e._getSortedRowModel());
   }
-}, QR = [
-  bR,
-  LR,
-  TR,
-  AR,
-  xR,
-  wR,
-  zR,
+}, XE = [
+  bE,
+  LE,
+  TE,
+  AE,
+  xE,
+  wE,
+  zE,
   //depends on ColumnFaceting
-  $R,
+  $E,
   //depends on ColumnFiltering
-  XR,
-  _R,
+  YE,
+  _E,
   //depends on RowSorting
-  VR,
-  BR,
-  qR,
-  UR,
-  OR
+  VE,
+  BE,
+  qE,
+  UE,
+  OE
 ];
-function ZR(e) {
+function ZE(e) {
   var t, n;
-  const r = [...QR, ...(t = e._features) != null ? t : []];
+  const r = [...XE, ...(t = e._features) != null ? t : []];
   let i = {
     _features: r
   };
@@ -13482,7 +13482,7 @@ function ZR(e) {
     getAllColumns: ee(() => [i._getColumnDefs()], (p) => {
       const f = function(y, b, w) {
         return w === void 0 && (w = 0), y.map((g) => {
-          const v = yR(i, g, w, b), x = g;
+          const v = yE(i, g, w, b), x = g;
           return v.columns = x.columns ? f(x.columns, v, w + 1) : [], v;
         });
       };
@@ -13769,7 +13769,7 @@ function dP(e) {
     renderFallbackValue: null,
     ...e
   }, [n] = m.useState(() => ({
-    current: ZR(t)
+    current: ZE(t)
   })), [r, i] = m.useState(() => n.current.initialState);
   return n.current.setOptions((s) => ({
     ...s,
@@ -14104,7 +14104,7 @@ function zs(e, t) {
     [...t]
   );
 }
-function Ra(e) {
+function Ea(e) {
   const t = bc(e), n = m.useRef(null), r = m.useCallback(
     (i) => {
       i !== n.current && (t == null || t(i, n.current)), n.current = i;
@@ -14120,13 +14120,13 @@ function Pa(e) {
     t.current = e;
   }, [e]), t.current;
 }
-let Eu = {};
+let Ru = {};
 function xc(e, t) {
   return m.useMemo(() => {
     if (t)
       return t;
-    const n = Eu[e] == null ? 0 : Eu[e] + 1;
-    return Eu[e] = n, e + "-" + n;
+    const n = Ru[e] == null ? 0 : Ru[e] + 1;
+    return Ru[e] = n, e + "-" + n;
   }, [e, t]);
 }
 function qw(e) {
@@ -14430,7 +14430,7 @@ function Ig(e, t) {
     [e, t]
   );
 }
-function EP() {
+function RP() {
   for (var e = arguments.length, t = new Array(e), n = 0; n < e; n++)
     t[n] = arguments[n];
   return m.useMemo(
@@ -14443,7 +14443,7 @@ const rn = /* @__PURE__ */ Object.freeze({
   x: 0,
   y: 0
 });
-function RP(e, t) {
+function EP(e, t) {
   return Math.sqrt(Math.pow(e.x - t.x, 2) + Math.pow(e.y - t.y, 2));
 }
 function PP(e, t) {
@@ -14562,7 +14562,7 @@ const FP = (e) => {
       id: l
     } = s, a = n.get(l);
     if (a && OP(r, a)) {
-      const u = TP(a).reduce((h, p) => h + RP(r, p), 0), d = Number((u / 4).toFixed(4));
+      const u = TP(a).reduce((h, p) => h + EP(r, p), 0), d = Number((u / 4).toFixed(4));
       i.push({
         id: l,
         data: {
@@ -14672,7 +14672,7 @@ function $s(e, t) {
     right: c
   };
 }
-function Eg(e) {
+function Rg(e) {
   return $s(e, {
     ignoreTransform: !0
   });
@@ -14717,33 +14717,33 @@ function Kw(e) {
   const [t] = vh(e, 1);
   return t ?? null;
 }
-function Ru(e) {
+function Eu(e) {
   return !yc || !e ? null : ai(e) ? e : hh(e) ? mh(e) || e === ci(e).scrollingElement ? window : Ls(e) ? e : null : null;
 }
 function Jw(e) {
   return ai(e) ? e.scrollX : e.scrollLeft;
 }
-function Yw(e) {
+function Qw(e) {
   return ai(e) ? e.scrollY : e.scrollTop;
 }
 function pf(e) {
   return {
     x: Jw(e),
-    y: Yw(e)
+    y: Qw(e)
   };
 }
 var qe;
 (function(e) {
   e[e.Forward = 1] = "Forward", e[e.Backward = -1] = "Backward";
 })(qe || (qe = {}));
-function Xw(e) {
+function Yw(e) {
   return !yc || !e ? !1 : e === document.scrollingElement;
 }
-function Qw(e) {
+function Xw(e) {
   const t = {
     x: 0,
     y: 0
-  }, n = Xw(e) ? {
+  }, n = Yw(e) ? {
     height: window.innerHeight,
     width: window.innerWidth
   } : {
@@ -14779,7 +14779,7 @@ function GP(e, t, n, r, i) {
     isBottom: d,
     isLeft: h,
     isRight: p
-  } = Qw(e), f = {
+  } = Xw(e), f = {
     x: 0,
     y: 0
   }, y = {
@@ -14830,8 +14830,8 @@ function Zw(e) {
 function JP(e) {
   return e.reduce((t, n) => t + Jw(n), 0);
 }
-function YP(e) {
-  return e.reduce((t, n) => t + Yw(n), 0);
+function QP(e) {
+  return e.reduce((t, n) => t + Qw(n), 0);
 }
 function ej(e, t) {
   if (t === void 0 && (t = $s), !e)
@@ -14847,7 +14847,7 @@ function ej(e, t) {
     inline: "center"
   });
 }
-const XP = [["x", ["left", "right"], JP], ["y", ["top", "bottom"], YP]];
+const YP = [["x", ["left", "right"], JP], ["y", ["top", "bottom"], QP]];
 class yh {
   constructor(t, n) {
     this.rect = void 0, this.width = void 0, this.height = void 0, this.top = void 0, this.bottom = void 0, this.right = void 0, this.left = void 0;
@@ -14855,7 +14855,7 @@ class yh {
     this.rect = {
       ...t
     }, this.width = t.width, this.height = t.height;
-    for (const [s, l, a] of XP)
+    for (const [s, l, a] of YP)
       for (const c of l)
         Object.defineProperty(this, c, {
           get: () => {
@@ -14883,7 +14883,7 @@ class Ji {
     (i = this.target) == null || i.addEventListener(t, n, r), this.listeners.push([t, n, r]);
   }
 }
-function QP(e) {
+function XP(e) {
   const {
     EventTarget: t
   } = ct(e);
@@ -14897,7 +14897,7 @@ var _t;
 (function(e) {
   e.Click = "click", e.DragStart = "dragstart", e.Keydown = "keydown", e.ContextMenu = "contextmenu", e.Resize = "resize", e.SelectionChange = "selectionchange", e.VisibilityChange = "visibilitychange";
 })(_t || (_t = {}));
-function Rg(e) {
+function Eg(e) {
   e.preventDefault();
 }
 function ZP(e) {
@@ -15006,7 +15006,7 @@ class bh {
             isBottom: k,
             maxScroll: S,
             minScroll: N
-          } = Qw(b), C = KP(b), j = {
+          } = Xw(b), C = KP(b), j = {
             x: Math.min(w === ye.Right ? C.right - C.width / 2 : C.right, Math.max(w === ye.Right ? C.left : C.left + C.width / 2, h.x)),
             y: Math.min(w === ye.Down ? C.bottom - C.height / 2 : C.bottom, Math.max(w === ye.Down ? C.top : C.top + C.height / 2, h.y))
           }, A = w === ye.Right && !v || w === ye.Left && !x, D = w === ye.Down && !k || w === ye.Up && !g;
@@ -15096,7 +15096,7 @@ function _g(e) {
 class xh {
   constructor(t, n, r) {
     var i;
-    r === void 0 && (r = QP(t.event.target)), this.props = void 0, this.events = void 0, this.autoScrollEnabled = !0, this.document = void 0, this.activated = !1, this.initialCoordinates = void 0, this.timeoutId = null, this.listeners = void 0, this.documentListeners = void 0, this.windowListeners = void 0, this.props = t, this.events = n;
+    r === void 0 && (r = XP(t.event.target)), this.props = void 0, this.events = void 0, this.autoScrollEnabled = !0, this.document = void 0, this.activated = !1, this.initialCoordinates = void 0, this.timeoutId = null, this.listeners = void 0, this.documentListeners = void 0, this.windowListeners = void 0, this.props = t, this.events = n;
     const {
       event: s
     } = t, {
@@ -15116,7 +15116,7 @@ class xh {
     } = this;
     if (this.listeners.add(t.move.name, this.handleMove, {
       passive: !1
-    }), this.listeners.add(t.end.name, this.handleEnd), t.cancel && this.listeners.add(t.cancel.name, this.handleCancel), this.windowListeners.add(_t.Resize, this.handleCancel), this.windowListeners.add(_t.DragStart, Rg), this.windowListeners.add(_t.VisibilityChange, this.handleCancel), this.windowListeners.add(_t.ContextMenu, Rg), this.documentListeners.add(_t.Keydown, this.handleKeydown), n) {
+    }), this.listeners.add(t.end.name, this.handleEnd), t.cancel && this.listeners.add(t.cancel.name, this.handleCancel), this.windowListeners.add(_t.Resize, this.handleCancel), this.windowListeners.add(_t.DragStart, Eg), this.windowListeners.add(_t.VisibilityChange, this.handleCancel), this.windowListeners.add(_t.ContextMenu, Eg), this.documentListeners.add(_t.Keydown, this.handleKeydown), n) {
       if (r != null && r({
         event: this.props.event,
         activeNode: this.props.activeNode,
@@ -15309,10 +15309,10 @@ o_.activators = [{
     }), !0);
   }
 }];
-var Yi;
+var Qi;
 (function(e) {
   e[e.Pointer = 0] = "Pointer", e[e.DraggableRect = 1] = "DraggableRect";
-})(Yi || (Yi = {}));
+})(Qi || (Qi = {}));
 var Aa;
 (function(e) {
   e[e.TreeOrder = 0] = "TreeOrder", e[e.ReversedTreeOrder = 1] = "ReversedTreeOrder";
@@ -15320,7 +15320,7 @@ var Aa;
 function i_(e) {
   let {
     acceleration: t,
-    activator: n = Yi.Pointer,
+    activator: n = Qi.Pointer,
     canScroll: r,
     draggingRect: i,
     enabled: s,
@@ -15343,14 +15343,14 @@ function i_(e) {
     y: 0
   }), v = m.useMemo(() => {
     switch (n) {
-      case Yi.Pointer:
+      case Qi.Pointer:
         return c ? {
           top: c.y,
           bottom: c.y,
           left: c.x,
           right: c.x
         } : null;
-      case Yi.DraggableRect:
+      case Qi.DraggableRect:
         return i;
     }
   }, [n, i, c]), x = m.useRef(null), k = m.useCallback(() => {
@@ -15638,7 +15638,7 @@ function m_(e) {
 }
 function g_(e) {
   const [t, n] = m.useState(null), r = m.useRef(e), i = m.useCallback((s) => {
-    const l = Ru(s.target);
+    const l = Eu(s.target);
     l && n((a) => a ? (a.set(l, pf(l)), new Map(a)) : null);
   }, []);
   return m.useEffect(() => {
@@ -15646,7 +15646,7 @@ function g_(e) {
     if (e !== s) {
       l(s);
       const a = e.map((c) => {
-        const u = Ru(c);
+        const u = Eu(c);
         return u ? (u.addEventListener("scroll", i, {
           passive: !0
         }), [u, pf(u)]) : null;
@@ -15658,7 +15658,7 @@ function g_(e) {
     };
     function l(a) {
       a.forEach((c) => {
-        const u = Ru(c);
+        const u = Eu(c);
         u == null || u.removeEventListener("scroll", i);
       });
     }
@@ -15723,7 +15723,7 @@ function b_(e, t) {
   t === void 0 && (t = $s);
   const [n] = e, r = nj(n ? ct(n) : null), [i, s] = m.useState(Og);
   function l() {
-    s(() => e.length ? e.map((c) => Xw(c) ? r : new yh(t(c), c)) : Og);
+    s(() => e.length ? e.map((c) => Yw(c) ? r : new yh(t(c), c)) : Og);
   }
   const a = wc({
     callback: l
@@ -15764,7 +15764,7 @@ function x_(e) {
   }), l = m.useCallback((u) => {
     const d = rj(u);
     s == null || s.disconnect(), d && (s == null || s.observe(d)), r(d ? t(d) : null);
-  }, [t, s]), [a, c] = Ra(l);
+  }, [t, s]), [a, c] = Ea(l);
   return m.useMemo(() => ({
     nodeRef: a,
     rect: n,
@@ -15781,10 +15781,10 @@ const w_ = [{
   current: {}
 }, Ul = {
   draggable: {
-    measure: Eg
+    measure: Rg
   },
   droppable: {
-    measure: Eg,
+    measure: Rg,
     strategy: Ss.WhileDragging,
     frequency: mf.Optimized
   },
@@ -15792,7 +15792,7 @@ const w_ = [{
     measure: $s
   }
 };
-class Xi extends Map {
+class Yi extends Map {
   get(t) {
     var n;
     return t != null && (n = super.get(t)) != null ? n : void 0;
@@ -15822,7 +15822,7 @@ const k_ = {
   containerNodeRect: null,
   draggableNodes: /* @__PURE__ */ new Map(),
   droppableRects: /* @__PURE__ */ new Map(),
-  droppableContainers: /* @__PURE__ */ new Xi(),
+  droppableContainers: /* @__PURE__ */ new Yi(),
   over: null,
   dragOverlay: {
     nodeRef: {
@@ -15865,7 +15865,7 @@ function S_() {
       }
     },
     droppable: {
-      containers: new Xi()
+      containers: new Yi()
     }
   };
 }
@@ -15913,7 +15913,7 @@ function C_(e, t) {
         element: n
       } = t, {
         id: r
-      } = n, i = new Xi(e.droppable.containers);
+      } = n, i = new Yi(e.droppable.containers);
       return i.set(r, n), {
         ...e,
         droppable: {
@@ -15930,7 +15930,7 @@ function C_(e, t) {
       } = t, s = e.droppable.containers.get(n);
       if (!s || r !== s.key)
         return e;
-      const l = new Xi(e.droppable.containers);
+      const l = new Yi(e.droppable.containers);
       return l.set(n, {
         ...s,
         disabled: i
@@ -15949,7 +15949,7 @@ function C_(e, t) {
       } = t, i = e.droppable.containers.get(n);
       if (!i || r !== i.key)
         return e;
-      const s = new Xi(e.droppable.containers);
+      const s = new Yi(e.droppable.containers);
       return s.delete(n), {
         ...e,
         droppable: {
@@ -16028,7 +16028,7 @@ function I_(e) {
     [e == null ? void 0 : e.draggable, e == null ? void 0 : e.droppable, e == null ? void 0 : e.dragOverlay]
   );
 }
-function E_(e) {
+function R_(e) {
   let {
     activeNode: t,
     measure: n,
@@ -16067,10 +16067,10 @@ const jc = /* @__PURE__ */ m.createContext({
   scaleX: 1,
   scaleY: 1
 });
-var Qn;
+var Xn;
 (function(e) {
   e[e.Uninitialized = 0] = "Uninitialized", e[e.Initializing = 1] = "Initializing", e[e.Initialized = 2] = "Initialized";
-})(Qn || (Qn = {}));
+})(Xn || (Xn = {}));
 const lj = /* @__PURE__ */ m.memo(function(t) {
   var n, r, i, s;
   let {
@@ -16084,7 +16084,7 @@ const lj = /* @__PURE__ */ m.memo(function(t) {
     modifiers: f,
     ...y
   } = t;
-  const b = m.useReducer(C_, void 0, S_), [w, g] = b, [v, x] = SP(), [k, S] = m.useState(Qn.Uninitialized), N = k === Qn.Initialized, {
+  const b = m.useReducer(C_, void 0, S_), [w, g] = b, [v, x] = SP(), [k, S] = m.useState(Xn.Uninitialized), N = k === Xn.Initialized, {
     draggable: {
       active: C,
       nodes: j,
@@ -16096,15 +16096,15 @@ const lj = /* @__PURE__ */ m.memo(function(t) {
   } = w, F = C != null ? j.get(C) : null, T = m.useRef({
     initial: null,
     translated: null
-  }), R = m.useMemo(() => {
-    var Qe;
+  }), E = m.useMemo(() => {
+    var Xe;
     return C != null ? {
       id: C,
       // It's possible for the active node to unmount while dragging
-      data: (Qe = F == null ? void 0 : F.data) != null ? Qe : j_,
+      data: (Xe = F == null ? void 0 : F.data) != null ? Xe : j_,
       rect: T
     } : null;
-  }, [C, F]), I = m.useRef(null), [E, L] = m.useState(null), [$, P] = m.useState(null), _ = js(y, Object.values(y)), M = xc("DndDescribedBy", l), V = m.useMemo(() => D.getEnabled(), [D]), O = I_(p), {
+  }, [C, F]), I = m.useRef(null), [R, L] = m.useState(null), [$, P] = m.useState(null), _ = js(y, Object.values(y)), M = xc("DndDescribedBy", l), V = m.useMemo(() => D.getEnabled(), [D]), O = I_(p), {
     droppableRects: U,
     measureDroppableContainers: z,
     measuringScheduled: q
@@ -16112,14 +16112,14 @@ const lj = /* @__PURE__ */ m.memo(function(t) {
     dragging: N,
     dependencies: [A.x, A.y],
     config: O.droppable
-  }), G = a_(j, C), K = m.useMemo(() => $ ? Da($) : null, [$]), se = Xj(), ne = d_(G, O.draggable.measure);
-  E_({
+  }), G = a_(j, C), K = m.useMemo(() => $ ? Da($) : null, [$]), se = Yj(), ne = d_(G, O.draggable.measure);
+  R_({
     activeNode: C != null ? j.get(C) : null,
     config: se.layoutShiftCompensation,
     initialRect: ne,
     measure: O.draggable.measure
   });
-  const ve = Tg(G, O.draggable.measure, ne), Vn = Tg(G ? G.parentElement : null), Y = m.useRef({
+  const ve = Tg(G, O.draggable.measure, ne), Vn = Tg(G ? G.parentElement : null), Q = m.useRef({
     activatorEvent: null,
     active: null,
     activeNode: G,
@@ -16133,9 +16133,9 @@ const lj = /* @__PURE__ */ m.memo(function(t) {
     over: null,
     scrollableAncestors: [],
     scrollAdjustedTranslate: null
-  }), ce = D.getNodeFor((n = Y.current.over) == null ? void 0 : n.id), ue = x_({
+  }), ce = D.getNodeFor((n = Q.current.over) == null ? void 0 : n.id), ue = x_({
     measure: O.dragOverlay.measure
-  }), oe = (r = ue.nodeRef.current) != null ? r : G, re = N ? (i = ue.rect) != null ? i : ve : null, ge = !!(ue.nodeRef.current && ue.rect), xn = h_(ge ? null : ve), lo = nj(oe ? ct(oe) : null), Vt = m_(N ? ce ?? G : null), Bn = b_(Vt), Er = sj(f, {
+  }), oe = (r = ue.nodeRef.current) != null ? r : G, re = N ? (i = ue.rect) != null ? i : ve : null, ge = !!(ue.nodeRef.current && ue.rect), xn = h_(ge ? null : ve), lo = nj(oe ? ct(oe) : null), Vt = m_(N ? ce ?? G : null), Bn = b_(Vt), Rr = sj(f, {
     transform: {
       x: A.x - xn.x,
       y: A.y - xn.y,
@@ -16143,40 +16143,40 @@ const lj = /* @__PURE__ */ m.memo(function(t) {
       scaleY: 1
     },
     activatorEvent: $,
-    active: R,
+    active: E,
     activeNodeRect: ve,
     containerNodeRect: Vn,
     draggingNodeRect: re,
-    over: Y.current.over,
+    over: Q.current.over,
     overlayNodeRect: ue.rect,
     scrollableAncestors: Vt,
     scrollableAncestorRects: Bn,
     windowRect: lo
-  }), Bs = K ? Vo(K, A) : null, qs = g_(Vt), Cc = Mg(qs), Nc = Mg(qs, [ve]), Bt = Vo(Er, Cc), ao = re ? $P(re, Er) : null, ui = R && ao ? h({
-    active: R,
+  }), Bs = K ? Vo(K, A) : null, qs = g_(Vt), Cc = Mg(qs), Nc = Mg(qs, [ve]), Bt = Vo(Rr, Cc), ao = re ? $P(re, Rr) : null, ui = E && ao ? h({
+    active: E,
     collisionRect: ao,
     droppableRects: U,
     droppableContainers: V,
     pointerCoordinates: Bs
-  }) : null, Ch = AP(ui, "id"), [qn, Nh] = m.useState(null), Wj = ge ? Er : Vo(Er, Nc), Gj = LP(Wj, (s = qn == null ? void 0 : qn.rect) != null ? s : null, ve), Ic = m.useRef(null), Ih = m.useCallback(
-    (Qe, yt) => {
+  }) : null, Ch = AP(ui, "id"), [qn, Nh] = m.useState(null), Wj = ge ? Rr : Vo(Rr, Nc), Gj = LP(Wj, (s = qn == null ? void 0 : qn.rect) != null ? s : null, ve), Ic = m.useRef(null), Ih = m.useCallback(
+    (Xe, yt) => {
       let {
         sensor: bt,
         options: Un
       } = yt;
       if (I.current == null)
         return;
-      const Rt = j.get(I.current);
-      if (!Rt)
+      const Et = j.get(I.current);
+      if (!Et)
         return;
-      const xt = Qe.nativeEvent, sn = new bt({
+      const xt = Xe.nativeEvent, sn = new bt({
         active: I.current,
-        activeNode: Rt,
+        activeNode: Et,
         event: xt,
         options: Un,
         // Sensors need to be instantiated with refs for arguments that change over time
         // otherwise they are frozen in time with the stale arguments
-        context: Y,
+        context: Q,
         onAbort(We) {
           if (!j.get(We))
             return;
@@ -16224,7 +16224,7 @@ const lj = /* @__PURE__ */ m.memo(function(t) {
             }
           };
           Ot.unstable_batchedUpdates(() => {
-            wn == null || wn(di), S(Qn.Initializing), g({
+            wn == null || wn(di), S(Xn.Initializing), g({
               type: Oe.DragStart,
               initialCoordinates: We,
               active: Hn
@@ -16251,7 +16251,7 @@ const lj = /* @__PURE__ */ m.memo(function(t) {
             collisions: wn,
             over: di,
             scrollAdjustedTranslate: fi
-          } = Y.current;
+          } = Q.current;
           let Wn = null;
           if (ln && fi) {
             const {
@@ -16268,11 +16268,11 @@ const lj = /* @__PURE__ */ m.memo(function(t) {
           I.current = null, Ot.unstable_batchedUpdates(() => {
             g({
               type: We
-            }), S(Qn.Uninitialized), Nh(null), L(null), P(null), Ic.current = null;
+            }), S(Xn.Uninitialized), Nh(null), L(null), P(null), Ic.current = null;
             const pi = We === Oe.DragEnd ? "onDragEnd" : "onDragCancel";
             if (Wn) {
-              const Ec = _.current[pi];
-              Ec == null || Ec(Wn), v({
+              const Rc = _.current[pi];
+              Rc == null || Rc(Wn), v({
                 type: pi,
                 event: Wn
               });
@@ -16283,34 +16283,34 @@ const lj = /* @__PURE__ */ m.memo(function(t) {
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [j]
-  ), Kj = m.useCallback((Qe, yt) => (bt, Un) => {
-    const Rt = bt.nativeEvent, xt = j.get(Un);
+  ), Kj = m.useCallback((Xe, yt) => (bt, Un) => {
+    const Et = bt.nativeEvent, xt = j.get(Un);
     if (
       // Another sensor is already instantiating
       I.current !== null || // No active draggable
       !xt || // Event has already been captured
-      Rt.dndKit || Rt.defaultPrevented
+      Et.dndKit || Et.defaultPrevented
     )
       return;
     const sn = {
       active: xt
     };
-    Qe(bt, yt.options, sn) === !0 && (Rt.dndKit = {
+    Xe(bt, yt.options, sn) === !0 && (Et.dndKit = {
       capturedBy: yt.sensor
     }, I.current = Un, Ih(bt, yt));
-  }, [j, Ih]), Eh = c_(d, Kj);
+  }, [j, Ih]), Rh = c_(d, Kj);
   v_(d), On(() => {
-    ve && k === Qn.Initializing && S(Qn.Initialized);
+    ve && k === Xn.Initializing && S(Xn.Initialized);
   }, [ve, k]), m.useEffect(
     () => {
       const {
-        onDragMove: Qe
+        onDragMove: Xe
       } = _.current, {
         active: yt,
         activatorEvent: bt,
         collisions: Un,
-        over: Rt
-      } = Y.current;
+        over: Et
+      } = Q.current;
       if (!yt || !bt)
         return;
       const xt = {
@@ -16321,10 +16321,10 @@ const lj = /* @__PURE__ */ m.memo(function(t) {
           x: Bt.x,
           y: Bt.y
         },
-        over: Rt
+        over: Et
       };
       Ot.unstable_batchedUpdates(() => {
-        Qe == null || Qe(xt), v({
+        Xe == null || Xe(xt), v({
           type: "onDragMove",
           event: xt
         });
@@ -16335,13 +16335,13 @@ const lj = /* @__PURE__ */ m.memo(function(t) {
   ), m.useEffect(
     () => {
       const {
-        active: Qe,
+        active: Xe,
         activatorEvent: yt,
         collisions: bt,
         droppableContainers: Un,
-        scrollAdjustedTranslate: Rt
-      } = Y.current;
-      if (!Qe || I.current == null || !yt || !Rt)
+        scrollAdjustedTranslate: Et
+      } = Q.current;
+      if (!Xe || I.current == null || !yt || !Et)
         return;
       const {
         onDragOver: xt
@@ -16351,12 +16351,12 @@ const lj = /* @__PURE__ */ m.memo(function(t) {
         data: sn.data,
         disabled: sn.disabled
       } : null, We = {
-        active: Qe,
+        active: Xe,
         activatorEvent: yt,
         collisions: bt,
         delta: {
-          x: Rt.x,
-          y: Rt.y
+          x: Et.x,
+          y: Et.y
         },
         over: co
       };
@@ -16370,9 +16370,9 @@ const lj = /* @__PURE__ */ m.memo(function(t) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [Ch]
   ), On(() => {
-    Y.current = {
+    Q.current = {
       activatorEvent: $,
-      active: R,
+      active: E,
       activeNode: G,
       collisionRect: ao,
       collisions: ui,
@@ -16388,7 +16388,7 @@ const lj = /* @__PURE__ */ m.memo(function(t) {
       initial: re,
       translated: ao
     };
-  }, [R, G, ui, ao, j, oe, re, U, D, qn, Vt, Bt]), i_({
+  }, [E, G, ui, ao, j, oe, re, U, D, qn, Vt, Bt]), i_({
     ...se,
     delta: A,
     draggingRect: ao,
@@ -16397,7 +16397,7 @@ const lj = /* @__PURE__ */ m.memo(function(t) {
     scrollableAncestorRects: Bn
   });
   const Jj = m.useMemo(() => ({
-    active: R,
+    active: E,
     activeNode: G,
     activeNodeRect: ve,
     activatorEvent: $,
@@ -16414,10 +16414,10 @@ const lj = /* @__PURE__ */ m.memo(function(t) {
     measuringConfiguration: O,
     measuringScheduled: q,
     windowRect: lo
-  }), [R, G, ve, $, ui, Vn, ue, j, D, U, qn, z, Vt, Bn, O, q, lo]), Yj = m.useMemo(() => ({
+  }), [E, G, ve, $, ui, Vn, ue, j, D, U, qn, z, Vt, Bn, O, q, lo]), Qj = m.useMemo(() => ({
     activatorEvent: $,
-    activators: Eh,
-    active: R,
+    activators: Rh,
+    active: E,
     activeNodeRect: ve,
     ariaDescribedById: {
       draggable: M
@@ -16426,11 +16426,11 @@ const lj = /* @__PURE__ */ m.memo(function(t) {
     draggableNodes: j,
     over: qn,
     measureDroppableContainers: z
-  }), [$, Eh, R, ve, g, M, j, qn, z]);
+  }), [$, Rh, E, ve, g, M, j, qn, z]);
   return Z.createElement(Uw.Provider, {
     value: x
   }, Z.createElement(Vs.Provider, {
-    value: Yj
+    value: Qj
   }, Z.createElement(ij.Provider, {
     value: Jj
   }, Z.createElement(jc.Provider, {
@@ -16441,8 +16441,8 @@ const lj = /* @__PURE__ */ m.memo(function(t) {
     ...a,
     hiddenTextDescribedById: M
   }));
-  function Xj() {
-    const Qe = (E == null ? void 0 : E.autoScrollEnabled) === !1, yt = typeof c == "object" ? c.enabled === !1 : c === !1, bt = N && !Qe && !yt;
+  function Yj() {
+    const Xe = (R == null ? void 0 : R.autoScrollEnabled) === !1, yt = typeof c == "object" ? c.enabled === !1 : c === !1, bt = N && !Xe && !yt;
     return typeof c == "object" ? {
       ...c,
       enabled: bt
@@ -16450,7 +16450,7 @@ const lj = /* @__PURE__ */ m.memo(function(t) {
       enabled: bt
     };
   }
-}), R_ = /* @__PURE__ */ m.createContext(null), Fg = "button", P_ = "Draggable";
+}), E_ = /* @__PURE__ */ m.createContext(null), Fg = "button", P_ = "Draggable";
 function aj(e) {
   let {
     id: t,
@@ -16470,7 +16470,7 @@ function aj(e) {
     role: f = Fg,
     roleDescription: y = "draggable",
     tabIndex: b = 0
-  } = i ?? {}, w = (c == null ? void 0 : c.id) === t, g = m.useContext(w ? jc : R_), [v, x] = Ra(), [k, S] = Ra(), N = y_(l, t), C = js(n);
+  } = i ?? {}, w = (c == null ? void 0 : c.id) === t, g = m.useContext(w ? jc : E_), [v, x] = Ea(), [k, S] = Ea(), N = y_(l, t), C = js(n);
   On(
     () => (h.set(t, {
       id: t,
@@ -16551,7 +16551,7 @@ function kh(e) {
     disabled: y || !l
   }), k = m.useCallback((j, A) => {
     x && (A && (x.unobserve(A), h.current = !1), j && x.observe(j));
-  }, [x]), [S, N] = Ra(k), C = js(t);
+  }, [x]), [S, N] = Ea(k), C = js(t);
   return m.useEffect(() => {
     !x || !S.current || (x.disconnect(), h.current = !1, x.observe(S.current));
   }, [S, x]), m.useEffect(
@@ -16875,7 +16875,7 @@ const cj = /* @__PURE__ */ Z.memo((e) => {
   }, n) : null));
 });
 function uj() {
-  return EP(
+  return RP(
     Ig(wh, {
       activationConstraint: { distance: 6 }
     }),
@@ -16896,7 +16896,7 @@ const fj = "按空格或回车拿起，用方向键移动，再按空格或回�
 };
 function zg({ snap: e }) {
   return /* @__PURE__ */ o.jsx(
-    X,
+    Y,
     {
       className: e.cls + " set-sel jc-mw230 jc-ctl-h",
       "aria-label": e.label,
@@ -16961,8 +16961,8 @@ function K_(e, t, n) {
   if (!s.length) return { roots: [], width: 0, height: 0, maxFitZoom: c };
   const u = Math.max(1, t.width - n.padding), d = Math.max(1, t.height - n.padding), h = (b) => Math.min(u / b.width, d / b.height, c), p = (b) => {
     const w = (v, x) => {
-      const k = v.reports, S = k.length > 0, N = S ? x === 0 ? 1 : 2 : 3, C = N === 1 ? n.leaderWidth : N === 2 ? n.managerWidth : n.memberWidth, j = N === 1 ? n.leaderHeight : N === 2 ? n.managerHeight : n.memberHeight, A = k.map((E) => w(E, x + 1)), D = A.filter((E) => E.roots[0].leader), F = A.filter((E) => !E.roots[0].leader), T = D.length && F.length ? [...D, Du(F, 1, n.gap)] : A, R = Du(T, b, n.gap), I = Math.max(C, R.width);
-      return R.roots.forEach((E) => gf(E, (I - R.width) / 2, j + n.levelGap)), {
+      const k = v.reports, S = k.length > 0, N = S ? x === 0 ? 1 : 2 : 3, C = N === 1 ? n.leaderWidth : N === 2 ? n.managerWidth : n.memberWidth, j = N === 1 ? n.leaderHeight : N === 2 ? n.managerHeight : n.memberHeight, A = k.map((R) => w(R, x + 1)), D = A.filter((R) => R.roots[0].leader), F = A.filter((R) => !R.roots[0].leader), T = D.length && F.length ? [...D, Du(F, 1, n.gap)] : A, E = Du(T, b, n.gap), I = Math.max(C, E.width);
+      return E.roots.forEach((R) => gf(R, (I - E.width) / 2, j + n.levelGap)), {
         roots: [{
           id: v.id,
           name: v.name,
@@ -16976,10 +16976,10 @@ function K_(e, t, n) {
           depth: x,
           tier: N,
           leader: S,
-          children: R.roots
+          children: E.roots
         }],
         width: I,
-        height: j + (R.roots.length ? n.levelGap + R.height : 0)
+        height: j + (E.roots.length ? n.levelGap + E.height : 0)
       };
     }, g = Du(s.map((v) => w(v, 0)), b, n.levelGap);
     return { ...g, width: g.width + a * 2, height: g.height + a * 2 };
@@ -17030,11 +17030,11 @@ function J_(e, t) {
   };
   return e.forEach(r), n;
 }
-function Y_(e, t, n) {
+function Q_(e, t, n) {
   const r = e.parentAgentId;
   return !r || r === n || r === e.id || !t.has(r);
 }
-function X_(e, t) {
+function Y_(e, t) {
   const n = new Map(e.map((c) => [c.id, c])), r = new Map(e.map((c) => [c.id, {
     id: c.id,
     name: c.name,
@@ -17045,7 +17045,7 @@ function X_(e, t) {
   }])), i = [];
   for (const c of e) {
     const u = r.get(c.id);
-    Y_(c, n, t) ? i.push(u) : r.get(c.parentAgentId).reports.push(u);
+    Q_(c, n, t) ? i.push(u) : r.get(c.parentAgentId).reports.push(u);
   }
   const s = /* @__PURE__ */ new Set(), l = (c) => s.has(c.id) ? null : (s.add(c.id), { ...c, reports: c.reports.map(l).filter(
     (u) => u !== null
@@ -17059,7 +17059,7 @@ function X_(e, t) {
     }
   return a;
 }
-function Q_(e, t, n) {
+function X_(e, t, n) {
   var a;
   const r = new Map(e.map((c) => [c.id, c])), i = [], s = /* @__PURE__ */ new Set([t]);
   let l = ((a = r.get(t)) == null ? void 0 : a.parentAgentId) ?? "";
@@ -17140,7 +17140,7 @@ function nD({ snap: e, bridge: t }) {
       className: n.view === e.current || n.view === "work-tasks" && e.current === "work" ? "on" : "",
       onClick: () => t.onShow(n.view),
       children: [
-        /* @__PURE__ */ o.jsx(hR, { view: n.view === "work-tasks" ? "work" : n.view }),
+        /* @__PURE__ */ o.jsx(hE, { view: n.view === "work-tasks" ? "work" : n.view }),
         n.label
       ]
     },
@@ -17167,7 +17167,7 @@ function rD({
   snap: t,
   bridge: n
 }) {
-  const r = e.emp, i = Q_(t.employees, r.id, t.jarvisId), s = i.length ? i.map((d) => d.name).join(" ← ") + " ← Hughes" : "Hughes", { attributes: l, listeners: a, setNodeRef: c, isDragging: u } = aj({
+  const r = e.emp, i = X_(t.employees, r.id, t.jarvisId), s = i.length ? i.map((d) => d.name).join(" ← ") + " ← Hughes" : "Hughes", { attributes: l, listeners: a, setNodeRef: c, isDragging: u } = aj({
     id: "emp:" + r.id,
     data: { kind: "employee", employeeId: r.id },
     disabled: !t.spaces.length
@@ -17277,7 +17277,7 @@ function Bg({ snap: e, bridge: t }) {
         )
       ] })
     ] });
-  const a = X_(e.employees, e.jarvisId), c = K_(
+  const a = Y_(e.employees, e.jarvisId), c = K_(
     a,
     { width: e.availWidth, height: 720 },
     $g
@@ -18039,19 +18039,19 @@ function Le({
   className: l
 }) {
   var I;
-  const [a, c] = m.useState(((I = n[0]) == null ? void 0 : I.id) ?? ""), [u, d] = m.useState({}), [h, p] = m.useState({}), [f, y] = m.useState(!1), [b, w] = m.useState(""), [g, v] = m.useState(""), [x, k] = m.useState(""), S = n.find((E) => E.id === a) ?? n[0], N = [...new Set(n.map((E) => E.group))], C = (E) => E.type === "space" || !E.type && [
+  const [a, c] = m.useState(((I = n[0]) == null ? void 0 : I.id) ?? ""), [u, d] = m.useState({}), [h, p] = m.useState({}), [f, y] = m.useState(!1), [b, w] = m.useState(""), [g, v] = m.useState(""), [x, k] = m.useState(""), S = n.find((R) => R.id === a) ?? n[0], N = [...new Set(n.map((R) => R.group))], C = (R) => R.type === "space" || !R.type && [
     "spaceId",
     "companyId",
     "body.space_id",
     "body.company_id",
     "body.source_company_id"
-  ].includes(E.k), j = window, A = i != null && i.length ? i : j.companyOptions ? j.companyOptions() : [], D = (r == null ? void 0 : r.spaceId) ?? (r == null ? void 0 : r.companyId) ?? j._spaceFilter ?? "", F = (E) => {
-    const L = E.def ?? "";
-    return L.startsWith("@") ? (r == null ? void 0 : r[L.slice(1)]) ?? "" : !L && C(E) ? D : L;
-  }, T = (E) => u[S.id + ":" + E.k] ?? F(E);
-  async function R() {
+  ].includes(R.k), j = window, A = i != null && i.length ? i : j.companyOptions ? j.companyOptions() : [], D = (r == null ? void 0 : r.spaceId) ?? (r == null ? void 0 : r.companyId) ?? j._spaceFilter ?? "", F = (R) => {
+    const L = R.def ?? "";
+    return L.startsWith("@") ? (r == null ? void 0 : r[L.slice(1)]) ?? "" : !L && C(R) ? D : L;
+  }, T = (R) => u[S.id + ":" + R.k] ?? F(R);
+  async function E() {
     if (!S || f) return;
-    const E = {}, L = {};
+    const R = {}, L = {};
     let $ = !1;
     for (const P of S.fields ?? []) {
       if (P.type === "file" || P.type === "files") {
@@ -18063,7 +18063,7 @@ function Le({
           }
           continue;
         }
-        P.type === "files" ? E[P.k] = V : E[P.k] = V[0];
+        P.type === "files" ? R[P.k] = V : R[P.k] = V[0];
         continue;
       }
       const _ = T(P).trim();
@@ -18096,15 +18096,15 @@ function Le({
         if (P.type === "nulltext") M = null;
         else continue;
       }
-      P.k === "body" ? (E.body = M, $ = !0) : P.k.startsWith("body.") ? (L[P.k.slice(5)] = M, $ = !0) : E[P.k] = M;
+      P.k === "body" ? (R.body = M, $ = !0) : P.k.startsWith("body.") ? (L[P.k.slice(5)] = M, $ = !0) : R[P.k] = M;
     }
-    if ($ && E.body === void 0 && (E.body = L), S.confirm) {
+    if ($ && R.body === void 0 && (R.body = L), S.confirm) {
       const P = window.inlineConfirm;
       if (!P || !await P(S.confirm)) return;
     }
     y(!0), k(""), w(""), v("");
     try {
-      const _ = await s(S.id, E) ?? {}, M = typeof _.message == "string" ? _.message : typeof _.detail == "string" ? _.detail : "", V = typeof _.total == "number" ? _.total : Array.isArray(_.items) ? _.items.length : null;
+      const _ = await s(S.id, R) ?? {}, M = typeof _.message == "string" ? _.message : typeof _.detail == "string" ? _.detail : "", V = typeof _.total == "number" ? _.total : Array.isArray(_.items) ? _.items.length : null;
       v(M || (V !== null ? "共 " + V + " 条" : _.ok === !0 ? "已完成" : "后端已返回，详情见原始结果"));
       const O = JSON.stringify(_, null, 2);
       w(O.length > 8e3 ? O.slice(0, 8e3) + `
@@ -18122,112 +18122,112 @@ function Le({
       /* @__PURE__ */ o.jsxs("label", { children: [
         "操作",
         /* @__PURE__ */ o.jsx(
-          X,
+          Y,
           {
             value: S.id,
             "aria-label": e + "操作",
-            onValueChange: (E) => {
-              c(E), k(""), w("");
+            onValueChange: (R) => {
+              c(R), k(""), w("");
             },
-            children: N.map((E) => /* @__PURE__ */ o.jsx("optgroup", { label: E, children: n.filter((L) => L.group === E).map((L) => /* @__PURE__ */ o.jsx("option", { value: L.id, children: L.label }, L.id)) }, E))
+            children: N.map((R) => /* @__PURE__ */ o.jsx("optgroup", { label: R, children: n.filter((L) => L.group === R).map((L) => /* @__PURE__ */ o.jsx("option", { value: L.id, children: L.label }, L.id)) }, R))
           }
         )
       ] }),
-      (S.fields ?? []).map((E) => {
-        const L = S.id + ":" + E.k, $ = (P) => d((_) => ({ ..._, [L]: P }));
-        return E.type === "file" || E.type === "files" ? /* @__PURE__ */ o.jsxs("label", { children: [
-          E.label,
+      (S.fields ?? []).map((R) => {
+        const L = S.id + ":" + R.k, $ = (P) => d((_) => ({ ..._, [L]: P }));
+        return R.type === "file" || R.type === "files" ? /* @__PURE__ */ o.jsxs("label", { children: [
+          R.label,
           /* @__PURE__ */ o.jsx(
             "input",
             {
               type: "file",
-              "aria-label": E.label,
-              multiple: E.type === "files",
+              "aria-label": R.label,
+              multiple: R.type === "files",
               onChange: (P) => p((_) => ({
                 ..._,
                 [L]: [...P.target.files ?? []]
               }))
             }
           )
-        ] }, E.k) : E.type === "checkbox" ? /* @__PURE__ */ o.jsxs("label", { children: [
+        ] }, R.k) : R.type === "checkbox" ? /* @__PURE__ */ o.jsxs("label", { children: [
           /* @__PURE__ */ o.jsx(
             "input",
             {
               type: "checkbox",
-              checked: T(E) === "true",
+              checked: T(R) === "true",
               onChange: (P) => $(P.target.checked ? "true" : "false")
             }
           ),
           " ",
-          E.label
-        ] }, E.k) : C(E) ? /* @__PURE__ */ o.jsxs("label", { children: [
+          R.label
+        ] }, R.k) : C(R) ? /* @__PURE__ */ o.jsxs("label", { children: [
           /* @__PURE__ */ o.jsxs("span", { children: [
-            E.label,
-            E.req ? /* @__PURE__ */ o.jsx("span", { className: "jc-adv-req", "aria-hidden": "true", children: " *" }) : null
+            R.label,
+            R.req ? /* @__PURE__ */ o.jsx("span", { className: "jc-adv-req", "aria-hidden": "true", children: " *" }) : null
           ] }),
           /* @__PURE__ */ o.jsxs(
-            X,
+            Y,
             {
-              value: T(E),
-              "aria-label": E.label,
+              value: T(R),
+              "aria-label": R.label,
               onValueChange: (P) => $(P),
               children: [
-                /* @__PURE__ */ o.jsx("option", { value: "", children: E.req ? "请选择空间" : "不填（全部可见范围）" }),
+                /* @__PURE__ */ o.jsx("option", { value: "", children: R.req ? "请选择空间" : "不填（全部可见范围）" }),
                 A.map((P) => /* @__PURE__ */ o.jsx("option", { value: P.id, children: P.name }, P.id))
               ]
             }
           ),
-          E.req && !T(E) ? /* @__PURE__ */ o.jsx("small", { className: "jc-adv-hint", children: "必须选一个具体空间，全部空间不能执行这一步。" }) : null
-        ] }, E.k) : E.type === "select" || E.type === "boolselect" ? /* @__PURE__ */ o.jsxs("label", { children: [
+          R.req && !T(R) ? /* @__PURE__ */ o.jsx("small", { className: "jc-adv-hint", children: "必须选一个具体空间，全部空间不能执行这一步。" }) : null
+        ] }, R.k) : R.type === "select" || R.type === "boolselect" ? /* @__PURE__ */ o.jsxs("label", { children: [
           /* @__PURE__ */ o.jsxs("span", { children: [
-            E.label,
-            E.req ? /* @__PURE__ */ o.jsx("span", { className: "jc-adv-req", "aria-hidden": "true", children: " *" }) : null
+            R.label,
+            R.req ? /* @__PURE__ */ o.jsx("span", { className: "jc-adv-req", "aria-hidden": "true", children: " *" }) : null
           ] }),
           /* @__PURE__ */ o.jsx(
-            X,
+            Y,
             {
-              value: T(E),
-              "aria-label": E.label,
+              value: T(R),
+              "aria-label": R.label,
               onValueChange: (P) => $(P),
-              children: E.type === "boolselect" ? /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
+              children: R.type === "boolselect" ? /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
                 /* @__PURE__ */ o.jsx("option", { value: "", children: "不改" }),
                 /* @__PURE__ */ o.jsx("option", { value: "true", children: "是" }),
                 /* @__PURE__ */ o.jsx("option", { value: "false", children: "否" })
               ] }) : /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
-                !E.req && /* @__PURE__ */ o.jsx("option", { value: "", children: "不填" }),
-                (E.options ?? []).map((P) => /* @__PURE__ */ o.jsx("option", { value: P, children: P }, P))
+                !R.req && /* @__PURE__ */ o.jsx("option", { value: "", children: "不填" }),
+                (R.options ?? []).map((P) => /* @__PURE__ */ o.jsx("option", { value: P, children: P }, P))
               ] })
             }
           )
-        ] }, E.k) : E.type === "textarea" || E.type === "json" ? /* @__PURE__ */ o.jsxs("label", { children: [
+        ] }, R.k) : R.type === "textarea" || R.type === "json" ? /* @__PURE__ */ o.jsxs("label", { children: [
           /* @__PURE__ */ o.jsxs("span", { children: [
-            E.label,
-            E.req ? /* @__PURE__ */ o.jsx("span", { className: "jc-adv-req", "aria-hidden": "true", children: " *" }) : null
+            R.label,
+            R.req ? /* @__PURE__ */ o.jsx("span", { className: "jc-adv-req", "aria-hidden": "true", children: " *" }) : null
           ] }),
           /* @__PURE__ */ o.jsx(
             "textarea",
             {
-              value: T(E),
-              "aria-label": E.label,
+              value: T(R),
+              "aria-label": R.label,
               rows: 4,
               onChange: (P) => $(P.target.value)
             }
           )
-        ] }, E.k) : /* @__PURE__ */ o.jsxs("label", { children: [
+        ] }, R.k) : /* @__PURE__ */ o.jsxs("label", { children: [
           /* @__PURE__ */ o.jsxs("span", { children: [
-            E.label,
-            E.req ? /* @__PURE__ */ o.jsx("span", { className: "jc-adv-req", "aria-hidden": "true", children: " *" }) : null
+            R.label,
+            R.req ? /* @__PURE__ */ o.jsx("span", { className: "jc-adv-req", "aria-hidden": "true", children: " *" }) : null
           ] }),
           /* @__PURE__ */ o.jsx(
             "input",
             {
-              value: T(E),
-              "aria-label": E.label,
-              inputMode: E.type === "number" ? "decimal" : void 0,
+              value: T(R),
+              "aria-label": R.label,
+              inputMode: R.type === "number" ? "decimal" : void 0,
               onChange: (P) => $(P.target.value)
             }
           )
-        ] }, E.k);
+        ] }, R.k);
       }),
       /* @__PURE__ */ o.jsx("div", { children: /* @__PURE__ */ o.jsx(
         "button",
@@ -18235,7 +18235,7 @@ function Le({
           type: "button",
           className: "btn-p jc-adv-run",
           disabled: f,
-          onClick: () => void R(),
+          onClick: () => void E(),
           children: f ? "执行中…" : "执行：" + S.label
         }
       ) }),
@@ -18343,7 +18343,7 @@ function mo(e, t) {
   }
   return (!r || r._jcEl !== n) && (r = zn(n), r._jcEl = n, Tu.set(e, r)), r.render(t), !0;
 }
-function QT(e) {
+function XT(e) {
   return {
     renderNav(t, n) {
       return mo(t, /* @__PURE__ */ o.jsx(nD, { snap: n, bridge: e.nav }));
@@ -18482,7 +18482,7 @@ const vD = [
   ["vault", "保险库"],
   ["usage", "用量"]
 ];
-function Q({ t: e }) {
+function X({ t: e }) {
   return /* @__PURE__ */ o.jsx("span", { className: "set-tag", children: e });
 }
 function B({ t: e, d: t, state: n, children: r }) {
@@ -18499,7 +18499,7 @@ function B({ t: e, d: t, state: n, children: r }) {
     /* @__PURE__ */ o.jsx("div", { className: "set-ctl", children: r })
   ] });
 }
-function Xt({ id: e, summary: t, snap: n, bridge: r, defaultOpen: i, children: s }) {
+function Yt({ id: e, summary: t, snap: n, bridge: r, defaultOpen: i, children: s }) {
   const l = n.foldOpen[e] ?? !!i;
   return /* @__PURE__ */ o.jsxs(
     "details",
@@ -18565,7 +18565,7 @@ function bD({ snap: e, bridge: t }) {
   };
   return /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
     /* @__PURE__ */ o.jsxs(B, { t: "订阅监测", d: n.rss, state: n.rssState, children: [
-      /* @__PURE__ */ o.jsx(Q, { t: n.rssTag }),
+      /* @__PURE__ */ o.jsx(X, { t: n.rssTag }),
       /* @__PURE__ */ o.jsx(
         "button",
         {
@@ -18791,7 +18791,7 @@ function xD({ snap: e, bridge: t }) {
         d: n.triage || "邮件/渠道消息分类、要点、回复草稿与日程冲突",
         state: n.triageState,
         children: [
-          /* @__PURE__ */ o.jsx(Q, { t: n.triageTag || "分诊" }),
+          /* @__PURE__ */ o.jsx(X, { t: n.triageTag || "分诊" }),
           /* @__PURE__ */ o.jsx(
             "button",
             {
@@ -18950,11 +18950,11 @@ function wD({ snap: e, bridge: t }) {
   var p, f, y;
   const n = e.ops, r = m.useRef(null), i = m.useRef(null), s = m.useRef(null), l = m.useRef(null), a = m.useRef(null), c = m.useRef(null), [u, d] = m.useState(!1);
   if (!e.live || !n)
-    return /* @__PURE__ */ o.jsx(B, { t: "关于", d: "JARVIS 2.0 · 还没连接后端：健康、备份、审计和设备状态连接后在这里显示真实情况", children: /* @__PURE__ */ o.jsx(Q, { t: le.unconnected }) });
+    return /* @__PURE__ */ o.jsx(B, { t: "关于", d: "JARVIS 2.0 · 还没连接后端：健康、备份、审计和设备状态连接后在这里显示真实情况", children: /* @__PURE__ */ o.jsx(X, { t: le.unconnected }) });
   const h = (b, w, g = "", v = !1) => /* @__PURE__ */ o.jsx("button", { className: "set-btn", disabled: v, onClick: () => t.onOps(b, g), children: w });
   return /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
     /* @__PURE__ */ o.jsxs(B, { t: "系统健康", d: n.health, state: n.healthState, children: [
-      /* @__PURE__ */ o.jsx(Q, { t: n.healthTag }),
+      /* @__PURE__ */ o.jsx(X, { t: n.healthTag }),
       h("refresh", "刷新"),
       h(
         "ready-check",
@@ -18970,16 +18970,16 @@ function wD({ snap: e, bridge: t }) {
       )
     ] }),
     n.readyDetail && /* @__PURE__ */ o.jsx(B, { t: "就绪状态", d: n.readyDetail }),
-    /* @__PURE__ */ o.jsx(B, { t: "子系统", d: n.subsystems, state: n.subsystemsState, children: /* @__PURE__ */ o.jsx(Q, { t: n.subsystemsTag }) }),
-    /* @__PURE__ */ o.jsx(B, { t: "排程队列", d: n.scheduler, state: n.schedulerState, children: /* @__PURE__ */ o.jsx(Q, { t: n.schedulerTag }) }),
-    /* @__PURE__ */ o.jsx(B, { t: "链路追踪", d: n.tracing, state: n.tracingState, children: /* @__PURE__ */ o.jsx(Q, { t: n.tracingTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "子系统", d: n.subsystems, state: n.subsystemsState, children: /* @__PURE__ */ o.jsx(X, { t: n.subsystemsTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "排程队列", d: n.scheduler, state: n.schedulerState, children: /* @__PURE__ */ o.jsx(X, { t: n.schedulerTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "链路追踪", d: n.tracing, state: n.tracingState, children: /* @__PURE__ */ o.jsx(X, { t: n.tracingTag }) }),
     /* @__PURE__ */ o.jsx(
       B,
       {
         t: "告警通知",
         d: n.notify || "多渠道通知状态待读取（系统告警单通道）",
         state: n.notifyState,
-        children: /* @__PURE__ */ o.jsx(Q, { t: n.notifyTag || "通知" })
+        children: /* @__PURE__ */ o.jsx(X, { t: n.notifyTag || "通知" })
       }
     ),
     /* @__PURE__ */ o.jsx(
@@ -18988,11 +18988,11 @@ function wD({ snap: e, bridge: t }) {
         t: "条码与 PDF",
         d: n.mediaTools || "条码解码与 PDF 页图渲染状态待读取",
         state: n.mediaToolsState,
-        children: /* @__PURE__ */ o.jsx(Q, { t: n.mediaToolsTag || "媒体" })
+        children: /* @__PURE__ */ o.jsx(X, { t: n.mediaToolsTag || "媒体" })
       }
     ),
     /* @__PURE__ */ o.jsxs(B, { t: "日志", d: n.logs, state: n.logsState, children: [
-      /* @__PURE__ */ o.jsx(Q, { t: n.logsTag }),
+      /* @__PURE__ */ o.jsx(X, { t: n.logsTag }),
       /* @__PURE__ */ o.jsx(
         "input",
         {
@@ -19009,7 +19009,7 @@ function wD({ snap: e, bridge: t }) {
         },
         "d" + n.logsDays
       ),
-      /* @__PURE__ */ o.jsx(Q, { t: "天" }),
+      /* @__PURE__ */ o.jsx(X, { t: "天" }),
       /* @__PURE__ */ o.jsx(
         "input",
         {
@@ -19025,7 +19025,7 @@ function wD({ snap: e, bridge: t }) {
         },
         "c" + n.logsCapMiB
       ),
-      /* @__PURE__ */ o.jsx(Q, { t: "MiB" }),
+      /* @__PURE__ */ o.jsx(X, { t: "MiB" }),
       /* @__PURE__ */ o.jsx("button", { className: "set-btn", onClick: () => {
         var b, w;
         return t.onOps(
@@ -19040,9 +19040,9 @@ function wD({ snap: e, bridge: t }) {
         n.busy === "logs-prune"
       )
     ] }),
-    /* @__PURE__ */ o.jsx(B, { t: "出网登记", d: n.egress, state: n.egressState, children: /* @__PURE__ */ o.jsx(Q, { t: n.egressTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "出网登记", d: n.egress, state: n.egressState, children: /* @__PURE__ */ o.jsx(X, { t: n.egressTag }) }),
     /* @__PURE__ */ o.jsxs(B, { t: "身份账本", d: n.identity, state: n.identityState, children: [
-      /* @__PURE__ */ o.jsx(Q, { t: n.identityTag }),
+      /* @__PURE__ */ o.jsx(X, { t: n.identityTag }),
       h(
         "identity-list",
         n.busy === "identity-list" ? "读取中…" : "看身份名单",
@@ -19065,7 +19065,7 @@ function wD({ snap: e, bridge: t }) {
         d: n.localWeights || "本地权重（GGUF 等）登记/续传/校验，未装不编造（连接模型可选本地供应商）",
         state: n.localWeightsState,
         children: [
-          /* @__PURE__ */ o.jsx(Q, { t: n.localWeightsTag || "权重" }),
+          /* @__PURE__ */ o.jsx(X, { t: n.localWeightsTag || "权重" }),
           h(
             "local-weights-list",
             n.busy === "local-weights" ? "读取中…" : "看权重清单",
@@ -19175,13 +19175,13 @@ function wD({ snap: e, bridge: t }) {
         }
       )
     ] }),
-    /* @__PURE__ */ o.jsx(B, { t: "插件登记", d: n.plugins, state: n.pluginsState, children: /* @__PURE__ */ o.jsx(Q, { t: n.pluginsTag }) }),
-    /* @__PURE__ */ o.jsx(B, { t: "操作台舰队", d: n.fleet, state: n.fleetState, children: /* @__PURE__ */ o.jsx(Q, { t: n.fleetTag }) }),
-    /* @__PURE__ */ o.jsx(B, { t: "操作台日报", d: n.daily, state: n.dailyState, children: /* @__PURE__ */ o.jsx(Q, { t: n.dailyTag }) }),
-    /* @__PURE__ */ o.jsx(B, { t: "操作台待办", d: n.inbox, state: n.inboxState, children: /* @__PURE__ */ o.jsx(Q, { t: n.inboxTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "插件登记", d: n.plugins, state: n.pluginsState, children: /* @__PURE__ */ o.jsx(X, { t: n.pluginsTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "操作台舰队", d: n.fleet, state: n.fleetState, children: /* @__PURE__ */ o.jsx(X, { t: n.fleetTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "操作台日报", d: n.daily, state: n.dailyState, children: /* @__PURE__ */ o.jsx(X, { t: n.dailyTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "操作台待办", d: n.inbox, state: n.inboxState, children: /* @__PURE__ */ o.jsx(X, { t: n.inboxTag }) }),
     /* @__PURE__ */ o.jsx(xD, { snap: e, bridge: t }),
     /* @__PURE__ */ o.jsxs(B, { t: "企业知识库", d: n.kb, state: n.kbState, children: [
-      /* @__PURE__ */ o.jsx(Q, { t: n.kbTag }),
+      /* @__PURE__ */ o.jsx(X, { t: n.kbTag }),
       h(
         "kb-expiring",
         n.busy === "kb-expiring" ? "读取中…" : "看临期文档",
@@ -19203,14 +19203,14 @@ function wD({ snap: e, bridge: t }) {
         t: "记忆图谱",
         d: n.memoryGraph || "时序图谱状态待读取（记忆分层单通道）",
         state: n.memoryGraphState,
-        children: /* @__PURE__ */ o.jsx(Q, { t: n.memoryGraphTag || "图谱" })
+        children: /* @__PURE__ */ o.jsx(X, { t: n.memoryGraphTag || "图谱" })
       }
     ),
-    /* @__PURE__ */ o.jsx(B, { t: "操作台账本", d: n.ledger, state: n.ledgerState, children: /* @__PURE__ */ o.jsx(Q, { t: n.ledgerTag }) }),
-    /* @__PURE__ */ o.jsx(B, { t: "技能运行", d: n.skillRun, state: n.skillRunState, children: /* @__PURE__ */ o.jsx(Q, { t: n.skillRunTag }) }),
-    /* @__PURE__ */ o.jsx(B, { t: "例行运行", d: n.routineRun, state: n.routineRunState, children: /* @__PURE__ */ o.jsx(Q, { t: n.routineRunTag }) }),
-    /* @__PURE__ */ o.jsx(B, { t: "主动盯守", d: n.proactive, state: n.proactiveState, children: /* @__PURE__ */ o.jsx(Q, { t: n.proactiveTag }) }),
-    /* @__PURE__ */ o.jsx(B, { t: "审计趋势", d: n.auditTrend, state: n.auditTrendState, children: /* @__PURE__ */ o.jsx(Q, { t: n.auditTrendTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "操作台账本", d: n.ledger, state: n.ledgerState, children: /* @__PURE__ */ o.jsx(X, { t: n.ledgerTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "技能运行", d: n.skillRun, state: n.skillRunState, children: /* @__PURE__ */ o.jsx(X, { t: n.skillRunTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "例行运行", d: n.routineRun, state: n.routineRunState, children: /* @__PURE__ */ o.jsx(X, { t: n.routineRunTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "主动盯守", d: n.proactive, state: n.proactiveState, children: /* @__PURE__ */ o.jsx(X, { t: n.proactiveTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "审计趋势", d: n.auditTrend, state: n.auditTrendState, children: /* @__PURE__ */ o.jsx(X, { t: n.auditTrendTag }) }),
     /* @__PURE__ */ o.jsx(B, { t: "电脑操控", d: n.desktop, children: h(
       "desktop-status",
       n.busy === "desktop-status" ? "读取中…" : "看会话状态",
@@ -19220,14 +19220,14 @@ function wD({ snap: e, bridge: t }) {
     n.desktopDetail && /* @__PURE__ */ o.jsx(B, { t: "会话状态", d: n.desktopDetail }),
     /* @__PURE__ */ o.jsx(B, { t: "关于", d: n.about, children: h("copyver", "复制版本") }),
     /* @__PURE__ */ o.jsxs(B, { t: "更新", d: n.update, state: n.updateState, children: [
-      /* @__PURE__ */ o.jsx(Q, { t: n.updateTag }),
+      /* @__PURE__ */ o.jsx(X, { t: n.updateTag }),
       h("check", n.busy === "check" ? "检查中…" : "检查更新", "", n.busy === "check")
     ] }),
-    /* @__PURE__ */ o.jsx(B, { t: "学习进化", d: n.learning, state: n.learningState, children: /* @__PURE__ */ o.jsx(Q, { t: n.learningTag }) }),
-    /* @__PURE__ */ o.jsx(B, { t: "进化中心", d: n.evolution, state: n.evolutionState, children: /* @__PURE__ */ o.jsx(Q, { t: n.evolutionTag }) }),
-    /* @__PURE__ */ o.jsx(B, { t: "外部协作与成本路由", d: n.federation, state: n.federationState, children: /* @__PURE__ */ o.jsx(Q, { t: n.federationTag }) }),
-    /* @__PURE__ */ o.jsx(B, { t: "记忆睡眠", d: n.memorySleep, state: n.memorySleepState, children: /* @__PURE__ */ o.jsx(Q, { t: n.memorySleepTag }) }),
-    /* @__PURE__ */ o.jsx(B, { t: "机会风险雷达", d: n.radar, state: n.radarState, children: /* @__PURE__ */ o.jsx(Q, { t: n.radarTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "学习进化", d: n.learning, state: n.learningState, children: /* @__PURE__ */ o.jsx(X, { t: n.learningTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "进化中心", d: n.evolution, state: n.evolutionState, children: /* @__PURE__ */ o.jsx(X, { t: n.evolutionTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "外部协作与成本路由", d: n.federation, state: n.federationState, children: /* @__PURE__ */ o.jsx(X, { t: n.federationTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "记忆睡眠", d: n.memorySleep, state: n.memorySleepState, children: /* @__PURE__ */ o.jsx(X, { t: n.memorySleepTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "机会风险雷达", d: n.radar, state: n.radarState, children: /* @__PURE__ */ o.jsx(X, { t: n.radarTag }) }),
     /* @__PURE__ */ o.jsx(bD, { snap: e, bridge: t }),
     /* @__PURE__ */ o.jsx(
       B,
@@ -19235,17 +19235,17 @@ function wD({ snap: e, bridge: t }) {
         t: "故障自愈",
         d: n.selfHeal || "网关/员工运行时/后台进程/连接器健康看护状态待读取",
         state: n.selfHealState,
-        children: /* @__PURE__ */ o.jsx(Q, { t: n.selfHealTag || "看护" })
+        children: /* @__PURE__ */ o.jsx(X, { t: n.selfHealTag || "看护" })
       }
     ),
-    /* @__PURE__ */ o.jsx(B, { t: "多模态理解", d: n.multimodal || "图 / 屏幕 / 语音 / 视频理解状态待读取（本机识别）", state: n.multimodalState, children: /* @__PURE__ */ o.jsx(Q, { t: n.multimodalTag || "多模态" }) }),
-    /* @__PURE__ */ o.jsx(B, { t: "企业邮箱", d: n.enterpriseMail || "通用邮箱（IMAP/SMTP）状态待读取", state: n.enterpriseMailState, children: /* @__PURE__ */ o.jsx(Q, { t: n.enterpriseMailTag || "邮箱" }) }),
-    /* @__PURE__ */ o.jsx(B, { t: "推演与孪生", d: n.twin, state: n.twinState, children: /* @__PURE__ */ o.jsx(Q, { t: n.twinTag }) }),
-    /* @__PURE__ */ o.jsx(B, { t: "迁移与投递", d: n.beSuggestC, state: n.beSuggestCState, children: /* @__PURE__ */ o.jsx(Q, { t: n.beSuggestCTag }) }),
-    /* @__PURE__ */ o.jsx(B, { t: "自我安检", d: n.redteam, state: n.redteamState, children: /* @__PURE__ */ o.jsx(Q, { t: n.redteamTag }) }),
-    /* @__PURE__ */ o.jsx(B, { t: "黄金回归", d: n.golden, state: n.goldenState, children: /* @__PURE__ */ o.jsx(Q, { t: n.goldenTag }) }),
-    /* @__PURE__ */ o.jsx(B, { t: "备份清单", d: n.backupSnap, state: n.backupSnapState, children: /* @__PURE__ */ o.jsx(Q, { t: n.backupSnapTag }) }),
-    /* @__PURE__ */ o.jsx(B, { t: "浏览器与同步加密", d: n.browserSync, state: n.browserSyncState, children: /* @__PURE__ */ o.jsx(Q, { t: n.browserSyncTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "多模态理解", d: n.multimodal || "图 / 屏幕 / 语音 / 视频理解状态待读取（本机识别）", state: n.multimodalState, children: /* @__PURE__ */ o.jsx(X, { t: n.multimodalTag || "多模态" }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "企业邮箱", d: n.enterpriseMail || "通用邮箱（IMAP/SMTP）状态待读取", state: n.enterpriseMailState, children: /* @__PURE__ */ o.jsx(X, { t: n.enterpriseMailTag || "邮箱" }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "推演与孪生", d: n.twin, state: n.twinState, children: /* @__PURE__ */ o.jsx(X, { t: n.twinTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "迁移与投递", d: n.beSuggestC, state: n.beSuggestCState, children: /* @__PURE__ */ o.jsx(X, { t: n.beSuggestCTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "自我安检", d: n.redteam, state: n.redteamState, children: /* @__PURE__ */ o.jsx(X, { t: n.redteamTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "黄金回归", d: n.golden, state: n.goldenState, children: /* @__PURE__ */ o.jsx(X, { t: n.goldenTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "备份清单", d: n.backupSnap, state: n.backupSnapState, children: /* @__PURE__ */ o.jsx(X, { t: n.backupSnapTag }) }),
+    /* @__PURE__ */ o.jsx(B, { t: "浏览器与同步加密", d: n.browserSync, state: n.browserSyncState, children: /* @__PURE__ */ o.jsx(X, { t: n.browserSyncTag }) }),
     /* @__PURE__ */ o.jsxs(B, { t: "备份", d: n.backup, children: [
       h("backup", "立即备份"),
       h("drill", "恢复演练")
@@ -19256,14 +19256,14 @@ function wD({ snap: e, bridge: t }) {
     ] }) : h("restore-ask", "恢复", b.id) }, b.id)),
     /* @__PURE__ */ o.jsxs(B, { t: "设备", d: n.devices, children: [
       h("pair", "生成配对码"),
-      n.pair && /* @__PURE__ */ o.jsx(Q, { t: "配对码 " + n.pair })
+      n.pair && /* @__PURE__ */ o.jsx(X, { t: "配对码 " + n.pair })
     ] }),
     n.revokes.map((b) => /* @__PURE__ */ o.jsx(B, { t: "撤销 " + b.name, d: "撤销后该设备立即失效", children: n.confirm === "revoke:" + b.id ? /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
       h("revoke", "确认撤销", b.id),
       h("cancel", "取消")
     ] }) : h("revoke-ask", "撤销", b.id) }, b.id)),
     /* @__PURE__ */ o.jsxs(B, { t: "审计日志", d: n.audit, state: n.auditState, children: [
-      /* @__PURE__ */ o.jsx(Q, { t: n.auditTag }),
+      /* @__PURE__ */ o.jsx(X, { t: n.auditTag }),
       /* @__PURE__ */ o.jsx(
         "button",
         {
@@ -19298,7 +19298,7 @@ function wD({ snap: e, bridge: t }) {
         t: "后端能力",
         d: (p = n.backendD) != null && p.error ? "五项状态读取失败：" + n.backendD.error : "正在读取文档生成 / 语音 / 数据留存与删除 / 成本异常 / 故障自愈演练状态…",
         state: (f = n.backendD) != null && f.error ? "error" : "loading",
-        children: /* @__PURE__ */ o.jsx(Q, { t: (y = n.backendD) != null && y.error ? "读取失败" : "读取中" })
+        children: /* @__PURE__ */ o.jsx(X, { t: (y = n.backendD) != null && y.error ? "读取失败" : "读取中" })
       }
     ) : n.backendD.items.map((b) => {
       const w = {
@@ -19316,7 +19316,7 @@ function wD({ snap: e, bridge: t }) {
           d: v + " · " + b.detail,
           state: g,
           children: [
-            /* @__PURE__ */ o.jsx(Q, { t: w[b.tier] || b.tier }),
+            /* @__PURE__ */ o.jsx(X, { t: w[b.tier] || b.tier }),
             b.id === "chaos_drill" && h(
               "chaos-drill",
               n.busy === "chaos-drill" ? "演练中…" : "运行隔离演练",
@@ -19336,7 +19336,7 @@ function jD({ snap: e, bridge: t }) {
   if (!n) return null;
   const s = "未归属记忆认领" + (n.live && n.loaded ? " · " + n.total + " 条待认领" : "");
   return /* @__PURE__ */ o.jsx(
-    Xt,
+    Yt,
     {
       id: "legacy",
       summary: s,
@@ -19379,7 +19379,7 @@ function jD({ snap: e, bridge: t }) {
                       "认领到",
                       " ",
                       /* @__PURE__ */ o.jsx(
-                        X,
+                        Y,
                         {
                           className: "set-sel",
                           "aria-label": "认领到的空间",
@@ -19432,7 +19432,7 @@ function kD({ snap: e, bridge: t }) {
   if (!n) return null;
   const s = "未归属目标/员工认领" + (n.live && n.loaded ? " · " + n.total + " 条待认领" : "");
   return /* @__PURE__ */ o.jsx(
-    Xt,
+    Yt,
     {
       id: "export-claim",
       summary: s,
@@ -19470,7 +19470,7 @@ function kD({ snap: e, bridge: t }) {
                     "认领给",
                     " ",
                     /* @__PURE__ */ o.jsx(
-                      X,
+                      Y,
                       {
                         className: "set-sel",
                         "aria-label": "认领给的账号",
@@ -19561,7 +19561,7 @@ function bl({ group: e, snap: t, bridge: n }) {
     }
   );
   return /* @__PURE__ */ o.jsx(
-    Xt,
+    Yt,
     {
       id: "p35" + e,
       snap: t,
@@ -19705,7 +19705,7 @@ function qg({ group: e, snap: t, bridge: n }) {
   }, k = r.text ? /* @__PURE__ */ o.jsx("p", { className: "sub", style: { marginTop: "var(--sp-2)" }, role: "status", children: r.text }) : null, S = r.live ? null : /* @__PURE__ */ o.jsx("p", { className: "sub", children: "还没连接后端：下面的按钮点了会明说未连接， 不会假装成功；连接后端后全部走真实操作，危险动作要二次确认， 凭据输入不留存。" });
   if (e === "e")
     return /* @__PURE__ */ o.jsx(
-      Xt,
+      Yt,
       {
         id: "p35e",
         snap: t,
@@ -19881,7 +19881,7 @@ function qg({ group: e, snap: t, bridge: n }) {
     );
   const N = [.../* @__PURE__ */ new Set([...r.searchFavs, ...r.searchHistory])];
   return /* @__PURE__ */ o.jsx(
-    Xt,
+    Yt,
     {
       id: "p35f",
       snap: t,
@@ -20139,7 +20139,7 @@ function ND({ snap: e, bridge: t }) {
   const n = e.pair;
   if (!n) return null;
   const r = !!n.busy;
-  return /* @__PURE__ */ o.jsx(Xt, { id: "pair", summary: "手机与设备配对", snap: e, bridge: t, children: /* @__PURE__ */ o.jsx("div", { className: "card", children: n.live ? /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
+  return /* @__PURE__ */ o.jsx(Yt, { id: "pair", summary: "手机与设备配对", snap: e, bridge: t, children: /* @__PURE__ */ o.jsx("div", { className: "card", children: n.live ? /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
     n.code ? /* @__PURE__ */ o.jsxs("div", { className: "set-row", style: { flexWrap: "wrap", gap: "var(--sp-3)" }, children: [
       /* @__PURE__ */ o.jsxs("div", { className: "tx", style: { minWidth: 180 }, children: [
         /* @__PURE__ */ o.jsx("b", { style: { fontSize: "var(--fs-24)", letterSpacing: "var(--sp-2)", fontVariantNumeric: "tabular-nums" }, children: n.code }),
@@ -20243,7 +20243,7 @@ function ND({ snap: e, bridge: t }) {
         ] }),
         /* @__PURE__ */ o.jsxs("span", { style: { display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }, children: [
           /* @__PURE__ */ o.jsxs(
-            X,
+            Y,
             {
               className: "set-sel",
               style: { maxWidth: 210 },
@@ -20305,7 +20305,7 @@ function ND({ snap: e, bridge: t }) {
       ] }),
       /* @__PURE__ */ o.jsxs("span", { style: { display: "flex", gap: "var(--sp-2)", alignItems: "center" }, children: [
         /* @__PURE__ */ o.jsx(
-          X,
+          Y,
           {
             className: "set-sel",
             style: { maxWidth: 170 },
@@ -20321,8 +20321,8 @@ function ND({ snap: e, bridge: t }) {
 }
 function ID({ snap: e, bridge: t }) {
   const n = e.pwa;
-  return n ? /* @__PURE__ */ o.jsx(Xt, { id: "pwa", summary: "安装与离线", snap: e, bridge: t, children: /* @__PURE__ */ o.jsxs("div", { className: "card", children: [
-    /* @__PURE__ */ o.jsx(Je, { label: "安装 JARVIS 到这台设备", sub: n.installText, children: n.installed ? /* @__PURE__ */ o.jsx(Q, { t: "已安装" }) : /* @__PURE__ */ o.jsx(
+  return n ? /* @__PURE__ */ o.jsx(Yt, { id: "pwa", summary: "安装与离线", snap: e, bridge: t, children: /* @__PURE__ */ o.jsxs("div", { className: "card", children: [
+    /* @__PURE__ */ o.jsx(Je, { label: "安装 JARVIS 到这台设备", sub: n.installText, children: n.installed ? /* @__PURE__ */ o.jsx(X, { t: "已安装" }) : /* @__PURE__ */ o.jsx(
       "button",
       {
         className: "chip",
@@ -20352,24 +20352,24 @@ function ID({ snap: e, bridge: t }) {
     ] }) })
   ] }) }) : null;
 }
-function ED({ snap: e, bridge: t }) {
-  const n = e.b23, [r, i] = m.useState(null), [s, l] = m.useState(""), [a, c] = m.useState(""), [u, d] = m.useState(""), [h, p] = m.useState(""), [f, y] = m.useState(""), [b, w] = m.useState(""), [g, v] = m.useState(""), [x, k] = m.useState(""), [S, N] = m.useState(""), C = (F, T) => t.onB23 && t.onB23(F, T), j = !e.live || !!(n && n.busy), A = (F, T, R, I) => /* @__PURE__ */ o.jsx(
+function RD({ snap: e, bridge: t }) {
+  const n = e.b23, [r, i] = m.useState(null), [s, l] = m.useState(""), [a, c] = m.useState(""), [u, d] = m.useState(""), [h, p] = m.useState(""), [f, y] = m.useState(""), [b, w] = m.useState(""), [g, v] = m.useState(""), [x, k] = m.useState(""), [S, N] = m.useState(""), C = (F, T) => t.onB23 && t.onB23(F, T), j = !e.live || !!(n && n.busy), A = (F, T, E, I) => /* @__PURE__ */ o.jsx(
     "input",
     {
       className: "set-in",
       style: { flex: "1 1 140px" },
       value: F,
-      placeholder: R,
+      placeholder: E,
       "aria-label": I,
       disabled: j,
-      onChange: (E) => T(E.target.value)
+      onChange: (R) => T(R.target.value)
     }
-  ), D = (F, T, R) => /* @__PURE__ */ o.jsx(
+  ), D = (F, T, E) => /* @__PURE__ */ o.jsx(
     "button",
     {
       className: "set-btn",
       disabled: j,
-      onClick: () => C(F, R),
+      onClick: () => C(F, E),
       children: T
     }
   );
@@ -20430,7 +20430,7 @@ function ED({ snap: e, bridge: t }) {
     n && n.msg && /* @__PURE__ */ o.jsx(B, { t: "结果", d: n.msg })
   ] });
 }
-function RD({ snap: e, bridge: t }) {
+function ED({ snap: e, bridge: t }) {
   const n = e.prefs, r = /* @__PURE__ */ new Date(), i = (u) => String(u).padStart(2, "0"), s = r.getFullYear(), l = i(r.getMonth() + 1), a = i(r.getDate()), c = (u, d) => /* @__PURE__ */ o.jsx("span", { className: "set-switch-wrap", children: /* @__PURE__ */ o.jsx(
     ah,
     {
@@ -20444,7 +20444,7 @@ function RD({ snap: e, bridge: t }) {
     /* @__PURE__ */ o.jsxs("div", { className: "card", children: [
       /* @__PURE__ */ o.jsx("div", { className: "k", children: "外观" }),
       /* @__PURE__ */ o.jsx(B, { t: "主题", d: "浅色为默认，深色可选，也可跟随系统自动切换", children: /* @__PURE__ */ o.jsxs(
-        X,
+        Y,
         {
           className: "set-sel",
           "aria-label": "主题",
@@ -20458,7 +20458,7 @@ function RD({ snap: e, bridge: t }) {
         }
       ) }),
       /* @__PURE__ */ o.jsx(B, { t: "语言", d: "界面语言", children: /* @__PURE__ */ o.jsxs(
-        X,
+        Y,
         {
           className: "set-sel",
           "aria-label": "语言",
@@ -20471,7 +20471,7 @@ function RD({ snap: e, bridge: t }) {
         }
       ) }),
       /* @__PURE__ */ o.jsx(B, { t: "日期格式", d: "通知、生日等日期按此显示", children: /* @__PURE__ */ o.jsxs(
-        X,
+        Y,
         {
           className: "set-sel",
           "aria-label": "日期格式",
@@ -20506,7 +20506,7 @@ function RD({ snap: e, bridge: t }) {
         }
       ) }),
       /* @__PURE__ */ o.jsx(B, { t: "时区", d: "排期与提醒使用的时区", children: /* @__PURE__ */ o.jsx(
-        X,
+        Y,
         {
           className: "set-sel",
           "aria-label": "时区",
@@ -20527,13 +20527,13 @@ function RD({ snap: e, bridge: t }) {
     /* @__PURE__ */ o.jsxs("div", { className: "card", "data-set-card": "notify-input", children: [
       /* @__PURE__ */ o.jsx("div", { className: "k", children: "通知与输入" }),
       /* @__PURE__ */ o.jsx(B, { t: "通知提醒", d: "每位员工单独开关：做完了 / 卡住了 / 要你拍板 / 预算提醒", children: /* @__PURE__ */ o.jsx("button", { className: "set-btn", onClick: () => t.onGroup("bot"), children: "员工设置" }) }),
-      /* @__PURE__ */ o.jsx(B, { t: "每日摘要", d: e.live ? n.acctErr ? "后端账号设置读取失败：" + n.acctErr : "每天一份工作摘要（后端账号设置，只影响你）" : "还没连接后端：连接后在这里开关每日摘要", children: e.live && n.digest != null ? c("jarvis-daily-digest", n.digest) : /* @__PURE__ */ o.jsx(Q, { t: e.live ? "读取中" : le.unconnected }) }),
+      /* @__PURE__ */ o.jsx(B, { t: "每日摘要", d: e.live ? n.acctErr ? "后端账号设置读取失败：" + n.acctErr : "每天一份工作摘要（后端账号设置，只影响你）" : "还没连接后端：连接后在这里开关每日摘要", children: e.live && n.digest != null ? c("jarvis-daily-digest", n.digest) : /* @__PURE__ */ o.jsx(X, { t: e.live ? "读取中" : le.unconnected }) }),
       /* @__PURE__ */ o.jsx("div", { "data-jc-card": "push" }),
       /* @__PURE__ */ o.jsx(B, { t: "回车发送", d: "输入框按回车发送消息", children: c("jarvis-enter-send", n.enterSend) }),
       /* @__PURE__ */ o.jsx(B, { t: "快捷键", d: "Ctrl/⌘ K 全局搜索 · Esc 关闭弹窗" })
     ] }),
     /* @__PURE__ */ o.jsx(
-      Xt,
+      Yt,
       {
         id: "advanced",
         snap: e,
@@ -20544,7 +20544,7 @@ function RD({ snap: e, bridge: t }) {
         ] }),
         children: /* @__PURE__ */ o.jsxs("div", { className: "card", children: [
           /* @__PURE__ */ o.jsx(B, { t: "开机动画", d: "冷启动时播放，热重开不重复；简化为静态短显", children: /* @__PURE__ */ o.jsxs(
-            X,
+            Y,
             {
               className: "set-sel",
               "aria-label": "开机动画",
@@ -20561,10 +20561,10 @@ function RD({ snap: e, bridge: t }) {
         ] })
       }
     ),
-    /* @__PURE__ */ o.jsx(Xt, { id: "point", summary: "指点聊天", snap: e, bridge: t, children: /* @__PURE__ */ o.jsxs("div", { className: "card", children: [
+    /* @__PURE__ */ o.jsx(Yt, { id: "point", summary: "指点聊天", snap: e, bridge: t, children: /* @__PURE__ */ o.jsxs("div", { className: "card", children: [
       /* @__PURE__ */ o.jsx(B, { t: "键盘快捷键唤起", d: "指向屏幕内容时，无需动手即可与员工对话", children: c("jarvis-point-chat", n.pointChat) }),
       /* @__PURE__ */ o.jsx(B, { t: "快捷键组合", d: "唤起后点击任意内容带入聊天框", children: /* @__PURE__ */ o.jsxs(
-        X,
+        Y,
         {
           className: "set-sel",
           "aria-label": "指点聊天快捷键",
@@ -20580,9 +20580,9 @@ function RD({ snap: e, bridge: t }) {
       /* @__PURE__ */ o.jsx(B, { t: "打开指点聊天时发起语音聊天", d: "唤起并点选内容后自动开始语音输入", children: c("jarvis-point-voice", n.pointVoice) }),
       /* @__PURE__ */ o.jsx(B, { t: "试一试", d: "立即打开指点聊天", children: /* @__PURE__ */ o.jsx("button", { className: "set-btn", onClick: () => t.onSimple("point-open"), children: "打开" }) })
     ] }) }),
-    /* @__PURE__ */ o.jsx(Xt, { id: "system", summary: "系统", snap: e, bridge: t, children: /* @__PURE__ */ o.jsxs("div", { className: "card", children: [
+    /* @__PURE__ */ o.jsx(Yt, { id: "system", summary: "系统", snap: e, bridge: t, children: /* @__PURE__ */ o.jsxs("div", { className: "card", children: [
       /* @__PURE__ */ o.jsx(wD, { snap: e, bridge: t }),
-      /* @__PURE__ */ o.jsx(B, { t: "版本更新", d: "检查新版本，只检查不自动安装", children: e.live ? /* @__PURE__ */ o.jsx("button", { className: "set-btn", onClick: () => t.onOps("check", ""), children: "检查更新" }) : /* @__PURE__ */ o.jsx(Q, { t: le.unconnected }) }),
+      /* @__PURE__ */ o.jsx(B, { t: "版本更新", d: "检查新版本，只检查不自动安装", children: e.live ? /* @__PURE__ */ o.jsx("button", { className: "set-btn", onClick: () => t.onOps("check", ""), children: "检查更新" }) : /* @__PURE__ */ o.jsx(X, { t: le.unconnected }) }),
       /* @__PURE__ */ o.jsx("div", { "data-jc-card": "plugin" }),
       /* @__PURE__ */ o.jsx("div", { "data-jc-card": "file" }),
       e.live && t.onEAction && /* @__PURE__ */ o.jsx(
@@ -20594,7 +20594,7 @@ function RD({ snap: e, bridge: t }) {
         }
       )
     ] }) }),
-    /* @__PURE__ */ o.jsx(ED, { snap: e, bridge: t }),
+    /* @__PURE__ */ o.jsx(RD, { snap: e, bridge: t }),
     /* @__PURE__ */ o.jsx(bl, { group: "a", snap: e, bridge: t }),
     /* @__PURE__ */ o.jsx(bl, { group: "b", snap: e, bridge: t }),
     /* @__PURE__ */ o.jsx(bl, { group: "c", snap: e, bridge: t }),
@@ -20613,8 +20613,8 @@ function RD({ snap: e, bridge: t }) {
         actions: jj,
         onAction: t.onOwnerAction
       }
-    ) }) : /* @__PURE__ */ o.jsx("div", { className: "card", "data-set-card": "voice", children: /* @__PURE__ */ o.jsx(B, { t: "语音、声纹与唤醒", d: "还没连接后端：语音调参、声纹与唤醒状态连接后在这里显示真实情况", children: /* @__PURE__ */ o.jsx(Q, { t: le.unconnected }) }) }),
-    /* @__PURE__ */ o.jsx(Xt, { id: "data", summary: "数据与隐私", snap: e, bridge: t, children: /* @__PURE__ */ o.jsxs("div", { className: "card", children: [
+    ) }) : /* @__PURE__ */ o.jsx("div", { className: "card", "data-set-card": "voice", children: /* @__PURE__ */ o.jsx(B, { t: "语音、声纹与唤醒", d: "还没连接后端：语音调参、声纹与唤醒状态连接后在这里显示真实情况", children: /* @__PURE__ */ o.jsx(X, { t: le.unconnected }) }) }),
+    /* @__PURE__ */ o.jsx(Yt, { id: "data", summary: "数据与隐私", snap: e, bridge: t, children: /* @__PURE__ */ o.jsxs("div", { className: "card", children: [
       /* @__PURE__ */ o.jsx(B, { t: "导出员工", d: "导出员工名单，不含密钥", children: /* @__PURE__ */ o.jsx("button", { className: "set-btn", onClick: () => t.onSimple("export"), children: "导出" }) }),
       /* @__PURE__ */ o.jsx(B, { t: "清除本机数据", d: "清掉这台设备上的员工名单与偏好，后端数据不受影响", children: /* @__PURE__ */ o.jsx("button", { className: "set-btn set-btn-danger", onClick: () => t.onSimple("clear-local"), children: "清除" }) })
     ] }) })
@@ -20996,7 +20996,7 @@ function MD({ snap: e, bridge: t }) {
       ))
     ] }),
     /* @__PURE__ */ o.jsxs("div", { children: [
-      e.cur === "general" && /* @__PURE__ */ o.jsx(RD, { snap: e, bridge: t }),
+      e.cur === "general" && /* @__PURE__ */ o.jsx(ED, { snap: e, bridge: t }),
       e.cur === "bot" && /* @__PURE__ */ o.jsxs("div", { className: "set-card", children: [
         /* @__PURE__ */ o.jsx("div", { className: "k", children: "员工" }),
         /* @__PURE__ */ o.jsx(B, { t: "导入员工", d: e.live ? "从导出文件导入员工名单到当前空间（同名跳过，不含密钥）" : "从文件导入员工名单（未连接后端时只存这台设备）", children: /* @__PURE__ */ o.jsxs("label", { className: "set-btn", children: [
@@ -21035,7 +21035,7 @@ function MD({ snap: e, bridge: t }) {
         ) }),
         /* @__PURE__ */ o.jsx(B, { t: "例外名单", d: "对外发送与发布、付款、购买、合同、支出、API Key，无论哪一档都先经你批准", children: /* @__PURE__ */ o.jsx("span", { className: "set-state-badge on", children: "始终先问你" }) }),
         /* @__PURE__ */ o.jsx(B, { t: "离席锁", d: e.live ? e.prefs.acctErr ? "后端账号设置读取失败：" + e.prefs.acctErr : "没人操作超过这个时间就自动锁定，要解锁才能继续（后端保存）" : "还没连接后端：连接后在这里设置离席锁", children: e.live && e.prefs.idleLock != null ? /* @__PURE__ */ o.jsxs(
-          X,
+          Y,
           {
             className: "set-sel",
             "aria-label": "离席锁",
@@ -21057,7 +21057,7 @@ function MD({ snap: e, bridge: t }) {
               ] })
             ]
           }
-        ) : /* @__PURE__ */ o.jsx(Q, { t: e.live ? "读取中" : le.unconnected }) }),
+        ) : /* @__PURE__ */ o.jsx(X, { t: e.live ? "读取中" : le.unconnected }) }),
         /* @__PURE__ */ o.jsx(B, { t: "应用权限", d: "已连接应用能访问什么、能做到哪一步", children: /* @__PURE__ */ o.jsx("button", { className: "set-btn", onClick: () => t.onGo("apps"), children: "连接应用" }) }),
         e.live && t.onOwnerAction ? /* @__PURE__ */ o.jsx(
           Le,
@@ -21067,7 +21067,7 @@ function MD({ snap: e, bridge: t }) {
             actions: wj,
             onAction: t.onOwnerAction
           }
-        ) : /* @__PURE__ */ o.jsx(B, { t: "主人画像与隐私", d: "还没连接后端：画像与隐私出站连接后在这里显示真实情况", children: /* @__PURE__ */ o.jsx(Q, { t: le.unconnected }) }),
+        ) : /* @__PURE__ */ o.jsx(B, { t: "主人画像与隐私", d: "还没连接后端：画像与隐私出站连接后在这里显示真实情况", children: /* @__PURE__ */ o.jsx(X, { t: le.unconnected }) }),
         /* @__PURE__ */ o.jsx(B, { t: "设备", d: "手机与手表等设备的配对、绑定与撤销", children: /* @__PURE__ */ o.jsx(
           "button",
           {
@@ -21084,7 +21084,7 @@ function MD({ snap: e, bridge: t }) {
             actions: vj,
             onAction: t.onFAction
           }
-        ) : /* @__PURE__ */ o.jsx(B, { t: "网络设备与记忆", d: "还没连接后端：设备与记忆状态连接后在这里显示真实情况", children: /* @__PURE__ */ o.jsx(Q, { t: le.unconnected }) }),
+        ) : /* @__PURE__ */ o.jsx(B, { t: "网络设备与记忆", d: "还没连接后端：设备与记忆状态连接后在这里显示真实情况", children: /* @__PURE__ */ o.jsx(X, { t: le.unconnected }) }),
         e.live && t.onHAction ? /* @__PURE__ */ o.jsx(
           Le,
           {
@@ -21093,7 +21093,7 @@ function MD({ snap: e, bridge: t }) {
             actions: yj,
             onAction: t.onHAction
           }
-        ) : /* @__PURE__ */ o.jsx(B, { t: "全局权限策略、聊天扩展与收件箱", d: "还没连接后端：策略与收件箱连接后在这里显示真实情况", children: /* @__PURE__ */ o.jsx(Q, { t: le.unconnected }) }),
+        ) : /* @__PURE__ */ o.jsx(B, { t: "全局权限策略、聊天扩展与收件箱", d: "还没连接后端：策略与收件箱连接后在这里显示真实情况", children: /* @__PURE__ */ o.jsx(X, { t: le.unconnected }) }),
         /* @__PURE__ */ o.jsx(B, { t: "说明", d: "档位只影响日常操作；例外名单里的事永远先经你批准，后端也会拦下未批的执行" }),
         e.live && t.onIAction ? /* @__PURE__ */ o.jsx(
           Le,
@@ -21103,7 +21103,7 @@ function MD({ snap: e, bridge: t }) {
             actions: mj,
             onAction: t.onIAction
           }
-        ) : /* @__PURE__ */ o.jsx(B, { t: "备份、升级、通知与代码图谱", d: "还没连接后端：备份与升级状态连接后在这里显示真实情况", children: /* @__PURE__ */ o.jsx(Q, { t: le.unconnected }) })
+        ) : /* @__PURE__ */ o.jsx(B, { t: "备份、升级、通知与代码图谱", d: "还没连接后端：备份与升级状态连接后在这里显示真实情况", children: /* @__PURE__ */ o.jsx(X, { t: le.unconnected }) })
       ] }),
       e.cur === "vault" && /* @__PURE__ */ o.jsxs("div", { className: "set-card", children: [
         /* @__PURE__ */ o.jsx("div", { className: "k", children: "保险库" }),
@@ -21118,7 +21118,7 @@ function MD({ snap: e, bridge: t }) {
             "aria-label": e.prefs.costRouting ? "已开启，点按关闭" : "已关闭，点按开启",
             onCheckedChange: () => t.onTogglePref("jarvis-cost-routing")
           }
-        ) }) : /* @__PURE__ */ o.jsx(Q, { t: e.live ? "读取中" : le.unconnected }) }),
+        ) }) : /* @__PURE__ */ o.jsx(X, { t: e.live ? "读取中" : le.unconnected }) }),
         /* @__PURE__ */ o.jsx("div", { id: "setUsageIsland" })
       ] })
     ] })
@@ -21285,8 +21285,8 @@ var Sf = {
   }
 }, OD = Sf, FD = !!(typeof window < "u" && window.document && window.document.createElement), LD = {
   canUseDOM: FD
-}, zD = LD, Ej = zD, Rj;
-Ej.canUseDOM && (Rj = document.implementation && document.implementation.hasFeature && // always returns true in newer browsers as per the standard.
+}, zD = LD, Rj = zD, Ej;
+Rj.canUseDOM && (Ej = document.implementation && document.implementation.hasFeature && // always returns true in newer browsers as per the standard.
 // @see http://dom.spec.whatwg.org/#dom-domimplementation-hasfeature
 document.implementation.hasFeature("", "") !== !0);
 /**
@@ -21304,14 +21304,14 @@ document.implementation.hasFeature("", "") !== !0);
  * @license Modernizr 3.0.0pre (Custom Build) | MIT
  */
 function $D(e, t) {
-  if (!Ej.canUseDOM || t && !("addEventListener" in document))
+  if (!Rj.canUseDOM || t && !("addEventListener" in document))
     return !1;
   var n = "on" + e, r = n in document;
   if (!r) {
     var i = document.createElement("div");
     i.setAttribute(n, "return;"), r = typeof i[n] == "function";
   }
-  return !r && Rj && e === "wheel" && (r = document.implementation.hasFeature("Events.wheel", "3.0")), r;
+  return !r && Ej && e === "wheel" && (r = document.implementation.hasFeature("Events.wheel", "3.0")), r;
 }
 var VD = $D, BD = OD, qD = VD, Hg = 10, Wg = 40, Gg = 800;
 function Pj(e) {
@@ -21379,7 +21379,7 @@ function Ve(e) {
   }
   return e;
 }
-function YD(e, t, n, r, i, s = 0) {
+function QD(e, t, n, r, i, s = 0) {
   const { width: l, height: a } = ei(e, t, s), c = Math.min(l, n), u = Math.min(a, r);
   return c > u * i ? {
     width: u * i,
@@ -21389,10 +21389,10 @@ function YD(e, t, n, r, i, s = 0) {
     height: c / i
   };
 }
-function XD(e) {
+function YD(e) {
   return e.width > e.height ? e.width / e.naturalWidth : e.height / e.naturalHeight;
 }
-function Ei(e, t, n, r, i = 0) {
+function Ri(e, t, n, r, i = 0) {
   const { width: s, height: l } = ei(t.width, t.height, i);
   return {
     x: Jg(e.x, s, n.width, r),
@@ -21403,13 +21403,13 @@ function Jg(e, t, n, r) {
   const i = Math.abs(t * r / 2 - n / 2);
   return kc(e, -i, i);
 }
-function Yg(e, t) {
+function Qg(e, t) {
   return Math.sqrt(Math.pow(e.y - t.y, 2) + Math.pow(e.x - t.x, 2));
 }
-function Xg(e, t) {
+function Yg(e, t) {
   return Math.atan2(t.y - e.y, t.x - e.x) * 180 / Math.PI;
 }
-function QD(e, t, n, r, i, s = 0, l = !0) {
+function XD(e, t, n, r, i, s = 0, l = !0) {
   const a = l ? ZD : e1, c = ei(t.width, t.height, s), u = ei(t.naturalWidth, t.naturalHeight, s), d = {
     x: a(100, ((c.width - n.width / i) / 2 - e.x / i) / c.width * 100),
     y: a(100, ((c.height - n.height / i) / 2 - e.y / i) / c.height * 100),
@@ -21447,7 +21447,7 @@ function t1(e, t, n, r, i, s) {
   };
 }
 function n1(e, t, n) {
-  const r = XD(t);
+  const r = YD(t);
   return n.height > n.width ? n.height / (e.height * r) : n.width / (e.width * r);
 }
 function r1(e, t, n = 0, r, i, s) {
@@ -21460,7 +21460,7 @@ function r1(e, t, n = 0, r, i, s) {
     zoom: a
   };
 }
-function Qg(e, t) {
+function Xg(e, t) {
   return {
     x: (t.x + e.x) / 2,
     y: (t.y + e.y) / 2
@@ -21653,7 +21653,7 @@ var Sc = class Ut extends m.Component {
           naturalWidth: p,
           naturalHeight: f
         }), this.props.setMediaSize && this.props.setMediaSize(this.mediaSize);
-        const g = this.props.cropSize ? this.props.cropSize : YD(this.mediaSize.width, this.mediaSize.height, this.containerRect.width, this.containerRect.height, this.props.aspect, this.props.rotation);
+        const g = this.props.cropSize ? this.props.cropSize : QD(this.mediaSize.width, this.mediaSize.height, this.containerRect.width, this.containerRect.height, this.props.aspect, this.props.rotation);
         return (((c = this.state.cropSize) === null || c === void 0 ? void 0 : c.height) !== g.height || ((u = this.state.cropSize) === null || u === void 0 ? void 0 : u.width) !== g.width) && this.props.onCropSizeChange && this.props.onCropSizeChange(g), this.setState({ cropSize: g }, () => this.recomputeCropPosition({ isResizeTriggered: n })), this.props.setCropSize && this.props.setCropSize(g), g;
       }
     }, this.saveContainerPosition = () => {
@@ -21695,7 +21695,7 @@ var Sc = class Ut extends m.Component {
         const i = n - this.dragStartPosition.x, s = r - this.dragStartPosition.y, l = {
           x: this.dragStartCrop.x + i,
           y: this.dragStartCrop.y + s
-        }, a = this.props.restrictPosition ? Ei(l, this.mediaSize, this.state.cropSize, this.props.zoom, this.props.rotation) : l;
+        }, a = this.props.restrictPosition ? Ri(l, this.mediaSize, this.state.cropSize, this.props.zoom, this.props.rotation) : l;
         this.props.onCropChange(a);
       }));
     }, this.onDragStopped = () => {
@@ -21731,11 +21731,11 @@ var Sc = class Ut extends m.Component {
         const l = this.getPointOnContainer(r, this.containerPosition), a = this.getPointOnMedia(l), c = {
           x: a.x * s - l.x,
           y: a.y * s - l.y
-        }, u = this.props.restrictPosition ? Ei(c, this.mediaSize, this.state.cropSize, s, this.props.rotation) : c;
+        }, u = this.props.restrictPosition ? Ri(c, this.mediaSize, this.state.cropSize, s, this.props.rotation) : c;
         this.props.onCropChange(u);
       }
       this.props.onZoomChange(s);
-    }, this.getCropData = () => this.state.cropSize ? QD(this.props.restrictPosition ? Ei(this.props.crop, this.mediaSize, this.state.cropSize, this.props.zoom, this.props.rotation) : this.props.crop, this.mediaSize, this.state.cropSize, this.getAspect(), this.props.zoom, this.props.rotation, this.props.restrictPosition) : null, this.emitCropData = () => {
+    }, this.getCropData = () => this.state.cropSize ? XD(this.props.restrictPosition ? Ri(this.props.crop, this.mediaSize, this.state.cropSize, this.props.zoom, this.props.rotation) : this.props.crop, this.mediaSize, this.state.cropSize, this.getAspect(), this.props.zoom, this.props.rotation, this.props.restrictPosition) : null, this.emitCropData = () => {
       this.resizeEmitTimer && (clearTimeout(this.resizeEmitTimer), this.resizeEmitTimer = null);
       const n = this.getCropData();
       if (!n) return;
@@ -21757,7 +21757,7 @@ var Sc = class Ut extends m.Component {
           y: this.props.crop.y * c
         };
       }
-      const l = this.props.restrictPosition ? Ei(s, this.mediaSize, this.state.cropSize, this.props.zoom, this.props.rotation) : s;
+      const l = this.props.restrictPosition ? Ri(s, this.mediaSize, this.state.cropSize, this.props.zoom, this.props.rotation) : s;
       this.previousCropSize = this.state.cropSize, this.props.onCropChange(l), n ? this.debouncedEmitCropData() : this.emitCropData();
     }, this.debouncedEmitCropData = () => {
       this.currentWindow && (this.resizeEmitTimer && clearTimeout(this.resizeEmitTimer), this.resizeEmitTimer = this.currentWindow.setTimeout(() => {
@@ -21785,7 +21785,7 @@ var Sc = class Ut extends m.Component {
         default:
           return;
       }
-      if (this.props.restrictPosition && (u = Ei(u, this.mediaSize, this.state.cropSize, l, a)), !n.repeat) {
+      if (this.props.restrictPosition && (u = Ri(u, this.mediaSize, this.state.cropSize, l, a)), !n.repeat) {
         var d, h;
         (d = (h = this.props).onInteractionStart) === null || d === void 0 || d.call(h, { source: "keyboard" });
       }
@@ -21845,15 +21845,15 @@ var Sc = class Ut extends m.Component {
   }
   onPinchStart(t) {
     const n = Ut.getTouchPoint(t.touches[0]), r = Ut.getTouchPoint(t.touches[1]);
-    this.lastPinchDistance = Yg(n, r), this.lastPinchRotation = Xg(n, r), this.onDragStart(Qg(n, r), "touch");
+    this.lastPinchDistance = Qg(n, r), this.lastPinchRotation = Yg(n, r), this.onDragStart(Xg(n, r), "touch");
   }
   onPinchMove(t) {
     if (!this.currentDoc || !this.currentWindow) return;
-    const n = Ut.getTouchPoint(t.touches[0]), r = Ut.getTouchPoint(t.touches[1]), i = Qg(n, r);
+    const n = Ut.getTouchPoint(t.touches[0]), r = Ut.getTouchPoint(t.touches[1]), i = Xg(n, r);
     this.onDrag(i), this.rafPinchTimeout && this.currentWindow.cancelAnimationFrame(this.rafPinchTimeout), this.rafPinchTimeout = this.currentWindow.requestAnimationFrame(() => {
-      const s = Yg(n, r), l = this.props.zoom * (s / this.lastPinchDistance);
+      const s = Qg(n, r), l = this.props.zoom * (s / this.lastPinchDistance);
       this.setNewZoom(l, i, { shouldUpdatePosition: !1 }), this.lastPinchDistance = s;
-      const a = Xg(n, r), c = this.props.rotation + (a - this.lastPinchRotation);
+      const a = Yg(n, r), c = this.props.rotation + (a - this.lastPinchRotation);
       this.props.onRotationChange && this.props.onRotationChange(c), this.lastPinchRotation = a;
     });
   }
@@ -22129,13 +22129,13 @@ function w1(e) {
 function j1(e) {
   return e.length ? "全部可用（已关闭：" + e.join("、") + "）" : "全部可用";
 }
-function Qi(e) {
+function Xi(e) {
   return !!e && typeof e == "object" && !Array.isArray(e);
 }
 function Pr(e, t = "") {
   return typeof e == "string" && e ? e : t;
 }
-function Ri(e) {
+function Ei(e) {
   return Array.isArray(e) ? e.filter((t) => typeof t == "string") : [];
 }
 function Ma(e) {
@@ -22168,17 +22168,17 @@ function Ma(e) {
       model_resource_note: "",
       soft_only: !0
     }
-  }, n = Qi(e.advancedConfig) ? e.advancedConfig : null;
+  }, n = Xi(e.advancedConfig) ? e.advancedConfig : null;
   if (!n) return t;
-  const r = (u, d) => ({ ...u, ...Qi(d) ? d : {} }), i = r(t.identity, n.identity);
+  const r = (u, d) => ({ ...u, ...Xi(d) ? d : {} }), i = r(t.identity, n.identity);
   i.position = Pr(i.position), i.collaboration_role = ["chief", "lead"].includes(i.collaboration_role) ? i.collaboration_role : i.is_chief ? "chief" : "member", i.is_chief = i.collaboration_role === "chief";
   const s = r(t.security, n.security);
-  s.reserved_boundary = Ri(s.reserved_boundary).length ? Ri(s.reserved_boundary) : t.security.reserved_boundary, s.permission_profile = Pr(s.permission_profile, t.security.permission_profile), s.approval_policy = Pr(s.approval_policy, t.security.approval_policy);
+  s.reserved_boundary = Ei(s.reserved_boundary).length ? Ei(s.reserved_boundary) : t.security.reserved_boundary, s.permission_profile = Pr(s.permission_profile, t.security.permission_profile), s.approval_policy = Pr(s.approval_policy, t.security.approval_policy);
   const l = r(t.collaboration, n.collaboration);
-  l.mode = Pr(l.mode, t.collaboration.mode), l.scope = Pr(l.scope, t.collaboration.scope), l.peer_agent_ids = Ri(l.peer_agent_ids);
+  l.mode = Pr(l.mode, t.collaboration.mode), l.scope = Pr(l.scope, t.collaboration.scope), l.peer_agent_ids = Ei(l.peer_agent_ids);
   const a = r(t.budget, n.budget);
   a.soft_limit_usd = Number.isFinite(a.soft_limit_usd) ? a.soft_limit_usd : null, a.warn_at_ratio = Number.isFinite(a.warn_at_ratio) ? a.warn_at_ratio : t.budget.warn_at_ratio, a.monthly_token_limit = Number.isFinite(a.monthly_token_limit) ? a.monthly_token_limit : null, a.model_resource_note = Pr(a.model_resource_note);
-  const c = Qi(n.skills_tools) ? n.skills_tools : {};
+  const c = Xi(n.skills_tools) ? n.skills_tools : {};
   return {
     version: 1,
     identity: i,
@@ -22187,8 +22187,8 @@ function Ma(e) {
       memory: r(t.model_memory.memory, (n.model_memory || {}).memory)
     },
     skills_tools: {
-      disabled_skills: Ri(c.disabled_skills),
-      disabled_apps: Ri(c.disabled_apps),
+      disabled_skills: Ei(c.disabled_skills),
+      disabled_apps: Ei(c.disabled_apps),
       plugins_enabled: c.plugins_enabled !== !1,
       mcp_enabled: c.mcp_enabled !== !1,
       tool_categories: r(t.skills_tools.tool_categories, c.tool_categories)
@@ -22253,12 +22253,12 @@ function k1({ bridge: e, data: t, onEdit: n }) {
   }, A = (h.security.reserved_boundary || []).map((_) => j[_] || _).join(" / ") || "付款 / 购买 / 合同 / 支出 / API Key", D = h.collaboration, F = (D.peer_agent_ids || []).map((_) => {
     const M = e.peers.find((V) => V.id === _);
     return M ? M.name : "已不在当前名单：" + String(_).slice(0, 13) + "…";
-  }).join("、"), T = D.mode === "none" ? "不协作" : D.mode === "selected" ? "只与指定员工协作" + (F ? "：" + F : "（未指定）") : le.sameSpaceCollab, R = D.notifications || {}, I = [
+  }).join("、"), T = D.mode === "none" ? "不协作" : D.mode === "selected" ? "只与指定员工协作" + (F ? "：" + F : "（未指定）") : le.sameSpaceCollab, E = D.notifications || {}, I = [
     ["completed", "任务完成"],
     ["blocked", "受阻"],
     ["approval", "待审批"],
     ["budget", "预算提醒"]
-  ].map(([_, M]) => M + " " + g(R[_])).join(" · "), E = h.budget, L = E.soft_limit_usd != null ? "软上限 $" + E.soft_limit_usd + " · " + Math.round((E.warn_at_ratio || 0.8) * 100) + "% 提醒" : "未设软上限", $ = t.personality.length ? t.personality.join("、") : "接通模型后由它自己讲述";
+  ].map(([_, M]) => M + " " + g(E[_])).join(" · "), R = h.budget, L = R.soft_limit_usd != null ? "软上限 $" + R.soft_limit_usd + " · " + Math.round((R.warn_at_ratio || 0.8) * 100) + "% 提醒" : "未设软上限", $ = t.personality.length ? t.personality.join("、") : "接通模型后由它自己讲述";
   async function P(_) {
     if (!u) {
       d(!0);
@@ -22335,8 +22335,8 @@ function k1({ bridge: e, data: t, onEdit: n }) {
     ] }),
     /* @__PURE__ */ o.jsxs(_r, { n: 6, title: "6 预算与限制", children: [
       /* @__PURE__ */ o.jsx(de, { k: "月预算", v: L + " · 软提醒不中断" }),
-      /* @__PURE__ */ o.jsx(de, { k: "月额度软上限", v: E.monthly_token_limit != null ? String(E.monthly_token_limit) : "未设" }),
-      /* @__PURE__ */ o.jsx(de, { k: "模型资源说明", v: E.model_resource_note || "未填写" }),
+      /* @__PURE__ */ o.jsx(de, { k: "月额度软上限", v: R.monthly_token_limit != null ? String(R.monthly_token_limit) : "未设" }),
+      /* @__PURE__ */ o.jsx(de, { k: "模型资源说明", v: R.model_resource_note || "未填写" }),
       e.live && /* @__PURE__ */ o.jsx(de, { k: "后端硬预算", v: r ? r.budgetLabel : "正在读取…" })
     ] }),
     /* @__PURE__ */ o.jsx(_r, { n: 7, title: "7 记忆精选", children: e.live ? !r && !s ? /* @__PURE__ */ o.jsx($n, { label: "正在读取…", rows: 2 }) : /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
@@ -22420,7 +22420,7 @@ const Kl = {
   all_open: "全部开放（权限范围；保留边界审批不变）"
 };
 function S1(e) {
-  const t = Ma(e), n = Qi(e.advancedConfig);
+  const t = Ma(e), n = Xi(e.advancedConfig);
   let r = n ? {
     ask_all: le.approvalAskAll,
     ask_risky: le.approvalAskRisky,
@@ -22472,7 +22472,7 @@ function S1(e) {
   };
 }
 function C1(e, t) {
-  const n = Qi(e.advancedConfig) ? e.advancedConfig : {}, r = /全部开放/.test(t.permProfile) ? "all_open" : /只读/.test(t.permProfile) ? "readonly" : /自定义/.test(t.permProfile) ? "custom" : "inherit_global", i = /全部动作/.test(t.approval) ? "ask_all" : /全部开放/.test(t.approval) ? "auto_all" : "ask_risky", s = t.monthlyToken !== "" ? Number(t.monthlyToken) : null, l = Number(t.warnRatio), a = Number.isFinite(l) && l > 0 && l <= 100 ? l / 100 : 0.8, c = (d) => t.notifyEvents.includes(d);
+  const n = Xi(e.advancedConfig) ? e.advancedConfig : {}, r = /全部开放/.test(t.permProfile) ? "all_open" : /只读/.test(t.permProfile) ? "readonly" : /自定义/.test(t.permProfile) ? "custom" : "inherit_global", i = /全部动作/.test(t.approval) ? "ask_all" : /全部开放/.test(t.approval) ? "auto_all" : "ask_risky", s = t.monthlyToken !== "" ? Number(t.monthlyToken) : null, l = Number(t.warnRatio), a = Number.isFinite(l) && l > 0 && l <= 100 ? l / 100 : 0.8, c = (d) => t.notifyEvents.includes(d);
   return {
     advancedConfig: {
       version: 1,
@@ -22588,7 +22588,7 @@ function N1({ bridge: e, data: t, onSaved: n, onCancel: r }) {
   ), [x, k] = m.useState(""), S = (j, A) => {
     const D = !!A && j === A && j !== "继承全局默认";
     return /* @__PURE__ */ o.jsx("option", { value: j, disabled: D, children: j }, j);
-  }, N = (j, A, D, F) => /* @__PURE__ */ o.jsx(X, { id: j, value: A, onValueChange: (T) => D(T), searchable: !0, "aria-label": "模型", children: e.modelGroups.map((T) => T.label ? /* @__PURE__ */ o.jsx("optgroup", { label: T.label, children: T.options.map((R) => S(R, F)) }, T.label) : T.options.map((R) => S(R, F))) }), C = (j) => {
+  }, N = (j, A, D, F) => /* @__PURE__ */ o.jsx(Y, { id: j, value: A, onValueChange: (T) => D(T), searchable: !0, "aria-label": "模型", children: e.modelGroups.map((T) => T.label ? /* @__PURE__ */ o.jsx("optgroup", { label: T.label, children: T.options.map((E) => S(E, F)) }, T.label) : T.options.map((E) => S(E, F))) }), C = (j) => {
     j !== "继承全局默认" && i.backupModel === j ? (y({ model: j, backupModel: "继承全局默认" }), k("备用模型不能与主模型相同，已改回继承全局默认。")) : (y({ model: j }), k(""));
   };
   return /* @__PURE__ */ o.jsxs("div", { className: "jc-profile-edit", children: [
@@ -22736,7 +22736,7 @@ function N1({ bridge: e, data: t, onSaved: n, onCancel: r }) {
         /* @__PURE__ */ o.jsxs("label", { children: [
           "所属空间",
           /* @__PURE__ */ o.jsxs(
-            X,
+            Y,
             {
               id: "fCompany",
               value: i.companyId,
@@ -22784,7 +22784,7 @@ function N1({ bridge: e, data: t, onSaved: n, onCancel: r }) {
         /* @__PURE__ */ o.jsxs("label", { children: [
           "汇报对象",
           /* @__PURE__ */ o.jsxs(
-            X,
+            Y,
             {
               id: "fBoss",
               value: i.parentAgentId,
@@ -22840,7 +22840,7 @@ function N1({ bridge: e, data: t, onSaved: n, onCancel: r }) {
         /* @__PURE__ */ o.jsxs("label", { children: [
           "记忆范围",
           /* @__PURE__ */ o.jsxs(
-            X,
+            Y,
             {
               id: "fMemoryScope",
               value: i.memoryScope,
@@ -22915,7 +22915,7 @@ function N1({ bridge: e, data: t, onSaved: n, onCancel: r }) {
         /* @__PURE__ */ o.jsxs("label", { children: [
           "插件",
           /* @__PURE__ */ o.jsxs(
-            X,
+            Y,
             {
               id: "fPlugins",
               "aria-label": "插件",
@@ -22931,7 +22931,7 @@ function N1({ bridge: e, data: t, onSaved: n, onCancel: r }) {
         /* @__PURE__ */ o.jsxs("label", { children: [
           "外部工具接口（MCP）",
           /* @__PURE__ */ o.jsxs(
-            X,
+            Y,
             {
               id: "fMcp",
               "aria-label": "外部工具接口",
@@ -22970,7 +22970,7 @@ function N1({ bridge: e, data: t, onSaved: n, onCancel: r }) {
         /* @__PURE__ */ o.jsxs("label", { children: [
           "权限（它能做什么）",
           /* @__PURE__ */ o.jsx(
-            X,
+            Y,
             {
               id: "fPermProfile",
               value: i.permProfile,
@@ -22983,7 +22983,7 @@ function N1({ bridge: e, data: t, onSaved: n, onCancel: r }) {
         /* @__PURE__ */ o.jsxs("label", { children: [
           "审批（做之前要不要等你批准）",
           /* @__PURE__ */ o.jsx(
-            X,
+            Y,
             {
               id: "fApproval",
               value: i.approval,
@@ -23010,7 +23010,7 @@ function N1({ bridge: e, data: t, onSaved: n, onCancel: r }) {
         /* @__PURE__ */ o.jsxs("label", { children: [
           "协作范围（只同空间，禁跨空间）",
           /* @__PURE__ */ o.jsxs(
-            X,
+            Y,
             {
               id: "fCollabScope",
               value: i.collabScope,
@@ -23060,7 +23060,7 @@ function N1({ bridge: e, data: t, onSaved: n, onCancel: r }) {
         /* @__PURE__ */ o.jsxs("label", { children: [
           "预算提醒（每月，只提醒不暂停）",
           /* @__PURE__ */ o.jsxs(
-            X,
+            Y,
             {
               id: "fBudgetAlert",
               value: i.budgetAlert,
@@ -23150,7 +23150,7 @@ function eA(e, t, n) {
   const r = zn(e);
   return r.render(/* @__PURE__ */ o.jsx(I1, { bridge: t, initialMode: n })), () => r.unmount();
 }
-const wl = [["accessibility", "development", "Design, implement, and audit accessible UI to WCAG 2.2 Level AA across Web, iOS, and Android: semant", "无障碍设计", "按 WCAG 2.2 AA 标准设计、实现并检查网页与手机界面的无障碍体验。"], ["adding-dbt-unit-test", "data", "Creates unit test YAML definitions that mock upstream model inputs and validate expected outputs. Us", "给 dbt 模型加单元测试", "用模拟上游数据验证 dbt 模型输出对不对。"], ["advanced-evaluation", "development", "Calibrate an LLM judge for subjective criteria. Choose direct scoring or pairwise comparison, test f", "高级评估校准", "校准模型评判的主观标准，查位置偏差，分清哪些要人工复核。"], ["agent-activity-log", "operations", "Scaffold and operate an opt-in `Agent activity log` table that records what the agent did, decided, ", "员工活动日志表", "在 Airtable 建一张日志表，记员工做了什么、卡在哪。"], ["agent-architecture-audit", "development", "Full-stack diagnostic for agent and LLM applications. Audits the 12-layer agent stack for wrapper re", "智能体架构审计", "全面检查智能体和大模型应用的十二层架构，找出套壳和隐患。"], ["agent-eval", "development", "Head-to-head comparison of coding agents on custom tasks with pass rate, cost, time, and consistency", "智能体评测对比", "在自定义任务上横向对比编程智能体，看通过率、成本、耗时与稳定性。"], ["agent-harness-construction", "development", "Design and optimize AI agent action spaces, tool definitions, and observation formatting for higher ", "智能体工具设计", "设计智能体能做的动作、工具定义和结果呈现方式，让它干活更顺。"], ["agent-introspection-debugging", "development", "Structured self-debugging workflow for AI agent failures using capture, diagnosis, contained recover", "智能体自检排错", "用结构化流程记录、诊断并安全恢复 AI 智能体的运行故障。"], ["agent-runtime-gateway-smoke-test", "development", "Verify a local agent API, temporary gateway tunnel, and remote sandbox callback with a tool-free tas", "智能体网关冒烟测试", "验证本地智能体接口、临时网关隧道和远程沙箱回调是否通。"], ["agent-security-hardening", "security", "Security hardening guidance for AI agent frameworks that process untrusted content, invoke tools, mo", "智能体安全加固", "为处理不可信内容、调用工具的 AI 智能体框架做安全加固。"], ["agent-self-evaluation", "operations", "Use after completing any non-trivial task. The agent self-rates its output on 5 axes — accuracy, com", "智能体自我评分", "任务做完后从准确性、完整性等五方面给自己的成果打分。"], ["agentic-engineering", "development", "Operate as an agentic engineer using eval-first execution, decomposition, and cost-aware model routi", "智能体工程", "以先评测、拆任务和控制模型成本的方式开展智能体工程工作。"], ["ai-first-engineering", "development", "Engineering operating model for teams where AI agents generate a large share of implementation outpu", "AI优先工程", "为大量代码由智能体生成的团队，制定工程运作方式。"], ["ai-regression-testing", "development", "Regression testing strategies for AI-assisted development. Sandbox-mode API testing without database", "AI 回归测试", "为 AI 辅助开发做回归测试，含不用数据库的沙箱接口测试。"], ["airtable-filters", "data", "Builds Airtable filters parameters for the MCP tools that list or display records — field-type-aware", "Airtable 筛选条件", "按字段类型拼对 Airtable 的筛选、日期范围和与或条件。"], ["airtable-overview", "data", "Explains what Airtable is and how data is structured — bases, tables, fields, records, views, automa", "Airtable 数据模型", "讲清 Airtable 的库、表、字段、记录、视图怎么组织。"], ["algolia-audit", "operations", "Entry point for auditing, reviewing, or health-checking an EXISTING Algolia implementation. Use when", "Algolia 搜索审计", "检查已有 Algolia 搜索实现是否健康，找出问题所在。"], ["algolia-data-modeling", "data", "Algolia data modeling and indexing guidance. Use before or alongside indexing records or building Al", "Algolia 数据建模", "为 Algolia 搜索设计数据结构与索引方式。"], ["algolia-discovery-planning", "data", "START HERE for any non-trivial Algolia work — building, adding, migrating, redesigning, auditing, or", "Algolia搜索规划", "做Algolia搜索的搭建、迁移、改版或审计前，先摸清需求。"], ["algolia-migration", "operations", "Migrate existing Algolia API client code to a newer major version. Triggers on: upgrading algoliasea", "Algolia 升级迁移", "把现有 Algolia 接口客户端代码迁移到更新的大版本。"], ["android-clean-architecture", "development", "Clean Architecture patterns for Android and Kotlin Multiplatform projects — module structure, depend", "安卓整洁架构", "为安卓和 Kotlin 多平台项目规划模块结构与依赖关系。"], ["android-intent-security", "development", "Audits, detects, and remediates Android Intent and component security vulnerabilities. Use this skil", "安卓 Intent 安全", "检查并修复安卓 Intent 与组件相关的安全漏洞。"], ["android-permissions-security", "development", "Audits, detects gaps, and remediates Android permissions and IPC component security vulnerabilities.", "安卓权限安全", "审计安卓权限和组件通信，找出漏洞并修复。"], ["android-testing-setup", "development", "Analyze and create a testing strategy for Android apps - install testing libraries, set up test infr", "安卓测试搭建", "为安卓应用制定测试方案，装测试库并搭好测试基础设施。"], ["animation-vocabulary", "development", "Reverse-lookup glossary that turns a vague description of a web animation or motion effect into its ", "动画术语反查", "把模糊描述的网页动画效果反查成准确的专业名称。"], ["anr-audit-and-fix", "development", "Audits Android codebases for ANR risks and diagnoses ANR stack dumps. Use this skill when scanning A", "安卓无响应排查", "检查安卓代码的无响应风险，并分析无响应时的堆栈记录。"], ["api-connector-builder", "development", "Build a new API connector or provider by matching the target repo's existing integration pattern exa", "API连接器搭建", "照仓库现有接入方式，新增一个API连接器或服务商。"], ["api-design", "development", "REST API design patterns including resource naming, status codes, pagination, filtering, error respo", "接口设计", "设计 REST 接口，包括资源命名、状态码、分页、筛选与报错格式。"], ["archify", "engineering", "Use when visualizing requirements, diagram-source or code as architecture, workflow, sequence, data-", "架构图绘制", "把需求和代码画成架构、流程、时序等清楚的图。"], ["architecture-decision-records", "development", "Capture architectural decisions as numbered ADR markdown files in docs/adr/ with context, alternativ", "架构决策记录", "把架构决策写成带编号的 ADR 文档，记下背景与备选方案。"], ["article-writing", "development", "Write articles, guides, blog posts, tutorials, newsletter issues, and other long-form content in a d", "文章写作", "撰写文章、指南、博客、教程和简报等长篇内容。"], ["aspnet-core", "development", "Build, review, refactor, or architect ASP.NET Core web applications using current official guidance ", "ASP.NET Core开发", "按官方最新指引搭建、审查、重构ASP.NET Core网站应用。"], ["async-python-patterns", "development", "Master Python asyncio, concurrent programming, and async/await patterns for high-performance applica", "Python 异步编程", "掌握 Python 异步与并发写法，写高性能应用。"], ["automation-audit-ops", "operations", "Evidence-first automation inventory and overlap audit workflow for ECC. Use when the user wants to k", "自动化盘点审计", "盘点现有自动化并查出重叠之处，以实际证据为准。"], ["aws-billing-and-cost-management", "operations", "Analyze AWS costs, find savings, manage budgets, evaluate Savings Plans and Reserved Instances, righ", "AWS 账单成本管理", "分析 AWS 账单找浪费，管预算和预留折扣。"], ["aws-observability", "operations", "Investigates root cause on the Omni context graph and Intelligence observations; builds/configures/d", "AWS 可观测排障", "查 CloudWatch 日志指标告警与追踪，定位故障根因。"], ["aws-security", "security", "AWS security service suitability, coverage and cost recommendations: WAF/origin overlap, AWS Network", "AWS 安全选型", "评估 AWS 安全服务覆盖与成本，给选型和整改建议。"], ["aws-well-architected-review", "operations", "Performs a full AWS Well-Architected Framework review evaluating every framework question across all", "AWS 架构评审", "按 AWS 卓越架构框架逐项评审，证据化列风险与整改优先级。"], ["backend-patterns", "development", "Backend architecture patterns, API design, database optimization, and server-side best practices for", "后端开发模式", "提供后端架构、接口设计、数据库优化和服务端开发的常用做法。"], ["banner-design", "creation", "Design banners for social media, ads, website heroes, creative assets, and print. Multiple art direc", "横幅设计", "为社交媒体、广告、网站头图和印刷品设计横幅。"], ["benchmark", "development", "Measure performance baselines and detect regressions across browser Core Web Vitals (LCP, INP, CLS, ", "性能基准测试", "测性能基线并发现退化，覆盖网页核心指标等。"], ["benchmark-methodology", "development", "Score a scoped competitor set into comparable profile cards: nine weighted dimensions (positioning, ", "竞品对标方法", "按九个加权维度给一组竞品打分，做成可比的画像卡。"], ["benchmark-optimization-loop", "development", "Turn a user's improvement goal into a bounded benchmark-guided loop: define success and hard constra", "基准优化循环", "把改进目标变成有边界的循环，用基准结果衡量是否变好。"], ["bengali-nlp", "development", "Bengali (Bangla) text processing patterns including Unicode normalization, script detection, tokeniz", "孟加拉语文本处理", "处理孟加拉语文本，包括规范化、文字识别和分词。"], ["blender-motion-state-inspection", "creation", "Inspects Blender characters, rigs, poses, animation retargeting, ground contact, facing direction, o", "Blender 动作检查", "检查 Blender 角色的骨骼、姿势、动作重定向与接地、朝向等状态。"], ["blueprint", "development", "Turn a one-line objective into a step-by-step construction plan for multi-session, multi-agent engin", "工程蓝图规划", "把一句话目标拆成多轮、多智能体协作的逐步施工计划。"], ["board-setup", "operations", "Creates and configures monday.com boards with proper structure including groups, columns, and initia", "搭建 monday 看板", "给项目、客户或内容排期搭结构清楚的 monday 看板。"], ["brainstorming", "development", "You MUST use this before any creative work - creating features, building components, adding function", "头脑风暴", "在做新功能或改动前先发散想法、理清思路。"], ["brand-discovery", "development", "Run a structured, resumable multi-session brand identity interview across 8 modules (purpose, positi", "品牌访谈梳理", "分八个模块访谈，逐步摸清品牌定位等身份信息，可中断续做。"], ["brand-voice", "creation", "Build a source-derived writing style profile from real posts, essays, launch notes, docs, or site co", "品牌文风提炼", "从真实文章、发布说明和网站内容中提炼写作风格档案。"], ["break-ui", "development", "Try to break a piece of UI by feeding it worst-case data — long names, unbreakable emails, one-lette", "界面压力测试", "用超长名字等极端数据故意刁难界面，找出会崩的地方。"], ["brownfield-retrospective", "development", "Run the Jarvis engineering process retroactively against an existing project slice. Audit current st", "老项目复盘", "把 Jarvis 工程流程套用到已有项目上，检查现状并复盘。"], ["browser-qa", "development", "Run automated post-deploy UI verification with a browser automation MCP (claude-in-chrome, Playwrigh", "浏览器自动验收", "上线后用浏览器自动化工具自动检查界面是否正常。"], ["bun-runtime", "development", "Bun as runtime, package manager, bundler, and test runner. When to choose Bun vs Node, migration not", "Bun 运行时", "用 Bun 作运行时、包管理、打包与测试工具，并判断何时替代 Node。"], ["camera-systems", "creation", "Builds game camera rigs with engine-neutral math: 2D follow, deadzones, look-ahead, orbit, first-per", "游戏相机系统", "做跟随、死区、预判、轨道与分屏相机，查抖动边界穿墙。"], ["canary-watch", "operations", "Monitors and verifies deployed URLs after releases by checking HTTP endpoints, SSE streams, static a", "发布后盯守", "发布后监控线上网址，检查接口、数据流和静态资源是否正常。"], ["captions-overlay", "creative", "Overlay doctrine for captions in HyperFrames videos — the caption MODEL (drop / rail / embed) and th", "视频字幕叠加", "给视频字幕选对叠加方式，不挡画面看得清。"], ["carrier-relationship-management", "development", "Manage truckload, LTL, and intermodal carrier portfolios: sourcing and FMCSA vetting, freight rate a", "承运商管理", "管理整车、零担和多式联运承运商，包括筛选、核验与运价。"], ["change-impact", "development", "Perform evidence-backed impact analysis before changing code, data, interfaces, or governance docume", "变更影响分析", "改代码、数据、接口或治理文件前，先用证据评估影响。"], ["changelog-automation", "development", "Automate changelog generation from commits, PRs, and releases following Keep a Changelog format. Use", "更新日志自动化", "按规范格式从提交、合并请求与发布中自动生成更新日志。"], ["chaos-engineer", "operations", "Designs chaos experiments, creates failure injection frameworks, and facilitates game day exercises ", "混沌工程", "设计故障注入实验和演练日，检验系统抗故障能力。"], ["cli-creator", "development", "Build a composable CLI for Jarvis from API docs, an OpenAPI spec, existing curl examples, an SDK, a ", "命令行工具生成", "根据接口文档或示例，为 Jarvis 搭建可组合的命令行工具。"], ["click-path-audit", "development", "Trace every user-facing button/touchpoint through its full state change sequence to find bugs where ", "点击路径审计", "追踪每个按钮点击后的完整状态变化，找出隐藏的毛病。"], ["clickhouse-io", "development", "ClickHouse database patterns, query optimization, analytics, and data engineering best practices for", "ClickHouse 数据库", "ClickHouse 的建模、查询优化、分析与数据工程最佳实践。"], ["cloudflare-security-audit", "security", "Security guidance and vulnerability review for codebases, APIs, services, CLI tools, libraries, and ", "Cloudflare 安全审计", "检查代码、接口和服务的安全问题，找出漏洞并给出修复建议。"], ["code-review", "development", "Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes: Standard", "代码审查", "按规范等两个维度审查某个提交点以来的代码变更。"], ["code-simplification", "development", "Simplifies code for clarity. Use when refactoring code for clarity without changing behavior. Use wh", "代码简化", "在不改变原有行为的前提下，把代码改得更清楚易懂。"], ["code-tour", "development", "Create CodeTour `.tour` files — persona-targeted, step-by-step walkthroughs with real file and line ", "代码导览制作", "按不同读者做逐步代码讲解，标明真实文件和行号。"], ["codebase-design", "development", "Shared vocabulary for designing deep modules. Use when the user wants to design or improve a module'", "代码模块设计", "用统一说法设计深模块，改进模块的接口与内部结构。"], ["codebase-onboarding", "development", "Analyze an unfamiliar codebase and generate a structured onboarding guide with architecture map, key", "代码库上手指南", "分析陌生代码库，生成带架构图和关键入口的上手指南。"], ["coding-standards", "development", "Baseline cross-project coding conventions for naming, readability, immutability, and code-quality re", "编码规范", "统一各项目的命名、可读性和代码质量等基本约定。"], ["competitive-platform-analysis", "research", "Use when scoping a competitive landscape — identifying, categorising, and score-filtering a competit", "竞品平台分析", "梳理竞争格局，识别、分类并按分数筛选竞品平台。"], ["competitive-report-structure", "research", "Assemble scored competitor profile cards (from benchmark-methodology) into a decision-grade competit", "竞品报告整理", "把打分后的竞品卡片组装成可用于决策的竞品报告。"], ["compose-multiplatform-patterns", "development", "Compose Multiplatform and Jetpack Compose patterns for KMP projects — state management, navigation, ", "Compose 多平台写法", "Compose 多平台的状态管理、导航等常用写法。"], ["config-health", "development", "Runtime configuration integrity monitoring for Jarvis. Detects config drift, rule staleness, and hoo", "配置健康检查", "监控 Jarvis 运行配置，发现配置漂移和规则过期等问题。"], ["confluent-tuning-advisor", "operations", "Advisory-only Kafka tuning for Confluent Cloud or Confluent Platform by priority: latency, throughpu", "Kafka 调优顾问", "按延迟吞吐可用性目标给 Kafka 调优建议，只建议不擅改。"], ["constraint-driven-development", "development", "Establishes a project quality bar as a written contract (CONSTRAINTS.md) and watches the diff for a ", "约束驱动开发", "把项目质量底线写成约定文件，并盯着改动是否越线。"], ["content-engine", "development", "Create platform-native content systems for X, LinkedIn, TikTok, YouTube, newsletters, and repurposed", "内容生产系统", "为 X、LinkedIn、TikTok、YouTube 与通讯等平台做原生内容系统。"], ["content-hash-cache-pattern", "development", "Cache expensive file processing results using SHA-256 content hashes — path-independent, auto-invali", "内容哈希缓存", "用 SHA-256 内容哈希缓存费时的文件处理结果，自动失效。"], ["content-modeling-best-practices", "development", "Structured content modeling guidance for schema design, content architecture, content reuse, referen", "内容建模", "指导内容结构设计、复用和引用关系等建模做法。"], ["contentful-env-analysis", "data", "Download a Contentful space and environment into a local read-only SQLite snapshot, inspect its cont", "Contentful 环境分析", "把内容空间下成本地只读快照，查模型和用量。"], ["contentful-guide", "operations", "Explain core Contentful concepts and route users to the right implementation skill or documentation.", "Contentful 使用指南", "弄清 Contentful 概念和该用哪件技能，不乱操作。"], ["context-and-decisions", "development", "Govern “what these business terms mean” separately from “why this option was chosen.” Do not create ", "术语与决策治理", "把业务词含义和选型理由分开管，避免混成一团。"], ["context-budget", "development", "Routes live context checks to the native coding agent or Jarvis meter without scanning files, and pe", "上下文额度检查", "把实时上下文检查转给原生编程智能体或 Jarvis 计量，不扫文件。"], ["context-compression", "development", "Compress a conversation into a shorter working summary. Preserve decisions, corrections, file change", "上下文压缩", "把长对话压成能接手的检查点摘要，保留决定、纠正和未决风险。"], ["context-degradation", "development", "Diagnose and prevent recall failures in long contexts. Test instruction placement, lost-in-the-middl", "上下文退化诊断", "诊断长上下文里漏记、串话和旧假设，用对照测试找根因。"], ["context-fundamentals", "development", "Explain how context windows and attention affect recall, what an agent can see at each turn, and whe", "上下文基础", "讲清上下文窗口和注意力怎样影响回忆，什么时候按需取证据。"], ["context-optimization", "development", "Reduce token cost, latency or peak context size in an agent trace. Compare masking tool outputs, nar", "上下文优化", "量清智能体轨迹的令牌与延迟成本，再选掩码、收窄检索或分工。"], ["continuous-agent-loop", "development", "Patterns for continuous autonomous agent loops with quality gates, evals, and recovery controls. Use", "智能体持续循环", "让智能体持续自主运行的模式，带质量关卡、评估和恢复控制。"], ["continuous-learning-v2", "development", "Instinct-based learning system that observes sessions via hooks, creates atomic instincts with confi", "持续学习", "从使用过程中观察经验，沉淀成带可信度的可复用直觉。"], ["contract-first", "development", "Coordinate frontend/backend or service-to-service work through one authoritative machine-checkable c", "契约优先协作", "前后端或服务间先定一份可机器校验的权威契约再开工。"], ["conventional-commit-review", "development", "Reviews staged changes and drafts a Conventional Commits-compliant commit message with the right typ", "提交信息审查", "审查暂存改动，按规范起草类型正确的提交信息。"], ["convex-advisor", "operations", "Read the Convex deployment's 72h insights (read limits, OCC contention), root-cause each event in co", "Convex 运行诊断", "读取 Convex 近 72 小时运行洞察，逐个事件查清根因。"], ["convex-authz", "development", "Audit and harden a Convex app's authorization: identity-from-arg impersonation, missing per-document", "Convex 权限加固", "检查并加固 Convex 应用的权限，防止冒充和越权访问。"], ["convex-backup", "operations", "Set up Convex backups and run a restore DRILL that proves recovery — snapshot, restore into a throwa", "Convex备份演练", "给Convex设备份，并真演练一次恢复，证明能救回来。"], ["convex-bundle-size", "development", "Debug and shrink a Convex deployment's bundle with @convex-dev/bundle-analyzer: find duplicate packa", "Convex 包体积瘦身", "用分析工具排查并缩小 Convex 部署包，找重复包等问题。"], ["convex-deploy-guard", "operations", "Classify + announce the target Convex deployment before any deployment-affecting command; fresh expl", "Convex 部署守卫", "部署前先确认并宣布目标环境，避免发错地方。"], ["convex-explain-app", "development", "Explain an existing Convex app — data model + relationships, public vs internal functions, auth/owne", "Convex 应用讲解", "讲清一个 Convex 应用的数据结构、函数分工和权限归属。"], ["convex-migrate-rehearse", "operations", "Rehearse a live-app schema change + backfill on a snapshot-seeded preview deployment, verify, then p", "Convex迁移预演", "先在预览环境预演结构变更和数据回填，验证后再上正式。"], ["convex-verify", "development", "Prove a Convex feature works — seed, drive as multiple mocked users via convex-test, assert behavior", "Convex 功能验证", "播种数据并以多个模拟用户驱动，断言 Convex 功能真的可用。"], ["cost-aware-llm-pipeline", "development", "Cost optimization patterns for LLM API usage — model routing by task complexity, budget tracking, re", "省钱的大模型流水线", "按任务难度选模型并跟踪预算，优化大模型接口花费。"], ["cost-tracking", "development", "Report recorded LLM token usage, spending, and budgets from a local usage log the user points to, wi", "成本统计", "根据本地用量记录，汇报大模型用量、花费和预算情况。"], ["council", "operations", "Convene a four-voice council for ambiguous decisions, tradeoffs, and go/no-go calls. Use when multip", "四方议事决策", "遇到模糊取舍或做不做的问题，召集四种视角一起议。"], ["council-multi-model", "development", "Add one optional external external model critique after the existing council has produced a decision", "多模型复核", "在议会已给出决定后，再加一个外部模型做可选批评复核。"], ["cpp-coding-standards", "development", "C++ coding standards based on the C++ Core Guidelines (isocpp.github.io). Use when writing, reviewin", "C++ 编码规范", "依据 C++ 核心指南写、审 C++ 代码的规范。"], ["cpp-testing", "development", "Use only when writing/updating/fixing C++ tests, configuring GoogleTest/CTest, diagnosing failing or", "C++ 测试", "编写和修复 C++ 测试，配置测试工具并排查失败用例。"], ["crosspost", "creation", "Multi-platform content distribution across X, LinkedIn, Threads, and Bluesky. Adapts content per pla", "多平台同步发布", "把内容适配后分发到X、LinkedIn、Threads和Bluesky。"], ["csharp-testing", "development", "C# and .NET testing patterns with xUnit, FluentAssertions, mocking, integration tests, and test orga", "C# 测试", "用 xUnit 等工具写 C# 与 .NET 的单元、模拟与集成测试。"], ["customer-billing-ops", "operations", "Operate customer billing workflows such as subscriptions, refunds, churn triage, billing-portal reco", "客户账单运营", "处理订阅、退款、流失排查和账单门户等客户账单事务。"], ["customer-research", "creation", "When the user wants to run or synthesize customer research, or asks what customer quotes, reviews, o", "客户研究", "开展或汇总客户研究，整理客户原话、评价等反馈。"], ["customs-trade-compliance", "development", "Codified customs and trade compliance expertise — HS/HTS tariff classification with GRI rules, comme", "海关贸易合规", "按海关规则做商品归类、税则判定等贸易合规工作。"], ["dart-flutter-patterns", "development", "Production-ready Dart and Flutter patterns covering null safety, immutable state with Freezed, async", "Dart 与 Flutter 写法", "生产级 Dart/Flutter 写法，含空安全、不可变状态与异步处理。"], ["dashboard-builder", "operations", "Build monitoring dashboards that answer real operator questions for Grafana, SigNoz, and similar pla", "监控看板搭建", "为 Grafana、SigNoz 等平台搭建能回答实际问题的监控看板。"], ["data-analysis-discipline", "data", "Analytical judgment SSOT — load before analyzing CSVs, exports, funnels, or diagnosing spikes/drops ", "数据分析规范", "在分析表格、漏斗或数据涨跌前，先按统一标准判断。"], ["data-throughput-accelerator", "development", "Diagnose and accelerate large data movement — ingestion, backfill, export, ETL, warehouse loading, m", "数据搬运加速", "诊断并加速大批量数据导入、回填、导出和入仓。"], ["database-migrations", "development", "Safe, reversible database migration patterns: forward-only production changes, expand-contract zero-", "数据库迁移", "安全可逆地改数据库结构，含只向前变更与零停机扩展收缩法。"], ["dd-audit-ai-activity", "security", "Audit Datadog MCP calls and changes made through MCP, plus Datadog AI agent activity, from Audit Tra", "Datadog AI 活动审计", "核查 Datadog 里 AI 智能体的调用与变更记录，分清来源。"], ["dd-audit-compliance-report", "security", "Generate auditor-ready compliance evidence from Datadog Audit Trail for SOC 2 and PCI DSS. Maps fram", "Datadog 合规证据报告", "从审计记录生成 SOC 2、PCI DSS 等合规检查需要的证据。"], ["dd-audit-cost-spike-investigation", "operations", "Investigate a Datadog product usage or cost spike by correlating Usage Metering data (when/what spik", "Datadog 费用突增排查", "查清 Datadog 用量或费用突然变高是谁改了什么造成的。"], ["dd-audit-key-compromise", "security", "Investigate a potentially compromised Datadog API key — timeline of actions, geo/IP breakdown, endpo", "Datadog 密钥泄漏排查", "查一把可能泄漏的密钥被谁在何时何地用过，并给出处置步骤。"], ["dd-audit-security-investigation", "security", "Answer who did what security questions from Audit Trail — deletions, config changes, login activity,", "Datadog 安全事件调查", "从审计记录回答谁在何时删了什么、改了什么、从哪登录。"], ["deep-research", "research", "Produce cited research reports from multiple web sources using Jarvis search and browser tools — pla", "深度研究", "从多个网络来源做研究，产出带引用的研究报告。"], ["define-goal", "productivity", "Help the user define a concrete, measurable goal before starting work, especially when they ask to c", "目标定义", "在开工前帮用户把目标定得具体、可衡量。"], ["delivery-gate", "development", "Stop hook that blocks Claude from finishing until quality checks pass. Detects rationalization patte", "交付质量门", "质量检查没过就不让收尾，防止找借口蒙混过关。"], ["dependency-upgrade", "development", "Manage major dependency version upgrades with compatibility analysis, staged rollout, and comprehens", "依赖大版本升级", "管理依赖大版本升级，做兼容分析、分阶段上线与全面验证。"], ["deployment-patterns", "development", "Deployment workflows, CI/CD pipeline patterns, Docker containerization, health checks, rollback stra", "部署模式", "部署流程、CI/CD、Docker 容器化、健康检查与回滚的常用做法。"], ["deprecation-and-migration", "development", "Manages deprecation and migration. Use when removing old systems, APIs, or features. Use when migrat", "弃用与迁移", "管理旧系统、旧接口或旧功能的下线与迁移。"], ["design-critique", "creation", 'Get structured design feedback on usability, hierarchy, and consistency. Trigger with "review this d', "设计点评", "从易用性、层级和一致性角度，给设计结构化反馈。"], ["design-handoff", "creation", "Generate developer handoff specs from a design. Use when a design is ready for engineering and needs", "设计交付说明", "设计定稿后生成给开发的交付规格说明。"], ["design-system", "creation", "Generate a design system from an existing codebase or audit one for visual consistency: extract toke", "设计系统", "从现有代码生成设计系统，或审计其视觉一致性并抽取规范。"], ["design-taste-frontend", "design", "Design, build or critique distinctive websites, landing pages, product pages, portfolios and working", "前端设计品味", "给新页面定视觉方向，避免千篇一律的模板感。"], ["dev-team", "development", "Simulate a collaborative dev team session where multiple role-based personas (PM, Architect, Develop", "虚拟开发团队", "模拟产品、架构、开发等角色协作的开发团队讨论。"], ["developing-kafka-python-client", "development", "Use when the user wants to build a Python Kafka producer or consumer, add Schema Registry to existin", "Kafka Python 客户端开发", "用 Python 写 Kafka 生产者消费者，接模式注册表。"], ["diagnosing-bugs", "development", 'Diagnosis loop for hard bugs and performance regressions. Use when the user says "diagnose"/"debug t', "疑难问题诊断", "用一套排查流程定位难缠的毛病和性能退化。"], ["dialogue-systems", "creation", "Implements branching dialogue in Ink, Yarn Spinner or JSON: conversation trees, choices, conditions,", "对话系统", "用 Ink、Yarn 或 JSON 做分支对话，查条件变量与死路。"], ["dispatching-parallel-agents", "development", "Use when facing 2+ independent tasks that can be worked on without shared state or sequential depend", "并行派发智能体", "面对两个以上互不依赖的任务时，并行分派给多个智能体。"], ["django-celery", "development", "Django + Celery async task patterns — configuration, task design, beat scheduling, retries, canvas w", "Django 异步任务", "Django 配 Celery 的异步任务配置、定时、重试等写法。"], ["django-patterns", "development", "Django architecture patterns, REST API design with DRF, ORM best practices, caching, signals, middle", "Django 开发模式", "提供 Django 架构、接口、数据访问和缓存等常用做法。"], ["django-perf-review", "development", 'Django performance code review. Use when asked to "review Django performance", "find N+1 queries", "', "Django性能审查", "审查Django性能，找出重复查询等拖慢速度的问题。"], ["django-security", "development", "Django security best practices, authentication, authorization, CSRF protection, SQL injection preven", "Django 安全", "Django 安全实践，含登录授权、跨站伪造防护与防 SQL 注入。"], ["django-tdd", "development", "Django testing strategies with pytest-django, TDD methodology, factory_boy, mocking, coverage, and t", "Django 测试驱动", "用 pytest-django 等工具做 Django 测试的方法与覆盖率。"], ["django-verification", "development", "Run the full Django verification loop — environment check, mypy/ruff/black linting, migration safety", "Django 全面验证", "对 Django 项目做环境、代码规范和数据迁移等完整检查。"], ["docker-build-strategies", "development", "Use this skill when writing, reviewing, or optimizing Dockerfiles, even if the user just says their ", "Docker镜像构建", "编写、审查或优化Dockerfile，让镜像构建更合理。"], ["docker-compose-patterns", "development", "Use this skill when creating, modifying, or debugging Docker Compose configurations, even if the use", "Docker Compose 配置", "创建、修改或排查 Docker Compose 配置。"], ["docker-destructive-guardrails", "operations", "Use this skill before running, or recommending, any Docker command that deletes, wipes, resets, or o", "Docker 删除护栏", "运行会删除、清空或重置的 Docker 命令前先做安全检查。"], ["docker-patterns", "development", "Docker and Docker Compose patterns for local development, container security, networking, volumes, a", "Docker 使用模式", "提供 Docker 与 Compose 在本地开发、安全和网络方面的常用做法。"], ["docker-project-foundations", "development", "Use this skill when setting up, initializing, or Dockerizing a project, even if the user doesn't exp", "Docker项目起步", "把项目初始化并配好Docker，搭稳起步基础。"], ["docs-collaborator", "documents", "Creates, reads, edits, and comments on monday.com docs - meeting notes, RFCs, runbooks, weekly updat", "monday 文档协作", "写会议纪要、方案和周报，并嵌看板实时数据。"], ["docs-governance", "development", "Route broad documentation-governance requests to the smallest existing skill and run an opt-in, read", "文档治理分流", "把宽泛的文档治理需求分流到最小的现有技能并只读执行。"], ["documentation-lookup", "development", "Use up-to-date library and framework docs via Context7 MCP instead of training data. Activates for s", "查最新文档", "通过 Context7 查最新的库与框架文档，不靠旧记忆。"], ["docx", "documents", "Use this skill whenever the user wants to create, read, edit, or manipulate Word documents (.docx fi", "Word 文档处理", "创建、读取、编辑和处理 Word 文档。"], ["domain-modeling", "development", "Build and sharpen a project's domain model. Use when discussing codebase terminology, writing or edi", "领域模型梳理", "梳理项目核心概念和用词，把业务模型打磨清楚。"], ["dotnet-patterns", "development", "Idiomatic C# and .NET patterns, conventions, dependency injection, async/await, and best practices f", ".NET 写法规范", "地道的 C# 与 .NET 写法、约定、依赖注入与异步实践。"], ["doubt-driven-development", "development", "Subjects every non-trivial decision to a fresh-context adversarial review before it stands. Use when", "质疑式开发", "重要决定先经一轮独立的对抗式审查，再决定是否成立。"], ["dpop-adoption", "security", "Implement and debug OAuth 2.0 DPoP (RFC 9449) refresh token sender-constraining for WebCrypto, Node.", "DPoP 接入", "实现并调试 OAuth 2.0 的 DPoP 令牌防盗用机制。"], ["durable-objects", "development", "Build, debug, or review Cloudflare Durable Objects code for persistent state and coordination.", "Durable Objects开发", "搭建、调试或审查Cloudflare持久对象，管状态与协调。"], ["dynamic-workflow-mode", "development", "Design task-local harnesses, eval gates, and reusable skill extraction for Claude dynamic workflow m", "动态工作流模式", "为 Claude 动态工作流设计任务内工具、评测门与技能沉淀。"], ["e2e-testing", "development", "Playwright E2E testing patterns, Page Object Model, configuration, CI/CD integration, artifact manag", "端到端测试", "用 Playwright 做端到端测试的写法、配置与 CI 集成。"], ["elasticsearch-index-design", "engineering", "Design and review Elasticsearch index mappings for stated access patterns: correct field types, text", "Elasticsearch 索引设计", "按实际查询方式设计和审查 Elasticsearch 索引结构。"], ["elasticsearch-query-optimization", "engineering", "Diagnose slow Elasticsearch Query DSL searches and propose measured fixes. Use when a search is slow", "ES查询优化", "诊断慢的Elasticsearch搜索，并给出实测过的改法。"], ["elasticsearch-search-relevance", "engineering", "Improve Elasticsearch search relevance for content and catalog indices: pin or promote results with ", "搜索相关性优化", "提升 Elasticsearch 内容与目录索引的搜索相关性，可置顶推广结果。"], ["email-ops", "development", "Evidence-first mailbox triage, drafting, send verification, and sent-mail-safe follow-up workflow fo", "邮件运营", "以证据为准整理邮箱、起草邮件并核实发送与跟进。"], ["enterprise-agent-ops", "development", "Operational controls for long-lived or cloud-hosted agent systems — runtime lifecycle (start, pause,", "企业智能体运维", "管理长期运行或云端智能体的启动、暂停等运行控制。"], ["error-handling", "development", "Patterns for robust error handling across TypeScript, Python, and Go. Covers typed errors, error bou", "错误处理规范", "在TypeScript、Python和Go里稳妥处理各类错误。"], ["esign-field-placement", "development", "Deterministic method for placing signature, date, and text fields in a web e-signature composer thro", "电子签名定位", "在网页电子签名编辑器中确定地放置签名、日期与文本字段。"], ["eval-harness", "development", "Eval-driven development (EDD) framework for AI coding sessions — define capability and regression ev", "评估驱动开发", "为 AI 编程会话定义能力与回归评估，边测边改。"], ["evidence-reconciliation", "research", "Resolve conflicting agent reports, documents or tool results. Trace claims to independent observatio", "证据对账", "多份报告冲突时追独立观察，分清已证和未决。"], ["expo-data-fetching", "development", "Implement or debug data fetching in Expo apps. Use for fetch API calls, React Query, SWR, authentica", "Expo 数据请求", "在 Expo 应用中实现或排查接口请求与数据获取。"], ["expo-router", "development", "Navigation and routing for Expo Router. Covers file-based routes, groups and dynamic routes, folder ", "Expo路由导航", "处理Expo Router的页面导航，包括文件式和动态路由。"], ["expo-upgrade", "development", "Guidelines for upgrading Expo SDK versions and fixing dependency issues", "Expo 升级", "升级 Expo SDK 版本并修复依赖问题。"], ["fastapi-patterns", "development", "FastAPI best practices covering project structure, Pydantic v2 schemas, dependency injection, async ", "FastAPI 写法", "FastAPI 的项目结构、数据校验、依赖注入与异步写法。"], ["feature-forge", "development", "Conducts structured requirements workshops to produce feature specifications, user stories, EARS-for", "功能需求打磨", "通过结构化讨论产出功能说明和用户故事等需求文档。"], ["ffmpeg-skill", "creation", "Edits video and sound with one command that checks its own result - cut, join, crossfade, resize, ve", "FFmpeg音视频剪辑", "一条命令剪切、拼接、转场、改尺寸音视频，并自查结果。"], ["filesystem-context", "development", "Load context from files on demand. Move bulky prompt material, tool outputs and terminal logs into s", "文件系统上下文", "把大材料移入可搜文件按需加载，草稿交接有界读、安全清理。"], ["finance-billing-ops", "operations", "Evidence-first revenue, pricing, refunds, team-billing, and billing-model truth workflow for Jarvis.", "财务计费核查", "以证据为准核查 Jarvis 的收入、定价、退款与团队计费。"], ["finishing-a-development-branch", "development", "Use when implementation is complete, all tests pass, and you need to decide how to integrate the wor", "开发分支收尾", "实现完成且测试通过后，决定如何把工作合入主线。"], ["firebase-firestore", "development", "Sets up, manages, queries, and configures Cloud Firestore databases (Standard/Enterprise edition), i", "Firestore 数据库", "搭建、管理、查询和配置 Cloud Firestore 数据库。"], ["firebase-security-rules-auditor", "development", "Audits Firebase (Firestore, Cloud Storage) security rules for vulnerabilities, privilege escalation,", "Firebase规则审计", "审计Firebase安全规则，找出越权和提权漏洞。"], ["firestore-rules-creation", "development", "Designs, authors, refactors, and hardens production-grade Cloud Firestore Security Rules (firestore.", "Firestore 安全规则", "设计、编写、重构并加固生产级 Firestore 安全规则。"], ["fix-layout-shift", "development", "Fix interfaces that move when they shouldn't, in one component or across a whole app — content that ", "修界面跳动", "修界面不该动的位移，如内容加载后把版面顶走。"], ["flox-environments", "development", "Create reproducible, cross-platform (macOS/Linux) development environments with Flox, a declarative ", "Flox 开发环境", "用 Flox 创建可在不同系统间复现的开发环境。"], ["flutter-dart-code-review", "development", "Library-agnostic Flutter/Dart code review checklist covering widget best practices, state management", "Flutter代码审查", "按清单审查Flutter和Dart代码的写法与状态管理。"], ["foundation-models-on-device", "development", "Apple FoundationModels framework for on-device LLM — text generation, guided generation with @Genera", "设备端大模型", "用苹果设备端大模型框架做文本生成与受控生成。"], ["frontend-design-direction", "creation", "Set an Jarvis frontend design direction for production UI work. Use when building or improving websi", "前端设计方向", "为生产级界面定设计方向，用于建站或改进网站。"], ["frontend-patterns", "development", "Frontend development patterns for React, Next.js, state management, performance optimization, and UI", "前端开发模式", "提供 React、Next.js、状态管理和界面性能等前端常用做法。"], ["frontend-slides", "creation", "Create stunning, animation-rich HTML presentations from scratch or by converting PowerPoint files. U", "网页幻灯片制作", "做带动画的HTML演示，或把PowerPoint转成网页版。"], ["fsharp-testing", "development", "F# testing patterns with xUnit, FsUnit, Unquote, FsCheck property-based testing, integration tests, ", "F# 测试", "用 xUnit、FsUnit 等工具写 F# 单元、属性与集成测试。"], ["game-feel", "creation", "Adds engine-neutral juice to a working mechanic: trauma-based screen shake, hit-stop, eased tweens, ", "游戏手感", "给能玩的机制加打击感、震屏和缓动，实玩验证。"], ["game-ui-ux", "creation", "Designs a game's HUD and menu flow: scaling between screens, readable health bars, accessible contro", "游戏界面体验", "设计游戏 HUD 与菜单流，跨屏缩放、血条可读、手柄导航无障碍。"], ["gan-style-harness", "development", "GAN-inspired Generator-Evaluator agent harness for building high-quality applications autonomously. ", "生成-评估双智能体", "用生成者与评估者互相较劲的方式自主做出高质量应用。"], ["general-mail-triage", "general", "通用邮件分拣：按给定规则对邮件做大小写不敏感关键词匹配，给每封定分类、优先级与处理动作（只跑规则，不读真邮箱、不做语义理解）。", "邮件分拣", "按给定规则给邮件分类、定优先级并给出处理动作。"], ["general-meeting-notes", "general", "会议纪要：按逐字稿做标记抽取，出决议、待办、待确认问题与统计（只抽取、不编造、不转写音频）。", "会议纪要整理", "按逐字稿抽取决议、待办和待确认问题，不编造内容。"], ["general-reminder-tasks", "general", "把一句话提醒解析成带截止时间的任务：中文时间表达 → 日期/时间与重复周期（只解析、不真的定时触发）。", "提醒任务解析", "把一句话提醒解析成带截止时间的任务，只解析不真的定时触发。"], ["general-search", "general", "通用搜索：对给定的候选结果去重并按查询命中与日期排序，只排序、不联网抓取。", "通用搜索", "对给定候选结果去重并按查询命中与日期排序，只排序不联网抓取。"], ["general-secretary", "general", "通用秘书：把给定的一天日程、任务与提醒整理成按时间排序的日程表、冲突与逾期清单和今日焦点（只按输入算，不联网、不读日历）。", "日程秘书", "把一天的日程、任务和提醒整理成时间表与今日焦点。"], ["general-task-sync", "general", "跨任务源合并任务清单：按归一化标题去重，状态或截止日期不一致时列冲突并给出建议，不联网、不回写。", "任务清单合并", "合并多处任务清单并去重，状态冲突时列出并给建议。"], ["general-translate", "general", "通用翻译：原文切分、语言检测与术语准备，神经翻译走模型调用，译文回填后做质检（本脚本不自行翻译）。", "通用翻译", "切分原文、检测语言、准备术语，调模型翻译后回填并质检。"], ["generating-python-installer", "development", "Commercial-grade Python installer for Windows: Nuitka standalone compilation, dist slimming, DLL foo", "Python 安装包制作", "为 Windows 制作商业级 Python 安装包并精简体积。"], ["gestures", "development", "Build drag, swipe, and sheet interactions that track the finger 1:1 and stay interruptible. Use when", "手势交互", "实现拖动、滑动等跟手且可随时打断的手势操作。"], ["gh-address-comments", "development", "Help address review/issue comments on the open GitHub PR for the current branch using gh CLI; verify", "处理PR评论", "用gh工具处理当前分支GitHub PR上的评审评论。"], ["gh-fix-ci", "development", "Use when a user asks to debug or fix failing GitHub PR checks that run in GitHub Actions; use `gh` t", "修复 GitHub 检查", "排查修复 GitHub 合并请求中失败的自动化检查。"], ["gha-security-review", "security", 'GitHub Actions security review for workflow exploitation vulnerabilities. Use when asked to "review ', "GitHub Actions 安全审查", "审查 GitHub Actions 工作流有没有可被利用的安全漏洞。"], ["git-workflow", "development", "Git workflow patterns including branching strategies, commit conventions, keeping history clean and ", "Git 工作流", "规范分支策略、提交写法并保持版本历史整洁。"], ["github-ops", "development", "GitHub repository operations, automation, and management. Issue triage, PR management, CI/CD operati", "GitHub仓库运营", "管GitHub仓库：分诊问题、管PR和持续集成等。"], ["godot-patterns", "development", "Idiomatic Godot 4 GDScript patterns - static typing, scene and node design, signals, resources, auto", "Godot 游戏写法", "Godot 4 的地道写法，含类型、场景节点、信号与资源设计。"], ["godot-testing", "development", "Testing Godot 4 GDScript projects - a zero-dependency headless check scene, gdUnit4 and GUT suites, ", "Godot 游戏测试", "测试 Godot 4 GDScript 项目的无头检查与测试套件。"], ["golang-patterns", "development", "Idiomatic Go patterns, best practices, and conventions for building robust, efficient, and maintaina", "Go 开发模式", "提供地道的 Go 写法和最佳实践，写出稳健高效的代码。"], ["golang-testing", "development", "Go testing patterns including table-driven tests, subtests, benchmarks, fuzzing, and test coverage. ", "Go语言测试", "写Go测试，包括表格驱动、子测试、基准和模糊测试。"], ["good-readme", "development", "Write or improve a README.md for an open source project. Use this for any request to create, generat", "写好说明文件", "为开源项目撰写或改进 README 说明文件。"], ["google-workspace-ops", "operations", "Operate across Google Drive, Docs, Sheets, and Slides as one workflow surface for plans, trackers, d", "Google 办公套件运营", "把 Drive、Docs、Sheets、Slides 当一套工作面统一操作。"], ["grilling", "development", "Grill the user relentlessly about a plan, decision, or idea. Use when the user wants to stress-test ", "方案追问", "对计划或想法连环追问，帮用户把方案压力测试一遍。"], ["growth-log", "development", "Write growth log entries that extract reusable patterns from completed work — root cause, transferab", "成长日志记录", "从做完的工作里提炼可复用的经验，写成成长日志。"], ["handoff", "general", "Compact the current conversation into a handoff document for another agent to pick up. Use only when", "交接文档", "把当前对话压缩成交接文档，供另一个智能体接手。"], ["hexagonal-architecture", "engineering", "Design, implement, and refactor Ports & Adapters systems with clear domain boundaries, dependency in", "六边形架构", "设计端口与适配器架构，划清领域边界与依赖方向。"], ["hono", "development", "Use when building Hono web applications or when the user asks about Hono APIs, routing, middleware, ", "Hono 开发", "用 Hono 搭建网页应用，处理路由和中间件等问题。"], ["hono-jsx", "development", "Use when building UI for a Hono app with hono/jsx — pages, layouts, forms, and interactive parts — s", "Hono界面开发", "用hono/jsx做Hono应用的页面、布局和表单。"], ["huggingface-datasets", "data", "Use this skill for Hugging Face Dataset Viewer API workflows that fetch subset/split metadata, pagin", "Hugging Face 数据集", "用数据集查看接口取子集与划分信息并分页浏览。"], ["huggingface-gradio", "development", "Build Gradio web UIs and demos in Python. Use when creating, modifying, debugging, or answering ques", "Gradio 界面搭建", "用 Python 搭建 Gradio 网页界面和演示应用。"], ["humanizer", "general", "Rewrite AI-sounding English text so it reads like the writer without changing what it says, using on", "去 AI 味改写", "把带 AI 腔的英文改得像真人写的，且不改变原意。"], ["i18n-sync", "development", "Translate and synchronize application JSON locale files using source-key usage, project terminology,", "多语言文案同步", "翻译并同步应用的语言文件，保持各语言文案一致。"], ["impeccable", "design", "Use to design, redesign, critique, audit, polish or animate a frontend: websites, landing pages, das", "前端设计打磨", "设计、改版、评审和打磨网站与应用界面，让它好看又好用。"], ["improve-codebase-architecture", "development", "Scan a codebase for deepening opportunities, present them as a visual HTML report, then grill throug", "代码架构改进", "扫描代码找可深化的机会，出可视化报告并逐项讨论。"], ["incident-runbook-templates", "operations", "Create structured incident response runbooks with step-by-step procedures, escalation paths, and rec", "事故处置手册模板", "制作结构化事故响应手册，含步骤、升级路径与恢复办法。"], ["incremental-implementation", "development", "Delivers changes incrementally in thin, verifiable slices. Use when implementing any feature or chan", "小步增量开发", "把改动拆成一小片一小片、每片都能验证地交付。"], ["intent-driven-development", "development", "Turn ambiguous or high-impact product and engineering changes into scoped, verifiable acceptance cri", "意图驱动开发", "把模糊的大改动变成范围清楚、可验收的要求。"], ["inventory-demand-planning", "development", "Codified demand planning expertise for multi-location retailers: demand forecasting method selection", "库存需求计划", "为多门店零售做需求预测方法选择与库存计划。"], ["investor-materials", "general", "Create and update pitch decks, one-pagers, investor memos, accelerator applications, financial model", "投资人材料", "制作和更新融资路演稿、一页纸、投资人备忘录等材料。"], ["iterative-retrieval", "development", "Pattern for progressively refining context retrieval to solve the subagent context problem. Use when", "渐进式检索", "逐步缩小范围检索上下文，解决子智能体上下文不足的问题。"], ["java-coding-standards", "development", "Java coding standards for Spring Boot and Quarkus services: naming, immutability, Optional usage, st", "Java编码规范", "定Java服务编码规范，如命名、不可变和Optional用法。"], ["jetpack-compose-performance", "development", "Diagnose and optimize Android Jetpack Compose UI code. Use this skill when analyzing performance bot", "Compose 性能优化", "诊断并优化安卓 Jetpack Compose 界面代码的性能瓶颈。"], ["jpa-patterns", "development", "JPA/Hibernate patterns for entity design, relationships, query optimization, transactions, auditing,", "JPA 数据层写法", "JPA/Hibernate 的实体设计、关系、查询优化与事务写法。"], ["json-canvas", "documents", "Create and edit JSON Canvas files (.canvas) with nodes, edges, groups, and connections. Use when wor", "JSON 画布", "创建和编辑 .canvas 画布文件，排节点、连线和分组。"], ["jupyter-notebook", "data", "Use when the user asks to create, scaffold, or edit Jupyter notebooks (`.ipynb`) for experiments, ex", "Jupyter 笔记本", "创建、搭建或编辑用于实验的 Jupyter 笔记本。"], ["k6", "engineering", "Generate, validate, and review k6 test scripts — load, stress, spike, soak, smoke, breakpoint, funct", "k6压测脚本", "生成、校验和审查k6负载、压力等各类测试脚本。"], ["kafka-schema-registry", "data", "Scan a project to identify Kafka applications, extract schemas from data models, tag PII fields, gen", "Kafka 模式注册表", "扫描 Kafka 应用提取数据模式，生成注册与迁移方案。"], ["knowledge-ops", "development", "Knowledge base management, ingestion, sync, and retrieval across multiple storage layers (local file", "知识库运维", "在本地文件等多层存储间管理、导入、同步与检索知识库。"], ["kotlin-coroutines-flows", "development", "Kotlin Coroutines and Flow patterns for Android and KMP — structured concurrency, Flow operators, St", "Kotlin 协程与流", "Kotlin 协程与 Flow 的结构化并发和数据流写法。"], ["kotlin-exposed-patterns", "development", "JetBrains Exposed ORM patterns including DSL queries, DAO pattern, transactions, HikariCP connection", "Kotlin Exposed 模式", "提供 Exposed 数据访问、事务和连接池等常用写法。"], ["kotlin-ktor-patterns", "development", "Ktor server patterns including routing DSL, plugins, authentication, Koin DI, kotlinx.serialization,", "Ktor服务开发", "用Ktor写服务端，包括路由、插件、认证和依赖注入。"], ["kotlin-patterns", "development", "Idiomatic Kotlin patterns, best practices, and conventions for building robust, efficient, and maint", "Kotlin 写法规范", "地道的 Kotlin 写法与约定，写健壮高效易维护的代码。"], ["kotlin-testing", "development", "Kotlin testing patterns with Kotest, MockK, coroutine testing, property-based testing, and Kover cov", "Kotlin 测试", "用 Kotest、MockK 等工具写 Kotlin 测试并看覆盖率。"], ["kubernetes-patterns", "engineering", "Kubernetes workload patterns, resource management, RBAC, probes, autoscaling, ConfigMap/Secret handl", "Kubernetes 模式", "提供 Kubernetes 工作负载、资源、权限和扩缩容等常用做法。"], ["langchain-eval-engineering", "development", "Inspect an agent repository and optional traces, interview the user, write reviewed Task Specs, buil", "智能体评测工程", "检查智能体仓库和运行记录，访谈后写任务规格并建评测。"], ["laravel-patterns", "development", "Laravel architecture patterns, routing/controllers, Eloquent ORM, service layers, queues, events, ca", "Laravel 架构写法", "Laravel 架构、路由控制器、数据模型、服务层与队列等写法。"], ["laravel-security", "development", "Laravel security best practices — authentication, authorization, Eloquent safety, CSRF, XSS preventi", "Laravel 安全", "Laravel 的登录授权、数据安全及防 CSRF、XSS 等做法。"], ["laravel-tdd", "development", "Laravel testing strategies with PHPUnit, Pest, model factories, HTTP tests, Sanctum authentication t", "Laravel 测试", "用 PHPUnit、Pest 等为 Laravel 项目编写各类测试。"], ["laravel-verification", "development", "Verification loop for Laravel projects: env checks, linting, static analysis, tests with coverage, s", "Laravel全面验证", "给Laravel项目做环境、规范、静态分析与测试覆盖验证。"], ["latency-critical-systems", "development", "Optimize and verify latency-sensitive systems — realtime dashboards, market data feeds, streaming ag", "低延迟系统优化", "优化并验证延迟敏感系统，如实时看板与行情推送。"], ["legacy-modernizer", "development", "Designs incremental migration strategies, identifies service boundaries, produces dependency maps an", "老系统现代化", "设计老系统渐进迁移策略，划服务边界并画依赖图。"], ["level-design", "creation", "Engine-neutral level design with Godot checks: player metrics from the real controller, key and abil", "关卡设计", "按真控制器指标排关卡，查钥匙门锁和软锁。"], ["liquid-glass-design", "development", "iOS 26 Liquid Glass design system — dynamic glass material with blur, reflection, and interactive mo", "液态玻璃设计", "使用 iOS 26 液态玻璃材质做带模糊和反光的界面设计。"], ["living-docs-governance", "development", "Keep a long-lived project's documentation from rotting by assigning existing project docs clear cons", "文档防腐治理", "给长期项目文档定清职责，防止文档慢慢过期失效。"], ["llms-visibility", "development", "Make websites, docs, blogs, or landing pages agent-friendly: visible and readable to LLMs and AI age", "让 AI 读懂网站", "让网站、文档与落地页对大模型和 AI 智能体可见易读。"], ["logistics-exception-management", "development", "Codified freight-exception handling expertise for shipment delays, damages, losses, shortages, and c", "物流异常处理", "处理货运延误、破损、丢失、短少等异常的成套办法。"], ["loop-design-check", "development", "Design a goal-oriented agent loop or review one for failure modes: spinning, Goodhart-gaming the ver", "循环设计检查", "设计或审查智能体循环，排查空转和钻空子等问题。"], ["maintaining-dbt-documentation", "data", "Audits dbt documentation coverage and drafts missing model/column descriptions in the project's own ", "补齐 dbt 文档", "查 dbt 模型和字段说明缺了哪些，起草补齐给人审。"], ["manim-video", "creation", "Build reusable Manim explainers for technical concepts, graphs, system diagrams, and product walkthr", "Manim动画讲解", "用Manim做技术概念、图表和产品演示的动画讲解。"], ["market-research", "development", "Conduct market research, competitive analysis, investor due diligence, and industry intelligence wit", "市场调研", "做市场调研、竞品分析、投资尽调与行业情报。"], ["marketing-campaign", "creation", "End-to-end marketing campaign planning and execution. Covers audience research, positioning, campaig", "营销活动策划", "从受众研究、定位到执行，端到端策划营销活动。"], ["master-agreement-generator", "development", "Generate review drafts of counterparty master agreements from one template plus a JSON spec, with ro", "主协议生成", "根据模板和结构化说明，生成合作方主协议的审阅草稿。"], ["mcp-builder", "development", "Guide for creating high-quality MCP (Model Context Protocol) servers that enable agents to interact ", "MCP服务搭建", "搭建高质量MCP服务器，让智能体能调用外部工具。"], ["mcp-dependency-review", "development", "Statically review MCP configuration for mutable package references before approval or CI, without ex", "MCP 依赖审查", "审批或进流水线前静态审查 MCP 配置里的可变包引用，不执行。"], ["mcp-server-patterns", "development", "Build MCP servers with Node/TypeScript SDK — tools, resources, prompts, Zod validation, stdio vs Str", "MCP 服务器写法", "用 Node/TypeScript 搭建 MCP 服务器的工具与资源。"], ["memory-systems", "development", "Design and test cross-session memory for changing preferences, entities and relationships. Choose a ", "记忆系统设计", "设计跨会话记忆，处理偏好变化、晚到纠正和删除验证。"], ["metric-reconciliation", "operations", "Reconcile two reports that disagree on the same metric before anyone acts on either number. Use when", "指标对账", "当两份报表同一指标对不上时，先核对清楚再行动。"], ["microservices-architect", "development", "Designs distributed system architectures, decomposes monoliths into bounded-context services, recomm", "微服务架构设计", "设计分布式架构，把大单体拆成边界清楚的服务。"], ["migrate-to-rust", "development", "Clones, analyzes, plans, and migrates legacy codebases (C++, Fortran, Java, Python, C, Shell) from a", "迁移到 Rust", "克隆分析并规划把旧代码库迁移到 Rust。"], ["ml-adoption-playbook", "development", "End-to-end methodology for AI agents and software engineers to add machine learning algorithms to ex", "机器学习落地手册", "把机器学习算法加进现有产品的方法与步骤。"], ["mle-workflow", "development", "Production machine-learning engineering workflow for data contracts, reproducible training, model ev", "机器学习工程流程", "规范机器学习的数据约定、可复现训练和模型评估。"], ["mobile-native", "development", 'Make a web app feel native on a phone — the small CSS and meta-tag fixes that separate "a website in', "移动端原生感优化", "用小改动让网页在手机上用起来更像原生应用。"], ["module-governance", "development", "Connect module-level working rules to existing domain language, contracts, and decisions. This is an", "模块规则治理", "把模块级工作规则与既有领域语言、契约和决定对齐。"], ["module-regression", "development", "Govern cross-module regression in large repositories with a REGRESSION.md ledger recording each modu", "模块回归治理", "用回归台账记录各模块情况，治理跨模块回归问题。"], ["mongodb-query-optimizer", "data", "Help with MongoDB query optimization and indexing. Use only when the user asks for optimization or p", "MongoDB 查询优化", "在用户需要时优化 MongoDB 查询并设计索引。"], ["mongodb-schema-design", "data", "MongoDB schema design patterns and anti-patterns. Use when designing data models, reviewing schemas,", "MongoDB结构设计", "设计或审查MongoDB数据模型，避开常见反模式。"], ["motion-doctrine", "creative", "GATEWAY — load FIRST before composing any HyperFrames animation or video. The high-level motion law ", "视频动效法则", "让多场景视频动得连贯，像一支完整的片子。"], ["motion-foundations", "development", "Motion tokens, spring presets, performance rules, device adaptation, accessibility enforcement, and ", "动效基础规范", "动效参数、弹簧预设、性能规则、设备适配与无障碍要求。"], ["motion-patterns", "development", "Production-ready animation patterns for React / Next.js — button, modal, toast, stagger, page transi", "动效模式", "React/Next.js 的按钮、弹窗、提示、页面转场等动效写法。"], ["mybatis-patterns", "development", "MyBatis and MyBatis-Spring patterns for mapper design, XML and annotation SQL, result mapping, dynam", "MyBatis 模式", "提供 MyBatis 的映射、SQL 写法和结果对应等常用做法。"], ["mysql-patterns", "engineering", "MySQL and MariaDB schema, query, indexing, transaction, replication, and connection-pool patterns fo", "MySQL使用规范", "管MySQL和MariaDB的结构、查询、索引与事务等。"], ["n8n-credentials-and-security-official", "security", "Use when handling any auth, API keys, tokens, OAuth, bearer tokens, basic auth, or secret values in ", "n8n 凭证与安全", "工作流里管好密钥、令牌和授权，不泄漏不硬编码。"], ["n8n-debugging-official", "operations", "Use when an n8n workflow isn't working, errors appear, results don't match what was expected, or the", "排查 n8n 工作流", "工作流报错或结果不对时，按证据一步步定位。"], ["n8n-error-handling-official", "operations", "Use when building any webhook-triggered workflow, scheduled/production-bound workflow, wiring a per-", "n8n 错误处理", "给工作流加错误出口和告警，失败不静默丢活。"], ["nemotron-customize", "development", "Plan Nemotron model customization in Jarvis: choose hosted or local route, prepare data, train or ad", "Nemotron 模型定制", "规划 Nemotron 定制，选托管或本地路线并准备数据训练适配。"], ["nemotron-policy-generator", "development", "Draft and test content-safety policies for Nemotron models in Jarvis: define categories, examples, a", "Nemotron 安全策略", "为 Nemotron 模型起草并测试内容安全策略与分类。"], ["nemotron-retrieval-recipes", "development", "Design and evaluate Nemotron embedding and reranking retrieval for Jarvis knowledge: chunking, index", "Nemotron 检索方案", "为 Jarvis 知识库设计并评估 Nemotron 向量检索与排序。"], ["nestjs-patterns", "development", "NestJS architecture patterns for modules, controllers, providers, DTO validation, guards, intercepto", "NestJS架构规范", "按NestJS规范组织模块、控制器、校验和守卫等。"], ["nextjs-turbopack", "development", "Next.js 16+ and Turbopack guidance — incremental Rust bundling, file-system caching, faster dev star", "Next.js 与 Turbopack", "Next.js 16 与 Turbopack 指南，含增量打包与文件缓存加速。"], ["nuxt4-patterns", "development", "Nuxt 4 app patterns for hydration safety, performance, route rules, lazy loading, and SSR-safe data ", "Nuxt 4 写法", "Nuxt 4 的性能、路由规则、懒加载与服务端渲染安全写法。"], ["observability-and-instrumentation", "development", "Instruments code so production behavior is visible and diagnosable. Use when adding logging, metrics", "可观测性埋点", "给代码加上日志和指标，让线上运行情况看得见、查得清。"], ["obsidian-bases", "documents", "Create and edit Obsidian Bases (.base files) with views, filters, formulas, and summaries. Use when ", "Obsidian 数据库视图", "用视图、筛选和公式把笔记做成表格、卡片或看板。"], ["obsidian-markdown", "documents", "Create and edit Obsidian Flavored Markdown with wikilinks, embeds, callouts, properties, and other O", "Obsidian 笔记格式", "用双链、嵌入、提示框和属性写 Obsidian 风格的 Markdown 笔记。"], ["opensource-pipeline", "development", "Fork, sanitize, and package a private project for safe public release: copy to a staging area, strip", "开源发布流水线", "把私有项目清理打包，安全地公开发布成开源。"], ["opentelemetry", "operations", "Instrument any app with OpenTelemetry and ship metrics / logs / traces to Grafana Cloud or self-host", "可观测性接入", "用 OpenTelemetry 给应用加指标、日志与链路并送到监控平台。"], ["operator-approval-loop", "development", "Operator approval contract with internal filing notices for agent-drafted outbound messages, hashed ", "操作员审批闭环", "智能体起草对外消息后走操作员审批的约定与留痕。"], ["optimizing-ef-core-queries", "development", "Review and optimize application data access that uses Entity Framework Core (EF Core). Use for EF Co", "EF Core 查询优化", "审查并优化使用 EF Core 的数据访问代码。"], ["orch-add-feature", "development", "Orchestrate building a brand-new feature end to end — research, plan, TDD implementation, review, an", "新功能全程编排", "从调研、计划、测试先行到审查，全程编排新功能。"], ["orch-build-mvp", "development", "Orchestrate bootstrapping a working MVP from a design or spec document — ingest the SDD/PRD, plan th", "统筹做最小产品", "统筹从设计或规格文档做出可用的最小可行产品。"], ["orch-change-feature", "development", "Orchestrate altering an existing, working feature to new desired behavior — update its tests to the ", "功能改造编排", "把已有功能改成新行为，并同步更新其测试。"], ["orch-fix-defect", "development", "Orchestrate fixing a bug — reproduce it as a failing regression test, fix to green, review, and gate", "缺陷修复编排", "先用失败测试复现问题，再修复到通过并做审查把关。"], ["orch-pipeline", "development", "Shared orchestration engine behind the orch-* skill family — the gated Research-Plan-TDD-Review-Comm", "编排流水线引擎", "支撑orch系列的共享引擎，管调研到提交的关卡流程。"], ["orch-refine-code", "development", "Orchestrate a behavior-preserving refactor — confirm tests are green, restructure without changing b", "统筹重构代码", "统筹不改变行为的重构，先确认测试全绿再调整结构。"], ["parallel-execution-optimizer", "development", "Speed up a task by turning it into a dependency graph of parallel lanes with a lane matrix, batched ", "并行执行优化", "把任务拆成可并行的多条线，提速执行。"], ["pdf", "documents", "Use this skill whenever the user wants to do anything with PDF files. This includes reading or extra", "PDF 处理", "读取、提取和处理 PDF 文件中的内容。"], ["performance-optimization", "development", "Optimizes application performance across frontend, backend, queries, and databases. Use when perform", "性能优化", "优化前端、后端、查询和数据库的整体性能。"], ["perl-patterns", "development", "Modern Perl 5.36+ idioms, best practices, and conventions for building robust, maintainable Perl app", "Perl 写法规范", "现代 Perl 的地道写法与约定，写健壮易维护的应用。"], ["perl-security", "development", "Comprehensive Perl security covering taint mode, input validation, safe process execution, DBI param", "Perl 安全", "Perl 的输入校验、安全执行与数据库参数化等安全做法。"], ["perl-testing", "development", "Perl testing patterns using Test2::V0, Test::More, prove runner, mocking, coverage with Devel::Cover", "Perl 测试", "用常见 Perl 测试工具编写测试、模拟和覆盖率检查。"], ["plan-arbiter", "development", "Use when asked to compare, cross-review, merge, judge, choose, or arbitrate competing plans from mul", "方案仲裁评选", "比较、互评、合并或裁决多份竞争方案，选出胜者。"], ["plan-canvas", "development", "Open plans and HTML artifacts in a local browser canvas where the human annotates elements, chats, a", "计划画布批注", "在本地浏览器画布打开计划与网页产物，供人批注与对话。"], ["planetscale-change-gates-and-approval-contract", "operations", "Approval classes for PlanetScale database, branch, role, webhook, Traffic Control, backup, network, ", "PlanetScale 变更审批", "PlanetScale 数据库、分支、角色等变更的审批分级。"], ["planetscale-postgres-safety-review", "operations", "Review PlanetScale Postgres for Traffic Control, query tags, roles, pg_strict, backups/PITR, private", "PlanetScale 安全审查", "审查 PlanetScale Postgres 的流量控制、权限和备份等安全项。"], ["planetscale-readonly-inventory", "operations", "Collect read-only evidence about PlanetScale org, database, branches, Neki configuration profiles, w", "PlanetScale只读盘点", "只读收集PlanetScale组织、数据库和分支等现状证据。"], ["planning-with-files", "development", "Persistent file-based planning for multi-step AI-agent work. Keeps task_plan.md, findings.md, and pr", "文件式计划", "用持久文件规划多步智能体工作，维护计划、发现与进度文件。"], ["pnpm", "development", "Node.js package manager with strict dependency resolution. Use when running pnpm specific commands, ", "pnpm 包管理", "Node.js 包管理器 pnpm 的严格依赖解析与常用命令。"], ["ponytail", "development", "Lazy senior dev mode: the smallest change that fully solves the task, and a reply a busy human under", "极简改法", "用最小的改动完整解决问题，并把回复说得忙人也能看懂。"], ["ponytail-audit", "development", "Quality audit of a whole repo: bugs, security holes, what breaks under real load, risky code without", "仓库质量审计", "全仓审计毛病、安全漏洞和真实负载下会崩的地方。"], ["ponytail-debt", "development", "List every shortcut: comment (and older ponytail: ones) as a debt ledger. One-shot report, changes n", "捷径债务清单", "列出代码里所有捷径注释，汇成一份债务清单，只报告不改动。"], ["ponytail-review", "development", "Quality review of a change: is the logic right, is it safe, does it hold under real load, is risky c", "变更质量审查", "审查一次变更逻辑对不对、安全不安全、扛不扛得住真实负载。"], ["portable-text-serialization", "development", "Render and serialize Portable Text to React, Svelte, Vue, Astro, HTML, Markdown, and plain text. Use", "富文本转换", "把 Portable Text 富文本转成网页、Markdown 或纯文本等格式。"], ["postgres-patterns", "development", "PostgreSQL database patterns for query optimization, schema design, indexing, and security. Based on", "PostgreSQL使用规范", "优化PostgreSQL查询、结构、索引和安全设置。"], ["pptx", "documents", "Use this skill any time a .pptx or .potx file is involved in any way — as input, output, or both. Th", "演示文稿处理", "处理 .pptx 与 .potx 演示文稿文件，无论作输入还是输出。"], ["prediction-market-oracle-research", "research", "Research prediction markets as data sources or oracle signals for products, agents, dashboards, and ", "预测市场研究", "研究把预测市场当数据源或信号用于产品与看板。"], ["prediction-market-risk-review", "research", "Review prediction-market, basket, oracle, and trading-agent workflows for compliance, safety, data-q", "预测市场风险审查", "审查预测市场与交易智能体流程的合规、安全和数据质量。"], ["pricing", "creation", "When the user wants to set pricing and packaging, or asks what to charge, whether to raise prices, o", "定价与套餐设计", "帮你定价格和套餐，或判断该不该涨价、收多少。"], ["prisma-cli", "development", "Prisma ORM 7 CLI reference for existing Prisma 7 applications or explicitly selected Prisma 7 workfl", "Prisma 命令行", "Prisma ORM 7 命令行参考，用于现有或明确选定的 Prisma 7 项目。"], ["prisma-client-api", "development", "Prisma Client API reference covering model queries, filters, operators, and client methods. Use when", "Prisma 客户端接口", "Prisma 客户端的模型查询、过滤与方法参考。"], ["prisma-patterns", "engineering", "Prisma ORM patterns for TypeScript backends — schema design, query optimization, transactions, pagin", "Prisma 开发模式", "为 TypeScript 后端提供 Prisma 结构设计、查询和事务等做法。"], ["product-capability", "operations", "Translate PRD intent, roadmap asks, or product discussions into an implementation-ready capability p", "产品能力落地", "把产品需求和路线图想法，变成可直接开发的能力方案。"], ["product-lens", "development", "Validate the why before building through four product diagnostics — a YC-style product diagnostic th", "产品价值诊断", "动手前先验证为什么做，用四项产品诊断审视想法。"], ["product-marketing", "creation", "When the user wants to create or update the product marketing context doc (.agents/product-marketing", "产品营销文档", "创建或更新产品营销背景文档。"], ["production-audit", "development", "Local-evidence production readiness audit for shipped apps, pre-launch reviews, post-merge checks, a", "上线前审计", "依据本地证据检查应用是否达到可上线、可发布的程度。"], ["project-flow-ops", "operations", "Operate execution flow across GitHub and Linear by triaging issues and pull requests, linking active", "项目流程运营", "在GitHub和Linear间分诊问题与PR，串起执行流程。"], ["project-status-report", "operations", "Generates structured project status reports from monday.com - a customizable AI work platform with d", "项目状态报告", "从 monday 看板汇总逾期、卡点和工作量，做状态报告。"], ["prompt-caching-strategy", "development", "Optimize LLM prompt caching hit rate to reduce API costs and latency: analyze prompt structure, iden", "提示词缓存策略", "优化大模型提示词缓存命中率，降低接口成本与延迟。"], ["prompt-optimizer", "development", "Analyze draft prompts, detect intent and missing context, match ECC commands, skills, and agents, an", "提示词优化", "分析提示词草稿，找出意图与缺失背景并加以改进。"], ["prototype", "development", "Build a throwaway prototype to answer a design question. Use when the user wants to sanity-check whe", "原型验证", "做一个一次性原型，快速验证某个设计想法是否可行。"], ["pulumi-best-practices", "operations", "Load when the user is writing, reviewing, or debugging Pulumi TypeScript/Python programs; asks about", "Pulumi 最佳实践", "写、审、排 Pulumi 基础设施代码时避开常见坑。"], ["pulumi-component", "operations", "Guide for authoring Pulumi ComponentResource classes. Use when creating reusable infrastructure comp", "写 Pulumi 组件", "把基础设施封装成可复用的 Pulumi 组件。"], ["pulumi-debug-failed-operation", "operations", "Debug a Pulumi update or preview that failed: read the failure Pulumi already recorded, find what ca", "排查 Pulumi 失败", "从失败记录入手定位 Pulumi 更新或预览为什么挂。"], ["pydantic", "development", "Pydantic is a Python data validation and serialization library, based on type hints. Use this skill ", "Pydantic数据校验", "用Pydantic按类型提示校验和转换Python数据。"], ["python-patterns", "development", "Pythonic idioms, PEP 8 standards, type hints, and best practices for building robust, efficient, and", "Python 写法规范", "Python 地道写法、编码规范、类型标注与最佳实践。"], ["python-testing", "development", "Python testing strategies using pytest, TDD methodology, fixtures, mocking, parametrization, and cov", "Python 测试", "用 pytest 做 Python 测试的方法、夹具与覆盖率。"], ["python-type-safety", "development", "Python type safety with type hints, generics, protocols, and strict type checking. Use when adding t", "Python 类型安全", "用类型标注和严格检查让 Python 代码更可靠。"], ["pytorch-patterns", "development", "PyTorch deep learning patterns and best practices for building robust, efficient, and reproducible t", "PyTorch训练规范", "按最佳实践用PyTorch训练，力求稳健高效可复现。"], ["quality-nonconformance", "development", "Quality control and non-conformance management for regulated manufacturing (FDA 21 CFR 820, IATF 169", "质量不合格管理", "受监管制造业的质量控制与不合格品管理。"], ["quarkus-patterns", "development", "Quarkus 3.x LTS architecture patterns with Camel for messaging, RESTful API design, CDI services, da", "Quarkus 写法", "Quarkus 的消息、REST 接口、服务与数据层架构写法。"], ["quarkus-security", "development", "Quarkus security implementation patterns: JWT and OIDC authentication, @RolesAllowed RBAC and Securi", "Quarkus 安全", "在 Quarkus 中实现登录认证和角色权限等安全功能。"], ["quarkus-tdd", "development", "Test-driven development for Quarkus 3.x LTS using JUnit 5, Mockito, REST Assured, Camel testing, and", "Quarkus测试驱动", "用JUnit等工具对Quarkus项目做测试驱动开发。"], ["quarkus-verification", "development", "Verification loop for Quarkus projects: build, static analysis (Checkstyle, PMD, SpotBugs), tests wi", "Quarkus 验证流程", "Quarkus 项目的构建、静态分析与测试验证闭环。"], ["r8-analyzer", "development", "Analyzes Android build files and R8 keep rules to identify redundancies, broad package-wide rules, a", "R8 规则分析", "分析安卓构建与 R8 保留规则，找出冗余和过宽规则。"], ["rag-architect", "development", "Designs and implements production-grade RAG systems by chunking documents, generating embeddings, co", "RAG 系统搭建", "通过切分文档和生成向量，搭建可用于生产的检索问答系统。"], ["rails-security", "development", "Ruby on Rails security practices for Rails 7.1+ and 8.x apps. Covers production configuration, authe", "Rails安全规范", "按Rails安全实践配生产环境、认证等，堵住漏洞。"], ["ralphinho-rfc-pipeline", "development", "Split an RFC into a multi-agent execution DAG — decompose into work units with dependencies and acce", "RFC 多智能体流水线", "把一份 RFC 拆成多智能体执行图，含依赖与验收标准。"], ["react-native-patterns", "development", "React Native and Expo app patterns — Expo Router navigation, state separation (server/client/route/f", "React Native 写法", "React Native 与 Expo 应用的导航和状态分离写法。"], ["react-patterns", "development", "React 18/19 patterns including hooks discipline, server/client component boundaries, Suspense + erro", "React 开发模式", "提供 React 组件、Hooks 和服务端与客户端分工等常用做法。"], ["react-performance", "engineering", "React and Next.js performance optimization patterns adapted from Vercel Engineering's React Best Pra", "React性能优化", "按Vercel最佳实践优化React和Next.js性能。"], ["react-testing", "development", "React component testing with React Testing Library, Vitest/Jest, MSW for network mocking, accessibil", "React 组件测试", "用测试库与模拟网络等方式测 React 组件及无障碍。"], ["read-the-damn-docs", "development", "Use when implementing, integrating, upgrading, debugging, or answering anything involving third-part", "先查官方文档", "涉及第三方库时先查其文档再实现、升级或排错。"], ["receiving-code-review", "development", "Use when receiving code review feedback, before implementing suggestions, especially if feedback see", "接收代码评审", "在落实评审意见前，先正确理解和判断每条反馈。"], ["recursive-decision-ledger", "development", 'Run repeated rollouts ("Prime Gauss" style recursive prompting) while keeping an append-only decisio', "递归决策台账", "反复多轮推演决策，并用只追加的台账记清过程。"], ["redis-core", "engineering", "Core Redis modeling guidance — choose the right data structure (String, Hash, List, Set, Sorted Set,", "Redis 核心建模", "选对 Redis 数据结构做核心建模，如字符串、哈希与有序集合。"], ["redis-observability", "operations", "Redis observability guidance — which metrics to monitor (memory, connections, hit ratio, ops/sec, re", "Redis 监控", "Redis 该监控哪些指标，如内存、连接、命中率与吞吐。"], ["redis-patterns", "engineering", "Redis data structure patterns, caching strategies, distributed locks, rate limiting, pub/sub, and co", "Redis 使用模式", "提供 Redis 数据结构、缓存、分布式锁和限流等常用做法。"], ["redis-security", "security", "Redis security guidance covering authentication (requirepass and ACL users), TLS, ACL-based least-pr", "Redis安全加固", "给Redis配认证、加密连接和最小权限等安全设置。"], ["regex-vs-llm-structured-text", "development", "Decision framework for parsing structured text (quizzes, forms, invoices, receipts, tables) with a h", "结构化文本解析选择", "判断测验、表单、发票等结构化文本该用正则还是大模型解析。"], ["remotion-video-creation", "development", "Best practices for Remotion - Video creation in React. 29 domain-specific rules covering 3D, animati", "Remotion 视频制作", "用 React 做视频的 Remotion 最佳实践，含 3D 与动画。"], ["render-debug", "operations", "Debug failed Render deployments by analyzing logs, metrics, and database state. Identifies errors (m", "Render 部署排障", "看日志指标数据库状态，定位缺环境变量、端口、内存等部署失败。"], ["render-monitor", "operations", "Monitor Render services: check health, performance metrics, logs, and resource usage, and verify dep", "Render 服务监控", "查服务健康、性能指标、日志与资源用量，确认部署健康。"], ["render-scaling", "operations", "Scales Render services: configures autoscaling targets, chooses instance compute plans, sets manual ", "Render 扩缩容", "配自动扩缩目标与实例规格，算清流量与成本再动手。"], ["repo-scan", "development", "Bootstrap pointer that installs the external repo-scan skill from a pinned, reviewable commit. Use w", "仓库扫描安装", "从固定版本安装外部的仓库扫描技能。"], ["research", "general", "Investigate a question against high-trust primary sources and capture the findings as a Markdown fil", "深度调研", "查高可信一手来源调研问题，并把结论存成Markdown。"], ["research-ops", "research", "Evidence-first current-state research workflow for Jarvis. Use when the user wants fresh facts, comp", "调研核查流程", "以证据为准为 Jarvis 做现状调研，获取新鲜事实与对比。"], ["research-visuals", "research", "Research report visuals. Use after gathering verified evidence for charts, diagrams, hardware cutawa", "调研报告配图", "为调研报告做图表、示意图和地图，数据须先核实再出图。"], ["retrieval-diagnostics", "development", "Diagnose incomplete evidence in a RAG pipeline. Trace multi-hop support through access checks, index", "检索诊断", "追多跳证据在权限、索引、检索、打包各段哪里丢了支撑。"], ["retro", "development", "Conduct a retrospective on a coding session.", "编程复盘", "对一次编程会话做复盘总结。"], ["returns-reverse-logistics", "development", "Codified expertise for returns authorization, receipt and inspection, disposition decisions, refund ", "退货逆向物流", "处理退货授权、收货检验、处置决定和退款等流程。"], ["rules-distill", "development", "Scan skills to extract cross-cutting principles and distill them into rules — append, revise, or cre", "技能规则提炼", "扫描各技能提炼共通原则，沉淀成可复用的规则。"], ["rust-patterns", "development", "Idiomatic Rust patterns, ownership, error handling, traits, concurrency, and best practices for buil", "Rust 写法规范", "地道的 Rust 写法，含所有权、错误处理、特征与并发。"], ["rust-testing", "development", "Rust testing patterns including unit tests, integration tests, async testing, property-based testing", "Rust 测试", "Rust 的单元、集成、异步与属性测试写法。"], ["safety-guard", "development", "Guard against destructive operations with three modes: Careful intercepts dangerous commands (recurs", "危险操作防护", "拦截删除等危险命令，防止误操作造成破坏。"], ["sales-enablement", "creation", "When the user wants sales collateral, or asks what to give a champion or rep, or how to answer an ob", "销售资料赋能", "准备销售材料，帮销售应对客户异议和推进成交。"], ["santa-method", "development", "Multi-agent adversarial verification: two independent reviewers with the same rubric must both pass ", "双人对抗验证", "两名独立审查者用同一标准都通过，才算验证通过。"], ["save-systems", "development", "Engine-neutral save and load with Godot and Python code: what to serialize, slots and autosave, atom", "存档系统", "设计存读档、槽位自动存、原子写和版本迁移。"], ["search-first", "development", "Research-before-coding workflow: search npm/PyPI, MCP servers, skills, and GitHub for existing tools", "先搜再写", "写代码前先搜现成工具、技能与开源项目，避免重复造轮子。"], ["secret-serialization", "security", "Finds secrets, tokens, passwords, and API keys that can leak through generated serialization: Python", "密钥泄露排查", "找出密钥、令牌和密码通过数据序列化泄露的隐患。"], ["secrets-management", "security", "Implement secure secrets management for CI/CD pipelines using Vault, AWS Secrets Manager, or native ", "密钥安全管理", "用Vault等工具安全管理流水线里的密钥和凭据。"], ["secure-npm-package", "security", "Set up a secure release process for an npm package to protect it from supply chain attacks, stolen n", "npm 包安全发布", "为 npm 包建安全发布流程，防供应链攻击与账号被盗。"], ["security-bounty-hunter", "security", "Hunt for exploitable, bounty-worthy security issues in repositories. Focuses on remotely reachable v", "安全赏金猎手", "在代码仓库里找可利用、值得报赏金的安全问题。"], ["security-model", "security", "Define, review, or update SECURITY_MODEL.md files that tell security review tools a repository's thr", "安全模型文档", "编写或更新说明仓库威胁模型的安全文档。"], ["security-review", "development", "Security review checklist and patterns for adding authentication, handling user input, managing secr", "安全审查清单", "加登录、处理用户输入、管密钥时按清单做安全审查。"], ["security-threat-model", "security", "Repository-grounded threat modeling that enumerates trust boundaries, assets, attacker capabilities,", "安全威胁建模", "基于仓库做威胁建模，列信任边界、资产与攻击者能力。"], ["seo", "development", "Audit, plan, and implement SEO improvements across technical SEO, on-page optimization, structured d", "SEO 优化", "审计、规划并实施技术与页面层面的 SEO 改进。"], ["seo-aeo-best-practices", "marketing", "SEO and AEO best practices for metadata, Open Graph, sitemaps, robots.txt, hreflang, JSON-LD structu", "SEO 与 AEO 优化", "优化页面元信息、站点地图和结构化数据，提升搜索可见度。"], ["shellcheck-configuration", "development", "Master ShellCheck static analysis configuration and usage for shell script quality. Use when setting", "ShellCheck配置", "配好ShellCheck静态检查，提升Shell脚本质量。"], ["shipping-and-launch", "development", "Prepares production launches. Use when preparing to deploy to production, or when asking what needs ", "上线发布准备", "准备生产上线，核查部署前需要完成的事。"], ["short-video-distribution", "creation", "Ship a finished vertical video to TikTok, YouTube Shorts, and Instagram Reels. Checks the file again", "短视频分发", "把成品竖屏视频发到 TikTok、Shorts 与 Reels 并先检查文件。"], ["simplify-codebase", "engineering", "Simplification audit or authorized codebase simplification whose stated objective is to remove accid", "代码库简化审计", "找出没必要的复杂代码，给出有证据的简化办法。"], ["skill-comply", "development", "Measure whether skills, rules, and agent definitions are actually followed — derive an expected beha", "技能遵循度测量", "测量技能、规则和智能体定义是否真的被照着执行。"], ["skill-creator", "development", "Create new skills, modify and improve existing skills, and measure skill performance with test promp", "技能创建改进", "创建新技能、改进已有技能，并用测试题量效果。"], ["skill-scout", "development", "Search existing local, marketplace, GitHub, and web skill sources before creating a new skill. Use w", "技能搜寻", "新建技能前先搜本地、市场、GitHub 与网络上的现有技能。"], ["skill-security-audit", "security", "Audit an Agent Skill, MCP server, connector, or desktop extension before installation by tracing cod", "技能安全审计", "安装技能或 MCP 服务器前，先追踪代码做安全审计。"], ["skill-stocktake", "development", "Audit the installed skill inventory for quality. Supports Quick Scan (changed skills only) and Full ", "技能盘点", "盘点已安装技能的质量，支持只查变动或全面检查。"], ["skills-visibility", "development", "Publish a catalog of agent skills (SKILL.md skills) and make it discoverable to AI coding agents and", "技能目录发布", "发布智能体技能目录，让AI编程工具能发现这些技能。"], ["slo-implementation", "operations", "Define and implement Service Level Indicators (SLIs) and Service Level Objectives (SLOs) with error ", "服务目标落地", "定义并落地服务水平指标与目标，含错误预算。"], ["socratic-tutor", "general", "Structured Socratic tutoring when the user explicitly asks to be taught, quizzed, or drilled to mast", "苏格拉底辅导", "你明说要学要考时，用提问一步步带到掌握。"], ["spec-miner", "development", "Reverse-engineering specialist that extracts specifications from existing codebases. Use when workin", "规格挖掘", "从现有代码库反向提取规格说明。"], ["springboot-patterns", "development", "Spring Boot architecture patterns, REST API design, layered services, data access, caching, async pr", "Spring Boot 模式", "提供 Spring Boot 架构、接口、分层和缓存等常用做法。"], ["springboot-security", "development", "Spring Security best practices for authn/authz, validation, CSRF, secrets, headers, rate limiting, a", "Spring安全规范", "按Spring Security最佳实践做认证、校验和限流等。"], ["springboot-tdd", "development", "Test-driven development for Spring Boot using JUnit 5, Mockito, MockMvc, Testcontainers, and JaCoCo.", "Spring Boot 测试驱动", "用 JUnit 5 等工具对 Spring Boot 做测试驱动开发。"], ["springboot-verification", "development", "Run the full Spring Boot verification loop — Maven or Gradle build, SpotBugs, PMD, and Checkstyle st", "Spring Boot 全面验证", "跑 Spring Boot 的构建与静态检查等完整验证流程。"], ["sql-optimization-patterns", "data", "Master SQL query optimization, indexing strategies, and EXPLAIN analysis to dramatically improve dat", "SQL 优化", "通过查询优化、索引设计和执行计划分析提升数据库性能。"], ["statistical-analysis", "data", "Apply statistical methods including descriptive stats, trend analysis, outlier detection, and hypoth", "统计分析", "做描述统计、趋势分析、异常检测和假设检验。"], ["stay-within-limits", "development", "Use when long-running or parallel agent work must respect 5-hour and weekly usage limits by checking", "用量限额守卫", "长跑或并行智能体工作时守住五小时与每周用量上限。"], ["stitch-taste-design", "development", "Semantic Design System Skill for Google Stitch. Generates agent-friendly DESIGN.md files that enforc", "Stitch 设计规范", "为 Google Stitch 生成智能体友好的 DESIGN.md 设计规范。"], ["strategic-compact", "development", "Suggests manual context compaction at logical intervals to preserve context through task phases rath", "上下文压缩时机", "在任务的合适节点建议压缩上下文，避免丢失关键信息。"], ["stripe-best-practices", "development", "Guides Stripe integration decisions across development and test environment planning (separate sandb", "Stripe接入规范", "指导Stripe接入决策，包括测试与正式环境规划。"], ["stripe-implementation-planner", "development", "Plans Stripe product selection and integration architecture for an initial Stripe setup or a materia", "Stripe 接入规划", "规划 Stripe 产品选型与接入架构，用于初次或重大改造。"], ["supabase-postgres-best-practices", "data", "Postgres best practices maintained by Supabase, for Postgres running anywhere. Load this skill BEFOR", "Postgres 最佳实践", "Supabase 维护的 Postgres 最佳实践，适用于各处部署。"], ["swift-actor-persistence", "development", "Thread-safe data persistence in Swift using actors — in-memory cache with file-backed storage, elimi", "Swift 数据持久化", "用 Swift Actor 做线程安全的数据保存与缓存。"], ["swift-concurrency-6-2", "development", "Swift 6.2 Approachable Concurrency — single-threaded by default, @concurrent for explicit background", "Swift并发编程", "用Swift 6.2并发模型，默认单线程、显式开后台任务。"], ["swift-protocol-di-testing", "development", "Protocol-based dependency injection for testable Swift code — mock file system, network, and externa", "Swift 可测性注入", "用协议做依赖注入，让 Swift 代码可模拟文件与网络来测试。"], ["systematic-code-development", "development", "Systematic code development workflow for Jarvis AI OS phases. Follow 4-phase review + D:\\ drive plac", "系统化代码开发", "按四阶段审查流程系统化推进 Jarvis 代码开发。"], ["tailwind-best-practices", "development", "Write Tailwind CSS following practices that keep a fast-to-write codebase maintainable — use design ", "Tailwind 写法", "用易维护的方式编写 Tailwind CSS 样式。"], ["task-management", "operations", "Creates, updates, assigns, and manages items across monday.com boards. monday.com is a customizable ", "管理 monday 任务", "在 monday 看板上建任务、改状态、派人、改截止日。"], ["taste", "creation", "Creative-direction layer for music videos and short-form edits in the angelcore / cloud-trance / hyp", "音乐视频创意指导", "为音乐视频和短视频剪辑定创意方向与风格。"], ["taste-copywriting", "general", "Write or edit website and interface copy in ordinary language. Use for landing pages, portfolios, pr", "界面文案写作", "用平实语言写或改网站与界面文案，如落地页与作品集。"], ["taste-data-picture", "design", "Make a page claim visible as a time trace, comparison, range, schedule or meter. Use it when the rea", "数据画面设计", "把数据关系画成一眼看懂的时间线、对比或仪表。"], ["taste-distillation", "creation", "Measure a set of reference videos into a reusable style pack - colour grade as a 3D LUT, cut rhythm ", "风格蒸馏", "把参考视频量成可复用的风格包，如调色与剪辑节奏。"], ["taste-image-direction", "design", "Compose local photographs into an editorial sequence for a place, project or product. Use it when cr", "图片编排方向", "把本地照片编成有节奏的图文顺序，裁切有讲究。"], ["tdd", "development", "Test-driven development. Use when the user wants to build features or fix bugs test-first, mentions ", "测试驱动开发", "先写测试再写功能或修问题，适合测试先行的工作方式。"], ["teach", "productivity", "Teach the user a new skill or concept, within this workspace.", "教学辅导", "在当前工作区里教你一项新技能或新概念。"], ["team-agent-orchestration", "development", "Run team-based orchestration for agent squads: work items with owners and scope, agent Kanban state,", "团队智能体统筹", "统筹智能体小队，管理工作项负责人、范围与看板状态。"], ["tech-debt", "engineering", 'Identify, categorize, and prioritize technical debt. Trigger with "tech debt", "technical debt audit', "技术债治理", "识别、分类并排定技术债的处理优先级。"], ["terminal-opener", "development", "Open an executable and its argument array in a visible terminal window through a reusable, shell-fre", "终端打开器", "在可见的终端窗口中安全地打开程序及其参数。"], ["terraform-patterns", "engineering", "Terraform and OpenTofu infrastructure-as-code patterns for project layout, remote state, modules, va", "Terraform基础设施", "用Terraform或OpenTofu管基础设施、状态和模块。"], ["test-collaboration", "development", "Inventory and govern a project's test assets. Connect requirements, business rules, risks, bugs, and", "测试资产治理", "盘点治理项目测试资产，关联需求、规则、风险与缺陷。"], ["test-review", "development", "ALWAYS USE for read-only test quality reviews, audits, or per-test grading in ANY language (C#/.NET,", "测试质量审查", "只读审查各语言测试的质量，逐个测试打分。"], ["test-value", "engineering", "Improve test value and feedback cost when auditing slow, flaky, redundant or brittle tests; choosing", "测试价值审计", "看测试慢在哪、值不值，改进反馈速度不降标准。"], ["the-fool", "general", "Use when challenging ideas, plans, decisions, or proposals using structured critical reasoning. Invo", "唱反调质疑", "用结构化的批判思考，质疑想法、计划或提案。"], ["tinystruct-patterns", "development", "Expert guidance for developing with the tinystruct Java framework. Use when working on the tinystruc", "tinystruct框架开发", "指导用tinystruct Java框架开发应用。"], ["token-budget-advisor", "development", "Offer a choice of response depth (25%/50%/75%/100%) with token estimates before answering, then answ", "回答深度选择", "回答前先给不同深度选项与用量估算，再按所选深度作答。"], ["tool-design", "development", "Design agent tool schemas, descriptions and error responses. Diagnose wrong calls, make recovery exp", "工具设计", "设计工具参数、说明和错误回复，让调用错了也能恢复。"], ["trade-social", "trade", "社媒获客：给一款产品，出五平台发布文案 + 询盘回复要点（只出文案，绝不真实发布、不真实发消息）。", "外贸社媒获客", "给一款产品出五平台发布文案与询盘回复要点，只出文案不真发。"], ["trade-sourcing", "trade", "外贸选品询价：筛 1688 供应商页价，按全成本模型算价，出报价表（fixture 跑通，不发真实询盘、不下单、不花钱）。", "外贸选品询价", "筛选供应商价格并按全成本模型算价，生成报价表。"], ["trade-website", "trade", "独立站运营：读产品页快照（标题/价格/主图），按 24 款总表核对，出改动清单（只读 + 出清单，绝不真实改站）。", "独立站运营核对", "读产品页快照对照总表核对，出改动清单，不真改站。"], ["transformers-js", "development", "Use Transformers.js to run state-of-the-art machine learning models directly in JavaScript/TypeScrip", "浏览器端机器学习", "用 Transformers.js 在 JavaScript 里直接运行机器学习模型。"], ["triage", "development", "Move issues and external PRs through a state machine of triage roles, categorise, verify, grill if n", "问题分诊", "把问题与外部 PR 按分诊流程分类、核实并推进。"], ["triage-flaky-test", "development", "Load when investigating a specific flaky test. Gets history, failure pattern, and category, then rec", "不稳定测试排查", "查一个时过时不过的测试的历史与失败规律，给出修、隔离或升级建议。"], ["troubleshoot-otel", "operations", "Troubleshoot DDOT (Datadog OpenTelemetry) on Kubernetes when verify-otel fails - SDK not injected or", "Datadog 链路追踪排障", "排查 Kubernetes 上链路追踪装不上、收不到数据的问题。"], ["troubleshooting-dbt-job-errors", "data", "Diagnoses dbt Cloud/platform job failures by analyzing run logs, querying the Admin API, reviewing g", "排查 dbt 任务失败", "看运行日志和历史记录，定位 dbt 云端任务为什么失败。"], ["twilio-debugging-observability", "operations", "Debug Twilio integrations and set up production observability. Covers the Console Debugger, Monitor ", "Twilio 排错与监控", "排查 Twilio 集成问题，并搭建线上运行监控。"], ["twilio-messaging-channel-advisor", "operations", "Planning skill that helps the developer pick the right Twilio messaging channel — SMS, MMS, RCS, or ", "Twilio渠道选型", "帮开发者选对Twilio消息渠道：短信、彩信或RCS等。"], ["twilio-reliability-patterns", "engineering", "Handle rate limits, retries, and failures when building on Twilio at scale. Covers 429 exponential b", "Twilio 可靠性写法", "大规模用 Twilio 时处理限流、重试与失败，含退避策略。"], ["typescript-patterns", "development", "TypeScript patterns for strict, type-safe, maintainable code in modern TypeScript and JavaScript app", "TypeScript 写法", "写严格、类型安全、好维护的 TypeScript 代码的模式。"], ["ui-canvas", "development", "Preview a UI component mockup in a local browser canvas where the human directly edits it (move, res", "界面画布预览", "在本地浏览器画布中预览界面稿，并可直接拖动编辑。"], ["ui-demo", "creation", "Record polished UI demo videos using Playwright. Use when the user asks to create a demo, walkthroug", "界面演示录制", "用Playwright录制精美的界面演示和操作讲解视频。"], ["unified-notifications-ops", "operations", "Operate notifications as one Jarvis workflow across GitHub, Linear, desktop alerts, hooks, and conne", "统一通知运维", "把 GitHub、Linear、桌面提醒等通知汇成一条 Jarvis 流程。"], ["upstash-qstash-js", "development", "Work with the @upstash/qstash TypeScript/JavaScript SDK, an HTTP-based message queue, task scheduler", "Upstash QStash 消息队列", "用 QStash 做 HTTP 消息队列、延迟与定时任务。"], ["upstash-ratelimit-js", "development", "Rate limiting for serverless and edge apps with the @upstash/ratelimit TypeScript/JavaScript SDK bac", "Upstash 接口限流", "给接口加限流，按用户租户防刷防滥用。"], ["upstash-workflow-js", "development", "Work with the @upstash/workflow TypeScript/JavaScript SDK for durable, long-running workflows in ser", "Upstash 持久工作流", "写能扛超时重试重启的长流程工作流。"], ["using-dbt-state", "data", "Use when a user is enabling, configuring, optimizing, or debugging dbt State (the server-backed reus", "用好 dbt 状态复用", "搞清 dbt State 怎么跳过或克隆节点，避免无谓重建。"], ["using-git-worktrees", "development", "Use when starting feature work that needs isolation from current workspace or before executing imple", "Git 工作树隔离", "用 Git 工作树把功能开发与当前工作区隔离开。"], ["uv-package-manager", "development", "Master the uv package manager for fast Python dependency management, virtual environments, and moder", "uv 包管理", "用 uv 快速管理 Python 依赖和虚拟环境。"], ["ux-copy", "creation", 'Write or review UX copy — microcopy, error messages, empty states, CTAs. Trigger with "write copy fo', "界面文案写作", "写或审界面文案，包括提示、报错、空状态和按钮。"], ["validate-data", "data", "QA an analysis before sharing -- methodology, accuracy, and bias checks. Use when reviewing an analy", "数据分析质检", "分享分析前做质检，查方法、准确性与偏差。"], ["vercel-composition-patterns", "development", "React composition patterns that scale. Use when refactoring components with boolean prop proliferati", "React 组件组合", "可扩展的 React 组件组合模式，治理布尔属性膨胀。"], ["vercel-react-view-transitions", "development", "Guide for implementing smooth, native-feeling animations using React's View Transition API (`<ViewTr", "React 页面过渡动画", "用 React 视图过渡接口实现流畅自然的界面动画。"], ["verification-loop", "development", "Verify coding changes with project-pinned build, type, lint, test, security, and diff checks. Use wh", "编码验证闭环", "用项目锁定的构建、类型、规范和测试检查改动。"], ["vite-patterns", "development", "Vite build tool patterns including config, plugins, HMR, env variables, proxy setup, SSR, library mo", "Vite 构建写法", "Vite 构建工具的配置、插件、热更新、代理与服务端渲染等写法。"], ["vitest", "development", "Vitest fast unit testing framework powered by Vite with Jest-compatible API. Use when writing tests,", "Vitest 单元测试", "用 Vitest 写快速单元测试，与 Jest 接口兼容。"], ["vue-patterns", "engineering", "Vue.js 3 Composition API patterns, component architecture, reactivity best practices, Pinia state ma", "Vue 开发模式", "提供 Vue 3 组件、响应式和状态管理等常用做法。"], ["web-design-guidelines", "development", 'Review UI code for Web Interface Guidelines compliance. Use when asked to "review my UI", "check acc', "网页界面规范审查", "按网页界面指南审查界面代码，含无障碍等方面。"], ["web-perimeter-owasp-2025-audit", "security", "Passive, non-destructive web perimeter auditing mapped to OWASP Top 10:2025 leads: exposed git/confi", "网站外围安全审计", "被动无破坏地审计网站外围，对照 OWASP 2025 风险清单。"], ["webapp-testing", "development", "Toolkit for interacting with and testing local web applications using Playwright. Supports verifying", "网页应用测试", "用 Playwright 交互并测试本地网页应用。"], ["websocket-engineer", "development", "Use when building real-time communication systems with WebSockets or Socket.IO. Invoke for bidirecti", "WebSocket 实时通信", "用 WebSocket 或 Socket.IO 搭建双向实时通信系统。"], ["windows-desktop-e2e", "development", "E2E testing for Windows native desktop apps (WPF, WinForms, Win32/MFC, Qt) using pywinauto and Windo", "Windows桌面端到端测试", "用pywinauto等对Windows桌面应用做端到端测试。"], ["workers-best-practices", "development", "Cloudflare Workers best practices for production applications. Use when writing, reviewing, or confi", "Workers 最佳实践", "Cloudflare Workers 生产应用的编写、审查与配置最佳实践。"], ["workspace-surface-audit", "development", "Audit the active repo, MCP servers, plugins, connectors, env surfaces, and harness setup, then recom", "工作区全面审计", "审计仓库、MCP 服务器、插件与连接器等配置面并给建议。"], ["writing-for-agents", "development", "Writing documents for agents. Use when creating or editing skills, or modifying AGENTS.md or other a", "给智能体写文档", "编写或修改技能说明、AGENTS.md 等给智能体看的文档。"], ["writing-plans", "development", "Use when you have a spec or requirements for a multi-step task, before touching code", "实施计划编写", "有规格或需求后、动手写代码前，先写多步实施计划。"], ["xlsx", "documents", "Use this skill any time a spreadsheet file is the primary input or output. This means any task where", "电子表格处理", "电子表格文件为主要输入或输出时使用本技能。"], ["yoruba-localization-testing", "development", "Test Yoruba (yo) and English bilingual interfaces for tone marks, underdots, Unicode normalization, ", "约鲁巴语本地化测试", "测试约鲁巴语与英文双语界面的声调、字符与编码问题。"]], Zg = [["calculate", "A", "安全求值数学表达式（AST 求值，无 eval）", !0], ["base64_text", "A", "Base64 / Base64URL 编解码文本", !0], ["hash_text", "A", "算文本的 MD5 / SHA-1 / SHA-256 / SHA-512 摘要", !0], ["convert_units", "A", "单位换算（长度/重量/温度/体积/面积/速度/时间/数据量）", !0], ["timezone_time", "A", "时区换算、报时（convert / now）", !0], ["generate_uuid", "A", "生成 UUID（v1/v3/v4/v5/v7，默认 v4）", !0], ["roman_numeral", "A", "阿拉伯数字 ↔ 罗马数字（1–3999）", !0], ["make_slug", "A", "标题转 URL slug（去停用词、可限长度）", !0], ["qrcode", "B", "生成二维码图片", !1], ["knowledge_search", "B", "搜本地知识库（向量检索）；没配 embedding 时诚实报错", !0], ["knowledge_ingest", "B", "把一段文字存进本地知识库（分块+向量化+入库）；没配 embedding 时诚实报错", !0], ["web_search", "B", "联网查东西（Hacker News / GitHub / arXiv，带来源与时间）", !0], ["browser_navigate", "B", "用真浏览器打开一个 http/https 链接，返回标题与状态", !0], ["browser_read", "B", "读当前页正文与链接（未打开页面时诚实报错）", !0], ["browser_click", "B", "点一个元素（链接/按钮）；撞上提交控件只回 approval_required，绝不点下去", !0], ["browser_fill", "B", "给输入框填值（只改会话内状态，不提交）", !0], ["browser_submit", "C", "提交表单：approval_id 须在工作流 store 里 approved 且未过期，否则拒绝、不动手", !0], ["browser_wait", "B", "等元素或文本出现/消失（Playwright 原生等待策略）", !0], ["browser_tabs", "B", "多标签列/切/关，并看本会话下载记录", !0], ["browser_select", "B", "下拉框选值（按选项值或标签）", !0], ["browser_evidence", "B", "browser evidence 证据包：动作流水/下载/标签（填入值永不入包）", !0], ["voice_transcribe", "B", "音频文件 -> 文字（本机 faster-whisper，离线；引擎缺失诚实报错）", !0], ["voice_speak", "B", "文字 -> wav 文件（默认本机 kokoro-onnx；云端启用时走云端合成、带成本上限；引擎缺失诚实报错）", !0], ["deep_research", "B", "多轮研究：拆子问题 → 多轮搜 + 深读来源 → 带来源引用的报告（只读；X 实时未提供，不含 X 腿）", !0], ["image_generate", "B", "提示词 -> 一张图（Pollinations 免费免 Key；离线 fallback 为 PIL 程序化渲染，元数据诚实标注）", !0], ["video_generate", "B", "提示词/图片 -> 一段推镜视频（本机 ffmpeg Ken Burns；不是逐帧文生视频）", !0], ["ocr_tesseract", "B", "图片 -> 文字（本机 Tesseract 外部进程 Apache-2.0；未装如实报，首选 RapidOCR 不变）", !0], ["media_convert_ffmpeg", "B", "音视频/图片格式转换（本机 FFmpeg 外部进程 LGPL 构建；只写数据目录）", !0], ["media_download_ytdlp", "B", "下载音视频（本机 yt-dlp 外部进程 Unlicense；Hughes 让下的就下，记录可查）", !0], ["map_osm_search", "B", "地点搜索（OpenStreetMap 数据 ODbL 署名；连不上如实报）", !0], ["tts_piper", "B", "文字转语音（本机 Piper 外部进程 MIT，第二引擎；未装如实报）", !0], ["chart_echarts_spec", "B", "数据转 ECharts 图表规格（Apache-2.0，前端本地渲染不引 CDN）", !0], ["caldav_calendar_sync", "B", "CalDAV 外部日历同步进本机库（caldav 按 Apache-2.0；密码不存储）", !0], ["translate_argos", "B", "离线翻译（Argos Translate MIT；未装库/语言包如实报不自动下载）", !0]];
+const wl = [["accessibility", "development", "Design, implement, and audit accessible UI to WCAG 2.2 Level AA across Web, iOS, and Android: semant", "无障碍设计", "按 WCAG 2.2 AA 标准设计、实现并检查网页与手机界面的无障碍体验。"], ["adding-dbt-unit-test", "data", "Creates unit test YAML definitions that mock upstream model inputs and validate expected outputs. Us", "给 dbt 模型加单元测试", "用模拟上游数据验证 dbt 模型输出对不对。"], ["advanced-evaluation", "development", "Calibrate an LLM judge for subjective criteria. Choose direct scoring or pairwise comparison, test f", "高级评估校准", "校准模型评判的主观标准，查位置偏差，分清哪些要人工复核。"], ["agent-activity-log", "operations", "Scaffold and operate an opt-in `Agent activity log` table that records what the agent did, decided, ", "员工活动日志表", "在 Airtable 建一张日志表，记员工做了什么、卡在哪。"], ["agent-architecture-audit", "development", "Full-stack diagnostic for agent and LLM applications. Audits the 12-layer agent stack for wrapper re", "智能体架构审计", "全面检查智能体和大模型应用的十二层架构，找出套壳和隐患。"], ["agent-eval", "development", "Head-to-head comparison of coding agents on custom tasks with pass rate, cost, time, and consistency", "智能体评测对比", "在自定义任务上横向对比编程智能体，看通过率、成本、耗时与稳定性。"], ["agent-harness-construction", "development", "Design and optimize AI agent action spaces, tool definitions, and observation formatting for higher ", "智能体工具设计", "设计智能体能做的动作、工具定义和结果呈现方式，让它干活更顺。"], ["agent-introspection-debugging", "development", "Structured self-debugging workflow for AI agent failures using capture, diagnosis, contained recover", "智能体自检排错", "用结构化流程记录、诊断并安全恢复 AI 智能体的运行故障。"], ["agent-runtime-gateway-smoke-test", "development", "Verify a local agent API, temporary gateway tunnel, and remote sandbox callback with a tool-free tas", "智能体网关冒烟测试", "验证本地智能体接口、临时网关隧道和远程沙箱回调是否通。"], ["agent-security-hardening", "security", "Security hardening guidance for AI agent frameworks that process untrusted content, invoke tools, mo", "智能体安全加固", "为处理不可信内容、调用工具的 AI 智能体框架做安全加固。"], ["agent-self-evaluation", "operations", "Use after completing any non-trivial task. The agent self-rates its output on 5 axes — accuracy, com", "智能体自我评分", "任务做完后从准确性、完整性等五方面给自己的成果打分。"], ["agentic-engineering", "development", "Operate as an agentic engineer using eval-first execution, decomposition, and cost-aware model routi", "智能体工程", "以先评测、拆任务和控制模型成本的方式开展智能体工程工作。"], ["ai-first-engineering", "development", "Engineering operating model for teams where AI agents generate a large share of implementation outpu", "AI优先工程", "为大量代码由智能体生成的团队，制定工程运作方式。"], ["ai-regression-testing", "development", "Regression testing strategies for AI-assisted development. Sandbox-mode API testing without database", "AI 回归测试", "为 AI 辅助开发做回归测试，含不用数据库的沙箱接口测试。"], ["airtable-filters", "data", "Builds Airtable filters parameters for the MCP tools that list or display records — field-type-aware", "Airtable 筛选条件", "按字段类型拼对 Airtable 的筛选、日期范围和与或条件。"], ["airtable-overview", "data", "Explains what Airtable is and how data is structured — bases, tables, fields, records, views, automa", "Airtable 数据模型", "讲清 Airtable 的库、表、字段、记录、视图怎么组织。"], ["algolia-audit", "operations", "Entry point for auditing, reviewing, or health-checking an EXISTING Algolia implementation. Use when", "Algolia 搜索审计", "检查已有 Algolia 搜索实现是否健康，找出问题所在。"], ["algolia-data-modeling", "data", "Algolia data modeling and indexing guidance. Use before or alongside indexing records or building Al", "Algolia 数据建模", "为 Algolia 搜索设计数据结构与索引方式。"], ["algolia-discovery-planning", "data", "START HERE for any non-trivial Algolia work — building, adding, migrating, redesigning, auditing, or", "Algolia搜索规划", "做Algolia搜索的搭建、迁移、改版或审计前，先摸清需求。"], ["algolia-migration", "operations", "Migrate existing Algolia API client code to a newer major version. Triggers on: upgrading algoliasea", "Algolia 升级迁移", "把现有 Algolia 接口客户端代码迁移到更新的大版本。"], ["analytical-method-validation", "research", "Plans, executes, and documents validation, verification, and transfer of analytical procedures under", "分析方法验证", "按标准设计准确度、精密度和检测限验证，不编测量值。"], ["android-clean-architecture", "development", "Clean Architecture patterns for Android and Kotlin Multiplatform projects — module structure, depend", "安卓整洁架构", "为安卓和 Kotlin 多平台项目规划模块结构与依赖关系。"], ["android-intent-security", "development", "Audits, detects, and remediates Android Intent and component security vulnerabilities. Use this skil", "安卓 Intent 安全", "检查并修复安卓 Intent 与组件相关的安全漏洞。"], ["android-permissions-security", "development", "Audits, detects gaps, and remediates Android permissions and IPC component security vulnerabilities.", "安卓权限安全", "审计安卓权限和组件通信，找出漏洞并修复。"], ["android-testing-setup", "development", "Analyze and create a testing strategy for Android apps - install testing libraries, set up test infr", "安卓测试搭建", "为安卓应用制定测试方案，装测试库并搭好测试基础设施。"], ["animation-vocabulary", "development", "Reverse-lookup glossary that turns a vague description of a web animation or motion effect into its ", "动画术语反查", "把模糊描述的网页动画效果反查成准确的专业名称。"], ["anr-audit-and-fix", "development", "Audits Android codebases for ANR risks and diagnoses ANR stack dumps. Use this skill when scanning A", "安卓无响应排查", "检查安卓代码的无响应风险，并分析无响应时的堆栈记录。"], ["api-connector-builder", "development", "Build a new API connector or provider by matching the target repo's existing integration pattern exa", "API连接器搭建", "照仓库现有接入方式，新增一个API连接器或服务商。"], ["api-design", "development", "REST API design patterns including resource naming, status codes, pagination, filtering, error respo", "接口设计", "设计 REST 接口，包括资源命名、状态码、分页、筛选与报错格式。"], ["archify", "engineering", "Use when visualizing requirements, diagram-source or code as architecture, workflow, sequence, data-", "架构图绘制", "把需求和代码画成架构、流程、时序等清楚的图。"], ["architecture-decision-records", "development", "Capture architectural decisions as numbered ADR markdown files in docs/adr/ with context, alternativ", "架构决策记录", "把架构决策写成带编号的 ADR 文档，记下背景与备选方案。"], ["article-writing", "development", "Write articles, guides, blog posts, tutorials, newsletter issues, and other long-form content in a d", "文章写作", "撰写文章、指南、博客、教程和简报等长篇内容。"], ["aspnet-core", "development", "Build, review, refactor, or architect ASP.NET Core web applications using current official guidance ", "ASP.NET Core开发", "按官方最新指引搭建、审查、重构ASP.NET Core网站应用。"], ["async-python-patterns", "development", "Master Python asyncio, concurrent programming, and async/await patterns for high-performance applica", "Python 异步编程", "掌握 Python 异步与并发写法，写高性能应用。"], ["automation-audit-ops", "operations", "Evidence-first automation inventory and overlap audit workflow for ECC. Use when the user wants to k", "自动化盘点审计", "盘点现有自动化并查出重叠之处，以实际证据为准。"], ["aws-billing-and-cost-management", "operations", "Analyze AWS costs, find savings, manage budgets, evaluate Savings Plans and Reserved Instances, righ", "AWS 账单成本管理", "分析 AWS 账单找浪费，管预算和预留折扣。"], ["aws-observability", "operations", "Investigates root cause on the Omni context graph and Intelligence observations; builds/configures/d", "AWS 可观测排障", "查 CloudWatch 日志指标告警与追踪，定位故障根因。"], ["aws-security", "security", "AWS security service suitability, coverage and cost recommendations: WAF/origin overlap, AWS Network", "AWS 安全选型", "评估 AWS 安全服务覆盖与成本，给选型和整改建议。"], ["aws-well-architected-review", "operations", "Performs a full AWS Well-Architected Framework review evaluating every framework question across all", "AWS 架构评审", "按 AWS 卓越架构框架逐项评审，证据化列风险与整改优先级。"], ["backend-patterns", "development", "Backend architecture patterns, API design, database optimization, and server-side best practices for", "后端开发模式", "提供后端架构、接口设计、数据库优化和服务端开发的常用做法。"], ["banner-design", "creation", "Design banners for social media, ads, website heroes, creative assets, and print. Multiple art direc", "横幅设计", "为社交媒体、广告、网站头图和印刷品设计横幅。"], ["benchmark", "development", "Measure performance baselines and detect regressions across browser Core Web Vitals (LCP, INP, CLS, ", "性能基准测试", "测性能基线并发现退化，覆盖网页核心指标等。"], ["benchmark-methodology", "development", "Score a scoped competitor set into comparable profile cards: nine weighted dimensions (positioning, ", "竞品对标方法", "按九个加权维度给一组竞品打分，做成可比的画像卡。"], ["benchmark-optimization-loop", "development", "Turn a user's improvement goal into a bounded benchmark-guided loop: define success and hard constra", "基准优化循环", "把改进目标变成有边界的循环，用基准结果衡量是否变好。"], ["bengali-nlp", "development", "Bengali (Bangla) text processing patterns including Unicode normalization, script detection, tokeniz", "孟加拉语文本处理", "处理孟加拉语文本，包括规范化、文字识别和分词。"], ["blender-motion-state-inspection", "creation", "Inspects Blender characters, rigs, poses, animation retargeting, ground contact, facing direction, o", "Blender 动作检查", "检查 Blender 角色的骨骼、姿势、动作重定向与接地、朝向等状态。"], ["blueprint", "development", "Turn a one-line objective into a step-by-step construction plan for multi-session, multi-agent engin", "工程蓝图规划", "把一句话目标拆成多轮、多智能体协作的逐步施工计划。"], ["board-setup", "operations", "Creates and configures monday.com boards with proper structure including groups, columns, and initia", "搭建 monday 看板", "给项目、客户或内容排期搭结构清楚的 monday 看板。"], ["brainstorming", "development", "You MUST use this before any creative work - creating features, building components, adding function", "头脑风暴", "在做新功能或改动前先发散想法、理清思路。"], ["brand-discovery", "development", "Run a structured, resumable multi-session brand identity interview across 8 modules (purpose, positi", "品牌访谈梳理", "分八个模块访谈，逐步摸清品牌定位等身份信息，可中断续做。"], ["brand-voice", "creation", "Build a source-derived writing style profile from real posts, essays, launch notes, docs, or site co", "品牌文风提炼", "从真实文章、发布说明和网站内容中提炼写作风格档案。"], ["break-ui", "development", "Try to break a piece of UI by feeding it worst-case data — long names, unbreakable emails, one-lette", "界面压力测试", "用超长名字等极端数据故意刁难界面，找出会崩的地方。"], ["brownfield-retrospective", "development", "Run the Jarvis engineering process retroactively against an existing project slice. Audit current st", "老项目复盘", "把 Jarvis 工程流程套用到已有项目上，检查现状并复盘。"], ["browser-qa", "development", "Run automated post-deploy UI verification with a browser automation MCP (claude-in-chrome, Playwrigh", "浏览器自动验收", "上线后用浏览器自动化工具自动检查界面是否正常。"], ["bun-runtime", "development", "Bun as runtime, package manager, bundler, and test runner. When to choose Bun vs Node, migration not", "Bun 运行时", "用 Bun 作运行时、包管理、打包与测试工具，并判断何时替代 Node。"], ["camera-systems", "creation", "Builds game camera rigs with engine-neutral math: 2D follow, deadzones, look-ahead, orbit, first-per", "游戏相机系统", "做跟随、死区、预判、轨道与分屏相机，查抖动边界穿墙。"], ["canary-watch", "operations", "Monitors and verifies deployed URLs after releases by checking HTTP endpoints, SSE streams, static a", "发布后盯守", "发布后监控线上网址，检查接口、数据流和静态资源是否正常。"], ["captions-overlay", "creative", "Overlay doctrine for captions in HyperFrames videos — the caption MODEL (drop / rail / embed) and th", "视频字幕叠加", "给视频字幕选对叠加方式，不挡画面看得清。"], ["carrier-relationship-management", "development", "Manage truckload, LTL, and intermodal carrier portfolios: sourcing and FMCSA vetting, freight rate a", "承运商管理", "管理整车、零担和多式联运承运商，包括筛选、核验与运价。"], ["change-impact", "development", "Perform evidence-backed impact analysis before changing code, data, interfaces, or governance docume", "变更影响分析", "改代码、数据、接口或治理文件前，先用证据评估影响。"], ["changelog-automation", "development", "Automate changelog generation from commits, PRs, and releases following Keep a Changelog format. Use", "更新日志自动化", "按规范格式从提交、合并请求与发布中自动生成更新日志。"], ["chaos-engineer", "operations", "Designs chaos experiments, creates failure injection frameworks, and facilitates game day exercises ", "混沌工程", "设计故障注入实验和演练日，检验系统抗故障能力。"], ["chaos-engineering", "operations", "Use before running a chaos experiment, gameday or fault injection, or after one to write it up. Desi", "混沌工程", "先写假设和影响范围，真实注入故障须批准并备回滚。"], ["chdb-sql", "data", "Run analytical SQL with embedded chDB on local parquet/csv/json files and cross-source joins without", "chDB 本地 SQL", "用内嵌 chDB 对本地文件跑分析 SQL，无需先搭服务器。"], ["chroma-local", "data", "Use self-hosted or local Chroma for semantic search: local persistence, Docker or chroma run, OSS wi", "Chroma 本地向量库", "本地或自托管 Chroma 做语义搜索，含持久化与查询更新。"], ["citation-management", "research", "Comprehensive citation management for academic research. Search OpenAlex, PubMed, and Google Scholar", "引用管理", "查论文核元数据、验引用、生成规范 BibTeX，不编论文和 DOI。"], ["cli-creator", "development", "Build a composable CLI for Jarvis from API docs, an OpenAPI spec, existing curl examples, an SDK, a ", "命令行工具生成", "根据接口文档或示例，为 Jarvis 搭建可组合的命令行工具。"], ["click-path-audit", "development", "Trace every user-facing button/touchpoint through its full state change sequence to find bugs where ", "点击路径审计", "追踪每个按钮点击后的完整状态变化，找出隐藏的毛病。"], ["clickhouse-architecture-advisor", "data", "Design ClickHouse architectures and choose ingestion or modeling patterns with decision frameworks a", "ClickHouse 架构顾问", "为具体负载设计 ClickHouse 架构，在摄入与建模方案间做有依据的选择。"], ["clickhouse-best-practices", "data", "Review ClickHouse schemas, queries, native full-text search, and configurations against 36 rules; ci", "ClickHouse 最佳实践", "按三十六条规则审查 ClickHouse 表结构、查询与配置并引用具体规则。"], ["clickhouse-io", "development", "ClickHouse database patterns, query optimization, analytics, and data engineering best practices for", "ClickHouse 数据库", "ClickHouse 的建模、查询优化、分析与数据工程最佳实践。"], ["cloudflare-security-audit", "security", "Security guidance and vulnerability review for codebases, APIs, services, CLI tools, libraries, and ", "Cloudflare 安全审计", "检查代码、接口和服务的安全问题，找出漏洞并给出修复建议。"], ["code-review", "development", "Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes: Standard", "代码审查", "按规范等两个维度审查某个提交点以来的代码变更。"], ["code-simplification", "development", "Simplifies code for clarity. Use when refactoring code for clarity without changing behavior. Use wh", "代码简化", "在不改变原有行为的前提下，把代码改得更清楚易懂。"], ["code-tour", "development", "Create CodeTour `.tour` files — persona-targeted, step-by-step walkthroughs with real file and line ", "代码导览制作", "按不同读者做逐步代码讲解，标明真实文件和行号。"], ["codebase-design", "development", "Shared vocabulary for designing deep modules. Use when the user wants to design or improve a module'", "代码模块设计", "用统一说法设计深模块，改进模块的接口与内部结构。"], ["codebase-onboarding", "development", "Analyze an unfamiliar codebase and generate a structured onboarding guide with architecture map, key", "代码库上手指南", "分析陌生代码库，生成带架构图和关键入口的上手指南。"], ["coding-standards", "development", "Baseline cross-project coding conventions for naming, readability, immutability, and code-quality re", "编码规范", "统一各项目的命名、可读性和代码质量等基本约定。"], ["commit-craft", "development", "Turn a mix of changes into clean, reviewable commits with good messages, blocking staged secrets and", "提交信息打磨", "按真实差异写提交信息，不编范围，推送须批准。"], ["competitive-platform-analysis", "research", "Use when scoping a competitive landscape — identifying, categorising, and score-filtering a competit", "竞品平台分析", "梳理竞争格局，识别、分类并按分数筛选竞品平台。"], ["competitive-report-structure", "research", "Assemble scored competitor profile cards (from benchmark-methodology) into a decision-grade competit", "竞品报告整理", "把打分后的竞品卡片组装成可用于决策的竞品报告。"], ["compose-multiplatform-patterns", "development", "Compose Multiplatform and Jetpack Compose patterns for KMP projects — state management, navigation, ", "Compose 多平台写法", "Compose 多平台的状态管理、导航等常用写法。"], ["config-health", "development", "Runtime configuration integrity monitoring for Jarvis. Detects config drift, rule staleness, and hoo", "配置健康检查", "监控 Jarvis 运行配置，发现配置漂移和规则过期等问题。"], ["confluent-tuning-advisor", "operations", "Advisory-only Kafka tuning for Confluent Cloud or Confluent Platform by priority: latency, throughpu", "Kafka 调优顾问", "按延迟吞吐可用性目标给 Kafka 调优建议，只建议不擅改。"], ["constraint-driven-development", "development", "Establishes a project quality bar as a written contract (CONSTRAINTS.md) and watches the diff for a ", "约束驱动开发", "把项目质量底线写成约定文件，并盯着改动是否越线。"], ["content-engine", "development", "Create platform-native content systems for X, LinkedIn, TikTok, YouTube, newsletters, and repurposed", "内容生产系统", "为 X、LinkedIn、TikTok、YouTube 与通讯等平台做原生内容系统。"], ["content-hash-cache-pattern", "development", "Cache expensive file processing results using SHA-256 content hashes — path-independent, auto-invali", "内容哈希缓存", "用 SHA-256 内容哈希缓存费时的文件处理结果，自动失效。"], ["content-modeling-best-practices", "development", "Structured content modeling guidance for schema design, content architecture, content reuse, referen", "内容建模", "指导内容结构设计、复用和引用关系等建模做法。"], ["contentful-env-analysis", "data", "Download a Contentful space and environment into a local read-only SQLite snapshot, inspect its cont", "Contentful 环境分析", "把内容空间下成本地只读快照，查模型和用量。"], ["contentful-guide", "operations", "Explain core Contentful concepts and route users to the right implementation skill or documentation.", "Contentful 使用指南", "弄清 Contentful 概念和该用哪件技能，不乱操作。"], ["context-and-decisions", "development", "Govern “what these business terms mean” separately from “why this option was chosen.” Do not create ", "术语与决策治理", "把业务词含义和选型理由分开管，避免混成一团。"], ["context-budget", "development", "Routes live context checks to the native coding agent or Jarvis meter without scanning files, and pe", "上下文额度检查", "把实时上下文检查转给原生编程智能体或 Jarvis 计量，不扫文件。"], ["context-compression", "development", "Compress a conversation into a shorter working summary. Preserve decisions, corrections, file change", "上下文压缩", "把长对话压成能接手的检查点摘要，保留决定、纠正和未决风险。"], ["context-degradation", "development", "Diagnose and prevent recall failures in long contexts. Test instruction placement, lost-in-the-middl", "上下文退化诊断", "诊断长上下文里漏记、串话和旧假设，用对照测试找根因。"], ["context-fundamentals", "development", "Explain how context windows and attention affect recall, what an agent can see at each turn, and whe", "上下文基础", "讲清上下文窗口和注意力怎样影响回忆，什么时候按需取证据。"], ["context-optimization", "development", "Reduce token cost, latency or peak context size in an agent trace. Compare masking tool outputs, nar", "上下文优化", "量清智能体轨迹的令牌与延迟成本，再选掩码、收窄检索或分工。"], ["continuous-agent-loop", "development", "Patterns for continuous autonomous agent loops with quality gates, evals, and recovery controls. Use", "智能体持续循环", "让智能体持续自主运行的模式，带质量关卡、评估和恢复控制。"], ["continuous-learning-v2", "development", "Instinct-based learning system that observes sessions via hooks, creates atomic instincts with confi", "持续学习", "从使用过程中观察经验，沉淀成带可信度的可复用直觉。"], ["contract-first", "development", "Coordinate frontend/backend or service-to-service work through one authoritative machine-checkable c", "契约优先协作", "前后端或服务间先定一份可机器校验的权威契约再开工。"], ["conventional-commit-review", "development", "Reviews staged changes and drafts a Conventional Commits-compliant commit message with the right typ", "提交信息审查", "审查暂存改动，按规范起草类型正确的提交信息。"], ["convex-advisor", "operations", "Read the Convex deployment's 72h insights (read limits, OCC contention), root-cause each event in co", "Convex 运行诊断", "读取 Convex 近 72 小时运行洞察，逐个事件查清根因。"], ["convex-authz", "development", "Audit and harden a Convex app's authorization: identity-from-arg impersonation, missing per-document", "Convex 权限加固", "检查并加固 Convex 应用的权限，防止冒充和越权访问。"], ["convex-backup", "operations", "Set up Convex backups and run a restore DRILL that proves recovery — snapshot, restore into a throwa", "Convex备份演练", "给Convex设备份，并真演练一次恢复，证明能救回来。"], ["convex-bundle-size", "development", "Debug and shrink a Convex deployment's bundle with @convex-dev/bundle-analyzer: find duplicate packa", "Convex 包体积瘦身", "用分析工具排查并缩小 Convex 部署包，找重复包等问题。"], ["convex-deploy-guard", "operations", "Classify + announce the target Convex deployment before any deployment-affecting command; fresh expl", "Convex 部署守卫", "部署前先确认并宣布目标环境，避免发错地方。"], ["convex-explain-app", "development", "Explain an existing Convex app — data model + relationships, public vs internal functions, auth/owne", "Convex 应用讲解", "讲清一个 Convex 应用的数据结构、函数分工和权限归属。"], ["convex-migrate-rehearse", "operations", "Rehearse a live-app schema change + backfill on a snapshot-seeded preview deployment, verify, then p", "Convex迁移预演", "先在预览环境预演结构变更和数据回填，验证后再上正式。"], ["convex-verify", "development", "Prove a Convex feature works — seed, drive as multiple mocked users via convex-test, assert behavior", "Convex 功能验证", "播种数据并以多个模拟用户驱动，断言 Convex 功能真的可用。"], ["cost-aware-llm-pipeline", "development", "Cost optimization patterns for LLM API usage — model routing by task complexity, budget tracking, re", "省钱的大模型流水线", "按任务难度选模型并跟踪预算，优化大模型接口花费。"], ["cost-tracking", "development", "Report recorded LLM token usage, spending, and budgets from a local usage log the user points to, wi", "成本统计", "根据本地用量记录，汇报大模型用量、花费和预算情况。"], ["council", "operations", "Convene a four-voice council for ambiguous decisions, tradeoffs, and go/no-go calls. Use when multip", "四方议事决策", "遇到模糊取舍或做不做的问题，召集四种视角一起议。"], ["council-multi-model", "development", "Add one optional external external model critique after the existing council has produced a decision", "多模型复核", "在议会已给出决定后，再加一个外部模型做可选批评复核。"], ["cpp-coding-standards", "development", "C++ coding standards based on the C++ Core Guidelines (isocpp.github.io). Use when writing, reviewin", "C++ 编码规范", "依据 C++ 核心指南写、审 C++ 代码的规范。"], ["cpp-testing", "development", "Use only when writing/updating/fixing C++ tests, configuring GoogleTest/CTest, diagnosing failing or", "C++ 测试", "编写和修复 C++ 测试，配置测试工具并排查失败用例。"], ["crosspost", "creation", "Multi-platform content distribution across X, LinkedIn, Threads, and Bluesky. Adapts content per pla", "多平台同步发布", "把内容适配后分发到X、LinkedIn、Threads和Bluesky。"], ["csharp-testing", "development", "C# and .NET testing patterns with xUnit, FluentAssertions, mocking, integration tests, and test orga", "C# 测试", "用 xUnit 等工具写 C# 与 .NET 的单元、模拟与集成测试。"], ["customer-billing-ops", "operations", "Operate customer billing workflows such as subscriptions, refunds, churn triage, billing-portal reco", "客户账单运营", "处理订阅、退款、流失排查和账单门户等客户账单事务。"], ["customer-research", "creation", "When the user wants to run or synthesize customer research, or asks what customer quotes, reviews, o", "客户研究", "开展或汇总客户研究，整理客户原话、评价等反馈。"], ["customs-trade-compliance", "development", "Codified customs and trade compliance expertise — HS/HTS tariff classification with GRI rules, comme", "海关贸易合规", "按海关规则做商品归类、税则判定等贸易合规工作。"], ["dart-flutter-patterns", "development", "Production-ready Dart and Flutter patterns covering null safety, immutable state with Freezed, async", "Dart 与 Flutter 写法", "生产级 Dart/Flutter 写法，含空安全、不可变状态与异步处理。"], ["dashboard-builder", "operations", "Build monitoring dashboards that answer real operator questions for Grafana, SigNoz, and similar pla", "监控看板搭建", "为 Grafana、SigNoz 等平台搭建能回答实际问题的监控看板。"], ["data-analysis-discipline", "data", "Analytical judgment SSOT — load before analyzing CSVs, exports, funnels, or diagnosing spikes/drops ", "数据分析规范", "在分析表格、漏斗或数据涨跌前，先按统一标准判断。"], ["data-quality-auditor", "data", "Use before analysis or model training on any dataset, or when asked to profile data or hunt missing ", "数据质量审计", "只读审计授权数据质量，不编分数，修删活数据须批准。"], ["data-throughput-accelerator", "development", "Diagnose and accelerate large data movement — ingestion, backfill, export, ETL, warehouse loading, m", "数据搬运加速", "诊断并加速大批量数据导入、回填、导出和入仓。"], ["database-migrations", "development", "Safe, reversible database migration patterns: forward-only production changes, expand-contract zero-", "数据库迁移", "安全可逆地改数据库结构，含只向前变更与零停机扩展收缩法。"], ["dd-audit-ai-activity", "security", "Audit Datadog MCP calls and changes made through MCP, plus Datadog AI agent activity, from Audit Tra", "Datadog AI 活动审计", "核查 Datadog 里 AI 智能体的调用与变更记录，分清来源。"], ["dd-audit-compliance-report", "security", "Generate auditor-ready compliance evidence from Datadog Audit Trail for SOC 2 and PCI DSS. Maps fram", "Datadog 合规证据报告", "从审计记录生成 SOC 2、PCI DSS 等合规检查需要的证据。"], ["dd-audit-cost-spike-investigation", "operations", "Investigate a Datadog product usage or cost spike by correlating Usage Metering data (when/what spik", "Datadog 费用突增排查", "查清 Datadog 用量或费用突然变高是谁改了什么造成的。"], ["dd-audit-key-compromise", "security", "Investigate a potentially compromised Datadog API key — timeline of actions, geo/IP breakdown, endpo", "Datadog 密钥泄漏排查", "查一把可能泄漏的密钥被谁在何时何地用过，并给出处置步骤。"], ["dd-audit-security-investigation", "security", "Answer who did what security questions from Audit Trail — deletions, config changes, login activity,", "Datadog 安全事件调查", "从审计记录回答谁在何时删了什么、改了什么、从哪登录。"], ["deep-research", "research", "Produce cited research reports from multiple web sources using Jarvis search and browser tools — pla", "深度研究", "从多个网络来源做研究，产出带引用的研究报告。"], ["define-goal", "productivity", "Help the user define a concrete, measurable goal before starting work, especially when they ask to c", "目标定义", "在开工前帮用户把目标定得具体、可衡量。"], ["delivery-gate", "development", "Stop hook that blocks Claude from finishing until quality checks pass. Detects rationalization patte", "交付质量门", "质量检查没过就不让收尾，防止找借口蒙混过关。"], ["dependency-upgrade", "development", "Manage major dependency version upgrades with compatibility analysis, staged rollout, and comprehens", "依赖大版本升级", "管理依赖大版本升级，做兼容分析、分阶段上线与全面验证。"], ["deployment-patterns", "development", "Deployment workflows, CI/CD pipeline patterns, Docker containerization, health checks, rollback stra", "部署模式", "部署流程、CI/CD、Docker 容器化、健康检查与回滚的常用做法。"], ["deprecation-and-migration", "development", "Manages deprecation and migration. Use when removing old systems, APIs, or features. Use when migrat", "弃用与迁移", "管理旧系统、旧接口或旧功能的下线与迁移。"], ["design-critique", "creation", 'Get structured design feedback on usability, hierarchy, and consistency. Trigger with "review this d', "设计点评", "从易用性、层级和一致性角度，给设计结构化反馈。"], ["design-handoff", "creation", "Generate developer handoff specs from a design. Use when a design is ready for engineering and needs", "设计交付说明", "设计定稿后生成给开发的交付规格说明。"], ["design-system", "creation", "Generate a design system from an existing codebase or audit one for visual consistency: extract toke", "设计系统", "从现有代码生成设计系统，或审计其视觉一致性并抽取规范。"], ["design-taste-frontend", "design", "Design, build or critique distinctive websites, landing pages, product pages, portfolios and working", "前端设计品味", "给新页面定视觉方向，避免千篇一律的模板感。"], ["dev-team", "development", "Simulate a collaborative dev team session where multiple role-based personas (PM, Architect, Develop", "虚拟开发团队", "模拟产品、架构、开发等角色协作的开发团队讨论。"], ["developing-kafka-python-client", "development", "Use when the user wants to build a Python Kafka producer or consumer, add Schema Registry to existin", "Kafka Python 客户端开发", "用 Python 写 Kafka 生产者消费者，接模式注册表。"], ["diagnosing-bugs", "development", 'Diagnosis loop for hard bugs and performance regressions. Use when the user says "diagnose"/"debug t', "疑难问题诊断", "用一套排查流程定位难缠的毛病和性能退化。"], ["dialogue-systems", "creation", "Implements branching dialogue in Ink, Yarn Spinner or JSON: conversation trees, choices, conditions,", "对话系统", "用 Ink、Yarn 或 JSON 做分支对话，查条件变量与死路。"], ["dispatching-parallel-agents", "development", "Use when facing 2+ independent tasks that can be worked on without shared state or sequential depend", "并行派发智能体", "面对两个以上互不依赖的任务时，并行分派给多个智能体。"], ["django-celery", "development", "Django + Celery async task patterns — configuration, task design, beat scheduling, retries, canvas w", "Django 异步任务", "Django 配 Celery 的异步任务配置、定时、重试等写法。"], ["django-patterns", "development", "Django architecture patterns, REST API design with DRF, ORM best practices, caching, signals, middle", "Django 开发模式", "提供 Django 架构、接口、数据访问和缓存等常用做法。"], ["django-perf-review", "development", 'Django performance code review. Use when asked to "review Django performance", "find N+1 queries", "', "Django性能审查", "审查Django性能，找出重复查询等拖慢速度的问题。"], ["django-security", "development", "Django security best practices, authentication, authorization, CSRF protection, SQL injection preven", "Django 安全", "Django 安全实践，含登录授权、跨站伪造防护与防 SQL 注入。"], ["django-tdd", "development", "Django testing strategies with pytest-django, TDD methodology, factory_boy, mocking, coverage, and t", "Django 测试驱动", "用 pytest-django 等工具做 Django 测试的方法与覆盖率。"], ["django-verification", "development", "Run the full Django verification loop — environment check, mypy/ruff/black linting, migration safety", "Django 全面验证", "对 Django 项目做环境、代码规范和数据迁移等完整检查。"], ["docker-build-strategies", "development", "Use this skill when writing, reviewing, or optimizing Dockerfiles, even if the user just says their ", "Docker镜像构建", "编写、审查或优化Dockerfile，让镜像构建更合理。"], ["docker-compose-patterns", "development", "Use this skill when creating, modifying, or debugging Docker Compose configurations, even if the use", "Docker Compose 配置", "创建、修改或排查 Docker Compose 配置。"], ["docker-destructive-guardrails", "operations", "Use this skill before running, or recommending, any Docker command that deletes, wipes, resets, or o", "Docker 删除护栏", "运行会删除、清空或重置的 Docker 命令前先做安全检查。"], ["docker-patterns", "development", "Docker and Docker Compose patterns for local development, container security, networking, volumes, a", "Docker 使用模式", "提供 Docker 与 Compose 在本地开发、安全和网络方面的常用做法。"], ["docker-project-foundations", "development", "Use this skill when setting up, initializing, or Dockerizing a project, even if the user doesn't exp", "Docker项目起步", "把项目初始化并配好Docker，搭稳起步基础。"], ["docs-collaborator", "documents", "Creates, reads, edits, and comments on monday.com docs - meeting notes, RFCs, runbooks, weekly updat", "monday 文档协作", "写会议纪要、方案和周报，并嵌看板实时数据。"], ["docs-governance", "development", "Route broad documentation-governance requests to the smallest existing skill and run an opt-in, read", "文档治理分流", "把宽泛的文档治理需求分流到最小的现有技能并只读执行。"], ["documentation-lookup", "development", "Use up-to-date library and framework docs via Context7 MCP instead of training data. Activates for s", "查最新文档", "通过 Context7 查最新的库与框架文档，不靠旧记忆。"], ["docx", "documents", "Use this skill whenever the user wants to create, read, edit, or manipulate Word documents (.docx fi", "Word 文档处理", "创建、读取、编辑和处理 Word 文档。"], ["domain-modeling", "development", "Build and sharpen a project's domain model. Use when discussing codebase terminology, writing or edi", "领域模型梳理", "梳理项目核心概念和用词，把业务模型打磨清楚。"], ["dotnet-patterns", "development", "Idiomatic C# and .NET patterns, conventions, dependency injection, async/await, and best practices f", ".NET 写法规范", "地道的 C# 与 .NET 写法、约定、依赖注入与异步实践。"], ["doubt-driven-development", "development", "Subjects every non-trivial decision to a fresh-context adversarial review before it stands. Use when", "质疑式开发", "重要决定先经一轮独立的对抗式审查，再决定是否成立。"], ["dpop-adoption", "security", "Implement and debug OAuth 2.0 DPoP (RFC 9449) refresh token sender-constraining for WebCrypto, Node.", "DPoP 接入", "实现并调试 OAuth 2.0 的 DPoP 令牌防盗用机制。"], ["durable-objects", "development", "Build, debug, or review Cloudflare Durable Objects code for persistent state and coordination.", "Durable Objects开发", "搭建、调试或审查Cloudflare持久对象，管状态与协调。"], ["dynamic-workflow-mode", "development", "Design task-local harnesses, eval gates, and reusable skill extraction for Claude dynamic workflow m", "动态工作流模式", "为 Claude 动态工作流设计任务内工具、评测门与技能沉淀。"], ["e2e-testing", "development", "Playwright E2E testing patterns, Page Object Model, configuration, CI/CD integration, artifact manag", "端到端测试", "用 Playwright 做端到端测试的写法、配置与 CI 集成。"], ["elasticsearch-index-design", "engineering", "Design and review Elasticsearch index mappings for stated access patterns: correct field types, text", "Elasticsearch 索引设计", "按实际查询方式设计和审查 Elasticsearch 索引结构。"], ["elasticsearch-query-optimization", "engineering", "Diagnose slow Elasticsearch Query DSL searches and propose measured fixes. Use when a search is slow", "ES查询优化", "诊断慢的Elasticsearch搜索，并给出实测过的改法。"], ["elasticsearch-search-relevance", "engineering", "Improve Elasticsearch search relevance for content and catalog indices: pin or promote results with ", "搜索相关性优化", "提升 Elasticsearch 内容与目录索引的搜索相关性，可置顶推广结果。"], ["email-best-practices", "operations", "Use when building email features, emails going to spam, high bounce rates, setting up SPF/DKIM/DMARC", "邮件最佳实践", "送达、认证、合规和无障碍的邮件做法，发送须批准。"], ["email-ops", "development", "Evidence-first mailbox triage, drafting, send verification, and sent-mail-safe follow-up workflow fo", "邮件运营", "以证据为准整理邮箱、起草邮件并核实发送与跟进。"], ["enterprise-agent-ops", "development", "Operational controls for long-lived or cloud-hosted agent systems — runtime lifecycle (start, pause,", "企业智能体运维", "管理长期运行或云端智能体的启动、暂停等运行控制。"], ["error-handling", "development", "Patterns for robust error handling across TypeScript, Python, and Go. Covers typed errors, error bou", "错误处理规范", "在TypeScript、Python和Go里稳妥处理各类错误。"], ["esign-field-placement", "development", "Deterministic method for placing signature, date, and text fields in a web e-signature composer thro", "电子签名定位", "在网页电子签名编辑器中确定地放置签名、日期与文本字段。"], ["eval-harness", "development", "Eval-driven development (EDD) framework for AI coding sessions — define capability and regression ev", "评估驱动开发", "为 AI 编程会话定义能力与回归评估，边测边改。"], ["evidence-reconciliation", "research", "Resolve conflicting agent reports, documents or tool results. Trace claims to independent observatio", "证据对账", "多份报告冲突时追独立观察，分清已证和未决。"], ["experimental-design", "research", "Designs experiments and studies BEFORE data is collected — choosing a design, randomizing, blocking,", "实验设计", "设计对照、随机、区组和析因实验，先写清假设不编结果。"], ["exploratory-data-analysis", "data", "Performs bounded, local exploratory analysis of explicitly supported scientific files. Supports reda", "探索性数据分析", "先摸清数据分布、缺失和泄漏，再决定怎么分析。"], ["expo-data-fetching", "development", "Implement or debug data fetching in Expo apps. Use for fetch API calls, React Query, SWR, authentica", "Expo 数据请求", "在 Expo 应用中实现或排查接口请求与数据获取。"], ["expo-router", "development", "Navigation and routing for Expo Router. Covers file-based routes, groups and dynamic routes, folder ", "Expo路由导航", "处理Expo Router的页面导航，包括文件式和动态路由。"], ["expo-upgrade", "development", "Guidelines for upgrading Expo SDK versions and fixing dependency issues", "Expo 升级", "升级 Expo SDK 版本并修复依赖问题。"], ["fastapi-patterns", "development", "FastAPI best practices covering project structure, Pydantic v2 schemas, dependency injection, async ", "FastAPI 写法", "FastAPI 的项目结构、数据校验、依赖注入与异步写法。"], ["feature-flags-architect", "development", "Use before adding, rolling out or retiring a feature flag or kill switch, or when flag debt piles up", "功能开关设计", "设计和盘点功能开关，删开关改活配置须测试绿加批准。"], ["feature-forge", "development", "Conducts structured requirements workshops to produce feature specifications, user stories, EARS-for", "功能需求打磨", "通过结构化讨论产出功能说明和用户故事等需求文档。"], ["ffmpeg-skill", "creation", "Edits video and sound with one command that checks its own result - cut, join, crossfade, resize, ve", "FFmpeg音视频剪辑", "一条命令剪切、拼接、转场、改尺寸音视频，并自查结果。"], ["filesystem-context", "development", "Load context from files on demand. Move bulky prompt material, tool outputs and terminal logs into s", "文件系统上下文", "把大材料移入可搜文件按需加载，草稿交接有界读、安全清理。"], ["finance-billing-ops", "operations", "Evidence-first revenue, pricing, refunds, team-billing, and billing-model truth workflow for Jarvis.", "财务计费核查", "以证据为准核查 Jarvis 的收入、定价、退款与团队计费。"], ["finishing-a-development-branch", "development", "Use when implementation is complete, all tests pass, and you need to decide how to integrate the wor", "开发分支收尾", "实现完成且测试通过后，决定如何把工作合入主线。"], ["firebase-firestore", "development", "Sets up, manages, queries, and configures Cloud Firestore databases (Standard/Enterprise edition), i", "Firestore 数据库", "搭建、管理、查询和配置 Cloud Firestore 数据库。"], ["firebase-security-rules-auditor", "development", "Audits Firebase (Firestore, Cloud Storage) security rules for vulnerabilities, privilege escalation,", "Firebase规则审计", "审计Firebase安全规则，找出越权和提权漏洞。"], ["firestore-rules-creation", "development", "Designs, authors, refactors, and hardens production-grade Cloud Firestore Security Rules (firestore.", "Firestore 安全规则", "设计、编写、重构并加固生产级 Firestore 安全规则。"], ["fix-layout-shift", "development", "Fix interfaces that move when they shouldn't, in one component or across a whole app — content that ", "修界面跳动", "修界面不该动的位移，如内容加载后把版面顶走。"], ["flox-environments", "development", "Create reproducible, cross-platform (macOS/Linux) development environments with Flox, a declarative ", "Flox 开发环境", "用 Flox 创建可在不同系统间复现的开发环境。"], ["flutter-dart-code-review", "development", "Library-agnostic Flutter/Dart code review checklist covering widget best practices, state management", "Flutter代码审查", "按清单审查Flutter和Dart代码的写法与状态管理。"], ["foundation-models-on-device", "development", "Apple FoundationModels framework for on-device LLM — text generation, guided generation with @Genera", "设备端大模型", "用苹果设备端大模型框架做文本生成与受控生成。"], ["frontend-design-direction", "creation", "Set an Jarvis frontend design direction for production UI work. Use when building or improving websi", "前端设计方向", "为生产级界面定设计方向，用于建站或改进网站。"], ["frontend-patterns", "development", "Frontend development patterns for React, Next.js, state management, performance optimization, and UI", "前端开发模式", "提供 React、Next.js、状态管理和界面性能等前端常用做法。"], ["frontend-slides", "creation", "Create stunning, animation-rich HTML presentations from scratch or by converting PowerPoint files. U", "网页幻灯片制作", "做带动画的HTML演示，或把PowerPoint转成网页版。"], ["fsharp-testing", "development", "F# testing patterns with xUnit, FsUnit, Unquote, FsCheck property-based testing, integration tests, ", "F# 测试", "用 xUnit、FsUnit 等工具写 F# 单元、属性与集成测试。"], ["game-feel", "creation", "Adds engine-neutral juice to a working mechanic: trauma-based screen shake, hit-stop, eased tweens, ", "游戏手感", "给能玩的机制加打击感、震屏和缓动，实玩验证。"], ["game-ui-ux", "creation", "Designs a game's HUD and menu flow: scaling between screens, readable health bars, accessible contro", "游戏界面体验", "设计游戏 HUD 与菜单流，跨屏缩放、血条可读、手柄导航无障碍。"], ["gan-style-harness", "development", "GAN-inspired Generator-Evaluator agent harness for building high-quality applications autonomously. ", "生成-评估双智能体", "用生成者与评估者互相较劲的方式自主做出高质量应用。"], ["general-mail-triage", "general", "通用邮件分拣：按给定规则对邮件做大小写不敏感关键词匹配，给每封定分类、优先级与处理动作（只跑规则，不读真邮箱、不做语义理解）。", "邮件分拣", "按给定规则给邮件分类、定优先级并给出处理动作。"], ["general-meeting-notes", "general", "会议纪要：按逐字稿做标记抽取，出决议、待办、待确认问题与统计（只抽取、不编造、不转写音频）。", "会议纪要整理", "按逐字稿抽取决议、待办和待确认问题，不编造内容。"], ["general-reminder-tasks", "general", "把一句话提醒解析成带截止时间的任务：中文时间表达 → 日期/时间与重复周期（只解析、不真的定时触发）。", "提醒任务解析", "把一句话提醒解析成带截止时间的任务，只解析不真的定时触发。"], ["general-search", "general", "通用搜索：对给定的候选结果去重并按查询命中与日期排序，只排序、不联网抓取。", "通用搜索", "对给定候选结果去重并按查询命中与日期排序，只排序不联网抓取。"], ["general-secretary", "general", "通用秘书：把给定的一天日程、任务与提醒整理成按时间排序的日程表、冲突与逾期清单和今日焦点（只按输入算，不联网、不读日历）。", "日程秘书", "把一天的日程、任务和提醒整理成时间表与今日焦点。"], ["general-task-sync", "general", "跨任务源合并任务清单：按归一化标题去重，状态或截止日期不一致时列冲突并给出建议，不联网、不回写。", "任务清单合并", "合并多处任务清单并去重，状态冲突时列出并给建议。"], ["general-translate", "general", "通用翻译：原文切分、语言检测与术语准备，神经翻译走模型调用，译文回填后做质检（本脚本不自行翻译）。", "通用翻译", "切分原文、检测语言、准备术语，调模型翻译后回填并质检。"], ["generating-python-installer", "development", "Commercial-grade Python installer for Windows: Nuitka standalone compilation, dist slimming, DLL foo", "Python 安装包制作", "为 Windows 制作商业级 Python 安装包并精简体积。"], ["gestures", "development", "Build drag, swipe, and sheet interactions that track the finger 1:1 and stay interruptible. Use when", "手势交互", "实现拖动、滑动等跟手且可随时打断的手势操作。"], ["gh-address-comments", "development", "Help address review/issue comments on the open GitHub PR for the current branch using gh CLI; verify", "处理PR评论", "用gh工具处理当前分支GitHub PR上的评审评论。"], ["gh-fix-ci", "development", "Use when a user asks to debug or fix failing GitHub PR checks that run in GitHub Actions; use `gh` t", "修复 GitHub 检查", "排查修复 GitHub 合并请求中失败的自动化检查。"], ["gha-security-review", "security", 'GitHub Actions security review for workflow exploitation vulnerabilities. Use when asked to "review ', "GitHub Actions 安全审查", "审查 GitHub Actions 工作流有没有可被利用的安全漏洞。"], ["git-workflow", "development", "Git workflow patterns including branching strategies, commit conventions, keeping history clean and ", "Git 工作流", "规范分支策略、提交写法并保持版本历史整洁。"], ["github-ops", "development", "GitHub repository operations, automation, and management. Issue triage, PR management, CI/CD operati", "GitHub仓库运营", "管GitHub仓库：分诊问题、管PR和持续集成等。"], ["godot-patterns", "development", "Idiomatic Godot 4 GDScript patterns - static typing, scene and node design, signals, resources, auto", "Godot 游戏写法", "Godot 4 的地道写法，含类型、场景节点、信号与资源设计。"], ["godot-testing", "development", "Testing Godot 4 GDScript projects - a zero-dependency headless check scene, gdUnit4 and GUT suites, ", "Godot 游戏测试", "测试 Godot 4 GDScript 项目的无头检查与测试套件。"], ["golang-patterns", "development", "Idiomatic Go patterns, best practices, and conventions for building robust, efficient, and maintaina", "Go 开发模式", "提供地道的 Go 写法和最佳实践，写出稳健高效的代码。"], ["golang-testing", "development", "Go testing patterns including table-driven tests, subtests, benchmarks, fuzzing, and test coverage. ", "Go语言测试", "写Go测试，包括表格驱动、子测试、基准和模糊测试。"], ["good-readme", "development", "Write or improve a README.md for an open source project. Use this for any request to create, generat", "写好说明文件", "为开源项目撰写或改进 README 说明文件。"], ["google-workspace-ops", "operations", "Operate across Google Drive, Docs, Sheets, and Slides as one workflow surface for plans, trackers, d", "Google 办公套件运营", "把 Drive、Docs、Sheets、Slides 当一套工作面统一操作。"], ["graphql-operations", "development", "Write GraphQL queries, mutations, and fragments with data-fetching, type-generation, and linting bes", "GraphQL 操作编写", "编写 GraphQL 查询、变更与片段，含类型生成与检查。"], ["graphql-schema", "development", "Design and change GraphQL schemas: types, nullability, pagination, error patterns, schema security.", "GraphQL 模式设计", "设计与变更 GraphQL 模式：类型、空值、分页与安全。"], ["grilling", "development", "Grill the user relentlessly about a plan, decision, or idea. Use when the user wants to stress-test ", "方案追问", "对计划或想法连环追问，帮用户把方案压力测试一遍。"], ["growth-log", "development", "Write growth log entries that extract reusable patterns from completed work — root cause, transferab", "成长日志记录", "从做完的工作里提炼可复用的经验，写成成长日志。"], ["handoff", "general", "Compact the current conversation into a handoff document for another agent to pick up. Use only when", "交接文档", "把当前对话压缩成交接文档，供另一个智能体接手。"], ["hexagonal-architecture", "engineering", "Design, implement, and refactor Ports & Adapters systems with clear domain boundaries, dependency in", "六边形架构", "设计端口与适配器架构，划清领域边界与依赖方向。"], ["hono", "development", "Use when building Hono web applications or when the user asks about Hono APIs, routing, middleware, ", "Hono 开发", "用 Hono 搭建网页应用，处理路由和中间件等问题。"], ["hono-jsx", "development", "Use when building UI for a Hono app with hono/jsx — pages, layouts, forms, and interactive parts — s", "Hono界面开发", "用hono/jsx做Hono应用的页面、布局和表单。"], ["huggingface-datasets", "data", "Use this skill for Hugging Face Dataset Viewer API workflows that fetch subset/split metadata, pagin", "Hugging Face 数据集", "用数据集查看接口取子集与划分信息并分页浏览。"], ["huggingface-gradio", "development", "Build Gradio web UIs and demos in Python. Use when creating, modifying, debugging, or answering ques", "Gradio 界面搭建", "用 Python 搭建 Gradio 网页界面和演示应用。"], ["huggingface-papers", "research", "Look up and read Hugging Face paper pages in markdown, and use the papers API for structured metadat", "Hugging Face 论文查阅", "查阅 Hugging Face 论文页与结构化元数据，解读 AI 研究论文。"], ["humanizer", "general", "Rewrite AI-sounding English text so it reads like the writer without changing what it says, using on", "去 AI 味改写", "把带 AI 腔的英文改得像真人写的，且不改变原意。"], ["i18n-sync", "development", "Translate and synchronize application JSON locale files using source-key usage, project terminology,", "多语言文案同步", "翻译并同步应用的语言文件，保持各语言文案一致。"], ["idea-refine", "general", "Refines raw ideas into sharp, actionable concepts through structured divergent and convergent thinki", "想法打磨", "把模糊想法打磨成清晰可执行的概念并压力测试假设。"], ["impeccable", "design", "Use to design, redesign, critique, audit, polish or animate a frontend: websites, landing pages, das", "前端设计打磨", "设计、改版、评审和打磨网站与应用界面，让它好看又好用。"], ["improve-codebase-architecture", "development", "Scan a codebase for deepening opportunities, present them as a visual HTML report, then grill throug", "代码架构改进", "扫描代码找可深化的机会，出可视化报告并逐项讨论。"], ["incident-runbook-templates", "operations", "Create structured incident response runbooks with step-by-step procedures, escalation paths, and rec", "事故处置手册模板", "制作结构化事故响应手册，含步骤、升级路径与恢复办法。"], ["incremental-implementation", "development", "Delivers changes incrementally in thin, verifiable slices. Use when implementing any feature or chan", "小步增量开发", "把改动拆成一小片一小片、每片都能验证地交付。"], ["intent-driven-development", "development", "Turn ambiguous or high-impact product and engineering changes into scoped, verifiable acceptance cri", "意图驱动开发", "把模糊的大改动变成范围清楚、可验收的要求。"], ["interview-me", "general", "Extracts what the user actually wants instead of what they think they should want. Achieves this thr", "需求访谈", "通过结构化提问摸清真实需求与约束再定方案。"], ["inventory-demand-planning", "development", "Codified demand planning expertise for multi-location retailers: demand forecasting method selection", "库存需求计划", "为多门店零售做需求预测方法选择与库存计划。"], ["investor-materials", "general", "Create and update pitch decks, one-pagers, investor memos, accelerator applications, financial model", "投资人材料", "制作和更新融资路演稿、一页纸、投资人备忘录等材料。"], ["iterative-retrieval", "development", "Pattern for progressively refining context retrieval to solve the subagent context problem. Use when", "渐进式检索", "逐步缩小范围检索上下文，解决子智能体上下文不足的问题。"], ["java-coding-standards", "development", "Java coding standards for Spring Boot and Quarkus services: naming, immutability, Optional usage, st", "Java编码规范", "定Java服务编码规范，如命名、不可变和Optional用法。"], ["jetpack-compose-performance", "development", "Diagnose and optimize Android Jetpack Compose UI code. Use this skill when analyzing performance bot", "Compose 性能优化", "诊断并优化安卓 Jetpack Compose 界面代码的性能瓶颈。"], ["jpa-patterns", "development", "JPA/Hibernate patterns for entity design, relationships, query optimization, transactions, auditing,", "JPA 数据层写法", "JPA/Hibernate 的实体设计、关系、查询优化与事务写法。"], ["json-canvas", "documents", "Create and edit JSON Canvas files (.canvas) with nodes, edges, groups, and connections. Use when wor", "JSON 画布", "创建和编辑 .canvas 画布文件，排节点、连线和分组。"], ["jupyter-notebook", "data", "Use when the user asks to create, scaffold, or edit Jupyter notebooks (`.ipynb`) for experiments, ex", "Jupyter 笔记本", "创建、搭建或编辑用于实验的 Jupyter 笔记本。"], ["k6", "engineering", "Generate, validate, and review k6 test scripts — load, stress, spike, soak, smoke, breakpoint, funct", "k6压测脚本", "生成、校验和审查k6负载、压力等各类测试脚本。"], ["kafka-schema-registry", "data", "Scan a project to identify Kafka applications, extract schemas from data models, tag PII fields, gen", "Kafka 模式注册表", "扫描 Kafka 应用提取数据模式，生成注册与迁移方案。"], ["knowledge-ops", "development", "Knowledge base management, ingestion, sync, and retrieval across multiple storage layers (local file", "知识库运维", "在本地文件等多层存储间管理、导入、同步与检索知识库。"], ["kotlin-coroutines-flows", "development", "Kotlin Coroutines and Flow patterns for Android and KMP — structured concurrency, Flow operators, St", "Kotlin 协程与流", "Kotlin 协程与 Flow 的结构化并发和数据流写法。"], ["kotlin-exposed-patterns", "development", "JetBrains Exposed ORM patterns including DSL queries, DAO pattern, transactions, HikariCP connection", "Kotlin Exposed 模式", "提供 Exposed 数据访问、事务和连接池等常用写法。"], ["kotlin-ktor-patterns", "development", "Ktor server patterns including routing DSL, plugins, authentication, Koin DI, kotlinx.serialization,", "Ktor服务开发", "用Ktor写服务端，包括路由、插件、认证和依赖注入。"], ["kotlin-patterns", "development", "Idiomatic Kotlin patterns, best practices, and conventions for building robust, efficient, and maint", "Kotlin 写法规范", "地道的 Kotlin 写法与约定，写健壮高效易维护的代码。"], ["kotlin-testing", "development", "Kotlin testing patterns with Kotest, MockK, coroutine testing, property-based testing, and Kover cov", "Kotlin 测试", "用 Kotest、MockK 等工具写 Kotlin 测试并看覆盖率。"], ["kubernetes-patterns", "engineering", "Kubernetes workload patterns, resource management, RBAC, probes, autoscaling, ConfigMap/Secret handl", "Kubernetes 模式", "提供 Kubernetes 工作负载、资源、权限和扩缩容等常用做法。"], ["langchain-eval-engineering", "development", "Inspect an agent repository and optional traces, interview the user, write reviewed Task Specs, buil", "智能体评测工程", "检查智能体仓库和运行记录，访谈后写任务规格并建评测。"], ["laravel-patterns", "development", "Laravel architecture patterns, routing/controllers, Eloquent ORM, service layers, queues, events, ca", "Laravel 架构写法", "Laravel 架构、路由控制器、数据模型、服务层与队列等写法。"], ["laravel-security", "development", "Laravel security best practices — authentication, authorization, Eloquent safety, CSRF, XSS preventi", "Laravel 安全", "Laravel 的登录授权、数据安全及防 CSRF、XSS 等做法。"], ["laravel-tdd", "development", "Laravel testing strategies with PHPUnit, Pest, model factories, HTTP tests, Sanctum authentication t", "Laravel 测试", "用 PHPUnit、Pest 等为 Laravel 项目编写各类测试。"], ["laravel-verification", "development", "Verification loop for Laravel projects: env checks, linting, static analysis, tests with coverage, s", "Laravel全面验证", "给Laravel项目做环境、规范、静态分析与测试覆盖验证。"], ["latency-critical-systems", "development", "Optimize and verify latency-sensitive systems — realtime dashboards, market data feeds, streaming ag", "低延迟系统优化", "优化并验证延迟敏感系统，如实时看板与行情推送。"], ["launchdarkly-experiment-hypothesis-builder", "research", "Turn a rough idea into a testable experiment hypothesis, or grade one against the Change / Measureme", "实验假设搭建", "把粗想法打磨成可检验的实验假设，或按三项标准给现有假设打分。"], ["launchdarkly-flag-cleanup", "development", "Safely remove a feature flag from code while preserving production behavior after a rollout is compl", "功能开关清理", "上线完成后安全移除代码里的功能开关，保持生产行为不变。"], ["launchdarkly-metric-choose", "data", "Choose primary and guardrail metrics for an experiment, guarded rollout, or environment release plan", "实验指标选择", "为实验与灰度发布选主指标和护栏指标，先看已有指标再推荐。"], ["legacy-modernizer", "development", "Designs incremental migration strategies, identifies service boundaries, produces dependency maps an", "老系统现代化", "设计老系统渐进迁移策略，划服务边界并画依赖图。"], ["level-design", "creation", "Engine-neutral level design with Godot checks: player metrics from the real controller, key and abil", "关卡设计", "按真控制器指标排关卡，查钥匙门锁和软锁。"], ["liquid-glass-design", "development", "iOS 26 Liquid Glass design system — dynamic glass material with blur, reflection, and interactive mo", "液态玻璃设计", "使用 iOS 26 液态玻璃材质做带模糊和反光的界面设计。"], ["living-docs-governance", "development", "Keep a long-lived project's documentation from rotting by assigning existing project docs clear cons", "文档防腐治理", "给长期项目文档定清职责，防止文档慢慢过期失效。"], ["llms-visibility", "development", "Make websites, docs, blogs, or landing pages agent-friendly: visible and readable to LLMs and AI age", "让 AI 读懂网站", "让网站、文档与落地页对大模型和 AI 智能体可见易读。"], ["logistics-exception-management", "development", "Codified freight-exception handling expertise for shipment delays, damages, losses, shortages, and c", "物流异常处理", "处理货运延误、破损、丢失、短少等异常的成套办法。"], ["loop-design-check", "development", "Design a goal-oriented agent loop or review one for failure modes: spinning, Goodhart-gaming the ver", "循环设计检查", "设计或审查智能体循环，排查空转和钻空子等问题。"], ["maintaining-dbt-documentation", "data", "Audits dbt documentation coverage and drafts missing model/column descriptions in the project's own ", "补齐 dbt 文档", "查 dbt 模型和字段说明缺了哪些，起草补齐给人审。"], ["manim-video", "creation", "Build reusable Manim explainers for technical concepts, graphs, system diagrams, and product walkthr", "Manim动画讲解", "用Manim做技术概念、图表和产品演示的动画讲解。"], ["mariadb-query-optimization", "data", "Diagnose slow MariaDB queries: indexing, EXPLAIN analysis, pagination, histogram statistics, optimiz", "MariaDB 查询优化", "诊断 MariaDB 慢查询：索引、EXPLAIN 分析、分页与优化器设置。"], ["mariadb-system-versioned-tables", "data", "MariaDB system-versioned temporal tables for automatic row history, audit trails, and point-in-time ", "MariaDB 时态版本表", "用 MariaDB 系统版本表自动记录行历史、审计与时点查询。"], ["mariadb-vector", "data", "Use MariaDB native VECTOR columns and indexes for RAG and semantic search; built-in since 11.7, not ", "MariaDB 向量检索", "用 MariaDB 原生 VECTOR 列与索引做 RAG 和语义检索。"], ["market-research", "development", "Conduct market research, competitive analysis, investor due diligence, and industry intelligence wit", "市场调研", "做市场调研、竞品分析、投资尽调与行业情报。"], ["marketing-campaign", "creation", "End-to-end marketing campaign planning and execution. Covers audience research, positioning, campaig", "营销活动策划", "从受众研究、定位到执行，端到端策划营销活动。"], ["master-agreement-generator", "development", "Generate review drafts of counterparty master agreements from one template plus a JSON spec, with ro", "主协议生成", "根据模板和结构化说明，生成合作方主协议的审阅草稿。"], ["mcp-builder", "development", "Guide for creating high-quality MCP (Model Context Protocol) servers that enable agents to interact ", "MCP服务搭建", "搭建高质量MCP服务器，让智能体能调用外部工具。"], ["mcp-dependency-review", "development", "Statically review MCP configuration for mutable package references before approval or CI, without ex", "MCP 依赖审查", "审批或进流水线前静态审查 MCP 配置里的可变包引用，不执行。"], ["mcp-server-patterns", "development", "Build MCP servers with Node/TypeScript SDK — tools, resources, prompts, Zod validation, stdio vs Str", "MCP 服务器写法", "用 Node/TypeScript 搭建 MCP 服务器的工具与资源。"], ["memory-systems", "development", "Design and test cross-session memory for changing preferences, entities and relationships. Choose a ", "记忆系统设计", "设计跨会话记忆，处理偏好变化、晚到纠正和删除验证。"], ["metric-reconciliation", "operations", "Reconcile two reports that disagree on the same metric before anyone acts on either number. Use when", "指标对账", "当两份报表同一指标对不上时，先核对清楚再行动。"], ["microservices-architect", "development", "Designs distributed system architectures, decomposes monoliths into bounded-context services, recomm", "微服务架构设计", "设计分布式架构，把大单体拆成边界清楚的服务。"], ["migrate-to-rust", "development", "Clones, analyzes, plans, and migrates legacy codebases (C++, Fortran, Java, Python, C, Shell) from a", "迁移到 Rust", "克隆分析并规划把旧代码库迁移到 Rust。"], ["ml-adoption-playbook", "development", "End-to-end methodology for AI agents and software engineers to add machine learning algorithms to ex", "机器学习落地手册", "把机器学习算法加进现有产品的方法与步骤。"], ["mle-workflow", "development", "Production machine-learning engineering workflow for data contracts, reproducible training, model ev", "机器学习工程流程", "规范机器学习的数据约定、可复现训练和模型评估。"], ["mobile-native", "development", 'Make a web app feel native on a phone — the small CSS and meta-tag fixes that separate "a website in', "移动端原生感优化", "用小改动让网页在手机上用起来更像原生应用。"], ["module-governance", "development", "Connect module-level working rules to existing domain language, contracts, and decisions. This is an", "模块规则治理", "把模块级工作规则与既有领域语言、契约和决定对齐。"], ["module-regression", "development", "Govern cross-module regression in large repositories with a REGRESSION.md ledger recording each modu", "模块回归治理", "用回归台账记录各模块情况，治理跨模块回归问题。"], ["mongodb-qe-size-estimation", "data", "Estimates the storage and memory impact of encrypting fields in collections with Queryable Encryptio", "MongoDB 可查询加密容量估算", "估算可查询加密字段的存储与内存影响。"], ["mongodb-query-optimizer", "data", "Help with MongoDB query optimization and indexing. Use only when the user asks for optimization or p", "MongoDB 查询优化", "在用户需要时优化 MongoDB 查询并设计索引。"], ["mongodb-schema-design", "data", "MongoDB schema design patterns and anti-patterns. Use when designing data models, reviewing schemas,", "MongoDB结构设计", "设计或审查MongoDB数据模型，避开常见反模式。"], ["mongodb-search-and-ai", "data", "Covers everything about search in MongoDB: Atlas Search (full-text), Vector Search (semantic), and H", "MongoDB 搜索与 AI", "设计 MongoDB 全文、向量与混合搜索。"], ["motion-doctrine", "creative", "GATEWAY — load FIRST before composing any HyperFrames animation or video. The high-level motion law ", "视频动效法则", "让多场景视频动得连贯，像一支完整的片子。"], ["motion-foundations", "development", "Motion tokens, spring presets, performance rules, device adaptation, accessibility enforcement, and ", "动效基础规范", "动效参数、弹簧预设、性能规则、设备适配与无障碍要求。"], ["motion-patterns", "development", "Production-ready animation patterns for React / Next.js — button, modal, toast, stagger, page transi", "动效模式", "React/Next.js 的按钮、弹窗、提示、页面转场等动效写法。"], ["mybatis-patterns", "development", "MyBatis and MyBatis-Spring patterns for mapper design, XML and annotation SQL, result mapping, dynam", "MyBatis 模式", "提供 MyBatis 的映射、SQL 写法和结果对应等常用做法。"], ["mysql-patterns", "engineering", "MySQL and MariaDB schema, query, indexing, transaction, replication, and connection-pool patterns fo", "MySQL使用规范", "管MySQL和MariaDB的结构、查询、索引与事务等。"], ["n8n-credentials-and-security-official", "security", "Use when handling any auth, API keys, tokens, OAuth, bearer tokens, basic auth, or secret values in ", "n8n 凭证与安全", "工作流里管好密钥、令牌和授权，不泄漏不硬编码。"], ["n8n-debugging-official", "operations", "Use when an n8n workflow isn't working, errors appear, results don't match what was expected, or the", "排查 n8n 工作流", "工作流报错或结果不对时，按证据一步步定位。"], ["n8n-error-handling-official", "operations", "Use when building any webhook-triggered workflow, scheduled/production-bound workflow, wiring a per-", "n8n 错误处理", "给工作流加错误出口和告警，失败不静默丢活。"], ["nemotron-customize", "development", "Plan Nemotron model customization in Jarvis: choose hosted or local route, prepare data, train or ad", "Nemotron 模型定制", "规划 Nemotron 定制，选托管或本地路线并准备数据训练适配。"], ["nemotron-policy-generator", "development", "Draft and test content-safety policies for Nemotron models in Jarvis: define categories, examples, a", "Nemotron 安全策略", "为 Nemotron 模型起草并测试内容安全策略与分类。"], ["nemotron-retrieval-recipes", "development", "Design and evaluate Nemotron embedding and reranking retrieval for Jarvis knowledge: chunking, index", "Nemotron 检索方案", "为 Jarvis 知识库设计并评估 Nemotron 向量检索与排序。"], ["neo4j-modeling-skill", "data", "Design, review, and refactor Neo4j graph data models: labels, relationships, properties, constraints", "Neo4j 图建模", "设计与审查 Neo4j 图数据模型：标签、关系、属性与约束。"], ["neo4j-query-tuning-skill", "data", "Diagnose slow Neo4j Cypher queries from execution plans: bad operators, indexes, hints, rewrites, ru", "Neo4j 查询调优", "从执行计划诊断 Neo4j 慢查询：坏算子、索引与改写。"], ["nestjs-patterns", "development", "NestJS architecture patterns for modules, controllers, providers, DTO validation, guards, intercepto", "NestJS架构规范", "按NestJS规范组织模块、控制器、校验和守卫等。"], ["nextjs-turbopack", "development", "Next.js 16+ and Turbopack guidance — incremental Rust bundling, file-system caching, faster dev star", "Next.js 与 Turbopack", "Next.js 16 与 Turbopack 指南，含增量打包与文件缓存加速。"], ["nuxt4-patterns", "development", "Nuxt 4 app patterns for hydration safety, performance, route rules, lazy loading, and SSR-safe data ", "Nuxt 4 写法", "Nuxt 4 的性能、路由规则、懒加载与服务端渲染安全写法。"], ["observability-and-instrumentation", "development", "Instruments code so production behavior is visible and diagnosable. Use when adding logging, metrics", "可观测性埋点", "给代码加上日志和指标，让线上运行情况看得见、查得清。"], ["obsidian-bases", "documents", "Create and edit Obsidian Bases (.base files) with views, filters, formulas, and summaries. Use when ", "Obsidian 数据库视图", "用视图、筛选和公式把笔记做成表格、卡片或看板。"], ["obsidian-markdown", "documents", "Create and edit Obsidian Flavored Markdown with wikilinks, embeds, callouts, properties, and other O", "Obsidian 笔记格式", "用双链、嵌入、提示框和属性写 Obsidian 风格的 Markdown 笔记。"], ["opensource-pipeline", "development", "Fork, sanitize, and package a private project for safe public release: copy to a staging area, strip", "开源发布流水线", "把私有项目清理打包，安全地公开发布成开源。"], ["opentelemetry", "operations", "Instrument any app with OpenTelemetry and ship metrics / logs / traces to Grafana Cloud or self-host", "可观测性接入", "用 OpenTelemetry 给应用加指标、日志与链路并送到监控平台。"], ["operator-approval-loop", "development", "Operator approval contract with internal filing notices for agent-drafted outbound messages, hashed ", "操作员审批闭环", "智能体起草对外消息后走操作员审批的约定与留痕。"], ["optimizing-ef-core-queries", "development", "Review and optimize application data access that uses Entity Framework Core (EF Core). Use for EF Co", "EF Core 查询优化", "审查并优化使用 EF Core 的数据访问代码。"], ["orch-add-feature", "development", "Orchestrate building a brand-new feature end to end — research, plan, TDD implementation, review, an", "新功能全程编排", "从调研、计划、测试先行到审查，全程编排新功能。"], ["orch-build-mvp", "development", "Orchestrate bootstrapping a working MVP from a design or spec document — ingest the SDD/PRD, plan th", "统筹做最小产品", "统筹从设计或规格文档做出可用的最小可行产品。"], ["orch-change-feature", "development", "Orchestrate altering an existing, working feature to new desired behavior — update its tests to the ", "功能改造编排", "把已有功能改成新行为，并同步更新其测试。"], ["orch-fix-defect", "development", "Orchestrate fixing a bug — reproduce it as a failing regression test, fix to green, review, and gate", "缺陷修复编排", "先用失败测试复现问题，再修复到通过并做审查把关。"], ["orch-pipeline", "development", "Shared orchestration engine behind the orch-* skill family — the gated Research-Plan-TDD-Review-Comm", "编排流水线引擎", "支撑orch系列的共享引擎，管调研到提交的关卡流程。"], ["orch-refine-code", "development", "Orchestrate a behavior-preserving refactor — confirm tests are green, restructure without changing b", "统筹重构代码", "统筹不改变行为的重构，先确认测试全绿再调整结构。"], ["parallel-execution-optimizer", "development", "Speed up a task by turning it into a dependency graph of parallel lanes with a lane matrix, batched ", "并行执行优化", "把任务拆成可并行的多条线，提速执行。"], ["pdf", "documents", "Use this skill whenever the user wants to do anything with PDF files. This includes reading or extra", "PDF 处理", "读取、提取和处理 PDF 文件中的内容。"], ["performance-optimization", "development", "Optimizes application performance across frontend, backend, queries, and databases. Use when perform", "性能优化", "优化前端、后端、查询和数据库的整体性能。"], ["perl-patterns", "development", "Modern Perl 5.36+ idioms, best practices, and conventions for building robust, maintainable Perl app", "Perl 写法规范", "现代 Perl 的地道写法与约定，写健壮易维护的应用。"], ["perl-security", "development", "Comprehensive Perl security covering taint mode, input validation, safe process execution, DBI param", "Perl 安全", "Perl 的输入校验、安全执行与数据库参数化等安全做法。"], ["perl-testing", "development", "Perl testing patterns using Test2::V0, Test::More, prove runner, mocking, coverage with Devel::Cover", "Perl 测试", "用常见 Perl 测试工具编写测试、模拟和覆盖率检查。"], ["plan-arbiter", "development", "Use when asked to compare, cross-review, merge, judge, choose, or arbitrate competing plans from mul", "方案仲裁评选", "比较、互评、合并或裁决多份竞争方案，选出胜者。"], ["plan-canvas", "development", "Open plans and HTML artifacts in a local browser canvas where the human annotates elements, chats, a", "计划画布批注", "在本地浏览器画布打开计划与网页产物，供人批注与对话。"], ["planetscale-change-gates-and-approval-contract", "operations", "Approval classes for PlanetScale database, branch, role, webhook, Traffic Control, backup, network, ", "PlanetScale 变更审批", "PlanetScale 数据库、分支、角色等变更的审批分级。"], ["planetscale-postgres-safety-review", "operations", "Review PlanetScale Postgres for Traffic Control, query tags, roles, pg_strict, backups/PITR, private", "PlanetScale 安全审查", "审查 PlanetScale Postgres 的流量控制、权限和备份等安全项。"], ["planetscale-readonly-inventory", "operations", "Collect read-only evidence about PlanetScale org, database, branches, Neki configuration profiles, w", "PlanetScale只读盘点", "只读收集PlanetScale组织、数据库和分支等现状证据。"], ["planning-with-files", "development", "Persistent file-based planning for multi-step AI-agent work. Keeps task_plan.md, findings.md, and pr", "文件式计划", "用持久文件规划多步智能体工作，维护计划、发现与进度文件。"], ["pnpm", "development", "Node.js package manager with strict dependency resolution. Use when running pnpm specific commands, ", "pnpm 包管理", "Node.js 包管理器 pnpm 的严格依赖解析与常用命令。"], ["ponytail", "development", "Lazy senior dev mode: the smallest change that fully solves the task, and a reply a busy human under", "极简改法", "用最小的改动完整解决问题，并把回复说得忙人也能看懂。"], ["ponytail-audit", "development", "Quality audit of a whole repo: bugs, security holes, what breaks under real load, risky code without", "仓库质量审计", "全仓审计毛病、安全漏洞和真实负载下会崩的地方。"], ["ponytail-debt", "development", "List every shortcut: comment (and older ponytail: ones) as a debt ledger. One-shot report, changes n", "捷径债务清单", "列出代码里所有捷径注释，汇成一份债务清单，只报告不改动。"], ["ponytail-review", "development", "Quality review of a change: is the logic right, is it safe, does it hold under real load, is risky c", "变更质量审查", "审查一次变更逻辑对不对、安全不安全、扛不扛得住真实负载。"], ["portable-text-serialization", "development", "Render and serialize Portable Text to React, Svelte, Vue, Astro, HTML, Markdown, and plain text. Use", "富文本转换", "把 Portable Text 富文本转成网页、Markdown 或纯文本等格式。"], ["postgres-patterns", "development", "PostgreSQL database patterns for query optimization, schema design, indexing, and security. Based on", "PostgreSQL使用规范", "优化PostgreSQL查询、结构、索引和安全设置。"], ["pptx", "documents", "Use this skill any time a .pptx or .potx file is involved in any way — as input, output, or both. Th", "演示文稿处理", "处理 .pptx 与 .potx 演示文稿文件，无论作输入还是输出。"], ["prediction-market-oracle-research", "research", "Research prediction markets as data sources or oracle signals for products, agents, dashboards, and ", "预测市场研究", "研究把预测市场当数据源或信号用于产品与看板。"], ["prediction-market-risk-review", "research", "Review prediction-market, basket, oracle, and trading-agent workflows for compliance, safety, data-q", "预测市场风险审查", "审查预测市场与交易智能体流程的合规、安全和数据质量。"], ["pricing", "creation", "When the user wants to set pricing and packaging, or asks what to charge, whether to raise prices, o", "定价与套餐设计", "帮你定价格和套餐，或判断该不该涨价、收多少。"], ["prisma-cli", "development", "Prisma ORM 7 CLI reference for existing Prisma 7 applications or explicitly selected Prisma 7 workfl", "Prisma 命令行", "Prisma ORM 7 命令行参考，用于现有或明确选定的 Prisma 7 项目。"], ["prisma-client-api", "development", "Prisma Client API reference covering model queries, filters, operators, and client methods. Use when", "Prisma 客户端接口", "Prisma 客户端的模型查询、过滤与方法参考。"], ["prisma-patterns", "engineering", "Prisma ORM patterns for TypeScript backends — schema design, query optimization, transactions, pagin", "Prisma 开发模式", "为 TypeScript 后端提供 Prisma 结构设计、查询和事务等做法。"], ["product-capability", "operations", "Translate PRD intent, roadmap asks, or product discussions into an implementation-ready capability p", "产品能力落地", "把产品需求和路线图想法，变成可直接开发的能力方案。"], ["product-lens", "development", "Validate the why before building through four product diagnostics — a YC-style product diagnostic th", "产品价值诊断", "动手前先验证为什么做，用四项产品诊断审视想法。"], ["product-marketing", "creation", "When the user wants to create or update the product marketing context doc (.agents/product-marketing", "产品营销文档", "创建或更新产品营销背景文档。"], ["production-audit", "development", "Local-evidence production readiness audit for shipped apps, pre-launch reviews, post-merge checks, a", "上线前审计", "依据本地证据检查应用是否达到可上线、可发布的程度。"], ["project-flow-ops", "operations", "Operate execution flow across GitHub and Linear by triaging issues and pull requests, linking active", "项目流程运营", "在GitHub和Linear间分诊问题与PR，串起执行流程。"], ["project-status-report", "operations", "Generates structured project status reports from monday.com - a customizable AI work platform with d", "项目状态报告", "从 monday 看板汇总逾期、卡点和工作量，做状态报告。"], ["prompt-caching-strategy", "development", "Optimize LLM prompt caching hit rate to reduce API costs and latency: analyze prompt structure, iden", "提示词缓存策略", "优化大模型提示词缓存命中率，降低接口成本与延迟。"], ["prompt-optimizer", "development", "Analyze draft prompts, detect intent and missing context, match ECC commands, skills, and agents, an", "提示词优化", "分析提示词草稿，找出意图与缺失背景并加以改进。"], ["prototype", "development", "Build a throwaway prototype to answer a design question. Use when the user wants to sanity-check whe", "原型验证", "做一个一次性原型，快速验证某个设计想法是否可行。"], ["pulumi-best-practices", "operations", "Load when the user is writing, reviewing, or debugging Pulumi TypeScript/Python programs; asks about", "Pulumi 最佳实践", "写、审、排 Pulumi 基础设施代码时避开常见坑。"], ["pulumi-component", "operations", "Guide for authoring Pulumi ComponentResource classes. Use when creating reusable infrastructure comp", "写 Pulumi 组件", "把基础设施封装成可复用的 Pulumi 组件。"], ["pulumi-debug-failed-operation", "operations", "Debug a Pulumi update or preview that failed: read the failure Pulumi already recorded, find what ca", "排查 Pulumi 失败", "从失败记录入手定位 Pulumi 更新或预览为什么挂。"], ["pydantic", "development", "Pydantic is a Python data validation and serialization library, based on type hints. Use this skill ", "Pydantic数据校验", "用Pydantic按类型提示校验和转换Python数据。"], ["python-patterns", "development", "Pythonic idioms, PEP 8 standards, type hints, and best practices for building robust, efficient, and", "Python 写法规范", "Python 地道写法、编码规范、类型标注与最佳实践。"], ["python-testing", "development", "Python testing strategies using pytest, TDD methodology, fixtures, mocking, parametrization, and cov", "Python 测试", "用 pytest 做 Python 测试的方法、夹具与覆盖率。"], ["python-type-safety", "development", "Python type safety with type hints, generics, protocols, and strict type checking. Use when adding t", "Python 类型安全", "用类型标注和严格检查让 Python 代码更可靠。"], ["pytorch-patterns", "development", "PyTorch deep learning patterns and best practices for building robust, efficient, and reproducible t", "PyTorch训练规范", "按最佳实践用PyTorch训练，力求稳健高效可复现。"], ["qdrant-multitenancy", "data", "Qdrant tenant isolation architecture: payload, shard, and collection partitioning for multi-tenant s", "Qdrant 多租户隔离", "Qdrant 租户隔离架构：载荷、分片与集合分区。"], ["qdrant-search-quality", "data", "Diagnose and improve Qdrant search relevance: precision/recall, hybrid search, reranking, golden-set", "Qdrant 检索质量", "诊断与改进 Qdrant 检索相关性：召回、混合检索与重排。"], ["quality-nonconformance", "development", "Quality control and non-conformance management for regulated manufacturing (FDA 21 CFR 820, IATF 169", "质量不合格管理", "受监管制造业的质量控制与不合格品管理。"], ["quarkus-patterns", "development", "Quarkus 3.x LTS architecture patterns with Camel for messaging, RESTful API design, CDI services, da", "Quarkus 写法", "Quarkus 的消息、REST 接口、服务与数据层架构写法。"], ["quarkus-security", "development", "Quarkus security implementation patterns: JWT and OIDC authentication, @RolesAllowed RBAC and Securi", "Quarkus 安全", "在 Quarkus 中实现登录认证和角色权限等安全功能。"], ["quarkus-tdd", "development", "Test-driven development for Quarkus 3.x LTS using JUnit 5, Mockito, REST Assured, Camel testing, and", "Quarkus测试驱动", "用JUnit等工具对Quarkus项目做测试驱动开发。"], ["quarkus-verification", "development", "Verification loop for Quarkus projects: build, static analysis (Checkstyle, PMD, SpotBugs), tests wi", "Quarkus 验证流程", "Quarkus 项目的构建、静态分析与测试验证闭环。"], ["r8-analyzer", "development", "Analyzes Android build files and R8 keep rules to identify redundancies, broad package-wide rules, a", "R8 规则分析", "分析安卓构建与 R8 保留规则，找出冗余和过宽规则。"], ["rag-architect", "development", "Designs and implements production-grade RAG systems by chunking documents, generating embeddings, co", "RAG 系统搭建", "通过切分文档和生成向量，搭建可用于生产的检索问答系统。"], ["rails-security", "development", "Ruby on Rails security practices for Rails 7.1+ and 8.x apps. Covers production configuration, authe", "Rails安全规范", "按Rails安全实践配生产环境、认证等，堵住漏洞。"], ["ralphinho-rfc-pipeline", "development", "Split an RFC into a multi-agent execution DAG — decompose into work units with dependencies and acce", "RFC 多智能体流水线", "把一份 RFC 拆成多智能体执行图，含依赖与验收标准。"], ["react-email", "development", "Use when building HTML email templates with React components, adding a visual email editor to an app", "React 邮件模板", "用 React 组件写邮件模板，本地草稿先行、发送须批准。"], ["react-native-patterns", "development", "React Native and Expo app patterns — Expo Router navigation, state separation (server/client/route/f", "React Native 写法", "React Native 与 Expo 应用的导航和状态分离写法。"], ["react-patterns", "development", "React 18/19 patterns including hooks discipline, server/client component boundaries, Suspense + erro", "React 开发模式", "提供 React 组件、Hooks 和服务端与客户端分工等常用做法。"], ["react-performance", "engineering", "React and Next.js performance optimization patterns adapted from Vercel Engineering's React Best Pra", "React性能优化", "按Vercel最佳实践优化React和Next.js性能。"], ["react-router-framework-mode", "development", "Build full-stack React apps with React Router framework mode: routes, loaders, actions, forms, error", "React Router 全栈模式", "用 React Router 框架模式建全栈应用：路由、加载与动作。"], ["react-testing", "development", "React component testing with React Testing Library, Vitest/Jest, MSW for network mocking, accessibil", "React 组件测试", "用测试库与模拟网络等方式测 React 组件及无障碍。"], ["read-the-damn-docs", "development", "Use when implementing, integrating, upgrading, debugging, or answering anything involving third-part", "先查官方文档", "涉及第三方库时先查其文档再实现、升级或排错。"], ["receiving-code-review", "development", "Use when receiving code review feedback, before implementing suggestions, especially if feedback see", "接收代码评审", "在落实评审意见前，先正确理解和判断每条反馈。"], ["recursive-decision-ledger", "development", 'Run repeated rollouts ("Prime Gauss" style recursive prompting) while keeping an append-only decisio', "递归决策台账", "反复多轮推演决策，并用只追加的台账记清过程。"], ["redis-core", "engineering", "Core Redis modeling guidance — choose the right data structure (String, Hash, List, Set, Sorted Set,", "Redis 核心建模", "选对 Redis 数据结构做核心建模，如字符串、哈希与有序集合。"], ["redis-observability", "operations", "Redis observability guidance — which metrics to monitor (memory, connections, hit ratio, ops/sec, re", "Redis 监控", "Redis 该监控哪些指标，如内存、连接、命中率与吞吐。"], ["redis-patterns", "engineering", "Redis data structure patterns, caching strategies, distributed locks, rate limiting, pub/sub, and co", "Redis 使用模式", "提供 Redis 数据结构、缓存、分布式锁和限流等常用做法。"], ["redis-security", "security", "Redis security guidance covering authentication (requirepass and ACL users), TLS, ACL-based least-pr", "Redis安全加固", "给Redis配认证、加密连接和最小权限等安全设置。"], ["regex-vs-llm-structured-text", "development", "Decision framework for parsing structured text (quizzes, forms, invoices, receipts, tables) with a h", "结构化文本解析选择", "判断测验、表单、发票等结构化文本该用正则还是大模型解析。"], ["remotion-video-creation", "development", "Best practices for Remotion - Video creation in React. 29 domain-specific rules covering 3D, animati", "Remotion 视频制作", "用 React 做视频的 Remotion 最佳实践，含 3D 与动画。"], ["render-debug", "operations", "Debug failed Render deployments by analyzing logs, metrics, and database state. Identifies errors (m", "Render 部署排障", "看日志指标数据库状态，定位缺环境变量、端口、内存等部署失败。"], ["render-monitor", "operations", "Monitor Render services: check health, performance metrics, logs, and resource usage, and verify dep", "Render 服务监控", "查服务健康、性能指标、日志与资源用量，确认部署健康。"], ["render-scaling", "operations", "Scales Render services: configures autoscaling targets, chooses instance compute plans, sets manual ", "Render 扩缩容", "配自动扩缩目标与实例规格，算清流量与成本再动手。"], ["repo-scan", "development", "Bootstrap pointer that installs the external repo-scan skill from a pinned, reviewable commit. Use w", "仓库扫描安装", "从固定版本安装外部的仓库扫描技能。"], ["requesting-code-review", "development", "Use when completing tasks, implementing major features, or before merging to verify work meets requi", "请求代码审查", "完成任务或合并前请求独立审查核对需求。"], ["research", "general", "Investigate a question against high-trust primary sources and capture the findings as a Markdown fil", "深度调研", "查高可信一手来源调研问题，并把结论存成Markdown。"], ["research-ops", "research", "Evidence-first current-state research workflow for Jarvis. Use when the user wants fresh facts, comp", "调研核查流程", "以证据为准为 Jarvis 做现状调研，获取新鲜事实与对比。"], ["research-visuals", "research", "Research report visuals. Use after gathering verified evidence for charts, diagrams, hardware cutawa", "调研报告配图", "为调研报告做图表、示意图和地图，数据须先核实再出图。"], ["retrieval-diagnostics", "development", "Diagnose incomplete evidence in a RAG pipeline. Trace multi-hop support through access checks, index", "检索诊断", "追多跳证据在权限、索引、检索、打包各段哪里丢了支撑。"], ["retro", "development", "Conduct a retrospective on a coding session.", "编程复盘", "对一次编程会话做复盘总结。"], ["returns-reverse-logistics", "development", "Codified expertise for returns authorization, receipt and inspection, disposition decisions, refund ", "退货逆向物流", "处理退货授权、收货检验、处置决定和退款等流程。"], ["rules-distill", "development", "Scan skills to extract cross-cutting principles and distill them into rules — append, revise, or cre", "技能规则提炼", "扫描各技能提炼共通原则，沉淀成可复用的规则。"], ["rust-patterns", "development", "Idiomatic Rust patterns, ownership, error handling, traits, concurrency, and best practices for buil", "Rust 写法规范", "地道的 Rust 写法，含所有权、错误处理、特征与并发。"], ["rust-testing", "development", "Rust testing patterns including unit tests, integration tests, async testing, property-based testing", "Rust 测试", "Rust 的单元、集成、异步与属性测试写法。"], ["safety-guard", "development", "Guard against destructive operations with three modes: Careful intercepts dangerous commands (recurs", "危险操作防护", "拦截删除等危险命令，防止误操作造成破坏。"], ["sales-enablement", "creation", "When the user wants sales collateral, or asks what to give a champion or rep, or how to answer an ob", "销售资料赋能", "准备销售材料，帮销售应对客户异议和推进成交。"], ["santa-method", "development", "Multi-agent adversarial verification: two independent reviewers with the same rubric must both pass ", "双人对抗验证", "两名独立审查者用同一标准都通过，才算验证通过。"], ["save-systems", "development", "Engine-neutral save and load with Godot and Python code: what to serialize, slots and autosave, atom", "存档系统", "设计存读档、槽位自动存、原子写和版本迁移。"], ["search-first", "development", "Research-before-coding workflow: search npm/PyPI, MCP servers, skills, and GitHub for existing tools", "先搜再写", "写代码前先搜现成工具、技能与开源项目，避免重复造轮子。"], ["secret-serialization", "security", "Finds secrets, tokens, passwords, and API keys that can leak through generated serialization: Python", "密钥泄露排查", "找出密钥、令牌和密码通过数据序列化泄露的隐患。"], ["secrets-management", "security", "Implement secure secrets management for CI/CD pipelines using Vault, AWS Secrets Manager, or native ", "密钥安全管理", "用Vault等工具安全管理流水线里的密钥和凭据。"], ["secure-npm-package", "security", "Set up a secure release process for an npm package to protect it from supply chain attacks, stolen n", "npm 包安全发布", "为 npm 包建安全发布流程，防供应链攻击与账号被盗。"], ["security-bounty-hunter", "security", "Hunt for exploitable, bounty-worthy security issues in repositories. Focuses on remotely reachable v", "安全赏金猎手", "在代码仓库里找可利用、值得报赏金的安全问题。"], ["security-model", "security", "Define, review, or update SECURITY_MODEL.md files that tell security review tools a repository's thr", "安全模型文档", "编写或更新说明仓库威胁模型的安全文档。"], ["security-review", "development", "Security review checklist and patterns for adding authentication, handling user input, managing secr", "安全审查清单", "加登录、处理用户输入、管密钥时按清单做安全审查。"], ["security-threat-model", "security", "Repository-grounded threat modeling that enumerates trust boundaries, assets, attacker capabilities,", "安全威胁建模", "基于仓库做威胁建模，列信任边界、资产与攻击者能力。"], ["seo", "development", "Audit, plan, and implement SEO improvements across technical SEO, on-page optimization, structured d", "SEO 优化", "审计、规划并实施技术与页面层面的 SEO 改进。"], ["seo-aeo-best-practices", "marketing", "SEO and AEO best practices for metadata, Open Graph, sitemaps, robots.txt, hreflang, JSON-LD structu", "SEO 与 AEO 优化", "优化页面元信息、站点地图和结构化数据，提升搜索可见度。"], ["shellcheck-configuration", "development", "Master ShellCheck static analysis configuration and usage for shell script quality. Use when setting", "ShellCheck配置", "配好ShellCheck静态检查，提升Shell脚本质量。"], ["shipping-and-launch", "development", "Prepares production launches. Use when preparing to deploy to production, or when asking what needs ", "上线发布准备", "准备生产上线，核查部署前需要完成的事。"], ["short-video-distribution", "creation", "Ship a finished vertical video to TikTok, YouTube Shorts, and Instagram Reels. Checks the file again", "短视频分发", "把成品竖屏视频发到 TikTok、Shorts 与 Reels 并先检查文件。"], ["simplify-codebase", "engineering", "Simplification audit or authorized codebase simplification whose stated objective is to remove accid", "代码库简化审计", "找出没必要的复杂代码，给出有证据的简化办法。"], ["skill-comply", "development", "Measure whether skills, rules, and agent definitions are actually followed — derive an expected beha", "技能遵循度测量", "测量技能、规则和智能体定义是否真的被照着执行。"], ["skill-creator", "development", "Create new skills, modify and improve existing skills, and measure skill performance with test promp", "技能创建改进", "创建新技能、改进已有技能，并用测试题量效果。"], ["skill-scout", "development", "Search existing local, marketplace, GitHub, and web skill sources before creating a new skill. Use w", "技能搜寻", "新建技能前先搜本地、市场、GitHub 与网络上的现有技能。"], ["skill-security-audit", "security", "Audit an Agent Skill, MCP server, connector, or desktop extension before installation by tracing cod", "技能安全审计", "安装技能或 MCP 服务器前，先追踪代码做安全审计。"], ["skill-stocktake", "development", "Audit the installed skill inventory for quality. Supports Quick Scan (changed skills only) and Full ", "技能盘点", "盘点已安装技能的质量，支持只查变动或全面检查。"], ["skills-visibility", "development", "Publish a catalog of agent skills (SKILL.md skills) and make it discoverable to AI coding agents and", "技能目录发布", "发布智能体技能目录，让AI编程工具能发现这些技能。"], ["slo-implementation", "operations", "Define and implement Service Level Indicators (SLIs) and Service Level Objectives (SLOs) with error ", "服务目标落地", "定义并落地服务水平指标与目标，含错误预算。"], ["socratic-tutor", "general", "Structured Socratic tutoring when the user explicitly asks to be taught, quizzed, or drilled to mast", "苏格拉底辅导", "你明说要学要考时，用提问一步步带到掌握。"], ["spec-miner", "development", "Reverse-engineering specialist that extracts specifications from existing codebases. Use when workin", "规格挖掘", "从现有代码库反向提取规格说明。"], ["springboot-patterns", "development", "Spring Boot architecture patterns, REST API design, layered services, data access, caching, async pr", "Spring Boot 模式", "提供 Spring Boot 架构、接口、分层和缓存等常用做法。"], ["springboot-security", "development", "Spring Security best practices for authn/authz, validation, CSRF, secrets, headers, rate limiting, a", "Spring安全规范", "按Spring Security最佳实践做认证、校验和限流等。"], ["springboot-tdd", "development", "Test-driven development for Spring Boot using JUnit 5, Mockito, MockMvc, Testcontainers, and JaCoCo.", "Spring Boot 测试驱动", "用 JUnit 5 等工具对 Spring Boot 做测试驱动开发。"], ["springboot-verification", "development", "Run the full Spring Boot verification loop — Maven or Gradle build, SpotBugs, PMD, and Checkstyle st", "Spring Boot 全面验证", "跑 Spring Boot 的构建与静态检查等完整验证流程。"], ["sql-optimization-patterns", "data", "Master SQL query optimization, indexing strategies, and EXPLAIN analysis to dramatically improve dat", "SQL 优化", "通过查询优化、索引设计和执行计划分析提升数据库性能。"], ["statistical-analysis", "data", "Apply statistical methods including descriptive stats, trend analysis, outlier detection, and hypoth", "统计分析", "做描述统计、趋势分析、异常检测和假设检验。"], ["stay-within-limits", "development", "Use when long-running or parallel agent work must respect 5-hour and weekly usage limits by checking", "用量限额守卫", "长跑或并行智能体工作时守住五小时与每周用量上限。"], ["stitch-taste-design", "development", "Semantic Design System Skill for Google Stitch. Generates agent-friendly DESIGN.md files that enforc", "Stitch 设计规范", "为 Google Stitch 生成智能体友好的 DESIGN.md 设计规范。"], ["strategic-compact", "development", "Suggests manual context compaction at logical intervals to preserve context through task phases rath", "上下文压缩时机", "在任务的合适节点建议压缩上下文，避免丢失关键信息。"], ["stripe-best-practices", "development", "Guides Stripe integration decisions across development and test environment planning (separate sandb", "Stripe接入规范", "指导Stripe接入决策，包括测试与正式环境规划。"], ["stripe-implementation-planner", "development", "Plans Stripe product selection and integration architecture for an initial Stripe setup or a materia", "Stripe 接入规划", "规划 Stripe 产品选型与接入架构，用于初次或重大改造。"], ["supabase-postgres-best-practices", "data", "Postgres best practices maintained by Supabase, for Postgres running anywhere. Load this skill BEFOR", "Postgres 最佳实践", "Supabase 维护的 Postgres 最佳实践，适用于各处部署。"], ["swift-actor-persistence", "development", "Thread-safe data persistence in Swift using actors — in-memory cache with file-backed storage, elimi", "Swift 数据持久化", "用 Swift Actor 做线程安全的数据保存与缓存。"], ["swift-concurrency-6-2", "development", "Swift 6.2 Approachable Concurrency — single-threaded by default, @concurrent for explicit background", "Swift并发编程", "用Swift 6.2并发模型，默认单线程、显式开后台任务。"], ["swift-protocol-di-testing", "development", "Protocol-based dependency injection for testable Swift code — mock file system, network, and externa", "Swift 可测性注入", "用协议做依赖注入，让 Swift 代码可模拟文件与网络来测试。"], ["systematic-code-development", "development", "Systematic code development workflow for Jarvis AI OS phases. Follow 4-phase review + D:\\ drive plac", "系统化代码开发", "按四阶段审查流程系统化推进 Jarvis 代码开发。"], ["tailwind-best-practices", "development", "Write Tailwind CSS following practices that keep a fast-to-write codebase maintainable — use design ", "Tailwind 写法", "用易维护的方式编写 Tailwind CSS 样式。"], ["task-management", "operations", "Creates, updates, assigns, and manages items across monday.com boards. monday.com is a customizable ", "管理 monday 任务", "在 monday 看板上建任务、改状态、派人、改截止日。"], ["taste", "creation", "Creative-direction layer for music videos and short-form edits in the angelcore / cloud-trance / hyp", "音乐视频创意指导", "为音乐视频和短视频剪辑定创意方向与风格。"], ["taste-copywriting", "general", "Write or edit website and interface copy in ordinary language. Use for landing pages, portfolios, pr", "界面文案写作", "用平实语言写或改网站与界面文案，如落地页与作品集。"], ["taste-data-picture", "design", "Make a page claim visible as a time trace, comparison, range, schedule or meter. Use it when the rea", "数据画面设计", "把数据关系画成一眼看懂的时间线、对比或仪表。"], ["taste-distillation", "creation", "Measure a set of reference videos into a reusable style pack - colour grade as a 3D LUT, cut rhythm ", "风格蒸馏", "把参考视频量成可复用的风格包，如调色与剪辑节奏。"], ["taste-image-direction", "design", "Compose local photographs into an editorial sequence for a place, project or product. Use it when cr", "图片编排方向", "把本地照片编成有节奏的图文顺序，裁切有讲究。"], ["tdd", "development", "Test-driven development. Use when the user wants to build features or fix bugs test-first, mentions ", "测试驱动开发", "先写测试再写功能或修问题，适合测试先行的工作方式。"], ["teach", "productivity", "Teach the user a new skill or concept, within this workspace.", "教学辅导", "在当前工作区里教你一项新技能或新概念。"], ["team-agent-orchestration", "development", "Run team-based orchestration for agent squads: work items with owners and scope, agent Kanban state,", "团队智能体统筹", "统筹智能体小队，管理工作项负责人、范围与看板状态。"], ["tech-debt", "engineering", 'Identify, categorize, and prioritize technical debt. Trigger with "tech debt", "technical debt audit', "技术债治理", "识别、分类并排定技术债的处理优先级。"], ["terminal-opener", "development", "Open an executable and its argument array in a visible terminal window through a reusable, shell-fre", "终端打开器", "在可见的终端窗口中安全地打开程序及其参数。"], ["terraform-patterns", "engineering", "Terraform and OpenTofu infrastructure-as-code patterns for project layout, remote state, modules, va", "Terraform基础设施", "用Terraform或OpenTofu管基础设施、状态和模块。"], ["test-collaboration", "development", "Inventory and govern a project's test assets. Connect requirements, business rules, risks, bugs, and", "测试资产治理", "盘点治理项目测试资产，关联需求、规则、风险与缺陷。"], ["test-review", "development", "ALWAYS USE for read-only test quality reviews, audits, or per-test grading in ANY language (C#/.NET,", "测试质量审查", "只读审查各语言测试的质量，逐个测试打分。"], ["test-value", "engineering", "Improve test value and feedback cost when auditing slow, flaky, redundant or brittle tests; choosing", "测试价值审计", "看测试慢在哪、值不值，改进反馈速度不降标准。"], ["the-fool", "general", "Use when challenging ideas, plans, decisions, or proposals using structured critical reasoning. Invo", "唱反调质疑", "用结构化的批判思考，质疑想法、计划或提案。"], ["tinystruct-patterns", "development", "Expert guidance for developing with the tinystruct Java framework. Use when working on the tinystruc", "tinystruct框架开发", "指导用tinystruct Java框架开发应用。"], ["token-budget-advisor", "development", "Offer a choice of response depth (25%/50%/75%/100%) with token estimates before answering, then answ", "回答深度选择", "回答前先给不同深度选项与用量估算，再按所选深度作答。"], ["tool-design", "development", "Design agent tool schemas, descriptions and error responses. Diagnose wrong calls, make recovery exp", "工具设计", "设计工具参数、说明和错误回复，让调用错了也能恢复。"], ["trade-social", "trade", "社媒获客：给一款产品，出五平台发布文案 + 询盘回复要点（只出文案，绝不真实发布、不真实发消息）。", "外贸社媒获客", "给一款产品出五平台发布文案与询盘回复要点，只出文案不真发。"], ["trade-sourcing", "trade", "外贸选品询价：筛 1688 供应商页价，按全成本模型算价，出报价表（fixture 跑通，不发真实询盘、不下单、不花钱）。", "外贸选品询价", "筛选供应商价格并按全成本模型算价，生成报价表。"], ["trade-website", "trade", "独立站运营：读产品页快照（标题/价格/主图），按 24 款总表核对，出改动清单（只读 + 出清单，绝不真实改站）。", "独立站运营核对", "读产品页快照对照总表核对，出改动清单，不真改站。"], ["train-sentence-transformers", "data", "Train or fine-tune sentence-transformers models across `SentenceTransformer` (bi-encoder, dense or s", "句向量模型训练", "训练或微调句向量、重排、稀疏与多向量检索模型。"], ["transformers-js", "development", "Use Transformers.js to run state-of-the-art machine learning models directly in JavaScript/TypeScrip", "浏览器端机器学习", "用 Transformers.js 在 JavaScript 里直接运行机器学习模型。"], ["triage", "development", "Move issues and external PRs through a state machine of triage roles, categorise, verify, grill if n", "问题分诊", "把问题与外部 PR 按分诊流程分类、核实并推进。"], ["triage-flaky-test", "development", "Load when investigating a specific flaky test. Gets history, failure pattern, and category, then rec", "不稳定测试排查", "查一个时过时不过的测试的历史与失败规律，给出修、隔离或升级建议。"], ["troubleshoot-otel", "operations", "Troubleshoot DDOT (Datadog OpenTelemetry) on Kubernetes when verify-otel fails - SDK not injected or", "Datadog 链路追踪排障", "排查 Kubernetes 上链路追踪装不上、收不到数据的问题。"], ["troubleshooting-dbt-job-errors", "data", "Diagnoses dbt Cloud/platform job failures by analyzing run logs, querying the Admin API, reviewing g", "排查 dbt 任务失败", "看运行日志和历史记录，定位 dbt 云端任务为什么失败。"], ["turso-db", "data", "Turso (Limbo) in-process SQLite-compatible database in Rust: vector search, full-text search, CDC, M", "Turso 本地数据库", "进程内 SQLite 兼容数据库，含向量搜索、全文搜索、加密与同步。"], ["twilio-debugging-observability", "operations", "Debug Twilio integrations and set up production observability. Covers the Console Debugger, Monitor ", "Twilio 排错与监控", "排查 Twilio 集成问题，并搭建线上运行监控。"], ["twilio-messaging-channel-advisor", "operations", "Planning skill that helps the developer pick the right Twilio messaging channel — SMS, MMS, RCS, or ", "Twilio渠道选型", "帮开发者选对Twilio消息渠道：短信、彩信或RCS等。"], ["twilio-reliability-patterns", "engineering", "Handle rate limits, retries, and failures when building on Twilio at scale. Covers 429 exponential b", "Twilio 可靠性写法", "大规模用 Twilio 时处理限流、重试与失败，含退避策略。"], ["typescript-patterns", "development", "TypeScript patterns for strict, type-safe, maintainable code in modern TypeScript and JavaScript app", "TypeScript 写法", "写严格、类型安全、好维护的 TypeScript 代码的模式。"], ["ui-canvas", "development", "Preview a UI component mockup in a local browser canvas where the human directly edits it (move, res", "界面画布预览", "在本地浏览器画布中预览界面稿，并可直接拖动编辑。"], ["ui-demo", "creation", "Record polished UI demo videos using Playwright. Use when the user asks to create a demo, walkthroug", "界面演示录制", "用Playwright录制精美的界面演示和操作讲解视频。"], ["unified-notifications-ops", "operations", "Operate notifications as one Jarvis workflow across GitHub, Linear, desktop alerts, hooks, and conne", "统一通知运维", "把 GitHub、Linear、桌面提醒等通知汇成一条 Jarvis 流程。"], ["upstash-qstash-js", "development", "Work with the @upstash/qstash TypeScript/JavaScript SDK, an HTTP-based message queue, task scheduler", "Upstash QStash 消息队列", "用 QStash 做 HTTP 消息队列、延迟与定时任务。"], ["upstash-ratelimit-js", "development", "Rate limiting for serverless and edge apps with the @upstash/ratelimit TypeScript/JavaScript SDK bac", "Upstash 接口限流", "给接口加限流，按用户租户防刷防滥用。"], ["upstash-workflow-js", "development", "Work with the @upstash/workflow TypeScript/JavaScript SDK for durable, long-running workflows in ser", "Upstash 持久工作流", "写能扛超时重试重启的长流程工作流。"], ["using-dbt-state", "data", "Use when a user is enabling, configuring, optimizing, or debugging dbt State (the server-backed reus", "用好 dbt 状态复用", "搞清 dbt State 怎么跳过或克隆节点，避免无谓重建。"], ["using-git-worktrees", "development", "Use when starting feature work that needs isolation from current workspace or before executing imple", "Git 工作树隔离", "用 Git 工作树把功能开发与当前工作区隔离开。"], ["uv-package-manager", "development", "Master the uv package manager for fast Python dependency management, virtual environments, and moder", "uv 包管理", "用 uv 快速管理 Python 依赖和虚拟环境。"], ["ux-copy", "creation", 'Write or review UX copy — microcopy, error messages, empty states, CTAs. Trigger with "write copy fo', "界面文案写作", "写或审界面文案，包括提示、报错、空状态和按钮。"], ["validate-data", "data", "QA an analysis before sharing -- methodology, accuracy, and bias checks. Use when reviewing an analy", "数据分析质检", "分享分析前做质检，查方法、准确性与偏差。"], ["vercel-composition-patterns", "development", "React composition patterns that scale. Use when refactoring components with boolean prop proliferati", "React 组件组合", "可扩展的 React 组件组合模式，治理布尔属性膨胀。"], ["vercel-react-view-transitions", "development", "Guide for implementing smooth, native-feeling animations using React's View Transition API (`<ViewTr", "React 页面过渡动画", "用 React 视图过渡接口实现流畅自然的界面动画。"], ["verification-before-completion", "development", "Use when about to claim work is complete, fixed, or passing, before committing or creating PRs - req", "完成前验证", "声称完成前先跑验证命令并确认输出，证据先于断言。"], ["verification-loop", "development", "Verify coding changes with project-pinned build, type, lint, test, security, and diff checks. Use wh", "编码验证闭环", "用项目锁定的构建、类型、规范和测试检查改动。"], ["vite-patterns", "development", "Vite build tool patterns including config, plugins, HMR, env variables, proxy setup, SSR, library mo", "Vite 构建写法", "Vite 构建工具的配置、插件、热更新、代理与服务端渲染等写法。"], ["vitest", "development", "Vitest fast unit testing framework powered by Vite with Jest-compatible API. Use when writing tests,", "Vitest 单元测试", "用 Vitest 写快速单元测试，与 Jest 接口兼容。"], ["vue-patterns", "engineering", "Vue.js 3 Composition API patterns, component architecture, reactivity best practices, Pinia state ma", "Vue 开发模式", "提供 Vue 3 组件、响应式和状态管理等常用做法。"], ["weaviate-best-practices", "data", "Build, migrate, review, or scale Weaviate apps: schema/indexing, quantization, batch ingestion, hybr", "Weaviate 最佳实践", "构建与审查 Weaviate 应用：表结构、索引、批量导入与混合搜索。"], ["weaviate-cookbooks", "data", "Index of Weaviate architectural patterns and blueprints: RAG, agentic RAG, query-agent chatbot, data", "Weaviate 方案菜谱", "Weaviate 常见应用蓝图索引：RAG、智能体 RAG 与文档搜索。"], ["web-design-guidelines", "development", 'Review UI code for Web Interface Guidelines compliance. Use when asked to "review my UI", "check acc', "网页界面规范审查", "按网页界面指南审查界面代码，含无障碍等方面。"], ["web-perf", "development", "Audit, diagnose, or optimize website loading and interaction performance, Core Web Vitals, and Light", "网页性能审计", "审计网页加载与交互性能、核心网页指标与 Lighthouse 分数。"], ["web-perimeter-owasp-2025-audit", "security", "Passive, non-destructive web perimeter auditing mapped to OWASP Top 10:2025 leads: exposed git/confi", "网站外围安全审计", "被动无破坏地审计网站外围，对照 OWASP 2025 风险清单。"], ["webapp-testing", "development", "Toolkit for interacting with and testing local web applications using Playwright. Supports verifying", "网页应用测试", "用 Playwright 交互并测试本地网页应用。"], ["websocket-engineer", "development", "Use when building real-time communication systems with WebSockets or Socket.IO. Invoke for bidirecti", "WebSocket 实时通信", "用 WebSocket 或 Socket.IO 搭建双向实时通信系统。"], ["windows-desktop-e2e", "development", "E2E testing for Windows native desktop apps (WPF, WinForms, Win32/MFC, Qt) using pywinauto and Windo", "Windows桌面端到端测试", "用pywinauto等对Windows桌面应用做端到端测试。"], ["workers-best-practices", "development", "Cloudflare Workers best practices for production applications. Use when writing, reviewing, or confi", "Workers 最佳实践", "Cloudflare Workers 生产应用的编写、审查与配置最佳实践。"], ["workers-profiling", "operations", "Profile or debug CPU usage and memory allocation in deployed Cloudflare Workers and Durable Objects.", "Workers 性能剖析", "剖析已部署 Workers 与 Durable Objects 的 CPU 与内存占用。"], ["workspace-surface-audit", "development", "Audit the active repo, MCP servers, plugins, connectors, env surfaces, and harness setup, then recom", "工作区全面审计", "审计仓库、MCP 服务器、插件与连接器等配置面并给建议。"], ["writing-for-agents", "development", "Writing documents for agents. Use when creating or editing skills, or modifying AGENTS.md or other a", "给智能体写文档", "编写或修改技能说明、AGENTS.md 等给智能体看的文档。"], ["writing-plans", "development", "Use when you have a spec or requirements for a multi-step task, before touching code", "实施计划编写", "有规格或需求后、动手写代码前，先写多步实施计划。"], ["xlsx", "documents", "Use this skill any time a spreadsheet file is the primary input or output. This means any task where", "电子表格处理", "电子表格文件为主要输入或输出时使用本技能。"], ["yoruba-localization-testing", "development", "Test Yoruba (yo) and English bilingual interfaces for tone marks, underdots, Unicode normalization, ", "约鲁巴语本地化测试", "测试约鲁巴语与英文双语界面的声调、字符与编码问题。"]], Zg = [["calculate", "A", "安全求值数学表达式（AST 求值，无 eval）", !0], ["base64_text", "A", "Base64 / Base64URL 编解码文本", !0], ["hash_text", "A", "算文本的 MD5 / SHA-1 / SHA-256 / SHA-512 摘要", !0], ["convert_units", "A", "单位换算（长度/重量/温度/体积/面积/速度/时间/数据量）", !0], ["timezone_time", "A", "时区换算、报时（convert / now）", !0], ["generate_uuid", "A", "生成 UUID（v1/v3/v4/v5/v7，默认 v4）", !0], ["roman_numeral", "A", "阿拉伯数字 ↔ 罗马数字（1–3999）", !0], ["make_slug", "A", "标题转 URL slug（去停用词、可限长度）", !0], ["qrcode", "B", "生成二维码图片", !1], ["knowledge_search", "B", "搜本地知识库（向量检索）；没配 embedding 时诚实报错", !0], ["knowledge_ingest", "B", "把一段文字存进本地知识库（分块+向量化+入库）；没配 embedding 时诚实报错", !0], ["web_search", "B", "联网查东西（Hacker News / GitHub / arXiv，带来源与时间）", !0], ["browser_navigate", "B", "用真浏览器打开一个 http/https 链接，返回标题与状态", !0], ["browser_read", "B", "读当前页正文与链接（未打开页面时诚实报错）", !0], ["browser_click", "B", "点一个元素（链接/按钮）；撞上提交控件只回 approval_required，绝不点下去", !0], ["browser_fill", "B", "给输入框填值（只改会话内状态，不提交）", !0], ["browser_submit", "C", "提交表单：approval_id 须在工作流 store 里 approved 且未过期，否则拒绝、不动手", !0], ["browser_wait", "B", "等元素或文本出现/消失（Playwright 原生等待策略）", !0], ["browser_tabs", "B", "多标签列/切/关，并看本会话下载记录", !0], ["browser_select", "B", "下拉框选值（按选项值或标签）", !0], ["browser_evidence", "B", "browser evidence 证据包：动作流水/下载/标签（填入值永不入包）", !0], ["voice_transcribe", "B", "音频文件 -> 文字（本机 faster-whisper，离线；引擎缺失诚实报错）", !0], ["voice_speak", "B", "文字 -> wav 文件（默认本机 kokoro-onnx；云端启用时走云端合成、带成本上限；引擎缺失诚实报错）", !0], ["deep_research", "B", "多轮研究：拆子问题 → 多轮搜 + 深读来源 → 带来源引用的报告（只读；X 实时未提供，不含 X 腿）", !0], ["image_generate", "B", "提示词 -> 一张图（Pollinations 免费免 Key；离线 fallback 为 PIL 程序化渲染，元数据诚实标注）", !0], ["video_generate", "B", "提示词/图片 -> 一段推镜视频（本机 ffmpeg Ken Burns；不是逐帧文生视频）", !0], ["ocr_tesseract", "B", "图片 -> 文字（本机 Tesseract 外部进程 Apache-2.0；未装如实报，首选 RapidOCR 不变）", !0], ["media_convert_ffmpeg", "B", "音视频/图片格式转换（本机 FFmpeg 外部进程 LGPL 构建；只写数据目录）", !0], ["media_download_ytdlp", "B", "下载音视频（本机 yt-dlp 外部进程 Unlicense；Hughes 让下的就下，记录可查）", !0], ["map_osm_search", "B", "地点搜索（OpenStreetMap 数据 ODbL 署名；连不上如实报）", !0], ["tts_piper", "B", "文字转语音（本机 Piper 外部进程 MIT，第二引擎；未装如实报）", !0], ["chart_echarts_spec", "B", "数据转 ECharts 图表规格（Apache-2.0，前端本地渲染不引 CDN）", !0], ["caldav_calendar_sync", "B", "CalDAV 外部日历同步进本机库（caldav 按 Apache-2.0；密码不存储）", !0], ["translate_argos", "B", "离线翻译（Argos Translate MIT；未装库/语言包如实报不自动下载）", !0]];
 /*!
 * tabbable 6.5.3
 * @license MIT, https://github.com/focus-trap/tabbable/blob/master/LICENSE
@@ -23184,7 +23184,7 @@ var Dj = [
   // lookup upward, in case it is not defined.
   (typeof t.closest == "function" ? t.closest("[inert]") : Ns(t.parentNode));
   return i;
-}, E1 = function(t) {
+}, R1 = function(t) {
   if (t.tagName !== "DIALOG" || !t.open)
     return !1;
   try {
@@ -23196,13 +23196,13 @@ var Dj = [
   for (var n = t; n; ) {
     if (Ns(n, !1))
       return !0;
-    if (E1(n))
+    if (R1(n))
       return !1;
     var r = n.assignedSlot || n.parentNode;
     n = (r == null ? void 0 : r.nodeType) === 11 && r.host ? r.host : r;
   }
   return !1;
-}, R1 = function(t) {
+}, E1 = function(t) {
   var n, r = t == null || t.getAttribute == null || (n = t.getAttribute("contenteditable")) == null ? void 0 : n.toLowerCase();
   return r === "" || r === "true" || r === "plaintext-only";
 }, Oj = function(t, n, r) {
@@ -23241,7 +23241,7 @@ var Dj = [
 }, Mr = function(t) {
   if (!t)
     throw new Error("No node provided");
-  return t.tabIndex < 0 && (/^(AUDIO|VIDEO|DETAILS)$/.test(t.tagName) || R1(t)) && !Fj(t) ? 0 : t.tabIndex;
+  return t.tabIndex < 0 && (/^(AUDIO|VIDEO|DETAILS)$/.test(t.tagName) || E1(t)) && !Fj(t) ? 0 : t.tabIndex;
 }, P1 = function(t, n) {
   var r = Mr(t);
   return r < 0 && n && !Fj(t) ? 0 : r;
@@ -23448,7 +23448,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   };
 }
 function H1(e, t, n) {
-  return (t = Y1(t)) in e ? Object.defineProperty(e, t, {
+  return (t = Q1(t)) in e ? Object.defineProperty(e, t, {
     value: n,
     enumerable: !0,
     configurable: !0,
@@ -23496,7 +23496,7 @@ function J1(e, t) {
   }
   return (t === "string" ? String : Number)(e);
 }
-function Y1(e) {
+function Q1(e) {
   var t = J1(e, "string");
   return typeof t == "symbol" ? t : t + "";
 }
@@ -23540,9 +23540,9 @@ var Pi = /* @__PURE__ */ new WeakMap(), tr = /* @__PURE__ */ new WeakMap(), Mu =
     var n = pn.getActiveTrap(t);
     n && !n._isManuallyPaused() && n._setPausedState(!1);
   }
-}, X1 = function(t) {
+}, Y1 = function(t) {
   return t.tagName && t.tagName.toLowerCase() === "input" && typeof t.select == "function";
-}, Q1 = function(t) {
+}, X1 = function(t) {
   return (t == null ? void 0 : t.key) === "Escape" || (t == null ? void 0 : t.key) === "Esc" || (t == null ? void 0 : t.keyCode) === 27;
 }, Zi = function(t) {
   return (t == null ? void 0 : t.key) === "Tab" || (t == null ? void 0 : t.keyCode) === 9;
@@ -23617,10 +23617,10 @@ var Pi = /* @__PURE__ */ new WeakMap(), tr = /* @__PURE__ */ new WeakMap(), Mu =
     unpausing: void 0,
     // the most recent KeyboardEvent for the configured nav key (typically [SHIFT+]TAB), if any
     recentNavEvent: void 0
-  }, a, c = function(I, E, L) {
-    return I && I[E] !== void 0 ? I[E] : s[L || E];
-  }, u = function(I, E) {
-    var L = typeof (E == null ? void 0 : E.composedPath) == "function" ? E.composedPath() : void 0;
+  }, a, c = function(I, R, L) {
+    return I && I[R] !== void 0 ? I[R] : s[L || R];
+  }, u = function(I, R) {
+    var L = typeof (R == null ? void 0 : R.composedPath) == "function" ? R.composedPath() : void 0;
     return l.containerGroups.findIndex(function($) {
       var P = $.container, _ = $.tabbableNodes;
       return P.contains(I) || // fall back to explicit tabbable search which will take into consideration any
@@ -23632,7 +23632,7 @@ var Pi = /* @__PURE__ */ new WeakMap(), tr = /* @__PURE__ */ new WeakMap(), Mu =
       });
     });
   }, d = function(I) {
-    var E = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : {}, L = E.hasFallback, $ = L === void 0 ? !1 : L, P = E.params, _ = P === void 0 ? [] : P, M = s[I];
+    var R = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : {}, L = R.hasFallback, $ = L === void 0 ? !1 : L, P = R.params, _ = P === void 0 ? [] : P, M = s[I];
     if (typeof M == "function" && (M = M.apply(void 0, K1(_))), M === !0 && (M = void 0), !M) {
       if (M === void 0 || M === !1)
         return M;
@@ -23652,8 +23652,8 @@ var Pi = /* @__PURE__ */ new WeakMap(), tr = /* @__PURE__ */ new WeakMap(), Mu =
     }
     return V;
   }, h = function(I) {
-    var E = I.activeElement;
-    return E ? E.shadowRoot && E.shadowRoot.activeElement !== null ? h(E.shadowRoot) : E : null;
+    var R = I.activeElement;
+    return R ? R.shadowRoot && R.shadowRoot.activeElement !== null ? h(R.shadowRoot) : R : null;
   }, p = function() {
     var I = d("initialFocus", {
       hasFallback: !0
@@ -23661,9 +23661,9 @@ var Pi = /* @__PURE__ */ new WeakMap(), tr = /* @__PURE__ */ new WeakMap(), Mu =
     if (I === !1)
       return !1;
     if (I === void 0 || I && !Au(I, s.tabbableOptions)) {
-      var E = h(r);
-      if (u(E) >= 0)
-        I = E;
+      var R = h(r);
+      if (u(R) >= 0)
+        I = R;
       else {
         var L = l.tabbableGroups[0], $ = L && L.firstTabbableNode;
         I = $ || d("fallbackFocus");
@@ -23674,16 +23674,16 @@ var Pi = /* @__PURE__ */ new WeakMap(), tr = /* @__PURE__ */ new WeakMap(), Mu =
     return I;
   }, f = function() {
     if (l.containerGroups = l.containers.map(function(I) {
-      var E = V1(I, s.tabbableOptions), L = B1(I, s.tabbableOptions), $ = E.length > 0 ? E[0] : void 0, P = E.length > 0 ? E[E.length - 1] : void 0, _ = L.find(function(O) {
+      var R = V1(I, s.tabbableOptions), L = B1(I, s.tabbableOptions), $ = R.length > 0 ? R[0] : void 0, P = R.length > 0 ? R[R.length - 1] : void 0, _ = L.find(function(O) {
         return vo(O);
       }), M = L.slice().reverse().find(function(O) {
         return vo(O);
-      }), V = !!E.find(function(O) {
+      }), V = !!R.find(function(O) {
         return Mr(O) > 0;
       });
       return {
         container: I,
-        tabbableNodes: E,
+        tabbableNodes: R,
         focusableNodes: L,
         /** True if at least one node with positive `tabindex` was found in this container. */
         posTabIndexesFound: V,
@@ -23711,12 +23711,12 @@ var Pi = /* @__PURE__ */ new WeakMap(), tr = /* @__PURE__ */ new WeakMap(), Mu =
          * @returns {HTMLElement|undefined} The next tabbable node, if any.
          */
         nextTabbableNode: function(U) {
-          var z = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : !0, q = E.indexOf(U);
+          var z = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : !0, q = R.indexOf(U);
           return q < 0 ? z ? L.slice(L.indexOf(U) + 1).find(function(G) {
             return vo(G);
           }) : L.slice(0, L.indexOf(U)).reverse().find(function(G) {
             return vo(G);
-          }) : E[q + (z ? 1 : -1)];
+          }) : R[q + (z ? 1 : -1)];
         }
       };
     }), l.tabbableGroups = l.containerGroups.filter(function(I) {
@@ -23739,38 +23739,38 @@ var Pi = /* @__PURE__ */ new WeakMap(), tr = /* @__PURE__ */ new WeakMap(), Mu =
       }
       I.focus({
         preventScroll: !!s.preventScroll
-      }), l.mostRecentlyFocusedNode = I, X1(I) && I.select();
+      }), l.mostRecentlyFocusedNode = I, Y1(I) && I.select();
     }
   }, b = function(I) {
-    var E = d("setReturnFocus", {
+    var R = d("setReturnFocus", {
       params: [I]
     });
-    return E || (E === !1 ? !1 : I);
+    return R || (R === !1 ? !1 : I);
   }, w = function(I) {
-    var E = I.target, L = I.event, $ = I.isBackward, P = $ === void 0 ? !1 : $;
-    E = E || jl(L), f();
+    var R = I.target, L = I.event, $ = I.isBackward, P = $ === void 0 ? !1 : $;
+    R = R || jl(L), f();
     var _ = null;
     if (l.tabbableGroups.length > 0) {
-      var M = u(E, L), V = M >= 0 ? l.containerGroups[M] : void 0;
+      var M = u(R, L), V = M >= 0 ? l.containerGroups[M] : void 0;
       if (M < 0)
         P ? _ = l.tabbableGroups[l.tabbableGroups.length - 1].lastTabbableNode : _ = l.tabbableGroups[0].firstTabbableNode;
       else if (P) {
         var O = l.tabbableGroups.findIndex(function(ne) {
           var ve = ne.firstTabbableNode;
-          return E === ve;
+          return R === ve;
         });
-        if (O < 0 && (V.container === E || Au(E, s.tabbableOptions) && !vo(E, s.tabbableOptions) && !V.nextTabbableNode(E, !1)) && (O = Math.max(0, l.tabbableGroups.findIndex(function(ne) {
+        if (O < 0 && (V.container === R || Au(R, s.tabbableOptions) && !vo(R, s.tabbableOptions) && !V.nextTabbableNode(R, !1)) && (O = Math.max(0, l.tabbableGroups.findIndex(function(ne) {
           return l.containerGroups.indexOf(ne) >= M;
         }))), O >= 0) {
           var U = O === 0 ? l.tabbableGroups.length - 1 : O - 1, z = l.tabbableGroups[U];
-          _ = Mr(E) >= 0 ? z.lastTabbableNode : z.lastDomTabbableNode;
-        } else Zi(L) || (_ = V.nextTabbableNode(E, !1));
+          _ = Mr(R) >= 0 ? z.lastTabbableNode : z.lastDomTabbableNode;
+        } else Zi(L) || (_ = V.nextTabbableNode(R, !1));
       } else {
         var q = l.tabbableGroups.findIndex(function(ne) {
           var ve = ne.lastTabbableNode;
-          return E === ve;
+          return R === ve;
         });
-        if (q < 0 && (V.container === E || Au(E, s.tabbableOptions) && !vo(E, s.tabbableOptions) && !V.nextTabbableNode(E))) {
+        if (q < 0 && (V.container === R || Au(R, s.tabbableOptions) && !vo(R, s.tabbableOptions) && !V.nextTabbableNode(R))) {
           var G = l.tabbableGroups.findIndex(function(ne) {
             return l.containerGroups.indexOf(ne) > M;
           });
@@ -23778,15 +23778,15 @@ var Pi = /* @__PURE__ */ new WeakMap(), tr = /* @__PURE__ */ new WeakMap(), Mu =
         }
         if (q >= 0) {
           var K = q === l.tabbableGroups.length - 1 ? 0 : q + 1, se = l.tabbableGroups[K];
-          _ = Mr(E) >= 0 ? se.firstTabbableNode : se.firstDomTabbableNode;
-        } else Zi(L) || (_ = V.nextTabbableNode(E));
+          _ = Mr(R) >= 0 ? se.firstTabbableNode : se.firstDomTabbableNode;
+        } else Zi(L) || (_ = V.nextTabbableNode(R));
       }
     } else
       _ = d("fallbackFocus");
     return _;
   }, g = function(I) {
-    var E = jl(I);
-    if (!(u(E, I) >= 0)) {
+    var R = jl(I);
+    if (!(u(R, I) >= 0)) {
       if (_i(s.clickOutsideDeactivates, I)) {
         a.deactivate({
           // NOTE: by setting `returnFocus: false`, deactivate() will do nothing,
@@ -23802,9 +23802,9 @@ var Pi = /* @__PURE__ */ new WeakMap(), tr = /* @__PURE__ */ new WeakMap(), Mu =
       _i(s.allowOutsideClick, I) || I.preventDefault();
     }
   }, v = function(I) {
-    var E = jl(I), L = u(E, I) >= 0;
-    if (L || E instanceof Document)
-      L && (l.mostRecentlyFocusedNode = E);
+    var R = jl(I), L = u(R, I) >= 0;
+    if (L || R instanceof Document)
+      L && (l.mostRecentlyFocusedNode = R);
     else {
       I.stopImmediatePropagation();
       var $, P = !0;
@@ -23834,27 +23834,27 @@ var Pi = /* @__PURE__ */ new WeakMap(), tr = /* @__PURE__ */ new WeakMap(), Mu =
     }
     l.recentNavEvent = void 0;
   }, x = function(I) {
-    var E = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : !1;
+    var R = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : !1;
     l.recentNavEvent = I;
     var L = w({
       event: I,
-      isBackward: E
+      isBackward: R
     });
     L && (Zi(I) && I.preventDefault(), y(L));
   }, k = function(I) {
     (s.isKeyForward(I) || s.isKeyBackward(I)) && x(I, s.isKeyBackward(I));
   }, S = function(I) {
-    Q1(I) && _i(s.escapeDeactivates, I) !== !1 && (I.preventDefault(), a.deactivate());
+    X1(I) && _i(s.escapeDeactivates, I) !== !1 && (I.preventDefault(), a.deactivate());
   }, N = function(I) {
-    var E = jl(I);
-    u(E, I) >= 0 || _i(s.clickOutsideDeactivates, I) || _i(s.allowOutsideClick, I) || (I.preventDefault(), I.stopImmediatePropagation());
+    var R = jl(I);
+    u(R, I) >= 0 || _i(s.clickOutsideDeactivates, I) || _i(s.allowOutsideClick, I) || (I.preventDefault(), I.stopImmediatePropagation());
   }, C = function() {
     if (l.active && (pn.activateTrap(i, a), !l.paused)) {
       var I;
       if (s.delayInitialFocus)
-        I = new Promise(function(E) {
+        I = new Promise(function(R) {
           l.delayInitialFocusTimer = ov(function() {
-            y(p()), E();
+            y(p()), R();
           });
         });
       else if (y(p()), !l.active || l.paused)
@@ -23875,13 +23875,13 @@ var Pi = /* @__PURE__ */ new WeakMap(), tr = /* @__PURE__ */ new WeakMap(), Mu =
     }
   }, j = function(I) {
     l.active && !l.paused && a._setSubtreeIsolation(!1), l.adjacentElements.clear(), l.alreadySilent.clear();
-    var E = /* @__PURE__ */ new Set(), L = /* @__PURE__ */ new Set(), $ = tv(I), P;
+    var R = /* @__PURE__ */ new Set(), L = /* @__PURE__ */ new Set(), $ = tv(I), P;
     try {
       for ($.s(); !(P = $.n()).done; ) {
         var _ = P.value;
-        E.add(_);
+        R.add(_);
         for (var M = typeof ShadowRoot < "u" && _.getRootNode() instanceof ShadowRoot, V = _; V; ) {
-          E.add(V);
+          R.add(V);
           var O = V.parentElement, U = [];
           O ? U = O.children : !O && M && (U = V.getRootNode().children, O = V.getRootNode().host, M = typeof ShadowRoot < "u" && O.getRootNode() instanceof ShadowRoot);
           var z = tv(U), q;
@@ -23903,19 +23903,19 @@ var Pi = /* @__PURE__ */ new WeakMap(), tr = /* @__PURE__ */ new WeakMap(), Mu =
     } finally {
       $.f();
     }
-    E.forEach(function(K) {
+    R.forEach(function(K) {
       L.delete(K);
     }), l.adjacentElements = L;
   }, A = function() {
     if (l.active)
       return r.removeEventListener("focusin", v, !0), r.removeEventListener("mousedown", g, !0), r.removeEventListener("touchstart", g, !0), r.removeEventListener("click", N, !0), r.removeEventListener("keydown", k, !0), r.removeEventListener("keydown", S), a;
   }, D = function(I) {
-    var E = l.mostRecentlyFocusedNode;
-    if (E) {
+    var R = l.mostRecentlyFocusedNode;
+    if (R) {
       var L = I.some(function(P) {
         var _ = Array.from(P.removedNodes);
         return _.some(function(M) {
-          return M === E || typeof M.contains == "function" && M.contains(E);
+          return M === R || typeof M.contains == "function" && M.contains(R);
         });
       });
       if (L && l.containers.some(function(P) {
@@ -23944,26 +23944,26 @@ var Pi = /* @__PURE__ */ new WeakMap(), tr = /* @__PURE__ */ new WeakMap(), Mu =
     activate: function(I) {
       if (l.active)
         return this;
-      var E = {};
-      l.activation = E, Pi.set(r, {});
+      var R = {};
+      l.activation = R, Pi.set(r, {});
       var L = c(I, "onActivate"), $ = c(I, "onPostActivate"), P = c(I, "checkCanFocusTrap"), _ = pn.getActiveTrap(i), M = !1;
       if (_ && !_.paused) {
         var V;
-        (V = _._setSubtreeIsolation) === null || V === void 0 || V.call(_, !1), M = !0, E.preexistingTrap = _, tr.set(_, (tr.get(_) || 0) + 1);
+        (V = _._setSubtreeIsolation) === null || V === void 0 || V.call(_, !1), M = !0, R.preexistingTrap = _, tr.set(_, (tr.get(_) || 0) + 1);
       }
       try {
         P || f(), l.active = !0, l.paused = !1, l.nodeFocusedBeforeActivation = h(r), L == null || L({
           trap: a
         });
         var O = function() {
-          if (!(!l.active || l.activation !== E)) {
+          if (!(!l.active || l.activation !== R)) {
             P && f();
             var q = function() {
-              !l.active || l.activation !== E || (l.paused || a._setSubtreeIsolation(!0), T(), $ == null || $({
+              !l.active || l.activation !== R || (l.paused || a._setSubtreeIsolation(!0), T(), $ == null || $({
                 trap: a
               }));
             };
-            Mu(E);
+            Mu(R);
             var G = C();
             G ? G.then(q) : q();
           }
@@ -23972,7 +23972,7 @@ var Pi = /* @__PURE__ */ new WeakMap(), tr = /* @__PURE__ */ new WeakMap(), Mu =
           return P(l.containers.concat()).then(O, O), this;
         O();
       } catch (z) {
-        if (Mu(E), _ === pn.getActiveTrap(i) && M && !tr.has(_)) {
+        if (Mu(R), _ === pn.getActiveTrap(i) && M && !tr.has(_)) {
           var U;
           (U = _._setSubtreeIsolation) === null || U === void 0 || U.call(_, !0);
         }
@@ -23981,7 +23981,7 @@ var Pi = /* @__PURE__ */ new WeakMap(), tr = /* @__PURE__ */ new WeakMap(), Mu =
       return this;
     },
     deactivate: function(I) {
-      var E;
+      var R;
       if (!l.active)
         return this;
       var L = rv({
@@ -23992,7 +23992,7 @@ var Pi = /* @__PURE__ */ new WeakMap(), tr = /* @__PURE__ */ new WeakMap(), Mu =
       clearTimeout(l.delayInitialFocusTimer), l.delayInitialFocusTimer = void 0, l.unpausing = void 0, l.paused || a._setSubtreeIsolation(!1), l.alreadySilent.clear(), A(), l.active = !1, l.paused = !1, T();
       var $ = l.activation, P = {};
       Pi.set(r, P), pn.deactivateTrap(i, a);
-      var _ = (E = l.activation) === null || E === void 0 ? void 0 : E.preexistingTrap;
+      var _ = (R = l.activation) === null || R === void 0 ? void 0 : R.preexistingTrap;
       if (Mu(l.activation), !tr.has(_) && _ === pn.getActiveTrap(i) && _ !== null && _ !== void 0 && _.active && !_.paused) {
         var M;
         (M = _._setSubtreeIsolation) === null || M === void 0 || M.call(_, !0);
@@ -24021,8 +24021,8 @@ var Pi = /* @__PURE__ */ new WeakMap(), tr = /* @__PURE__ */ new WeakMap(), Mu =
       return l.active ? (l.manuallyPaused = !1, i[i.length - 1] !== this ? this : (l.paused && Pi.set(r, {}), this._setPausedState(!1, I))) : this;
     },
     updateContainerElements: function(I) {
-      var E = [].concat(I).filter(Boolean);
-      return l.containers = E.map(function(L) {
+      var R = [].concat(I).filter(Boolean);
+      return l.containers = R.map(function(L) {
         return typeof L == "string" ? r.querySelector(L) : L;
       }), s.isolateSubtrees && j(l.containers), l.active && (f(), l.paused || a._setSubtreeIsolation(!0)), T(), this;
     }
@@ -24033,18 +24033,18 @@ var Pi = /* @__PURE__ */ new WeakMap(), tr = /* @__PURE__ */ new WeakMap(), Mu =
       }
     },
     _setPausedState: {
-      value: function(I, E) {
+      value: function(I, R) {
         if (l.paused === I)
           return this;
         if (l.paused = I, I) {
-          var L = c(E, "onPause"), $ = c(E, "onPostPause");
+          var L = c(R, "onPause"), $ = c(R, "onPostPause");
           L == null || L({
             trap: a
           }), l.unpausing = void 0, A(), a._setSubtreeIsolation(!1), T(), $ == null || $({
             trap: a
           });
         } else {
-          var P = c(E, "onUnpause"), _ = c(E, "onPostUnpause"), M = {};
+          var P = c(R, "onUnpause"), _ = c(R, "onPostUnpause"), M = {};
           if (l.unpausing = M, P == null || P({
             trap: a
           }), l.unpausing !== M)
@@ -24070,23 +24070,23 @@ var Pi = /* @__PURE__ */ new WeakMap(), tr = /* @__PURE__ */ new WeakMap(), Mu =
         if (s.isolateSubtrees) {
           if (l.subtreeIsolated === I)
             return;
-          l.subtreeIsolated = I, l.adjacentElements.forEach(function(E) {
+          l.subtreeIsolated = I, l.adjacentElements.forEach(function(R) {
             var L;
             if (I)
               switch (s.isolateSubtrees) {
                 case "aria-hidden":
-                  (E.ariaHidden === "true" || ((L = E.getAttribute("aria-hidden")) === null || L === void 0 ? void 0 : L.toLowerCase()) === "true") && l.alreadySilent.add(E), E.setAttribute("aria-hidden", "true");
+                  (R.ariaHidden === "true" || ((L = R.getAttribute("aria-hidden")) === null || L === void 0 ? void 0 : L.toLowerCase()) === "true") && l.alreadySilent.add(R), R.setAttribute("aria-hidden", "true");
                   break;
                 default:
-                  (E.inert || E.hasAttribute("inert")) && l.alreadySilent.add(E), E.setAttribute("inert", !0);
+                  (R.inert || R.hasAttribute("inert")) && l.alreadySilent.add(R), R.setAttribute("inert", !0);
                   break;
               }
-            else if (!l.alreadySilent.has(E)) switch (s.isolateSubtrees) {
+            else if (!l.alreadySilent.has(R)) switch (s.isolateSubtrees) {
               case "aria-hidden":
-                E.removeAttribute("aria-hidden");
+                R.removeAttribute("aria-hidden");
                 break;
               default:
-                E.removeAttribute("inert");
+                R.removeAttribute("inert");
                 break;
             }
           });
@@ -24269,7 +24269,7 @@ function iT({ k: e, snap: t, bridge: n }) {
           ),
           t.employees.length ? /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
             /* @__PURE__ */ o.jsx(
-              X,
+              Y,
               {
                 "aria-label": "绑定员工",
                 value: l,
@@ -25137,7 +25137,7 @@ function aT({ modal: e, live: t, bridge: n }) {
         ),
         r ? /* @__PURE__ */ o.jsx("p", { className: "sub jc-modal-sub", children: "名称是后端标识，不能修改。" }) : null,
         /* @__PURE__ */ o.jsx("label", { children: "方式" }),
-        /* @__PURE__ */ o.jsxs(X, { value: d, onValueChange: (j) => h(j), "aria-label": "传输方式", children: [
+        /* @__PURE__ */ o.jsxs(Y, { value: d, onValueChange: (j) => h(j), "aria-label": "传输方式", children: [
           /* @__PURE__ */ o.jsx("option", { value: "stdio", children: "本机命令" }),
           /* @__PURE__ */ o.jsx("option", { value: "http", children: "网络地址" })
         ] }),
@@ -25168,7 +25168,7 @@ function aT({ modal: e, live: t, bridge: n }) {
         ] }),
         C.length ? /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
           /* @__PURE__ */ o.jsx("label", { children: "绑定空间（可选）" }),
-          /* @__PURE__ */ o.jsxs(X, { value: w, onValueChange: (j) => g(j), searchable: !0, "aria-label": "绑定空间", children: [
+          /* @__PURE__ */ o.jsxs(Y, { value: w, onValueChange: (j) => g(j), searchable: !0, "aria-label": "绑定空间", children: [
             /* @__PURE__ */ o.jsx("option", { value: "", children: "不绑空间（只有你能用）" }),
             C.map((j) => /* @__PURE__ */ o.jsx("option", { value: j.spaceId, children: j.name }, j.spaceId))
           ] })
@@ -25210,7 +25210,7 @@ function cT({ row: e, bridge: t }) {
     e.ownSpaceId != null ? /* @__PURE__ */ o.jsxs("div", { className: "jc-card-acts", children: [
       /* @__PURE__ */ o.jsx("span", { children: "归属空间" }),
       /* @__PURE__ */ o.jsxs(
-        X,
+        Y,
         {
           className: "set-sel jc-own-sel",
           "aria-label": "连接归属空间",
@@ -25499,7 +25499,7 @@ function dT({ modal: e, live: t, bridge: n }) {
     e.kind === "detail" && e.spaces[0] ? e.spaces[0].spaceId : ""
   ), [S, N] = m.useState("read"), [C, j] = m.useState(
     e.kind === "detail" && e.employees[0] ? e.employees[0].id : ""
-  ), [A, D] = m.useState("*"), [F, T] = m.useState("read"), [R, I] = m.useState("allow"), [E, L] = m.useState(
+  ), [A, D] = m.useState("*"), [F, T] = m.useState("read"), [E, I] = m.useState("allow"), [R, L] = m.useState(
     e.kind === "detail" && e.employees[0] ? e.employees[0].id : ""
   ), [$, P] = m.useState("read"), [_, M] = m.useState(""), V = async (z) => i(await z), O = /* @__PURE__ */ o.jsx("button", { className: "btn-g", onClick: () => n.onModalClose(), children: "取消" }), U = /* @__PURE__ */ o.jsx("button", { className: "btn-g", onClick: () => n.onModalClose(), children: "关闭" });
   if (e.kind === "add")
@@ -25516,7 +25516,7 @@ function dT({ modal: e, live: t, bridge: n }) {
       ] }),
       /* @__PURE__ */ o.jsx("label", { children: "服务" }),
       /* @__PURE__ */ o.jsxs(
-        X,
+        Y,
         {
           value: s,
           onValueChange: (z) => l(z),
@@ -25553,7 +25553,7 @@ function dT({ modal: e, live: t, bridge: n }) {
         }
       ),
       /* @__PURE__ */ o.jsx("label", { children: "绑定空间（可选）" }),
-      /* @__PURE__ */ o.jsxs(X, { value: h, onValueChange: (z) => p(z), searchable: !0, "aria-label": "绑定空间", children: [
+      /* @__PURE__ */ o.jsxs(Y, { value: h, onValueChange: (z) => p(z), searchable: !0, "aria-label": "绑定空间", children: [
         /* @__PURE__ */ o.jsx("option", { value: "", children: "不绑空间（所有空间可见）" }),
         e.spaces.map((z) => /* @__PURE__ */ o.jsx("option", { value: z.spaceId, children: z.name }, z.spaceId))
       ] })
@@ -25659,9 +25659,9 @@ function dT({ modal: e, live: t, bridge: n }) {
     ] }, q)) }) : /* @__PURE__ */ o.jsx(pe, { className: "jc-empty-line", text: "暂无空间授权。" }),
     e.spaces.length ? /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
       /* @__PURE__ */ o.jsx("label", { children: "空间" }),
-      /* @__PURE__ */ o.jsx(X, { value: x, onValueChange: (z) => k(z), searchable: !0, "aria-label": "空间", children: e.spaces.map((z) => /* @__PURE__ */ o.jsx("option", { value: z.spaceId, children: z.name }, z.spaceId)) }),
+      /* @__PURE__ */ o.jsx(Y, { value: x, onValueChange: (z) => k(z), searchable: !0, "aria-label": "空间", children: e.spaces.map((z) => /* @__PURE__ */ o.jsx("option", { value: z.spaceId, children: z.name }, z.spaceId)) }),
       /* @__PURE__ */ o.jsx("label", { children: "上限" }),
-      /* @__PURE__ */ o.jsxs(X, { value: S, onValueChange: (z) => N(z), "aria-label": "最高权限", children: [
+      /* @__PURE__ */ o.jsxs(Y, { value: S, onValueChange: (z) => N(z), "aria-label": "最高权限", children: [
         /* @__PURE__ */ o.jsx("option", { value: "read", children: "只读" }),
         /* @__PURE__ */ o.jsx("option", { value: "write", children: "可写" }),
         /* @__PURE__ */ o.jsx("option", { value: "none", children: "禁止" })
@@ -25677,7 +25677,7 @@ function dT({ modal: e, live: t, bridge: n }) {
     ] }, q)) }) : /* @__PURE__ */ o.jsx(pe, { className: "jc-empty-line", text: "暂无员工授权（没勾选的员工不能用）。" }),
     e.employees.length ? /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
       /* @__PURE__ */ o.jsx("label", { children: "员工" }),
-      /* @__PURE__ */ o.jsx(X, { value: C, onValueChange: (z) => j(z), searchable: !0, "aria-label": "员工", children: e.employees.map((z) => /* @__PURE__ */ o.jsx("option", { value: z.id, children: z.name }, z.id)) }),
+      /* @__PURE__ */ o.jsx(Y, { value: C, onValueChange: (z) => j(z), searchable: !0, "aria-label": "员工", children: e.employees.map((z) => /* @__PURE__ */ o.jsx("option", { value: z.id, children: z.name }, z.id)) }),
       /* @__PURE__ */ o.jsx("label", { children: "工具 ID（* 为全部）" }),
       /* @__PURE__ */ o.jsx(
         "input",
@@ -25689,30 +25689,30 @@ function dT({ modal: e, live: t, bridge: n }) {
         }
       ),
       /* @__PURE__ */ o.jsx("label", { children: "读写" }),
-      /* @__PURE__ */ o.jsxs(X, { value: F, onValueChange: (z) => T(z), "aria-label": "访问级别", children: [
+      /* @__PURE__ */ o.jsxs(Y, { value: F, onValueChange: (z) => T(z), "aria-label": "访问级别", children: [
         /* @__PURE__ */ o.jsx("option", { value: "read", children: "只读" }),
         /* @__PURE__ */ o.jsx("option", { value: "write", children: "可写" })
       ] }),
       /* @__PURE__ */ o.jsx("label", { children: "策略" }),
-      /* @__PURE__ */ o.jsxs(X, { value: R, onValueChange: (z) => I(z), "aria-label": "审批策略", children: [
+      /* @__PURE__ */ o.jsxs(Y, { value: E, onValueChange: (z) => I(z), "aria-label": "审批策略", children: [
         /* @__PURE__ */ o.jsx("option", { value: "allow", children: "允许" }),
         /* @__PURE__ */ o.jsx("option", { value: "ask_each_time", children: "每次询问你" }),
         /* @__PURE__ */ o.jsx("option", { value: "read_only", children: "只读" }),
         /* @__PURE__ */ o.jsx("option", { value: "deny", children: "禁止" })
       ] }),
       /* @__PURE__ */ o.jsx("button", { className: "btn-g jc-block-btn", onClick: () => void V(
-        n.onGrantTool(e.id, C, A, F, R)
+        n.onGrantTool(e.id, C, A, F, E)
       ), children: "保存员工授权" }),
       /* @__PURE__ */ o.jsx("h4", { className: "jc-modal-h4", children: "试一下能不能用" }),
       /* @__PURE__ */ o.jsx("label", { children: "员工" }),
-      /* @__PURE__ */ o.jsx(X, { value: E, onValueChange: (z) => L(z), searchable: !0, "aria-label": "员工", children: e.employees.map((z) => /* @__PURE__ */ o.jsx("option", { value: z.id, children: z.name }, z.id)) }),
+      /* @__PURE__ */ o.jsx(Y, { value: R, onValueChange: (z) => L(z), searchable: !0, "aria-label": "员工", children: e.employees.map((z) => /* @__PURE__ */ o.jsx("option", { value: z.id, children: z.name }, z.id)) }),
       /* @__PURE__ */ o.jsx("label", { children: "操作" }),
-      /* @__PURE__ */ o.jsxs(X, { value: $, onValueChange: (z) => P(z), "aria-label": "操作", children: [
+      /* @__PURE__ */ o.jsxs(Y, { value: $, onValueChange: (z) => P(z), "aria-label": "操作", children: [
         /* @__PURE__ */ o.jsx("option", { value: "read", children: "读" }),
         /* @__PURE__ */ o.jsx("option", { value: "write", children: "写" })
       ] }),
       /* @__PURE__ */ o.jsx("button", { className: "btn-g jc-block-btn", onClick: () => {
-        n.onAuthorize(e.id, E, $).then(M);
+        n.onAuthorize(e.id, R, $).then(M);
       }, children: "裁定" }),
       _ ? /* @__PURE__ */ o.jsx("p", { className: "jc-detail-line", role: "status", children: _ }) : null
     ] }) : /* @__PURE__ */ o.jsx("p", { className: "jc-empty-line", children: "先创建员工再勾选授权。" })
@@ -25739,7 +25739,7 @@ function fT(e, t) {
 }
 function Jl({ id: e, label: t, value: n, spaces: r, onChange: i }) {
   return /* @__PURE__ */ o.jsxs(
-    X,
+    Y,
     {
       id: e,
       className: "set-sel jc-space-sel",
@@ -25891,7 +25891,7 @@ function pT({ p: e, snap: t, bridge: n }) {
         /* @__PURE__ */ o.jsxs("div", { children: [
           /* @__PURE__ */ o.jsx("label", { children: "接口协议" }),
           /* @__PURE__ */ o.jsxs(
-            X,
+            Y,
             {
               value: s.protocol,
               "aria-label": "供应商协议",
@@ -25987,8 +25987,8 @@ function hT({ snap: e, bridge: t }) {
     {
       className: "chip" + (x ? " chip-danger" : ""),
       disabled: l || !e.live,
-      title: e.live ? l ? "处理中，请稍候" : void 0 : Ea,
-      "aria-label": e.live ? void 0 : v + "（" + Ea + "）",
+      title: e.live ? l ? "处理中，请稍候" : void 0 : Ra,
+      "aria-label": e.live ? void 0 : v + "（" + Ra + "）",
       onClick: () => void u(g),
       children: v
     }
@@ -26015,7 +26015,7 @@ function hT({ snap: e, bridge: t }) {
         /* @__PURE__ */ o.jsxs("div", { children: [
           /* @__PURE__ */ o.jsx("label", { children: "员工" }),
           /* @__PURE__ */ o.jsxs(
-            X,
+            Y,
             {
               value: n.agentId,
               onValueChange: (g) => r((v) => ({ ...v, agentId: g })),
@@ -26031,7 +26031,7 @@ function hT({ snap: e, bridge: t }) {
         /* @__PURE__ */ o.jsxs("div", { children: [
           /* @__PURE__ */ o.jsx("label", { children: "绑定模型（空=继承全局）" }),
           /* @__PURE__ */ o.jsxs(
-            X,
+            Y,
             {
               value: n.modelPk,
               onValueChange: (g) => r((v) => ({ ...v, modelPk: g })),
@@ -26047,7 +26047,7 @@ function hT({ snap: e, bridge: t }) {
         /* @__PURE__ */ o.jsxs("div", { children: [
           /* @__PURE__ */ o.jsx("label", { children: "备用模型（可选）" }),
           /* @__PURE__ */ o.jsxs(
-            X,
+            Y,
             {
               value: n.fallbackPk,
               onValueChange: (g) => r((v) => ({ ...v, fallbackPk: g })),
@@ -26064,7 +26064,7 @@ function hT({ snap: e, bridge: t }) {
         /* @__PURE__ */ o.jsxs("div", { children: [
           /* @__PURE__ */ o.jsx("label", { children: "备用触发（保存绑定时生效）" }),
           /* @__PURE__ */ o.jsxs(
-            X,
+            Y,
             {
               value: n.fallbackPolicy,
               onValueChange: (g) => r((v) => ({ ...v, fallbackPolicy: g })),
@@ -26082,7 +26082,7 @@ function hT({ snap: e, bridge: t }) {
         /* @__PURE__ */ o.jsxs("div", { children: [
           /* @__PURE__ */ o.jsx("label", { children: "自动选模型开关" }),
           /* @__PURE__ */ o.jsxs(
-            X,
+            Y,
             {
               value: n.autoEnabled,
               onValueChange: (g) => r((v) => ({ ...v, autoEnabled: g })),
@@ -26117,7 +26117,7 @@ function hT({ snap: e, bridge: t }) {
         /* @__PURE__ */ o.jsxs("div", { children: [
           /* @__PURE__ */ o.jsx("label", { children: "供应商（加账号/看模型）" }),
           /* @__PURE__ */ o.jsxs(
-            X,
+            Y,
             {
               value: n.providerId,
               onValueChange: (g) => r((v) => ({ ...v, providerId: g })),
@@ -26153,7 +26153,7 @@ function hT({ snap: e, bridge: t }) {
         /* @__PURE__ */ o.jsxs("div", { children: [
           /* @__PURE__ */ o.jsx("label", { children: "更新时启用状态" }),
           /* @__PURE__ */ o.jsxs(
-            X,
+            Y,
             {
               value: n.catEnabled,
               onValueChange: (g) => r((v) => ({ ...v, catEnabled: g })),
@@ -26191,7 +26191,7 @@ function hT({ snap: e, bridge: t }) {
   ] });
 }
 function mT({ snap: e, bridge: t }) {
-  const [n, r] = m.useState("choose"), i = (T) => r((R) => fT(R, T)), s = n === "discovering" || n === "submitting" || n === "oauth-starting", [l, a] = m.useState(e.defaultSpaceId), [c, u] = m.useState(""), [d, h] = m.useState(""), [p, f] = m.useState(!1), [y, b] = m.useState(!1), [w, g] = m.useState({
+  const [n, r] = m.useState("choose"), i = (T) => r((E) => fT(E, T)), s = n === "discovering" || n === "submitting" || n === "oauth-starting", [l, a] = m.useState(e.defaultSpaceId), [c, u] = m.useState(""), [d, h] = m.useState(""), [p, f] = m.useState(!1), [y, b] = m.useState(!1), [w, g] = m.useState({
     name: "",
     authorizationUrl: "",
     tokenUrl: "",
@@ -26201,7 +26201,7 @@ function mT({ snap: e, bridge: t }) {
     baseUrl: "",
     protocol: "openai_chat",
     spaceId: e.defaultSpaceId
-  }), v = (T) => (R) => g((I) => ({ ...I, [T]: R.target.value })), [x, k] = m.useState({
+  }), v = (T) => (E) => g((I) => ({ ...I, [T]: E.target.value })), [x, k] = m.useState({
     type: "",
     name: "",
     baseUrl: "",
@@ -26213,10 +26213,10 @@ function mT({ snap: e, bridge: t }) {
   async function j() {
     if (s) return;
     i("discover");
-    const T = ++C.current, R = { ...x };
-    k((I) => ({ ...I, apiKey: "", keyPresent: I.keyPresent || !!R.apiKey.trim() }));
+    const T = ++C.current, E = { ...x };
+    k((I) => ({ ...I, apiKey: "", keyPresent: I.keyPresent || !!E.apiKey.trim() }));
     try {
-      const I = await t.onDiscoverKey(R);
+      const I = await t.onDiscoverKey(E);
       if (T !== C.current) return;
       N(I), i(I.error ? "fail" : "discovered");
     } catch (I) {
@@ -26228,7 +26228,7 @@ function mT({ snap: e, bridge: t }) {
     if (s) return;
     i("submit");
     const T = { ...x };
-    k((R) => ({ ...R, apiKey: "" }));
+    k((E) => ({ ...E, apiKey: "" }));
     try {
       await t.onAddProvider(T), N(null), i("succeed");
     } catch {
@@ -26238,16 +26238,16 @@ function mT({ snap: e, bridge: t }) {
   async function D() {
     try {
       const T = await t.onOidcFill(w.issuer.trim());
-      g((R) => ({
-        ...R,
+      g((E) => ({
+        ...E,
         authorizationUrl: T.authorizationUrl,
         tokenUrl: T.tokenUrl,
-        scopes: R.scopes.trim() ? R.scopes : T.scopes
+        scopes: E.scopes.trim() ? E.scopes : T.scopes
       }));
     } catch {
     }
   }
-  const F = (T, R) => e.live ? T === null ? "正在读取订阅入口" : T ? "官方授权 · 授权后自动回本页" : R || "暂无官方订阅授权，先用 API Key" : "还没连接后端，暂时不能用";
+  const F = (T, E) => e.live ? T === null ? "正在读取订阅入口" : T ? "官方授权 · 授权后自动回本页" : E || "暂无官方订阅授权，先用 API Key" : "还没连接后端，暂时不能用";
   return /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
     e.notice && /* @__PURE__ */ o.jsxs(
       "div",
@@ -26270,17 +26270,17 @@ function mT({ snap: e, bridge: t }) {
           "选供应商"
         ] }),
         /* @__PURE__ */ o.jsxs(
-          X,
+          Y,
           {
             value: x.type,
             onValueChange: (T) => {
-              C.current++, N(null), k((R) => ({ ...R, type: T, apiKey: "", keyPresent: !1 })), i("reset");
+              C.current++, N(null), k((E) => ({ ...E, type: T, apiKey: "", keyPresent: !1 })), i("reset");
             },
             searchable: !0,
             "aria-label": "供应商",
             children: [
               /* @__PURE__ */ o.jsx("option", { value: "", children: "请选择供应商（自己选）" }),
-              e.providerTypes.map(([T, R]) => /* @__PURE__ */ o.jsx("option", { value: T, children: R }, T))
+              e.providerTypes.map(([T, E]) => /* @__PURE__ */ o.jsx("option", { value: T, children: E }, T))
             ]
           }
         )
@@ -26298,7 +26298,7 @@ function mT({ snap: e, bridge: t }) {
             autoComplete: "off",
             placeholder: "粘贴你的 API Key，保存后不回显",
             value: x.apiKey,
-            onChange: (T) => k((R) => ({ ...R, apiKey: T.target.value }))
+            onChange: (T) => k((E) => ({ ...E, apiKey: T.target.value }))
           }
         ),
         /* @__PURE__ */ o.jsx("div", { className: "field-hint", children: "Key 只发给后端加密保存，这个页面不留。" })
@@ -26319,7 +26319,7 @@ function mT({ snap: e, bridge: t }) {
           type: "button",
           className: "disc-item",
           "aria-pressed": x.modelId === T,
-          onClick: () => k((R) => ({ ...R, modelId: T })),
+          onClick: () => k((E) => ({ ...E, modelId: T })),
           children: T
         },
         T
@@ -26332,7 +26332,7 @@ function mT({ snap: e, bridge: t }) {
             "aria-label": "模型",
             placeholder: "点上方结果自动填，也可以手填，例如 gpt-…",
             value: x.modelId,
-            onChange: (T) => k((R) => ({ ...R, modelId: T.target.value }))
+            onChange: (T) => k((E) => ({ ...E, modelId: T.target.value }))
           }
         )
       ] }),
@@ -26347,7 +26347,7 @@ function mT({ snap: e, bridge: t }) {
                 "aria-label": "显示名称",
                 placeholder: "例如：我的 OpenAI 账号",
                 value: x.name,
-                onChange: (T) => k((R) => ({ ...R, name: T.target.value }))
+                onChange: (T) => k((E) => ({ ...E, name: T.target.value }))
               }
             )
           ] }),
@@ -26359,7 +26359,7 @@ function mT({ snap: e, bridge: t }) {
                 label: "供应商归属空间",
                 value: x.spaceId,
                 spaces: e.spaces,
-                onChange: (T) => k((R) => ({ ...R, spaceId: T }))
+                onChange: (T) => k((E) => ({ ...E, spaceId: T }))
               }
             ),
             /* @__PURE__ */ o.jsx("div", { className: "field-hint", children: le.spaceOnlyHint })
@@ -26372,13 +26372,13 @@ function mT({ snap: e, bridge: t }) {
                 "aria-label": "接口地址",
                 placeholder: "https://api.example.com/v1",
                 value: x.baseUrl,
-                onChange: (T) => k((R) => ({ ...R, baseUrl: T.target.value }))
+                onChange: (T) => k((E) => ({ ...E, baseUrl: T.target.value }))
               }
             )
           ] }),
           /* @__PURE__ */ o.jsxs("div", { children: [
             /* @__PURE__ */ o.jsx("label", { children: "接口协议" }),
-            /* @__PURE__ */ o.jsxs(X, { value: x.protocol, onValueChange: (T) => k((R) => ({ ...R, protocol: T })), "aria-label": "协议", children: [
+            /* @__PURE__ */ o.jsxs(Y, { value: x.protocol, onValueChange: (T) => k((E) => ({ ...E, protocol: T })), "aria-label": "协议", children: [
               /* @__PURE__ */ o.jsx("option", { children: "openai-compatible" }),
               /* @__PURE__ */ o.jsx("option", { children: "anthropic" }),
               /* @__PURE__ */ o.jsx("option", { children: "gemini" }),
@@ -26418,7 +26418,7 @@ function mT({ snap: e, bridge: t }) {
           ),
           /* @__PURE__ */ o.jsx("div", { className: "field-hint", children: "官方授权需要你自己注册的应用 ID，Jarvis 不内置或借用他人的；没有就先用上方 API Key。" })
         ] }),
-        /* @__PURE__ */ o.jsx("div", { className: "sub-grid", children: e.subs.map(({ id: T, name: R, supported: I, note: E }) => {
+        /* @__PURE__ */ o.jsx("div", { className: "sub-grid", children: e.subs.map(({ id: T, name: E, supported: I, note: R }) => {
           const L = !!T && e.providers.some(
             (P) => P.authKind === "subscription_oauth" && P.type === T
           ), $ = e.live ? L ? "已登录" : I === null ? "正在读取订阅入口" : I ? "官方授权" : "暂无官方订阅授权，先用 API Key" : "还没连接后端";
@@ -26427,10 +26427,10 @@ function mT({ snap: e, bridge: t }) {
             {
               className: "sub-btn",
               disabled: s || !e.live || I === !1,
-              "aria-label": R + "：" + (e.live ? F(I, E) : Ea),
-              title: e.live ? F(I, E) : Ea,
+              "aria-label": E + "：" + (e.live ? F(I, R) : Ra),
+              title: e.live ? F(I, R) : Ra,
               onClick: () => {
-                i("oauth"), t.onSubConnect(R, {
+                i("oauth"), t.onSubConnect(E, {
                   clientId: c.trim(),
                   redirectUri: d.trim(),
                   spaceId: l
@@ -26438,11 +26438,11 @@ function mT({ snap: e, bridge: t }) {
               },
               children: [
                 /* @__PURE__ */ o.jsx("span", { className: "jc-sub-dot" + (e.live && (I || L) ? " on" : ""), "aria-hidden": "true" }),
-                /* @__PURE__ */ o.jsx("span", { children: R }),
+                /* @__PURE__ */ o.jsx("span", { children: E }),
                 /* @__PURE__ */ o.jsx("span", { className: "jc-sub-state", children: $ })
               ]
             },
-            R
+            E
           );
         }) }),
         e.providers.filter((T) => T.authKind === "subscription_oauth").length === 0 ? /* @__PURE__ */ o.jsx("p", { className: "mh-note", children: "还没有已登录的订阅，选一家登录后状态会出现在这里。" }) : e.providers.filter((T) => T.authKind === "subscription_oauth").map((T) => /* @__PURE__ */ o.jsx("div", { className: "jc-model-row", children: /* @__PURE__ */ o.jsxs("span", { children: [
@@ -26514,7 +26514,7 @@ function mT({ snap: e, bridge: t }) {
             ] }),
             /* @__PURE__ */ o.jsxs("div", { children: [
               /* @__PURE__ */ o.jsx("label", { children: "模型协议" }),
-              /* @__PURE__ */ o.jsxs(X, { value: w.protocol, onValueChange: (T) => g((R) => ({ ...R, protocol: T })), "aria-label": "协议", children: [
+              /* @__PURE__ */ o.jsxs(Y, { value: w.protocol, onValueChange: (T) => g((E) => ({ ...E, protocol: T })), "aria-label": "协议", children: [
                 /* @__PURE__ */ o.jsx("option", { value: "openai_chat", children: "OpenAI 兼容" }),
                 /* @__PURE__ */ o.jsx("option", { value: "anthropic_messages", children: "Anthropic" }),
                 /* @__PURE__ */ o.jsx("option", { value: "gemini_generate", children: "Gemini" })
@@ -26528,7 +26528,7 @@ function mT({ snap: e, bridge: t }) {
                   label: "供应商归属空间",
                   value: w.spaceId,
                   spaces: e.spaces,
-                  onChange: (T) => g((R) => ({ ...R, spaceId: T }))
+                  onChange: (T) => g((E) => ({ ...E, spaceId: T }))
                 }
               ),
               /* @__PURE__ */ o.jsx("div", { className: "field-hint", children: le.spaceOnlyHint })
@@ -26631,32 +26631,32 @@ function Fu({ title: e, rows: t, bridge: n, daily: r }) {
     let v = !1, x = null, k = null;
     return import("./uPlot.esm-B2xbhHIO.js").then((S) => {
       if (v || !i.current) return;
-      const N = S.default, C = getComputedStyle(document.documentElement), j = (T, R) => C.getPropertyValue(T).trim() || R, A = h.map((T, R) => {
-        if (!r) return R;
+      const N = S.default, C = getComputedStyle(document.documentElement), j = (T, E) => C.getPropertyValue(T).trim() || E, A = h.map((T, E) => {
+        if (!r) return E;
         const I = Date.parse(lv(T.label));
-        return Number.isNaN(I) ? R : I / 1e3;
+        return Number.isNaN(I) ? E : I / 1e3;
       }), D = h.map((T) => u ? yo(T) : T.tokens), F = 180;
       x = new N({
         width: Math.max(240, g.clientWidth),
         height: F,
         legend: { show: !1 },
         cursor: { points: { show: !1 } },
-        scales: { x: r ? { time: !0 } : { time: !1, range: [-0.6, Math.max(0.4, h.length - 0.4)] }, y: { range: (T, R, I) => [0, I > 0 ? I * 1.15 : 1] } },
+        scales: { x: r ? { time: !0 } : { time: !1, range: [-0.6, Math.max(0.4, h.length - 0.4)] }, y: { range: (T, E, I) => [0, I > 0 ? I * 1.15 : 1] } },
         axes: [
           {
             stroke: j("--ink2", "#5c5648"),
             grid: { show: !1 },
             space: r ? 64 : 48,
             font: "11px system-ui, sans-serif",
-            values: (T, R) => {
+            values: (T, E) => {
               const I = /* @__PURE__ */ new Set();
-              return R.map((E) => {
+              return E.map((R) => {
                 if (r) {
-                  const P = new Date(E * 1e3), _ = P.getMonth() + 1 + "-" + P.getDate();
+                  const P = new Date(R * 1e3), _ = P.getMonth() + 1 + "-" + P.getDate();
                   return I.has(_) ? "" : (I.add(_), _);
                 }
-                const L = h[Math.round(E)];
-                if (!L || Math.abs(E - Math.round(E)) > 0.01) return "";
+                const L = h[Math.round(R)];
+                if (!L || Math.abs(R - Math.round(R)) > 0.01) return "";
                 const $ = lv(L.label);
                 return $.length > 10 ? $.slice(0, 10) + "…" : $;
               });
@@ -26667,7 +26667,7 @@ function Fu({ title: e, rows: t, bridge: n, daily: r }) {
             grid: { stroke: j("--line", "#e6ddc9"), width: 1 },
             font: "11px system-ui, sans-serif",
             size: 56,
-            values: (T, R) => R.map((I) => u ? I !== 0 && Math.abs(I) < 0.01 ? "$" + I.toFixed(3) : n.formatCents(Math.round(I * 100)) : n.formatTokens(I))
+            values: (T, E) => E.map((I) => u ? I !== 0 && Math.abs(I) < 0.01 ? "$" + I.toFixed(3) : n.formatCents(Math.round(I * 100)) : n.formatTokens(I))
           }
         ],
         series: [{}, {
@@ -26680,7 +26680,7 @@ function Fu({ title: e, rows: t, bridge: n, daily: r }) {
         }],
         hooks: {
           setCursor: [(T) => {
-            const R = T.cursor.idx, I = R == null ? null : h[R];
+            const E = T.cursor.idx, I = E == null ? null : h[E];
             l(I ? I.label + "：" + y(I) : "");
           }]
         }
@@ -26727,7 +26727,7 @@ function Bj({ snap: e, bridge: t }) {
     /* @__PURE__ */ o.jsxs("label", { className: "usage-soft-label", children: [
       "提醒阈值（每月）",
       /* @__PURE__ */ o.jsx(
-        X,
+        Y,
         {
           value: String(n),
           onValueChange: (r) => t.onSoftThreshold(Number(r)),
@@ -26779,7 +26779,7 @@ function vT({ snap: e, bridge: t }) {
         a
       )),
       e.live && e.companies.length > 0 && /* @__PURE__ */ o.jsxs(
-        X,
+        Y,
         {
           className: "chip jc-ctl-h",
           "aria-label": "按空间筛选",
@@ -26999,7 +26999,7 @@ function yT({ snap: e, bridge: t }) {
   const n = e.live && (!e.loaded || e.busy);
   return /* @__PURE__ */ o.jsxs("span", { className: "appr-tier-wrap", children: [
     /* @__PURE__ */ o.jsx(
-      X,
+      Y,
       {
         className: "set-sel",
         "aria-label": "审批档位",
@@ -27276,7 +27276,7 @@ const Uj = ["pending", "pending_assignment", "running", "reviewing"], Hj = [
 function Sh() {
   return /* @__PURE__ */ o.jsx("span", { className: "set-tag", "data-human-hold": "1", children: "已人工接管 · 自动执行已停" });
 }
-function ET({ snap: e, bridge: t }) {
+function RT({ snap: e, bridge: t }) {
   return /* @__PURE__ */ o.jsxs("div", { className: "work-form", role: "group", "aria-label": "任务状态筛选", children: [
     Hj.map(([n, r]) => /* @__PURE__ */ o.jsx(
       "button",
@@ -27290,7 +27290,7 @@ function ET({ snap: e, bridge: t }) {
       n || "all"
     )),
     /* @__PURE__ */ o.jsx(
-      X,
+      Y,
       {
         "aria-label": "任务排序",
         value: e.sort,
@@ -27300,9 +27300,9 @@ function ET({ snap: e, bridge: t }) {
     )
   ] });
 }
-function RT({ snap: e, bridge: t }) {
+function ET({ snap: e, bridge: t }) {
   return /* @__PURE__ */ o.jsx(
-    cR,
+    cE,
     {
       employees: e.employees,
       submitLabel: "派任务",
@@ -27340,7 +27340,7 @@ function PT({ snap: e, bridge: t }) {
       i.openTasks.length ? /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
         /* @__PURE__ */ o.jsxs("div", { className: "work-form", children: [
           /* @__PURE__ */ o.jsx(
-            X,
+            Y,
             {
               searchable: !0,
               "aria-label": "认领员工",
@@ -27479,7 +27479,7 @@ const If = {
   failed: [],
   completed: [],
   cancelled: []
-}, Yl = ["pending_assignment", "pending", "failed"];
+}, Ql = ["pending_assignment", "pending", "failed"];
 function DT({
   employee: e
 }) {
@@ -27505,7 +27505,7 @@ function TT({
   onSetStatus: i,
   onDetail: s
 }) {
-  const l = (If[e.status] || []).length > 0 || Yl.includes(e.status), { attributes: a, listeners: c, setNodeRef: u, isDragging: d } = aj({
+  const l = (If[e.status] || []).length > 0 || Ql.includes(e.status), { attributes: a, listeners: c, setNodeRef: u, isDragging: d } = aj({
     id: "task:" + e.id,
     data: { kind: "task", taskId: e.id },
     disabled: !l || n
@@ -27554,9 +27554,9 @@ function TT({
         ] }),
         e.humanHold && /* @__PURE__ */ o.jsx("small", { children: /* @__PURE__ */ o.jsx(Sh, {}) }),
         e.error && /* @__PURE__ */ o.jsx("small", { children: e.error }),
-        (Yl.includes(e.status) || h.length > 0) && /* @__PURE__ */ o.jsxs("div", { className: "dnd-card-acts", children: [
-          Yl.includes(e.status) && t.employees.length > 0 && /* @__PURE__ */ o.jsxs(
-            X,
+        (Ql.includes(e.status) || h.length > 0) && /* @__PURE__ */ o.jsxs("div", { className: "dnd-card-acts", children: [
+          Ql.includes(e.status) && t.employees.length > 0 && /* @__PURE__ */ o.jsxs(
+            Y,
             {
               searchable: !0,
               "aria-label": "改派任务「" + e.title + "」",
@@ -27572,7 +27572,7 @@ function TT({
             }
           ),
           h.length > 0 && /* @__PURE__ */ o.jsxs(
-            X,
+            Y,
             {
               "aria-label": "改任务「" + e.title + "」状态",
               value: "",
@@ -27666,7 +27666,7 @@ function MT({ snap: e, bridge: t }) {
   function y(x, k) {
     const S = e.employees.find((N) => N.id === k);
     if (S) {
-      if (!Yl.includes(x.status)) {
+      if (!Ql.includes(x.status)) {
         c("任务「" + x.title + "」正在执行或已结束，不能改派。");
         return;
       }
@@ -27935,7 +27935,7 @@ function FT({ snap: e, bridge: t }) {
         H.open ? /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
           /* @__PURE__ */ o.jsxs("div", { className: "work-form jc-wrap-flex", role: "group", "aria-label": "流程图编辑", children: [
             /* @__PURE__ */ o.jsx(
-              X,
+              Y,
               {
                 "aria-label": "选择流程定义",
                 value: H.selectedId,
@@ -28026,7 +28026,7 @@ function LT({ snap: e, bridge: t }) {
     cv = c, r(c), c && e.statusFilter && t.onFilter("", e.sort);
   }
   return /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
-    /* @__PURE__ */ o.jsx(RT, { snap: e, bridge: t }),
+    /* @__PURE__ */ o.jsx(ET, { snap: e, bridge: t }),
     /* @__PURE__ */ o.jsx(PT, { snap: e, bridge: t }),
     /* @__PURE__ */ o.jsx(_T, { snap: e, bridge: t }),
     /* @__PURE__ */ o.jsxs("div", { className: "work-form", role: "group", "aria-label": "任务视图", children: [
@@ -28052,7 +28052,7 @@ function LT({ snap: e, bridge: t }) {
       )
     ] }),
     n ? /* @__PURE__ */ o.jsx(MT, { snap: e, bridge: t }) : /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
-      /* @__PURE__ */ o.jsx(ET, { snap: e, bridge: t }),
+      /* @__PURE__ */ o.jsx(RT, { snap: e, bridge: t }),
       e.tasks.length ? /* @__PURE__ */ o.jsx("div", { className: "card", children: /* @__PURE__ */ o.jsx(
         ph,
         {
@@ -28375,13 +28375,13 @@ const VT = [
   contradicts: "反驳",
   neutral: "相关"
 };
-function Ef(e) {
+function Rf(e) {
   if (!e) return "";
   const t = Date.parse(e);
   return Number.isNaN(t) ? e : new Date(t).toLocaleString("zh-CN", { hour12: !1 });
 }
 function Sl({ source: e, bridge: t }) {
-  const [n, r] = Z.useState(!1), i = Ef(e.fetchedAt), s = Ef(e.publishedAt);
+  const [n, r] = Z.useState(!1), i = Rf(e.fetchedAt), s = Rf(e.publishedAt);
   return /* @__PURE__ */ o.jsxs("div", { className: "jc-ev-src", "data-stance": e.stance, children: [
     /* @__PURE__ */ o.jsxs("div", { className: "jc-ev-src-head", children: [
       /* @__PURE__ */ o.jsx("span", { className: "jc-ev-badge jc-ev-tier-" + e.trustTier, children: BT[e.trustTier] }),
@@ -28493,7 +28493,7 @@ function UT({ claim: e, bridge: t }) {
   ] });
 }
 function HT({ snap: e, bridge: t }) {
-  const n = Ef(e.checkedAt);
+  const n = Rf(e.checkedAt);
   return /* @__PURE__ */ o.jsxs("section", { className: "bc-sec jc-ev", "aria-label": "结论证据", children: [
     /* @__PURE__ */ o.jsxs("h4", { children: [
       "结论证据",
@@ -28550,7 +28550,7 @@ function HT({ snap: e, bridge: t }) {
         onAction: t.onRefresh
       }
     ) : /* @__PURE__ */ o.jsx(
-      fR,
+      fE,
       {
         className: "jc-ev-empty-state",
         text: "连接后，这里会列出每条结论的来源和原文里的话；现在没有假证据。"
@@ -28586,7 +28586,7 @@ export {
   rA as mountAppsIsland,
   iA as mountAppsModal,
   sA as mountConnectIsland,
-  QT as mountOrgStageIsland,
+  XT as mountOrgStageIsland,
   eA as mountProfileIsland,
   ZT as mountSettingsIsland,
   tA as mountSkillsIsland,
