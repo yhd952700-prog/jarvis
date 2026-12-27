@@ -40,6 +40,8 @@ from src.ai.cost_routing import grade_turn
 from src.common.data_paths import workspace_store_path
 from src.models.registry import registry_price_per_1k as _registry_price
 from src.common.bool_value import parse_bool
+from src.common.candidate_value import enabled_flag, judged_candidate, judged_pool, path_or_none, text_or_empty
+from src.common.catalog_value import enabled_or_false, label_or_none
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +59,9 @@ def default_settings_path() -> str:
 
 def get_auto_pick_settings(path: Optional[str] = None) -> Dict[str, Any]:
     """读自动选模型开关；文件不存在/损坏时默认关（不拦聊天老路）。"""
-    target = path or default_settings_path()
+    target = path_or_none(path) if path is not None else default_settings_path()
+    if target is None:
+        return {"enabled": False}
     try:
         with open(target, "r", encoding="utf-8") as handle:
             raw = json.load(handle)
@@ -70,8 +74,10 @@ def get_auto_pick_settings(path: Optional[str] = None) -> Dict[str, Any]:
 
 def set_auto_pick_settings(enabled: bool, path: Optional[str] = None) -> Dict[str, Any]:
     """写自动选模型开关（原子替换写盘）。"""
-    target = path or default_settings_path()
-    payload = {"enabled": bool(enabled)}
+    target = path_or_none(path) if path is not None else default_settings_path()
+    if target is None:
+        raise ValueError("invalid settings path")
+    payload = {"enabled": enabled_flag(enabled)}
     directory = os.path.dirname(os.path.abspath(target))
     with _SETTINGS_LOCK:
         os.makedirs(directory, exist_ok=True)
@@ -117,12 +123,16 @@ def _discover_candidates() -> List[Dict[str, Any]]:
     except Exception:  # noqa: BLE001 - 配置中心故障退回静态目录
         logger.warning("auto_pick: model config store unavailable", exc_info=True)
         profiles = {}
-    for profile in (profiles or {}).values():
-        price = _registry_price(profile.model_name)
+    for profile in (profiles or {}).values() if isinstance(profiles, dict) else []:
+        model_id = label_or_none(getattr(profile, "model_id", None))
+        model_name = label_or_none(getattr(profile, "model_name", None))
+        if model_id is None or model_name is None:
+            continue
+        price = _registry_price(model_name)
         candidates.append(
             {
-                "model_id": str(profile.model_id),
-                "model_name": str(profile.model_name),
+                "model_id": model_id,
+                "model_name": model_name,
                 "price_per_1k_tokens": price,
                 "price_source": "registry" if price is not None else "unknown",
             }
@@ -134,6 +144,8 @@ def _discover_candidates() -> List[Dict[str, Any]]:
         from src.ai.model_router import DEFAULT_CATALOG
 
         for profile in DEFAULT_CATALOG:
+            if label_or_none(getattr(profile, "model_id", None)) is None or label_or_none(getattr(profile, "model_name", None)) is None:
+                continue
             price = _registry_price(profile.model_name)
             if price is None:
                 price = float(profile.cost_per_1k_tokens)
@@ -142,8 +154,8 @@ def _discover_candidates() -> List[Dict[str, Any]]:
                 source = "registry"
             candidates.append(
                 {
-                    "model_id": str(profile.model_id),
-                    "model_name": str(profile.model_name),
+                    "model_id": label_or_none(profile.model_id),
+                    "model_name": label_or_none(profile.model_name),
                     "price_per_1k_tokens": price,
                     "price_source": source,
                 }
@@ -163,10 +175,10 @@ def _discover_default(candidates: List[Dict[str, Any]]) -> Optional[Dict[str, An
         from src.ai.model_config import get_model_config_store
 
         records = get_model_config_store().list_models()
-        default = next((r for r in records if r.get("is_default")), None)
+        default = next((r for r in records if isinstance(r, dict) and enabled_or_false(r.get("is_default"))), None) if isinstance(records, (list, tuple)) else None
         if default is not None:
-            model_id = str(default.get("id") or "")
-            model_name = str(default.get("model") or "")
+            model_id = label_or_none(default.get("id")) or ""
+            model_name = label_or_none(default.get("model")) or ""
             match = next(
                 (c for c in candidates if c["model_id"] == model_id), None
             )
@@ -275,12 +287,12 @@ def pick_model(
     estimated_tokens, reference_model_id, price_known, note}``；价格未知时
     ``estimated_savings_usd`` 为 None、note 写「未知价」，永不报 0。
     """
-    text = str(task_text or "")
-    combined = text + ("\n" + str(context) if context else "")
+    text = text_or_empty(task_text)
+    combined = text + ("\n" + text_or_empty(context) if text_or_empty(context) else "")
     estimated_tokens = estimate_tokens(combined) + ASSUMED_OUTPUT_TOKENS
     difficulty = grade_turn(message=text, context_tokens=estimate_tokens(combined))
 
-    pool = list(candidates) if candidates is not None else _discover_candidates()
+    pool = judged_pool(candidates) if candidates is not None else judged_pool(_discover_candidates())
     if not pool:
         verdict = _pick_call("pick", {
             "difficulty": difficulty,
@@ -300,11 +312,8 @@ def pick_model(
             "price_known": False,
             "note": "未知价：没有可用模型。",
         }
-    reference = (
-        dict(default_model)
-        if default_model is not None
-        else _discover_default(pool)
-    )
+    judged_default = judged_candidate(default_model) if default_model is not None else None
+    reference = judged_default if judged_default is not None else _discover_default(pool)
     verdict = _pick_call("pick", {
         "difficulty": difficulty,
         "estimated_tokens": estimated_tokens,
