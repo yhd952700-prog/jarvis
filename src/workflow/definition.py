@@ -30,6 +30,10 @@ from typing import Any, Dict, List, Optional
 
 from src.common.coded_error import CodedError
 from src.common.dot_path import MISSING, resolve_dot_path
+from src.common.workflow_value import (
+    workflow_condition_eq, workflow_condition_truthy,
+    workflow_core_definition_or_none, workflow_id_or_none,
+    workflow_label_or_none)
 
 SCHEMA_VERSION = 1
 
@@ -116,15 +120,24 @@ def normalise_definition(
         envelope_space_id,
     )
 
+    owner = workflow_label_or_none(owner_account_id)
+    creator = workflow_label_or_none(created_by)
+    if owner is None or creator is None:
+        raise DefinitionError(
+            "invalid_definition", "流程定义身份形状不合法")
     core = client if client is not None else default_client()
+    if not callable(getattr(core, "call", None)):
+        raise DefinitionError(
+            "workflow_definition_unavailable",
+            "流程定义校验核心不可用", status_code=503)
     try:
         outcome = core.call(
             "normalise_definition",
             envelope_space_id(space_id),
             {
                 "definition": raw,
-                "owner_account_id": owner_account_id,
-                "created_by": created_by,
+                "owner_account_id": owner,
+                "created_by": creator,
             },
         )
     except WorkflowDefinitionRefusalError as exc:
@@ -135,8 +148,8 @@ def normalise_definition(
             f"流程定义校验核心不可用：{exc}",
             status_code=503,
         ) from exc
-    definition = outcome.get("definition") if isinstance(outcome, dict) else None
-    if not isinstance(definition, dict):
+    definition = workflow_core_definition_or_none(outcome)
+    if definition is None:
         raise DefinitionError(
             "workflow_definition_unavailable",
             "流程定义校验核心返回了无效结果",
@@ -178,9 +191,10 @@ def incoming_edges(definition: Dict[str, Any], node_id: str) -> List[Dict[str, A
 
 def start_node_id(definition: Dict[str, Any]) -> str:
     for node in _graph_rows(definition, "nodes"):
-        if node.get("type") == "start" and isinstance(node.get("id"), str) \
-                and node["id"]:
-            return node["id"]
+        if node.get("type") == "start":
+            node_id = workflow_id_or_none(node.get("id"))
+            if node_id:
+                return node_id
     raise DefinitionError("invalid_definition", "流程缺少 start 节点")
 
 
@@ -208,9 +222,9 @@ def evaluate_condition(condition: Optional[Dict[str, Any]], context: Dict[str, A
     raw_op = condition.get("op")
     op = raw_op if isinstance(raw_op, str) and raw_op else "eq"
     if op == "eq":
-        return actual == expected
+        return workflow_condition_eq(actual, expected)
     if op == "ne":
-        return actual != expected
+        return not workflow_condition_eq(actual, expected)
     if op == "in":
         if isinstance(expected, (list, tuple, set)):
             try:
@@ -226,9 +240,9 @@ def evaluate_condition(condition: Optional[Dict[str, Any]], context: Dict[str, A
                 return False
         return False
     if op == "truthy":
-        return bool(actual)
+        return workflow_condition_truthy(actual)
     if op == "falsy":
-        return not bool(actual)
+        return not workflow_condition_truthy(actual)
     return False
 
 

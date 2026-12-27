@@ -147,3 +147,33 @@ engine_durable 回归 24 passed 8 skipped（`--noconftest`
 残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
 清单+CI 绿轮）；piece 真子进程/真账号、CI 终态、全量
 conftest、常驻旧树、Windows 真机未验。
+
+## 续批 d（2026-12-27）definition 适配 / 条件 / lazy store 残留面
+
+范围：`normalise_definition` 身份/client/回包形状、条件
+truthy/eq、start id、lazy store 注入。首批/b/c 已判定面未重做，
+探针先实证。判定扩唯一权威 `src/common/workflow_value.py`
+（core_definition/condition_truthy/condition_eq/store_like）。
+
+真缺陷与修复：
+
+1. **身份垃圾照发核心**：owner/created_by 容器（含 secret）原样
+   进 params。现标签判定，垃圾拒绝零调用。
+2. **client/回包假规范化**：client 非 callable AttributeError 裸崩；
+   回包 definition 节点字符串、enabled="false"、容器 name 照收
+   当规范化定义落店。现 client 判定 503、回包形状判定（节点/
+   连线/触发器 dict 行封顶镜像 TS、enabled 真 bool、身份标签），
+   垃圾 503 中性。
+3. **条件假值选分支**：actual="false" truthy 读真选分支；
+   eq 1==True。现 false 拼写读假、bool 与 int 不等。
+4. **start id 无界、lazy 垃圾 store**：十万字 start id 照回；
+   注入字符串/int store 照 handed 审批调用方崩。现 id 判定、
+   store 须 create/get_approval 可调用否则读 None fail-closed。
+
+验证：守卫 `tests/test_workflow_check_d_20261227.py` 先红 5
+后绿 5；+首批/b/c 共 19 passed（`--noconftest` 高载标注，
+终态以 CI 为准）；ruff F,E9 净。
+
+残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
+清单+CI 绿轮）；CI 终态、全量 conftest、常驻旧树、真账号、
+Windows 真机未验。

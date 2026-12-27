@@ -371,3 +371,80 @@ def workflow_http_error_parts(
         code = "workflow_failed"
     return (status if status is not None else 500, code,
             "工作流操作失败")
+
+
+def workflow_core_definition_or_none(outcome: Any) -> Optional[Dict[str, Any]]:
+    """Judged TS-core normalise outcome; garbage reads None (503).
+
+    A dict-shaped outcome whose definition carried string nodes,
+    ``enabled="false"`` or a container name was accepted as a
+    normalised definition and rode into the store.  Caps mirror
+    the TS core (nodes 200 / edges 400 / triggers 200).
+    """
+    if not isinstance(outcome, dict):
+        return None
+    definition = outcome.get("definition")
+    if not isinstance(definition, dict):
+        return None
+    for key, cap in (("nodes", WORKFLOW_NODES_MAX),
+                     ("edges", WORKFLOW_EDGES_MAX)):
+        rows = definition.get(key)
+        if not isinstance(rows, list) or len(rows) > cap or \
+                any(not isinstance(row, dict) for row in rows):
+            return None
+    triggers = definition.get("triggers")
+    if triggers is not None and (
+            not isinstance(triggers, list)
+            or len(triggers) > WORKFLOW_TRIGGERS_MAX
+            or any(not isinstance(row, dict) for row in triggers)):
+        return None
+    if "enabled" in definition and \
+            not isinstance(definition["enabled"], bool):
+        return None
+    if "variables" in definition and \
+            not isinstance(definition["variables"], dict):
+        return None
+    for key in ("name", "owner_account_id", "created_by"):
+        if key in definition and \
+                step_label_or_none(definition[key]) is None:
+            return None
+    if "description" in definition and \
+            step_text_or_none(definition["description"]) is None:
+        return None
+    if "schema_version" in definition and \
+            workflow_version_or_none(definition["schema_version"]) is None:
+        return None
+    return definition
+
+
+_FALSE_WORDS = frozenset({"", "false", "0", "no", "off", "none", "null"})
+
+
+def workflow_condition_truthy(value: Any) -> bool:
+    """Condition truthiness; ``"false"`` never selects a branch."""
+    if value is None or isinstance(value, bool):
+        return bool(value)
+    if isinstance(value, (int, float)):
+        return value == value and value not in (0, 0.0) and \
+            abs(value) != float("inf")
+    if isinstance(value, str):
+        return value.strip().casefold() not in _FALSE_WORDS
+    if isinstance(value, (list, tuple, set, dict)):
+        return len(value) > 0
+    return False
+
+
+def workflow_condition_eq(actual: Any, expected: Any) -> bool:
+    """Equality where bool never equals int (``1 == True`` hole)."""
+    if isinstance(actual, bool) != isinstance(expected, bool):
+        return False
+    try:
+        return bool(actual == expected)
+    except Exception:  # noqa: BLE001 - garbage compares unequal
+        return False
+
+
+def workflow_store_like(value: Any) -> bool:
+    """True approval store shape; garbage injection reads no store."""
+    return callable(getattr(value, "create_approval", None)) and \
+        callable(getattr(value, "get_approval", None))

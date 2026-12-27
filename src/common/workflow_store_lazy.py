@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from src.common.workflow_value import workflow_store_like
+
 __all__ = ["WorkflowStoreLazyMixin"]
 
 
@@ -20,11 +22,15 @@ class WorkflowStoreLazyMixin:
 
     def _store(self) -> Optional[Any]:
         if self._workflow_store is not None:
-            return self._workflow_store
+            # Garbage injection reads no store (fail-closed deny),
+            # never a string/int handed to approval callers.
+            return self._workflow_store if workflow_store_like(
+                self._workflow_store) else None
         try:
             from src.workflow.store import get_workflow_store
 
-            self._workflow_store = get_workflow_store()
+            store = get_workflow_store()
+            self._workflow_store = store if workflow_store_like(store) else None
         except Exception:  # noqa: BLE001 - no store => fail-closed below
             return None
         return self._workflow_store
