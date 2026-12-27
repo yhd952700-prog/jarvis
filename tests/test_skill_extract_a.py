@@ -291,6 +291,17 @@ EXTRACTED = {
     "brainstorming": "MIT",
     "writing-plans": "MIT",
     "using-git-worktrees": "MIT",
+    # 2026-12-26 skills-connect-r: addyosmani + mattpocock suitable batch.
+    "code-simplification": "MIT",
+    "deprecation-and-migration": "MIT",
+    "incremental-implementation": "MIT",
+    "observability-and-instrumentation": "MIT",
+    "performance-optimization": "MIT",
+    "shipping-and-launch": "MIT",
+    "prototype": "MIT",
+    "retro": "MIT",
+    "triage": "MIT",
+    "teach": "MIT",
 }
 
 SUPERPOWERS = {
