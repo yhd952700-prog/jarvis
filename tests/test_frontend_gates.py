@@ -72,6 +72,8 @@ def test_gzip_budget_not_raised_and_foundation_inline_invariant():
     # ci12-gzip (CI 52052815089, 640331 > 640000): CSS author-comment
     # trim again, budget unchanged; pin <639000 headroom so beauty
     # increments cannot silently eat the margin back over budget.
+    # ci15-gzip (CI 52062781204, 640153 > 640000; local 641580 after
+    # beauty6-b25): strip 80 long CSS author comments, 637468.
     budget = json.loads((ROOT / "frontend/gates/perf-budget.json")
                         .read_text(encoding="utf-8"))
     assert budget["first_screen_html_gzip_bytes"] == 640000
