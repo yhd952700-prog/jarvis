@@ -192,3 +192,159 @@ def binding_record_or_none(value: Any) -> Optional[dict]:
             return None
         out["consumed_at"] = consumed_at
     return out
+
+
+#: Center/gate presentation caps (approval-check 2026-12-27).
+MAX_IDENTITY_CHARS = 200
+MAX_KIND_CHARS = 64
+MAX_TARGET_CHARS = 500
+MAX_TARGETS = 100
+#: Garbage scope identity: never equals a legitimate empty scope,
+#: so a tampered approval cannot fingerprint-match a standing rule.
+INVALID_IDENTITY = "\x00invalid"
+
+
+def text_or_empty(value: Any, cap: int = MAX_SUBJECT_CHARS) -> str:
+    """Bounded clean single-line text, "" for containers/garbage."""
+    return clean_draft_label(value, cap)
+
+
+def body_or_empty(value: Any, cap: int = MAX_ACTION_CHARS) -> str:
+    """Bounded clean body text, "" for containers/garbage."""
+    return clean_draft_body(value, cap)
+
+
+def identity_or_invalid(value: Any) -> str:
+    """Scope identity token; garbage reads INVALID_IDENTITY.
+
+    Empty/None is the legitimate legacy unset scope and stays "".
+    A container must never str()-ify into a repr identity that a
+    repr-shaped rule could match, nor collapse to "" and inherit
+    the legacy empty-scope visibility/matching.
+    """
+    if value is None or value == "":
+        return ""
+    text = draft_label_or_none(value)
+    if not text or len(text) > MAX_IDENTITY_CHARS:
+        return INVALID_IDENTITY
+    if any(ch.isspace() for ch in text):
+        return INVALID_IDENTITY
+    return text
+
+
+def targets_or_none(value: Any) -> Optional[list]:
+    """Judged target list, or None when any target is garbage.
+
+    A bare string is one target, never split into characters.
+    """
+    if value is None:
+        return []
+    if isinstance(value, str):
+        items = [value]
+    elif isinstance(value, (list, tuple)):
+        items = list(value)
+    else:
+        return None
+    if len(items) > MAX_TARGETS:
+        return None
+    out = []
+    for item in items:
+        text = draft_label_or_none(item)
+        if not text or len(text) > MAX_TARGET_CHARS:
+            return None
+        out.append(text)
+    return sorted(out)
+
+
+def count_or_zero(value: Any) -> int:
+    """True-int count in a sane band, else 0 (bool/str/NaN refuse)."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return value if 0 <= value <= 1_000_000 else 0
+
+
+def scope_is_valid(approval: Any) -> bool:
+    """Standing-rule scope shapes all judged (fail-closed matching)."""
+    if not isinstance(approval, dict):
+        return False
+    if identity_or_invalid(approval.get("space_id")) == INVALID_IDENTITY:
+        return False
+    agent = (approval.get("agent_id") or approval.get("proposer")
+             or approval.get("submitted_by"))
+    if identity_or_invalid(agent) == INVALID_IDENTITY:
+        return False
+    if targets_or_none(approval.get("targets")) is None:
+        return False
+    for field, cap in (("kind", MAX_KIND_CHARS),
+                       ("operation", MAX_SUBJECT_CHARS),
+                       ("action_text", MAX_ACTION_CHARS)):
+        raw = approval.get(field)
+        if raw is not None and not isinstance(raw, str):
+            return False
+        if isinstance(raw, str) and len(raw) > cap:
+            return False
+    return True
+
+
+_RULE_TEXT_FIELDS = (
+    ("rule_id", MAX_APPROVAL_ID_CHARS), ("fingerprint", 128),
+    ("kind", MAX_KIND_CHARS), ("operation", MAX_SUBJECT_CHARS),
+    ("action_text", MAX_ACTION_CHARS), ("title", MAX_SUBJECT_CHARS),
+    ("created_by", MAX_IDENTITY_CHARS),
+    ("source_approval_id", MAX_APPROVAL_ID_CHARS),
+)
+
+
+def rule_record_or_none(value: Any) -> Optional[dict]:
+    """Canonical standing-rule record, or None.
+
+    Whitelist only: extra keys (api_key/...) never ride out of the
+    rules file into list responses. Container rule_id/fingerprint
+    rows are dropped, never repr-matched. Targets keep only judged
+    text items; scope identities keep the invalid sentinel so a
+    tampered rule can never match a legitimate approval.
+    """
+    if not isinstance(value, dict):
+        return None
+    out: dict = {}
+    for name, cap in _RULE_TEXT_FIELDS:
+        raw = value.get(name, "")
+        if raw is None:
+            raw = ""
+        if not isinstance(raw, str):
+            if name in ("rule_id", "fingerprint"):
+                return None
+            raw = ""
+        out[name] = text_or_empty(raw, cap)
+    if not out["rule_id"] or not out["fingerprint"]:
+        return None
+    targets = value.get("targets") or []
+    if isinstance(targets, str):
+        targets = [targets]
+    if not isinstance(targets, (list, tuple)):
+        targets = []
+    out["targets"] = sorted(
+        t for t in (text_or_empty(i, MAX_TARGET_CHARS)
+                    for i in list(targets)[:MAX_TARGETS]) if t)
+    if "space_id" in value:
+        out["space_id"] = identity_or_invalid(value.get("space_id"))
+    if "agent_id" in value:
+        out["agent_id"] = identity_or_invalid(value.get("agent_id"))
+    if "amount_cap" in value:
+        cap = value.get("amount_cap")
+        if cap is None:
+            out["amount_cap"] = None
+        elif isinstance(cap, bool) or not isinstance(cap, (int, float)):
+            out["amount_cap"] = INVALID_IDENTITY
+        else:
+            try:
+                amount = float(cap)
+            except (OverflowError, ValueError):
+                amount = math.nan
+            out["amount_cap"] = (
+                amount if math.isfinite(amount) and amount >= 0
+                else INVALID_IDENTITY)
+    created = epoch_or_none(value.get("created_at"))
+    if created is not None:
+        out["created_at"] = created
+    return out

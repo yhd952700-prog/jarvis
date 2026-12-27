@@ -98,6 +98,9 @@ from src.workflow.engine import get_workflow_runtime
 from .idempotency import idempotent_response
 from src.common.filter_value import enum_filter, normalize_filter_text
 from src.common.query_value import query_offset
+from src.common.approval_value import (
+    INVALID_IDENTITY, body_or_empty, identity_or_invalid,
+    rule_record_or_none, scope_is_valid, targets_or_none, text_or_empty)
 from src.common.iso_time import iso_epoch_or_none
 from src.workflow.store import (
     APPROVAL_STATUSES,
@@ -166,18 +169,20 @@ def _amount_value(raw: Any) -> Any:
 
 
 def approval_space_id(approval: Dict[str, Any]) -> str:
-    return str(approval.get("space_id") or "")
+    if not isinstance(approval, dict):
+        return INVALID_IDENTITY
+    return identity_or_invalid(approval.get("space_id"))
 
 
 def approval_agent_id(approval: Dict[str, Any]) -> str:
     """agent 绑定：显式 agent_id 优先，存量审批回退 proposer /
     submitted_by，使旧单也有 agent 作用域而非全员同桶。"""
-    return str(
+    if not isinstance(approval, dict):
+        return INVALID_IDENTITY
+    return identity_or_invalid(
         approval.get("agent_id")
         or approval.get("proposer")
-        or approval.get("submitted_by")
-        or ""
-    )
+        or approval.get("submitted_by"))
 
 
 def approval_fingerprint(
@@ -195,18 +200,18 @@ def approval_fingerprint(
     上限）；命中校验时传入规则的上限重算，再另行校验候选金额
     不超过上限——上限内的较小金额可命中，超上限不可。
     """
-    targets = approval.get("targets") or []
-    if not isinstance(targets, (list, tuple)):
-        targets = [targets]
+    judged_targets = targets_or_none(
+        approval.get("targets") if isinstance(approval, dict) else None)
+    targets = judged_targets if judged_targets is not None else [INVALID_IDENTITY]
     if amount_cap is _USE_APPROVAL_AMOUNT:
         amount_cap = _amount_value(approval.get("amount"))
     else:
         amount_cap = _amount_value(amount_cap)
     canonical = {
-        "kind": str(approval.get("kind") or ""),
-        "operation": str(approval.get("operation") or ""),
-        "action_text": str(approval.get("action_text") or ""),
-        "targets": sorted(str(item) for item in targets),
+        "kind": text_or_empty(approval.get("kind"), 64),
+        "operation": text_or_empty(approval.get("operation")),
+        "action_text": body_or_empty(approval.get("action_text")),
+        "targets": targets,
         "space_id": approval_space_id(approval),
         "agent_id": approval_agent_id(approval),
         # 未知金额按 None 入指纹：建出的规则上限为 None，只命中
@@ -235,8 +240,9 @@ def _load_rules(path: str) -> List[Dict[str, Any]]:
         return []
     rules = []
     for item in payload["rules"]:
-        if isinstance(item, dict) and item.get("rule_id") and item.get("fingerprint"):
-            rules.append(dict(item))
+        judged = rule_record_or_none(item)
+        if judged is not None:
+            rules.append(judged)
     return rules
 
 
@@ -257,6 +263,8 @@ def _match_rule(rules: Sequence[Dict[str, Any]], approval: Dict[str, Any]) -> Op
     # F5/P0-2 保留边界前置闸（命中侧）：保留操作永不命中常驻规则，
     # 存量规则若指向保留操作同样不命中——只能逐件由 Hughes 批准。
     if approval_reserved_operation(approval):
+        return None
+    if not scope_is_valid(approval):
         return None
     amount = _amount_value(approval.get("amount"))
     if amount is _AMOUNT_UNKNOWN:
@@ -347,7 +355,7 @@ def build_router(
             # B-06 Space 判定：带 space_id 的单仅成员可见（账号子树
             # 含默认账号不放行跨 Space）；legacy 单沿旧口径——owners
             # 含默认账号或 root 才聚合。owners=None 为内部调用全见。
-            req_space = str(getattr(req, "space_id", "") or "")
+            req_space = identity_or_invalid(getattr(req, "space_id", ""))
             if owners is not None:
                 if req_space:
                     from src.ai.approval import approval_space_visible
@@ -364,7 +372,8 @@ def build_router(
                     if default_account_id() not in owners:
                         continue
             status = getattr(req, "status", None)
-            status_value = status.value if status is not None and hasattr(status, "value") else str(status or "pending")
+            raw_status = getattr(status, "value", status)
+            status_value = text_or_empty(raw_status, 64) or "pending"
             created = getattr(req, "created_at", None)
             created_at = None
             if created is not None:
@@ -373,17 +382,17 @@ def build_router(
                 except (AttributeError, TypeError, ValueError):
                     created_at = None
             item = {
-                "approval_id": str(getattr(req, "id", "") or ""),
+                "approval_id": text_or_empty(getattr(req, "id", ""), 128),
                 "run_id": "",
                 "step_id": "",
                 "node_id": "",
                 "def_id": "",
-                "title": str(getattr(req, "subject", "") or ""),
-                "operation": str(getattr(req, "action", "") or ""),
+                "title": text_or_empty(getattr(req, "subject", "")),
+                "operation": body_or_empty(getattr(req, "action", "")),
                 "reason": "",
                 "approvers": [],
                 "status": status_value,
-                "submitted_by": str(getattr(req, "requester", "") or ""),
+                "submitted_by": text_or_empty(getattr(req, "requester", ""), 200),
                 "owner_account_id": "",
                 "decided_by": "",
                 "comment": "",
@@ -395,12 +404,12 @@ def build_router(
                 "impact": "",
                 "consequence": "",
                 "targets": [],
-                "action_text": str(getattr(req, "action", "") or ""),
+                "action_text": body_or_empty(getattr(req, "action", "")),
                 "origin": "gate",
                 "ref_id": "",
                 "superseded_by": "",
-                "risk_level": str(getattr(req, "risk_level", "") or ""),
-                "space_id": req_space or None,
+                "risk_level": text_or_empty(getattr(req, "risk_level", ""), 64),
+                "space_id": req_space if req_space and req_space != INVALID_IDENTITY else None,
             }
             items.append(item)
         return items
@@ -431,12 +440,14 @@ def build_router(
         root = _is_root(viewer)
         items: List[Dict[str, Any]] = []
         for row in rows or []:
+            if not isinstance(row, dict):
+                continue
             from src.common.expiry import iso_expired
 
-            expires_at = str(row.get("expires_at") or "")
+            expires_at = text_or_empty(row.get("expires_at"), 64)
             if iso_expired(row.get("expires_at")):
                 continue
-            req_space = str(row.get("space_id") or "")
+            req_space = identity_or_invalid(row.get("space_id"))
             if owners is not None and not root:
                 if not req_space:
                     continue
@@ -448,39 +459,39 @@ def build_router(
                         req_space, viewer_space_principals(viewer, owners)):
                     continue
             # naive 存量行按 UTC 读（本仓口径），不按本机时区挪。
-            created_raw = str(row.get("created_at") or "")
+            created_raw = text_or_empty(row.get("created_at"), 64)
             created_ts = iso_epoch_or_none(created_raw) if created_raw else None
             expires_ts = iso_epoch_or_none(expires_at) if expires_at else None
             items.append({
-                "approval_id": str(row.get("request_id") or ""),
+                "approval_id": text_or_empty(row.get("request_id"), 128),
                 "run_id": "",
                 "step_id": "",
                 "node_id": "",
                 "def_id": "",
-                "title": str(row.get("title") or ""),
-                "operation": str(row.get("action") or ""),
-                "reason": str(row.get("detail") or ""),
+                "title": text_or_empty(row.get("title")),
+                "operation": body_or_empty(row.get("action")),
+                "reason": body_or_empty(row.get("detail")),
                 "approvers": [],
-                "status": str(row.get("status") or "pending"),
-                "submitted_by": str(row.get("agent_id") or ""),
+                "status": text_or_empty(row.get("status"), 64) or "pending",
+                "submitted_by": text_or_empty(row.get("agent_id"), 200),
                 "owner_account_id": "",
                 "decided_by": "",
                 "comment": "",
                 "created_at": created_ts,
                 "expires_at": expires_ts,
                 "decided_at": None,
-                "kind": str(row.get("category") or "permission"),
-                "proposer": str(row.get("agent_id") or ""),
-                "agent_id": str(row.get("agent_id") or ""),
+                "kind": text_or_empty(row.get("category"), 64) or "permission",
+                "proposer": text_or_empty(row.get("agent_id"), 200),
+                "agent_id": text_or_empty(row.get("agent_id"), 200),
                 "impact": "",
                 "consequence": "",
-                "targets": [str(row["resource"])] if row.get("resource") else [],
-                "action_text": str(row.get("action") or ""),
+                "targets": [t] if (t := text_or_empty(row.get("resource"))) else [],
+                "action_text": body_or_empty(row.get("action")),
                 "origin": "permission_center",
-                "ref_id": str(row.get("request_id") or ""),
+                "ref_id": text_or_empty(row.get("request_id"), 128),
                 "superseded_by": "",
-                "risk_level": "reserved" if row.get("reserved") else "",
-                "space_id": req_space or None,
+                "risk_level": "reserved" if row.get("reserved") is True else "",
+                "space_id": req_space if req_space and req_space != INVALID_IDENTITY else None,
             })
         return items
 
@@ -528,26 +539,33 @@ def build_router(
         item = _stamp_times(dict(approval))
         expires_at = approval.get("expires_at")
         remaining = None
-        if expires_at is not None:
-            remaining = max(0, int(float(expires_at) - time.time()))
+        if isinstance(expires_at, (int, float)) and not isinstance(expires_at, bool):
+            try:
+                delta = float(expires_at) - time.time()
+            except (OverflowError, ValueError):
+                delta = math.nan
+            if math.isfinite(delta):
+                remaining = max(0, int(delta))
         item["remaining_seconds"] = remaining
         item["reversibility"] = classify_reversibility(approval)
         # 注意：workflow_approvals 表自带 source 列（"user_said" 等动作来源），
         # 聚合来源另用 origin 字段，绝不覆盖原 source 列。
-        source = str(approval.get("origin") or "workflow")
+        source = text_or_empty(approval.get("origin"), 64) or "workflow"
         item["origin"] = source
         if source in ("gate", "permission_center"):
             item["run"] = None
         else:
-            run = _store().get_run(str(approval.get("run_id") or ""))
+            run = _store().get_run(text_or_empty(approval.get("run_id"), 128))
             if run is not None:
                 item["run"] = {
-                    "run_id": run["run_id"],
-                    "name": run.get("name", ""),
-                    "status": run.get("status", ""),
-                    "def_id": run.get("def_id", ""),
-                    "current_node_id": run.get("current_node_id"),
-                    "submitted_by": run.get("submitted_by", ""),
+                    "run_id": text_or_empty(run.get("run_id"), 128),
+                    "name": text_or_empty(run.get("name")),
+                    "status": text_or_empty(run.get("status"), 64),
+                    "def_id": text_or_empty(run.get("def_id"), 128),
+                    "current_node_id": text_or_empty(
+                        run.get("current_node_id"), 128) or None,
+                    "submitted_by": text_or_empty(
+                        run.get("submitted_by"), 200),
                 }
             else:
                 item["run"] = None
@@ -594,11 +612,13 @@ def build_router(
                 comment=comment,
             )
         except Exception as exc:  # noqa: BLE001
+            raw_code = getattr(exc, "status_code", 500)
+            status_code = raw_code if isinstance(raw_code, int) and not isinstance(raw_code, bool) and 400 <= raw_code <= 599 else 500
             raise HTTPException(
-                status_code=int(getattr(exc, "status_code", 500) or 500),
+                status_code=status_code,
                 detail={
-                    "code": str(getattr(exc, "code", "approval_failed") or "approval_failed"),
-                    "message": str(getattr(exc, "message", "") or exc),
+                    "code": text_or_empty(getattr(exc, "code", ""), 64) or "approval_failed",
+                    "message": text_or_empty(getattr(exc, "message", "")) or "审批决定失败",
                 },
             )
         _audit_event(
@@ -634,6 +654,10 @@ def build_router(
                     ),
                 },
             )
+        if not scope_is_valid(approval):
+            raise HTTPException(status_code=422, detail={
+                "code": "invalid_approval_scope",
+                "message": "审批作用域形状无效，不能创建常驻规则"})
         rules = _rules()
         fingerprint = approval_fingerprint(approval)
         for rule in rules:
@@ -647,12 +671,12 @@ def build_router(
         amount = _amount_value(approval.get("amount"))
         rule = {
             "rule_id": f"rule_{uuid.uuid4().hex[:12]}",
-            "kind": str(approval.get("kind") or ""),
+            "kind": text_or_empty(approval.get("kind"), 64),
             "fingerprint": fingerprint,
-            "operation": str(approval.get("operation") or ""),
-            "action_text": str(approval.get("action_text") or ""),
-            "targets": sorted(str(item) for item in (approval.get("targets") or [])),
-            "title": str(approval.get("title") or ""),
+            "operation": text_or_empty(approval.get("operation")),
+            "action_text": body_or_empty(approval.get("action_text")),
+            "targets": targets_or_none(approval.get("targets")) or [],
+            "title": text_or_empty(approval.get("title")),
             # 作用域绑定（止血线2）：Space/agent/金额上限与指纹同源；
             # 金额未知时上限为 None（只命中无金额审批，fail-closed）。
             "space_id": approval_space_id(approval),
@@ -660,7 +684,7 @@ def build_router(
             "amount_cap": amount if isinstance(amount, float) else None,
             "created_by": _principal(viewer) or "system",
             "created_at": time.time(),
-            "source_approval_id": str(approval.get("approval_id") or ""),
+            "source_approval_id": text_or_empty(approval.get("approval_id"), 128),
         }
         rules.append(rule)
         _save_rules(_rules_file, rules)
@@ -705,7 +729,7 @@ def build_router(
                 by_status[effective] += 1
             if effective == "pending":
                 pending.append(row)
-            kind = str(row.get("kind") or "workflow")
+            kind = text_or_empty(row.get("kind"), 64) or "workflow"
             by_kind[kind] = by_kind.get(kind, 0) + 1
             level = classify_reversibility(row).get("level", "irreversible")
             by_reversibility[level] = by_reversibility.get(level, 0) + 1
@@ -714,7 +738,14 @@ def build_router(
             expires_at = row.get("expires_at")
             if expires_at is None:
                 continue
-            remaining = float(expires_at) - now
+            if isinstance(expires_at, bool) or not isinstance(expires_at, (int, float)):
+                continue
+            try:
+                remaining = float(expires_at) - now
+            except (OverflowError, ValueError):
+                continue
+            if not math.isfinite(remaining):
+                continue
             if remaining <= 0:
                 overdue += 1
             elif remaining <= 300:
@@ -883,7 +914,7 @@ def build_router(
                 )
             except Exception as exc:  # noqa: BLE001 - 单条失败不阻断其余
                 skipped.append(
-                    {"approval_id": approval_id, "reason": str(getattr(exc, "message", "") or exc)}
+                    {"approval_id": approval_id, "reason": text_or_empty(getattr(exc, "message", "")) or "apply_failed"}
                 )
                 continue
             _audit_event(

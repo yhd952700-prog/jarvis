@@ -51,6 +51,9 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from .idempotency import idempotent_response
+from src.common.approval_value import (
+    INVALID_IDENTITY, body_or_empty, count_or_zero,
+    identity_or_invalid, text_or_empty)
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +130,9 @@ def build_router(
         判定集合收敛 space_guard.viewer_space_principals 单权威；
         root/standalone 既有口径不回退）；legacy 单不收窄
         （账号口径在 _visible 判定）。"""
-        space_id = str(getattr(req, "space_id", "") or "")
+        space_id = identity_or_invalid(getattr(req, "space_id", ""))
+        if space_id == INVALID_IDENTITY:
+            return False
         if not space_id:
             return True
         from ..ai.approval import approval_space_visible
@@ -151,7 +156,7 @@ def build_router(
             return False
         if carrier_emp is not None:
             return manager._visible_employee(carrier_emp.name, viewer) is not None
-        if str(getattr(req, "space_id", "") or ""):
+        if identity_or_invalid(getattr(req, "space_id", "")) not in ("", INVALID_IDENTITY):
             # 无承载的 Space 单：membership 即归属口径，替代默认
             # 账号口径（成员不必是默认账号子树才看得见自己 Space）。
             return True
@@ -179,7 +184,7 @@ def build_router(
             from ..company_space.roles import SPACE_ADMIN_ROLES
 
             if not real.standalone and not approval_space_visible(
-                str(req.space_id), [real.principal],
+                identity_or_invalid(req.space_id), [real.principal],
                 roles=SPACE_ADMIN_ROLES,
             ):
                 return False
@@ -206,37 +211,47 @@ def build_router(
         from ..ai.probation import required_streak
         from ..tasks.approval_push import approval_deep_link
 
+        req_id = text_or_empty(getattr(req, "id", ""), 128)
+        raw_status = getattr(getattr(req, "status", None), "value",
+                             getattr(req, "status", None))
+        created = getattr(req, "created_at", None)
+        isoformat = getattr(created, "isoformat", None)
+        try:
+            created_at = isoformat() if callable(isoformat) else None
+        except Exception:  # noqa: BLE001 - tampered timestamp reads None
+            created_at = None
+        if not isinstance(created_at, str):
+            created_at = None
+        space_id = identity_or_invalid(getattr(req, "space_id", ""))
         item: Dict[str, Any] = {
-            "id": req.id,
+            "id": req_id,
             "kind": "ai",
-            "bot": str(getattr(req, "requester", "") or ""),
-            "subject": str(getattr(req, "subject", "") or ""),
-            "action": str(getattr(req, "action", "") or ""),
-            "risk_level": str(getattr(req, "risk_level", "") or ""),
-            "status": req.status.value if getattr(req, "status", None) else "pending",
-            "space_id": str(getattr(req, "space_id", "") or "") or None,
-            "created_at": req.created_at.isoformat()
-            if getattr(req, "created_at", None) is not None
-            else None,
-            "deep_link": approval_deep_link(req.id),
-            "can_decide": bool(can_decide),
+            "bot": text_or_empty(getattr(req, "requester", ""), 200),
+            "subject": text_or_empty(getattr(req, "subject", "")),
+            "action": body_or_empty(getattr(req, "action", "")),
+            "risk_level": text_or_empty(getattr(req, "risk_level", ""), 64),
+            "status": text_or_empty(raw_status, 64) or "pending",
+            "space_id": space_id if space_id and space_id != INVALID_IDENTITY else None,
+            "created_at": created_at,
+            "deep_link": approval_deep_link(req_id),
+            "can_decide": can_decide is True,
         }
         if entry is not None and isinstance(entry.get("action"), dict):
             action = entry["action"]
             item["action_detail"] = {
-                "kind": str(action.get("kind") or ""),
-                "summary": str(action.get("summary") or ""),
+                "kind": text_or_empty(action.get("kind"), 64),
+                "summary": text_or_empty(action.get("summary")),
             }
         if record is not None:
             item["probation"] = {
-                "state": str(record.get("state") or ""),
-                "approved_streak": int(record.get("approved_streak") or 0),
-                "required_streak": required_streak(),
-                "total_approved": int(record.get("total_approved") or 0),
-                "total_rejected": int(record.get("total_rejected") or 0),
+                "state": text_or_empty(record.get("state"), 64),
+                "approved_streak": count_or_zero(record.get("approved_streak")),
+                "required_streak": count_or_zero(required_streak()),
+                "total_approved": count_or_zero(record.get("total_approved")),
+                "total_rejected": count_or_zero(record.get("total_rejected")),
             }
         if carrier_emp is not None:
-            item["bot"] = str(carrier_emp.name)
+            item["bot"] = text_or_empty(getattr(carrier_emp, "name", ""), 200)
         return item
 
     def _locate(
@@ -387,7 +402,7 @@ def build_router(
                 )
             # req 与 workflow 内的请求是同一对象，decide 已落定其状态。
             item = _item(req, carrier_emp, record, entry, False)
-            item["promoted_to"] = result.get("promoted_to")
+            item["promoted_to"] = text_or_empty(result.get("promoted_to"), 64) or None
             return {"approval": item, "probation": result}
 
         # 无 Bot 记录承载（如试跑放行）：走 ApprovalWorkflow 既有决策函数。
