@@ -14,6 +14,13 @@ import json
 import os
 from typing import Any, Callable, Optional
 
+from src.common.argument_value import (
+    tool_call_args_or_none,
+    tool_call_name_or_none,
+    tool_result_text_or_empty,
+)
+from src.common.stream_value import stream_id_or_none
+
 from .host_callback import Handler
 from .runtime import RuntimeContractError
 
@@ -39,19 +46,10 @@ def _default_registry_factory(employee_id: str) -> Any:
 
 
 def _result_text(result: Any) -> str:
-    output = getattr(result, "output", None)
-    if isinstance(output, str) and output:
-        text = output
-    elif output is not None:
-        try:
-            text = json.dumps(output, ensure_ascii=False, default=str)
-        except Exception:
-            text = str(output)
-    else:
-        text = str(getattr(result, "error", "") or "")
-    if len(text) > _MAX_TEXT_CHARS:
-        text = text[:_MAX_TEXT_CHARS] + "\n[truncated by host cap]"
-    return text
+    return tool_result_text_or_empty(
+        getattr(result, "output", None),
+        getattr(result, "error", None),
+        _MAX_TEXT_CHARS)
 
 
 def make_tool_execute_handler(
@@ -62,32 +60,43 @@ def make_tool_execute_handler(
     factory = registry_factory or _default_registry_factory
 
     def handler(req: dict[str, Any]) -> dict[str, Any]:
-        if not (tool_execute_enabled() if enabled is None else enabled):
+        # Only the true boolean True enables (toolcall-check):
+        # enabled="false"/1 must never bool()-read as on.
+        if not (tool_execute_enabled() if enabled is None
+                else enabled is True):
             raise _refuse(
                 "tool_execute_disabled",
                 "host tool.execute switch is off; refusing instead "
                 "of executing")
-        payload = req.get("payload") or {}
-        tool_id = payload.get("tool")
-        args = payload.get("args")
-        if not (isinstance(tool_id, str) and tool_id.strip()
-                and len(tool_id) <= 256):
+        if type(req) is not dict:
+            raise _refuse("payload_invalid",
+                          "tool.execute request must be an object")
+        payload = req.get("payload")
+        if type(payload) is not dict:
+            raise _refuse("payload_invalid",
+                          "tool.execute payload must be an object")
+        tool_id = tool_call_name_or_none(payload.get("tool"))
+        if tool_id is None:
             raise _refuse("payload_invalid",
                           "tool.execute requires a tool id")
-        if not isinstance(args, dict):
+        args = tool_call_args_or_none(payload.get("args"))
+        if args is None:
             raise _refuse("payload_invalid",
-                          "tool.execute args must be an object")
-        try:
-            if len(json.dumps(args, default=str)) > _MAX_ARGS_CHARS:
-                raise _refuse("payload_too_large",
-                              "tool.execute args exceed the host cap")
-        except RuntimeContractError:
-            raise
-        except Exception:
+                          "tool.execute args must be a judged object")
+        if len(json.dumps(args, ensure_ascii=False)) > _MAX_ARGS_CHARS:
+            raise _refuse("payload_too_large",
+                          "tool.execute args exceed the host cap")
+        employee_id = stream_id_or_none(req.get("employee_id"))
+        if employee_id is None:
             raise _refuse("payload_invalid",
-                          "tool.execute args are not serialisable") \
-                from None
-        employee_id = str(req.get("employee_id") or "")
+                          "tool.execute requires an employee id")
+        call_id = payload.get("tool_call_id")
+        if call_id is not None:
+            call_id = stream_id_or_none(call_id)
+            if call_id is None:
+                raise _refuse(
+                    "payload_invalid",
+                    "tool.execute tool_call_id shape invalid")
         try:
             registry = factory(employee_id)
         except Exception:
@@ -97,25 +106,23 @@ def make_tool_execute_handler(
                 getattr(registry, "execute", None)):
             raise _refuse("tool_registry_unavailable",
                           "host tool registry unavailable")
-        call_id = payload.get("tool_call_id")
         try:
             result = registry.execute(
-                tool_id.strip(), dict(args),
+                tool_id, args,
                 principal_id=employee_id,
-                correlation_id=call_id if isinstance(call_id, str)
-                and call_id else None)
+                correlation_id=call_id)
         except Exception:
             raise _refuse("tool_execute_failed",
                           "host tool execution failed") from None
         success = getattr(result, "success", None) is True
+        error_code = stream_id_or_none(
+            getattr(result, "error_code", None))
         return {
             "text": _result_text(result),
             "details": {
                 "success": success,
                 "timed_out": getattr(result, "timed_out", None) is True,
-                "error_code": getattr(result, "error_code", None)
-                if isinstance(getattr(result, "error_code", None), str)
-                else None,
+                "error_code": error_code,
             },
         }
 

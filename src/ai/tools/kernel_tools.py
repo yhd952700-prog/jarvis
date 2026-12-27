@@ -36,7 +36,7 @@ from ..workspace import workspace_root
 # 用正则兜底提取工具名与参数。
 _FUZZY_TOOL_RE = re.compile(r'"tool"\s*:\s*"([^"]+)"')
 _FUZZY_ARGS_RE = re.compile(
-    r'"(?:args|arguments)"?\s*:\s*(\{.*?\})\s*\}?\s*$', re.DOTALL
+    r'"(?:args|arguments)"?\s*:\s*(\{.*\})\s*$', re.DOTALL
 )
 
 
@@ -2688,52 +2688,77 @@ def parse_tool_call(text: str) -> Optional[Tuple[str, Dict[str, Any]]]:
 
     容错解析：支持纯 JSON、`` ```json ... ``` `` 代码块包裹两种形式；解析失败
     或非工具调用返回 None（此时按普通文本回复处理，不中断对话）。
+    形状判定唯一权威 ``common.argument_value``（toolcall-check）：
+    非文本/超界/重复键/NaN/非对象 args/垃圾工具名一律 None，
+    宽松兜底只认整段近似 JSON，正文里提及工具 JSON 不执行。
     """
-    stripped = text.strip()
+    from ...common.argument_value import (
+        MAX_TOOL_CALL_TEXT_CHARS,
+        strict_tool_call_object_or_none,
+        tool_call_args_or_none,
+        tool_call_name_or_none,
+    )
 
-    def _try_load(candidate: str) -> Optional[Tuple[str, Dict[str, Any]]]:
-        try:
-            data = json.loads(candidate)
-        except (json.JSONDecodeError, TypeError):
-            return None
-        if isinstance(data, dict) and isinstance(data.get("tool"), str):
-            args = data.get("args") or {}
-            if isinstance(args, dict):
-                return data["tool"], args
+    if type(text) is not str or len(text) > MAX_TOOL_CALL_TEXT_CHARS:
         return None
-
-    # 1. 纯 JSON（整段就是一个对象）
-    if stripped.startswith("{") and stripped.endswith("}"):
-        result = _try_load(stripped)
-        if result:
-            return result
-
-    # 2. ```json ... ``` 代码块包裹
+    stripped = text.strip()
+    candidate = stripped
     if stripped.startswith("```"):
-        # 去掉首行 ```json 和末尾 ```
         lines = stripped.splitlines()
         if lines and lines[0].startswith("```"):
             lines = lines[1:]
         if lines and lines[-1].strip() == "```":
             lines = lines[:-1]
-        result = _try_load("\n".join(lines).strip())
-        if result:
-            return result
+        candidate = "\n".join(lines).strip()
+    if not candidate.startswith("{"):
+        return None
 
-    # 3. 宽松兜底：小模型可能输出近似但非法的 JSON（缺引号/冒号等），
-    #    用正则提取工具名 + 尽量解析 args；解析失败则 args 置空。
-    tool_match = _FUZZY_TOOL_RE.search(text)
-    if tool_match:
-        tool_name = tool_match.group(1)
-        args: Dict[str, Any] = {}
-        args_match = _FUZZY_ARGS_RE.search(text)
-        if args_match:
-            try:
-                parsed = json.loads(args_match.group(1))
-                if isinstance(parsed, dict):
-                    args = parsed
-            except (json.JSONDecodeError, TypeError):
-                pass
-        return tool_name, args
+    def _judged(data: Dict[str, Any]) -> Optional[Tuple[str, Dict[str, Any]]]:
+        name = tool_call_name_or_none(data.get("tool"))
+        if name is None:
+            return None
+        if "args" not in data:
+            return name, {}
+        args = tool_call_args_or_none(data.get("args"))
+        return (name, args) if args is not None else None
 
-    return None
+    data = strict_tool_call_object_or_none(candidate)
+    if data is not None:
+        # 合法 JSON 但形状不对就是非工具调用，不走宽松兜底
+        # 把垃圾 args 读成空参执行。
+        return _judged(data) if "tool" in data else None
+    try:
+        json.loads(candidate)
+    except (json.JSONDecodeError, RecursionError):
+        pass
+    else:
+        # 宽松 JSON 能解析但严格判定拒绝（重复键/NaN/Infinity）：
+        # 绝不走兜底让后者胜出。
+        return None
+
+    # 宽松兜底：小模型整段输出近似但非法的 JSON（尾逗号等），
+    # 正则提取工具名 + 严格解析 args；args 在场却解析不了
+    # 绝不置空执行。
+    tool_match = _FUZZY_TOOL_RE.search(candidate)
+    if not tool_match:
+        return None
+    name = tool_call_name_or_none(tool_match.group(1))
+    if name is None:
+        return None
+    args_match = _FUZZY_ARGS_RE.search(candidate)
+    if not args_match:
+        if '"args"' in candidate or '"arguments"' in candidate:
+            return None
+        return name, {}
+    raw = args_match.group(1).strip()
+    parsed = None
+    for suffix in ("", "}", ",}", "},"):
+        trial = raw[:-len(suffix)].strip() if suffix and \
+            raw.endswith(suffix) else raw
+        parsed = strict_tool_call_object_or_none(trial)
+        if parsed is not None:
+            break
+    if parsed is None:
+        return None
+    args = tool_call_args_or_none(parsed)
+    return (name, args) if args is not None else None

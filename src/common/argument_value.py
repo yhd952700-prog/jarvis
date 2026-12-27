@@ -40,6 +40,11 @@ __all__ = [
     "tool_description_or_empty",
     "tool_id_or_empty",
     "tool_parameters_or_default",
+    "MAX_TOOL_CALL_TEXT_CHARS",
+    "strict_tool_call_object_or_none",
+    "tool_call_args_or_none",
+    "tool_call_name_or_none",
+    "tool_result_text_or_empty",
 ]
 
 #: Aligns with the stream-check message tool_calls cap.
@@ -132,3 +137,136 @@ def tool_parameters_or_default(value: Any) -> dict:
         if type(probe) is dict and key in probe:
             out[key] = item
     return out or dict(_DEFAULT_PARAMETERS)
+
+
+# --- toolcall-check: model-text parse + host tool.execute ingress ---
+# Residual: parse_tool_call crashed on non-text/evil-str model output,
+# duplicate JSON keys let the later tool win, NaN/Infinity rode into
+# args, non-object args silently read {} and executed anyway, tool
+# names/args/text were unbounded, and the fuzzy fallback executed a
+# tool merely mentioned in prose. The host handler bool()-read
+# enabled="false" as on, crashed on non-mapping req/payload, str()-
+# ified a container employee_id (secret included) into the principal,
+# accepted unbounded/newline call ids and NaN args, and returned
+# secret-named result fields / container error reprs to the sidecar.
+# Execution args keep secret-named keys (a tool parameter may
+# legitimately be a credential; vault_ref remains the sanctioned
+# path) but their shape is judged strictly; result text is scrubbed.
+
+MAX_TOOL_CALL_TEXT_CHARS = MAX_ARGUMENTS_CHARS + 4096
+_MAX_ARGS_DEPTH = 32
+_MAX_ARGS_NODES = 10000
+_MAX_ARG_KEY_CHARS = 256
+
+
+def tool_call_name_or_none(value: Any) -> Optional[str]:
+    """Bounded single-token tool name; surrounding space from a
+    sloppy model is trimmed, embedded space/control reads None."""
+    if type(value) is not str:
+        return None
+    return stream_id_or_none(value.strip())
+
+
+def strict_tool_call_object_or_none(text: Any) -> Optional[dict]:
+    """Strict JSON object: exact bounded text, duplicate keys and
+    NaN/Infinity constants rejected, plain dict only."""
+    if type(text) is not str or len(text) > MAX_TOOL_CALL_TEXT_CHARS:
+        return None
+
+    def _pairs(pairs):
+        out = {}
+        for key, item in pairs:
+            if key in out:
+                raise ValueError("duplicate key")
+            out[key] = item
+        return out
+
+    def _constant(_name):
+        raise ValueError("non-finite constant")
+
+    try:
+        data = json.loads(
+            text, object_pairs_hook=_pairs, parse_constant=_constant)
+    except (ValueError, RecursionError):
+        return None
+    return data if type(data) is dict else None
+
+
+def tool_call_args_or_none(value: Any) -> Optional[dict]:
+    """Strict execution-args copy: exact JSON types only, bounded
+    depth/nodes/total text, finite numbers, bounded control-free
+    keys. Any garbage reads None (caller refuses); nothing is
+    silently truncated, dropped or stringified, so the executed
+    args are exactly the judged args."""
+    if type(value) is not dict:
+        return None
+    budget = [MAX_ARGUMENTS_CHARS, _MAX_ARGS_NODES]
+
+    def copy(item: Any, depth: int) -> Any:
+        budget[1] -= 1
+        if budget[1] < 0 or depth > _MAX_ARGS_DEPTH:
+            raise ValueError("args too large/deep")
+        if item is None or type(item) is bool:
+            return item
+        if type(item) is int:
+            if item.bit_length() > 256:
+                raise ValueError("args int too large")
+            return item
+        if type(item) is float:
+            if not math.isfinite(item):
+                raise ValueError("args float not finite")
+            return item
+        if type(item) is str:
+            budget[0] -= len(item)
+            if budget[0] < 0:
+                raise ValueError("args text too large")
+            return item
+        if type(item) is list:
+            return [copy(v, depth + 1) for v in item]
+        if type(item) is dict:
+            out = {}
+            for key, val in item.items():
+                if type(key) is not str or not key \
+                        or len(key) > _MAX_ARG_KEY_CHARS \
+                        or any(ord(c) < 0x20 or ord(c) == 0x7F
+                               for c in key):
+                    raise ValueError("args key shape")
+                budget[0] -= len(key)
+                if budget[0] < 0:
+                    raise ValueError("args text too large")
+                out[key] = copy(val, depth + 1)
+            return out
+        raise ValueError("args value shape")
+
+    try:
+        judged = copy(value, 0)
+    except (ValueError, RecursionError):
+        return None
+    return judged if type(judged) is dict else None
+
+
+def tool_result_text_or_empty(output: Any, error: Any,
+                              cap: int) -> str:
+    """Sidecar-bound result text: exact text verbatim (capped with
+    the host truncation marker), other output scrubbed of
+    secret-named keys then dumped, container error never repr'd."""
+    if type(output) is str and output:
+        text = output
+    elif output is not None:
+        judged = judged_jsonable(output)
+        if judged is None:
+            text = ""
+        elif type(judged) is str:
+            text = judged
+        else:
+            try:
+                text = json.dumps(judged, ensure_ascii=False)
+            except (TypeError, ValueError, RecursionError):
+                text = ""
+    elif type(error) is str:
+        text = error
+    else:
+        text = ""
+    if len(text) > cap:
+        text = text[:cap] + "\n[truncated by host cap]"
+    return text
