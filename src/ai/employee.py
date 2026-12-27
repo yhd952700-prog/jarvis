@@ -895,47 +895,87 @@ class Employee:
         }
 
     def generate_kpi_report(self) -> Dict[str, Any]:
-        """Generate KPI report for this employee."""
-        total = self.total_tasks_completed + self.total_tasks_failed
-        success_rate = (self.total_tasks_completed / total * 100) if total > 0 else 0
+        """Generate KPI report for this employee.
 
-        # Agent-level stats
+        Report shapes are judged by report_value
+        (report-check 20261227): tampered counts/names/
+        registries never crash the report, ride into it,
+        or fake a success rate.
+        """
+        from ..common.report_value import (
+            report_avg_latency, report_count, report_mapping,
+            report_rate, report_text, report_text_list,
+        )
+
         agent_stats = {}
-        for agent_id, agent in self.agents.items():
-            agent_total = agent.completed_tasks + agent.failed_tasks
+        for agent_id, agent in report_mapping(
+                getattr(self, "agents", None)).items():
             agent_stats[agent_id] = {
-                "agent_type": agent.agent_type,
-                "completed": agent.completed_tasks,
-                "failed": agent.failed_tasks,
-                "success_rate": (agent.completed_tasks / agent_total * 100) if agent_total > 0 else 0,
-                "avg_latency_ms": (agent.total_latency_ms / agent_total) if agent_total > 0 else 0,
+                "agent_type": report_text(
+                    getattr(agent, "agent_type", None)),
+                "completed": report_count(
+                    getattr(agent, "completed_tasks", None)),
+                "failed": report_count(
+                    getattr(agent, "failed_tasks", None)),
+                "success_rate": report_rate(
+                    getattr(agent, "completed_tasks", None),
+                    getattr(agent, "failed_tasks", None)),
+                "avg_latency_ms": report_avg_latency(
+                    getattr(agent, "total_latency_ms", None),
+                    getattr(agent, "completed_tasks", None),
+                    getattr(agent, "failed_tasks", None)),
             }
-
+        tasks = report_mapping(getattr(self, "tasks", None))
         return {
-            "employee_name": self.name,
-            "agent_count": self.agent_count,
-            "agent_types": self.agent_types,
-            "total_tasks_submitted": self.total_tasks_submitted,
-            "completed_tasks": self.total_tasks_completed,
-            "failed_tasks": self.total_tasks_failed,
-            "success_rate": success_rate,
+            "employee_name": report_text(getattr(self, "name", None)),
+            "agent_count": report_count(
+                getattr(self, "agent_count", None)),
+            "agent_types": report_text_list(
+                getattr(self, "agent_types", None)),
+            "total_tasks_submitted": report_count(
+                getattr(self, "total_tasks_submitted", None)),
+            "completed_tasks": report_count(
+                getattr(self, "total_tasks_completed", None)),
+            "failed_tasks": report_count(
+                getattr(self, "total_tasks_failed", None)),
+            "success_rate": report_rate(
+                getattr(self, "total_tasks_completed", None),
+                getattr(self, "total_tasks_failed", None)),
             "agent_stats": agent_stats,
-            "pending_tasks": len([t for t in self.tasks.values() if t.status == EmployeeTaskStatus.PENDING]),
-            "running_tasks": len([t for t in self.tasks.values() if t.status == EmployeeTaskStatus.RUNNING]),
+            "pending_tasks": len([
+                t for t in tasks.values()
+                if getattr(t, "status", None)
+                is EmployeeTaskStatus.PENDING]),
+            "running_tasks": len([
+                t for t in tasks.values()
+                if getattr(t, "status", None)
+                is EmployeeTaskStatus.RUNNING]),
         }
 
     def get_agent_status(self) -> Dict[str, Any]:
-        """Get status of all agents."""
-        return {
-            agent_id: {
-                "agent_type": agent.agent_type,
-                "status": agent.status.value,
-                "current_task": agent.current_task,
-                "completed": agent.completed_tasks,
-                "failed": agent.failed_tasks,
+        """Get status of all agents (report_value judged)."""
+        from ..common.report_value import (
+            report_count, report_mapping, report_text,
+        )
+
+        out = {}
+        for agent_id, agent in report_mapping(
+                getattr(self, "agents", None)).items():
+            status = getattr(agent, "status", None)
+            out[agent_id] = {
+                "agent_type": report_text(
+                    getattr(agent, "agent_type", None)),
+                "status": report_text(
+                    status.value if isinstance(status, AgentStatus)
+                    else status),
+                "current_task": report_text(
+                    getattr(agent, "current_task", None)) or None,
+                "completed": report_count(
+                    getattr(agent, "completed_tasks", None)),
+                "failed": report_count(
+                    getattr(agent, "failed_tasks", None)),
             }
-            for agent_id, agent in self.agents.items()
-        }
+        return out
 
     def run_workflow(
         self,

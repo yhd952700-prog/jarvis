@@ -327,5 +327,11 @@ def analyze(*, space_id: str, title: str, body: str,
 def list_reports(*, space_id: str,
                  path: Path | None = None) -> list[dict[str, Any]]:
     space = _require_space(space_id)
-    return [dict(r) for r in _load(path)["reports"]
-            if r.get("space_id") == space]
+    from src.common.report_value import clean_seo_report_row
+
+    rows = []
+    for row in _load(path)["reports"]:
+        cleaned = clean_seo_report_row(row, space)
+        if cleaned is not None:
+            rows.append(cleaned)
+    return rows
