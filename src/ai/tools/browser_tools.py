@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 from src.ai.tools.base import tool_fail as _fail, tool_ok as _ok
+from src.common.cookie_value import judged_storage_state
 from src.common.browser_value import (
     browser_text_or_none,
     identity_or_none,
@@ -434,9 +435,10 @@ class BrowserSession:
             raise BrowserError(
                 "浏览器会话文件在本机解不开（可能换了机器或用户），"
                 "已拒绝载入；删除该文件后重新登录") from exc
-        if not isinstance(state, dict):
+        judged = judged_storage_state(state)
+        if judged is None:
             raise BrowserError("浏览器会话文件形状不合格，已拒绝载入")
-        return state
+        return judged
 
     def save_storage_state(self, path: Any = None) -> Dict[str, Any]:
         """把当前 context 的 cookie/localStorage 机器绑定包装落盘。
@@ -455,7 +457,9 @@ class BrowserSession:
     def _save_storage_state_locked(self, target: Path) -> Dict[str, Any]:
         if self._context is None:
             raise BrowserError("浏览器还没启动：没有会话可保存")
-        state = self._context.storage_state()
+        state = judged_storage_state(self._context.storage_state())
+        if state is None:
+            raise BrowserError("浏览器会话形状不合格，已拒绝保存")
         from src.security.encryption import wrap_machine_bound
 
         wrapped = wrap_machine_bound(
@@ -469,9 +473,8 @@ class BrowserSession:
         except OSError:
             pass  # Windows 靠 DPAPI 本身
         os.replace(tmp, target)
-        cookies = state.get("cookies") or []
-        return {"saved": True, "cookies": len(cookies),
-                "origins": len(state.get("origins") or [])}
+        return {"saved": True, "cookies": len(state["cookies"]),
+                "origins": len(state["origins"])}
 
     def _attach_page(self, page) -> None:
         """新标签接线：SSRF 路由守卫 + 弹窗跟踪 + 下载捕获 + 关闭清理。

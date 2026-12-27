@@ -256,7 +256,9 @@ _KV_SECRET = re.compile(
 
 #: ``Cookie`` / ``Set-Cookie`` 是整行多段 ``name=value; name=value``，通用
 #: kv 规则只能吃掉第一段，后面的会话凭据仍会明文落盘。整行替换最稳妥。
-_COOKIE_HEADER = re.compile(r"(?i)\b((?:set-)?cookie\s*:\s*)([^\r\n]+)")
+_COOKIE_HEADER = re.compile(
+    r"(?i)\b((?:set[-_])?cookies?\s*(?::|=)\s*)(?=\S*=)([^\r\n]+)"
+    r"|\b((?:set[-_])?cookies?\s+)(?=[A-Za-z0-9_\-]+=)([^\r\n]+)")
 
 #: URL 查询参数里的凭据（``?key=`` / ``&sig=`` / ``&code=`` ...）。放在
 #: ``_KV_SECRET`` 之前：先按参数名精确截断，避免 kv 规则把后续参数一起吞掉。
@@ -287,7 +289,7 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
     (_DIGEST_PARAMS, rf"\1{REDACTED}"),
     (_DIGEST_BARE, rf"\1{REDACTED}"),
     (_BASIC_CRED, rf"\1{REDACTED}"),
-    (_COOKIE_HEADER, rf"\1{REDACTED}"),
+    (_COOKIE_HEADER, lambda m: (m.group(1) or m.group(3)) + REDACTED),
     (re.compile(r"(?i)\b(sk-[A-Za-z0-9_-]{8,})"), "sk-***REDACTED***"),
     # Anthropic：``sk-ant-api03-...``（通用 sk- 规则已兜底，这里显式列出，
     # 避免将来改短 sk- 下限时悄悄漏掉最长的那一家）。
