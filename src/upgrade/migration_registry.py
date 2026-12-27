@@ -18,6 +18,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
+from src.common.registry_value import (
+    flag_or_none, registry_name_or_none, registry_optional_text_or_none,
+    registry_text_or_none, version_or_none,
+)
+
 
 class MigrationGateError(RuntimeError):
     """A migration was refused by the registry gate (fail-closed)."""
@@ -46,9 +51,43 @@ class MigrationEntry:
     forward_fix: str = ""
     wipe_rebuild: bool = False
 
+    def __post_init__(self):
+        # Shape judged by registry_value (registry-check-b): garbage
+        # ids/kinds/versions/flags refuse at construction, never ride
+        # into the gate as repr or truthy "false" strings.
+        kind = self.kind
+        if isinstance(kind, str) and not isinstance(kind, MigrationKind):
+            try:
+                kind = MigrationKind(kind.strip())
+            except ValueError:
+                kind = None
+        judged = {
+            "migration_id": registry_name_or_none(self.migration_id),
+            "from_version": registry_name_or_none(self.from_version),
+            "to_version": registry_name_or_none(self.to_version),
+            "summary": registry_text_or_none(self.summary),
+            "forward_fix": registry_optional_text_or_none(self.forward_fix),
+            "destructive": flag_or_none(self.destructive),
+            "reversible": flag_or_none(self.reversible),
+            "wipe_rebuild": flag_or_none(self.wipe_rebuild),
+        }
+        if not isinstance(kind, MigrationKind) \
+                or any(v is None for v in judged.values()):
+            raise MigrationGateError("migration entry shape invalid")
+        from_v, to_v = version_or_none(judged["from_version"]), \
+            version_or_none(judged["to_version"])
+        if from_v is None or to_v is None or to_v < from_v:
+            raise MigrationGateError(
+                "migration entry version span invalid (forward only)")
+        object.__setattr__(self, "kind", kind)
+        for field_name, value in judged.items():
+            object.__setattr__(self, field_name, value)
+
     def validate(self) -> None:
-        if not self.migration_id or not self.summary:
-            raise MigrationGateError("migration entry needs id and summary")
+        # Re-judge in case a frozen row was mutated via object.__setattr__.
+        MigrationEntry(self.migration_id, self.kind, self.from_version,
+                       self.to_version, self.summary, self.destructive,
+                       self.reversible, self.forward_fix, self.wipe_rebuild)
         if self.wipe_rebuild:
             raise MigrationGateError(
                 f"{self.migration_id}: wipe-and-rebuild is forbidden; "
@@ -127,15 +166,17 @@ def authorize_migration(migration_id: str, *, authorization: str = "") -> Migrat
     Destructive migrations require a non-empty authorization reference
     (Hughes decision record); everything else must at least be registered.
     """
-    entry = registry_index().get(migration_id)
+    judged_id = registry_name_or_none(migration_id)
+    entry = registry_index().get(judged_id) if judged_id else None
     if entry is None:
         raise MigrationGateError(
-            f"unregistered migration {migration_id!r}: register it in "
+            "unregistered migration: register it in "
             "migration_registry.REGISTRY before shipping"
         )
-    if entry.destructive and not authorization.strip():
+    judged_auth = registry_optional_text_or_none(authorization)
+    if entry.destructive and not (judged_auth and judged_auth.strip()):
         raise MigrationGateError(
-            f"{migration_id}: destructive migration requires explicit "
+            f"{judged_id}: destructive migration requires explicit "
             "authorization (Hughes-reserved); refused"
         )
     return entry
@@ -143,8 +184,14 @@ def authorize_migration(migration_id: str, *, authorization: str = "") -> Migrat
 
 def pre_upgrade_requirements(migration_id: str) -> tuple[str, ...]:
     """Mandatory pre-upgrade sequence for a registered migration."""
-    entry = authorize_migration(migration_id, authorization="check-only") \
-        if registry_index()[migration_id].destructive else authorize_migration(migration_id)
+    judged_id = registry_name_or_none(migration_id)
+    registered = registry_index().get(judged_id) if judged_id else None
+    if registered is None:
+        raise MigrationGateError(
+            "unregistered migration: register it in "
+            "migration_registry.REGISTRY before shipping")
+    entry = authorize_migration(judged_id, authorization="check-only") \
+        if registered.destructive else authorize_migration(judged_id)
     steps = [
         "auto-backup data dir (backups.backup_data) before touching anything",
         "verify backup (backups.verify_backup: manifest + sqlite integrity)",

@@ -1,0 +1,49 @@
+# REGISTRY-CHECK 2026-12-26（registry-check-b）
+
+范围：注册表残留面。前 registry-check 被执行风险卡挡未做；agent-check
+已覆盖 agent_registry/require_agent，kernel-check 已覆盖内核注册表
+lookup/snapshot，terminal-check 已覆盖 process_registry 判定，
+dedup 已处置 PluginRegistry/ToolRegistry/ModelRegistry 同名，
+catalog/plugin/tool/skill/app 已覆盖面不重做。本批查
+plugins/version_registry、upgrade/migration_registry 本体判定，
+providers/registry 只复核。
+
+唯一权威：`src/common/registry_value.py`（名称/id/版本/分数/时刻/
+旗标判定；通用文本/旗标委托 upgrade_value，分数有限委托
+money_amount，不另立副本）。
+
+## 真缺陷与修复（探针先实证）
+
+1. 版本条目垃圾照存/崩面：容器 name unhashable 崩、容器 sha 与
+   NaN/"false" score 照存、空 name/sha 照收、inf created_at 照存。
+   现 VersionEntry 直构同判定，垃圾 ValueError。
+2. 语义重复绕过：`1.0` 与 `1.0.0` 字符串不同照双登记。现 packaging
+   语义相等即重复拒绝。
+3. 回滚被撤销：rollback 到 1.0 后登记旧版 0.9，active 跳回最高
+   2.0。现只有新最高版才移 active 指针，backfill 不抢指针。
+4. 读面垃圾崩：active/compare 容器 name unhashable 崩、变异行
+   version 容器让 register 抛 InvalidVersion、compare 骑行垃圾。
+   现读面判定、变异垃圾行跳过 fail-closed。
+5. 迁移条目垃圾照收/崩：容器 id/kind/版本/摘要、"false" 旗标真值
+   读、容器 forward_fix .strip 崩、版本倒退 2.0->1.0 照过。现直构
+   同判定（kind 字符串值归一枚举、旗标只认真 bool、版本跨度只许
+   向前），垃圾 MigrationGateError；validate 复判变异行。
+6. 迁移门垃圾崩：authorize 容器 id unhashable 崩、容器
+   authorization .strip 崩、pre_upgrade 未知 id 抛 KeyError。现一律
+   MigrationGateError fail-closed，错误文案不骑行 repr。
+
+## 复核无缺陷
+
+- providers/registry：未知/容器/None/空 id 一律 UnknownProviderError
+  fail-closed 不降级 mock，registry() 返回副本隔离。未改。
+- process_registry：terminal_value 已判定（space/bot/session/pid/
+  grace），未重做。
+
+## 验证
+
+守卫先红 5 后绿 6 passed（tests/test_registry_check_guards.py）；
+回归 version rollback + upgrade migration 9 passed
+（--noconftest 高载标注，终态以 CI 为准）；ruff F,E9 净。
+
+如实未验：CI 终态、全量 conftest、常驻旧树。存量坏行不回写
+（删数据待 Hughes 批）。
