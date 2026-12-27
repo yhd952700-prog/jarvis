@@ -227,8 +227,21 @@ def _check_dependencies(
         "deps_iter_ref": deps_iter_ref,
         "deps": dep_facts,
     })
+    # dependency-check-b: verdict backfill judged against the
+    # staged facts; garbage fails closed, never reads as no
+    # problem for a missing dependency.
+    from src.common.dependency_value import check_verdict_or_none
+    from src.dual_engine import skill_dependency as _contract
+
+    verdict = check_verdict_or_none(
+        verdict, dep_facts, record_facts,
+        exclude_present, exclude_token,
+        [records_iter_ref, deps_bool_ref, deps_iter_ref])
+    if verdict is None:
+        raise _contract.SkillDependencyContractError(
+            "skill dependency verdict unavailable")
     if verdict.get("outcome") == "replay":
-        raise errors[int(verdict["ref"])]
+        raise errors[verdict["ref"]]
     rows: list[dict[str, Any]] = []
     problems: list[str] = []
     for row_fact, entry in zip(verdict.get("rows") or [], local, strict=False):
@@ -251,7 +264,7 @@ def _check_dependencies(
                 f"已安装版本 {installed or '未标版本'} "
                 f"无法与要求 {constraint} 比较，按不满足处理。")
         row: dict[str, Any] = {"name": name, "requires": constraint}
-        if int(row_fact.get("found_index", -1)) >= 0:
+        if row_fact.get("found_index", -1) >= 0:
             row["installed_version"] = installed
         row["status"] = row_fact.get("status")
         row["note"] = note
@@ -401,8 +414,21 @@ def find_dependents(
         "records": record_facts,
         "records_iter_ref": records_iter_ref,
     })
+    # dependency-check-b: verdict backfill judged against the
+    # staged facts; garbage fails closed, never silently
+    # allows uninstalling a depended-on skill.
+    from src.common.dependency_value import dependents_verdict_or_none
+    from src.dual_engine import skill_dependency as _contract
+
+    verdict = dependents_verdict_or_none(
+        verdict, record_facts, target_token,
+        exclude_present, exclude_token,
+        [target_ref, records_iter_ref])
+    if verdict is None:
+        raise _contract.SkillDependencyContractError(
+            "skill dependency verdict unavailable")
     if verdict.get("outcome") == "replay":
-        raise errors[int(verdict["ref"])]
+        raise errors[verdict["ref"]]
     return [local[i] for i in verdict.get("indices") or []]
 
 

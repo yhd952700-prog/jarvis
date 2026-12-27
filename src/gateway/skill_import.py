@@ -316,12 +316,21 @@ def normalize_dependencies(raw: Any) -> list[dict[str, str]]:
     verdict = contract.judge("normalize", contract.GLOBAL_SPACE, {
         "raw_kind": raw_kind, "iter_ref": iter_ref, "items": items,
     })
+    # dependency-check-b: verdict backfill judged against the
+    # staged facts; garbage fails closed, never drops deps.
+    from src.common.dependency_value import normalize_verdict_or_none
+
+    verdict = normalize_verdict_or_none(
+        verdict, raw_kind, items, iter_ref, MAX_DEPENDENCIES)
+    if verdict is None:
+        raise contract.SkillDependencyContractError(
+            "skill dependency verdict unavailable")
     outcome = verdict.get("outcome")
     if outcome == "replay":
-        raise errors[int(verdict["ref"])]
+        raise errors[verdict["ref"]]
     if outcome == "invalid":
         code = verdict.get("code")
-        index = int(verdict.get("index", 0))
+        index = verdict.get("index", 0)
         entry = local[index] if index < len(local) else {}
         if code == "not_list":
             raise SkillImportError("技能清单的 dependencies 必须是列表。")
@@ -343,9 +352,9 @@ def normalize_dependencies(raw: Any) -> list[dict[str, str]]:
                 f"「{entry.get('constraint')}」{_CONSTRAINT_HINT}。")
         if code == "too_many":
             raise SkillImportError(
-                f"依赖声明过多（{int(verdict.get('count', 0))} 条，"
+                f"依赖声明过多（{verdict.get('count', 0)} 条，"
                 f"上限 {MAX_DEPENDENCIES} 条）。")
-        raise SkillImportError(f"依赖声明无法解析：{code}。")
+        raise SkillImportError("依赖声明无法解析。")
     return [
         {"name": local[i]["name"], "version": local[i]["canonical"]}
         for i in verdict.get("keep") or []
