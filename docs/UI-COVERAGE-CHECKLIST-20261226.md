@@ -151,3 +151,8 @@ NO-VISUAL-CHANGE: beauty6-b23 settings card rows only, shape unchanged, baseline
 - 日历页：工作页内日历页签，量到日期标题 28px（FullCalendar 默认盖过字号令牌）大于页标题 24px 不对称，修令牌 fs-20 且提高选择器权重；未连接诚实标注不显示假日程；双端真点 overflow0 pageerror0。
 - 未查/待连后端：真任务派活进度结果、组织图有员工态拖拽、真日程新建导入、通知真到达、权限隔离真验——连后端/真机批次续查，不冒充。
 NO-VISUAL-CHANGE: beauty6-b24 checklist finalization + three symmetry CSS fixes only, shape unchanged.
+
+### Hughes圈缺陷第一位（b25：工作导航串 / 日历空框）
+- 工作导航：桌面菜单「工作」原 view="work" 被 show 映射回聊天（空名册=创建Bot脸），手机已是 work-tasks；桌面 NAV 改 work-tasks，工作只进工作页、创建只从创建入口，守卫回归；双端真点菜单→工作页 overflow0 pageerror0。
+- 日历空框：无事件不再渲染 FullCalendar 大空列表，改空状态（图话+新建日程下一步）；重复「还没连接后端」删一剩一；fc 键统一 ctl 高、今天禁用键提对比；页标题随日历页签变「日历」（菜单独立入口感，形状不动）；双端真点 overflow0 pageerror0。
+- 未查/待连后端：真日程新建保存、真事件月/列表键、通知真到达、CI 终态。

@@ -8266,7 +8266,10 @@ const e = {
   接口调试: "API debug",
   数据库只读查询: "Read-only DB query",
   "只调本机回环地址，外发目标需批准": "Loopback only; external targets need approval",
-  "只读查询当前空间的数据库，不改数据": "Read-only query of this space's database"
+  "只读查询当前空间的数据库，不改数据": "Read-only query of this space's database",
+  这段时间没有日程: "No schedule in this period",
+  "没有例行、任务、审批到期、日程或会议。新建一个日程，它会出现在这里。": "No routines, tasks, approval deadlines, schedules or meetings. Create a schedule and it will appear here.",
+  "连接后端后可新建、导入与整理日程；现在只显示本机例行与任务。": "Connect the backend to create, import and organize schedules; showing local routines and tasks only."
 }, t = e;
 export {
   t as dict

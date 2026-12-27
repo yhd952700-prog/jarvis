@@ -46,7 +46,7 @@ export interface NavSnapshot { current: string }
 export interface NavBridge { onShow(view: string): void }
 
 const NAV: Array<{ view: string; label: string }> = [
-  { view: "work", label: "工作" },
+  { view: "work-tasks", label: "工作" },
   { view: "calendar", label: "日历" },
   { view: "org", label: "组织架构" },
   { view: "models", label: "连接模型" },
@@ -57,9 +57,9 @@ export function NavView({ snap, bridge }: { snap: NavSnapshot; bridge: NavBridge
   return (<>
     {NAV.map((n) => (
       <button type="button" key={n.view} data-v={n.view}
-        className={n.view === snap.current ? "on" : ""}
+        className={(n.view === snap.current || (n.view === "work-tasks" && snap.current === "work")) ? "on" : ""}
         onClick={() => bridge.onShow(n.view)}>
-        <NavIcon view={n.view} />
+        <NavIcon view={n.view === "work-tasks" ? "work" : n.view} />
         {n.label}
       </button>
     ))}

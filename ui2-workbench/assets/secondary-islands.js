@@ -17125,7 +17125,7 @@ const $g = {
   { id: "updateOfficeLayoutI", label: "更新办公室布局", group: "空间办公室", fields: [{ k: "companyId", label: "选择空间", type: "space", req: !0 }, { k: "body.expected_version", label: "期望版本号", type: "number", req: !0 }, { k: "body.layout", label: "布局 JSON", type: "json" }, { k: "body.template", label: "模板名（可选）" }], confirm: "确认更新该空间办公室布局？版本不符后端会拒绝。" },
   { id: "listOfficeTemplatesI", label: "办公室模板列表", group: "空间办公室" }
 ], tD = [
-  { view: "work", label: "工作" },
+  { view: "work-tasks", label: "工作" },
   { view: "calendar", label: "日历" },
   { view: "org", label: "组织架构" },
   { view: "models", label: "连接模型" },
@@ -17137,10 +17137,10 @@ function nD({ snap: e, bridge: t }) {
     {
       type: "button",
       "data-v": n.view,
-      className: n.view === e.current ? "on" : "",
+      className: n.view === e.current || n.view === "work-tasks" && e.current === "work" ? "on" : "",
       onClick: () => t.onShow(n.view),
       children: [
-        /* @__PURE__ */ o.jsx(hR, { view: n.view }),
+        /* @__PURE__ */ o.jsx(hR, { view: n.view === "work-tasks" ? "work" : n.view }),
         n.label
       ]
     },

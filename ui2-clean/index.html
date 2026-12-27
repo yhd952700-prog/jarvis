@@ -1581,6 +1581,10 @@ body .jc-cal .fc .fc-button{border-radius:var(--rd-12);font-size:var(--fs-13);pa
 .jc-cal .fc .fc-button:hover{background:var(--surface-hover);border-color:var(--amber2);color:var(--ink)}
 .jc-cal .fc .fc-button-primary:not(:disabled).fc-button-active{background:var(--surface-selected);border-color:var(--amber);color:var(--ink)}
 .jc-cal .fc .fc-button:disabled{background:var(--surface-chip);border-color:var(--line);color:var(--ink3);opacity:1}
+.jc-cal .fc .fc-button{min-height:var(--ctl);padding:0 var(--sp-3);box-sizing:border-box}
+body .jc-cal .fc .fc-today-button:disabled{background:var(--surface-chip);border-color:var(--line);color:var(--ink2);opacity:1}
+.jc-cal-empty{padding:var(--sp-5) var(--sp-4);text-align:center}
+.jc-cal-empty .btn-p{margin-top:var(--sp-4)}
 .sp-chip{min-height:var(--ctl)}
 .sp-chip.on{background:var(--surface-selected);border-color:var(--amber);color:var(--ink);font-weight:var(--fw-bold)}
 .appr-tier-wrap{display:flex;gap:var(--sp-2);align-items:center;flex-wrap:wrap;width:100%}
@@ -14806,7 +14810,10 @@ function body(mountId){
   adv.forEach(function(card){fold.appendChild(card)});
   frag.appendChild(fold)}
  return frag}
-function render(){
+function jcWorkTitle(){var t=st.tab==="calendar"?"日历":"工作";
+ [["#view-work h2"],["#ph-work h2"]].forEach(function(x){
+  var el=document.querySelector(x[0]);if(el)el.textContent=t})}
+function render(){jcWorkTitle();
  [["workWrap","workTasksIsland"],["phWorkWrap","phWorkTasksIsland"]]
  .forEach(function(pair){
   var el=document.getElementById(pair[0]);if(!el)return;

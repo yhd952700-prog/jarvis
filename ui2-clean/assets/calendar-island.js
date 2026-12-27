@@ -13097,7 +13097,7 @@ function pS({ snap: t, bridge: e }) {
       ] })
     ] }),
     t.detail && /* @__PURE__ */ _.jsx("pre", { className: "sub jc-pre-scroll", children: t.detail })
-  ] }) : /* @__PURE__ */ _.jsx("p", { className: "sub", children: "还没连接后端：日程与会议连接后在这里新建、导入与整理，不显示假日程。" });
+  ] }) : null;
 }
 function gS({ snap: t, bridge: e }) {
   const [n, r] = at.useState(null);
@@ -13105,7 +13105,24 @@ function gS({ snap: t, bridge: e }) {
     /* @__PURE__ */ _.jsx("div", { className: "k", children: "日历时间线" }),
     /* @__PURE__ */ _.jsx("p", { className: "sub", children: t.live ? "例行下次执行、任务创建与待审批到期，一图看清（后端数据）。" : "还没连接后端：只显示本机例行与任务，不显示假审批。" }),
     t.err ? /* @__PURE__ */ _.jsx("p", { className: "sub", role: "alert", children: t.err }) : null,
-    /* @__PURE__ */ _.jsx(
+    t.events.length === 0 ? /* @__PURE__ */ _.jsxs("div", { className: "empty-state jc-cal-empty", "data-jc-state": "empty", children: [
+      /* @__PURE__ */ _.jsx("h3", { children: "这段时间没有日程" }),
+      /* @__PURE__ */ _.jsx("p", { children: t.live ? "没有例行、任务、审批到期、日程或会议。新建一个日程，它会出现在这里。" : "连接后端后可新建、导入与整理日程；现在只显示本机例行与任务。" }),
+      /* @__PURE__ */ _.jsx(
+        "button",
+        {
+          type: "button",
+          className: "btn-p",
+          onClick: () => {
+            const i = document.querySelector(
+              '.jc-cal input[aria-label="日程标题"]'
+            );
+            i && (i.scrollIntoView({ block: "center" }), i.focus());
+          },
+          children: "新建日程"
+        }
+      )
+    ] }) : /* @__PURE__ */ _.jsx(
       Wp,
       {
         plugins: [XA, fS],

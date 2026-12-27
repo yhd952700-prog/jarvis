@@ -75,12 +75,7 @@ function CalendarControls({ snap, bridge }:
       </div>
     )) : <div className="jc-empty-line">{empty}</div>
   );
-  if (!snap.live)
-    return (
-      <p className="sub">
-        还没连接后端：日程与会议连接后在这里新建、导入与整理，不显示假日程。
-      </p>
-    );
+  if (!snap.live) return null;
   return (
     <>
       {snap.msg && <p className="sub" role="status">{snap.msg}</p>}
@@ -253,6 +248,22 @@ function CalendarView({ snap, bridge }:
           : "还没连接后端：只显示本机例行与任务，不显示假审批。"}
       </p>
       {snap.err ? <p className="sub" role="alert">{snap.err}</p> : null}
+      {snap.events.length === 0 ? (
+        <div className="empty-state jc-cal-empty" data-jc-state="empty">
+          <h3>这段时间没有日程</h3>
+          <p>{snap.live
+            ? "没有例行、任务、审批到期、日程或会议。新建一个日程，它会出现在这里。"
+            : "连接后端后可新建、导入与整理日程；现在只显示本机例行与任务。"}</p>
+          <button type="button" className="btn-p"
+            onClick={() => {
+              const el = document.querySelector(
+                '.jc-cal input[aria-label="日程标题"]') as HTMLElement | null;
+              if (el) { el.scrollIntoView({ block: "center" }); el.focus(); }
+            }}>
+            新建日程
+          </button>
+        </div>
+      ) : (
       <FullCalendar
         plugins={[dayGridPlugin, listPlugin]}
         initialView="listWeek"
@@ -274,6 +285,7 @@ function CalendarView({ snap, bridge }:
           if (hit) setSel(hit);
         }}
       />
+      )}
       {sel ? (
         <div className="jc-detail-rows" role="status">
           <div className="jc-detail-row"><span>{KIND_LABEL[sel.kind]}</span>
