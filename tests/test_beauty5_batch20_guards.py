@@ -62,7 +62,7 @@ def test_every_settings_description_is_indexed():
     descs = _descriptions() + SMALLS
     missing = sorted({d for d in descs if d not in catalog})
     assert missing == [], missing
-    assert len(set(descs)) == 137  # ci16: +13 backend-all descriptions  # b18 settings-vs-backend: +7 account-setting descriptions, -1 blind-toggle row, exact-locked
+    assert len(set(descs)) == 139  # ci19: +2 b46 boot-sound/away-lock descriptions  # ci16: +13 backend-all descriptions  # b18 settings-vs-backend: +7 account-setting descriptions, -1 blind-toggle row, exact-locked
     assert "SET_DESC[a.label]" in SET
 
 

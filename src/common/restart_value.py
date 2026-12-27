@@ -119,6 +119,9 @@ def judged_cancelled(event: Any) -> bool:
     try:
         return is_set() is not False
     except Exception:  # noqa: BLE001 - unknown cancel state abandons
+        # nosemgrep: jarvis-swallow-exception-return-success
+        # True here means "treat as cancelled/abandon restart"
+        # (fail-closed), not a success sentinel.
         return True
 
 

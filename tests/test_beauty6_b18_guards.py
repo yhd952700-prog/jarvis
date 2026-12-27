@@ -38,15 +38,15 @@ def test_b18_theme_lang_sync_backend():
 
 def test_b18_digest_cost_real_state_one_place():
     # Real-state switches in logical groups; blind ops-card toggles gone.
-    assert "每日摘要" in SETTINGS and "成本路由" in SETTINGS
+    assert "每日摘要" in SETTINGS and "花费去向" in SETTINGS  # b41 plain-words rename
     assert "digest-toggle" not in SETTINGS
     assert "cost-routing-toggle" not in SETTINGS
     assert "acctSet" in HOST and "daily_digest_enabled" in HOST
     assert "cost_routing_enabled" in HOST
-    # Digest in notify card, cost routing in usage group.
+    # Digest in notify card, cost routing (花费去向) in usage group.
     assert SETTINGS.index("每日摘要") < SETTINGS.index('Fold id="advanced"')
     usage = SETTINGS.split('snap.cur === "usage"')[1]
-    assert "成本路由" in usage
+    assert "花费去向" in usage and "jarvis-cost-routing" in usage
 
 
 def test_b18_idle_lock_visible_in_perm():

@@ -84,7 +84,8 @@ def test_index_push_ui_wired_single_seam():
     assert "已被浏览器拒绝：请在浏览器站点设置里允许通知" in INDEX
     assert "本机已订阅但后端登记未完成" in INDEX
     # 原型模式明示未接通，不摆假状态
-    assert "未连接后端" in INDEX and "连接后端后在这里订阅系统推送，不显示假状态。" in INDEX
+    # plain-words honest copy (b41-era): label 未连接 + detail sentence
+    assert '["未连接","后端还没连上，推送暂时开不了，连上后点右边开启。"]' in INDEX
 
 
 def test_sw_push_handlers_present():

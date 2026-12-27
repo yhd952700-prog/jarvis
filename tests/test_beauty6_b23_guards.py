@@ -43,7 +43,7 @@ def test_b23_settings_entries_chinese():
         assert label in ISLAND, label
     assert "onB23" in ISLAND and "onB23" in HOST
     # Honest unconnected copy, no fake success.
-    assert "还没连接后端" in ISLAND.split("图片理解")[1][:400]
+    assert "还没连接后端" in ISLAND.split('<Line t="图片理解"')[1][:400]
 
 
 def test_b23_checklist_22_questions():

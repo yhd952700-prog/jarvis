@@ -2169,7 +2169,7 @@
  ],
  "upstash-qstash-js": [
   "Upstash QStash 消息队列",
-  "用 QStash 做 HTTP 消息队列、延迟与定时任务。"
+  "用 QStash 做 HTTP 消息队列、延迟与例行执行。"
  ],
  "upstash-ratelimit-js": [
   "Upstash 接口限流",

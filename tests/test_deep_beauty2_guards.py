@@ -46,8 +46,11 @@ def test_apps_skills_tools_unified_spec():
     assert '"没找到这个应用"' in APPS  # deep4: 空态按筛选分文案
     assert ".jc-apps-conn{" in CSS and "min-height:var(--ctl)}" in CSS
     assert ".jc-apps-pills .chip{min-height:var(--ctl)" in CSS
-    # 12/13 tab 选中态 on 类 + 搜索框规格 + 空态结构化
-    assert '"chip" + (snap.tab === t[0] ? " on" : "")' in SKILLS
+    # 12/13 技能/工具分开页面（Hughes 2026-12-26 去重复页签）+
+    # 搜索框规格 + 空态结构化；snap.tab 只分流两页，无页签 chip
+    assert 'snap.tab === "skills"' in SKILLS
+    assert 'snap.tab === "tools"' in SKILLS
+    assert '"chip" + (snap.tab === t[0]' not in SKILLS
     assert 'title="还没有技能"' in SKILLS
     assert 'title="还没有工具"' in SKILLS
     assert ".jc-sk-q{" in CSS and "min-height:var(--ctl)" in CSS

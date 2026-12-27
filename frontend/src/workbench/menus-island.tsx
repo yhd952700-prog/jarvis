@@ -14,7 +14,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { menuKeyDown, focusFirstMenuItem, menuFocusRestore } from "./a11y";
-import { GridIcon, ReplyIcon, SkillIcon, ToolIcon } from "./icons";
+import { GridIcon, ReplyIcon, SearchIcon, SkillIcon, ToolIcon } from "./icons";
 
 export interface BotMenuSnap {
   employeeCount: number;
@@ -214,10 +214,7 @@ export function mountGlobalSearchButton(el: HTMLElement,
     <button className="jc-search-btn" type="button"
       aria-label="全局搜索" title="搜索"
       onClick={() => bridge.onOpen()}>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        strokeWidth="2">
-        <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
-      </svg>
+      <SearchIcon strokeWidth="2" />
     </button>));
   return () => root.unmount();
 }

@@ -1677,8 +1677,8 @@ function B23Card({ snap, bridge }: {
     <details className="card adv-group jc-backend-all" data-set-card="backend-all">
       <summary><span className="k">后端能力全体现</span>
         <span className={"set-state-badge" + (snap.live ? " on" : "")}>
-          {snap.live ? "已连接" : "未连接"} · 8 项，点开看</span></summary>
-      <details className="adv-group jc-backend-fold"><summary>{"图片理解"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : "未连接"}</span></summary><Line t="图片理解" d={snap.live
+          {snap.live ? "已连接 · 8 项，点开看" : COPY.unconnected + " · 8 项，点开看"}</span></summary>
+      <details className="adv-group jc-backend-fold"><summary>{"图片理解"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : COPY.unconnected}</span></summary><Line t="图片理解" d={snap.live
         ? (b && b.multimodal) || "正在读取本机识别引擎状态…"
         : "还没连接后端：连接后选图片、音频或视频在这里理解，本机识别不送上云"}>
         <input className="set-in" type="file" aria-label="选择要理解的文件"
@@ -1687,42 +1687,42 @@ function B23Card({ snap, bridge }: {
             e.target.files && e.target.files[0] || null)} />
         {btn("perceive", "理解这个文件", { file })}
       </Line></details>
-      <details className="adv-group jc-backend-fold"><summary>{"多端同步"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : "未连接"}</span></summary><Line t="多端同步" d={snap.live
+      <details className="adv-group jc-backend-fold"><summary>{"多端同步"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : COPY.unconnected}</span></summary><Line t="多端同步" d={snap.live
         ? (b && b.sync) || "正在读取同步状态…"
         : "还没连接后端：连接后在这里开关多端同步、生成配对令牌、登记对端"}>
         {btn("sync-toggle", b && b.syncEnabled ? "关闭同步" : "开启同步", {})}
         {btn("sync-token", "生成配对令牌", {})}
         {btn("sync-run", "立即同步", {})}
       </Line></details>
-      <details className="adv-group jc-backend-fold"><summary>{"登记对端"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : "未连接"}</span></summary><Line t="登记对端" d="把另一台设备生成的配对令牌填进来登记">
+      <details className="adv-group jc-backend-fold"><summary>{"登记对端"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : COPY.unconnected}</span></summary><Line t="登记对端" d="把另一台设备生成的配对令牌填进来登记">
         {inp(peerName, setPeerName, "对端名字", "对端名字")}
         {inp(peerUrl, setPeerUrl, "对端地址", "对端地址")}
         {inp(peerToken, setPeerToken, "配对令牌", "配对令牌")}
         {btn("sync-peer", "登记", {
           name: peerName, url: peerUrl, token: peerToken })}
       </Line></details>
-      <details className="adv-group jc-backend-fold"><summary>{"技术运维"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : "未连接"}</span></summary><Line t="技术运维" d={snap.live
+      <details className="adv-group jc-backend-fold"><summary>{"技术运维"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : COPY.unconnected}</span></summary><Line t="技术运维" d={snap.live
         ? "日志分析、接口调试（外发目标需批准，后端会拒绝未批准的）、数据库只读查询，都按当前空间"
         : "还没连接后端：连接后在这里做日志分析、接口调试和只读查询"}>
         {inp(logLines, setLogLines, "粘贴日志行", "日志行")}
         {btn("tech-log", "分析日志", { lines: logLines })}
       </Line></details>
-      <details className="adv-group jc-backend-fold"><summary>{"接口调试"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : "未连接"}</span></summary><Line t="接口调试" d="只调本机回环地址，外发目标需批准">
+      <details className="adv-group jc-backend-fold"><summary>{"接口调试"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : COPY.unconnected}</span></summary><Line t="接口调试" d="只调本机回环地址，外发目标需批准">
         {inp(apiUrl, setApiUrl, "接口地址", "接口地址")}
         {btn("tech-api", "调试接口", { method: "GET", url: apiUrl })}
       </Line></details>
-      <details className="adv-group jc-backend-fold"><summary>{"数据库只读查询"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : "未连接"}</span></summary><Line t="数据库只读查询" d="只读查询当前空间的数据库，不改数据">
+      <details className="adv-group jc-backend-fold"><summary>{"数据库只读查询"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : COPY.unconnected}</span></summary><Line t="数据库只读查询" d="只读查询当前空间的数据库，不改数据">
         {inp(dbName, setDbName, "数据库名", "数据库名")}
         {inp(dbSql, setDbSql, "只读查询语句", "只读查询语句")}
         {btn("tech-db", "只读查询", { db: dbName, sql: dbSql })}
       </Line></details>
-      <details className="adv-group jc-backend-fold"><summary>{"信任状态"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : "未连接"}</span></summary><Line t="信任状态" d={snap.live
+      <details className="adv-group jc-backend-fold"><summary>{"信任状态"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : COPY.unconnected}</span></summary><Line t="信任状态" d={snap.live
         ? "查某个实体（员工或账号）的信任分与是否被撤销，只读"
         : "还没连接后端：连接后在这里查信任分与撤销状态"}>
         {inp(entity, setEntity, "实体名", "实体名")}
         {btn("trust", "查询信任", { entity })}
       </Line></details>
-      <details className="adv-group jc-backend-fold"><summary>{"工作区名字"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : "未连接"}</span></summary><Line t="工作区名字" d={snap.live
+      <details className="adv-group jc-backend-fold"><summary>{"工作区名字"}<span className={"set-state-badge" + (snap.live ? " on" : "")}>{snap.live ? "已连接" : COPY.unconnected}</span></summary><Line t="工作区名字" d={snap.live
         ? (b && b.workspace) || "正在读取当前名字…"
         : "还没连接后端：连接后在这里看和改工作台名字（最高权限账号才能改）"}>
         {inp(wsName, setWsName, "新中文名", "新中文名")}
@@ -1957,14 +1957,14 @@ const SET_ANCHORS: { label: string; kw: string; group: string; fold?: string; se
   { label: "系统", kw: "系统 版本 更新 健康 订阅监测 外部请求分诊 关于 系统健康 就绪状态 子系统 排程队列 链路追踪 告警通知 条码与 PDF 日志 出网登记 身份账本 身份名单 权限名单 本地模型权重 权重清单 下载权重 插件登记 操作台舰队 操作台日报 操作台待办 企业知识库 临期文档 文档名单 记忆图谱 操作台账本 技能运行 例行运行 主动盯守 审计趋势 电脑操控 会话状态 学习进化 进化中心 外部协作与成本路由 记忆睡眠 机会风险雷达 故障自愈 多模态理解 企业邮箱 推演与孪生 迁移与投递 自我安检 黄金回归 备份清单 浏览器与同步加密 审计日志 诊断包 后端能力 提示 版本更新 运维与审计 审计 审计事件列表 审计事件详情 导出审计归档 接口调用观察统计 系统设置聚合（模型/日志/用量/账号） 成本异常扫描（只读） 成本异常扫描并暂停异常员工 生成每日汇总 最近一次混沌演练报告 黄金回归运行 设为黄金回归基线 内核 内核生命周期快照 初始化已存在内核 停止全部内核 暂停内核 恢复内核", group: "general", fold: "system" },
   { label: "数据与隐私", kw: "数据 隐私 导出 删除 备份 清除本机数据", group: "general", fold: "data" },
   { label: "员工", kw: "导入 导出 默认模型 记忆 例行 电脑 导入员工 导出员工 默认模型 记忆范围 员工电脑", group: "bot" },
-  { label: "审批与权限", kw: "审批 档位 待审批 离席锁 例外 应用权限 设备 画像 备份 升级 通知 审批档位 例外名单 主人隐私 主人画像与隐私 网络设备与记忆 全局权限策略、聊天扩展与收件箱 说明 备份、升级、通知与代码图谱 主人与隐私 网络白名单 主人画像 主人身份 主人全部任务 工作台条目清单 导出数据 ZIP 出站清单（含自定义） 第三方通知/许可 传输预览（发什么给谁） 加白名单主机 整表替换白名单 删白名单主机 我的画像 更新画像 待确认画像事实 批准待确认事实 拒绝待确认事实 删画像事实 删画像偏好 清空我的画像 跨设备同步快照 局域网已配对设备 撤销全部局域网设备 撤销局域网设备 关闭局域网访问 开启局域网访问 网络总线消息 联网检索开关状态 设置联网检索开关 设置远程访问模式 取用下级账号记忆 记忆代管开关状态 设置记忆代管开关 匹配历史决定 应用历史决定 导入记忆条目 删除迁移隔离记录 无归属历史记忆与隔离区 删除无归属历史记忆 内核拦截配置 当前运行模式 切换运行模式 危险命令确认开关状态 开关危险命令确认 即时保存一条用户消息 撤回未认领的即时保存 会话统计 用一句话打开页面 同步 Gmail 到收件箱 升级许可 授权状态 校验许可证载荷 执行升级 检查可用升级 回滚升级 升级状态 备份恢复 备份恢复演练 备份列表 恢复指定备份 恢复最近备份 立即备份 备份状态 通知列表 新建通知 全部通知已确认 删除通知 确认单条通知 构建代码图谱 查概念调用方 解释概念关系 代码图谱状态", group: "perm" },
+  { label: "审批与权限", kw: "审批 档位 待审批 离席锁 离席锁（本机） 例外 应用权限 设备 画像 备份 升级 通知 审批档位 例外名单 主人隐私 主人画像与隐私 网络设备与记忆 全局权限策略、聊天扩展与收件箱 说明 备份、升级、通知与代码图谱 主人与隐私 网络白名单 主人画像 主人身份 主人全部任务 工作台条目清单 导出数据 ZIP 出站清单（含自定义） 第三方通知/许可 传输预览（发什么给谁） 加白名单主机 整表替换白名单 删白名单主机 我的画像 更新画像 待确认画像事实 批准待确认事实 拒绝待确认事实 删画像事实 删画像偏好 清空我的画像 跨设备同步快照 局域网已配对设备 撤销全部局域网设备 撤销局域网设备 关闭局域网访问 开启局域网访问 网络总线消息 联网检索开关状态 设置联网检索开关 设置远程访问模式 取用下级账号记忆 记忆代管开关状态 设置记忆代管开关 匹配历史决定 应用历史决定 导入记忆条目 删除迁移隔离记录 无归属历史记忆与隔离区 删除无归属历史记忆 内核拦截配置 当前运行模式 切换运行模式 危险命令确认开关状态 开关危险命令确认 即时保存一条用户消息 撤回未认领的即时保存 会话统计 用一句话打开页面 同步 Gmail 到收件箱 升级许可 授权状态 校验许可证载荷 执行升级 检查可用升级 回滚升级 升级状态 备份恢复 备份恢复演练 备份列表 恢复指定备份 恢复最近备份 立即备份 备份状态 通知列表 新建通知 全部通知已确认 删除通知 确认单条通知 构建代码图谱 查概念调用方 解释概念关系 代码图谱状态", group: "perm" },
   { label: "保险库", kw: "保险库 密钥 密码 登录 支付 全部条目", group: "vault" },
-  { label: "用量", kw: "用量 花费 预算 成本路由 token 预算软提醒 提醒阈值 调用次数 总 Token 费用 LLM 评估（本地指标） 分析报表（duckdb 只读聚合） 经营指标（口径可复算） 后端每月总上限（硬上限） 员工后端硬预算（已配置） 按空间筛选 你的 AI 员工", group: "usage" },
+  { label: "用量", kw: "用量 花费 花费去向 预算 成本路由 token 预算软提醒 提醒阈值 调用次数 总 Token 费用 LLM 评估（本地指标） 分析报表（duckdb 只读聚合） 经营指标（口径可复算） 后端每月总上限（硬上限） 员工后端硬预算（已配置） 按空间筛选 你的 AI 员工", group: "usage" },
   { label: "通知与输入", kw: "通知与输入 通知提醒 快捷键 回车发送 推送 每日摘要", group: "general", sel: '[data-set-card="notify-input"]' },
   { label: "语音管理", kw: "语音管理 语音、声纹与唤醒 声纹 唤醒 语音设置 语音处理 语音调参 保存语音调参 语音轮次诊断 上报语音轮次 录音转字幕段 说话人分离 语音文本翻译 录入声纹 删除声纹 声纹校准 下载声纹模型 声纹模型下载进度 唤醒词验证 常驻监听开关 下载唤醒模型 唤醒模型下载进度 下载旧唤醒小模型", group: "general", sel: '[data-set-card="voice"]' },
   // Beauty5 batch15: every remaining General fold gets an anchor
   // (advanced / p35 a-d / ops e-f / claim folds were unsearchable).
-  { label: "高级", kw: "高级 开机动画 吉祥物 动态 吉祥物全动态", group: "general", fold: "advanced" },
+  { label: "高级", kw: "高级 开机动画 开机音效 吉祥物 动态 吉祥物全动态", group: "general", fold: "advanced" },
   { label: "例行与提醒", kw: "例行 提醒 收件箱 治理 验证 例行程序 收件箱与通知 治理状态 验证交付清单", group: "general", fold: "p35a" },
   { label: "能力与记忆", kw: "能力 记忆 知识 文件 关于 能力中心 知识中心 关于与隐私 系统状态", group: "general", fold: "p35b" },
   { label: "连接与数据", kw: "连接 操作台 白名单 共享 我的数据 主机命令白名单 共享话题 反馈与支持 运行概况 总览 自改审查", group: "general", fold: "p35c" },
@@ -2011,6 +2011,7 @@ const SET_DESC: Record<string, string[]> = {
     "Ctrl/⌘ K 全局搜索 · Esc 关闭弹窗",
   ],
   "高级": [
+    "可选轻音效，默认关，夜里不吵",
     "冷启动时播放，热重开不重复；简化为静态短显",
     "减少动画已生效（系统或手动），全动态不覆盖",
     "已强制全动态，低配也不降帧率/阴影",
@@ -2133,6 +2134,7 @@ const SET_DESC: Record<string, string[]> = {
     "新员工默认使用的模型",
   ],
   "审批与权限": [
+    "可选：设 PIN 后一键锁或闲置自动锁，锁定时只显有新消息不显内容；不设则打开直达",
     "没人操作超过这个时间就自动锁定，要解锁才能继续（后端保存）",
     "还没连接后端：连接后在这里设置离席锁",
     "和左栏待审批数字同一份清单，批准或拒绝都在那里处理",
@@ -2151,7 +2153,7 @@ const SET_DESC: Record<string, string[]> = {
   ],
   "用量": [
     "能用便宜模型办的事自动走便宜模型，省花费（后端账号设置）",
-    "还没连接后端：连接后在这里开关成本路由",
+    "还没连接后端：连接后在这里看钱花在哪个模型上",
   ],
   "保险库": [
     "登录信息、支付、联系信息与环境密钥。员工使用须经你批准，明文不回传，密钥只写不回显。",

@@ -127,7 +127,8 @@ def test_b28_oauth_available_derived_from_contract():
         if meta.get("auth_method") == "oauth_authorization_code"
         and meta.get("authorize_url") and meta.get("client_id_env")
     }
-    assert expected == {"github", "google-drive", "gmail"}
+    assert expected == {"github", "google-drive", "gmail",
+                        "docusign", "fitbit"}  # ci19 +2 OAuth providers
     for sid in PROVIDERS:
         assert oauth_available(sid) == (sid in expected)
     page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")

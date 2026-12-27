@@ -89,7 +89,9 @@ def test_apps_skills_tools_partitions():
     assert 'title={COPY.externalPluginsMcp}' in SKILLS
     assert '"externalPluginsMcp":"外部插件与 MCP 管理"' in INDEX
     assert 'title="技能库管理"' in SKILLS
-    assert SKILLS.count('className="card jc-honest"') == 2
+    # ci19: 未连接诚实卡合并为一（插件/MCP/技能库同卡，不重复）
+    assert SKILLS.count('className="card jc-honest"') == 1
+    assert "还没连接后端：连接后在这里管理外部插件" in SKILLS
     assert ".jc-sec-h{font-size:var(--fs-17)" in CSS
 
 
