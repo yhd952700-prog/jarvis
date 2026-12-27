@@ -66,6 +66,7 @@ from src.backup.auto_backup import (
 )
 from src.common.engines import data_dir
 from src.common.env_parse import env_interval_seconds
+from src.common.interval_value import interval_or_raise
 from src.data_retention import prune_all, retention_settings
 from src.dual_engine import interval_chain_judgement as _interval_chain
 from src.tasks.cost_anomaly_job import (
@@ -324,6 +325,17 @@ def _naive_us(naive: datetime) -> int:
     )
 
 
+def _chain_interval(value: Any) -> float:
+    """Interval-chain cadence judgement (interval-check-b).
+
+    Bare float() crashed on container/garbage payload intervals,
+    bool read 1s, and inf/huge parked the chain effectively
+    forever while status still read alive. Cap at 31 days: no
+    chain here legitimately ticks slower than monthly.
+    """
+    return interval_or_raise(value, high=86400.0 * 31)
+
+
 def _check_min_interval(
     interval: float, minimum: float, *, suffix_s: bool
 ) -> None:
@@ -363,7 +375,7 @@ def _daily_chain(next_run_fn, job_key_fn, now: datetime):
 
 def heartbeat_interval_seconds() -> float:
     """``JARVIS_LOCAL_HEARTBEAT_INTERVAL`` in seconds (default 300, min 10)."""
-    return env_interval_seconds("JARVIS_LOCAL_HEARTBEAT_INTERVAL", DEFAULT_HEARTBEAT_SECONDS, MIN_HEARTBEAT_SECONDS)
+    return _chain_interval(env_interval_seconds("JARVIS_LOCAL_HEARTBEAT_INTERVAL", DEFAULT_HEARTBEAT_SECONDS, MIN_HEARTBEAT_SECONDS))
 
 
 def interval_slot(now: datetime, interval_seconds: float) -> int:
@@ -581,7 +593,7 @@ async def local_heartbeat(
     仍指向同一下一 slot，入队去重，不断链不双链（旧实现按
     ``now + interval`` 派生 key，重试时刻不同即多一条链）。
     """
-    interval = heartbeat_interval_seconds() if interval_seconds is None else float(interval_seconds)
+    interval = heartbeat_interval_seconds() if interval_seconds is None else _chain_interval(interval_seconds)
     await asyncio.to_thread(
         _check_min_interval, interval, MIN_HEARTBEAT_SECONDS,
         suffix_s=False)
@@ -1071,7 +1083,7 @@ async def memory_sleep_daily(
 
 def email_poll_interval_seconds() -> float:
     """``JARVIS_EMAIL_POLL_INTERVAL`` in seconds (default 900, min 60)."""
-    return env_interval_seconds("JARVIS_EMAIL_POLL_INTERVAL", DEFAULT_EMAIL_POLL_SECONDS, MIN_EMAIL_POLL_SECONDS)
+    return _chain_interval(env_interval_seconds("JARVIS_EMAIL_POLL_INTERVAL", DEFAULT_EMAIL_POLL_SECONDS, MIN_EMAIL_POLL_SECONDS))
 
 
 async def email_poll(
@@ -1087,7 +1099,7 @@ async def email_poll(
     from src.ai.email_rules import poll_gmail_once
 
     interval = (
-        email_poll_interval_seconds() if interval_seconds is None else float(interval_seconds)
+        email_poll_interval_seconds() if interval_seconds is None else _chain_interval(interval_seconds)
     )
     await asyncio.to_thread(
         _check_min_interval, interval, MIN_EMAIL_POLL_SECONDS,
@@ -1117,7 +1129,7 @@ async def email_poll(
 
 def bot_patrol_interval_seconds() -> float:
     """``JARVIS_BOT_PATROL_INTERVAL`` in seconds (default 300, min 30)."""
-    return env_interval_seconds("JARVIS_BOT_PATROL_INTERVAL", DEFAULT_BOT_PATROL_SECONDS, MIN_BOT_PATROL_SECONDS)
+    return _chain_interval(env_interval_seconds("JARVIS_BOT_PATROL_INTERVAL", DEFAULT_BOT_PATROL_SECONDS, MIN_BOT_PATROL_SECONDS))
 
 
 async def bot_patrol(
@@ -1136,7 +1148,7 @@ async def bot_patrol(
 
     interval = (
         bot_patrol_interval_seconds()
-        if interval_seconds is None else float(interval_seconds)
+        if interval_seconds is None else _chain_interval(interval_seconds)
     )
     await asyncio.to_thread(
         _check_min_interval, interval, MIN_BOT_PATROL_SECONDS,
@@ -1167,7 +1179,7 @@ async def bot_patrol(
 
 def task_residual_interval_seconds() -> float:
     """``JARVIS_TASK_RESIDUAL_INTERVAL`` in seconds (default 3600, min 300)."""
-    return env_interval_seconds("JARVIS_TASK_RESIDUAL_INTERVAL", DEFAULT_TASK_RESIDUAL_SECONDS, MIN_TASK_RESIDUAL_SECONDS)
+    return _chain_interval(env_interval_seconds("JARVIS_TASK_RESIDUAL_INTERVAL", DEFAULT_TASK_RESIDUAL_SECONDS, MIN_TASK_RESIDUAL_SECONDS))
 
 
 async def task_residual_poll(
@@ -1188,7 +1200,7 @@ async def task_residual_poll(
 
     interval = (
         task_residual_interval_seconds()
-        if interval_seconds is None else float(interval_seconds)
+        if interval_seconds is None else _chain_interval(interval_seconds)
     )
     await asyncio.to_thread(
         _check_min_interval, interval, MIN_TASK_RESIDUAL_SECONDS,
@@ -1237,10 +1249,10 @@ async def task_residual_poll(
 
 def dispatch_watchdog_interval_seconds() -> float:
     """``JARVIS_DISPATCH_WATCHDOG_INTERVAL`` (default 300, min 60)."""
-    return env_interval_seconds(
+    return _chain_interval(env_interval_seconds(
         "JARVIS_DISPATCH_WATCHDOG_INTERVAL",
         DEFAULT_DISPATCH_WATCHDOG_SECONDS,
-        MIN_DISPATCH_WATCHDOG_SECONDS)
+        MIN_DISPATCH_WATCHDOG_SECONDS))
 
 
 async def dispatch_watchdog_poll(
@@ -1261,7 +1273,7 @@ async def dispatch_watchdog_poll(
 
     interval = (
         dispatch_watchdog_interval_seconds()
-        if interval_seconds is None else float(interval_seconds)
+        if interval_seconds is None else _chain_interval(interval_seconds)
     )
     await asyncio.to_thread(
         _check_min_interval, interval,
@@ -1302,7 +1314,7 @@ async def dispatch_watchdog_poll(
 
 def routine_triggers_interval_seconds() -> float:
     """``JARVIS_ROUTINE_TRIGGERS_INTERVAL`` in seconds (default 300, min 30)."""
-    return env_interval_seconds("JARVIS_ROUTINE_TRIGGERS_INTERVAL", DEFAULT_ROUTINE_TRIGGERS_SECONDS, MIN_ROUTINE_TRIGGERS_SECONDS)
+    return _chain_interval(env_interval_seconds("JARVIS_ROUTINE_TRIGGERS_INTERVAL", DEFAULT_ROUTINE_TRIGGERS_SECONDS, MIN_ROUTINE_TRIGGERS_SECONDS))
 
 
 async def routine_fire(
@@ -1389,7 +1401,7 @@ async def routine_triggers_poll(
 
     interval = (
         routine_triggers_interval_seconds()
-        if interval_seconds is None else float(interval_seconds)
+        if interval_seconds is None else _chain_interval(interval_seconds)
     )
     await asyncio.to_thread(
         _check_min_interval, interval, MIN_ROUTINE_TRIGGERS_SECONDS,

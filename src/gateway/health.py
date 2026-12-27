@@ -23,6 +23,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 from ..security import get_api_key_manager, get_jwt_handler, get_encryption_manager
+from ..common.interval_value import finite_or_none
 from ..common.redaction import redact_log_text
 from ..common.refresh_value import (
     backoff_active,
@@ -1183,10 +1184,10 @@ def _audit_backup_view(raw: Any) -> Dict[str, Any]:
         return {"state": "unknown"}
 
     def _num(key: str):
-        value = raw.get(key)
-        return value if isinstance(value, (int, float)) and not isinstance(
-            value, bool
-        ) else None
+        # interval-check-b: NaN/inf passed as numbers; an inf
+        # interval_sec made stale_after inf, so an ancient backup
+        # read "ok" forever. Non-finite reads unknown (None).
+        return finite_or_none(raw.get(key))
 
     view: Dict[str, Any] = {
         "enabled": raw.get("enabled") if isinstance(raw.get("enabled"), bool) else None,
@@ -1216,6 +1217,10 @@ def _audit_backup_view(raw: Any) -> Dict[str, Any]:
             view["state"] = "unknown"
             return view
         interval = view["interval_sec"]
+        if "interval_sec" in raw and interval is None:
+            # Present-but-garbage interval: cannot prove freshness.
+            view["state"] = "unknown"
+            return view
         if interval and interval > 0:
             stale_after = max(2 * interval, interval + 300)
             if time.time() - view["last_backup_at"] > stale_after:

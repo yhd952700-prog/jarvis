@@ -2169,7 +2169,12 @@ class ExecutionEngine(Kernel):
         self.journal: Optional[ExecutionJournal] = journal
         # 检查点间隔：每完成这么多个任务，往 journal 落一个水位行
         # （默认 100；journal=None 时无任何写操作）。
-        self.checkpoint_interval = checkpoint_interval
+        # interval-check-b: garbage interval was stored raw and the
+        # journal then refused every checkpoint (warning spam, no
+        # watermark ever). Judge at construction, default 100.
+        from src.common.journal_value import checkpoint_interval_or_none
+        self.checkpoint_interval = (
+            checkpoint_interval_or_none(checkpoint_interval) or 100)
         # 产物索引同样是可选旁路：None 时不做任何事，不改变执行语义。
         # 类型刻意留 Any —— 内核层不得反向依赖 ai/gateway 层（见上方分层注释）。
         self.artifact_index: Any = artifact_index

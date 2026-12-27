@@ -33,6 +33,7 @@ from typing import Any
 
 import uvicorn
 
+from ..common.env_parse import env_positive_float
 from ..common.instance_lock import (
     InstanceGuardUnavailable,
     InstanceLock,
@@ -106,6 +107,16 @@ def build_config(
     )
 
 
+def _boot_trace_interval() -> float:
+    """JARVIS_BOOT_TRACEBACK_SEC judged (interval-check-b).
+
+    Bare float() accepted inf/huge, and dump_traceback_later
+    then crashed startup with OverflowError. Garbage/non-positive
+    disables (0); valid values cap at one hour.
+    """
+    return min(env_positive_float("JARVIS_BOOT_TRACEBACK_SEC", 0.0), 3600.0)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m src.desktop._runner")
     parser.add_argument(
@@ -121,16 +132,11 @@ def main(argv: list[str] | None = None) -> int:
     # 启动挂死定位（CI/真机排障）：JARVIS_BOOT_TRACEBACK_SEC=N 时每 N 秒把
     # 全部线程栈打到 stderr（桌面壳抓取进 desktop-gateway.log）。默认关，
     # 不给正常启动添噪；health 迟迟不就绪时这是唯一能指出挂点的证据。
-    _trace_sec = (os.environ.get("JARVIS_BOOT_TRACEBACK_SEC") or "").strip()
-    if _trace_sec:
-        try:
-            _interval = float(_trace_sec)
-        except ValueError:
-            _interval = 0.0
-        if _interval > 0:
-            faulthandler.dump_traceback_later(
-                _interval, repeat=True, file=sys.stderr
-            )
+    _interval = _boot_trace_interval()
+    if _interval > 0:
+        faulthandler.dump_traceback_later(
+            _interval, repeat=True, file=sys.stderr
+        )
 
     # 7-2 远程访问：显式“远程模式”开关（默认 off）。模式 tailscale 时，
     # 默认的回环绑定才改成 0.0.0.0；off 时一个字节都不改。显式指定的

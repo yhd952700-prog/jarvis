@@ -25,6 +25,7 @@ from contextlib import contextmanager
 from typing import Any, Callable, Dict, Optional
 from src.computer import guard
 from src.common.clock_value import monotonic_or_none, monotonic_reading
+from src.common.interval_value import interval_or_raise
 from src.common.owner_value import owner_actor_or_empty, owner_flag
 from .backend import BrowserBackend, DesktopBackend
 from .models import (RECORD_KINDS, DesktopActionResult, DesktopAuditEntry, BlockedError,
@@ -390,9 +391,12 @@ class DesktopController:
         return self._done("key_text", p)
 
     def wait(self, seconds: float):
-        p = {"seconds": float(seconds)}
+        # interval-check-b: bare float()+sleep crashed on garbage,
+        # bool read 1s, inf/huge parked the desktop thread forever.
+        judged = interval_or_raise(seconds)
+        p = {"seconds": judged}
         self._gate("wait", p)
-        time.sleep(float(seconds))
+        time.sleep(judged)
         return self._done("wait", p)
 
     # ---- browser actions (via BrowserBackend = Playwright; never via simulated mouse on browser UI) ----

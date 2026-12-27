@@ -495,7 +495,7 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         "scroll": lambda c, p: c.mouse_scroll(p.get("dx", 0), p.get("dy", 0)),
         "key_press": lambda c, p: c.key_press(list(p.get("keys") or [])),
         "key_text": lambda c, p: c.key_text(str(p.get("text") or "")),
-        "wait": lambda c, p: c.wait(float(p.get("seconds") or 0)),
+        "wait": lambda c, p: c.wait(p.get("seconds") or 0),
         "screenshot": lambda c, p: c.capture_screenshot(),
         "browser_navigate": lambda c, p: c.browser_navigate(str(p.get("url") or "")),
         "browser_click": lambda c, p: c.browser_click(str(p.get("selector") or "")),

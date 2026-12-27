@@ -15,7 +15,12 @@ from __future__ import annotations
 import math
 from typing import Any
 
-__all__ = ["interval_ms_or_default", "interval_seconds_or_default"]
+__all__ = [
+    "finite_or_none",
+    "interval_ms_or_default",
+    "interval_or_raise",
+    "interval_seconds_or_default",
+]
 
 #: No poll/probe interval in Jarvis legitimately exceeds an hour;
 #: beyond that the value is malformed (and overflows platform timers).
@@ -30,6 +35,31 @@ def _number(value: Any) -> float | None:
     except (TypeError, ValueError, OverflowError):
         return None
     return number if math.isfinite(number) else None
+
+
+def finite_or_none(value: Any) -> float | None:
+    """True finite number as float, else None (bool/str/container
+    and NaN/inf are not numbers here)."""
+    return _number(value)
+
+
+def interval_or_raise(
+    value: Any, *, low: float = 0.0,
+    high: float = MAX_INTERVAL_SECONDS,
+) -> float:
+    """Judged interval seconds or neutral ValueError (no echo).
+
+    For caller-supplied waits/chain intervals where silently
+    substituting a default would fake the requested cadence:
+    garbage, bool, string, NaN/inf and out-of-bound values refuse
+    before any sleep/schedule, instead of crashing ``float()`` /
+    ``time.sleep`` or parking the chain effectively forever.
+    """
+    number = _number(value)
+    if number is None or not low <= number <= high:
+        raise ValueError("interval_seconds must be a finite number "
+                         f"between {low:g} and {high:g}")
+    return number
 
 
 def interval_seconds_or_default(
