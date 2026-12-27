@@ -261,3 +261,13 @@ governing permissions and limitations under the License. 上游逐技能
 | docx | anthropics/skills | 719bc4d770751e89b8937629f83a2f87bcdef070 | skills/docx/SKILL.md | Apache-2.0 © Anthropic | 2026-12-26 skills-connect；只文档剥脚本，装包改审批，超8000移references/overflow.md |
 | pptx | anthropics/skills | 719bc4d770751e89b8937629f83a2f87bcdef070 | skills/pptx/SKILL.md | Apache-2.0 © Anthropic | 2026-12-26 skills-connect；只文档剥脚本，装包改审批，超8000移references/overflow.md |
 | xlsx | anthropics/skills | 719bc4d770751e89b8937629f83a2f87bcdef070 | skills/xlsx/SKILL.md | Apache-2.0 © Anthropic | 2026-12-26 skills-connect；只文档剥脚本，装包改审批，超8000移references/overflow.md |
+| api-connector-builder | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/api-connector-builder/SKILL.md | MIT © Affaan Mustafa | 2026-12-26 skills-connect-b ECC触发129逐件审；只文档剥脚本/宿主引用 |
+| automation-audit-ops | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/automation-audit-ops/SKILL.md | MIT © Affaan Mustafa | 2026-12-26 skills-connect-b；ECC改Jarvis，剔未随包技能引用，只读审计先行 |
+| brand-voice | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/brand-voice/SKILL.md | MIT © Affaan Mustafa | 2026-12-26 skills-connect-b；只文档 |
+| competitive-platform-analysis | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/competitive-platform-analysis/SKILL.md | MIT © Affaan Mustafa | 2026-12-26 skills-connect-b；超8000移references/overflow.md，与benchmark-methodology分工 |
+| crosspost | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/crosspost/SKILL.md | MIT © Affaan Mustafa | 2026-12-26 skills-connect-b；加Jarvis发布审批门，无批准零外发 |
+| deep-research | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/deep-research/SKILL.md | MIT © Affaan Mustafa | 2026-12-26 skills-connect-b；Firecrawl/Exa宿主MCP改Jarvis搜索/浏览器，未连如实说不编来源 |
+| google-workspace-ops | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/google-workspace-ops/SKILL.md | MIT © Affaan Mustafa | 2026-12-26 skills-connect-b；只用Hughes自连账号，编辑/分享/删除走审批 |
+| i18n-sync | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/i18n-sync/SKILL.md | MIT © Affaan Mustafa | 2026-12-26 skills-connect-b；剔hook节与外部工具依赖 |
+| marketing-campaign | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/marketing-campaign/SKILL.md | MIT © Affaan Mustafa | 2026-12-26 skills-connect-b；加Jarvis发布审批门 |
+| postgres-patterns | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/postgres-patterns/SKILL.md | MIT © Affaan Mustafa | 2026-12-26 skills-connect-b；只文档，与database-migrations分工 |

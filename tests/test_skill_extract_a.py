@@ -127,6 +127,17 @@ EXTRACTED = {
     "docx": "Apache-2.0",
     "pptx": "Apache-2.0",
     "xlsx": "Apache-2.0",
+    # 2026-12-26 skills-connect-b: ECC trigger-129 suitable batch.
+    "api-connector-builder": "MIT",
+    "automation-audit-ops": "MIT",
+    "brand-voice": "MIT",
+    "competitive-platform-analysis": "MIT",
+    "crosspost": "MIT",
+    "deep-research": "MIT",
+    "google-workspace-ops": "MIT",
+    "i18n-sync": "MIT",
+    "marketing-campaign": "MIT",
+    "postgres-patterns": "MIT",
 }
 
 SUPERPOWERS = {
@@ -222,5 +233,5 @@ def test_notice_registers_every_extracted_skill():
     notice = (SKILLS_DIR / "NOTICE.md").read_text(encoding="utf-8")
     for name in EXTRACTED:
         assert f"| {name} |" in notice, name
-    assert notice.count("MIT ©") >= 105
+    assert notice.count("MIT ©") >= 115
     assert "CC0-1.0" in notice
