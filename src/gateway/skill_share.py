@@ -138,6 +138,9 @@ def _manifest_declaration(raw: Any) -> Any:
             "files": list(raw.get("files") or []),
             "accounts": list(raw.get("accounts") or []),
             "network": list(raw.get("network") or []),
+            "env": list(raw.get("env") or []),
+            "filesystem": raw.get("filesystem") or "none",
+            "subprocess": list(raw.get("subprocess") or []),
         }
     return raw
 

@@ -100,11 +100,18 @@ _SCHEMA: Dict[str, Any] = {
                 },
             },
         },
+        # Bundled-package coarse declarations (env / filesystem /
+        # network: false) are a real declaration form in shipped
+        # SKILL.md files; frontmatter keeps false as "false".
         "env": {
             "type": "array", "maxItems": 32, "uniqueItems": True,
             "items": {"type": "string", "pattern": "^[A-Z_][A-Z0-9_]*$"},
         },
-        "filesystem": {"enum": ["none", "read", "write"]},
+        "filesystem": {"enum": ["none", "read", "read-only", "write"]},
+        "subprocess": {
+            "type": "array", "maxItems": 32, "uniqueItems": True,
+            "items": {"type": "string", "minLength": 1, "maxLength": 240},
+        },
         "network": {
             "anyOf": [
                 {"const": False},
@@ -176,7 +183,25 @@ def normalize_permission_manifest(raw: Any) -> Dict[str, Any]:
     actions = list(declaration.get("actions") or [])
     file_rows = list(declaration.get("files") or [])
     account_rows = list(declaration.get("accounts") or [])
-    network_rows = list(declaration.get("network") or [])
+    # network: false / "false" means no network declaration;
+    # list("false") would split it into character rows.
+    raw_network = declaration.get("network")
+    network_rows = list(raw_network) if isinstance(
+        raw_network, (list, tuple)) else []
+    env_names = list(declaration.get("env") or [])
+    filesystem = declaration.get("filesystem") or "none"
+    if filesystem == "read-only":
+        filesystem = "read"
+    # Coarse filesystem declaration maps onto the same canonical
+    # vocabulary; "none" grants nothing.
+    if filesystem in ("read", "write"):
+        coarse = f"filesystem.{filesystem}"
+        if coarse not in actions:
+            actions.append(coarse)
+    subprocess_cmds = list(declaration.get("subprocess") or [])
+    if subprocess_cmds and \
+            "computer_terminal.run_script" not in actions:
+        actions.append("computer_terminal.run_script")
     # 结构层形状判定（manifest-check-c）：空白路径/provider、带
     # 端口/下划线 host 此前照过 schema 并原样进规范化清单；
     # 反斜杠/盘符路径事实此前读干净，TS 核心无从拒绝。
@@ -271,6 +296,9 @@ def normalize_permission_manifest(raw: Any) -> Dict[str, Any]:
             "host": clean_hostname(row["host"]),
             "access": str(row.get("access") or "scoped_network"),
         } for row in network_rows],
+        "env": env_names,
+        "filesystem": filesystem,
+        "subprocess": subprocess_cmds,
         "requires_approval": clean_requires(
             verdict.get("requires_approval"))[0],
         "labels": [
@@ -305,6 +333,7 @@ def manifest_from_declared(declared: Iterable[str]) -> Dict[str, Any]:
             "format_version": 1,
             "permissions": ordered,
             "files": [], "accounts": [], "network": [],
+            "env": [], "filesystem": "none", "subprocess": [],
             "requires_approval": list(ordered),
             "labels": list(ordered),
             "unverified_legacy": True,

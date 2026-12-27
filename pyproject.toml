@@ -797,6 +797,12 @@ ops = [
 security = [
     "argon2-cffi>=23.1.0",
 ]
+# Offline translation (Argos Translate, MIT): optional lazy import
+# in src/ai/tools/oss_tools.py; language models are installed on
+# demand by the user, never auto-downloaded. Not a core dependency.
+translate = [
+    "argostranslate>=1.9.0",
+]
 # 代码知识图谱 Graphify（2026-12-20 热门审查 POC 通过）：核心依赖含
 # 25 个 tree-sitter 语言包不可拆（实查 graphifyy 0.9.131 元数据），
 # 故声明面为 optional extra（不进核心依赖）；2026-12-22 起正式纳入

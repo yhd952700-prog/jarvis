@@ -366,10 +366,24 @@ def clean_status_data(data: Any) -> Optional[dict]:
     }
 
 
+_LEGACY_CHECK_STATUSES = (
+    "update_available", "up_to_date", "not_configured",
+    "unreachable", "invalid_manifest", "version_unknown",
+)
+
+
 def clean_check_state(data: Any, schema: str) -> Optional[dict]:
-    """上次检查记录读面清洗：schema 精确、旗标只认真 True。"""
-    if not isinstance(data, dict) or data.get("schema") != schema:
+    """上次检查记录读面清洗：schema 精确、旗标只认真 True。
+
+    旧版程序目录迁移来的记录没有 schema 字段：只有 status 是
+    已知检查状态时才按旧格式收敛（补 schema、白名单字段清洗
+    同现行格式）；schema 写错、status 垃圾一律 None，不骑行。"""
+    if not isinstance(data, dict):
         return None
+    if data.get("schema") != schema:
+        if "schema" in data or \
+                data.get("status") not in _LEGACY_CHECK_STATUSES:
+            return None
     out = {"schema": schema}
     for key in ("checked_at", "updated_at", "trigger", "status", "message",
                 "current_version", "latest_version", "source", "channel",

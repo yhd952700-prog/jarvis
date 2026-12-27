@@ -1,7 +1,7 @@
 # PRIVACY-CHECK 20261226
 
 范围：隐私残留面 `src/security/data_protection20.py`（差分隐私
-预算/dp_count、密钥轮换元数据、防篡改审计链、摘要/HMAC 验签）。
+预算/dp_count、密钥轮换元数据、审计链（设计为防篡改，UNVERIFIED）、摘要/HMAC 验签）。
 compliance GDPR、portable/export 导出、voiceprint、e11 传输预告
 （preview_value）、screen_privacy 已覆盖面未重做，探针先实证。
 

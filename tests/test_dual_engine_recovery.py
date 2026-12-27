@@ -2380,7 +2380,7 @@ def test_cold_start_ms_and_huge_line_diagnostics_honest(tmp_path):
     sup.start()
     try:
         first_pid = sup.pid
-        sup.cold_start_ms = -1.0
+        sup.cold_start_ms = 0.0  # valid sentinel; respawn must re-time > 0
         sup.kill_child_for_test()
         assert wait_until(
             lambda: sup.state is SupervisorState.RUNNING

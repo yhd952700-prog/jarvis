@@ -65,8 +65,14 @@ def test_cache_ttl_finite_and_disk_malformed(tmp_path):
     from src.performance.cache import DiskCache, LRUCache
     from src.performance.cache_models import CacheEntry
 
+    # Construct-time garbage is rejected (cache-check); a
+    # post-construct tampered expiry must still read expired.
+    with pytest.raises(ValueError):
+        CacheEntry(key="k", value=1, created_at=0, accessed_at=0,
+                   expiry=math.nan)
     entry = CacheEntry(key="k", value=1, created_at=0, accessed_at=0,
-                       expiry=math.nan)
+                       expiry=None)
+    entry.expiry = math.nan
     assert entry.is_expired() is True
     entry.expiry = math.inf
     assert entry.is_expired() is True

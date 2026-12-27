@@ -195,11 +195,11 @@ def _root_principal() -> Optional[str]:
     except Exception:  # noqa: BLE001 - 账号内核不可用按"没有可登录账号"处理
         return None
     roots = sorted(
-            judged for node in nodes.values()
-            if true_flag(getattr(node, "is_root", False))
-            for judged in [session_label_or_none(
-                getattr(node, "principal", None), 256)]
-            if judged)
+        judged for node in nodes.values()
+        if true_flag(getattr(node, "is_root", False))
+        for judged in [session_label_or_none(
+            getattr(node, "principal", None), 256)]
+        if judged)
     return roots[0] if roots else None
 
 
