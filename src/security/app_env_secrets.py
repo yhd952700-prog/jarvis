@@ -136,11 +136,18 @@ def ensure_secret_key(
 
     返回 ``None`` 只表示"本次没有可用的 SECRET_KEY"，不代表启动失败。
     """
+    if environ is not None and not isinstance(environ, MutableMapping):
+        return None
     env = os.environ if environ is None else environ
+    if not isinstance(path, (str, os.PathLike)):
+        explicit = env.get(SECRET_KEY_ENV)
+        return explicit if isinstance(explicit, str) and explicit else None
+    path = Path(path)
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
-        return env.get(SECRET_KEY_ENV)
+        explicit = env.get(SECRET_KEY_ENV)
+        return explicit if isinstance(explicit, str) and explicit else None
 
     value = ""
     for line in text.splitlines():
@@ -149,10 +156,11 @@ def ensure_secret_key(
             value = parsed[1]
             break
     if not value:
-        return env.get(SECRET_KEY_ENV)
+        explicit = env.get(SECRET_KEY_ENV)
+        return explicit if isinstance(explicit, str) and explicit else None
 
     explicit = env.get(SECRET_KEY_ENV)
-    if explicit and explicit != value:
+    if isinstance(explicit, str) and explicit and explicit != value:
         return explicit
 
     if is_machine_bound_payload(value):
