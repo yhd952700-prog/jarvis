@@ -21,6 +21,6 @@ def test_rules_and_pending_state_recorded():
     text = DOC.read_text(encoding="utf-8")
     assert "位置、布局、形状一个不动" in text
     assert "点头" in text and "不偷偷换定版" in text
-    # button + first echelon comparison pending, none sitewide-done yet
-    assert text.count("- [~]") == 6
-    assert "- [x]" not in text
+    # b71: Hughes nodded 2026-12-27 06:11 PST, first echelon sitewide
+    assert text.count("- [x]") == 6
+    assert "- [~]" not in text

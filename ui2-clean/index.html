@@ -1689,6 +1689,30 @@ body.mobile #appsExtra .grid2,body.mobile #phAppsExtra .grid2{grid-template-colu
 
 #jcLiving3D:has(#jcL3Cards[style*="block"]){background:var(--surface-chip)}
 #jcL3Cards{position:relative;z-index:var(--z-l1)}
+
+/* beauty6-b71 first-echelon sitewide (Hughes nodded 2026-12-27 06:11 PST):
+   001 buttons / 002 font tiers / 003 cards / 004 capsules / 005 avatars /
+   006 scrollbar. Position/layout/shape/names unchanged; tokens only so
+   light/dark both follow. Equal height keeps --ctl touch height. */
+.btn-p,.btn-g,.set-btn,.chip{min-height:var(--ctl);border-radius:var(--rd-12);text-align:center;transition:background-color var(--dur-fast) var(--ease-out),border-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out),transform 80ms var(--ease-out),box-shadow var(--dur-fast) var(--ease-out)}
+.chip{border-radius:var(--rd-pill)}
+.btn-g:not(:disabled):hover,.set-btn:not(:disabled):hover,.chip:not(:disabled):hover{background:var(--surface-hover);border-color:var(--amber2)}
+.btn-p:not(:disabled):hover{box-shadow:var(--shadow-card)}
+.btn-p:not(:disabled):active,.btn-g:not(:disabled):active,.set-btn:not(:disabled):active,.chip:not(:disabled):active{transform:scale(.97)}
+.btn-p:focus-visible,.btn-g:focus-visible,.set-btn:focus-visible,.chip:focus-visible,.jc-switch:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.btn-p:disabled,.btn-g:disabled,.set-btn:disabled,.chip:disabled{cursor:not-allowed;opacity:var(--op-disabled);box-shadow:none;transform:none}
+.jc-switch::before{transition:background-color var(--dur-fast) var(--ease-out),border-color var(--dur-fast) var(--ease-out)}
+.jc-switch span{box-shadow:0 1px 4px var(--comp-overlay-strong);transition:left var(--dur-fast) var(--ease-out)}
+.jc-switch:disabled{cursor:not-allowed;opacity:var(--op-disabled)}
+body{font-size:var(--fs-14);line-height:var(--lh-normal)}
+h2{font-size:var(--fs-18);font-weight:var(--fw-bold);line-height:var(--lh-snug)}
+.card,.set-card,.app-card,.sp-card,.kindcard,.notify-card,.jc-space-card,.jc-skill-card{border-radius:var(--rd-16);box-shadow:var(--shadow-card)}
+.card,.set-card{padding:var(--sp-5)}
+.set-state-badge,.set-tag,.state-badge,.sp-badge,.vault-badge,.mh-badge,.off-badge{display:inline-flex;align-items:center;justify-content:center;gap:var(--sp-2);min-height:var(--ctl-sm);padding:0 var(--sp-3);border-radius:var(--rd-pill);font-size:var(--fs-12);font-weight:var(--fw-med);line-height:var(--lh-flat);white-space:nowrap;vertical-align:middle}
+.face{background:var(--surface-selected);box-shadow:0 0 0 1px var(--line)}
+:where(.stream,.roster,.page,.ph-stream,.ph-list,.ph-view,.comp,.modal,.scrim,.org-scroll,.jc-table-scroll,.jf-search-list,.jc-npanel,.jc-queue-panel,.jc-create-scroll,.jc-sp-msgs,.set-nav){scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}
+:where(.stream,.roster,.page,.ph-stream,.ph-list,.ph-view,.comp,.modal,.scrim,.org-scroll,.jc-table-scroll,.jf-search-list,.jc-npanel,.jc-queue-panel,.jc-create-scroll,.jc-sp-msgs,.set-nav)::-webkit-scrollbar{width:6px;height:6px}
+@media(prefers-reduced-motion:reduce){.btn-p,.btn-g,.set-btn,.chip,.jc-switch::before,.jc-switch span{transition:none}.btn-p:not(:disabled):active,.btn-g:not(:disabled):active,.set-btn:not(:disabled):active,.chip:not(:disabled):active{transform:none}}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/

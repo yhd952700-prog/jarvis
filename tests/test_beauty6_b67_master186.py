@@ -25,9 +25,10 @@ def test_master186_sections_and_no_fake_done():
                  "逻辑58·安全兜底10", "逻辑58·极端18", "功能43·管事干活盯着变强17",
                  "功能43·连接外面16", "功能43·协作10", "底子15"):
         assert head in text, head
-    assert text.count("- [~]") == 6
-    assert "- [x]" not in text
-    assert "未点头不全站换" in text
+    # b71: Hughes nodded, beauty 001-006 sitewide; rest not claimed
+    assert text.count("- [x]") == 6
+    assert "- [~]" not in text
+    assert "b71" in text
 
 
 def test_inline_confirm_single_instance():
