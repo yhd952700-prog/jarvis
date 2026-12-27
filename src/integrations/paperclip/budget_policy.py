@@ -219,18 +219,28 @@ class BudgetPolicy:
         result = _call(
             "validate_policy", self.space_id,
             {"policy": _policy_payload(self)})
-        normalized = result["policy"]
-        object.__setattr__(self, "scope_id", normalized["scope_id"])
-        object.__setattr__(self, "space_id", normalized["space_id"])
-        object.__setattr__(self, "amount", int(normalized["amount"]))
-        object.__setattr__(self, "warn_percent", int(normalized["warn_percent"]))
+        from src.common.policy_value import (
+            judged_policy_int, judged_policy_text)
+        normalized = result["policy"] if isinstance(result, dict) else {}
+        if not isinstance(normalized, dict):
+            normalized = {}
+        object.__setattr__(self, "scope_id",
+                           judged_policy_text(normalized.get("scope_id")))
+        object.__setattr__(self, "space_id",
+                           judged_policy_text(normalized.get("space_id")))
+        object.__setattr__(self, "amount",
+                           judged_policy_int(normalized.get("amount")))
+        object.__setattr__(self, "warn_percent",
+                           judged_policy_int(normalized.get("warn_percent")))
         object.__setattr__(
             self, "reservation_cents",
-            None if normalized["reservation_cents"] is None
-            else int(normalized["reservation_cents"]))
+            None if normalized.get("reservation_cents") is None
+            else judged_policy_int(normalized.get("reservation_cents")))
 
 
 def _moment_ms(now: Optional[datetime]) -> int:
+    if now is not None and not isinstance(now, datetime):
+        raise ValueError("now must be a datetime")
     moment = now or datetime.now(timezone.utc)
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=timezone.utc)
@@ -239,9 +249,11 @@ def _moment_ms(now: Optional[datetime]) -> int:
 
 
 def _from_ms(value: Any) -> Optional[datetime]:
-    if value is None:
+    from src.common.policy_value import judged_policy_ms
+    ms = judged_policy_ms(value)
+    if ms is None:
         return None
-    return datetime.fromtimestamp(int(value) / 1000, tz=timezone.utc)
+    return datetime.fromtimestamp(ms / 1000, tz=timezone.utc)
 
 
 def window_bounds(
@@ -256,7 +268,10 @@ def window_bounds(
         "window_kind": kind.value,
         "now_ms": _moment_ms(now),
     })
-    return _from_ms(result["window_start_ms"]), _from_ms(result["window_end_ms"])
+    if not isinstance(result, dict):
+        result = {}
+    return _from_ms(result.get("window_start_ms")), _from_ms(
+        result.get("window_end_ms"))
 
 
 @dataclass(frozen=True)
@@ -319,48 +334,59 @@ class BudgetEvaluation:
 
 
 def _evaluation_from(raw: dict[str, Any]) -> BudgetEvaluation:
+    from src.common.policy_value import (
+        finite_number, judged_policy_int, judged_policy_text)
+    if not isinstance(raw, dict):
+        raw = {}
     incident_raw = raw.get("incident")
     incident = None
-    if incident_raw is not None:
+    if isinstance(incident_raw, dict):
         incident = BudgetIncident(
-            policy_id=incident_raw["policy_id"],
-            scope_type=BudgetScopeType(incident_raw["scope_type"]),
-            scope_id=incident_raw["scope_id"],
-            metric=BudgetMetric(incident_raw["metric"]),
-            window_kind=BudgetWindowKind(incident_raw["window_kind"]),
-            threshold_type=BudgetThresholdType(incident_raw["threshold_type"]),
-            amount_limit=int(incident_raw["amount_limit"]),
-            amount_observed=int(incident_raw["amount_observed"]),
-            space_id=incident_raw["space_id"],
-            window_start=_from_ms(incident_raw["window_start_ms"]),
-            window_end=_from_ms(incident_raw["window_end_ms"]),
-            status=BudgetIncidentStatus(incident_raw["status"]),
+            policy_id=judged_policy_text(incident_raw.get("policy_id")),
+            scope_type=BudgetScopeType(incident_raw.get("scope_type")),
+            scope_id=judged_policy_text(incident_raw.get("scope_id")),
+            metric=BudgetMetric(incident_raw.get("metric")),
+            window_kind=BudgetWindowKind(incident_raw.get("window_kind")),
+            threshold_type=BudgetThresholdType(
+                incident_raw.get("threshold_type")),
+            amount_limit=judged_policy_int(incident_raw.get("amount_limit")),
+            amount_observed=judged_policy_int(
+                incident_raw.get("amount_observed")),
+            space_id=judged_policy_text(incident_raw.get("space_id")),
+            window_start=_from_ms(incident_raw.get("window_start_ms")),
+            window_end=_from_ms(incident_raw.get("window_end_ms")),
+            status=BudgetIncidentStatus(incident_raw.get("status")),
         )
+    utilization = finite_number(raw.get("utilization_percent"))
+    action = judged_policy_text(raw.get("recommended_action"), 64)
     return BudgetEvaluation(
-        policy_id=raw["policy_id"],
-        scope_type=BudgetScopeType(raw["scope_type"]),
-        scope_id=raw["scope_id"],
-        metric=BudgetMetric(raw["metric"]),
-        window_kind=BudgetWindowKind(raw["window_kind"]),
-        amount=int(raw["amount"]),
-        space_id=raw["space_id"],
-        observed_amount=int(raw["observed_amount"]),
-        remaining_amount=int(raw["remaining_amount"]),
-        utilization_percent=raw["utilization_percent"],
-        warn_percent=int(raw["warn_percent"]),
-        hard_stop_enabled=raw["hard_stop_enabled"] is True,
-        unpriced_usage_policy=UnpricedUsagePolicy(raw["unpriced_usage_policy"]),
-        unpriced_event_count=int(raw["unpriced_event_count"]),
-        unpriced_usage_blocked=raw["unpriced_usage_blocked"] is True,
-        is_active=raw["is_active"] is True,
-        status=BudgetStatus(raw["status"]),
+        policy_id=judged_policy_text(raw.get("policy_id")),
+        scope_type=BudgetScopeType(raw.get("scope_type")),
+        scope_id=judged_policy_text(raw.get("scope_id")),
+        metric=BudgetMetric(raw.get("metric")),
+        window_kind=BudgetWindowKind(raw.get("window_kind")),
+        amount=judged_policy_int(raw.get("amount")),
+        space_id=judged_policy_text(raw.get("space_id")),
+        observed_amount=judged_policy_int(raw.get("observed_amount")),
+        remaining_amount=judged_policy_int(raw.get("remaining_amount")),
+        utilization_percent=(
+            None if utilization is None else float(utilization)),
+        warn_percent=judged_policy_int(raw.get("warn_percent")),
+        hard_stop_enabled=raw.get("hard_stop_enabled") is True,
+        unpriced_usage_policy=UnpricedUsagePolicy(
+            raw.get("unpriced_usage_policy")),
+        unpriced_event_count=judged_policy_int(
+            raw.get("unpriced_event_count")),
+        unpriced_usage_blocked=raw.get("unpriced_usage_blocked") is True,
+        is_active=raw.get("is_active") is True,
+        status=BudgetStatus(raw.get("status")),
         threshold_type=(
-            None if raw["threshold_type"] is None
-            else BudgetThresholdType(raw["threshold_type"])),
-        window_start=_from_ms(raw["window_start_ms"]),
-        window_end=_from_ms(raw["window_end_ms"]),
+            None if raw.get("threshold_type") is None
+            else BudgetThresholdType(raw.get("threshold_type"))),
+        window_start=_from_ms(raw.get("window_start_ms")),
+        window_end=_from_ms(raw.get("window_end_ms")),
         incident=incident,
-        recommended_action=str(raw["recommended_action"]),
+        recommended_action=action or "none",
     )
 
 
@@ -392,7 +418,8 @@ def evaluate_budget(
         "unpriced_event_count": str(unpriced),
         "now_ms": _moment_ms(now),
     })
-    return _evaluation_from(result["evaluation"])
+    return _evaluation_from(
+        result.get("evaluation") if isinstance(result, dict) else {})
 
 
 def usd_to_micro(value: float) -> int:
@@ -402,8 +429,15 @@ def usd_to_micro(value: float) -> int:
     rounds exactly the decimal the former Python Decimal(str())
     contract rounded.
     """
-    result = _call("usd_to_micro", "", {"usd": str(value)})
-    return int(result["micro"])
+    from src.common.policy_value import judged_policy_usd_text, wire_int
+    text = judged_policy_usd_text(value)
+    if text is None:
+        raise ValueError("usd must be a finite number")
+    result = _call("usd_to_micro", "", {"usd": text})
+    micro = wire_int(result.get("micro")) if isinstance(result, dict) else None
+    if micro is None:
+        raise ValueError("budget core returned an invalid micro amount")
+    return micro
 
 
 def evaluate_usd_budget(
@@ -427,21 +461,29 @@ def evaluate_usd_budget(
     counted as 0. The verdict never blocks by itself -- callers own
     enforcement (soft reminder vs user-set hard limit).
     """
-    result = _call("evaluate_usd", space_id, {
-        "limit_usd": str(limit_usd),
-        "observed_usd": str(observed_usd),
+    from src.common.policy_value import (
+        judged_policy_text, judged_policy_usd_text, strict_int, true_bool)
+    limit_text = judged_policy_usd_text(limit_usd)
+    observed_text = judged_policy_usd_text(observed_usd)
+    if limit_text is None or observed_text is None:
+        raise ValueError("limit_usd/observed_usd must be finite numbers")
+    clean_space = judged_policy_text(space_id)
+    result = _call("evaluate_usd", clean_space, {
+        "limit_usd": limit_text,
+        "observed_usd": observed_text,
         "scope_type": BudgetScopeType(scope_type).value,
-        "scope_id": scope_id,
-        "space_id": space_id,
+        "scope_id": judged_policy_text(scope_id),
+        "space_id": clean_space,
         "warn_percent": _require_int("warn_percent", warn_percent),
-        "unpriced_event_count": int(unpriced_event_count or 0),
+        "unpriced_event_count": strict_int(unpriced_event_count) or 0,
         "window_kind": BudgetWindowKind(window_kind).value,
-        "hard_stop_enabled": bool(hard_stop_enabled),
-        "is_active": bool(is_active),
+        "hard_stop_enabled": true_bool(hard_stop_enabled),
+        "is_active": true_bool(is_active),
         "policy_id": uuid.uuid4().hex,
         "now_ms": _moment_ms(now),
     })
-    return _evaluation_from(result["evaluation"])
+    return _evaluation_from(
+        result.get("evaluation") if isinstance(result, dict) else {})
 
 
 def evaluation_view(result: BudgetEvaluation) -> dict:
@@ -482,4 +524,5 @@ def validate_incident_resolution(
         "action": resolved.value,
         "amount": None if amount is None else str(_require_int("amount", amount)),
     })
-    return BudgetIncidentResolutionAction(result["action"])
+    return BudgetIncidentResolutionAction(
+        result.get("action") if isinstance(result, dict) else None)

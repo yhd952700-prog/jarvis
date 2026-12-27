@@ -242,3 +242,39 @@ def policy_error_parts(error: Any) -> dict:
     if parts["message"] == "model failure core refused":
         parts["message"] = "retention policy core refused"
     return parts
+
+
+# --- budget/email policy adapter shapes (policy-check-e) ---
+
+def judged_policy_int(value: Any, default: int = 0) -> int:
+    """Wire int (int or digit string) bounded; garbage reads default.
+
+    bool/float/container verdict fields must never int()-coerce
+    (True -> 1 unpriced event, 1.9 -> 1 remaining)."""
+    number = wire_int(value)
+    if number is None or abs(number) > 10 ** 18:
+        return default
+    return number
+
+
+def judged_policy_text(value: Any, cap: int = 256) -> str:
+    """Single-line bounded identity text; containers read empty."""
+    return single_line_text(value, cap)
+
+
+def judged_policy_usd_text(value: Any) -> Optional[str]:
+    """Finite real USD amount as decimal text; else None.
+
+    A container/bool/NaN amount must never str()-repr into IPC."""
+    number = finite_number(value)
+    if number is None or isinstance(value, bool):
+        return None
+    return repr(float(number))
+
+
+def judged_policy_ms(value: Any) -> Optional[int]:
+    """Epoch-ms wire int within datetime range; else None."""
+    number = wire_int(value)
+    if number is None or not -62135596800000 <= number <= 253402300799999:
+        return None
+    return number

@@ -76,10 +76,12 @@ def _core_client() -> Any:
 def _call(method: str, space_id: str, params: dict[str, Any]) -> dict[str, Any]:
     from src.dual_engine.account_email import envelope_space_id
 
+    from src.common.policy_value import judged_policy_space
+    clean_space = judged_policy_space(space_id) or ""
     result = _core_client().call(
         method,
-        envelope_space_id(space_id),
-        {**params, "space_id": str(space_id or "").strip()},
+        envelope_space_id(clean_space),
+        {**params, "space_id": clean_space},
     )
     if not isinstance(result, dict):
         raise RuntimeError("account email core returned a non-object verdict")
