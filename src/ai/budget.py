@@ -40,7 +40,9 @@ from src.common.budget_value import (
     MAX_BUDGET_STORE_BYTES,
     MAX_RELEASE_HOURS,
     MAX_RELEASE_ROWS,
+    MAX_SUMMARY_ROWS,
     MAX_USAGE_BUCKETS,
+    backup_path_or_none,
     cost_limit_or_none,
     id_or_none,
     judged_release_row,
@@ -59,7 +61,7 @@ logger = logging.getLogger(__name__)
 
 _FILENAME = "jarvis_employee_budgets.json"
 _VERSION = 1
-_PROCESS_WRITE_LOCK = threading.Lock()
+_PROCESS_WRITE_LOCK = threading.RLock()
 
 PERIODS = ("day", "week", "month")
 
@@ -322,6 +324,60 @@ def _normalise_usage(raw: Any) -> Dict[str, Any]:
     return usage
 
 
+def _clean_entry(record: Dict[str, Any]) -> Dict[str, Any]:
+    """Known employee-row fields only before persisting.
+
+    Stored extra keys (api_key included) used to ride
+    through grant/record writes verbatim (budget-check-f);
+    policy/usage/releases are re-judged, never raw."""
+    entry: Dict[str, Any] = {}
+    if isinstance(record.get("policy"), dict):
+        entry["policy"] = _safe_policy(record.get("policy"))
+    entry["window"] = text_or_empty(record.get("window"), 32)
+    if "usage" in record:
+        entry["usage"] = _normalise_usage(record.get("usage"))
+    entry["releases"] = _clean_releases(record.get("releases"))
+    entry["space_id"] = id_or_none(record.get("space_id")) or ""
+    entry["updated_at"] = text_or_empty(record.get("updated_at"), 64)
+    agent_id = id_or_none(record.get("agent_id"))
+    if agent_id:
+        entry["agent_id"] = agent_id
+    name = text_or_empty(record.get("employee_name"), _NAME_LIMIT)
+    if name:
+        entry["employee_name"] = name
+    return entry
+
+
+def _clean_task_entry(record: Dict[str, Any]) -> Dict[str, Any]:
+    entry: Dict[str, Any] = {
+        "task_id": task_id_or_none(record.get("task_id")) or "",
+        "employee": text_or_empty(record.get("employee"), _NAME_LIMIT),
+        "agent_id": id_or_none(record.get("agent_id")) or "",
+        "space_id": id_or_none(record.get("space_id")) or "",
+        "usage": _normalise_usage(record.get("usage")),
+        "releases": _clean_releases(record.get("releases")),
+        "updated_at": text_or_empty(record.get("updated_at"), 64),
+    }
+    if isinstance(record.get("policy"), dict):
+        entry["policy"] = _safe_policy(record.get("policy"), task=True)
+    return entry
+
+
+def _locked(fn):
+    """Whole read-modify-write under the process write lock.
+
+    Settlement used to read, merge and only lock the final
+    write: 200 parallel settlements recorded 23 calls
+    (budget-check-f probe), silently loosening the cap."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        with _PROCESS_WRITE_LOCK:
+            return fn(*args, **kwargs)
+    return wrapper
+
+
 # ─── IO ────────────────────────────────────────────────────────
 
 
@@ -400,11 +456,25 @@ class _Store:
             raise BudgetStoreError("员工预算表格式不可识别，本次修改没有落盘。")
         directory = os.path.dirname(os.path.abspath(self.path))
         os.makedirs(directory, exist_ok=True)
+        try:
+            # Raw document must already be strict JSON: a
+            # NaN row is rejected, not silently cleaned away
+            # (budget-check-e contract).
+            json.dumps(document, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError, RecursionError) as exc:
+            raise BudgetStoreError(
+                "员工预算表写入失败，本次修改没有落盘。") from exc
         clean = {"version": _VERSION,
-                 "employees": document["employees"],
+                 "employees": {
+                     key: _clean_entry(row) if isinstance(row, dict)
+                     else row
+                     for key, row in document["employees"].items()},
                  "updated_at": _iso(datetime.now())}
         if document.get("tasks") is not None:
-            clean["tasks"] = document["tasks"]
+            clean["tasks"] = {
+                key: _clean_task_entry(row) if isinstance(row, dict)
+                else row
+                for key, row in document["tasks"].items()}
         try:
             payload = json.dumps(clean, ensure_ascii=False,
                                  indent=2, allow_nan=False)
@@ -797,10 +867,11 @@ def _resolve_space(agent_id: str, space_id: str) -> str:
     return ""
 
 
-def _view_for(name: str, store: Optional[_Store] = None, agent_id: str = "", space_id: str = "") -> Dict[str, Any]:
+def _view_for(name: str, store: Optional[_Store] = None, agent_id: str = "", space_id: str = "", record: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """读取某员工的预算视图；未配置返回 ``configured=False`` 但默认上限已生效。"""
     store = store or _Store()
-    record = store.read_entry(name, agent_id)
+    if record is None:
+        record = store.read_entry(name, agent_id)
     policy = _safe_policy(record.get("policy"))
     if policy is None:
         # 未配置即默认生效（Hughes 批准）：按每天 5 美元判定，
@@ -846,6 +917,7 @@ def get_employee_budget(name: str, agent_id: str = "", space_id: str = "") -> Di
                      space_id=_clean_id(space_id, "space_id"))
 
 
+@_locked
 def set_employee_budget(name: str, patch: Dict[str, Any], agent_id: str = "", space_id: str = "") -> Dict[str, Any]:
     """设置/修改预算；``reset_usage=True`` 时把当期用量清零。"""
     employee = _clean_name(name)
@@ -894,7 +966,8 @@ def forget_employee_budget(name: str, agent_id: str = "") -> bool:
     try:
         return delete_employee_budget(name, agent_id)
     except (BudgetError, BudgetStoreError) as exc:  # 清理失败不影响删除本身
-        logger.warning("employee budget cleanup failed for %r: %s", name, exc)
+        logger.warning("employee budget cleanup failed: %s",
+                       type(exc).__name__)
         return False
 
 
@@ -937,6 +1010,7 @@ def require_employee_budget(name: str, agent_id: str = "", space_id: str = "") -
     return view
 
 
+@_locked
 def record_goal_usage(name: str, usage: Optional[Dict[str, Any]], agent_id: str = "", space_id: str = "") -> Optional[Dict[str, Any]]:
     """目标执行结束后结算用量；未配置员工按默认上限建账累计。
 
@@ -1088,12 +1162,18 @@ def rollback_budget_agent_backfill(backup_path: str,
     """回滚预算迁键：整文件恢复备份（备份保留不删）。"""
     from src.workbench.agent_identity import rollback_file
 
-    if not isinstance(backup_path, str) or not backup_path.strip():
-        raise BudgetError("backup_path 必须是文本路径。")
     store = _Store(path)
+    judged = backup_path_or_none(store.path, backup_path)
+    if judged is None:
+        raise BudgetError("回滚备份不合法，本次回滚没有执行。")
+    try:
+        _Store(judged)._load()
+    except BudgetStoreError as exc:
+        raise BudgetError(
+            "回滚备份不是有效的预算表，本次回滚没有执行。") from exc
     with _PROCESS_WRITE_LOCK:
         with store._lock:
-            rollback_file(store.path, backup_path)
+            rollback_file(store.path, judged)
 
 
 # ─── 花费硬闸：放行 / 单任务封顶 / 总览（同一预算表，不造第二账本） ───
@@ -1132,6 +1212,7 @@ def _active_releases(releases: Any) -> List[Dict[str, Any]]:
     return out
 
 
+@_locked
 def grant_employee_budget_release(name: str, *, extra_cost: float = 0.0,
                                   extra_calls: int = 0, extra_tokens: int = 0,
                                   hours: float = 24.0, reason: str = "",
@@ -1160,8 +1241,13 @@ def grant_employee_budget_release(name: str, *, extra_cost: float = 0.0,
         "granted_at": _iso(now),
         "expires_at": _iso(now + timedelta(hours=grant["hours"])),
     }
+    active = _active_releases(record.get("releases"))
+    if len(active) >= MAX_RELEASE_ROWS:
+        raise BudgetError(
+            "有效放行记录已满，本次放行没有生效；"
+            "请等旧放行过期后再放行。")
     entry = dict(record)
-    entry["releases"] = _active_releases(record.get("releases")) + [release]
+    entry["releases"] = active + [release]
     entry["updated_at"] = _iso(now)
     store.write_entry(employee, entry, agent_id=agent_id)
     return get_employee_budget(employee, agent_id=agent_id)
@@ -1191,6 +1277,7 @@ def _clean_task_id(task_id: Any) -> str:
     return tid
 
 
+@_locked
 def set_task_budget(task_id: str, patch: Dict[str, Any], *,
                     employee: str = "", agent_id: str = "",
                     space_id: str = "") -> Dict[str, Any]:
@@ -1234,9 +1321,7 @@ def set_task_budget(task_id: str, patch: Dict[str, Any], *,
     return get_task_budget(tid)
 
 
-def get_task_budget(task_id: str) -> Dict[str, Any]:
-    tid = _clean_task_id(task_id)
-    rec = _task_record(_Store(), tid)
+def _task_view(tid: str, rec: Dict[str, Any]) -> Dict[str, Any]:
     if not rec:
         # 未配置即默认单任务 1 美元生效（Hughes 批准）。
         view = _evaluate(tid, _empty_policy(task=True), _empty_usage())
@@ -1254,6 +1339,11 @@ def get_task_budget(task_id: str) -> Dict[str, Any]:
     return view
 
 
+def get_task_budget(task_id: str) -> Dict[str, Any]:
+    tid = _clean_task_id(task_id)
+    return _task_view(tid, _task_record(_Store(), tid))
+
+
 def require_task_budget(task_id: str) -> Dict[str, Any]:
     """单任务硬闸：到线抛 BudgetExceeded（暂停），放行后继续。"""
     view = get_task_budget(task_id)
@@ -1262,6 +1352,7 @@ def require_task_budget(task_id: str) -> Dict[str, Any]:
     return view
 
 
+@_locked
 def record_task_usage(task_id: str, usage: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     tid = _clean_task_id(task_id)
     store = _Store()
@@ -1286,6 +1377,7 @@ def record_task_usage(task_id: str, usage: Optional[Dict[str, Any]]) -> Optional
     return get_task_budget(tid)
 
 
+@_locked
 def grant_task_budget_release(task_id: str, *, extra_cost: float = 0.0,
                               extra_calls: int = 0, extra_tokens: int = 0,
                               hours: float = 24.0, reason: str = "") -> Dict[str, Any]:
@@ -1302,7 +1394,12 @@ def grant_task_budget_release(task_id: str, *, extra_cost: float = 0.0,
     except ValueError as exc:
         raise BudgetError(f"放行额度不合法：{exc}") from exc
     now = datetime.now()
-    rec["releases"] = _active_releases(rec.get("releases")) + [{
+    active = _active_releases(rec.get("releases"))
+    if len(active) >= MAX_RELEASE_ROWS:
+        raise BudgetError(
+            "有效放行记录已满，本次放行没有生效；"
+            "请等旧放行过期后再放行。")
+    rec["releases"] = active + [{
         "extra_cost": grant["extra_cost"],
         "extra_calls": grant["extra_calls"],
         "extra_tokens": grant["extra_tokens"],
@@ -1313,11 +1410,17 @@ def grant_task_budget_release(task_id: str, *, extra_cost: float = 0.0,
 
 
 def spend_gate_summary() -> Dict[str, Any]:
-    """设置/用量总览：员工与任务的接近提醒/暂停清单（同一预算表）。"""
+    """设置/用量总览：员工与任务的接近提醒/暂停清单（同一预算表）。
+
+    One store load for the whole summary: evaluating each
+    row through the public getters reloaded (and re-parsed)
+    the store once per employee (budget-check-f probe)."""
     store = _Store()
     doc = store._load()
     employees, tasks = [], []
-    for key, rec in (doc.get("employees") or {}).items():
+    employee_rows = list((doc.get("employees") or {}).items())
+    truncated = len(employee_rows) > MAX_SUMMARY_ROWS
+    for key, rec in employee_rows[:MAX_SUMMARY_ROWS]:
         if not isinstance(rec, dict) or _safe_policy(rec.get("policy")) is None:
             continue
         name = (text_or_empty(rec.get("employee_name"), _NAME_LIMIT)
@@ -1327,31 +1430,30 @@ def spend_gate_summary() -> Dict[str, Any]:
         try:
             view = _view_for(
                 name, store,
-                agent_id=id_or_none(rec.get("agent_id")) or "")
+                agent_id=id_or_none(rec.get("agent_id")) or "",
+                record=rec)
         except BudgetStoreError:
-            # Ambiguous stored rows stay fail-closed at the
-            # gate; one bad row must not crash the summary.
             continue
         if view.get("warnings") or view.get("paused"):
             employees.append({"employee": name, "state": view["state"],
                               "warnings": view["warnings"],
                               "violations": view["violations"]})
     tasks_doc = doc.get("tasks") if isinstance(doc.get("tasks"), dict) else {}
-    for tid in tasks_doc:
-        if task_id_or_none(tid) is None:
+    task_rows = list(tasks_doc.items())
+    truncated = truncated or len(task_rows) > MAX_SUMMARY_ROWS
+    for tid, rec in task_rows[:MAX_SUMMARY_ROWS]:
+        judged_tid = task_id_or_none(tid)
+        if judged_tid is None or not isinstance(rec, dict):
             continue
-        try:
-            view = get_task_budget(tid)
-        except BudgetStoreError:
-            continue
+        view = _task_view(judged_tid, rec)
         if view.get("warnings") or view.get("paused"):
-            tasks.append({"task_id": str(tid), "state": view["state"],
+            tasks.append({"task_id": judged_tid, "state": view["state"],
                           "warnings": view["warnings"],
                           "violations": view["violations"]})
     return {"employees": employees, "tasks": tasks,
+            "truncated": truncated,
             "suggested_limits": SUGGESTED_LIMITS,
             "default_limits": DEFAULT_LIMITS}
-
 
 __all__ = [
     "BudgetError",

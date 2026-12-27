@@ -442,3 +442,39 @@ def judged_release_row(row: Any) -> Optional[Dict[str, Any]]:
     if row_id:
         judged["id"] = row_id
     return judged
+
+
+MAX_SUMMARY_ROWS = 10_000
+
+
+def backup_path_or_none(store_path: Any, backup_path: Any) -> Optional[str]:
+    """Own-backup path judgement for budget rollback.
+
+    Rollback used to copy any file over the budget store
+    (/etc/passwd probe, budget-check-f); only a sibling
+    ``<store>.bak-*`` regular file (never a symlink) that
+    this store's own backfill could have written counts.
+    """
+    import os
+
+    if type(store_path) is not str or type(backup_path) is not str:
+        return None
+    if not store_path.strip() or not backup_path.strip():
+        return None
+    if len(backup_path) > 4096 or "\x00" in backup_path:
+        return None
+    store_abs = os.path.abspath(store_path)
+    backup_abs = os.path.abspath(backup_path)
+    if os.path.dirname(backup_abs) != os.path.dirname(store_abs):
+        return None
+    prefix = os.path.basename(store_abs) + ".bak-"
+    if not os.path.basename(backup_abs).startswith(prefix):
+        return None
+    if os.path.islink(backup_abs) or not os.path.isfile(backup_abs):
+        return None
+    try:
+        if os.path.getsize(backup_abs) > MAX_BUDGET_STORE_BYTES:
+            return None
+    except OSError:
+        return None
+    return backup_abs
