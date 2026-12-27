@@ -65,6 +65,12 @@ from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteCloseMixin
 from src.common.transaction_value import rollback_quietly
 from src.common.cancel_value import cancel_label_or_none as _cancel_label
+from src.common.reminder_value import (
+    clean_reminder_record, judged_ack_status, judged_delivery_id,
+    judged_delivery_ids, judged_lead_minutes, judged_reminder_flag,
+    judged_reminder_id, judged_reminder_limit, judged_reminder_space_id,
+    judged_reminder_space_ids, judged_reminder_text, judged_reminder_title,
+    judged_reminder_version, judged_snooze_minutes)
 
 REMINDER_FIRE_JOB = "jarvis.reminder.fire"
 # 错过提醒合并成一条摘要（关机几天后开机不轰炸）。
@@ -424,6 +430,11 @@ class ReminderStore(SqliteCloseMixin):
 
     def create(self, *, reminder_id: str, user_id: str, spec: ReminderSpec, now_iso: str,
                space_id: Optional[str] = None) -> Dict[str, Any]:
+        # reminder-check: 身份/标题/space 判定，容器绝不 repr 落盘。
+        reminder_id = judged_reminder_id(reminder_id)
+        user_id = judged_reminder_id(user_id)
+        if not reminder_id or not user_id:
+            raise ValueError("提醒身份不合法。")
         with self._lock:
             self._conn.execute(
                 "INSERT INTO reminders (id, user_id, title, source_text, time_text,"
@@ -433,16 +444,24 @@ class ReminderStore(SqliteCloseMixin):
                 (
                     reminder_id,
                     user_id,
-                    spec.title,
-                    spec.source_text,
-                    spec.time_text,
-                    spec.repeat_kind,
-                    spec.weekday,
-                    spec.hour,
-                    spec.minute,
-                    _iso(spec.run_at),
-                    int(spec.lead_minutes or 0),
-                    (str(space_id).strip() or None) if space_id else None,
+                    judged_reminder_title(spec.title),
+                    judged_reminder_text(spec.source_text, 2000),
+                    judged_reminder_text(spec.time_text, 200),
+                    spec.repeat_kind if spec.repeat_kind in
+                    ("once", "daily", "weekly") else "once",
+                    spec.weekday if isinstance(spec.weekday, int)
+                    and not isinstance(spec.weekday, bool)
+                    and 0 <= spec.weekday <= 6 else None,
+                    spec.hour if isinstance(spec.hour, int)
+                    and not isinstance(spec.hour, bool)
+                    and 0 <= spec.hour <= 23 else None,
+                    spec.minute if isinstance(spec.minute, int)
+                    and not isinstance(spec.minute, bool)
+                    and 0 <= spec.minute <= 59 else None,
+                    _iso(spec.run_at) if isinstance(spec.run_at, datetime)
+                    else "",
+                    judged_lead_minutes(spec.lead_minutes) or 0,
+                    judged_reminder_space_id(space_id),
                     now_iso,
                     now_iso,
                 ),
@@ -450,6 +469,13 @@ class ReminderStore(SqliteCloseMixin):
         return self.get(reminder_id, user_id=user_id)  # type: ignore[return-value]
 
     def get(self, reminder_id: str, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        reminder_id = judged_reminder_id(reminder_id)
+        if not reminder_id:
+            return None
+        if user_id is not None:
+            user_id = judged_reminder_id(user_id)
+            if not user_id:
+                return None
         with self._lock:
             if user_id is None:
                 row = self._conn.execute(
@@ -463,7 +489,7 @@ class ReminderStore(SqliteCloseMixin):
             columns = [item[0] for item in self._conn.execute(
                 "SELECT * FROM reminders LIMIT 0"
             ).description]
-        return dict(zip(columns, row)) if row else None
+        return clean_reminder_record(dict(zip(columns, row))) if row else None
 
     def list(
         self,
@@ -472,6 +498,11 @@ class ReminderStore(SqliteCloseMixin):
         status: Optional[str] = None,
         limit: int = 100,
     ) -> List[Dict[str, Any]]:
+        user_id = judged_reminder_id(user_id)
+        if not user_id:
+            return []
+        status = (status.strip()[:32]
+                  if isinstance(status, str) and status.strip() else None)
         with self._lock:
             if status is None:
                 rows = self._conn.execute(
@@ -525,8 +556,8 @@ class ReminderStore(SqliteCloseMixin):
                     spec.hour,
                     spec.minute,
                     _iso(spec.run_at),
-                    int(spec.lead_minutes or 0),
-                    int(version),
+                    judged_lead_minutes(spec.lead_minutes) or 0,
+                    judged_reminder_version(version),
                     now_iso,
                     reminder_id,
                     user_id,
@@ -925,9 +956,13 @@ class ReminderStore(SqliteCloseMixin):
         return items
 
     def get_delivery(self, delivery_id: int, user_id: str) -> Optional[Dict[str, Any]]:
+        judged = judged_delivery_id(delivery_id)
+        user_id = judged_reminder_id(user_id)
+        if judged is None or not user_id:
+            return None
         items = self._query_deliveries(
             "SELECT * FROM reminder_deliveries WHERE id = ? AND user_id = ?",
-            [int(delivery_id), user_id],
+            [judged, user_id],
         )
         return items[0] if items else None
 
@@ -938,7 +973,7 @@ class ReminderStore(SqliteCloseMixin):
         （提醒已删/无 Space 的投递沿既有口径可见）。"""
         if space_ids is None:
             return "", []
-        allowed = [str(s) for s in space_ids if str(s or "").strip()]
+        allowed = judged_reminder_space_ids(space_ids)
         clause = (" AND reminder_id NOT IN (SELECT id FROM reminders"
                   " WHERE user_id = ? AND space_id IS NOT NULL"
                   " AND space_id != ''")
@@ -1004,7 +1039,7 @@ class ReminderStore(SqliteCloseMixin):
             now_iso = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
         clause, extra = "", []
         if space_ids is not None:
-            allowed = [str(s) for s in space_ids if str(s or "").strip()]
+            allowed = judged_reminder_space_ids(space_ids)
             clause = " AND (space_id IS NULL OR space_id = ''"
             if allowed:
                 clause += (" OR space_id IN ("
@@ -1022,11 +1057,17 @@ class ReminderStore(SqliteCloseMixin):
     def ack_delivery(
         self, delivery_id: int, user_id: str, ack_status: str, now_iso: str
     ) -> bool:
+        judged_status = judged_ack_status(ack_status)
+        judged_id = judged_delivery_id(delivery_id)
+        user_id = judged_reminder_id(user_id)
+        if judged_status is None or judged_id is None or not user_id:
+            return False
         with self._lock:
             cursor = self._conn.execute(
                 "UPDATE reminder_deliveries SET ack_status = ?, acked_at = ?"
                 " WHERE id = ? AND user_id = ? AND ack_status IS NULL",
-                (ack_status, now_iso, int(delivery_id), user_id),
+                (judged_status, judged_reminder_text(now_iso, 64),
+                 judged_id, user_id),
             )
             return int(cursor.rowcount) > 0
 
@@ -1089,14 +1130,16 @@ class ReminderStore(SqliteCloseMixin):
         return summary
 
     def mark_digested(self, delivery_ids: List[int], now_iso: str) -> None:
-        if not delivery_ids:
+        # 裸串绝不逐字拆标记；只认真整数名单。
+        judged_ids = judged_delivery_ids(delivery_ids)
+        if not judged_ids:
             return
-        placeholders = ",".join("?" for _ in delivery_ids)
+        placeholders = ",".join("?" for _ in judged_ids)
         with self._lock:
             self._conn.execute(
                 f"UPDATE reminder_deliveries SET digested_at = ?"
                 f" WHERE id IN ({placeholders}) AND digested_at IS NULL",
-                (now_iso, *[int(item) for item in delivery_ids]),
+                (judged_reminder_text(now_iso, 64), *judged_ids),
             )
 
     def _query_deliveries(
@@ -1116,6 +1159,13 @@ class ReminderStore(SqliteCloseMixin):
                 item["channels"] = []
             items.append(item)
         return items
+
+
+def _judged_lead_or_raise(value: Any) -> int:
+    judged = judged_lead_minutes(value)
+    if judged is None:
+        raise ValueError("提前分钟数不合法。")
+    return judged
 
 
 class ReminderService:
@@ -1167,7 +1217,8 @@ class ReminderService:
     def _record_space_id(record: Dict[str, Any]) -> Optional[str]:
         """提醒行显式 Space 归属；无/空=全局。不按 user membership 推断
         （payload 含标题，自动归属会泄漏给 Space 其他成员）。"""
-        return str(record.get("space_id") or "").strip() or None
+        return judged_reminder_space_id(
+            record.get("space_id") if isinstance(record, dict) else None)
 
     def create(
         self, user_id: str, text: str, *, now: Optional[datetime] = None,
@@ -1224,13 +1275,18 @@ class ReminderService:
         用服务默认时区；网关层传账号时区进来（走查 F14）。
         """
         zone = tz or self.tz
-        title = (title or "").strip()
+        # reminder-check: 容器标题/时间中性报错，绝不崩/repr。
+        title = judged_reminder_title(title)
         if not title:
             raise ValueError("提醒内容不能为空。")
         if repeat not in ("once", "daily", "weekly"):
             raise ValueError("repeat 只能是 once / daily / weekly。")
+        judged_lead = judged_lead_minutes(lead_minutes)
+        if judged_lead is None:
+            raise ValueError("提前分钟数不合法。")
         try:
-            local_dt = datetime.fromisoformat((run_at_local or "").strip())
+            local_dt = datetime.fromisoformat(
+                judged_reminder_text(run_at_local, 64))
         except ValueError:
             raise ValueError("时间格式不对，请用 2026-11-13 08:00 这样的时间。") from None
         if local_dt.tzinfo is None:
@@ -1258,7 +1314,7 @@ class ReminderService:
             minute=local_dt.minute,
             time_text=time_text,
             source_text="",
-            lead_minutes=max(0, min(int(lead_minutes or 0), 7 * 24 * 60)),
+            lead_minutes=judged_lead,
         )
         reminder_id = uuid.uuid4().hex[:12]
         record = self.store.create(
@@ -1349,7 +1405,7 @@ class ReminderService:
         now_dt = self.scheduler.now()
         spec = parse_reminder(text, now_dt, tz=tz or self.tz,
                               space_id=self._record_space_id(record))
-        new_version = int(record["version"]) + 1
+        new_version = judged_reminder_version(record.get("version")) + 1
 
         rearmed = self.store.rearm(
             reminder_id,
@@ -1410,13 +1466,13 @@ class ReminderService:
                 "reminder": self.describe(record),
             }
         new_title = (
-            str(record.get("title") or "")
+            judged_reminder_title(record.get("title"))
             if title is None
-            else str(title).strip()
+            else judged_reminder_title(title)
         )
         if not new_title:
             raise ValueError("提醒内容不能为空。")
-        new_repeat = str(record.get("repeat_kind") or "once") if repeat is None else str(repeat)
+        new_repeat = record.get("repeat_kind") if repeat is None else repeat
         if new_repeat not in ("once", "daily", "weekly"):
             raise ValueError("repeat 只能是 once / daily / weekly。")
         now_dt = now if now is not None else self.scheduler.now()
@@ -1459,13 +1515,11 @@ class ReminderService:
             minute=local_dt.minute,
             time_text=time_text,
             source_text=str(record.get("source_text") or ""),
-            lead_minutes=(
-                int(record.get("lead_minutes") or 0)
-                if lead_minutes is None
-                else max(0, min(int(lead_minutes), 7 * 24 * 60))
-            ),
+            lead_minutes=_judged_lead_or_raise(
+                record.get("lead_minutes") if lead_minutes is None
+                else lead_minutes),
         )
-        new_version = int(record["version"]) + 1
+        new_version = judged_reminder_version(record.get("version")) + 1
         rearmed = self.store.rearm(
             reminder_id,
             user_id,
@@ -1719,10 +1773,15 @@ class ReminderService:
                 "status": "noop",
                 "message": f"提醒已经是「{record['status']}」，不能稍后提醒。",
             }
-        default_minutes = self.settings()["snooze_minutes"]
-        delay = default_minutes if minutes is None else int(minutes)
-        if delay < 1:
-            return {"status": "error", "error": "稍后提醒的分钟数必须 >= 1。"}
+        # reminder-check: 分钟先判定再 ack，inf/天文绝不在 ack 后崩丢账。
+        if minutes is None:
+            delay = judged_snooze_minutes(
+                self.settings()["snooze_minutes"]) or DEFAULT_SNOOZE_MINUTES
+        else:
+            delay = judged_snooze_minutes(minutes)
+            if delay is None:
+                return {"status": "error",
+                        "error": "稍后提醒的分钟数不合法。"}
 
         now_dt = self.scheduler.now()
         if not self.store.ack_delivery(target["id"], user_id, "snoozed", _iso(now_dt)):
@@ -1731,7 +1790,7 @@ class ReminderService:
         run_at = now_dt + timedelta(minutes=delay)
         token = uuid.uuid4().hex[:10]
         occurrence = f"snooze:{token}"
-        version = int(record["version"])
+        version = judged_reminder_version(record.get("version"))
         try:
             self.scheduler.enqueue(
                 REMINDER_FIRE_JOB,
@@ -1793,11 +1852,11 @@ class ReminderService:
         reminder_id: Optional[str],
         delivery_id: Optional[int],
     ) -> tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
-        if delivery_id:
-            try:
-                delivery_id = int(delivery_id)
-            except (TypeError, ValueError):
+        if delivery_id is not None:
+            judged_id = judged_delivery_id(delivery_id)
+            if judged_id is None:
                 return None, {"status": "error", "error": "delivery_id 必须是整数。"}
+            delivery_id = judged_id
             row = self.store.get_delivery(delivery_id, user_id)
             if row is None:
                 return None, {"status": "not_found", "message": "没有这条提醒记录。"}
@@ -1845,19 +1904,24 @@ class ReminderService:
         )
 
     def failures(self, user_id: str, *, limit: int = 50) -> Dict[str, Any]:
+        limit = judged_reminder_limit(limit)
         """失败的提醒：投递失败原因 + 排程器死信，两者都能说明为什么没响。"""
         # unknown = 进程死在投递中途、无法确认是否响过；同样属于"可能没响"，
         # 必须让用户在 failures 里看得到。
         deliveries = self.store.list_deliveries(
             user_id, status="failed", limit=limit
         ) + self.store.list_deliveries(user_id, status="unknown", limit=limit)
-        deliveries.sort(key=lambda item: int(item.get("id") or 0), reverse=True)
+        deliveries.sort(key=lambda item: judged_delivery_id(item.get("id")) or 0, reverse=True)
         deliveries = deliveries[:limit]
         dead_jobs = []
         for job in self.scheduler.list_dead_letters(limit=max(limit, 100)):
+            if not isinstance(job, dict):
+                continue
             if job.get("job_name") not in (REMINDER_FIRE_JOB, REMINDER_DIGEST_JOB):
                 continue
-            payload = job.get("payload") or {}
+            payload = job.get("payload")
+            if not isinstance(payload, dict):
+                continue
             if payload.get("user_id") != user_id:
                 continue
             dead_jobs.append(
@@ -1885,17 +1949,23 @@ class ReminderService:
         用户既看不到"没响"，清单里也一直挂着。现在至少 ``missed()`` 和摘要
         都能证明它确实错过了。
         """
-        payload = job.get("payload") or {}
-        reminder_id = str(payload.get("reminder_id") or "")
-        user_id = str(payload.get("user_id") or "")
+        if not isinstance(job, dict):
+            return
+        payload = job.get("payload")
+        if not isinstance(payload, dict):
+            return
+        reminder_id = judged_reminder_id(payload.get("reminder_id"))
+        user_id = judged_reminder_id(payload.get("user_id"))
         if not reminder_id:
             return
         record = self.store.get(reminder_id)
         if record is None:
             return
         now_iso = _iso(self.scheduler.now())
-        occurrence = str(payload.get("occurrence") or now_iso)
-        error = f"任务重试耗尽：{job.get('last_error') or 'unknown error'}"
+        occurrence = judged_reminder_text(payload.get("occurrence"), 128) or now_iso
+        error = ("任务重试耗尽："
+                 + (judged_reminder_text(job.get("last_error"), 500)
+                    or "unknown error"))
         self.store.record_delivery(
             reminder_id=reminder_id,
             user_id=user_id,
@@ -1930,15 +2000,15 @@ class ReminderService:
 
     def handle_fire(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """排程器调用：核对状态/版本 → 错过/勿扰判定 → 通知 → 记账 → 排下一次。"""
-        reminder_id = str(payload.get("reminder_id") or "")
-        try:
-            version = int(payload.get("version") or 0)
-        except (TypeError, ValueError):
-            version = 0
-        occurrence = str(payload.get("occurrence") or "")
-        user_id = str(payload.get("user_id") or "")
-        is_snooze = bool(payload.get("snooze"))
-        quiet_deferred = bool(payload.get("quiet_deferred"))
+        if not isinstance(payload, dict):
+            return {"status": "skipped", "reason": "invalid payload"}
+        reminder_id = judged_reminder_id(payload.get("reminder_id"))
+        # bool/float 版本绝不冒充真版本；"false" 绝不读成 snooze 重响。
+        version = judged_reminder_version(payload.get("version"))
+        occurrence = judged_reminder_text(payload.get("occurrence"), 128)
+        user_id = judged_reminder_id(payload.get("user_id"))
+        is_snooze = judged_reminder_flag(payload.get("snooze"))
+        quiet_deferred = judged_reminder_flag(payload.get("quiet_deferred"))
 
         record = self.store.get(reminder_id) if reminder_id else None
         if record is None:
@@ -1952,7 +2022,7 @@ class ReminderService:
             and record["repeat_kind"] == "once"
         ):
             return {"status": "skipped", "reason": f"reminder is {record['status']}"}
-        if int(record["version"]) != version:
+        if judged_reminder_version(record.get("version")) != version:
             return {"status": "skipped", "reason": "stale version"}
         # 静默延后本身也要记账：万一进程在延后中途崩溃，重启后原 job 被回收重跑，
         # 不能因为"又晚了 8 小时"就误判成错过（延后是用户可预期的行为）。
@@ -2002,7 +2072,7 @@ class ReminderService:
             )
 
         title = "贾维斯提醒"
-        lead = int(record.get("lead_minutes") or 0)
+        lead = (judged_lead_minutes(record.get("lead_minutes")) or 0)
         if lead > 0 and not is_snooze:
             body = (
                 f"{record['title']}（{self._human_time(record)}，"
@@ -2217,13 +2287,15 @@ class ReminderService:
 
     def handle_digest(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """把一段时间内错过的提醒合并成一条摘要（只弹一次，明细仍可查）。"""
-        user_id = str(payload.get("user_id") or "")
+        if not isinstance(payload, dict):
+            return {"status": "skipped", "reason": "invalid payload"}
+        user_id = judged_reminder_id(payload.get("user_id"))
         if not user_id:
             return {"status": "skipped", "reason": "missing user_id"}
         now_dt = self.scheduler.now()
         now_iso = _iso(now_dt)
 
-        digest_space = str(payload.get("space_id") or "").strip() or None
+        digest_space = judged_reminder_space_id(payload.get("space_id"))
         quiet_until = self._quiet_defer_until(now_dt)
         if quiet_until is not None:
             self._enqueue_digest(user_id, run_at=quiet_until,
@@ -2379,7 +2451,7 @@ class ReminderService:
     ) -> Dict[str, Any]:
         """静默期内的提醒延后到静默结束再投递（原 occurrence 不变）。"""
         quiet_iso = quiet_until.isoformat()
-        version = int(record["version"])
+        version = judged_reminder_version(record.get("version"))
         new_payload = {
             "reminder_id": record["id"],
             "version": version,
@@ -2390,7 +2462,7 @@ class ReminderService:
             "user_id": record["user_id"],
             "title": record["title"],
         }
-        if payload.get("snooze"):
+        if judged_reminder_flag(payload.get("snooze")):
             new_payload["snooze"] = True
         self.scheduler.enqueue(
             REMINDER_FIRE_JOB,
@@ -2511,7 +2583,7 @@ class ReminderService:
 
     def _delivery_title(self, delivery: Dict[str, Any]) -> str:
         record = self.store.get(str(delivery.get("reminder_id") or ""))
-        return str(record["title"]) if record else "（已删除的提醒）"
+        return (judged_reminder_title(record.get("title")) or "（已删除的提醒）") if record else "（已删除的提醒）"
 
     def _delivery_time_text(self, delivery: Dict[str, Any]) -> str:
         occurrence = str(delivery.get("occurrence") or "")
@@ -2524,7 +2596,7 @@ class ReminderService:
         return self._to_local(scheduled).strftime("%Y-%m-%d %H:%M")
 
     def _enqueue(self, record: Dict[str, Any], occurrence: str) -> int:
-        version = int(record["version"])
+        version = judged_reminder_version(record.get("version"))
         # 提前量：job 在 occurrence（事件时刻）之前 lead 分钟触发；
         # occurrence 本身不变（记账/幂等/重复推进全按它），迟到判定从
         # payload.scheduled_at（= 实际响铃时刻）算，与静默延后同一机制。
@@ -2536,7 +2608,7 @@ class ReminderService:
             "user_id": record["user_id"],
             "title": record["title"],
         }
-        lead = int(record.get("lead_minutes") or 0)
+        lead = (judged_lead_minutes(record.get("lead_minutes")) or 0)
         if lead > 0 and not occurrence.startswith(("snooze:", "digest:")):
             try:
                 fire_dt = datetime.fromisoformat(occurrence) - timedelta(minutes=lead)
@@ -2648,11 +2720,16 @@ class ReminderService:
         if kind not in ("daily", "weekly"):
             return None
         local_after = self._to_local(after_utc)
-        hour = int(record["hour"])
-        minute = int(record["minute"])
+        cleaned = clean_reminder_record(record) or {}
+        hour, minute = cleaned.get("hour"), cleaned.get("minute")
+        if hour is None or minute is None:
+            return None
         candidate = local_after.replace(hour=hour, minute=minute, second=0, microsecond=0)
         if kind == "weekly":
-            days = (int(record["weekday"]) - local_after.weekday()) % 7
+            weekday = cleaned.get("weekday")
+            if weekday is None:
+                return None
+            days = (weekday - local_after.weekday()) % 7
             candidate = candidate + timedelta(days=days)
             if candidate <= local_after:
                 candidate = candidate + timedelta(days=7)
@@ -2670,35 +2747,45 @@ class ReminderService:
 
     def _human_time(self, record: Dict[str, Any], tz: Optional[tzinfo] = None) -> str:
         zone = tz or self.tz
-        kind = record["repeat_kind"]
-        if kind == "daily":
-            return f"每天 {int(record['hour']):02d}:{int(record['minute']):02d}"
-        if kind == "weekly":
-            name = WEEKDAY_NAMES[int(record["weekday"])]
-            return f"每周{name} {int(record['hour']):02d}:{int(record['minute']):02d}"
-        run_at = datetime.fromisoformat(record["run_at"])
+        cleaned = clean_reminder_record(record) or {}
+        kind = cleaned.get("repeat_kind")
+        hour, minute = cleaned.get("hour"), cleaned.get("minute")
+        if kind == "daily" and hour is not None and minute is not None:
+            return f"每天 {hour:02d}:{minute:02d}"
+        if kind == "weekly" and hour is not None and minute is not None \
+                and cleaned.get("weekday") is not None:
+            name = WEEKDAY_NAMES[cleaned["weekday"]]
+            return f"每周{name} {hour:02d}:{minute:02d}"
+        if not cleaned.get("run_at"):
+            return "时间读不出来"
+        run_at = datetime.fromisoformat(cleaned["run_at"])
         return self._to_local(run_at, zone).strftime("%Y-%m-%d %H:%M")
 
     def describe(self, record: Dict[str, Any], tz: Optional[tzinfo] = None) -> Dict[str, Any]:
         """给前端/接口的展示字段。``tz`` 没给时用服务默认时区；网关层传
         账号时区进来（走查 F14：响铃时刻对了，显示的时间不能还是错的）。"""
         zone = tz or self.tz
-        run_at = datetime.fromisoformat(record["run_at"])
-        lead = int(record.get("lead_minutes") or 0)
-        fire_at = run_at - timedelta(minutes=lead) if lead > 0 else run_at
+        record = clean_reminder_record(record) or {}
+        lead = record.get("lead_minutes") or 0
+        run_at = (datetime.fromisoformat(record["run_at"])
+                  if record.get("run_at") else None)
+        fire_at = (run_at - timedelta(minutes=lead)
+                   if run_at is not None and lead > 0 else run_at)
         return {
-            "id": record["id"],
-            "title": record["title"],
-            "status": record["status"],
-            "repeat": record["repeat_kind"],
-            "run_at": record["run_at"],
-            "run_at_local": self._to_local(run_at, zone).isoformat(),
+            "id": record.get("id") or "",
+            "title": record.get("title") or "",
+            "status": record.get("status") or "",
+            "repeat": record.get("repeat_kind") or "once",
+            "run_at": record.get("run_at") or "",
+            "run_at_local": (self._to_local(run_at, zone).isoformat()
+                             if run_at is not None else ""),
             "lead_minutes": lead,
             "space_id": self._record_space_id(record),
-            "fire_at_local": self._to_local(fire_at, zone).isoformat(),
+            "fire_at_local": (self._to_local(fire_at, zone).isoformat()
+                              if fire_at is not None else ""),
             "human_time": self._human_time(record, zone),
             "time_text": record.get("time_text") or "",
-            "version": int(record["version"]),
+            "version": record.get("version") or 0,
             "last_fired_at": record.get("last_fired_at"),
             "last_error": record.get("last_error"),
         }
