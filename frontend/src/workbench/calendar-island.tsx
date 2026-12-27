@@ -253,6 +253,18 @@ function CalendarView({ snap, bridge }:
           : "还没连接后端：月历格照常显示本月与今天，只显示本机例行与任务，不显示假日程；连接后可新建日程。"}
       </p>
       {snap.err ? <p className="sub" role="alert">{snap.err}</p> : null}
+      {/* Day click: @fullcalendar/interaction is not a dependency, so
+          the day-click prop is a type error and a runtime no-op.
+          Capture the click on the calendar wrapper and read the
+          day cell's data-date instead (event clicks keep their own
+          handler below and are excluded here). */}
+      <div onClick={(e) => {
+        const t = e.target as HTMLElement;
+        if (t.closest(".fc-event")) return;
+        const cell = t.closest("[data-date]");
+        const d = cell ? cell.getAttribute("data-date") : null;
+        if (d) { setDay(d.slice(0, 10)); setSel(null); }
+      }}>
       <FullCalendar
         plugins={[dayGridPlugin, listPlugin]}
         initialView="dayGridMonth"
@@ -270,12 +282,12 @@ function CalendarView({ snap, bridge }:
           title: KIND_LABEL[e.kind] + " · " + e.title,
           classNames: ["jc-cal-" + e.kind],
         }))}
-        dateClick={(info) => { setDay(info.dateStr); setSel(null); }}
         eventClick={(info) => {
           const hit = snap.events.find((e) => e.id === info.event.id);
           if (hit) { setSel(hit); setDay(hit.start.slice(0, 10)); }
         }}
       />
+      </div>
       <h3 className="jc-sec-h">{day} 当天日程{day === todayKey ? "（今天）" : ""}</h3>
       {dayEvents.length ? dayEvents.map((e) => (
         <div className="set-row jc-wrap" key={e.id}>

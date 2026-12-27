@@ -17,6 +17,10 @@ MODAL = (ROOT / "frontend/src/workbench/modal-island.tsx").read_text(
     encoding="utf-8")
 ENTRY = (ROOT / "frontend/src/workbench/entry.ts").read_text(
     encoding="utf-8")
+MENUS = (ROOT / "frontend/src/workbench/menus-island.tsx").read_text(
+    encoding="utf-8")
+SECONDARY = (ROOT / "frontend/src/workbench/secondary-chunk.tsx"
+             ).read_text(encoding="utf-8")
 
 
 def test_downshift_core_is_the_palette_authority():
@@ -28,7 +32,7 @@ def test_downshift_core_is_the_palette_authority():
     assert 'from "cmdk"' not in PALETTE
     for term in ("useCombobox", "getInputProps", "getMenuProps",
                  "getItemProps", "highlightedIndex", "downshift",
-                 "MIT", "mountGlobalSearch", "mountGlobalSearchButton",
+                 "MIT", "mountGlobalSearch",
                  "isComposing", "jc-gs-item", "data-selected"):
         assert term in PALETTE, term
     for term in ("dangerouslySetInnerHTML", "<style", "data-act",
@@ -36,7 +40,13 @@ def test_downshift_core_is_the_palette_authority():
                  "ArrowDown\") {\n              e.preventDefault();\n"
                  "              setCur"):
         assert term not in PALETTE, term
-    assert 'from "./command-palette-island"' in ENTRY
+    # ci18 perf: dialog (downshift) lazy-loads with the secondary
+    # chunk; only the entry button stays first-screen (menus).
+    assert 'from "./command-palette-island"' not in ENTRY
+    assert 'export { mountGlobalSearch } from "./command-palette-island"' \
+        in SECONDARY
+    assert "mountGlobalSearchButton" in MENUS
+    assert "mountGlobalSearchButton" not in PALETTE
 
 
 def test_old_search_implementation_deleted():

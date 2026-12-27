@@ -137,4 +137,7 @@ def test_counts_and_morphology_held():
         assert "dangerouslySetInnerHTML" not in src
         assert "<style" not in src
     # Usage stays in settings: usage island not mounted from work tabs.
-    assert '["calendar","日历"]' in author
+    # Calendar is a first-level entry (Hughes 2026-12-26 决策②),
+    # no longer a work tab; its title switch stays wired.
+    assert '["calendar","日历"]' not in author
+    assert 'st.tab==="calendar"?"日历":"工作"' in author

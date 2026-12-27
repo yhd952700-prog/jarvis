@@ -21,3 +21,6 @@ export {
 export { renderFilesIsland } from "./files-island";
 export { renderTaskIsland } from "./task-island";
 export { renderEvidenceIsland } from "./evidence-island";
+// Command palette dialog (downshift) lazy-loads here; only its
+// entry button stays on the first screen (menus-island).
+export { mountGlobalSearch } from "./command-palette-island";

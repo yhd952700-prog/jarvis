@@ -117,6 +117,28 @@ export function mountProfileIsland(...args: any[]): () => void {
   };
 }
 
+// Command palette dialog returns an unmount function the host
+// keeps (gsUnmount); proxy it so an unmount before the chunk
+// lands cancels the pending mount. The entry button stays in
+// the first-screen shell (menus-island), downshift does not.
+export function mountGlobalSearch(...args: any[]): () => void {
+  let cancelled = false;
+  let realUnmount: (() => void) | null = null;
+  if (loaded) {
+    realUnmount = loaded.mountGlobalSearch(...args);
+  } else {
+    loadSecondary()
+      .then((mod) => {
+        if (!cancelled) realUnmount = mod.mountGlobalSearch(...args);
+      })
+      .catch(() => labelFailure(args));
+  }
+  return () => {
+    cancelled = true;
+    if (realUnmount) realUnmount();
+  };
+}
+
 // Org stage returns a handle whose render methods the host calls
 // with fresh snapshots; queue the latest call per method until the
 // real handle exists, then replay.

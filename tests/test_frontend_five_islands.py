@@ -310,7 +310,11 @@ def test_skills_apps_islands_third_batch():
     assert "查看全部" in apps and "已连接" in apps and "jc-apps-grid" in apps
     # Honest states: unverified never connected, Drive no connect entry,
     # MCP unbound owner-only, test null unverifiable (host snapshot).
-    assert "先不连" in apps and "只有你能用（未绑空间）" in skills
+    # Drive honest state re-pinned to the current copy (skipped,
+    # recoverable, OAuth prerequisites named; still no connect
+    # entry claimed) and MCP unbound owner-only unchanged.
+    assert "Google Drive 已跳过（可恢复）" in apps
+    assert "只有你能用（未绑空间）" in skills
     for term in ("function skillHTML", "function skillsHTML",
                  "function toolHTML", "function toolsHTML",
                  "function serverHTML", "function mcpHTML",
@@ -780,9 +784,13 @@ def test_notify_search_host_seventh_batch():
         encoding="utf-8")
     palette = (ROOT / "frontend/src/workbench/"
                "command-palette-island.tsx").read_text(encoding="utf-8")
-    for term in ("mountGlobalSearchButton", "jc-search-btn",
-                 "jc-gs-scrim", "全局搜索"):
-        assert term in palette, term
+    menus = (ROOT / "frontend/src/workbench/menus-island.tsx").read_text(
+        encoding="utf-8")
+    # ci18 perf: entry button first-screen in menus island, dialog
+    # (downshift) lazy in secondary chunk; both still island-rendered.
+    for term in ("mountGlobalSearchButton", "jc-search-btn", "全局搜索"):
+        assert term in menus, term
+    assert "jc-gs-scrim" in palette
     assert "mountGlobalSearchButton" in entry
     for src in (modal, notify):
         for term in ("dangerouslySetInnerHTML", "<style", "data-act",

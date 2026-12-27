@@ -129,20 +129,3 @@ export function mountGlobalSearch(el: HTMLElement,
   return () => root.unmount();
 }
 
-// Global search entry button: same island authority as the palette,
-// one onOpen intent back to the host (no action dispatch, no
-// second search channel; Ctrl/Cmd+K stays the host shortcut).
-export function mountGlobalSearchButton(el: HTMLElement,
-  bridge: { onOpen(): void }) {
-  const root = createRoot(el);
-  flushSync(() => root.render(
-    <button className="jc-search-btn" type="button"
-      aria-label="全局搜索" title="搜索"
-      onClick={() => bridge.onOpen()}>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        strokeWidth="2">
-        <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
-      </svg>
-    </button>));
-  return () => root.unmount();
-}

@@ -11,9 +11,8 @@ import { mountMobileIsland } from "./mobile-island";
 import { renderCardIsland } from "./cards-island";
 import { mountModalIsland, mountSpaceMenu, mountInlineConfirm }
   from "./modal-island";
-import { mountGlobalSearch, mountGlobalSearchButton }
-  from "./command-palette-island";
-import { mountBotMenu, mountAppsPop } from "./menus-island";
+import { mountBotMenu, mountAppsPop, mountGlobalSearchButton }
+  from "./menus-island";
 import { mountVoiceIsland } from "./voice-island";
 import { mountSplitPrintIsland } from "./split-print-island";
 import { mountLiveBanner } from "./state-island";
@@ -27,6 +26,7 @@ import {
   mountAppsError, mountAppsModal, mountConnectIsland,
   mountUsageIsland, mountApprovalTierIsland, renderCalendarIsland,
   renderFilesIsland, renderTaskIsland, renderEvidenceIsland,
+  mountGlobalSearch,
 } from "./secondary-loader";
 initI18n();
 (window as any).JarvisIslandsBoot = {

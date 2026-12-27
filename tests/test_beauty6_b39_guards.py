@@ -74,7 +74,12 @@ def test_b39_calendar_month_grid_always():
     cal = (ROOT / "frontend/src/workbench/calendar-island.tsx").read_text(
         encoding="utf-8")
     assert 'initialView="dayGridMonth"' in cal
-    assert "dateClick" in cal
+    # ci18: dateClick needs @fullcalendar/interaction (not a
+    # dependency; prop was a type error + runtime no-op). Day
+    # click is wired via the wrapper reading data-date instead.
+    assert "dateClick" not in cal
+    assert 'closest("[data-date]")' in cal
+    assert 'closest(".fc-event")' in cal
     assert "当天日程" in cal
     assert "snap.events.length === 0 ?" not in cal
 

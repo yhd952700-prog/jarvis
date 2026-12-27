@@ -69,12 +69,12 @@ ui.showBrowserUnread(0); out.docTitleCleared = document.title;
 // bottom-follow（上游 bottom-follow.test.ts 核心断言）
 const calls = [];
 out.followLand = ui.followBottomGrowth(
-  { scrollHeight: 1240, scrollTo: (o) => calls.push(o) }, true);
+  { scrollHeight: 1240, scrollTo: (opts) => calls.push(opts) }, true);
 out.followCalls = calls;
 out.followOff = ui.followBottomGrowth(
-  { scrollHeight: 1240, scrollTo: (o) => calls.push(o) }, false);
+  { scrollHeight: 1240, scrollTo: (opts) => calls.push(opts) }, false);
 const smoothCalls = [];
-ui.followBottomGrowth({ scrollHeight: 1240, scrollTo: (o) => smoothCalls.push(o) }, true, true);
+ui.followBottomGrowth({ scrollHeight: 1240, scrollTo: (opts) => smoothCalls.push(opts) }, true, true);
 out.followSmooth = smoothCalls;
 // JARVIS 接线胶水：翻看历史不被拽底、贴底跟随、换员工落底
 const sc = { scrollHeight: 2000, clientHeight: 500, scrollTop: 100,

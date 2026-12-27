@@ -26,11 +26,14 @@ def test_23_unconnected_stated_at_top_search_first():
 
 
 def test_23_recommended_first_default_no_brand_wall():
-    # host snapshot: default view (all/no query/all filter) builds
-    # the recommended section and skips the category wall
+    # Hughes 2026-12-27 supersedes skip-the-wall: 全部 means all
+    # rows shown (scroll), never sliced; recommended is its own
+    # first section and categories always render below it
+    # (b39 guard pins the same form).
     assert 'sec("为你推荐",recApps,"__rec")' in HOST
     assert "var recOnly=" in HOST
-    assert "if(!recOnly){" in HOST
+    assert "if(recOnly){" in HOST
+    assert "if(!recOnly){" not in HOST
     # search / category / filter still reach every app
     assert "pool=APPS.filter" in HOST
 

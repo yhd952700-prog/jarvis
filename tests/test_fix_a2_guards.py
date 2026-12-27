@@ -33,11 +33,13 @@ def test_28_identity_two_small_cards():
 def test_22_builtin_cards_honest_when_unconnected():
     # island receives live state and never claims enabled offline
     assert "live={snap.live}" in SKILLS
-    # fix J (32) section note; beauty6 b6 noise cut: unconnected
-    # cards show no status chip at all (never claim enabled)
-    assert "连接后端后可开关；现在只看常用能力目录，连接后才能开关。" in SKILLS
-    assert ('{live ? <span className={"chip " + (it.on ? "chip-ok" : "chip-off")}>'
-            '{it.on ? it.onLabel : "已停用"}</span> : '
-            '<span className="chip chip-warn">未连接后端</span>}') in SKILLS
+    # Hughes 2026-12-27 supersedes the offline-disabled form:
+    # built-in categories are installed and default ON (green),
+    # the switch is the owner's preference persisted on this
+    # device even before the backend connects; the one section
+    # note says exactly that, no per-card 未连接后端 claim.
+    assert "默认开启（绿色），点开关可关、再点开，刷新不丢；还没连接后端时开关先存这台设备。" in SKILLS
+    assert '{it.on ? it.onLabel : "已停用"}' in SKILLS
+    assert '"jc-builtin-dot" + (it.on ? "" : " off")' in SKILLS
     assert '<span className="chip">{!live ? "未启用"' not in SKILLS
-    assert "disabled={!live}" in SKILLS
+    assert "disabled={!live}" not in SKILLS
