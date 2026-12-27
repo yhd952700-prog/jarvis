@@ -1299,8 +1299,7 @@ body.mobile .jc-chat-tools{padding:var(--sp-2) var(--sp-4)}
 .jc-sec-row{display:flex;align-items:center;justify-content:space-between;margin:var(--sp-5) 0 var(--sp-2)}.jc-sec-row .jc-sec-h{margin:0}
 .jc-apps-all{border:0;background:none;color:var(--ink3);font-size:var(--fs-13);cursor:pointer;padding:0 var(--sp-2);min-height:var(--ctl)}
 .jc-apps-st{flex:none;font-size:var(--fs-12);color:var(--ink3);white-space:nowrap}
-.jc-apps-pills{display:flex;gap:var(--sp-2);flex-wrap:wrap;overflow:visible;margin:0 0 var(--sp-2);padding-bottom:var(--sp-1)}.jc-apps-pills .chip{flex:none;white-space:nowrap}
-.jc-apps-row{display:flex;align-items:center;gap:var(--sp-3);background:var(--panel);border:1px solid var(--line);border-radius:var(--rd-12);padding:var(--sp-2) var(--sp-3);min-height:var(--ctl-lg)}
+.jc-apps-pills{display:flex;gap:var(--sp-2);flex-wrap:wrap;overflow:visible;margin:0 0 var(--sp-2);padding-bottom:var(--sp-1)}.jc-apps-row{display:flex;align-items:center;gap:var(--sp-3);background:var(--panel);border:1px solid var(--line);border-radius:var(--rd-12);padding:var(--sp-2) var(--sp-3);min-height:var(--ctl-lg)}
 @media(max-width:760px){.jc-apps-grid{grid-template-columns:1fr;gap:var(--spx-2)}.jc-apps-row{padding:var(--sp-2) var(--sp-3);gap:var(--sp-2)}.jc-apps-row b{font-size:var(--fs-13);white-space:normal;line-height:var(--lh-tight)}.jc-apps-ico{width:32px;height:32px;border-radius:var(--rd-12)}}
 .jc-apps-row b{flex:1;min-width:0;font-size:var(--fs-14);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .jc-mode-badge{flex:none;font-size:var(--fs-11);color:var(--ink2);border:1px solid var(--line);border-radius:var(--rd-pill);padding:var(--spx-2) var(--sp-2)}
@@ -1840,6 +1839,11 @@ body.mobile .roster-empty-note p{display:none}
 #view-chat .jc-crumb,#ph-chat .jc-crumb,#ph-detail .jc-crumb{display:none!important}
 #view-chat .chat-top{padding-top:var(--sp-2)}
 .work-empty{margin-top:var(--sp-4)}
+/*beauty6-b79*/
+.jc-apps-pills{flex-wrap:wrap;overflow:visible}
+@media(max-width:640px){.jc-apps-pills{flex-wrap:nowrap;overflow-x:auto;padding-right:var(--sp-6);mask-image:linear-gradient(90deg,var(--ink) 92%,transparent)}}
+.jc-skill-card{min-height:0;height:auto}
+#appsWrap section{margin-bottom:var(--sp-3)}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
