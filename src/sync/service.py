@@ -24,7 +24,7 @@ from . import state as sync_state
 from .adapters import KINDS, SyncAdapter
 from .engine import build_bundle, bundle_sha, merge_bundle
 from src.common.bool_value import parse_bool
-from src.common.sync_value import label_or_none
+from src.common.sync_value import count_of, label_or_none, peer_rows
 from src.common.token_value import subject_or_none
 
 _TIMEOUT_SECONDS = 30
@@ -46,9 +46,10 @@ def sync_status(owner: str) -> Dict[str, Any]:
                     owner)))
     except Exception:  # noqa: BLE001 - 状态面降级
         offline_queue = None
+    peers = peer_rows(state.get("peers"))
     return {
         "enabled": parse_bool(state.get("enabled")),
-        "node_id": state.get("node_id"),
+        "node_id": label_or_none(state.get("node_id")) or "",
         "owner": subject_or_none(owner) or "",
         "peers": [
             {
@@ -56,20 +57,33 @@ def sync_status(owner: str) -> Dict[str, Any]:
                 "base_url": label_or_none(p.get("base_url"), 2048) or "",
                 "last_sync_at": label_or_none(
                     p.get("last_sync_at"), 128) or "",
-                "has_token": bool(p.get("token") or p.get("token_wrapped")),
+                "has_token": bool(
+                    isinstance(p.get("token"), str) and p.get("token")
+                    or isinstance(p.get("token_wrapped"), str)
+                    and p.get("token_wrapped")),
                 "token_storage": (
-                    "wrapped" if p.get("token_wrapped")
-                    else "plaintext-legacy" if p.get("token") else "none"),
+                    "wrapped" if isinstance(p.get("token_wrapped"), str)
+                    and p.get("token_wrapped")
+                    else "plaintext-legacy"
+                    if isinstance(p.get("token"), str) and p.get("token")
+                    else "none"),
             }
-            for p in state.get("peers") or []
+            for p in peers
         ],
-        "pairing_tokens_issued": len(state.get("pairing_token_hashes") or []),
+        "pairing_tokens_issued": count_of(
+            state.get("pairing_token_hashes")
+            if isinstance(state.get("pairing_token_hashes"), list)
+            else None),
         "merge_engine": "pycrdt (Yrs CRDT)",
         "transport": "x25519-hkdf-aes256gcm",
         "plaintext_token_peers": sum(
-            1 for p in state.get("peers") or []
-            if p.get("token") and not p.get("token_wrapped")),
-        "tracked_entities": len(state.get("crdt_docs") or {}),
+            1 for p in peers
+            if isinstance(p.get("token"), str) and p.get("token")
+            and not (isinstance(p.get("token_wrapped"), str)
+                     and p.get("token_wrapped"))),
+        "tracked_entities": count_of(
+            state.get("crdt_docs")
+            if isinstance(state.get("crdt_docs"), dict) else None),
         "offline_queue": offline_queue,
         "recent_conflicts": sync_state.read_conflicts(10),
     }
@@ -101,7 +115,8 @@ def apply_remote_bundle(bundle: Dict[str, Any], owner: str, *, adapter: Optional
     # 绝不合并进本地 owner 的 store。
     if not isinstance(bundle, dict):
         raise ValueError("同步包不对，已拒绝合并")
-    if str(bundle.get("owner") or "") != str(owner or ""):
+    if label_or_none(bundle.get("owner")) is None \
+            or bundle.get("owner") != owner:
         raise ValueError("同步包归属与本机同步账号不一致，已拒绝合并")
     adapter = adapter or SyncAdapter(owner)
     try:
@@ -149,7 +164,13 @@ def _http_raw(method: str, url: str, headers: Dict[str, str],
         with credential_safe_urlopen(
                 request, timeout=_TIMEOUT_SECONDS,
                 same_origin_only=True) as response:
-            return json.loads(response.read().decode("utf-8"))
+            raw = response.read(128 * 1024 * 1024 + 1)
+            if len(raw) > 128 * 1024 * 1024:
+                raise RuntimeError("对端同步回应过大，已拒绝")
+            data = json.loads(raw.decode("utf-8"))
+            if not isinstance(data, dict):
+                raise RuntimeError("对端同步回应形状不对，已拒绝")
+            return data
     except urllib.error.HTTPError as exc:
         raise RuntimeError(f"对端返回 HTTP {exc.code}") from exc
     except (urllib.error.URLError, OSError, ValueError) as exc:
@@ -172,11 +193,17 @@ def _peer_push(base: str, client, bundle: Dict[str, Any]) -> Dict[str, Any]:
     hs_path = "/v1/sync/peer/handshake"
     handshake = _http_raw(
         "GET", f"{base}{hs_path}", client.proof_headers("GET", hs_path))
+    if not isinstance(handshake, dict) \
+            or label_or_none(handshake.get("pub"), 4096) is None \
+            or label_or_none(handshake.get("handshake_id"), 128) is None:
+        raise RuntimeError("对端同步握手形状不对，已拒绝")
     path = "/v1/sync/peer/bundle"
-    envelope = seal_request(
-        client, str(handshake.get("pub") or ""), "POST", path,
-        {"bundle": bundle})
-    envelope["handshake_id"] = str(handshake.get("handshake_id") or "")
+    try:
+        envelope = seal_request(
+            client, handshake["pub"], "POST", path, {"bundle": bundle})
+    except Exception as exc:
+        raise RuntimeError(f"对端同步信封封不上：{exc}") from exc
+    envelope["handshake_id"] = handshake["handshake_id"]
     response = _http_raw(
         "POST", f"{base}{path}", client.proof_headers("POST", path),
         envelope)
@@ -217,7 +244,11 @@ def sync_with_peer(peer_name: str, owner: str, *, adapter: Optional[SyncAdapter]
     pull_report = apply_remote_bundle(remote_bundle, owner, adapter=adapter)
 
     local_bundle = build_local_bundle(owner, "", adapter=adapter)
-    sent_shas = dict(peer.get("sent_shas") or {})
+    raw_sent = peer.get("sent_shas")
+    sent_shas = {
+        k: v for k, v in raw_sent.items()
+        if isinstance(k, str) and isinstance(v, str)
+    } if isinstance(raw_sent, dict) else {}
     changed = []
     current_shas: Dict[str, str] = {}
     for entity in local_bundle.get("entities") or []:
@@ -235,7 +266,9 @@ def sync_with_peer(peer_name: str, owner: str, *, adapter: Optional[SyncAdapter]
     push_bundle["entities"] = changed
     push_bundle["bundle_sha256"] = bundle_sha(push_bundle)
     pushed = _peer_push(base, client, push_bundle)
-    push_report = pushed.get("report") or {}
+    push_report = pushed.get("report")
+    if not isinstance(push_report, dict):
+        push_report = {}
 
     from datetime import datetime
 

@@ -25,6 +25,8 @@ import secrets
 import time
 from typing import Any, Dict
 from src.common.base64_codec import b64_decode
+from src.common.sync_value import envelope_parts, finite_clock_or_none, label_or_none
+from src.common.token_value import token_text_or_none
 
 ENVELOPE_VERSION = 1
 MAX_CLOCK_SKEW_SECONDS = 300
@@ -40,20 +42,29 @@ def _b64(raw: bytes) -> str:
 
 
 def _unb64(text: Any, what: str) -> bytes:
+    if not isinstance(text, str) or not text:
+        raise TransportError(f"同步信封 {what} 不是合法 base64")
     try:
-        return b64_decode(str(text or ""))
+        return b64_decode(text)
     except Exception as exc:
         raise TransportError(f"同步信封 {what} 不是合法 base64") from exc
 
 
 def token_hash(token: str) -> str:
-    return hashlib.sha256(str(token or "").encode("utf-8")).hexdigest()
+    judged = token_text_or_none(token)
+    if judged is None:
+        raise TransportError("配对令牌形状不合格")
+    return hashlib.sha256(judged.encode("utf-8")).hexdigest()
 
 
 def _proof_message(method: str, path: str, ts: int, nonce: str,
                    client_pub_b64: str) -> bytes:
+    judged_method = label_or_none(method, 16)
+    judged_path = label_or_none(path, 2048)
+    if judged_method is None or judged_path is None:
+        raise TransportError("同步证明不完整")
     return "|".join(
-        [method.upper(), path, str(ts), nonce, client_pub_b64]
+        [judged_method.upper(), judged_path, str(ts), nonce, client_pub_b64]
     ).encode("utf-8")
 
 
@@ -76,16 +87,20 @@ def verify_proof(token_hashes, method: str, path: str, ts: Any,
     if not isinstance(ts, int) or isinstance(ts, bool):
         raise TransportError("同步证明时间戳不合格")
     ts_int = ts
-    current = time.time() if now is None else now
-    if abs(current - ts_int) > MAX_CLOCK_SKEW_SECONDS:
+    current = finite_clock_or_none(time.time() if now is None else now)
+    if current is None or abs(current - ts_int) > MAX_CLOCK_SKEW_SECONDS:
         raise TransportError("同步证明已过期（两台设备时钟差过大？）")
     if not all(isinstance(v, str) and v and len(v) <= 4096
                for v in (nonce, client_pub_b64, proof)):
         raise TransportError("同步证明不完整")
     message = _proof_message(method, path, ts_int, nonce, client_pub_b64)
-    for stored in token_hashes or []:
+    if not isinstance(token_hashes, (list, tuple)):
+        raise TransportError("配对令牌不对")
+    for stored in token_hashes:
         try:
-            key = bytes.fromhex(str(stored))
+            key = bytes.fromhex(stored) if isinstance(stored, str) else b''
+            if len(key) != 32:
+                continue
         except ValueError:
             continue
         expected = hmac.new(key, message, hashlib.sha256).hexdigest()
@@ -130,12 +145,18 @@ def _derive_key(private, peer_pub_raw: bytes,
 
 def _aad(direction: str, method: str, path: str,
          client_pub_b64: str, server_pub_b64: str) -> bytes:
+    judged_method = label_or_none(method, 16)
+    judged_path = label_or_none(path, 2048)
+    if judged_method is None or judged_path is None:
+        raise TransportError("同步信封形状不合格")
     return "|".join(
-        [_INFO.decode(), direction, method.upper(), path,
+        [_INFO.decode(), direction, judged_method.upper(), judged_path,
          client_pub_b64, server_pub_b64]).encode("utf-8")
 
 
 def _seal(key: bytes, payload: Dict[str, Any], aad: bytes) -> str:
+    if not isinstance(payload, dict):
+        raise TransportError("同步信封明文形状不合格")
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     nonce = secrets.token_bytes(12)
@@ -168,7 +189,7 @@ class ClientSession:
     """发起方一轮会话：一把临时私钥贯穿拉/推两个请求各自的信封。"""
 
     def __init__(self, token: str) -> None:
-        if not token:
+        if token_text_or_none(token) is None:
             raise TransportError("配对令牌不能为空")
         self._token = token
         self._private, self._pub_raw = _new_keypair()
@@ -187,11 +208,14 @@ class ClientSession:
 
     def open_response(self, method: str, path: str,
                       envelope: Dict[str, Any]) -> Dict[str, Any]:
-        server_pub_b64 = str(envelope.get("pub") or "")
+        parts = envelope_parts(envelope, ENVELOPE_VERSION)
+        if parts is None:
+            raise TransportError("同步信封形状不合格")
+        server_pub_b64, ct_b64 = parts
         server_pub_raw = _unb64(server_pub_b64, "pub")
         key = _derive_key(
             self._private, server_pub_raw, self._pub_raw, server_pub_raw)
-        return _open(key, str(envelope.get("ct") or ""),
+        return _open(key, ct_b64,
                      _aad("response", method, path,
                           self.pub_b64, server_pub_b64))
 
@@ -243,11 +267,14 @@ class ServerHandshake:
 
     def open_request(self, method: str, path: str,
                      envelope: Dict[str, Any]) -> Dict[str, Any]:
-        client_pub_b64 = str(envelope.get("pub") or "")
+        parts = envelope_parts(envelope, ENVELOPE_VERSION)
+        if parts is None:
+            raise TransportError("同步信封形状不合格")
+        client_pub_b64, ct_b64 = parts
         client_pub_raw = _unb64(client_pub_b64, "pub")
         key = _derive_key(
             self._private, client_pub_raw, client_pub_raw, self._pub_raw)
-        return _open(key, str(envelope.get("ct") or ""),
+        return _open(key, ct_b64,
                      _aad("request", method, path,
                           client_pub_b64, self.pub_b64))
 

@@ -52,7 +52,9 @@ def test_proof_ts_only_true_int():
     from src.sync.transport import TransportError, make_proof, token_hash, verify_proof
     proof = make_proof("secret", "GET", "/x", 1000, "n", "pub")
     verify_proof([token_hash("secret")], "GET", "/x", 1000, "n", "pub", proof, now=1000)
-    for bad in (1000.9, "1000", True, None):
+    # HTTP 头恒为字符串：十进制整数字符串同判（ci16），余形拒绝。
+    verify_proof([token_hash("secret")], "GET", "/x", "1000", "n", "pub", proof, now=1000)
+    for bad in (1000.9, "10x0", True, None):
         with pytest.raises(TransportError):
             verify_proof([token_hash("secret")], "GET", "/x", bad, "n", "pub", proof, now=1000)
     with pytest.raises(TransportError):

@@ -41,3 +41,28 @@ clean_turns，adapters 旧剥离表删除委托唯一权威）。
    现 ts 只认真 int，nonce/pub/proof 只认有界文本。
 验证：守卫 b 4 + 原 sync 5 = 9 passed（--noconftest 高载
 标注，CI 终局）。
+
+## 续批 c（2026-12-27 残留面）
+判定仍归 `sync_value`（新增 finite_clock/envelope_parts/
+peer_rows/count_of/crdt_b64/json_shape/bundle_shape）。
+1. **证明时钟 NaN 绕过期**：`now=nan` 比较恒假，过期证明照过；
+   容器 now/method 裸崩。现有限时钟判定、方法/路径标签判定、
+   哈希表只认 list/tuple 真 32 字节哈希。
+2. **令牌/信封形状**：容器令牌 repr 哈希照收；非 dict 信封
+   AttributeError 崩、信封 `v` 篡改照开、非 dict 明文照封。
+   现令牌判定（同 state 口径）、信封形状+v 判定、明文只认 dict。
+3. **bundle 形状白名单**：额外字段（含秘密）、容器
+   node/created_at、垃圾 collect_errors 过验签；build_bundle
+   垃圾照造包；crdt 非 base64 照收；payload repr 哈希。
+   现字段白名单+标量判定、build 同判定、crdt 真 base64、
+   JSON 形状判定不 repr 强转。
+4. **状态面/回包形状**：垃圾 peers 行崩 status、容器 node_id
+   骑行、裸串计数；对端回包非 dict/handshake 垃圾崩编排、
+   sent_shas 裸串崩。现行/计数判定、回包 dict+有界读、
+   handshake 判定、sent_shas 清洗。
+5. 配套：ci16 已改证明 ts 接受十进制字符串（HTTP 头），
+   sync-check b 守卫同轮更新口径。
+验证：守卫 c 5 + a/b 9 = 14 passed，crdt+conflict 回归
+18 passed（--noconftest 高载标注，CI 终局）。
+残留：存量坏行不回写（删数据待 Hughes 批）；真对端双机
+同步、CI 终态未验。

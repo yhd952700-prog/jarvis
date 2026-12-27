@@ -44,7 +44,10 @@ from pycrdt import Doc, Map
 
 from ..common.iso_time import iso_order_key
 from src.common.base64_codec import b64_decode
-from src.common.sync_value import MAX_ENTITIES, entity_shape_ok, label_or_none, stamp_or_none
+from src.common.sync_value import (MAX_ENTITIES, bundle_shape_ok,
+                                   crdt_b64_ok, entity_shape_ok,
+                                   json_shape_ok, label_or_none,
+                                   stamp_or_none)
 
 BUNDLE_FORMAT = "jarvis.sync.v2"
 APPEND_ONLY_KINDS = {"conversations"}
@@ -53,7 +56,9 @@ _MAP_NAME = "entity"
 
 
 def entity_sha(payload: Any) -> str:
-    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
+    if not json_shape_ok(payload):
+        raise ValueError("entity payload must be JSON-shaped")
+    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -66,8 +71,10 @@ def make_entity(kind: str, entity_id: str, updated_at: str, payload: Dict[str, A
         raise ValueError("entity kind/id/updated_at must be bounded labels")
     if not isinstance(deleted, bool) or not isinstance(payload, dict):
         raise ValueError("entity deleted must be bool and payload an object")
-    if crdt is not None and not isinstance(crdt, str):
+    if crdt is not None and not crdt_b64_ok(crdt):
         raise ValueError("entity crdt must be base64 text")
+    if not json_shape_ok(payload):
+        raise ValueError("entity payload must be JSON-shaped")
     entity = {
         "kind": judged_kind,
         "id": judged_id,
@@ -82,16 +89,25 @@ def make_entity(kind: str, entity_id: str, updated_at: str, payload: Dict[str, A
 
 
 def bundle_sha(bundle: Dict[str, Any]) -> str:
+    if not isinstance(bundle, dict) or not json_shape_ok(bundle):
+        raise ValueError("bundle must be a JSON-shaped object")
     body = {k: v for k, v in bundle.items() if k != "bundle_sha256"}
-    canonical = json.dumps(body, ensure_ascii=False, sort_keys=True, default=str)
+    canonical = json.dumps(body, ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def build_bundle(node_id: str, owner: str, entities: List[Dict[str, Any]]) -> Dict[str, Any]:
+    judged_node = label_or_none(node_id) if node_id else ""
+    judged_owner = label_or_none(owner) if owner else ""
+    if judged_node is None or judged_owner is None \
+            or not isinstance(entities, list) \
+            or len(entities) > MAX_ENTITIES \
+            or not all(entity_shape_ok(e) for e in entities):
+        raise ValueError("bundle node/owner/entities must be judged shapes")
     bundle = {
         "format": BUNDLE_FORMAT,
-        "node_id": node_id,
-        "owner": owner,
+        "node_id": judged_node,
+        "owner": judged_owner,
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "entities": entities,
     }
@@ -109,6 +125,8 @@ def verify_bundle(bundle: Dict[str, Any], *, expected_owner: str | None = None) 
     ):
         # 不回显对方 owner：跨账号包整包拒绝，不合并、不留痕对方身份。
         raise ValueError("同步包归属与本机账号不一致，已拒绝合并")
+    if not bundle_shape_ok(bundle):
+        raise ValueError("同步包格式不对（需要 jarvis.sync.v2，请把两台设备升级到同一版本）")
     entities = bundle.get("entities") or []
     if not isinstance(entities, list) or len(entities) > MAX_ENTITIES:
         raise ValueError("同步包实体列表不对，已拒绝合并")
@@ -166,8 +184,10 @@ def reconcile_doc(update_b64: Optional[str], payload: Optional[Dict[str, Any]],
             with doc.transaction():
                 fields[_DELETED_KEY] = "1"
     elif payload is not None:
+        if not json_shape_ok(payload):
+            raise ValueError("entity payload must be JSON-shaped")
         wanted = {
-            key: json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+            key: json.dumps(value, ensure_ascii=False, sort_keys=True)
             for key, value in payload.items()
         }
         current = dict(fields)

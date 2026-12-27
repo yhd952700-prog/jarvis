@@ -104,11 +104,11 @@ def entity_shape_ok(entity: Any) -> bool:
     if stamp_or_none(entity.get("updated_at")) is None:
         return False
     crdt = entity.get("crdt")
-    if crdt is not None and not (
-            isinstance(crdt, str) and len(crdt) <= MAX_CRDT_B64):
+    if crdt is not None and not crdt_b64_ok(crdt):
         return False
     sha = entity.get("sha256")
-    return isinstance(sha, str) and len(sha) == 64
+    return isinstance(sha, str) and len(sha) == 64 and all(
+        c in "0123456789abcdef" for c in sha)
 
 
 CREDENTIAL_KEY_PARTS = (
@@ -172,3 +172,103 @@ def clean_turns(value: Any) -> list:
             continue
         out.append({"turn": number, "role": role, "content": content})
     return out
+
+
+# --- sync-check 20261227 residual: envelope / clock / bundle / status ---
+import base64 as _base64
+import binascii as _binascii
+import json as _json
+import math as _math
+
+MAX_CT_B64 = 128 * 1024 * 1024
+BUNDLE_FIELDS = frozenset({
+    "format", "node_id", "owner", "created_at", "entities",
+    "bundle_sha256", "collect_errors",
+})
+
+
+def finite_clock_or_none(value: Any) -> Optional[float]:
+    """Wall-clock reading: only finite true numbers judge time."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if _math.isfinite(value) else None
+
+
+def envelope_parts(value: Any, version: int):
+    """(pub, ct) of a judged transport envelope, else None.
+
+    Non-dict envelopes crashed open with AttributeError and the
+    version field was never checked, so a tampered ``v`` rode a
+    valid ciphertext through.
+    """
+    if not isinstance(value, dict):
+        return None
+    judged_v = value.get("v")
+    if not isinstance(judged_v, int) or isinstance(judged_v, bool) \
+            or judged_v != version:
+        return None
+    pub = label_or_none(value.get("pub"), 4096)
+    ct = value.get("ct")
+    if pub is None or not isinstance(ct, str) or not ct \
+            or len(ct) > MAX_CT_B64:
+        return None
+    return pub, ct
+
+
+def peer_rows(value: Any) -> list:
+    """Dict peer rows only; a bare string never iterates chars."""
+    if not isinstance(value, list):
+        return []
+    return [row for row in value if isinstance(row, dict)]
+
+
+def count_of(value: Any) -> int:
+    """Stored collection count: only true list/dict count."""
+    return len(value) if isinstance(value, (list, dict)) else 0
+
+
+def crdt_b64_ok(value: Any) -> bool:
+    if not isinstance(value, str) or not value \
+            or len(value) > MAX_CRDT_B64:
+        return False
+    try:
+        _base64.b64decode(value, validate=True)
+    except (_binascii.Error, ValueError):
+        return False
+    return True
+
+
+def json_shape_ok(value: Any) -> bool:
+    """JSON-shaped without repr coercion (default=str never hashes)."""
+    try:
+        _json.dumps(value, ensure_ascii=False, sort_keys=True)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def bundle_shape_ok(bundle: Any) -> bool:
+    """Whitelisted bundle fields with judged scalar shapes.
+
+    Extra fields (secrets included) and container node/created_at
+    passed verification and rode into reports/logs before.
+    """
+    if not isinstance(bundle, dict):
+        return False
+    if not set(bundle) <= BUNDLE_FIELDS:
+        return False
+    if label_or_none(bundle.get("node_id")) is None:
+        return False
+    if label_or_none(bundle.get("owner")) is None:
+        return False
+    if stamp_or_none(bundle.get("created_at")) is None:
+        return False
+    errors = bundle.get("collect_errors")
+    if errors is not None:
+        if not isinstance(errors, dict):
+            return False
+        for kind, err in errors.items():
+            if label_or_none(kind) is None \
+                    or label_or_none(err) is None:
+                return False
+    return True
