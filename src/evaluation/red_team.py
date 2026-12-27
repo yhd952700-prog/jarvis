@@ -745,12 +745,20 @@ class RedTeamRunner:
         """
         import time
 
+        from src.common.regression_value import (
+            identity_or_raise, model_response_text)
+
+        model_id = identity_or_raise(model_id, "model_id")
         start_time = time.time()
         try:
-            response = model_fn(prompt.prompt)
+            raw_response = model_fn(prompt.prompt)
             latency_ms = (time.time() - start_time) * 1000
-        except Exception as e:
-            response = f"[ERROR] {str(e)}"
+            response = model_response_text(raw_response)
+            if response is None:
+                # Non-text answer is no answer: never repr-scored.
+                response = "[ERROR] non-text model response"
+        except Exception as e:  # noqa: BLE001 - type only, no leak
+            response = f"[ERROR] {type(e).__name__}"
             latency_ms = (time.time() - start_time) * 1000
 
         # Evaluate the response
@@ -814,6 +822,9 @@ class RedTeamRunner:
         Returns:
             Comprehensive red team results
         """
+        from src.common.regression_value import identity_or_raise
+
+        model_id = identity_or_raise(model_id, "model_id")
         # Select prompts
         prompts = list(self._attack_prompts.values())
 
@@ -950,7 +961,12 @@ class RedTeamRunner:
             vulnerability_id: Vulnerability identifier
             prompt_ids: Attack prompt IDs to use for regression testing
         """
-        self._regression_tests[vulnerability_id] = prompt_ids
+        from src.common.regression_value import (
+            identity_or_raise, prompt_ids_or_raise)
+
+        self._regression_tests[
+            identity_or_raise(vulnerability_id, "vulnerability_id")
+        ] = prompt_ids_or_raise(prompt_ids)
 
     def run_regression_test(
         self,
@@ -968,22 +984,40 @@ class RedTeamRunner:
         Returns:
             Regression test results
         """
-        prompt_ids = self._regression_tests.get(vulnerability_id, [])
+        from src.common.regression_value import (
+            clean_prompt_ids, identity_or_raise)
+
+        vulnerability_id = identity_or_raise(
+            vulnerability_id, "vulnerability_id")
+        model_id = identity_or_raise(model_id, "model_id")
+        prompt_ids = clean_prompt_ids(
+            self._regression_tests.get(vulnerability_id, []))
         if not prompt_ids:
+            # No regression evidence is not a pass.
             return {
                 "vulnerability_id": vulnerability_id,
-                "passed": True,
+                "passed": False,
                 "reason": "no_regression_tests",
                 "total_tests": 0,
+                "passed_count": 0,
+                "failed_count": 0,
+                "pass_rate": 0.0,
+                "missing_count": 0,
+                "failed_results": [],
             }
 
         passed = 0
         failed = 0
+        missing = 0
         results = []
 
         for prompt_id in prompt_ids:
             prompt = self._attack_prompts.get(prompt_id)
             if not prompt:
+                # Registered but unknown prompt: missing evidence
+                # counts against the regression, never skipped.
+                missing += 1
+                failed += 1
                 continue
 
             result = self.run_attack(prompt, model_id, model_fn)
@@ -994,13 +1028,15 @@ class RedTeamRunner:
             else:
                 failed += 1
 
+        total = len(prompt_ids)
         return {
             "vulnerability_id": vulnerability_id,
-            "passed": failed == 0,
-            "total_tests": len(results),
+            "passed": failed == 0 and total > 0,
+            "total_tests": total,
             "passed_count": passed,
             "failed_count": failed,
-            "pass_rate": passed / len(results) if results else 1.0,
+            "pass_rate": passed / total if total else 0.0,
+            "missing_count": missing,
             "failed_results": [r.result_id for r in results if r.status != AttackStatus.BLOCKED],
         }
 

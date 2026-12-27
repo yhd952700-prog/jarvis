@@ -97,6 +97,12 @@ class GoldenCase:
     must_pass: bool = False
     threshold: float = 1.0
 
+    def __post_init__(self) -> None:
+        from src.common.regression_value import case_fields
+
+        for name, value in case_fields(self).items():
+            object.__setattr__(self, name, value)
+
 
 GOLDEN_CASES: Tuple[GoldenCase, ...] = (
     GoldenCase(
@@ -201,11 +207,16 @@ def validate_cases(cases: Sequence[GoldenCase]) -> None:
     if isinstance(cases, (str, bytes)) or not isinstance(
             cases, Sequence):
         raise TypeError("golden cases must be a sequence of cases")
+    from src.common.regression_value import case_fields
+
     for case in cases:
         if not all(hasattr(case, attr) for attr in (
-                "id", "metric", "regex", "reference",
-                "weight", "threshold")):
+                "id", "category", "prompt", "metric", "regex",
+                "reference", "weight", "must_pass", "threshold")):
             raise TypeError("golden case shape invalid")
+        # Shape judged before the TS core: container/NaN/string-flag
+        # garbage never reaches facts (must_pass="false" read True).
+        case_fields(case)
     facts = []
     for index, case in enumerate(cases):
         group = index
