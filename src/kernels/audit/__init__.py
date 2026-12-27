@@ -58,20 +58,20 @@ from src.common.bool_value import parse_bool
 from src.common import audit_value as _av
 
 
-def _redact_details(value: Any) -> Any:
-    """审计 ``details`` 落库前的脱敏（递归，只改字符串值）。
+def _redact_details(value: Any) -> dict:
+    """审计 ``details`` 落库前的判定+脱敏（trail-check 续批收敛）。
 
-    审计库是"证据"，但不能因为一次上游 401 的错误体里回显了 API Key，就把
-    明文永久固化进 SQLite。键保持不变，值走与日志同一套 ``redact_text``，
-    让"日志通道"和"审计通道"的判定一致（例如 ``?key=`` 两边都遮）。
+    唯一权威 ``audit_value.trail_details_or_none``：凭证字段（数值
+    otp/pin/api_key 同样）整段遮蔽、字符串走 ``redact_text``、
+    垃圾形状（环/非文本键/NaN/bytes/天文数）不崩不骑行——事件
+    本身照落链，details 读 ``details_dropped`` 明示丢弃，绝不把
+    明文或 repr 固化进 SQLite。大证据文本上限放宽到 1MB 字符，
+    保持既有大 blob 落盘/磁盘满分类行为。
     """
-    if isinstance(value, str):
-        return redact_text(value)
-    if isinstance(value, dict):
-        return {key: _redact_details(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_redact_details(item) for item in value]
-    return value
+    cleaned = _av.trail_details_or_none(value, max_string=1_000_000)
+    if cleaned is None:
+        return {"details_dropped": True}
+    return cleaned
 
 
 logger = logging.getLogger("jarvis.kernel.audit")

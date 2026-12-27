@@ -76,3 +76,22 @@ green 7.
   (hash/canonical impact to verify).
 - CI terminal is proof for full-conftest runs (host load,
   `--noconftest` labelled).
+
+## 续批 2026-12-27 (trail-check residual)
+
+Kernel `_redact_details` converged on the sole authority
+`audit_value.trail_details_or_none` (max_string 1_000_000, large
+evidence text preserved): numeric otp/pin/api_key/password masked
+(previously only string values were redacted, so plain numeric
+credentials entered the chain); cyclic/non-string-key/NaN/Inf/
+bytes/huge details no longer crash or ride — the event still lands
+with `details_dropped: true`. `details_copy_or_none` cycle/deep
+shapes read garbage instead of RecursionError. Approval audit
+trail projection (`audit_trail_projection`) redacts stored details
+via `projection_redact` instead of returning them raw to the
+frontend; garbage rows skipped. Guards
+`tests/test_trail_check_20261227.py` red -> green 5; regression
+trail 20261226+20261227 13 passed `--noconftest` (load-labelled,
+CI terminal is proof); ruff F,E9 clean. Stored rows untouched
+(deletion/repair needs Hughes approval); CI terminal, full
+conftest, resident old tree, Windows real machine unverified.

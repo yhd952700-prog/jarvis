@@ -493,6 +493,46 @@ def _stamp(item: Dict[str, Any]) -> Dict[str, Any]:
     return _stamp_times(item)
 
 
+def audit_trail_projection(events: Any) -> List[Dict[str, Any]]:
+    """审批审计回看投影（trail-check 续批）。
+
+    存量行 details 原样进前端会带出数值 otp/cookie/引用秘密；
+    投影走唯一权威 ``audit_value.projection_redact``，action 只认
+    有界文本，垃圾行跳过不崩。
+    """
+    from src.common.audit_value import projection_redact, token_or_none
+
+    trail: List[Dict[str, Any]] = []
+    if not isinstance(events, (list, tuple)):
+        return trail
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        details = event.get("details")
+        action = ""
+        if isinstance(details, dict):
+            raw_action = details.get("action")
+            if isinstance(raw_action, str) and len(raw_action) <= 256:
+                action = raw_action
+        if action and not action.startswith("workflow."):
+            continue
+        projected = projection_redact(details) if isinstance(details, dict) else {}
+        trail.append({
+            "event_id": token_or_none(event.get("event_id"), 256)
+            or token_or_none(event.get("id"), 256),
+            "timestamp": event.get("timestamp")
+            if isinstance(event.get("timestamp"), (int, float))
+            and not isinstance(event.get("timestamp"), bool) else None,
+            "timestamp_text": epoch_local_text_or_none(event.get("timestamp")),
+            "event_type": token_or_none(event.get("event_type"), 256),
+            "principal_id": token_or_none(event.get("principal_id"), 256),
+            "outcome": token_or_none(event.get("outcome"), 64),
+            "action": action,
+            "details": projected if isinstance(projected, dict) else {},
+        })
+    return trail
+
+
 def build_router(
     viewer_dependency: Optional[Callable[..., Any]] = None,
     write_dependency: Optional[Callable[..., Any]] = None,
@@ -735,27 +775,7 @@ def build_router(
         except Exception:  # noqa: BLE001 - 审计只读回看，失败不阻断详情
             logger.warning("approval audit trail unavailable: %s", run_id)
             return []
-        trail = []
-        for event in events or []:
-            details = event.get("details") if isinstance(event, dict) else None
-            action = ""
-            if isinstance(details, dict):
-                action = str(details.get("action") or "")
-            if action and not action.startswith("workflow."):
-                continue
-            trail.append(
-                {
-                    "event_id": event.get("event_id") or event.get("id"),
-                    "timestamp": event.get("timestamp"),
-                    "timestamp_text": _text_time(event.get("timestamp")),
-                    "event_type": event.get("event_type"),
-                    "principal_id": event.get("principal_id"),
-                    "outcome": event.get("outcome"),
-                    "action": action,
-                    "details": details if isinstance(details, dict) else {},
-                }
-            )
-        return trail
+        return audit_trail_projection(events)
 
     _text_time = epoch_local_text_or_none
 

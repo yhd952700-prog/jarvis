@@ -124,13 +124,42 @@ def enum_or_none(value: Any, enum_cls):
     return None
 
 
-def _normalize_json(value: Any) -> Any:
+_NORMALIZE_MAX_DEPTH = 32
+
+
+def _normalize_json(value: Any, _depth: int = 0, _seen=None) -> Any:
+    """Enum-normalizing copy; cycles/over-deep read None (garbage).
+
+    Trail-check residual 2026-12-27: a cyclic details dict recursed
+    until RecursionError inside ``details_copy_or_none`` instead of
+    reading garbage, so one bad caller could crash the trail write.
+    """
+    if _depth > _NORMALIZE_MAX_DEPTH:
+        return None
     if isinstance(value, Enum):
         return value.value
-    if isinstance(value, dict):
-        return {k: _normalize_json(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_normalize_json(v) for v in value]
+    if isinstance(value, (dict, list, tuple)):
+        if _seen is None:
+            _seen = set()
+        marker = id(value)
+        if marker in _seen:
+            return None
+        _seen = _seen | {marker}
+        if isinstance(value, dict):
+            out = {}
+            for key, item in value.items():
+                cleaned = _normalize_json(item, _depth + 1, _seen)
+                if cleaned is None and item is not None:
+                    return None
+                out[key] = cleaned
+            return out
+        out_list = []
+        for item in value:
+            cleaned = _normalize_json(item, _depth + 1, _seen)
+            if cleaned is None and item is not None:
+                return None
+            out_list.append(cleaned)
+        return out_list
     return value
 
 
@@ -147,7 +176,8 @@ def details_copy_or_none(value: Any, max_string: int = 4096) -> Optional[dict]:
     if not isinstance(value, dict):
         return None
     normalized = _normalize_json(value)
-    if not bounded_value_ok(normalized, max_string=max_string):
+    if normalized is None or not bounded_value_ok(
+            normalized, max_string=max_string):
         return None
     return copy.deepcopy(normalized)
 
@@ -256,7 +286,8 @@ def flag_true(value: Any) -> bool:
     return value is True
 
 
-def trail_details_or_none(details: Any, reserved=()) -> Optional[dict]:
+def trail_details_or_none(details: Any, reserved=(),
+                          max_string: int = 4096) -> Optional[dict]:
     """Bounded JSON details copy for a trail write, else None.
 
     Reserved keys are dropped (the writer's own action/module/layer
@@ -264,7 +295,7 @@ def trail_details_or_none(details: Any, reserved=()) -> Optional[dict]:
     are masked and quoted secrets in string values redacted, so a
     plain ``password=...`` value never enters the chain in clear.
     """
-    cleaned = details_copy_or_none(details)
+    cleaned = details_copy_or_none(details, max_string=max_string)
     if cleaned is None:
         return None
     for key in reserved:
