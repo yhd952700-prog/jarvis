@@ -20,10 +20,19 @@ verified as good. The background checkpointer coerced
 stats crashed on garbage counts and subtracted negative ones, and
 coverage ``rooted_at_genesis="false"`` with negative uncovered
 counts read as rooted/complete -- a false green.
+
+Numeric verdicts (positive_int/count/count_clean_zero/
+lock_timeout/estimate/payload numbers) live in the TS
+core ``checkpoint.value``
+(sidecar/src/checkpoint-value-judgement.ts, dual345 A);
+this module keeps probes only (kind plus int/float
+repr). Item/scope/status text stays local. Core
+unavailable: positive/lock/payload refuse, count and
+estimate read 0, clean-zero reads False, fail closed.
+Former Python numeric verdicts deleted.
 """
 from __future__ import annotations
 
-import math
 import re
 from typing import Any, Optional
 
@@ -42,6 +51,47 @@ STATUSES = ("ok", "degraded", "failed")
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
 
 
+def _fact(value: Any) -> dict:
+    """Probe: kind + int/float repr only.
+
+    Only true int/float shapes carry facts (bool,
+    str and containers are invalid, as before)."""
+    if value is None:
+        return {"kind": "none", "int": None, "float": None}
+    if isinstance(value, bool):
+        return {"kind": "bool", "int": None, "float": None}
+    if isinstance(value, int):
+        text = str(value)
+        int_fact = text if len(text.lstrip("-")) <= 19 else (
+            "overflow_neg" if value < 0 else "overflow_pos")
+        try:
+            float_fact = repr(float(value))
+        except OverflowError:
+            float_fact = "overflow"
+        return {"kind": "int", "int": int_fact,
+                "float": float_fact}
+    if isinstance(value, float):
+        return {"kind": "float", "int": None,
+                "float": repr(value)}
+    if isinstance(value, str):
+        return {"kind": "str", "int": None, "float": None}
+    return {"kind": "invalid", "int": None, "float": None}
+
+
+def _judge(method: str, params: dict):
+    from src.dual_engine.checkpoint_value_judgement import judge
+
+    try:
+        verdict = judge(method, "global_legacy", params)
+    except Exception:
+        return None
+    if not isinstance(verdict, dict) \
+            or verdict.get("ok") is not True:
+        return None
+    raw = verdict.get("value")
+    return raw if isinstance(raw, str) else None
+
+
 def _single_line(value: Any, cap: int) -> Optional[str]:
     if not isinstance(value, str) or not value.strip() \
             or len(value) > cap:
@@ -52,25 +102,28 @@ def _single_line(value: Any, cap: int) -> Optional[str]:
 
 
 def positive_int_or_none(value: Any, *, high: int) -> Optional[int]:
-    """True int in ``1..high``; bool/float/str never coerced."""
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    return value if 1 <= value <= high else None
+    """True int in ``1..high``; bool/float/str never coerced.
+
+    Judgement in the TS core; core unavailable reads
+    None, fail closed."""
+    raw = _judge("positive_int",
+                 {"value": _fact(value), "high": _fact(high)})
+    return None if raw is None else int(raw)
 
 
 def count_or_zero(value: Any) -> int:
-    """Stored/reported count: garbage or negative reads 0."""
-    if isinstance(value, bool) or not isinstance(value, int):
-        return 0
-    return value if 0 <= value <= MAX_COUNT else 0
+    """Stored/reported count: garbage or negative reads 0.
+
+    Judgement in the TS core; core unavailable reads 0."""
+    raw = _judge("count", {"value": _fact(value)})
+    return 0 if raw is None else int(raw)
 
 
 def count_clean_zero(value: Any) -> bool:
     """Coverage count proves zero only as true 0/None; garbage or
     negative never proves completeness."""
-    return value is None or (
-        isinstance(value, int) and not isinstance(value, bool)
-        and value == 0)
+    raw = _judge("count_clean_zero", {"value": _fact(value)})
+    return raw == "1"
 
 
 def item_id_or_none(value: Any) -> Optional[str]:
@@ -83,13 +136,10 @@ def scope_or_none(value: Any) -> Optional[str]:
 
 
 def lock_timeout_or_none(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    if not math.isfinite(number) \
-            or not 0 <= number <= MAX_LOCK_TIMEOUT_SECONDS:
-        return None
-    return number
+    """Finite lock timeout 0..7 days; judgement in the
+    TS core, core unavailable reads None, fail closed."""
+    raw = _judge("lock_timeout", {"value": _fact(value)})
+    return None if raw is None else float(raw)
 
 
 def result_or_none(value: Any) -> Optional[dict]:
@@ -102,27 +152,20 @@ def checkpoint_payload_or_none(
     """Stored batch-checkpoint file shape, bound to its scope."""
     if not isinstance(value, dict):
         return None
-    version = value.get("version")
-    if isinstance(version, bool) or version != 1:
-        return None
     if scope_or_none(value.get("scope")) != scope:
         return None
     if checkpoint_interval_or_none(value.get("interval")) is None:
         return None
-    if count_or_zero(value.get("completed_count")) \
-            != value.get("completed_count") \
-            or isinstance(value.get("completed_count"), bool):
+    if _judge("payload_numbers", {
+            "version": _fact(value.get("version")),
+            "completed": _fact(value.get("completed_count")),
+            "output": _fact(value.get("output_bytes"))}) != "1":
         return None
     sha = value.get("completed_ids_sha256")
     if not isinstance(sha, str) or _SHA256_RE.fullmatch(sha) is None:
         return None
     last_id = value.get("last_id")
     if last_id is not None and item_id_or_none(last_id) is None:
-        return None
-    output_bytes = value.get("output_bytes")
-    if isinstance(output_bytes, bool) \
-            or not isinstance(output_bytes, int) \
-            or not 0 <= output_bytes <= MAX_OUTPUT_BYTES:
         return None
     if _single_line(value.get("updated_at"), 128) is None:
         return None
@@ -141,11 +184,6 @@ def rooted_flag(value: Any) -> bool:
 
 def estimate_seconds(events: Any, us_per_event: Any) -> float:
     """Verify-time estimate; garbage/negative reads 0, never crashes."""
-    count = count_or_zero(events)
-    if isinstance(us_per_event, bool) \
-            or not isinstance(us_per_event, (int, float)):
-        return 0.0
-    rate = float(us_per_event)
-    if not math.isfinite(rate) or rate < 0:
-        return 0.0
-    return count * rate / 1_000_000.0
+    raw = _judge("estimate", {"events": _fact(events),
+                              "rate": _fact(us_per_event)})
+    return 0.0 if raw is None else float(raw)

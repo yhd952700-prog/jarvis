@@ -4479,6 +4479,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/checkpoint_value.py Python numeric verdicts deleted (positive_int true int 1..high, count true int 0..1e9 else 0, count_clean_zero None or true 0 only, lock_timeout finite 0..604800s, estimate count*rate/1e6 garbage rate 0, payload version/completed/output numbers moved to TS sole authority; adapter probes typed facts only, kind plus int/float repr; item/scope/status text never crosses IPC)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-checkpoint-value-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS checkpoint value judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/checkpoint-value-judgement.ts (IPC checkpoint.value; Python adapter src/dual_engine/checkpoint_value_judgement.py + src/common/checkpoint_value.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-checkpoint-value-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/remote_value.py Python numeric verdicts deleted (listen_port true int or pure digit string 1..65535, probe_timeout finite >0 clamped 0.1..30s moved to TS sole authority; adapter probes typed facts only, kind plus int/float repr and string codepoints; mode/IP/host text never crosses IPC)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",
