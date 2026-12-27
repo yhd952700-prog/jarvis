@@ -133,3 +133,77 @@ def pool_queue_read(value: Any) -> Optional[int]:
         return queue_bound_or_raise(value)
     except ValueError:
         return 0
+
+
+# --- semaphore-check-b residual shapes (20261227) ---
+# LocalScheduler caps accepted NaN/inf/huge (NaN slots compare
+# False, so claiming never throttled), the knowledge upload
+# semaphore accepted 0/NaN/huge/fake stock objects, the dual
+# call-slot ledger over-admitted on negative in_use and hung
+# on a NaN timeout, and DispatchQueue tampered caps crashed
+# or widened. Judged reads below never widen past the cap the
+# object was built with.
+
+MAX_CONCURRENCY = 1024
+MAX_UPLOAD_CONCURRENCY = 64
+
+
+def cap_or_raise(value: Any, name: str, *, maximum: int) -> int:
+    """Construction cap: exact int in [1, maximum] or ValueError."""
+    return count_or_raise(value, name, minimum=1, maximum=maximum)
+
+
+def cap_read(value: Any, *, built_cap: Any, maximum: int,
+             minimum: int = 1) -> int:
+    """Tampered-cap read: judged current value, never above the
+    built cap; garbage reads the built cap itself."""
+    built = pool_bound_read(built_cap, minimum=minimum,
+                            maximum=maximum, fallback=minimum)
+    current = pool_bound_read(value, minimum=minimum,
+                              maximum=maximum, fallback=built)
+    return min(current, built)
+
+
+def slots_or_default(value: Any, default: int, *, maximum: int) -> int:
+    """Module-global slot count: garbage reads the factory
+    default, never 0 (deadlock) or huge (unbounded)."""
+    return pool_bound_read(value, minimum=1, maximum=maximum,
+                           fallback=default)
+
+
+def slot_timeout_or_none(value: Any) -> Optional[float]:
+    """Call-slot wait budget: finite nonneg seconds or None
+    (refuse promptly; a NaN deadline hung the wait forever)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or not math.isfinite(value) \
+            or not 0 <= value <= MAX_TIMEOUT:
+        return None
+    return float(value)
+
+
+def call_slot_ledger(in_use: Any, grants: Any, *, cap: int) -> tuple:
+    """Reconciled (in_use, grants) for the call-slot ledger.
+
+    A real grant set is the truth (its size is the count);
+    garbage grants read empty and a garbage count reads the
+    grants size, so a negative/tampered count can never
+    over-admit past ``cap`` and release never goes negative.
+    """
+    judged_cap = pool_bound_read(cap, minimum=1, maximum=MAX_CONCURRENCY,
+                                 fallback=1)
+    if type(grants) is set:
+        judged_grants = {token for token in grants
+                         if hashable_token(token)}
+        return min(len(judged_grants), judged_cap), judged_grants
+    if isinstance(in_use, bool) or not isinstance(in_use, int) \
+            or in_use < 0:
+        return 0, set()
+    return min(in_use, judged_cap), set()
+
+
+def hashable_token(value: Any) -> bool:
+    try:
+        hash(value)
+    except Exception:
+        return False
+    return True

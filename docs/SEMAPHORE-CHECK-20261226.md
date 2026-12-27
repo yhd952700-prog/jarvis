@@ -25,3 +25,42 @@
 
 残留：存量坏行读面清洗不回写（删数据待 Hughes 批）。
 未验：CI 终态、全量 conftest、常驻旧树、真账号。
+
+## 续批 b（2026-12-27）
+
+范围：信号量残留面——LocalScheduler 并发/队列上限、知识上传
+asyncio.Semaphore、双引擎 call-slot 台账、DispatchQueue 篡改上限；
+首批 ExportPool/AttemptLimiter/Tiered、dispatch 三批已判定面未重做。
+探针只临时目录实证全中，判定扩唯一权威
+`src/common/semaphore_value.py`（cap_or_raise/cap_read/
+slots_or_default/slot_timeout_or_none/call_slot_ledger）。
+
+真缺陷与修复：
+1. LocalScheduler `max_concurrency`/`max_queue` 只查 `<1`：
+   bool/1.5/NaN/inf/10^9 照收（NaN slots 比较恒假永不节流）、
+   字符串/容器 TypeError 裸崩、env 巨值照收。现构造 exact int
+   判定（并发≤1024、队列≤100000），env_failfast_int 加 maximum
+   上限 fail-fast；篡改后读面 cap_read 垃圾读建时上限、永不
+   放宽（critical_reserve/admission/tick/queue_status 同读面）。
+2. 知识上传信号量：全局改 0 永久堵死、NaN/True/巨值照收、
+   字符串/None/容器崩、存量假对象/evil 子类照用崩 async with、
+   `_value` 放宽到 10^9 无界展开。现槽位判定垃圾回出厂 2
+   （上限 64），存量非 exact Semaphore 换真、_value 钳回上限。
+3. 双引擎 call-slot 台账：`in_use=-100` 超发越过 48 上限、
+   字符串/NaN/bool 崩或永拒、非 set grants 崩、不可哈希 token
+   崩、NaN 超时 wait 挂死、release 可驱负。现台账对账
+   （真 grants 集大小为真相、垃圾读空）、超时判定垃圾即拒、
+   token 可哈希判定、cap 全局判定回 48、cond 篡改重建。
+4. DispatchQueue 篡改 `max_concurrency`/`max_queue`：NaN 状态
+   原样回吐、字符串 submit/start 崩、巨值放宽。现 cap_read
+   读面（submit/start/start_by_id/finish/status），垃圾读建时
+   上限、永不放宽，建时 0 保留。
+
+验证：守卫先红 6 后绿 6；窄回归信号量两批+mutex+dispatch
+三批 33 passed、本地调度子集 15 passed、scheduler 两批
+12 passed（`--noconftest` 高载标注，终态以 CI 为准）；
+scheduler_smoke 缺 plugins.cron 收集红为既有环境。
+
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+
+CI 绿轮，本线未删数据）。
+未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。

@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from src.common.backoff_value import positive_jitter_delay
+from src.common import semaphore_value as _sv
 from src.common.dual_engine_value import (
     clean_budget_count,
     clean_executable,
@@ -5702,26 +5703,52 @@ class SidecarSupervisor:
         on the caller's interruption path, and an
         interruption while waiting records nothing, so the
         same release cannot steal another caller's slot."""
-        deadline = time.monotonic() + timeout_s
+        # Ledger shapes judged (semaphore-check-b): a negative
+        # or garbage in_use over-admitted past the cap, a NaN
+        # timeout hung the wait forever, non-set grants and
+        # unhashable tokens crashed. Garbage refuses promptly.
+        judged_timeout = _sv.slot_timeout_or_none(timeout_s)
+        if judged_timeout is None or not _sv.hashable_token(token):
+            return False
+        cap = _sv.slots_or_default(
+            _MAX_CONCURRENT_CALLS, 48, maximum=64)
+        if type(self._call_slot_cond) is not type(threading.Condition()):
+            self._call_slot_cond = threading.Condition()
+        deadline = time.monotonic() + judged_timeout
         with self._call_slot_cond:
-            while token not in self._call_slot_grants:
-                if (self._call_slots_in_use
-                        < _MAX_CONCURRENT_CALLS):
-                    self._call_slots_in_use += 1
+            while True:
+                (self._call_slots_in_use,
+                 self._call_slot_grants) = _sv.call_slot_ledger(
+                     self._call_slots_in_use,
+                     self._call_slot_grants, cap=cap)
+                if token in self._call_slot_grants:
+                    return True
+                if self._call_slots_in_use < cap:
                     self._call_slot_grants.add(token)
+                    self._call_slots_in_use = min(
+                        len(self._call_slot_grants), cap)
                     return True
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     return False
                 self._call_slot_cond.wait(remaining)
-            return True
 
     def _release_call_slot(self, token: object) -> None:
         """Return ``token``'s slot if it was ever granted."""
+        if type(self._call_slot_cond) is not type(threading.Condition()):
+            self._call_slot_cond = threading.Condition()
         with self._call_slot_cond:
-            if token in self._call_slot_grants:
+            cap = _sv.slots_or_default(
+                _MAX_CONCURRENT_CALLS, 48, maximum=64)
+            (self._call_slots_in_use,
+             self._call_slot_grants) = _sv.call_slot_ledger(
+                 self._call_slots_in_use,
+                 self._call_slot_grants, cap=cap)
+            if _sv.hashable_token(token) \
+                    and token in self._call_slot_grants:
                 self._call_slot_grants.discard(token)
-                self._call_slots_in_use -= 1
+                self._call_slots_in_use = min(
+                    len(self._call_slot_grants), cap)
                 self._call_slot_cond.notify(1)
 
     def call(

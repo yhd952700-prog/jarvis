@@ -128,6 +128,7 @@ from src.common.duration_value import bounded_duration
 from src.common.lease_value import id_or_none as _lease_id_or_none
 from src.common.lease_value import true_flag as _lease_true_flag
 from src.common.env_parse import env_failfast_int
+from src.common import semaphore_value as _sv
 from src.common.query_text import like_escape
 from src.common.input_guard import (
     normalize_optional_space_id as _validate_space_id,
@@ -346,13 +347,15 @@ def default_scheduler_db() -> str:
 
 def default_max_concurrency() -> int:
     return env_failfast_int(
-        "JARVIS_LOCAL_SCHEDULER_CONCURRENCY", DEFAULT_MAX_CONCURRENCY, 1)
+        "JARVIS_LOCAL_SCHEDULER_CONCURRENCY", DEFAULT_MAX_CONCURRENCY, 1,
+        maximum=_sv.MAX_CONCURRENCY)
 
 
 def default_max_queue() -> int:
     """``JARVIS_LOCAL_SCHEDULER_MAX_QUEUE`` (default 5000, min 1)."""
     return env_failfast_int(
-        "JARVIS_LOCAL_SCHEDULER_MAX_QUEUE", DEFAULT_MAX_QUEUE, 1)
+        "JARVIS_LOCAL_SCHEDULER_MAX_QUEUE", DEFAULT_MAX_QUEUE, 1,
+        maximum=_sv.MAX_QUEUE)
 
 
 def default_job_timeout_seconds() -> float:
@@ -500,14 +503,17 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         load_shed_fn: Optional[Callable[[], bool]] = None,
     ) -> None:
         self.db_path = db_path or default_scheduler_db()
-        self.max_concurrency = (
-            default_max_concurrency() if max_concurrency is None else max_concurrency
-        )
-        if self.max_concurrency < 1:
-            raise ValueError("max_concurrency must be >= 1")
-        self.max_queue = default_max_queue() if max_queue is None else max_queue
-        if self.max_queue < 1:
-            raise ValueError("max_queue must be >= 1")
+        # 计数上限判定（semaphore-check-b）：NaN 比较恒假会让
+        # slots 永不节流、inf/巨值无界领任务、字符串裸崩。
+        self.max_concurrency = _sv.cap_or_raise(
+            default_max_concurrency() if max_concurrency is None
+            else max_concurrency,
+            "max_concurrency", maximum=_sv.MAX_CONCURRENCY)
+        self.max_queue = _sv.cap_or_raise(
+            default_max_queue() if max_queue is None else max_queue,
+            "max_queue", maximum=_sv.MAX_QUEUE)
+        self._built_max_concurrency = self.max_concurrency
+        self._built_max_queue = self.max_queue
         self.job_timeout_seconds = (
             default_job_timeout_seconds()
             if job_timeout_seconds is None
@@ -850,10 +856,24 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
 
     # -- producer ---------------------------------------------------------
 
+    def _concurrency_cap(self) -> int:
+        """篡改后的并发上限读面：垃圾读建时上限，永不放宽。"""
+        return _sv.cap_read(
+            self.max_concurrency,
+            built_cap=getattr(self, "_built_max_concurrency", None),
+            maximum=_sv.MAX_CONCURRENCY)
+
+    def _queue_cap(self) -> int:
+        """篡改后的队列上限读面：垃圾读建时上限，永不放宽。"""
+        return _sv.cap_read(
+            self.max_queue,
+            built_cap=getattr(self, "_built_max_queue", None),
+            maximum=_sv.MAX_QUEUE)
+
     @property
     def critical_reserve(self) -> int:
         """队列满时只留给 critical 的保留容量（背压让路，CAP-18）。"""
-        return max(1, (self.max_queue + 9) // 10)
+        return max(1, (self._queue_cap() + 9) // 10)
 
     def _check_admission(self, priority: str) -> None:
         """事务内背压判定：满队列时非 critical 拒绝，critical 用保留容量。
@@ -866,7 +886,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 " WHERE status IN ('pending','running','retry_wait')"
             ).fetchone()[0]
         )
-        limit = self.max_queue
+        limit = self._queue_cap()
         if priority == "critical":
             limit += self.critical_reserve
         if active >= limit:
@@ -2143,7 +2163,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         # 全部库操作走工作线程，不堵事件循环（Wave 4 P1(a)）。
         if self._ticks % 30 == 0:
             await self._db_write(self.recover_expired_leases)
-        slots = self.max_concurrency - len(self._active)
+        slots = self._concurrency_cap() - len(self._active)
         if slots <= 0:
             return
         # FULLMARKS Phase 2：shedding 时非关键例行作业延期——只认领关键
@@ -2480,7 +2500,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             by_priority[key] += _sched_count(count, cap=10 ** 9)
         return {
             "active": sum(by_priority.values()),
-            "max_queue": _sched_count(self.max_queue, cap=10 ** 9),
+            "max_queue": self._queue_cap(),
             "critical_reserve": _sched_count(
                 self.critical_reserve, cap=10 ** 9),
             "by_priority": by_priority,

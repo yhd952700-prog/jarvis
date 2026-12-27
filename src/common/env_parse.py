@@ -188,7 +188,8 @@ def env_hour(name: str, default: int) -> int:
 
 
 def env_failfast_int(name: str, default: int, minimum: int,
-                     *, minimum_suffix: str = "") -> int:
+                     *, minimum_suffix: str = "",
+                     maximum: int | None = None) -> int:
     """env 整数 fail-fast 唯一判定（backend-five23）：local_scheduler
     并发/队列与 system_jobs 恢复间隔此前各写一份——未设/空回默认；
     非法或低于 minimum 直接抛 ValueError（配置错误不静默回落，
@@ -204,6 +205,8 @@ def env_failfast_int(name: str, default: int, minimum: int,
     if value < minimum:
         suffix = minimum_suffix.format(value=value) if minimum_suffix else ""
         raise ValueError(f"{name} must be >= {minimum}{suffix}")
+    if maximum is not None and value > maximum:
+        raise ValueError(f"{name} must be <= {maximum}")
     return value
 
 

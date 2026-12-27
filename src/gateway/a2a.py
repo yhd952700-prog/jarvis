@@ -62,6 +62,7 @@ from src.common.data_paths import data_dir_or_default as _data_dir
 from .account_context import deny, require_account_principal, require_write_account_principal
 
 from src.common.markdown_structure import categorized_bullet_items
+from src.common import semaphore_value as _sv
 from src.common.token_value import (
     invite_role_or_raise, invite_row_clean, invite_ttl_days_or_raise,
     subject_or_none, token_text_or_none)
@@ -1652,9 +1653,24 @@ class DispatchQueue:
         self.max_concurrency = judged_cap(
             max_concurrency, DISPATCH_MAX_CONCURRENCY)
         self.max_queue = judged_cap(max_queue, DISPATCH_MAX_QUEUE)
+        self._built_max_concurrency = self.max_concurrency
+        self._built_max_queue = self.max_queue
         self._lock = threading.Lock()
         self._running: Dict[str, Dict[str, Any]] = {}
         self._queued: "deque[Dict[str, Any]]" = deque()
+
+    def _concurrency_cap(self) -> int:
+        # Tampered caps never widen/crash (semaphore-check-b).
+        return _sv.cap_read(
+            self.max_concurrency,
+            built_cap=getattr(self, "_built_max_concurrency", None),
+            maximum=100000, minimum=0)
+
+    def _queue_cap(self) -> int:
+        return _sv.cap_read(
+            self.max_queue,
+            built_cap=getattr(self, "_built_max_queue", None),
+            maximum=100000, minimum=0)
 
     def submit(self, task: Dict[str, Any]) -> Dict[str, Any]:
         item = clean_dispatch_item(task)
@@ -1678,7 +1694,7 @@ class DispatchQueue:
                     return {"id": item["id"], "state": "queued",
                             "position": idx + 1, "duplicate": True,
                             "message": "这个任务已经在排队了，不重复派。"}
-            if len(self._queued) >= self.max_queue:
+            if len(self._queued) >= self._queue_cap():
                 state = load_state()
                 overflow = clean_overflow(
                     state.get("dispatch_overflow", []))
@@ -1716,7 +1732,7 @@ class DispatchQueue:
         if _governance_dispatch_blocked():
             return None
         with self._lock:
-            if len(self._running) >= self.max_concurrency or not self._queued:
+            if len(self._running) >= self._concurrency_cap() or not self._queued:
                 return None
             item = min(self._queued, key=self._sort_key)
             self._queued.remove(item)
@@ -1730,7 +1746,7 @@ class DispatchQueue:
         if _governance_dispatch_blocked():
             return None
         with self._lock:
-            if len(self._running) >= self.max_concurrency:
+            if len(self._running) >= self._concurrency_cap():
                 return None
             wanted = judged_dispatch_id(task_id)
             if not wanted:
@@ -1753,7 +1769,7 @@ class DispatchQueue:
             state = load_state()
             overflow = clean_overflow(
                 state.get("dispatch_overflow", []))
-            if overflow and len(self._queued) < self.max_queue:
+            if overflow and len(self._queued) < self._queue_cap():
                 nxt = min(overflow, key=self._sort_key)
                 overflow.remove(nxt)
                 if nxt.get("id") not in self._running and all(
@@ -1768,14 +1784,14 @@ class DispatchQueue:
         state = load_state()
         with self._lock:
             return {
-                "max_concurrency": self.max_concurrency,
-                "max_queue": self.max_queue,
+                "max_concurrency": self._concurrency_cap(),
+                "max_queue": self._queue_cap(),
                 "running": len(self._running),
                 "queued": len(self._queued),
                 "overflow": len(clean_overflow(
                     state.get("dispatch_overflow", []))),
                 "running_ids": sorted(self._running),
-                "message": "派活排队正常。" if len(self._queued) < self.max_queue else "派活队列已满，新任务先进溢出区等着，不会丢。",
+                "message": "派活排队正常。" if len(self._queued) < self._queue_cap() else "派活队列已满，新任务先进溢出区等着，不会丢。",
             }
 
 

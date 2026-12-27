@@ -75,6 +75,7 @@ from fastapi import (
 from pydantic import BaseModel, Field, field_validator
 
 from src.common.query_value import query_offset
+from src.common import semaphore_value as _sv
 from src.common.input_guard import (
     ensure_json_serializable,
     normalize_required_name,
@@ -415,12 +416,29 @@ _TEMP_UPLOAD_PREFIX = "jarvis-kb-upload-"
 
 
 def _upload_limiter() -> asyncio.Semaphore:
-    """每个事件循环一个信号量：测试或多 loop 场景不会把等待者绑错 loop。"""
+    """每个事件循环一个信号量：测试或多 loop 场景不会把等待者绑错 loop。
+
+    槽位数与存量信号量都判定（semaphore-check-b）：全局被改成
+    0/NaN/巨值时回出厂 2（0 会永久堵死上传、巨值无界展开），
+    存量假对象/子类换真信号量，_value 被放宽时钳回上限。
+    """
+    global _upload_limiters
+    if type(_upload_limiters) is not weakref.WeakKeyDictionary:
+        _upload_limiters = weakref.WeakKeyDictionary()
+    slots = _sv.slots_or_default(
+        _UPLOAD_CONCURRENCY, 2, maximum=_sv.MAX_UPLOAD_CONCURRENCY)
     loop = asyncio.get_running_loop()
     limiter = _upload_limiters.get(loop)
-    if limiter is None:
-        limiter = asyncio.Semaphore(_UPLOAD_CONCURRENCY)
+    if type(limiter) is not asyncio.Semaphore:
+        limiter = asyncio.Semaphore(slots)
         _upload_limiters[loop] = limiter
+        return limiter
+    value = limiter._value
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or value < 0:
+        limiter._value = slots
+    elif value > slots:
+        limiter._value = slots
     return limiter
 
 
