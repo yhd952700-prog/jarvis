@@ -906,22 +906,14 @@ def _read_plugins_config() -> Dict[str, Any]:
     只读 ``plugins`` 键；读不到/解析失败时返回空 dict（调用方用默认值），
     绝不影响启动。
     """
-    try:
-        import yaml
-    except Exception:
-        return {}
+    from src.common.yaml_value import environment_name, read_yaml_mapping
+
     repo_root = Path(__file__).resolve().parents[3]
     config_dir = repo_root / "config"
-    environment = (os.environ.get("APP_ENV") or "development").strip().lower()
+    environment = environment_name(os.environ.get("APP_ENV"))
     merged: Dict[str, Any] = {}
     for name in ("default.yaml", f"{environment}.yaml"):
-        try:
-            with open(config_dir / name, "r", encoding="utf-8") as f:
-                doc = yaml.safe_load(f) or {}
-        except Exception:
-            continue
-        if not isinstance(doc, dict):
-            continue
+        doc = read_yaml_mapping(config_dir / name)
         plugins = doc.get("plugins")
         if isinstance(plugins, dict):
             for key, value in plugins.items():

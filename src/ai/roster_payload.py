@@ -136,9 +136,12 @@ def load_registry() -> dict[str, Any]:
         return copy.deepcopy(_cache[1])
 
     try:
-        import yaml  # noqa: F401  (config_manager 已依赖，属既有第三方栈)
+        from src.common.yaml_value import parse_yaml_mapping, read_yaml_text_bounded
 
-        raw = yaml.safe_load(REGISTRY_PATH.read_text(encoding="utf-8"))
+        text = read_yaml_text_bounded(REGISTRY_PATH, max_bytes=4 * 1024 * 1024)
+        if text is None:
+            raise ValueError("capability registry unreadable or oversize")
+        raw = parse_yaml_mapping(text, max_bytes=4 * 1024 * 1024)
         block = raw["capability-registry"]
         if not isinstance(block, dict):
             raise ValueError("capability-registry block is not a mapping")

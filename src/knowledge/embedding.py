@@ -78,15 +78,9 @@ _CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
 
 
 def _read_yaml(path: Path) -> Dict[str, Any]:
-    if not path.is_file():
-        return {}
-    try:
-        import yaml
+    from src.common.yaml_value import read_yaml_mapping
 
-        document = yaml.safe_load(path.read_text(encoding="utf-8"))
-        return document if isinstance(document, dict) else {}
-    except Exception:  # noqa: BLE001 - config must never break embedding selection
-        return {}
+    return read_yaml_mapping(path)
 
 
 def local_ollama_settings() -> Tuple[str, str]:
@@ -96,11 +90,10 @@ def local_ollama_settings() -> Tuple[str, str]:
     same declaration for embeddings is what makes a plain installation usable
     without the user exporting variables. Environment variables still win.
     """
-    environment = (
-        os.environ.get("APP_ENV") or os.environ.get("JARVIS_ENV") or "development"
-    ).strip().lower()
-    if not environment.replace("-", "").replace("_", "").isalnum():
-        environment = "development"
+    from src.common.yaml_value import environment_name
+
+    environment = environment_name(
+        os.environ.get("APP_ENV") or os.environ.get("JARVIS_ENV"))
     document = _merge(
         _read_yaml(_CONFIG_DIR / "default.yaml"),
         _read_yaml(_CONFIG_DIR / f"{environment}.yaml"),

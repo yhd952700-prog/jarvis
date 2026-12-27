@@ -499,16 +499,10 @@ def resolve_trusted_hosts(allow_origins: list, production: bool) -> list:
 
 
 def _read_yaml(path: Path) -> Dict[str, Any]:
-    if not path.is_file():
-        return {}
-    try:
-        import yaml  # PyYAML is already a runtime dependency (logging/roster use it)
+    # yaml_value sole authority: bounded, no aliases/dup keys, neutral.
+    from src.common.yaml_value import read_yaml_mapping
 
-        document = yaml.safe_load(path.read_text(encoding="utf-8"))
-        return document if isinstance(document, dict) else {}
-    except Exception as exc:  # noqa: BLE001 - config problem must be visible, not fatal
-        logger.error("could not read %s: %s", path, exc)
-        return {}
+    return read_yaml_mapping(path)
 
 
 _RUNTIME_CONFIG_CACHE: Any = None
@@ -524,7 +518,9 @@ def _runtime_config_cache_key() -> Any:
     files' (mtime, size), so a repeated call in one process reuses the loaded
     config, while any real change (env or file) still reloads.
     """
-    environment = (os.environ.get("APP_ENV") or "development").strip().lower()
+    from src.common.yaml_value import environment_name as _env_name
+
+    environment = _env_name(os.environ.get("APP_ENV"))
     stamps = []
     for name in ("default.yaml", f"{environment}.yaml"):
         path = _CONFIG_DIR / name
@@ -656,17 +652,16 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
     Returns the ``server``/``app`` slices the gateway actually consumes, plus a
     normalised ``environment`` string and the ``allow_origins`` override.
     """
-    environment = (os.environ.get("APP_ENV") or "development").strip().lower()
+    from src.common.yaml_value import environment_name as _env_name
+
+    environment = _env_name(os.environ.get("APP_ENV"))
     document = _read_yaml(_CONFIG_DIR / "default.yaml")
     document = _deep_merge(document, _read_yaml(_CONFIG_DIR / f"{environment}.yaml"))
 
     app_cfg = document.get("app") if isinstance(document.get("app"), dict) else {}
     # The env var is authoritative; the file value only fills the gap.
-    environment = (
-        (os.environ.get("APP_ENV") or str(app_cfg.get("environment") or "development"))
-        .strip()
-        .lower()
-    )
+    environment = _env_name(
+        os.environ.get("APP_ENV") or app_cfg.get("environment"))
 
     # 插件配置切片（R5-10）：此前 plugins.* 只存在于 YAML，没有任何代码
     # 读取；现在归一化后返回，供发现（dir/auto_start）、沙箱（sandbox.*）、

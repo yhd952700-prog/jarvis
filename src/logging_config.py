@@ -35,7 +35,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import yaml
 
 from functools import partial
 from .common.env_parse import env_int
@@ -89,16 +88,15 @@ def load_uvicorn_log_config(path: str | os.PathLike[str] | None) -> dict[str, An
     config_path = judged_log_path(path)
     if not config_path.is_file():
         return None
+    from src.common.yaml_value import parse_yaml_mapping, read_yaml_text_bounded
+
+    text = read_yaml_text_bounded(config_path)
+    if text is None:
+        raise RuntimeError("日志配置无法按 UTF-8 解析：oversize or unreadable")
     try:
-        document = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    except Exception as exc:  # noqa: BLE001 - surface the real parse failure
-        raise RuntimeError(
-            f"日志配置无法按 UTF-8 解析：{type(exc).__name__}"
-        ) from exc
-    if not isinstance(document, dict):
-        raise RuntimeError(
-            f"日志配置 {config_path} 的顶层必须是映射，实际是 {type(document).__name__}"
-        )
+        document = parse_yaml_mapping(text)
+    except ValueError as exc:
+        raise RuntimeError(f"日志配置无法解析：{exc}") from None
     config = _normalize_runtime_config(document)
     # 旧版本的日志文件里可能还留着明文凭据（见 ``scrub_legacy_log_leaks``）。
     # 入口都从这里读配置，所以一次性清理挂在这里最省事；目录取配置里

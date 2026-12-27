@@ -100,14 +100,15 @@ def verify_data_paths(
             continue
         if path.suffix.lower() in (".yaml", ".yml"):
             report.yaml_checked += 1
-            try:
-                import yaml
+            from src.common.yaml_value import parse_yaml_text, read_yaml_text_bounded
 
-                yaml.safe_load(path.read_text(encoding="utf-8"))
-            except (OSError, UnicodeDecodeError) as exc:
-                report.ok = False
-                report.issues.append(DataGuardIssue(str(path), "yaml", str(exc)))
-            except Exception as exc:  # yaml.YAMLError without importing it eagerly
+            text = read_yaml_text_bounded(path)
+            try:
+                if text is None:
+                    raise ValueError("yaml unreadable or oversize")
+                parse_yaml_text(text)
+            except ValueError as exc:
+                # Neutral detail only: parser messages echo file content.
                 report.ok = False
                 report.issues.append(DataGuardIssue(str(path), "yaml", str(exc)))
     return report

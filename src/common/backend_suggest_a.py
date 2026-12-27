@@ -106,15 +106,16 @@ def contract_status(spec_path: Path) -> Dict[str, Any]:
     if cached == stamp:
         return dict(_CONTRACT_CACHE["result"])
     try:
-        import yaml
+        from src.common.yaml_value import parse_yaml_mapping, read_yaml_text_bounded
 
-        # CSafeLoader 同为安全加载，2MB 契约解析 8.3s→2.1s；无 C 扩展回落。
-        loader = getattr(yaml, "CSafeLoader", None)
-        text = spec_path.read_text(encoding="utf-8")
-        spec = (yaml.load(text, Loader=loader) if loader else yaml.safe_load(text)) or {}
+        text = read_yaml_text_bounded(spec_path, max_bytes=16 * 1024 * 1024)
+        if text is None:
+            raise ValueError("contract spec unreadable or oversize")
+        spec = parse_yaml_mapping(text, max_bytes=16 * 1024 * 1024)
+        paths = spec.get("paths")
         client = generate_ts_client(spec)
         result = {"available": True, "operations": client.count(": { method:"),
-                  "paths": len(spec.get("paths") or {})}
+                  "paths": len(paths) if isinstance(paths, dict) else 0}
     except Exception:
         result = {"available": False, "operations": 0, "paths": 0}
     _CONTRACT_CACHE["stamp"] = stamp

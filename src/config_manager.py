@@ -18,7 +18,6 @@ from typing import Any, Dict
 # 分片 B 真替换本文件手写双 regex 扁平解析；MIT，pyproject 已声明
 # pyyaml>=6.0.1、锁 6.0.3、oss-registry used:yes，logging_config/
 # skill_import/gateway 等处同为此权威）。只用 safe_load，绝不 load。
-import yaml
 
 from .common.config_value import key_or_none
 from .common.env_compat import resolve_config_key
@@ -126,7 +125,7 @@ class ConfigManager(SingletonMixin):
             return
 
         # 加载所有.yml和.json配置文件
-        for config_file in sorted(CONFIG_DIR.glob("*.yml")) + sorted(CONFIG_DIR.glob("*.json")):
+        for config_file in sorted(CONFIG_DIR.glob("*.yml")) + sorted(CONFIG_DIR.glob("*.yaml")) + sorted(CONFIG_DIR.glob("*.json")):
             try:
                 with open(config_file, 'r', encoding='utf-8') as f:
                     content = f.read()
@@ -137,18 +136,12 @@ class ConfigManager(SingletonMixin):
                         raise ValueError(
                             "JSON 配置顶层必须是映射，实际为 "
                             f"{type(file_config).__name__}")
-                elif config_file.suffix == '.yml':
-                    # PyYAML safe_load 唯一解析权威：嵌套/列表/类型
-                    # 按 YAML 语义，不再 regex 拍平。空文件为空 dict；
-                    # 非 dict 文档 fail-closed 抛错跳过该文件，不猜。
-                    file_config = yaml.safe_load(content)
-                    if file_config is None:
-                        file_config = {}
-                    if not isinstance(file_config, dict):
-                        raise ValueError(
-                            f"YAML 配置顶层必须是映射，实际为 "
-                            f"{type(file_config).__name__}"
-                        )
+                elif config_file.suffix in ('.yml', '.yaml'):
+                    # yaml_value 唯一解析权威：有界/拒别名/拒重复键，
+                    # 非映射 fail-closed 跳过该文件，不猜。
+                    from .common.yaml_value import parse_yaml_mapping
+
+                    file_config = parse_yaml_mapping(content)
 
                 # 文件名作为键前缀
                 file_key = config_file.stem

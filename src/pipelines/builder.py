@@ -453,11 +453,19 @@ class PipelineBuilder:
         Returns:
             A new PipelineBuilder with the configured stages.
         """
+        if not isinstance(config, dict):
+            raise ValueError("pipeline config must be a mapping")
         name = config.get("name", "pipeline")
+        if not isinstance(name, str) or not name.strip() or len(name) > 256:
+            raise ValueError("pipeline name must be bounded text")
         builder = cls(name)
 
         stages_config = config.get("stages", [])
+        if not isinstance(stages_config, list) or len(stages_config) > 1000:
+            raise ValueError("pipeline stages must be a bounded list")
         for stage_config in stages_config:
+            if not isinstance(stage_config, dict):
+                raise ValueError("pipeline stage must be a mapping")
             stage = cls._create_stage_from_config(stage_config)
             builder.stage(stage)
 
@@ -473,12 +481,12 @@ class PipelineBuilder:
         Returns:
             A new PipelineBuilder.
         """
-        import yaml
+        from src.common.yaml_value import parse_yaml_mapping, read_yaml_text_bounded
 
-        with open(file_path, "r", encoding="utf-8") as f:
-            config = yaml.safe_load(f)
-
-        return cls.from_config(config)
+        text = read_yaml_text_bounded(file_path)
+        if text is None:
+            raise ValueError("pipeline yaml unreadable or oversize")
+        return cls.from_config(parse_yaml_mapping(text))
 
     @classmethod
     def from_json_file(cls, file_path: str) -> "PipelineBuilder":
@@ -490,10 +498,12 @@ class PipelineBuilder:
         Returns:
             A new PipelineBuilder.
         """
-        with open(file_path, "r", encoding="utf-8") as f:
-            config = json.load(f)
+        from src.common.yaml_value import read_yaml_text_bounded
 
-        return cls.from_config(config)
+        text = read_yaml_text_bounded(file_path)
+        if text is None:
+            raise ValueError("pipeline json unreadable or oversize")
+        return cls.from_config(json.loads(text))
 
     @classmethod
     def _create_stage_from_config(cls, config: Dict[str, Any]) -> PipelineStage:
@@ -583,7 +593,7 @@ class PipelineBuilder:
             return ConsoleSink(**params)
 
         else:
-            raise ValueError(f"Unknown stage type: {stage_type}")
+            raise ValueError("unknown pipeline stage type")
 
     def _count_stages(self) -> int:
         """Get the current number of stages (for unique naming)."""
