@@ -128,6 +128,65 @@ def lan_ipv4_or_none(value: Any) -> Optional[str]:
     return ip
 
 
+_PRIVATE_LAN_NETWORKS = tuple(ipaddress.ip_network(cidr) for cidr in (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+    "100.64.0.0/10",  # CGNAT / Tailscale-style overlay bind
+))
+
+
+def private_lan_ipv4_or_none(value: Any) -> Optional[str]:
+    """可绑定的局域网 IPv4：只认 RFC1918 + CGNAT。
+
+    ``is_private`` 还含 0.0.0.0/TEST-NET/保留段——0.0.0.0 进来
+    等于绑全部网卡，文档网段绑了也打不开，一律读 None
+    （lan-check）。公网/回环/链路本地/组播/主机名同读 None。
+    """
+    ip = ipv4_or_none(value)
+    if ip is None:
+        return None
+    parsed = ipaddress.IPv4Address(ip)
+    if any(parsed in network for network in _PRIVATE_LAN_NETWORKS):
+        return ip
+    return None
+
+
+def lan_subnet_or_none(value: Any) -> Optional[str]:
+    """存量网段：只认私有/CGNAT IPv4 网络，0.0.0.0/0 与公网读 None。"""
+    if not isinstance(value, str) or len(value) > 64:
+        return None
+    try:
+        network = ipaddress.ip_network(value.strip(), strict=False)
+    except ValueError:
+        return None
+    if network.version != 4:
+        return None
+    if any(network.subnet_of(parent)
+           for parent in _PRIVATE_LAN_NETWORKS):
+        return str(network)
+    return None
+
+
+def lan_host_or_none(value: Any, *,
+                     allow_wildcard: bool = False,
+                     allow_loopback: bool = False) -> Optional[str]:
+    """中继监听地址判定：默认只认私有/CGNAT IPv4。
+
+    CLI 显式运行可放行通配（0.0.0.0/::/空）与回环（本机测试），
+    网关开关 inline 绑定一律不放行——只绑一个局域网地址。
+    公网 IP / 主机名 / 容器永远读 None。
+    """
+    private = private_lan_ipv4_or_none(value)
+    if private is not None:
+        return private
+    if isinstance(value, str):
+        host = value.strip()
+        if allow_wildcard and host in ("", "0.0.0.0", "::"):
+            return host
+        if allow_loopback and host in ("127.0.0.1", "::1", "localhost"):
+            return host
+    return None
+
+
 def external_bind(value: Any) -> bool:
     """监听地址是否对外绑定（通配或非回环）；空/垃圾形状读 False。"""
     if not isinstance(value, str):

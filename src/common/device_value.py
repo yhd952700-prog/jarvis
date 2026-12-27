@@ -124,17 +124,11 @@ def lan_port_or_none(value: Any):
 
 
 def subnet_or_none(value: Any):
-    """Stored subnet: bounded IPv4 network text only."""
-    import ipaddress
+    """Stored subnet: private/CGNAT IPv4 network only
+    (remote_value sole authority; 0.0.0.0/0/public read None)."""
+    from .remote_value import lan_subnet_or_none
 
-    text = heartbeat_text(value, limit=64)
-    if not text:
-        return None
-    try:
-        network = ipaddress.ip_network(text, strict=False)
-    except ValueError:
-        return None
-    return str(network) if network.version == 4 else None
+    return lan_subnet_or_none(heartbeat_text(value, limit=64) or None)
 
 
 def principal_or_empty(value: Any) -> str:

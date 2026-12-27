@@ -302,6 +302,18 @@ def revoked_ids_or_empty(payload: Any) -> set:
     return out
 
 
+def judged_epoch(value: Any) -> Optional[float]:
+    """篡改的过期/锁定时刻：有限真数字才算，容器/串/NaN 读 None。"""
+    return _finite_number(value)
+
+
+def judged_count(value: Any) -> Optional[int]:
+    """篡改的失败计数：真非负整数才算，bool/容器/串读 None。"""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return min(value, 10 ** 12)
+
+
 def port_or_none(value: Any, *, allow_zero: bool = False) -> Optional[int]:
     if isinstance(value, bool) or not isinstance(value, int):
         return None

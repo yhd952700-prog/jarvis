@@ -43,6 +43,7 @@ from ..common.device_value import (
     true_flag,
 )
 from ..common.env_compat import platform_data_dir
+from ..common.remote_value import private_lan_ipv4_or_none
 from ..common.fs_permissions import restrict_to_current_user
 from ..common.request_context import current_origin
 from .policy import require_admin_principal
@@ -138,17 +139,15 @@ def _save_settings(values: Dict[str, Any]) -> None:
 
 
 def _private_ipv4(candidate: Any) -> Optional[str]:
-    if not isinstance(candidate, str):
-        return None
-    try:
-        address = ipaddress.ip_address(candidate)
-    except ValueError:
-        return None
-    if address.version != 4 or address.is_loopback or address.is_link_local:
-        return None
-    if not address.is_private:
-        return None
-    return str(address)
+    # 判定归 remote_value 唯一权威：is_private 含 0.0.0.0/TEST-NET，
+    # 0.0.0.0 进来等于绑全部网卡（lan-check）。
+    return private_lan_ipv4_or_none(candidate)
+
+
+def _notice_or_none(value: Any) -> Optional[str]:
+    """状态提示只认有界单行文本，容器绝不 repr 骑行。"""
+    text = principal_or_empty(value)
+    return text[:512] or None
 
 
 def _default_lan_ip() -> Optional[str]:
@@ -232,7 +231,7 @@ class _Runtime:
                 "devices": [],
                 "online_count": 0,
                 "subnet": subnet_or_none(settings.get("subnet")),
-                "notice": self._notice,
+                "notice": _notice_or_none(self._notice),
                 "risk_notice": RISK_NOTICE,
             }
         snapshot = relay.status()
@@ -254,7 +253,7 @@ class _Runtime:
             "online_count": collection_total(
                 snapshot.get("online_count"), 0),
             "subnet": _subnet_of(lan_ip),
-            "notice": self._notice,
+            "notice": _notice_or_none(self._notice),
             "risk_notice": RISK_NOTICE,
         }
 
@@ -279,10 +278,12 @@ class _Runtime:
                     lan_port=port,
                 )
             except OSError as exc:
+                # 异常原文不回吐（可能骑行路径/秘密），只留类型名。
                 raise HTTPException(
                     status_code=409,
                     detail=(
-                        f"局域网地址 {ip}:{port} 无法监听：{exc}。"
+                        f"局域网地址 {ip}:{port} 无法监听"
+                        f"（{type(exc).__name__}）。"
                         "可能是端口被占用，或 Windows 防火墙拦截了本次绑定。"
                     ),
                 ) from exc
@@ -311,7 +312,7 @@ class _Runtime:
                     relay.stop()
                 except Exception:  # noqa: BLE001 - 关闭失败也必须让开关归零
                     pass
-            self._notice = notice
+            self._notice = _notice_or_none(notice)
             if persist:
                 settings = _load_settings()
                 settings["enabled"] = False

@@ -30,7 +30,6 @@ from __future__ import annotations
 import argparse
 import html
 import http.client
-import ipaddress
 import json
 import os
 import re
@@ -50,6 +49,10 @@ from urllib.parse import parse_qs, quote, urlsplit
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+from src.common.remote_value import (  # noqa: E402
+    lan_host_or_none,
+    private_lan_ipv4_or_none,
+)
 from src.common.relay_value import (  # noqa: E402
     MAX_FORM_BYTES,
     MAX_HEADER_COUNT,
@@ -59,6 +62,8 @@ from src.common.relay_value import (  # noqa: E402
     clean_token,
     connection_tokens,
     content_length_or_none,
+    judged_count,
+    judged_epoch,
     normalized_path,
     path_at_or_under,
     port_or_none,
@@ -211,39 +216,37 @@ def _relay_secret() -> str:
 
 
 def _lan_ipv4_addresses() -> List[str]:
-    """枚举本机可用于局域网访问的 IPv4（跳过回环/链路本地/虚拟网卡噪声）。"""
+    """枚举本机可用于局域网访问的 IPv4（只认 RFC1918 + CGNAT）。
+
+    判定归 remote_value 唯一权威：is_private 含 TEST-NET/保留段，
+    非字符串条目此前 startswith 崩面（lan-check）。
+    """
     found: List[str] = []
+
+    def _accept(item: Any) -> None:
+        judged = private_lan_ipv4_or_none(item)
+        if judged and judged not in found:
+            found.append(judged)
+
     try:
         host = socket.gethostname()
         for item in socket.gethostbyname_ex(host)[2]:
-            if item and not item.startswith("127.") and item not in found:
-                found.append(item)
-    except OSError:
+            _accept(item)
+    except (OSError, TypeError, IndexError):
         pass
     if not found:
         # 不依赖默认路由（UDP connect 不发包），只取出口网卡地址。
+        probe = None
         try:
             probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             probe.connect(("8.8.8.8", 80))
-            candidate = probe.getsockname()[0]
-            probe.close()
-            if candidate and not candidate.startswith("127."):
-                found.append(candidate)
-        except OSError:
+            _accept(probe.getsockname()[0])
+        except (OSError, TypeError, IndexError):
             pass
-    out = []
-    for item in found:
-        try:
-            addr = ipaddress.ip_address(item)
-        except ValueError:
-            continue
-        if (addr.is_private and not addr.is_loopback
-                and not addr.is_link_local and not addr.is_multicast
-                and not addr.is_unspecified) or (
-                addr in ipaddress.ip_network("100.64.0.0/10")):
-            if item not in out:
-                out.append(item)
-    return out
+        finally:
+            if probe is not None:
+                probe.close()
+    return found
 
 
 def _device_name(user_agent: Any) -> str:
@@ -458,7 +461,8 @@ class LoginGuard:
         return f"{device}|{addr}"
 
     def _prune(self, now: float) -> None:
-        for key in [k for k, v in self._blocked_until.items() if v <= now]:
+        for key in [k for k, v in self._blocked_until.items()
+                    if judged_epoch(v) is None or v <= now]:
             self._blocked_until.pop(key, None)
         for key in [k for k, v in self._failures.items() if not v]:
             self._failures.pop(key, None)
@@ -470,7 +474,7 @@ class LoginGuard:
     def blocked_for(self, device_id: str, ip: str) -> int:
         key = self._key(device_id, ip)
         with self._lock:
-            until = self._blocked_until.get(key, 0.0)
+            until = judged_epoch(self._blocked_until.get(key)) or 0.0
             if until <= time.time():
                 self._blocked_until.pop(key, None)
                 return 0
@@ -482,7 +486,8 @@ class LoginGuard:
         with self._lock:
             self._prune(now)
             recent = self._failures.setdefault(key, deque())
-            while recent and now - recent[0] > FAIL_WINDOW_SECONDS:
+            while recent and (judged_epoch(recent[0]) is None
+                              or now - recent[0] > FAIL_WINDOW_SECONDS):
                 recent.popleft()
             recent.append(now)
             if len(recent) >= FAIL_MAX:
@@ -517,7 +522,7 @@ class PairGuard:
     def blocked_for(self, ip: Any) -> int:
         ip = ip[:100] if isinstance(ip, str) else "?"
         with self._lock:
-            until = self._locked_until.get(ip, 0.0)
+            until = judged_epoch(self._locked_until.get(ip)) or 0.0
             if until <= time.time():
                 self._locked_until.pop(ip, None)
                 return 0
@@ -527,22 +532,28 @@ class PairGuard:
         ip = ip[:100] if isinstance(ip, str) else "?"
         now = time.time()
         with self._lock:
-            for key in [k for k, v in self._locked_until.items() if v <= now]:
+            for key in [k for k, v in self._locked_until.items()
+                        if judged_epoch(v) is None or v <= now]:
                 self._locked_until.pop(key, None)
             while len(self._failures) > 10000:
                 self._failures.pop(next(iter(self._failures)), None)
             recent = self._failures.setdefault(ip, deque())
-            while recent and now - recent[0] > PAIR_FAIL_WINDOW_SECONDS:
+            while recent and (judged_epoch(recent[0]) is None
+                              or now - recent[0] > PAIR_FAIL_WINDOW_SECONDS):
                 recent.popleft()
             recent.append(now)
             if len(recent) >= PAIR_FAIL_MAX:
                 self._locked_until[ip] = now + PAIR_LOCK_SECONDS
                 recent.clear()
-            self._global_failures += 1
+            # 篡改计数读耗尽（fail-closed），不崩、不清零放行。
+            current = judged_count(self._global_failures)
+            self._global_failures = (
+                PAIR_GLOBAL_FAIL_MAX if current is None else current + 1)
 
     def global_exhausted(self) -> bool:
         with self._lock:
-            return self._global_failures >= PAIR_GLOBAL_FAIL_MAX
+            current = judged_count(self._global_failures)
+            return current is None or current >= PAIR_GLOBAL_FAIL_MAX
 
     def reset(self) -> None:
         with self._lock:
@@ -572,8 +583,13 @@ class RelayState:
             raise ValueError("lan_port 不合法")
         if port_or_none(admin_port, allow_zero=True) is None:
             raise ValueError("admin_port 不合法")
-        if not isinstance(lan_host, str) or len(lan_host) > 255:
+        # 监听地址判定归 remote_value：公网/主机名/容器不绑、不进
+        # urls；通配只留给 CLI 显式运行，inline 另行收紧。
+        judged_host = lan_host_or_none(
+            lan_host, allow_wildcard=True, allow_loopback=True)
+        if judged_host is None:
             raise ValueError("lan_host 不合法")
+        lan_host = judged_host
         self.backend_host = backend_host
         self.backend_port = backend_port
         self.lan_host = lan_host
@@ -625,20 +641,29 @@ class RelayState:
         self.pair_guard.reset()
         return snapshot
 
+    def _judged_pair_code(self) -> str:
+        code = self.pair_code
+        if isinstance(code, str) and code.isdigit() and len(code) <= 12:
+            return code
+        return ""
+
     def pair_snapshot(self) -> Dict[str, Any]:
         with self._lock:
-            remaining = max(0, int(self.pair_expires_at - time.time()))
+            expires = judged_epoch(self.pair_expires_at)
+            remaining = 0 if expires is None else max(
+                0, int(expires - time.time()))
             return {
-                "pair_code": self.pair_code,
+                "pair_code": self._judged_pair_code(),
                 "pair_expires_in": remaining,
             }
 
     def consume_code(self, code: Any) -> bool:
         with self._lock:
-            if time.time() > self.pair_expires_at:
+            expires = judged_epoch(self.pair_expires_at)
+            if expires is None or time.time() > expires:
                 return False
             supplied = code.strip() if isinstance(code, str) else None
-            if not secret_equal(supplied, self.pair_code):
+            if not secret_equal(supplied, self._judged_pair_code()):
                 return False
             # 一次性：无论后续绑定是否成功，这个码都不再可用。
             self.pair_code = self._new_code()
@@ -646,30 +671,44 @@ class RelayState:
             return True
 
     def lan_urls(self) -> List[str]:
-        return [f"http://{ip}:{self.lan_port}" for ip in self._lan_urls]
+        port = port_or_none(self.lan_port, allow_zero=True)
+        if port is None:
+            return []
+        urls = []
+        for ip in self._lan_urls if isinstance(
+                self._lan_urls, (list, tuple)) else []:
+            judged = private_lan_ipv4_or_none(ip)
+            if judged:
+                urls.append(f"http://{judged}:{port}")
+        return urls
 
     # ---- 活动连接 ---------------------------------------------------------
     def register_connection(self, device_id: str, connection) -> None:
-        if not device_id or connection is None:
+        judged = clean_device_id(device_id)
+        if not judged or connection is None:
             return
         with self._lock:
-            self.connections.setdefault(device_id, set()).add(connection)
+            self.connections.setdefault(judged, set()).add(connection)
 
     def unregister_connection(self, device_id: str, connection) -> None:
-        if not device_id or connection is None:
+        judged = clean_device_id(device_id)
+        if not judged or connection is None:
             return
         with self._lock:
-            bucket = self.connections.get(device_id)
+            bucket = self.connections.get(judged)
             if bucket is None:
                 return
             bucket.discard(connection)
             if not bucket:
-                self.connections.pop(device_id, None)
+                self.connections.pop(judged, None)
 
     def close_device_connections(self, device_id: str) -> int:
         """立刻掐断一台手机的现有连接（不等它下次请求才发现被踢）。"""
+        judged = clean_device_id(device_id)
+        if not judged:
+            return 0
         with self._lock:
-            bucket = list(self.connections.pop(device_id, set()))
+            bucket = list(self.connections.pop(judged, set()))
         return _shutdown_sockets(bucket)
 
     def close_all_connections(self) -> int:
@@ -690,9 +729,14 @@ class RelayState:
             if (isinstance(last, (int, float))
                     and not isinstance(last, bool)
                     and 0 <= now - float(last) <= 60):
-                online.add(str(record.get("id")))
+                judged_id = clean_device_id(record.get("id"))
+                if judged_id:
+                    online.add(judged_id)
         with self._lock:
-            online |= set(self.connections.keys())
+            for key in list(self.connections.keys()):
+                judged = clean_device_id(key)
+                if judged:
+                    online.add(judged)
         return online
 
     def devices_snapshot(self) -> List[Dict[str, Any]]:
@@ -773,10 +817,11 @@ class RelayState:
 
     def notify_gateway_revoked(self, device_id: str) -> None:
         """管理面撤销设备时同步网关注册表（标记 + 吊销已发令牌）。"""
-        if device_id:
+        judged = clean_device_id(device_id)
+        if judged:
             self._gateway_call(
                 "POST",
-                f"/v1/cross-device/relay-devices/{quote(str(device_id), safe='')}/revoke",
+                f"/v1/cross-device/relay-devices/{quote(judged, safe='')}/revoke",
                 {},
             )
 
@@ -786,8 +831,9 @@ class RelayState:
             **snapshot,
             "lan_urls": self.lan_urls(),
             "pair_urls": [
-                f"{base}/__relay/pair?code={snapshot['pair_code']}" for base in self.lan_urls()
-            ],
+                f"{base}/__relay/pair?code={snapshot['pair_code']}"
+                for base in self.lan_urls()
+            ] if snapshot["pair_code"] else [],
             "backend": f"{self.backend_host}:{self.backend_port}",
             "device_count": len(self.devices.list()),
             "online_count": len(self.online_device_ids()),
@@ -1834,17 +1880,25 @@ def start_inline(
     只绑一个显式网卡地址（不是 ``0.0.0.0``）：换 Wi-Fi / 断网时这个地址会消失，
     连接自然进不来，不会顺带监听新网络的地址。
     """
+    # 网关开关只绑一个私有/CGNAT 地址：通配/回环/公网/主机名
+    # 一律拒绝，判定在落盘/绑定之前（lan-check）。
+    judged_host = lan_host_or_none(lan_host)
+    if judged_host is None:
+        raise ValueError("lan_host 只允许局域网私有地址")
+    judged_port = port_or_none(lan_port)
+    if judged_port is None:
+        raise ValueError("lan_port 不合法")
     devices = DeviceStore(_relay_dir() / DEVICE_FILE)
     relay = RelayState(
         backend_host=backend_host,
         backend_port=backend_port,
-        lan_host=lan_host,
-        lan_port=lan_port,
+        lan_host=judged_host,
+        lan_port=judged_port,
         admin_port=0,
         devices=devices,
         admin_token="",
     )
-    lan_server = QuietHTTPServer((lan_host, lan_port), RelayHandler)
+    lan_server = QuietHTTPServer((judged_host, judged_port), RelayHandler)
     lan_server.relay = relay  # type: ignore[attr-defined]
     # 管理面仍然起在回环的随机端口：CLI/排查脚本可以复用，手机碰不到。
     admin_server = QuietHTTPServer(("127.0.0.1", 0), AdminHandler)
