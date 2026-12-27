@@ -70,3 +70,38 @@ Guards: `tests/test_lease_check_b_guards.py` red 6 -> green 6.
 Residual: stored bad rows not rewritten (deletion needs Hughes);
 real Redis/etcd/TS sidecar/Windows unverified; CI terminal is
 the final word.
+
+## 续批 c（20261227）
+
+Residual lease surfaces after batches a/b (computer/distributed
+lease, scheduler/dispatch/desktop/vault lease), fence/expiry checks.
+Judgement extended in the same authority `src/common/lease_value.py`
+(bool / epoch-ms / decision / endpoint-list / connect-timeout).
+
+True defects fixed:
+1. Damage-recovery / abandoned-claim verdicts: `"false"` flags
+   invented a healthy save, container/missing verdicts repr-rode
+   back or crashed, `bool("false")` read abandoned (claim steal),
+   string/NaN/container/huge times crashed or multiplied into
+   garbage. Now real bools + judged epoch-ms only, verdicts judged.
+2. Coordination factory/constructors: container backend/config
+   crashed `.strip`/`.get`, unknown backend echoed garbage,
+   container name/prefix repr-rode into Redis/etcd keys, bare-string
+   etcd endpoints split per character, NaN/string connect timeouts
+   rode into clients, container FileLock directory crashed
+   makedirs. Now all judged neutrally before side effects.
+3. FileLock stored row: garbage token/epoch/caps JSON crashed
+   `current()`/validate/renew/release or split caps per character,
+   and a live garbage row could be stolen by minting a new token.
+   Now read/view judge fail-closed (garbage reads free, never held),
+   live garbage rows refuse acquire.
+4. Host-command vault lease consumer: tampered timeout raised
+   after lease acquire and leaked it unclosed; incomplete secret
+   injection executed silently. Now timeout judged before acquire,
+   env judged complete like the terminal service, lease closed on
+   every post-acquire failure.
+
+Guards: `tests/test_lease_check_c_guards.py` red 5 -> green 5.
+Residual: stored bad rows not rewritten/deleted (Hughes approved
+deletion; backup + list + CI-green round, not done here);
+real Redis/etcd/TS sidecar/Windows unverified; CI terminal final.

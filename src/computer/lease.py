@@ -67,6 +67,7 @@ from typing import Callable, List, Optional
 
 from src.common.clock_value import wall_reading
 from src.common.lease_value import (
+    bool_or_none, decision_or_none, epoch_ms_or_none,
     epoch_seconds_or_none, fence_or_none, id_list_or_none, id_or_none,
     optional_text_or_none, stored_switch_on, true_flag,
     ttl_seconds_or_none)
@@ -263,47 +264,74 @@ def damage_recovery(*, healthy_save_after_recovery: bool,
 
     ``client`` may be a ComputerRecoveryClient or the converged
     facade (backend-five3 calling surface)."""
+    # lease-check-c: only real bools; a truthy "false" invented a
+    # healthy save. Garbage verdicts refuse, never repr-ride back.
+    healthy = bool_or_none(healthy_save_after_recovery)
+    recovered = bool_or_none(already_auto_recovered)
+    judged_fresh = bool_or_none(fresh)
+    if healthy is None or recovered is None or judged_fresh is None:
+        raise LeaseError("lease_shape_invalid")
     if client is not None and not hasattr(client, "lease_decide"):
-        auto_ms = 1_000_000.0 if already_auto_recovered else None
-        home_ms = (2_000_000.0 if healthy_save_after_recovery
-                   else (500_000.0 if already_auto_recovered else None))
+        auto_ms = 1_000_000.0 if recovered else None
+        home_ms = (2_000_000.0 if healthy
+                   else (500_000.0 if recovered else None))
         try:
             result = client.call("computer.damageRecovery", {
                 "homeRevisionAtMs": home_ms,
-                "autoRecoveredAtMs": auto_ms, "fresh": fresh})
+                "autoRecoveredAtMs": auto_ms, "fresh": judged_fresh})
         except Exception as exc:
             raise LeaseError(
-                getattr(exc, "reason", "sidecar_unavailable"),
-                str(exc)) from exc
-        return str(result["action"])
+                id_or_none(getattr(exc, "reason", None))
+                or "sidecar_unavailable",
+                type(exc).__name__) from exc
+        action = decision_or_none(
+            result.get("action") if isinstance(result, dict) else None)
+        if action is None:
+            raise LeaseError("verdict_invalid")
+        return action
     verdict = _decide(client or default_client(), "lease_damage_recovery", "", {
-        "healthy_save_after_recovery": healthy_save_after_recovery,
-        "already_auto_recovered": already_auto_recovered,
-        "fresh": fresh,
+        "healthy_save_after_recovery": healthy,
+        "already_auto_recovered": recovered,
+        "fresh": judged_fresh,
     })
-    return str(verdict["decision"])
+    decision = decision_or_none(verdict.get("decision"))
+    if decision is None:
+        raise LeaseError("verdict_invalid")
+    return decision
 
 
 def is_abandoned_claim(updated_at: Optional[float], now: float,
                        client: Optional[ComputerRecoveryClient] = None) -> bool:
     """TS-core verdict (Rakazo isAbandonedLifecycleClaim, fail-closed)."""
+    # lease-check-c: judged times; only a real True verdict reads
+    # abandoned (bool("false") stole claims).
+    updated_ms = None if updated_at is None else epoch_ms_or_none(updated_at)
+    now_ms = epoch_ms_or_none(now)
+    if now_ms is None or (updated_at is not None and updated_ms is None):
+        raise LeaseError("lease_shape_invalid")
     if client is not None and not hasattr(client, "lease_decide"):
         try:
             result = client.call("computer.isAbandonedClaim", {
-                "updatedAtMs": None if updated_at is None
-                else updated_at * 1000.0,
-                "nowMs": now * 1000.0})
+                "updatedAtMs": updated_ms,
+                "nowMs": now_ms})
         except Exception as exc:
             raise LeaseError(
-                getattr(exc, "reason", "sidecar_unavailable"),
-                str(exc)) from exc
-        return bool(result["abandoned"])
+                id_or_none(getattr(exc, "reason", None))
+                or "sidecar_unavailable",
+                type(exc).__name__) from exc
+        abandoned = bool_or_none(
+            result.get("abandoned") if isinstance(result, dict) else None)
+        if abandoned is None:
+            raise LeaseError("verdict_invalid")
+        return abandoned
     verdict = _decide(client or default_client(), "lease_abandoned_claim", "", {
-        "updated_at_ms": None if updated_at is None
-        else int(round(updated_at * 1000)),
-        "now_ms": int(round(now * 1000)),
+        "updated_at_ms": updated_ms,
+        "now_ms": now_ms,
     })
-    return bool(verdict["abandoned"])
+    abandoned = bool_or_none(verdict.get("abandoned"))
+    if abandoned is None:
+        raise LeaseError("verdict_invalid")
+    return abandoned
 
 
 def _require_id(value, reason: str) -> str:

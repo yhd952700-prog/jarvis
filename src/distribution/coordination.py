@@ -64,7 +64,9 @@ from src.common.fence_value import (
 from src.common.grant_value import (
     lease_grant_id_or_none, lease_grant_ttl_or_none)
 from src.common.lease_value import (
-    capabilities_or_none, era_or_none, id_or_none, ttl_seconds_or_none)
+    capabilities_or_none, connect_timeout_or_none, endpoint_list_or_none,
+    epoch_seconds_or_none, era_or_none, fence_or_none, id_or_none,
+    optional_text_or_none, ttl_seconds_or_none)
 from src.common.http_client import httpx_client
 
 from src.kernels.execution.fence import (
@@ -244,6 +246,21 @@ def _judged_owner(owner: Any) -> Optional[str]:
     if judged is None or "|" in judged:
         return None
     return judged
+
+
+def _judged_backend_config(name, prefix, connect_timeout):
+    """(name, prefix, timeout) judged, or ValueError (lease-check-c).
+
+    Container name/prefix repr-rode into backend keys; NaN/string
+    connect timeouts rode into the client. Neutral errors only.
+    """
+    judged_name = id_or_none(name)
+    judged_prefix = id_or_none(prefix)
+    judged_timeout = connect_timeout_or_none(connect_timeout)
+    if judged_name is None or judged_prefix is None \
+            or judged_timeout is None:
+        raise ValueError("malformed lease backend config")
+    return judged_name, judged_prefix, judged_timeout
 
 
 def _judged_acquire(owner, ttl_sec, granted_capabilities, era, default_ttl):
@@ -667,15 +684,24 @@ class _SqliteStore:
         if not rows:
             return None
         holder, token, acq, exp, rel, epoch, era, caps = rows[0]
+        # lease-check-c: stored garbage never crashes the reader or
+        # splits caps per character; garbage reads as sentinel None/-1
+        # so views/consumers fail closed instead of trusting the row.
+        try:
+            parsed_caps = json.loads(caps) if caps else []
+        except Exception:  # noqa: BLE001 - stored garbage
+            parsed_caps = None
+        judged_caps = (capabilities_or_none(parsed_caps)
+                       if isinstance(parsed_caps, list) else None)
         return {
             "holder": holder,
-            "token": token,
+            "token": fence_or_none(token),
             "acquired_at": acq,
             "expires_at": exp,
             "released_at": rel,
-            "epoch": int(epoch or 0),
-            "era": era,
-            "granted_capabilities": tuple(json.loads(caps)) if caps else (),
+            "epoch": fence_or_none(epoch if epoch is not None else 0),
+            "era": era_or_none(era),
+            "granted_capabilities": judged_caps,
         }
 
     def count_live(self, prefix: Optional[str], now: float) -> int:
@@ -741,7 +767,7 @@ class _SqliteStore:
 
     def bump_epoch(self, name: str) -> int:
         row = self.read(name)
-        epoch = int(row["epoch"]) + 1 if row else 1
+        epoch = ((row["epoch"] or 0) + 1) if row else 1
         # 必须是 upsert：纪元租约从没被 acquire 过时会**没有行**，纯 UPDATE 影响
         # 0 行 → force_new_era() 静默无效（旧持有者照样通过 validate）。
         self._execute(
@@ -803,45 +829,70 @@ class FileLockLease(DistributedLease):
         ttl_sec: float = DEFAULT_TTL_SEC,
     ) -> None:
         judged_name = id_or_none(name)
-        if judged_name is None:
-            raise ValueError("lease name must be a non-empty string")
+        judged_ttl = ttl_seconds_or_none(ttl_sec)
+        # lease-check-c: judge directory/TTL before any fs side effect;
+        # container directory crashed makedirs with a repr path.
+        if directory is None or directory == "":
+            judged_dir = os.path.join(
+                tempfile.gettempdir(), self.DEFAULT_DIRNAME)
+        elif isinstance(directory, (str, os.PathLike)):
+            judged_dir = optional_text_or_none(os.fspath(directory))
+        else:
+            judged_dir = None
+        if judged_name is None or judged_ttl is None or not judged_dir \
+                or "\x00" in judged_dir:
+            raise ValueError("malformed lease backend config")
         self.name = judged_name
-        self._dir = directory or os.path.join(tempfile.gettempdir(), self.DEFAULT_DIRNAME)
+        self._dir = judged_dir
         try:
             os.makedirs(self._dir, exist_ok=True)
         except OSError as exc:
-            raise _fail_closed(exc, f"cannot create lease directory {self._dir!r}") from exc
+            raise _fail_closed(exc, "cannot create lease directory") from exc
         self._mutex = _OsMutex(self._dir, _safe_name(judged_name))
         self._store = _store_for(self._dir)
-        judged_ttl = ttl_seconds_or_none(ttl_sec)
-        if judged_ttl is None:
-            raise ValueError("ttl_sec must be a positive finite number")
         self._default_ttl = judged_ttl
 
     def _view_from(self, row: Optional[Dict[str, Any]]) -> LeaseView:
-        if row is None:
+        # lease-check-c: stored garbage row reads free, never held,
+        # never crashes, caps never split per character.
+        if not isinstance(row, dict):
             return LeaseView(self.name, None, None, None, None, None, 0, "free")
-        holder = row["holder"]
-        token = row["token"]
-        released_at = row["released_at"]
-        if not holder or token is None:
-            state = "released" if released_at is not None else "free"
+        epoch = fence_or_none(row.get("epoch"))
+        holder = _judged_owner(row.get("holder"))
+        token = fence_or_none(row.get("token"))
+        acquired = epoch_seconds_or_none(row.get("acquired_at"))
+        expires = epoch_seconds_or_none(row.get("expires_at"))
+        released = epoch_seconds_or_none(row.get("released_at"))
+        era = era_or_none(row.get("era"))
+        raw_caps = row.get("granted_capabilities")
+        caps = (capabilities_or_none(raw_caps)
+                if isinstance(raw_caps, (list, tuple)) else None)
+        garbage = (
+            epoch is None or era == -1 or caps is None
+            or (row.get("holder") not in (None, "") and holder is None)
+            or (row.get("token") is not None
+                and (token is None or token < 1))
+            or (row.get("acquired_at") is not None and acquired is None)
+            or (row.get("expires_at") is not None and expires is None)
+            or (row.get("released_at") is not None and released is None))
+        if garbage or not holder or token is None:
+            state = "released" if released is not None and not garbage \
+                else "free"
             return LeaseView(
-                self.name, None, None, None, None, released_at, row["epoch"], state
-            )
-        expires_at = float(row["expires_at"] or 0.0)
-        live = not epoch_expired(row["expires_at"] or 0.0)
+                self.name, None, None, None, None,
+                released if not garbage else None, epoch or 0, state)
+        live = expires is not None and not epoch_expired(expires)
         return LeaseView(
             self.name,
             holder,
-            FencingToken(int(token)),
-            row["acquired_at"],
-            expires_at,
-            released_at,
-            row["epoch"],
+            FencingToken(token),
+            acquired,
+            expires,
+            released,
+            epoch,
             "held" if live else "expired",
-            tuple(row["granted_capabilities"] or ()),
-            row["era"],
+            caps or (),
+            era,
         )
 
     # --- DistributedLease ---
@@ -859,6 +910,14 @@ class FileLockLease(DistributedLease):
             with self._mutex.locked():
                 row = self._store.read(self.name)
                 now = time.time()
+                if row and row["holder"] and (
+                        row["token"] is None or row["era"] == -1
+                        or row["granted_capabilities"] is None):
+                    # lease-check-c: live-looking garbage row fails
+                    # closed; never steal it by minting a new token.
+                    if row["expires_at"] is not None and not epoch_expired(
+                            row["expires_at"], now=now):
+                        return False, None
                 if row and row["holder"] and row["token"] is not None:
                     expires_at = row["expires_at"]
                     live = expires_at is not None and not epoch_expired(
@@ -869,7 +928,7 @@ class FileLockLease(DistributedLease):
                             self.name, owner, row["token"], row["acquired_at"],
                             now + ttl, None, row["epoch"], era, caps,
                         )
-                        return True, FencingToken(int(row["token"]))
+                        return True, FencingToken(row["token"])
                     if live:
                         # 他人持有（或本持有者换了纪元）且未过期 —— 明确拒绝。
                         # 注意：绝不把现任令牌交给另一个 owner。
@@ -879,7 +938,7 @@ class FileLockLease(DistributedLease):
                 new_token = self._store.next_global_token()
                 self._store.write(
                     self.name, owner, new_token, now, now + ttl, None,
-                    int(row["epoch"]) if row else 0, era, caps,
+                    (row["epoch"] or 0) if row else 0, era, caps,
                 )
                 return True, FencingToken(new_token)
 
@@ -893,7 +952,7 @@ class FileLockLease(DistributedLease):
         row = _with_retry(lambda: self._store.read(self.name), f"read lease {self.name!r}")
         if row is None or row["holder"] != owner:
             return False
-        if row["token"] is None or int(row["token"]) != int(want):
+        if row["token"] is None or row["token"] != int(want):
             return False
         if row["expires_at"] is None or epoch_expired(row["expires_at"]):
             return False
@@ -911,7 +970,7 @@ class FileLockLease(DistributedLease):
                 row = self._store.read(self.name)
                 if row is None or row["holder"] != owner:
                     return None
-                if row["token"] is None or int(row["token"]) != int(want):
+                if row["token"] is None or row["token"] != int(want):
                     return None
                 if row["expires_at"] is None or epoch_expired(row["expires_at"]):
                     return None  # 已过期：必须重新 acquire 拿更大的令牌
@@ -943,7 +1002,7 @@ class FileLockLease(DistributedLease):
                 row = self._store.read(self.name)
                 if row is None or row["holder"] != owner:
                     return False
-                if row["token"] is None or int(row["token"]) != int(want):
+                if row["token"] is None or row["token"] != int(want):
                     return False
                 self._store.write(
                     self.name, None, None, row["acquired_at"], None, time.time(),
@@ -974,7 +1033,7 @@ class FileLockLease(DistributedLease):
 
     def current_epoch(self) -> int:
         row = _with_retry(lambda: self._store.read(self.name), f"read lease {self.name!r}")
-        return int(row["epoch"]) if row else 0
+        return (row["epoch"] or 0) if row else 0
 
     def force_new_era(self) -> int:
         def _attempt() -> int:
@@ -1123,15 +1182,21 @@ if r then return 1 else return 0 end
         prefix: str = DEFAULT_PREFIX,
         connect_timeout: float = 2.0,
     ) -> None:
-        self.name = name
-        self._url = url or self.DEFAULT_URL
-        self._prefix = prefix
-        self._connect_timeout = connect_timeout
-        self._lease_key = f"{prefix}{name}"
-        self._caps_key = f"{prefix}{name}:caps"
+        judged_name, judged_prefix, judged_timeout = \
+            _judged_backend_config(name, prefix, connect_timeout)
+        judged_url = (optional_text_or_none(url)
+                      if url not in (None, "") else self.DEFAULT_URL)
+        if not judged_url:
+            raise ValueError("malformed lease backend config")
+        self.name = judged_name
+        self._url = judged_url
+        self._prefix = judged_prefix
+        self._connect_timeout = judged_timeout
+        self._lease_key = f"{judged_prefix}{judged_name}"
+        self._caps_key = f"{judged_prefix}{judged_name}:caps"
         # 令牌计数器是**全局**的（不按 name 分），否则令牌不再全局单调。
-        self._token_key = f"{prefix}__global_token__"
-        self._epoch_key = f"{prefix}{name}:epoch"
+        self._token_key = f"{judged_prefix}__global_token__"
+        self._epoch_key = f"{judged_prefix}{judged_name}:epoch"
         self._client = client
         self._injected_client = client is not None
         self._connected = False
@@ -1584,14 +1649,20 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
         prefix: str = DEFAULT_PREFIX,
         connect_timeout: float = 2.0,
     ) -> None:
-        self.name = name
-        self._endpoints = list(endpoints) if endpoints else list(self.DEFAULT_ENDPOINTS)
-        self._prefix = prefix
-        self._connect_timeout = connect_timeout
-        self._lease_key = f"{prefix}{name}"
-        self._caps_key = f"{prefix}{name}:caps"
-        self._epoch_key = f"{prefix}{name}:epoch"
-        self._token_key = f"{prefix}__global_token__"
+        judged_name, judged_prefix, judged_timeout = \
+            _judged_backend_config(name, prefix, connect_timeout)
+        judged_endpoints = (endpoint_list_or_none(endpoints)
+                            if endpoints else list(self.DEFAULT_ENDPOINTS))
+        if judged_endpoints is None:
+            raise ValueError("malformed lease backend config")
+        self.name = judged_name
+        self._endpoints = judged_endpoints
+        self._prefix = judged_prefix
+        self._connect_timeout = judged_timeout
+        self._lease_key = f"{judged_prefix}{judged_name}"
+        self._caps_key = f"{judged_prefix}{judged_name}:caps"
+        self._epoch_key = f"{judged_prefix}{judged_name}:epoch"
+        self._token_key = f"{judged_prefix}__global_token__"
         # 已是实现了极简 KV 面的对象（真实 _EtcdHttpAdapter 或测试假后端）。
         self._client = client
         self._injected_client = client is not None
@@ -1870,8 +1941,16 @@ def get_distributed_lease(
     :param backend: ``"file"``（默认）或 ``"redis"``；``None`` 时读
         :data:`BACKEND_ENV`。
     """
-    config = config or {}
-    raw = (backend or os.environ.get(BACKEND_ENV) or DEFAULT_BACKEND).strip().lower()
+    # lease-check-c: garbage config/backend refuses neutrally,
+    # never crashes on .strip/.get or echoes the garbage value.
+    if config is None:
+        config = {}
+    if not isinstance(config, dict):
+        raise ValueError("malformed lease backend config")
+    raw_value = backend if backend not in (None, "") else (
+        os.environ.get(BACKEND_ENV) or DEFAULT_BACKEND)
+    judged_raw = id_or_none(raw_value)
+    raw = judged_raw.strip().lower() if judged_raw else ""
 
     if raw == "file":
         return FileLockLease(
@@ -1903,7 +1982,7 @@ def get_distributed_lease(
         return lease
 
     raise ValueError(
-        f"Unsupported coordination backend: {raw!r}. Supported: {list(SUPPORTED_BACKENDS)}"
+        f"Unsupported coordination backend. Supported: {list(SUPPORTED_BACKENDS)}"
     )
 
 

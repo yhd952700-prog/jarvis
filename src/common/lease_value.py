@@ -149,3 +149,56 @@ def mapping_list_or_none(value: Any) -> Optional[List[dict]]:
             return None
         out.append(dict(item))
     return out
+
+
+def bool_or_none(value: Any) -> Optional[bool]:
+    """Real bool only; ``"false"``/1/container garbage reads None.
+
+    A truthy ``"false"`` recovery flag invented a healthy save, and
+    ``bool("false")`` read an abandoned-claim verdict as abandoned --
+    the claim-steal direction. Garbage must refuse, not coerce.
+    """
+    return value if isinstance(value, bool) else None
+
+
+def epoch_ms_or_none(value: Any) -> Optional[int]:
+    """Epoch seconds (real finite number) -> int ms, or None.
+
+    String/container/bool/NaN/inf/huge times crashed the abandoned
+    claim check or multiplied into garbage; judged via the epoch
+    authority and bounded non-negative.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    judged = epoch_seconds_or_none(value)
+    if judged is None or judged < 0:
+        return None
+    return int(round(judged * 1000))
+
+
+def decision_or_none(value: Any) -> Optional[str]:
+    """Bounded single-line verdict decision/action, or None."""
+    return id_or_none(value)
+
+
+def endpoint_list_or_none(value: Any) -> Optional[List[str]]:
+    """Backend endpoints: real list/tuple of bounded labels.
+
+    A bare string split per character (``"localhost:2379"`` became
+    14 one-char endpoints); container entries repr-rode into keys.
+    """
+    if not isinstance(value, (list, tuple)) or not value \
+            or len(value) > 64:
+        return None
+    out: List[str] = []
+    for item in value:
+        judged = id_or_none(item)
+        if judged is None:
+            return None
+        out.append(judged)
+    return out
+
+
+def connect_timeout_or_none(value: Any) -> Optional[float]:
+    """Positive finite connect timeout seconds, or None."""
+    return positive_ttl_or_none(value)

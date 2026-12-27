@@ -110,13 +110,10 @@ def local_environment_executor(req: HostCommandRequest) -> Dict[str, Any]:
     if names is None:
         raise PermissionError(
             "secret_names invalid; host command not executed")
-    lease = None
-    injected: Dict[str, str] = {}
-    if names:
-        from src.computer.terminal.vault_provider import vault_secret_provider
-
-        lease = vault_secret_provider(space_id, names, bot_key=bot_key)
-        injected = {k: v for k, v in lease.env.items() if k in names}
+    # lease-check-c: judge timeout BEFORE acquiring the vault lease
+    # (a tampered timeout leaked the lease unclosed), and judge the
+    # injected env complete like the terminal service (incomplete
+    # injection executed silently without the requested secret).
     if req.timeout_seconds is None:
         timeout = HOST_COMMAND_MAX_TIMEOUT_SECONDS
     else:
@@ -124,11 +121,26 @@ def local_environment_executor(req: HostCommandRequest) -> Dict[str, Any]:
         if judged_timeout is None:
             raise ValueError("timeout_seconds invalid")
         timeout = min(judged_timeout, HOST_COMMAND_MAX_TIMEOUT_SECONDS)
-    env = LocalEnvironment(
-        workspace=workspace, space_id=space_id, bot_key=bot_key,
-        config=TerminalConfig(
-            max_timeout_seconds=HOST_COMMAND_MAX_TIMEOUT_SECONDS))
+    lease = None
+    injected: Dict[str, str] = {}
     try:
+        if names:
+            from src.common.terminal_value import env_map_or_none
+            from src.computer.terminal.vault_provider import (
+                vault_secret_provider)
+
+            lease = vault_secret_provider(space_id, names, bot_key=bot_key)
+            judged_env = env_map_or_none(getattr(lease, "env", None))
+            injected = ({k: v for k, v in judged_env.items() if k in names}
+                        if judged_env is not None else {})
+            if set(injected) != set(names):
+                raise PermissionError(
+                    "vault_unavailable: secret provider returned "
+                    "incomplete injection; command not executed")
+        env = LocalEnvironment(
+            workspace=workspace, space_id=space_id, bot_key=bot_key,
+            config=TerminalConfig(
+                max_timeout_seconds=HOST_COMMAND_MAX_TIMEOUT_SECONDS))
         result = env.execute(_argv_for(req), float(timeout),
                              injected_env=injected)
     finally:
