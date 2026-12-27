@@ -4,8 +4,7 @@
 /* 级联层单权威（fe9 important 根治）（详见 programme 日志） */
 @layer workbench,guarantees;
 @layer workbench{
-/* ===== [0] V-1 令牌唯一源 + V-2 阶梯（B 工单 2026-12-15）：组件区禁止字面色/字号/圆角/间距，
-   一律 ===== */
+/* ===== [0] V-1 令牌唯一源 + V-2 阶梯（B 工单 2026-12-15）（详见 programme 日志） ===== */
 /* V-1 令牌唯一源 + V-2 阶梯（B 工单 2026-12-15）（详见 programme 日志） */
 /* T-3 padding 合并（B 尾巴工单）（详见 programme 日志） */
 /*T-4 line-height 成对表（B 尾巴工单）：字号阶梯 x 行高*/
@@ -30,7 +29,7 @@
 --lh-flat:1;--lh-tight:1.2;--lh-snug:1.35;--lh-normal:1.5;--lh-relaxed:1.65;
 --rd-8:8px;--rd-12:12px;--rd-16:16px;--rd-24:24px;--rd-pill:99px;
 --dur-fast:120ms;--dur-slow:240ms;--dur-drawer:200ms;--ease-out:cubic-bezier(.22,1,.36,1);--ease-in-out:cubic-bezier(.42,0,.58,1);/* beauty4批2滚动条令牌:引用border-strong/ink3,浅深两套值随主题令牌解析,不另写色值 */ /*beauty4批1动效令牌归拢:ambient常用时长/曲线归令牌(原值不*/
-/* fe-suggest-d B: exact-value gap tokens (visual unchanged); new literals blocked by tests/test_design_tokens_guard.py */
+/* fe-suggest-d B（详见 programme 日志） */
 --surface-hover:#f3ead9;--amber-strong:#8a5a12;--danger-bright:#d33;--err-tint-04:rgba(192,57,43,.04);--err-tint-08:rgba(192,57,43,.08);--err-tint-25:rgba(192,57,43,.25);--spx-1:1px;--spx-2:2px;--fs-14:14px;--pure-white:#fff;--near-black:#1c1a17;--print-line:#ddd;--print-muted:#666;/* 设计系统收敛档位（2026-12-24）：控件高/窗口宽/阴影/z层/图标/字重命名档，变体数守卫只许减 */--ctl-sm:36px;--ctl:44px;--ctl-modal:48px;--ctl-lg:52px;--win-sm:420px;--win-md:560px;--win-lg:720px;--z-base:1;--z-raised:20;--z-sticky:50;--z-pop:90;--z-overlay:200;--z-modal:400;--z-toast:500;--fw-normal:400;--fw-med:650;--fw-bold:700;--layout-roster-inset:182px;--ls-tight:-.02em;--ls-fold:.04em;--ls-label:.08em;--ls-sec:.12em;--ls-brand:.14em;--ls-wide:.2em;--ls-logo:.35em;--op-shadow:.35;--op-faint:.45;--op-disabled:.55;--op-dim:.75;--op-soft:.85;--z-l1:2;--z-l2:4;--z-l3:6;--z-l4:8;--z-living:9000;--z-boot:9999;}
 html{color-scheme:light}
 html[data-theme="dark"]{color-scheme:dark;
@@ -238,7 +237,7 @@ body.mobile .msg .msg-acts button{min-width:var(--ctl);height:var(--ctl);box-siz
 .meAv{width:32px;height:32px;border-radius:50%;background:var(--amber);color:var(--on-accent);display:grid;place-items:center;font-weight:var(--fw-bold);font-size:var(--fs-13);flex:none}
 .floatbar{position:fixed;left:14px;top:14px;z-index:var(--z-sticky);display:none;gap:var(--sp-1);background:var(--panel-glass);border-radius:var(--rd-16);padding:var(--sp-1);box-shadow:var(--shadow-float);backdrop-filter:blur(8px)}
 .app.roster-off~.floatbar{display:flex}
-/* 左右对称缩起图标式（Hughes 2026-12-23）：左 panel-left / 右 panel-right 同形镜像 */
+/* 左右对称缩起图标式（Hughes 2026-12-23）（详见 programme 日志） */
 .panel-ico{width:20px;height:20px;display:block}
 .comp-toggle{position:static;width:auto;height:var(--ctl);min-height:var(--ctl);padding:0 var(--sp-3);border-radius:var(--rd-pill);display:inline-flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-13);font-weight:var(--fw-med);color:var(--ink2);background:var(--raised);border:1px solid var(--line);white-space:nowrap;flex:none}
 .comp-toggle:hover{color:var(--ink)}
@@ -275,7 +274,7 @@ body.comp-off .comp{display:none}
 .owner-summary .os-note{font-size:var(--fs-11);color:var(--ink3);text-align:center;padding-top:var(--sp-1);line-height:var(--lh-snug)}
 .owner-summary .os-offline{display:flex;align-items:center;justify-content:center;gap:var(--sp-2);min-height:var(--ctl-sm);padding:0 var(--sp-3);border-radius:var(--rd-12);background:var(--surface-chip);color:var(--ink2);font-size:var(--fs-12);line-height:var(--lh-snug);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .owner-summary .os-offline-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--ink3)}
-/* 手机聊天紧凑入口：单行五格，标签+数字横排，高一档控件高，令牌 only */
+/* 手机聊天紧凑入口（详见 programme 日志） */
 body.mobile .owner-summary.os-compact{padding:var(--sp-1) var(--sp-3)}
 .owner-summary.os-compact .os-grid{grid-template-columns:repeat(5,1fr);gap:var(--sp-1)}
 .owner-summary.os-compact .os-cell{flex-direction:row;min-height:var(--ctl);padding:var(--sp-1);gap:var(--sp-1)}
@@ -303,7 +302,7 @@ body.mobile .owner-summary.os-compact{padding:var(--sp-1) var(--sp-3)}
 .jc-term-off{padding:var(--sp-3);line-height:var(--lh-relaxed)}
 body.mobile .owner-summary{padding:var(--sp-1) var(--sp-4) var(--sp-2)}
 body.mobile .owner-summary .os-lb{font-size:var(--fs-11)}
-/* 待审批列表面（主人汇总直达）：复用通知面板壳，宽一档放动作说明 */
+/* 待审批列表面（主人汇总直达）（详见 programme 日志） */
 .jc-appr{width:min(var(--win-sm),calc(100vw - 28px))}
 .jc-appr .appr-row{border-top:1px solid var(--line);padding:var(--sp-2) 0}
 .jc-appr .appr-t{font-weight:var(--fw-bold);font-size:var(--fs-14);line-height:var(--lh-snug)}
@@ -315,7 +314,7 @@ body.mobile .jc-appr{width:min(var(--win-sm),calc(100vw - 28px))}
 body.mobile .jc-appr button{min-height:var(--ctl)}
 @media(min-width:641px) and (max-width:900px){.owner-summary .os-grid{grid-template-columns:repeat(3,1fr)}}
 .sec{font-size:var(--fs-11);letter-spacing:var(--ls-sec);color:var(--ink3);padding:var(--sp-2) var(--sp-2) var(--sp-1);font-weight:var(--fw-med)}
-/* V-3 左侧密度:头像40/行名14/预览12/行高52,状态文案顶替预览行不新增行 */
+/* V-3 左侧密度（详见 programme 日志） */
 .bot{display:flex;gap:var(--sp-3);align-items:center;width:100%;text-align:left;padding:var(--sp-1) var(--sp-2);border-radius:var(--rd-12);transition:background-color var(--dur-fast) var(--ease-out)}
 .bot:hover{background:var(--paper)}.bot.sel{background:var(--surface-selected)}.bot-indent{padding-left:calc(var(--sp-2) + var(--sp-6))}
 .av{position:relative;flex:none}.face{width:40px;height:40px;border-radius:var(--rd-12);overflow:hidden;display:block}.face img{pointer-events:none}
@@ -327,13 +326,13 @@ body.mobile .jc-appr button{min-height:var(--ctl)}
 .tagchip{font-size:var(--fs-11);background:var(--surface-chip);color:var(--amber);border-radius:var(--rd-pill);padding:var(--spx-1) var(--sp-2);font-weight:var(--fw-med)}
 .newbot{margin:var(--sp-3) var(--sp-4) var(--sp-4);padding:var(--sp-3);border-radius:var(--rd-16);background:var(--ink);color:var(--on-ink);font-weight:var(--fw-med);font-size:var(--fs-15);display:flex;align-items:center;justify-content:center;gap:var(--sp-2)}
 .newbot svg{width:var(--sp-5);height:var(--sp-5)}
-/* V-9 空状态统一模板:吉祥物80px+一句标题20+一句说明13+一个主动作(四入口共用;左侧一句empty-short不动) */
+/* V-9 空状态统一模板（详见 programme 日志） */
 .empty-state{text-align:center;padding:var(--sp-8) var(--sp-5);max-width:var(--win-md);margin:0 auto}
 .empty-state img{width:72px;height:72px;object-fit:cover;border-radius:var(--rd-24);margin:0 auto var(--sp-4);display:block}
 .empty-state h2,.empty-state h3{font-size:var(--fs-20);letter-spacing:var(--ls-tight);margin-bottom:var(--sp-2)}
 .empty-state p{font-size:var(--fs-13);color:var(--ink2);line-height:var(--lh-relaxed);max-width:var(--win-sm);margin:0 auto}
 .empty-state .btn-p{max-width:300px;margin-left:auto;margin-right:auto}
-/* 统一状态组件(state-island 唯一权威,shadcn Skeleton/Alert 形态 MIT):骨架/空/错误重试/离线横幅共用 */
+/* 统一状态组件(state-island 唯一权威,shadcn Skeleton/Alert 形态 MIT)（详见 programme 日志） */
 .jc-skeleton{display:flex;flex-direction:column;gap:var(--sp-2);margin:var(--sp-2) 0}
 .jc-skeleton-bar{display:block;height:14px;border-radius:var(--rd-8);background:var(--surface-chip);animation:jcSkeletonPulse 1.4s var(--ease-in-out) infinite}
 @keyframes jcSkeletonPulse{0%,100%{opacity:1}50%{opacity:var(--op-faint)}}
@@ -478,8 +477,7 @@ body .modal input,body .modal select{padding-top:0;padding-bottom:0}
 .modal .jc-create details.adv>summary{display:flex;align-items:center;justify-content:space-between;min-height:var(--ctl-modal);padding:var(--sp-2) var(--spx-2);font-size:var(--fs-14);font-weight:var(--fw-med);color:var(--ink)}
 .jc-create details.adv>summary::after{content:"›";font-size:var(--fs-20);line-height:var(--lh-flat);color:var(--ink3);transition:transform var(--dur-fast) var(--ease-out)}
 .jc-create details.adv[open]>summary::after{transform:rotate(90deg)}
-/* 头像图片编辑(fe-suggest2-c):react-easy-crop 6.2.5 MIT 裁剪核心,
-   样式规则适配进单一样式表(禁运行时注入);圆形裁剪+平移缩放+预览 */
+/* 头像图片编辑(fe-suggest2-c) react-easy-crop（详见 programme 日志） */
 .usage-chart{width:100%;overflow:hidden}
 .usage-chart .uplot{line-height:var(--lh-normal)}
 .usage-chart .u-wrap{position:relative;user-select:none}
@@ -545,7 +543,7 @@ body.mobile .phone{display:flex;flex-direction:column;height:100vh;max-width:430
 @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-2px)}75%{transform:translateX(2px)}}
 @keyframes celebrate{0%{transform:translateY(0) scale(1)}40%{transform:translateY(-6px) scale(1.06)}100%{transform:translateY(0) scale(1)}}
 @keyframes pulse-outline{0%,100%{outline-offset:2px}50%{outline-offset:4px}}
-/* V-6/E 动画参数表:idle 静止定版,listening 才呼吸;completed 欢呼一次回待命 */
+/* V-6/E 动画参数表（详见 programme 日志） */
 .av-anim-idle img{animation:none}
 /* 点击员工吉祥物跳一下（真实点击事件，非状态假动） */
 .face.av-picked img{animation:celebrate .6s var(--ease-out) 1}
@@ -591,7 +589,7 @@ body.mobile .phone{display:flex;flex-direction:column;height:100vh;max-width:430
 body.mobile .quick button,.phone .kindcard .acts button{min-height:var(--ctl)}
 body.mobile .tpl button,body.mobile .mh-actions button,body.mobile .avshuffle,body.mobile .empty-state .btn-p{min-height:var(--ctl)}
 body.mobile details.adv summary{min-height:var(--ctl);display:flex;align-items:center}
-/* 手机头像网格列数唯一权威:桌面7列(.avgrid基线),≤700px 4列(下方media规则,同特异度后置胜出,无优先级标记) */
+/* 手机头像网格列数唯一权威（详见 programme 日志） */
 .bc-comp-close{display:none;align-items:center;justify-content:center;width:44px;height:44px;border-radius:var(--rd-12);color:var(--ink2);font-size:var(--fs-20);flex:none}
 body.mobile .bc-comp-close{display:inline-flex}
 @media(max-width:1100px){.bc-comp-close{display:inline-flex}}
@@ -637,20 +635,20 @@ details.dept-opt summary{display:flex;align-items:center;gap:var(--sp-2);min-hei
 .mh-note{color:var(--note-ink);font-size:var(--fs-12);margin-top:var(--sp-1)}
 .mh-meta{font-size:var(--fs-12);color:var(--ink2);line-height:var(--lh-relaxed);word-break:break-all}
 .mh-actions{display:flex;gap:var(--sp-2);flex-wrap:wrap;margin-top:var(--sp-3)}
-/* 订阅账号连接（推荐）卡片：订阅登录优先、API Key 兜底（Hughes 裁定） */
+/* 订阅账号连接（推荐）卡片（详见 programme 日志） */
 .sub-grid{display:grid;gap:var(--sp-2);margin-top:var(--sp-3)}
 .sub-btn{min-height:var(--ctl);border:1px solid var(--line);background:var(--panel);border-radius:var(--rd-12);padding:var(--sp-3);font-size:var(--fs-15);font-weight:var(--fw-med);color:var(--ink)}
 .sub-btn small{display:block;font-size:var(--fs-12);font-weight:var(--fw-med);color:var(--ink3);margin-top:var(--sp-1)}
 .sub-or{display:flex;align-items:center;gap:var(--sp-3);margin:var(--sp-4) 0 var(--sp-1);font-size:var(--fs-12);color:var(--ink3)}
 .sub-or::before,.sub-or::after{content:"";flex:1;border-top:1px solid var(--line)}
-/* 模型发现分步（Hughes 两问修正）：填 Key 后获取可用模型列表点选默认，沿用令牌 */
+/* 模型发现分步（Hughes 两问修正）（详见 programme 日志） */
 .mh-step{font-size:var(--fs-13);font-weight:var(--fw-med);color:var(--ink2);margin-top:var(--sp-4)}
 .disc-list{display:grid;gap:var(--sp-2);margin-top:var(--sp-3)}
 .disc-item{min-height:var(--ctl);text-align:left;border:1px solid var(--line);background:var(--panel);border-radius:var(--rd-12);padding:var(--sp-3);font-size:var(--fs-13);color:var(--ink);line-height:var(--lh-snug)}
 .disc-item small{display:block;font-size:var(--fs-12);color:var(--ink3);margin-top:var(--sp-1)}
 .disc-item[aria-pressed="true"]{background:var(--surface-selected);border-color:var(--amber)}
 .disc-btn{min-height:var(--ctl)}
-/* 连接模型极简首屏:三步一屏,订阅名+状态点,说明一处,高级折叠行 */
+/* 连接模型极简首屏（详见 programme 日志） */
 .jc-connect-step{margin-top:var(--sp-3)}
 .jc-connect-step>label{margin-top:0}
 .jc-connect-actions{display:flex;gap:var(--sp-2);flex-wrap:wrap;align-items:stretch}
@@ -713,8 +711,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .ic-modal{margin:var(--sp-4);padding:var(--sp-5);background:var(--raised);border-radius:var(--rd-16);box-shadow:var(--shadow-float)}
 .ic-msg{font-size:var(--fs-15);}
 
-/* ===== [1] 极简(Grok Bot干净度):员工卡紧凑档/大气泡/空态只留创建 ===== */
-/* 员工卡按 Grok Bot 尺寸(Hughes 2026-12-24):头像36/卡高52/名14/预览12,左栏多放员工 */
+/* ===== [1] 极简(Grok Bot干净度)（详见 programme 日志） ===== */
+/* 员工卡按 Grok Bot 尺寸(Hughes 2026-12-24)（详见 programme 日志） */
 .bot{min-height:var(--ctl-lg);gap:var(--sp-3)}.bot .face{width:36px;height:36px;border-radius:var(--rd-12)}
 .bot .nm b{font-size:var(--fs-14)}.bot .pv{font-size:var(--fs-12)}
 .bot .dot{width:10px;height:10px;border-width:2px}
@@ -814,8 +812,8 @@ body.reduce-motion *,body.perf-reduced *{animation:none;transition:none}
 .work-form input{flex:1;min-width:160px}.jc-card-mb{margin-bottom:var(--sp-3)}.jc-card-mt{margin-top:var(--sp-3)}.jc-wrap-flex{flex-wrap:wrap}
 .roster .empty-create{display:none}
 
-/* ===== [2] id="hughes-1218-fix" CHECK根治:弹窗可滚/页签选中/通知不遮/设置行不压标题/手机网格 ===== */
-/* 空状态保三区(Hughes 2026-12-23:太空右区缺失):右区诚实占位,不收网格 */
+/* ===== [2] id="hughes-1218-fix" CHECK根治（详见 programme 日志） ===== */
+/* 空状态保三区(Hughes 2026-12-23（详见 programme 日志） */
 body.no-emp .stream{display:flex;align-items:center;justify-content:center}body.no-emp .col{width:100%;max-width:none;display:flex;align-items:center;justify-content:center}body.no-emp .ph-list{display:flex;align-items:center;justify-content:center}body.no-emp .empty-create{margin:auto;text-align:center;background:none;border:0;box-shadow:none;padding:0}
 body.no-emp .empty-create .btn-p{white-space:nowrap;width:auto;min-width:240px;max-width:calc(100vw - 48px);min-height:var(--ctl-lg);padding:var(--sp-4) var(--sp-8);line-height:var(--lh-snug);font-size:var(--fs-15);border-radius:var(--rd-12)}.empty-state .btn-p{min-height:var(--ctl-modal);line-height:var(--lh-snug);padding:0 var(--sp-5)}
 .empty-welcome-t{font-size:var(--fs-24);margin:0 0 var(--sp-3);color:var(--ink)}.empty-welcome-p{color:var(--ink2);font-size:var(--fs-15);line-height:var(--lh-relaxed);margin:0 auto var(--sp-2);max-width:440px}body.no-emp .empty-create .btn-p{margin-top:var(--sp-4)}.roster-empty-note b{display:block;color:var(--ink);margin-bottom:var(--sp-1)}.roster-empty-create{display:none}body.mobile .roster-empty-create{display:block;width:100%;min-height:var(--ctl-lg);margin-top:var(--sp-4);font-size:var(--fs-15);border-radius:var(--rd-12)}body.mobile .roster-empty-models{background:var(--panel);color:var(--ink);border:1px solid var(--line);margin-top:var(--sp-2)}.jc-create-hint{margin:var(--sp-2) 0 0;color:var(--amber)}.roster-empty-note p{margin:0;line-height:var(--lh-relaxed)}.empty-comp{display:flex;flex-direction:column;gap:var(--sp-3)}.empty-comp h2{font-size:var(--fs-17);margin:0;color:var(--comp-ink)}.empty-comp .st{color:var(--ink2);font-size:var(--fs-13);margin:var(--sp-1) 0 0;line-height:var(--lh-relaxed)}.empty-comp .screen-card{background:var(--panel);border:1px solid var(--line);border-radius:var(--rd-16);padding:var(--sp-5) var(--sp-4);text-align:center}.empty-comp .screen-card b{display:block;margin-bottom:var(--sp-1)}.empty-comp .screen-card p{color:var(--ink2);font-size:var(--fs-13);line-height:var(--lh-relaxed);margin:0}.empty-comp .rows{background:var(--panel);border:1px solid var(--line);border-radius:var(--rd-16);padding:var(--sp-4);color:var(--ink2);font-size:var(--fs-13);line-height:var(--lh-relaxed)}.empty-comp .acts{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--sp-2)}.empty-comp .acts button{min-height:var(--ctl);border:1px solid var(--line);border-radius:var(--rd-12);background:var(--panel);color:var(--ink3);font:inherit;cursor:not-allowed}
@@ -871,7 +869,7 @@ body.mobile .ph-foot button.ph-brand::after{content:none}
 .jc-space-members{display:flex;flex-wrap:wrap;gap:var(--sp-2);color:var(--ink2);font-size:var(--fs-13)}
 .jc-space-card .btn-p{align-self:flex-start;min-width:120px}
 button:active{filter:brightness(.94)}.jc-space-card{cursor:pointer}.comp-in .chip{white-space:nowrap;flex:none}.comp-in input{min-width:0}.jc-apps-q{flex:1;min-width:220px;min-height:var(--ctl);border:1px solid var(--line);border-radius:var(--rd-12);padding:0 var(--sp-3);background:var(--raised);color:var(--ink)}
-body.mobile #phComp{display:none}/* fix U2 (botchat 14): 手机电脑区是完整全高 sheet,自带滚动,不再是46dvh半截块压消息/输入行 */body.mobile.comp-open #phComp{position:fixed;inset:0;z-index:var(--z-overlay);display:block;margin:0;border-radius:0;overflow-y:auto;overscroll-behavior:contain;background:var(--panel);padding:calc(var(--sp-3) + env(safe-area-inset-top)) var(--sp-4) calc(var(--sp-4) + env(safe-area-inset-bottom))}/* fix U2 (botchat 15): 手机聊天头电脑/资料键紧凑不挤名字状态 */.ph-chat-top .ph-head-key{flex:none;padding:0 var(--sp-3)}
+body.mobile #phComp{display:none}/* fix U2 (botchat 14)（详见 programme 日志） */body.mobile.comp-open #phComp{position:fixed;inset:0;z-index:var(--z-overlay);display:block;margin:0;border-radius:0;overflow-y:auto;overscroll-behavior:contain;background:var(--panel);padding:calc(var(--sp-3) + env(safe-area-inset-top)) var(--sp-4) calc(var(--sp-4) + env(safe-area-inset-bottom))}/* fix U2 (botchat 15): 手机聊天头电脑/资料键紧凑不挤名字状态 */.ph-chat-top .ph-head-key{flex:none;padding:0 var(--sp-3)}
 #appsWrap .cards,#phAppsWrap .cards{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-3)}
 #appsWrap .app-card,#phAppsWrap .app-card{display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap}
 #skillsWrap .app-card,#phSkillsWrap .app-card,#toolsWrap .app-card,#phToolsWrap .app-card{display:flex;flex-direction:column;align-items:flex-start;gap:var(--sp-2)}
@@ -879,7 +877,7 @@ body.mobile #phComp{display:none}/* fix U2 (botchat 14): 手机电脑区是完�
 .jc-sec-h{font-size:var(--fs-17);margin:var(--sp-5) 0 var(--sp-3)}
 
 @media(max-width:760px){#appsWrap .cards,#phAppsWrap .cards{grid-template-columns:1fr}}
-/* CHECK根治:弹窗可滚/页签选中/通知不遮/设置行不压标题/手机网格 */
+/* CHECK根治（详见 programme 日志） */
 .scrim{align-items:start;overflow-y:auto}
 .chip[aria-pressed="true"],.jc-apps-pills .chip.on{background:var(--amber-strong);color:var(--on-accent);border-color:var(--amber-strong)}
 .set-line>div:first-child{flex:1 1 280px;min-width:210px}.set-line b{white-space:nowrap}.set-tag{white-space:nowrap;flex:none}.set-btn{white-space:nowrap}.set-ctl{flex:0 1 auto;flex-wrap:wrap;min-width:0;justify-content:flex-end}.set-ctl:has(input){flex:1 1 100%;justify-content:flex-start}@media(max-width:760px){.set-line>div:first-child{min-width:160px}}.set-ctl .set-in,.set-ctl input{flex:1 1 160px;min-width:0;max-width:100%;box-sizing:border-box}.set-line{overflow:hidden}.usage-empty{text-align:center;padding:var(--sp-10) var(--sp-6);max-width:var(--win-md);margin:var(--sp-6) auto}.usage-empty h3{margin:0 0 var(--sp-2)}.dim-row{display:flex;flex-wrap:wrap;gap:var(--sp-2);justify-content:center;margin-top:var(--sp-4)}.dim-row span{border:1px solid var(--line);border-radius:var(--rd-pill);padding:var(--sp-2) var(--sp-4);font-size:var(--fs-13);color:var(--ink2);background:var(--panel)}.adv-fold{margin:0 0 var(--sp-3)}.adv-fold>summary{cursor:pointer;font-weight:var(--fw-med);font-size:var(--fs-14);padding:var(--sp-4) var(--sp-4);background:var(--panel);border:1px solid var(--line);border-radius:var(--rd-16);list-style:none}.adv-fold[open]>summary{border-radius:var(--rd-16) var(--rd-16) 0 0}.adv-fold>.card{border-radius:0;margin:0;border-top:0}.notify-stack{top:76px;max-width:min(var(--win-md),calc(100vw - 24px))}
@@ -893,8 +891,8 @@ h1,h2,h3{text-shadow:none}
 .bot .nm b,.ph-chat-top b{overflow-wrap:anywhere}
 @media(max-width:700px){#ph-skills .cards,#ph-tools .cards,#skillsWrap .cards,#phSkillsWrap .cards,#toolsWrap .cards,#phToolsWrap .cards,#vaultWrap .cards,#phVaultWrap .cards{grid-template-columns:1fr}.avgrid{grid-template-columns:repeat(4,1fr)}#phInput{min-width:0;flex:1}.notify-stack{left:12px;right:12px;top:64px;pointer-events:none}.notify-stack button{pointer-events:auto}.modal{max-height:calc(100dvh - 24px)}}
 
-/* ===== [3] pages35 卡行内布局（清理版 set-row 为整行按钮式，卡内行改左文右钮） ===== */
-/* pages35 卡行内布局（清理版 set-row 为整行按钮式，卡内行改左文右钮） */
+/* ===== [3] pages35 卡行内布局（清理版 set-row 为整行按钮式，卡内行改左文右钮）（详见 programme 日志） ===== */
+/* pages35 卡行内布局（清理版 set-row 为整行按钮式，卡内行改左文右钮）（详见 programme 日志） */
 .card .k{font-weight:var(--fw-bold);margin-bottom:var(--sp-3)}
 .card .set-row{cursor:default;text-align:left}
 .card .set-row .tx{flex:1;min-width:0}
@@ -905,7 +903,7 @@ body.mobile .card .set-row input,body.mobile .card .chip{min-height:var(--ctl)}
 .ic-acts{display:flex;gap:var(--sp-3);justify-content:flex-end;margin-top:var(--sp-4)}
 .ic-danger{background:var(--danger-bright);color:var(--on-accent)}
 
-/* ===== [4] 电脑区/弹窗/附件样式（原 walkfix-css，第六批片B 增强器删后样式并回唯一 style） ===== */
+/* ===== [4] 电脑区/弹窗/附件样式（原 walkfix-css，第六批片B 增强器删后样式并回唯一 style）（详见 programme 日志） ===== */
 #view-chat.on{grid-template-columns:minmax(0,1fr) 300px}
 body.comp-expanded #view-chat.on{grid-template-columns:minmax(0,1fr) 380px}
 .comp{padding:var(--sp-4);gap:var(--sp-3)}
@@ -997,8 +995,7 @@ body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:0}
 .modal{overflow-y:auto ;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain;max-height:92dvh;pointer-events:auto}
 .modal-close,.modal-foot .btn-g,.modal-foot .btn-p{pointer-events:auto;touch-action:manipulation}
 
-/* ===== [7] ===== Living Space 动态吉祥物舞台（整图程序化动画，CSS/WAAPI，零依赖） =====
-   1 ===== */
+/* ===== [7] ===== Living Space 动态吉祥物舞台（整图程序化动画，CSS/WAAPI，零依赖）（详见 programme 日志） ===== */
 .spaces-sec{padding:var(--sp-2) var(--sp-4) 0}
 .spaces-h{display:flex;align-items:center;justify-content:space-between;font-size:var(--fs-12);color:var(--ink3);font-weight:var(--fw-med);margin:var(--sp-2) 0}
 .spaces-h button{color:var(--amber);font-weight:var(--fw-bold);font-size:var(--fs-12)}
@@ -1108,7 +1105,7 @@ body.perf-low .av-anim-thinking img,body.perf-low .av-anim-planning img{animatio
 body.perf-low .av-anim-working img,body.perf-low .av-anim-tool_running img{animation-duration:1.6s}
 body.perf-low .av-anim-waiting_for_input img{animation-duration:1.5s}
 body.perf-low .av-anim-blocked img{animation-duration:2.8s}
-/* 页面隐藏暂停：吉祥物/头像动画冻结，回前台自动续（JS 同步打类）。 */
+/* 页面隐藏暂停（详见 programme 日志） */
 body.perf-hidden .ls-stage *,body.perf-hidden [class*="av-anim-"] img{animation-play-state:paused}
 
 /* ===== [8]  ===== */
@@ -1120,7 +1117,7 @@ body.perf-hidden .ls-stage *,body.perf-hidden [class*="av-anim-"] img{animation-
 .jc-menu button.danger{color:var(--comp-danger)}
 .jc-menu .sep{height:1px;background:var(--line);margin:var(--sp-1) var(--sp-1)}
 .jc-menu .sub{padding-left:var(--sp-8);font-size:var(--fs-13);color:var(--ink2)}
-.adv-summary{display:none}.modal{padding-bottom:calc(var(--sp-10) * 2 + var(--sp-4))}/* fe28: sticky modal-foot 须贴 modal 底边;96px 底衬垫会在页脚下方留条带,滚动内容(创建表单末行吉祥物标签)从条带露出被页脚遮半行。带页脚的 modal 底衬垫归零,页脚自身 padding 供呼吸;无页脚 modal 不变。 */.modal:has(.modal-foot){padding-bottom:0}
+.adv-summary{display:none}.modal{padding-bottom:calc(var(--sp-10) * 2 + var(--sp-4))}/* fe28（详见 programme 日志） */.modal:has(.modal-foot){padding-bottom:0}
 *{-webkit-tap-highlight-color:transparent}.stream,.ph-stream,.roster,.ph-list{overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scroll-behavior:smooth}.bot{touch-action:manipulation;user-select:none;-webkit-user-select:none}
 
 /* ===== [9]  ===== */
@@ -1215,10 +1212,7 @@ body.mobile .jc-npanel{width:min(320px,calc(100vw - 28px))}body.mobile #menuPop{
 
 /* ===== [13]  ===== */
 .jc-sub-ico{display:inline-flex;height:34px;border-radius:var(--rd-12);background:var(--surface-chip);color:var(--amber);align-items:center;justify-content:center;font-weight:var(--fw-bold);margin-right:var(--sp-2);vertical-align:middle}
-details.jc-adv{border:1px solid var(--line);border-radius:var(--rd-16);background:var(--panel);padding:var(--sp-2) var(--sp-5) var(--sp-4);margin:var(--sp-4) 0;max-width:980px;box-sizing:border-box}details.jc-adv>summary{cursor:pointer;font-weight:var(--fw-med);font-size:var(--fs-15);padding:var(--sp-3) var(--spx-2);min-height:var(--ctl)}details.jc-adv label{display:grid;grid-template-columns:168px minmax(0,1fr);align-items:center;column-gap:var(--sp-4);margin:var(--sp-3) 0;font-size:var(--fs-14);line-height:var(--lh-snug)}/* 表单等宽对齐：左标签定宽168、右控件列统一440封顶，下拉触发器
-   (.jf-select 同为 button) 与输入框/文本域同宽同底，绝不吃执行键
-   的左偏移；执行键 jc-adv-run 与控件列左对齐。组织页专属
-   jc-adv-org 收窄到表单实际宽度，不留右侧大空白。 */
+details.jc-adv{border:1px solid var(--line);border-radius:var(--rd-16);background:var(--panel);padding:var(--sp-2) var(--sp-5) var(--sp-4);margin:var(--sp-4) 0;max-width:980px;box-sizing:border-box}details.jc-adv>summary{cursor:pointer;font-weight:var(--fw-med);font-size:var(--fs-15);padding:var(--sp-3) var(--spx-2);min-height:var(--ctl)}details.jc-adv label{display:grid;grid-template-columns:168px minmax(0,1fr);align-items:center;column-gap:var(--sp-4);margin:var(--sp-3) 0;font-size:var(--fs-14);line-height:var(--lh-snug)}/* 表单等宽对齐（详见 programme 日志） */
 details.jc-adv label select,details.jc-adv label input,details.jc-adv label textarea,details.jc-adv label .jf-select{width:100%;max-width:440px;min-height:var(--ctl);box-sizing:border-box;padding:0 var(--sp-3);border:1px solid var(--line);border-radius:var(--rd-12);background:var(--panel);color:inherit;font:inherit;margin-left:0}details.jc-adv label .jf-select{padding-right:var(--sp-8)}details.jc-adv label textarea{padding:var(--sp-3) var(--sp-3)}input[type=checkbox]{appearance:none;-webkit-appearance:none;width:var(--ctl);height:var(--ctl);min-height:var(--ctl);margin:0;padding:var(--sp-3);box-sizing:border-box;background-clip:content-box;cursor:pointer;border:0;background-color:transparent;position:relative;flex:none}input[type=checkbox]::before{content:"";position:absolute;inset:calc(50% - 10px);border:1.5px solid var(--ink3);border-radius:var(--rd-8);background:var(--panel);box-sizing:border-box}input[type=checkbox]:checked::before{background:var(--amber);border-color:var(--amber)}input[type=checkbox]:checked::after{content:"✓";position:absolute;inset:calc(50% - 10px);display:flex;align-items:center;justify-content:center;color:var(--on-accent);font-size:var(--fs-13);font-weight:var(--fw-bold)}input[type=checkbox]:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px;border-radius:var(--rd-12)}input[type=checkbox]:disabled{opacity:var(--op-disabled);cursor:default}details.jc-adv button{min-height:var(--ctl);border-radius:var(--rd-12)}details.jc-adv .jc-adv-run{margin-left:var(--layout-roster-inset)}details.jc-adv-org{max-width:var(--win-lg)}details.jc-adv-org:not([open]){max-width:var(--win-md);padding-bottom:var(--sp-2);margin:var(--sp-3) 0}@media (max-width:640px){details.jc-adv{padding:var(--sp-1) var(--sp-4) var(--sp-4)}details.jc-adv label{grid-template-columns:1fr;row-gap:var(--sp-2)}details.jc-adv label select,details.jc-adv label input,details.jc-adv label textarea,details.jc-adv label .jf-select{max-width:none}details.jc-adv .jc-adv-run{margin-left:0;width:100%}}
 /* 设置五页行式统一（2026-12-24）（详见 programme 日志） */
 .set-nav button{min-height:var(--ctl);display:flex;align-items:center}
@@ -1283,8 +1277,8 @@ details.jc-adv label select,details.jc-adv label input,details.jc-adv label text
 /* ===== [15]  ===== */
 @media(max-width:640px){.set-wrap{grid-template-columns:1fr}.set-line{flex-wrap:wrap}.set-ctl{flex-wrap:wrap}}
 
-/* ===== [16] accept2 手机触控目标 ≥44px：全部 body.mobile 作用域，桌面尺寸不动 ===== */
-/* accept2 手机触控目标 ≥44px：全部 body.mobile 作用域，桌面尺寸不动 */
+/* ===== [16] accept2 手机触控目标 ≥44px（详见 programme 日志） ===== */
+/* accept2 手机触控目标 ≥44px（详见 programme 日志） */
 /* button 44px 地板见 guarantees 层（样式表尾） */
 body.mobile summary{min-height:var(--ctl)}
 body.mobile input:not([type="checkbox"]),body.mobile select,body.mobile textarea{min-height:var(--ctl)}
@@ -1303,7 +1297,7 @@ body.mobile .chip,body.mobile .suggest-chip{min-height:var(--ctl)}
 .bc-console h3{font-size:var(--fs-15);margin:0 0 var(--sp-2)}
 .bc-sec{border-top:1px solid var(--line);padding:var(--sp-3) var(--sp-4)}
 .bc-sec h4{font-size:var(--fs-13);margin:0 0 var(--sp-2);letter-spacing:var(--ls-fold)}
-/* 工作页美化（2026-12-24）：顶栏药丸/中央空态结构/右栏任务成果两卡/任务行可点 */
+/* 工作页美化（2026-12-24）（详见 programme 日志） */
 .jc-chat-tools{gap:var(--sp-2);flex-wrap:wrap;padding:var(--sp-1) var(--sp-5) var(--sp-2);align-items:center}
 body.mobile .jc-chat-tools{padding:var(--sp-2) var(--sp-4)}
 .jc-tool-pill{min-height:var(--sp-10);font-size:var(--fs-13);font-weight:var(--fw-med);color:var(--ink2);cursor:pointer}
@@ -1405,15 +1399,13 @@ body>*:not(.jc-splitprint-root){display:none}
 }
 
 @layer guarantees{
-/* 第三轮批1: checkbox/radio 44px hit area (::after inset:-12px) must
-   not widen the page; clip horizontal overflow at the root. */
+/* 第三轮批1（详见 programme 日志） */
 html,body{overflow-x:clip}
 select{padding-right:var(--sp-8)}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none;transition:none;scroll-behavior:auto}}
 body.mobile button{min-height:var(--ctl);min-width:44px}
 }
-.bc-monaco{height:340px;border:1px solid var(--line);border-radius:var(--rd-12);overflow:hidden;background:var(--paper);margin-top:var(--sp-2)}.bc-monaco{height:300px}/* 结论证据链（分片 B）：右侧操作台内区，令牌同 bc-*，不改三区形态。
-   冲突并排两栏，窄屏堆叠；徽标只用既有语义色。 */
+.bc-monaco{height:340px;border:1px solid var(--line);border-radius:var(--rd-12);overflow:hidden;background:var(--paper);margin-top:var(--sp-2)}.bc-monaco{height:300px}/* 结论证据链（分片 B）（详见 programme 日志） */
 .jc-ev-claim{border-top:1px solid var(--line);padding:var(--sp-3) 0}
 .jc-ev-claim-head{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap}
 .jc-ev-badge{font-size:var(--fs-11);line-height:var(--lh-normal);padding:0 var(--sp-2);border:1px solid var(--line);border-radius:var(--rd-pill);color:var(--ink2);background:var(--paper)}
@@ -1460,14 +1452,14 @@ a.jc-ev-src-title:hover{text-decoration:underline}
 .jf-field-err{color:var(--red);font-size:var(--fs-13);margin-top:var(--sp-2);line-height:var(--lh-relaxed)}
 .jf-field-hint{color:var(--ink2);font-size:var(--fs-13);margin-top:var(--sp-1)}
 .jf-datetime{min-height:var(--ctl)}
-/* 浮层/左栏美化（2026-12-24）：顶栏四键等高圆角、底栏图标等大、空间选中勾。 */
+/* 浮层/左栏美化（2026-12-24）（详见 programme 日志） */
 .side-head .space-sel,.ph-head .space-sel,.side-head .jc-search-btn,.ph-head .jc-search-btn,.side-head #rosterCollapseBtn,.side-head .create-plus,.ph-head .create-plus{height:40px;min-height:40px;border-radius:var(--rd-12);box-sizing:border-box}
 .side-head .jc-search-btn,.ph-head .jc-search-btn,.side-head #rosterCollapseBtn,.side-head .create-plus,.ph-head .create-plus{width:40px;flex:none}
 .side-head .jc-search-btn svg,.ph-head .jc-search-btn svg,.side-head #rosterCollapseBtn svg svg{width:var(--sp-6);height:var(--sp-6)}
 .side-foot .side-brand img,.ph-foot .ph-brand img{width:24px;height:24px}
 .side-foot .jc-bell svg,.side-foot .apps-grid svg,.ph-foot .jc-bell svg,.ph-foot .apps-grid svg{width:var(--sp-6);height:var(--sp-6)}
 .jc-space-check{color:var(--amber);font-weight:var(--fw-bold);flex:none}
-/* 弹窗系统美化（2026-12-24）：居中、脚按钮等宽等高、危险色、手机同排、toast避让、标题防截断。 */
+/* 弹窗系统美化（2026-12-24）（详见 programme 日志） */
 .scrim{align-items:center;justify-items:center;overflow-y:auto}
 .scrim .modal{margin:auto}
 .modal h3{padding-right:calc(var(--ctl) + var(--sp-3));overflow-wrap:anywhere;line-height:var(--lh-snug)}

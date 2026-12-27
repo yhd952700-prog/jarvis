@@ -69,11 +69,14 @@ def test_gzip_budget_not_raised_and_foundation_inline_invariant():
     # 2026-12-26: first-screen gzip 640439 > 640000 fixed by comment
     # trim, never by raising the budget; foundation source must stay
     # verbatim inline (prior trim broke this invariant).
+    # ci12-gzip (CI 52052815089, 640331 > 640000): CSS author-comment
+    # trim again, budget unchanged; pin <639000 headroom so beauty
+    # increments cannot silently eat the margin back over budget.
     budget = json.loads((ROOT / "frontend/gates/perf-budget.json")
                         .read_text(encoding="utf-8"))
     assert budget["first_screen_html_gzip_bytes"] == 640000
     measured = gates.measure_budget(ROOT)
-    assert measured["first_screen_html_gzip_bytes"] <= 640000
+    assert measured["first_screen_html_gzip_bytes"] < 639000
     index = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
     foundation = (ROOT / "ui2-clean/foundation.inline.js") \
         .read_text(encoding="utf-8")
