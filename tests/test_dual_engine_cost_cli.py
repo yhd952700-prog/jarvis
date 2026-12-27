@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import pytest
 
-from src.cli.cost_commands import CostManager
+from src.cli.cost_commands import CostReportManager
 from src.dual_engine import cost_cli as contract
 
 
-def _manager() -> CostManager:
-    manager = CostManager()
+def _manager() -> CostReportManager:
+    manager = CostReportManager()
     manager._cost_records = [
         {"date": "2026-12-21", "category": "ai_provider",
          "amount": 0.125, "details": {}},

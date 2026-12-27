@@ -301,14 +301,14 @@ def test_team_terminate_single_authority(tmp_path):
 
 
 def test_cost_period_single_authority():
-    from src.cli.cost_commands import CostManager
+    from src.cli.cost_commands import CostReportManager
 
-    assert "_period_cost" in CostManager.__dict__
+    assert "_period_cost" in CostReportManager.__dict__
     # dual-engine 151A 后聚合/切片判定是 TS 权威（cost.cli），
     # _period_cost 直读 _cost_records 提事实，不再经 get_breakdown
     # 切片；按现行实形喂 10 个月记录（金额 0..9，每月 15 日各属
     # 不同 ISO 周），周/月两路同源断言末 N 期切片与合计。
-    cmd = object.__new__(CostManager)
+    cmd = object.__new__(CostReportManager)
     cmd._cost_records = [
         {"date": f"2026-{i + 1:02d}-15", "category": "ai_provider",
          "amount": float(i), "details": {}}

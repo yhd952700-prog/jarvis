@@ -10,7 +10,7 @@ from src.ai.tool_registry import (
     Tool, ToolRegistry, ToolRouter, validate_tool_inputs)
 from src.ai.tools.base import (
     BaseTool, ParameterSchema, ToolCategory,
-    ToolRegistry as BaseRegistry, ToolResult)
+    BaseToolRegistry as BaseRegistry, ToolResult)
 from src.ai.tools.executor import ToolExecutor
 
 

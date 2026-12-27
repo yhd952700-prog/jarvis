@@ -37,8 +37,8 @@ from src.security.encryption import (
     RsaCipher,
     SecureRandom,
 )
+from src.security.api_keys import APIKeyManager
 from src.security.authentication import (
-    ApiKeyManager,
     AuthMethod,
     AuthStatus,
     JwtManager,
@@ -334,25 +334,25 @@ class TestSecureRandom:
 # =========================================================================
 
 
-class TestApiKeyManager:
+class TestAPIKeyManager:
     """Tests for API key management."""
 
     def test_create_and_validate_key(self):
-        mgr = ApiKeyManager()
-        plaintext, key_info = mgr.create_key("user1", "Test Key")
-        assert key_info.is_active is True
+        mgr = APIKeyManager()
+        key_info, plaintext = mgr.create_key("Test Key", metadata={"user_id": "user1"})
+        assert key_info.is_valid() is True
         validated = mgr.validate_key(plaintext)
         assert validated is not None
-        assert validated.user_id == "user1"
+        assert validated.metadata["user_id"] == "user1"
 
     def test_invalid_key_rejected(self):
-        mgr = ApiKeyManager()
+        mgr = APIKeyManager()
         assert mgr.validate_key("invalid_key_here") is None
 
     def test_revoke_key(self):
-        mgr = ApiKeyManager()
-        plaintext, key_info = mgr.create_key("user1", "Key to revoke")
-        assert mgr.revoke_key(key_info.key_id) is True
+        mgr = APIKeyManager()
+        key_info, plaintext = mgr.create_key("Key to revoke")
+        assert mgr.revoke_key(key_info.id) is True
         assert mgr.validate_key(plaintext) is None
 
 

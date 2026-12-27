@@ -35,7 +35,7 @@ from src.cli.benchmark_commands import (
     register_benchmark_commands,
 )
 from src.cli.cost_commands import (
-    CostManager,
+    CostReportManager,
     handle_cost_command,
     register_cost_commands,
 )
@@ -225,7 +225,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.command == "health":
         return handle_health_command(args, HealthChecker())
     if args.command == "cost":
-        return handle_cost_command(args, CostManager())
+        return handle_cost_command(args, CostReportManager())
     if args.command == "backup":
         return handle_backup_command(args, BackupManager())
     if args.command == "org":

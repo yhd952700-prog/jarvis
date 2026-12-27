@@ -2,11 +2,11 @@
 
 五处手写版本解析/比较收敛到已声明的 packaging（pyproject packaging>=23.0、
 锁 26.3、oss-registry used:yes）：skill_import / skill_library /
-dual_engine.manifest / kernels.capability / plugins.registry。
+dual_engine.manifest / kernels.capability。
 各面契约保持：skill 数字点分严格门、不可解析返回 None 不猜；
 manifest x.y.z 钉版门；capability 同 major、不可解析不兼容/最低；
-plugin 不可解析沿旧 fail-open 文案。补零语义由 Version 承担
-（1.2 == 1.2.0），修 plugins list 比较 [1,2] >= [1,2,0] 为 False 的旧缺陷。
+补零语义由 Version 承担（1.2 == 1.2.0）。
+plugins.registry 双份已删（dedup-check），版本兼容面随旧登记退役。
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ from src.dual_engine import manifest as dual_manifest
 from src.gateway.skill_import import parse_version_parts, version_satisfies
 from src.gateway.skill_library import compare_versions
 from src.kernels.capability import CapabilityEntry, CapabilityRegistry, CapabilityScope
-from src.plugins.registry import PluginRegistry
 
 
 # ---------------------------------------------------------------- authority pin
@@ -27,9 +26,8 @@ def test_no_handwritten_version_parsing_remains():
     import src.gateway.skill_import as skill_import
     import src.gateway.skill_library as skill_library
     import src.kernels.capability as capability
-    import src.plugins.registry as plugin_registry
 
-    for module in (skill_import, dual_manifest, capability, plugin_registry):
+    for module in (skill_import, dual_manifest, capability):
         source = inspect.getsource(module)
         assert "from packaging.version import" in source, module.__name__
     # skill_library 经 skill_import 严格门委托同一权威，不另引第二解析面
@@ -39,7 +37,6 @@ def test_no_handwritten_version_parsing_remains():
     assert "int(parts[0])" not in inspect.getsource(dual_manifest)
     assert "int(self.version.split" not in inspect.getsource(capability)
     assert "tuple(int(p) for p in parts)" not in inspect.getsource(capability)
-    assert "[int(x) for x in" not in inspect.getsource(plugin_registry)
 
 
 # ---------------------------------------------------------------- skill_import
@@ -187,27 +184,3 @@ def test_capability_compat_and_latest_contract():
     reg2.register(_entry("0.1.0"))
     latest2 = reg2.lookup("c1", "core")
     assert latest2 is not None and latest2.version == "0.1.0"  # 不可解析最低
-
-
-# ---------------------------------------------------------------- plugins
-def _plugin_registry(tmp_path, info):
-    reg = PluginRegistry(registry_path=str(tmp_path / "reg.json"))
-    reg._registry["p1"] = info
-    return reg
-
-
-def test_plugin_compatibility_contract(tmp_path):
-    reg = _plugin_registry(
-        tmp_path,
-        {"minimum_jarvis_version": "1.2.0", "maximum_jarvis_version": "2.0.0"},
-    )
-    assert reg.check_compatibility("p1", "1.5.0") == (True, "Compatible")
-    # 补零等价：旧 list 比较 [1,2] >= [1,2,0] 为 False 的缺陷已修
-    assert reg.check_compatibility("p1", "1.2") == (True, "Compatible")
-    ok, reason = reg.check_compatibility("p1", "1.0.0")
-    assert ok is False and "1.2.0 or newer" in reason
-    ok, reason = reg.check_compatibility("p1", "3.0.0")
-    assert ok is False and "2.0.0 or older" in reason  # 文案引 maximum 字段
-    # 不可解析沿旧 fail-open 文案（不静默改产品语义）
-    ok, reason = reg.check_compatibility("p1", "banana")
-    assert ok is True and "assuming compatible" in reason

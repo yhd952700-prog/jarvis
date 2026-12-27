@@ -6,7 +6,7 @@ Provides command-line interface for cost tracking and budgeting:
 - cost budget, cost alerts
 - cost forecast
 
-Dual-engine 151A: CostManager aggregation / grouping /
+Dual-engine 151A: CostReportManager aggregation / grouping /
 slicing / existence / rounding judgement sole authority
 is the TS core sidecar/src/cost-cli-judgement.ts (IPC
 cost.cli, global_legacy envelope); this module only
@@ -201,7 +201,7 @@ def _period_code(period: Any) -> int:
     return 3
 
 
-class CostManager:
+class CostReportManager:
     """In-memory cost manager for CLI operations.
 
     Aggregation / grouping / slicing / existence /
@@ -619,13 +619,13 @@ def register_cost_commands(
 
 
 def handle_cost_command(
-    args: argparse.Namespace, manager: CostManager
+    args: argparse.Namespace, manager: CostReportManager
 ) -> int:
     """Dispatch a cost CLI command to the appropriate handler.
 
     Args:
         args: Parsed argparse namespace.
-        manager: CostManager instance.
+        manager: CostReportManager instance.
 
     Returns:
         Exit code (0 for success, 1 for error).

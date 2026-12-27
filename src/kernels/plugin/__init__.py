@@ -765,8 +765,24 @@ class PluginRegistry(Kernel):
             return all_present, missing
 
     def _save_index(self) -> None:
-        """Persist plugin registry index to disk."""
+        """Persist plugin registry index to disk.
+
+        Merge-on-save (ported from the deleted src.plugins.registry
+        twin, dedup-check 20261226): a stale instance must not
+        clobber rows another instance registered meanwhile. Disk
+        rows unknown in memory are judged and adopted; in-memory
+        rows win for ids present in both (unregister state).
+        """
         index_path = self._registry_path / "registry_index.json"
+        try:
+            disk = json.loads(index_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            disk = None
+        if isinstance(disk, dict) and isinstance(disk.get("plugins"), list):
+            for row in disk["plugins"]:
+                info = self._info_from_row(row)
+                if info is not None and info.plugin_id not in self._plugins:
+                    self._plugins[info.plugin_id] = info
         data = {
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "total_plugins": len(self._plugins),

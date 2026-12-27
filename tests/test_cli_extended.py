@@ -30,7 +30,7 @@ if str(SRC_PATH) not in sys.path:
 from src.cli.agent_commands import AgentManager, AgentStatus
 from src.cli.memory_commands import MemoryManager, MemoryType
 from src.cli.health_commands import HealthChecker, HealthStatus
-from src.cli.cost_commands import CostManager
+from src.cli.cost_commands import CostReportManager
 from src.cli.backup_commands import BackupManager, BackupType
 from src.backup.backup_manager import BackupSource
 from src.cli.org_commands import OrgManager, OrgRole
@@ -237,7 +237,7 @@ class TestCostCommands:
 
     @pytest.fixture
     def manager(self):
-        return CostManager()
+        return CostReportManager()
 
     def test_get_overview(self, manager):
         result = manager.get_overview()

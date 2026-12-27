@@ -26,7 +26,7 @@ from src.common.tool_value import (
 
 from .base import (
     BaseTool,
-    ToolRegistry,
+    BaseToolRegistry,
     ToolResult,
     ResultStatus,
     ToolCategory,
@@ -217,7 +217,7 @@ class ToolExecutor:
 
     def __init__(
         self,
-        registry: Optional[ToolRegistry] = None,
+        registry: Optional[BaseToolRegistry] = None,
         default_timeout: float = 30.0,
     ):
         """Initialize the tool executor.
@@ -226,9 +226,9 @@ class ToolExecutor:
             registry: Tool registry to use. Creates a new one if None.
             default_timeout: Default execution timeout in seconds.
         """
-        if registry is not None and not isinstance(registry, ToolRegistry):
+        if registry is not None and not isinstance(registry, BaseToolRegistry):
             raise ValueError("tool registry shape invalid")
-        self.registry = registry or ToolRegistry()
+        self.registry = registry or BaseToolRegistry()
         judged_timeout = tool_timeout_or_none(default_timeout)
         if judged_timeout is None:
             raise ValueError("tool timeout shape invalid")

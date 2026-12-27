@@ -1,0 +1,62 @@
+"""Dedup guards: one authority per duplicated manager/registry name."""
+import ast
+import pathlib
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+_CACHE = {}
+
+
+def _classes(name):
+    if not _CACHE:
+        import subprocess
+
+        files = subprocess.run(
+            ["git", "ls-files", "src"], cwd=ROOT, capture_output=True,
+            text=True, check=True).stdout.splitlines()
+        for rel in files:
+            if not rel.endswith(".py"):
+                continue
+            tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
+            for node in tree.body:
+                if isinstance(node, ast.ClassDef):
+                    _CACHE.setdefault(node.name, []).append(rel)
+    return _CACHE.get(name, [])
+
+
+def test_single_api_key_manager():
+    assert _classes("ApiKeyManager") == []
+    assert _classes("APIKeyManager") == ["src/security/api_keys.py"]
+    assert _classes("ApiKey") == []
+
+
+def test_single_plugin_registry():
+    assert _classes("PluginRegistry") == ["src/kernels/plugin/__init__.py"]
+    assert not (ROOT / "src/plugins/registry.py").exists()
+
+
+def test_cost_and_tool_names_unambiguous():
+    # CLI reporting is not the tracking CostManager; BaseTool registry
+    # is not the lifecycle ToolRegistry.
+    assert _classes("CostReportManager") == ["src/cli/cost_commands.py"]
+    assert _classes("BaseToolRegistry") == ["src/ai/tools/base.py"]
+    assert _classes("ToolRegistry") == ["src/ai/tool_registry.py"]
+    # Remaining twin tracking CostManagers are registered, not hidden:
+    assert sorted(_classes("CostManager")) == [
+        "src/cost/cost_manager.py", "src/sre/cost/cost_manager.py"]
+
+
+def test_kernel_registry_stale_instance_merges(tmp_path, monkeypatch):
+    monkeypatch.setenv('AUDIT_DB_PATH', str(tmp_path/'audit.db'))
+    from src.kernels.plugin import PluginRegistry
+
+    first = PluginRegistry(registry_path=str(tmp_path))
+    second = PluginRegistry(registry_path=str(tmp_path))
+    first.register_plugin("Alpha", "1.0", "builtin", ["c"], "L3",
+                          plugin_id="alpha")
+    second.register_plugin("Beta", "1.0", "builtin", ["c"], "L3",
+                           plugin_id="beta")
+    third = PluginRegistry(registry_path=str(tmp_path))
+    assert third.get_plugin("alpha") is not None
+    assert third.get_plugin("beta") is not None

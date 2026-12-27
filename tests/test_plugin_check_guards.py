@@ -10,9 +10,7 @@ from src.common.plugin_value import (
     scope_or_none,
 )
 from src.kernels.plugin import PluginRegistry as KernelRegistry
-from src.plugins.base import PluginMetadata
 from src.plugins.manager import PluginManager
-from src.plugins.registry import PluginRegistry
 
 
 def test_authority_shapes():
@@ -69,31 +67,6 @@ def test_kernel_register_rejects_garbage_shapes(tmp_path):
     info = reg.register_plugin(" n ", "1.0.0", "builtin", ["c", "c"], " l3 ")
     assert info.name == "n" and info.scope == "L3"
     assert info.capabilities == ["c"]
-
-
-def test_plugins_registry_write_and_import_judged(tmp_path):
-    reg = PluginRegistry(registry_path=str(tmp_path / "registry.json"))
-    with pytest.raises(ValueError):
-        reg.register_plugin(PluginMetadata(name="  ", version="1.0.0"))
-    with pytest.raises(ValueError):
-        reg.register_plugin(PluginMetadata(
-            name="x", version="1.0.0", scopes="read", auto_start="false"))
-    pid = reg.register_plugin(PluginMetadata(name="My Plugin", version="1.0.0"))
-    assert pid == "my_plugin"
-    imp = tmp_path / "imp.json"
-    imp.write_text(json.dumps({"plugins": {
-        "bad": "nope",
-        "also_bad": {"name": ["x"]},
-        "ok": {"name": "ok", "version": "1.0.0", "scopes": "read",
-               "auto_start": "false"},
-    }}), encoding="utf-8")
-    assert reg.import_registry(str(imp)) == 1
-    listed = {p["name"]: p for p in reg.list_plugins()}
-    assert listed["ok"]["scopes"] == []
-    assert listed["ok"]["auto_start"] is False
-    assert reg.get_plugin_info(["ok"]) is None
-    assert reg.check_compatibility(["ok"])[0] is False
-    assert reg.unregister_plugin(["ok"]) is False
 
 
 def test_manager_state_bad_rows_and_names(tmp_path):

@@ -56,8 +56,6 @@ from .encryption import (
 # NOTE: authentication.TokenType is intentionally NOT re-exported here; the
 # package-level ``TokenType`` is the JWT one from jwt_handler (see below).
 from .authentication import (
-    ApiKey,
-    ApiKeyManager,
     AuthEvent,
     AuthEventLogger,
     AuthMethod,
@@ -146,8 +144,6 @@ __all__ = [
     "generate_key",
     "get_encryption_manager",
     # Authentication (new-style)
-    "ApiKey",
-    "ApiKeyManager",
     "AuthEvent",
     "AuthEventLogger",
     "AuthMethod",

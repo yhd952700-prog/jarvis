@@ -591,14 +591,14 @@ class BaseTool(ABC):
 # Tool Registry
 # ======================================================================
 
-class ToolRegistry:
+class BaseToolRegistry:
     """Registry for managing and looking up tools.
 
     Supports registration, lookup by name/category, and bulk operations.
 
     Usage::
 
-        registry = ToolRegistry()
+        registry = BaseToolRegistry()
         registry.register(CalculatorTool())
         registry.register(WebResearchTool())
 

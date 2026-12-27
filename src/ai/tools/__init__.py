@@ -6,7 +6,7 @@ Provides a complete tool execution system with:
   schema validation (dataclass-based Pydantic-style) and
   standardized results.
 
-- **ToolRegistry** — Registry for registering and looking up tools
+- **BaseToolRegistry** — Registry for registering and looking up tools
   by name and category.
 
 - **ToolExecutor** — Tool execution manager with selection, parameter
@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from .base import (
     BaseTool,
-    ToolRegistry,
+    BaseToolRegistry,
     ToolResult,
     ParameterSchema,
     ToolCategory,
@@ -58,7 +58,7 @@ from .kernel_tools import (
 __all__ = [
     # Base
     "BaseTool",
-    "ToolRegistry",
+    "BaseToolRegistry",
     "ToolResult",
     "ParameterSchema",
     "ToolCategory",

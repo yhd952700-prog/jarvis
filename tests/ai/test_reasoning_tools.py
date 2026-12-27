@@ -41,7 +41,7 @@ from src.ai.reasoning import (
 
 from src.ai.tools import (
     BaseTool,
-    ToolRegistry,
+    BaseToolRegistry,
     ToolResult,
     ParameterSchema,
     ToolCategory,
@@ -725,12 +725,12 @@ class TestParameterSchema:
         assert valid is False
 
 
-class TestToolRegistry:
+class TestBaseToolRegistry:
     """Test the tool registry."""
 
     def test_register_and_get(self):
         """Test registering and retrieving a tool."""
-        registry = ToolRegistry()
+        registry = BaseToolRegistry()
         tool = CalculatorTool()
         name = registry.register(tool)
 
@@ -742,7 +742,7 @@ class TestToolRegistry:
 
     def test_register_duplicate_raises(self):
         """Test that duplicate registration raises ValueError."""
-        registry = ToolRegistry()
+        registry = BaseToolRegistry()
         registry.register(CalculatorTool())
 
         with pytest.raises(ValueError, match="already registered"):
@@ -750,7 +750,7 @@ class TestToolRegistry:
 
     def test_unregister(self):
         """Test unregistering a tool."""
-        registry = ToolRegistry()
+        registry = BaseToolRegistry()
         registry.register(CalculatorTool())
         assert registry.has("calculator")
 
@@ -760,12 +760,12 @@ class TestToolRegistry:
 
     def test_unregister_nonexistent(self):
         """Test unregistering a tool that doesn't exist."""
-        registry = ToolRegistry()
+        registry = BaseToolRegistry()
         assert registry.unregister("nonexistent") is False
 
     def test_by_category(self):
         """Test looking up tools by category."""
-        registry = ToolRegistry()
+        registry = BaseToolRegistry()
         registry.register(CalculatorTool())
         registry.register(DateTimeTool())
 
@@ -779,7 +779,7 @@ class TestToolRegistry:
 
     def test_list_names(self):
         """Test listing all tool names."""
-        registry = ToolRegistry()
+        registry = BaseToolRegistry()
         registry.register(CalculatorTool())
         registry.register(WebResearchTool())
 
@@ -790,7 +790,7 @@ class TestToolRegistry:
 
     def test_stats(self):
         """Test registry statistics."""
-        registry = ToolRegistry()
+        registry = BaseToolRegistry()
         registry.register(CalculatorTool())
         registry.register(WebResearchTool())
 
@@ -801,7 +801,7 @@ class TestToolRegistry:
 
     def test_get_nonexistent_returns_none(self):
         """Test getting a nonexistent tool returns None."""
-        registry = ToolRegistry()
+        registry = BaseToolRegistry()
         assert registry.get("nonexistent") is None
 
 
@@ -1153,7 +1153,7 @@ class TestToolExecutor:
 
     def test_execute_tool(self):
         """Test executing a tool through the executor."""
-        registry = ToolRegistry()
+        registry = BaseToolRegistry()
         registry.register(CalculatorTool())
         executor = ToolExecutor(registry)
 
@@ -1170,7 +1170,7 @@ class TestToolExecutor:
 
     def test_select_tools(self):
         """Test tool selection based on task description."""
-        registry = ToolRegistry()
+        registry = BaseToolRegistry()
         registry.register(CalculatorTool())
         registry.register(WebResearchTool())
         registry.register(DateTimeTool())
@@ -1183,7 +1183,7 @@ class TestToolExecutor:
 
     def test_select_best_tool(self):
         """Test selecting the single best tool."""
-        registry = ToolRegistry()
+        registry = BaseToolRegistry()
         registry.register(CalculatorTool())
         registry.register(WebResearchTool())
         executor = ToolExecutor(registry)
@@ -1193,7 +1193,7 @@ class TestToolExecutor:
 
     def test_batch_execute(self):
         """Test batch tool execution."""
-        registry = ToolRegistry()
+        registry = BaseToolRegistry()
         registry.register(CalculatorTool())
         registry.register(DateTimeTool())
         executor = ToolExecutor(registry)
@@ -1210,7 +1210,7 @@ class TestToolExecutor:
 
     def test_batch_stop_on_error(self):
         """Test batch execution stopping on error."""
-        registry = ToolRegistry()
+        registry = BaseToolRegistry()
         registry.register(CalculatorTool())
         executor = ToolExecutor(registry)
 
@@ -1227,7 +1227,7 @@ class TestToolExecutor:
 
     def test_statistics_tracking(self):
         """Test that execution statistics are tracked."""
-        registry = ToolRegistry()
+        registry = BaseToolRegistry()
         registry.register(CalculatorTool())
         executor = ToolExecutor(registry)
 
@@ -1244,7 +1244,7 @@ class TestToolExecutor:
 
     def test_reset_stats(self):
         """Test resetting statistics."""
-        registry = ToolRegistry()
+        registry = BaseToolRegistry()
         registry.register(CalculatorTool())
         executor = ToolExecutor(registry)
 
@@ -1256,7 +1256,7 @@ class TestToolExecutor:
 
     def test_format_result_text(self):
         """Test result formatting in text style."""
-        registry = ToolRegistry()
+        registry = BaseToolRegistry()
         registry.register(CalculatorTool())
         executor = ToolExecutor(registry)
 
@@ -1267,7 +1267,7 @@ class TestToolExecutor:
 
     def test_format_result_brief(self):
         """Test brief result formatting."""
-        registry = ToolRegistry()
+        registry = BaseToolRegistry()
         registry.register(CalculatorTool())
         executor = ToolExecutor(registry)
 
@@ -1277,7 +1277,7 @@ class TestToolExecutor:
 
     def test_available_tools_listing(self):
         """Test listing available tools."""
-        registry = ToolRegistry()
+        registry = BaseToolRegistry()
         registry.register(CalculatorTool())
         registry.register(WebResearchTool())
         executor = ToolExecutor(registry)
@@ -1288,7 +1288,7 @@ class TestToolExecutor:
 
     def test_tool_info(self):
         """Test getting tool info."""
-        registry = ToolRegistry()
+        registry = BaseToolRegistry()
         registry.register(CalculatorTool())
         executor = ToolExecutor(registry)
 

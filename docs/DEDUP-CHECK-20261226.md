@@ -1,0 +1,29 @@
+# Dedup check 20261226 — 重叠/补丁四组处置
+
+Hughes 问「代码没有重叠跟补丁吧」。实查四组同名双份，本批处置：
+
+## 已删旧、唯一权威
+- **密钥**：`authentication.ApiKeyManager` + `ApiKey`（无生产消费方）删除；
+  唯一权威 `src/security/api_keys.APIKeyManager`（落盘/轮换/撤销）。
+  `src.security` 导出同步删，3 处测试迁唯一权威。
+- **插件登记**：`src/plugins/registry.py`（无生产消费方）整文件删除；
+  唯一权威 `src.kernels.plugin.PluginRegistry`（网关在用）。
+  旧登记的 stale-instance 合并保存移植进内核 `_save_index`
+  （磁盘未知行判定后收养、内存行优先），并发契约不丢。
+  旧登记独有的 min/max 版本兼容面随退役（无生产调用）。
+
+## 同名改域名（不同职责，不再同名重叠）
+- CLI 报表 `cli.CostManager` → `CostReportManager`（跟踪型 CostManager 另有其人）。
+- BaseTool 登记 `ai.tools.base.ToolRegistry` → `BaseToolRegistry`
+  （生命周期登记唯一 `ai.tool_registry.ToolRegistry`）。
+
+## 如实剩余（不报零）
+- 跟踪型 `CostManager` 仍两份：`src/cost`（Paperclip 预算裁决+扁平价）
+  与 `src/sre/cost`（按模型价表+未知价）。语义冲突（总量预算 vs
+  按 provider 预算、扁平价 vs 模型价），合并须先定价/预算口径，
+  属下一替换批；守卫测钉住恰好这两份，防再增。
+- `BaseToolRegistry` 与生命周期 `ToolRegistry` 仍是两套工具面
+  （BaseTool/执行器仅测试消费），整面退役属能力处置批。
+- 补丁重叠总账 A57/B1/C44 不因本批清零；B15 仍在。
+
+守卫：`tests/test_dedup_check_guards.py`（先红 4 后绿）。

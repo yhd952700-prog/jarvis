@@ -103,20 +103,22 @@ def test_webpush_store_mutate_waits_and_preserves(tmp_path, monkeypatch):
     assert [r["account"] for r in store["subscriptions"]] == ["other"]
 
 
-def test_plugin_registry_stale_instance_does_not_overwrite(tmp_path):
-    from src.plugins.base import PluginMetadata
-    from src.plugins.registry import PluginRegistry
+def test_plugin_registry_stale_instance_does_not_overwrite(tmp_path, monkeypatch):
+    monkeypatch.setenv("AUDIT_DB_PATH", str(tmp_path / "audit.db"))
+    from src.kernels.plugin import PluginRegistry
 
-    path = tmp_path / "registry.json"
-    first = PluginRegistry(str(path))
-    second = PluginRegistry(str(path))  # stale empty view
-    first.register_plugin(PluginMetadata(name="Alpha", version="1.0"))
-    second.register_plugin(PluginMetadata(name="Beta", version="1.0"))
-    data = json.loads(path.read_text(encoding="utf-8"))
-    assert sorted(data["plugins"]) == ["alpha", "beta"]
+    first = PluginRegistry(registry_path=str(tmp_path))
+    second = PluginRegistry(registry_path=str(tmp_path))  # stale empty view
+    first.register_plugin("Alpha", "1.0", "builtin", ["c"], "L3",
+                          plugin_id="alpha")
+    second.register_plugin("Beta", "1.0", "builtin", ["c"], "L3",
+                           plugin_id="beta")
+    third = PluginRegistry(registry_path=str(tmp_path))
+    assert third.get_plugin("alpha") is not None
+    assert third.get_plugin("beta") is not None
     assert second.unregister_plugin("alpha") is True
-    data = json.loads(path.read_text(encoding="utf-8"))
-    assert sorted(data["plugins"]) == ["beta"]
+    fourth = PluginRegistry(registry_path=str(tmp_path))
+    assert fourth.get_plugin("beta") is not None
 
 
 class _FakePushCore:

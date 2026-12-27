@@ -109,14 +109,17 @@ def test_bad_stored_rows_do_not_crash_or_validate(tmp_path):
         mgr.create_key("new")
 
 
-def test_second_manager_zero_expiry_is_not_permanent():
-    from src.security.authentication import ApiKeyManager
+def test_sole_manager_zero_expiry_is_not_permanent():
+    from datetime import datetime, timedelta, timezone
 
-    mgr = ApiKeyManager()
-    for kwargs in ({"expires_in": 0}, {"expires_in": -5},
-                   {"expires_in": True}, {"expires_in": float("inf")},
-                   {"scopes": "admin"}, {"scopes": [123]}):
+    from src.security.api_keys import APIKeyManager
+
+    mgr = APIKeyManager()
+    for kwargs in ({"expires_in_days": 0}, {"expires_in_days": -5},
+                   {"expires_in_days": True},
+                   {"expires_at": datetime.now(timezone.utc) - timedelta(days=1)},
+                   {"scopes": "banana"}, {"scopes": [123]}):
         with pytest.raises((ValueError, TypeError)):
-            mgr.create_key("user1", "k", **kwargs)
-    plaintext, info = mgr.create_key("user1", "k", expires_in=3600)
+            mgr.create_key("k", **kwargs)
+    info, plaintext = mgr.create_key("k", expires_in_days=1)
     assert mgr.validate_key(plaintext) is info

@@ -8,9 +8,7 @@ tracking with lockout, auth event logging, and token refresh/revocation.
 
 from __future__ import annotations
 
-import hashlib
 import hmac
-import math
 import secrets
 import time
 import uuid
@@ -88,23 +86,6 @@ class AuthResult:
 
 
 @dataclass
-class ApiKey:
-    """Represents an API key."""
-
-    key_id: str
-    user_id: str
-    key_hash: str
-    key_prefix: str
-    name: str
-    created_at: float
-    expires_at: Optional[float] = None
-    last_used_at: Optional[float] = None
-    is_active: bool = True
-    scopes: list[str] = field(default_factory=list)
-    metadata: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
 class Session:
     """Represents a user session."""
 
@@ -144,129 +125,6 @@ class AuthEvent:
     ip_address: Optional[str] = None
     user_agent: Optional[str] = None
     metadata: dict[str, Any] = field(default_factory=dict)
-
-
-# ---------------------------------------------------------------------------
-# API Key Authentication
-# ---------------------------------------------------------------------------
-
-
-class ApiKeyManager:
-    """Manages API key creation, validation, and revocation.
-
-    API keys are stored as SHA-256 hashes. Only the prefix (first 8 chars)
-    is stored in plaintext for user identification.
-    """
-
-    KEY_PREFIX_LENGTH = 8
-    KEY_LENGTH = 32
-
-    def __init__(self) -> None:
-        self._keys: dict[str, ApiKey] = {}  # key_id -> ApiKey
-
-    def create_key(
-        self,
-        user_id: str,
-        name: str,
-        scopes: Optional[list[str]] = None,
-        expires_in: Optional[int] = None,
-    ) -> tuple[str, ApiKey]:
-        """Create a new API key.
-
-        Args:
-            user_id: User who owns the key.
-            name: Human-readable key name.
-            scopes: Optional permission scopes.
-            expires_in: Optional expiration time in seconds.
-
-        Returns:
-            Tuple of (plaintext_key, ApiKey metadata).
-        """
-        if expires_in is not None and (
-            isinstance(expires_in, bool)
-            or not isinstance(expires_in, (int, float))
-            or not math.isfinite(expires_in)
-            or expires_in <= 0
-        ):
-            # expires_in=0 used to read as "never expires".
-            raise ValueError("expires_in must be finite and positive")
-        if scopes is not None and (
-            not isinstance(scopes, (list, tuple))
-            or not all(isinstance(s, str) and s.strip() for s in scopes)
-        ):
-            raise ValueError("scopes must be a list of scope names")
-        key_id = f"key_{uuid.uuid4().hex[:12]}"
-        plaintext = f"lh_{secrets.token_urlsafe(self.KEY_LENGTH)}"
-
-        # Store SHA-256 hash of the key
-        key_hash = hashlib.sha256(plaintext.encode("utf-8")).hexdigest()
-        key_prefix = plaintext[: self.KEY_PREFIX_LENGTH]
-
-        now = time.time()
-        api_key = ApiKey(
-            key_id=key_id,
-            user_id=user_id,
-            key_hash=key_hash,
-            key_prefix=key_prefix,
-            name=name,
-            created_at=now,
-            expires_at=now + float(expires_in) if expires_in is not None else None,
-            scopes=list(scopes) if scopes else [],
-        )
-
-        self._keys[key_id] = api_key
-        return plaintext, api_key
-
-    def validate_key(self, plaintext_key: str) -> Optional[ApiKey]:
-        """Validate an API key and return its metadata if valid.
-
-        Args:
-            plaintext_key: The raw API key string.
-
-        Returns:
-            ApiKey if valid, None otherwise.
-        """
-        if not isinstance(plaintext_key, str) or not plaintext_key:
-            return None
-        key_hash = hashlib.sha256(plaintext_key.encode("utf-8")).hexdigest()
-        key_prefix = plaintext_key[: self.KEY_PREFIX_LENGTH]
-
-        for key in self._keys.values():
-            if not key.is_active:
-                continue
-            if key.key_prefix != key_prefix:
-                continue
-            if isinstance(key.key_hash, str) and hmac.compare_digest(
-                    key.key_hash.encode("utf-8"), key_hash.encode("utf-8")):
-                # Check expiration
-                from src.common.expiry import epoch_expired
-
-                if epoch_expired(key.expires_at):
-                    return None
-                key.last_used_at = time.time()
-                return key
-        return None
-
-    def revoke_key(self, key_id: str) -> bool:
-        """Revoke an API key.
-
-        Returns True if the key was found and revoked.
-        """
-        if key_id in self._keys:
-            self._keys[key_id].is_active = False
-            return True
-        return False
-
-    def list_keys(self, user_id: Optional[str] = None) -> list[ApiKey]:
-        """List API keys, optionally filtered by user."""
-        keys = list(self._keys.values())
-        if user_id:
-            keys = [k for k in keys if k.user_id == user_id]
-        return keys
-
-    def get_key(self, key_id: str) -> Optional[ApiKey]:
-        """Get API key metadata by ID."""
-        return self._keys.get(key_id)
 
 
 # ---------------------------------------------------------------------------

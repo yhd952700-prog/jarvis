@@ -185,7 +185,7 @@ def test_backup_code_index_non_ascii_stored():
 
 def test_authentication_malformed_code_and_key():
     from src.security.authentication import (
-        ApiKeyManager, MfaManager, TotpMfaProvider,
+        MfaManager, TotpMfaProvider,
     )
 
     provider = TotpMfaProvider()
@@ -198,7 +198,9 @@ def test_authentication_malformed_code_and_key():
     mgr = MfaManager()
     for bad in (None, "", b"123456", "sïg"):
         assert mgr.verify("nobody", bad) is False
-    keys = ApiKeyManager()
+    from src.security.api_keys import APIKeyManager
+
+    keys = APIKeyManager()
     for bad in (None, "", b"key", 123):
         assert keys.validate_key(bad) is None
 
