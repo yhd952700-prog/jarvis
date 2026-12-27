@@ -37,6 +37,10 @@ __all__ = [
     "applied_flag",
     "seen_ids_or_empty",
     "meta_seq_or_none",
+    "judged_avatar_space",
+    "judged_avatar_method",
+    "judged_avatar_params",
+    "avatar_error_parts",
 ]
 
 MAX_ID_CHARS = 200
@@ -271,3 +275,31 @@ def meta_seq_or_none(value: Any) -> int | None:
     if not text.isdigit() or len(text) > 19:
         return None
     return seq_or_none(int(text))
+
+
+# avatar-check 2026-12-27: dual-engine avatar adapter envelope
+# judgement delegates failure_value, no second copy.
+def judged_avatar_space(value):
+    """Bounded single-token envelope Space; garbage reads None."""
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_avatar_method(value, methods):
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_avatar_params(value):
+    """Real mapping params, secret-named keys dropped; else None."""
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def avatar_error_parts(error, label):
+    """Judged error parts; neutral message carries the core label."""
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = f"{label} core refused"
+    return parts
