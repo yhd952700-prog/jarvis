@@ -453,14 +453,14 @@ class BrowserSession:
     def _on_download(self, download) -> None:
         suggested = ""
         try:
-            suggested = str(download.suggested_filename or "")
+            suggested = download.suggested_filename or ""
         except Exception:
             pass
-        # 文件名消毒：只取 basename，去路径分隔与控制字符，防穿越。
-        safe = Path(suggested.replace("\\", "/")).name.strip()
-        safe = "".join(c for c in safe if c.isprintable() and c not in '<>:"|?*')
-        if not safe or safe in (".", ".."):
-            safe = "download"
+        # 文件名消毒唯一权威 filename_value：basename/非法字符/
+        # 保留名/尾点尾空格/字节封顶，容器不 repr 骑行。
+        from src.common.filename_value import clean_download_name
+
+        safe = clean_download_name(suggested)
         record: Dict[str, Any] = {
             "filename": safe, "url": "", "saved": False, "path": "",
             "size_bytes": None, "failure": "",

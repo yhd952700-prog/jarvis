@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
+from src.common.filename_value import single_component_name
 from src.common.hub_value import (
     hub_label_or_none, sha256_or_none, size_or_zero,
     weight_source_or_empty, weight_status_or_missing,
@@ -88,12 +89,15 @@ def default_weights_root() -> Path:
 
 
 def _safe_filename(filename: str) -> str:
-    name = Path(str(filename or "")).name.strip()
-    if not name or name in (".", "..") or name.endswith(".part"):
+    # 单分量判定唯一权威 filename_value：反斜杠穿越/保留名/非法字符/
+    # 控制字符/超长/容器一律拒，错误不回显原名（不 repr 骑行）。
+    name = single_component_name(
+        filename.strip() if isinstance(filename, str) else filename)
+    if name is None or name.endswith(".part"):
         raise WeightsError("权重文件名不合法", code="bad_filename")
     if Path(name).suffix.lower() not in WEIGHT_FORMATS:
         raise WeightsError(
-            f"不支持的权重格式（支持 {sorted(WEIGHT_FORMATS)}）: {name}",
+            f"不支持的权重格式（支持 {sorted(WEIGHT_FORMATS)}）",
             code="bad_format")
     return name
 

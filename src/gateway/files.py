@@ -219,15 +219,7 @@ _BLOCKED_UPLOAD_SUFFIXES = frozenset(
     {".exe", ".bat", ".cmd", ".ps1", ".sh", ".dll", ".scr", ".msi", ".com"}
 )
 
-#: Windows 保留设备名（带任意扩展名同样保留）：CON.txt / NUL 在
-#: Windows 真机建不出或直达设备，文件面新建名一律拒。
-_WINDOWS_RESERVED_NAMES = frozenset(
-    {"CON", "PRN", "AUX", "NUL"}
-    | {f"COM{i}" for i in range(1, 10)}
-    | {f"LPT{i}" for i in range(1, 10)})
-
-#: Windows 文件名非法字符（冒号另是 ADS 分隔符 a.txt:hidden）。
-_WINDOWS_ILLEGAL_NAME_CHARS = frozenset('<>:"|?*')
+#: Windows 保留名/非法字符判定唯一权威 src/common/filename_value.py。
 
 
 def _assert_safe_new_name(name: str, *, file: bool = True) -> None:
@@ -241,9 +233,18 @@ def _assert_safe_new_name(name: str, *, file: bool = True) -> None:
     本身/单分量超 255 字节 422。目录名不查可执行后缀（文件夹叫
     run.sh 不是可执行文件），其余同口径。
     """
-    text = str(name or "")
+    from src.common.filename_value import single_component_name
+    from src.common.sanitize_value import judged_text
+
+    text = judged_text(name)
+    if text is None:
+        raise HTTPException(
+            status_code=422,
+            detail="这个名字在 Windows 上不能用（保留名/非法字符/"
+                   "尾点尾空格/过长），请换一个名字",
+        )
     stripped = text.rstrip(" .")
-    if file:
+    if file is not False:
         suffix = os.path.splitext(stripped)[1].lower()
         if suffix in _BLOCKED_UPLOAD_SUFFIXES or \
                 _STORAGE_ARTIFACT_RE.search(stripped):
@@ -252,12 +253,7 @@ def _assert_safe_new_name(name: str, *, file: bool = True) -> None:
                 detail=f"不接受 {suffix or '这类'} 可执行/系统文件"
                        "在工作区新建或改名",
             )
-    stem = stripped.split(".", 1)[0].upper()
-    if (not stripped or stripped != text
-            or stem in _WINDOWS_RESERVED_NAMES
-            or any(ch in _WINDOWS_ILLEGAL_NAME_CHARS or ord(ch) < 32
-                   for ch in text)
-            or len(text.encode("utf-8")) > 255):
+    if single_component_name(text) is None:
         raise HTTPException(
             status_code=422,
             detail="这个名字在 Windows 上不能用（保留名/非法字符/"
@@ -267,7 +263,9 @@ def _assert_safe_new_name(name: str, *, file: bool = True) -> None:
 
 def _assert_safe_new_dir_path(rel: str) -> None:
     """新建目录路径逐分量过新建名判定（目录口径）。"""
-    for part in str(rel or "").replace("\\", "/").split("/"):
+    from src.common.sanitize_value import judged_text
+
+    for part in (judged_text(rel) or "").replace("\\", "/").split("/"):
         if part not in ("", ".", ".."):
             _assert_safe_new_name(part, file=False)
 

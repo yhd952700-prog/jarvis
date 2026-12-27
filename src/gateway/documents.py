@@ -42,8 +42,17 @@ def _validated_space_id(context: AccountContext, space_id: str) -> str:
 
 
 def _filename(title: str, ext: str) -> str:
-    base = re.sub(r"[^A-Za-z0-9._-]+", "-", str(title or "")).strip("-.")
-    return f"{base or 'document'}.{ext}"
+    from src.common.filename_value import cap_filename
+    from src.common.sanitize_value import judged_text, windows_reserved
+
+    if not re.fullmatch(r"[a-z0-9]{1,10}", ext or ""):
+        raise ValueError("文档扩展名不合法")
+    base = re.sub(
+        r"[^A-Za-z0-9._-]+", "-", judged_text(title) or "").strip("-.")
+    base = cap_filename(base or "document", 180)
+    if windows_reserved(base):
+        base = "_" + base
+    return f"{base}.{ext}"
 
 
 class PdfRequest(BaseModel):
@@ -78,10 +87,12 @@ async def _generate(func, *args) -> bytes:
 
 
 def _download(data: bytes, filename: str, media_type: str) -> Response:
+    from src.common.filename_value import disposition_attachment
+
     return Response(
         content=data,
         media_type=media_type,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": disposition_attachment(filename)},
     )
 
 

@@ -34,6 +34,7 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import Version
 
 from src.common.markdown_structure import first_heading, first_paragraph
+from src.common.sanitize_value import judged_text
 
 from .skill_manifest import SkillManifestError, normalize_permission_manifest
 
@@ -612,17 +613,17 @@ def _as_str_list(value: Any) -> List[str]:
 
 
 def _directory_of(filename: str) -> str:
-    normalized = (filename or "").replace("\\", "/").strip("/")
+    normalized = (judged_text(filename) or "").replace("\\", "/").strip("/")
     if "/" not in normalized:
         return ""
     return normalized.rsplit("/", 1)[0].strip("/")
 
 
 def _filename_stem(filename: str) -> str:
-    base = (filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+    base = (judged_text(filename) or "").replace("\\", "/").rsplit("/", 1)[-1]
     if "." in base:
         base = base.rsplit(".", 1)[0]
-    return base.strip()
+    return base.strip().strip(". ")
 
 
 def _detect_scripts(text: str) -> Tuple[bool, List[str]]:
@@ -647,14 +648,17 @@ def is_mcp_config(document: Any) -> bool:
 
 def parse_upload(filename: str, text: str) -> ImportedSkill:
     """按扩展名分派；不认识的格式直接报错，不做"猜一个格式"的兜底。"""
-    suffix = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    name = judged_text(filename) or ""
+    suffix = name.rsplit(".", 1)[-1].lower() if "." in name else ""
     if suffix == "json":
-        return parse_json_manifest(filename, text)
+        return parse_json_manifest(name, text)
     if suffix == "md":
-        return parse_agent_skill(filename, text)
+        return parse_agent_skill(name, text)
+    shown = "".join(
+        ch if ch.isprintable() else " " for ch in name)[:80].strip()
     raise SkillImportError(
         f"本版只支持 .md（Agent Skills）与 .json（本机技能清单）"
-        f"（收到「{filename or '未命名文件'}」）。"
+        f"（收到「{shown or '未命名文件'}」）。"
     )
 
 

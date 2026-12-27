@@ -1077,16 +1077,12 @@ class FileUploadSecurity:
         return None
 
     def generate_safe_filename(self, original_filename: str, prefix: str = "upload") -> str:
-        """Generate a safe, random filename preserving the extension."""
-        import os
-        import secrets
+        """Generate a safe, random filename preserving the extension.
 
-        _, ext = os.path.splitext(original_filename)
-        ext = ext.lower()
+        prefix/扩展名判定唯一权威 filename_value：prefix 穿越与容器
+        不骑行，扩展名只认短字母数字后缀（CRLF/超长后缀丢弃）。
+        """
+        from src.common.filename_value import generated_filename
 
-        # Sanitize extension
-        if ext in self._DANGEROUS_EXTENSIONS:
-            ext = ".txt"  # Rename dangerous extensions
-
-        random_id = secrets.token_hex(16)
-        return f"{prefix}_{random_id}{ext}"
+        return generated_filename(
+            original_filename, prefix, self._DANGEROUS_EXTENSIONS)
