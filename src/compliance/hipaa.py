@@ -18,6 +18,8 @@ from typing import Any, ClassVar, Optional
 
 from src.common.compliance_value import compliance_id, compliance_optional_text
 from src.common.expiry_value import days_window_or_none, epoch_or_none
+from src.common.grant_value import (
+    consent_flag_or_none, grant_id_or_none, stored_grant_ids, text_or_none)
 
 from .breach import BreachDeadlineMixin, BreachWindowMixin
 
@@ -232,6 +234,13 @@ class PhiAccessManager:
 
     # ---- Access control ----
 
+    def _record(self, phi_id: Any) -> Optional[PhiDataRecord]:
+        judged = grant_id_or_none(phi_id)
+        if judged is None or not isinstance(self._records, dict):
+            return None
+        record = self._records.get(judged)
+        return record if isinstance(record, PhiDataRecord) else None
+
     def check_access(
         self,
         user_id: str,
@@ -244,13 +253,20 @@ class PhiAccessManager:
         Returns:
             Tuple of (is_authorized, reason_if_denied)
         """
-        record = self._records.get(phi_id)
+        user_id = grant_id_or_none(user_id)
+        phi_id = grant_id_or_none(phi_id)
+        if user_id is None or phi_id is None \
+                or not isinstance(access_type, AccessType):
+            return False, "User not authorized to access this PHI"
+        record = self._record(phi_id)
         if record is None:
             return False, "PHI record not found"
 
-        # Check user authorization
+        # Check user authorization (grant-check-c: a stored
+        # bare-string list is ONE user, never substring-grants).
         authorized_users = self._get_authorized_users(phi_id)
-        if user_id not in authorized_users and user_id not in record.authorized_users:
+        if user_id not in authorized_users \
+                and user_id not in stored_grant_ids(record.authorized_users):
             return False, "User not authorized to access this PHI"
 
         # Check access type-specific permissions
@@ -273,9 +289,16 @@ class PhiAccessManager:
         authorized: bool = True,
     ) -> PhiAccessLog:
         """Record a PHI access event in the audit log."""
-        record = self._records.get(phi_id)
-        phi_type = record.phi_type if record else PhiType.OTHER
-        patient_id = record.patient_id if record else None
+        # grant-check-c: garbage shapes clean to empty/denied,
+        # containers never ride the audit log or crash it.
+        user_id = grant_id_or_none(user_id) or ""
+        phi_id = grant_id_or_none(phi_id) or ""
+        if not isinstance(access_type, AccessType):
+            access_type = AccessType.VIEW
+        record = self._record(phi_id) if phi_id else None
+        phi_type = record.phi_type if record and isinstance(
+            record.phi_type, PhiType) else PhiType.OTHER
+        patient_id = grant_id_or_none(record.patient_id) if record else None
 
         log_entry = PhiAccessLog(
             log_id=str(uuid.uuid4()),
@@ -283,18 +306,23 @@ class PhiAccessManager:
             phi_type=phi_type,
             phi_id=phi_id,
             access_type=access_type,
-            ip_address=ip_address,
-            purpose=purpose,
-            minimum_necessary_compliant=minimum_necessary_compliant,
-            authorized=authorized,
+            ip_address=text_or_none(ip_address, 128)
+            if ip_address is not None else None,
+            purpose=text_or_none(purpose, 2000) or "",
+            minimum_necessary_compliant=consent_flag_or_none(
+                minimum_necessary_compliant),
+            authorized=authorized is True,
             patient_id=patient_id,
         )
 
+        if not isinstance(self._access_logs, list):
+            self._access_logs = []
         self._access_logs.append(log_entry)
 
         # Update record metadata
         if record:
-            record.access_count += 1
+            count = record.access_count
+            record.access_count = count + 1 if type(count) is int else 1
             record.last_accessed_at = log_entry.timestamp
             record.last_accessed_by = user_id
             if access_type == AccessType.MODIFY:
@@ -307,21 +335,32 @@ class PhiAccessManager:
         self, user_id: str, phi_id: str, granted_by: str
     ) -> bool:
         """Authorize a user to access a specific PHI record."""
-        record = self._records.get(phi_id)
+        user_id = grant_id_or_none(user_id)
+        if user_id is None or grant_id_or_none(granted_by) is None:
+            return False
+        record = self._record(phi_id)
         if record is None:
             return False
-        if user_id not in record.authorized_users:
-            record.authorized_users.append(user_id)
+        users = stored_grant_ids(record.authorized_users)
+        if user_id not in users:
+            users.append(user_id)
+        record.authorized_users = users
         return True
 
     def revoke_access(self, user_id: str, phi_id: str) -> bool:
         """Revoke a user's access to a PHI record."""
-        record = self._records.get(phi_id)
+        user_id = grant_id_or_none(user_id)
+        if user_id is None:
+            return False
+        record = self._record(phi_id)
         if record is None:
             return False
-        if user_id in record.authorized_users:
-            record.authorized_users.remove(user_id)
+        users = stored_grant_ids(record.authorized_users)
+        if user_id in users:
+            users.remove(user_id)
+            record.authorized_users = users
             return True
+        record.authorized_users = users
         return False
 
     # ---- Audit controls ----
@@ -337,7 +376,9 @@ class PhiAccessManager:
         limit: int = 100,
     ) -> list[PhiAccessLog]:
         """Query PHI access logs."""
-        logs = list(self._access_logs)
+        logs = [entry for entry in self._access_logs
+                if isinstance(entry, PhiAccessLog)] \
+            if isinstance(self._access_logs, list) else []
 
         if user_id:
             logs = [entry for entry in logs if entry.user_id == user_id]
@@ -347,21 +388,33 @@ class PhiAccessManager:
             logs = [entry for entry in logs if entry.patient_id == patient_id]
         if access_type:
             logs = [entry for entry in logs if entry.access_type == access_type]
-        if start_time:
-            logs = [entry for entry in logs if entry.timestamp >= start_time]
-        if end_time:
-            logs = [entry for entry in logs if entry.timestamp <= end_time]
+        start = epoch_or_none(start_time)
+        if start is not None:
+            logs = [entry for entry in logs
+                    if epoch_or_none(entry.timestamp) is not None
+                    and entry.timestamp >= start]
+        end = epoch_or_none(end_time)
+        if end is not None:
+            logs = [entry for entry in logs
+                    if epoch_or_none(entry.timestamp) is not None
+                    and entry.timestamp <= end]
 
-        return logs[-limit:]
+        judged_limit = limit if type(limit) is int and limit > 0 else 100
+        return logs[-min(judged_limit, 10000):]
 
     def get_unauthorized_attempts(
         self, start_time: Optional[float] = None
     ) -> list[PhiAccessLog]:
         """Get unauthorized PHI access attempts."""
-        logs = self._access_logs if start_time is None else [
-            entry for entry in self._access_logs if entry.timestamp >= start_time
-        ]
-        return [entry for entry in logs if not entry.authorized]
+        logs = [entry for entry in self._access_logs
+                if isinstance(entry, PhiAccessLog)] \
+            if isinstance(self._access_logs, list) else []
+        start = epoch_or_none(start_time)
+        if start is not None:
+            logs = [entry for entry in logs
+                    if epoch_or_none(entry.timestamp) is not None
+                    and entry.timestamp >= start]
+        return [entry for entry in logs if entry.authorized is not True]
 
     # ---- PHI record management ----
 
@@ -372,18 +425,25 @@ class PhiAccessManager:
         created_by: str,
     ) -> PhiDataRecord:
         """Create a new PHI record."""
+        patient_id = grant_id_or_none(patient_id)
+        created_by = grant_id_or_none(created_by)
+        if not isinstance(phi_type, PhiType) \
+                or patient_id is None or created_by is None:
+            raise ValueError("PHI record shape invalid")
         record = PhiDataRecord(
             record_id=str(uuid.uuid4()),
             phi_type=phi_type,
             patient_id=patient_id,
             created_by=created_by,
         )
+        if not isinstance(self._records, dict):
+            self._records = {}
         self._records[record.record_id] = record
         return record
 
     def deidentify_record(self, phi_id: str) -> bool:
         """Mark a PHI record as de-identified."""
-        record = self._records.get(phi_id)
+        record = self._record(phi_id)
         if record is None:
             return False
         record.is_deidentified = True
@@ -391,14 +451,20 @@ class PhiAccessManager:
 
     def _get_authorized_users(self, phi_id: str) -> set[str]:
         """Get all users authorized for a PHI record."""
-        return self._user_authorizations.get(phi_id, set())
+        judged = grant_id_or_none(phi_id)
+        if judged is None or not isinstance(self._user_authorizations, dict):
+            return set()
+        return set(stored_grant_ids(self._user_authorizations.get(judged)))
 
     def _can_modify(self, user_id: str, phi_id: str) -> bool:
         """Check if a user can modify PHI (simplified)."""
-        record = self._records.get(phi_id)
-        if record and record.created_by == user_id:
+        user_id = grant_id_or_none(user_id)
+        if user_id is None:
+            return False
+        record = self._record(phi_id)
+        if record and grant_id_or_none(record.created_by) == user_id:
             return True
-        return user_id in self._user_authorizations.get(phi_id, set())
+        return user_id in self._get_authorized_users(phi_id)
 
     def _can_export(self, user_id: str, phi_id: str) -> bool:
         """Check if a user can export PHI (simplified)."""

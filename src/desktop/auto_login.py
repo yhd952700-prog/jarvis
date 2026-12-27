@@ -33,6 +33,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request
 
+from src.common.grant_value import consent_flag_or_none
 from src.common.redirect_guard import credential_safe_urlopen as urlopen
 
 logger = logging.getLogger(__name__)
@@ -210,7 +211,16 @@ class AutoLogin:
         return value if value in ("granted", "denied") else None
 
     def record_consent(self, granted: bool) -> None:
-        """持久化同意状态（只记结论与时间，不记任何账号信息）。"""
+        """持久化同意状态（只记结论与时间，不记任何账号信息）。
+
+        grant-check-c: only a true bool decides -- ``"false"`` /
+        ``1`` / a container refuse and write nothing, never
+        record a grant the user did not give.
+        """
+        judged = consent_flag_or_none(granted)
+        if judged is None:
+            raise ValueError("consent decision must be a boolean")
+        granted = judged
         self.consent_path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "consent": "granted" if granted else "denied",

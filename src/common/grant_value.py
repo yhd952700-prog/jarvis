@@ -34,10 +34,11 @@ MAX_CONSENT_SECONDS = 100 * 365 * 24 * 3600
 
 __all__ = [
     "MAX_CONSENT_SECONDS", "MAX_GRANT_ITEMS", "actor_or_none",
-    "consent_scope_or_none", "enum_or_none", "expires_seconds_or_none",
-    "grant_id_or_none", "grant_ids_or_none", "grant_reason_or_none",
-    "lease_grant_id_or_none", "lease_grant_ttl_or_none",
-    "stored_enabled", "text_or_none", "true_flag",
+    "consent_flag_or_none", "consent_scope_or_none", "enum_or_none",
+    "expires_seconds_or_none", "grant_id_or_none", "grant_ids_or_none",
+    "grant_reason_or_none", "lease_grant_id_or_none",
+    "lease_grant_ttl_or_none", "stored_enabled", "stored_grant_ids",
+    "text_or_none", "true_flag",
 ]
 
 
@@ -75,6 +76,36 @@ def grant_ids_or_none(value: Any) -> Optional[List[str]]:
             return None
         judged.append(ident)
     return sorted(set(judged))
+
+
+def consent_flag_or_none(value: Any) -> Optional[bool]:
+    """Consent decision: only a true bool decides, else None.
+
+    ``"false"`` / ``1`` / a container must never record a grant
+    (grant-check-c 20261227: desktop auto-login consent).
+    """
+    return value if isinstance(value, bool) else None
+
+
+def stored_grant_ids(value: Any) -> List[str]:
+    """Stored authorized identities, cleaned for read faces.
+
+    A bare string is ONE identity (never substring-matched
+    against a longer name); garbage entries drop, duplicates
+    collapse, the list is capped.
+    """
+    if isinstance(value, str):
+        value = [value]
+    if isinstance(value, (set, frozenset)):
+        value = list(value)
+    if not isinstance(value, (list, tuple)):
+        return []
+    judged = []
+    for item in value[:MAX_GRANT_ITEMS]:
+        ident = grant_id_or_none(item)
+        if ident is not None and ident not in judged:
+            judged.append(ident)
+    return judged
 
 
 def consent_scope_or_none(value: Any) -> Optional[List[str]]:

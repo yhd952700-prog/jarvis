@@ -96,3 +96,36 @@ expiry_value）。
 desktop+identity 20（`--noconftest`，AUDIT_DB_PATH 临时库，
 高载标注，终态以 CI 为准）；ruff F,E9 净。
 存量坏行不回写（删数据待 Hughes 批）；真 etcd/真账号未验。
+
+## 续批 c 2026-12-27（授权残留面）
+
+范围：授予本体/续批 b 已查不重做；查残留面——桌面本机免密
+同意、HIPAA PHI 授权/撤销/访问判定、GDPR 同意篡改行。
+探针先实证。判定扩唯一权威 `grant_value`
+（consent_flag/stored_grant_ids）。
+
+真缺陷与修复：
+1. **假同意**：`record_consent("false"/容器/1)` 真值落盘
+   `granted`，凭据保存门随之放行。现只认真 bool，垃圾拒绝
+   零写入；桌面调用方只认真 True。
+2. **HIPAA 授权骑行/子串授予/崩**：容器 user 进
+   authorized_users、容器 phi/user 未哈希崩、存量裸串
+   authorized_users 让 "doc" 子串命中 "doctor1" 放行、
+   revoke 裸串崩、容器 patient/creator 照建记录、容器
+   access 日志骑行且 `authorized="false"` 照记。现身份/
+   枚举/旗标全判定，裸串是一个用户，日志垃圾清
+   空/拒绝，篡改日志行跳过、limit 判定。
+3. **GDPR 篡改行毒化**：同意历史混入容器/裸串行让
+   has/withdraw/active/expired 整表崩、history 原样返回
+   垃圾行、垃圾撤回理由照撤、篡改 metadata 骑行。现行
+   清洗（只认 ConsentRecord），垃圾理由拒绝不撤，
+   metadata 清洗去 secret 键，裸串历史读无同意且
+   grant 拒绝写入。
+
+验证：守卫 `tests/test_grant_check_c_20261227.py` 先红 6
+后绿 6；grant 三批 19、桌面 auto-login 23+1skip、
+security-compliance Hipaa/Consent/Gdpr 子集 20
+（`--noconftest`，AUDIT_DB_PATH 临时库，高载标注，终态
+以 CI 为准）；ruff F,E9 净。
+存量坏行只清洗不回写不删（Hughes 已批删，须备份+清单+
+CI 绿轮，本线未删）；真 Windows/真账号未验。

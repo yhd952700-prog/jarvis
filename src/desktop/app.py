@@ -2325,7 +2325,7 @@ class DesktopApp:
             return
         consent = auto.consent()
         if consent is None:
-            granted = self._ask_remember_consent()
+            granted = self._ask_remember_consent() is True
             auto.record_consent(granted)
             consent = "granted" if granted else "denied"
         if consent == "granted":

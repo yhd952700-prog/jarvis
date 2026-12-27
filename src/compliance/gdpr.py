@@ -483,6 +483,20 @@ class ConsentManager:
     def __init__(self) -> None:
         self._consents: dict[str, list[ConsentRecord]] = {}  # user_id -> consent history
 
+    def _rows(self, user_id: str) -> list[ConsentRecord]:
+        """Stored consent rows, cleaned (grant-check-c).
+
+        A tampered history (bare string / container rows) reads
+        as no consent for those rows -- one bad row never
+        poisons the whole history or crashes the check.
+        """
+        if not isinstance(self._consents, dict):
+            return []
+        rows = self._consents.get(user_id)
+        if not isinstance(rows, list):
+            return []
+        return [r for r in rows[:10000] if isinstance(r, ConsentRecord)]
+
     def grant_consent(
         self,
         user_id: str,
@@ -544,7 +558,11 @@ class ConsentManager:
             version=version,
         )
 
+        if not isinstance(self._consents, dict):
+            self._consents = {}
         history = self._consents.setdefault(user_id, [])
+        if not isinstance(history, list):
+            raise ValueError("consent history shape invalid")
         if len(history) >= 10000:
             raise ValueError("consent history full")
         history.append(record)
@@ -561,16 +579,22 @@ class ConsentManager:
         purpose = grant_id_or_none(purpose)
         if user_id is None or purpose is None:
             return None
-        reason = text_or_none(reason, 2000) if reason is not None else None
-        if user_id not in self._consents:
+        judged_reason = text_or_none(reason, 2000) \
+            if reason is not None else None
+        if reason is not None and judged_reason is None:
             return None
+        reason = judged_reason
 
         now = time.time()
-        for record in reversed(self._consents[user_id]):
-            if record.purpose == purpose and record.status == ConsentStatus.GRANTED:
+        for record in reversed(self._rows(user_id)):
+            if grant_id_or_none(record.purpose) == purpose \
+                    and record.status == ConsentStatus.GRANTED:
                 record.status = ConsentStatus.WITHDRAWN
                 record.withdrawn_at = now
                 if reason:
+                    record.metadata = compliance_details(
+                        record.metadata) \
+                        if isinstance(record.metadata, dict) else {}
                     record.metadata["withdrawal_reason"] = reason
                 return record
 
@@ -595,12 +619,9 @@ class ConsentManager:
             scope = grant_id_or_none(scope)
             if scope is None:
                 return False
-        if user_id not in self._consents:
-            return False
-
         now = time.time()
-        for record in reversed(self._consents[user_id]):
-            if record.purpose != purpose:
+        for record in reversed(self._rows(user_id)):
+            if grant_id_or_none(record.purpose) != purpose:
                 continue
             if record.status != ConsentStatus.GRANTED:
                 continue
@@ -627,9 +648,10 @@ class ConsentManager:
             purpose = grant_id_or_none(purpose)
             if purpose is None:
                 return []
-        records = self._consents.get(user_id, [])
+        records = self._rows(user_id)
         if purpose:
-            records = [r for r in records if r.purpose == purpose]
+            records = [r for r in records
+                       if grant_id_or_none(r.purpose) == purpose]
         return list(records)
 
     def get_active_consents(self, user_id: str) -> list[ConsentRecord]:
@@ -639,7 +661,7 @@ class ConsentManager:
             return []
         now = time.time()
         return [
-            r for r in self._consents.get(user_id, [])
+            r for r in self._rows(user_id)
             if r.status == ConsentStatus.GRANTED
             and not epoch_expired(r.expires_at, now=now)
         ]
@@ -648,9 +670,15 @@ class ConsentManager:
         """Get all expired consents across all users."""
         now = time.time()
         expired = []
-        for records in self._consents.values():
-            for r in records:
-                if epoch_expired(r.expires_at, now=now) and r.status == ConsentStatus.GRANTED:
+        if not isinstance(self._consents, dict):
+            return expired
+        for user_id in list(self._consents)[:10000]:
+            judged = grant_id_or_none(user_id)
+            if judged is None:
+                continue
+            for r in self._rows(judged):
+                if epoch_expired(r.expires_at, now=now) \
+                        and r.status == ConsentStatus.GRANTED:
                     expired.append(r)
         return expired
 
