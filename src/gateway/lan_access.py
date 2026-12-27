@@ -28,8 +28,20 @@ from types import ModuleType
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 
+from ..common.device_value import (
+    audit_details,
+    collection_total,
+    expires_in_or_zero,
+    judged_device_rows,
+    lan_port_or_none,
+    pair_code_or_none,
+    principal_or_empty,
+    snapshot_urls,
+    subnet_or_none,
+    true_flag,
+)
 from ..common.env_compat import platform_data_dir
 from ..common.fs_permissions import restrict_to_current_user
 from ..common.request_context import current_origin
@@ -90,9 +102,34 @@ def _load_settings() -> Dict[str, Any]:
     return raw if isinstance(raw, dict) else {}
 
 
+def _judged_settings(values: Dict[str, Any]) -> Dict[str, Any]:
+    """落盘设置只认判定字段：enabled 只认真 True，principal/
+    subnet/port 垃圾不落盘，容器绝不 repr 骑行（device-check-b）。"""
+    out: Dict[str, Any] = {"enabled": true_flag(values.get("enabled"))}
+    lan_ip = _private_ipv4(values.get("lan_ip"))
+    if lan_ip:
+        out["lan_ip"] = lan_ip
+    subnet = subnet_or_none(values.get("subnet"))
+    if subnet:
+        out["subnet"] = subnet
+    port = lan_port_or_none(values.get("port"))
+    if port:
+        out["port"] = port
+    principal = principal_or_empty(values.get("principal"))
+    if principal:
+        out["principal"] = principal
+    updated = values.get("updated_at")
+    if isinstance(updated, (int, float)) and not isinstance(updated, bool) \
+            and updated == updated and abs(updated) != float("inf"):
+        out["updated_at"] = float(updated)
+    return out
+
+
 def _save_settings(values: Dict[str, Any]) -> None:
     path = _relay_dir() / SETTINGS_FILE
-    path.write_text(json.dumps(values, ensure_ascii=False, indent=2), encoding="utf-8")
+    path.write_text(
+        json.dumps(_judged_settings(values), ensure_ascii=False, indent=2),
+        encoding="utf-8")
     try:
         os.chmod(path, 0o600)
     except OSError:
@@ -100,7 +137,9 @@ def _save_settings(values: Dict[str, Any]) -> None:
     restrict_to_current_user(path)
 
 
-def _private_ipv4(candidate: str) -> Optional[str]:
+def _private_ipv4(candidate: Any) -> Optional[str]:
+    if not isinstance(candidate, str):
+        return None
     try:
         address = ipaddress.ip_address(candidate)
     except ValueError:
@@ -134,8 +173,11 @@ def _default_lan_ip() -> Optional[str]:
     return None
 
 
-def _subnet_of(ip: str) -> str:
-    return str(ipaddress.ip_network(f"{ip}/24", strict=False))
+def _subnet_of(ip: Any) -> Optional[str]:
+    judged = _private_ipv4(ip)
+    if not judged:
+        return None
+    return str(ipaddress.ip_network(f"{judged}/24", strict=False))
 
 
 def _listen_port() -> int:
@@ -143,7 +185,7 @@ def _listen_port() -> int:
     try:
         from .main import resolve_listen_port
 
-        return int(resolve_listen_port() or 8080)
+        return lan_port_or_none(resolve_listen_port()) or 8080
     except Exception:  # noqa: BLE001 - 端口探测失败按默认值处理，绑定失败会再说
         return 8080
 
@@ -181,29 +223,37 @@ class _Runtime:
             return {
                 "enabled": False,
                 "lan_ip": None,
-                "port": int(settings.get("port") or _listen_port()),
+                "port": lan_port_or_none(settings.get("port"))
+                or _listen_port(),
                 "urls": [],
                 "pair_code": None,
                 "pair_expires_in": 0,
                 "pair_url": None,
                 "devices": [],
                 "online_count": 0,
-                "subnet": settings.get("subnet"),
+                "subnet": subnet_or_none(settings.get("subnet")),
                 "notice": self._notice,
                 "risk_notice": RISK_NOTICE,
             }
         snapshot = relay.status()
+        if not isinstance(snapshot, dict):
+            snapshot = {}
+        lan_ip = _private_ipv4(getattr(relay, "lan_host", None))
+        pair_urls = snapshot_urls(snapshot.get("pair_urls"))
         return {
             "enabled": True,
-            "lan_ip": relay.lan_host,
-            "port": relay.lan_port,
-            "urls": snapshot.get("lan_urls") or [],
-            "pair_code": snapshot.get("pair_code"),
-            "pair_expires_in": snapshot.get("pair_expires_in"),
-            "pair_url": (snapshot.get("pair_urls") or [None])[0],
-            "devices": snapshot.get("devices") or [],
-            "online_count": snapshot.get("online_count") or 0,
-            "subnet": _subnet_of(relay.lan_host),
+            "lan_ip": lan_ip,
+            "port": lan_port_or_none(getattr(relay, "lan_port", None))
+            or _listen_port(),
+            "urls": snapshot_urls(snapshot.get("lan_urls")),
+            "pair_code": pair_code_or_none(snapshot.get("pair_code")),
+            "pair_expires_in": expires_in_or_zero(
+                snapshot.get("pair_expires_in")),
+            "pair_url": pair_urls[0] if pair_urls else None,
+            "devices": judged_device_rows(snapshot.get("devices")),
+            "online_count": collection_total(
+                snapshot.get("online_count"), 0),
+            "subnet": _subnet_of(lan_ip),
             "notice": self._notice,
             "risk_notice": RISK_NOTICE,
         }
@@ -245,7 +295,7 @@ class _Runtime:
                     "subnet": _subnet_of(ip),
                     "port": port,
                     # 谁开的开关：手机换到的令牌就以这个账号的身份签发。
-                    "principal": principal,
+                    "principal": principal_or_empty(principal),
                     "updated_at": time.time(),
                 }
             )
@@ -292,20 +342,22 @@ class _Runtime:
                 return
             self._resumed = True
             settings = _load_settings()
-            if not settings.get("enabled"):
+            # 只认真 True：存量 enabled="false" 绝不自动敞开局域网。
+            if not true_flag(settings.get("enabled")):
                 return
             current = _default_lan_ip()
             if not current:
                 self._notice = "上次开启过手机访问，但这台电脑现在没有局域网地址，已保持关闭。"
                 _save_settings({**settings, "enabled": False})
                 return
-            if settings.get("subnet") and _subnet_of(current) != str(settings.get("subnet")):
+            stored_subnet = subnet_or_none(settings.get("subnet"))
+            if stored_subnet and _subnet_of(current) != stored_subnet:
                 self._notice = "网络已变化，局域网访问已关闭。需要时请在设置里重新开启。"
                 _save_settings({**settings, "enabled": False, "updated_at": time.time()})
                 return
         # 锁外启动：绑定端口可能阻塞几百毫秒，不要卡住状态查询。
         try:
-            self.enable(str(settings.get("principal") or ""))
+            self.enable(principal_or_empty(settings.get("principal")))
         except HTTPException as exc:
             self._notice = f"上次开启过手机访问，但这次没能自动恢复：{exc.detail}"
 
@@ -316,28 +368,46 @@ class _Runtime:
                 raise HTTPException(status_code=409, detail="手机访问没有开启。")
             snapshot = self._relay.relay.rotate_pair_code()
             self._relay.relay.pair_guard.reset()
-            return snapshot
+            if not isinstance(snapshot, dict):
+                snapshot = {}
+            pair_urls = snapshot_urls(snapshot.get("pair_urls"))
+            out = audit_details(snapshot)
+            out.update({
+                "pair_code": pair_code_or_none(snapshot.get("pair_code")),
+                "pair_expires_in": expires_in_or_zero(
+                    snapshot.get("pair_expires_in")),
+                "pair_url": pair_urls[0] if pair_urls else None,
+                "pair_urls": pair_urls,
+                "lan_urls": snapshot_urls(snapshot.get("lan_urls")),
+            })
+            return out
 
     def devices(self) -> Dict[str, Any]:
         with self._lock:
             if self._relay is None:
                 return {"devices": [], "enabled": False}
-            return {"devices": self._relay.relay.devices_snapshot(), "enabled": True}
+            return {
+                "devices": judged_device_rows(
+                    self._relay.relay.devices_snapshot()),
+                "enabled": True,
+            }
 
     def revoke(self, device_id: str) -> Dict[str, Any]:
         with self._lock:
             if self._relay is None:
                 raise HTTPException(status_code=409, detail="手机访问没有开启。")
             relay_state = self._relay.relay
-            record = relay_state.devices.pop(device_id)
+            judged_id = principal_or_empty(device_id)
+            record = relay_state.devices.pop(judged_id) if judged_id else None
             if record is None:
                 raise HTTPException(status_code=404, detail="设备不存在（可能已经被移除）。")
-            module = _load_relay()
-            module._revoke_tokens(relay_state, record)
+            if isinstance(record, dict):
+                module = _load_relay()
+                module._revoke_tokens(relay_state, record)
             # 同步网关设备注册表：设置页设备列表标记已撤销、JTI 吊销。
-            relay_state.notify_gateway_revoked(device_id)
-            relay_state.close_device_connections(device_id)
-            return {"revoked": 1, "id": device_id}
+            relay_state.notify_gateway_revoked(judged_id)
+            relay_state.close_device_connections(judged_id)
+            return {"revoked": 1, "id": judged_id}
 
     def revoke_all(self) -> Dict[str, Any]:
         with self._lock:
@@ -345,14 +415,25 @@ class _Runtime:
                 raise HTTPException(status_code=409, detail="手机访问没有开启。")
             relay_state = self._relay.relay
             records = relay_state.devices.clear()
+            if not isinstance(records, (list, tuple)):
+                records = []
             module = _load_relay()
+            revoked = 0
             for record in records:
-                module._revoke_tokens(relay_state, record)
-                relay_state.notify_gateway_revoked(str(record.get("id") or ""))
+                # 一条坏行不拖垮其余设备吊销（device-check-b）。
+                if not isinstance(record, dict):
+                    continue
+                try:
+                    module._revoke_tokens(relay_state, record)
+                except Exception:  # noqa: BLE001 - 继续吊销其余设备
+                    pass
+                relay_state.notify_gateway_revoked(
+                    principal_or_empty(record.get("id")))
+                revoked += 1
             relay_state.close_all_connections()
             relay_state.rotate_pair_code()
             relay_state.pair_guard.reset()
-            return {"revoked": len(records)}
+            return {"revoked": revoked}
 
 
 _state = _Runtime()
@@ -384,7 +465,7 @@ def lan_access_status(_: str = Depends(require_admin_principal)) -> Dict:
 
 class LanAccessEnableRequest(BaseModel):
     #: 用户必须显式确认风险提示；缺省或 false 一律拒绝，避免"顺手打开"。
-    confirm_risk: bool = False
+    confirm_risk: StrictBool = False
 
 
 @router.post("/enable", response_model=Dict)

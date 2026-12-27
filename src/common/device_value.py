@@ -111,3 +111,113 @@ def collection_total(value: Any, fallback: int) -> int:
             or value < 0:
         return fallback
     return min(value, 10 ** 12)
+
+
+# ---- device-check-b: LAN-access switch + trust read face ----
+
+def lan_port_or_none(value: Any):
+    """LAN/listen port: real int in 1..65535 only; bool, string,
+    container and astronomical ports read None."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 1 <= value <= 65535 else None
+
+
+def subnet_or_none(value: Any):
+    """Stored subnet: bounded IPv4 network text only."""
+    import ipaddress
+
+    text = heartbeat_text(value, limit=64)
+    if not text:
+        return None
+    try:
+        network = ipaddress.ip_network(text, strict=False)
+    except ValueError:
+        return None
+    return str(network) if network.version == 4 else None
+
+
+def principal_or_empty(value: Any) -> str:
+    """Stored principal: judged single-line text, never repr."""
+    return heartbeat_text(value, limit=256)
+
+
+def snapshot_urls(value: Any) -> List[str]:
+    """Relay URL list: bare string reads [], judged items only."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    out: List[str] = []
+    for item in value[:16]:
+        text = heartbeat_text(item, limit=512)
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
+def pair_code_or_none(value: Any):
+    text = heartbeat_text(value, limit=128)
+    return text or None
+
+
+def expires_in_or_zero(value: Any) -> float:
+    """Pair-code countdown: finite non-negative number only."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    number = float(value)
+    if number != number or number in (float("inf"), float("-inf")) \
+            or number < 0:
+        return 0
+    return min(number, 86400.0)
+
+
+def judged_device_rows(value: Any) -> List[Dict[str, Any]]:
+    """Relay device snapshot rows: dict rows with scalar judged
+    fields only; bare string/container rows never ride."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    out: List[Dict[str, Any]] = []
+    for row in value[:256]:
+        if isinstance(row, dict):
+            cleaned = audit_details(row)
+            out.append({k: v for k, v in cleaned.items()
+                        if k.lower() != "code"
+                        and not k.lower().endswith("_code")})
+    return out
+
+
+def trust_score_or_none(value: Any):
+    """Trust score: finite real number only, NaN/container None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if number != number or number in (float("inf"), float("-inf")):
+        return None
+    return number
+
+
+def enum_text(value: Any) -> str:
+    """Enum/label text: judged .value or judged text, never repr."""
+    inner = getattr(value, "value", None)
+    if isinstance(inner, str):
+        return heartbeat_text(inner, limit=128)
+    return heartbeat_text(value, limit=128)
+
+
+def dt_text_or_none(value: Any):
+    """Datetime text: real isoformat() string only; a container
+    or garbage object reads None, never str() repr."""
+    if value is None or isinstance(value, (str, bytes, dict, list,
+                                           tuple, set)):
+        return None
+    isoformat = getattr(value, "isoformat", None)
+    if not callable(isoformat):
+        return None
+    try:
+        text = isoformat()
+    except Exception:  # noqa: BLE001 - garbage dt reads None
+        return None
+    return heartbeat_text(text, limit=64) or None
+
+
+def entity_text(value: Any) -> str:
+    return heartbeat_text(value, limit=256)

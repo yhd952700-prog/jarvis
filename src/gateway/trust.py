@@ -37,6 +37,14 @@ from src.kernels.trust import (
     get_trust_manager,
 )
 
+from ..common.device_value import (
+    audit_details,
+    dt_text_or_none,
+    entity_text,
+    enum_text,
+    true_flag,
+    trust_score_or_none,
+)
 from .account_context import AccountContext, require_account_principal, require_visible
 from .policy import _is_admin_claim, require_bearer_payload
 
@@ -46,47 +54,55 @@ router = APIRouter(prefix="/v1/trust", tags=["trust"])
 
 
 def _json_safe_dt(value) -> Optional[str]:
-    """datetime → ISO 字符串；None → None。绝不把 None 说成某个时间。"""
-    if value is None:
-        return None
-    try:
-        return value.isoformat()
-    except AttributeError:
-        return str(value)
+    """datetime → ISO 字符串；垃圾读 None，绝不 str() 容器 repr。"""
+    return dt_text_or_none(value)
 
 
 def _score_summary(scope: TrustScope, score: TrustScore) -> Dict[str, Any]:
-    """把一个真实 TrustScore 收缩成前端友好的只读摘要。"""
+    """把一个真实 TrustScore 收缩成前端友好的只读摘要。
+
+    判定（device-check-b）：is_expired 只认真 True，NaN/容器
+    score 读 None，容器 level/时间绝不 repr 骑行。"""
     return {
-        "level": score.level.value if hasattr(score.level, "value") else str(score.level),
-        "score": score.score,
-        "expires_at": _json_safe_dt(score.valid_until),
-        "is_expired": bool(score.is_expired),
+        "level": enum_text(getattr(score, "level", None)),
+        "score": trust_score_or_none(getattr(score, "score", None)),
+        "expires_at": _json_safe_dt(getattr(score, "valid_until", None)),
+        "is_expired": true_flag(getattr(score, "is_expired", None)),
     }
 
 
 def _chain_link_summary(link: TrustChainLink) -> Dict[str, Any]:
     return {
-        "from_entity": link.from_entity,
-        "to_entity": link.to_entity,
-        "trust_score": link.trust_score,
-        "scope": link.scope.value if hasattr(link.scope, "value") else str(link.scope),
-        "active": bool(link.active),
-        "expires_at": _json_safe_dt(link.expires_at),
-        "is_expired": bool(link.is_expired),
+        "from_entity": entity_text(getattr(link, "from_entity", None)),
+        "to_entity": entity_text(getattr(link, "to_entity", None)),
+        "trust_score": trust_score_or_none(
+            getattr(link, "trust_score", None)),
+        "scope": enum_text(getattr(link, "scope", None)),
+        "active": true_flag(getattr(link, "active", None)),
+        "expires_at": _json_safe_dt(getattr(link, "expires_at", None)),
+        "is_expired": true_flag(getattr(link, "is_expired", None)),
     }
 
 
 def _chain_summary(chain: TrustChain) -> Dict[str, Any]:
-    """把真实 TrustChain 收缩成前端友好的只读摘要。"""
+    """把真实 TrustChain 收缩成前端友好的只读摘要。
+
+    valid 只认真 True（"false" 绝不读有效信任链），links
+    裸串/坏行判定跳过。"""
+    links = getattr(chain, "links", None)
+    judged_links = [
+        _chain_link_summary(link) for link in links[:256]
+        if hasattr(link, "from_entity")
+    ] if isinstance(links, (list, tuple)) else []
     return {
-        "source": chain.source,
-        "target": chain.target,
-        "composite_score": chain.composite_score,
-        "scope": chain.scope.value if hasattr(chain.scope, "value") else str(chain.scope),
-        "valid": bool(chain.valid),
-        "computed_at": _json_safe_dt(chain.computed_at),
-        "links": [_chain_link_summary(link) for link in chain.links],
+        "source": entity_text(getattr(chain, "source", None)),
+        "target": entity_text(getattr(chain, "target", None)),
+        "composite_score": trust_score_or_none(
+            getattr(chain, "composite_score", None)),
+        "scope": enum_text(getattr(chain, "scope", None)),
+        "valid": true_flag(getattr(chain, "valid", None)),
+        "computed_at": _json_safe_dt(getattr(chain, "computed_at", None)),
+        "links": judged_links,
     }
 
 
@@ -107,15 +123,17 @@ def get_trust(
     require_visible(context, entity_id)
     mgr = get_trust_manager()
 
-    revoked = mgr.is_revoked(entity_id)
+    revoked = true_flag(mgr.is_revoked(entity_id))
 
     # 真实分数：若该实体没有任何分数，``get_all_scores`` 返回空 dict，
-    # 这里原样呈现（scores 为 {}），不补任何占位值。
+    # 这里原样呈现（scores 为 {}），不补任何占位值。垃圾形状判定跳过。
     scores: Dict[str, Any] = {}
     all_scores = mgr.get_all_scores(entity_id)
-    for scope, score in all_scores.items():
-        scope_key = scope.value if hasattr(scope, "value") else str(scope)
-        scores[scope_key] = _score_summary(scope, score)
+    if isinstance(all_scores, dict):
+        for scope, score in list(all_scores.items())[:64]:
+            scope_key = enum_text(scope)
+            if scope_key:
+                scores[scope_key] = _score_summary(scope, score)
 
     # 真实自信任链探针：source == target == entity_id。
     chain = mgr.get_trust_chain(entity_id, entity_id)
@@ -129,5 +147,5 @@ def get_trust(
     }
     metadata = getattr(payload, "metadata", None)
     if _is_admin_claim(payload, metadata if isinstance(metadata, dict) else {}):
-        body["stats"] = mgr.stats()
+        body["stats"] = audit_details(mgr.stats())
     return body
