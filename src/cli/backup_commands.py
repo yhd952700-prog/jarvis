@@ -57,7 +57,7 @@ from src.common.restore_value import (
     judged_entry_size,
     judged_sources,
 )
-from src.common.backup_value import judged_backup_id
+from src.common.backup_value import judged_backup_id, judged_backup_path
 from src.common.upgrade_value import judged_flag
 from src.upgrade.backups import is_protected_state_file
 from src.common.cli_value import (
@@ -454,17 +454,26 @@ class BackupCommandManager:
             return None
 
     def _resolve_sources(self, names: Optional[List[str]]) -> List[_FileBackupSource]:
-        if not names:
+        # backup-check 20261227：裸串是一个来源（绝不逐字拆），
+        # 容器/空项绝不崩、绝不把 USER_DATA 来源改写成 cwd。
+        if names is None or names == []:
             return list(self._source_paths.keys())
+        items = [names] if isinstance(names, str) else names
+        if not isinstance(items, (list, tuple)):
+            raise ValueError("sources 格式不对。")
         resolved: List[_FileBackupSource] = []
-        for name in names:
-            if name in {s.value for s in _FileBackupSource}:
-                source = _FileBackupSource(name)
+        for name in items:
+            judged = judged_backup_path(name)
+            if judged is None:
+                raise ValueError("sources 格式不对。")
+            label = str(judged)
+            if label in {s.value for s in _FileBackupSource}:
+                source = _FileBackupSource(label)
                 if source not in resolved:
                     resolved.append(source)
                 continue
             # Unknown label: treated as an explicit path under USER_DATA.
-            self._source_paths[_FileBackupSource.USER_DATA] = Path(name)
+            self._source_paths[_FileBackupSource.USER_DATA] = judged
             if _FileBackupSource.USER_DATA not in resolved:
                 resolved.append(_FileBackupSource.USER_DATA)
         return resolved

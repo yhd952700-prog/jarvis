@@ -43,8 +43,8 @@ from src.backup.backup_manager import (
     RetentionPolicyType,
 )
 from src.common.backup_value import (
-    clean_backup_metadata, judged_flag, judged_size, judged_text_or_empty,
-    judged_timestamp,
+    clean_backup_metadata, judged_backup_path, judged_flag, judged_size,
+    judged_text_or_empty, judged_timestamp,
 )
 from src.security.encryption import (
     MachineBoundKeyError,
@@ -92,19 +92,32 @@ def format_backup_time(timestamp: float) -> str:
         return ""
 
 
+def _judged_data_dir(value: object) -> Path:
+    """数据目录入口判定（backup-check 20261227）：容器/空串/NUL
+    绝不崩 TypeError、绝不读成 cwd 误备当前目录；已存在且不是
+    目录同样 fail-closed 人话拒绝，不回吐原文。"""
+    judged = judged_backup_path(value)
+    if judged is None:
+        raise ValueError("数据目录格式不对。")
+    if judged.exists() and not judged.is_dir():
+        raise ValueError("数据目录不是目录，无法备份或恢复。")
+    return judged
+
+
 def auto_backup_source_paths(data_dir: Path) -> dict:
     """每日自动备份与恢复共用的源映射：恢复必须写回当初备走的位置。
 
     以前恢复端只拿 ``backup_dir`` 建 manager，不带源映射也不带密钥，
     导致恢复要么解不开归档、要么一个文件都写不回去还报成功。
     """
+    data_dir = _judged_data_dir(data_dir)
     source_paths = {
         BackupSource.CONFIG: data_dir / "config",
         BackupSource.MEMORY_DATA: data_dir / "data",
         BackupSource.USER_DATA: data_dir,
     }
     knowledge_dir = data_dir / "knowledge"
-    if knowledge_dir.exists():
+    if knowledge_dir.is_dir():
         source_paths[BackupSource.KNOWLEDGE_BASE] = knowledge_dir
     return source_paths
 
@@ -115,16 +128,30 @@ def _read_backup_key(data_dir: Path) -> bytes:
     恢复路只能读不能建：密钥不在了，旧归档本来就打不开，新建一把
     只会留下一个解不开任何旧备份的空密钥文件。
     """
+    data_dir = _judged_data_dir(data_dir)
     key_path = data_dir / BACKUP_KEY_FILENAME
+    if key_path.exists() and not key_path.is_file():
+        raise ValueError(
+            "备份密钥位置不对（backup.key 不是文件），旧备份打不开；"
+            "请检查数据目录，不要直接拷数据目录跨机迁移。"
+        )
     if not key_path.exists():
         raise ValueError(
             "备份密钥不在了（数据目录里没有 backup.key），旧备份打不开；"
             "恢复前也没法给当前数据备一份，所以这次没敢动手。"
         )
     try:
+        raw = key_path.read_bytes()
+    except OSError as exc:
+        raise ValueError("备份密钥读不出来，旧备份打不开；请检查数据目录权限。") from exc
+    try:
         plain, _mode = unwrap_machine_bound(
-            key_path.read_bytes(), purpose=BACKUP_KEY_DPAPI_PURPOSE
+            raw, purpose=BACKUP_KEY_DPAPI_PURPOSE
         )
+    except ValueError as exc:
+        raise ValueError(
+            "备份密钥文件已损坏，旧备份打不开；跨机器迁移请走口令式账号导出。"
+        ) from exc
     except MachineBoundKeyError as exc:
         raise ValueError(
             f"备份密钥 {key_path} 无法在本机解开（可能换了机器或用户），"
@@ -141,7 +168,7 @@ def _read_backup_key(data_dir: Path) -> bytes:
 
 def load_backup_key(data_dir: Path | str) -> bytes:
     """恢复/校验用的归档密钥：只读现有的，缺失或解不开就抛人话。"""
-    return _read_backup_key(Path(data_dir))
+    return _read_backup_key(_judged_data_dir(data_dir))
 
 
 def _load_or_create_backup_key(data_dir: Path) -> bytes:
@@ -150,6 +177,7 @@ def _load_or_create_backup_key(data_dir: Path) -> bytes:
     密钥文件损坏、长度不对、或本机解不开时抛 ``ValueError``（中文），
     本次备份直接失败，不写无密钥的明文归档。
     """
+    data_dir = _judged_data_dir(data_dir)
     key_path = data_dir / BACKUP_KEY_FILENAME
     if key_path.exists():
         return _read_backup_key(data_dir)
@@ -221,7 +249,7 @@ def run_daily_auto_backup(
     本次（不写任何归档）；slow 时把 gzip 压缩等级从 6 降到 1，用
     更大的归档换更低的 CPU 占用。手动备份入口显式传 False 豁免。
     """
-    data_dir = Path(data_dir)
+    data_dir = _judged_data_dir(data_dir)
     compression_level = 6
     # 只有真 True 才让路；"false" 假值串不推迟机主的手动备份
     if judged_flag(respect_resource_pressure):
@@ -273,7 +301,7 @@ def run_pre_restore_snapshot(
     也行（快照是新写的归档，不靠旧密钥解），只留最近 3 份；写不出来
     就抛异常，调用方必须先停手、不能硬恢复。
     """
-    data_dir = Path(data_dir)
+    data_dir = _judged_data_dir(data_dir)
     key = _load_or_create_backup_key(data_dir)
 
     manager = BackupManager(
@@ -324,7 +352,7 @@ def list_local_backups(data_dir: Path | str) -> dict:
     校验会把内存态 status 改成 VERIFIED，重启后 sidecar 仍是 COMPLETED，
     两者都算“能恢复”。
     """
-    data_dir = Path(data_dir)
+    data_dir = _judged_data_dir(data_dir)
     usable = (BackupStatus.COMPLETED, BackupStatus.VERIFIED)
     auto = BackupManager(backup_dir=data_dir / "backups" / AUTO_BACKUP_SUBDIR)
     snapshots = BackupManager(backup_dir=data_dir / "backups" / PRE_RESTORE_SUBDIR)
@@ -357,12 +385,12 @@ def auto_backup_status(data_dir: Path | str) -> dict:
     返回最近一次备份的 ID、时间、大小与是否加密；从来没备过时
     ``latest`` 为 ``None``，不编一个假的。
     """
-    data_dir = Path(data_dir)
+    data_dir = _judged_data_dir(data_dir)
     manager = BackupManager(backup_dir=data_dir / "backups" / AUTO_BACKUP_SUBDIR)
     latest = manager.latest_backup()
     return {
         "backup_dir": str(data_dir / "backups" / AUTO_BACKUP_SUBDIR),
-        "key_exists": (data_dir / BACKUP_KEY_FILENAME).exists(),
+        "key_exists": (data_dir / BACKUP_KEY_FILENAME).is_file(),
         "encryption_format": "age",
         "legacy_format_readonly": "LHBAK1/LHBAK2",
         "incremental_engine": _incremental_engine_status(),
@@ -388,7 +416,7 @@ def run_temp_restore_drill(data_dir: Path | str) -> dict:
     """
     import tempfile
 
-    data_dir = Path(data_dir)
+    data_dir = _judged_data_dir(data_dir)
     manager = BackupManager(backup_dir=data_dir / "backups" / AUTO_BACKUP_SUBDIR)
     usable = (BackupStatus.COMPLETED, BackupStatus.VERIFIED)
     latest = next((m for m in manager.list_backups() if m.status in usable), None)
