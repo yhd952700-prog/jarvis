@@ -15249,12 +15249,12 @@ var uf;
 (function(e) {
   e[e.RightClick = 2] = "RightClick";
 })(uf || (uf = {}));
-class e1 extends mh {
+class eP extends mh {
   constructor(t) {
     super(t, Z_, ao(t.event.target));
   }
 }
-e1.activators = [{
+eP.activators = [{
   eventName: "onMouseDown",
   handler: (e, t) => {
     let {
@@ -15278,7 +15278,7 @@ const Iu = {
     name: "touchend"
   }
 };
-class t1 extends mh {
+class tP extends mh {
   constructor(t) {
     super(t, Iu);
   }
@@ -15293,7 +15293,7 @@ class t1 extends mh {
     }
   }
 }
-t1.activators = [{
+tP.activators = [{
   eventName: "onTouchStart",
   handler: (e, t) => {
     let {
@@ -15317,7 +15317,7 @@ var Pa;
 (function(e) {
   e[e.TreeOrder = 0] = "TreeOrder", e[e.ReversedTreeOrder = 1] = "ReversedTreeOrder";
 })(Pa || (Pa = {}));
-function n1(e) {
+function nP(e) {
   let {
     acceleration: t,
     activator: n = Yo.Pointer,
@@ -15332,7 +15332,7 @@ function n1(e) {
     delta: p,
     threshold: m
   } = e;
-  const f = l1({
+  const f = lP({
     delta: p,
     disabled: !i
   }), [y, b] = f_(), w = h.useRef({
@@ -15412,7 +15412,7 @@ function n1(e) {
     ]
   );
 }
-const r1 = {
+const rP = {
   x: {
     [qe.Backward]: !1,
     [qe.Forward]: !1
@@ -15422,7 +15422,7 @@ const r1 = {
     [qe.Forward]: !1
   }
 };
-function l1(e) {
+function lP(e) {
   let {
     delta: t,
     disabled: n
@@ -15430,7 +15430,7 @@ function l1(e) {
   const r = Ea(t);
   return Fi((o) => {
     if (n || !r || !o)
-      return r1;
+      return rP;
     const i = {
       x: Math.sign(t.x - r.x),
       y: Math.sign(t.y - r.y)
@@ -15447,14 +15447,14 @@ function l1(e) {
     };
   }, [n, t, r]);
 }
-function o1(e, t) {
+function oP(e, t) {
   const n = t != null ? e.get(t) : void 0, r = n ? n.node.current : null;
   return Fi((o) => {
     var i;
     return t == null ? null : (i = r ?? o) != null ? i : null;
   }, [r, t]);
 }
-function i1(e, t) {
+function iP(e, t) {
   return h.useMemo(() => e.reduce((n, r) => {
     const {
       sensor: o
@@ -15474,7 +15474,7 @@ var df;
   e.Optimized = "optimized";
 })(df || (df = {}));
 const Eg = /* @__PURE__ */ new Map();
-function s1(e, t) {
+function sP(e, t) {
   let {
     dragging: n,
     dependencies: r,
@@ -15546,10 +15546,10 @@ function s1(e, t) {
 function vh(e, t) {
   return Fi((n) => e ? n || (typeof t == "function" ? t(e) : e) : null, [t, e]);
 }
-function a1(e, t) {
+function aP(e, t) {
   return vh(e, t);
 }
-function c1(e) {
+function cP(e) {
   let {
     callback: t,
     disabled: n
@@ -15583,11 +15583,11 @@ function yc(e) {
   );
   return h.useEffect(() => () => o == null ? void 0 : o.disconnect(), [o]), o;
 }
-function u1(e) {
+function uP(e) {
   return new ph(Li(e), e);
 }
 function Ig(e, t, n) {
-  t === void 0 && (t = u1);
+  t === void 0 && (t = uP);
   const [r, o] = h.useState(null);
   function i() {
     o((c) => {
@@ -15601,7 +15601,7 @@ function Ig(e, t, n) {
       return JSON.stringify(c) === JSON.stringify(d) ? c : d;
     });
   }
-  const s = c1({
+  const s = cP({
     callback(c) {
       if (e)
         for (const u of c) {
@@ -15625,18 +15625,18 @@ function Ig(e, t, n) {
     })) : (a == null || a.disconnect(), s == null || s.disconnect());
   }, [e]), r;
 }
-function d1(e) {
+function dP(e) {
   const t = vh(e);
   return qw(e, t);
 }
 const Rg = [];
-function f1(e) {
+function fP(e) {
   const t = h.useRef(e), n = Fi((r) => e ? r && r !== Rg && e && t.current && e.parentNode === t.current.parentNode ? r : fh(e) : Rg, [e]);
   return h.useEffect(() => {
     t.current = e;
   }, [e]), n;
 }
-function p1(e) {
+function pP(e) {
   const [t, n] = h.useState(null), r = h.useRef(e), o = h.useCallback((i) => {
     const s = Nu(i.target);
     s && n((a) => a ? (a.set(s, cf(s)), new Map(a)) : null);
@@ -15678,7 +15678,7 @@ function _g(e, t) {
     r && !n.current && (n.current = e), !r && n.current && (n.current = null);
   }, [e]), n.current ? Ia(e, n.current) : rn;
 }
-function h1(e) {
+function hP(e) {
   h.useEffect(
     () => {
       if (!mc)
@@ -15704,7 +15704,7 @@ function h1(e) {
     })
   );
 }
-function m1(e, t) {
+function mP(e, t) {
   return h.useMemo(() => e.reduce((n, r) => {
     let {
       eventName: o,
@@ -15719,7 +15719,7 @@ function Zw(e) {
   return h.useMemo(() => e ? $_(e) : null, [e]);
 }
 const Pg = [];
-function g1(e, t) {
+function gP(e, t) {
   t === void 0 && (t = Li);
   const [n] = e, r = Zw(n ? ct(n) : null), [o, i] = h.useState(Pg);
   function s() {
@@ -15740,7 +15740,7 @@ function ej(e) {
   const t = e.children[0];
   return Oi(t) ? t : e;
 }
-function v1(e) {
+function vP(e) {
   let {
     measure: t
   } = e;
@@ -15771,13 +15771,13 @@ function v1(e) {
     setRef: c
   }), [n, a, c]);
 }
-const y1 = [{
+const yP = [{
   sensor: gh,
   options: {}
 }, {
   sensor: hh,
   options: {}
-}], b1 = {
+}], bP = {
   current: {}
 }, Vs = {
   draggable: {
@@ -15813,7 +15813,7 @@ class Xo extends Map {
     return (n = (r = this.get(t)) == null ? void 0 : r.node.current) != null ? n : void 0;
   }
 }
-const x1 = {
+const xP = {
   activatorEvent: null,
   active: null,
   activeNode: null,
@@ -15849,8 +15849,8 @@ const x1 = {
   draggableNodes: /* @__PURE__ */ new Map(),
   over: null,
   measureDroppableContainers: _a
-}, zi = /* @__PURE__ */ h.createContext(tj), nj = /* @__PURE__ */ h.createContext(x1);
-function w1() {
+}, zi = /* @__PURE__ */ h.createContext(tj), nj = /* @__PURE__ */ h.createContext(xP);
+function wP() {
   return {
     draggable: {
       active: null,
@@ -15869,7 +15869,7 @@ function w1() {
     }
   };
 }
-function j1(e, t) {
+function jP(e, t) {
   switch (t.type) {
     case Oe.DragStart:
       return {
@@ -15962,7 +15962,7 @@ function j1(e, t) {
       return e;
   }
 }
-function k1(e) {
+function kP(e) {
   let {
     disabled: t
   } = e;
@@ -16008,7 +16008,7 @@ function rj(e, t) {
     ...r
   }), n) : n;
 }
-function S1(e) {
+function SP(e) {
   return h.useMemo(
     () => ({
       draggable: {
@@ -16028,7 +16028,7 @@ function S1(e) {
     [e == null ? void 0 : e.draggable, e == null ? void 0 : e.droppable, e == null ? void 0 : e.dragOverlay]
   );
 }
-function C1(e) {
+function CP(e) {
   let {
     activeNode: t,
     measure: n,
@@ -16078,13 +16078,13 @@ const lj = /* @__PURE__ */ h.memo(function(t) {
     accessibility: a,
     autoScroll: c = !0,
     children: u,
-    sensors: d = y1,
+    sensors: d = yP,
     collisionDetection: p = Bw,
     measuring: m,
     modifiers: f,
     ...y
   } = t;
-  const b = h.useReducer(j1, void 0, w1), [w, g] = b, [v, x] = w_(), [k, S] = h.useState(Qn.Uninitialized), N = k === Qn.Initialized, {
+  const b = h.useReducer(jP, void 0, wP), [w, g] = b, [v, x] = w_(), [k, S] = h.useState(Qn.Uninitialized), N = k === Qn.Initialized, {
     draggable: {
       active: C,
       nodes: j,
@@ -16101,19 +16101,19 @@ const lj = /* @__PURE__ */ h.memo(function(t) {
     return C != null ? {
       id: C,
       // It's possible for the active node to unmount while dragging
-      data: (Qe = L == null ? void 0 : L.data) != null ? Qe : b1,
+      data: (Qe = L == null ? void 0 : L.data) != null ? Qe : bP,
       rect: T
     } : null;
-  }, [C, L]), E = h.useRef(null), [I, F] = h.useState(null), [z, P] = h.useState(null), D = xi(y, Object.values(y)), _ = vc("DndDescribedBy", s), $ = h.useMemo(() => A.getEnabled(), [A]), M = S1(m), {
+  }, [C, L]), E = h.useRef(null), [I, F] = h.useState(null), [z, P] = h.useState(null), D = xi(y, Object.values(y)), _ = vc("DndDescribedBy", s), $ = h.useMemo(() => A.getEnabled(), [A]), M = SP(m), {
     droppableRects: V,
     measureDroppableContainers: G,
     measuringScheduled: U
-  } = s1($, {
+  } = sP($, {
     dragging: N,
     dependencies: [O.x, O.y],
     config: M.droppable
-  }), W = o1(j, C), X = h.useMemo(() => z ? Ra(z) : null, [z]), se = Kj(), le = a1(W, M.draggable.measure);
-  C1({
+  }), W = oP(j, C), X = h.useMemo(() => z ? Ra(z) : null, [z]), se = Kj(), le = aP(W, M.draggable.measure);
+  CP({
     activeNode: C != null ? j.get(C) : null,
     config: se.layoutShiftCompensation,
     initialRect: le,
@@ -16133,9 +16133,9 @@ const lj = /* @__PURE__ */ h.memo(function(t) {
     over: null,
     scrollableAncestors: [],
     scrollAdjustedTranslate: null
-  }), ae = A.getNodeFor((n = Y.current.over) == null ? void 0 : n.id), ce = v1({
+  }), ae = A.getNodeFor((n = Y.current.over) == null ? void 0 : n.id), ce = vP({
     measure: M.dragOverlay.measure
-  }), re = (r = ce.nodeRef.current) != null ? r : W, ne = N ? (o = ce.rect) != null ? o : ve : null, ge = !!(ce.nodeRef.current && ce.rect), xn = d1(ge ? null : ve), sl = Zw(re ? ct(re) : null), Vt = f1(N ? ae ?? W : null), Bn = g1(Vt), Ir = rj(f, {
+  }), re = (r = ce.nodeRef.current) != null ? r : W, ne = N ? (o = ce.rect) != null ? o : ve : null, ge = !!(ce.nodeRef.current && ce.rect), xn = dP(ge ? null : ve), sl = Zw(re ? ct(re) : null), Vt = fP(N ? ae ?? W : null), Bn = gP(Vt), Ir = rj(f, {
     transform: {
       x: O.x - xn.x,
       y: O.y - xn.y,
@@ -16152,7 +16152,7 @@ const lj = /* @__PURE__ */ h.memo(function(t) {
     scrollableAncestors: Vt,
     scrollableAncestorRects: Bn,
     windowRect: sl
-  }), $i = X ? $l(X, O) : null, Vi = p1(Vt), jc = _g(Vi), kc = _g(Vi, [ve]), Bt = $l(Ir, jc), al = ne ? F_(ne, Ir) : null, co = R && al ? p({
+  }), $i = X ? $l(X, O) : null, Vi = pP(Vt), jc = _g(Vi), kc = _g(Vi, [ve]), Bt = $l(Ir, jc), al = ne ? F_(ne, Ir) : null, co = R && al ? p({
     active: R,
     collisionRect: al,
     droppableRects: V,
@@ -16298,8 +16298,8 @@ const lj = /* @__PURE__ */ h.memo(function(t) {
     Qe(bt, yt.options, on) === !0 && (Rt.dndKit = {
       capturedBy: yt.sensor
     }, E.current = Hn, jh(bt, yt));
-  }, [j, jh]), kh = i1(d, Uj);
-  h1(d), On(() => {
+  }, [j, jh]), kh = iP(d, Uj);
+  hP(d), On(() => {
     ve && k === Qn.Initializing && S(Qn.Initialized);
   }, [ve, k]), h.useEffect(
     () => {
@@ -16388,7 +16388,7 @@ const lj = /* @__PURE__ */ h.memo(function(t) {
       initial: ne,
       translated: al
     };
-  }, [R, W, co, al, j, re, ne, V, A, qn, Vt, Bt]), n1({
+  }, [R, W, co, al, j, re, ne, V, A, qn, Vt, Bt]), nP({
     ...se,
     delta: O,
     draggingRect: al,
@@ -16435,7 +16435,7 @@ const lj = /* @__PURE__ */ h.memo(function(t) {
     value: Wj
   }, Z.createElement(bc.Provider, {
     value: Hj
-  }, u)), Z.createElement(k1, {
+  }, u)), Z.createElement(kP, {
     disabled: (a == null ? void 0 : a.restoreFocus) === !1
   })), Z.createElement(S_, {
     ...a,
@@ -16450,7 +16450,7 @@ const lj = /* @__PURE__ */ h.memo(function(t) {
       enabled: bt
     };
   }
-}), N1 = /* @__PURE__ */ h.createContext(null), Dg = "button", E1 = "Draggable";
+}), NP = /* @__PURE__ */ h.createContext(null), Dg = "button", EP = "Draggable";
 function oj(e) {
   let {
     id: t,
@@ -16458,7 +16458,7 @@ function oj(e) {
     disabled: r = !1,
     attributes: o
   } = e;
-  const i = vc(E1), {
+  const i = vc(EP), {
     activators: s,
     activatorEvent: a,
     active: c,
@@ -16470,7 +16470,7 @@ function oj(e) {
     role: f = Dg,
     roleDescription: y = "draggable",
     tabIndex: b = 0
-  } = o ?? {}, w = (c == null ? void 0 : c.id) === t, g = h.useContext(w ? bc : N1), [v, x] = Na(), [k, S] = Na(), N = m1(s, t), C = xi(n);
+  } = o ?? {}, w = (c == null ? void 0 : c.id) === t, g = h.useContext(w ? bc : NP), [v, x] = Na(), [k, S] = Na(), N = mP(s, t), C = xi(n);
   On(
     () => (p.set(t, {
       id: t,
@@ -16507,10 +16507,10 @@ function oj(e) {
     transform: g
   };
 }
-function I1() {
+function IP() {
   return h.useContext(nj);
 }
-const R1 = "Droppable", _1 = {
+const RP = "Droppable", _P = {
   timeout: 25
 };
 function yh(e) {
@@ -16520,7 +16520,7 @@ function yh(e) {
     id: r,
     resizeObserverConfig: o
   } = e;
-  const i = vc(R1), {
+  const i = vc(RP), {
     active: s,
     dispatch: a,
     over: c,
@@ -16532,7 +16532,7 @@ function yh(e) {
     updateMeasurementsFor: b,
     timeout: w
   } = {
-    ..._1,
+    ..._P,
     ...o
   }, g = xi(b ?? r), v = h.useCallback(
     () => {
@@ -16588,7 +16588,7 @@ function yh(e) {
     setNodeRef: N
   };
 }
-function P1(e) {
+function PP(e) {
   let {
     animation: t,
     children: n
@@ -16609,26 +16609,26 @@ function P1(e) {
     ref: s
   }) : null);
 }
-const D1 = {
+const DP = {
   x: 0,
   y: 0,
   scaleX: 1,
   scaleY: 1
 };
-function T1(e) {
+function TP(e) {
   let {
     children: t
   } = e;
   return Z.createElement(zi.Provider, {
     value: tj
   }, Z.createElement(bc.Provider, {
-    value: D1
+    value: DP
   }, t));
 }
-const A1 = {
+const AP = {
   position: "fixed",
   touchAction: "none"
-}, M1 = (e) => dh(e) ? "transform 250ms ease" : void 0, O1 = /* @__PURE__ */ h.forwardRef((e, t) => {
+}, MP = (e) => dh(e) ? "transform 250ms ease" : void 0, OP = /* @__PURE__ */ h.forwardRef((e, t) => {
   let {
     as: n,
     activatorEvent: r,
@@ -16638,7 +16638,7 @@ const A1 = {
     rect: a,
     style: c,
     transform: u,
-    transition: d = M1
+    transition: d = MP
   } = e;
   if (!a)
     return null;
@@ -16647,7 +16647,7 @@ const A1 = {
     scaleX: 1,
     scaleY: 1
   }, m = {
-    ...A1,
+    ...AP,
     width: a.width,
     height: a.height,
     top: a.top,
@@ -16662,7 +16662,7 @@ const A1 = {
     style: m,
     ref: t
   }, i);
-}), F1 = (e) => (t) => {
+}), FP = (e) => (t) => {
   let {
     active: n,
     dragOverlay: r
@@ -16682,7 +16682,7 @@ const A1 = {
       n.node.style.setProperty(c, u);
     s != null && s.active && n.node.classList.remove(s.active);
   };
-}, L1 = (e) => {
+}, LP = (e) => {
   let {
     transform: {
       initial: t,
@@ -16694,11 +16694,11 @@ const A1 = {
   }, {
     transform: wi.Transform.toString(n)
   }];
-}, z1 = {
+}, zP = {
   duration: 250,
   easing: "ease",
-  keyframes: L1,
-  sideEffects: /* @__PURE__ */ F1({
+  keyframes: LP,
+  sideEffects: /* @__PURE__ */ FP({
     styles: {
       active: {
         opacity: "0"
@@ -16706,7 +16706,7 @@ const A1 = {
     }
   })
 };
-function $1(e) {
+function $P(e) {
   let {
     config: t,
     draggableNodes: n,
@@ -16730,7 +16730,7 @@ function $1(e) {
     } = ct(s).getComputedStyle(s), p = Hw(d);
     if (!p)
       return;
-    const m = typeof t == "function" ? t : V1(t);
+    const m = typeof t == "function" ? t : VP(t);
     return Jw(c, o.draggable.measure), m({
       active: {
         id: i,
@@ -16749,14 +16749,14 @@ function $1(e) {
     });
   });
 }
-function V1(e) {
+function VP(e) {
   const {
     duration: t,
     easing: n,
     sideEffects: r,
     keyframes: o
   } = {
-    ...z1,
+    ...zP,
     ...e
   };
   return (i) => {
@@ -16806,7 +16806,7 @@ function V1(e) {
   };
 }
 let Tg = 0;
-function B1(e) {
+function BP(e) {
   return h.useMemo(() => {
     if (e != null)
       return Tg++, Tg;
@@ -16837,7 +16837,7 @@ const ij = /* @__PURE__ */ Z.memo((e) => {
     scrollableAncestors: x,
     scrollableAncestorRects: k,
     windowRect: S
-  } = I1(), N = h.useContext(bc), C = B1(p == null ? void 0 : p.id), j = rj(s, {
+  } = IP(), N = h.useContext(bc), C = BP(p == null ? void 0 : p.id), j = rj(s, {
     activatorEvent: d,
     active: p,
     activeNodeRect: m,
@@ -16849,15 +16849,15 @@ const ij = /* @__PURE__ */ Z.memo((e) => {
     scrollableAncestorRects: k,
     transform: N,
     windowRect: S
-  }), O = vh(m), A = $1({
+  }), O = vh(m), A = $P({
     config: r,
     draggableNodes: y,
     droppableContainers: b,
     measuringConfiguration: v
   }), L = O ? w.setRef : void 0;
-  return Z.createElement(T1, null, Z.createElement(P1, {
+  return Z.createElement(TP, null, Z.createElement(PP, {
     animation: A
-  }, p && C ? Z.createElement(O1, {
+  }, p && C ? Z.createElement(OP, {
     key: C,
     id: p.id,
     ref: L,
@@ -16906,7 +16906,7 @@ function Ag({ snap: e }) {
     }
   );
 }
-function q1({ snap: e }) {
+function qP({ snap: e }) {
   return /* @__PURE__ */ l.jsx(
     "span",
     {
@@ -16917,7 +16917,7 @@ function q1({ snap: e }) {
     }
   );
 }
-function H1({ snap: e }) {
+function HP({ snap: e }) {
   return /* @__PURE__ */ l.jsx(
     "span",
     {
@@ -16951,7 +16951,7 @@ function Ru(e, t, n) {
   }
   return { roots: s, width: o, height: Math.max(0, i - n) };
 }
-function U1(e, t, n) {
+function UP(e, t, n) {
   let r = 0;
   const o = (b) => {
     r++;
@@ -16993,7 +16993,7 @@ function U1(e, t, n) {
     ff(b, a, a), dj(b);
   }), { ...f, maxFitZoom: c };
 }
-function W1(e, t) {
+function WP(e, t) {
   const n = [], r = (o) => {
     if (!o.children.length) return;
     const i = /* @__PURE__ */ new Map();
@@ -17030,11 +17030,11 @@ function W1(e, t) {
   };
   return e.forEach(r), n;
 }
-function G1(e, t, n) {
+function GP(e, t, n) {
   const r = e.parentAgentId;
   return !r || r === n || r === e.id || !t.has(r);
 }
-function K1(e, t) {
+function KP(e, t) {
   const n = new Map(e.map((c) => [c.id, c])), r = new Map(e.map((c) => [c.id, {
     id: c.id,
     name: c.name,
@@ -17045,7 +17045,7 @@ function K1(e, t) {
   }])), o = [];
   for (const c of e) {
     const u = r.get(c.id);
-    G1(c, n, t) ? o.push(u) : r.get(c.parentAgentId).reports.push(u);
+    GP(c, n, t) ? o.push(u) : r.get(c.parentAgentId).reports.push(u);
   }
   const i = /* @__PURE__ */ new Set(), s = (c) => i.has(c.id) ? null : (i.add(c.id), { ...c, reports: c.reports.map(s).filter(
     (u) => u !== null
@@ -17059,7 +17059,7 @@ function K1(e, t) {
     }
   return a;
 }
-function Y1(e, t, n) {
+function YP(e, t, n) {
   var a;
   const r = new Map(e.map((c) => [c.id, c])), o = [], i = /* @__PURE__ */ new Set([t]);
   let s = ((a = r.get(t)) == null ? void 0 : a.parentAgentId) ?? "";
@@ -17106,7 +17106,7 @@ const Mg = {
   { id: "codeGraphCallersI", label: "查概念调用方", group: "代码图谱", fields: [{ k: "spaceId", label: "空间 ID", req: !0 }, { k: "concept", label: "概念/符号名", req: !0 }] },
   { id: "codeGraphExplainI", label: "解释概念关系", group: "代码图谱", fields: [{ k: "spaceId", label: "空间 ID", req: !0 }, { k: "concept", label: "概念/符号名", req: !0 }] },
   { id: "codeGraphStatusI", label: "代码图谱状态", group: "代码图谱", fields: [{ k: "spaceId", label: "空间 ID", req: !0 }] }
-], X1 = [
+], XP = [
   { id: "getTeachDraftI", label: "示教草案详情", group: "示教", fields: [{ k: "draftId", label: "草案 ID", req: !0 }] },
   { id: "updateTeachDraftI", label: "改示教草案", group: "示教", fields: [{ k: "draftId", label: "草案 ID", req: !0 }, { k: "body.name", label: "新名" }, { k: "body.correction_note", label: "订正说明", type: "textarea" }, { k: "body.steps", label: "步骤 JSON 数组", type: "json" }] },
   { id: "startTeachRecordingI", label: "开始示教录制", group: "示教", fields: [{ k: "body.name", label: "录制名" }, { k: "body.note", label: "说明", type: "textarea" }] },
@@ -17118,21 +17118,21 @@ const Mg = {
   { id: "getExternalRequestI", label: "对外请求详情", group: "对外请求", fields: [{ k: "requestId", label: "请求 ID", req: !0 }, { k: "spaceId", label: "空间 ID", req: !0 }] },
   { id: "followupExternalRequestI", label: "安排对外跟进", group: "对外请求", fields: [{ k: "requestId", label: "请求 ID", req: !0 }, { k: "body.space_id", label: "空间 ID", req: !0 }, { k: "body.due_in_days", label: "几天后跟进", type: "number", def: "3" }] },
   { id: "priceExternalRequestI", label: "给对外请求定价", group: "对外请求", fields: [{ k: "requestId", label: "请求 ID", req: !0 }, { k: "body.space_id", label: "空间 ID", req: !0 }, { k: "body.sku", label: "SKU", req: !0 }, { k: "body.unit_price", label: "单价", req: !0 }] }
-], J1 = [
+], JP = [
   { id: "getCompanyOfficeI", label: "空间办公室", group: "空间办公室", fields: [{ k: "companyId", label: "选择空间", type: "space", req: !0 }] },
   { id: "copyOfficeTemplateI", label: "复制办公室模板", group: "空间办公室", fields: [{ k: "companyId", label: "选择空间", type: "space", req: !0 }, { k: "body.source_company_id", label: "选择空间", type: "space", req: !0 }], confirm: "确认把来源空间的办公室模板复制到目标空间？" },
   { id: "ensureCompanyOfficeI", label: "确保办公室已建", group: "空间办公室", fields: [{ k: "companyId", label: "选择空间", type: "space", req: !0 }] },
   { id: "updateOfficeLayoutI", label: "更新办公室布局", group: "空间办公室", fields: [{ k: "companyId", label: "选择空间", type: "space", req: !0 }, { k: "body.expected_version", label: "期望版本号", type: "number", req: !0 }, { k: "body.layout", label: "布局 JSON", type: "json" }, { k: "body.template", label: "模板名（可选）" }], confirm: "确认更新该空间办公室布局？版本不符后端会拒绝。" },
   { id: "listOfficeTemplatesI", label: "办公室模板列表", group: "空间办公室" }
-], Q1 = [
+], QP = [
   { view: "work", label: "工作" },
   { view: "calendar", label: "日历" },
   { view: "org", label: "组织架构" },
   { view: "models", label: "连接模型" },
   { view: "settings", label: "设置" }
 ];
-function Z1({ snap: e, bridge: t }) {
-  return /* @__PURE__ */ l.jsx(l.Fragment, { children: Q1.map((n) => /* @__PURE__ */ l.jsxs(
+function ZP({ snap: e, bridge: t }) {
+  return /* @__PURE__ */ l.jsx(l.Fragment, { children: QP.map((n) => /* @__PURE__ */ l.jsxs(
     "button",
     {
       type: "button",
@@ -17162,12 +17162,12 @@ function Og({ id: e, name: t }) {
     }
   );
 }
-function eP({
+function e1({
   node: e,
   snap: t,
   bridge: n
 }) {
-  const r = e.emp, o = Y1(t.employees, r.id, t.jarvisId), i = o.length ? o.map((d) => d.name).join(" ← ") + " ← Hughes" : "Hughes", { attributes: s, listeners: a, setNodeRef: c, isDragging: u } = oj({
+  const r = e.emp, o = YP(t.employees, r.id, t.jarvisId), i = o.length ? o.map((d) => d.name).join(" ← ") + " ← Hughes" : "Hughes", { attributes: s, listeners: a, setNodeRef: c, isDragging: u } = oj({
     id: "emp:" + r.id,
     data: { kind: "employee", employeeId: r.id },
     disabled: !t.spaces.length
@@ -17203,7 +17203,7 @@ function eP({
                   " · ",
                   r.dept
                 ] }),
-                /* @__PURE__ */ l.jsx(H1, { snap: {
+                /* @__PURE__ */ l.jsx(HP, { snap: {
                   state: r.status,
                   label: r.statusLabel,
                   color: r.statusColor,
@@ -17277,11 +17277,11 @@ function Fg({ snap: e, bridge: t }) {
         )
       ] })
     ] });
-  const a = K1(e.employees, e.jarvisId), c = U1(
+  const a = KP(e.employees, e.jarvisId), c = UP(
     a,
     { width: e.availWidth, height: 720 },
     Mg
-  ), u = W1(c.roots, Mg.gap), d = [];
+  ), u = WP(c.roots, Mg.gap), d = [];
   (function w(g) {
     for (const v of g)
       d.push(v), w(v.children);
@@ -17341,7 +17341,7 @@ function Fg({ snap: e, bridge: t }) {
           transform: `scale(${p})`
         }, children: [
           /* @__PURE__ */ l.jsx("svg", { className: "org-edges", width: c.width, height: c.height, "aria-hidden": "true", children: u.map((w, g) => /* @__PURE__ */ l.jsx("path", { d: w.path }, g)) }),
-          d.map((w) => /* @__PURE__ */ l.jsx(eP, { node: w, snap: e, bridge: t }, w.id))
+          d.map((w) => /* @__PURE__ */ l.jsx(e1, { node: w, snap: e, bridge: t }, w.id))
         ] }) }) }),
         /* @__PURE__ */ l.jsx(ij, { children: b ? /* @__PURE__ */ l.jsx("div", { className: "dnd-card dnd-overlay", children: /* @__PURE__ */ l.jsx("b", { children: b.name }) }) : null })
       ]
@@ -17349,12 +17349,12 @@ function Fg({ snap: e, bridge: t }) {
   );
 }
 let No = null;
-function tP() {
+function t1() {
   return No || (No = Mi("org-flow.js"), No.catch(() => {
     No = null;
   })), No;
 }
-function nP({ snap: e, bridge: t }) {
+function n1({ snap: e, bridge: t }) {
   const n = h.useRef(null), r = h.useRef(null), o = h.useRef(e);
   o.current = e;
   const i = h.useRef(t);
@@ -17363,7 +17363,7 @@ function nP({ snap: e, bridge: t }) {
   h.useEffect(() => {
     if (!c) return;
     let p = !1;
-    return tP().then((m) => {
+    return t1().then((m) => {
       p || !n.current || (r.current ? r.current.update(o.current) : r.current = m.mount(n.current, o.current, {
         onPick: (f) => i.current.onPick(f)
       }), a("ready"));
@@ -17382,7 +17382,7 @@ function nP({ snap: e, bridge: t }) {
       {
         title: "空间、模板与群聊管理",
         className: "jc-adv-org",
-        actions: cP,
+        actions: c1,
         spaces: e.spaces,
         onAction: t.onOrgAction
       }
@@ -17392,7 +17392,7 @@ function nP({ snap: e, bridge: t }) {
       {
         title: "空间办公室管理",
         sub: "先选一个具体空间（全部空间不能执行），移除与删除类动作执行前先确认。",
-        actions: J1,
+        actions: JP,
         className: "jc-adv-org",
         spaces: e.spaces,
         onAction: t.onIAction
@@ -17422,7 +17422,7 @@ function nP({ snap: e, bridge: t }) {
     u
   ] });
 }
-function rP({ items: e, bridge: t }) {
+function r1({ items: e, bridge: t }) {
   return /* @__PURE__ */ l.jsxs(l.Fragment, { children: [
     /* @__PURE__ */ l.jsx("div", { className: "spaces-h", children: /* @__PURE__ */ l.jsx("span", { children: "空间" }) }),
     e.map((n) => /* @__PURE__ */ l.jsxs(
@@ -17443,7 +17443,7 @@ function rP({ items: e, bridge: t }) {
     ))
   ] });
 }
-function lP({ cards: e, bridge: t }) {
+function l1({ cards: e, bridge: t }) {
   return /* @__PURE__ */ l.jsxs("div", { className: "page", children: [
     /* @__PURE__ */ l.jsx("h2", { children: "空间" }),
     /* @__PURE__ */ l.jsx("p", { className: "sub", children: "员工在空间里干活，成员、主管与任务状态一目了然。" }),
@@ -17485,7 +17485,7 @@ function lP({ cards: e, bridge: t }) {
     )
   ] });
 }
-function oP(e, t) {
+function o1(e, t) {
   h.useEffect(() => {
     const n = e.current;
     if (!n) return;
@@ -17533,9 +17533,9 @@ function oP(e, t) {
     }), s;
   }, [e, t]);
 }
-function iP({ snap: e, bridge: t }) {
+function i1({ snap: e, bridge: t }) {
   const n = h.useRef(null);
-  return oP(n, JSON.stringify(e.zones)), /* @__PURE__ */ l.jsxs("div", { className: "ls-stage", "data-company": e.id, ref: n, children: [
+  return o1(n, JSON.stringify(e.zones)), /* @__PURE__ */ l.jsxs("div", { className: "ls-stage", "data-company": e.id, ref: n, children: [
     /* @__PURE__ */ l.jsxs("div", { className: "ls-stage-h", children: [
       /* @__PURE__ */ l.jsxs("b", { children: [
         "🏠 ",
@@ -17586,7 +17586,7 @@ function iP({ snap: e, bridge: t }) {
     )
   ] });
 }
-function sP({ snap: e, bridge: t }) {
+function s1({ snap: e, bridge: t }) {
   const [n, r] = h.useState(""), o = () => {
     t.onAddTask("");
   }, i = () => {
@@ -17599,7 +17599,7 @@ function sP({ snap: e, bridge: t }) {
       "空间 · 员工在这里干活，部门分组、状态可见。",
       e.live ? "成员归属与状态为真实后端数据；任务/动态/成果/空间聊天仍为本机数据。" : "本机数据。"
     ] }),
-    /* @__PURE__ */ l.jsx(iP, { snap: e, bridge: t }),
+    /* @__PURE__ */ l.jsx(i1, { snap: e, bridge: t }),
     /* @__PURE__ */ l.jsxs("div", { className: "sp-grid", children: [
       /* @__PURE__ */ l.jsxs("div", { className: "sp-card", children: [
         /* @__PURE__ */ l.jsx("h3", { children: "部门与成员状态" }),
@@ -17703,7 +17703,7 @@ const Kn = {
   alignItems: "center",
   marginBottom: "var(--sp-3)"
 };
-function aP({ snap: e, bridge: t }) {
+function a1({ snap: e, bridge: t }) {
   const [n, r] = h.useState(e.q);
   h.useEffect(() => {
     r(e.q);
@@ -17873,7 +17873,7 @@ function aP({ snap: e, bridge: t }) {
       }, children: [
         /* @__PURE__ */ l.jsx("b", { style: { flex: "1 1 160px", minWidth: 0 }, children: u.label }),
         /* @__PURE__ */ l.jsx("span", { className: "chip", children: u.typeLabel }),
-        /* @__PURE__ */ l.jsx(q1, { snap: {
+        /* @__PURE__ */ l.jsx(qP, { snap: {
           scope: u.ownScope,
           spaceId: u.ownSpaceId,
           label: u.ownLabel
@@ -18253,7 +18253,7 @@ function Le({
     ] })
   ] }) : null;
 }
-const cP = [
+const c1 = [
   { id: "validateAllowedDomains", label: "校验允许域名", group: "空间", fields: [{ k: "companyId", label: "空间", type: "space", req: !0 }, { k: "body.domains", label: "域名（逗号分隔）", type: "list", req: !0 }] },
   { id: "getCompanySpace", label: "查看空间", group: "空间", fields: [{ k: "companyId", label: "空间", type: "space", req: !0 }] },
   { id: "listCompanySpaces", label: "列出空间", group: "空间" },
@@ -18346,22 +18346,22 @@ function hl(e, t) {
 function KT(e) {
   return {
     renderNav(t, n) {
-      return hl(t, /* @__PURE__ */ l.jsx(Z1, { snap: n, bridge: e.nav }));
+      return hl(t, /* @__PURE__ */ l.jsx(ZP, { snap: n, bridge: e.nav }));
     },
     renderOrg(t, n) {
-      return hl(t, /* @__PURE__ */ l.jsx(nP, { snap: n, bridge: e.org }));
+      return hl(t, /* @__PURE__ */ l.jsx(n1, { snap: n, bridge: e.org }));
     },
     renderSpaces(t, n) {
-      return hl(t, /* @__PURE__ */ l.jsx(rP, { items: n, bridge: e.spaces }));
+      return hl(t, /* @__PURE__ */ l.jsx(r1, { items: n, bridge: e.spaces }));
     },
     renderSpacePage(t, n) {
-      return hl(t, n ? /* @__PURE__ */ l.jsx(lP, { cards: n, bridge: e.spaces }) : null);
+      return hl(t, n ? /* @__PURE__ */ l.jsx(l1, { cards: n, bridge: e.spaces }) : null);
     },
     renderCompany(t, n) {
-      return hl(t, n ? /* @__PURE__ */ l.jsx(sP, { snap: n, bridge: e.company }) : null);
+      return hl(t, n ? /* @__PURE__ */ l.jsx(s1, { snap: n, bridge: e.company }) : null);
     },
     renderVault(t, n) {
-      return hl(t, n ? /* @__PURE__ */ l.jsx(aP, { snap: n, bridge: e.vault }) : null);
+      return hl(t, n ? /* @__PURE__ */ l.jsx(a1, { snap: n, bridge: e.vault }) : null);
     }
   };
 }
@@ -18385,12 +18385,12 @@ const hj = [
   { id: "deleteMemoryQuarantine", label: "删除迁移隔离记录", group: "记忆", fields: [{ k: "quarantineId", label: "隔离记录 ID", req: !0 }], confirm: "确认删除该迁移隔离记录？已导入记忆不受影响。" },
   { id: "listUnassignedMemory", label: "无归属历史记忆与隔离区", group: "记忆", fields: [{ k: "limit", label: "条数", type: "number", def: "50" }, { k: "offset", label: "偏移", type: "number", def: "0" }] },
   { id: "deleteUnassignedMemory", label: "删除无归属历史记忆", group: "记忆", fields: [{ k: "entryId", label: "记忆条目 ID", req: !0 }], confirm: "确认删除该无归属历史记忆？" }
-], uP = [
+], u1 = [
   { id: "registerLocalWeight", label: "登记本地权重文件", group: "本地模型", fields: [{ k: "body.path", label: "权重文件本机路径", req: !0 }, { k: "body.space_id", label: "空间 ID（可选）" }] },
   { id: "listOfflineLocalModels", label: "本地模型后端可用性", group: "本地模型" },
   { id: "generateOfflineLocal", label: "本地模型问答", group: "本地模型", fields: [{ k: "body.prompt", label: "问题", type: "textarea", req: !0 }, { k: "body.backend", label: "后端（llama_cpp/ollama，空=自动）" }, { k: "body.max_tokens", label: "最多生成 token", type: "number", def: "128" }] },
   { id: "probeOffline", label: "立即探测联网/离线状态", group: "本地模型" }
-], dP = [
+], d1 = [
   { id: "startBriefingBroadcast", label: "开始简报播报", group: "简报雷达" },
   { id: "listBriefingPending", label: "待播报简报", group: "简报雷达" },
   { id: "stopBriefingBroadcast", label: "停止简报播报", group: "简报雷达" },
@@ -18416,7 +18416,7 @@ const hj = [
   { id: "deleteSubtaskF", label: "删除子任务", group: "任务台账", fields: [{ k: "taskId", label: "任务 ID", req: !0 }, { k: "stepKey", label: "子步骤 key", req: !0 }, { k: "spaceId", label: "空间 ID（可选，后端裁定可见性）" }], confirm: "确认删除该子任务？" },
   { id: "updateSubtaskF", label: "改子任务", group: "任务台账", fields: [{ k: "taskId", label: "任务 ID", req: !0 }, { k: "stepKey", label: "子步骤 key", req: !0 }, { k: "spaceId", label: "空间 ID（可选，后端裁定可见性）" }, { k: "body.name", label: "新名" }, { k: "body.description", label: "新说明", type: "textarea" }, { k: "body.status", label: "新状态", type: "select", options: ["pending_assignment", "pending", "running", "reviewing", "completed", "failed", "cancelled"] }, { k: "body.assignee_type", label: "负责人类型" }, { k: "body.assignee_id", label: "负责人 ID" }, { k: "body.assignee_name", label: "负责人名" }] },
   { id: "takeoverTaskF", label: "人工接管任务", group: "任务台账", fields: [{ k: "taskId", label: "任务 ID", req: !0 }, { k: "spaceId", label: "空间 ID（可选，后端裁定可见性）" }, { k: "body.reason", label: "接管原因" }], confirm: "确认人工接管该任务？自动重试将停用。" }
-], fP = [
+], f1 = [
   { id: "listExternalPlugins", label: "外部插件列表", group: "工具MCP", fields: [{ k: "spaceId", label: "空间 ID（可选，后端裁定可见性）" }] },
   { id: "installExternalPlugin", label: "安装外部插件包", group: "工具MCP", fields: [{ k: "body.source_dir", label: "插件包本机目录（绝对路径）", req: !0 }, { k: "body.space_id", label: "目标空间 ID（可选）" }], confirm: "确认从该本机目录安装外部插件？安装不执行插件代码。" },
   { id: "deleteExternalPlugin", label: "卸载外部插件", group: "工具MCP", fields: [{ k: "pluginId", label: "插件 ID", req: !0 }, { k: "spaceId", label: "空间 ID（可选，后端裁定可见性）" }], confirm: "确认卸载该外部插件？插件包目录与登记将被删除。" },
@@ -18429,7 +18429,7 @@ const hj = [
   { id: "getMcpManifest", label: "MCP 服务工具清单", group: "工具MCP", fields: [{ k: "name", label: "MCP 服务名", req: !0 }] },
   { id: "translatePluginText", label: "翻译文本", group: "工具MCP", fields: [{ k: "spaceId", label: "空间 ID（可选，后端裁定可见性）" }, { k: "body.text", label: "待翻译文本", type: "textarea", req: !0 }, { k: "body.target_language", label: "目标语种（如 zh-CN/en/ja）", req: !0 }, { k: "body.source_language", label: "源语种（空=自动检测）" }] },
   { id: "activatePlugin", label: "激活插件", group: "工具MCP", fields: [{ k: "pluginId", label: "插件 ID", req: !0 }], confirm: "确认激活该插件？" }
-], pP = [
+], p1 = [
   { id: "createPlanH", label: "新建计划", group: "计划目标", fields: [{ k: "body.title", label: "计划标题", req: !0 }, { k: "body.goal", label: "计划目标", type: "textarea", req: !0 }, { k: "body.steps", label: "步骤 JSON 数组（每步含 title 等）", type: "json", req: !0 }, { k: "body.bot_id", label: "派给员工 ID/名字（可选）" }] },
   { id: "listPlansH", label: "计划列表", group: "计划目标", fields: [{ k: "status", label: "状态（可选）" }, { k: "limit", label: "条数", type: "number", def: "100" }, { k: "offset", label: "偏移", type: "number", def: "0" }] },
   { id: "getPlanH", label: "计划详情", group: "计划目标", fields: [{ k: "planId", label: "计划 ID", req: !0 }] },
@@ -18475,7 +18475,7 @@ function gj() {
     Eo = null;
   })), Eo;
 }
-const hP = [
+const h1 = [
   ["general", "通用"],
   ["bot", "员工"],
   ["perm", "权限"],
@@ -18527,7 +18527,7 @@ function Ye({ label: e, sub: t, children: n }) {
     n ? /* @__PURE__ */ l.jsx("div", { className: "set-ctl", children: n }) : null
   ] });
 }
-function mP({ rows: e }) {
+function m1({ rows: e }) {
   const t = h.useRef(null), [n, r] = h.useState(""), o = u_(e), i = o.length + ":" + (o.length ? o[0].plain + "|" + o[o.length - 1].plain : "");
   return h.useEffect(() => {
     let s = null, a = !0;
@@ -18550,7 +18550,7 @@ function mP({ rows: e }) {
 `) }) : /* @__PURE__ */ l.jsx("p", { className: "bc-note", children: "暂无审计日志。" })
   ] }) : /* @__PURE__ */ l.jsx("div", { ref: t });
 }
-function gP({ snap: e, bridge: t }) {
+function g1({ snap: e, bridge: t }) {
   const n = e.ops, [r, o] = h.useState(!1), [i, s] = h.useState(""), [a, c] = h.useState(""), [u, d] = h.useState(""), [p, m] = h.useState("60"), [f, y] = h.useState(!0), b = n.busy.startsWith("rss-"), w = () => {
     s(""), c(""), d(""), m("60"), y(!0);
   }, g = () => {
@@ -18768,7 +18768,7 @@ function gP({ snap: e, bridge: t }) {
     ] })
   ] });
 }
-function vP({ snap: e, bridge: t }) {
+function v1({ snap: e, bridge: t }) {
   const n = e.ops, [r, o] = h.useState(!1), [i, s] = h.useState({}), a = n.busy.startsWith("triage-"), c = {
     inquiry: "询盘",
     supplier: "供应商",
@@ -18946,7 +18946,7 @@ function vP({ snap: e, bridge: t }) {
     ] })
   ] });
 }
-function yP({ snap: e, bridge: t }) {
+function y1({ snap: e, bridge: t }) {
   var m, f, y;
   const n = e.ops, r = h.useRef(null), o = h.useRef(null), i = h.useRef(null), s = h.useRef(null), a = h.useRef(null), c = h.useRef(null), [u, d] = h.useState(!1);
   if (!e.live || !n)
@@ -19179,7 +19179,7 @@ function yP({ snap: e, bridge: t }) {
     /* @__PURE__ */ l.jsx(q, { t: "操作台舰队", d: n.fleet, state: n.fleetState, children: /* @__PURE__ */ l.jsx(Q, { t: n.fleetTag }) }),
     /* @__PURE__ */ l.jsx(q, { t: "操作台日报", d: n.daily, state: n.dailyState, children: /* @__PURE__ */ l.jsx(Q, { t: n.dailyTag }) }),
     /* @__PURE__ */ l.jsx(q, { t: "操作台待办", d: n.inbox, state: n.inboxState, children: /* @__PURE__ */ l.jsx(Q, { t: n.inboxTag }) }),
-    /* @__PURE__ */ l.jsx(vP, { snap: e, bridge: t }),
+    /* @__PURE__ */ l.jsx(v1, { snap: e, bridge: t }),
     /* @__PURE__ */ l.jsxs(q, { t: "企业知识库", d: n.kb, state: n.kbState, children: [
       /* @__PURE__ */ l.jsx(Q, { t: n.kbTag }),
       p(
@@ -19228,7 +19228,7 @@ function yP({ snap: e, bridge: t }) {
     /* @__PURE__ */ l.jsx(q, { t: "外部协作与成本路由", d: n.federation, state: n.federationState, children: /* @__PURE__ */ l.jsx(Q, { t: n.federationTag }) }),
     /* @__PURE__ */ l.jsx(q, { t: "记忆睡眠", d: n.memorySleep, state: n.memorySleepState, children: /* @__PURE__ */ l.jsx(Q, { t: n.memorySleepTag }) }),
     /* @__PURE__ */ l.jsx(q, { t: "机会风险雷达", d: n.radar, state: n.radarState, children: /* @__PURE__ */ l.jsx(Q, { t: n.radarTag }) }),
-    /* @__PURE__ */ l.jsx(gP, { snap: e, bridge: t }),
+    /* @__PURE__ */ l.jsx(g1, { snap: e, bridge: t }),
     /* @__PURE__ */ l.jsx(
       q,
       {
@@ -19290,7 +19290,7 @@ function yP({ snap: e, bridge: t }) {
         ]
       }
     ),
-    u && /* @__PURE__ */ l.jsx(mP, { rows: n.auditLines || [] }),
+    u && /* @__PURE__ */ l.jsx(m1, { rows: n.auditLines || [] }),
     /* @__PURE__ */ l.jsx(q, { t: "诊断包", d: "导出日志与版本信息，自动剔除密钥", children: p("diag", "导出诊断包") }),
     !n.backendD || !n.backendD.loaded ? /* @__PURE__ */ l.jsx(
       q,
@@ -19331,7 +19331,7 @@ function yP({ snap: e, bridge: t }) {
     n.err && /* @__PURE__ */ l.jsx(q, { t: "提示", d: n.err })
   ] });
 }
-function bP({ snap: e, bridge: t }) {
+function b1({ snap: e, bridge: t }) {
   const n = e.legacy, [r, o] = h.useState({});
   if (!n) return null;
   const i = "未归属记忆认领" + (n.live && n.loaded ? " · " + n.total + " 条待认领" : "");
@@ -19427,7 +19427,7 @@ function bP({ snap: e, bridge: t }) {
     }
   );
 }
-function xP({ snap: e, bridge: t }) {
+function x1({ snap: e, bridge: t }) {
   const n = e.exportClaim, [r, o] = h.useState({});
   if (!n) return null;
   const i = "未归属目标/员工认领" + (n.live && n.loaded ? " · " + n.total + " 条待认领" : "");
@@ -19995,7 +19995,7 @@ function Lg({ group: e, snap: t, bridge: n }) {
           f("回滚", "fact", "selfmod-rollback", j)
         ] })),
         r.diffText ? /* @__PURE__ */ l.jsx(
-          wP,
+          w1,
           {
             title: r.diffTitle || "自改提案 diff",
             text: r.diffText
@@ -20082,7 +20082,7 @@ function Lg({ group: e, snap: t, bridge: n }) {
     }
   );
 }
-function wP({ title: e, text: t }) {
+function w1({ title: e, text: t }) {
   const [n, r] = h.useState(null), [o, i] = h.useState(!1);
   h.useEffect(() => {
     let a = !1;
@@ -20114,7 +20114,7 @@ function wP({ title: e, text: t }) {
     ] }, c)) : /* @__PURE__ */ l.jsx("small", { children: "后端未返回 diff 内容。" }) : /* @__PURE__ */ l.jsx("small", { role: "status", children: "diff 解析中…" })
   ] }) });
 }
-function jP({ code: e }) {
+function j1({ code: e }) {
   const [t, n] = h.useState(""), [r, o] = h.useState(!1);
   return h.useEffect(() => {
     let i = !1;
@@ -20143,7 +20143,7 @@ function jP({ code: e }) {
     /* @__PURE__ */ l.jsx("small", { children: "手机扫码读出配对码，或手动输入" })
   ] }) : /* @__PURE__ */ l.jsx("small", { role: "status", children: "二维码生成中…" });
 }
-function kP({ snap: e, bridge: t }) {
+function k1({ snap: e, bridge: t }) {
   const n = e.pair;
   if (!n) return null;
   const r = !!n.busy;
@@ -20157,7 +20157,7 @@ function kP({ snap: e, bridge: t }) {
           " 分钟内有效；在手机设置「手机与设备配对」里输入。生成新码会作废旧码。"
         ] })
       ] }),
-      /* @__PURE__ */ l.jsx(jP, { code: n.code }),
+      /* @__PURE__ */ l.jsx(j1, { code: n.code }),
       /* @__PURE__ */ l.jsx(
         "button",
         {
@@ -20327,7 +20327,7 @@ function kP({ snap: e, bridge: t }) {
     ] })
   ] }) }) });
 }
-function SP({ snap: e, bridge: t }) {
+function S1({ snap: e, bridge: t }) {
   const n = e.pwa;
   return n ? /* @__PURE__ */ l.jsx(Jt, { id: "pwa", summary: "安装与离线", snap: e, bridge: t, children: /* @__PURE__ */ l.jsxs("div", { className: "card", children: [
     /* @__PURE__ */ l.jsx(Ye, { label: "安装 JARVIS 到这台设备", sub: n.installText, children: n.installed ? /* @__PURE__ */ l.jsx(Q, { t: "已安装" }) : /* @__PURE__ */ l.jsx(
@@ -20360,7 +20360,7 @@ function SP({ snap: e, bridge: t }) {
     ] }) })
   ] }) }) : null;
 }
-function CP({ snap: e, bridge: t }) {
+function C1({ snap: e, bridge: t }) {
   const n = e.prefs, r = /* @__PURE__ */ new Date(), o = (u) => String(u).padStart(2, "0"), i = r.getFullYear(), s = o(r.getMonth() + 1), a = o(r.getDate()), c = (u, d) => /* @__PURE__ */ l.jsx("span", { className: "set-switch-wrap", children: /* @__PURE__ */ l.jsx(
     Ew,
     {
@@ -20510,7 +20510,7 @@ function CP({ snap: e, bridge: t }) {
       /* @__PURE__ */ l.jsx(q, { t: "试一试", d: "立即打开指点聊天", children: /* @__PURE__ */ l.jsx("button", { className: "set-btn", onClick: () => t.onSimple("point-open"), children: "打开" }) })
     ] }) }),
     /* @__PURE__ */ l.jsx(Jt, { id: "system", summary: "系统", snap: e, bridge: t, children: /* @__PURE__ */ l.jsxs("div", { className: "card", children: [
-      /* @__PURE__ */ l.jsx(yP, { snap: e, bridge: t }),
+      /* @__PURE__ */ l.jsx(y1, { snap: e, bridge: t }),
       /* @__PURE__ */ l.jsx(q, { t: "版本更新", d: "检查新版本，只检查不自动安装", children: e.live ? /* @__PURE__ */ l.jsx("button", { className: "set-btn", onClick: () => t.onOps("check", ""), children: "检查更新" }) : /* @__PURE__ */ l.jsx(Q, { t: pe.unconnected }) }),
       /* @__PURE__ */ l.jsx("div", { "data-jc-card": "plugin" }),
       /* @__PURE__ */ l.jsx("div", { "data-jc-card": "file" }),
@@ -20529,10 +20529,10 @@ function CP({ snap: e, bridge: t }) {
     /* @__PURE__ */ l.jsx(vs, { group: "d", snap: e, bridge: t }),
     /* @__PURE__ */ l.jsx(Lg, { group: "e", snap: e, bridge: t }),
     /* @__PURE__ */ l.jsx(Lg, { group: "f", snap: e, bridge: t }),
-    /* @__PURE__ */ l.jsx(bP, { snap: e, bridge: t }),
-    /* @__PURE__ */ l.jsx(xP, { snap: e, bridge: t }),
-    /* @__PURE__ */ l.jsx(kP, { snap: e, bridge: t }),
-    /* @__PURE__ */ l.jsx(SP, { snap: e, bridge: t }),
+    /* @__PURE__ */ l.jsx(b1, { snap: e, bridge: t }),
+    /* @__PURE__ */ l.jsx(x1, { snap: e, bridge: t }),
+    /* @__PURE__ */ l.jsx(k1, { snap: e, bridge: t }),
+    /* @__PURE__ */ l.jsx(S1, { snap: e, bridge: t }),
     e.live && t.onOwnerAction ? /* @__PURE__ */ l.jsx("div", { "data-set-card": "voice", children: /* @__PURE__ */ l.jsx(
       Le,
       {
@@ -20586,7 +20586,7 @@ const yj = [
   { id: "voiceWakeKwsModelDownload", label: "下载唤醒模型", group: "声纹与唤醒", confirm: "确认开始下载唤醒模型（约32MB，联网一次）？" },
   { id: "voiceWakeKwsModelStatus", label: "唤醒模型下载进度", group: "声纹与唤醒" },
   { id: "voiceWakeModelDownload", label: "下载旧唤醒小模型", group: "声纹与唤醒", confirm: "确认开始下载旧 Vosk 小模型（约44MB）？" }
-], NP = [
+], N1 = [
   { label: "通用", kw: "日期 时区 动画 回车发送 主题 外观 跟随系统 语言 日期格式 界面动画", group: "general" },
   { label: "手机与设备配对", kw: "配对 手机 设备 二维码 输入配对码 生成配对码 跨设备同步核对 刷新设备列表 绑定员工到这台设备", group: "general", fold: "pair" },
   { label: "安装与离线", kw: "安装 离线 pwa 桌面 安装 JARVIS 到这台设备 网络与后端健康", group: "general", fold: "pwa" },
@@ -20610,7 +20610,7 @@ const yj = [
   { label: "高级操作", kw: "白名单 自改审查 我的数据 连接表单 验证清单逐条打勾 共享话题交接 技能绑定/解绑/导入 主机命令白名单 操作台锁 设锁密码 预算/控制 余额告警设置 治理认领/工具名单 自改批准链 我的数据导出/下载 删除我的数据（两段） 备份迁移包 工单状态 运行概况真读 全局搜索（历史/收藏本机）", group: "general", fold: "p35f" },
   { label: "未归属记忆认领", kw: "未归属 记忆 认领", group: "general", fold: "legacy" },
   { label: "未归属目标/员工认领", kw: "未归属 目标 员工 认领", group: "general", fold: "export-claim" }
-], EP = {
+], E1 = {
   通用: [
     "浅色为默认，深色可选，也可跟随系统自动切换",
     "界面语言",
@@ -20763,7 +20763,7 @@ const yj = [
   保险库: [
     "登录信息、支付、联系信息与环境密钥。员工使用须经你批准，明文不回传，密钥只写不回显。"
   ]
-}, IP = {
+}, I1 = {
   系统: [
     "，以下为同一后端记录的纯文本行。",
     "暂无审计日志。",
@@ -20836,7 +20836,7 @@ const yj = [
   ]
 };
 let ml = null;
-function RP(e) {
+function R1(e) {
   if (!ml) {
     const t = {
       系统: [xj],
@@ -20866,9 +20866,9 @@ function RP(e) {
   }
   return ml[e] ?? "";
 }
-function _P({ bridge: e }) {
-  const [t, n] = h.useState(""), r = t.trim().toLowerCase().split(/\s+/).filter(Boolean), o = r.length ? NP.filter((s) => {
-    const a = (s.label + " " + s.kw + " " + RP(s.label) + " " + (EP[s.label] ?? []).join(" ") + " " + (IP[s.label] ?? []).join(" ")).toLowerCase();
+function _1({ bridge: e }) {
+  const [t, n] = h.useState(""), r = t.trim().toLowerCase().split(/\s+/).filter(Boolean), o = r.length ? N1.filter((s) => {
+    const a = (s.label + " " + s.kw + " " + R1(s.label) + " " + (E1[s.label] ?? []).join(" ") + " " + (I1[s.label] ?? []).join(" ")).toLowerCase();
     return r.every((c) => a.includes(c));
   }) : [], i = (s) => {
     e.onGroup(s.group), s.fold && e.onFold(s.fold, !0), n(""), window.setTimeout(() => {
@@ -20899,11 +20899,11 @@ function _P({ bridge: e }) {
     )) : /* @__PURE__ */ l.jsx("span", { className: "set-search-none", children: "没有匹配的设置" }))
   ] });
 }
-function PP({ snap: e, bridge: t }) {
+function P1({ snap: e, bridge: t }) {
   return /* @__PURE__ */ l.jsxs("div", { className: "set-wrap", children: [
     /* @__PURE__ */ l.jsxs("nav", { className: "set-nav", children: [
-      /* @__PURE__ */ l.jsx(_P, { bridge: t }),
-      hP.map(([n, r]) => /* @__PURE__ */ l.jsx(
+      /* @__PURE__ */ l.jsx(_1, { bridge: t }),
+      h1.map(([n, r]) => /* @__PURE__ */ l.jsx(
         "button",
         {
           type: "button",
@@ -20915,7 +20915,7 @@ function PP({ snap: e, bridge: t }) {
       ))
     ] }),
     /* @__PURE__ */ l.jsxs("div", { children: [
-      e.cur === "general" && /* @__PURE__ */ l.jsx(CP, { snap: e, bridge: t }),
+      e.cur === "general" && /* @__PURE__ */ l.jsx(C1, { snap: e, bridge: t }),
       e.cur === "bot" && /* @__PURE__ */ l.jsxs("div", { className: "set-card", children: [
         /* @__PURE__ */ l.jsx("div", { className: "k", children: "员工" }),
         /* @__PURE__ */ l.jsx(q, { t: "导入员工", d: e.live ? "从导出文件导入员工名单到当前空间（同名跳过，不含密钥）" : "从文件导入员工名单（未连接后端时只存这台设备）", children: /* @__PURE__ */ l.jsxs("label", { className: "set-btn", children: [
@@ -21009,7 +21009,7 @@ function PP({ snap: e, bridge: t }) {
   ] });
 }
 function YT(e, t, n) {
-  return il(e.id, /* @__PURE__ */ l.jsx(PP, { snap: t, bridge: n }));
+  return il(e.id, /* @__PURE__ */ l.jsx(P1, { snap: t, bridge: n }));
 }
 const xj = [
   { id: "listAuditEvents", label: "审计事件列表", group: "审计", fields: [{ k: "principal", label: "主体（可选）" }, { k: "action", label: "动作名（可选）" }, { k: "outcome", label: "结果（可选）" }, { k: "correlationId", label: "关联 ID（可选）" }, { k: "eventType", label: "事件类型（可选）" }, { k: "limit", label: "条数", def: "50", type: "number" }, { k: "reverse", label: "最新在前", type: "checkbox" }] },
@@ -21167,9 +21167,9 @@ var xf = {
   ipad: function() {
     return ut() || bf;
   }
-}, DP = xf, TP = !!(typeof window < "u" && window.document && window.document.createElement), AP = {
-  canUseDOM: TP
-}, MP = AP, Cj = MP, Nj;
+}, D1 = xf, T1 = !!(typeof window < "u" && window.document && window.document.createElement), A1 = {
+  canUseDOM: T1
+}, M1 = A1, Cj = M1, Nj;
 Cj.canUseDOM && (Nj = document.implementation && document.implementation.hasFeature && // always returns true in newer browsers as per the standard.
 // @see http://dom.spec.whatwg.org/#dom-domimplementation-hasfeature
 document.implementation.hasFeature("", "") !== !0);
@@ -21187,7 +21187,7 @@ document.implementation.hasFeature("", "") !== !0);
  * @internal
  * @license Modernizr 3.0.0pre (Custom Build) | MIT
  */
-function OP(e, t) {
+function O1(e, t) {
   if (!Cj.canUseDOM || t && !("addEventListener" in document))
     return !1;
   var n = "on" + e, r = n in document;
@@ -21197,7 +21197,7 @@ function OP(e, t) {
   }
   return !r && Nj && e === "wheel" && (r = document.implementation.hasFeature("Events.wheel", "3.0")), r;
 }
-var FP = OP, LP = DP, zP = FP, $g = 10, Vg = 40, Bg = 800;
+var F1 = O1, L1 = D1, z1 = F1, $g = 10, Vg = 40, Bg = 800;
 function Ej(e) {
   var t = 0, n = 0, r = 0, o = 0;
   return "detail" in e && (n = e.detail), "wheelDelta" in e && (n = -e.wheelDelta / 120), "wheelDeltaY" in e && (n = -e.wheelDeltaY / 120), "wheelDeltaX" in e && (t = -e.wheelDeltaX / 120), "axis" in e && e.axis === e.HORIZONTAL_AXIS && (t = n, n = 0), r = t * $g, o = n * $g, "deltaY" in e && (o = e.deltaY), "deltaX" in e && (r = e.deltaX), (r || o) && e.deltaMode && (e.deltaMode == 1 ? (r *= Vg, o *= Vg) : (r *= Bg, o *= Bg)), r && !t && (t = r < 1 ? -1 : 1), o && !n && (n = o < 1 ? -1 : 1), {
@@ -21208,10 +21208,10 @@ function Ej(e) {
   };
 }
 Ej.getEventType = function() {
-  return LP.firefox() ? "DOMMouseScroll" : zP("wheel") ? "wheel" : "mousewheel";
+  return L1.firefox() ? "DOMMouseScroll" : z1("wheel") ? "wheel" : "mousewheel";
 };
-var $P = Ej, VP = $P;
-const BP = /* @__PURE__ */ sv(VP);
+var $1 = Ej, V1 = $1;
+const B1 = /* @__PURE__ */ sv(V1);
 function ki(e) {
   "@babel/helpers - typeof";
   return ki = typeof Symbol == "function" && typeof Symbol.iterator == "symbol" ? function(t) {
@@ -21220,7 +21220,7 @@ function ki(e) {
     return t && typeof Symbol == "function" && t.constructor === Symbol && t !== Symbol.prototype ? "symbol" : typeof t;
   }, ki(e);
 }
-function qP(e, t) {
+function q1(e, t) {
   if (ki(e) != "object" || !e) return e;
   var n = e[Symbol.toPrimitive];
   if (n !== void 0) {
@@ -21230,12 +21230,12 @@ function qP(e, t) {
   }
   return (t === "string" ? String : Number)(e);
 }
-function HP(e) {
-  var t = qP(e, "string");
+function H1(e) {
+  var t = q1(e, "string");
   return ki(t) == "symbol" ? t : t + "";
 }
-function UP(e, t, n) {
-  return (t = HP(t)) in e ? Object.defineProperty(e, t, {
+function U1(e, t, n) {
+  return (t = H1(t)) in e ? Object.defineProperty(e, t, {
     value: n,
     enumerable: !0,
     configurable: !0,
@@ -21256,14 +21256,14 @@ function Ve(e) {
   for (var t = 1; t < arguments.length; t++) {
     var n = arguments[t] != null ? arguments[t] : {};
     t % 2 ? qg(Object(n), !0).forEach(function(r) {
-      UP(e, r, n[r]);
+      U1(e, r, n[r]);
     }) : Object.getOwnPropertyDescriptors ? Object.defineProperties(e, Object.getOwnPropertyDescriptors(n)) : qg(Object(n)).forEach(function(r) {
       Object.defineProperty(e, r, Object.getOwnPropertyDescriptor(n, r));
     });
   }
   return e;
 }
-function WP(e, t, n, r, o, i = 0) {
+function W1(e, t, n, r, o, i = 0) {
   const { width: s, height: a } = Zl(e, t, i), c = Math.min(s, n), u = Math.min(a, r);
   return c > u * o ? {
     width: u * o,
@@ -21273,7 +21273,7 @@ function WP(e, t, n, r, o, i = 0) {
     height: c / o
   };
 }
-function GP(e) {
+function G1(e) {
   return e.width > e.height ? e.width / e.naturalWidth : e.height / e.naturalHeight;
 }
 function Io(e, t, n, r, o = 0) {
@@ -21293,8 +21293,8 @@ function Ug(e, t) {
 function Wg(e, t) {
   return Math.atan2(t.y - e.y, t.x - e.x) * 180 / Math.PI;
 }
-function KP(e, t, n, r, o, i = 0, s = !0) {
-  const a = s ? YP : XP, c = Zl(t.width, t.height, i), u = Zl(t.naturalWidth, t.naturalHeight, i), d = {
+function K1(e, t, n, r, o, i = 0, s = !0) {
+  const a = s ? Y1 : X1, c = Zl(t.width, t.height, i), u = Zl(t.naturalWidth, t.naturalHeight, i), d = {
     x: a(100, ((c.width - n.width / o) / 2 - e.x / o) / c.width * 100),
     y: a(100, ((c.height - n.height / o) / 2 - e.y / o) / c.height * 100),
     width: a(100, n.width / c.width * 100 / o),
@@ -21314,13 +21314,13 @@ function KP(e, t, n, r, o, i = 0, s = !0) {
     })
   };
 }
-function YP(e, t) {
+function Y1(e, t) {
   return Math.min(e, Math.max(0, t));
 }
-function XP(e, t) {
+function X1(e, t) {
   return t;
 }
-function JP(e, t, n, r, o, i) {
+function J1(e, t, n, r, o, i) {
   const s = Zl(t.width, t.height, n), a = xc(r.width / s.width * (100 / e.width), o, i);
   return {
     crop: {
@@ -21330,12 +21330,12 @@ function JP(e, t, n, r, o, i) {
     zoom: a
   };
 }
-function QP(e, t, n) {
-  const r = GP(t);
+function Q1(e, t, n) {
+  const r = G1(t);
   return n.height > n.width ? n.height / (e.height * r) : n.width / (e.width * r);
 }
-function ZP(e, t, n = 0, r, o, i) {
-  const s = Zl(t.naturalWidth, t.naturalHeight, n), a = xc(QP(e, t, r), o, i), c = r.height > r.width ? r.height / e.height : r.width / e.width;
+function Z1(e, t, n = 0, r, o, i) {
+  const s = Zl(t.naturalWidth, t.naturalHeight, n), a = xc(Q1(e, t, r), o, i), c = r.height > r.width ? r.height / e.height : r.width / e.width;
   return {
     crop: {
       x: ((s.width - e.width) / 2 - e.x) * c,
@@ -21490,10 +21490,10 @@ var wc = class Ht extends h.Component {
       n && (this.previousCropSize = n, this.emitCropData(), this.setInitialCrop(n), this.isInitialized = !0), this.props.onMediaLoaded && this.props.onMediaLoaded(this.mediaSize);
     }, this.setInitialCrop = (n) => {
       if (this.props.initialCroppedAreaPercentages) {
-        const { crop: r, zoom: o } = JP(this.props.initialCroppedAreaPercentages, this.mediaSize, this.props.rotation, n, this.props.minZoom, this.props.maxZoom);
+        const { crop: r, zoom: o } = J1(this.props.initialCroppedAreaPercentages, this.mediaSize, this.props.rotation, n, this.props.minZoom, this.props.maxZoom);
         this.props.onCropChange(r), this.props.onZoomChange && this.props.onZoomChange(o);
       } else if (this.props.initialCroppedAreaPixels) {
-        const { crop: r, zoom: o } = ZP(this.props.initialCroppedAreaPixels, this.mediaSize, this.props.rotation, n, this.props.minZoom, this.props.maxZoom);
+        const { crop: r, zoom: o } = Z1(this.props.initialCroppedAreaPixels, this.mediaSize, this.props.rotation, n, this.props.minZoom, this.props.maxZoom);
         this.props.onCropChange(r), this.props.onZoomChange && this.props.onZoomChange(o);
       }
     }, this.computeSizes = ({ isResizeTriggered: n = !1 } = {}) => {
@@ -21537,7 +21537,7 @@ var wc = class Ht extends h.Component {
           naturalWidth: m,
           naturalHeight: f
         }), this.props.setMediaSize && this.props.setMediaSize(this.mediaSize);
-        const g = this.props.cropSize ? this.props.cropSize : WP(this.mediaSize.width, this.mediaSize.height, this.containerRect.width, this.containerRect.height, this.props.aspect, this.props.rotation);
+        const g = this.props.cropSize ? this.props.cropSize : W1(this.mediaSize.width, this.mediaSize.height, this.containerRect.width, this.containerRect.height, this.props.aspect, this.props.rotation);
         return (((c = this.state.cropSize) === null || c === void 0 ? void 0 : c.height) !== g.height || ((u = this.state.cropSize) === null || u === void 0 ? void 0 : u.width) !== g.width) && this.props.onCropSizeChange && this.props.onCropSizeChange(g), this.setState({ cropSize: g }, () => this.recomputeCropPosition({ isResizeTriggered: n })), this.props.setCropSize && this.props.setCropSize(g), g;
       }
     }, this.saveContainerPosition = () => {
@@ -21588,7 +21588,7 @@ var wc = class Ht extends h.Component {
     }, this.onWheel = (n) => {
       if (!this.currentWindow || this.props.onWheelRequest && !this.props.onWheelRequest(n)) return;
       n.preventDefault();
-      const r = Ht.getMousePoint(n), { pixelY: o } = BP(n), i = this.props.zoom - o * this.props.zoomSpeed / 200;
+      const r = Ht.getMousePoint(n), { pixelY: o } = B1(n), i = this.props.zoom - o * this.props.zoomSpeed / 200;
       this.setNewZoom(i, r, { shouldUpdatePosition: !0 }), this.state.hasWheelJustStarted || this.setState({ hasWheelJustStarted: !0 }, () => {
         var s, a;
         return (s = (a = this.props).onInteractionStart) === null || s === void 0 ? void 0 : s.call(a, { source: "wheel" });
@@ -21619,7 +21619,7 @@ var wc = class Ht extends h.Component {
         this.props.onCropChange(u);
       }
       this.props.onZoomChange(i);
-    }, this.getCropData = () => this.state.cropSize ? KP(this.props.restrictPosition ? Io(this.props.crop, this.mediaSize, this.state.cropSize, this.props.zoom, this.props.rotation) : this.props.crop, this.mediaSize, this.state.cropSize, this.getAspect(), this.props.zoom, this.props.rotation, this.props.restrictPosition) : null, this.emitCropData = () => {
+    }, this.getCropData = () => this.state.cropSize ? K1(this.props.restrictPosition ? Io(this.props.crop, this.mediaSize, this.state.cropSize, this.props.zoom, this.props.rotation) : this.props.crop, this.mediaSize, this.state.cropSize, this.getAspect(), this.props.zoom, this.props.rotation, this.props.restrictPosition) : null, this.emitCropData = () => {
       this.resizeEmitTimer && (clearTimeout(this.resizeEmitTimer), this.resizeEmitTimer = null);
       const n = this.getCropData();
       if (!n) return;
@@ -22895,7 +22895,7 @@ function XT(e, t, n) {
   const r = zn(e);
   return r.render(/* @__PURE__ */ l.jsx(kD, { bridge: t, initialMode: n })), () => r.unmount();
 }
-const Kg = [["accessibility", "development", "Design, implement, and audit accessible UI to WCAG 2.2 Level AA across Web, iOS, and Android: semant"], ["agent-architecture-audit", "development", "Full-stack diagnostic for agent and LLM applications. Audits the 12-layer agent stack for wrapper re"], ["agent-eval", "development", "Head-to-head comparison of coding agents on custom tasks with pass rate, cost, time, and consistency"], ["agent-harness-construction", "development", "Design and optimize AI agent action spaces, tool definitions, and observation formatting for higher "], ["agent-introspection-debugging", "development", "Structured self-debugging workflow for AI agent failures using capture, diagnosis, contained recover"], ["agent-runtime-gateway-smoke-test", "development", "Verify a local agent API, temporary gateway tunnel, and remote sandbox callback with a tool-free tas"], ["agent-security-hardening", "security", "Security hardening guidance for AI agent frameworks that process untrusted content, invoke tools, mo"], ["agent-self-evaluation", "operations", "Use after completing any non-trivial task. The agent self-rates its output on 5 axes — accuracy, com"], ["agentic-engineering", "development", "Operate as an agentic engineer using eval-first execution, decomposition, and cost-aware model routi"], ["ai-first-engineering", "development", "Engineering operating model for teams where AI agents generate a large share of implementation outpu"], ["ai-regression-testing", "development", "Regression testing strategies for AI-assisted development. Sandbox-mode API testing without database"], ["android-clean-architecture", "development", "Clean Architecture patterns for Android and Kotlin Multiplatform projects — module structure, depend"], ["api-connector-builder", "development", "Build a new API connector or provider by matching the target repo's existing integration pattern exa"], ["api-design", "development", "REST API design patterns including resource naming, status codes, pagination, filtering, error respo"], ["architecture-decision-records", "development", "Capture architectural decisions as numbered ADR markdown files in docs/adr/ with context, alternativ"], ["article-writing", "development", "Write articles, guides, blog posts, tutorials, newsletter issues, and other long-form content in a d"], ["automation-audit-ops", "operations", "Evidence-first automation inventory and overlap audit workflow for ECC. Use when the user wants to k"], ["backend-patterns", "development", "Backend architecture patterns, API design, database optimization, and server-side best practices for"], ["benchmark", "development", "Measure performance baselines and detect regressions across browser Core Web Vitals (LCP, INP, CLS, "], ["benchmark-methodology", "development", "Score a scoped competitor set into comparable profile cards: nine weighted dimensions (positioning, "], ["benchmark-optimization-loop", "development", "Turn a user's improvement goal into a bounded benchmark-guided loop: define success and hard constra"], ["bengali-nlp", "development", "Bengali (Bangla) text processing patterns including Unicode normalization, script detection, tokeniz"], ["blender-motion-state-inspection", "creation", "Inspects Blender characters, rigs, poses, animation retargeting, ground contact, facing direction, o"], ["blueprint", "development", "Turn a one-line objective into a step-by-step construction plan for multi-session, multi-agent engin"], ["brand-discovery", "development", "Run a structured, resumable multi-session brand identity interview across 8 modules (purpose, positi"], ["brand-voice", "creation", "Build a source-derived writing style profile from real posts, essays, launch notes, docs, or site co"], ["brownfield-retrospective", "development", "Run the Jarvis engineering process retroactively against an existing project slice. Audit current st"], ["browser-qa", "development", "Run automated post-deploy UI verification with a browser automation MCP (claude-in-chrome, Playwrigh"], ["bun-runtime", "development", "Bun as runtime, package manager, bundler, and test runner. When to choose Bun vs Node, migration not"], ["canary-watch", "operations", "Monitors and verifies deployed URLs after releases by checking HTTP endpoints, SSE streams, static a"], ["carrier-relationship-management", "development", "Manage truckload, LTL, and intermodal carrier portfolios: sourcing and FMCSA vetting, freight rate a"], ["change-impact", "development", "Perform evidence-backed impact analysis before changing code, data, interfaces, or governance docume"], ["click-path-audit", "development", "Trace every user-facing button/touchpoint through its full state change sequence to find bugs where "], ["clickhouse-io", "development", "ClickHouse database patterns, query optimization, analytics, and data engineering best practices for"], ["code-review", "development", "Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes: Standard"], ["code-tour", "development", "Create CodeTour `.tour` files — persona-targeted, step-by-step walkthroughs with real file and line "], ["codebase-design", "development", "Shared vocabulary for designing deep modules. Use when the user wants to design or improve a module'"], ["codebase-onboarding", "development", "Analyze an unfamiliar codebase and generate a structured onboarding guide with architecture map, key"], ["coding-standards", "development", "Baseline cross-project coding conventions for naming, readability, immutability, and code-quality re"], ["competitive-platform-analysis", "research", "Use when scoping a competitive landscape — identifying, categorising, and score-filtering a competit"], ["competitive-report-structure", "research", "Assemble scored competitor profile cards (from benchmark-methodology) into a decision-grade competit"], ["compose-multiplatform-patterns", "development", "Compose Multiplatform and Jetpack Compose patterns for KMP projects — state management, navigation, "], ["config-health", "development", "Runtime configuration integrity monitoring for Jarvis. Detects config drift, rule staleness, and hoo"], ["constraint-driven-development", "development", "Establishes a project quality bar as a written contract (CONSTRAINTS.md) and watches the diff for a "], ["content-engine", "development", "Create platform-native content systems for X, LinkedIn, TikTok, YouTube, newsletters, and repurposed"], ["content-hash-cache-pattern", "development", "Cache expensive file processing results using SHA-256 content hashes — path-independent, auto-invali"], ["context-and-decisions", "development", "Govern “what these business terms mean” separately from “why this option was chosen.” Do not create "], ["context-budget", "development", "Routes live context checks to the native coding agent or Jarvis meter without scanning files, and pe"], ["continuous-agent-loop", "development", "Patterns for continuous autonomous agent loops with quality gates, evals, and recovery controls. Use"], ["continuous-learning-v2", "development", "Instinct-based learning system that observes sessions via hooks, creates atomic instincts with confi"], ["contract-first", "development", "Coordinate frontend/backend or service-to-service work through one authoritative machine-checkable c"], ["conventional-commit-review", "development", "Reviews staged changes and drafts a Conventional Commits-compliant commit message with the right typ"], ["cost-aware-llm-pipeline", "development", "Cost optimization patterns for LLM API usage — model routing by task complexity, budget tracking, re"], ["cost-tracking", "development", "Report recorded LLM token usage, spending, and budgets from a local usage log the user points to, wi"], ["council", "operations", "Convene a four-voice council for ambiguous decisions, tradeoffs, and go/no-go calls. Use when multip"], ["council-multi-model", "development", "Add one optional external external model critique after the existing council has produced a decision"], ["cpp-coding-standards", "development", "C++ coding standards based on the C++ Core Guidelines (isocpp.github.io). Use when writing, reviewin"], ["cpp-testing", "development", "Use only when writing/updating/fixing C++ tests, configuring GoogleTest/CTest, diagnosing failing or"], ["crosspost", "creation", "Multi-platform content distribution across X, LinkedIn, Threads, and Bluesky. Adapts content per pla"], ["csharp-testing", "development", "C# and .NET testing patterns with xUnit, FluentAssertions, mocking, integration tests, and test orga"], ["customs-trade-compliance", "development", "Codified customs and trade compliance expertise — HS/HTS tariff classification with GRI rules, comme"], ["dart-flutter-patterns", "development", "Production-ready Dart and Flutter patterns covering null safety, immutable state with Freezed, async"], ["dashboard-builder", "operations", "Build monitoring dashboards that answer real operator questions for Grafana, SigNoz, and similar pla"], ["data-throughput-accelerator", "development", "Diagnose and accelerate large data movement — ingestion, backfill, export, ETL, warehouse loading, m"], ["database-migrations", "development", "Safe, reversible database migration patterns: forward-only production changes, expand-contract zero-"], ["deep-research", "research", "Produce cited research reports from multiple web sources using Jarvis search and browser tools — pla"], ["delivery-gate", "development", "Stop hook that blocks Claude from finishing until quality checks pass. Detects rationalization patte"], ["deployment-patterns", "development", "Deployment workflows, CI/CD pipeline patterns, Docker containerization, health checks, rollback stra"], ["design-system", "creation", "Generate a design system from an existing codebase or audit one for visual consistency: extract toke"], ["dev-team", "development", "Simulate a collaborative dev team session where multiple role-based personas (PM, Architect, Develop"], ["diagnosing-bugs", "development", 'Diagnosis loop for hard bugs and performance regressions. Use when the user says "diagnose"/"debug t'], ["dispatching-parallel-agents", "development", "Use when facing 2+ independent tasks that can be worked on without shared state or sequential depend"], ["django-celery", "development", "Django + Celery async task patterns — configuration, task design, beat scheduling, retries, canvas w"], ["django-patterns", "development", "Django architecture patterns, REST API design with DRF, ORM best practices, caching, signals, middle"], ["django-security", "development", "Django security best practices, authentication, authorization, CSRF protection, SQL injection preven"], ["django-tdd", "development", "Django testing strategies with pytest-django, TDD methodology, factory_boy, mocking, coverage, and t"], ["django-verification", "development", "Run the full Django verification loop — environment check, mypy/ruff/black linting, migration safety"], ["docker-patterns", "development", "Docker and Docker Compose patterns for local development, container security, networking, volumes, a"], ["docs-governance", "development", "Route broad documentation-governance requests to the smallest existing skill and run an opt-in, read"], ["documentation-lookup", "development", "Use up-to-date library and framework docs via Context7 MCP instead of training data. Activates for s"], ["docx", "documents", "Use this skill whenever the user wants to create, read, edit, or manipulate Word documents (.docx fi"], ["domain-modeling", "development", "Build and sharpen a project's domain model. Use when discussing codebase terminology, writing or edi"], ["dotnet-patterns", "development", "Idiomatic C# and .NET patterns, conventions, dependency injection, async/await, and best practices f"], ["doubt-driven-development", "development", "Subjects every non-trivial decision to a fresh-context adversarial review before it stands. Use when"], ["dynamic-workflow-mode", "development", "Design task-local harnesses, eval gates, and reusable skill extraction for Claude dynamic workflow m"], ["e2e-testing", "development", "Playwright E2E testing patterns, Page Object Model, configuration, CI/CD integration, artifact manag"], ["email-ops", "development", "Evidence-first mailbox triage, drafting, send verification, and sent-mail-safe follow-up workflow fo"], ["enterprise-agent-ops", "development", "Operational controls for long-lived or cloud-hosted agent systems — runtime lifecycle (start, pause,"], ["error-handling", "development", "Patterns for robust error handling across TypeScript, Python, and Go. Covers typed errors, error bou"], ["esign-field-placement", "development", "Deterministic method for placing signature, date, and text fields in a web e-signature composer thro"], ["eval-harness", "development", "Eval-driven development (EDD) framework for AI coding sessions — define capability and regression ev"], ["fastapi-patterns", "development", "FastAPI best practices covering project structure, Pydantic v2 schemas, dependency injection, async "], ["finishing-a-development-branch", "development", "Use when implementation is complete, all tests pass, and you need to decide how to integrate the wor"], ["flutter-dart-code-review", "development", "Library-agnostic Flutter/Dart code review checklist covering widget best practices, state management"], ["foundation-models-on-device", "development", "Apple FoundationModels framework for on-device LLM — text generation, guided generation with @Genera"], ["frontend-patterns", "development", "Frontend development patterns for React, Next.js, state management, performance optimization, and UI"], ["frontend-slides", "creation", "Create stunning, animation-rich HTML presentations from scratch or by converting PowerPoint files. U"], ["fsharp-testing", "development", "F# testing patterns with xUnit, FsUnit, Unquote, FsCheck property-based testing, integration tests, "], ["gan-style-harness", "development", "GAN-inspired Generator-Evaluator agent harness for building high-quality applications autonomously. "], ["general-mail-triage", "general", "通用邮件分拣：按给定规则对邮件做大小写不敏感关键词匹配，给每封定分类、优先级与处理动作（只跑规则，不读真邮箱、不做语义理解）。"], ["general-meeting-notes", "general", "会议纪要：按逐字稿做标记抽取，出决议、待办、待确认问题与统计（只抽取、不编造、不转写音频）。"], ["general-reminder-tasks", "general", "把一句话提醒解析成带截止时间的任务：中文时间表达 → 日期/时间与重复周期（只解析、不真的定时触发）。"], ["general-search", "general", "通用搜索：对给定的候选结果去重并按查询命中与日期排序，只排序、不联网抓取。"], ["general-secretary", "general", "通用秘书：把给定的一天日程、任务与提醒整理成按时间排序的日程表、冲突与逾期清单和今日焦点（只按输入算，不联网、不读日历）。"], ["general-task-sync", "general", "跨任务源合并任务清单：按归一化标题去重，状态或截止日期不一致时列冲突并给出建议，不联网、不回写。"], ["general-translate", "general", "通用翻译：原文切分、语言检测与术语准备，神经翻译走模型调用，译文回填后做质检（本脚本不自行翻译）。"], ["generating-python-installer", "development", "Commercial-grade Python installer for Windows: Nuitka standalone compilation, dist slimming, DLL foo"], ["git-workflow", "development", "Git workflow patterns including branching strategies, commit conventions, keeping history clean and "], ["github-ops", "development", "GitHub repository operations, automation, and management. Issue triage, PR management, CI/CD operati"], ["godot-patterns", "development", "Idiomatic Godot 4 GDScript patterns - static typing, scene and node design, signals, resources, auto"], ["godot-testing", "development", "Testing Godot 4 GDScript projects - a zero-dependency headless check scene, gdUnit4 and GUT suites, "], ["golang-patterns", "development", "Idiomatic Go patterns, best practices, and conventions for building robust, efficient, and maintaina"], ["golang-testing", "development", "Go testing patterns including table-driven tests, subtests, benchmarks, fuzzing, and test coverage. "], ["google-workspace-ops", "operations", "Operate across Google Drive, Docs, Sheets, and Slides as one workflow surface for plans, trackers, d"], ["grilling", "development", "Grill the user relentlessly about a plan, decision, or idea. Use when the user wants to stress-test "], ["growth-log", "development", "Write growth log entries that extract reusable patterns from completed work — root cause, transferab"], ["handoff", "general", "Compact the current conversation into a handoff document for another agent to pick up. Use only when"], ["hexagonal-architecture", "engineering", "Design, implement, and refactor Ports & Adapters systems with clear domain boundaries, dependency in"], ["humanizer", "general", "Rewrite AI-sounding English text so it reads like the writer without changing what it says, using on"], ["i18n-sync", "development", "Translate and synchronize application JSON locale files using source-key usage, project terminology,"], ["improve-codebase-architecture", "development", "Scan a codebase for deepening opportunities, present them as a visual HTML report, then grill throug"], ["intent-driven-development", "development", "Turn ambiguous or high-impact product and engineering changes into scoped, verifiable acceptance cri"], ["inventory-demand-planning", "development", "Codified demand planning expertise for multi-location retailers: demand forecasting method selection"], ["investor-materials", "general", "Create and update pitch decks, one-pagers, investor memos, accelerator applications, financial model"], ["iterative-retrieval", "development", "Pattern for progressively refining context retrieval to solve the subagent context problem. Use when"], ["java-coding-standards", "development", "Java coding standards for Spring Boot and Quarkus services: naming, immutability, Optional usage, st"], ["jpa-patterns", "development", "JPA/Hibernate patterns for entity design, relationships, query optimization, transactions, auditing,"], ["knowledge-ops", "development", "Knowledge base management, ingestion, sync, and retrieval across multiple storage layers (local file"], ["kotlin-coroutines-flows", "development", "Kotlin Coroutines and Flow patterns for Android and KMP — structured concurrency, Flow operators, St"], ["kotlin-exposed-patterns", "development", "JetBrains Exposed ORM patterns including DSL queries, DAO pattern, transactions, HikariCP connection"], ["kotlin-ktor-patterns", "development", "Ktor server patterns including routing DSL, plugins, authentication, Koin DI, kotlinx.serialization,"], ["kotlin-patterns", "development", "Idiomatic Kotlin patterns, best practices, and conventions for building robust, efficient, and maint"], ["kotlin-testing", "development", "Kotlin testing patterns with Kotest, MockK, coroutine testing, property-based testing, and Kover cov"], ["kubernetes-patterns", "engineering", "Kubernetes workload patterns, resource management, RBAC, probes, autoscaling, ConfigMap/Secret handl"], ["laravel-patterns", "development", "Laravel architecture patterns, routing/controllers, Eloquent ORM, service layers, queues, events, ca"], ["laravel-security", "development", "Laravel security best practices — authentication, authorization, Eloquent safety, CSRF, XSS preventi"], ["laravel-tdd", "development", "Laravel testing strategies with PHPUnit, Pest, model factories, HTTP tests, Sanctum authentication t"], ["laravel-verification", "development", "Verification loop for Laravel projects: env checks, linting, static analysis, tests with coverage, s"], ["latency-critical-systems", "development", "Optimize and verify latency-sensitive systems — realtime dashboards, market data feeds, streaming ag"], ["liquid-glass-design", "development", "iOS 26 Liquid Glass design system — dynamic glass material with blur, reflection, and interactive mo"], ["living-docs-governance", "development", "Keep a long-lived project's documentation from rotting by assigning existing project docs clear cons"], ["logistics-exception-management", "development", "Codified freight-exception handling expertise for shipment delays, damages, losses, shortages, and c"], ["loop-design-check", "development", "Design a goal-oriented agent loop or review one for failure modes: spinning, Goodhart-gaming the ver"], ["manim-video", "creation", "Build reusable Manim explainers for technical concepts, graphs, system diagrams, and product walkthr"], ["market-research", "development", "Conduct market research, competitive analysis, investor due diligence, and industry intelligence wit"], ["marketing-campaign", "creation", "End-to-end marketing campaign planning and execution. Covers audience research, positioning, campaig"], ["master-agreement-generator", "development", "Generate review drafts of counterparty master agreements from one template plus a JSON spec, with ro"], ["mcp-builder", "development", "Guide for creating high-quality MCP (Model Context Protocol) servers that enable agents to interact "], ["mcp-dependency-review", "development", "Statically review MCP configuration for mutable package references before approval or CI, without ex"], ["mcp-server-patterns", "development", "Build MCP servers with Node/TypeScript SDK — tools, resources, prompts, Zod validation, stdio vs Str"], ["metric-reconciliation", "operations", "Reconcile two reports that disagree on the same metric before anyone acts on either number. Use when"], ["ml-adoption-playbook", "development", "End-to-end methodology for AI agents and software engineers to add machine learning algorithms to ex"], ["mle-workflow", "development", "Production machine-learning engineering workflow for data contracts, reproducible training, model ev"], ["module-governance", "development", "Connect module-level working rules to existing domain language, contracts, and decisions. This is an"], ["module-regression", "development", "Govern cross-module regression in large repositories with a REGRESSION.md ledger recording each modu"], ["motion-foundations", "development", "Motion tokens, spring presets, performance rules, device adaptation, accessibility enforcement, and "], ["motion-patterns", "development", "Production-ready animation patterns for React / Next.js — button, modal, toast, stagger, page transi"], ["mybatis-patterns", "development", "MyBatis and MyBatis-Spring patterns for mapper design, XML and annotation SQL, result mapping, dynam"], ["mysql-patterns", "engineering", "MySQL and MariaDB schema, query, indexing, transaction, replication, and connection-pool patterns fo"], ["nemotron-customize", "development", "Plan Nemotron model customization in Jarvis: choose hosted or local route, prepare data, train or ad"], ["nemotron-policy-generator", "development", "Draft and test content-safety policies for Nemotron models in Jarvis: define categories, examples, a"], ["nemotron-retrieval-recipes", "development", "Design and evaluate Nemotron embedding and reranking retrieval for Jarvis knowledge: chunking, index"], ["nestjs-patterns", "development", "NestJS architecture patterns for modules, controllers, providers, DTO validation, guards, intercepto"], ["nextjs-turbopack", "development", "Next.js 16+ and Turbopack guidance — incremental Rust bundling, file-system caching, faster dev star"], ["nuxt4-patterns", "development", "Nuxt 4 app patterns for hydration safety, performance, route rules, lazy loading, and SSR-safe data "], ["opensource-pipeline", "development", "Fork, sanitize, and package a private project for safe public release: copy to a staging area, strip"], ["operator-approval-loop", "development", "Operator approval contract with internal filing notices for agent-drafted outbound messages, hashed "], ["orch-add-feature", "development", "Orchestrate building a brand-new feature end to end — research, plan, TDD implementation, review, an"], ["orch-build-mvp", "development", "Orchestrate bootstrapping a working MVP from a design or spec document — ingest the SDD/PRD, plan th"], ["orch-change-feature", "development", "Orchestrate altering an existing, working feature to new desired behavior — update its tests to the "], ["orch-fix-defect", "development", "Orchestrate fixing a bug — reproduce it as a failing regression test, fix to green, review, and gate"], ["orch-pipeline", "development", "Shared orchestration engine behind the orch-* skill family — the gated Research-Plan-TDD-Review-Comm"], ["orch-refine-code", "development", "Orchestrate a behavior-preserving refactor — confirm tests are green, restructure without changing b"], ["parallel-execution-optimizer", "development", "Speed up a task by turning it into a dependency graph of parallel lanes with a lane matrix, batched "], ["pdf", "documents", "Use this skill whenever the user wants to do anything with PDF files. This includes reading or extra"], ["perl-patterns", "development", "Modern Perl 5.36+ idioms, best practices, and conventions for building robust, maintainable Perl app"], ["perl-security", "development", "Comprehensive Perl security covering taint mode, input validation, safe process execution, DBI param"], ["perl-testing", "development", "Perl testing patterns using Test2::V0, Test::More, prove runner, mocking, coverage with Devel::Cover"], ["plan-canvas", "development", "Open plans and HTML artifacts in a local browser canvas where the human annotates elements, chats, a"], ["ponytail", "development", "Lazy senior dev mode: the smallest change that fully solves the task, and a reply a busy human under"], ["ponytail-audit", "development", "Quality audit of a whole repo: bugs, security holes, what breaks under real load, risky code without"], ["ponytail-debt", "development", "List every shortcut: comment (and older ponytail: ones) as a debt ledger. One-shot report, changes n"], ["ponytail-review", "development", "Quality review of a change: is the logic right, is it safe, does it hold under real load, is risky c"], ["postgres-patterns", "development", "PostgreSQL database patterns for query optimization, schema design, indexing, and security. Based on"], ["pptx", "documents", "Use this skill any time a .pptx or .potx file is involved in any way — as input, output, or both. Th"], ["prediction-market-oracle-research", "research", "Research prediction markets as data sources or oracle signals for products, agents, dashboards, and "], ["prediction-market-risk-review", "research", "Review prediction-market, basket, oracle, and trading-agent workflows for compliance, safety, data-q"], ["prisma-patterns", "engineering", "Prisma ORM patterns for TypeScript backends — schema design, query optimization, transactions, pagin"], ["product-capability", "operations", "Translate PRD intent, roadmap asks, or product discussions into an implementation-ready capability p"], ["product-lens", "development", "Validate the why before building through four product diagnostics — a YC-style product diagnostic th"], ["production-audit", "development", "Local-evidence production readiness audit for shipped apps, pre-launch reviews, post-merge checks, a"], ["project-flow-ops", "operations", "Operate execution flow across GitHub and Linear by triaging issues and pull requests, linking active"], ["prompt-caching-strategy", "development", "Optimize LLM prompt caching hit rate to reduce API costs and latency: analyze prompt structure, iden"], ["prompt-optimizer", "development", "Analyze draft prompts, detect intent and missing context, match ECC commands, skills, and agents, an"], ["python-patterns", "development", "Pythonic idioms, PEP 8 standards, type hints, and best practices for building robust, efficient, and"], ["python-testing", "development", "Python testing strategies using pytest, TDD methodology, fixtures, mocking, parametrization, and cov"], ["pytorch-patterns", "development", "PyTorch deep learning patterns and best practices for building robust, efficient, and reproducible t"], ["quality-nonconformance", "development", "Quality control and non-conformance management for regulated manufacturing (FDA 21 CFR 820, IATF 169"], ["quarkus-patterns", "development", "Quarkus 3.x LTS architecture patterns with Camel for messaging, RESTful API design, CDI services, da"], ["quarkus-security", "development", "Quarkus security implementation patterns: JWT and OIDC authentication, @RolesAllowed RBAC and Securi"], ["quarkus-tdd", "development", "Test-driven development for Quarkus 3.x LTS using JUnit 5, Mockito, REST Assured, Camel testing, and"], ["quarkus-verification", "development", "Verification loop for Quarkus projects: build, static analysis (Checkstyle, PMD, SpotBugs), tests wi"], ["rails-security", "development", "Ruby on Rails security practices for Rails 7.1+ and 8.x apps. Covers production configuration, authe"], ["ralphinho-rfc-pipeline", "development", "Split an RFC into a multi-agent execution DAG — decompose into work units with dependencies and acce"], ["react-native-patterns", "development", "React Native and Expo app patterns — Expo Router navigation, state separation (server/client/route/f"], ["react-patterns", "development", "React 18/19 patterns including hooks discipline, server/client component boundaries, Suspense + erro"], ["react-performance", "engineering", "React and Next.js performance optimization patterns adapted from Vercel Engineering's React Best Pra"], ["react-testing", "development", "React component testing with React Testing Library, Vitest/Jest, MSW for network mocking, accessibil"], ["receiving-code-review", "development", "Use when receiving code review feedback, before implementing suggestions, especially if feedback see"], ["recursive-decision-ledger", "development", 'Run repeated rollouts ("Prime Gauss" style recursive prompting) while keeping an append-only decisio'], ["redis-patterns", "engineering", "Redis data structure patterns, caching strategies, distributed locks, rate limiting, pub/sub, and co"], ["regex-vs-llm-structured-text", "development", "Decision framework for parsing structured text (quizzes, forms, invoices, receipts, tables) with a h"], ["remotion-video-creation", "development", "Best practices for Remotion - Video creation in React. 29 domain-specific rules covering 3D, animati"], ["repo-scan", "development", "Bootstrap pointer that installs the external repo-scan skill from a pinned, reviewable commit. Use w"], ["research", "general", "Investigate a question against high-trust primary sources and capture the findings as a Markdown fil"], ["research-ops", "research", "Evidence-first current-state research workflow for Jarvis. Use when the user wants fresh facts, comp"], ["returns-reverse-logistics", "development", "Codified expertise for returns authorization, receipt and inspection, disposition decisions, refund "], ["rules-distill", "development", "Scan skills to extract cross-cutting principles and distill them into rules — append, revise, or cre"], ["rust-patterns", "development", "Idiomatic Rust patterns, ownership, error handling, traits, concurrency, and best practices for buil"], ["rust-testing", "development", "Rust testing patterns including unit tests, integration tests, async testing, property-based testing"], ["safety-guard", "development", "Guard against destructive operations with three modes: Careful intercepts dangerous commands (recurs"], ["santa-method", "development", "Multi-agent adversarial verification: two independent reviewers with the same rubric must both pass "], ["search-first", "development", "Research-before-coding workflow: search npm/PyPI, MCP servers, skills, and GitHub for existing tools"], ["security-bounty-hunter", "security", "Hunt for exploitable, bounty-worthy security issues in repositories. Focuses on remotely reachable v"], ["security-review", "development", "Security review checklist and patterns for adding authentication, handling user input, managing secr"], ["seo", "development", "Audit, plan, and implement SEO improvements across technical SEO, on-page optimization, structured d"], ["short-video-distribution", "creation", "Ship a finished vertical video to TikTok, YouTube Shorts, and Instagram Reels. Checks the file again"], ["skill-comply", "development", "Measure whether skills, rules, and agent definitions are actually followed — derive an expected beha"], ["skill-creator", "development", "Create new skills, modify and improve existing skills, and measure skill performance with test promp"], ["skill-scout", "development", "Search existing local, marketplace, GitHub, and web skill sources before creating a new skill. Use w"], ["skill-security-audit", "security", "Audit an Agent Skill, MCP server, connector, or desktop extension before installation by tracing cod"], ["skill-stocktake", "development", "Audit the installed skill inventory for quality. Supports Quick Scan (changed skills only) and Full "], ["springboot-patterns", "development", "Spring Boot architecture patterns, REST API design, layered services, data access, caching, async pr"], ["springboot-security", "development", "Spring Security best practices for authn/authz, validation, CSRF, secrets, headers, rate limiting, a"], ["springboot-tdd", "development", "Test-driven development for Spring Boot using JUnit 5, Mockito, MockMvc, Testcontainers, and JaCoCo."], ["springboot-verification", "development", "Run the full Spring Boot verification loop — Maven or Gradle build, SpotBugs, PMD, and Checkstyle st"], ["strategic-compact", "development", "Suggests manual context compaction at logical intervals to preserve context through task phases rath"], ["swift-actor-persistence", "development", "Thread-safe data persistence in Swift using actors — in-memory cache with file-backed storage, elimi"], ["swift-concurrency-6-2", "development", "Swift 6.2 Approachable Concurrency — single-threaded by default, @concurrent for explicit background"], ["swift-protocol-di-testing", "development", "Protocol-based dependency injection for testable Swift code — mock file system, network, and externa"], ["systematic-code-development", "development", "Systematic code development workflow for Jarvis AI OS phases. Follow 4-phase review + D:\\ drive plac"], ["taste", "creation", "Creative-direction layer for music videos and short-form edits in the angelcore / cloud-trance / hyp"], ["taste-copywriting", "general", "Write or edit website and interface copy in ordinary language. Use for landing pages, portfolios, pr"], ["taste-distillation", "creation", "Measure a set of reference videos into a reusable style pack - colour grade as a 3D LUT, cut rhythm "], ["tdd", "development", "Test-driven development. Use when the user wants to build features or fix bugs test-first, mentions "], ["team-agent-orchestration", "development", "Run team-based orchestration for agent squads: work items with owners and scope, agent Kanban state,"], ["terminal-opener", "development", "Open an executable and its argument array in a visible terminal window through a reusable, shell-fre"], ["terraform-patterns", "engineering", "Terraform and OpenTofu infrastructure-as-code patterns for project layout, remote state, modules, va"], ["test-collaboration", "development", "Inventory and govern a project's test assets. Connect requirements, business rules, risks, bugs, and"], ["tinystruct-patterns", "development", "Expert guidance for developing with the tinystruct Java framework. Use when working on the tinystruc"], ["token-budget-advisor", "development", "Offer a choice of response depth (25%/50%/75%/100%) with token estimates before answering, then answ"], ["trade-social", "trade", "社媒获客：给一款产品，出五平台发布文案 + 询盘回复要点（只出文案，绝不真实发布、不真实发消息）。"], ["trade-sourcing", "trade", "外贸选品询价：筛 1688 供应商页价，按全成本模型算价，出报价表（fixture 跑通，不发真实询盘、不下单、不花钱）。"], ["trade-website", "trade", "独立站运营：读产品页快照（标题/价格/主图），按 24 款总表核对，出改动清单（只读 + 出清单，绝不真实改站）。"], ["typescript-patterns", "development", "TypeScript patterns for strict, type-safe, maintainable code in modern TypeScript and JavaScript app"], ["ui-canvas", "development", "Preview a UI component mockup in a local browser canvas where the human directly edits it (move, res"], ["ui-demo", "creation", "Record polished UI demo videos using Playwright. Use when the user asks to create a demo, walkthroug"], ["verification-loop", "development", "Verify coding changes with project-pinned build, type, lint, test, security, and diff checks. Use wh"], ["vite-patterns", "development", "Vite build tool patterns including config, plugins, HMR, env variables, proxy setup, SSR, library mo"], ["vue-patterns", "engineering", "Vue.js 3 Composition API patterns, component architecture, reactivity best practices, Pinia state ma"], ["web-perimeter-owasp-2025-audit", "security", "Passive, non-destructive web perimeter auditing mapped to OWASP Top 10:2025 leads: exposed git/confi"], ["webapp-testing", "development", "Toolkit for interacting with and testing local web applications using Playwright. Supports verifying"], ["windows-desktop-e2e", "development", "E2E testing for Windows native desktop apps (WPF, WinForms, Win32/MFC, Qt) using pywinauto and Windo"], ["workspace-surface-audit", "development", "Audit the active repo, MCP servers, plugins, connectors, env surfaces, and harness setup, then recom"], ["writing-for-agents", "development", "Writing documents for agents. Use when creating or editing skills, or modifying AGENTS.md or other a"], ["xlsx", "documents", "Use this skill any time a spreadsheet file is the primary input or output. This means any task where"], ["yoruba-localization-testing", "development", "Test Yoruba (yo) and English bilingual interfaces for tone marks, underdots, Unicode normalization, "]], Yg = [["calculate", "A", "安全求值数学表达式（AST 求值，无 eval）", !0], ["base64_text", "A", "Base64 / Base64URL 编解码文本", !0], ["hash_text", "A", "算文本的 MD5 / SHA-1 / SHA-256 / SHA-512 摘要", !0], ["convert_units", "A", "单位换算（长度/重量/温度/体积/面积/速度/时间/数据量）", !0], ["timezone_time", "A", "时区换算、报时（convert / now）", !0], ["generate_uuid", "A", "生成 UUID（v1/v3/v4/v5/v7，默认 v4）", !0], ["roman_numeral", "A", "阿拉伯数字 ↔ 罗马数字（1–3999）", !0], ["make_slug", "A", "标题转 URL slug（去停用词、可限长度）", !0], ["qrcode", "B", "生成二维码图片", !1], ["knowledge_search", "B", "搜本地知识库（向量检索）；没配 embedding 时诚实报错", !0], ["knowledge_ingest", "B", "把一段文字存进本地知识库（分块+向量化+入库）；没配 embedding 时诚实报错", !0], ["web_search", "B", "联网查东西（Hacker News / GitHub / arXiv，带来源与时间）", !0], ["browser_navigate", "B", "用真浏览器打开一个 http/https 链接，返回标题与状态", !0], ["browser_read", "B", "读当前页正文与链接（未打开页面时诚实报错）", !0], ["browser_click", "B", "点一个元素（链接/按钮）；撞上提交控件只回 approval_required，绝不点下去", !0], ["browser_fill", "B", "给输入框填值（只改会话内状态，不提交）", !0], ["browser_submit", "C", "提交表单：approval_id 须在工作流 store 里 approved 且未过期，否则拒绝、不动手", !0], ["browser_wait", "B", "等元素或文本出现/消失（Playwright 原生等待策略）", !0], ["browser_tabs", "B", "多标签列/切/关，并看本会话下载记录", !0], ["browser_select", "B", "下拉框选值（按选项值或标签）", !0], ["browser_evidence", "B", "browser evidence 证据包：动作流水/下载/标签（填入值永不入包）", !0], ["voice_transcribe", "B", "音频文件 -> 文字（本机 faster-whisper，离线；引擎缺失诚实报错）", !0], ["voice_speak", "B", "文字 -> wav 文件（默认本机 kokoro-onnx；云端启用时走云端合成、带成本上限；引擎缺失诚实报错）", !0], ["deep_research", "B", "多轮研究：拆子问题 → 多轮搜 + 深读来源 → 带来源引用的报告（只读；X 实时未提供，不含 X 腿）", !0], ["image_generate", "B", "提示词 -> 一张图（Pollinations 免费免 Key；离线 fallback 为 PIL 程序化渲染，元数据诚实标注）", !0], ["video_generate", "B", "提示词/图片 -> 一段推镜视频（本机 ffmpeg Ken Burns；不是逐帧文生视频）", !0]];
+const Kg = [["accessibility", "development", "Design, implement, and audit accessible UI to WCAG 2.2 Level AA across Web, iOS, and Android: semant"], ["agent-architecture-audit", "development", "Full-stack diagnostic for agent and LLM applications. Audits the 12-layer agent stack for wrapper re"], ["agent-eval", "development", "Head-to-head comparison of coding agents on custom tasks with pass rate, cost, time, and consistency"], ["agent-harness-construction", "development", "Design and optimize AI agent action spaces, tool definitions, and observation formatting for higher "], ["agent-introspection-debugging", "development", "Structured self-debugging workflow for AI agent failures using capture, diagnosis, contained recover"], ["agent-runtime-gateway-smoke-test", "development", "Verify a local agent API, temporary gateway tunnel, and remote sandbox callback with a tool-free tas"], ["agent-security-hardening", "security", "Security hardening guidance for AI agent frameworks that process untrusted content, invoke tools, mo"], ["agent-self-evaluation", "operations", "Use after completing any non-trivial task. The agent self-rates its output on 5 axes — accuracy, com"], ["agentic-engineering", "development", "Operate as an agentic engineer using eval-first execution, decomposition, and cost-aware model routi"], ["ai-first-engineering", "development", "Engineering operating model for teams where AI agents generate a large share of implementation outpu"], ["ai-regression-testing", "development", "Regression testing strategies for AI-assisted development. Sandbox-mode API testing without database"], ["android-clean-architecture", "development", "Clean Architecture patterns for Android and Kotlin Multiplatform projects — module structure, depend"], ["api-connector-builder", "development", "Build a new API connector or provider by matching the target repo's existing integration pattern exa"], ["api-design", "development", "REST API design patterns including resource naming, status codes, pagination, filtering, error respo"], ["architecture-decision-records", "development", "Capture architectural decisions as numbered ADR markdown files in docs/adr/ with context, alternativ"], ["article-writing", "development", "Write articles, guides, blog posts, tutorials, newsletter issues, and other long-form content in a d"], ["aspnet-core", "development", "Build, review, refactor, or architect ASP.NET Core web applications using current official guidance "], ["automation-audit-ops", "operations", "Evidence-first automation inventory and overlap audit workflow for ECC. Use when the user wants to k"], ["backend-patterns", "development", "Backend architecture patterns, API design, database optimization, and server-side best practices for"], ["benchmark", "development", "Measure performance baselines and detect regressions across browser Core Web Vitals (LCP, INP, CLS, "], ["benchmark-methodology", "development", "Score a scoped competitor set into comparable profile cards: nine weighted dimensions (positioning, "], ["benchmark-optimization-loop", "development", "Turn a user's improvement goal into a bounded benchmark-guided loop: define success and hard constra"], ["bengali-nlp", "development", "Bengali (Bangla) text processing patterns including Unicode normalization, script detection, tokeniz"], ["blender-motion-state-inspection", "creation", "Inspects Blender characters, rigs, poses, animation retargeting, ground contact, facing direction, o"], ["blueprint", "development", "Turn a one-line objective into a step-by-step construction plan for multi-session, multi-agent engin"], ["brainstorming", "development", "You MUST use this before any creative work - creating features, building components, adding function"], ["brand-discovery", "development", "Run a structured, resumable multi-session brand identity interview across 8 modules (purpose, positi"], ["brand-voice", "creation", "Build a source-derived writing style profile from real posts, essays, launch notes, docs, or site co"], ["brownfield-retrospective", "development", "Run the Jarvis engineering process retroactively against an existing project slice. Audit current st"], ["browser-qa", "development", "Run automated post-deploy UI verification with a browser automation MCP (claude-in-chrome, Playwrigh"], ["bun-runtime", "development", "Bun as runtime, package manager, bundler, and test runner. When to choose Bun vs Node, migration not"], ["canary-watch", "operations", "Monitors and verifies deployed URLs after releases by checking HTTP endpoints, SSE streams, static a"], ["carrier-relationship-management", "development", "Manage truckload, LTL, and intermodal carrier portfolios: sourcing and FMCSA vetting, freight rate a"], ["change-impact", "development", "Perform evidence-backed impact analysis before changing code, data, interfaces, or governance docume"], ["cli-creator", "development", "Build a composable CLI for Jarvis from API docs, an OpenAPI spec, existing curl examples, an SDK, a "], ["click-path-audit", "development", "Trace every user-facing button/touchpoint through its full state change sequence to find bugs where "], ["clickhouse-io", "development", "ClickHouse database patterns, query optimization, analytics, and data engineering best practices for"], ["code-review", "development", "Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes: Standard"], ["code-tour", "development", "Create CodeTour `.tour` files — persona-targeted, step-by-step walkthroughs with real file and line "], ["codebase-design", "development", "Shared vocabulary for designing deep modules. Use when the user wants to design or improve a module'"], ["codebase-onboarding", "development", "Analyze an unfamiliar codebase and generate a structured onboarding guide with architecture map, key"], ["coding-standards", "development", "Baseline cross-project coding conventions for naming, readability, immutability, and code-quality re"], ["competitive-platform-analysis", "research", "Use when scoping a competitive landscape — identifying, categorising, and score-filtering a competit"], ["competitive-report-structure", "research", "Assemble scored competitor profile cards (from benchmark-methodology) into a decision-grade competit"], ["compose-multiplatform-patterns", "development", "Compose Multiplatform and Jetpack Compose patterns for KMP projects — state management, navigation, "], ["config-health", "development", "Runtime configuration integrity monitoring for Jarvis. Detects config drift, rule staleness, and hoo"], ["constraint-driven-development", "development", "Establishes a project quality bar as a written contract (CONSTRAINTS.md) and watches the diff for a "], ["content-engine", "development", "Create platform-native content systems for X, LinkedIn, TikTok, YouTube, newsletters, and repurposed"], ["content-hash-cache-pattern", "development", "Cache expensive file processing results using SHA-256 content hashes — path-independent, auto-invali"], ["context-and-decisions", "development", "Govern “what these business terms mean” separately from “why this option was chosen.” Do not create "], ["context-budget", "development", "Routes live context checks to the native coding agent or Jarvis meter without scanning files, and pe"], ["continuous-agent-loop", "development", "Patterns for continuous autonomous agent loops with quality gates, evals, and recovery controls. Use"], ["continuous-learning-v2", "development", "Instinct-based learning system that observes sessions via hooks, creates atomic instincts with confi"], ["contract-first", "development", "Coordinate frontend/backend or service-to-service work through one authoritative machine-checkable c"], ["conventional-commit-review", "development", "Reviews staged changes and drafts a Conventional Commits-compliant commit message with the right typ"], ["cost-aware-llm-pipeline", "development", "Cost optimization patterns for LLM API usage — model routing by task complexity, budget tracking, re"], ["cost-tracking", "development", "Report recorded LLM token usage, spending, and budgets from a local usage log the user points to, wi"], ["council", "operations", "Convene a four-voice council for ambiguous decisions, tradeoffs, and go/no-go calls. Use when multip"], ["council-multi-model", "development", "Add one optional external external model critique after the existing council has produced a decision"], ["cpp-coding-standards", "development", "C++ coding standards based on the C++ Core Guidelines (isocpp.github.io). Use when writing, reviewin"], ["cpp-testing", "development", "Use only when writing/updating/fixing C++ tests, configuring GoogleTest/CTest, diagnosing failing or"], ["crosspost", "creation", "Multi-platform content distribution across X, LinkedIn, Threads, and Bluesky. Adapts content per pla"], ["csharp-testing", "development", "C# and .NET testing patterns with xUnit, FluentAssertions, mocking, integration tests, and test orga"], ["customer-billing-ops", "operations", "Operate customer billing workflows such as subscriptions, refunds, churn triage, billing-portal reco"], ["customs-trade-compliance", "development", "Codified customs and trade compliance expertise — HS/HTS tariff classification with GRI rules, comme"], ["dart-flutter-patterns", "development", "Production-ready Dart and Flutter patterns covering null safety, immutable state with Freezed, async"], ["dashboard-builder", "operations", "Build monitoring dashboards that answer real operator questions for Grafana, SigNoz, and similar pla"], ["data-throughput-accelerator", "development", "Diagnose and accelerate large data movement — ingestion, backfill, export, ETL, warehouse loading, m"], ["database-migrations", "development", "Safe, reversible database migration patterns: forward-only production changes, expand-contract zero-"], ["deep-research", "research", "Produce cited research reports from multiple web sources using Jarvis search and browser tools — pla"], ["define-goal", "productivity", "Help the user define a concrete, measurable goal before starting work, especially when they ask to c"], ["delivery-gate", "development", "Stop hook that blocks Claude from finishing until quality checks pass. Detects rationalization patte"], ["deployment-patterns", "development", "Deployment workflows, CI/CD pipeline patterns, Docker containerization, health checks, rollback stra"], ["design-system", "creation", "Generate a design system from an existing codebase or audit one for visual consistency: extract toke"], ["dev-team", "development", "Simulate a collaborative dev team session where multiple role-based personas (PM, Architect, Develop"], ["diagnosing-bugs", "development", 'Diagnosis loop for hard bugs and performance regressions. Use when the user says "diagnose"/"debug t'], ["dispatching-parallel-agents", "development", "Use when facing 2+ independent tasks that can be worked on without shared state or sequential depend"], ["django-celery", "development", "Django + Celery async task patterns — configuration, task design, beat scheduling, retries, canvas w"], ["django-patterns", "development", "Django architecture patterns, REST API design with DRF, ORM best practices, caching, signals, middle"], ["django-security", "development", "Django security best practices, authentication, authorization, CSRF protection, SQL injection preven"], ["django-tdd", "development", "Django testing strategies with pytest-django, TDD methodology, factory_boy, mocking, coverage, and t"], ["django-verification", "development", "Run the full Django verification loop — environment check, mypy/ruff/black linting, migration safety"], ["docker-patterns", "development", "Docker and Docker Compose patterns for local development, container security, networking, volumes, a"], ["docs-governance", "development", "Route broad documentation-governance requests to the smallest existing skill and run an opt-in, read"], ["documentation-lookup", "development", "Use up-to-date library and framework docs via Context7 MCP instead of training data. Activates for s"], ["docx", "documents", "Use this skill whenever the user wants to create, read, edit, or manipulate Word documents (.docx fi"], ["domain-modeling", "development", "Build and sharpen a project's domain model. Use when discussing codebase terminology, writing or edi"], ["dotnet-patterns", "development", "Idiomatic C# and .NET patterns, conventions, dependency injection, async/await, and best practices f"], ["doubt-driven-development", "development", "Subjects every non-trivial decision to a fresh-context adversarial review before it stands. Use when"], ["dynamic-workflow-mode", "development", "Design task-local harnesses, eval gates, and reusable skill extraction for Claude dynamic workflow m"], ["e2e-testing", "development", "Playwright E2E testing patterns, Page Object Model, configuration, CI/CD integration, artifact manag"], ["email-ops", "development", "Evidence-first mailbox triage, drafting, send verification, and sent-mail-safe follow-up workflow fo"], ["enterprise-agent-ops", "development", "Operational controls for long-lived or cloud-hosted agent systems — runtime lifecycle (start, pause,"], ["error-handling", "development", "Patterns for robust error handling across TypeScript, Python, and Go. Covers typed errors, error bou"], ["esign-field-placement", "development", "Deterministic method for placing signature, date, and text fields in a web e-signature composer thro"], ["eval-harness", "development", "Eval-driven development (EDD) framework for AI coding sessions — define capability and regression ev"], ["fastapi-patterns", "development", "FastAPI best practices covering project structure, Pydantic v2 schemas, dependency injection, async "], ["finance-billing-ops", "operations", "Evidence-first revenue, pricing, refunds, team-billing, and billing-model truth workflow for Jarvis."], ["finishing-a-development-branch", "development", "Use when implementation is complete, all tests pass, and you need to decide how to integrate the wor"], ["flox-environments", "development", "Create reproducible, cross-platform (macOS/Linux) development environments with Flox, a declarative "], ["flutter-dart-code-review", "development", "Library-agnostic Flutter/Dart code review checklist covering widget best practices, state management"], ["foundation-models-on-device", "development", "Apple FoundationModels framework for on-device LLM — text generation, guided generation with @Genera"], ["frontend-design-direction", "creation", "Set an Jarvis frontend design direction for production UI work. Use when building or improving websi"], ["frontend-patterns", "development", "Frontend development patterns for React, Next.js, state management, performance optimization, and UI"], ["frontend-slides", "creation", "Create stunning, animation-rich HTML presentations from scratch or by converting PowerPoint files. U"], ["fsharp-testing", "development", "F# testing patterns with xUnit, FsUnit, Unquote, FsCheck property-based testing, integration tests, "], ["gan-style-harness", "development", "GAN-inspired Generator-Evaluator agent harness for building high-quality applications autonomously. "], ["general-mail-triage", "general", "通用邮件分拣：按给定规则对邮件做大小写不敏感关键词匹配，给每封定分类、优先级与处理动作（只跑规则，不读真邮箱、不做语义理解）。"], ["general-meeting-notes", "general", "会议纪要：按逐字稿做标记抽取，出决议、待办、待确认问题与统计（只抽取、不编造、不转写音频）。"], ["general-reminder-tasks", "general", "把一句话提醒解析成带截止时间的任务：中文时间表达 → 日期/时间与重复周期（只解析、不真的定时触发）。"], ["general-search", "general", "通用搜索：对给定的候选结果去重并按查询命中与日期排序，只排序、不联网抓取。"], ["general-secretary", "general", "通用秘书：把给定的一天日程、任务与提醒整理成按时间排序的日程表、冲突与逾期清单和今日焦点（只按输入算，不联网、不读日历）。"], ["general-task-sync", "general", "跨任务源合并任务清单：按归一化标题去重，状态或截止日期不一致时列冲突并给出建议，不联网、不回写。"], ["general-translate", "general", "通用翻译：原文切分、语言检测与术语准备，神经翻译走模型调用，译文回填后做质检（本脚本不自行翻译）。"], ["generating-python-installer", "development", "Commercial-grade Python installer for Windows: Nuitka standalone compilation, dist slimming, DLL foo"], ["gh-address-comments", "development", "Help address review/issue comments on the open GitHub PR for the current branch using gh CLI; verify"], ["gh-fix-ci", "development", "Use when a user asks to debug or fix failing GitHub PR checks that run in GitHub Actions; use `gh` t"], ["git-workflow", "development", "Git workflow patterns including branching strategies, commit conventions, keeping history clean and "], ["github-ops", "development", "GitHub repository operations, automation, and management. Issue triage, PR management, CI/CD operati"], ["godot-patterns", "development", "Idiomatic Godot 4 GDScript patterns - static typing, scene and node design, signals, resources, auto"], ["godot-testing", "development", "Testing Godot 4 GDScript projects - a zero-dependency headless check scene, gdUnit4 and GUT suites, "], ["golang-patterns", "development", "Idiomatic Go patterns, best practices, and conventions for building robust, efficient, and maintaina"], ["golang-testing", "development", "Go testing patterns including table-driven tests, subtests, benchmarks, fuzzing, and test coverage. "], ["google-workspace-ops", "operations", "Operate across Google Drive, Docs, Sheets, and Slides as one workflow surface for plans, trackers, d"], ["grilling", "development", "Grill the user relentlessly about a plan, decision, or idea. Use when the user wants to stress-test "], ["growth-log", "development", "Write growth log entries that extract reusable patterns from completed work — root cause, transferab"], ["handoff", "general", "Compact the current conversation into a handoff document for another agent to pick up. Use only when"], ["hexagonal-architecture", "engineering", "Design, implement, and refactor Ports & Adapters systems with clear domain boundaries, dependency in"], ["humanizer", "general", "Rewrite AI-sounding English text so it reads like the writer without changing what it says, using on"], ["i18n-sync", "development", "Translate and synchronize application JSON locale files using source-key usage, project terminology,"], ["improve-codebase-architecture", "development", "Scan a codebase for deepening opportunities, present them as a visual HTML report, then grill throug"], ["intent-driven-development", "development", "Turn ambiguous or high-impact product and engineering changes into scoped, verifiable acceptance cri"], ["inventory-demand-planning", "development", "Codified demand planning expertise for multi-location retailers: demand forecasting method selection"], ["investor-materials", "general", "Create and update pitch decks, one-pagers, investor memos, accelerator applications, financial model"], ["iterative-retrieval", "development", "Pattern for progressively refining context retrieval to solve the subagent context problem. Use when"], ["java-coding-standards", "development", "Java coding standards for Spring Boot and Quarkus services: naming, immutability, Optional usage, st"], ["jpa-patterns", "development", "JPA/Hibernate patterns for entity design, relationships, query optimization, transactions, auditing,"], ["jupyter-notebook", "data", "Use when the user asks to create, scaffold, or edit Jupyter notebooks (`.ipynb`) for experiments, ex"], ["knowledge-ops", "development", "Knowledge base management, ingestion, sync, and retrieval across multiple storage layers (local file"], ["kotlin-coroutines-flows", "development", "Kotlin Coroutines and Flow patterns for Android and KMP — structured concurrency, Flow operators, St"], ["kotlin-exposed-patterns", "development", "JetBrains Exposed ORM patterns including DSL queries, DAO pattern, transactions, HikariCP connection"], ["kotlin-ktor-patterns", "development", "Ktor server patterns including routing DSL, plugins, authentication, Koin DI, kotlinx.serialization,"], ["kotlin-patterns", "development", "Idiomatic Kotlin patterns, best practices, and conventions for building robust, efficient, and maint"], ["kotlin-testing", "development", "Kotlin testing patterns with Kotest, MockK, coroutine testing, property-based testing, and Kover cov"], ["kubernetes-patterns", "engineering", "Kubernetes workload patterns, resource management, RBAC, probes, autoscaling, ConfigMap/Secret handl"], ["laravel-patterns", "development", "Laravel architecture patterns, routing/controllers, Eloquent ORM, service layers, queues, events, ca"], ["laravel-security", "development", "Laravel security best practices — authentication, authorization, Eloquent safety, CSRF, XSS preventi"], ["laravel-tdd", "development", "Laravel testing strategies with PHPUnit, Pest, model factories, HTTP tests, Sanctum authentication t"], ["laravel-verification", "development", "Verification loop for Laravel projects: env checks, linting, static analysis, tests with coverage, s"], ["latency-critical-systems", "development", "Optimize and verify latency-sensitive systems — realtime dashboards, market data feeds, streaming ag"], ["liquid-glass-design", "development", "iOS 26 Liquid Glass design system — dynamic glass material with blur, reflection, and interactive mo"], ["living-docs-governance", "development", "Keep a long-lived project's documentation from rotting by assigning existing project docs clear cons"], ["logistics-exception-management", "development", "Codified freight-exception handling expertise for shipment delays, damages, losses, shortages, and c"], ["loop-design-check", "development", "Design a goal-oriented agent loop or review one for failure modes: spinning, Goodhart-gaming the ver"], ["manim-video", "creation", "Build reusable Manim explainers for technical concepts, graphs, system diagrams, and product walkthr"], ["market-research", "development", "Conduct market research, competitive analysis, investor due diligence, and industry intelligence wit"], ["marketing-campaign", "creation", "End-to-end marketing campaign planning and execution. Covers audience research, positioning, campaig"], ["master-agreement-generator", "development", "Generate review drafts of counterparty master agreements from one template plus a JSON spec, with ro"], ["mcp-builder", "development", "Guide for creating high-quality MCP (Model Context Protocol) servers that enable agents to interact "], ["mcp-dependency-review", "development", "Statically review MCP configuration for mutable package references before approval or CI, without ex"], ["mcp-server-patterns", "development", "Build MCP servers with Node/TypeScript SDK — tools, resources, prompts, Zod validation, stdio vs Str"], ["metric-reconciliation", "operations", "Reconcile two reports that disagree on the same metric before anyone acts on either number. Use when"], ["ml-adoption-playbook", "development", "End-to-end methodology for AI agents and software engineers to add machine learning algorithms to ex"], ["mle-workflow", "development", "Production machine-learning engineering workflow for data contracts, reproducible training, model ev"], ["module-governance", "development", "Connect module-level working rules to existing domain language, contracts, and decisions. This is an"], ["module-regression", "development", "Govern cross-module regression in large repositories with a REGRESSION.md ledger recording each modu"], ["motion-foundations", "development", "Motion tokens, spring presets, performance rules, device adaptation, accessibility enforcement, and "], ["motion-patterns", "development", "Production-ready animation patterns for React / Next.js — button, modal, toast, stagger, page transi"], ["mybatis-patterns", "development", "MyBatis and MyBatis-Spring patterns for mapper design, XML and annotation SQL, result mapping, dynam"], ["mysql-patterns", "engineering", "MySQL and MariaDB schema, query, indexing, transaction, replication, and connection-pool patterns fo"], ["nemotron-customize", "development", "Plan Nemotron model customization in Jarvis: choose hosted or local route, prepare data, train or ad"], ["nemotron-policy-generator", "development", "Draft and test content-safety policies for Nemotron models in Jarvis: define categories, examples, a"], ["nemotron-retrieval-recipes", "development", "Design and evaluate Nemotron embedding and reranking retrieval for Jarvis knowledge: chunking, index"], ["nestjs-patterns", "development", "NestJS architecture patterns for modules, controllers, providers, DTO validation, guards, intercepto"], ["nextjs-turbopack", "development", "Next.js 16+ and Turbopack guidance — incremental Rust bundling, file-system caching, faster dev star"], ["nuxt4-patterns", "development", "Nuxt 4 app patterns for hydration safety, performance, route rules, lazy loading, and SSR-safe data "], ["opensource-pipeline", "development", "Fork, sanitize, and package a private project for safe public release: copy to a staging area, strip"], ["operator-approval-loop", "development", "Operator approval contract with internal filing notices for agent-drafted outbound messages, hashed "], ["orch-add-feature", "development", "Orchestrate building a brand-new feature end to end — research, plan, TDD implementation, review, an"], ["orch-build-mvp", "development", "Orchestrate bootstrapping a working MVP from a design or spec document — ingest the SDD/PRD, plan th"], ["orch-change-feature", "development", "Orchestrate altering an existing, working feature to new desired behavior — update its tests to the "], ["orch-fix-defect", "development", "Orchestrate fixing a bug — reproduce it as a failing regression test, fix to green, review, and gate"], ["orch-pipeline", "development", "Shared orchestration engine behind the orch-* skill family — the gated Research-Plan-TDD-Review-Comm"], ["orch-refine-code", "development", "Orchestrate a behavior-preserving refactor — confirm tests are green, restructure without changing b"], ["parallel-execution-optimizer", "development", "Speed up a task by turning it into a dependency graph of parallel lanes with a lane matrix, batched "], ["pdf", "documents", "Use this skill whenever the user wants to do anything with PDF files. This includes reading or extra"], ["perl-patterns", "development", "Modern Perl 5.36+ idioms, best practices, and conventions for building robust, maintainable Perl app"], ["perl-security", "development", "Comprehensive Perl security covering taint mode, input validation, safe process execution, DBI param"], ["perl-testing", "development", "Perl testing patterns using Test2::V0, Test::More, prove runner, mocking, coverage with Devel::Cover"], ["plan-canvas", "development", "Open plans and HTML artifacts in a local browser canvas where the human annotates elements, chats, a"], ["ponytail", "development", "Lazy senior dev mode: the smallest change that fully solves the task, and a reply a busy human under"], ["ponytail-audit", "development", "Quality audit of a whole repo: bugs, security holes, what breaks under real load, risky code without"], ["ponytail-debt", "development", "List every shortcut: comment (and older ponytail: ones) as a debt ledger. One-shot report, changes n"], ["ponytail-review", "development", "Quality review of a change: is the logic right, is it safe, does it hold under real load, is risky c"], ["postgres-patterns", "development", "PostgreSQL database patterns for query optimization, schema design, indexing, and security. Based on"], ["pptx", "documents", "Use this skill any time a .pptx or .potx file is involved in any way — as input, output, or both. Th"], ["prediction-market-oracle-research", "research", "Research prediction markets as data sources or oracle signals for products, agents, dashboards, and "], ["prediction-market-risk-review", "research", "Review prediction-market, basket, oracle, and trading-agent workflows for compliance, safety, data-q"], ["prisma-patterns", "engineering", "Prisma ORM patterns for TypeScript backends — schema design, query optimization, transactions, pagin"], ["product-capability", "operations", "Translate PRD intent, roadmap asks, or product discussions into an implementation-ready capability p"], ["product-lens", "development", "Validate the why before building through four product diagnostics — a YC-style product diagnostic th"], ["production-audit", "development", "Local-evidence production readiness audit for shipped apps, pre-launch reviews, post-merge checks, a"], ["project-flow-ops", "operations", "Operate execution flow across GitHub and Linear by triaging issues and pull requests, linking active"], ["prompt-caching-strategy", "development", "Optimize LLM prompt caching hit rate to reduce API costs and latency: analyze prompt structure, iden"], ["prompt-optimizer", "development", "Analyze draft prompts, detect intent and missing context, match ECC commands, skills, and agents, an"], ["python-patterns", "development", "Pythonic idioms, PEP 8 standards, type hints, and best practices for building robust, efficient, and"], ["python-testing", "development", "Python testing strategies using pytest, TDD methodology, fixtures, mocking, parametrization, and cov"], ["pytorch-patterns", "development", "PyTorch deep learning patterns and best practices for building robust, efficient, and reproducible t"], ["quality-nonconformance", "development", "Quality control and non-conformance management for regulated manufacturing (FDA 21 CFR 820, IATF 169"], ["quarkus-patterns", "development", "Quarkus 3.x LTS architecture patterns with Camel for messaging, RESTful API design, CDI services, da"], ["quarkus-security", "development", "Quarkus security implementation patterns: JWT and OIDC authentication, @RolesAllowed RBAC and Securi"], ["quarkus-tdd", "development", "Test-driven development for Quarkus 3.x LTS using JUnit 5, Mockito, REST Assured, Camel testing, and"], ["quarkus-verification", "development", "Verification loop for Quarkus projects: build, static analysis (Checkstyle, PMD, SpotBugs), tests wi"], ["rails-security", "development", "Ruby on Rails security practices for Rails 7.1+ and 8.x apps. Covers production configuration, authe"], ["ralphinho-rfc-pipeline", "development", "Split an RFC into a multi-agent execution DAG — decompose into work units with dependencies and acce"], ["react-native-patterns", "development", "React Native and Expo app patterns — Expo Router navigation, state separation (server/client/route/f"], ["react-patterns", "development", "React 18/19 patterns including hooks discipline, server/client component boundaries, Suspense + erro"], ["react-performance", "engineering", "React and Next.js performance optimization patterns adapted from Vercel Engineering's React Best Pra"], ["react-testing", "development", "React component testing with React Testing Library, Vitest/Jest, MSW for network mocking, accessibil"], ["receiving-code-review", "development", "Use when receiving code review feedback, before implementing suggestions, especially if feedback see"], ["recursive-decision-ledger", "development", 'Run repeated rollouts ("Prime Gauss" style recursive prompting) while keeping an append-only decisio'], ["redis-patterns", "engineering", "Redis data structure patterns, caching strategies, distributed locks, rate limiting, pub/sub, and co"], ["regex-vs-llm-structured-text", "development", "Decision framework for parsing structured text (quizzes, forms, invoices, receipts, tables) with a h"], ["remotion-video-creation", "development", "Best practices for Remotion - Video creation in React. 29 domain-specific rules covering 3D, animati"], ["repo-scan", "development", "Bootstrap pointer that installs the external repo-scan skill from a pinned, reviewable commit. Use w"], ["research", "general", "Investigate a question against high-trust primary sources and capture the findings as a Markdown fil"], ["research-ops", "research", "Evidence-first current-state research workflow for Jarvis. Use when the user wants fresh facts, comp"], ["returns-reverse-logistics", "development", "Codified expertise for returns authorization, receipt and inspection, disposition decisions, refund "], ["rules-distill", "development", "Scan skills to extract cross-cutting principles and distill them into rules — append, revise, or cre"], ["rust-patterns", "development", "Idiomatic Rust patterns, ownership, error handling, traits, concurrency, and best practices for buil"], ["rust-testing", "development", "Rust testing patterns including unit tests, integration tests, async testing, property-based testing"], ["safety-guard", "development", "Guard against destructive operations with three modes: Careful intercepts dangerous commands (recurs"], ["santa-method", "development", "Multi-agent adversarial verification: two independent reviewers with the same rubric must both pass "], ["search-first", "development", "Research-before-coding workflow: search npm/PyPI, MCP servers, skills, and GitHub for existing tools"], ["security-bounty-hunter", "security", "Hunt for exploitable, bounty-worthy security issues in repositories. Focuses on remotely reachable v"], ["security-review", "development", "Security review checklist and patterns for adding authentication, handling user input, managing secr"], ["security-threat-model", "security", "Repository-grounded threat modeling that enumerates trust boundaries, assets, attacker capabilities,"], ["seo", "development", "Audit, plan, and implement SEO improvements across technical SEO, on-page optimization, structured d"], ["short-video-distribution", "creation", "Ship a finished vertical video to TikTok, YouTube Shorts, and Instagram Reels. Checks the file again"], ["skill-comply", "development", "Measure whether skills, rules, and agent definitions are actually followed — derive an expected beha"], ["skill-creator", "development", "Create new skills, modify and improve existing skills, and measure skill performance with test promp"], ["skill-scout", "development", "Search existing local, marketplace, GitHub, and web skill sources before creating a new skill. Use w"], ["skill-security-audit", "security", "Audit an Agent Skill, MCP server, connector, or desktop extension before installation by tracing cod"], ["skill-stocktake", "development", "Audit the installed skill inventory for quality. Supports Quick Scan (changed skills only) and Full "], ["springboot-patterns", "development", "Spring Boot architecture patterns, REST API design, layered services, data access, caching, async pr"], ["springboot-security", "development", "Spring Security best practices for authn/authz, validation, CSRF, secrets, headers, rate limiting, a"], ["springboot-tdd", "development", "Test-driven development for Spring Boot using JUnit 5, Mockito, MockMvc, Testcontainers, and JaCoCo."], ["springboot-verification", "development", "Run the full Spring Boot verification loop — Maven or Gradle build, SpotBugs, PMD, and Checkstyle st"], ["strategic-compact", "development", "Suggests manual context compaction at logical intervals to preserve context through task phases rath"], ["swift-actor-persistence", "development", "Thread-safe data persistence in Swift using actors — in-memory cache with file-backed storage, elimi"], ["swift-concurrency-6-2", "development", "Swift 6.2 Approachable Concurrency — single-threaded by default, @concurrent for explicit background"], ["swift-protocol-di-testing", "development", "Protocol-based dependency injection for testable Swift code — mock file system, network, and externa"], ["systematic-code-development", "development", "Systematic code development workflow for Jarvis AI OS phases. Follow 4-phase review + D:\\ drive plac"], ["taste", "creation", "Creative-direction layer for music videos and short-form edits in the angelcore / cloud-trance / hyp"], ["taste-copywriting", "general", "Write or edit website and interface copy in ordinary language. Use for landing pages, portfolios, pr"], ["taste-distillation", "creation", "Measure a set of reference videos into a reusable style pack - colour grade as a 3D LUT, cut rhythm "], ["tdd", "development", "Test-driven development. Use when the user wants to build features or fix bugs test-first, mentions "], ["team-agent-orchestration", "development", "Run team-based orchestration for agent squads: work items with owners and scope, agent Kanban state,"], ["terminal-opener", "development", "Open an executable and its argument array in a visible terminal window through a reusable, shell-fre"], ["terraform-patterns", "engineering", "Terraform and OpenTofu infrastructure-as-code patterns for project layout, remote state, modules, va"], ["test-collaboration", "development", "Inventory and govern a project's test assets. Connect requirements, business rules, risks, bugs, and"], ["tinystruct-patterns", "development", "Expert guidance for developing with the tinystruct Java framework. Use when working on the tinystruc"], ["token-budget-advisor", "development", "Offer a choice of response depth (25%/50%/75%/100%) with token estimates before answering, then answ"], ["trade-social", "trade", "社媒获客：给一款产品，出五平台发布文案 + 询盘回复要点（只出文案，绝不真实发布、不真实发消息）。"], ["trade-sourcing", "trade", "外贸选品询价：筛 1688 供应商页价，按全成本模型算价，出报价表（fixture 跑通，不发真实询盘、不下单、不花钱）。"], ["trade-website", "trade", "独立站运营：读产品页快照（标题/价格/主图），按 24 款总表核对，出改动清单（只读 + 出清单，绝不真实改站）。"], ["typescript-patterns", "development", "TypeScript patterns for strict, type-safe, maintainable code in modern TypeScript and JavaScript app"], ["ui-canvas", "development", "Preview a UI component mockup in a local browser canvas where the human directly edits it (move, res"], ["ui-demo", "creation", "Record polished UI demo videos using Playwright. Use when the user asks to create a demo, walkthroug"], ["unified-notifications-ops", "operations", "Operate notifications as one Jarvis workflow across GitHub, Linear, desktop alerts, hooks, and conne"], ["using-git-worktrees", "development", "Use when starting feature work that needs isolation from current workspace or before executing imple"], ["verification-loop", "development", "Verify coding changes with project-pinned build, type, lint, test, security, and diff checks. Use wh"], ["vite-patterns", "development", "Vite build tool patterns including config, plugins, HMR, env variables, proxy setup, SSR, library mo"], ["vue-patterns", "engineering", "Vue.js 3 Composition API patterns, component architecture, reactivity best practices, Pinia state ma"], ["web-perimeter-owasp-2025-audit", "security", "Passive, non-destructive web perimeter auditing mapped to OWASP Top 10:2025 leads: exposed git/confi"], ["webapp-testing", "development", "Toolkit for interacting with and testing local web applications using Playwright. Supports verifying"], ["windows-desktop-e2e", "development", "E2E testing for Windows native desktop apps (WPF, WinForms, Win32/MFC, Qt) using pywinauto and Windo"], ["workspace-surface-audit", "development", "Audit the active repo, MCP servers, plugins, connectors, env surfaces, and harness setup, then recom"], ["writing-for-agents", "development", "Writing documents for agents. Use when creating or editing skills, or modifying AGENTS.md or other a"], ["writing-plans", "development", "Use when you have a spec or requirements for a multi-step task, before touching code"], ["xlsx", "documents", "Use this skill any time a spreadsheet file is the primary input or output. This means any task where"], ["yoruba-localization-testing", "development", "Test Yoruba (yo) and English bilingual interfaces for tone marks, underdots, Unicode normalization, "]], Yg = [["calculate", "A", "安全求值数学表达式（AST 求值，无 eval）", !0], ["base64_text", "A", "Base64 / Base64URL 编解码文本", !0], ["hash_text", "A", "算文本的 MD5 / SHA-1 / SHA-256 / SHA-512 摘要", !0], ["convert_units", "A", "单位换算（长度/重量/温度/体积/面积/速度/时间/数据量）", !0], ["timezone_time", "A", "时区换算、报时（convert / now）", !0], ["generate_uuid", "A", "生成 UUID（v1/v3/v4/v5/v7，默认 v4）", !0], ["roman_numeral", "A", "阿拉伯数字 ↔ 罗马数字（1–3999）", !0], ["make_slug", "A", "标题转 URL slug（去停用词、可限长度）", !0], ["qrcode", "B", "生成二维码图片", !1], ["knowledge_search", "B", "搜本地知识库（向量检索）；没配 embedding 时诚实报错", !0], ["knowledge_ingest", "B", "把一段文字存进本地知识库（分块+向量化+入库）；没配 embedding 时诚实报错", !0], ["web_search", "B", "联网查东西（Hacker News / GitHub / arXiv，带来源与时间）", !0], ["browser_navigate", "B", "用真浏览器打开一个 http/https 链接，返回标题与状态", !0], ["browser_read", "B", "读当前页正文与链接（未打开页面时诚实报错）", !0], ["browser_click", "B", "点一个元素（链接/按钮）；撞上提交控件只回 approval_required，绝不点下去", !0], ["browser_fill", "B", "给输入框填值（只改会话内状态，不提交）", !0], ["browser_submit", "C", "提交表单：approval_id 须在工作流 store 里 approved 且未过期，否则拒绝、不动手", !0], ["browser_wait", "B", "等元素或文本出现/消失（Playwright 原生等待策略）", !0], ["browser_tabs", "B", "多标签列/切/关，并看本会话下载记录", !0], ["browser_select", "B", "下拉框选值（按选项值或标签）", !0], ["browser_evidence", "B", "browser evidence 证据包：动作流水/下载/标签（填入值永不入包）", !0], ["voice_transcribe", "B", "音频文件 -> 文字（本机 faster-whisper，离线；引擎缺失诚实报错）", !0], ["voice_speak", "B", "文字 -> wav 文件（默认本机 kokoro-onnx；云端启用时走云端合成、带成本上限；引擎缺失诚实报错）", !0], ["deep_research", "B", "多轮研究：拆子问题 → 多轮搜 + 深读来源 → 带来源引用的报告（只读；X 实时未提供，不含 X 腿）", !0], ["image_generate", "B", "提示词 -> 一张图（Pollinations 免费免 Key；离线 fallback 为 PIL 程序化渲染，元数据诚实标注）", !0], ["video_generate", "B", "提示词/图片 -> 一段推镜视频（本机 ffmpeg Ken Burns；不是逐帧文生视频）", !0], ["ocr_tesseract", "B", "图片 -> 文字（本机 Tesseract 外部进程 Apache-2.0；未装如实报，首选 RapidOCR 不变）", !0], ["media_convert_ffmpeg", "B", "音视频/图片格式转换（本机 FFmpeg 外部进程 LGPL 构建；只写数据目录）", !0], ["media_download_ytdlp", "B", "下载音视频（本机 yt-dlp 外部进程 Unlicense；Hughes 让下的就下，记录可查）", !0], ["map_osm_search", "B", "地点搜索（OpenStreetMap 数据 ODbL 署名；连不上如实报）", !0], ["tts_piper", "B", "文字转语音（本机 Piper 外部进程 MIT，第二引擎；未装如实报）", !0], ["chart_echarts_spec", "B", "数据转 ECharts 图表规格（Apache-2.0，前端本地渲染不引 CDN）", !0], ["caldav_calendar_sync", "B", "CalDAV 外部日历同步进本机库（caldav 按 Apache-2.0；密码不存储）", !0], ["translate_argos", "B", "离线翻译（Argos Translate MIT；未装库/语言包如实报不自动下载）", !0]];
 /*!
 * tabbable 6.5.3
 * @license MIT, https://github.com/focus-trap/tabbable/blob/master/LICENSE
@@ -24453,7 +24453,7 @@ function rT({ snap: e, bridge: t }) {
       {
         title: pe.externalPluginsMcp,
         sub: "外部插件与外部工具接口（MCP）调用都走后端真调用；删除与停用类动作执行前先确认。",
-        actions: fP,
+        actions: f1,
         onAction: t.onFAction
       }
     ) : null,
@@ -26055,7 +26055,7 @@ function dT({ snap: e, bridge: t }) {
       {
         title: "本地模型与离线管理",
         sub: "本地模型权重与离线运行都走后端真调用；删除与停用类动作执行前先确认。",
-        actions: uP,
+        actions: u1,
         onAction: t.onFAction
       }
     ) : /* @__PURE__ */ l.jsxs("div", { className: "card jc-honest", children: [
@@ -27690,7 +27690,7 @@ function AT({ snap: e, bridge: t }) {
       Le,
       {
         title: "简报雷达与任务台账管理",
-        actions: dP,
+        actions: d1,
         onAction: t.onFAction
       }
     ),
@@ -27713,7 +27713,7 @@ function AT({ snap: e, bridge: t }) {
       Le,
       {
         title: "计划目标、项目与证据管理",
-        actions: pP,
+        actions: p1,
         onAction: t.onHAction
       }
     ),
@@ -27721,7 +27721,7 @@ function AT({ snap: e, bridge: t }) {
       Le,
       {
         title: "示教与对外请求管理",
-        actions: X1,
+        actions: XP,
         onAction: t.onIAction
       }
     )

@@ -14,7 +14,7 @@ def test_b10_tools_copy():
     assert "工具管干活的家伙" in SKILLS
 def test_b10_channels_views():
     assert 'id="view-channels"' in HOST and 'id="ph-channels"' in HOST
-    assert "聊天渠道管对话" in HOST and "官方渠道 16 个" in HOST
+    assert "聊天渠道管对话" in HOST and '"官方渠道"' in HOST  # b15: count computed from backend registry (16 official, guard b15)
     assert "非官方桥（默认关）" in HOST
     for n in ("WhatsApp 企业","Telegram","企业微信","Zalo"):
         assert n in HOST
