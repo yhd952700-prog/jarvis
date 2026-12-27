@@ -17,10 +17,12 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / "frontend/src/workbench/skill-catalog.ts"
 HEADER = (
-    "// Generated catalog of bundled skills/ SKILL.md: name, category, short description.\n"
+    "// Generated catalog of bundled skills/ SKILL.md: name, category, "
+    "short description, Chinese name, Chinese one-liner.\n"
     "// Regenerate: python3 scripts/generate_skill_catalog.py (guard: --check).\n"
-    "export const SKILL_CATALOG: [string,string,string][] = "
+    "export const SKILL_CATALOG: [string,string,string,string,string][] = "
 )
+ZH_MAP = ROOT / "scripts/skill-catalog-zh.json"
 
 
 def _unquote(value: str) -> str:
@@ -54,6 +56,8 @@ def _fallback_description(text: str) -> str:
 
 
 def build_catalog(root: pathlib.Path = ROOT) -> list:
+    zh = json.loads((root / "scripts/skill-catalog-zh.json").read_text(
+        encoding="utf-8"))
     entries = []
     for skill_md in sorted((root / "skills").glob("*/SKILL.md")):
         text = skill_md.read_text(encoding="utf-8", errors="replace")
@@ -61,10 +65,17 @@ def build_catalog(root: pathlib.Path = ROOT) -> list:
         description = " ".join(fields.get("description", "").split())
         if description in ("", ">-", ">", "|-", "|"):
             description = _fallback_description(text)
+        name = skill_md.parent.name
+        if name not in zh:
+            raise SystemExit(
+                f"missing Chinese copy for skill {name!r}: add it to "
+                "scripts/skill-catalog-zh.json (zh name + one-liner)")
         entries.append([
-            skill_md.parent.name,
+            name,
             fields.get("category") or "general",
             description[:100],
+            zh[name][0],
+            zh[name][1],
         ])
     return entries
 

@@ -8222,7 +8222,20 @@ const e = {
   "请填站点地址、用户名和应用密码": "Enter site URL, username and application password",
   "请填 Bot Token 和 Signing Secret": "Enter Bot Token and Signing Secret",
   "请填 Twilio Account SID 和 Auth Token": "Enter Twilio Account SID and Auth Token",
-  尚未健康检查: "No health check yet"
+  尚未健康检查: "No health check yet",
+  常用能力: "Common abilities",
+  "全部技能（": "All skills (",
+  已安装技能: "Installed skills",
+  "搜索技能（中文或英文）": "Search skills (Chinese or English)",
+  "显示更多（还剩": "Show more (",
+  已显示: "Showing",
+  "员工能用的具体技能都在这里，按分类找或搜索（中文英文都行）；未连接也能看全，连接后端后在这里开关、绑定员工。": "Every skill employees can use, by category or search; visible offline, switch and bind after connecting.",
+  "现在只看常用能力目录，连接后才能开关。": "Showing the common-abilities catalog; connect to switch.",
+  "换个分类或关键词看看。": "Try another category or keyword.",
+  创作: "Creation",
+  工程: "Engineering",
+  安全: "Security",
+  贸易: "Trade"
 }, t = e;
 export {
   t as dict

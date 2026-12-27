@@ -1,0 +1,1690 @@
+{
+ "accessibility": [
+  "无障碍设计",
+  "按 WCAG 2.2 AA 标准设计、实现并检查网页与手机界面的无障碍体验。"
+ ],
+ "agent-architecture-audit": [
+  "智能体架构审计",
+  "全面检查智能体和大模型应用的十二层架构，找出套壳和隐患。"
+ ],
+ "agent-eval": [
+  "智能体评测对比",
+  "在自定义任务上横向对比编程智能体，看通过率、成本、耗时与稳定性。"
+ ],
+ "agent-harness-construction": [
+  "智能体工具设计",
+  "设计智能体能做的动作、工具定义和结果呈现方式，让它干活更顺。"
+ ],
+ "agent-introspection-debugging": [
+  "智能体自检排错",
+  "用结构化流程记录、诊断并安全恢复 AI 智能体的运行故障。"
+ ],
+ "agent-runtime-gateway-smoke-test": [
+  "智能体网关冒烟测试",
+  "验证本地智能体接口、临时网关隧道和远程沙箱回调是否通。"
+ ],
+ "agent-security-hardening": [
+  "智能体安全加固",
+  "为处理不可信内容、调用工具的 AI 智能体框架做安全加固。"
+ ],
+ "agent-self-evaluation": [
+  "智能体自我评分",
+  "任务做完后从准确性、完整性等五方面给自己的成果打分。"
+ ],
+ "agentic-engineering": [
+  "智能体工程",
+  "以先评测、拆任务和控制模型成本的方式开展智能体工程工作。"
+ ],
+ "ai-first-engineering": [
+  "AI优先工程",
+  "为大量代码由智能体生成的团队，制定工程运作方式。"
+ ],
+ "ai-regression-testing": [
+  "AI 回归测试",
+  "为 AI 辅助开发做回归测试，含不用数据库的沙箱接口测试。"
+ ],
+ "algolia-audit": [
+  "Algolia 搜索审计",
+  "检查已有 Algolia 搜索实现是否健康，找出问题所在。"
+ ],
+ "algolia-data-modeling": [
+  "Algolia 数据建模",
+  "为 Algolia 搜索设计数据结构与索引方式。"
+ ],
+ "algolia-discovery-planning": [
+  "Algolia搜索规划",
+  "做Algolia搜索的搭建、迁移、改版或审计前，先摸清需求。"
+ ],
+ "algolia-migration": [
+  "Algolia 升级迁移",
+  "把现有 Algolia 接口客户端代码迁移到更新的大版本。"
+ ],
+ "android-clean-architecture": [
+  "安卓整洁架构",
+  "为安卓和 Kotlin 多平台项目规划模块结构与依赖关系。"
+ ],
+ "android-intent-security": [
+  "安卓 Intent 安全",
+  "检查并修复安卓 Intent 与组件相关的安全漏洞。"
+ ],
+ "android-permissions-security": [
+  "安卓权限安全",
+  "审计安卓权限和组件通信，找出漏洞并修复。"
+ ],
+ "android-testing-setup": [
+  "安卓测试搭建",
+  "为安卓应用制定测试方案，装测试库并搭好测试基础设施。"
+ ],
+ "animation-vocabulary": [
+  "动画术语反查",
+  "把模糊描述的网页动画效果反查成准确的专业名称。"
+ ],
+ "anr-audit-and-fix": [
+  "安卓无响应排查",
+  "检查安卓代码的无响应风险，并分析无响应时的堆栈记录。"
+ ],
+ "api-connector-builder": [
+  "API连接器搭建",
+  "照仓库现有接入方式，新增一个API连接器或服务商。"
+ ],
+ "api-design": [
+  "接口设计",
+  "设计 REST 接口，包括资源命名、状态码、分页、筛选与报错格式。"
+ ],
+ "architecture-decision-records": [
+  "架构决策记录",
+  "把架构决策写成带编号的 ADR 文档，记下背景与备选方案。"
+ ],
+ "article-writing": [
+  "文章写作",
+  "撰写文章、指南、博客、教程和简报等长篇内容。"
+ ],
+ "aspnet-core": [
+  "ASP.NET Core开发",
+  "按官方最新指引搭建、审查、重构ASP.NET Core网站应用。"
+ ],
+ "async-python-patterns": [
+  "Python 异步编程",
+  "掌握 Python 异步与并发写法，写高性能应用。"
+ ],
+ "automation-audit-ops": [
+  "自动化盘点审计",
+  "盘点现有自动化并查出重叠之处，以实际证据为准。"
+ ],
+ "backend-patterns": [
+  "后端开发模式",
+  "提供后端架构、接口设计、数据库优化和服务端开发的常用做法。"
+ ],
+ "banner-design": [
+  "横幅设计",
+  "为社交媒体、广告、网站头图和印刷品设计横幅。"
+ ],
+ "benchmark": [
+  "性能基准测试",
+  "测性能基线并发现退化，覆盖网页核心指标等。"
+ ],
+ "benchmark-methodology": [
+  "竞品对标方法",
+  "按九个加权维度给一组竞品打分，做成可比的画像卡。"
+ ],
+ "benchmark-optimization-loop": [
+  "基准优化循环",
+  "把改进目标变成有边界的循环，用基准结果衡量是否变好。"
+ ],
+ "bengali-nlp": [
+  "孟加拉语文本处理",
+  "处理孟加拉语文本，包括规范化、文字识别和分词。"
+ ],
+ "blender-motion-state-inspection": [
+  "Blender 动作检查",
+  "检查 Blender 角色的骨骼、姿势、动作重定向与接地、朝向等状态。"
+ ],
+ "blueprint": [
+  "工程蓝图规划",
+  "把一句话目标拆成多轮、多智能体协作的逐步施工计划。"
+ ],
+ "brainstorming": [
+  "头脑风暴",
+  "在做新功能或改动前先发散想法、理清思路。"
+ ],
+ "brand-discovery": [
+  "品牌访谈梳理",
+  "分八个模块访谈，逐步摸清品牌定位等身份信息，可中断续做。"
+ ],
+ "brand-voice": [
+  "品牌文风提炼",
+  "从真实文章、发布说明和网站内容中提炼写作风格档案。"
+ ],
+ "break-ui": [
+  "界面压力测试",
+  "用超长名字等极端数据故意刁难界面，找出会崩的地方。"
+ ],
+ "brownfield-retrospective": [
+  "老项目复盘",
+  "把 Jarvis 工程流程套用到已有项目上，检查现状并复盘。"
+ ],
+ "browser-qa": [
+  "浏览器自动验收",
+  "上线后用浏览器自动化工具自动检查界面是否正常。"
+ ],
+ "bun-runtime": [
+  "Bun 运行时",
+  "用 Bun 作运行时、包管理、打包与测试工具，并判断何时替代 Node。"
+ ],
+ "canary-watch": [
+  "发布后盯守",
+  "发布后监控线上网址，检查接口、数据流和静态资源是否正常。"
+ ],
+ "carrier-relationship-management": [
+  "承运商管理",
+  "管理整车、零担和多式联运承运商，包括筛选、核验与运价。"
+ ],
+ "change-impact": [
+  "变更影响分析",
+  "改代码、数据、接口或治理文件前，先用证据评估影响。"
+ ],
+ "changelog-automation": [
+  "更新日志自动化",
+  "按规范格式从提交、合并请求与发布中自动生成更新日志。"
+ ],
+ "chaos-engineer": [
+  "混沌工程",
+  "设计故障注入实验和演练日，检验系统抗故障能力。"
+ ],
+ "cli-creator": [
+  "命令行工具生成",
+  "根据接口文档或示例，为 Jarvis 搭建可组合的命令行工具。"
+ ],
+ "click-path-audit": [
+  "点击路径审计",
+  "追踪每个按钮点击后的完整状态变化，找出隐藏的毛病。"
+ ],
+ "clickhouse-io": [
+  "ClickHouse 数据库",
+  "ClickHouse 的建模、查询优化、分析与数据工程最佳实践。"
+ ],
+ "cloudflare-security-audit": [
+  "Cloudflare 安全审计",
+  "检查代码、接口和服务的安全问题，找出漏洞并给出修复建议。"
+ ],
+ "code-review": [
+  "代码审查",
+  "按规范等两个维度审查某个提交点以来的代码变更。"
+ ],
+ "code-simplification": [
+  "代码简化",
+  "在不改变原有行为的前提下，把代码改得更清楚易懂。"
+ ],
+ "code-tour": [
+  "代码导览制作",
+  "按不同读者做逐步代码讲解，标明真实文件和行号。"
+ ],
+ "codebase-design": [
+  "代码模块设计",
+  "用统一说法设计深模块，改进模块的接口与内部结构。"
+ ],
+ "codebase-onboarding": [
+  "代码库上手指南",
+  "分析陌生代码库，生成带架构图和关键入口的上手指南。"
+ ],
+ "coding-standards": [
+  "编码规范",
+  "统一各项目的命名、可读性和代码质量等基本约定。"
+ ],
+ "competitive-platform-analysis": [
+  "竞品平台分析",
+  "梳理竞争格局，识别、分类并按分数筛选竞品平台。"
+ ],
+ "competitive-report-structure": [
+  "竞品报告整理",
+  "把打分后的竞品卡片组装成可用于决策的竞品报告。"
+ ],
+ "compose-multiplatform-patterns": [
+  "Compose 多平台写法",
+  "Compose 多平台的状态管理、导航等常用写法。"
+ ],
+ "config-health": [
+  "配置健康检查",
+  "监控 Jarvis 运行配置，发现配置漂移和规则过期等问题。"
+ ],
+ "constraint-driven-development": [
+  "约束驱动开发",
+  "把项目质量底线写成约定文件，并盯着改动是否越线。"
+ ],
+ "content-engine": [
+  "内容生产系统",
+  "为 X、LinkedIn、TikTok、YouTube 与通讯等平台做原生内容系统。"
+ ],
+ "content-hash-cache-pattern": [
+  "内容哈希缓存",
+  "用 SHA-256 内容哈希缓存费时的文件处理结果，自动失效。"
+ ],
+ "content-modeling-best-practices": [
+  "内容建模",
+  "指导内容结构设计、复用和引用关系等建模做法。"
+ ],
+ "context-and-decisions": [
+  "术语与决策治理",
+  "把业务词含义和选型理由分开管，避免混成一团。"
+ ],
+ "context-budget": [
+  "上下文额度检查",
+  "把实时上下文检查转给原生编程智能体或 Jarvis 计量，不扫文件。"
+ ],
+ "continuous-agent-loop": [
+  "智能体持续循环",
+  "让智能体持续自主运行的模式，带质量关卡、评估和恢复控制。"
+ ],
+ "continuous-learning-v2": [
+  "持续学习",
+  "从使用过程中观察经验，沉淀成带可信度的可复用直觉。"
+ ],
+ "contract-first": [
+  "契约优先协作",
+  "前后端或服务间先定一份可机器校验的权威契约再开工。"
+ ],
+ "conventional-commit-review": [
+  "提交信息审查",
+  "审查暂存改动，按规范起草类型正确的提交信息。"
+ ],
+ "convex-advisor": [
+  "Convex 运行诊断",
+  "读取 Convex 近 72 小时运行洞察，逐个事件查清根因。"
+ ],
+ "convex-authz": [
+  "Convex 权限加固",
+  "检查并加固 Convex 应用的权限，防止冒充和越权访问。"
+ ],
+ "convex-backup": [
+  "Convex备份演练",
+  "给Convex设备份，并真演练一次恢复，证明能救回来。"
+ ],
+ "convex-bundle-size": [
+  "Convex 包体积瘦身",
+  "用分析工具排查并缩小 Convex 部署包，找重复包等问题。"
+ ],
+ "convex-deploy-guard": [
+  "Convex 部署守卫",
+  "部署前先确认并宣布目标环境，避免发错地方。"
+ ],
+ "convex-explain-app": [
+  "Convex 应用讲解",
+  "讲清一个 Convex 应用的数据结构、函数分工和权限归属。"
+ ],
+ "convex-migrate-rehearse": [
+  "Convex迁移预演",
+  "先在预览环境预演结构变更和数据回填，验证后再上正式。"
+ ],
+ "convex-verify": [
+  "Convex 功能验证",
+  "播种数据并以多个模拟用户驱动，断言 Convex 功能真的可用。"
+ ],
+ "cost-aware-llm-pipeline": [
+  "省钱的大模型流水线",
+  "按任务难度选模型并跟踪预算，优化大模型接口花费。"
+ ],
+ "cost-tracking": [
+  "成本统计",
+  "根据本地用量记录，汇报大模型用量、花费和预算情况。"
+ ],
+ "council": [
+  "四方议事决策",
+  "遇到模糊取舍或做不做的问题，召集四种视角一起议。"
+ ],
+ "council-multi-model": [
+  "多模型复核",
+  "在议会已给出决定后，再加一个外部模型做可选批评复核。"
+ ],
+ "cpp-coding-standards": [
+  "C++ 编码规范",
+  "依据 C++ 核心指南写、审 C++ 代码的规范。"
+ ],
+ "cpp-testing": [
+  "C++ 测试",
+  "编写和修复 C++ 测试，配置测试工具并排查失败用例。"
+ ],
+ "crosspost": [
+  "多平台同步发布",
+  "把内容适配后分发到X、LinkedIn、Threads和Bluesky。"
+ ],
+ "csharp-testing": [
+  "C# 测试",
+  "用 xUnit 等工具写 C# 与 .NET 的单元、模拟与集成测试。"
+ ],
+ "customer-billing-ops": [
+  "客户账单运营",
+  "处理订阅、退款、流失排查和账单门户等客户账单事务。"
+ ],
+ "customer-research": [
+  "客户研究",
+  "开展或汇总客户研究，整理客户原话、评价等反馈。"
+ ],
+ "customs-trade-compliance": [
+  "海关贸易合规",
+  "按海关规则做商品归类、税则判定等贸易合规工作。"
+ ],
+ "dart-flutter-patterns": [
+  "Dart 与 Flutter 写法",
+  "生产级 Dart/Flutter 写法，含空安全、不可变状态与异步处理。"
+ ],
+ "dashboard-builder": [
+  "监控看板搭建",
+  "为 Grafana、SigNoz 等平台搭建能回答实际问题的监控看板。"
+ ],
+ "data-analysis-discipline": [
+  "数据分析规范",
+  "在分析表格、漏斗或数据涨跌前，先按统一标准判断。"
+ ],
+ "data-throughput-accelerator": [
+  "数据搬运加速",
+  "诊断并加速大批量数据导入、回填、导出和入仓。"
+ ],
+ "database-migrations": [
+  "数据库迁移",
+  "安全可逆地改数据库结构，含只向前变更与零停机扩展收缩法。"
+ ],
+ "dd-audit-ai-activity": [
+  "Datadog AI 活动审计",
+  "核查 Datadog 里 AI 智能体的调用与变更记录，分清来源。"
+ ],
+ "dd-audit-compliance-report": [
+  "Datadog 合规证据报告",
+  "从审计记录生成 SOC 2、PCI DSS 等合规检查需要的证据。"
+ ],
+ "dd-audit-cost-spike-investigation": [
+  "Datadog 费用突增排查",
+  "查清 Datadog 用量或费用突然变高是谁改了什么造成的。"
+ ],
+ "dd-audit-key-compromise": [
+  "Datadog 密钥泄漏排查",
+  "查一把可能泄漏的密钥被谁在何时何地用过，并给出处置步骤。"
+ ],
+ "dd-audit-security-investigation": [
+  "Datadog 安全事件调查",
+  "从审计记录回答谁在何时删了什么、改了什么、从哪登录。"
+ ],
+ "deep-research": [
+  "深度研究",
+  "从多个网络来源做研究，产出带引用的研究报告。"
+ ],
+ "define-goal": [
+  "目标定义",
+  "在开工前帮用户把目标定得具体、可衡量。"
+ ],
+ "delivery-gate": [
+  "交付质量门",
+  "质量检查没过就不让收尾，防止找借口蒙混过关。"
+ ],
+ "dependency-upgrade": [
+  "依赖大版本升级",
+  "管理依赖大版本升级，做兼容分析、分阶段上线与全面验证。"
+ ],
+ "deployment-patterns": [
+  "部署模式",
+  "部署流程、CI/CD、Docker 容器化、健康检查与回滚的常用做法。"
+ ],
+ "deprecation-and-migration": [
+  "弃用与迁移",
+  "管理旧系统、旧接口或旧功能的下线与迁移。"
+ ],
+ "design-critique": [
+  "设计点评",
+  "从易用性、层级和一致性角度，给设计结构化反馈。"
+ ],
+ "design-handoff": [
+  "设计交付说明",
+  "设计定稿后生成给开发的交付规格说明。"
+ ],
+ "design-system": [
+  "设计系统",
+  "从现有代码生成设计系统，或审计其视觉一致性并抽取规范。"
+ ],
+ "dev-team": [
+  "虚拟开发团队",
+  "模拟产品、架构、开发等角色协作的开发团队讨论。"
+ ],
+ "diagnosing-bugs": [
+  "疑难问题诊断",
+  "用一套排查流程定位难缠的毛病和性能退化。"
+ ],
+ "dispatching-parallel-agents": [
+  "并行派发智能体",
+  "面对两个以上互不依赖的任务时，并行分派给多个智能体。"
+ ],
+ "django-celery": [
+  "Django 异步任务",
+  "Django 配 Celery 的异步任务配置、定时、重试等写法。"
+ ],
+ "django-patterns": [
+  "Django 开发模式",
+  "提供 Django 架构、接口、数据访问和缓存等常用做法。"
+ ],
+ "django-perf-review": [
+  "Django性能审查",
+  "审查Django性能，找出重复查询等拖慢速度的问题。"
+ ],
+ "django-security": [
+  "Django 安全",
+  "Django 安全实践，含登录授权、跨站伪造防护与防 SQL 注入。"
+ ],
+ "django-tdd": [
+  "Django 测试驱动",
+  "用 pytest-django 等工具做 Django 测试的方法与覆盖率。"
+ ],
+ "django-verification": [
+  "Django 全面验证",
+  "对 Django 项目做环境、代码规范和数据迁移等完整检查。"
+ ],
+ "docker-build-strategies": [
+  "Docker镜像构建",
+  "编写、审查或优化Dockerfile，让镜像构建更合理。"
+ ],
+ "docker-compose-patterns": [
+  "Docker Compose 配置",
+  "创建、修改或排查 Docker Compose 配置。"
+ ],
+ "docker-destructive-guardrails": [
+  "Docker 删除护栏",
+  "运行会删除、清空或重置的 Docker 命令前先做安全检查。"
+ ],
+ "docker-patterns": [
+  "Docker 使用模式",
+  "提供 Docker 与 Compose 在本地开发、安全和网络方面的常用做法。"
+ ],
+ "docker-project-foundations": [
+  "Docker项目起步",
+  "把项目初始化并配好Docker，搭稳起步基础。"
+ ],
+ "docs-governance": [
+  "文档治理分流",
+  "把宽泛的文档治理需求分流到最小的现有技能并只读执行。"
+ ],
+ "documentation-lookup": [
+  "查最新文档",
+  "通过 Context7 查最新的库与框架文档，不靠旧记忆。"
+ ],
+ "docx": [
+  "Word 文档处理",
+  "创建、读取、编辑和处理 Word 文档。"
+ ],
+ "domain-modeling": [
+  "领域模型梳理",
+  "梳理项目核心概念和用词，把业务模型打磨清楚。"
+ ],
+ "dotnet-patterns": [
+  ".NET 写法规范",
+  "地道的 C# 与 .NET 写法、约定、依赖注入与异步实践。"
+ ],
+ "doubt-driven-development": [
+  "质疑式开发",
+  "重要决定先经一轮独立的对抗式审查，再决定是否成立。"
+ ],
+ "dpop-adoption": [
+  "DPoP 接入",
+  "实现并调试 OAuth 2.0 的 DPoP 令牌防盗用机制。"
+ ],
+ "durable-objects": [
+  "Durable Objects开发",
+  "搭建、调试或审查Cloudflare持久对象，管状态与协调。"
+ ],
+ "dynamic-workflow-mode": [
+  "动态工作流模式",
+  "为 Claude 动态工作流设计任务内工具、评测门与技能沉淀。"
+ ],
+ "e2e-testing": [
+  "端到端测试",
+  "用 Playwright 做端到端测试的写法、配置与 CI 集成。"
+ ],
+ "elasticsearch-index-design": [
+  "Elasticsearch 索引设计",
+  "按实际查询方式设计和审查 Elasticsearch 索引结构。"
+ ],
+ "elasticsearch-query-optimization": [
+  "ES查询优化",
+  "诊断慢的Elasticsearch搜索，并给出实测过的改法。"
+ ],
+ "elasticsearch-search-relevance": [
+  "搜索相关性优化",
+  "提升 Elasticsearch 内容与目录索引的搜索相关性，可置顶推广结果。"
+ ],
+ "email-ops": [
+  "邮件运营",
+  "以证据为准整理邮箱、起草邮件并核实发送与跟进。"
+ ],
+ "enterprise-agent-ops": [
+  "企业智能体运维",
+  "管理长期运行或云端智能体的启动、暂停等运行控制。"
+ ],
+ "error-handling": [
+  "错误处理规范",
+  "在TypeScript、Python和Go里稳妥处理各类错误。"
+ ],
+ "esign-field-placement": [
+  "电子签名定位",
+  "在网页电子签名编辑器中确定地放置签名、日期与文本字段。"
+ ],
+ "eval-harness": [
+  "评估驱动开发",
+  "为 AI 编程会话定义能力与回归评估，边测边改。"
+ ],
+ "expo-data-fetching": [
+  "Expo 数据请求",
+  "在 Expo 应用中实现或排查接口请求与数据获取。"
+ ],
+ "expo-router": [
+  "Expo路由导航",
+  "处理Expo Router的页面导航，包括文件式和动态路由。"
+ ],
+ "expo-upgrade": [
+  "Expo 升级",
+  "升级 Expo SDK 版本并修复依赖问题。"
+ ],
+ "fastapi-patterns": [
+  "FastAPI 写法",
+  "FastAPI 的项目结构、数据校验、依赖注入与异步写法。"
+ ],
+ "feature-forge": [
+  "功能需求打磨",
+  "通过结构化讨论产出功能说明和用户故事等需求文档。"
+ ],
+ "ffmpeg-skill": [
+  "FFmpeg音视频剪辑",
+  "一条命令剪切、拼接、转场、改尺寸音视频，并自查结果。"
+ ],
+ "finance-billing-ops": [
+  "财务计费核查",
+  "以证据为准核查 Jarvis 的收入、定价、退款与团队计费。"
+ ],
+ "finishing-a-development-branch": [
+  "开发分支收尾",
+  "实现完成且测试通过后，决定如何把工作合入主线。"
+ ],
+ "firebase-firestore": [
+  "Firestore 数据库",
+  "搭建、管理、查询和配置 Cloud Firestore 数据库。"
+ ],
+ "firebase-security-rules-auditor": [
+  "Firebase规则审计",
+  "审计Firebase安全规则，找出越权和提权漏洞。"
+ ],
+ "firestore-rules-creation": [
+  "Firestore 安全规则",
+  "设计、编写、重构并加固生产级 Firestore 安全规则。"
+ ],
+ "fix-layout-shift": [
+  "修界面跳动",
+  "修界面不该动的位移，如内容加载后把版面顶走。"
+ ],
+ "flox-environments": [
+  "Flox 开发环境",
+  "用 Flox 创建可在不同系统间复现的开发环境。"
+ ],
+ "flutter-dart-code-review": [
+  "Flutter代码审查",
+  "按清单审查Flutter和Dart代码的写法与状态管理。"
+ ],
+ "foundation-models-on-device": [
+  "设备端大模型",
+  "用苹果设备端大模型框架做文本生成与受控生成。"
+ ],
+ "frontend-design-direction": [
+  "前端设计方向",
+  "为生产级界面定设计方向，用于建站或改进网站。"
+ ],
+ "frontend-patterns": [
+  "前端开发模式",
+  "提供 React、Next.js、状态管理和界面性能等前端常用做法。"
+ ],
+ "frontend-slides": [
+  "网页幻灯片制作",
+  "做带动画的HTML演示，或把PowerPoint转成网页版。"
+ ],
+ "fsharp-testing": [
+  "F# 测试",
+  "用 xUnit、FsUnit 等工具写 F# 单元、属性与集成测试。"
+ ],
+ "gan-style-harness": [
+  "生成-评估双智能体",
+  "用生成者与评估者互相较劲的方式自主做出高质量应用。"
+ ],
+ "general-mail-triage": [
+  "邮件分拣",
+  "按给定规则给邮件分类、定优先级并给出处理动作。"
+ ],
+ "general-meeting-notes": [
+  "会议纪要整理",
+  "按逐字稿抽取决议、待办和待确认问题，不编造内容。"
+ ],
+ "general-reminder-tasks": [
+  "提醒任务解析",
+  "把一句话提醒解析成带截止时间的任务，只解析不真的定时触发。"
+ ],
+ "general-search": [
+  "通用搜索",
+  "对给定候选结果去重并按查询命中与日期排序，只排序不联网抓取。"
+ ],
+ "general-secretary": [
+  "日程秘书",
+  "把一天的日程、任务和提醒整理成时间表与今日焦点。"
+ ],
+ "general-task-sync": [
+  "任务清单合并",
+  "合并多处任务清单并去重，状态冲突时列出并给建议。"
+ ],
+ "general-translate": [
+  "通用翻译",
+  "切分原文、检测语言、准备术语，调模型翻译后回填并质检。"
+ ],
+ "generating-python-installer": [
+  "Python 安装包制作",
+  "为 Windows 制作商业级 Python 安装包并精简体积。"
+ ],
+ "gestures": [
+  "手势交互",
+  "实现拖动、滑动等跟手且可随时打断的手势操作。"
+ ],
+ "gh-address-comments": [
+  "处理PR评论",
+  "用gh工具处理当前分支GitHub PR上的评审评论。"
+ ],
+ "gh-fix-ci": [
+  "修复 GitHub 检查",
+  "排查修复 GitHub 合并请求中失败的自动化检查。"
+ ],
+ "gha-security-review": [
+  "GitHub Actions 安全审查",
+  "审查 GitHub Actions 工作流有没有可被利用的安全漏洞。"
+ ],
+ "git-workflow": [
+  "Git 工作流",
+  "规范分支策略、提交写法并保持版本历史整洁。"
+ ],
+ "github-ops": [
+  "GitHub仓库运营",
+  "管GitHub仓库：分诊问题、管PR和持续集成等。"
+ ],
+ "godot-patterns": [
+  "Godot 游戏写法",
+  "Godot 4 的地道写法，含类型、场景节点、信号与资源设计。"
+ ],
+ "godot-testing": [
+  "Godot 游戏测试",
+  "测试 Godot 4 GDScript 项目的无头检查与测试套件。"
+ ],
+ "golang-patterns": [
+  "Go 开发模式",
+  "提供地道的 Go 写法和最佳实践，写出稳健高效的代码。"
+ ],
+ "golang-testing": [
+  "Go语言测试",
+  "写Go测试，包括表格驱动、子测试、基准和模糊测试。"
+ ],
+ "good-readme": [
+  "写好说明文件",
+  "为开源项目撰写或改进 README 说明文件。"
+ ],
+ "google-workspace-ops": [
+  "Google 办公套件运营",
+  "把 Drive、Docs、Sheets、Slides 当一套工作面统一操作。"
+ ],
+ "grilling": [
+  "方案追问",
+  "对计划或想法连环追问，帮用户把方案压力测试一遍。"
+ ],
+ "growth-log": [
+  "成长日志记录",
+  "从做完的工作里提炼可复用的经验，写成成长日志。"
+ ],
+ "handoff": [
+  "交接文档",
+  "把当前对话压缩成交接文档，供另一个智能体接手。"
+ ],
+ "hexagonal-architecture": [
+  "六边形架构",
+  "设计端口与适配器架构，划清领域边界与依赖方向。"
+ ],
+ "hono": [
+  "Hono 开发",
+  "用 Hono 搭建网页应用，处理路由和中间件等问题。"
+ ],
+ "hono-jsx": [
+  "Hono界面开发",
+  "用hono/jsx做Hono应用的页面、布局和表单。"
+ ],
+ "huggingface-datasets": [
+  "Hugging Face 数据集",
+  "用数据集查看接口取子集与划分信息并分页浏览。"
+ ],
+ "huggingface-gradio": [
+  "Gradio 界面搭建",
+  "用 Python 搭建 Gradio 网页界面和演示应用。"
+ ],
+ "humanizer": [
+  "去 AI 味改写",
+  "把带 AI 腔的英文改得像真人写的，且不改变原意。"
+ ],
+ "i18n-sync": [
+  "多语言文案同步",
+  "翻译并同步应用的语言文件，保持各语言文案一致。"
+ ],
+ "impeccable": [
+  "前端设计打磨",
+  "设计、改版、评审和打磨网站与应用界面，让它好看又好用。"
+ ],
+ "improve-codebase-architecture": [
+  "代码架构改进",
+  "扫描代码找可深化的机会，出可视化报告并逐项讨论。"
+ ],
+ "incident-runbook-templates": [
+  "事故处置手册模板",
+  "制作结构化事故响应手册，含步骤、升级路径与恢复办法。"
+ ],
+ "incremental-implementation": [
+  "小步增量开发",
+  "把改动拆成一小片一小片、每片都能验证地交付。"
+ ],
+ "intent-driven-development": [
+  "意图驱动开发",
+  "把模糊的大改动变成范围清楚、可验收的要求。"
+ ],
+ "inventory-demand-planning": [
+  "库存需求计划",
+  "为多门店零售做需求预测方法选择与库存计划。"
+ ],
+ "investor-materials": [
+  "投资人材料",
+  "制作和更新融资路演稿、一页纸、投资人备忘录等材料。"
+ ],
+ "iterative-retrieval": [
+  "渐进式检索",
+  "逐步缩小范围检索上下文，解决子智能体上下文不足的问题。"
+ ],
+ "java-coding-standards": [
+  "Java编码规范",
+  "定Java服务编码规范，如命名、不可变和Optional用法。"
+ ],
+ "jetpack-compose-performance": [
+  "Compose 性能优化",
+  "诊断并优化安卓 Jetpack Compose 界面代码的性能瓶颈。"
+ ],
+ "jpa-patterns": [
+  "JPA 数据层写法",
+  "JPA/Hibernate 的实体设计、关系、查询优化与事务写法。"
+ ],
+ "jupyter-notebook": [
+  "Jupyter 笔记本",
+  "创建、搭建或编辑用于实验的 Jupyter 笔记本。"
+ ],
+ "k6": [
+  "k6压测脚本",
+  "生成、校验和审查k6负载、压力等各类测试脚本。"
+ ],
+ "knowledge-ops": [
+  "知识库运维",
+  "在本地文件等多层存储间管理、导入、同步与检索知识库。"
+ ],
+ "kotlin-coroutines-flows": [
+  "Kotlin 协程与流",
+  "Kotlin 协程与 Flow 的结构化并发和数据流写法。"
+ ],
+ "kotlin-exposed-patterns": [
+  "Kotlin Exposed 模式",
+  "提供 Exposed 数据访问、事务和连接池等常用写法。"
+ ],
+ "kotlin-ktor-patterns": [
+  "Ktor服务开发",
+  "用Ktor写服务端，包括路由、插件、认证和依赖注入。"
+ ],
+ "kotlin-patterns": [
+  "Kotlin 写法规范",
+  "地道的 Kotlin 写法与约定，写健壮高效易维护的代码。"
+ ],
+ "kotlin-testing": [
+  "Kotlin 测试",
+  "用 Kotest、MockK 等工具写 Kotlin 测试并看覆盖率。"
+ ],
+ "kubernetes-patterns": [
+  "Kubernetes 模式",
+  "提供 Kubernetes 工作负载、资源、权限和扩缩容等常用做法。"
+ ],
+ "langchain-eval-engineering": [
+  "智能体评测工程",
+  "检查智能体仓库和运行记录，访谈后写任务规格并建评测。"
+ ],
+ "laravel-patterns": [
+  "Laravel 架构写法",
+  "Laravel 架构、路由控制器、数据模型、服务层与队列等写法。"
+ ],
+ "laravel-security": [
+  "Laravel 安全",
+  "Laravel 的登录授权、数据安全及防 CSRF、XSS 等做法。"
+ ],
+ "laravel-tdd": [
+  "Laravel 测试",
+  "用 PHPUnit、Pest 等为 Laravel 项目编写各类测试。"
+ ],
+ "laravel-verification": [
+  "Laravel全面验证",
+  "给Laravel项目做环境、规范、静态分析与测试覆盖验证。"
+ ],
+ "latency-critical-systems": [
+  "低延迟系统优化",
+  "优化并验证延迟敏感系统，如实时看板与行情推送。"
+ ],
+ "legacy-modernizer": [
+  "老系统现代化",
+  "设计老系统渐进迁移策略，划服务边界并画依赖图。"
+ ],
+ "liquid-glass-design": [
+  "液态玻璃设计",
+  "使用 iOS 26 液态玻璃材质做带模糊和反光的界面设计。"
+ ],
+ "living-docs-governance": [
+  "文档防腐治理",
+  "给长期项目文档定清职责，防止文档慢慢过期失效。"
+ ],
+ "llms-visibility": [
+  "让 AI 读懂网站",
+  "让网站、文档与落地页对大模型和 AI 智能体可见易读。"
+ ],
+ "logistics-exception-management": [
+  "物流异常处理",
+  "处理货运延误、破损、丢失、短少等异常的成套办法。"
+ ],
+ "loop-design-check": [
+  "循环设计检查",
+  "设计或审查智能体循环，排查空转和钻空子等问题。"
+ ],
+ "manim-video": [
+  "Manim动画讲解",
+  "用Manim做技术概念、图表和产品演示的动画讲解。"
+ ],
+ "market-research": [
+  "市场调研",
+  "做市场调研、竞品分析、投资尽调与行业情报。"
+ ],
+ "marketing-campaign": [
+  "营销活动策划",
+  "从受众研究、定位到执行，端到端策划营销活动。"
+ ],
+ "master-agreement-generator": [
+  "主协议生成",
+  "根据模板和结构化说明，生成合作方主协议的审阅草稿。"
+ ],
+ "mcp-builder": [
+  "MCP服务搭建",
+  "搭建高质量MCP服务器，让智能体能调用外部工具。"
+ ],
+ "mcp-dependency-review": [
+  "MCP 依赖审查",
+  "审批或进流水线前静态审查 MCP 配置里的可变包引用，不执行。"
+ ],
+ "mcp-server-patterns": [
+  "MCP 服务器写法",
+  "用 Node/TypeScript 搭建 MCP 服务器的工具与资源。"
+ ],
+ "metric-reconciliation": [
+  "指标对账",
+  "当两份报表同一指标对不上时，先核对清楚再行动。"
+ ],
+ "microservices-architect": [
+  "微服务架构设计",
+  "设计分布式架构，把大单体拆成边界清楚的服务。"
+ ],
+ "migrate-to-rust": [
+  "迁移到 Rust",
+  "克隆分析并规划把旧代码库迁移到 Rust。"
+ ],
+ "ml-adoption-playbook": [
+  "机器学习落地手册",
+  "把机器学习算法加进现有产品的方法与步骤。"
+ ],
+ "mle-workflow": [
+  "机器学习工程流程",
+  "规范机器学习的数据约定、可复现训练和模型评估。"
+ ],
+ "mobile-native": [
+  "移动端原生感优化",
+  "用小改动让网页在手机上用起来更像原生应用。"
+ ],
+ "module-governance": [
+  "模块规则治理",
+  "把模块级工作规则与既有领域语言、契约和决定对齐。"
+ ],
+ "module-regression": [
+  "模块回归治理",
+  "用回归台账记录各模块情况，治理跨模块回归问题。"
+ ],
+ "mongodb-query-optimizer": [
+  "MongoDB 查询优化",
+  "在用户需要时优化 MongoDB 查询并设计索引。"
+ ],
+ "mongodb-schema-design": [
+  "MongoDB结构设计",
+  "设计或审查MongoDB数据模型，避开常见反模式。"
+ ],
+ "motion-foundations": [
+  "动效基础规范",
+  "动效参数、弹簧预设、性能规则、设备适配与无障碍要求。"
+ ],
+ "motion-patterns": [
+  "动效模式",
+  "React/Next.js 的按钮、弹窗、提示、页面转场等动效写法。"
+ ],
+ "mybatis-patterns": [
+  "MyBatis 模式",
+  "提供 MyBatis 的映射、SQL 写法和结果对应等常用做法。"
+ ],
+ "mysql-patterns": [
+  "MySQL使用规范",
+  "管MySQL和MariaDB的结构、查询、索引与事务等。"
+ ],
+ "nemotron-customize": [
+  "Nemotron 模型定制",
+  "规划 Nemotron 定制，选托管或本地路线并准备数据训练适配。"
+ ],
+ "nemotron-policy-generator": [
+  "Nemotron 安全策略",
+  "为 Nemotron 模型起草并测试内容安全策略与分类。"
+ ],
+ "nemotron-retrieval-recipes": [
+  "Nemotron 检索方案",
+  "为 Jarvis 知识库设计并评估 Nemotron 向量检索与排序。"
+ ],
+ "nestjs-patterns": [
+  "NestJS架构规范",
+  "按NestJS规范组织模块、控制器、校验和守卫等。"
+ ],
+ "nextjs-turbopack": [
+  "Next.js 与 Turbopack",
+  "Next.js 16 与 Turbopack 指南，含增量打包与文件缓存加速。"
+ ],
+ "nuxt4-patterns": [
+  "Nuxt 4 写法",
+  "Nuxt 4 的性能、路由规则、懒加载与服务端渲染安全写法。"
+ ],
+ "observability-and-instrumentation": [
+  "可观测性埋点",
+  "给代码加上日志和指标，让线上运行情况看得见、查得清。"
+ ],
+ "opensource-pipeline": [
+  "开源发布流水线",
+  "把私有项目清理打包，安全地公开发布成开源。"
+ ],
+ "opentelemetry": [
+  "可观测性接入",
+  "用 OpenTelemetry 给应用加指标、日志与链路并送到监控平台。"
+ ],
+ "operator-approval-loop": [
+  "操作员审批闭环",
+  "智能体起草对外消息后走操作员审批的约定与留痕。"
+ ],
+ "optimizing-ef-core-queries": [
+  "EF Core 查询优化",
+  "审查并优化使用 EF Core 的数据访问代码。"
+ ],
+ "orch-add-feature": [
+  "新功能全程编排",
+  "从调研、计划、测试先行到审查，全程编排新功能。"
+ ],
+ "orch-build-mvp": [
+  "统筹做最小产品",
+  "统筹从设计或规格文档做出可用的最小可行产品。"
+ ],
+ "orch-change-feature": [
+  "功能改造编排",
+  "把已有功能改成新行为，并同步更新其测试。"
+ ],
+ "orch-fix-defect": [
+  "缺陷修复编排",
+  "先用失败测试复现问题，再修复到通过并做审查把关。"
+ ],
+ "orch-pipeline": [
+  "编排流水线引擎",
+  "支撑orch系列的共享引擎，管调研到提交的关卡流程。"
+ ],
+ "orch-refine-code": [
+  "统筹重构代码",
+  "统筹不改变行为的重构，先确认测试全绿再调整结构。"
+ ],
+ "parallel-execution-optimizer": [
+  "并行执行优化",
+  "把任务拆成可并行的多条线，提速执行。"
+ ],
+ "pdf": [
+  "PDF 处理",
+  "读取、提取和处理 PDF 文件中的内容。"
+ ],
+ "performance-optimization": [
+  "性能优化",
+  "优化前端、后端、查询和数据库的整体性能。"
+ ],
+ "perl-patterns": [
+  "Perl 写法规范",
+  "现代 Perl 的地道写法与约定，写健壮易维护的应用。"
+ ],
+ "perl-security": [
+  "Perl 安全",
+  "Perl 的输入校验、安全执行与数据库参数化等安全做法。"
+ ],
+ "perl-testing": [
+  "Perl 测试",
+  "用常见 Perl 测试工具编写测试、模拟和覆盖率检查。"
+ ],
+ "plan-arbiter": [
+  "方案仲裁评选",
+  "比较、互评、合并或裁决多份竞争方案，选出胜者。"
+ ],
+ "plan-canvas": [
+  "计划画布批注",
+  "在本地浏览器画布打开计划与网页产物，供人批注与对话。"
+ ],
+ "planetscale-change-gates-and-approval-contract": [
+  "PlanetScale 变更审批",
+  "PlanetScale 数据库、分支、角色等变更的审批分级。"
+ ],
+ "planetscale-postgres-safety-review": [
+  "PlanetScale 安全审查",
+  "审查 PlanetScale Postgres 的流量控制、权限和备份等安全项。"
+ ],
+ "planetscale-readonly-inventory": [
+  "PlanetScale只读盘点",
+  "只读收集PlanetScale组织、数据库和分支等现状证据。"
+ ],
+ "planning-with-files": [
+  "文件式计划",
+  "用持久文件规划多步智能体工作，维护计划、发现与进度文件。"
+ ],
+ "pnpm": [
+  "pnpm 包管理",
+  "Node.js 包管理器 pnpm 的严格依赖解析与常用命令。"
+ ],
+ "ponytail": [
+  "极简改法",
+  "用最小的改动完整解决问题，并把回复说得忙人也能看懂。"
+ ],
+ "ponytail-audit": [
+  "仓库质量审计",
+  "全仓审计毛病、安全漏洞和真实负载下会崩的地方。"
+ ],
+ "ponytail-debt": [
+  "捷径债务清单",
+  "列出代码里所有捷径注释，汇成一份债务清单，只报告不改动。"
+ ],
+ "ponytail-review": [
+  "变更质量审查",
+  "审查一次变更逻辑对不对、安全不安全、扛不扛得住真实负载。"
+ ],
+ "portable-text-serialization": [
+  "富文本转换",
+  "把 Portable Text 富文本转成网页、Markdown 或纯文本等格式。"
+ ],
+ "postgres-patterns": [
+  "PostgreSQL使用规范",
+  "优化PostgreSQL查询、结构、索引和安全设置。"
+ ],
+ "pptx": [
+  "演示文稿处理",
+  "处理 .pptx 与 .potx 演示文稿文件，无论作输入还是输出。"
+ ],
+ "prediction-market-oracle-research": [
+  "预测市场研究",
+  "研究把预测市场当数据源或信号用于产品与看板。"
+ ],
+ "prediction-market-risk-review": [
+  "预测市场风险审查",
+  "审查预测市场与交易智能体流程的合规、安全和数据质量。"
+ ],
+ "pricing": [
+  "定价与套餐设计",
+  "帮你定价格和套餐，或判断该不该涨价、收多少。"
+ ],
+ "prisma-cli": [
+  "Prisma 命令行",
+  "Prisma ORM 7 命令行参考，用于现有或明确选定的 Prisma 7 项目。"
+ ],
+ "prisma-client-api": [
+  "Prisma 客户端接口",
+  "Prisma 客户端的模型查询、过滤与方法参考。"
+ ],
+ "prisma-patterns": [
+  "Prisma 开发模式",
+  "为 TypeScript 后端提供 Prisma 结构设计、查询和事务等做法。"
+ ],
+ "product-capability": [
+  "产品能力落地",
+  "把产品需求和路线图想法，变成可直接开发的能力方案。"
+ ],
+ "product-lens": [
+  "产品价值诊断",
+  "动手前先验证为什么做，用四项产品诊断审视想法。"
+ ],
+ "product-marketing": [
+  "产品营销文档",
+  "创建或更新产品营销背景文档。"
+ ],
+ "production-audit": [
+  "上线前审计",
+  "依据本地证据检查应用是否达到可上线、可发布的程度。"
+ ],
+ "project-flow-ops": [
+  "项目流程运营",
+  "在GitHub和Linear间分诊问题与PR，串起执行流程。"
+ ],
+ "prompt-caching-strategy": [
+  "提示词缓存策略",
+  "优化大模型提示词缓存命中率，降低接口成本与延迟。"
+ ],
+ "prompt-optimizer": [
+  "提示词优化",
+  "分析提示词草稿，找出意图与缺失背景并加以改进。"
+ ],
+ "prototype": [
+  "原型验证",
+  "做一个一次性原型，快速验证某个设计想法是否可行。"
+ ],
+ "pydantic": [
+  "Pydantic数据校验",
+  "用Pydantic按类型提示校验和转换Python数据。"
+ ],
+ "python-patterns": [
+  "Python 写法规范",
+  "Python 地道写法、编码规范、类型标注与最佳实践。"
+ ],
+ "python-testing": [
+  "Python 测试",
+  "用 pytest 做 Python 测试的方法、夹具与覆盖率。"
+ ],
+ "python-type-safety": [
+  "Python 类型安全",
+  "用类型标注和严格检查让 Python 代码更可靠。"
+ ],
+ "pytorch-patterns": [
+  "PyTorch训练规范",
+  "按最佳实践用PyTorch训练，力求稳健高效可复现。"
+ ],
+ "quality-nonconformance": [
+  "质量不合格管理",
+  "受监管制造业的质量控制与不合格品管理。"
+ ],
+ "quarkus-patterns": [
+  "Quarkus 写法",
+  "Quarkus 的消息、REST 接口、服务与数据层架构写法。"
+ ],
+ "quarkus-security": [
+  "Quarkus 安全",
+  "在 Quarkus 中实现登录认证和角色权限等安全功能。"
+ ],
+ "quarkus-tdd": [
+  "Quarkus测试驱动",
+  "用JUnit等工具对Quarkus项目做测试驱动开发。"
+ ],
+ "quarkus-verification": [
+  "Quarkus 验证流程",
+  "Quarkus 项目的构建、静态分析与测试验证闭环。"
+ ],
+ "r8-analyzer": [
+  "R8 规则分析",
+  "分析安卓构建与 R8 保留规则，找出冗余和过宽规则。"
+ ],
+ "rag-architect": [
+  "RAG 系统搭建",
+  "通过切分文档和生成向量，搭建可用于生产的检索问答系统。"
+ ],
+ "rails-security": [
+  "Rails安全规范",
+  "按Rails安全实践配生产环境、认证等，堵住漏洞。"
+ ],
+ "ralphinho-rfc-pipeline": [
+  "RFC 多智能体流水线",
+  "把一份 RFC 拆成多智能体执行图，含依赖与验收标准。"
+ ],
+ "react-native-patterns": [
+  "React Native 写法",
+  "React Native 与 Expo 应用的导航和状态分离写法。"
+ ],
+ "react-patterns": [
+  "React 开发模式",
+  "提供 React 组件、Hooks 和服务端与客户端分工等常用做法。"
+ ],
+ "react-performance": [
+  "React性能优化",
+  "按Vercel最佳实践优化React和Next.js性能。"
+ ],
+ "react-testing": [
+  "React 组件测试",
+  "用测试库与模拟网络等方式测 React 组件及无障碍。"
+ ],
+ "read-the-damn-docs": [
+  "先查官方文档",
+  "涉及第三方库时先查其文档再实现、升级或排错。"
+ ],
+ "receiving-code-review": [
+  "接收代码评审",
+  "在落实评审意见前，先正确理解和判断每条反馈。"
+ ],
+ "recursive-decision-ledger": [
+  "递归决策台账",
+  "反复多轮推演决策，并用只追加的台账记清过程。"
+ ],
+ "redis-core": [
+  "Redis 核心建模",
+  "选对 Redis 数据结构做核心建模，如字符串、哈希与有序集合。"
+ ],
+ "redis-observability": [
+  "Redis 监控",
+  "Redis 该监控哪些指标，如内存、连接、命中率与吞吐。"
+ ],
+ "redis-patterns": [
+  "Redis 使用模式",
+  "提供 Redis 数据结构、缓存、分布式锁和限流等常用做法。"
+ ],
+ "redis-security": [
+  "Redis安全加固",
+  "给Redis配认证、加密连接和最小权限等安全设置。"
+ ],
+ "regex-vs-llm-structured-text": [
+  "结构化文本解析选择",
+  "判断测验、表单、发票等结构化文本该用正则还是大模型解析。"
+ ],
+ "remotion-video-creation": [
+  "Remotion 视频制作",
+  "用 React 做视频的 Remotion 最佳实践，含 3D 与动画。"
+ ],
+ "repo-scan": [
+  "仓库扫描安装",
+  "从固定版本安装外部的仓库扫描技能。"
+ ],
+ "research": [
+  "深度调研",
+  "查高可信一手来源调研问题，并把结论存成Markdown。"
+ ],
+ "research-ops": [
+  "调研核查流程",
+  "以证据为准为 Jarvis 做现状调研，获取新鲜事实与对比。"
+ ],
+ "research-visuals": [
+  "调研报告配图",
+  "为调研报告做图表、示意图和地图，数据须先核实再出图。"
+ ],
+ "retro": [
+  "编程复盘",
+  "对一次编程会话做复盘总结。"
+ ],
+ "returns-reverse-logistics": [
+  "退货逆向物流",
+  "处理退货授权、收货检验、处置决定和退款等流程。"
+ ],
+ "rules-distill": [
+  "技能规则提炼",
+  "扫描各技能提炼共通原则，沉淀成可复用的规则。"
+ ],
+ "rust-patterns": [
+  "Rust 写法规范",
+  "地道的 Rust 写法，含所有权、错误处理、特征与并发。"
+ ],
+ "rust-testing": [
+  "Rust 测试",
+  "Rust 的单元、集成、异步与属性测试写法。"
+ ],
+ "safety-guard": [
+  "危险操作防护",
+  "拦截删除等危险命令，防止误操作造成破坏。"
+ ],
+ "sales-enablement": [
+  "销售资料赋能",
+  "准备销售材料，帮销售应对客户异议和推进成交。"
+ ],
+ "santa-method": [
+  "双人对抗验证",
+  "两名独立审查者用同一标准都通过，才算验证通过。"
+ ],
+ "search-first": [
+  "先搜再写",
+  "写代码前先搜现成工具、技能与开源项目，避免重复造轮子。"
+ ],
+ "secret-serialization": [
+  "密钥泄露排查",
+  "找出密钥、令牌和密码通过数据序列化泄露的隐患。"
+ ],
+ "secrets-management": [
+  "密钥安全管理",
+  "用Vault等工具安全管理流水线里的密钥和凭据。"
+ ],
+ "secure-npm-package": [
+  "npm 包安全发布",
+  "为 npm 包建安全发布流程，防供应链攻击与账号被盗。"
+ ],
+ "security-bounty-hunter": [
+  "安全赏金猎手",
+  "在代码仓库里找可利用、值得报赏金的安全问题。"
+ ],
+ "security-model": [
+  "安全模型文档",
+  "编写或更新说明仓库威胁模型的安全文档。"
+ ],
+ "security-review": [
+  "安全审查清单",
+  "加登录、处理用户输入、管密钥时按清单做安全审查。"
+ ],
+ "security-threat-model": [
+  "安全威胁建模",
+  "基于仓库做威胁建模，列信任边界、资产与攻击者能力。"
+ ],
+ "seo": [
+  "SEO 优化",
+  "审计、规划并实施技术与页面层面的 SEO 改进。"
+ ],
+ "seo-aeo-best-practices": [
+  "SEO 与 AEO 优化",
+  "优化页面元信息、站点地图和结构化数据，提升搜索可见度。"
+ ],
+ "shellcheck-configuration": [
+  "ShellCheck配置",
+  "配好ShellCheck静态检查，提升Shell脚本质量。"
+ ],
+ "shipping-and-launch": [
+  "上线发布准备",
+  "准备生产上线，核查部署前需要完成的事。"
+ ],
+ "short-video-distribution": [
+  "短视频分发",
+  "把成品竖屏视频发到 TikTok、Shorts 与 Reels 并先检查文件。"
+ ],
+ "skill-comply": [
+  "技能遵循度测量",
+  "测量技能、规则和智能体定义是否真的被照着执行。"
+ ],
+ "skill-creator": [
+  "技能创建改进",
+  "创建新技能、改进已有技能，并用测试题量效果。"
+ ],
+ "skill-scout": [
+  "技能搜寻",
+  "新建技能前先搜本地、市场、GitHub 与网络上的现有技能。"
+ ],
+ "skill-security-audit": [
+  "技能安全审计",
+  "安装技能或 MCP 服务器前，先追踪代码做安全审计。"
+ ],
+ "skill-stocktake": [
+  "技能盘点",
+  "盘点已安装技能的质量，支持只查变动或全面检查。"
+ ],
+ "skills-visibility": [
+  "技能目录发布",
+  "发布智能体技能目录，让AI编程工具能发现这些技能。"
+ ],
+ "slo-implementation": [
+  "服务目标落地",
+  "定义并落地服务水平指标与目标，含错误预算。"
+ ],
+ "spec-miner": [
+  "规格挖掘",
+  "从现有代码库反向提取规格说明。"
+ ],
+ "springboot-patterns": [
+  "Spring Boot 模式",
+  "提供 Spring Boot 架构、接口、分层和缓存等常用做法。"
+ ],
+ "springboot-security": [
+  "Spring安全规范",
+  "按Spring Security最佳实践做认证、校验和限流等。"
+ ],
+ "springboot-tdd": [
+  "Spring Boot 测试驱动",
+  "用 JUnit 5 等工具对 Spring Boot 做测试驱动开发。"
+ ],
+ "springboot-verification": [
+  "Spring Boot 全面验证",
+  "跑 Spring Boot 的构建与静态检查等完整验证流程。"
+ ],
+ "sql-optimization-patterns": [
+  "SQL 优化",
+  "通过查询优化、索引设计和执行计划分析提升数据库性能。"
+ ],
+ "statistical-analysis": [
+  "统计分析",
+  "做描述统计、趋势分析、异常检测和假设检验。"
+ ],
+ "stay-within-limits": [
+  "用量限额守卫",
+  "长跑或并行智能体工作时守住五小时与每周用量上限。"
+ ],
+ "stitch-taste-design": [
+  "Stitch 设计规范",
+  "为 Google Stitch 生成智能体友好的 DESIGN.md 设计规范。"
+ ],
+ "strategic-compact": [
+  "上下文压缩时机",
+  "在任务的合适节点建议压缩上下文，避免丢失关键信息。"
+ ],
+ "stripe-best-practices": [
+  "Stripe接入规范",
+  "指导Stripe接入决策，包括测试与正式环境规划。"
+ ],
+ "stripe-implementation-planner": [
+  "Stripe 接入规划",
+  "规划 Stripe 产品选型与接入架构，用于初次或重大改造。"
+ ],
+ "supabase-postgres-best-practices": [
+  "Postgres 最佳实践",
+  "Supabase 维护的 Postgres 最佳实践，适用于各处部署。"
+ ],
+ "swift-actor-persistence": [
+  "Swift 数据持久化",
+  "用 Swift Actor 做线程安全的数据保存与缓存。"
+ ],
+ "swift-concurrency-6-2": [
+  "Swift并发编程",
+  "用Swift 6.2并发模型，默认单线程、显式开后台任务。"
+ ],
+ "swift-protocol-di-testing": [
+  "Swift 可测性注入",
+  "用协议做依赖注入，让 Swift 代码可模拟文件与网络来测试。"
+ ],
+ "systematic-code-development": [
+  "系统化代码开发",
+  "按四阶段审查流程系统化推进 Jarvis 代码开发。"
+ ],
+ "tailwind-best-practices": [
+  "Tailwind 写法",
+  "用易维护的方式编写 Tailwind CSS 样式。"
+ ],
+ "taste": [
+  "音乐视频创意指导",
+  "为音乐视频和短视频剪辑定创意方向与风格。"
+ ],
+ "taste-copywriting": [
+  "界面文案写作",
+  "用平实语言写或改网站与界面文案，如落地页与作品集。"
+ ],
+ "taste-distillation": [
+  "风格蒸馏",
+  "把参考视频量成可复用的风格包，如调色与剪辑节奏。"
+ ],
+ "tdd": [
+  "测试驱动开发",
+  "先写测试再写功能或修问题，适合测试先行的工作方式。"
+ ],
+ "teach": [
+  "教学辅导",
+  "在当前工作区里教你一项新技能或新概念。"
+ ],
+ "team-agent-orchestration": [
+  "团队智能体统筹",
+  "统筹智能体小队，管理工作项负责人、范围与看板状态。"
+ ],
+ "tech-debt": [
+  "技术债治理",
+  "识别、分类并排定技术债的处理优先级。"
+ ],
+ "terminal-opener": [
+  "终端打开器",
+  "在可见的终端窗口中安全地打开程序及其参数。"
+ ],
+ "terraform-patterns": [
+  "Terraform基础设施",
+  "用Terraform或OpenTofu管基础设施、状态和模块。"
+ ],
+ "test-collaboration": [
+  "测试资产治理",
+  "盘点治理项目测试资产，关联需求、规则、风险与缺陷。"
+ ],
+ "test-review": [
+  "测试质量审查",
+  "只读审查各语言测试的质量，逐个测试打分。"
+ ],
+ "the-fool": [
+  "唱反调质疑",
+  "用结构化的批判思考，质疑想法、计划或提案。"
+ ],
+ "tinystruct-patterns": [
+  "tinystruct框架开发",
+  "指导用tinystruct Java框架开发应用。"
+ ],
+ "token-budget-advisor": [
+  "回答深度选择",
+  "回答前先给不同深度选项与用量估算，再按所选深度作答。"
+ ],
+ "trade-social": [
+  "外贸社媒获客",
+  "给一款产品出五平台发布文案与询盘回复要点，只出文案不真发。"
+ ],
+ "trade-sourcing": [
+  "外贸选品询价",
+  "筛选供应商价格并按全成本模型算价，生成报价表。"
+ ],
+ "trade-website": [
+  "独立站运营核对",
+  "读产品页快照对照总表核对，出改动清单，不真改站。"
+ ],
+ "transformers-js": [
+  "浏览器端机器学习",
+  "用 Transformers.js 在 JavaScript 里直接运行机器学习模型。"
+ ],
+ "triage": [
+  "问题分诊",
+  "把问题与外部 PR 按分诊流程分类、核实并推进。"
+ ],
+ "triage-flaky-test": [
+  "不稳定测试排查",
+  "查一个时过时不过的测试的历史与失败规律，给出修、隔离或升级建议。"
+ ],
+ "troubleshoot-otel": [
+  "Datadog 链路追踪排障",
+  "排查 Kubernetes 上链路追踪装不上、收不到数据的问题。"
+ ],
+ "twilio-debugging-observability": [
+  "Twilio 排错与监控",
+  "排查 Twilio 集成问题，并搭建线上运行监控。"
+ ],
+ "twilio-messaging-channel-advisor": [
+  "Twilio渠道选型",
+  "帮开发者选对Twilio消息渠道：短信、彩信或RCS等。"
+ ],
+ "twilio-reliability-patterns": [
+  "Twilio 可靠性写法",
+  "大规模用 Twilio 时处理限流、重试与失败，含退避策略。"
+ ],
+ "typescript-patterns": [
+  "TypeScript 写法",
+  "写严格、类型安全、好维护的 TypeScript 代码的模式。"
+ ],
+ "ui-canvas": [
+  "界面画布预览",
+  "在本地浏览器画布中预览界面稿，并可直接拖动编辑。"
+ ],
+ "ui-demo": [
+  "界面演示录制",
+  "用Playwright录制精美的界面演示和操作讲解视频。"
+ ],
+ "unified-notifications-ops": [
+  "统一通知运维",
+  "把 GitHub、Linear、桌面提醒等通知汇成一条 Jarvis 流程。"
+ ],
+ "using-git-worktrees": [
+  "Git 工作树隔离",
+  "用 Git 工作树把功能开发与当前工作区隔离开。"
+ ],
+ "uv-package-manager": [
+  "uv 包管理",
+  "用 uv 快速管理 Python 依赖和虚拟环境。"
+ ],
+ "ux-copy": [
+  "界面文案写作",
+  "写或审界面文案，包括提示、报错、空状态和按钮。"
+ ],
+ "validate-data": [
+  "数据分析质检",
+  "分享分析前做质检，查方法、准确性与偏差。"
+ ],
+ "vercel-composition-patterns": [
+  "React 组件组合",
+  "可扩展的 React 组件组合模式，治理布尔属性膨胀。"
+ ],
+ "vercel-react-view-transitions": [
+  "React 页面过渡动画",
+  "用 React 视图过渡接口实现流畅自然的界面动画。"
+ ],
+ "verification-loop": [
+  "编码验证闭环",
+  "用项目锁定的构建、类型、规范和测试检查改动。"
+ ],
+ "vite-patterns": [
+  "Vite 构建写法",
+  "Vite 构建工具的配置、插件、热更新、代理与服务端渲染等写法。"
+ ],
+ "vitest": [
+  "Vitest 单元测试",
+  "用 Vitest 写快速单元测试，与 Jest 接口兼容。"
+ ],
+ "vue-patterns": [
+  "Vue 开发模式",
+  "提供 Vue 3 组件、响应式和状态管理等常用做法。"
+ ],
+ "web-design-guidelines": [
+  "网页界面规范审查",
+  "按网页界面指南审查界面代码，含无障碍等方面。"
+ ],
+ "web-perimeter-owasp-2025-audit": [
+  "网站外围安全审计",
+  "被动无破坏地审计网站外围，对照 OWASP 2025 风险清单。"
+ ],
+ "webapp-testing": [
+  "网页应用测试",
+  "用 Playwright 交互并测试本地网页应用。"
+ ],
+ "websocket-engineer": [
+  "WebSocket 实时通信",
+  "用 WebSocket 或 Socket.IO 搭建双向实时通信系统。"
+ ],
+ "windows-desktop-e2e": [
+  "Windows桌面端到端测试",
+  "用pywinauto等对Windows桌面应用做端到端测试。"
+ ],
+ "workers-best-practices": [
+  "Workers 最佳实践",
+  "Cloudflare Workers 生产应用的编写、审查与配置最佳实践。"
+ ],
+ "workspace-surface-audit": [
+  "工作区全面审计",
+  "审计仓库、MCP 服务器、插件与连接器等配置面并给建议。"
+ ],
+ "writing-for-agents": [
+  "给智能体写文档",
+  "编写或修改技能说明、AGENTS.md 等给智能体看的文档。"
+ ],
+ "writing-plans": [
+  "实施计划编写",
+  "有规格或需求后、动手写代码前，先写多步实施计划。"
+ ],
+ "xlsx": [
+  "电子表格处理",
+  "电子表格文件为主要输入或输出时使用本技能。"
+ ],
+ "yoruba-localization-testing": [
+  "约鲁巴语本地化测试",
+  "测试约鲁巴语与英文双语界面的声调、字符与编码问题。"
+ ]
+}

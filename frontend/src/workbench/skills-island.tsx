@@ -25,6 +25,13 @@ import { ActionPanel, type OrgActionFn } from "./org-stage-island";
 import { F_SKILLS_ACTIONS } from "./iface-f-actions";
 import { G_SKILLS_ACTIONS } from "./iface-g-actions";
 
+const SKILL_CAT_ZH: Record<string, string> = {
+  development: "开发", operations: "运营", creation: "创作",
+  engineering: "工程", general: "通用", security: "安全",
+  data: "数据", research: "调研", documents: "文档",
+  trade: "贸易", productivity: "效率", marketing: "营销",
+};
+const SKILL_PAGE = 24;
 export interface SkillItem {
   id: string; name: string; description: string; risk: string;
   riskLabel: string; enabled: boolean; executionAllowed: boolean;
@@ -137,10 +144,10 @@ function BuiltinCards({ title, items, live, bridge }:
   if (!items.length) return null;
   return (<>
     <h3 className="jc-sec-h">{title}</h3>
-    {!live && <p className="sub">连接后端后可开关；现在只看本机内置目录。</p>}
-    <div className="cards">
+    {!live && <p className="sub">连接后端后可开关；现在只看常用能力目录，连接后才能开关。</p>}
+    <div className="cards jc-builtin-compact">
       {items.map((it) => (
-        <div className="card tap-card" key={it.kind + ":" + it.name}
+        <div className="card tap-card jc-builtin-card" key={it.kind + ":" + it.name}
           tabIndex={0} role="button"
           aria-label={it.name + "，查看详情"}
           onClick={(e) => {
@@ -162,7 +169,7 @@ function BuiltinCards({ title, items, live, bridge }:
           </div>
           <p>{it.description}</p>
           {it.category ? <span className="chip">{it.category}</span> : null}{" "}
-          {live ? <span className="chip">{it.on ? it.onLabel : "已停用"}</span> : null}{" "}
+          {live ? <span className={"chip " + (it.on ? "chip-ok" : "chip-off")}>{it.on ? it.onLabel : "已停用"}</span> : <span className="chip chip-warn">未连接后端</span>}{" "}
           <span className="chip tap-main" aria-hidden="true">查看详情 ›</span>
         </div>
       ))}
@@ -190,7 +197,7 @@ function SkillCard({ k, snap, bridge }:
       <div className="jc-card-head">
         <b className="jc-grow">{k.name}</b>
         <span className="chip" data-sk-risk={k.risk}>{k.riskLabel}</span>
-        <span className="chip">{k.enabled ? "已启用" : "已停用"}</span>
+        <span className={"chip " + (k.enabled ? "chip-ok" : "chip-off")}>{k.enabled ? "已启用" : "已停用"}</span>
         <span className="chip">
           {k.executionAllowed ? "可运行（已授权）" : "不可直接运行"}</span>
       </div>
@@ -321,6 +328,15 @@ function SkillsPage({ snap, bridge }:
   { snap: SkillsSnapshot; bridge: SkillsBridge }) {
   const [q, setQ] = useState(snap.q);
   const [libStats, setLibStats] = useState("");
+  const [cat, setCat] = useState("all");
+  const [shown, setShown] = useState(SKILL_PAGE);
+  const catCounts = SKILL_CATALOG.reduce<Record<string, number>>(
+    (acc, c) => { acc[c[1]] = (acc[c[1]] || 0) + 1; return acc; }, {});
+  const catalogHits = SKILL_CATALOG.filter((c) =>
+    (cat === "all" || c[1] === cat) && (!q
+      || (c[0] + c[1] + c[2] + c[3] + c[4]
+        + (SKILL_CAT_ZH[c[1]] || "")).toLowerCase()
+        .includes(q.toLowerCase())));
   return (<>
     {snap.err ? <p role="alert">{snap.err}</p> : null}
     <p className="sub">{snap.tab === "skills" ? "技能管本事：员工会什么在这里开关。" : "工具管干活的家伙：浏览器、电脑、文件、终端和外部接口在这里开关。聊天渠道在应用菜单里，管对话。"}</p>
@@ -328,11 +344,11 @@ function SkillsPage({ snap, bridge }:
       ? <Drafts d={snap.drafts} bridge={bridge} /> : null}
     {snap.tab === "skills" ? (<>
       <div className="jc-card-acts jc-mb">
-        <input className="jc-sk-q" type="search" placeholder="搜索技能"
+        <input className="jc-sk-q" type="search" placeholder="搜索技能（中文或英文）"
           aria-label="搜索技能" value={q}
-          onChange={(e) => { setQ(e.target.value);
+          onChange={(e) => { setQ(e.target.value); setShown(SKILL_PAGE); if (e.target.value) setCat("all");
             bridge.onSearch(e.target.value); }} />
-        <button className="btn-p" title={snap.live ? "新建一个技能" : "还没连接后端：可以先写草稿，连接后才能启用"} onClick={() => bridge.onSkillAdd()}>
+        <button className="btn-p jc-btn-inline" title={snap.live ? "新建一个技能" : "还没连接后端：可以先写草稿，连接后才能启用"} onClick={() => bridge.onSkillAdd()}>
           ＋ 新建技能</button>
         <button className="chip" onClick={() => {
           setLibStats("正在读取技能库分类与用量…");
@@ -354,12 +370,12 @@ function SkillsPage({ snap, bridge }:
           text="点上方新建技能；现在只显示本机内置目录。" />
       ) : null}
       {snap.live && snap.library.length ? (<>
-        <h3 className="jc-sec-h">本地技能库</h3>
+        <h3 className="jc-sec-h">已安装技能</h3>
         <div className="cards">
           {snap.library.map((s) => (
             <div className="app-card tap-card" key={s.name} tabIndex={0}
               role="button" data-skill-id={s.name}
-              aria-label={s.name + "，本地技能库，查看详情"}
+              aria-label={s.name + "，已安装技能，查看详情"}
               onClick={(e) => {
                 if ((e.target as HTMLElement)
                   .closest("button,select,input,a")) return;
@@ -375,23 +391,44 @@ function SkillsPage({ snap, bridge }:
           ))}
         </div>
       </>) : null}
-      <BuiltinCards title="内置技能" items={snap.builtinSkills}
+      <BuiltinCards title="常用能力" items={snap.builtinSkills}
         live={snap.live} bridge={bridge} />
-      <h3 className="jc-sec-h">本地技能库（{SKILL_CATALOG.length} 个）</h3>
-      <p className="sub">本机自带的全部技能都在这里，未连接也能看全；连接后端后在这里开关、绑定员工。来源：本机技能库。</p>
-      <div className="cards">
-        {SKILL_CATALOG.filter((c) => !q
-          || (c[0] + c[1] + c[2]).toLowerCase()
-            .includes(q.toLowerCase())).map((c) => (
-          <div className="app-card" key={c[0]}>
-            <b>{c[0]}</b>
-            <p>{c[2]}</p>
-            <span className="chip">{c[1]}</span>
-            <span className="chip">本机目录</span>
-          </div>
-        ))}
+      <h3 className="jc-sec-h">全部技能（{SKILL_CATALOG.length} 个）</h3>
+      <p className="sub">员工能用的具体技能都在这里，按分类找或搜索（中文英文都行）；未连接也能看全，连接后端后在这里开关、绑定员工。</p>
+      <div className="jc-skill-cats" role="tablist" aria-label="技能分类">
+        <button className={"chip" + (cat === "all" ? " chip-ok" : "")}
+          aria-pressed={cat === "all"}
+          onClick={() => { setCat("all"); setShown(SKILL_PAGE); }}>
+          全部 {SKILL_CATALOG.length}</button>
+        {Object.keys(catCounts).sort(
+          (a, b) => catCounts[b] - catCounts[a]).map((c) => (
+          <button key={c} aria-pressed={cat === c}
+            className={"chip" + (cat === c ? " chip-ok" : "")}
+            onClick={() => { setCat(c); setShown(SKILL_PAGE); }}>
+            {SKILL_CAT_ZH[c] || c} {catCounts[c]}</button>))}
       </div>
-    </>) : snap.tab === "tools" ? (<>
+      {catalogHits.length ? (<>
+        <div className="cards">
+          {catalogHits.slice(0, shown).map((c) => (
+            <div className="app-card jc-skill-card" key={c[0]}>
+              <b className="jc-skill-zh">{c[3]}</b>
+              <small className="jc-skill-en">{c[0]}</small>
+              <p>{c[4]}</p>
+              <span className="chip">{SKILL_CAT_ZH[c[1]] || c[1]}</span>
+            </div>
+          ))}
+        </div>
+        <p className="sub">已显示 {Math.min(shown, catalogHits.length)} / {catalogHits.length} 个</p>
+        {shown < catalogHits.length ? (
+          <button className="chip jc-btn-inline"
+            onClick={() => setShown(shown + SKILL_PAGE)}>
+            显示更多（还剩 {catalogHits.length - shown} 个）</button>
+        ) : null}
+      </>) : (
+        <EmptyState variant="page" title="没找到这个技能"
+          text="换个分类或关键词看看。" />
+      )}
+</>) : snap.tab === "tools" ? (<>
       {snap.tools.length ? (
         <div className="cards">
           {snap.tools.map((t) => (

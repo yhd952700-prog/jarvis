@@ -23,7 +23,7 @@ def test_b10_host_titles():
 def test_b10_skill_catalog_122():
     cat=(ROOT/"frontend/src/workbench/skill-catalog.ts").read_text(encoding="utf-8")
     import json as _j; assert len(_j.loads(cat[cat.find('= [')+2:cat.rfind(']')+1]))==len(list((ROOT/'skills').glob('*/SKILL.md')))
-    assert "本地技能库（{SKILL_CATALOG.length} 个）" in SKILLS
+    assert "全部技能（{SKILL_CATALOG.length} 个）" in SKILLS  # b22 Hughes批改名
 def test_b10_tool_catalog():
     cat=(ROOT/"frontend/src/workbench/tool-catalog.ts").read_text(encoding="utf-8")
     assert "video_generate" in cat and "image_generate" in cat

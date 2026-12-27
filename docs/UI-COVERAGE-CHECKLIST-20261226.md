@@ -61,3 +61,5 @@ NO-VISUAL-CHANGE: beauty6-b19 connect-model rows/catalog only, shape unchanged.
 NO-VISUAL-CHANGE: beauty6-b20 subscription rows/status only, shape unchanged.
 
 NO-VISUAL-CHANGE: beauty6-b21 connect-apps forms/buttons/meta only, shape unchanged.
+
+NO-VISUAL-CHANGE: beauty6-b22 skills page layout/colour only per Hughes批, shape unchanged, baseline docs/visual-baseline-beauty6-b22-20261226.md.

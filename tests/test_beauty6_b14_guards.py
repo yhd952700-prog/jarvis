@@ -29,5 +29,5 @@ def test_b14_catalog_no_empty_or_folded_descriptions():
     data = json.loads(cat[cat.find("= [") + 2:cat.rfind("]") + 1])
     assert [d[0] for d in data] == sorted(
         p.parent.name for p in (ROOT / "skills").glob("*/SKILL.md"))
-    for name, _category, description in data:
+    for name, _category, description, _zh_name, _zh_desc in data:  # b22 五元组
         assert description and description not in (">-", ">", "|-", "|"), name

@@ -9,9 +9,9 @@
 /* T-3 padding 合并（B 尾巴工单）（详见 programme 日志） */
 /*T-4 line-height 成对表（B 尾巴工单）：字号阶梯 x 行高*/
 :root{
---paper:#f4efe4;--panel:#fffdf7;--raised:#ffffff;
+--paper:#eae1cd;--panel:#fffdf7;--raised:#ffffff;
 --surface-selected:#f7ead2;--surface-chip:#efe6d2;--bubble-me:#e6d7b4;--on-ink:#f7ead2;--on-accent:#ffffff;
---ink:#26231c;--ink2:#5c5648;--ink3:#665f4e;--line:#e6ddc9;--border-strong:#d8cbaa;
+--ink:#26231c;--ink2:#4f4a3c;--ink3:#5a5342;--line:#ddd0b4;--border-strong:#c4b28a;
 --amber:#9d5a17;--focus-ring:#a65210;--amber2:#e8a04c;--green:#1f7a4a;--blue:#2b6396;--red:#a93226;
 --status-neutral:#c9c2ae;--status-tool:#7a6fd0;
 --kind-approval-bg:#fff7e8;--kind-error-bg:#fdf0ee;--kind-result-bg:#effaf2;
@@ -348,7 +348,7 @@ body.mobile .jc-appr button{min-height:var(--ctl)}
 .pill{display:flex;gap:var(--sp-3);align-items:center}.pill .face{width:42px;height:42px;border-radius:var(--rd-12)}
 .pill b{font-size:var(--fs-17)}.pill span{display:block;font-size:var(--fs-12);color:var(--ink2)}
 .top-r{margin-left:auto;display:flex;gap:var(--sp-2);flex:none}.chat-top .pill{min-width:0;overflow:hidden}.chat-top .pill>div{min-width:0;overflow:hidden}.chat-top .pill b{display:block}.side-head .space-sel{min-width:0;flex:1 1 auto}.side-head .create-plus{flex:none}.side-head .iconbtn{flex:none}.side-head{gap:var(--sp-2)}.side-head>*{min-width:0}.side-head .space-sel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chat-top .pill b,.chat-top .pill span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.chip{display:inline-flex;align-items:center;justify-content:center;gap:var(--sp-1);min-height:var(--ctl);border:1px solid var(--line);background:var(--panel);border-radius:var(--rd-pill);padding:0 var(--sp-3);font-size:var(--fs-12);cursor:pointer}
+.chip{display:inline-flex;align-items:center;justify-content:center;gap:var(--sp-1);min-height:var(--ctl);border:1px solid var(--border-strong);background:var(--panel);color:var(--ink2);font-weight:var(--fw-med);border-radius:var(--rd-pill);padding:0 var(--sp-3);font-size:var(--fs-12);cursor:pointer}
 .suggest-row{display:flex;flex-wrap:wrap;gap:var(--sp-2);}.quick-actions{align-items:center}.quick-actions-lb{font-size:var(--fs-12);color:var(--ink3)}
 .suggest-chip{min-height:var(--ctl);font-size:var(--fs-13)}
 .stream{flex:1;overflow-y:auto;}
@@ -1289,6 +1289,21 @@ body.mobile .chip,body.mobile .suggest-chip{min-height:var(--ctl)}
 
 /* ===== [17]  ===== */
 .app-card{display:flex;gap:var(--sp-3);align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-radius:var(--rd-16);padding:var(--sp-4);background:var(--panel)}
+/* beauty6-b22 技能页重排+颜色收三下: 状态色统一/卡高统一/常用能力压矮 */
+.chip-ok{background:var(--kind-result-bg);color:var(--green);border-color:var(--green)}
+.chip-off{background:var(--surface-chip);color:var(--ink3)}
+.chip-warn{background:var(--kind-approval-bg);color:var(--amber-strong);border-color:var(--amber)}
+.chip-err{background:var(--kind-error-bg);color:var(--red);border-color:var(--red)}
+.jc-btn-inline{width:auto;margin-top:0;min-height:var(--ctl)}
+.jc-skill-cats{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin:var(--sp-3) 0}
+.jc-skill-card{flex-direction:column;align-items:flex-start;align-content:start;min-height:148px;height:100%}
+.jc-skill-zh{font-size:var(--fs-17);line-height:var(--lh-snug)}
+.jc-skill-en{color:var(--ink3);font-size:var(--fs-12)}
+.jc-skill-card .chip{min-height:28px;padding:0 var(--sp-3)}
+.jc-builtin-compact .jc-builtin-card{padding:var(--sp-4)}
+.jc-builtin-card .chip{min-height:var(--ctl-sm)}
+.jc-switch::before{border-color:var(--border-strong)}
+.jc-switch.on::before{background:var(--green)}
 .tap-card{cursor:pointer;text-align:left}
 .tap-card:active{transform:scale(.98);background:var(--surface-selected)}
 .tap-card:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
