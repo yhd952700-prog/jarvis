@@ -24,6 +24,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from src.common.agent_value import agent_id_or_none
+
 from .store import JARVIS_ID, _default_db_path
 
 __all__ = [
@@ -47,7 +49,8 @@ class AgentNotFoundError(ValueError):
     code = "agent_not_found"
 
     def __init__(self, agent_id: Any) -> None:
-        self.agent_id = str(agent_id or "")
+        # Judged id only; a container repr never rides the error.
+        self.agent_id = agent_id_or_none(agent_id) or ""
         super().__init__(
             f"员工不存在: {self.agent_id!r}"
             "（agent_id 须为 workbench bots 表中的 Bot id，"
@@ -61,7 +64,9 @@ def is_canonical_agent_id(agent_id: Any) -> bool:
     注意这不是存在性校验：存量迁移 id 格式不合此式但行真实
     存在时仍是合法员工；反之格式合规但无此行仍不存在。
     """
-    value = str(agent_id or "").strip()
+    value = agent_id_or_none(agent_id)
+    if value is None:
+        return False
     return value == JARVIS_ID or bool(BOT_ID_RE.match(value))
 
 
@@ -79,11 +84,13 @@ class WorkbenchAgentRegistry:
 
     @property
     def db_path(self) -> str:
-        return self._db_path or _default_db_path()
+        if isinstance(self._db_path, (str, Path)) and str(self._db_path):
+            return str(self._db_path)
+        return _default_db_path()
 
     def exists(self, agent_id: Any) -> bool:
-        value = str(agent_id or "").strip()
-        if not value:
+        value = agent_id_or_none(agent_id)
+        if value is None:
             return False
         if value == JARVIS_ID:
             return True
@@ -108,8 +115,8 @@ class WorkbenchAgentRegistry:
 
     def require(self, agent_id: Any) -> str:
         """存在返回归一化 agent_id，不存在抛 AgentNotFoundError。"""
-        value = str(agent_id or "").strip()
-        if not self.exists(value):
+        value = agent_id_or_none(agent_id)
+        if value is None or not self.exists(value):
             raise AgentNotFoundError(value)
         return value
 
@@ -132,8 +139,12 @@ def require_agent(
     （``WorkbenchAgentRegistry(tmp_path).exists``）；生产默认
     走 :func:`default_agent_exists`。
     """
-    value = str(agent_id or "").strip()
+    value = agent_id_or_none(agent_id)
+    if value is None:
+        raise AgentNotFoundError(agent_id)
+    # Only a true True proves existence; a truthy "false"
+    # checker verdict never lets a ghost agent through.
     exists = checker(value) if checker is not None else default_agent_exists(value)
-    if not exists:
+    if exists is not True:
         raise AgentNotFoundError(value)
     return value
