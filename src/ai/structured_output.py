@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..common import planner_value as _pv
 from ..common import validator_value as _vv
 from pydantic import (
     AliasChoices,
@@ -135,7 +136,7 @@ class PlanTaskSpec(BaseModel):
     @field_validator("inputs", mode="before")
     @classmethod
     def _inputs_object(cls, value: Any) -> dict[str, Any]:
-        inputs = _vv.inputs_or_none(value)
+        inputs = _pv.plan_inputs_or_none(value)
         if inputs is None:
             raise ValueError("任务 inputs 不是有界 JSON 对象")
         return inputs
@@ -179,6 +180,13 @@ class TaskPlan(BaseModel):
 
     tasks: list[PlanTaskSpec] = Field(default_factory=list)
 
+    @field_validator("tasks", mode="before")
+    @classmethod
+    def _tasks_bounded(cls, value: Any) -> Any:
+        if type(value) is not list or len(value) > _vv.MAX_TASKS:
+            raise ValueError("计划任务数不是有界数组")
+        return value
+
 
 _PLAN_ADAPTER: TypeAdapter = TypeAdapter(list[PlanTaskSpec])
 
@@ -209,14 +217,9 @@ def validate_plan_payload(
     expected = _vv.expected_space_or_none(expected_space_id)
     if expected is None:
         raise PlanValidationError("expected_space_id 形状不合法")
-    if isinstance(payload, dict):
-        for key in ("tasks", "subtasks", "plan", "steps"):
-            if key in payload:
-                if not isinstance(payload[key], list):
-                    raise PlanValidationError("模型输出不是任务数组")
-                payload = payload[key]
-                break
-    if not isinstance(payload, list):
+    payload = _pv.plan_payload_tasks_or_none(
+        payload, SCOPE_FIELDS, expected)
+    if payload is None:
         raise PlanValidationError("模型输出不是任务数组")
     try:
         return _PLAN_ADAPTER.validate_python(
@@ -252,6 +255,10 @@ def build_plan_agent(model: Any, *, system_prompt: str | None = None) -> Any:
     """
     if model is None:
         raise ValueError("model 必填：正式模块不内置 Mock 模型冒充真调用")
+    if system_prompt is not None:
+        system_prompt = _pv.plan_prompt_or_none(system_prompt)
+        if system_prompt is None:
+            raise PlanValidationError("system_prompt 不是有界文本")
     try:
         from pydantic_ai import Agent
     except ImportError as exc:
@@ -284,9 +291,12 @@ def run_plan_agent(
     ``PlanValidationError``，与 JSON 路径同一错误面。
     ``model_kind`` 如实标注。
     """
+    judged_prompt = _pv.plan_prompt_or_none(prompt)
+    if judged_prompt is None:
+        raise PlanValidationError("prompt 不是有界文本")
     agent = build_plan_agent(model, system_prompt=system_prompt)
     try:
-        result = agent.run_sync(prompt)
+        result = agent.run_sync(judged_prompt)
     except Exception as exc:
         cause = exc.__cause__
         if isinstance(cause, ValidationError):

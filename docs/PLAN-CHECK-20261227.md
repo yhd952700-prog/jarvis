@@ -91,3 +91,41 @@ Ruff F,E9 clean; premerge-gate in journal.
 Residual: stock bad rows cleaned on read only, not rewritten or
 deleted. Unverified: CI terminal, full conftest, resident old
 tree, Windows real machine, real model/accounts.
+
+## Continuation c (structured-output plan residual faces)
+
+Scope: `src/ai/structured_output.py` wrapper payload / evil
+containers / task inputs / TaskPlan bound / agent prompt.
+Gateway plans, LLM decomposer, planner step/contract faces
+not redone. Probe first.
+
+Judgement extends sole authority `src/common/planner_value.py`
+(`plan_payload_tasks_or_none`, `plan_inputs_or_none`,
+`plan_prompt_or_none`, delegating `validator_value`).
+
+True defects fixed:
+1. Wrapper scope claim ignored: `{"tasks": [...],
+   "space_id": "evil"}` accepted under expected s1. Now
+   wrapper scope fields judged, mismatch/container refuses
+   whole, matching claim never propagated.
+2. Evil dict/list subclasses crashed with raw secret echo.
+   Now plain dict/list only, hooks never touched, neutral
+   PlanValidationError.
+3. Secret-named task inputs (api_key/password/access_token,
+   nested) rode downstream. Now refused whole; token_count
+   and ordinary inputs unchanged.
+4. TaskPlan unbounded (10000 tasks). Now plain list capped
+   at MAX_TASKS.
+5. Agent system/user prompt garbage/unbounded rode to the
+   provider. Now bounded multiline judged before import/call.
+
+Verification: guards `tests/test_plan_check_c_20261227.py`
+red 5 -> green 5 passed (`--noconftest`, high load).
+Regression plan a/b/c 15 passed; structured+validator+c
+34 passed / 2 skipped / 1 failed pre-existing missing
+json_repair in tools venv (same class recorded plan-b).
+Ruff F,E9 clean; premerge-gate in journal.
+
+Residual: stock bad rows cleaned on read only, not rewritten
+or deleted. Unverified: CI terminal, full conftest, resident
+old tree, Windows real machine, real model/accounts.

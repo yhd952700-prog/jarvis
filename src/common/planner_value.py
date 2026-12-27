@@ -392,3 +392,74 @@ def planner_error_parts(error: Any, refused: str) -> Dict[str, Any]:
     if parts["message"] == "model failure core refused":
         parts["message"] = refused
     return parts
+
+
+# ── plan-check-c 20261227 structured-output residual faces ──
+# Wrapper payload scope claims were ignored (cross-Space claim
+# accepted), evil dict/list subclasses crashed with raw echo,
+# secret-named task inputs rode downstream, TaskPlan was
+# unbounded, agent prompt garbage rode to the provider.
+
+import re as _re
+
+_SECRET_INPUT_KEY = _re.compile(
+    r"(?i)(^|[_-])(api[_-]?key|access[_-]?token|refresh[_-]?token|"
+    r"auth[_-]?token|password|passwd|secret|credential|"
+    r"private[_-]?key|authorization|cookie|session[_-]?key)($|[_-])")
+MAX_PLAN_PROMPT = 20000
+
+
+def _has_secret_input_key(node: Any, depth: int = 0) -> bool:
+    if depth > 20:
+        return True
+    if isinstance(node, dict):
+        return any(
+            (isinstance(k, str) and _SECRET_INPUT_KEY.search(k))
+            or _has_secret_input_key(v, depth + 1)
+            for k, v in node.items())
+    if isinstance(node, list):
+        return any(_has_secret_input_key(v, depth + 1) for v in node)
+    return False
+
+
+def plan_inputs_or_none(value: Any) -> Optional[Dict[str, Any]]:
+    """Judged task inputs; secret-named keys refused whole."""
+    from .validator_value import inputs_or_none
+    inputs = inputs_or_none(value)
+    if inputs is None or _has_secret_input_key(inputs):
+        return None
+    return inputs
+
+
+def plan_payload_tasks_or_none(
+        payload: Any, scope_fields: Any,
+        expected: str) -> Optional[List[Any]]:
+    """Plain list / wrapper dict only; wrapper scope judged.
+
+    Evil subclasses refused without touching their hooks;
+    a wrapper scope claim mismatching expected refuses whole,
+    matching claim is ignored (never propagated).
+    """
+    if type(payload) is list:
+        return payload
+    if type(payload) is not dict:
+        return None
+    for field in scope_fields:
+        if field in payload:
+            raw = payload[field]
+            if raw is None:
+                continue
+            text = raw.strip() if type(raw) is str else None
+            if text is None or (text and text != expected):
+                return None
+    for key in ("tasks", "subtasks", "plan", "steps"):
+        if key in payload:
+            tasks = payload[key]
+            return tasks if type(tasks) is list else None
+    return None
+
+
+def plan_prompt_or_none(value: Any) -> Optional[str]:
+    """Bounded multiline prompt text; garbage reads None."""
+    return optional_text_or_none(
+        value, MAX_PLAN_PROMPT, multiline=True) or None
