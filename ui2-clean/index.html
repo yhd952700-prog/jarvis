@@ -1827,6 +1827,19 @@ body.mobile .roster-empty-note p{display:none}
 
 #channelsWrap .app-card{display:flex;flex-direction:column;align-items:flex-start;gap:var(--sp-2);height:100%}
 #channelsWrap .app-card button{margin-top:auto;align-self:flex-end}
+
+/*beauty6-b78 Hughes: no header box/big title, one-line crumb row*/
+.jc-crumb{margin:0;padding:var(--sp-2) var(--sp-6) 0;min-height:32px;box-sizing:border-box;max-width:1180px;width:100%;margin-left:auto;margin-right:auto}
+.jc-crumb-path b{color:var(--ink);font-weight:600}
+.jc-crumb-act{margin-left:auto;flex:none}
+.jc-crumb-act:empty{display:none}
+.page{padding-top:var(--sp-2)}
+.page .sub{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ph-page{padding-top:var(--sp-2)}
+.ph-page-h{min-height:0;padding-bottom:0}
+#view-chat .jc-crumb,#ph-chat .jc-crumb,#ph-detail .jc-crumb{display:none!important}
+#view-chat .chat-top{padding-top:var(--sp-2)}
+.work-empty{margin-top:var(--sp-4)}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
@@ -1985,15 +1998,15 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     <aside class="comp" id="compPanel" aria-label="电脑区"></aside>
     <button type="button" class="comp-toggle" id="compToggleBtn" aria-label="收起右区" aria-expanded="true" title="收起右区"><svg class="panel-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><rect class="comp-toggle-fill" x="15" y="4" width="6" height="16" rx="3" fill="currentColor" stroke="none"/></svg><span class="comp-toggle-lb">收起右区</span></button>
   </main>
-  <main class="view" id="view-work" tabindex="-1" aria-label="工作"><div class="page"><h2>工作</h2><div id="workWrap"></div></div></main>
-  <main class="view" id="view-org" tabindex="-1" aria-label="组织架构"><div class="page"><h2>组织架构</h2><div id="orgWrap"></div></div></main>
-  <main class="view" id="view-settings" tabindex="-1" aria-label="设置"><div class="page"><h2>设置</h2><div id="settingsWrap"></div><div id="experimentsWrap"></div></div></main>
-  <main class="view" id="view-vault" tabindex="-1" aria-label="保险库"><div class="page"><h2>保险库</h2><p class="sub">登录信息、支付、联系信息与环境密钥。明文只在你显式查看时短暂显示，员工使用须经你批准。</p><div id="vaultWrap"></div></div></main>
-  <main class="view" id="view-apps" tabindex="-1" aria-label="连接应用"><div class="page"><h2>连接应用</h2><div id="appsWrap"></div><div id="appsExtra"></div></div></main>
-  <main class="view" id="view-skills" tabindex="-1" aria-label="技能"><div class="page"><h2>技能</h2><div id="skillsWrap"></div><div id="templatesWrap"></div></div></main>
-  <main class="view" id="view-tools" tabindex="-1" aria-label="工具"><div class="page"><h2>工具</h2><div id="toolsWrap"></div></div></main>
-  <main class="view" id="view-channels" tabindex="-1" aria-label="聊天渠道"><div class="page"><h2>聊天渠道</h2><div id="channelsWrap"></div></div></main>
-  <main class="view" id="view-models" tabindex="-1" aria-label="连接模型"><div class="page"><h2>连接模型</h2>
+  <main class="view" id="view-work" tabindex="-1" aria-label="工作"><div class="page"><div id="workWrap"></div></div></main>
+  <main class="view" id="view-org" tabindex="-1" aria-label="组织架构"><div class="page"><div id="orgWrap"></div></div></main>
+  <main class="view" id="view-settings" tabindex="-1" aria-label="设置"><div class="page"><div id="settingsWrap"></div><div id="experimentsWrap"></div></div></main>
+  <main class="view" id="view-vault" tabindex="-1" aria-label="保险库"><div class="page"><p class="sub">登录信息、支付、联系信息与环境密钥。明文只在你显式查看时短暂显示，员工使用须经你批准。</p><div id="vaultWrap"></div></div></main>
+  <main class="view" id="view-apps" tabindex="-1" aria-label="连接应用"><div class="page"><div id="appsWrap"></div><div id="appsExtra"></div></div></main>
+  <main class="view" id="view-skills" tabindex="-1" aria-label="技能"><div class="page"><div id="skillsWrap"></div><div id="templatesWrap"></div></div></main>
+  <main class="view" id="view-tools" tabindex="-1" aria-label="工具"><div class="page"><div id="toolsWrap"></div></div></main>
+  <main class="view" id="view-channels" tabindex="-1" aria-label="聊天渠道"><div class="page"><div id="channelsWrap"></div></div></main>
+  <main class="view" id="view-models" tabindex="-1" aria-label="连接模型"><div class="page">
     <div class="mh" id="models"></div></div></main>
 </div>
 <div class="floatbar" id="floatBar">
@@ -2019,15 +2032,15 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     <div class="composer"><div class="attach-chips" id="attachChipsPh"></div><div class="jc-voice-bar-mount" id="voiceBarPh"></div><div class="comp-in"><span class="jc-composer-mount" id="composerPh"></span><span class="jc-voice-mount" id="voiceMicPh"></span><input id="phInput" placeholder="" autocomplete="off" aria-label="给员工发消息">
       <button type="button" class="chip" id="jcDispatchPh">派任务</button><button class="send" id="sendPhBtn" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>      </div>
   </section>
-  <section class="ph-view" id="ph-work"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button><h2>工作</h2></div><div class="ph-page"><div id="phWorkWrap"></div></div></section>
-  <section class="ph-view" id="ph-org"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button><h2>组织架构</h2></div><div class="ph-page"><div id="phOrgWrap"></div></div></section>
-  <section class="ph-view" id="ph-settings"><div class="ph-h"><button class="iconbtn" id="phSettingsBackBtn" aria-label="返回">‹</button><div><h1>设置</h1></div></div><div class="ph-page"><div id="phSettingsWrap"></div><div id="phExperimentsWrap"></div></div></section>
-  <section class="ph-view" id="ph-vault"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button><h2>保险库</h2></div><div class="ph-page"><p class="sub">明文只在显式查看时短暂显示，员工使用须经批准。</p><div id="phVaultWrap"></div></div></section>
-  <section class="ph-view" id="ph-apps"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button><h2>连接应用</h2></div><div class="ph-page"><div id="phAppsWrap"></div><div id="phAppsExtra"></div></div></section>
-  <section class="ph-view" id="ph-skills"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button><h2>技能</h2></div><div class="ph-page"><div id="phSkillsWrap"></div><div id="phTemplatesWrap"></div></div></section>
-  <section class="ph-view" id="ph-tools"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button><h2>工具</h2></div><div class="ph-page"><div id="phToolsWrap"></div></div></section>
-  <section class="ph-view" id="ph-channels"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button><h2>聊天渠道</h2></div><div class="ph-page"><div id="phChannelsWrap"></div></div></section>
-  <section class="ph-view" id="ph-models"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button><h2>连接模型</h2></div><div class="ph-page"><div class="mh" id="phModels"></div></div></section>
+  <section class="ph-view" id="ph-work"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div id="phWorkWrap"></div></div></section>
+  <section class="ph-view" id="ph-org"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div id="phOrgWrap"></div></div></section>
+  <section class="ph-view" id="ph-settings"><div class="ph-h"><button class="iconbtn" id="phSettingsBackBtn" aria-label="返回">‹</button></div><div class="ph-page"><div id="phSettingsWrap"></div><div id="phExperimentsWrap"></div></div></section>
+  <section class="ph-view" id="ph-vault"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><p class="sub">明文只在显式查看时短暂显示，员工使用须经批准。</p><div id="phVaultWrap"></div></div></section>
+  <section class="ph-view" id="ph-apps"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div id="phAppsWrap"></div><div id="phAppsExtra"></div></div></section>
+  <section class="ph-view" id="ph-skills"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div id="phSkillsWrap"></div><div id="phTemplatesWrap"></div></div></section>
+  <section class="ph-view" id="ph-tools"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div id="phToolsWrap"></div></div></section>
+  <section class="ph-view" id="ph-channels"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div id="phChannelsWrap"></div></div></section>
+  <section class="ph-view" id="ph-models"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div class="mh" id="phModels"></div></div></section>
   <div id="phMenu"></div>
 </div>
 <div id="jcChatPanelMount"></div>
@@ -18606,17 +18619,43 @@ function ensureBars(){
   btn.className="jc-crumb-back";btn.textContent="← 返回";
   JarvisClean.on(btn,"click",function(){window.jcGoBack()});
   var path=document.createElement("span");path.className="jc-crumb-path";
-  bar.appendChild(btn);bar.appendChild(path);
+  var act=document.createElement("span");act.className="jc-crumb-act";
+  bar.appendChild(btn);bar.appendChild(path);bar.appendChild(act);
   c.insertBefore(bar,c.firstChild)})}
+/* beauty6-b78: breadcrumb single-source = visible view in DOM.
+   Chat home shows no breadcrumb (no parent, no top blank row);
+   employee click syncs via click paint. */
+function visibleView(){
+ var c=document.querySelector(".view.on,.ph-view.on");
+ if(!c)return cur;
+ var id=(c.id||"").replace(/^view-/,"").replace(/^ph-/,"");
+ return id==="detail"?"chat":id}
+var ACTIONS={work:["\uff0b \u521b\u5efa\u5458\u5de5",null],org:["\uff0b \u521b\u5efa\u5458\u5de5",null]};
 function paint(){
  ensureBars();
- var trail=stack.slice(-1).concat(cur?[cur]:[]).map(label).join(" › ");
+ var vis=visibleView(); if(vis)cur=vis;
+ if(cur==="chat")stack=[];
+ var parent=stack.length?stack[stack.length-1]:null;
+ if(parent===cur)parent=null;
  containers().forEach(function(c){
   var bar=c.querySelector(":scope > .jc-crumb");if(!bar)return;
   var on=c.classList.contains("on");
-  bar.style.display=(on&&stack.length)?"flex":"none";
+  bar.style.display=(on&&cur!=="chat")?"flex":"none";
   var path=bar.querySelector(".jc-crumb-path");
-  if(path)path.textContent=trail})}
+  if(path){path.textContent="";
+   if(parent)path.appendChild(document.createTextNode(label(parent)+" \u203a "));
+   var b=document.createElement("b");b.textContent=label(cur);path.appendChild(b)}
+  var act=bar.querySelector(".jc-crumb-act");
+  if(act&&on){act.textContent="";
+   var spec=ACTIONS[cur];
+   if(spec){var btn=document.createElement("button");btn.type="button";
+    btn.className="chip";btn.textContent=spec[0];
+    JarvisClean.on(btn,"click",function(){
+     if(!spec[1]){var cp=document.getElementById("createPlusBtn");if(cp)cp.click();return}
+     var t=[].slice.call(c.querySelectorAll("button")).filter(function(x){
+      return x!==btn&&x.textContent.indexOf(spec[1])>=0})[0];
+     if(t)t.click()});
+    act.appendChild(btn)}}})}
 function wrap(name){
  var orig=window[name];if(typeof orig!=="function")return;
  window[name]=function(v){
@@ -18626,7 +18665,7 @@ function wrap(name){
    if(stack[stack.length-1]!==cur)stack.push(cur);
    if(stack.length>20)stack.shift()}
   var r=orig.apply(this,arguments);
-  cur=target==="work"?"chat":target;
+  cur=target;
   setTimeout(paint,60);
   return r}}
 window.jcGoBack=function(){
@@ -18654,6 +18693,8 @@ JarvisClean.onClick(function(e){
     !e.target.closest("[aria-label='菜单'],.menu-btn,.side-brand")){
   if(window.toggleMenu)toggleMenu(false)}});
 wrap("show");wrap("phShow");
+/* nav paths beyond show/phShow (employee click) sync on click */
+JarvisClean.onClick(function(){setTimeout(paint,80)});
 JarvisClean.onReady(paint);
 })();
 </script>
