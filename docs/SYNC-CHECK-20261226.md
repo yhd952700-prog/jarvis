@@ -25,3 +25,19 @@
 ## 残留
 存量坏行读面清洗不回写（删数据待 Hughes 批）；bundle
 payload 内部字段形状归各 store 适配器，未在本批重做。
+
+## 续批（残留面）
+判定仍归 `sync_value`（新增 scrub_credentials/payload_or_none/
+clean_turns，adapters 旧剥离表删除委托唯一权威）。
+1. put payload 列表/裸串崩、容器 id 照写。现形状判定拒绝，
+   payload 全类剥凭证+approval_id（bots/groups/settings
+   collect 同口径，旧只 tasks 剥）。
+2. merge_append_only turns 裸串逐字崩、垃圾 turn 崩、
+   bool/float turn 截断冒充、容器 role/content repr 落聊天。
+   现 clean_turns 只认真 int+文本，本地存量同清洗。
+3. knowledge text 容器 repr 入库。现非文本拒绝，source/title
+   标签判定。
+4. verify_proof ts float/字符串照验、nonce 容器 str() 拼。
+   现 ts 只认真 int，nonce/pub/proof 只认有界文本。
+验证：守卫 b 4 + 原 sync 5 = 9 passed（--noconftest 高载
+标注，CI 终局）。

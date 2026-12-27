@@ -109,3 +109,57 @@ def entity_shape_ok(entity: Any) -> bool:
         return False
     sha = entity.get("sha256")
     return isinstance(sha, str) and len(sha) == 64
+
+CREDENTIAL_KEY_PARTS = (
+    "api_key", "apikey", "password", "passwd", "secret", "token",
+    "credential", "private_key", "access_key", "approval_id",
+)
+MAX_TURNS = 100_000
+MAX_TURN = 10_000_000
+
+
+def scrub_credentials(value: Any) -> Any:
+    """Credential plaintext / approval ids never ride a sync bundle."""
+    if isinstance(value, dict):
+        out: Dict[str, Any] = {}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                continue
+            lowered = key.lower()
+            if lowered.endswith("_ref") or lowered == "vault_ref":
+                out[key] = item
+            elif any(part in lowered for part in CREDENTIAL_KEY_PARTS):
+                continue
+            else:
+                out[key] = scrub_credentials(item)
+        return out
+    if isinstance(value, list):
+        return [scrub_credentials(item) for item in value]
+    return value
+
+
+def payload_or_none(value: Any) -> Optional[Dict[str, Any]]:
+    if value is None:
+        return {}
+    return dict(value) if isinstance(value, dict) else None
+
+
+def clean_turns(value: Any) -> list:
+    """Append-only turns: only true int turn, text role/content."""
+    if not isinstance(value, list):
+        return []
+    out = []
+    for turn in value[:MAX_TURNS]:
+        if not isinstance(turn, dict):
+            continue
+        number = turn.get("turn")
+        if not isinstance(number, int) or isinstance(number, bool):
+            continue
+        if number < 0 or number > MAX_TURN:
+            continue
+        role = label_or_none(turn.get("role"), 64)
+        content = turn.get("content")
+        if role is None or not isinstance(content, str):
+            continue
+        out.append({"turn": number, "role": role, "content": content})
+    return out

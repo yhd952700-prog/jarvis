@@ -70,14 +70,14 @@ def verify_proof(token_hashes, method: str, path: str, ts: Any,
                  nonce: str, client_pub_b64: str, proof: str,
                  *, now: float | None = None) -> None:
     """验发起方证明；任一不合格抛 TransportError（不区分细节给对端）。"""
-    try:
-        ts_int = int(ts)
-    except (TypeError, ValueError) as exc:
-        raise TransportError("同步证明时间戳不合格") from exc
+    if not isinstance(ts, int) or isinstance(ts, bool):
+        raise TransportError("同步证明时间戳不合格")
+    ts_int = ts
     current = time.time() if now is None else now
     if abs(current - ts_int) > MAX_CLOCK_SKEW_SECONDS:
         raise TransportError("同步证明已过期（两台设备时钟差过大？）")
-    if not nonce or not client_pub_b64 or not proof:
+    if not all(isinstance(v, str) and v and len(v) <= 4096
+               for v in (nonce, client_pub_b64, proof)):
         raise TransportError("同步证明不完整")
     message = _proof_message(method, path, ts_int, nonce, client_pub_b64)
     for stored in token_hashes or []:
@@ -86,7 +86,7 @@ def verify_proof(token_hashes, method: str, path: str, ts: Any,
         except ValueError:
             continue
         expected = hmac.new(key, message, hashlib.sha256).hexdigest()
-        if hmac.compare_digest(expected, str(proof)):
+        if hmac.compare_digest(expected, proof):
             return
     raise TransportError("配对令牌不对")
 

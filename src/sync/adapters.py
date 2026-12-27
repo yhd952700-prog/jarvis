@@ -22,33 +22,17 @@ from typing import Any, Dict, List, Optional
 
 from ..common.iso_time import iso_epoch_or_none, iso_order_key
 from ..common.principal_names import HUMAN_ID_PREFIX, normalize_principal
+from ..common.sync_value import clean_turns, label_or_none, payload_or_none, scrub_credentials
 from . import state as sync_state
 from .engine import entity_sha, make_entity, reconcile_doc
 
 KINDS = ("workbench_groups", "workbench_bots", "conversations", "knowledge_docs", "account_settings", "tasks")
 
-# 凭证明文永不上同步包：键名命中即剥除，*_ref / vault_ref 引用保留。
-_CREDENTIAL_KEY_PARTS = (
-    "api_key", "apikey", "password", "passwd", "secret", "token",
-    "credential", "private_key", "access_key",
-)
+# 凭证明文永不上同步包：判定归 sync_value 唯一权威。
 
 
 def _scrub_credentials(value: Any) -> Any:
-    if isinstance(value, dict):
-        scrubbed: Dict[str, Any] = {}
-        for key, item in value.items():
-            lowered = str(key).lower()
-            if lowered.endswith("_ref") or lowered == "vault_ref":
-                scrubbed[key] = item
-            elif any(part in lowered for part in _CREDENTIAL_KEY_PARTS):
-                continue
-            else:
-                scrubbed[key] = _scrub_credentials(item)
-        return scrubbed
-    if isinstance(value, list):
-        return [_scrub_credentials(item) for item in value]
-    return value
+    return scrub_credentials(value)
 
 
 def _iso_from_epoch(value: float) -> str:
@@ -61,13 +45,13 @@ def _bot_payload(row: Dict[str, Any]) -> Dict[str, Any]:
     payload = dict(row)
     payload["avatar_url"] = ""  # 头像二进制不同步（与导出包口径一致）
     payload.pop("owner", None)
-    return payload
+    return _scrub_credentials(payload)
 
 
 def _group_payload(row: Dict[str, Any]) -> Dict[str, Any]:
     payload = dict(row)
     payload.pop("owner", None)
-    return payload
+    return _scrub_credentials(payload)
 
 
 class SyncAdapter:
@@ -312,18 +296,14 @@ class SyncAdapter:
         turns = self.conversations.load_turns(session_id)
         if not turns:
             return None
-        updated = _iso_from_epoch(max(float(t.get("created_at") or 0) for t in turns))
-        payload = {
-            "turns": [
-                {
-                    "turn": int(t.get("turn") or 0),
-                    "role": str(t.get("role") or ""),
-                    "content": str(t.get("content") or ""),
-                    "created_at": float(t.get("created_at") or 0),
-                }
-                for t in turns
-            ]
-        }
+        clean = clean_turns(turns)
+        if not clean:
+            return None
+        stamps = [t.get("created_at") for t in turns if isinstance(t, dict)
+                  and isinstance(t.get("created_at"), (int, float))
+                  and not isinstance(t.get("created_at"), bool)]
+        updated = _iso_from_epoch(max(stamps) if stamps else 0)
+        payload = {"turns": clean}
         return make_entity("conversations", session_id, updated, payload)
 
     def _collect_knowledge(self):
@@ -392,7 +372,7 @@ class SyncAdapter:
     def _settings_entity(self) -> Optional[Dict[str, Any]]:
         from ..gateway.account_settings import _settings_path, load_settings
 
-        payload = load_settings()
+        payload = _scrub_credentials(load_settings())
         path = _settings_path()
         mtime_iso = ""
         try:
@@ -482,8 +462,15 @@ class SyncAdapter:
         return True
 
     def put(self, kind: str, entity: Dict[str, Any]) -> None:
-        payload = dict(entity.get("payload") or {})
-        if not self._write_ok(kind, str(entity.get("id") or ""), payload):
+        if not isinstance(entity, dict):
+            return
+        entity_id = label_or_none(entity.get("id"))
+        payload = payload_or_none(entity.get("payload"))
+        if entity_id is None or payload is None:
+            return
+        entity = {**entity, "id": entity_id}
+        payload = _scrub_credentials(payload)
+        if not self._write_ok(kind, entity_id, payload):
             return
         if kind == "workbench_bots":
             payload["id"] = entity["id"]
@@ -496,12 +483,15 @@ class SyncAdapter:
         elif kind == "knowledge_docs":
             service = self._knowledge()
             scope = self._knowledge_scope()
+            text = payload.get("text")
+            if not isinstance(text, str):
+                return
             service.ingest(
-                str(payload.get("text") or ""),
+                text,
                 doc_id=entity["id"],
                 metadata={
-                    "source": str(payload.get("source") or "sync"),
-                    "title": str(payload.get("title") or ""),
+                    "source": label_or_none(payload.get("source")) or "sync",
+                    "title": label_or_none(payload.get("title"), 512) or "",
                     "imported_from": "jarvis.sync.v2",
                 },
                 owner_account_id=scope.write_owner,
@@ -513,7 +503,7 @@ class SyncAdapter:
             self.task_ledger.import_sync_task(
                 _scrub_credentials(payload),
                 owner=self.owner,
-                origin_node=str(payload.get("origin_node") or ""),
+                origin_node=label_or_none(payload.get("origin_node")) or "",
                 local_node=str(
                     sync_state.load_state().get("node_id") or ""),
             )
@@ -544,6 +534,8 @@ class SyncAdapter:
         self.save_doc(kind, entity["id"], doc_b64)
 
     def delete(self, kind: str, entity_id: str) -> None:
+        if label_or_none(entity_id) is None:
+            return
         if not self._write_ok(kind, entity_id):
             return
         # Doc 先写删除标记（合并账本），再删 store 当前值。
@@ -601,23 +593,24 @@ class SyncAdapter:
     # -- conversations: append-only ---------------------------------------
     def merge_append_only(self, kind: str, entity: Dict[str, Any]):
         """逐条合并聊天记录：缺的补上，同（turn, role）内容不同只留痕。"""
-        session_id = str(entity.get("id") or "")
-        if not self._session_ok(session_id):
+        if not isinstance(entity, dict):
+            return "kept", []
+        session_id = label_or_none(entity.get("id"), 512)
+        if session_id is None or not self._session_ok(session_id):
             return "kept", []
         store = self.conversations
         local_turns = {}
         try:
-            for turn in store.load_turns(session_id):
-                local_turns[(int(turn.get("turn") or 0), str(turn.get("role") or ""))] = str(
-                    turn.get("content") or ""
-                )
+            for turn in clean_turns(store.load_turns(session_id)):
+                local_turns[(turn["turn"], turn["role"])] = turn["content"]
         except Exception:  # noqa: BLE001 - 新会话读不到按空处理
             local_turns = {}
         conflicts: List[Dict[str, Any]] = []
         appended = 0
-        for turn in (entity.get("payload") or {}).get("turns") or []:
-            key = (int(turn.get("turn") or 0), str(turn.get("role") or ""))
-            content = str(turn.get("content") or "")
+        payload = payload_or_none(entity.get("payload")) or {}
+        for turn in clean_turns(payload.get("turns")):
+            key = (turn["turn"], turn["role"])
+            content = turn["content"]
             if key not in local_turns:
                 store.append(session_id, key[0], key[1], content, owner_principal=self.owner)
                 appended += 1
