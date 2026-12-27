@@ -324,6 +324,17 @@ EXTRACTED = {
     "transformers-js": "Apache-2.0",
     "workers-best-practices": "Apache-2.0",
     "durable-objects": "Apache-2.0",
+    # 2026-12-26 skills-connect-u: sentry + supabase + mongodb + pydantic + grafana suitable batch.
+    "django-perf-review": "Apache-2.0",
+    "gha-security-review": "Apache-2.0",
+    "secret-serialization": "Apache-2.0",
+    "security-model": "Apache-2.0",
+    "supabase-postgres-best-practices": "MIT",
+    "mongodb-schema-design": "Apache-2.0",
+    "mongodb-query-optimizer": "Apache-2.0",
+    "pydantic": "MIT",
+    "k6": "Apache-2.0",
+    "opentelemetry": "Apache-2.0",
 }
 
 SUPERPOWERS = {
