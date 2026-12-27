@@ -275,7 +275,8 @@ components:
       properties:
         adapter:
           anyOf:
-          - type: string
+          - maxLength: 64
+            type: string
           - type: 'null'
           description: 限定 adapter
           title: Adapter
@@ -288,6 +289,7 @@ components:
           anyOf:
           - items:
               type: string
+            maxItems: 32
             type: array
           - type: 'null'
           description: 允许的 cwd 根目录
@@ -296,12 +298,14 @@ components:
           anyOf:
           - items:
               type: string
+            maxItems: 64
             type: array
           - type: 'null'
           description: 逐位参数形状；空为不许带尾随参数
           title: Arg Patterns
         capability_id:
           description: 条目 id，如 git-status
+          maxLength: 128
           title: Capability Id
           type: string
         command_glob:
@@ -318,24 +322,29 @@ components:
         description:
           default: ''
           description: 这条是干什么的
+          maxLength: 1000
           title: Description
           type: string
         forbidden_args:
           anyOf:
           - items:
               type: string
+            maxItems: 128
             type: array
           - type: 'null'
           description: 禁用的危险开关，如 [-f, --force]
           title: Forbidden Args
         max_seconds:
           anyOf:
-          - type: number
+          - exclusiveMinimum: 0.0
+            maximum: 3600.0
+            type: number
           - type: 'null'
           description: 最长跑多久（秒）
           title: Max Seconds
         program:
           description: 程序名，如 git / notepad
+          maxLength: 128
           title: Program
           type: string
         require_shell:
@@ -353,6 +362,7 @@ components:
           anyOf:
           - items:
               type: string
+            maxItems: 64
             type: array
           - type: 'null'
           description: 允许的子命令，如 [status, pull]；空为任意
@@ -373,6 +383,7 @@ components:
           type: boolean
         version:
           description: 旧版本文件名，见 GET /versions
+          maxLength: 256
           title: Version
           type: string
       required:
@@ -11345,7 +11356,8 @@ components:
       properties:
         adapter:
           anyOf:
-          - type: string
+          - maxLength: 64
+            type: string
           - type: 'null'
           description: 限定 adapter
           title: Adapter
@@ -11358,6 +11370,7 @@ components:
           anyOf:
           - items:
               type: string
+            maxItems: 32
             type: array
           - type: 'null'
           description: 允许的 cwd 根目录
@@ -11366,12 +11379,14 @@ components:
           anyOf:
           - items:
               type: string
+            maxItems: 64
             type: array
           - type: 'null'
           description: 逐位参数形状；空为不许带尾随参数
           title: Arg Patterns
         capability_id:
           description: 条目 id，如 git-status
+          maxLength: 128
           title: Capability Id
           type: string
         command_glob:
@@ -11383,24 +11398,29 @@ components:
         description:
           default: ''
           description: 这条是干什么的
+          maxLength: 1000
           title: Description
           type: string
         forbidden_args:
           anyOf:
           - items:
               type: string
+            maxItems: 128
             type: array
           - type: 'null'
           description: 禁用的危险开关，如 [-f, --force]
           title: Forbidden Args
         max_seconds:
           anyOf:
-          - type: number
+          - exclusiveMinimum: 0.0
+            maximum: 3600.0
+            type: number
           - type: 'null'
           description: 最长跑多久（秒）
           title: Max Seconds
         program:
           description: 程序名，如 git / notepad
+          maxLength: 128
           title: Program
           type: string
         require_shell:
@@ -11418,6 +11438,7 @@ components:
           anyOf:
           - items:
               type: string
+            maxItems: 64
             type: array
           - type: 'null'
           description: 允许的子命令，如 [status, pull]；空为任意
@@ -11439,6 +11460,7 @@ components:
         entries:
           items:
             $ref: '#/components/schemas/src__gateway__host_command_allowlist__AllowlistEntryIn'
+          maxItems: 50
           title: Entries
           type: array
       title: AllowlistReplaceIn

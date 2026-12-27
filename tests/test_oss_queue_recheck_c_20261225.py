@@ -14,6 +14,8 @@ import re
 import tomllib
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parent.parent
 
 # 未建4（需求/账号/许可触发未满足）+ 未触发架构件：不得进清单。
@@ -138,7 +140,15 @@ def test_vector_store_search_uses_batch_and_matches_scalar():
                      [rng.gauss(0, 1) for _ in range(64)],
                      {"space_id": "s1" if i % 2 else "s2"})
     store.insert("exact", list(query), {"space_id": "s1"})
-    store.insert("damaged", [float("nan")] * 64, {"space_id": "s1"})
+    # chunk-check: a nan embedding is refused at insert; a damaged
+    # row can only be legacy/corrupt storage, so inject it behind
+    # the validated face and prove search still scores it safely.
+    with pytest.raises(ValueError):
+        store.insert("damaged", [float("nan")] * 64,
+                     {"space_id": "s1"})
+    with store._lock:
+        store._store["damaged"] = (
+            [float("nan")] * 64, {"space_id": "s1"})
     hits = store.search(query, top_k=5, space_id="s1")
     assert hits[0][0] == "exact"
     assert math.isclose(hits[0][1], 1.0, abs_tol=1e-12)

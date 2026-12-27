@@ -97,12 +97,17 @@ class TestAtomicReplace:
         store.insert("doc#0", [1.0, 0.0], {"text": "旧内容"})
         store.insert("doc#1", [0.0, 1.0], {"text": "旧尾部"})
 
+        # 循环引用 metadata 序列化 ValueError -> 事务中途失败
+        # （embedding 里的 object 已被 chunk_value 在写前拒绝，
+        # metadata object 又被 default=str 吞掉，两条都测不到
+        # 事务回滚，故坏点用循环引用）
+        bad_meta = {"text": "坏 chunk"}
+        bad_meta["self"] = bad_meta
         bad_items = [
             ("doc#0", [2.0, 0.0], {"text": "新内容"}),
-            # object 无法 JSON 序列化 -> 事务中途失败
-            ("doc#1", [object()], {"text": "坏 chunk"}),
+            ("doc#1", [0.0, 2.0], bad_meta),
         ]
-        with pytest.raises(TypeError):
+        with pytest.raises(ValueError):
             store.replace_prefix("doc#", bad_items)
 
         assert store.get("doc#0") == ([1.0, 0.0], {"text": "旧内容"})

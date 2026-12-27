@@ -98,9 +98,16 @@ def test_shell_bool_string_not_truthy():
                        params={"command": "ls", "shell": "false"})
     # shell="false" is not shell=True: no human arm token required
     assert gate(req) is True
+    # shell-check: only a real True arms a shell (shell_flag sole
+    # authority, downstream use_shell judged the same way), so a
+    # string "true" never opens a real shell either.
     req2 = WorldRequest(adapter="shell", action="run",
                         params={"command": "ls", "shell": "true"})
-    assert gate(req2) is False
+    assert gate(req2) is True
+    # A real shell=True without a human arm token is denied.
+    req3 = WorldRequest(adapter="shell", action="run",
+                        params={"command": "ls", "shell": True})
+    assert gate(req3) is False
 
 
 def test_repository_filter_fail_closed():

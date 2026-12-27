@@ -195,7 +195,11 @@ def test_host_command_tokenize_single_authority():
     assert validate._tokenize is capability._tokenize
     assert capability._tokenize('git commit -m "a b"') is not None
     assert capability._tokenize("") == []
-    assert capability._tokenize(None) == []
+    # shell-check: unparseable/non-text command tokenizes to None
+    # (fail-closed deny at callers), never an empty argv that
+    # could read as a valid no-op command.
+    assert capability._tokenize(None) is None
+    assert capability._tokenize('"unclosed') is None
 
 
 def test_state_change_audit_single_authority(monkeypatch):

@@ -195,7 +195,11 @@ class TestTheGaugeIsActuallyFed:
         stats = CheckpointStats()
         stats.record_status("nonsense")
         set_checkpointer_status("nonsense")
-        assert stats.last_status == "nonsense"
+        # checkpoint-check: unknown status is recorded as failed
+        # (status_or_failed sole authority) -- never ok, and the
+        # raw gauge mapping for an unknown string stays -1.
+        assert stats.last_status == "failed"
+        assert stats.status_counts == {"failed": 1}
 
         from src.reliability.audit_metrics import audit_checkpointer_status
 

@@ -39,17 +39,27 @@ def test_bool_authority():
 def test_allowlist_shell_string_false_stays_off():
     from src.ai.host_command.allowlist import entries_to_capabilities
 
+    # shell-check 起字符串旗标是损坏条目：整表 fail-closed 为空，
+    # "false" 绝不读成开、"true" 也绝不铸造 shell 授权（比旧
+    # parse_bool 规范化更严）。真 bool 条目原样保留。
+    assert entries_to_capabilities([{
+        "capability_id": "x", "program": "git",
+        "allow_shell": "false", "requires_approval": "false",
+    }]) == []
+    assert entries_to_capabilities([{
+        "capability_id": "y", "program": "git",
+        "allow_shell": "true", "requires_approval": "maybe",
+    }]) == []
     caps = entries_to_capabilities([{
-        "capability_id": "x", "allow_shell": "false",
-        "requires_approval": "false",
+        "capability_id": "x", "program": "git",
+        "allow_shell": False, "requires_approval": False,
     }, {
-        "capability_id": "y", "allow_shell": "true",
-        "requires_approval": "maybe",
+        "capability_id": "y", "program": "git",
+        "allow_shell": True, "requires_approval": True,
     }])
     assert caps[0].allow_shell is False
     assert caps[0].requires_approval is False
     assert caps[1].allow_shell is True
-    # invalid approval flag present -> fail closed (require approval)
     assert caps[1].requires_approval is True
 
 
