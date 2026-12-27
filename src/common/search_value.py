@@ -84,6 +84,16 @@ def search_flag(value: Any) -> bool:
     return value is True
 
 
+def search_abstain(value: Any) -> bool:
+    """Relevance gate stays on unless exactly False disables it.
+
+    ``abstain="false"`` is truthy and silently kept the gate in a
+    shape no caller meant; garbage must never disable the gate
+    either, so only a real ``False`` is the diagnostic escape.
+    """
+    return value is not False
+
+
 def known_principals_clean(value: Any) -> List[str]:
     """Known-account list: a bare string is ONE principal.
 

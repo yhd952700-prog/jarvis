@@ -22,6 +22,12 @@ from datetime import datetime
 from enum import Enum
 from typing import Any
 
+from src.common.search_value import (
+    search_identity_or_none,
+    search_limit,
+    search_query_or_none,
+    search_tags_clean,
+)
 from src.common.cli_value import (
     command_label,
     dict_or_raise,
@@ -108,35 +114,56 @@ class MemoryCommandManager:
     ) -> list[dict[str, Any]]:
         # Old-order probes only: equality, substring match,
         # sort rank and opaque codes. Text stays local.
-        stamps = sorted({str(e.created_at) for e in entries})
+        # Tampered rows (search-check-d): container content/tags/
+        # category/importance crashed the whole search or rode
+        # repr into facts.  Only judged shapes probe; garbage
+        # reads empty/zero and never matches.
+        def _text(value: Any) -> str:
+            return value if isinstance(value, str) else ""
+
+        def _num(value: Any) -> float:
+            if isinstance(value, bool) or not isinstance(
+                    value, (int, float)):
+                return 0.0
+            number = float(value)
+            return number if number == number and abs(
+                number) != float("inf") else 0.0
+
+        stamps = sorted({_text(e.created_at) for e in entries})
         ranks = {stamp: rank for rank, stamp in enumerate(stamps)}
         categories: list[Any] = []
         types = list(CliMemoryType)
         facts = []
         for entry in entries:
-            if entry.category not in categories:
-                categories.append(entry.category)
+            entry_category = _text(entry.category)
+            if entry_category not in categories:
+                categories.append(entry_category)
+            entry_type = entry.memory_type if isinstance(
+                entry.memory_type, CliMemoryType) else None
+            content = _text(entry.content)
             facts.append({
                 "type_eq": bool(
-                    memory_type
-                    and entry.memory_type.value == memory_type),
+                    memory_type and entry_type is not None
+                    and entry_type.value == memory_type),
                 "category_eq": bool(
-                    category and entry.category == category),
+                    category and entry_category == category),
                 "content_match": bool(
                     query_lower is not None
-                    and query_lower in entry.content.lower()),
+                    and query_lower in content.lower()),
                 "tag_match": bool(
                     query_lower is not None and any(
                         query_lower in t.lower()
-                        for t in entry.tags)),
-                "importance": float(entry.importance),
+                        for t in search_tags_clean(entry.tags))),
+                "importance": _num(entry.importance),
                 "importance_int": isinstance(
-                    entry.importance, int),
-                "created_rank": ranks[str(entry.created_at)],
-                "content_len": len(entry.content),
-                "type_code": types.index(entry.memory_type),
-                "category_code": categories.index(entry.category),
-                "access_count": int(entry.access_count),
+                    entry.importance, int) and not isinstance(
+                    entry.importance, bool),
+                "created_rank": ranks[_text(entry.created_at)],
+                "content_len": len(content),
+                "type_code": types.index(entry_type)
+                if entry_type is not None else -1,
+                "category_code": categories.index(entry_category),
+                "access_count": int(_num(entry.access_count)),
             })
         return facts
 
@@ -214,13 +241,25 @@ class MemoryCommandManager:
         limit: int = 10,
     ) -> dict[str, Any]:
         """Search memories by keyword."""
+        # Entrance judgement (search-check-d): container queries
+        # crashed .lower(); garbage/empty reads no results and is
+        # never echoed.  Bool/huge limits and garbage filters
+        # judge through search_value, never ride through.
+        judged_query = search_query_or_none(query)
+        limit = search_limit(limit, default=10, high=1000)
+        if judged_query is None:
+            return {"query": "", "total": 0, "limit": limit,
+                    "items": []}
+        memory_type = search_identity_or_none(memory_type)
+        category = search_identity_or_none(category)
+        query = judged_query
         query_lower = query.lower()
         entries = list(self._memories.values())
         verdict = self._judge("search", {
             "has_type_filter": bool(memory_type),
             "has_category_filter": bool(category),
-            "limit_is_int": isinstance(limit, int),
-            "limit": int(limit) if isinstance(limit, int) else 0,
+            "limit_is_int": True,
+            "limit": limit,
             "entries": self._entry_facts(
                 entries, memory_type, category, query_lower),
         })
@@ -234,13 +273,27 @@ class MemoryCommandManager:
             "limit": limit,
             "items": [
                 {
-                    "id": entries[index].memory_id,
-                    "content": entries[index].content,
-                    "type": entries[index].memory_type.value,
-                    "category": entries[index].category,
-                    "tags": entries[index].tags,
-                    "importance": entries[index].importance,
-                    "created_at": entries[index].created_at,
+                    "id": entries[index].memory_id
+                    if isinstance(entries[index].memory_id, str)
+                    else "",
+                    "content": entries[index].content
+                    if isinstance(entries[index].content, str)
+                    else "",
+                    "type": entries[index].memory_type.value
+                    if isinstance(entries[index].memory_type,
+                                  CliMemoryType) else "",
+                    "category": entries[index].category
+                    if isinstance(entries[index].category, str)
+                    else "",
+                    "tags": search_tags_clean(entries[index].tags),
+                    "importance": entries[index].importance
+                    if isinstance(entries[index].importance,
+                                  (int, float))
+                    and not isinstance(entries[index].importance,
+                                       bool) else 0.0,
+                    "created_at": entries[index].created_at
+                    if isinstance(entries[index].created_at, str)
+                    else "",
                 }
                 for index in verdict["order"]
             ],

@@ -38,6 +38,8 @@ from src.common.ingest_value import (
     judged_ingest_text, judged_ingest_vectors)
 from src.common.document_value import clean_document_chunk, clean_document_row, judged_document_count, judged_document_id
 from src.common.knowledge_value import clean_metadata, judged_owners, judged_page, judged_scope_flag, judged_scope_text, scope_text_or_raise
+from src.common.search_value import search_abstain, search_limit, search_query_or_none
+from src.common.vector_value import threshold_or_raise
 from .vector_store import get_vector_store
 
 logger = logging.getLogger("jarvis.knowledge.documents")
@@ -1118,6 +1120,39 @@ class KnowledgeDocumentService:
         ``retrieval.abstention_calibration`` says ``thresholds_from=
         "uncalibrated"`` so the caller can surface that honestly.
         """
+        # Entrance judgement (search-check-d): container queries
+        # reached the embedder and echoed back with secret repr,
+        # garbage top_k/threshold rode to the store, a garbage
+        # scope crashed, abstain="false" read truthy.  Garbage
+        # query/scope fail-closed empty, never widen, never echo.
+        top_k = search_limit(top_k, default=4, high=1000)
+        threshold = threshold_or_raise(threshold)
+        abstain = search_abstain(abstain)
+        if not isinstance(abstention_config, AbstentionConfig):
+            abstention_config = None
+        judged_query = search_query_or_none(query)
+        if judged_query is None or (
+                scope is not None
+                and not isinstance(scope, KnowledgeScope)):
+            return {
+                "query": "",
+                "top_k": top_k,
+                "hits": [],
+                "count": 0,
+                "retrieval": {
+                    "mode": "vector",
+                    "fts_available": False,
+                    "status": "no_relevant",
+                    "reason": "empty_query"
+                    if judged_query is None else "invalid_scope",
+                    "top_score": None,
+                    "runner_up_score": None,
+                    "thresholds": {},
+                    "abstained": False,
+                    "hits": [],
+                },
+            }
+        query = judged_query
         # MEM-020：向量模型在、但索引不可用（维度/模型错配、向量库故障）时，
         # 过去的实现照样去检索，余弦算不出分就静默返回 no_relevant，用户看到
         # 「全绿但不可用」。这里先看 status，把降级状态原样放进响应；模型本身
