@@ -8166,5 +8166,21 @@
  "模型资源说明（可选）": "Model resource note (optional)",
  "私有记忆恒开。部门共享须先归属部门，空间/公司知识须先归属空间，后端会校验，不会静默降级。": "Private memory is always on. Department sharing needs a department; space/company knowledge needs a space. The backend validates and never silently downgrades.",
  "空间知识": "Space knowledge",
- "记忆开关（逐项）": "Memory switches (item by item)"
+ "记忆开关（逐项）": "Memory switches (item by item)",
+ "每日摘要": "Daily digest",
+ "成本路由": "Cost routing",
+ "离席锁": "Idle lock",
+ "5 分钟": "5 minutes",
+ "15 分钟": "15 minutes",
+ "30 分钟": "30 minutes",
+ "1 小时": "1 hour",
+ "2 小时": "2 hours",
+ "8 小时": "8 hours",
+ "每天一份工作摘要（后端账号设置，只影响你）": "One work digest a day (backend account setting, only affects you)",
+ "还没连接后端：连接后在这里开关每日摘要": "Backend not connected: connect to switch the daily digest here",
+ "后端账号设置读取失败：": "Failed to read backend account settings: ",
+ "没人操作超过这个时间就自动锁定，要解锁才能继续（后端保存）": "Locks automatically after this long with no activity; unlock to continue (saved on backend)",
+ "还没连接后端：连接后在这里设置离席锁": "Backend not connected: connect to set the idle lock here",
+ "能用便宜模型办的事自动走便宜模型，省花费（后端账号设置）": "Work a cheaper model can do goes to the cheaper model automatically, saving cost (backend account setting)",
+ "还没连接后端：连接后在这里开关成本路由": "Backend not connected: connect to switch cost routing here"
 }

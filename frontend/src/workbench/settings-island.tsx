@@ -41,6 +41,8 @@ export interface SettingsSnapshot {
     perfFull: boolean; perfTier: string;
     pointChat: boolean; pointCombo: string; pointVoice: boolean;
     theme?: string; lang?: string; bootMode?: string;
+    digest?: boolean | null; costRouting?: boolean | null;
+    idleLock?: number | null; acctErr?: string; acctBusy?: string;
   };
   apprDesc: string;
   modelDefaultDesc?: string;
@@ -1151,12 +1153,6 @@ function P35OpsFold({ group, snap, bridge }: {
           {row("时区同步到后端",
             "把本机时区选择（" + o.tzLabel + "）写入后端，提醒/例行按它走",
             btn("同步时区", "do", "timezone-sync"))}
-          {row("每日摘要 / 成本路由",
-            "账号级开关（只影响自己）：点按即按后端当前状态取反并回读确认",
-            <>
-              {btn("每日摘要开关", "do", "digest-toggle")}
-              {btn("成本路由开关", "do", "cost-routing-toggle")}
-            </>)}
           {row("权限试算",
             "只读判定能不能做（不建审批单）",
             <>
@@ -1696,6 +1692,14 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
         <Line t="通知提醒" d="每位员工单独开关：做完了 / 卡住了 / 要你拍板 / 预算提醒">
           <button className="set-btn" onClick={() => bridge.onGroup("bot")}>员工设置</button>
         </Line>
+        <Line t="每日摘要" d={snap.live
+          ? (p.acctErr ? "后端账号设置读取失败：" + p.acctErr
+            : "每天一份工作摘要（后端账号设置，只影响你）")
+          : "还没连接后端：连接后在这里开关每日摘要"}>
+          {snap.live && p.digest != null
+            ? toggle("jarvis-daily-digest", p.digest)
+            : <Tag t={snap.live ? "读取中" : COPY.unconnected} />}
+        </Line>
         <div data-jc-card="push" />
         <Line t="回车发送" d="输入框按回车发送消息">
           {toggle("jarvis-enter-send", p.enterSend)}</Line>
@@ -1847,10 +1851,10 @@ const SET_ANCHORS: { label: string; kw: string; group: string; fold?: string; se
   { label: "系统", kw: "系统 版本 更新 健康 订阅监测 外部请求分诊 关于 系统健康 就绪状态 子系统 排程队列 链路追踪 告警通知 条码与 PDF 日志 出网登记 身份账本 身份名单 权限名单 本地模型权重 权重清单 下载权重 插件登记 操作台舰队 操作台日报 操作台待办 企业知识库 临期文档 文档名单 记忆图谱 操作台账本 技能运行 例行运行 主动盯守 审计趋势 电脑操控 会话状态 学习进化 进化中心 外部协作与成本路由 记忆睡眠 机会风险雷达 故障自愈 多模态理解 企业邮箱 推演与孪生 迁移与投递 自我安检 黄金回归 备份清单 浏览器与同步加密 审计日志 诊断包 后端能力 提示 版本更新 运维与审计 审计 审计事件列表 审计事件详情 导出审计归档 接口调用观察统计 系统设置聚合（模型/日志/用量/账号） 成本异常扫描（只读） 成本异常扫描并暂停异常员工 生成每日汇总 最近一次混沌演练报告 黄金回归运行 设为黄金回归基线 内核 内核生命周期快照 初始化已存在内核 停止全部内核 暂停内核 恢复内核", group: "general", fold: "system" },
   { label: "数据与隐私", kw: "数据 隐私 导出 删除 备份 清除本机数据", group: "general", fold: "data" },
   { label: "员工", kw: "导入 导出 默认模型 记忆 例行 电脑 导入员工 导出员工 默认模型 记忆范围 员工电脑", group: "bot" },
-  { label: "审批与权限", kw: "审批 档位 待审批 例外 应用权限 设备 画像 备份 升级 通知 审批档位 例外名单 主人隐私 主人画像与隐私 网络设备与记忆 全局权限策略、聊天扩展与收件箱 说明 备份、升级、通知与代码图谱 主人与隐私 网络白名单 主人画像 主人身份 主人全部任务 工作台条目清单 导出数据 ZIP 出站清单（含自定义） 第三方通知/许可 传输预览（发什么给谁） 加白名单主机 整表替换白名单 删白名单主机 我的画像 更新画像 待确认画像事实 批准待确认事实 拒绝待确认事实 删画像事实 删画像偏好 清空我的画像 跨设备同步快照 局域网已配对设备 撤销全部局域网设备 撤销局域网设备 关闭局域网访问 开启局域网访问 网络总线消息 联网检索开关状态 设置联网检索开关 设置远程访问模式 取用下级账号记忆 记忆代管开关状态 设置记忆代管开关 匹配历史决定 应用历史决定 导入记忆条目 删除迁移隔离记录 无归属历史记忆与隔离区 删除无归属历史记忆 内核拦截配置 当前运行模式 切换运行模式 危险命令确认开关状态 开关危险命令确认 即时保存一条用户消息 撤回未认领的即时保存 会话统计 用一句话打开页面 同步 Gmail 到收件箱 升级许可 授权状态 校验许可证载荷 执行升级 检查可用升级 回滚升级 升级状态 备份恢复 备份恢复演练 备份列表 恢复指定备份 恢复最近备份 立即备份 备份状态 通知列表 新建通知 全部通知已确认 删除通知 确认单条通知 构建代码图谱 查概念调用方 解释概念关系 代码图谱状态", group: "perm" },
+  { label: "审批与权限", kw: "审批 档位 待审批 离席锁 例外 应用权限 设备 画像 备份 升级 通知 审批档位 例外名单 主人隐私 主人画像与隐私 网络设备与记忆 全局权限策略、聊天扩展与收件箱 说明 备份、升级、通知与代码图谱 主人与隐私 网络白名单 主人画像 主人身份 主人全部任务 工作台条目清单 导出数据 ZIP 出站清单（含自定义） 第三方通知/许可 传输预览（发什么给谁） 加白名单主机 整表替换白名单 删白名单主机 我的画像 更新画像 待确认画像事实 批准待确认事实 拒绝待确认事实 删画像事实 删画像偏好 清空我的画像 跨设备同步快照 局域网已配对设备 撤销全部局域网设备 撤销局域网设备 关闭局域网访问 开启局域网访问 网络总线消息 联网检索开关状态 设置联网检索开关 设置远程访问模式 取用下级账号记忆 记忆代管开关状态 设置记忆代管开关 匹配历史决定 应用历史决定 导入记忆条目 删除迁移隔离记录 无归属历史记忆与隔离区 删除无归属历史记忆 内核拦截配置 当前运行模式 切换运行模式 危险命令确认开关状态 开关危险命令确认 即时保存一条用户消息 撤回未认领的即时保存 会话统计 用一句话打开页面 同步 Gmail 到收件箱 升级许可 授权状态 校验许可证载荷 执行升级 检查可用升级 回滚升级 升级状态 备份恢复 备份恢复演练 备份列表 恢复指定备份 恢复最近备份 立即备份 备份状态 通知列表 新建通知 全部通知已确认 删除通知 确认单条通知 构建代码图谱 查概念调用方 解释概念关系 代码图谱状态", group: "perm" },
   { label: "保险库", kw: "保险库 密钥 密码 登录 支付 全部条目", group: "vault" },
-  { label: "用量", kw: "用量 花费 预算 成本 token 预算软提醒 提醒阈值 调用次数 总 Token 费用 LLM 评估（本地指标） 分析报表（duckdb 只读聚合） 经营指标（口径可复算） 后端每月总上限（硬上限） 员工后端硬预算（已配置） 按空间筛选 你的 AI 员工", group: "usage" },
-  { label: "通知与输入", kw: "通知与输入 通知提醒 快捷键 回车发送 推送", group: "general", sel: '[data-set-card="notify-input"]' },
+  { label: "用量", kw: "用量 花费 预算 成本路由 token 预算软提醒 提醒阈值 调用次数 总 Token 费用 LLM 评估（本地指标） 分析报表（duckdb 只读聚合） 经营指标（口径可复算） 后端每月总上限（硬上限） 员工后端硬预算（已配置） 按空间筛选 你的 AI 员工", group: "usage" },
+  { label: "通知与输入", kw: "通知与输入 通知提醒 快捷键 回车发送 推送 每日摘要", group: "general", sel: '[data-set-card="notify-input"]' },
   { label: "语音管理", kw: "语音管理 语音、声纹与唤醒 声纹 唤醒 语音设置 语音处理 语音调参 保存语音调参 语音轮次诊断 上报语音轮次 录音转字幕段 说话人分离 语音文本翻译 录入声纹 删除声纹 声纹校准 下载声纹模型 声纹模型下载进度 唤醒词验证 常驻监听开关 下载唤醒模型 唤醒模型下载进度 下载旧唤醒小模型", group: "general", sel: '[data-set-card="voice"]' },
   // Beauty5 batch15: every remaining General fold gets an anchor
   // (advanced / p35 a-d / ops e-f / claim folds were unsearchable).
@@ -1859,7 +1863,7 @@ const SET_ANCHORS: { label: string; kw: string; group: string; fold?: string; se
   { label: "能力与记忆", kw: "能力 记忆 知识 文件 关于 能力中心 知识中心 关于与隐私 系统状态", group: "general", fold: "p35b" },
   { label: "连接与数据", kw: "连接 操作台 白名单 共享 我的数据 主机命令白名单 共享话题 反馈与支持 运行概况 总览 自改审查", group: "general", fold: "p35c" },
   { label: "系统类", kw: "时区 全局搜索 主机健康 桌面版 时区与账号设置 全局搜索 主机健康 恢复码 桌面版下载 本机偏好与版本", group: "general", fold: "p35d" },
-  { label: "日常操作", kw: "例行跳过下次 通知 反馈 治理 连接 全部通知 收件箱 反馈与支持 提交反馈 备份与恢复 时区同步到后端 每日摘要 / 成本路由 权限试算 安全簇总览 钓鱼检查 PII 脱敏 安全判定 技术簇总览 功能开关 时区货币 技术判定 成员邮箱检查 按任务用量 吉祥物状态快照 治理 技能启停 记忆 / 知识 / 文件搜索 共享话题 新建话题 发言 连接中心", group: "general", fold: "p35e" },
+  { label: "日常操作", kw: "例行跳过下次 通知 反馈 治理 连接 全部通知 收件箱 反馈与支持 提交反馈 备份与恢复 时区同步到后端 权限试算 安全簇总览 钓鱼检查 PII 脱敏 安全判定 技术簇总览 功能开关 时区货币 技术判定 成员邮箱检查 按任务用量 吉祥物状态快照 治理 技能启停 记忆 / 知识 / 文件搜索 共享话题 新建话题 发言 连接中心", group: "general", fold: "p35e" },
   { label: "高级操作", kw: "白名单 自改审查 我的数据 连接表单 验证清单逐条打勾 共享话题交接 技能绑定/解绑/导入 主机命令白名单 操作台锁 设锁密码 预算/控制 余额告警设置 治理认领/工具名单 自改批准链 我的数据导出/下载 删除我的数据（两段） 备份迁移包 工单状态 运行概况真读 全局搜索（历史/收藏本机）", group: "general", fold: "p35f" },
   { label: "未归属记忆认领", kw: "未归属 记忆 认领", group: "general", fold: "legacy" },
   { label: "未归属目标/员工认领", kw: "未归属 目标 员工 认领", group: "general", fold: "export-claim" },
@@ -1877,6 +1881,9 @@ const SET_DESC: Record<string, string[]> = {
     "减少界面动画",
   ],
   "通知与输入": [
+    "每天一份工作摘要（后端账号设置，只影响你）",
+    "还没连接后端：连接后在这里开关每日摘要",
+    "后端账号设置读取失败：",
     "每位员工单独开关：做完了 / 卡住了 / 要你拍板 / 预算提醒",
     "输入框按回车发送消息",
     "Ctrl/⌘ K 全局搜索 · Esc 关闭弹窗",
@@ -2004,6 +2011,8 @@ const SET_DESC: Record<string, string[]> = {
     "新员工默认使用的模型",
   ],
   "审批与权限": [
+    "没人操作超过这个时间就自动锁定，要解锁才能继续（后端保存）",
+    "还没连接后端：连接后在这里设置离席锁",
     "和左栏待审批数字同一份清单，批准或拒绝都在那里处理",
     "对外发送与发布、付款、购买、合同、支出、API Key，无论哪一档都先经你批准",
     "已连接应用能访问什么、能做到哪一步",
@@ -2017,6 +2026,10 @@ const SET_DESC: Record<string, string[]> = {
     "设备配对与记忆管理都走后端真调用；撤销与关闭类动作执行前先确认。",
     "权限策略改动记入审计日志；收件箱未接通时后端如实返回未连接。",
     "备份与升级都走后端真调用；恢复与回滚执行前先确认，未勾选确认只做预检。",
+  ],
+  "用量": [
+    "能用便宜模型办的事自动走便宜模型，省花费（后端账号设置）",
+    "还没连接后端：连接后在这里开关成本路由",
   ],
   "保险库": [
     "登录信息、支付、联系信息与环境密钥。员工使用须经你批准，明文不回传，密钥只写不回显。",
@@ -2231,6 +2244,29 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
             </Line>
             <Line t="例外名单" d="对外发送与发布、付款、购买、合同、支出、API Key，无论哪一档都先经你批准">
               <span className="set-state-badge on">始终先问你</span></Line>
+            <Line t="离席锁" d={snap.live
+              ? (snap.prefs.acctErr
+                ? "后端账号设置读取失败：" + snap.prefs.acctErr
+                : "没人操作超过这个时间就自动锁定，要解锁才能继续（后端保存）")
+              : "还没连接后端：连接后在这里设置离席锁"}>
+              {snap.live && snap.prefs.idleLock != null ? (
+                <FormSelect className="set-sel" aria-label="离席锁"
+                  value={String(snap.prefs.idleLock)}
+                  onValueChange={(v) => bridge.onPref("jarvis-idle-lock", v)}>
+                  <option value="0">关闭</option>
+                  <option value="300">5 分钟</option>
+                  <option value="900">15 分钟</option>
+                  <option value="1800">30 分钟</option>
+                  <option value="3600">1 小时</option>
+                  <option value="7200">2 小时</option>
+                  <option value="28800">8 小时</option>
+                  {![0, 300, 900, 1800, 3600, 7200, 28800].includes(
+                    snap.prefs.idleLock) && (
+                    <option value={String(snap.prefs.idleLock)}>
+                      {Math.round(snap.prefs.idleLock / 60)} 分钟（当前）</option>)}
+                </FormSelect>
+              ) : <Tag t={snap.live ? "读取中" : COPY.unconnected} />}
+            </Line>
             <Line t="应用权限" d="已连接应用能访问什么、能做到哪一步">
               <button className="set-btn" onClick={() => bridge.onGo("apps")}>连接应用</button>
             </Line>
@@ -2283,7 +2319,25 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
           </div>
         )}
         {snap.cur === "usage" && (
-          <div className="set-card"><div id="setUsageIsland" /></div>
+          <div className="set-card">
+            <Line t="成本路由" d={snap.live
+              ? (snap.prefs.acctErr
+                ? "后端账号设置读取失败：" + snap.prefs.acctErr
+                : "能用便宜模型办的事自动走便宜模型，省花费（后端账号设置）")
+              : "还没连接后端：连接后在这里开关成本路由"}>
+              {snap.live && snap.prefs.costRouting != null ? (
+                <span className="set-switch-wrap">
+                  <FormSwitch className="jc-switch"
+                    checked={snap.prefs.costRouting}
+                    aria-label={snap.prefs.costRouting
+                      ? "已开启，点按关闭" : "已关闭，点按开启"}
+                    onCheckedChange={() =>
+                      bridge.onTogglePref("jarvis-cost-routing")} />
+                </span>
+              ) : <Tag t={snap.live ? "读取中" : COPY.unconnected} />}
+            </Line>
+            <div id="setUsageIsland" />
+          </div>
         )}
       </div>
     </div>

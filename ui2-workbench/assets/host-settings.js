@@ -175,8 +175,39 @@ try{
  if(_mq.addEventListener)_mq.addEventListener("change",_onMq);
  else if(_mq.addListener)_mq.addListener(_onMq);
 }catch(e){}
+/* 账号设置真状态（beauty6-b18）：每日摘要/成本路由/离席锁从后端
+   读真值显示，开关写后端确认后才更新，不盲切换。 */
+var acctSet={loaded:false,loading:false,digest:null,cost:null,idle:null,err:"",busy:""};
+function acctSetLoad(){
+ if(acctSet.loaded||acctSet.loading)return;
+ if(!(window.JarvisAdapter&&JarvisAdapter.live))return;
+ acctSet.loading=true;
+ JarvisAdapter.accountSettings().then(function(d){
+  acctSet.digest=!!(d&&d.daily_digest_enabled);
+  acctSet.cost=!!(d&&d.cost_routing_enabled);
+  return JarvisAdapter.idleLockStatus?JarvisAdapter.idleLockStatus():null;
+ }).then(function(d){
+  if(d)acctSet.idle=(typeof d.idle_timeout_seconds==="number")?d.idle_timeout_seconds:null;
+  acctSet.loaded=true;acctSet.loading=false;acctSet.err="";
+  if(window.renderSettings)renderSettings();
+ }).catch(function(e){
+  acctSet.loading=false;acctSet.err=JarvisAdapter.errorText?JarvisAdapter.errorText(e):String(e);
+  if(window.renderSettings)renderSettings()})}
+function acctSetToggle(field){
+ if(acctSet.busy)return;acctSet.busy=field;window.renderSettings();
+ var cur=field==="daily_digest_enabled"?acctSet.digest:acctSet.cost;
+ var patch={};patch[field]=!cur;
+ JarvisAdapter.updateAccountSettings(patch).then(function(d){
+  acctSet.digest=!!(d&&d.daily_digest_enabled);
+  acctSet.cost=!!(d&&d.cost_routing_enabled);
+  acctSet.busy="";toast((field==="daily_digest_enabled"?"每日摘要":"成本路由")
+   +"已"+(patch[field]?"开启":"关闭")+"（后端已确认）");window.renderSettings();
+ }).catch(function(e){acctSet.busy="";
+  toast("保存失败："+(JarvisAdapter.errorText?JarvisAdapter.errorText(e):e));
+  window.renderSettings()})}
 function settingsSnapshot(){
  var live=!!(window.JarvisAdapter&&JarvisAdapter.live);
+ if(live)acctSetLoad();
  return {cur:cur,live:live,foldOpen:foldOpen,
   prefs:{datefmt:(window.jcDateFmt?jcDateFmt():(localStorage.getItem("jarvis-datefmt")||"iso")),
    tz:localStorage.getItem("jarvis-tz")||"America/Tijuana",
@@ -189,7 +220,11 @@ function settingsSnapshot(){
    pointCombo:localStorage.getItem("jarvis-point-combo")||"alt-space",
    pointVoice:localStorage.getItem("jarvis-point-voice")==="1",
    theme:(function(){var t=localStorage.getItem("jarvis-theme");return t==="dark"||t==="system"?t:"light"})(),
-   lang:localStorage.getItem("jarvis-lang")==="en"?"en":"zh-CN"},
+   lang:localStorage.getItem("jarvis-lang")==="en"?"en":"zh-CN",
+   bootMode:(function(){var b=localStorage.getItem("jarvis-boot-mode");
+    return b==="simple"||b==="off"?b:"on"})(),
+   digest:acctSet.digest,costRouting:acctSet.cost,
+   idleLock:acctSet.idle,acctErr:acctSet.err,acctBusy:acctSet.busy},
   modelDefaultDesc:(function(){
    if(!live)return "新员工默认使用的模型（还没连接后端，连接后显示真实默认）";
    var nameOf=function(pk){if(!pk)return "";
@@ -225,13 +260,26 @@ var settingsBridge={
  onPref:function(key,value){
   if(key==="jarvis-tz"){window.setTzSync(value);window.renderSettings();return}
   try{localStorage.setItem(key,value)}catch(e){}
-  if(key==="jarvis-theme"){applyTheme(value);toast(value==="dark"?"已切换深色外观":value==="system"?"已跟随系统外观":"已切换浅色外观");window.renderSettings();return}
-  if(key==="jarvis-lang"){document.documentElement.lang=value==="en"?"en":"zh-CN";if(window.JarvisI18n)JarvisI18n.setLanguage(value);toast("语言已保存");window.renderSettings();return}
+  if(key==="jarvis-theme"){applyTheme(value);toast(value==="dark"?"已切换深色外观":value==="system"?"已跟随系统外观":"已切换浅色外观");window.renderSettings();
+   if(window.JarvisAdapter&&JarvisAdapter.live)JarvisAdapter.updateAccountSettings({theme:value==="system"?null:value}).catch(function(e){toast("主题同步后端失败："+JarvisAdapter.errorText(e)+"（本机选择已保存）")});return}
+  if(key==="jarvis-lang"){document.documentElement.lang=value==="en"?"en":"zh-CN";if(window.JarvisI18n)JarvisI18n.setLanguage(value);toast("语言已保存");window.renderSettings();
+   if(window.JarvisAdapter&&JarvisAdapter.live)JarvisAdapter.updateAccountSettings({language:value==="en"?"en":"zh"}).catch(function(e){toast("语言同步后端失败："+JarvisAdapter.errorText(e)+"（本机选择已保存）")});return}
+  if(key==="jarvis-boot-mode"){toast("开机动画已保存");window.renderSettings();return}
+  if(key==="jarvis-idle-lock"){
+   if(!(window.JarvisAdapter&&JarvisAdapter.live&&JarvisAdapter.idleLockSet)){toast("还没连接后端，离席锁未保存");window.renderSettings();return}
+   JarvisAdapter.idleLockSet(Number(value)).then(function(d){
+    acctSet.idle=(d&&typeof d.idle_timeout_seconds==="number")?d.idle_timeout_seconds:Number(value);
+    toast(acctSet.idle?"离席锁已保存（后端已确认）":"离席锁已关闭（后端已确认）");
+    window.renderSettings()}).catch(function(e){
+    toast("离席锁保存失败："+JarvisAdapter.errorText(e));window.renderSettings()});
+   return}
   if(key==="jarvis-datefmt"){toast("日期格式已保存");window.renderSettings()}},
  onTogglePref:function(key){
   if(key==="jarvis-reduce-motion"){window.setMotion();return}
   if(key==="jarvis-perf-full"){window.setPerfFull();return}
   if(key==="jarvis-enter-send"){window.setToggle(key);return}
+  if(key==="jarvis-daily-digest"){acctSetToggle("daily_digest_enabled");return}
+  if(key==="jarvis-cost-routing"){acctSetToggle("cost_routing_enabled");return}
   window.setPointPref(key)},
  onGo:function(view){
   window.setGo(document.body.classList.contains("mobile")?"phShow":"show",view)},
