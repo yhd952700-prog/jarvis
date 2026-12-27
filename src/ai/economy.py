@@ -34,6 +34,15 @@ import uuid
 from typing import Any
 
 from .observability import observe
+from src.common.ledger_value import (
+    ledger_batch_rows_or_none,
+    ledger_count_or_none,
+    ledger_flag_or_none,
+    ledger_index_or_none,
+    ledger_model_or_none,
+    ledger_money_or_none,
+    ledger_pricing_status_or_none,
+)
 
 # Pricing entry: a float means "cost per 1K tokens (input+output)"; a dict
 # {"input": x, "output": y} gives separate input/output prices per 1K tokens.
@@ -419,23 +428,40 @@ class BillingEngine:
         cache_write) rows, same verdicts in row order.
         Ledger reports price thousands of rows; per-row IPC
         would make the report latency linear in spawns."""
+        clean_rows = ledger_batch_rows_or_none(rows)
+        if clean_rows is None:
+            raise ValueError("invalid ledger batch rows")
         params_rows = []
         facts_rows = []
-        for row in rows:
-            model, tokens_in, tokens_out = row[0], row[1], row[2]
-            cache_read = row[3] if len(row) > 3 else 0
-            cache_write = row[4] if len(row) > 4 else 0
+        for model, tokens_in, tokens_out, cache_read, cache_write in clean_rows:
             params, facts = self._price_params(
                 model, tokens_in, tokens_out, cache_read, cache_write)
             params_rows.append(params)
             facts_rows.append(facts)
         verdict = _call("price_batch", {"rows": params_rows})
+        if not isinstance(verdict, dict) or not isinstance(
+                verdict.get("rows"), list) or len(
+                verdict["rows"]) != len(facts_rows):
+            raise RuntimeError("economy billing core verdict malformed")
         costs: list[float | None] = []
         for row_verdict, facts in zip(verdict["rows"], facts_rows, strict=True):
+            if not isinstance(row_verdict, dict):
+                raise RuntimeError("economy billing core verdict malformed")
             _raise_verdict_error(row_verdict, facts)
-            costs.append(
-                None if row_verdict.get("unknown")
-                else _decode_number(row_verdict["cost"]))
+            unknown = ledger_flag_or_none(row_verdict.get("unknown"))
+            if unknown is None:
+                raise RuntimeError("economy billing core verdict malformed")
+            if unknown:
+                costs.append(None)
+                continue
+            try:
+                cost = _decode_number(row_verdict.get("cost"))
+            except (TypeError, ValueError):
+                raise RuntimeError(
+                    "economy billing core verdict malformed") from None
+            if ledger_money_or_none(cost) is None:
+                raise RuntimeError("economy billing core verdict malformed")
+            costs.append(cost)
         return costs
 
     def _price(
@@ -474,15 +500,14 @@ class BillingEngine:
         replay, model names stay local as identity indices).
         Rows are (model, tokens_in, tokens_out[, cache_read,
         cache_write])."""
-        rows = list(rows)
-        identities: dict[Any, int] = {}
-        models: list[Any] = []
+        clean_rows = ledger_batch_rows_or_none(rows)
+        if clean_rows is None:
+            raise ValueError("invalid ledger batch rows")
+        identities: dict[str, int] = {}
+        models: list[str] = []
         params_rows = []
         facts_rows = []
-        for row in rows:
-            model, tokens_in, tokens_out = row[0], row[1], row[2]
-            cache_read = row[3] if len(row) > 3 else 0
-            cache_write = row[4] if len(row) > 4 else 0
+        for model, tokens_in, tokens_out, cache_read, cache_write in clean_rows:
             if model not in identities:
                 identities[model] = len(models)
                 models.append(model)
@@ -496,45 +521,88 @@ class BillingEngine:
             })
             facts_rows.append(facts)
         verdict = _call("ledger_report", {"rows": params_rows})
+        if not isinstance(verdict, dict):
+            raise RuntimeError("economy billing core verdict malformed")
         error = verdict.get("error")
         if error:
-            row_facts = facts_rows[int(error.get("row") or 0)]
-            _raise_verdict_error(verdict, row_facts)
+            if not isinstance(error, dict):
+                raise RuntimeError("economy billing core verdict malformed")
+            row_index = ledger_index_or_none(
+                error.get("row", 0), len(facts_rows))
+            if row_index is None:
+                raise RuntimeError("economy billing core verdict malformed")
+            _raise_verdict_error(verdict, facts_rows[row_index])
+            raise RuntimeError("economy billing core verdict malformed")
+        model_rows = verdict.get("models")
+        unknown_ids = verdict.get("unknown_identities")
+        model_count = ledger_count_or_none(verdict.get("model_count"))
+        known_count = ledger_count_or_none(verdict.get("known_count"))
+        complete = ledger_flag_or_none(verdict.get("total_cost_complete"))
+        total_cost = ledger_money_or_none(verdict.get("total_cost"))
+        if (not isinstance(model_rows, list)
+                or not isinstance(unknown_ids, list)
+                or model_count is None or known_count is None
+                or complete is None or total_cost is None):
+            raise RuntimeError("economy billing core verdict malformed")
+        try:
+            total_tokens = _decode_number(verdict.get("total_tokens"))
+        except (TypeError, ValueError):
+            raise RuntimeError(
+                "economy billing core verdict malformed") from None
+        if ledger_money_or_none(total_tokens) is None:
+            raise RuntimeError("economy billing core verdict malformed")
         models_out: dict[str, dict[str, object]] = {}
-        for row_verdict in verdict["models"]:
-            unknown = bool(row_verdict["unknown"])
-            models_out[models[int(row_verdict["identity"])]] = {
-                "tokens_in": _decode_number(row_verdict["tokens_in"]),
-                "tokens_out": _decode_number(row_verdict["tokens_out"]),
-                "tokens_cache_read": _decode_number(
-                    row_verdict["tokens_cache_read"]),
-                "tokens_cache_write": _decode_number(
-                    row_verdict["tokens_cache_write"]),
-                "total_tokens": _decode_number(
-                    row_verdict["total_tokens"]),
-                "cost": None if unknown else float(row_verdict["cost"]),
-                "pricing_status": row_verdict["pricing_status"],
+        for row_verdict in model_rows:
+            if not isinstance(row_verdict, dict):
+                raise RuntimeError("economy billing core verdict malformed")
+            identity = ledger_index_or_none(
+                row_verdict.get("identity"), len(models))
+            unknown = ledger_flag_or_none(row_verdict.get("unknown"))
+            status = ledger_pricing_status_or_none(
+                row_verdict.get("pricing_status"))
+            cost = ledger_money_or_none(row_verdict.get("cost"))
+            if (identity is None or unknown is None or status is None
+                    or (not unknown and cost is None)):
+                raise RuntimeError("economy billing core verdict malformed")
+            try:
+                tokens = {
+                    field: _decode_number(row_verdict.get(field))
+                    for field in ("tokens_in", "tokens_out",
+                                  "tokens_cache_read",
+                                  "tokens_cache_write", "total_tokens")
+                }
+            except (TypeError, ValueError):
+                raise RuntimeError(
+                    "economy billing core verdict malformed") from None
+            if any(ledger_money_or_none(v) is None
+                   for v in tokens.values()):
+                raise RuntimeError("economy billing core verdict malformed")
+            models_out[models[identity]] = {
+                **tokens,
+                "cost": None if unknown else cost,
+                "pricing_status": status,
                 "message": self.UNKNOWN_COST_MESSAGE if unknown else "",
             }
-        unknown_models = [
-            models[int(index)] for index in verdict["unknown_identities"]]
+        unknown_models = []
+        for index in unknown_ids:
+            identity = ledger_index_or_none(index, len(models))
+            if identity is None:
+                raise RuntimeError("economy billing core verdict malformed")
+            unknown_models.append(models[identity])
         return {
             "models": models_out,
-            "total_tokens": (
-                _decode_number(verdict["total_tokens"])
-                if verdict.get("model_count") else 0),
-            "total_cost": (
-                float(verdict["total_cost"])
-                if verdict.get("known_count") else 0),
-            "total_cost_complete": bool(verdict["total_cost_complete"]),
+            "total_tokens": total_tokens if model_count else 0,
+            "total_cost": total_cost if known_count else 0,
+            "total_cost_complete": complete,
             "unknown_models": unknown_models,
             "message": self.UNKNOWN_COST_MESSAGE if unknown_models else "",
-            "model_count": int(verdict["model_count"]),
+            "model_count": model_count,
         }
 
     def has_price(self, model: str) -> bool:
         """Whether this model has a price entry."""
-        return model in self._price_table
+        clean = ledger_model_or_none(model)
+        return clean is not None and clean in self._price_table
 
     @observe("billing.record_usage")
     def record_usage(

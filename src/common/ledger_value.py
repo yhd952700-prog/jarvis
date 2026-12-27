@@ -289,3 +289,88 @@ def stored_text_or_empty(value: Any) -> str:
 
 def stored_text_or_none(value: Any) -> Optional[str]:
     return value if isinstance(value, str) and value else None
+
+
+# -- Ledger check C (2026-12-27): economy batch ledger faces
+# (ledger_report / estimate_costs).  Bare-string rows were
+# iterated per character, short rows crashed IndexError,
+# unhashable/container model identities crashed or rode into
+# the report as keys, and a tampered core verdict (identity
+# out of range, unknown="false", container cost/status)
+# crashed or rode through.  Same rule: judge shape here,
+# refuse garbage before any IPC, fail closed on verdicts.
+
+MAX_LEDGER_MODEL_CHARS = 256
+MAX_LEDGER_BATCH_ROWS = 100000
+LEDGER_PRICING_STATUSES = ("priced", "unknown")
+
+
+def ledger_model_or_none(value: Any) -> Optional[str]:
+    """Model identity: single-line bounded text, else None."""
+    return _clean_text(value, MAX_LEDGER_MODEL_CHARS)
+
+
+def ledger_batch_rows_or_none(value: Any) -> Optional[list]:
+    """Batch ledger rows normalized to 5-tuples, else None.
+
+    Rows are (model, tokens_in, tokens_out[, cache_read,
+    cache_write]).  A bare string/dict/None is not rows
+    (iterating it priced characters/keys); a short or
+    over-long row and a garbage model refuse the batch
+    whole -- pricing half a ledger silently is worse.
+    Token values keep their typed-fact judgement in the
+    core adapter; only row/model shape judges here.
+    """
+    if value is None or isinstance(value, (str, bytes, dict)):
+        return None
+    try:
+        rows = list(value)
+    except TypeError:
+        return None
+    if len(rows) > MAX_LEDGER_BATCH_ROWS:
+        return None
+    normalized = []
+    for row in rows:
+        if not isinstance(row, (list, tuple)) or not 3 <= len(row) <= 5:
+            return None
+        model = ledger_model_or_none(row[0])
+        if model is None:
+            return None
+        normalized.append((
+            model, row[1], row[2],
+            row[3] if len(row) > 3 else 0,
+            row[4] if len(row) > 4 else 0,
+        ))
+    return normalized
+
+
+def ledger_index_or_none(value: Any, count: int) -> Optional[int]:
+    """Verdict identity index: true int inside range."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 0 <= value < count else None
+
+
+def ledger_count_or_none(value: Any) -> Optional[int]:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 0 <= value <= MAX_LEDGER_BATCH_ROWS else None
+
+
+def ledger_flag_or_none(value: Any) -> Optional[bool]:
+    """Verdict flag: only a true bool (\"false\" is not False)."""
+    return value if isinstance(value, bool) else None
+
+
+def ledger_money_or_none(value: Any) -> Optional[float]:
+    """Verdict money: finite non-negative number, else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    amount = float(value)
+    if amount != amount or amount in (float("inf"), float("-inf")):
+        return None
+    return amount if amount >= 0 else None
+
+
+def ledger_pricing_status_or_none(value: Any) -> Optional[str]:
+    return value if value in LEDGER_PRICING_STATUSES else None
