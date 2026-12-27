@@ -12,6 +12,10 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
+from src.common.gdrive_value import (
+    gd_file_row, gd_files, gd_id_or_raise, gd_max_chars_or_raise,
+    gd_page_size_or_raise, gd_query_or_raise, gd_status_entry,
+    gd_token_value)
 from src.common.http_client import httpx_client
 from src.common.path_quote import quote_segment
 
@@ -29,15 +33,23 @@ class DriveNotConfiguredError(RuntimeError):
 _client = httpx_client
 
 
+def _json_or_none(resp: Any) -> Any:
+    try:
+        return resp.json()
+    except Exception:
+        return None
+
+
 class DriveClient:
     """Drive API v3 最小只读客户端；transport 供测试注入假上游。"""
 
     def __init__(self, token: str, transport: Any = None) -> None:
-        if not (token or "").strip():
+        cleaned = gd_token_value(token)
+        if cleaned is None:
             raise DriveNotConfiguredError(
                 "Google Drive 还没接通：请先在连接应用里完成 Google Drive "
                 "官方授权（只读），再读取文件。")
-        self._token = token.strip()
+        self._token = cleaned
         self._transport = transport
 
     def _headers(self) -> Dict[str, str]:
@@ -45,8 +57,9 @@ class DriveClient:
 
     def list_files(self, query: str = "", page_size: int = 20) -> List[Dict[str, Any]]:
         """列/搜文件（只读元数据）。query 为 Drive 搜索语法，如 name contains 'x'。"""
+        query = gd_query_or_raise(query)
         params: Dict[str, Any] = {
-            "pageSize": max(1, min(int(page_size or 20), 100)),
+            "pageSize": gd_page_size_or_raise(page_size),
             "fields": _FILE_FIELDS,
             "orderBy": "modifiedTime desc",
             "trashed": "false",
@@ -57,34 +70,24 @@ class DriveClient:
             resp = client.get(f"{DRIVE_BASE}/files",
                               headers=self._headers(), params=params)
         resp.raise_for_status()
-        out = []
-        for f in resp.json().get("files") or []:
-            out.append({
-                "id": str(f.get("id") or ""),
-                "name": str(f.get("name") or ""),
-                "mime_type": str(f.get("mimeType") or ""),
-                "size": int(f["size"]) if str(f.get("size") or "").isdigit() else None,
-                "modified_time": str(f.get("modifiedTime") or ""),
-            })
-        return out
+        return gd_files(_json_or_none(resp))
 
     def get_file(self, file_id: str) -> Dict[str, Any]:
+        file_id = gd_id_or_raise(file_id)
         with _client(self._transport) as client:
             resp = client.get(
                 f"{DRIVE_BASE}/files/{quote_segment(file_id)}", headers=self._headers(),
                 params={"fields": "id,name,mimeType,size,modifiedTime"})
         resp.raise_for_status()
-        f = resp.json()
-        return {
-            "id": str(f.get("id") or file_id),
-            "name": str(f.get("name") or ""),
-            "mime_type": str(f.get("mimeType") or ""),
-            "size": int(f["size"]) if str(f.get("size") or "").isdigit() else None,
-            "modified_time": str(f.get("modifiedTime") or ""),
-        }
+        row = gd_file_row(_json_or_none(resp), fallback_id=file_id)
+        if row is None:
+            raise ValueError("Google Drive 文件元数据响应形状无效。")
+        return row
 
     def read_text(self, file_id: str, *, max_chars: int = 200_000) -> Dict[str, Any]:
         """读文本内容（上限截断并明示）。非文本类如实拒绝，不编内容。"""
+        max_chars = gd_max_chars_or_raise(max_chars)
+        file_id = gd_id_or_raise(file_id)
         meta = self.get_file(file_id)
         mime = meta["mime_type"]
         with _client(self._transport) as client:
@@ -116,15 +119,11 @@ def drive_status(center: Any = None, space_id: Any = None) -> Dict[str, Any]:
                      if space_id is not None else center.get("google-drive"))
         except Exception:
             entry = None
-    connected = bool(entry and entry.get("status") == "connected")
+    cleaned = gd_status_entry(entry, READONLY_SCOPE)
     return {
         "service_id": "google-drive",
-        "connected": connected,
-        "status": (entry or {}).get("status") or "not_connected",
-        "scopes": (entry or {}).get("scopes") or [],
-        "readonly": READONLY_SCOPE in ((entry or {}).get("scopes") or []),
-        "visible_bots": (entry or {}).get("visible_bots") or [],
-        "missing": [] if connected else [
+        **cleaned,
+        "missing": [] if cleaned["connected"] else [
             "JARVIS_GOOGLE_OAUTH_CLIENT_ID",
             "JARVIS_GOOGLE_OAUTH_CLIENT_SECRET",
             "Google 测试账号 OAuth 授权（drive.readonly）",
