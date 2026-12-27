@@ -77,6 +77,19 @@ best-effort 边界：单个 Bot 的判定/拉起失败只记进本轮报告，�
 """
 
 from __future__ import annotations
+from src.common.monitor_value import (
+    GOAL_VERDICTS,
+    PUMP_VERDICTS,
+    clean_patrol_state,
+    patrol_epoch_or_none,
+    patrol_goals,
+    patrol_id,
+    patrol_now_or_raise,
+    patrol_reason,
+    patrol_snapshot,
+    patrol_stall_seconds,
+    patrol_verdict,
+)
 from src.common.poll_value import clean_poll_report, poll_now_or_raise
 from src.common.restart_value import (
     judged_backoff_seconds,
@@ -131,9 +144,7 @@ def _state_path() -> Path:
 def _load_state(path: Optional[Path] = None) -> Dict[str, Any]:
     try:
         loaded = json.loads((path or _state_path()).read_text(encoding="utf-8"))
-        if isinstance(loaded, dict):
-            loaded.setdefault("bots", {})
-            return loaded
+        return clean_patrol_state(loaded)
     except Exception:  # noqa: BLE001 - 状态不存在/损坏按空处理
         pass
     return {"bots": {}}
@@ -198,7 +209,7 @@ def _core_call(
         outcome = core.call(method, envelope_space_id(space_id), params)
     except ComputerContractError as exc:
         raise BotPatrolUnavailable(
-            f"bot patrol core unavailable: {exc}") from exc
+            "bot patrol core unavailable") from exc
     if not isinstance(outcome, dict):
         raise BotPatrolUnavailable("bot patrol core returned no verdict")
     return outcome
@@ -223,47 +234,56 @@ def assess_pump(
     ``bot_state``（状态真相留 Python），函数本身不落盘。核心
     不可用抛 :class:`BotPatrolUnavailable`，绝不伪造判定。
     """
+    if not isinstance(bot_state, dict):
+        raise BotPatrolUnavailable("bot patrol state shape")
     outcome = _core_call(
         "assess_pump",
         {
-            "pump_status": pump_status,
-            "queue_status": queue_status,
-            "estop_active": bool(estop_active),
+            "pump_status": pump_status if isinstance(pump_status, dict) else {},
+            "queue_status": queue_status if isinstance(queue_status, dict) else {},
+            "estop_active": judged_flag(estop_active),
             "bot_state": {
-                "snapshot": bot_state.get("snapshot"),
-                "snapshot_since": bot_state.get("snapshot_since"),
+                "snapshot": patrol_snapshot(bot_state.get("snapshot")),
+                "snapshot_since": patrol_epoch_or_none(
+                    bot_state.get("snapshot_since")),
             },
-            "now": float(now),
-            "stall_seconds": float(stall_seconds),
+            "now": patrol_now_or_raise(now),
+            "stall_seconds": patrol_stall_seconds(
+                stall_seconds, STALL_SECONDS),
         },
         space_id=space_id,
         client=client,
     )
-    if outcome.get("snapshot") is not None:
-        bot_state["snapshot"] = outcome["snapshot"]
-        if outcome.get("snapshot_since") is not None:
-            bot_state["snapshot_since"] = outcome["snapshot_since"]
+    snapshot = patrol_snapshot(outcome.get("snapshot"))
+    if snapshot is not None:
+        bot_state["snapshot"] = snapshot
+        since = patrol_epoch_or_none(outcome.get("snapshot_since"))
+        if since is not None:
+            bot_state["snapshot_since"] = since
     return {
-        "bot_id": str(outcome.get("bot_id") or ""),
-        "verdict": str(outcome.get("verdict") or ""),
-        "reason": str(outcome.get("reason") or ""),
+        "bot_id": patrol_id(outcome.get("bot_id")),
+        "verdict": patrol_verdict(outcome.get("verdict"), PUMP_VERDICTS),
+        "reason": patrol_reason(outcome.get("reason")),
     }
 
 
 def assess_goal(goal, *, now, stall_seconds=GOAL_STALL_SECONDS, space_id=None, client=None):
     """单目标盯守判定（TS 唯一权威 goal_watch）：terminal/overdue/stalled/ok。"""
-    def _num(v):
-        return float(v) if isinstance(v, (int, float)) and v == v else None
+    if not isinstance(goal, dict):
+        raise BotPatrolUnavailable("goal watch shape")
     outcome = _core_call("goal_watch", {
-        "state": str(goal.get("state") or goal.get("status") or ""),
-        "due_at": _num(goal.get("due_at")),
-        "last_progress_at": _num(goal.get("last_progress_at") or goal.get("updated_at")),
-        "created_at": _num(goal.get("created_at")),
-        "now": float(now), "stall_seconds": float(stall_seconds),
+        "state": patrol_reason(goal.get("state") or goal.get("status")),
+        "due_at": patrol_epoch_or_none(goal.get("due_at")),
+        "last_progress_at": patrol_epoch_or_none(
+            goal.get("last_progress_at") or goal.get("updated_at")),
+        "created_at": patrol_epoch_or_none(goal.get("created_at")),
+        "now": patrol_now_or_raise(now),
+        "stall_seconds": patrol_stall_seconds(
+            stall_seconds, GOAL_STALL_SECONDS),
     }, space_id=space_id or goal.get("space_id"), client=client)
-    return {"goal_id": str(goal.get("goal_id") or goal.get("id") or ""),
-            "verdict": str(outcome.get("verdict") or ""),
-            "reason": str(outcome.get("reason") or "")}
+    return {"goal_id": patrol_id(goal.get("goal_id") or goal.get("id")),
+            "verdict": patrol_verdict(outcome.get("verdict"), GOAL_VERDICTS),
+            "reason": patrol_reason(outcome.get("reason"))}
 
 
 def goal_watch_counts(goals=None, *, now=None, stall_seconds=GOAL_STALL_SECONDS, client=None):
@@ -274,7 +294,7 @@ def goal_watch_counts(goals=None, *, now=None, stall_seconds=GOAL_STALL_SECONDS,
     ts = poll_now_or_raise(now)  # garbage clock: neutral refusal
     counts = {"total": 0, "overdue": 0, "stalled": 0, "ok": 0,
               "terminal": 0, "error": 0}
-    for goal in (goals if goals is not None else _collect_goals()):
+    for goal in patrol_goals(goals if goals is not None else _collect_goals()):
         counts["total"] += 1
         try:
             verdict = assess_goal(goal, now=ts, stall_seconds=stall_seconds,
@@ -292,8 +312,7 @@ def _collect_goals():
         raw = json.loads(Path(workspace_store_path("jarvis_goals.json")).read_text(encoding="utf-8"))
     except Exception:
         return []
-    items = raw.values() if isinstance(raw, dict) else raw
-    return [g for g in items if isinstance(g, dict)]
+    return patrol_goals(raw)
 
 
 def _restart_guard(
@@ -319,7 +338,7 @@ def _restart_guard(
             "restarts": judged_restart_times(bot_state.get("restarts")),
             "escalated_window": judged_escalated_window(
                 bot_state.get("escalated_window")),
-            "now": float(now),
+            "now": patrol_now_or_raise(now),
             "window_seconds": judged_window_seconds(
                 window_seconds, WINDOW_SECONDS),
             "max_restarts": judged_max_restarts(max_restarts, MAX_RESTARTS),
@@ -462,7 +481,7 @@ async def run_patrol_once(
             try:
                 from src.ai.probation import probation_state
 
-                return str(probation_state(bot_id).get("state") or "promoted")
+                return judged_probation_state(probation_state(bot_id).get("state"))
             except Exception:  # noqa: BLE001 - 查不到按存量 promoted
                 return "promoted"
 
@@ -477,11 +496,13 @@ async def run_patrol_once(
         bots_state: Dict[str, Any] = state.setdefault("bots", {})
         report: List[Dict[str, Any]] = []
 
-        for bot_id, pump in sorted(pumps.items()):
+        pump_items = pumps.items() if isinstance(pumps, dict) else []
+        for bot_id, pump in sorted(pump_items, key=lambda kv: patrol_id(kv[0])):
+            bot_id = patrol_id(bot_id)
             entry: Dict[str, Any] = {"bot_id": bot_id}
             try:
                 status = pump.status()
-                bot_state = bots_state.setdefault(str(bot_id), {})
+                bot_state = bots_state.setdefault(patrol_id(bot_id), {})
                 space_id = getattr(pump, "space_id", None)
                 verdict = await asyncio.to_thread(
                     assess_pump,
@@ -498,8 +519,11 @@ async def run_patrol_once(
 
                 # Bot 异常信源：泵的 stuck 上报（全路失败）逐条汇入通报。
                 # event_id 由内容派生，alert_push 台账去重，重复观测不重发。
-                for note in getattr(pump, "tried_reports", []) or []:
-                    item_id = str(note.get("item_id") or "")
+                tried_reports = getattr(pump, "tried_reports", [])
+                for note in tried_reports if isinstance(tried_reports, list) else []:
+                    if not isinstance(note, dict):
+                        continue
+                    item_id = patrol_id(note.get("item_id"))
                     tried = note.get("tried") or []
                     digest = hashlib.sha256(
                         json.dumps(tried, sort_keys=True, default=str).encode("utf-8")
@@ -508,7 +532,7 @@ async def run_patrol_once(
                         str(bot_id),
                         f"stuck:{bot_id}:{item_id}:{digest}",
                         "一件活换了几种办法都没做成，已停下等你看一眼。",
-                        account=getattr(pump, "owner_account_id", None) or None,
+                        account=patrol_id(getattr(pump, "owner_account_id", None)) or None,
                     )
 
                 if verdict["verdict"] != "stalled":
@@ -517,7 +541,7 @@ async def run_patrol_once(
                     continue
 
                 # ── 护栏判定（TS 核心） ──
-                probation = probation_lookup(str(bot_id))
+                probation = probation_lookup(patrol_id(bot_id))
                 guard = await asyncio.to_thread(
                     _restart_guard,
                     probation=probation,
@@ -541,7 +565,7 @@ async def run_patrol_once(
                             f"Bot 反复停摆：{bot_id}",
                             f"{bot_id} 这一小时里已经自动拉起 {len(recent)} 次还是停摆，"
                             "巡检不再自动拉起，需要你看一眼。",
-                            account=getattr(pump, "owner_account_id", None) or None,
+                            account=patrol_id(getattr(pump, "owner_account_id", None)) or None,
                         )
                         _audit(
                             "patrol.restart_escalated",
@@ -558,8 +582,7 @@ async def run_patrol_once(
                     continue
                 if guard.get("action") != "restart":
                     raise BotPatrolUnavailable(
-                        f"bot patrol core returned unknown guard action: "
-                        f"{guard.get('action')!r}")
+                        "bot patrol core returned unknown guard action")
 
                 # ── 拉起 ──
                 out = restarter(pump)
@@ -574,14 +597,14 @@ async def run_patrol_once(
                     "patrol.restart",
                     "success",
                     {"bot_id": bot_id, "stall_reason": verdict["reason"],
-                     "restarts_in_window": len(recent), "probation": probation},
+                     "restarts_in_window": len(recent), "probation": judged_probation_state(probation)},
                 )
                 notifier(
                     f"restart:{bot_id}:{int(ts)}",
                     f"Bot 已自动拉起：{bot_id}",
                     f"{bot_id} 刚才停摆了（{verdict['reason']}），巡检已自动拉起，"
                     "它会接着干手头的活。",
-                    account=getattr(pump, "owner_account_id", None) or None,
+                    account=patrol_id(getattr(pump, "owner_account_id", None)) or None,
                 )
             except Exception as exc:  # noqa: BLE001 - 单 Bot 失败不拖垮整轮
                 logger.warning("patrol failed for bot %s", bot_id, exc_info=True)
@@ -596,8 +619,8 @@ async def run_patrol_once(
 
     # ── 目标盯守（V3 主动）：同巡检链一轮，判定 TS 唯一权威 ──
     goal_report: List[Dict[str, Any]] = []
-    for goal in (goals if goals is not None else _collect_goals()):
-        entry = {"goal_id": str(goal.get("goal_id") or goal.get("id") or "")}
+    for goal in patrol_goals(goals if goals is not None else _collect_goals()):
+        entry = {"goal_id": patrol_id(goal.get("goal_id") or goal.get("id"))}
         try:
             verdict = await asyncio.to_thread(
                 assess_goal, goal, now=ts,
@@ -609,7 +632,7 @@ async def run_patrol_once(
                     f"goal-watch:{entry['goal_id']}:{verdict['verdict']}",
                     f"目标需要你看一眼：{entry['goal_id']}",
                     f"目标 {entry['goal_id']} 已{'到期未完成' if verdict['verdict'] == 'overdue' else '长时间无进展'}，巡检已提醒，未代跑、未绕审批。",
-                    account=(goal.get("owner_account_id") or goal.get("owner") or None),
+                    account=patrol_id(goal.get("owner_account_id") or goal.get("owner")) or None,
                 )
                 _audit("patrol.goal_watch", verdict["verdict"], {"goal_id": entry["goal_id"], "reason": verdict["reason"]})
             else:

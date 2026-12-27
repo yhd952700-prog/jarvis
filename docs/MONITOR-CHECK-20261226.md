@@ -102,3 +102,45 @@ Verification: guard `tests/test_monitor_check_20261227.py` red 8
 Residual: stored bad rows skipped not rewritten (Hughes approval
 to delete); CI terminal / full conftest / resident old tree /
 Windows real machine unverified.
+
+## 续批 c (20261227): bot-patrol monitoring residual
+
+Scope: `src/ai/bot_patrol.py` assess/goal/counts/state/run
+(opinion/mlops/health/rss/poll/watch already covered, not
+redone). Probe first. Judgement extended in the same sole
+authority `src/common/monitor_value.py` (patrol id/reason/
+verdict whitelist/epoch/stall/snapshot/goals/state; restart
+times/escalated window delegate `restart_value`). TS patrol
+judgement untouched.
+
+True defects fixed:
+
+1. **Verdict/snapshot secret riding**: container bot_id/verdict/
+   reason `str()`-ified with secret into the report; container
+   snapshot/snapshot_since written into persisted bot_state.
+   Whitelist verdicts only, judged id/reason/snapshot/epoch.
+2. **Clock/stall garbage**: `now="x"` crashed, NaN/inf clock and
+   inf stall rode to the core, `estop_active="false"` read True,
+   non-dict bot_state crashed. Judged epoch/stall, real-True
+   estop only, neutral refusal.
+3. **Goal watch garbage**: container state/id repr, bool due_at
+   read 1.0, inf created_at rode, non-dict goal crashed;
+   bare-string goals char-split into 3 error goals, dict ledger
+   keys counted as goals. Judged rows/epochs only.
+4. **Tampered patrol state**: `bots` list made every bot error
+   (never restarted), junk rows/extra secret fields rode into
+   `patrol_state()` and back to disk. Read-cleaned judged rows
+   only; stock file not rewritten/deleted.
+5. **Core/report secret riding**: core exception text and
+   unknown guard action repr rode into errors; container
+   owner/probation/tried_reports rode into notifier/audit.
+   Type/neutral errors only, judged account/probation/notes.
+
+Verification: guard `tests/test_monitor_check_c_20261227.py`
+red 6 -> green 6; regression monitor a/b/c + dual bot-patrol +
+poll + restart guards 42 passed (`--noconftest`, high load; CI
+terminal authoritative). Residual: stock bad rows read-cleaned
+only, not rewritten/deleted (Hughes approved deletion, needs
+backup+list+CI-green round). Unverified: CI terminal, full
+conftest, resident old tree, Windows real machine, live TS
+patrol core.

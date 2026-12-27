@@ -178,3 +178,110 @@ def limit_or(value: Any, default: int) -> int:
     if value < 0:
         return default
     return min(value, MAX_HISTORY)
+
+
+# --- bot-patrol monitoring shapes (monitor-check 续批 c 20261227) ---
+# src.ai.bot_patrol residual surface: assess/goal verdicts, goal
+# watch counts, tampered patrol state, run report. TS judgement
+# core untouched; only Python entry/outcome shapes judged here.
+
+MAX_EPOCH = 4102444800.0  # 2100-01-01
+MAX_STALL_SECONDS = 31 * 86400.0
+PUMP_VERDICTS = ("protected", "terminal", "ok", "stalled")
+GOAL_VERDICTS = ("terminal", "overdue", "stalled", "ok")
+
+
+def patrol_id(value: Any) -> str:
+    return clean_text_or_none(value, 256) or ""
+
+
+def patrol_reason(value: Any) -> str:
+    return clean_text_or_none(value, 512) or ""
+
+
+def patrol_verdict(value: Any, allowed: tuple) -> str:
+    """Whitelisted verdict text only; garbage reads "" (never a
+    fabricated ok/stalled, never a container repr)."""
+    judged = clean_text_or_none(value, 64)
+    return judged if judged in allowed else ""
+
+
+def patrol_epoch_or_none(value: Any) -> Optional[float]:
+    if isinstance(value, bool):
+        return None
+    judged = _lv.finite_or_none(value)
+    if judged is None or judged < 0 or judged > MAX_EPOCH:
+        return None
+    return judged
+
+
+def patrol_now_or_raise(value: Any) -> float:
+    judged = patrol_epoch_or_none(value)
+    if judged is None:
+        raise ValueError("patrol clock must be a finite epoch")
+    return judged
+
+
+def patrol_stall_seconds(value: Any, default: float) -> float:
+    if isinstance(value, bool):
+        raise ValueError("stall_seconds must be a finite duration")
+    judged = _lv.finite_or_none(value)
+    if judged is None or judged < 0:
+        raise ValueError("stall_seconds must be a finite duration")
+    return min(judged, MAX_STALL_SECONDS)
+
+
+def patrol_snapshot(value: Any) -> Optional[str]:
+    return clean_text_or_none(value, 64)
+
+
+def patrol_goals(value: Any) -> list:
+    """Goal rows: list/tuple of dicts, or a dict ledger's dict
+    values; a bare string is never char-split into goals."""
+    if isinstance(value, dict):
+        rows = list(value.values())
+    elif isinstance(value, (list, tuple)):
+        rows = list(value)
+    else:
+        return []
+    return [row for row in rows[:MAX_SAMPLES] if isinstance(row, dict)]
+
+
+def clean_patrol_state(value: Any) -> dict:
+    """Tampered patrol state read-cleaned: bots map of judged rows
+    only (snapshot/snapshot_since/restarts/escalated_window);
+    garbage rows read empty, secrets never ride, stock file is
+    not rewritten here."""
+    from .restart_value import (
+        judged_escalated_window,
+        judged_restart_times,
+    )
+
+    if not isinstance(value, dict):
+        return {"bots": {}}
+    bots = value.get("bots")
+    if not isinstance(bots, dict):
+        return {"bots": {}}
+    out = {}
+    for bot_id, row in list(bots.items())[:MAX_SAMPLES]:
+        judged_id = patrol_id(bot_id)
+        if not judged_id:
+            continue
+        if not isinstance(row, dict):
+            out[judged_id] = {}
+            continue
+        clean = {}
+        snapshot = patrol_snapshot(row.get("snapshot"))
+        if snapshot is not None:
+            clean["snapshot"] = snapshot
+        since = patrol_epoch_or_none(row.get("snapshot_since"))
+        if since is not None:
+            clean["snapshot_since"] = since
+        restarts = judged_restart_times(row.get("restarts"))
+        if restarts:
+            clean["restarts"] = restarts
+        window = judged_escalated_window(row.get("escalated_window"))
+        if window is not None:
+            clean["escalated_window"] = window
+        out[judged_id] = clean
+    return {"bots": out}
