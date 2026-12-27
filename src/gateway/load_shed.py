@@ -30,6 +30,15 @@ import logging
 import threading
 from typing import Callable, Dict, Optional, Tuple
 
+from ..common.gateway_value import (
+    factor_or_default,
+    int_or_default,
+    method_label,
+    path_label,
+    scope_or_none,
+    shed_reason,
+    signal_count,
+)
 from ..common.env_parse import env_flag as _env_enabled
 from ..common.env_parse import env_float as _env_float
 from ..common.env_parse import env_int as _env_int
@@ -111,12 +120,13 @@ def classify(path: str, method: str = "GET") -> str:
 
     未列入表的路径返回 ``passthrough``（默认放行，不误伤未分类功能）。
     """
-    path = (path or "/").split("?", 1)[0]
+    # Garbage path/method never crashes and never reads as critical.
+    path = path_label(path, default="/")
     if not path.startswith("/"):
         path = "/" + path
     if path in PROBE_PATHS:
         return "critical"
-    if (method or "GET").upper() == "POST" and (
+    if method_label(method) == "POST" and (
         path in CRITICAL_WRITE_EXACT
         or path.startswith(CRITICAL_WRITE_PREFIXES)
     ):
@@ -140,17 +150,20 @@ def shed_response_body(
     reason: str, retry_after: int, max_in_flight: int
 ) -> dict:
     """shed 响应的 JSON 体（显性：原因 + 重试时间 + 关键路径不受影响）。"""
+    clean_reason = shed_reason(reason)
+    clean_retry = int_or_default(retry_after, DEFAULT_RETRY_AFTER_S, low=1)
+    clean_max = int_or_default(max_in_flight, DEFAULT_MAX_INFLIGHT, low=1)
     return {
         "status": "busy",
         "status_label": "繁忙",
-        "reason": f"load_shed:{reason}",
+        "reason": f"load_shed:{clean_reason}",
         "error": "load_shed",
         "user_message": (
             "系统负载过高：非关键请求已降载（未排队、未丢失），"
-            f"请 {retry_after} 秒后重试；审批决定与探针不受影响。"
+            f"请 {clean_retry} 秒后重试；审批决定与探针不受影响。"
         ),
-        "retry_after": int(retry_after),
-        "max_in_flight": int(max_in_flight),
+        "retry_after": clean_retry,
+        "max_in_flight": clean_max,
     }
 
 
@@ -174,14 +187,20 @@ class LoadShedder:
         queue_depth_fn: Optional[Callable[[], int]] = None,
         rss_fn: Optional[Callable[[], int]] = None,
     ) -> None:
-        self.enabled = bool(enabled)
-        self.max_in_flight = max(1, int(max_in_flight))
-        self.max_queue_depth = max(0, int(max_queue_depth))
-        self.max_rss_bytes = max(0, int(max_rss_bytes))
-        self.retry_after = max(1, int(retry_after))
-        self.recover_factor = min(1.0, max(0.0, float(recover_factor)))
-        self._queue_depth_fn = queue_depth_fn
-        self._rss_fn = rss_fn or default_rss_fn
+        # Only a true True enables; "false" must never read as on.
+        self.enabled = enabled is True
+        self.max_in_flight = int_or_default(
+            max_in_flight, DEFAULT_MAX_INFLIGHT, low=1)
+        self.max_queue_depth = int_or_default(
+            max_queue_depth, DEFAULT_MAX_QUEUE_DEPTH, low=0)
+        self.max_rss_bytes = int_or_default(
+            max_rss_bytes, DEFAULT_MAX_RSS_MB * 1024 * 1024, low=0)
+        self.retry_after = int_or_default(
+            retry_after, DEFAULT_RETRY_AFTER_S, low=1)
+        self.recover_factor = factor_or_default(
+            recover_factor, DEFAULT_RECOVER_FACTOR)
+        self._queue_depth_fn = queue_depth_fn if callable(queue_depth_fn) else None
+        self._rss_fn = rss_fn if callable(rss_fn) else default_rss_fn
         self._lock = threading.Lock()
         self._in_flight = 0
         self.shedding = False
@@ -216,8 +235,11 @@ class LoadShedder:
 
     def set_in_flight(self, count: int) -> None:
         """由持有在途计数的中间件同步当前在途数（关键路径不计入）。"""
+        clean = signal_count(count)
+        if clean is None:
+            return  # garbage keeps the last true count
         with self._lock:
-            self._in_flight = max(0, int(count))
+            self._in_flight = clean
 
     @property
     def in_flight(self) -> int:
@@ -229,16 +251,16 @@ class LoadShedder:
         if self._queue_depth_fn is None:
             return None
         try:
-            return max(0, int(self._queue_depth_fn()))
+            return signal_count(self._queue_depth_fn())
         except Exception:  # noqa: BLE001 - 信号失败按无信号计，不杀网关
-            logger.warning("load shed queue-depth signal failed", exc_info=True)
+            logger.warning("load shed queue-depth signal failed")
             return None
 
     def rss_bytes(self) -> int:
         try:
-            return max(0, int(self._rss_fn()))
+            return signal_count(self._rss_fn()) or 0
         except Exception:  # noqa: BLE001 - 信号失败按无信号计
-            logger.warning("load shed rss signal failed", exc_info=True)
+            logger.warning("load shed rss signal failed")
             return 0
 
     def _tripped_reason(self) -> Optional[str]:
@@ -375,11 +397,12 @@ class LoadShedMiddleware:
         self._lock = threading.Lock()
 
     async def __call__(self, scope, receive, send):
-        if scope.get("type") != "http":
+        clean_scope = scope_or_none(scope)
+        if clean_scope is None or clean_scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
-        path = scope.get("path", "")
-        method = scope.get("method", "GET")
+        path = path_label(clean_scope.get("path"))
+        method = method_label(clean_scope.get("method"), default="GET")
         self.shedder.evaluate()
         if classify(path, method) != "sheddable":
             await self.app(scope, receive, send)

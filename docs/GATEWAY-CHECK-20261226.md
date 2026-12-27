@@ -66,3 +66,41 @@ cutover, full regression, and other heavy work wait
 for sustained load < 4 (5-minute average). Resident
 upgrade stays pinned-green only: rehearsal, backup,
 cutover, rollback — not executed in this line.
+
+## 续批 b（网关中间件残留面）
+
+前批只读观察不重做；router/auth/session/cors/proxy/httpx/
+api_usage 已覆盖面不重做。本批查请求计时 / 请求体限流 /
+JSON 预检 / 负载降载中间件形状，新唯一权威
+`src/common/gateway_value.py`，探针先实证：
+
+1. **计时日志伪造/崩**：非 dict scope、容器 method、CRLF path
+   照进日志伪造行；容器 status / 非 dict 响应帧崩请求。
+   现 scope 垃圾直通、method/path 单行标签（query 尾切除）、
+   status 只认真整数、帧形状判定。
+2. **慢阈值失效**：阈值/env NaN/inf 静默关慢日志、负数全量
+   刷屏、字符串/容器崩构造。现有限非负判定，垃圾回默认 2s。
+3. **限流前缀逐字拆**：`upload_prefixes="/v1/files"` 拆单字，
+   任意路径命中升 upload 上限；容器条目/容器 path 崩。
+   现裸串是一个前缀、垃圾条目跳过、无可用回出厂默认。
+4. **请求帧形状**：非 dict 帧崩限流/JSON 守卫；str body 按
+   字符计数可绕字节上限；容器 body len 崩。现帧判定、str
+   按 UTF-8 字节计数、容器 body fail-closed 413 不回吐；
+   `more_body` 只有真 True 续读。
+5. **降载分类/构造垃圾**：容器 path/method 崩 classify；
+   `enabled="false"` 真值开降载；阈值字符串/NaN 崩构造；
+   recover NaN 变 0；信号 NaN/inf 刷 traceback。现垃圾分类
+   passthrough、只有真 True 启用、数值判定回默认、信号
+   垃圾读无信号、`set_in_flight` 垃圾保真计数。
+6. **shed 响应体**：容器/CRLF reason 照出、字符串 retry 崩。
+   现 reason 白名单（未知读 unknown）、数值判定有界。
+
+验证：守卫先红 8 后绿 8，见
+`tests/test_gateway_check_20261226.py`；回归 load_shed +
+request_timing + size/header/encoding sweep 91 passed +
+1 红（encoding sweep 的 vault_value b64decode 基线既有，
+非本批面）；security_hardening body/limit 子集 3 passed
+（`--noconftest` 高载标注，终态以 CI 为准）；ruff F,E9 净。
+
+残留：存量坏行不回写（删数据待 Hughes 批）；常驻旧树、
+真网关 E2E、CI 终态未验。

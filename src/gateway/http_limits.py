@@ -16,6 +16,13 @@ from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.routing import Match
 
+from src.common.gateway_value import (
+    body_count,
+    message_type,
+    path_label,
+    prefixes_or_default,
+    scope_or_none,
+)
 from src.common.http_headers import content_type_main, parse_nonneg_int_header
 from src.common.size_value import size_or_default
 from src.common.input_guard import (
@@ -84,26 +91,37 @@ class BodyLimitMiddleware:
             max_body_bytes, DEFAULT_MAX_BODY_BYTES)
         self.max_upload_bytes = size_or_default(
             max_upload_bytes, DEFAULT_MAX_UPLOAD_BYTES)
-        self.upload_prefixes = tuple(upload_prefixes or DEFAULT_UPLOAD_PREFIXES)
+        # Bare string is ONE prefix; garbage entries never widen a cap.
+        self.upload_prefixes = prefixes_or_default(
+            upload_prefixes, DEFAULT_UPLOAD_PREFIXES)
         self.max_backup_bytes = size_or_default(
             max_backup_bytes, DEFAULT_MAX_BACKUP_BYTES)
-        self.backup_prefixes = tuple(backup_prefixes or DEFAULT_BACKUP_PREFIXES)
+        self.backup_prefixes = prefixes_or_default(
+            backup_prefixes, DEFAULT_BACKUP_PREFIXES)
         self.max_message_bytes = size_or_default(
             max_message_bytes, DEFAULT_MESSAGE_BYTES)
-        self.message_prefixes = tuple(message_prefixes or DEFAULT_MESSAGE_PREFIXES)
+        self.message_prefixes = prefixes_or_default(
+            message_prefixes, DEFAULT_MESSAGE_PREFIXES)
         self.message_max_chars = size_or_default(
             message_max_chars, MESSAGE_MAX_CHARS)
 
     @staticmethod
     def _matches(path: str, prefixes: Iterable[str]) -> bool:
+        clean_path = path_label(path)
+        if not clean_path:
+            return False
         return any(
-            path == p or path.startswith(p.rstrip("/") + "/")
-            for p in prefixes
+            clean_path == p or clean_path.startswith(p.rstrip("/") + "/")
+            for p in prefixes_or_default(prefixes, ())
         )
 
     def _limit_for(self, scope) -> int:
-        path = scope.get("path", "")
-        headers = Headers(scope=scope)
+        clean_scope = scope_or_none(scope) or {}
+        path = path_label(clean_scope.get("path"))
+        try:
+            headers = Headers(scope=clean_scope)
+        except Exception:  # noqa: BLE001 - garbage headers read as none
+            headers = Headers(scope={"headers": []})
         # 主类型精确等值：参数里塞 x=multipart/form-data 不得
         # 把普通路径升到 upload 上限档（子串匹配旧缺陷）。
         multipart = content_type_main(
@@ -115,13 +133,14 @@ class BodyLimitMiddleware:
         return self.max_body_bytes
 
     async def __call__(self, scope, receive, send):
-        if scope.get("type") != "http":
+        clean_scope = scope_or_none(scope)
+        if clean_scope is None or clean_scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
-        limit = self._limit_for(scope)
+        limit = self._limit_for(clean_scope)
         message_cap = (
             self.max_message_bytes
-            if self._matches(scope.get("path", ""), self.message_prefixes)
+            if self._matches(clean_scope.get("path", ""), self.message_prefixes)
             else 0
         )
         if message_cap and (limit <= 0 or message_cap < limit):
@@ -130,7 +149,10 @@ class BodyLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
-        headers = Headers(scope=scope)
+        try:
+            headers = Headers(scope=clean_scope)
+        except Exception:  # noqa: BLE001 - garbage headers read as none
+            headers = Headers(scope={"headers": []})
         # 严格十进制：5_0/负数/Unicode 数字按未声明处理，
         # 走边读边计数面，不 int() 宽松强转。
         declared_bytes = parse_nonneg_int_header(
@@ -152,15 +174,20 @@ class BodyLimitMiddleware:
             while True:
                 message = await receive()
                 buffered.append(message)
-                if message["type"] == "http.request":
-                    prefetched_total += len(message.get("body", b""))
+                kind = message_type(message)
+                if kind == "http.request":
+                    count = body_count(message.get("body", b""))
+                    # Uncountable (container) body fails closed as over-cap.
+                    prefetched_total += limit + 1 if count is None else count
                     if prefetched_total > limit:
                         # 边读边计数：超过上限立刻中断，绝不把整包读完再判断。
                         await self._reject(scope, receive, send, limit, message_cap)
                         return
-                    if not message.get("more_body", False):
+                    if message.get("more_body") is not True:
                         break
-                elif message["type"] == "http.disconnect":
+                elif kind == "http.disconnect":
+                    break
+                else:
                     break
 
         async def replay_receive():
@@ -171,15 +198,16 @@ class BodyLimitMiddleware:
         async def limited_receive():
             nonlocal received
             message = await replay_receive()
-            if message["type"] == "http.request":
-                received += len(message.get("body", b""))
+            if message_type(message) == "http.request":
+                count = body_count(message.get("body", b""))
+                received += limit + 1 if count is None else count
                 if received > limit:
                     raise _BodyTooLarge()
             return message
 
         async def tracking_send(message):
             nonlocal response_started
-            if message["type"] == "http.response.start":
+            if message_type(message) == "http.response.start":
                 response_started = True
             await send(message)
 
@@ -221,6 +249,13 @@ STRUCTURE_SCAN_MAX_CHARS = 2 * 1024 * 1024
 PREFLIGHT_MAX_BYTES = 1024 * 1024
 
 
+def _headers_or_empty(scope) -> Headers:
+    try:
+        return Headers(scope=scope_or_none(scope) or {"headers": []})
+    except Exception:  # noqa: BLE001 - garbage headers read as none
+        return Headers(scope={"headers": []})
+
+
 def _is_json_content_type(headers: Headers) -> bool:
     main = content_type_main(headers.get("content-type") or "")
     return main == "application/json" or main.endswith("+json")
@@ -247,16 +282,28 @@ async def _read_body(receive, max_bytes: Optional[int] = None) -> tuple[bytes, l
     truncated = False
     while True:
         message = await receive()
-        if message["type"] == "http.disconnect":
+        kind = message_type(message)
+        if kind == "http.disconnect":
+            break
+        if not kind:
+            buffered.append(message)
             break
         buffered.append(message)
-        chunk = message.get("body", b"")
+        raw_chunk = message.get("body", b"")
+        if isinstance(raw_chunk, (bytes, bytearray, memoryview)):
+            chunk = bytes(raw_chunk)
+        elif isinstance(raw_chunk, str):
+            chunk = raw_chunk.encode("utf-8", errors="ignore")
+        else:
+            # Container body: uncountable, read as truncated garbage.
+            truncated = True
+            break
         total += len(chunk)
         chunks.append(chunk)
         if max_bytes is not None and total > max_bytes:
             truncated = True
             break
-        if not message.get("more_body", False):
+        if message.get("more_body") is not True:
             break
     return b"".join(chunks), buffered, truncated
 
@@ -308,14 +355,16 @@ class JsonBodyGuardMiddleware:
         self.app = app
 
     async def __call__(self, scope, receive, send):
+        clean_scope = scope_or_none(scope)
         if (
-            scope.get("type") != "http"
-            or scope.get("method") not in _GUARD_METHODS
-            or scope.get("jarvis_json_guard_done")
+            clean_scope is None
+            or clean_scope.get("type") != "http"
+            or clean_scope.get("method") not in _GUARD_METHODS
+            or clean_scope.get("jarvis_json_guard_done") is True
         ):
             await self.app(scope, receive, send)
             return
-        headers = Headers(scope=scope)
+        headers = _headers_or_empty(scope)
         if not _is_json_content_type(headers):
             await self.app(scope, receive, send)
             return
@@ -403,7 +452,8 @@ class BodyPreflightMiddleware:
     def _route_for(self, scope):
         if self.fastapi_app is None:
             return None
-        cache_key = (scope.get("method"), scope.get("path"))
+        clean_scope = scope_or_none(scope) or {}
+        cache_key = (str(clean_scope.get("method")), str(clean_scope.get("path")))
         if cache_key in self._route_cache:
             return self._route_cache[cache_key]
         if self._routes is None:
@@ -434,10 +484,12 @@ class BodyPreflightMiddleware:
         return labels
 
     async def __call__(self, scope, receive, send):
+        clean_scope = scope_or_none(scope)
         if (
-            scope.get("type") != "http"
-            or scope.get("method") not in _GUARD_METHODS
-            or scope.get("jarvis_json_guard_done")
+            clean_scope is None
+            or clean_scope.get("type") != "http"
+            or clean_scope.get("method") not in _GUARD_METHODS
+            or clean_scope.get("jarvis_json_guard_done") is True
         ):
             await self.app(scope, receive, send)
             return
@@ -449,7 +501,7 @@ class BodyPreflightMiddleware:
             await self.app(scope, receive, send)
             return
 
-        headers = Headers(scope=scope)
+        headers = _headers_or_empty(scope)
         declared_bytes = parse_nonneg_int_header(
             headers.get("content-length"))
         # 只预检明确的小包；chunked / 大包不在身份风暴之外再读一遍。

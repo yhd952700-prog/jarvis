@@ -20,6 +20,15 @@ import logging
 import os
 import time
 
+from ..common.gateway_value import (
+    message_type,
+    method_label,
+    path_label,
+    scope_or_none,
+    status_or_zero,
+    threshold_or_default,
+)
+
 logger = logging.getLogger(__name__)
 
 #: 高频探针不打到达日志（完成日志仍由内层 logging 中间件打）。
@@ -27,10 +36,8 @@ PROBE_PATHS = frozenset({"/v1/health", "/v1/startup", "/v1/ready"})
 
 
 def _slow_threshold_s() -> float:
-    try:
-        return max(0.0, float(os.environ.get("JARVIS_SLOW_REQUEST_S") or 2.0))
-    except ValueError:
-        return 2.0
+    # NaN/inf/negative env must not disable or spam slow logging.
+    return threshold_or_default(os.environ.get("JARVIS_SLOW_REQUEST_S"))
 
 
 class RequestTimingMiddleware:
@@ -38,15 +45,17 @@ class RequestTimingMiddleware:
         self.app = app
         self.slow_threshold_s = (
             _slow_threshold_s() if slow_threshold_s is None
-            else float(slow_threshold_s)
+            else threshold_or_default(slow_threshold_s)
         )
 
     async def __call__(self, scope, receive, send):
-        if scope.get("type") != "http":
+        clean_scope = scope_or_none(scope)
+        if clean_scope is None or clean_scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
-        method = scope.get("method", "")
-        path = scope.get("path", "")
+        # Log labels only: garbage/CRLF never forges a log line.
+        method = method_label(clean_scope.get("method"), default="?")
+        path = path_label(clean_scope.get("path"), default="?")
         arrived = time.monotonic()
         if path not in PROBE_PATHS:
             try:
@@ -57,8 +66,8 @@ class RequestTimingMiddleware:
         state = {"status": 0, "response_start_at": None}
 
         async def timed_send(message):
-            if message.get("type") == "http.response.start":
-                state["status"] = int(message.get("status") or 0)
+            if message_type(message) == "http.response.start":
+                state["status"] = status_or_zero(message.get("status"))
                 state["response_start_at"] = time.monotonic()
             await send(message)
 
