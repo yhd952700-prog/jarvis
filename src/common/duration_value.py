@@ -26,6 +26,7 @@ deleted.
 """
 from __future__ import annotations
 
+import math
 from typing import Any, Optional
 
 #: Hard ceiling for any single duration judgement: 10 years in
@@ -47,6 +48,8 @@ def _fact(value: Any):
 
 
 def _judge(method: str, value: Any, **extra: Any) -> Optional[float]:
+    low = extra.get("low", 0.0)
+    high = extra.get("high", MAX_DURATION_SECONDS)
     from src.dual_engine.duration_value_judgement import judge
 
     params = {"value": _fact(value)}
@@ -57,11 +60,29 @@ def _judge(method: str, value: Any, **extra: Any) -> Optional[float]:
         return None
     duration = verdict.get("duration") if isinstance(
         verdict, dict) else None
-    if isinstance(duration, str):
-        try:
-            return float(duration)
-        except ValueError:
-            return None
+    if not isinstance(duration, str):
+        return None
+    try:
+        value = float(duration)
+    except (ValueError, OverflowError):
+        return None
+    # Tampered verdicts fail closed: a real duration is finite
+    # and inside the judged bounds (or the caller's own safe
+    # default, which or_default/clamped may return as-is).
+    if not math.isfinite(value):
+        return None
+    try:
+        lo, hi = float(low), float(high)  # type: ignore[arg-type]
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if lo <= value <= hi:
+        return value
+    default = extra.get("default")
+    try:
+        if default is not None and value == float(default):  # type: ignore[arg-type]
+            return value
+    except (TypeError, ValueError, OverflowError):
+        pass
     return None
 
 
@@ -97,3 +118,31 @@ def clamped_duration(
     duration = _judge(
         "clamped", value, low=low, high=high, default=default)
     return float(default) if duration is None else duration
+
+
+# --- duration-check 2026-12-27: contract envelope shapes ---
+# Judged in this sole authority, delegating failure_value;
+# no second copy. Garbage never rides IPC / errors.
+
+
+def judged_duration_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_duration_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_duration_params(value: Any) -> Optional[dict]:
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def duration_error_parts(error: Any, fallback: str) -> dict:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = fallback
+    return parts
