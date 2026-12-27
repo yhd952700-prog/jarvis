@@ -23,8 +23,14 @@ from pathlib import Path
 from typing import Any, Mapping, Optional, Sequence
 
 try:  # 保留边界唯一真相源，不在本模块复制第二份判定表
+    from src.common.gate_value import (
+        gate_enforce, gate_identity_or_none, gate_path_segment,
+        gate_registry_owner, gate_text)
     from src.common.reserved_boundary import reserved_operation_in
 except ImportError:  # pragma: no cover - 以包内相对路径导入时
+    from ..common.gate_value import (  # type: ignore
+        gate_enforce, gate_identity_or_none, gate_path_segment,
+        gate_registry_owner, gate_text)
     from ..common.reserved_boundary import reserved_operation_in  # type: ignore
 
 # ---------------------------------------------------------------- 权威声明
@@ -98,59 +104,103 @@ def is_valid_vault_ref(value: Any) -> bool:
     return isinstance(value, str) and bool(_VAULT_REF_RE.match(value))
 
 
+_SECRET_SCAN_MAX_DEPTH = 64
+_SECRET_SCAN_MAX_NODES = 10000
+
+
+def _secret_value_hit(value: Any) -> bool:
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", "ignore")
+    return isinstance(value, str) and any(
+        pattern.search(value) for pattern in _SECRET_VALUE_PATTERNS)
+
+
 def find_plaintext_secret(node: Any, path: str = "$") -> Optional[str]:
     """递归扫描 payload，命中明文密钥返回字段路径，否则 None。
 
     合法形态只有 ``{"vault_ref": "vault://..."}`` 引用；密钥命名字段
-    携带任何明文值（含嵌套 dict/list 内）一律命中。密钥形态字符串
-    出现在任意值里同样命中。
+    携带任何明文值（含嵌套 dict/list 内、数字值）一律命中。密钥形态
+    字符串出现在任意值里同样命中。扫描迭代有界：循环引用、超深、
+    超量、读不懂的容器一律命中（fail-closed），绝不崩；路径段只认
+    判定文本，容器键绝不 repr 进路径。
     """
-    if isinstance(node, Mapping):
-        for key, value in node.items():
-            here = f"{path}.{key}"
-            if _norm_key(key) == "vault_ref":
-                if not is_valid_vault_ref(value):
-                    return here
-                continue
-            if _norm_key(key) in _SECRET_KEYS:
-                # 值本身是 vault_ref 引用 dict 才放行
-                if isinstance(value, Mapping) and set(value) == {"vault_ref"} \
-                        and is_valid_vault_ref(value["vault_ref"]):
-                    continue
-                if value in (None, "", False):
-                    continue
+    # (node, path, depth, ancestry container ids)
+    stack: list[tuple[Any, str, int, frozenset]] = [(node, path, 0, frozenset())]
+    seen_nodes = 0
+    while stack:
+        current, here, depth, ancestry = stack.pop()
+        seen_nodes += 1
+        if seen_nodes > _SECRET_SCAN_MAX_NODES or depth > _SECRET_SCAN_MAX_DEPTH:
+            return here
+        if isinstance(current, Mapping):
+            if id(current) in ancestry:
                 return here
-            hit = find_plaintext_secret(value, here)
-            if hit:
-                return hit
-        return None
-    if isinstance(node, (list, tuple, set, frozenset)):
-        for i, item in enumerate(node):
-            hit = find_plaintext_secret(item, f"{path}[{i}]")
-            if hit:
-                return hit
-        return None
-    if isinstance(node, str):
-        for pattern in _SECRET_VALUE_PATTERNS:
-            if pattern.search(node):
-                return path
+            ancestry = ancestry | {id(current)}
+            try:
+                items = list(current.items())
+            except Exception:
+                return here
+            # 逆序入栈保持原递归的字段顺序
+            for key, value in reversed(items):
+                segment = gate_path_segment(key)
+                child = f"{here}.{segment}"
+                if not isinstance(key, str):
+                    # 容器键本身可能藏密钥形态；键与值都扫，路径不 repr
+                    stack.append((value, child, depth + 1, ancestry))
+                    stack.append((key, child, depth + 1, ancestry))
+                    continue
+                norm = _norm_key(key)
+                if norm == "vault_ref":
+                    if not is_valid_vault_ref(value):
+                        return child
+                    continue
+                if norm in _SECRET_KEYS:
+                    if isinstance(value, Mapping) and set(value) == {"vault_ref"} \
+                            and is_valid_vault_ref(value["vault_ref"]):
+                        continue
+                    if value is None or value is False or (isinstance(value, str) and value == ""):
+                        continue
+                    return child
+                stack.append((value, child, depth + 1, ancestry))
+            continue
+        if isinstance(current, (list, tuple, set, frozenset)):
+            if id(current) in ancestry:
+                return here
+            ancestry = ancestry | {id(current)}
+            for i, item in reversed(list(enumerate(current))):
+                stack.append((item, f"{here}[{i}]", depth + 1, ancestry))
+            continue
+        if _secret_value_hit(current):
+            return here
     return None
 
 
+def _judged_texts(texts: Any, depth: int = 0) -> list[str]:
+    """只收判定文本：容器/数字/bool 绝不 str() 扫描（repr 骑行）。"""
+    out: list[str] = []
+    if depth > 8:
+        return out
+    for text in texts:
+        if isinstance(text, str):
+            judged = gate_text(text, 500)
+            if judged:
+                out.append(judged)
+        elif isinstance(text, (list, tuple, set, frozenset)):
+            out.extend(_judged_texts(text, depth + 1))
+    return out
+
+
 def sensitive_category_in(*texts: Any) -> Optional[str]:
-    """敏感/保留类判定：保留类走 reserved_boundary，另加对外发送/发布。"""
-    hit = reserved_operation_in(*texts)
+    """敏感/保留类判定：保留类走 reserved_boundary，另加对外发送/发布。
+
+    只扫判定文本；dict/容器/数字形状不 repr 扫描（调用方对垃圾
+    category/operation 另行拒绝，不靠这里误判兜底）。
+    """
+    judged = _judged_texts(texts)
+    hit = reserved_operation_in(*judged)
     if hit:
         return hit
-    for text in texts:
-        if text is None:
-            continue
-        if isinstance(text, (list, tuple, set, frozenset)):
-            inner = sensitive_category_in(*text)
-            if inner:
-                return inner
-            continue
-        raw = str(text).strip()
+    for raw in judged:
         if raw.lower() in _SENSITIVE_CATEGORIES or raw in _SENSITIVE_CATEGORIES:
             return _SENSITIVE_TOKENS.get(raw.lower(), raw.lower())
         for token in _TOKEN_RE.findall(raw.lower()):
@@ -226,61 +276,79 @@ def evaluate_sidecar_call(
     安全地板层，不阻塞核心移植。Space 不取消——正式完成必须以
     enforce_space=True 全负测通过为准，False 仅为移植期开关。
     """
-    try:
-        from src.common.actor_value import identity_text_or_empty
-    except ImportError:  # pragma: no cover
-        from ..common.actor_value import identity_text_or_empty  # type: ignore
-    required = ("company_id", "space_id", "bot_id", "actor") if enforce_space \
-        else ("company_id", "bot_id", "actor")
-    judged = {
-        name: identity_text_or_empty(getattr(context, name, None), 128)
+    # 形状判定唯一权威 gate_value：垃圾 enforce 不降级、容器身份/
+    # 操作不 str() 读成合法、垃圾登记表拒绝不崩、detail 不回吐原样。
+    enforce = gate_enforce(enforce_space)
+    if not isinstance(context, GateContext) or not isinstance(call, SidecarCall):
+        return _deny("invalid_call", "context/call shape unreadable")
+    identity = {
+        name: (value if value and not any(c.isspace() for c in value)
+               else None)
         for name in ("company_id", "space_id", "bot_id", "actor")
+        for value in [gate_identity_or_none(getattr(context, name))]
     }
-    # identity tokens never contain whitespace/control (actor_value)
-    judged = {
-        name: (value if value and not any(c.isspace() for c in value) else "")
-        for name, value in judged.items()
-    }
-    missing = [name for name in required if not judged[name]]
+    required = ("company_id", "space_id", "bot_id", "actor") if enforce \
+        else ("company_id", "bot_id", "actor")
+    missing = [name for name in required if identity[name] is None]
+    if not enforce and context.space_id is not None \
+            and identity["space_id"] is None:
+        missing.append("space_id")
     if missing:
         return _deny("missing_identity", "missing: " + ",".join(missing))
-    if not str(call.operation or "").strip():
+    operation = gate_text(call.operation, 500)
+    if not operation:
         return _deny("missing_operation")
+    if call.category is None or call.category == "":
+        category = ""
+    else:
+        category = gate_text(call.category, 200)
+        if not category:
+            return _deny("invalid_category", "category shape unreadable")
 
-    if enforce_space and space_company is not None:
-        owner = space_company.get(judged["space_id"])
+    if enforce and space_company is not None:
+        usable, owner = gate_registry_owner(space_company, identity["space_id"])
+        if not usable:
+            return _deny("invalid_registry", "space registry unreadable")
         if owner is None:
             return _deny("unknown_space")
-        if owner != judged["company_id"]:
+        if owner != identity["company_id"]:
             return _deny("cross_company", "space does not belong to company")
-    if enforce_space and bot_space is not None:
-        home = bot_space.get(judged["bot_id"])
+    if enforce and bot_space is not None:
+        usable, home = gate_registry_owner(bot_space, identity["bot_id"])
+        if not usable:
+            return _deny("invalid_registry", "bot registry unreadable")
         if home is None:
             return _deny("unknown_bot")
-        if home != judged["space_id"]:
+        if home != identity["space_id"]:
             return _deny("cross_space", "bot does not belong to space")
 
-    if enforce_space and call.target_space_id and identity_text_or_empty(call.target_space_id, 128) != judged["space_id"]:
+    if enforce and call.target_space_id is not None \
+            and gate_identity_or_none(call.target_space_id) != identity["space_id"]:
         return _deny("cross_space", "target_space_id mismatch")
-    if call.target_company_id and identity_text_or_empty(call.target_company_id, 128) != judged["company_id"]:
+    if call.target_company_id is not None \
+            and gate_identity_or_none(call.target_company_id) != identity["company_id"]:
         return _deny("cross_company", "target_company_id mismatch")
-    payload = call.payload or {}
+    payload = call.payload if call.payload is not None else {}
     if not isinstance(payload, Mapping):
         return _deny("invalid_payload", "payload must be an object")
+    try:
+        payload_items = dict(payload)
+    except Exception:
+        return _deny("invalid_payload", "payload unreadable")
     for key, expected in (
-        *([("space_id", judged["space_id"])] if enforce_space else []),
-        ("company_id", judged["company_id"]),
-        ("bot_id", judged["bot_id"]),
+        *([("space_id", identity["space_id"])] if enforce else []),
+        ("company_id", identity["company_id"]),
+        ("bot_id", identity["bot_id"]),
     ):
-        seen = payload.get(key)
-        if seen is not None and identity_text_or_empty(seen, 128) != expected:
+        seen = payload_items.get(key)
+        if seen is not None and gate_identity_or_none(seen) != expected:
             return _deny("cross_space", f"payload {key} mismatch")
 
-    secret_path = find_plaintext_secret(payload)
+    secret_path = find_plaintext_secret(payload_items)
     if secret_path:
         return _deny("plaintext_secret", secret_path)
 
-    command = payload.get("command") or payload.get("CommandLine")
+    command = payload_items.get("command") or payload_items.get("CommandLine")
     if command is not None:
         floor = safety_floor_violation(command)
         if floor:
@@ -292,7 +360,7 @@ def evaluate_sidecar_call(
                 reason_code=f"dangerous_command_{danger}",
                 detail="Hermes detection: human approval required",
             )
-    sensitive = sensitive_category_in(call.category, call.operation)
+    sensitive = sensitive_category_in(category, operation)
     if sensitive:
         return DualEngineGateDecision(
             status="approval_required",
@@ -325,14 +393,30 @@ _FORBIDDEN_SIDECAR_PATTERNS: Sequence[tuple[str, re.Pattern[str]]] = (
 
 
 def scan_sidecar_source(source: str) -> list[str]:
-    """扫描一份 sidecar 源码文本，返回违规名列表（空=干净）。"""
+    """扫描一份 sidecar 源码文本，返回违规名列表（空=干净）。
+
+    读不懂的输入（非文本/bytes）读违规 unreadable_source，
+    fail-closed 不崩、不冒充干净。
+    """
+    if not isinstance(source, str):
+        return ["unreadable_source"]
     return [name for name, pat in _FORBIDDEN_SIDECAR_PATTERNS if pat.search(source)]
 
 
 def assert_sidecar_no_second_truth(paths: Sequence[str | Path]) -> None:
-    """对 sidecar 源码文件逐个静态扫描，任一违规抛 ValueError。"""
+    """对 sidecar 源码文件逐个静态扫描，任一违规抛 ValueError。
+
+    裸串不是路径列表（逐字迭代会扫错文件）；垃圾路径项显性拒绝，
+    错误信息不 repr 原样路径形状。
+    """
+    if isinstance(paths, (str, bytes, Path)) or not isinstance(
+            paths, (list, tuple)):
+        raise ValueError("sidecar second-truth guard: paths must be a list")
     problems: list[str] = []
     for path in paths:
+        if not isinstance(path, (str, Path)) or not str(path).strip() \
+                or "\x00" in str(path):
+            raise ValueError("sidecar second-truth guard: unreadable path")
         text = Path(path).read_text(encoding="utf-8", errors="strict")
         for name in scan_sidecar_source(text):
             problems.append(f"{path}: {name}")
@@ -422,10 +506,11 @@ def acp_permission_command(raw_input: Any, launch_cwd: Optional[str]) -> Optiona
     dirs = [raw_input[k] for k in
             ("cwd", "Cwd", "workdir", "working_directory", "directory", "dir")
             if k in raw_input]
-    if len(set(map(str, dirs))) > 1:
+    if any(not isinstance(d, str) for d in dirs) or len(set(dirs)) > 1:
         return None
     cmds = [raw_input[k] for k in ("command", "CommandLine") if k in raw_input]
-    if len(set(map(str, cmds))) > 1 or not cmds:
+    if not cmds or any(not isinstance(c, str) for c in cmds) \
+            or len(set(cmds)) > 1:
         return None
     return permission_command(cmds[0], dirs[0] if dirs else launch_cwd)
 
@@ -505,12 +590,24 @@ def detect_dangerous_command(command: Any) -> Optional[str]:
 
 def governance_audit_event(context: GateContext, call: SidecarCall,
                            decision: DualEngineGateDecision) -> dict[str, Any]:
-    """稳定 reason_code + actor 类型化上下文的审计事件（不写库，交账本）。"""
+    """稳定 reason_code + actor 类型化上下文的审计事件（不写库，交账本）。
+
+    字段全走 gate_value 判定清洗：容器/数字/密钥形状绝不原样进
+    审计账本，垃圾读空串。
+    """
+    def ident(value: Any) -> str:
+        return gate_identity_or_none(value) or ""
+
+    ctx = context if isinstance(context, GateContext) else GateContext()
+    c = call if isinstance(call, SidecarCall) else SidecarCall()
+    status = gate_text(getattr(decision, "status", ""), 64)
+    reason = gate_text(getattr(decision, "reason_code", ""), 128)
     return {
         "event_type": "dual_engine.gate_decision",
-        "company_id": context.company_id, "space_id": context.space_id,
-        "bot_id": context.bot_id, "actor": context.actor,
-        "operation": call.operation, "category": call.category,
-        "status": decision.status, "reason_code": decision.reason_code,
+        "company_id": ident(ctx.company_id), "space_id": ident(ctx.space_id),
+        "bot_id": ident(ctx.bot_id), "actor": ident(ctx.actor),
+        "operation": gate_text(c.operation, 500),
+        "category": gate_text(c.category, 200),
+        "status": status, "reason_code": reason,
         "executed": False, "ledger_owner": "python",
     }

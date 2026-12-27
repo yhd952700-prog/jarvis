@@ -1,24 +1,30 @@
-"""门禁形状判定唯一权威（gate-check 20261226）。
+"""门禁形状判定唯一权威（gate-check 20261226，续批 b 20261227）。
 
 残留面：takeover 派工闸（容器身份 str() repr 进日志/查询、
 paused="false" 真值误阻断、DispatchBlockedError 垃圾崩/回吐）
 与 selfupgrade 门禁编排（include_frontend="false" 照跑前端门、
 only 裸串子串匹配返回空表冒充无门、GateSpec 直构垃圾、
 golden decision allowed="false" 假 pass、判定异常崩）。
+续批 b：双引擎 sidecar 安全门（垃圾 enforce_space 关掉 Space 层、
+容器身份/操作 str() 读成合法、垃圾登记表崩、密钥扫描循环/深嵌
+崩且容器键 repr 骑行、审计事件原样带容器、源码扫描垃圾崩）。
 通用判定委托 automation_value / dispatch_value，不另立副本。
 """
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Dict, Optional, Set
+from typing import Any, Dict, Optional, Set, Tuple
 
 from src.common.automation_value import identity_or_none, verdict_flag
 from src.common.dispatch_value import judged_dispatch_text
 
 __all__ = [
-    "clean_block", "clean_only", "clean_tail", "gate_flag",
-    "gate_identity_or_none", "gate_path", "gate_text", "gate_timeout",
+    "clean_block", "clean_only", "clean_tail", "gate_enforce",
+    "gate_flag", "gate_identity_or_none", "gate_path",
+    "gate_path_segment", "gate_registry_owner", "gate_text",
+    "gate_timeout",
 ]
 
 
@@ -29,6 +35,40 @@ def gate_identity_or_none(value: Any) -> Optional[str]:
 def gate_flag(value: Any) -> bool:
     """门禁开关/判决：只有真 True 打开/阻断。"""
     return verdict_flag(value)
+
+
+def gate_enforce(value: Any) -> bool:
+    """强制层开关：只有显式真 False 才降级，垃圾一律保持强制。
+
+    与 gate_flag 相反的安全方向：enforce_space=0/""/None/[] 曾被
+    真值读成关闭 Space 层（fail-open）；降级必须是调用方明写的
+    False，任何垃圾形状都按最终形态强制。
+    """
+    return value is not False
+
+
+def gate_registry_owner(
+        registry: Any, key: Any) -> Tuple[bool, Optional[str]]:
+    """登记表查询判定：(登记表可用, 判定后的归属身份或 None)。
+
+    非 Mapping 登记表读不可用（调用方拒绝，不崩）；归属值只认
+    有界单行身份，容器/数字/空读 None（未知），绝不 repr 回吐。
+    """
+    if not isinstance(registry, Mapping):
+        return False, None
+    judged_key = gate_identity_or_none(key)
+    if judged_key is None:
+        return True, None
+    try:
+        owner = registry.get(judged_key)
+    except Exception:
+        return False, None
+    return True, gate_identity_or_none(owner)
+
+
+def gate_path_segment(key: Any) -> str:
+    """载荷路径段：只认有界单行文本键，垃圾键读占位不 repr。"""
+    return gate_identity_or_none(key) or "<invalid-key>"
 
 
 def gate_text(value: Any, cap: int = 500) -> str:
