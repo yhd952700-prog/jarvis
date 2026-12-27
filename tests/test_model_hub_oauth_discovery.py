@@ -83,10 +83,11 @@ def custom_config(**overrides):
 
 def test_official_presets_supported_pending_honest():
     presets = {p["id"]: p for p in list_subscription_presets()}
-    for pid in ("chatgpt", "claude", "gemini"):
-        assert presets[pid]["status"] == "official_oauth"
-        assert presets[pid]["supported"] is True
-    for pid in ("grok", "copilot", "qwen", "kimi", "glm"):
+    # b20 audit: only ChatGPT has an official third-party
+    # subscription flow; Claude/Gemini joined pending_official.
+    assert presets["chatgpt"]["status"] == "official_oauth"
+    assert presets["chatgpt"]["supported"] is True
+    for pid in ("claude", "gemini", "grok", "copilot", "qwen", "kimi", "glm"):
         assert presets[pid]["status"] == "pending_official"
         assert presets[pid]["supported"] is False
         assert presets[pid]["fallback"] == "api_key"

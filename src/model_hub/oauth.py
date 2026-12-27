@@ -1,12 +1,15 @@
 """Model Hub OAuth：订阅快捷预设 + 自定义 OAuth/OIDC 授权码流程（PKCE S256）。
 
-诚实态原则：
-- ChatGPT / Claude / Gemini 为官方授权类预设（官方 authorization/token 端点）；
-  官方端点仍要求调用方提供自己注册的 ``client_id``，未提供时明确报错，
-  绝不内置冒充的 client_id 假装可连。
-- Grok / Copilot / Qwen / Kimi / GLM 无面向第三方应用的官方订阅授权，
-  标 ``pending_official``：明确返回不支持 + API Key 回退提示，绝不绕过
-  （不抓 cookie、不模拟登录、不借用他人 client_id）。
+诚实态原则（2026-12-26 订阅登录核查，docs/SUBSCRIPTION-LOGIN-20261226.md）：
+- 只有 ChatGPT 有面向第三方应用的官方订阅流程（Sign in with
+  ChatGPT plan usage，官方 authorization/token 端点 + plan-usage
+  scopes）；仍要求调用方提供自己注册/动态注册的 ``client_id``，
+  未提供时明确报错，绝不内置冒充的 client_id 假装可连。
+- Claude（身份/Linked billing 不是订阅推理，Anthropic 明文禁止
+  第三方路由 Pro/Max 凭证）、Gemini（无官方第三方订阅额度流程）
+  与 Grok / Copilot / Qwen / Kimi / GLM 同标 ``pending_official``：
+  明确返回不支持 + API Key 回退提示，绝不绕过（不抓 cookie、
+  不模拟登录、不借用他人 client_id）。
 - Token 只经 SecretStore 接口（get/set/delete）存取，函数返回值与异常
   绝不回显 access_token / refresh_token / code / code_verifier。
 
@@ -341,37 +344,28 @@ SUBSCRIPTION_PRESETS: Dict[str, SubscriptionPreset] = {
             id="chatgpt",
             display_name="ChatGPT (OpenAI)",
             status="official_oauth",
-            authorization_url="https://auth.openai.com/oauth/authorize",
-            token_url="https://auth.openai.com/oauth/token",
-            scopes=("openid", "profile", "email", "offline_access"),
-            note="OpenAI 官方 OAuth 端点；client_id 须为调用方在 OpenAI 注册的应用。",
+            authorization_url="https://auth.openai.com/api/accounts/authorize",
+            token_url="https://auth.openai.com/api/accounts/oauth/token",
+            scopes=("openid", "profile", "email", "offline_access",
+                    "resource.invoke", "chatgpt.tokens.use.direct"),
+            extra_authorize_params={"resource": "https://api.openai.com/v1"},
+            note="Sign in with ChatGPT 官方订阅流程（plan usage）；client_id 须为调用方自己注册/动态注册的应用，授权后用订阅额度走 Responses API，未验证前不算已连接。",
             protocol="openai_chat",
             default_base_url="https://api.openai.com/v1",
         ),
         SubscriptionPreset(
             id="claude",
             display_name="Claude (Anthropic)",
-            status="official_oauth",
-            authorization_url="https://claude.ai/oauth/authorize",
-            token_url="https://console.anthropic.com/v1/oauth/token",
-            scopes=("org:create_api_key", "user:profile", "user:inference"),
-            note="Anthropic 官方 OAuth 端点；client_id 须为调用方注册的应用。",
+            status="pending_official",
+            note="Claude 订阅无第三方推理授权（Sign in with Claude 只做身份、Linked billing 按组织计费，Anthropic 明文禁止第三方路由 Pro/Max 凭证）；请用 Anthropic API Key。",
             protocol="anthropic_messages",
             default_base_url="https://api.anthropic.com",
         ),
         SubscriptionPreset(
             id="gemini",
             display_name="Gemini (Google)",
-            status="official_oauth",
-            authorization_url="https://accounts.google.com/o/oauth2/v2/auth",
-            token_url="https://oauth2.googleapis.com/token",
-            scopes=(
-                "https://www.googleapis.com/auth/generative-language.retriever",
-                "openid",
-                "email",
-            ),
-            extra_authorize_params={"access_type": "offline", "prompt": "consent"},
-            note="Google 官方 OAuth 2.0 端点；client_id 须为调用方在 Google Cloud 注册的应用。",
+            status="pending_official",
+            note="Google AI 订阅无官方第三方额度流程（借用 Gemini CLI 登录已被 Google 明文禁止）；请用 AI Studio / Vertex AI API Key。",
             protocol="gemini_generate",
             default_base_url="https://generativelanguage.googleapis.com",
         ),

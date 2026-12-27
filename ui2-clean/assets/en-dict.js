@@ -8206,7 +8206,14 @@ const e = {
   "没人操作超过这个时间就自动锁定，要解锁才能继续（后端保存）": "Locks automatically after this long with no activity; unlock to continue (saved on backend)",
   "还没连接后端：连接后在这里设置离席锁": "Backend not connected: connect to set the idle lock here",
   "能用便宜模型办的事自动走便宜模型，省花费（后端账号设置）": "Work a cheaper model can do goes to the cheaper model automatically, saving cost (backend account setting)",
-  "还没连接后端：连接后在这里开关成本路由": "Backend not connected: connect to switch cost routing here"
+  "还没连接后端：连接后在这里开关成本路由": "Backend not connected: connect to switch cost routing here",
+  "选一家走官方授权登录，授权后自动回本页；标「暂无官方订阅授权」的先用上方 API Key。凭证只进后端加密存储。": "Pick one to sign in through official authorization; you return here automatically. Entries marked no official subscription authorization use the API Key above. Credentials go only to encrypted backend storage.",
+  "应用 ID（官方授权需要）": "App ID (required for official authorization)",
+  "你自己注册的应用 ID": "Your own registered app ID",
+  "官方授权需要你自己注册的应用 ID，Jarvis 不内置或借用他人的；没有就先用上方 API Key。": "Official authorization needs your own registered app ID; Jarvis never bundles or borrows someone else's. Without one, use the API Key above.",
+  已登录: "Signed in",
+  官方授权: "Official authorization",
+  "（刷新/断开在下方供应商卡）": " (refresh/disconnect on the provider card below)"
 }, t = e;
 export {
   t as dict

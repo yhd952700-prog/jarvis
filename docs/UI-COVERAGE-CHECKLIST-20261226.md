@@ -39,6 +39,7 @@
 | 员工资料逐项对后端 | ✓ | ✓ | ✓ | ✓ | b17：后端六组逐项对账；修 editInit 不读 advanced_config 保存覆盖协作名单/通知/软上限/关闭名单/权限审批真值；补关闭应用名单/插件与外部接口分开/工具类别六类/记忆开关逐项/提醒比例/模型资源说明；通知移回协作组、权限档标签与创建四档一致；双端真点员工资料编辑六组全开 overflow0 pageerror0 |
 | 设置逐项对后端 | ✓ | ✓ | ✓ | ✓ | b18：账号设置 language/timezone/theme/daily_digest/cost_routing 逐项对账；修开机动画选了不回显（快照不读 bootMode）；主题/语言改选同步后端（跟随系统清后端手动主题、失败明示）；每日摘要/成本路由盲开关改真状态开关归通知卡/用量组并删操作卡重复；离席锁后端有前端无，补权限组真状态选择；双端真点设置五组 overflow0 pageerror0 |
 | 连接模型逐项对后端 | ✓ | ✓ | ✓ | ✓ | b19：后端 KNOWN_ADAPTER_TYPES 12 类对账，补 DeepSeek/NVIDIA 进 Key 向导（local_weights 走本地权重面板）；订阅预设后端 8 家全列（Grok/Copilot/Qwen/Kimi/GLM 原来看不见）+诚实说明；补供应商编辑（名称/地址/协议/Key）、手动加模型、模型启用/停用/删除、绑定备用触发、自动选补充背景、目录 Key 状态；双端真点连接模型 overflow0 pageerror0 |
+| 订阅登录单一入口全家列 | ✓ | ✓ | ✓ | ✓ | b20：成熟开源核查（Authlib 已采用 PKCE 唯一权威、oauthlib 重复拒、openid-client/oidc-client-ts 双权威/浏览器 token 拒、非官方借 client_id 拒）；八家真相——只有 ChatGPT 官方订阅流程（端点/scopes 按官方改正），Claude/Gemini 改 pending_official 回退 API Key；订阅卡状态文字可见、pending 禁用、应用 ID 卡内可见、已登录可见、刷新/断开删重复只留供应商卡；双端真点 overflow0 pageerror0 |
 | 连后端真数据/慢网断网/多标签/键盘/手势/打印导出/通知/长开/权限/时区 | ☐ | ☐ | ☐ | ☐ | 需连后端与真机，逐项排 |
 
 NO-VISUAL-CHANGE: beauty6-b11 sections/catalog only, shape unchanged.
@@ -55,3 +56,5 @@ NO-VISUAL-CHANGE: beauty6-b17 profile edit fields/grouping only, shape unchanged
 NO-VISUAL-CHANGE: beauty6-b18 settings rows/sync only, shape unchanged.
 
 NO-VISUAL-CHANGE: beauty6-b19 connect-model rows/catalog only, shape unchanged.
+
+NO-VISUAL-CHANGE: beauty6-b20 subscription rows/status only, shape unchanged.

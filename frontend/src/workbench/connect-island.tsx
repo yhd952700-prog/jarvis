@@ -37,7 +37,7 @@ export interface ConnectSnapshot {
   // loading, false when the backend offers no entry for that provider
   // (no usable Client ID) — the button must say so, never imply OAuth
   // will start.
-  subs: { name: string; supported: boolean | null; note?: string }[];
+  subs: { id?: string; name: string; supported: boolean | null; note?: string }[];
   notice: { kind: string; text: string } | null;
   providers: ConnectProvider[];
   providerTypes: [string, string][];
@@ -269,7 +269,7 @@ function ProviderCard({ p, snap, bridge }: {
         <button className="chip" onClick={() => bridge.onToggle(p.id)}>
           {p.state === "disabled" ? "启用" : "停用"}
         </button>
-        <button className="chip chip-danger" onClick={() => bridge.onRemove(p.id)}>删除</button>
+        <button className="chip chip-danger" onClick={() => bridge.onRemove(p.id)}>{p.authKind === "subscription_oauth" ? "断开订阅" : "删除"}</button>
       </div>
     </div>
   );
@@ -601,12 +601,26 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
         </div>
         {subOpen && (<>
         <p className="jc-sub-note">{snap.live
-          ? "选一家走官方授权登录，授权后自动回本页；灰点表示后端还没提供入口。凭证只进后端加密存储。"
+          ? "选一家走官方授权登录，授权后自动回本页；标「暂无官方订阅授权」的先用上方 API Key。凭证只进后端加密存储。"
           : "还没连接后端，订阅登录暂时不能用。"}</p>
+        <div>
+          <label>应用 ID（官方授权需要）</label>
+          <input aria-label="应用 ID" autoComplete="off" placeholder="你自己注册的应用 ID"
+            value={oauthClient} onChange={(e) => setOauthClient(e.target.value)} />
+          <div className="field-hint">官方授权需要你自己注册的应用 ID，Jarvis 不内置或借用他人的；没有就先用上方 API Key。</div>
+        </div>
         <div className="sub-grid">
-          {snap.subs.map(({ name, supported, note }) => (
+          {snap.subs.map(({ id, name, supported, note }) => {
+            const loggedIn = !!id && snap.providers.some(
+              (p) => p.authKind === "subscription_oauth" && p.type === id);
+            const statusText = !snap.live ? "还没连接后端"
+              : loggedIn ? "已登录"
+              : supported === null ? "正在读取订阅入口"
+              : supported ? "官方授权"
+              : "暂无官方订阅授权，先用 API Key";
+            return (
             <button key={name} className="sub-btn"
-              disabled={busy || !snap.live}
+              disabled={busy || !snap.live || supported === false}
               aria-label={name + "：" + (!snap.live
                 ? NOT_CONNECTED_REASON : subStatus(supported, note))}
               title={!snap.live ? NOT_CONNECTED_REASON
@@ -618,18 +632,18 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
                 });
                 go("reset");
               }}>
-              <span className={"jc-sub-dot" + (snap.live && supported ? " on" : "")} aria-hidden="true" />
+              <span className={"jc-sub-dot" + (snap.live && (supported || loggedIn) ? " on" : "")} aria-hidden="true" />
               <span>{name}</span>
+              <span className="jc-sub-state">{statusText}</span>
             </button>
-          ))}
+            );
+          })}
         </div>
         {snap.providers.filter((p) => p.authKind === "subscription_oauth").length === 0
           ? <p className="mh-note">还没有已登录的订阅，选一家登录后状态会出现在这里。</p>
           : snap.providers.filter((p) => p.authKind === "subscription_oauth").map((p) => (
             <div key={p.id} className="jc-model-row">
-              <span>{p.name} · {p.stateLabel}</span>
-              {snap.live && <button className="chip" onClick={() => bridge.onRefreshOAuth(p.id)}>刷新订阅授权</button>}
-              <button className="chip chip-danger" onClick={() => bridge.onRemove(p.id)}>断开订阅</button>
+              <span>{p.name} · {p.stateLabel}（刷新/断开在下方供应商卡）</span>
             </div>
           ))}
         <div className="mh-actions">
@@ -643,11 +657,6 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
               <label>订阅归属空间（谁能用）</label>
               <SpaceSelect label="订阅归属空间" value={oauthSpace} spaces={snap.spaces} onChange={setOauthSpace} />
               <div className="field-hint">发起授权时选定，之后不能改；不选则所有空间都能用。</div>
-            </div>
-            <div>
-              <label>应用 ID</label>
-              <input aria-label="应用 ID" autoComplete="off" placeholder="供应商官方发放的应用 ID"
-                value={oauthClient} onChange={(e) => setOauthClient(e.target.value)} />
             </div>
             <div>
               <label>授权后返回地址</label>

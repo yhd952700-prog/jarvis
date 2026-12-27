@@ -135,11 +135,10 @@ def test_owner_unscoped_unchanged(svc, owned):
 
 def test_subscription_presets_honest_not_configured():
     presets = {p["id"]: p for p in list_subscription_presets()}
-    for pid in ("chatgpt", "claude", "gemini"):
-        assert presets[pid]["requires_client_id"] is True
-        assert presets[pid]["configured"] is False
-        assert presets[pid]["connection_state"] == "not_configured"
-    for pid in ("grok", "copilot", "qwen", "kimi", "glm"):
+    assert presets["chatgpt"]["requires_client_id"] is True
+    assert presets["chatgpt"]["configured"] is False
+    assert presets["chatgpt"]["connection_state"] == "not_configured"
+    for pid in ("claude", "gemini", "grok", "copilot", "qwen", "kimi", "glm"):
         assert presets[pid]["configured"] is False
         assert presets[pid]["connection_state"] == "pending_official"
         assert presets[pid]["fallback"] == "api_key"

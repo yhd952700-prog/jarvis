@@ -663,6 +663,7 @@ details.dept-opt summary{display:flex;align-items:center;gap:var(--sp-2);min-hei
 .jc-connect-sub .sub-btn{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl-lg)}
 .jc-sub-dot{width:10px;height:10px;border-radius:50%;background:var(--ink3);flex:none;opacity:var(--op-disabled)}
 .jc-sub-dot.on{background:var(--green);opacity:1}
+.jc-sub-state{margin-left:auto;font-size:var(--fs-12);font-weight:var(--fw-med);color:var(--ink3);text-align:right}
 @media(max-width:640px){.jc-connect-actions{flex-direction:column}.jc-connect-actions .disc-btn,.jc-connect-go{width:100%}}
 /* V-10 焦点与状态安静度（详见 programme 日志） */
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
@@ -9167,10 +9168,10 @@ function mhSnapshot(){
     .filter(m=>m&&typeof m==="object"&&m.model_pk)
     .map(m=>({pk:m.model_pk,label:(p.display_name||p.provider_type)+" · "+(m.upstream_model_id||m.model_pk)}))),
   subs:(()=>{const presets=(live&&window.__mhPresets&&window.__mhPresets.length)?window.__mhPresets:null;
-   if(presets)return presets.map(x=>({name:x.displayName||x.id,supported:!!x.supported,
+   if(presets)return presets.map(x=>({id:x.id,name:x.displayName||x.id,supported:!!x.supported,
     note:x.note||x.message||""}));
-   return ["ChatGPT","Claude","Gemini","Grok","Copilot","Qwen","Kimi","GLM"]
-    .map(name=>({name:name,supported:live?null:false}));})(),
+   return [["chatgpt","ChatGPT"],["claude","Claude"],["gemini","Gemini"],["grok","Grok"],["copilot","Copilot"],["qwen","Qwen"],["kimi","Kimi"],["glm","GLM"]]
+    .map(pair=>({id:pair[0],name:pair[1],supported:live?null:false}));})(),
   notice:(typeof liveOAuthNotice!=="undefined"&&liveOAuthNotice)?{kind:liveOAuthNotice.kind,text:liveOAuthNotice.text}:null,
   providerTypes:PROVIDER_TYPES,spaces:sp.spaces,defaultSpaceId:sp.defaultSpaceId,
   providers:providers.map(p=>{
