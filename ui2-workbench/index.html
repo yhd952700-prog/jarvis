@@ -1964,6 +1964,15 @@ body.no-emp:has(#view-work.on) .roster-empty-note b,body.no-emp:has(#view-work.o
 .jc-skill-card .chip{max-width:100%;overflow-wrap:anywhere;white-space:normal}
 .jc-builtin-card .jc-apps-ico{overflow:hidden;flex:none}
 .jc-skill-card .chip{padding:3px 12px;min-height:0}
+/*beauty6-b91 left/org blank contained panels*/
+body:not(.mobile) .roster-empty-note{margin:var(--sp-3);border:1px dashed var(--line);border-radius:var(--rd-16);background:var(--panel);min-height:calc(100dvh - 262px);box-sizing:border-box;padding:var(--sp-5) var(--sp-4)}
+body:not(.mobile) .roster-empty-brand{width:64px;height:64px}
+#orgWrap,#phOrgWrap{display:flex;flex-direction:column;min-height:calc(100dvh - 182px)}
+#orgWrap .org-empty-guide,#phOrgWrap .org-empty-guide{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;width:100%;box-sizing:border-box;min-height:220px}
+body.no-emp:has(#view-work.on) .roster-empty-note b,body.no-emp:has(#view-org.on) .roster-empty-note b{display:block}
+body.no-emp:has(#view-work.on) .roster-empty-note p,body.no-emp:has(#view-org.on) .roster-empty-note p{display:block}
+#orgWrap{min-height:calc(100dvh - 122px)}
+@media(max-width:640px){#phOrgWrap{min-height:calc(100dvh - 196px)}.org-empty-chain{gap:var(--sp-1);font-size:var(--fs-13)}.org-empty-chain span{padding:var(--sp-1) var(--sp-2)}}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
