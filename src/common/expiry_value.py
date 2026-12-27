@@ -12,7 +12,7 @@ to ``capability_value``; no second numeric authority.
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional, Tuple
 
 from src.common.capability_value import finite_epoch_or_none, ttl_or_none
@@ -189,3 +189,60 @@ def remaining_seconds_or_none(
     if expires is None or current is None:
         return None
     return max(0, int(expires - current))
+
+
+#: Validity-window ceiling: ten years (mirrors the duration
+#: authority ceiling); beyond it a window is malformed.
+MAX_VALIDITY_SECONDS = 10 * 365 * 86400.0
+
+
+def validity_timedelta_or_none(value: Any) -> Optional[timedelta]:
+    """Judged validity window timedelta, or None for garbage.
+
+    Only an exact ``timedelta`` within +/-10 years counts.
+    Zero is judged (expires now -- the establish-trust face
+    used to read it as permanent via a falsy check); bounded
+    negative windows stay judged because stale-link tests pin
+    that contract. Strings/containers/bool/huge timedeltas
+    crashed ``utc_now() + valid_in`` or overflowed datetime.
+    """
+    if type(value) is not timedelta:
+        return None
+    seconds = value.total_seconds()
+    if not -MAX_VALIDITY_SECONDS <= seconds <= MAX_VALIDITY_SECONDS:
+        return None
+    return value
+
+
+def expiry_moment_or_none(value: Any) -> Optional[datetime]:
+    """Stored expiry moment as naive UTC, or None for garbage.
+
+    Only an exact ``datetime`` counts; tampered string/container/
+    numeric ``expires_at``/``valid_until`` rows crashed the
+    ``is_active``/``is_expired`` readers. Callers read None
+    (with a present value) as expired/inactive, fail-closed.
+    """
+    if type(value) is not datetime:
+        return None
+    if value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
+def expires_at_within_or_none(
+        value: Any, now: Any, max_ahead_seconds: Any) -> Optional[float]:
+    """Stored expiry epoch no further than ``max_ahead`` ahead.
+
+    Numeric text keeps the existing wire contract (bounded);
+    bool/container/NaN/inf/garbage and far-future epochs
+    (``1e30``, ``"99999999999"``, +20y token rows) read None --
+    a stored expiry beyond the caller's window is malformed,
+    never a never-expiring token/approval. Past epochs stay
+    judged so callers keep their expired semantics.
+    """
+    judged = epoch_or_numeric_text_or_none(value)
+    current = epoch_or_none(now)
+    ahead = finite_number_or_none(max_ahead_seconds)
+    if judged is None or current is None or ahead is None or ahead <= 0:
+        return None
+    return judged if judged <= current + ahead else None

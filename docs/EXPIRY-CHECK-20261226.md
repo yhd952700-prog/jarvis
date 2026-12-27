@@ -104,3 +104,51 @@ pre-existing sparse environment, not this batch.
 Residual: stored bad rows not rewritten/deleted (Hughes
 approved deletion, needs backup+list+CI-green round);
 CI/full conftest/resident/Windows/real accounts unverified.
+
+## Residual d (2026-12-27)
+
+Shape judgement extended in `src/common/expiry_value.py`
+(`validity_timedelta_or_none`/`expiry_moment_or_none`/
+`expires_at_within_or_none`); expiry judgement itself stays
+with `src.common.expiry`. Archived `src/identity` (zero-reference
+copy) deliberately not touched; live `src/kernels/identity`
+activation expiry was already judged.
+
+1. Connect-apps OAuth `begin_oauth`: `state_ttl` was raw --
+   inf/NaN minted a never-expiring OAuth state, garbage crashed
+   after the PKCE verifier was stored. Now judged by the same
+   `state_ttl_seconds` authority as the connection-center face
+   (finite positive clamped [1, 3600], garbage reads 600).
+2. Desktop approval binding: bare `float(expires_at)` crashed
+   on container/garbage approval rows and minted
+   never-expiring bindings from inf/huge epochs. Present
+   expiry must judge within the approval timeout window
+   (+300s skew) and in the future, else fail closed with no
+   usable approval id; absent keeps the timeout fallback.
+3. Workbench creation drafts: tampered rows (non-dict entry,
+   garbage/inf/huge `expires_at`) crashed prune or lived
+   forever. Judged within the draft TTL window or pruned.
+4. Trust validity windows: `valid_in`/`expires_in` garbage
+   crashed `utc_now() + valid_in`, huge timedeltas overflowed
+   datetime, `expires_in=timedelta(0)` read permanent via a
+   falsy check, and tampered `valid_until`/`expires_at`
+   moments crashed `is_expired`. Exact bounded timedelta
+   judged before any mutation (zero expires now; bounded
+   negative stale windows keep the existing test contract);
+   garbage moments read expired.
+5. Stored token expiry read faces (connect-apps +
+   connection-center `valid_access_token`): huge finite /
+   numeric-text epochs (`1e30`, `"99999999999"`, +20y) read
+   fresh forever. Judged within the OAuth `expires_in`
+   10-year window; connect-apps reads corrupt (mark invalid),
+   connection-center reads expired -- existing semantics.
+
+Guards `tests/test_expiry_check_d_guards.py` red (collection)
+-> green 6. Regression expiry a/b/c/d + trust polarity +
+integration-b 36 passed; trust full + connect-apps lifecycle
+58 passed; desktop approval + drafts 3 passed / 6 env red
+(missing `requests_toolbelt`, pre-existing sparse env)
+(`--noconftest` high load, CI terminal).
+Residual: stored bad rows not rewritten/deleted (Hughes
+approved deletion, needs backup+list+CI-green round);
+CI/full conftest/resident/Windows/real accounts unverified.

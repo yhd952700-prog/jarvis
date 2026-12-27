@@ -651,13 +651,17 @@ class ConnectAppsService(SqlitePathConnectMixin):
         access = str(token.get("access_token") or token.get("api_key")
                      or token.get("bot_token") or "")
         expires_at = token.get("expires_at")
-        try:
-            expires_f = float(expires_at) if expires_at is not None else None
-            if expires_f is not None and (
-                    expires_f != expires_f
-                    or expires_f in (float("inf"), float("-inf"))):
-                raise ValueError("non-finite expires_at")
-        except (TypeError, ValueError):
+        # expiry-check-d: stored expiry judged within the
+        # OAuth expires_in window (expiry_value sole
+        # authority); huge finite / numeric-text epochs read
+        # corrupt, never a never-expiring access token.
+        from src.common.expiry_value import (
+            MAX_EXPIRES_IN_SECONDS, expires_at_within_or_none)
+        expires_f = None
+        if expires_at is not None:
+            expires_f = expires_at_within_or_none(
+                expires_at, time.time(), MAX_EXPIRES_IN_SECONDS)
+        if expires_at is not None and expires_f is None:
             self._mark_account_invalid(account, actor,
                                        "corrupt_expires_at")
             raise TokenRefreshError(
@@ -938,6 +942,12 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 f"未配置 {meta['client_id_env']}，无法发起 OAuth"
                 "（外部凭证阻塞：需 Hughes 提供 Client ID/Secret）")
         state = secrets.token_urlsafe(24)
+        # expiry-check-d: state TTL judged like the connection-
+        # center face (state_ttl_seconds sole authority) --
+        # inf/NaN minted a never-expiring OAuth state, garbage
+        # crashed begin_oauth after the verifier was stored.
+        from src.common.integration_value import state_ttl_seconds
+        judged_state_ttl = state_ttl_seconds(state_ttl)
         use_scopes = list(scopes or meta["default_scopes"])
         # pkce-check: PKCE S256; verifier in vault keyed by the
         # state hash, DB keeps only the hash (never plaintext).
@@ -952,7 +962,7 @@ class ConnectAppsService(SqlitePathConnectMixin):
                     "created_at) VALUES(?,?,?,?,?,?,?)",
                     (state_hash, account_id,
                      account["service_id"], redirect_uri,
-                     json.dumps(use_scopes), time.time() + state_ttl,
+                     json.dumps(use_scopes), time.time() + judged_state_ttl,
                      time.time()))
                 self._set_status(c, account_id, "pending_authorization")
                 self._audit(c, account_id, "oauth_started", actor, "")

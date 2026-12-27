@@ -741,6 +741,23 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
             agent_id=sess.get("bot_key", ""),
         )
         expires_at = approval.get("expires_at")
+        # expiry-check-d: binding expiry judged (expiry_value
+        # sole authority). Bare float() crashed on container/
+        # garbage approval rows and minted never-expiring
+        # bindings from inf/huge epochs; a present-but-garbage
+        # or out-of-window expiry fails closed, no usable id.
+        from src.common.expiry_value import expires_at_within_or_none
+
+        now = time.time()
+        if expires_at is None:
+            binding_expires = now + self._approval_timeout
+        else:
+            binding_expires = expires_at_within_or_none(
+                expires_at, now, self._approval_timeout + 300)
+            if binding_expires is None or binding_expires <= now:
+                raise BlockedError(
+                    "approval_binding_persist_failed",
+                    "approval expiry shape invalid")
         try:
             self._binding_store.put(str(approval["approval_id"]), {
                 "session_id": sess["session_id"],
@@ -748,9 +765,8 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
                 "bot_key": sess.get("bot_key", ""),
                 "kind": kind,
                 "fingerprint": _params_fingerprint(kind, params),
-                "created_at": time.time(),
-                "expires_at": float(expires_at) if expires_at is not None
-                else time.time() + self._approval_timeout,
+                "created_at": now,
+                "expires_at": binding_expires,
                 "consumed": False,
             })
         except ApprovalBindingError as exc:

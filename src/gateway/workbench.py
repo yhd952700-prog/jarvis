@@ -1250,11 +1250,20 @@ def _staged_patch(skills: Any, routines: Any) -> Dict[str, Any]:
 
 
 def _prune_creation_drafts(now: float) -> None:
-    expired = [
-        draft_id
-        for draft_id, entry in _creation_drafts.items()
-        if entry["expires_at"] <= now
-    ]
+    # expiry-check-d: tampered draft rows (non-dict entry,
+    # garbage/inf/huge expires_at) crashed prune or lived
+    # forever; judged expiry (expiry_value sole authority)
+    # within the draft TTL window or the row is pruned.
+    from src.common.expiry_value import expires_at_within_or_none
+
+    expired = []
+    for draft_id, entry in _creation_drafts.items():
+        judged = expires_at_within_or_none(
+            entry.get("expires_at"), now,
+            _CREATION_DRAFT_TTL_SECONDS + 300) \
+            if isinstance(entry, dict) else None
+        if judged is None or judged <= now:
+            expired.append(draft_id)
     for draft_id in expired:
         _creation_drafts.pop(draft_id, None)
 

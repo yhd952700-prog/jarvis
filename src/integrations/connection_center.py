@@ -838,14 +838,19 @@ class ConnectionCenter:
             raise TokenRefreshError(f"连接 {service_id} 凭据损坏，无法取 token")
         access = token_text_or_none(token.get("access_token")) or ""
         expires_at = token.get("expires_at")
-        try:
-            expires_at_f = float(expires_at) if expires_at is not None else None
-            if expires_at_f is not None and (
-                    expires_at_f != expires_at_f
-                    or expires_at_f in (float("inf"), float("-inf"))):
+        # expiry-check-d: stored expiry judged within the
+        # OAuth expires_in window (expiry_value sole
+        # authority); huge finite / numeric-text epochs read
+        # expired, never a never-expiring access token.
+        from src.common.expiry_value import (
+            MAX_EXPIRES_IN_SECONDS, expires_at_within_or_none)
+        if expires_at is None:
+            expires_at_f = None
+        else:
+            expires_at_f = expires_at_within_or_none(
+                expires_at, time.time(), MAX_EXPIRES_IN_SECONDS)
+            if expires_at_f is None:
                 expires_at_f = 0.0  # 畸形过期按已过期，不走不过期口径
-        except (TypeError, ValueError):
-            expires_at_f = 0.0  # 畸形过期按已过期，不走不过期口径
         meta = PROVIDERS.get(service_id, {})
         if access and expires_at_f is not None and expires_at_f > time.time() + 60:
             return access

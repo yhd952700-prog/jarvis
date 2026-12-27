@@ -26,12 +26,26 @@ from src.kernels._crosscutting import kernel_action
 
 
 def _naive_utc(value):
-    """aware 过期时刻折回 naive UTC（utc_now 口径），防相减崩。"""
-    from datetime import timezone
+    """aware 过期时刻折回 naive UTC（utc_now 口径），防相减崩。
 
-    if getattr(value, "tzinfo", None) is not None:
-        return value.astimezone(timezone.utc).replace(tzinfo=None)
-    return value
+    expiry-check-d: shape judgement delegates to expiry_value;
+    garbage moments read None and callers fail closed expired.
+    """
+    from src.common.expiry_value import expiry_moment_or_none
+
+    return expiry_moment_or_none(value)
+
+
+def _judged_validity(value, name):
+    """Judged validity window or ValueError (no mutation yet)."""
+    if value is None:
+        return None
+    from src.common.expiry_value import validity_timedelta_or_none
+
+    judged = validity_timedelta_or_none(value)
+    if judged is None:
+        raise ValueError(f"{name} shape invalid")
+    return judged
 
 
 class TrustScope(str, Enum):
@@ -112,7 +126,8 @@ class TrustScore:
         """True when the validity window has closed."""
         if self.valid_until is None:
             return False
-        return utc_now() > _naive_utc(self.valid_until)
+        moment = _naive_utc(self.valid_until)
+        return moment is None or utc_now() > moment
 
     def _update_level(self):
         """Update trust level based on score."""
@@ -152,7 +167,8 @@ class TrustChainLink:
     def is_expired(self) -> bool:
         if self.expires_at is None:
             return False
-        return utc_now() > _naive_utc(self.expires_at)
+        moment = _naive_utc(self.expires_at)
+        return moment is None or utc_now() > moment
 
 
 @dataclass
@@ -250,6 +266,7 @@ class TrustManager(Kernel):
         into a *permanent* one, which is the one direction a trust bound must
         never fail in. Omission is not evidence that the bound was lifted.
         """
+        judged_valid_in = _judged_validity(valid_in, "valid_in")
         with self._lock:
             if entity_id in self._revoked:
                 raise ValueError(f"Entity {entity_id} is revoked")
@@ -264,8 +281,8 @@ class TrustManager(Kernel):
             # Omission PRESERVES the bound; only an explicit valid_in moves it.
             # See the docstring's invariant -- this is the polarity that all
             # three write paths now share.
-            if valid_in is not None:
-                trust_score.valid_until = utc_now() + valid_in
+            if judged_valid_in is not None:
+                trust_score.valid_until = utc_now() + judged_valid_in
             trust_score._update_level()
 
             # Record event
@@ -299,6 +316,7 @@ class TrustManager(Kernel):
         incremental update is not a fresh statement of trust, so it must not
         silently un-expire or un-bound a score.
         """
+        judged_valid_in = _judged_validity(valid_in, "valid_in")
         with self._lock:
             if entity_id in self._revoked:
                 raise ValueError(f"Entity {entity_id} is revoked")
@@ -311,8 +329,8 @@ class TrustManager(Kernel):
 
             trust_score.score = new_score
             trust_score.last_updated = utc_now()
-            if valid_in is not None:
-                trust_score.valid_until = utc_now() + valid_in
+            if judged_valid_in is not None:
+                trust_score.valid_until = utc_now() + judged_valid_in
             trust_score._update_level()
             trust_score.event_count += 1
 
@@ -417,6 +435,7 @@ class TrustManager(Kernel):
         metadata: Optional[Dict[str, Any]] = None
     ) -> TrustChainLink:
         """Establish a trust relationship (from_entity trusts to_entity)."""
+        judged_expires_in = _judged_validity(expires_in, "expires_in")
         with self._lock:
             if from_entity in self._revoked or to_entity in self._revoked:
                 raise ValueError("Cannot establish trust with revoked entity")
@@ -425,8 +444,10 @@ class TrustManager(Kernel):
             score = max(self._min_score, min(self._max_score, trust_score))
 
             expires_at = None
-            if expires_in:
-                expires_at = utc_now() + expires_in
+            if judged_expires_in is not None:
+                # expiry-check-d: zero is judged (expires now),
+                # never permanent via the old falsy check.
+                expires_at = utc_now() + judged_expires_in
 
             # TTL must be honoured on BOTH sides (PHASE 3.6 / A4): the link,
             # which the graph traversal already checks, and the cached
