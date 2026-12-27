@@ -21,6 +21,7 @@ from typing import Any, List, Optional
 
 from .catalog_value import label_or_none
 from .crm_value import crm_deep_copy
+from .parse_value import parse_exact_text_or_none, parse_result_ok
 from .policy_value import bounded_value_ok, strict_int
 
 MAX_NAME = 200
@@ -149,15 +150,25 @@ def _reject_constant(name: str):
     raise ValueError(f"non-JSON constant {name}")
 
 
+def _reject_duplicates(pairs):
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError("duplicate JSON key")
+        out[key] = value
+    return out
+
+
 def parse_json_object(text: Any) -> Optional[dict]:
     """Strict JSON object from model text (fences tolerated).
 
     NaN/Infinity constants, non-object payloads and garbage text
     shapes read None -- never a half-parsed fake result.
     """
-    if not isinstance(text, str) or len(text) > MAX_RESPONSE_TEXT:
+    exact = parse_exact_text_or_none(text, MAX_RESPONSE_TEXT)
+    if exact is None:
         return None
-    cleaned = text.strip()
+    cleaned = exact.strip()
     if cleaned.startswith("```"):
         lines = cleaned.split("\n")
         start = 1 if lines[0].strip() == "```" else 0
@@ -171,11 +182,13 @@ def parse_json_object(text: Any) -> Optional[dict]:
     if last < 0:
         return None
     try:
-        parsed = json.loads(cleaned[:last + 1],
-                            parse_constant=_reject_constant)
-    except (json.JSONDecodeError, ValueError):
+        parsed = json.loads(
+            cleaned[:last + 1],
+            parse_constant=_reject_constant,
+            object_pairs_hook=_reject_duplicates)
+    except (json.JSONDecodeError, ValueError, RecursionError):
         return None
-    return parsed if isinstance(parsed, dict) else None
+    return parsed if parse_result_ok(parsed) else None
 
 
 def schema_properties_or_none(schema: Any) -> Optional[dict]:

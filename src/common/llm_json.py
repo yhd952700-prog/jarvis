@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .parse_value import parse_result_ok, parse_verdict_or_none
+
 __all__ = ["parse_llm_json"]
 
 
@@ -29,18 +31,40 @@ def parse_llm_json(text: str) -> Any:
     无可修复的 JSON 结构时抛 :class:`ValueError`；判定核心
     不可用时抛 SidecarUnavailableError（fail-closed）。
     """
-    from src.dual_engine.llm_json_judgement import judge
+    from src.dual_engine.llm_json_judgement import (
+        LlmJsonContractError,
+        judge,
+    )
+
+    # Exact copy first: subclass hooks never run / throw secret.
+    # Cap just past the length gate; empty-before-length order and
+    # the too-long verdict are unchanged.
+    if isinstance(text, str):
+        text = str.__getitem__(text, slice(1_000_002))
 
     errors: dict[str, BaseException] = {}
 
-    def act(result: dict[str, Any]) -> dict[str, Any]:
-        action = result.get("action")
+    def act(method: str, params: dict[str, Any],
+            result: Any) -> dict[str, Any]:
+        judged = parse_verdict_or_none(method, params, result)
+        if judged is None:
+            raise LlmJsonContractError(
+                "llm-json verdict is invalid")
+        action = judged.get("action")
         if action == "raise":
-            raise errors[str(result.get("source"))]
+            source = str(judged.get("source"))
+            if source not in errors:
+                raise LlmJsonContractError(
+                    "llm-json verdict is invalid")
+            raise errors[source]
         if action in ("raise_no_content", "raise_too_long",
                       "raise_not_json"):
-            raise ValueError(str(result.get("message")))
-        return result
+            raise ValueError(str(judged.get("message")))
+        return judged
+
+    def judged_judge(method: str,
+                     params: dict[str, Any]) -> dict[str, Any]:
+        return act(method, params, judge(method, params))
 
     # 输入类型/空门：isinstance -> strip -> 真值，旧短路序。
     isinstance_error = False
@@ -58,12 +82,12 @@ def parse_llm_json(text: str) -> Any:
         except BaseException as exc:  # noqa: BLE001
             strip_error = True
             errors["input_strip"] = exc
-    act(judge("input_gate", {
+    judged_judge("input_gate", {
         "isinstance_error": isinstance_error,
         "is_str": is_str,
         "strip_error": strip_error,
         "strip_empty": strip_empty,
-    }))
+    })
 
     # 长度上限门（空门之后，旧序）。
     length_error = False
@@ -73,10 +97,10 @@ def parse_llm_json(text: str) -> Any:
     except BaseException as exc:  # noqa: BLE001
         length_error = True
         errors["length"] = exc
-    act(judge("length_gate", {
+    judged_judge("length_gate", {
         "length_error": length_error,
         "length_str": length_str,
-    }))
+    })
 
     # 第二次 strip（围栏面，旧序重复探针不合并）。
     strip_error = False
@@ -86,7 +110,7 @@ def parse_llm_json(text: str) -> Any:
     except BaseException as exc:  # noqa: BLE001
         strip_error = True
         errors["strip"] = exc
-    act(judge("strip_gate", {"strip_error": strip_error}))
+    judged_judge("strip_gate", {"strip_error": strip_error})
 
     # 围栏头：startswith -> find -> != -1 -> 切片。
     startswith_error = False
@@ -112,13 +136,13 @@ def parse_llm_json(text: str) -> Any:
             except BaseException as exc:  # noqa: BLE001
                 eq_error = True
                 errors["fence_eq"] = exc
-    result = act(judge("fence_gate", {
+    result = judged_judge("fence_gate", {
         "startswith_error": startswith_error,
         "starts_fence": starts_fence,
         "find_error": find_error,
         "eq_error": eq_error,
         "newline_is_minus_one": newline_is_minus_one,
-    }))
+    })
     if result.get("action") == "slice_head":
         slice_error = False
         try:
@@ -126,7 +150,7 @@ def parse_llm_json(text: str) -> Any:
         except BaseException as exc:  # noqa: BLE001
             slice_error = True
             errors["head_slice"] = exc
-        result = act(judge("head_slice", {"slice_error": slice_error}))
+        result = judged_judge("head_slice", {"slice_error": slice_error})
 
     # 围栏尾：rstrip -> endswith -> (rstrip 再探) 切片。
     if result.get("action") == "probe_tail":
@@ -145,11 +169,11 @@ def parse_llm_json(text: str) -> Any:
             except BaseException as exc:  # noqa: BLE001
                 endswith_error = True
                 errors["endswith"] = exc
-        result = act(judge("tail_gate", {
+        result = judged_judge("tail_gate", {
             "rstrip_error": rstrip_error,
             "endswith_error": endswith_error,
             "ends_fence": ends_fence,
-        }))
+        })
         if result.get("action") == "slice_tail":
             rstrip_error = False
             slice_error = False
@@ -164,10 +188,10 @@ def parse_llm_json(text: str) -> Any:
                 except BaseException as exc:  # noqa: BLE001
                     slice_error = True
                     errors["tail_slice"] = exc
-            result = act(judge("tail_slice", {
+            result = judged_judge("tail_slice", {
                 "rstrip_error": rstrip_error,
                 "slice_error": slice_error,
-            }))
+            })
 
     # json-repair 导入（opener 扫描之前，旧序）。
     import_error = False
@@ -177,7 +201,7 @@ def parse_llm_json(text: str) -> Any:
     except BaseException as exc:  # noqa: BLE001
         import_error = True
         errors["import"] = exc
-    result = act(judge("import_gate", {"import_error": import_error}))
+    result = judged_judge("import_gate", {"import_error": import_error})
 
     # opener 扫描：TS 定序（数组优先），探针与结果本地回填。
     while result.get("action") == "opener":
@@ -198,12 +222,12 @@ def parse_llm_json(text: str) -> Any:
             except BaseException as exc:  # noqa: BLE001
                 eq_error = True
                 errors["opener_eq"] = exc
-        result = act(judge("opener_find", {
+        result = judged_judge("opener_find", {
             "opener_index": opener_index,
             "find_error": find_error,
             "eq_error": eq_error,
             "index_is_minus_one": index_is_minus_one,
-        }))
+        })
         if result.get("action") != "repair":
             continue
         slice_error = False
@@ -225,17 +249,17 @@ def parse_llm_json(text: str) -> Any:
                 errors["repair_loads"] = exc
         if not slice_error and not loads_error:
             try:
-                result_accepted = isinstance(value, (list, dict))
+                result_accepted = parse_result_ok(value)
             except BaseException as exc:  # noqa: BLE001
                 result_isinstance_error = True
                 errors["result_isinstance"] = exc
-        result = act(judge("repair_outcome", {
+        result = judged_judge("repair_outcome", {
             "opener_index": opener_index,
             "slice_error": slice_error,
             "loads_error": loads_error,
             "isinstance_error": result_isinstance_error,
             "result_accepted": result_accepted,
-        }))
+        })
         if result.get("action") == "accept":
             return value
     raise AssertionError("llm-json judgement loop exited without verdict")
