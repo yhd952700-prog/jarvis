@@ -36,16 +36,18 @@ ROOT = GoalViewer(principal="boss", subtree=("boss",), is_root=True)
 MEMBER = GoalViewer(principal="m1", subtree=("m1",), is_root=False)
 
 
-def test_catalog_seven_presets_honest_not_added():
+def test_catalog_nine_presets_honest_not_added():
     items = presets.list_presets()
     assert [i["id"] for i in items] == [
         "filesystem", "memory", "fetch", "time",
-        "sequential-thinking", "git", "github"]
+        "sequential-thinking", "git", "github", "playwright",
+        "chrome-devtools"]
     assert [i["title"] for i in items] == [
-        "文件系统", "记忆", "网页抓取", "时间", "顺序思考", "Git 仓库", "GitHub"]
+        "文件系统", "记忆", "网页抓取", "时间", "顺序思考", "Git 仓库", "GitHub",
+        "浏览器操作", "Chrome 调试"]
     assert all(i["status"] == "not_added" and not i["added"]
                for i in items)
-    gh = items[-1]
+    gh = items[6]
     assert gh["requires_credential"] is True
     assert gh["credential_ref"] == presets.GITHUB_TOKEN_REF
     # 保险库未配/不可用都不冒充已配

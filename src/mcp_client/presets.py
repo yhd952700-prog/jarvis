@@ -1,4 +1,4 @@
-"""MCP 预置服务目录（常用服务 8 卡）：后端唯一真源。
+"""MCP 预置服务目录（常用服务 9 卡）：后端唯一真源。
 
 此前 6 卡只活在侧聊固定名 HTML 的前端硬编码里，integration 无此
 目录——前端硬编码与后端注册面两套真相。本模块把目录收回后端：
@@ -123,10 +123,14 @@ PRESETS: List[Dict[str, Any]] = [
         "id": "github",
         "name": "github",
         "title": "GitHub",
-        "description": "仓库与议题；令牌走保险库，未配令牌不可用。",
+        "description": "GitHub 官方 MCP（MIT）；本机 Docker 运行，"
+                       "令牌走保险库，未装 Docker/未配令牌不可用。",
         "transport": "stdio",
-        "command": "npx",
-        "args": ["-y", "@modelcontextprotocol/server-github"],
+        "command": "docker",
+        # 官方镜像 ghcr.io/github/github-mcp-server；-e 只传
+        # 变量名，令牌值由执行面从保险库解析进环境，不进参数。
+        "args": ["run", "-i", "--rm", "-e", GITHUB_TOKEN_ENV,
+                 "ghcr.io/github/github-mcp-server"],
         # 只登记 vault 引用：明文令牌由机主存保险库同名条目，
         # 执行面 resolve_server_secrets 解析，配置/回显无明文。
         "env": {GITHUB_TOKEN_ENV: store.VAULT_REF_PREFIX + GITHUB_TOKEN_REF},
@@ -142,6 +146,22 @@ PRESETS: List[Dict[str, Any]] = [
         "transport": "stdio",
         "command": "npx",
         "args": ["-y", "@playwright/mcp@latest"],
+        "env": None,
+        "requires_credential": False,
+        "credential_env": "",
+        "credential_ref": "",
+    },
+    {
+        "id": "chrome-devtools",
+        "name": "chrome-devtools",
+        "title": "Chrome 调试",
+        "description": "Google 官方 Chrome DevTools MCP（BSD-3），"
+                       "查页面控制台/网络/性能；添加后默认停用。",
+        "transport": "stdio",
+        "command": "npx",
+        # 关使用统计：不向 Google 回传用量。
+        "args": ["-y", "chrome-devtools-mcp@latest",
+                 "--no-usage-statistics"],
         "env": None,
         "requires_credential": False,
         "credential_env": "",

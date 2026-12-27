@@ -19,7 +19,7 @@ def test_no_composio_or_pipedream_preset():
     ids = {p["id"] for p in PRESETS}
     assert "composio" not in ids
     assert "pipedream" not in ids
-    assert len(PRESETS) == 8
+    assert len(PRESETS) == 9
 
 
 def test_audit_doc_and_notice_registered():
@@ -30,3 +30,24 @@ def test_audit_doc_and_notice_registered():
         assert word in doc
     notice = (ROOT / "NOTICE.md").read_text(encoding="utf-8")
     assert "Playwright MCP" in notice
+
+
+def test_github_preset_official_docker_not_archived_pkg():
+    preset = get_preset("github")
+    assert preset is not None
+    assert preset["command"] == "docker"
+    assert "ghcr.io/github/github-mcp-server" in preset["args"]
+    assert not any("server-github" in a for a in preset["args"])
+    # token value never in args: only env name passed to docker
+    assert preset["requires_credential"] is True
+    assert preset["env"]["GITHUB_PERSONAL_ACCESS_TOKEN"].startswith(
+        "vault:")
+
+
+def test_chrome_devtools_preset_no_usage_statistics():
+    preset = get_preset("chrome-devtools")
+    assert preset is not None
+    assert preset["command"] == "npx"
+    assert "chrome-devtools-mcp@latest" in preset["args"]
+    assert "--no-usage-statistics" in preset["args"]
+    assert len(PRESETS) == 9

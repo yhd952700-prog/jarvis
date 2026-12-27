@@ -45,3 +45,25 @@ MCP 预设），本批核 Composio / Pipedream / MCP 社区服务器，
 ## 如实未验
 真账号授权（Hughes 本人点击）、Playwright MCP 真启动发现
 工具、CI 终态。预置添加默认停用，启用与授权是机主下一步。
+
+## 续批 b（2026-12-26 晚）：GitHub 换官方包 + 社区逐件审
+- GitHub 预置已换：删已归档 reference 包
+  @modelcontextprotocol/server-github，改 GitHub 官方
+  github/github-mcp-server（MIT）官方 Docker 镜像
+  ghcr.io/github/github-mcp-server 本机 stdio；令牌仍只走
+  保险库 vault 引用、docker 只传变量名不传值。未装 Docker
+  如实不可用，不假连接。远程托管版 api.githubcopilot.com
+  不预置（凭证面另批）。
+- 新抽：Google Chrome DevTools MCP（chrome-devtools-mcp，
+  现 BSD-3-Clause，免费本机 npx）入预设 8→9，默认停用、
+  --no-usage-statistics 关回传；与 Playwright MCP 分工
+  （调试/性能 vs 操作），不引第二浏览器引擎。
+- Context7（Upstash，服务器 MIT）：后端索引闭源托管、
+  查询出本机、免费 1,000 次/月后收费——不预置作核心，
+  可选托管待 Hughes 花钱+数据出境决策。
+- Sentry MCP（FSL-1.1 source-available）：特殊许可证拒。
+- Supabase/Notion/Firecrawl/Brave/Tavily 等官方服务器
+  许可证多干净但需账号/API 收费：账号面归连接应用既有
+  权威，不重复预置假入口；用到时逐件接。
+- 社区长尾（Smithery/Glama 等目录）：目录本身不背书，
+  逐个核许可证+安全+维护后抽单件，不整仓搬。

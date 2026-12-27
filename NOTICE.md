@@ -450,3 +450,12 @@ default off, unavailable reported honestly when not installed.
 Microsoft Playwright MCP (@playwright/mcp, Apache License 2.0):
 optional MCP preset invoked via npx on the user's own machine when
 the owner adds and enables it; not bundled or redistributed.
+
+GitHub official MCP Server (github/github-mcp-server, MIT):
+optional MCP preset run via the official Docker image
+ghcr.io/github/github-mcp-server on the user's own machine;
+not bundled or redistributed.
+
+Chrome DevTools MCP (chrome-devtools-mcp, BSD-3-Clause):
+optional MCP preset invoked via npx with usage statistics
+disabled; not bundled or redistributed.
