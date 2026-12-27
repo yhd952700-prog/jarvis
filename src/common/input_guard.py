@@ -17,7 +17,8 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Union, get_args, get_origin
+from types import UnionType
+from typing import Annotated, Any, Union, get_args, get_origin
 
 from .payload_value import clean_label, secret_key, secret_text, strict_json_ok, valid_bound
 from .payload_value import is_unsafe_text as _payload_is_unsafe_text
@@ -55,7 +56,7 @@ def scan_json_shape(payload: str) -> None:
         _raise_shape("请求体不是合法的 JSON，请检查格式后重试。")
     depth = 0
     #: 每一层容器：[逗号数量, 是否出现过 token]
-    frames: list[list[Any]] = [[0, False]]
+    frames: list[list[Any]] = [[0, False, ""]]
     length = len(payload)
     index = 0
     while index < length:
@@ -79,11 +80,13 @@ def scan_json_shape(payload: str) -> None:
                 _raise_shape(
                     f"请求嵌套层级过深，最多允许 {MAX_JSON_DEPTH} 层；请拆分后再试。"
                 )
-            frames.append([0, False])
+            frames.append([0, False, char])
         elif char in "}]":
             if depth <= 0 or len(frames) <= 1:
                 _raise_shape("请求体不是合法的 JSON，请检查格式后重试。")
-            commas, saw_token = frames.pop()
+            commas, saw_token, opener = frames.pop()
+            if (opener == "{") != (char == "}"):
+                _raise_shape("请求体不是合法的 JSON，请检查格式后重试。")
             elements = commas + 1 if saw_token else 0
             if elements > MAX_JSON_ELEMENTS:
                 _raise_shape(
@@ -93,7 +96,7 @@ def scan_json_shape(payload: str) -> None:
                 frames[-1][1] = True
             depth -= 1
         elif char == ",":
-            commas, _ = frames[-1]
+            commas = frames[-1][0]
             commas += 1
             frames[-1][0] = commas
             if commas + 1 > MAX_JSON_ELEMENTS:
@@ -107,7 +110,7 @@ def scan_json_shape(payload: str) -> None:
         index += 1
 
     # 未闭合的容器交给 json.loads 报格式错误，这里只做最后一道元素数量兜底。
-    commas, saw_token = frames[0]
+    commas, saw_token, _opener = frames[0]
     if (commas + 1 if saw_token else 0) > MAX_JSON_ELEMENTS:
         _raise_shape(
             f"请求中元素过多，最多允许 {MAX_JSON_ELEMENTS} 个；请分批提交。"
@@ -194,6 +197,8 @@ def normalize_required_text(
 
     if not valid_bound(min_chars) or not valid_bound(max_chars, allow_none=True):
         raise ValueError("min_chars/max_chars 须为非负整数")
+    if max_chars is not None and min_chars > max_chars:
+        raise ValueError("min_chars 不能大于 max_chars")
     reject_unsafe_text(value, field_label)
     if len(value.strip()) < min_chars:
         raise UnsafeTextError(f"{field_label}不能为空，请填写有效内容。")
@@ -240,9 +245,15 @@ def trim_for_error(
     if not valid_bound(max_items): max_items = 8
     if not valid_bound(_depth): _depth = 0
     if isinstance(value, str):
+        if secret_text(value) or _payload_is_unsafe_text(value):
+            return "***"
         if len(value) <= max_text:
             return value
         return value[:max_text] + f"…（已截断，共 {len(value)} 字符）"
+    if isinstance(value, float) and value != value:
+        return "…"
+    if isinstance(value, int) and not isinstance(value, bool) and len(str(abs(value))) > 32:
+        return f"…（大整数，共 {len(str(abs(value)))} 位）"
     if isinstance(value, (bytes, bytearray)):
         return trim_for_error(
             value.decode("utf-8", "replace"),
@@ -254,12 +265,13 @@ def trim_for_error(
         return "…（嵌套过深，已省略）"
     if isinstance(value, dict):
         return {
-            (key if isinstance(key, str) else "…"): (
+            (key if isinstance(key, str) and not _payload_is_unsafe_text(key)
+             else f"…{index}"): (
                 "***" if secret_key(key) else trim_for_error(
                     item, max_text=max_text, max_items=max_items, _depth=_depth + 1
                 )
             )
-            for key, item in list(value.items())[:max_items]
+            for index, (key, item) in enumerate(list(value.items())[:max_items])
         }
     if isinstance(value, (list, tuple, set, frozenset)):
         items = [
@@ -286,12 +298,18 @@ def body_model_from_field(body_field: Any) -> Any:
         annotation = getattr(body_field, "type_", None)
     if annotation is None:
         return None
-    origin = get_origin(annotation)
-    if origin is Union:
-        args = [item for item in get_args(annotation) if item is not type(None)]
-        if len(args) == 1:
+    for _ in range(8):
+        origin = get_origin(annotation)
+        if origin is Annotated:
+            annotation = get_args(annotation)[0]
+        elif origin is Union or isinstance(annotation, UnionType):
+            args = [item for item in get_args(annotation) if item is not type(None)]
+            if len(args) != 1:
+                break
             annotation = args[0]
-    return annotation if getattr(annotation, "model_fields", None) else None
+        else:
+            break
+    return annotation if getattr(annotation, "model_fields", None) is not None else None
 
 
 def field_label_from_info(info: Any, fallback: str = "") -> str:
@@ -311,8 +329,8 @@ def field_label_from_info(info: Any, fallback: str = "") -> str:
             if separator in text:
                 text = text.split(separator)[0]
         text = text.strip()
-        if text:
-            return text
+        if text and not _payload_is_unsafe_text(text) and not secret_text(text):
+            return text[:64]
     return clean_label(fallback)
 
 
@@ -382,7 +400,7 @@ def translate_validation_error(
         message = (raw_message or "").strip()
         if message.startswith("Value error, "):
             message = message[len("Value error, "):].strip()
-        if message and not secret_text(message) and len(message) <= 200:
+        if message and not secret_text(message) and not _payload_is_unsafe_text(message) and len(message) <= 200:
             return message
         return f"{label}不符合要求，请检查后重试。"
     if err_type in ("less_than", "greater_than", "less_than_equal",

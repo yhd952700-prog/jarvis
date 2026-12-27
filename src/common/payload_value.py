@@ -42,12 +42,18 @@ def strict_json_ok(value: Any, _seen: set[int] | None = None) -> bool:
         seen = _seen if _seen is not None else set()
         if id(value) in seen: return False
         seen.add(id(value))
-        return all(isinstance(k, str) and not is_unsafe_text(k) and strict_json_ok(v, seen) for k, v in value.items())
+        try:
+            return all(isinstance(k, str) and not is_unsafe_text(k) and strict_json_ok(v, seen) for k, v in value.items())
+        finally:
+            seen.discard(id(value))
     if isinstance(value, (list, tuple)):
         seen = _seen if _seen is not None else set()
         if id(value) in seen: return False
         seen.add(id(value))
-        return all(strict_json_ok(v, seen) for v in value)
+        try:
+            return all(strict_json_ok(v, seen) for v in value)
+        finally:
+            seen.discard(id(value))
     return False
 
 def secret_key(key: Any) -> bool:
