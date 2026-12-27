@@ -22,6 +22,9 @@ from .show_value import judged_port
 from .timeout_value import timeout_seconds_or_default
 
 __all__ = [
+    "judged_probe_method",
+    "judged_probe_params",
+    "judged_probe_space",
     "lan_ip_or_none",
     "owner_label_text",
     "pid_or_none",
@@ -30,6 +33,7 @@ __all__ = [
     "probe_port_or_none",
     "probe_ports",
     "probe_timeout",
+    "probe_error_parts",
     "probe_url_or_none",
 ]
 
@@ -134,3 +138,38 @@ def owner_label_text(value: Any) -> str:
         return ""
     text = " ".join(value.split())
     return text[:300]
+
+
+# --- probe-check: dual-engine probe contract shapes ---
+# dependency_probe / pid_probe adapters took tampered shapes
+# straight through (container space repr into envelope,
+# unhashable/unknown method crash/echo, bare/secret params,
+# huge space, non-mapping unwrap crash, container error repr,
+# transport/sidecar raw echo, garbage envelope touching the
+# sidecar, non-mapping outcome crash). Judgement delegates to
+# failure_value; garbage fails closed, nothing echoes.
+
+def judged_probe_space(value):
+    """Bounded single-token envelope Space; garbage reads None."""
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_probe_method(value, methods):
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_probe_params(value):
+    """Real mapping params, secret-named keys dropped; else None."""
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def probe_error_parts(error, label):
+    """Judged error parts; neutral message carries the core label."""
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = f"{label} core refused"
+    return parts
