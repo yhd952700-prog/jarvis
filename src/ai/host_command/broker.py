@@ -60,6 +60,10 @@ from .policy import (
     HostCommandPolicy,
 )
 from src.common.bool_value import parse_bool
+from src.common.broker_value import (
+    approval_request_id_or_none, consume_granted,
+    executor_result_or_none, granted_id_or_none,
+    policy_decision_or_none)
 from src.common.shell_value import (
     actor_or_none, capabilities_or_none, command_or_none, is_human_actor,
     max_seconds_or_none, metadata_or_none, optional_id_or_none,
@@ -366,7 +370,25 @@ class HostCommandBroker:
                 return decision
 
         # 2) Policy evaluation (capability-based / full-authority).
-        decision = self.policy.evaluate(req, self.catalog)
+        # Broker-check: a garbage/crashing policy verdict is an
+        # ERROR (fail-closed), never a crash out of submit and
+        # never an ALLOW; a swapped request never rides audit.
+        try:
+            decision = policy_decision_or_none(
+                self.policy.evaluate(req, self.catalog), req)
+        except Exception as exc:  # noqa: BLE001 - policy failure is a decision
+            decision = None
+            policy_error = exc
+        else:
+            policy_error = None
+        if decision is None:
+            err = HostCommandDecision(
+                DecisionOutcome.ERROR,
+                f"policy verdict invalid (fail-closed): {policy_error}",
+                req,
+            )
+            self._emit("host_command_decision", err.as_dict())
+            return err
 
         # 四件大事分类（防诱导 §3.1）：2b 与 2c 都要用，提前算一次。
         big_action = classify_big_action(req.command)
@@ -425,12 +447,13 @@ class HostCommandBroker:
             # Fail-closed: ledger/audit failure or a failed one-shot
             # consume (replay/revoked/expired) never becomes ALLOW.
             try:
-                granted_id = self.approvals.granted_id_for(req)
-                consumed = (
+                # Broker-check: only a judged token id and a real
+                # True consume grant execution ("false" never does).
+                granted_id = granted_id_or_none(
+                    self.approvals.granted_id_for(req))
+                consumed = consume_granted(
                     self.approvals.consume(granted_id)
-                    if granted_id is not None
-                    else False
-                )
+                ) if granted_id is not None else False
             except Exception as exc:  # noqa: BLE001 - 审批账不可用即拒绝执行
                 err = HostCommandDecision(
                     DecisionOutcome.ERROR,
@@ -461,7 +484,8 @@ class HostCommandBroker:
                     return err
                 self._emit(
                     "host_command_decision",
-                    {**decision.as_dict(), "approval_id": ar.approval_id},
+                    {**decision.as_dict(),
+                     "approval_id": approval_request_id_or_none(ar)},
                 )
                 return decision
 
@@ -542,10 +566,15 @@ class HostCommandBroker:
             # Runs on both paths (success and fail-closed refusal).
             self.last_audit_write_ms = (time.time() - started) * 1000.0
         try:
-            result = self.executor(req)
+            # Broker-check: non-dict executor result is a failure,
+            # never a recorded success; exit-code containers and
+            # sensitive keys never ride into audit.
+            result = executor_result_or_none(self.executor(req))
+            if result is None:
+                raise ValueError("executor returned invalid result shape")
             # G5: 主机命令真实执行（完整命令行，脱敏）。这条记录独立于审批：
             # 审批关掉后仍必须能查到「跑了什么、退出码多少」。
-            exit_code = result.get("exit_code") if isinstance(result, dict) else None
+            exit_code = result.get("exit_code")
             self._record_executed(
                 req, exit_code, (time.time() - started) * 1000.0
             )
@@ -587,7 +616,7 @@ class HostCommandBroker:
         重建失败时按空名单处理（fail-closed），绝不因为读不懂文件
         就沿用旧名单；重建本身不抛错，不影响本次命令的判定路径。
         """
-        if not getattr(self.catalog, "from_file", False):
+        if getattr(self.catalog, "from_file", False) is not True:
             return
         try:
             key = _allowlist_stat_key()

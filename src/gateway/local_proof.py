@@ -392,7 +392,10 @@ class _Broker:
         self._thread.start()
 
     def wait_until_ready(self, timeout: float = 2.0) -> bool:
-        deadline = time.monotonic() + max(0.0, timeout)
+        # Broker-check: garbage/inf timeout never hangs or crashes.
+        from ..common.broker_value import wait_timeout_seconds
+
+        deadline = time.monotonic() + wait_timeout_seconds(timeout)
         while time.monotonic() < deadline:
             if self._handle is not None or self._socket is not None:
                 return True
