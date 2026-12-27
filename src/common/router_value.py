@@ -1,0 +1,144 @@
+"""路由形状判定唯一权威（router-check，2026-12-26）。
+
+降级链/规则/结果归 fallback_value、hints/端点归 failover_value、
+目录归属归 catalog_value；本模块只判路由请求/任务类型/层级/
+能力集/模型档案与聊天链存量记录的形状，防垃圾 task_type 崩
+主路、prefer_tier 垃圾静默丢偏好、enabled="false" 进聊天链、
+allow_unowned 假值开无主 Key、repr 身份骑行。通用文本/旗标/
+数值委托 resilience_value / fallback_value / catalog_value。
+"""
+from __future__ import annotations
+
+from typing import Any, List, Optional
+
+from src.common import fallback_value as _fv
+from src.common import resilience_value as _rv
+from src.common.catalog_value import label_or_none
+
+MAX_CAPABILITIES = 64
+MAX_TOKENS_ESTIMATE = 10 ** 12
+MAX_CONTEXT = 10 ** 12
+MAX_LATENCY_MS = 10 ** 9
+MAX_COST = 1e9
+
+
+def task_key_or_empty(value: Any) -> str:
+    """任务类型读面归一：strip/lower/连字符转下划线，垃圾读空。"""
+    if not isinstance(value, str):
+        return ""
+    return value.strip().lower().replace("-", "_")
+
+
+def task_key(value: Any) -> str:
+    """任务类型写面：None/空读 default，垃圾拒绝不崩主路。"""
+    if value is None:
+        return "default"
+    key = task_key_or_empty(value)
+    if not key:
+        if isinstance(value, str) and not value.strip():
+            return "default"
+        raise ValueError("task_type must be a string")
+    return key
+
+
+def enum_member(value: Any, enum_cls: Any, field: str) -> Any:
+    """枚举判定：成员直收，值字符串 strip/lower 归一，垃圾拒绝。"""
+    if isinstance(value, enum_cls):
+        return value
+    if isinstance(value, str):
+        key = value.strip().lower().replace("-", "_")
+        for member in enum_cls:
+            if str(member.value).lower() == key:
+                return member
+    raise ValueError(f"{field} is not a valid {enum_cls.__name__}")
+
+
+def enum_member_or_none(value: Any, enum_cls: Any, field: str) -> Any:
+    if value is None:
+        return None
+    return enum_member(value, enum_cls, field)
+
+
+def capability_names(value: Any,
+                     field: str = "required_capabilities") -> List[str]:
+    """能力名单：裸串是一个（不逐字拆），去重保序，封顶拒绝。"""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)) \
+            or len(value) > MAX_CAPABILITIES:
+        raise ValueError(f"{field} must be a bounded list of names")
+    out: List[str] = []
+    for item in value:
+        cleaned = _rv.name(item, field)
+        if cleaned not in out:
+            out.append(cleaned)
+    return out
+
+
+def capability_set(value: Any, enum_cls: Any,
+                   field: str = "required_capabilities") -> set:
+    """能力集：裸串/裸成员是一个，成员或值字符串归一，垃圾拒绝。"""
+    if value is None:
+        return set()
+    if isinstance(value, (str, enum_cls)):
+        value = [value]
+    if not isinstance(value, (list, tuple, set, frozenset)) \
+            or len(value) > MAX_CAPABILITIES:
+        raise ValueError(f"{field} must be a bounded set of capabilities")
+    return {enum_member(item, enum_cls, field) for item in value}
+
+
+def count(value: Any, field: str, hi: int = MAX_TOKENS_ESTIMATE) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or value < 0 or value > hi:
+        raise ValueError(f"{field} must be a bounded non-negative integer")
+    return value
+
+
+def count_or_none(value: Any, field: str,
+                  hi: int = MAX_CONTEXT) -> Optional[int]:
+    if value is None:
+        return None
+    return count(value, field, hi)
+
+
+def cost(value: Any, field: str) -> float:
+    return _rv.number(value, field, lo=0.0, hi=MAX_COST)
+
+
+def cost_or_none(value: Any, field: str) -> Optional[float]:
+    if value is None:
+        return None
+    return cost(value, field)
+
+
+def latency_ms(value: Any, field: str = "typical_latency_ms") -> int:
+    return count(value, field, MAX_LATENCY_MS)
+
+
+def label(value: Any, field: str) -> str:
+    cleaned = label_or_none(value)
+    if cleaned is None:
+        raise ValueError(f"{field} must be a bounded single-line label")
+    return cleaned
+
+
+def optional_label(value: Any, field: str) -> Optional[str]:
+    if value is None:
+        return None
+    return label(value, field)
+
+
+def config_text(value: Any, field: str) -> str:
+    return _fv.config_text(value, field)
+
+
+def metadata(value: Any, field: str = "metadata") -> dict:
+    return _fv.metadata(value, field)
+
+
+def flag_true(value: Any) -> bool:
+    """裁定面旗标：只有真 True 开闸，\"false\" 永不读开。"""
+    return value is True

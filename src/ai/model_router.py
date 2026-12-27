@@ -85,6 +85,35 @@ class ModelProfile:
     #: 真实厂商（``provider`` 只是协议适配器名），仅用于日志展示。
     vendor: str = ""
 
+    def __post_init__(self) -> None:
+        # router-check: NaN 成本比较恒 False 会绕过成本上限、
+        # 字符串延迟迟崩候选过滤，构造即判定（router_value）。
+        from src.common import router_value as _rtv
+
+        object.__setattr__(self, "model_id",
+                           _rtv.label(self.model_id, "model_id"))
+        object.__setattr__(
+            self, "provider",
+            _rtv.label(self.provider, "provider").lower())
+        object.__setattr__(self, "model_name",
+                           _rtv.label(self.model_name, "model_name"))
+        object.__setattr__(
+            self, "tier",
+            _rtv.enum_member(self.tier, ModelTier, "tier"))
+        if not isinstance(self.capabilities, ProviderCapabilities):
+            raise ValueError(
+                "capabilities must be ProviderCapabilities")
+        object.__setattr__(
+            self, "cost_per_1k_tokens",
+            _rtv.cost(self.cost_per_1k_tokens, "cost_per_1k_tokens"))
+        object.__setattr__(
+            self, "typical_latency_ms",
+            _rtv.latency_ms(self.typical_latency_ms))
+        object.__setattr__(self, "base_url",
+                           _rtv.config_text(self.base_url, "base_url"))
+        object.__setattr__(self, "vendor",
+                           _rtv.config_text(self.vendor, "vendor"))
+
 
 def _caps(**kwargs: Any) -> ProviderCapabilities:
     return ProviderCapabilities(**kwargs)
@@ -161,6 +190,30 @@ class TaskProfile:
     max_latency_ms: Optional[int] = None
     prefer_tier: Optional[ModelTier] = None
 
+    def __post_init__(self) -> None:
+        # router-check: 裸串能力是一个（不逐字拆），NaN 上限
+        # 不骑行，prefer_tier 垃圾不静默丢偏好。
+        from src.common import router_value as _rtv
+
+        object.__setattr__(
+            self, "required_capabilities",
+            _rtv.capability_names(self.required_capabilities))
+        object.__setattr__(
+            self, "min_context",
+            _rtv.count_or_none(self.min_context, "min_context"))
+        object.__setattr__(
+            self, "max_cost_per_token",
+            _rtv.cost_or_none(self.max_cost_per_token,
+                              "max_cost_per_token"))
+        object.__setattr__(
+            self, "max_latency_ms",
+            _rtv.count_or_none(self.max_latency_ms, "max_latency_ms",
+                               _rtv.MAX_LATENCY_MS))
+        object.__setattr__(
+            self, "prefer_tier",
+            _rtv.enum_member_or_none(self.prefer_tier, ModelTier,
+                                     "prefer_tier"))
+
 
 TASK_PROFILES: Dict[str, TaskProfile] = {
     "default": TaskProfile([], prefer_tier=ModelTier.CLOUD),
@@ -193,7 +246,9 @@ def _norm_cap(cap: str) -> str:
 
 
 def get_profile(model_id: str) -> Optional[ModelProfile]:
-    return _CATALOG_BY_ID.get(model_id)
+    if not isinstance(model_id, str):
+        return None
+    return _CATALOG_BY_ID.get(model_id.strip())
 
 
 class JarvisModelRouter(ModelRouter):
@@ -203,7 +258,13 @@ class JarvisModelRouter(ModelRouter):
         self, registry: ModelRegistry, profiles: Dict[str, ModelProfile]
     ) -> None:
         super().__init__(registry)
-        self._profiles = profiles
+        # router-check: 档案表形状先判定，垃圾值不迟崩排序/过滤。
+        if not isinstance(profiles, dict) or not all(
+                isinstance(k, str) and isinstance(v, ModelProfile)
+                for k, v in profiles.items()):
+            raise ValueError(
+                "profiles must map model ids to ModelProfile")
+        self._profiles = dict(profiles)
         self._prefer_tier: Optional[ModelTier] = None
 
     def route(
@@ -218,7 +279,11 @@ class JarvisModelRouter(ModelRouter):
         exclude_models: Optional[List[str]] = None,
         prefer_recent: bool = True,
     ) -> RouteResult:
-        self._prefer_tier = prefer_tier
+        # router-check: prefer_tier 垃圾拒绝，不静默丢偏好选错层。
+        from src.common import router_value as _rtv
+
+        self._prefer_tier = _rtv.enum_member_or_none(
+            prefer_tier, ModelTier, "prefer_tier")
         try:
             return super().route(
                 required_capabilities=required_capabilities,
@@ -308,7 +373,15 @@ def get_model_router() -> JarvisModelRouter:
 
 def _resolve_profile(task_type: Optional[str]) -> TaskProfile:
     """Map a documented task type (incl. aliases) to its routing profile."""
-    key = task_type or "default"
+    # router-check: 与 _is_chat_task 同归一（strip/lower/连字符），
+    # 垃圾形状读未知任务，不 TypeError 崩主路。
+    from src.common import router_value as _rtv
+
+    try:
+        key = _rtv.task_key(task_type)
+    except ValueError:
+        raise NoModelAvailableError(
+            f"Unknown task_type: {task_type!r}") from None
     key = TASK_PROFILE_ALIASES.get(key, key)
     profile = TASK_PROFILES.get(key)
     if profile is None:
@@ -324,6 +397,13 @@ def _profile_kwargs(profile: TaskProfile, overrides: Dict[str, Any]) -> Dict[str
         "max_latency_ms": profile.max_latency_ms,
         "prefer_tier": profile.prefer_tier,
     }
+    # router-check: 未知 override 拒绝为路由错误，不 TypeError
+    # 逃逸调用方的 NoModelAvailableError 回落面。
+    allowed = set(kwargs) | {"exclude_models", "prefer_recent"}
+    unknown = set(overrides) - allowed
+    if unknown:
+        raise NoModelAvailableError(
+            f"Unknown routing override: {sorted(unknown)!r}")
     kwargs.update(overrides)
     return kwargs
 
@@ -348,7 +428,8 @@ _EMBEDDING_PROVIDERS = frozenset({ProviderType.OPENAI, ProviderType.GOOGLE, Prov
 
 
 def _capabilities_for_provider(provider: str) -> ProviderCapabilities:
-    provider = provider.strip().lower()
+    provider = provider.strip().lower() \
+        if isinstance(provider, str) else ""
     return ProviderCapabilities(
         supports_streaming=True,
         supports_structured_output=provider in {"openai", "anthropic", "google"},
@@ -364,7 +445,8 @@ def _capabilities_for_provider(provider: str) -> ProviderCapabilities:
 
 
 def _tier_for(provider: str) -> ModelTier:
-    provider = provider.strip().lower()
+    provider = provider.strip().lower() \
+        if isinstance(provider, str) else ""
     if provider == ProviderType.OLLAMA:
         return ModelTier.LOCAL
     if provider == ProviderType.MOCK:
@@ -560,15 +642,33 @@ _CHAT_TASK_TYPES = {"", "default", "chat", "text_generation"}
 
 
 def _is_chat_task(task_type: Optional[str]) -> bool:
-    return (task_type or "").strip().lower().replace("-", "_") in _CHAT_TASK_TYPES
+    from src.common import router_value as _rtv
+
+    if task_type is not None and not isinstance(task_type, str):
+        return False  # garbage shape is not the empty-means-chat case
+    return _rtv.task_key_or_empty(task_type) in _CHAT_TASK_TYPES
 
 
 def _chat_chain_labels(record: Dict[str, Any]) -> str:
-    name = str(record.get("name") or "").strip()
-    model = str(record.get("model") or "").strip()
+    # router-check: 标签只认单行文本，list 不 repr 骑行进链名。
+    from src.common.catalog_value import label_or_none
+
+    if not isinstance(record, dict):
+        return "未知模型"
+    name = label_or_none(record.get("name")) or ""
+    model = label_or_none(record.get("model")) or ""
     if name and model and name != model:
         return f"{name}（{model}）"
     return name or model or "未知模型"
+
+
+def _record_label(record: Dict[str, Any], key: str) -> str:
+    """存量记录标签读面：垃圾读空，不 repr 骑行进比较/价格查询。"""
+    from src.common.catalog_value import label_or_none
+
+    if not isinstance(record, dict):
+        return ""
+    return label_or_none(record.get(key)) or ""
 
 
 def _chat_chain_records(
@@ -583,24 +683,60 @@ def _chat_chain_records(
     ``list_models`` 自带 ``ORDER BY is_default DESC``；这里再显式稳定排序一次，
     让"默认优先"不依赖存储层 SQL，避免以后改排序时聊天顺序被悄悄改掉。
     """
-    records = store.list_models(visible_to=visible_to, allow_unowned=allow_unowned)
-    allowed = set(allow_owners) if allow_owners is not None else None
+    # router-check: 与 catalog_from_store 同判定口径——
+    # enabled="false" 不进链、allow_unowned 假值不开无主 Key、
+    # 裸串名单是一个主体（不逐字拆）、垃圾行跳过不崩整链、
+    # 未知归属不进链、is_default 只有真 True 排第一、重 id
+    # 首条胜（不重复进回落链）。
+    from src.common.catalog_value import (
+        enabled_or_false,
+        label_or_none,
+        principals_or_empty,
+    )
+
+    judged_visible = (
+        None if visible_to is None
+        else sorted(principals_or_empty(visible_to))
+    )
+    records = store.list_models(
+        visible_to=judged_visible,
+        allow_unowned=enabled_or_false(allow_unowned))
+    if not isinstance(records, (list, tuple)):
+        return []
+    allowed = (
+        principals_or_empty(allow_owners)
+        if allow_owners is not None else None
+    )
     out: List[Dict[str, Any]] = []
+    seen_ids = set()
     for record in records:
-        if not record.get("enabled", True):
+        if not isinstance(record, dict):
             continue
-        if not (record.get("id") and record.get("provider") and record.get("model")):
+        if not enabled_or_false(record.get("enabled", True)):
             continue
-        owner = str(record.get("owner_principal") or "")
+        model_id = label_or_none(record.get("id"))
+        if not (model_id and label_or_none(record.get("provider"))
+                and label_or_none(record.get("model"))):
+            continue
+        if model_id in seen_ids:
+            continue
+        raw_owner = record.get("owner_principal")
+        if raw_owner is None or raw_owner == "":
+            owner = ""
+        else:
+            owner = label_or_none(raw_owner) or ""
+            if not owner:
+                continue  # unknown ownership never enters routing
         if allowed is not None and owner and owner not in allowed:
             logger.info(
                 "chat chain: skipping model %s owned by %s (not authorized)",
-                record.get("id"),
+                model_id,
                 owner,
             )
             continue
+        seen_ids.add(model_id)
         out.append(record)
-    out.sort(key=lambda item: 0 if item.get("is_default") else 1)
+    out.sort(key=lambda item: 0 if item.get("is_default") is True else 1)
     return out
 
 
@@ -704,7 +840,7 @@ def light_mapping_status(
     if not records:
         out["reason"] = "还没有配置任何模型"
         return out
-    out["default_model"] = str(records[0].get("model") or "")
+    out["default_model"] = _record_label(records[0], "model")
     out["default_price"] = _registry_price(out["default_model"])
     try:
         result = route_task_from_store(
@@ -717,13 +853,13 @@ def light_mapping_status(
         out["reason"] = "未给 chat_light 指派模型（省档路由不生效）"
         return out
     light_id = result.selected_model.model_id
-    record = next((r for r in records if str(r.get("id") or "") == light_id), None)
+    record = next((r for r in records if _record_label(r, "id") == light_id), None)
     if record is None:
         out["reason"] = "省档模型不在当前可见的聊天候选里"
         return out
     out["configured"] = True
     out["light_record_id"] = light_id
-    out["light_model"] = str(record.get("model") or result.selected_model.model_name or "")
+    out["light_model"] = _record_label(record, "model") or result.selected_model.model_name or ""
     out["light_price"] = _registry_price(out["light_model"])
     if out["light_price"] is None or out["default_price"] is None:
         out["reason"] = "有模型未定价，无法确认省档更便宜（映射不启用）"
@@ -771,14 +907,14 @@ def resolve_light_first_chain(
     if not records:
         return None
     light_id = status["light_record_id"]
-    if str(records[0].get("id") or "") == light_id:
+    if _record_label(records[0], "id") == light_id:
         logger.info("cost routing inactive: light model is already the default")
         return None
 
     providers_by_id: Dict[str, BaseProvider] = {}
     labels_by_id: Dict[str, str] = {}
     for record in records:
-        record_id = str(record.get("id") or "")
+        record_id = _record_label(record, "id")
         try:
             cfg = store.resolve(
                 record["id"],
@@ -794,10 +930,10 @@ def resolve_light_first_chain(
         providers_by_id[record_id] = provider_from_config(cfg)
         labels_by_id[record_id] = _chat_chain_labels(record)
 
-    if light_id not in providers_by_id or str(records[0].get("id") or "") not in providers_by_id:
+    if light_id not in providers_by_id or _record_label(records[0], "id") not in providers_by_id:
         return None
-    ordered_ids = [light_id] + [str(r.get("id") or "") for r in records
-                                if str(r.get("id") or "") != light_id]
+    ordered_ids = [light_id] + [_record_label(r, "id") for r in records
+                                if _record_label(r, "id") != light_id]
     providers = [providers_by_id[i] for i in ordered_ids if i in providers_by_id]
     labels = [labels_by_id[i] for i in ordered_ids if i in labels_by_id]
     if len(providers) < 2:
@@ -853,6 +989,11 @@ def provider_for_task(
         record_audit({"event": "sensitive_task_routed_local", "ollama_state": status.state.value, "model": status.models[0] if status.models else None, "task_type": task_type})
         return _build_sensitive_local_provider(status, visible_to=visible_to, allow_unowned=allow_unowned, allow_owners=allow_owners)
     if model_id:
+        # router-check: 显式 model_id 垃圾拒绝，不静默回落默认
+        # 模型（调用方以为在用指定模型）。
+        from src.common import router_value as _rtv
+
+        model_id = _rtv.label(model_id, "model_id")
         logger.info("model routing skipped: explicit model_id=%s", model_id)
         return resolve_provider(
             model_id,
@@ -877,7 +1018,9 @@ def provider_for_task(
         # 抢先、原聊天链作链尾（轻模型失败自动升档回默认）。light_first
         # 只由 gateway 在「开关开 + 本轮分级为 light」时传入；映射未配或
         # 价格护栏不过时 resolve 返回 None，逐字回落原链。
-        if light_first and not _routing_disabled():
+        # router-check: light_first 只有真 True 开省档链，
+        # "false" 假值不开闸。
+        if light_first is True and not _routing_disabled():
             light_chain = resolve_light_first_chain(
                 visible_to=visible_to,
                 allow_unowned=allow_unowned,

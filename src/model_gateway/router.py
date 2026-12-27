@@ -98,6 +98,27 @@ class RoutingRequest:
                 raise ValueError(
                     "min_quality_score must be finite within [0, 1]")
             self.min_quality_score = checked_q
+        # router-check: 其余请求字段同判定——字符串 task_type/
+        # tier 迟崩 .value、裸串能力逐字拆、负数/字符串估算
+        # token 崩算术或让上下文门失效、metadata 裸串骑行。
+        from src.common import router_value as _rtv
+
+        self.task_type = _rtv.enum_member(
+            self.task_type, TaskType, "task_type")
+        self.required_capabilities = _rtv.capability_set(
+            self.required_capabilities, Capability)
+        self.estimated_input_tokens = _rtv.count(
+            self.estimated_input_tokens, "estimated_input_tokens")
+        self.estimated_output_tokens = _rtv.count(
+            self.estimated_output_tokens, "estimated_output_tokens")
+        self.context_size = _rtv.count_or_none(
+            self.context_size, "context_size")
+        self.preferred_tier = _rtv.enum_member_or_none(
+            self.preferred_tier, ModelTier, "preferred_tier")
+        self.user_id = _rtv.optional_label(self.user_id, "user_id")
+        self.project_id = _rtv.optional_label(
+            self.project_id, "project_id")
+        self.metadata = _rtv.metadata(self.metadata)
 
 
 @dataclass
