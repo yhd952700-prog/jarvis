@@ -65,7 +65,6 @@ from .computer import (
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -97,9 +96,10 @@ class MarketIntelRefusalError(MarketIntelContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space for a call: judged space, else global bucket."""
+    from src.common.feed_value import feed_envelope_space
+
+    return feed_envelope_space(space_id)
 
 
 def build_request(
@@ -108,27 +108,50 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    from src.common.feed_value import (
+        feed_method_or_none, feed_params_or_none,
+        feed_space_or_none)
+
+    judged_method = feed_method_or_none(method, METHODS)
+    if judged_method is None:
         raise MarketIntelContractError(
-            f"unknown market intel method: {method}")
+            "unknown market intel method")
+    judged_space = feed_space_or_none(space_id)
+    if judged_space is None:
+        raise MarketIntelContractError("space_id is required")
+    judged_params = feed_params_or_none(params)
+    if judged_params is None:
+        raise MarketIntelContractError(
+            "market intel params shape is invalid")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
-        return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "market intel core refused")
-    reason = error.get("reason")
-    if name == "MarketIntelCoreError" \
-            and isinstance(reason, str) and reason:
-        raise MarketIntelRefusalError(reason, message, error.get("params"))
-    raise MarketIntelContractError(f"{name}: {message}")
+    from src.common.feed_value import feed_error_parts
+
+    if type(response) is not dict:
+        raise MarketIntelContractError(
+            "market intel core response shape is invalid")
+    ok = dict.get(response, "ok")
+    if ok is True:
+        result = dict.get(response, "result")
+        if type(result) is not dict:
+            raise MarketIntelContractError(
+                "market intel core result shape is invalid")
+        return result
+    if ok is not False:
+        raise MarketIntelContractError(
+            "market intel core response shape is invalid")
+    parts = feed_error_parts(dict.get(response, "error"))
+    if parts["name"] == "MarketIntelCoreError" and parts["reason"]:
+        raise MarketIntelRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise MarketIntelContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class MarketIntelClient:
@@ -149,7 +172,8 @@ class MarketIntelClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"market intel sidecar unavailable: {exc}"
+                "market intel sidecar unavailable: "
+                f"{type(exc).__name__}"
             ) from exc
         return unwrap_response(response)
 
@@ -162,36 +186,44 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        if type(request) is not dict:
             raise SidecarUnavailableError(
-                "market intel op has no IPC envelope "
-                "without a Space"
-            )
+                "market intel op envelope shape is invalid")
+        judged = build_request(
+            dict.get(request, "method"),
+            dict.get(request, "space_id"),
+            dict.get(request, "params"))
+        space_id = judged["space_id"]
         try:
             outcome = sidecar.call(
                 "data.market_intel",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": judged["method"],
+                    "payload": judged["params"],
                 },
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
-            match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
-                             message, re.S)
+            raw = getattr(exc, "message", None)
+            message = raw if type(raw) is str else ""
+            match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: ",
+                             message)
             if match and match.group(1) == \
                     "MarketIntelCoreError":
                 return {"ok": False, "error": {
                     "name": "MarketIntelCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": "market intel core refused"}}
             raise SidecarUnavailableError(
                 "market intel sidecar unavailable: "
-                f"{message}") from exc
-        return {"ok": True, "result": outcome["outcome"]}
+                f"{type(exc).__name__}") from exc
+        if type(outcome) is not dict \
+                or type(dict.get(outcome, "outcome")) is not dict:
+            raise SidecarUnavailableError(
+                "market intel sidecar outcome shape is invalid")
+        return {"ok": True,
+                "result": dict.get(outcome, "outcome")}
 
     return transport
 
@@ -303,5 +335,4 @@ def judge(
     """One judgement call to the TS core under the
     given envelope Space. Fail closed; no verdict
     is fabricated locally."""
-    return default_client().call(
-        method, space_id, dict(params or {}))
+    return default_client().call(method, space_id, params)

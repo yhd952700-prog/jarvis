@@ -35,9 +35,14 @@ class MarketIntelError(ValueError):
 
 
 def _judge(envelope: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.common.feed_value import feed_verdict_or_none
     from src.dual_engine.market_intel_judgement import judge
 
-    return judge("market_intel", envelope, params)
+    verdict = judge("market_intel", envelope, params)
+    if feed_verdict_or_none(verdict, params) is None:
+        raise MarketIntelError(
+            "市场情报判定形状非法，已停止操作（fail-closed）。")
+    return verdict
 
 
 def _norm_title(title: str) -> str:
@@ -51,13 +56,16 @@ def build_digest(*, space_id: str,
     """汇编情报摘要：去重（规范化标题）+ 主题标记 + 来源保留。"""
     from src.dual_engine.market_intel_judgement import GLOBAL_SPACE
 
-    space = str(space_id or "").strip()
+    from src.common.feed_value import (
+        feed_display_text, feed_link_or_empty, feed_space_or_none)
+
+    space = feed_space_or_none(space_id) or ""
     envelope = space if space else GLOBAL_SPACE
     verdict = _judge(envelope, {
         "phase": "space", "space_blank": not space})
     if verdict.get("action") == "refuse_space":
         raise MarketIntelError("必须带 space_id（Space 隔离，fail-closed）")
-    entries_is_list = isinstance(entries, list)
+    entries_is_list = type(entries) is list
     verdict = _judge(envelope, {
         "phase": "entries_gate",
         "entries_is_list": entries_is_list,
@@ -65,8 +73,8 @@ def build_digest(*, space_id: str,
     })
     if verdict.get("action") == "refuse_entries":
         raise MarketIntelError("entries 须为列表且不超过上限")
-    topic_map = topics or {}
-    topics_is_dict = isinstance(topic_map, dict)
+    topic_map = {} if topics is None else topics
+    topics_is_dict = type(topic_map) is dict
     verdict = _judge(envelope, {
         "phase": "topics_gate",
         "topics_is_dict": topics_is_dict,
@@ -75,10 +83,14 @@ def build_digest(*, space_id: str,
     if verdict.get("action") == "refuse_topics":
         raise MarketIntelError("topics 须为 dict 且不超过上限")
     limit_is_int = isinstance(limit, int)
+    try:
+        limit_below_one = bool(limit < 1) if limit_is_int else None
+    except Exception:  # noqa: BLE001 - garbage limit, refuse
+        limit_is_int, limit_below_one = False, None
     verdict = _judge(envelope, {
         "phase": "limit_gate",
         "limit_is_int": limit_is_int,
-        "limit_below_one": bool(limit < 1) if limit_is_int else None,
+        "limit_below_one": limit_below_one,
     })
     if verdict.get("action") == "refuse_limit":
         raise MarketIntelError("limit 须为正整数")
@@ -88,17 +100,21 @@ def build_digest(*, space_id: str,
     identity: dict[str, int] = {}
     seen_staging: set[int] = set()
     for entry_index, entry in enumerate(entries):
-        if not isinstance(entry, dict):
+        if type(entry) is not dict:
             rows.append({"is_dict": False})
             break
-        owner = str(entry.get("space_id") or "").strip()
-        foreign_staging = bool(owner != space) if owner else False
+        raw_owner = dict.get(entry, "space_id")
+        owner = feed_space_or_none(raw_owner) or ""
+        owner_garbage = raw_owner not in (None, "") and not owner
+        foreign_staging = owner_garbage or (
+            bool(owner != space) if owner else False)
         row: dict[str, Any] = {
             "is_dict": True,
             "entry_index": entry_index,
-            "owner_nonempty": bool(owner),
+            "owner_nonempty": bool(owner) or owner_garbage,
             "owner_eq_space": (
-                not foreign_staging if owner else None),
+                not foreign_staging
+                if owner or owner_garbage else None),
             "title_nonempty": False,
             "title_id": -1,
             "topic_matches": [],
@@ -106,9 +122,9 @@ def build_digest(*, space_id: str,
             "summary_nonempty": False,
         }
         rows.append(row)
-        if owner and foreign_staging:
+        if (owner or owner_garbage) and foreign_staging:
             continue
-        title = str(entry.get("title") or "").strip()
+        title = feed_display_text(dict.get(entry, "title"), 500)
         if not title:
             continue
         row["title_nonempty"] = True
@@ -119,18 +135,26 @@ def build_digest(*, space_id: str,
         if row["title_id"] in seen_staging:
             continue
         seen_staging.add(row["title_id"])
-        summary = str(entry.get("summary") or "").strip()
+        summary = feed_display_text(
+            dict.get(entry, "summary"), 5000)
         haystack = f"{title} {summary}".lower()
         names: list[Any] = []
         matches: list[bool] = []
-        for name, keywords in topic_map.items():
+        for raw_name, keywords in dict.items(topic_map):
+            name = feed_display_text(raw_name, 100)
             names.append(name)
-            matches.append(any(
-                str(kw).lower() in haystack
-                for kw in (keywords or []) if str(kw).strip()))
+            judged_keywords = []
+            if type(keywords) is list:
+                for kw in keywords[:200]:
+                    if type(kw) is str and len(kw) <= 200:
+                        cleaned = kw.strip().lower()
+                        if cleaned:
+                            judged_keywords.append(cleaned)
+            matches.append(bool(name) and any(
+                kw in haystack for kw in judged_keywords))
         row["topic_matches"] = matches
-        url = str(entry.get("url") or "").strip()
-        source = str(entry.get("source") or "").strip()
+        url = feed_link_or_empty(dict.get(entry, "url"))
+        source = feed_display_text(dict.get(entry, "source"), 200)
         row["source_nonempty"] = bool(source)
         row["summary_nonempty"] = bool(summary)
         refills.append({
