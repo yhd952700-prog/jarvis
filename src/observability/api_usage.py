@@ -54,6 +54,23 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 #: 双引擎线协议常量单源：dual_engine_registry（治理接管 A+D 合并
 #: 时改 import，本地常量已删，禁双定义）。
+from ..common.api_usage_value import (  # noqa: E402
+    CALLER_CLASSES as _CALLER_CLASSES_VALUE,
+)
+from ..common.api_usage_value import (  # noqa: E402
+    STATUS_CLASSES,
+    count_or_none,
+    db_path_or_raise,
+    finite_epoch,
+    method_or_none,
+    methods_or_empty,
+    ops_or_empty,
+    queue_maxsize_or_default,
+    routes_or_empty,
+    status_class as _status_class_value,
+    template_or_none,
+    timeout_or_zero,
+)
 from ..common.dual_engine_registry import (  # noqa: E402
     GATEWAY_CLIENT_HEADER,
     SIDECAR_CLIENT_VALUE,
@@ -126,8 +143,12 @@ def _under(template: str, prefix: str) -> bool:
 
 
 def classify_template(template: Any) -> Optional[Dict[str, str]]:
-    """路由模板 -> 观察分组；不在登记面返回 None（不计数）。"""
-    if not isinstance(template, str) or not template.startswith("/"):
+    """路由模板 -> 观察分组；不在登记面返回 None（不计数）。
+
+    形状判定归 api_usage_value：带 query/空白/超长的原始路径
+    （内嵌 id/token）绝不进证据账本（api-check）。"""
+    template = template_or_none(template)
+    if template is None:
         return None
     for prefix, meta in LEGACY_SURFACES.items():
         if _under(template, prefix):
@@ -168,11 +189,8 @@ def caller_class(headers: Any) -> str:
 
 
 def _status_class(status_code: Any) -> str:
-    try:
-        cls = f"{int(status_code) // 100}xx"
-    except (TypeError, ValueError):
-        return "other"
-    return cls if cls in ("2xx", "3xx", "4xx", "5xx") else "other"
+    # 只有真 int 状态码分类；float/字符串/bool/inf 读 other 不崩。
+    return _status_class_value(status_code)
 
 
 class ApiUsageStore:
@@ -198,13 +216,13 @@ class ApiUsageStore:
                 / "data" / "api_usage_observation.db",
                 env_var="JARVIS_API_USAGE_DB",
             )
-        self.db_path = str(db_path)
+        self.db_path = db_path_or_raise(db_path)
         self._lock = threading.Lock()
         self._conn: Optional[sqlite3.Connection] = None
         self._dropped = 0
         self._dropped_lock = threading.Lock()
         self._queue: "queue.Queue[Any]" = queue.Queue(
-            maxsize=max(1, int(queue_maxsize)))
+            maxsize=queue_maxsize_or_default(queue_maxsize))
         self._writer_thread: Optional[threading.Thread] = None
         self._writer_lock = threading.Lock()
 
@@ -299,7 +317,7 @@ class ApiUsageStore:
                     "INSERT INTO api_usage_counts VALUES (?,?,?,?,?,?,1,?,?)"
                     " ON CONFLICT(method, template, status_class, caller_class)"
                     " DO UPDATE SET count = count + 1, last_seen = excluded.last_seen",
-                    (str(method or "").upper(), template,
+                    (method, template,
                      _status_class(status_code), caller_class(headers),
                      info["group"], info["surface"], now, now),
                 )
@@ -312,17 +330,28 @@ class ApiUsageStore:
     @staticmethod
     def _classify(method: Any, scope: Any, status_code: Any,
                   headers: Any) -> Optional[tuple]:
-        route = (scope or {}).get("route")
-        template = getattr(route, "path", None)
-        info = classify_template(template)
-        if info is None:
+        if not isinstance(scope, dict):
             return None
+        try:
+            route = scope.get("route")
+            template = getattr(route, "path", None)
+        except Exception:  # noqa: BLE001 - 垃圾 scope 读非登记面
+            return None
+        info = classify_template(template)
+        clean_method = method_or_none(method)
+        if info is None or clean_method is None:
+            return None
+        template = template_or_none(template)
+        method = clean_method
         # 头快照成对列表：写者线程晚些解析时不依赖请求对象存活，
         # 原文仍只进 caller_class 粗分类、绝不落盘。
         if headers is None:
             snapshot_headers: Any = []
         elif hasattr(headers, "items"):
-            snapshot_headers = list(headers.items())
+            try:
+                snapshot_headers = list(headers.items())[:256]
+            except Exception:  # noqa: BLE001 - 头快照失败读 unknown 类别
+                snapshot_headers = []
         else:
             snapshot_headers = headers
         return (method, template, status_code, snapshot_headers, info)
@@ -391,7 +420,7 @@ class ApiUsageStore:
         写失败 fail-open 计入 dropped，绝不拖垮读路径。同步直写：
         legacy 服务本身已是稀有路径，不进 HTTP 异步队列以免与
         /v1/spaces 计数双记同一事件的两个面。"""
-        if kind not in LEGACY_SPACE_READ_KINDS:
+        if not isinstance(kind, str) or kind not in LEGACY_SPACE_READ_KINDS:
             return False
         try:
             now = time.time()
@@ -412,7 +441,8 @@ class ApiUsageStore:
 
     def flush(self, timeout: Optional[float] = None) -> bool:
         """等队列排空（关机/snapshot 读前）；超时返回 False 如实。"""
-        deadline = None if timeout is None else time.monotonic() + timeout
+        wait = timeout_or_zero(timeout)
+        deadline = None if wait < 0 else time.monotonic() + wait
         while self._queue.unfinished_tasks:
             if deadline is not None and time.monotonic() >= deadline:
                 return False
@@ -460,20 +490,31 @@ class ApiUsageStore:
                     " WHERE key ="
                     " 'legacy_space_read_observation_started_at'"
                 ).fetchone()
-            started = float(started_row[0]) if started_row else None
-            if started is not None and not started > 0:
+            started = finite_epoch(started_row[0]) if started_row else None
+            if started_row and started is None:
                 raise ValueError("observation_started_at invalid")
-            legacy_started = (float(legacy_started_row[0])
+            legacy_started = (finite_epoch(legacy_started_row[0])
                               if legacy_started_row else None)
-            if legacy_started is not None and not legacy_started > 0:
+            if legacy_started_row and legacy_started is None:
                 raise ValueError(
                     "legacy_space_read_observation_started_at invalid")
             for row in rows:
-                if int(row[6]) < 0 or float(row[7]) > float(row[8]):
+                info = classify_template(row[1])
+                first, last = finite_epoch(row[7]), finite_epoch(row[8])
+                if method_or_none(row[0]) != row[0] or info is None \
+                        or row[2] not in STATUS_CLASSES \
+                        or row[3] not in _CALLER_CLASSES_VALUE \
+                        or info["group"] != row[4] \
+                        or info["surface"] != row[5] \
+                        or count_or_none(row[6]) is None \
+                        or first is None or last is None or first > last:
                     raise ValueError("api_usage count row invalid")
             for kind, count, first, last in legacy_rows:
+                first_e, last_e = finite_epoch(first), finite_epoch(last)
                 if kind not in LEGACY_SPACE_READ_KINDS \
-                        or int(count) < 0 or float(first) > float(last):
+                        or count_or_none(count) is None \
+                        or first_e is None or last_e is None \
+                        or first_e > last_e:
                     raise ValueError("legacy_space_read count row invalid")
         except Exception as exc:  # noqa: BLE001 - fail-closed 读数
             ledger_error = f"{type(exc).__name__}: {exc}"
@@ -512,8 +553,8 @@ class ApiUsageStore:
                 for m, t in sorted(set(registered)) if (m, t) not in seen
             ]
 
-        candidate_registered = sorted(set(candidate_ops))
-        legacy_registered = sorted(set(legacy_ops))
+        candidate_registered = ops_or_empty(candidate_ops)
+        legacy_registered = ops_or_empty(legacy_ops)
         surfaces: Dict[str, Dict[str, Any]] = {}
         for prefix, meta in LEGACY_SURFACES.items():
             mine = [e for e in ops.values() if e["surface"] == prefix]
@@ -641,14 +682,23 @@ def registered_ops(routes: Iterable[Any]) -> Tuple[List[Tuple[str, str]],
     """从 app 路由表枚举登记面 ops（candidate, legacy），供零调用对账。"""
     candidate: List[Tuple[str, str]] = []
     legacy: List[Tuple[str, str]] = []
+    seen = set()
     for route in _walk_routes(routes):
-        template = getattr(route, "path", None)
-        info = classify_template(template)
-        if info is None:
+        try:
+            template = template_or_none(getattr(route, "path", None))
+            raw_methods = getattr(route, "methods", None)
+        except Exception:  # noqa: BLE001 - 垃圾路由跳过
             continue
-        for method in sorted(getattr(route, "methods", None) or ()):
+        info = classify_template(template)
+        if info is None or template is None:
+            continue
+        for method in methods_or_empty(raw_methods):
             if method in ("HEAD", "OPTIONS"):
                 continue
+            key = (info["group"], method, template)
+            if key in seen:
+                continue
+            seen.add(key)
             (legacy if info["group"] == "legacy" else candidate).append(
                 (method, template))
     return candidate, legacy
@@ -658,9 +708,21 @@ def _walk_routes(routes: Iterable[Any]) -> Iterable[Any]:
     """展开 FastAPI 惰性 _IncludedRouter 包装（wrapper 无 path，
     original_router.routes 已带完整前缀）；Mount 子路由相对路径不计
     （登记面全在 include_router 挂载下）。"""
-    for route in routes or ():
+    yield from _walk_routes_seen(routes, set(), 0)
+
+
+def _walk_routes_seen(routes: Any, seen: set, depth: int) -> Iterable[Any]:
+    if depth > 16:
+        return
+    for route in routes_or_empty(routes):
+        if id(route) in seen:
+            continue
+        seen.add(id(route))
         yield route
-        included = getattr(route, "original_router", None)
-        child_routes = getattr(included, "routes", None)
+        try:
+            included = getattr(route, "original_router", None)
+            child_routes = getattr(included, "routes", None)
+        except Exception:  # noqa: BLE001
+            continue
         if child_routes:
-            yield from _walk_routes(child_routes)
+            yield from _walk_routes_seen(child_routes, seen, depth + 1)
