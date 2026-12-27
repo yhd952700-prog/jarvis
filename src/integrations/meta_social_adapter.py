@@ -27,9 +27,12 @@ from .base_adapter import (
     IntegrationError,
     IntegrationStatus,
 )
+from src.common.integration_value import config_int_or_default
 from src.common.meta_value import (
+    meta_base_url_ok, meta_decision_enabled,
     meta_error_present, meta_first_id, meta_first_token,
-    meta_redact, meta_vault_path_value)
+    meta_redact, meta_status_code, meta_transport_ok,
+    meta_vault_path_value)
 from src.common.path_quote import quote_segment
 from src.common.social_value import (
     soc_error_code, soc_error_message, soc_id_or_raise,
@@ -86,7 +89,9 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
         self._token_resolver = token_resolver
         if approval_gate is not None:
             self._approval_gate = approval_gate
-        elif not config.extra.get("use_decision_approval", True):
+        elif not meta_decision_enabled(config.extra):
+            # meta-check-b："false"/1 此前真值开决策门，
+            # 与显式 False 全拒口径相反；只认缺省/真 True。
             self._approval_gate = WriteApprovalGate()
         elif config.extra.get("approval_checker"):
             self._approval_gate = WriteApprovalGate(
@@ -103,7 +108,20 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
 
     def _vault_secret(self) -> Dict[str, Any]:
         if self._token_resolver is not None:
-            return soc_secret_dict(self._token_resolver())
+            # meta-check-b：非 callable/爆炸 resolver 此前
+            # TypeError/RuntimeError 原样上抛（异常文本可带
+            # 秘密）；有界人话拒绝，不回吐异常文本。
+            if not callable(self._token_resolver):
+                raise IntegrationError(
+                    "Meta 凭据来源配置不对：请检查凭据注入后重试。",
+                    adapter_name=self.config.name)
+            try:
+                resolved = self._token_resolver()
+            except Exception:
+                raise IntegrationError(
+                    "读取 Meta 凭据失败：请确认凭据来源可用后重试。",
+                    adapter_name=self.config.name) from None
+            return soc_secret_dict(resolved)
         if (self._vault_cache is not None
                 and time.monotonic() - self._vault_cache_at
                 <= _VAULT_CACHE_TTL_S):
@@ -214,7 +232,13 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
         payload = dict(data or {})
         payload["access_token"] = token
         self._log_request(method, url, {}, {k: v for k, v in payload.items() if k != "access_token"})
-        kwargs: Dict[str, Any] = {"timeout": float(self.config.timeout), "trust_env": False}
+        # meta-check-b：config 被改成字符串 timeout 此前
+        # float() 迟崩（审批已消费）；判定委托
+        # integration_value，垃圾回默认。
+        kwargs: Dict[str, Any] = {
+            "timeout": float(config_int_or_default(
+                self.config.timeout, 30, 1, 3600)),
+            "trust_env": False}
         if self._transport is not None:
             kwargs["transport"] = self._transport
         with httpx_client(kwargs.pop('transport', None), **kwargs) as client:
@@ -222,16 +246,20 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
         # meta-check：响应体回显 token 此前进日志/异常原样；
         # error 假值串此前 HTTP 200 也读失败。判定/脱敏归
         # meta_value。
-        safe_text = meta_redact(resp.text[:500], token)
-        self._log_response(method, url, resp.status_code, safe_text)
+        status_code = meta_status_code(resp.status_code)
+        raw_text = resp.text if isinstance(resp.text, str) else ""
+        safe_text = meta_redact(raw_text[:500], token)
+        self._log_response(method, url, status_code, safe_text)
         try:
             body = resp.json()
         except Exception:
             body = {}
-        if resp.status_code >= 400 or meta_error_present(body):
+        # meta-check-b：3xx 此前读成功（published=False
+        # 静默、审批已消费）；非 2xx 一律人话报错。
+        if not 200 <= status_code < 300 or meta_error_present(body):
             raise self._handle_error(
-                meta_redact(_human_error(resp.status_code, body), token),
-                status_code=resp.status_code,
+                meta_redact(_human_error(status_code, body), token),
+                status_code=status_code or None,
                 response_body=safe_text)
         return body if isinstance(body, dict) else {}
 
@@ -242,6 +270,18 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
     def _preflight_token(self) -> None:
         # meta-check：缺 token 此前在 _request 才查，审批单
         # 已被消费。写面校验后、审批前先确认凭据在位。
+        # meta-check-b：base_url/transport 同在审批前判——
+        # 任意主机此前照收 token、垃圾 transport 审批后
+        # 才 TypeError 迟崩，审批单白烧。
+        if not meta_base_url_ok(self.config.base_url):
+            raise IntegrationError(
+                "Meta 接口地址配置不对：只认官方 Graph 地址，"
+                "请改回默认地址后重试。",
+                adapter_name=self.config.name)
+        if not meta_transport_ok(self._transport):
+            raise IntegrationError(
+                "Meta 传输配置不对：请检查传输注入后重试。",
+                adapter_name=self.config.name)
         self._token()
 
     def post_to_page(self, message: str, page_id: str = "", link: str = "",
