@@ -64,19 +64,17 @@ def is_credential_header(name) -> bool:
     clientSecret 此前整段不命中、跨源照带，redirect-check-b
     实证）；非字符串头名读 False，不 str() 化 repr 冒充。
     """
-    if isinstance(name, (bytes, bytearray)):
-        try:
-            name = bytes(name).decode("ascii")
-        except UnicodeDecodeError:
-            return False
-    if not isinstance(name, str):
+    from src.common.guard_value import guard_header_name_or_empty
+
+    name = guard_header_name_or_empty(name)
+    if not name:
         return False
-    lowered = name.strip().lower()
+    lowered = name.lower()
     if lowered in _CREDENTIAL_NAMES:
         return True
     import re
 
-    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "-", name.strip())
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "-", name)
     segments = [s for s in spaced.replace("_", "-").lower().split("-")
                 if s]
     return any(s in _CREDENTIAL_SEGMENTS for s in segments)
@@ -84,7 +82,9 @@ def is_credential_header(name) -> bool:
 
 def is_origin_bound_header(name) -> bool:
     """原源校验器头（ETag/Last-Modified 是原源的，跨源剥）。"""
-    return isinstance(name, str) and name.strip().lower() in \
+    from src.common.guard_value import guard_header_name_or_empty
+
+    return guard_header_name_or_empty(name).lower() in \
         _ORIGIN_BOUND_NAMES
 
 
@@ -99,8 +99,16 @@ def check_redirect(old_url, new_url, *, has_credential=False,
     凭据头或保留 body（307/308）一律拒绝，凭据/body 不得
     明文上网；userinfo/非 http(s) 目标一律拒绝。
     """
-    old = _origin_of(old_url) if isinstance(old_url, str) else None
-    new = _origin_of(new_url) if isinstance(new_url, str) else None
+    from src.common.guard_value import guard_bool, guard_url_or_none
+
+    has_credential = guard_bool(has_credential)
+    has_body = guard_bool(has_body)
+    same_origin_only = guard_bool(same_origin_only)
+    refuse_downgrade = guard_bool(refuse_downgrade)
+    old_url = guard_url_or_none(old_url)
+    new_url = guard_url_or_none(new_url)
+    old = _origin_of(old_url) if old_url is not None else None
+    new = _origin_of(new_url) if new_url is not None else None
     if old is None or new is None:
         return False, "重定向目标不合法，已拒绝跟随"
     if new[3].has_userinfo:
@@ -137,6 +145,9 @@ class CredentialSafeRedirectHandler(urllib.request.HTTPRedirectHandler):
                  refuse_downgrade: bool = False,
                  refusal_error: Optional[Callable[[str], Exception]] = None,
                  ) -> None:
+        if type(same_origin_only) is not bool \
+                or type(refuse_downgrade) is not bool:
+            raise TypeError("redirect flags must be bool")
         if refusal_error is not None and not callable(refusal_error):
             raise TypeError("refusal_error must be callable or None")
         super().__init__()
@@ -154,11 +165,16 @@ class CredentialSafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         """逐跳复检钩子（SSRF 守卫子类覆写）；默认放行。"""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not isinstance(newurl, str) or not newurl.strip():
+        from src.common.guard_value import guard_url_or_none
+
+        judged_newurl = guard_url_or_none(newurl)
+        judged_full = guard_url_or_none(
+            getattr(req, "full_url", None))
+        if judged_newurl is None or judged_full is None:
             self._refuse(req, code, headers, fp,
                          "重定向目标不合法，已拒绝跟随")
-        target = urljoin(req.full_url, newurl)
-        if _origin_of(req.full_url) is None or _origin_of(target) is None:
+        target = urljoin(judged_full, judged_newurl)
+        if _origin_of(judged_full) is None or _origin_of(target) is None:
             self._refuse(req, code, headers, fp,
                          "重定向目标不合法，已拒绝跟随")
         # 逐跳复检先行：领域守卫的错误类型/文案优先于通用拒绝。
@@ -166,7 +182,7 @@ class CredentialSafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         has_credential = any(
             is_credential_header(name) for name, _ in req.header_items())
         same_origin, refusal = check_redirect(
-            req.full_url, target, has_credential=has_credential,
+            judged_full, target, has_credential=has_credential,
             same_origin_only=self._same_origin_only,
             refuse_downgrade=self._refuse_downgrade)
         if refusal is not None:

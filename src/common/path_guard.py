@@ -29,10 +29,14 @@ def resolve_guarded(path: str, root: str) -> str:
         WorkspaceViolation: 入参非法或解析后落在根外。
     """
     from src.ai.workspace import WorkspaceViolation, resolve_in_workspace
+    from src.common.guard_value import guard_path_or_none
 
-    resolved = resolve_in_workspace(path, root)
-    root_real = os.path.realpath(root)
+    judged_path = guard_path_or_none(path)
+    judged_root = guard_path_or_none(root)
+    if judged_path is None or judged_root is None:
+        raise WorkspaceViolation("路径非法，拒绝处理。")
+    resolved = resolve_in_workspace(judged_path, judged_root)
+    root_real = os.path.realpath(judged_root)
     if not Path(resolved).is_relative_to(Path(root_real)):
-        raise WorkspaceViolation(
-            f"路径越界：{path!r} 不在允许的根内（{root_real}）")
+        raise WorkspaceViolation("路径越界，不在允许的根内。")
     return resolved
