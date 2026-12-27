@@ -18,7 +18,6 @@ import logging
 import math
 import os
 import queue
-import random
 import secrets
 import signal
 import subprocess
@@ -32,6 +31,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from src.common.backoff_value import positive_jitter_delay
 from src.common.dual_engine_value import (
     clean_budget_count,
     clean_executable,
@@ -17909,7 +17909,10 @@ class SidecarSupervisor:
                 self._config.backoff_base_s,
                 self._config.backoff_max_s,
             )
-            delay += random.uniform(0, delay * 0.25)  # jitter, still bounded
+            # Jitter within the configured maximum (jitter-check:
+            # +25% on top of backoff_max_s made the cap a lie).
+            delay = positive_jitter_delay(
+                delay, 0.25, cap=self._config.backoff_max_s)
             # The orphan reap tick keeps running through the
             # backoff wait (138B), as through the estop pause
             # above (137B): it lives in the monitor loop this

@@ -18,11 +18,9 @@ Backoff strategies (mapped onto tenacity wait primitives):
     - linear:      ``wait_incrementing`` (base, 2*base, 3*base, ...)
     - fibonacci:   ``wait_chain`` of ``wait_fixed`` terms
                    (base, 2*base, 3*base, 5*base, ...)
-All waits are capped at ``max_delay`` before optional jitter, exactly as
-the hand-written implementation capped them.
+All waits are capped at ``max_delay``, jitter included.
 """
 
-import random
 import threading
 from dataclasses import dataclass
 from enum import Enum
@@ -41,6 +39,7 @@ from tenacity import (
 from tenacity.wait import wait_base
 
 from src.common import resilience_value as rv
+from src.common.backoff_value import jittered_delay
 from src.resilience.decorator import CallDecoratorMixin
 
 
@@ -165,19 +164,22 @@ class RetryConfig:
 class _JitterWait(wait_base):
     """Tenacity wait adapter adding proportional jitter to a base wait.
 
-    Preserves the previous contract: the (already capped) delay is
-    perturbed by ``uniform(-delay*jitter_factor, +delay*jitter_factor)``
-    and clamped at zero, so jitter may push a delay above ``max_delay``.
+    The (already capped) delay is perturbed by
+    ``uniform(-delay*jitter_factor, +delay*jitter_factor)`` and
+    clamped to [0, cap] after jitter (jitter-check: a garbage
+    factor/delay crashed or slept NaN, and jitter could push the
+    wait above ``max_delay``; the maximum is a maximum).
     """
 
-    def __init__(self, base_wait: wait_base, jitter_factor: float):
+    def __init__(self, base_wait: wait_base, jitter_factor: float,
+                 cap: float = None):
         self._base_wait = base_wait
         self._jitter_factor = jitter_factor
+        self._cap = cap
 
     def __call__(self, retry_state) -> float:
-        delay = self._base_wait(retry_state)
-        jitter_amount = delay * self._jitter_factor
-        return max(0.0, delay + random.uniform(-jitter_amount, jitter_amount))
+        return jittered_delay(self._base_wait(retry_state),
+                              self._jitter_factor, cap=self._cap)
 
 
 class Retry(CallDecoratorMixin):
@@ -263,7 +265,8 @@ class Retry(CallDecoratorMixin):
             wait = wait_exponential(multiplier=base, exp_base=2, max=cap)
 
         if self._config.jitter:
-            wait = _JitterWait(wait, self._config.jitter_factor)
+            wait = _JitterWait(wait, self._config.jitter_factor,
+                               cap=cap)
         return wait
 
     @property

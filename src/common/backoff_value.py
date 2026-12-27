@@ -14,6 +14,7 @@ the caller's default -- never a crash, never an unbounded sleep.
 from __future__ import annotations
 
 import math
+import random
 from typing import Any, Optional
 
 __all__ = [
@@ -24,6 +25,9 @@ __all__ = [
     "bounded_multiplier",
     "exponential_delay",
     "retry_after_header",
+    "jitter_factor",
+    "jittered_delay",
+    "positive_jitter_delay",
 ]
 
 #: Same band as the scheduler's delay_seconds bound (366 days): a
@@ -121,3 +125,50 @@ def retry_after_header(raw: Any, *, cap: float = 60.0) -> Optional[float]:
     if not math.isfinite(seconds) or seconds <= 0:
         return None
     return min(seconds, cap)
+
+
+def jitter_factor(value: Any, default: float = 0.1) -> float:
+    """Finite jitter factor clamped to [0, 1]; garbage -> default."""
+    number = _finite_number(value)
+    if number is None:
+        return default
+    return max(0.0, min(1.0, number))
+
+
+def _judged_delay_cap(delay: Any, cap: Any):
+    judged_delay = _finite_number(delay)
+    judged_delay = 0.0 if judged_delay is None or judged_delay < 0 \
+        else min(judged_delay, MAX_BACKOFF_SECONDS)
+    judged_cap = _finite_number(cap) if cap is not None else None
+    if judged_cap is not None:
+        judged_cap = max(0.0, min(judged_cap, MAX_BACKOFF_SECONDS))
+    return judged_delay, judged_cap
+
+
+def jittered_delay(delay: Any, factor: Any, *, cap: Any = None,
+                   rng: Any = None) -> float:
+    """Symmetric jitter around a judged delay, clamped to [0, cap].
+
+    Jitter-check: _JitterWait took the factor/delay raw (garbage
+    crashed, NaN slept NaN) and could push past max_delay. The cap
+    is applied after jitter, so a configured maximum is a maximum.
+    """
+    judged_delay, judged_cap = _judged_delay_cap(delay, cap)
+    amount = judged_delay * jitter_factor(factor)
+    spread = (rng or random).uniform(-amount, amount)
+    result = max(0.0, judged_delay + spread)
+    return result if judged_cap is None else min(result, judged_cap)
+
+
+def positive_jitter_delay(delay: Any, factor: Any, *, cap: Any = None,
+                          rng: Any = None) -> float:
+    """Upward-only jitter on a judged delay, clamped to [0, cap].
+
+    Jitter-check: the supervisor restart wait added up to +25% on
+    top of backoff_max_s and the coordination lock wait up to +50%
+    on top of its max sleep; both named maxima were not maxima.
+    """
+    judged_delay, judged_cap = _judged_delay_cap(delay, cap)
+    amount = judged_delay * jitter_factor(factor, 0.0)
+    result = judged_delay + (rng or random).uniform(0.0, amount)
+    return result if judged_cap is None else min(result, judged_cap)
