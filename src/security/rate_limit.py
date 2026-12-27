@@ -16,6 +16,10 @@ from enum import Enum
 from typing import Any, Callable, Optional
 
 from src.common.listeners import ListenerRegistryMixin
+from src.common.limit_value import (
+    judged_header_int, judged_rate_key, judged_rate_limit,
+    judged_rate_window,
+)
 from src.common.rate_counting import RateCounter
 
 
@@ -155,6 +159,15 @@ def _result(hit, *, key, strategy, limit, metadata=None) -> RateLimitResult:
     )
 
 
+def _judged_check(key, limit, window):
+    k = judged_rate_key(key)
+    lim = judged_rate_limit(limit)
+    win = judged_rate_window(window)
+    if k is None or lim is None or win is None:
+        raise ValueError("invalid rate limit key/limit/window")
+    return k, lim, win
+
+
 class TokenBucketLimiter:
     """Token bucket 壳：capacity=limit+burst、refill=limit/window。"""
 
@@ -163,10 +176,14 @@ class TokenBucketLimiter:
 
     def check(self, key: str, limit: int, window: int, burst: int = 0,
               tokens_requested: int = 1) -> RateLimitResult:
-        if isinstance(burst, bool) or not isinstance(burst, int) or burst < 0:
-            raise ValueError("burst must be a non-negative int")
-        if isinstance(window, bool) or not isinstance(window, int) or window < 1:
-            raise ValueError("window must be a positive int")
+        key, limit, window = _judged_check(key, limit, window)
+        if isinstance(burst, bool) or not isinstance(burst, int) \
+                or not 0 <= burst <= 1_000_000:
+            raise ValueError("burst must be a bounded non-negative int")
+        if isinstance(tokens_requested, bool) \
+                or not isinstance(tokens_requested, int) \
+                or not 1 <= tokens_requested <= 1_000_000:
+            raise ValueError("tokens_requested must be a bounded positive int")
         capacity = limit + burst
         hit = self._backend.counter.hit_bucket(
             key, capacity=capacity, refill_rate=limit / window,
@@ -183,6 +200,7 @@ class SlidingWindowLimiter:
         self._backend = backend
 
     def check(self, key: str, limit: int, window: int) -> RateLimitResult:
+        key, limit, window = _judged_check(key, limit, window)
         hit = self._backend.counter.hit_moving(
             key, limit=limit, window_seconds=window)
         return _result(hit, key=key, strategy=RateLimitStrategy.SLIDING_WINDOW,
@@ -196,6 +214,7 @@ class FixedWindowLimiter:
         self._backend = backend
 
     def check(self, key: str, limit: int, window: int) -> RateLimitResult:
+        key, limit, window = _judged_check(key, limit, window)
         hit = self._backend.counter.hit_fixed(
             key, limit=limit, window_seconds=window)
         return _result(hit, key=key, strategy=RateLimitStrategy.FIXED_WINDOW,
@@ -340,7 +359,17 @@ class TieredRateLimits:
         config: RateLimitConfig,
     ) -> None:
         """Set a rate limit configuration for a specific tier."""
-        self._configs[limit_name][tier] = config
+        name = judged_rate_key(limit_name)
+        if name is None or not isinstance(tier, RateLimitTier) \
+                or not isinstance(config, RateLimitConfig) \
+                or judged_rate_limit(config.limit) is None \
+                or judged_rate_window(config.window) is None \
+                or not isinstance(config.strategy, RateLimitStrategy) \
+                or isinstance(config.burst, bool) \
+                or not isinstance(config.burst, int) \
+                or not 0 <= config.burst <= 1_000_000:
+            raise ValueError("invalid rate limit configuration")
+        self._configs[name][tier] = config
 
     def get_limit(
         self,
@@ -348,8 +377,10 @@ class TieredRateLimits:
         tier: RateLimitTier = RateLimitTier.FREE,
     ) -> Optional[RateLimitConfig]:
         """Get the rate limit config for a specific tier and limit name."""
-        tier_configs = self._configs.get(limit_name, {})
-        return tier_configs.get(tier)
+        name = judged_rate_key(limit_name)
+        if name is None or not isinstance(tier, RateLimitTier):
+            return None
+        return self._configs.get(name, {}).get(tier)
 
     def list_limits(self) -> list[str]:
         """List all available rate limit names."""
@@ -357,7 +388,8 @@ class TieredRateLimits:
 
     def get_all_tiers(self, limit_name: str) -> dict[RateLimitTier, RateLimitConfig]:
         """Get all tier configurations for a limit name."""
-        return dict(self._configs.get(limit_name, {}))
+        name = judged_rate_key(limit_name)
+        return dict(self._configs.get(name, {})) if name else {}
 
 
 # ---------------------------------------------------------------------------
@@ -415,6 +447,12 @@ class RateLimitManager(ListenerRegistryMixin):
         Returns:
             RateLimitResult with the decision.
         """
+        if isinstance(strategy, str) and not isinstance(
+                strategy, RateLimitStrategy):
+            try:
+                strategy = RateLimitStrategy(strategy)
+            except ValueError:
+                raise ValueError("unknown rate limit strategy") from None
         if strategy == RateLimitStrategy.TOKEN_BUCKET:
             result = self._token_bucket.check(key, limit, window, burst)
         elif strategy == RateLimitStrategy.SLIDING_WINDOW:
@@ -422,7 +460,7 @@ class RateLimitManager(ListenerRegistryMixin):
         elif strategy == RateLimitStrategy.FIXED_WINDOW:
             result = self._fixed_window.check(key, limit, window)
         else:
-            raise ValueError(f"Unknown strategy: {strategy}")
+            raise ValueError("unknown rate limit strategy")
 
         # Notify listeners
         self._notify_listeners(result)
@@ -447,15 +485,21 @@ class RateLimitManager(ListenerRegistryMixin):
         Returns:
             RateLimitResult.
         """
-        config = self._tiered.get_limit(limit_name, tier)
+        name = judged_rate_key(limit_name)
+        ident = judged_rate_key(identifier)
+        if name is None or ident is None:
+            raise ValueError("invalid rate limit name/identifier")
+        config = self._tiered.get_limit(name, tier)
         if config is None:
             # Fall back to free tier
-            config = self._tiered.get_limit(limit_name, RateLimitTier.FREE)
+            config = self._tiered.get_limit(name, RateLimitTier.FREE)
             if config is None:
-                raise ValueError(f"Unknown rate limit: {limit_name}")
-
-        key_scope = scope or config.scope
-        key = f"{key_scope}:{identifier}:{limit_name}"
+                raise ValueError("unknown rate limit")
+        key_scope = judged_rate_key(scope) if scope else judged_rate_key(
+            config.scope)
+        if key_scope is None:
+            raise ValueError("invalid rate limit scope")
+        key = f"{key_scope}:{ident}:{name}"
 
         return self.check(
             key=key,
@@ -494,8 +538,10 @@ class RateLimitManager(ListenerRegistryMixin):
         strategy: RateLimitStrategy = RateLimitStrategy.TOKEN_BUCKET,
     ) -> RateLimitResult:
         """Check a per-endpoint rate limit."""
-        key = f"endpoint:{endpoint}:{identifier}"
-        return self.check(key, limit, window, strategy)
+        ep, ident = judged_rate_key(endpoint), judged_rate_key(identifier)
+        if ep is None or ident is None:
+            raise ValueError("invalid endpoint/identifier")
+        return self.check(f"endpoint:{ep}:{ident}", limit, window, strategy)
 
     def check_global(
         self,
@@ -505,19 +551,23 @@ class RateLimitManager(ListenerRegistryMixin):
         strategy: RateLimitStrategy = RateLimitStrategy.TOKEN_BUCKET,
     ) -> RateLimitResult:
         """Check a global (system-wide) rate limit."""
-        key = f"global:{limit_name}"
-        return self.check(key, limit, window, strategy)
+        name = judged_rate_key(limit_name)
+        if name is None:
+            raise ValueError("invalid rate limit name")
+        return self.check(f"global:{name}", limit, window, strategy)
 
     # ---- Headers ----
 
     @staticmethod
     def make_headers(result: RateLimitResult) -> RateLimitHeaders:
         """Create HTTP headers from a rate limit result."""
+        retry = judged_header_int(result.retry_after) \
+            if result.retry_after is not None else None
         return RateLimitHeaders(
-            limit=result.limit,
-            remaining=result.remaining,
-            reset=int(result.reset_time),
-            retry_after=int(result.retry_after) if result.retry_after is not None else None,
+            limit=judged_header_int(result.limit),
+            remaining=judged_header_int(result.remaining),
+            reset=judged_header_int(result.reset_time),
+            retry_after=retry or None,
         )
 
     # ---- Notifications ----
@@ -543,15 +593,23 @@ class RateLimitManager(ListenerRegistryMixin):
 
     def reset(self, key: str) -> None:
         """Reset rate limit state for a specific key."""
-        self._backend.reset(key)
+        judged = judged_rate_key(key)
+        if judged is not None:
+            self._backend.reset(judged)
+
+    def _reset_scope(self, scope: str, identity: str) -> int:
+        ident = judged_rate_key(identity)
+        if ident is None or any(c in ident for c in "*?[]"):
+            return 0
+        return self._backend.reset_all(f"{scope}:{ident}:*")
 
     def reset_user(self, user_id: str) -> int:
         """Reset all rate limits for a user."""
-        return self._backend.reset_all(f"user:{user_id}:*")
+        return self._reset_scope("user", user_id)
 
     def reset_ip(self, ip_address: str) -> int:
         """Reset all rate limits for an IP."""
-        return self._backend.reset_all(f"ip:{ip_address}:*")
+        return self._reset_scope("ip", ip_address)
 
     def get_tiered_limits(self) -> TieredRateLimits:
         """Get the tiered rate limits configuration."""

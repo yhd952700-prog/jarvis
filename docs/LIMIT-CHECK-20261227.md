@@ -39,3 +39,21 @@ AUDIT_DB_PATH 环境（conftest 本应重定向），与本批无关，
 高载标注，终态以 CI 为准。ruff F,E9 与 premerge-gate
 见 journal。未验：CI 终态、全量 conftest、常驻旧树、
 Windows 真机。
+
+## 续批 b（security rate_limit 策略壳）
+
+真缺陷：bool limit 读 1、天文 limit 等于无限、十万字 key
+照收、容器 identifier repr（含 secret）进桶 key 与结果、
+容器 limit_name unhashable 崩、垃圾 config 照存后崩、
+`reset_user("*")` 通配删全部 user 桶、篡改 result 的
+headers inf/NaN 崩。
+
+修复：唯一权威 `limit_value` 扩 judged_rate_limit/window/
+key/header_int（key 委托 open 文本权威）；三策略壳与
+manager/tiered/endpoint/global 入口全判定 fail-closed
+不回吐；set_limit 写前判定零写入；reset 身份拒通配符；
+headers 篡改值读 0。守卫
+`tests/test_limit_check_b_20261227.py` 先红 4 后绿 5；
+回归 limit 两批 11 passed，security_compliance 127 passed
+4 红既有（--noconftest 高载标注，终态 CI）。存量坏行
+不回写不删。未验 CI 终态/全量 conftest/常驻旧树/Windows。

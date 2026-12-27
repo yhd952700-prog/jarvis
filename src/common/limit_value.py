@@ -86,3 +86,46 @@ def judged_quota_purpose(value: Any) -> str:
     from .open_value import judged_text
 
     return judged_text(value, 500)
+
+
+#: Rate-limit shell bounds (limit-check-b): a cap above this is
+#: effectively unlimited, the failure the cap exists to prevent.
+MAX_RATE_LIMIT = 1_000_000
+MAX_RATE_WINDOW = 30 * 86400
+
+
+def judged_rate_limit(value: Any) -> Optional[int]:
+    """Rate limit: true int within bound, else None (fail closed)."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 1 <= value <= MAX_RATE_LIMIT else None
+
+
+def judged_rate_window(value: Any) -> Optional[int]:
+    """Rate window seconds: true int within bound, else None."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 1 <= value <= MAX_RATE_WINDOW else None
+
+
+def judged_rate_key(value: Any) -> Optional[str]:
+    """Rate-limit key/identity: bounded real text, else None.
+
+    A container identifier used to ride its repr (secret included)
+    into the bucket key and result; a 100k-char key was stored
+    whole. Identity judgement delegates to the open-text authority.
+    """
+    from .open_value import judged_text
+
+    text = judged_text(value, 512)
+    return text or None
+
+
+def judged_header_int(value: Any) -> int:
+    """Header integer from a possibly tampered result: finite
+    non-negative int, else 0 (inf/NaN/container never crash)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    if not math.isfinite(float(value)) or value < 0:
+        return 0
+    return min(int(value), MAX_RATE_LIMIT * 1000)
