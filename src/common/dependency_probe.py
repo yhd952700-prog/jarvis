@@ -48,26 +48,42 @@ _PROBED_DEPENDENCIES = (
 
 
 def _judge(params, errors):
+    from src.common.dependency_value import (
+        dependency_verdict_action,
+    )
+    from src.common.failure_value import failure_verdict_text
     from src.dual_engine.dependency_probe_judgement import (
         GLOBAL_SPACE,
         judge,
     )
 
     verdict = judge("dependency_probe", GLOBAL_SPACE, params)
-    if verdict.get("action") == "raise":
-        source = str(verdict.get("source"))
+    # dependency-check: a non-mapping verdict crashed here
+    # and container action/source reprs echoed; judged
+    # labels only, garbage fails closed, nothing echoes.
+    action = dependency_verdict_action(verdict)
+    if action == "raise":
+        source = failure_verdict_text(verdict, "source")
         if source in errors:
             raise errors[source]
         raise TypeError(
-            f"dependency_probe probe {source} failed "
+            "dependency_probe probe failed "
             "without a captured error")
+    if not action:
+        raise TypeError(
+            "dependency_probe verdict unexpected: malformed")
     return verdict
 
 
 def _unexpected(phase, verdict):
+    from src.common.dependency_value import (
+        dependency_verdict_action,
+    )
+
+    action = dependency_verdict_action(verdict) or "malformed"
     return TypeError(
         f"dependency_probe {phase} verdict unexpected: "
-        f"{verdict.get('action')!r}")
+        f"{action}")
 
 
 def missing_dependencies() -> List[Dict[str, Any]]:
