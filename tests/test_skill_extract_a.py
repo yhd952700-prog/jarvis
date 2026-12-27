@@ -256,6 +256,16 @@ EXTRACTED = {
     "yoruba-localization-testing": "MIT",
     "taste": "MIT",
     "taste-distillation": "MIT",
+    "continuous-agent-loop": "MIT",
+    "continuous-learning-v2": "MIT",
+    "council-multi-model": "MIT",
+    "dev-team": "MIT",
+    "dynamic-workflow-mode": "MIT",
+    "gan-style-harness": "MIT",
+    "master-agreement-generator": "MIT",
+    "orch-pipeline": "MIT",
+    "remotion-video-creation": "MIT",
+    "terminal-opener": "MIT",
 }
 
 SUPERPOWERS = {
