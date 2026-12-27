@@ -305,7 +305,12 @@ def test_skills_apps_islands_third_batch():
     for src in (skills, apps):
         assert "dangerouslySetInnerHTML" not in src and "<style" not in src
         assert "style={" not in src
-        assert "localStorage" not in src and "console." not in src
+        assert "console." not in src
+    # ci24: beauty6-b90 skills island reads jarvis-lang once for EN
+    # catalog rendering; exact-locked, apps stays storage-free.
+    assert skills.count("localStorage") == 1
+    assert 'localStorage.getItem("jarvis-lang")' in skills
+    assert "localStorage" not in apps
     # Key memory-only in apps modal, cleared on submit.
     assert 'type="password"' in apps and 'autoComplete="off"' in apps
     assert "setApiKey(\"\")" in apps
