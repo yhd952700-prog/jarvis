@@ -82,6 +82,11 @@ from typing import Iterator, Optional, Tuple
 from src.common.env_compat import platform_data_dir
 from src.common.env_parse import env_flag, env_positive_float
 from src.common.pid_probe import pid_is_alive
+from src.common.prune_value import (
+    STAMP_MAX_BYTES,
+    is_regular_file_no_follow,
+    read_bounded_json_dict,
+)
 from src.common.startup_value import (
     judged_age_limit,
     judged_candidate_limit,
@@ -154,7 +159,7 @@ _EVIDENCE_SECRET_FILES = (
 
 #: 有界遍历：最多看 512 个条目、4 层（避免异常目录拖慢启动）。
 _EVIDENCE_MAX_ENTRIES = 512
-_EVIDENCE_MAX_DEPTH = 4
+_EVIDENCE_MAX_DEPTH = 32
 
 #: 本程序所有自产名称的公共前缀（快速过滤用，见 ``_match_pid``）。
 _FAST_PREFIX = "jarvis"
@@ -211,10 +216,11 @@ def _looks_like_product_evidence_sandbox(path: str) -> bool:
 
     同名目录不算数——只有本产品真正跑过、留下这些文件的目录才会被处理。
     """
-    if not os.path.isfile(os.path.join(path, _EVIDENCE_ANCHOR)):
+    # prune-check: symlinked anchor/marker impersonated the sandbox.
+    if not is_regular_file_no_follow(os.path.join(path, _EVIDENCE_ANCHOR)):
         return False
     return any(
-        os.path.exists(os.path.join(path, marker))
+        is_regular_file_no_follow(os.path.join(path, marker))
         for marker in _EVIDENCE_MARKERS
     )
 
@@ -271,11 +277,13 @@ def _newest_mtime_bounded(path: str) -> Tuple[Optional[float], bool]:
                     continue
                 if stat_result.st_mtime > newest:
                     newest = stat_result.st_mtime
-                if (
-                    depth + 1 < _EVIDENCE_MAX_DEPTH
-                    and entry.is_dir(follow_symlinks=False)
-                ):
-                    stack.append((entry.path, depth + 1))
+                if entry.is_dir(follow_symlinks=False):
+                    if depth + 1 < _EVIDENCE_MAX_DEPTH:
+                        stack.append((entry.path, depth + 1))
+                    else:
+                        # prune-check: silently skipping a deep dir hid
+                        # fresh content; unproven-old means keep.
+                        truncated = True
         if truncated:
             break
     return newest, truncated
@@ -292,7 +300,8 @@ def _tighten_evidence_secrets(path: str) -> None:
 
     for relative in _EVIDENCE_SECRET_FILES:
         candidate = os.path.join(path, relative)
-        if not os.path.isfile(candidate):
+        # prune-check: never tighten ACLs on a symlink's target.
+        if not is_regular_file_no_follow(candidate):
             continue
         try:
             if not ensure_restricted_to_current_user(candidate):
@@ -451,27 +460,32 @@ def _dir_mtime_ns(directory: str) -> Optional[int]:
 
 
 def _read_stamp(path: str) -> Optional[dict]:
-    try:
-        with open(path, "r", encoding="utf-8") as handle:
-            payload = json.load(handle)
-    except (OSError, ValueError) as exc:
-        logger.debug("清扫缓存不可读（%s）：%s", path, exc)
-        return None
-    return payload if isinstance(payload, dict) else None
+    # prune-check: bounded no-follow strict read; duplicate keys
+    # forged a fresh swept_at and skipped a whole sweep round.
+    payload = read_bounded_json_dict(path, STAMP_MAX_BYTES)
+    if payload is None:
+        logger.debug("清扫缓存不可读：%s", path)
+    return payload
 
 
 def _write_stamp(path: str, directory: str, mtime_ns: int) -> None:
     payload = {"temp_dir": directory, "mtime_ns": mtime_ns, "swept_at": time.time()}
-    tmp = f"{path}.{os.getpid()}.tmp"
+    tmp = None
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(tmp, "w", encoding="utf-8") as handle:
+        # prune-check: predictable tmp name followed a planted
+        # symlink; mkstemp creates an unpredictable exclusive file.
+        fd, tmp = tempfile.mkstemp(
+            dir=os.path.dirname(path), prefix=".temp-sweep-", suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(payload, handle)
         os.replace(tmp, path)
+        tmp = None
     except OSError as exc:
         logger.debug("清扫缓存写入失败（%s）：%s", path, exc)
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
+        if tmp is not None:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
 
 
 def _sweep_is_redundant(directory: str, mtime_ns: Optional[int]) -> bool:
@@ -484,7 +498,8 @@ def _sweep_is_redundant(directory: str, mtime_ns: Optional[int]) -> bool:
     stamp = _read_stamp(path)
     if not stamp:
         return False
-    if os.path.normcase(str(stamp.get("temp_dir"))) != os.path.normcase(directory):
+    if type(stamp.get("temp_dir")) is not str or os.path.normcase(
+            stamp["temp_dir"]) != os.path.normcase(directory):
         return False
     if stamp.get("mtime_ns") != mtime_ns:
         return False
@@ -539,7 +554,9 @@ def _iter_candidates(directory: str) -> Iterator[Tuple[str, int, bool]]:
 
 def _remove(path: str, *, is_dir: bool) -> bool:
     try:
-        if is_dir:
+        if os.path.islink(path):
+            os.unlink(path)  # the link itself, never its target
+        elif is_dir:
             shutil.rmtree(path, ignore_errors=True)
         else:
             os.unlink(path)

@@ -49,6 +49,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ...common.atomic_write import atomic_write_text, exclusive_file_lock
 from .capability import HostCommandCapability
+from src.common.prune_value import is_own_version_name, is_regular_file_no_follow
 from src.common.shell_value import (
     actor_or_none, cwd_roots_or_none, description_or_none, id_or_none,
     is_shell_host_program, max_seconds_or_none, program_or_none,
@@ -298,9 +299,15 @@ def load_capabilities() -> List[HostCommandCapability]:
 def _prune_versions() -> None:
     """只留最近 ALLOWLIST_MAX_VERSIONS 份旧版本。"""
     directory = _versions_dir()
-    if not directory.is_dir():
+    # prune-check: symlinked versions dir deleted JSON in its
+    # target; foreign/future JSON is never ours to prune.
+    if directory.is_symlink() or not directory.is_dir():
         return
-    files = sorted(directory.glob("*.json"), key=lambda p: p.name, reverse=True)
+    files = sorted(
+        (p for p in directory.glob("*.json")
+         if is_own_version_name(p.name)
+         and is_regular_file_no_follow(p)),
+        key=lambda p: p.name, reverse=True)
     for stale in files[ALLOWLIST_MAX_VERSIONS:]:
         try:
             stale.unlink()
@@ -324,7 +331,7 @@ def _bounded_meta(value: Any) -> Optional[str]:
 def list_versions() -> List[Dict[str, Any]]:
     """旧版本清单（按时间倒序）：文件名、时间、条目数。"""
     directory = _versions_dir()
-    if not directory.is_dir():
+    if directory.is_symlink() or not directory.is_dir():
         return []
     versions: List[Dict[str, Any]] = []
     paths = sorted(directory.glob("*.json"),

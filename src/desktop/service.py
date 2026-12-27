@@ -57,6 +57,7 @@ from ..common.instance_lock import (
     InstanceLockBusy,
     instance_root,
 )
+from ..common.prune_value import is_regular_file_no_follow, root_path_or_none
 from ..common.redaction import redact_log_text
 from ..common.timeout_value import timeout_seconds_or_default
 from ..logging_config import (
@@ -316,7 +317,12 @@ def cleanup_instance_files(root: Path) -> dict[str, Any]:
     冲突失败，我们保留文件（说明确实有别的实例在用）。任何失败都静默 ——
     清理残留绝不能影响停止 / 启动本身。
     """
-    run_dir = _instance_run_dir(root)
+    # prune-check: garbage root crashed cleanup; judge first.
+    judged_root = root_path_or_none(root)
+    if judged_root is None:
+        return {"cleaned": False, "removed": [], "kept": [],
+                "reason": "根目录形状不合法，未清理"}
+    run_dir = _instance_run_dir(judged_root)
     removed: list[str] = []
     kept: list[str] = []
     for name in LEASE_LOCK_NAMES:
@@ -332,6 +338,12 @@ def cleanup_instance_files(root: Path) -> dict[str, Any]:
             kept.append(f"{name}.lock")
             continue
         for path in files:
+            # prune-check: never unlink through a symlinked lock;
+            # a link is not our lease file, keep it untouched.
+            if path.is_symlink() or (
+                    path.exists() and not is_regular_file_no_follow(path)):
+                kept.append(path.name)
+                continue
             try:
                 path.unlink()
             except FileNotFoundError:

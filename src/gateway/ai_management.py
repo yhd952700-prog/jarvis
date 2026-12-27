@@ -52,6 +52,12 @@ from src.common.atomic_write import describe_storage_failure, exclusive_file_loc
 from src.common.data_paths import workspace_store_path
 from src.common.singleton import SingletonMixin
 from src.common.json_codec import json_safe_inputs
+from src.common.prune_value import (
+    GOAL_TMP_MAX_BYTES,
+    is_regular_file_no_follow,
+    judged_older_than,
+    read_bounded_json_dict,
+)
 # 真实信任决议：雇佣前先查信任内核的撤销注册表。``src.kernels.trust`` 不反向
 # import ``src.gateway``，故此处取顶层 import 无循环风险（已验证）。
 from src.kernels.trust import get_trust_manager
@@ -1801,9 +1807,13 @@ class AIStateManager(SingletonMixin):
         阈值取 1 小时：刚崩溃留下的 ``.tmp`` 可能是唯一可恢复的完整副本，
         不能为了"清理垃圾"把它删掉；超过 1 小时的才视为孤儿。
         """
+        if type(path) is not str or not path:
+            return
         directory = os.path.dirname(os.path.abspath(path))
         prefix = os.path.basename(path) + "."
-        cutoff = time.time() - older_than_seconds
+        # prune-check: negative/garbage age deleted the only
+        # recovery copy; judged age falls back to the 1h default.
+        cutoff = time.time() - judged_older_than(older_than_seconds)
         try:
             names = os.listdir(directory)
         except OSError:
@@ -1812,6 +1822,9 @@ class AIStateManager(SingletonMixin):
             if not (name.startswith(prefix) and name.endswith(".tmp")):
                 continue
             candidate = os.path.join(directory, name)
+            # Only our own regular temp files; links/dirs stay.
+            if not is_regular_file_no_follow(candidate):
+                continue
             try:
                 if os.path.getmtime(candidate) < cutoff:
                     os.unlink(candidate)
@@ -1820,20 +1833,30 @@ class AIStateManager(SingletonMixin):
 
     @staticmethod
     def _goal_tmp_candidates(path: str) -> List[str]:
+        if type(path) is not str or not path:
+            return []
         directory = os.path.dirname(os.path.abspath(path))
         prefix = os.path.basename(path) + "."
         try:
             names = os.listdir(directory)
         except OSError:
             return []
+        # prune-check: symlinked/dir candidates read outside JSON
+        # as goal data; only regular own temp files qualify.
         candidates = [
             os.path.join(directory, name)
             for name in names
             if name.startswith(prefix) and name.endswith(".tmp")
+            and is_regular_file_no_follow(os.path.join(directory, name))
         ]
-        candidates.sort(
-            key=lambda item: os.path.getmtime(item), reverse=True
-        )
+
+        def _mtime(item: str) -> float:
+            try:
+                return os.path.getmtime(item)
+            except OSError:
+                return 0.0
+
+        candidates.sort(key=_mtime, reverse=True)
         return candidates
 
     @staticmethod
@@ -1876,12 +1899,9 @@ class AIStateManager(SingletonMixin):
             ) from move_exc
 
         for candidate in cls._goal_tmp_candidates(path):
-            try:
-                with open(candidate, "r", encoding="utf-8") as fh:
-                    data = json.load(fh)
-            except (OSError, ValueError, TypeError):
-                continue
-            if isinstance(data, dict):
+            # Bounded no-follow strict read (duplicate keys reject).
+            data = read_bounded_json_dict(candidate, GOAL_TMP_MAX_BYTES)
+            if data is not None:
                 logger.warning(
                     "AIStateManager: goals file recovered from temp copy %s", candidate
                 )
