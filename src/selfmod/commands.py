@@ -96,16 +96,32 @@ class TestCommandPolicy:
     """Exact-match allowlist. Anything not enumerated here is refused."""
 
     def __init__(self, allowed: Iterable[Sequence[str]] = DEFAULT_ALLOWED_TEST_COMMANDS) -> None:
+        # Shape judged (c batch): None/bare-string/container allowed
+        # crashed TypeError or iterated per character; an explicit
+        # empty allowlist stays empty (never widened to defaults).
+        if allowed is None or isinstance(allowed, (str, bytes, dict)):
+            raise TestCommandNotAllowed("测试命令允许清单形状无效")
+        try:
+            entries = list(allowed)
+        except TypeError as exc:
+            raise TestCommandNotAllowed("测试命令允许清单形状无效") from exc
+        if len(entries) > 1000:
+            raise TestCommandNotAllowed("测试命令允许清单形状无效")
         self.allowed: Tuple[Tuple[str, ...], ...] = tuple(
-            tuple(normalise_command(entry)) for entry in allowed
+            tuple(normalise_command(entry)) for entry in entries
         )
 
     def validate(self, command: Sequence[str]) -> List[str]:
         tokens = normalise_command(command)
         if tuple(tokens) not in self.allowed:
+            # Tokens are caller text: never let a newline in one forge
+            # a log/evidence line in the refusal (c batch).
+            shown = " ".join(
+                "".join(ch if ch.isprintable() else "?" for ch in token)
+                for token in tokens)
             raise TestCommandNotAllowed(
                 "测试命令不在允许清单内："
-                + " ".join(tokens)
+                + shown
                 + "\n只允许仓库既有的测试/门禁命令：\n  "
                 + "\n  ".join(self.describe())
             )

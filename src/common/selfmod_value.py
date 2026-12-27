@@ -202,3 +202,87 @@ def finding_paths(value: Any) -> tuple:
         return ()
     return tuple(p for p in value
                  if isinstance(p, str) and p.strip() and len(p) <= 1000)
+
+
+_PROPOSAL_STATUSES = frozenset({
+    "pending", "confirmed", "testing", "pending_gate", "passed",
+    "rejected", "applied", "failed", "rolled_back"})
+
+
+def clean_text(value: Any, high: int = 10000) -> str:
+    """Read-face text: real bounded text or empty, never repr-ride."""
+    return value if isinstance(value, str) and len(value) <= high else ""
+
+
+def proposal_status_text(value: Any) -> str:
+    raw = getattr(value, "value", value)
+    return raw if isinstance(raw, str) and raw in _PROPOSAL_STATUSES else ""
+
+
+def hashes_or_empty(value: Any) -> Dict[str, Optional[str]]:
+    if not isinstance(value, dict) or len(value) > MAX_SELFMOD_EDITS:
+        return {}
+    rows: Dict[str, Optional[str]] = {}
+    for key, item in value.items():
+        if not isinstance(key, str) or not key or len(key) > 1000:
+            return {}
+        if item is not None and not (isinstance(item, str) and len(item) <= 128):
+            return {}
+        rows[key] = item
+    return rows
+
+
+def summary_or_empty(value: Any) -> Dict[str, Any]:
+    if not isinstance(value, dict) or len(value) > 1000:
+        return {}
+    if any(not isinstance(k, str) or len(k) > 200 for k in value):
+        return {}
+    return dict(value)
+
+
+def proposal_edits_or_empty(value: Any) -> List[Dict[str, Any]]:
+    """Proposal edits read face: FileEdit/dict rows cleaned, else []."""
+    if not isinstance(value, (list, tuple)) or len(value) > MAX_SELFMOD_EDITS:
+        return []
+    rows = []
+    for item in value:
+        if isinstance(item, dict):
+            path, content = item.get("path"), item.get("content")
+        else:
+            path = getattr(item, "path", None)
+            content = getattr(item, "content", None)
+            if not hasattr(item, "path") or not hasattr(item, "content"):
+                return []
+        if not edit_shape_ok(path, content):
+            return []
+        rows.append({"path": path, "content": content,
+                     "delete": content is None})
+    return rows
+
+
+def limits_ok(limits: Any) -> bool:
+    """Resource limits judged whole at service construction (c batch).
+
+    The dataclass itself stays constructible (sandbox guard builds
+    garbage limits to prove run_isolated refuses); the service and
+    CLI must never accept them as a working configuration.
+    """
+    def _num(v, high, allow_zero=False):
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return False
+        n = float(v)
+        return math.isfinite(n) and (0 <= n <= high if allow_zero
+                                     else 0 < n <= high)
+
+    def _int(v, high, allow_zero=False):
+        if isinstance(v, bool) or not isinstance(v, int):
+            return False
+        return 0 <= v <= high if allow_zero else 1 <= v <= high
+
+    return bool(
+        _num(getattr(limits, "timeout_seconds", None), 86_400.0)
+        and _int(getattr(limits, "memory_mb", None), 1 << 20, True)
+        and _num(getattr(limits, "cpu_seconds", None), 86_400.0, True)
+        and _num(getattr(limits, "poll_interval_seconds", None), 60.0)
+        and _int(getattr(limits, "max_output_bytes", None),
+                 16 * 1024 * 1024))

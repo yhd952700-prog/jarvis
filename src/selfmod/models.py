@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from src.common.selfmod_value import command_tokens_or_none, finite_number, run_passed
+from src.common.selfmod_value import (
+    clean_text, command_tokens_or_none, edit_shape_ok, finite_number,
+    hashes_or_empty, proposal_edits_or_empty, proposal_status_text,
+    run_passed, summary_or_empty)
 from enum import Enum
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -29,6 +32,9 @@ class FileEdit:
     content: Optional[str]  # None = delete the file
 
     def to_dict(self) -> Dict[str, Any]:
+        # Read face cleans (c batch): container path/content never ride.
+        if not edit_shape_ok(self.path, self.content):
+            return {"path": "", "content": None, "delete": True}
         return {"path": self.path, "content": self.content, "delete": self.content is None}
 
 
@@ -54,27 +60,29 @@ class Proposal:
     rolled_back_at: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
+        # Read face cleans whole (c batch): a str status used to crash
+        # on .value, bare-string edits iterated per character, and
+        # container title/hashes/summary rode into the public dict.
         return {
-            "id": self.id,
-            "created_at": self.created_at,
-            "updated_at": self.updated_at,
-            "title": self.title,
-            "rationale": self.rationale,
-            "status": self.status.value,
-            "diff": self.diff,
-            "edits": [edit.to_dict() for edit in self.edits],
-            "base_hashes": self.base_hashes,
-            "test_command": self.test_command,
-            "base_version": self.base_version,
-            "reason": self.reason,
-            "approver": self.approver,
-            "approved_at": self.approved_at,
-            "test_summary": self.test_summary,
-            "backup_dir": self.backup_dir,
-            "applied_at": self.applied_at,
-            "rolled_back_at": self.rolled_back_at,
+            "id": clean_text(self.id, 200),
+            "created_at": clean_text(self.created_at, 200),
+            "updated_at": clean_text(self.updated_at, 200),
+            "title": clean_text(self.title, 500),
+            "rationale": clean_text(self.rationale),
+            "status": proposal_status_text(self.status),
+            "diff": clean_text(self.diff, 4 * 1024 * 1024),
+            "edits": proposal_edits_or_empty(self.edits),
+            "base_hashes": hashes_or_empty(self.base_hashes),
+            "test_command": command_tokens_or_none(self.test_command),
+            "base_version": clean_text(self.base_version, 200) or None,
+            "reason": clean_text(self.reason),
+            "approver": clean_text(self.approver, 512),
+            "approved_at": clean_text(self.approved_at, 200) or None,
+            "test_summary": summary_or_empty(self.test_summary),
+            "backup_dir": clean_text(self.backup_dir, 4096) or None,
+            "applied_at": clean_text(self.applied_at, 200) or None,
+            "rolled_back_at": clean_text(self.rolled_back_at, 200) or None,
         }
-
 
 @dataclass(frozen=True)
 class SelfModResourceLimits:
@@ -101,10 +109,12 @@ class RunResult:
     def to_dict(self) -> Dict[str, Any]:
         return {
             "command": command_tokens_or_none(self.command) or [],
-            "returncode": self.returncode,
-            "timed_out": self.timed_out,
-            "limit_reason": self.limit_reason,
+            "returncode": self.returncode if (
+                isinstance(self.returncode, int)
+                and not isinstance(self.returncode, bool)) else -1,
+            "timed_out": self.timed_out is True,
+            "limit_reason": clean_text(self.limit_reason, 200),
             "duration_seconds": round(finite_number(self.duration_seconds), 3),
-            "output_tail": self.output_tail,
+            "output_tail": clean_text(self.output_tail, 1024 * 1024),
             "passed": self.passed,
         }

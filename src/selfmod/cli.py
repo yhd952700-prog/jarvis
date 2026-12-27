@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any, List, Optional
@@ -83,15 +84,31 @@ def _emit(args: argparse.Namespace, payload: Any) -> None:
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = _parser().parse_args(argv)
-    service = SelfModService(
-        args.workspace,
-        state_dir=args.state_dir,
-        allow_promote=bool(getattr(args, "allow_promote", False)),
-        limits=SelfModResourceLimits(timeout_seconds=args.timeout, memory_mb=args.memory_mb),
-    )
+    # Shape judged (c batch): --timeout nan/inf and --memory-mb -5
+    # were accepted as a working configuration.
+    if (not math.isfinite(args.timeout) or not 0 < args.timeout <= 86_400
+            or not 0 <= args.memory_mb <= (1 << 20)):
+        print("失败：超时/内存上限形状无效", file=sys.stderr)
+        return 1
+    try:
+        service = SelfModService(
+            args.workspace,
+            state_dir=args.state_dir,
+            allow_promote=bool(getattr(args, "allow_promote", False)),
+            limits=SelfModResourceLimits(timeout_seconds=args.timeout, memory_mb=args.memory_mb),
+        )
+    except (SelfModError, ValueError, OSError) as exc:
+        print(f"失败：{exc}", file=sys.stderr)
+        return 1
     try:
         if args.command == "propose":
-            edits = json.loads(Path(args.edits_file).read_text(encoding="utf-8"))
+            # Missing/bad edits file is a refusal, not a traceback.
+            try:
+                edits = json.loads(
+                    Path(args.edits_file).read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                print(f"失败：编辑文件无法读取：{exc}", file=sys.stderr)
+                return 1
             proposal = service.propose(
                 title=args.title,
                 rationale=args.rationale,
@@ -137,7 +154,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             _emit(args, {"proposals": service.list()})
             return 0
         return 0
-    except SelfModError as exc:
+    except (SelfModError, ValueError, OSError) as exc:
         print(f"失败：{exc}", file=sys.stderr)
         return 1
     finally:

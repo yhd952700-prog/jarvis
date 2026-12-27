@@ -30,7 +30,7 @@ from src._time import utc_now_iso_aware as _utc_now
 from src.common.atomic_write import atomic_write_bytes
 from src.common.selfmod_value import (
     backup_entries_or_none, bounded_positive_int, edit_shape_ok,
-    text_or_none, true_only)
+    limits_ok, text_or_none, true_only)
 
 from .commands import DEFAULT_ALLOWED_TEST_COMMANDS, TestCommandPolicy
 from .errors import (
@@ -150,6 +150,13 @@ class SelfModService:
         blocked_prefixes: Optional[Sequence[str]] = None,
         allowed_test_commands: Optional[Iterable[Sequence[str]]] = None,
     ) -> None:
+        # Shape judged (c batch): container workspace/state_dir used
+        # to crash TypeError with a repr of the caller's dict.
+        if not isinstance(workspace, (str, Path)) or not str(workspace):
+            raise ValueError("工作区形状无效")
+        if state_dir is not None and (
+                not isinstance(state_dir, (str, Path)) or not str(state_dir)):
+            raise ValueError("状态目录形状无效")
         self.workspace = Path(workspace).resolve()
         self.state_dir = (
             Path(state_dir).resolve()
@@ -163,6 +170,8 @@ class SelfModService:
         if limits is not None and not isinstance(limits, SelfModResourceLimits):
             raise ValueError("limits 形状无效")
         self.limits = limits or SelfModResourceLimits()
+        if not limits_ok(self.limits):
+            raise ValueError("limits 形状无效")
         judged_file = bounded_positive_int(max_file_bytes)
         judged_diff = bounded_positive_int(max_diff_bytes)
         if judged_file is None or judged_diff is None:
@@ -173,8 +182,11 @@ class SelfModService:
             self.workspace,
             blocked_prefixes=blocked_prefixes or PathPolicy(self.workspace).blocked_prefixes,
         )
+        # Explicit empty allowlist stays empty (c batch): ``or`` used
+        # to widen [] back to the default commands.
         self.test_commands = TestCommandPolicy(
-            allowed_test_commands or DEFAULT_ALLOWED_TEST_COMMANDS
+            DEFAULT_ALLOWED_TEST_COMMANDS
+            if allowed_test_commands is None else allowed_test_commands
         )
         self.default_test_command = (
             self.test_commands.validate(default_test_command)
@@ -582,7 +594,10 @@ class SelfModService:
 
         final_doc = build_evidence(
             proposal_id=proposal_id,
-            tier=str(evidence_doc.get("tier", "T1")),
+            tier=(evidence_doc.get("tier")
+                  if isinstance(evidence_doc.get("tier"), str)
+                  and evidence_doc["tier"].strip()
+                  and len(evidence_doc["tier"]) <= 50 else "T1"),
             stage="finalize",
             result="PASS",
             base_version=evidence_doc.get("base_version"),
@@ -629,7 +644,7 @@ class SelfModService:
         backup_dir = proposal.get("backup_dir")
         if not isinstance(backup_dir, str) or not backup_dir:
             raise SelfModError("提案没有备份记录，无法回滚")
-        self._restore_backup(Path(backup_dir))
+        self._restore_backup(Path(backup_dir), proposal_id=proposal_id)
         doc = read_evidence(self.state_dir, proposal_id)
         if doc is not None:
             doc.pop("content_sha256", None)
@@ -657,9 +672,16 @@ class SelfModService:
         for edit in edits:
             rel = self.policy.normalise(edit.path)
             source = self.workspace / rel
+            if source.is_symlink():
+                raise SelfModError(f"目标是符号链接，拒绝备份：{rel}")
             existed = source.is_file()
             if existed:
-                payload = source.read_bytes()
+                if source.stat().st_size > self.max_file_bytes:
+                    raise SelfModError(f"目标过大，拒绝备份：{rel}")
+                with source.open("rb") as handle:
+                    payload = handle.read(self.max_file_bytes + 1)
+                if len(payload) > self.max_file_bytes:
+                    raise SelfModError(f"目标过大，拒绝备份：{rel}")
                 target = backup_dir / "files" / rel
                 target.parent.mkdir(parents=True, exist_ok=True)
                 atomic_write_bytes(target, payload)
@@ -681,7 +703,18 @@ class SelfModService:
         )
         return backup_dir
 
-    def _restore_backup(self, backup_dir: Path) -> None:
+    def _restore_backup(self, backup_dir: Path,
+                        proposal_id: Optional[str] = None) -> None:
+        # Containment (c batch): a stored backup_dir pointing outside
+        # <state_dir>/backups let a crafted manifest write/delete
+        # workspace files on rollback. Backups are only ever created
+        # under state_dir/backups, so anything else refuses.
+        if not isinstance(backup_dir, (str, Path)) or not str(backup_dir):
+            raise SelfModError("自改备份目录形状无效")
+        backup_dir = Path(backup_dir).resolve()
+        backups_root = (self.state_dir / "backups").resolve()
+        if backup_dir != backups_root and backups_root not in backup_dir.parents:
+            raise SelfModError("自改备份目录不在状态目录内，拒绝恢复")
         manifest_path = backup_dir / "backup.json"
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -689,20 +722,33 @@ class SelfModService:
             raise SelfModError(f"自改备份无法读取：{exc}") from exc
         if not isinstance(manifest, dict) or manifest.get("schema") != _BACKUP_SCHEMA:
             raise SelfModError("自改备份 schema 不匹配")
+        if proposal_id is not None and manifest.get("proposal_id") != proposal_id:
+            raise SelfModError("自改备份与提案不匹配，拒绝恢复")
         entries = backup_entries_or_none(manifest)
         if entries is None:
             raise SelfModError("自改备份 entries 形状无效")
         for entry in entries:
             rel = self.policy.normalise(entry["path"])
             target = self.workspace / rel
+            if target.is_symlink():
+                raise SelfModError(f"目标是符号链接，拒绝恢复：{rel}")
             if entry.get("existed"):
                 source = backup_dir / "files" / rel
-                if not source.is_file():
-                    raise SelfModError(f"自改备份缺少文件：{source}")
+                files_root = (backup_dir / "files").resolve()
+                if source.is_symlink() or not source.is_file() or (
+                        files_root not in source.resolve().parents
+                        and source.resolve() != files_root):
+                    raise SelfModError(f"自改备份缺少文件：{rel}")
+                if source.stat().st_size > self.max_file_bytes:
+                    raise SelfModError(f"自改备份文件过大：{rel}")
+                with source.open("rb") as handle:
+                    payload = handle.read(self.max_file_bytes + 1)
+                if len(payload) > self.max_file_bytes:
+                    raise SelfModError(f"自改备份文件过大：{rel}")
                 expected = entry.get("sha256")
-                if expected and hashlib.sha256(source.read_bytes()).hexdigest() != expected:
-                    raise SelfModError(f"自改备份哈希不符：{source}")
+                if expected and hashlib.sha256(payload).hexdigest() != expected:
+                    raise SelfModError(f"自改备份哈希不符：{rel}")
                 target.parent.mkdir(parents=True, exist_ok=True)
-                atomic_write_bytes(target, source.read_bytes())
+                atomic_write_bytes(target, payload)
             else:
                 target.unlink(missing_ok=True)

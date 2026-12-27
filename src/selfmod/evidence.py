@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shlex
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional, Sequence
 
@@ -25,7 +26,8 @@ from src.common.hash_chain import sha256_text
 from src.common.hash_chain import canonical_bytes
 from src._time import utc_now_iso_aware_seconds as _utc_now
 from src.common.atomic_write import atomic_write_text
-from src.common.selfmod_value import edits_or_none, extra_or_empty
+from src.common.selfmod_value import (
+    edits_or_none, extra_or_empty, hashes_or_empty, text_or_none)
 
 SCHEMA = "jarvis.selfevolution.evidence/1"
 
@@ -61,12 +63,17 @@ _canonical = partial(canonical_bytes, ensure_ascii=False)
 
 def content_digest(doc: Dict[str, Any]) -> str:
     """对除 ``content_sha256`` 之外的全部字段取哈希（字段增删/改动都会暴露）。"""
+    if not isinstance(doc, dict):
+        raise ValueError("证据件形状无效")
     payload = {k: v for k, v in doc.items() if k != "content_sha256"}
     return hashlib.sha256(_canonical(payload)).hexdigest()
 
 
 def rollback_command(proposal_id: str) -> str:
-    return f"python -m src.selfmod rollback --proposal-id {proposal_id}"
+    # Caller text is shell-quoted (c batch): an id containing
+    # "; rm ..." can never become a second command when copied.
+    raw = proposal_id if isinstance(proposal_id, str) else ""
+    return f"python -m src.selfmod rollback --proposal-id {shlex.quote(raw)}"
 
 
 def build_evidence(
@@ -92,6 +99,29 @@ def build_evidence(
     if judged is None:
         raise ValueError("证据件 edits 形状无效")
     edit_list = judged
+    # Whole-shape judgement (c batch): container proposal_id/tier/
+    # approver rode, garbage result/stage were recorded as facts,
+    # and container diff/diff_stat/gate_report/test crashed .get/dict().
+    if (text_or_none(proposal_id, 200) is None or not proposal_id.strip()
+            or text_or_none(tier, 50) is None or not tier.strip()
+            or stage not in ("copy", "finalize", "post-apply")
+            or result not in ("PASS", "FAIL")
+            or text_or_none(diff, 4 * 1024 * 1024) is None
+            or not isinstance(diff_stat, dict)
+            or not isinstance(gate_report, dict)
+            or not isinstance(gate_report.get("gates", []), list)
+            or not isinstance(gate_report.get("summary", {}), dict)
+            or text_or_none(gate_report.get("gate_mode", "repo"), 50) is None
+            or (test is not None and not isinstance(test, dict))
+            or (approvals is not None and not isinstance(approvals, dict))
+            or (snapshot is not None and not isinstance(snapshot, dict))
+            or text_or_none(approver, 512) is None
+            or (base_version is not None
+                and text_or_none(base_version, 200) is None)
+            or (base_hashes is not None
+                and hashes_or_empty(base_hashes) != dict(base_hashes)
+                if isinstance(base_hashes, dict) else base_hashes is not None)):
+        raise ValueError("证据件字段形状无效")
     doc: Dict[str, Any] = {
         "schema": SCHEMA,
         "proposal_id": proposal_id,
@@ -127,7 +157,9 @@ def evidence_path(state_dir: Path, proposal_id: str) -> Path:
 
 def write_evidence(state_dir: Path, doc: Dict[str, Any]) -> Path:
     """原子落盘，返回证据件路径。同一 proposal 重跑会覆盖为最新一次尝试。"""
-    path = evidence_path(state_dir, str(doc.get("proposal_id", "")))
+    if not isinstance(doc, dict) or not isinstance(state_dir, (str, Path)):
+        raise ValueError("证据件形状无效")
+    path = evidence_path(state_dir, doc.get("proposal_id", ""))
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_text(path, json.dumps(doc, ensure_ascii=False, indent=2))
     return path
