@@ -33,11 +33,12 @@ from urllib.parse import urlencode
 # re-export 保既有调用面，非法 verifier 在单出口 fail-closed。
 from src.common.duration_value import bounded_duration
 from src.common.hub_value import (
-    bundle_or_none, clock_or_none, extra_params_or_empty,
+    bundle_or_none, clock_or_none,
     hub_label_or_none, scopes_or_none, token_or_none,
 )
 from src.common.oauth_value import (
-    MAX_CODE, MAX_NAME, MAX_STATE,
+    MAX_CODE, MAX_EXPIRES_AHEAD, MAX_NAME, MAX_STATE,
+    bundle_raw_or_none,
     client_id_or_none, declared_list_or_none,
     discovery_scopes_cleaned, error_code_or_default,
     error_message_or_default, extra_params_judged,
@@ -47,6 +48,7 @@ from src.common.oauth_value import (
 )
 from src.common.pkce import code_challenge_s256, generate_code_verifier  # noqa: F401
 from src.common.pkce_value import challenge_or_none, verifier_or_none
+from src.common.session_value import scope_id_or_none
 from src.common.preset_value import (
     preset_id_for_message,
     preset_id_or_none,
@@ -102,6 +104,8 @@ class HttpResponse:
         self.status_code = judged if judged is not None else 0
         if not isinstance(self.text, str):
             self.text = ""
+        elif len(self.text) > 2000:
+            self.text = self.text[:2000]
 
 
 class OAuthTransportError(RuntimeError):
@@ -559,8 +563,20 @@ def resolve_oauth_config(
     redirect_uri: str = "",
 ) -> CustomOAuthConfig:
     """预设或自定义二选一，统一成已校验的 CustomOAuthConfig。"""
+    # oauth-check-b: preset+custom ambiguity must never silently
+    # send tokens to a custom endpoint under a preset name.
+    if custom is not None and preset_id:
+        raise OAuthError(
+            "invalid_config", "订阅预设与自定义 OAuth 配置只能选一种。")
     if custom is not None:
-        return validate_custom_oauth_config(custom)
+        validated = validate_custom_oauth_config(custom)
+        if client_id and client_id != validated.client_id:
+            raise OAuthError(
+                "invalid_config", "client_id 与自定义 OAuth 配置不一致。")
+        if redirect_uri and redirect_uri != validated.redirect_uri:
+            raise OAuthError(
+                "invalid_config", "redirect_uri 与自定义 OAuth 配置不一致。")
+        return validated
     if preset_id:
         return _config_from_preset(
             get_subscription_preset(preset_id),
@@ -597,10 +613,21 @@ def custom_config_from_dict(raw: Optional[Dict[str, Any]]) -> Optional[CustomOAu
     return CustomOAuthConfig(
         scopes=scopes,
         client_secret_ref=secret_ref or None,
-        extra_authorize_params=extra_params_or_empty(
-            raw.get("extra_authorize_params")),
+        extra_authorize_params=_extra_from_dict(raw),
         **fields,
     )
+
+
+def _extra_from_dict(raw: Dict[str, Any]) -> Dict[str, str]:
+    # oauth-check-b: reserved/garbage extra params refuse here,
+    # never silently dropped (config altered) or kept (state/PKCE
+    # override riding into a later validate-free caller).
+    extra = extra_params_judged(raw.get("extra_authorize_params"))
+    if extra is None:
+        raise OAuthError(
+            "invalid_config",
+            "extra_authorize_params 不合法或覆盖了保留参数。")
+    return extra
 
 
 def config_from_stored(oauth_config: Optional[Dict[str, Any]]) -> CustomOAuthConfig:
@@ -674,6 +701,10 @@ def discover_oidc_config(
     except TransportTimeout:
         raise OAuthError("timeout", "请求 OIDC discovery 文档超时。") from None
     except OAuthTransportError:
+        raise OAuthError("network_error", "无法连接 OIDC issuer。") from None
+    except Exception:
+        # oauth-check-b: a generic transport failure may carry
+        # URLs/keys in its message; never echo it.
         raise OAuthError("network_error", "无法连接 OIDC issuer。") from None
     # oauth-check: transport/doc shapes judged; containers never
     # str()-ify into endpoints, bare-string declarations never
@@ -838,8 +869,17 @@ def _token_request(
                 "ssrf_blocked", "token 端点地址未通过出站安全校验，已拒绝请求。"
             ) from None
     if config.client_secret_ref:
-        client_secret = secret_store.get(config.client_secret_ref)
-        if client_secret:
+        try:
+            stored_secret = secret_store.get(config.client_secret_ref)
+        except Exception:
+            raise OAuthError(
+                "invalid_config", "client_secret 引用不可用。") from None
+        if stored_secret:
+            # oauth-check-b: a container secret never rides the form.
+            client_secret = token_or_none(stored_secret)
+            if client_secret is None:
+                raise OAuthError(
+                    "invalid_config", "client_secret 引用不可用。")
             form = {**form, "client_secret": client_secret}
     send = transport or default_transport
     try:
@@ -854,6 +894,8 @@ def _token_request(
     except TransportTimeout:
         raise OAuthError("timeout", "请求 token 端点超时。") from None
     except OAuthTransportError:
+        raise OAuthError("network_error", "无法连接 token 端点。") from None
+    except Exception:
         raise OAuthError("network_error", "无法连接 token 端点。") from None
 
     # oauth-check: payload whitelist judged; a container
@@ -878,7 +920,8 @@ def _token_request(
     expires_in = _expires_in_seconds(payload.get("expires_in"))
     bundle = {
         "access_token": judged["access_token"],
-        "refresh_token": judged["refresh_token"] or previous_refresh_token,
+        "refresh_token": judged["refresh_token"]
+        or token_or_none(previous_refresh_token),
         "token_type": judged["token_type"] or "Bearer",
         "expires_in": expires_in,
         "obtained_at": obtained_at,
@@ -887,7 +930,13 @@ def _token_request(
         "expires_at": obtained_at + int(expires_in) if expires_in else None,
         "scope": judged["scope"] or " ".join(config.scopes),
     }
-    secret_store.set(judged_name, json.dumps(bundle))
+    try:
+        secret_store.set(judged_name, json.dumps(bundle))
+    except Exception:
+        # Token obtained but not stored is not success; the store
+        # error may carry paths/secrets, never echo it.
+        raise OAuthError(
+            "storage_failed", "凭证保存失败，请重新走授权流程。") from None
     return {
         "ok": True,
         "secret_name": judged_name,
@@ -966,9 +1015,19 @@ def _scoped_get(secret_store: SecretStoreLike, secret_name: str,
         if get_ownership is None:
             return secret_store.get(secret_name)
         try:
-            eff = str((get_ownership(secret_name) or {}).get("space_id") or "")
+            ownership = get_ownership(secret_name)
+            raw_space = ownership.get("space_id") \
+                if isinstance(ownership, dict) else None
         except Exception:  # noqa: BLE001 - 归属不可读即 fail-closed 按无 Space
-            eff = ""
+            raw_space = None
+        # oauth-check-b: container ownership never str()-rides
+        # into the store query; garbage reads legacy "".
+        eff = scope_id_or_none(raw_space) or ""
+    elif eff != "":
+        judged_space = scope_id_or_none(eff)
+        if judged_space is None:
+            return None
+        eff = judged_space
     try:
         return secret_store.get(secret_name, space_id=eff)  # type: ignore[call-arg]
     except TypeError:  # 旧式注入 store 无 space_id kwarg
@@ -996,7 +1055,7 @@ def refresh_token(
     if judged_name is None:
         raise OAuthError("invalid_config", "token 请求参数不合法。")
     secret_name = judged_name
-    raw = _scoped_get(secret_store, secret_name, space_id)
+    raw = bundle_raw_or_none(_scoped_get(secret_store, secret_name, space_id))
     try:
         bundle = json.loads(raw) if raw else {}
     except ValueError:
@@ -1034,10 +1093,11 @@ def parse_token_bundle(raw: Optional[str]) -> Optional[Dict[str, Any]]:
     订阅凭证存的是 JSON 束，绝不能把整串 JSON 当 Bearer/api_key
     发给上游（此前发现/聊天正是这样断的）。
     """
-    if not raw:
+    judged_raw = bundle_raw_or_none(raw)
+    if judged_raw is None:
         return None
     try:
-        bundle = json.loads(raw)
+        bundle = json.loads(judged_raw)
     except (ValueError, TypeError):
         return None
     # hub-check: container/whitespace tokens never become Bearer.
@@ -1059,6 +1119,8 @@ def bundle_expired(
     judged_skew = clock_or_none(skew_seconds)
     if judged_now is None or judged_skew is None:
         return True  # 垃圾时钟 fail-closed 按已过期，不崩不永不过期
+    if expires_at > judged_now + MAX_EXPIRES_AHEAD:
+        return True  # 天文过期值按已过期，绝不永不过期
     skew = min(max(judged_skew, 0.0), 86400.0)
     return judged_now >= expires_at - skew
 
@@ -1109,4 +1171,8 @@ def ensure_fresh_access_token(
     if refreshed is None:
         raise OAuthError(
             "no_credential", "刷新后凭证不可用，请重新走授权流程。")
+    if bundle_expired(refreshed, now=now, skew_seconds=0):
+        raise OAuthError(
+            "token_expired",
+            "订阅授权刷新后仍已过期，请重新走授权流程。")
     return refreshed["access_token"]

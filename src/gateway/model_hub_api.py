@@ -224,12 +224,21 @@ def _custom_cfg(raw: Optional[Dict[str, Any]]):
 
 
 def _prune_pending(now: float) -> None:
-    expired = [s for s, rec in _pending_oauth.items()
-               if now - rec["created_at"] > _PENDING_TTL_SECONDS]
-    for state in expired:
-        _pending_oauth.pop(state, None)
+    # oauth-check-b: tampered pending records drop, never crash
+    # pruning (one bad record must not DoS every oauth start) and
+    # a future created_at never extends the TTL.
+    from src.common.oauth_value import pending_created_or_none
+
+    for state, rec in list(_pending_oauth.items()):
+        created = pending_created_or_none(
+            rec.get("created_at") if isinstance(rec, dict) else None, now)
+        if created is None or now - created > _PENDING_TTL_SECONDS:
+            _pending_oauth.pop(state, None)
     while len(_pending_oauth) >= _PENDING_MAX:
-        oldest = min(_pending_oauth, key=lambda s: _pending_oauth[s]["created_at"])
+        oldest = min(
+            _pending_oauth,
+            key=lambda s: pending_created_or_none(
+                _pending_oauth[s].get("created_at"), now) or now)
         _pending_oauth.pop(oldest, None)
 
 
@@ -422,11 +431,16 @@ def oauth_callback(body: OAuthCallback, context: AccountContext = Depends(requir
     require_owner_admin(context)
     with _pending_lock:
         pending = _pending_oauth.pop(body.state, None)
-    if pending is None:
+    from src.common.oauth_value import pending_created_or_none
+
+    created_at = pending_created_or_none(
+        pending.get("created_at") if isinstance(pending, dict) else None,
+        time.time())
+    if pending is None or created_at is None:
         raise HTTPException(status_code=400, detail={"error": {
             "code": "invalid_state",
             "message": "授权状态无效或已被使用，请重新发起订阅连接。"}})
-    if time.time() - pending["created_at"] > _PENDING_TTL_SECONDS:
+    if time.time() - created_at > _PENDING_TTL_SECONDS:
         raise HTTPException(status_code=400, detail={"error": {
             "code": "state_expired",
             "message": "授权已超时（10 分钟），请重新发起订阅连接。"}})

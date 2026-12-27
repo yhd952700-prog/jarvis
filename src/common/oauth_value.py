@@ -35,6 +35,9 @@ MAX_STATE = 512
 MAX_CHALLENGE = 512
 MAX_SCOPE_TEXT = 2000
 MAX_TIMEOUT = 600.0
+MAX_BUNDLE_RAW = 1024 * 1024
+MAX_EXPIRES_AHEAD = 10 * 365 * 86400.0
+PENDING_FUTURE_SKEW = 60.0
 
 _SCOPE_RE = re.compile(r"^[\w\-.:/]+$")
 _ERROR_CODE_RE = re.compile(r"^[a-z0-9_\-]{1,64}$")
@@ -222,3 +225,34 @@ def discovery_scopes_cleaned(value: Any) -> list:
         if len(out) >= 64:
             break
     return out
+
+
+def bundle_raw_or_none(value: Any) -> Optional[Any]:
+    """Stored token bundle raw: bounded str/bytes only.
+
+    A tampered store returning a container/int must read as no
+    bundle, never crash json.loads or repr-ride; an unbounded
+    raw must never be parsed whole.
+    """
+    if isinstance(value, str):
+        return value if 0 < len(value) <= MAX_BUNDLE_RAW else None
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value) if 0 < len(value) <= MAX_BUNDLE_RAW else None
+    return None
+
+
+def pending_created_or_none(value: Any, now: float) -> Optional[float]:
+    """Pending-flow created_at: finite epoch not in the future.
+
+    Tampered records (container/inf/future) read None so the
+    caller drops them; a future stamp must never extend the
+    pending TTL, garbage must never crash pruning for everyone.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    created = float(value)
+    if not math.isfinite(created) or created <= 0:
+        return None
+    if created > now + PENDING_FUTURE_SKEW:
+        return None
+    return created
