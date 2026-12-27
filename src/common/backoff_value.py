@@ -1,0 +1,123 @@
+"""Backoff judgement (backoff-check 20261227).
+
+Residual backoff surfaces after the 2026-12-26 retry sweep: the local
+scheduler's stored backoff triple (tampered stock rows crashed
+``float(row)`` / jumped straight to the cap on a negative base, and an
+unbounded finite cap overflowed the ``retry_at`` timedelta), the
+provider ``Retry-After`` header parser (``nan`` rode through as a NaN
+delay), the provider retry delay's attempt/base shapes, and the
+coordination lock backoff (a huge attempt overflowed ``1.5 ** attempt``
+before ``min()`` could cap it). This module is the single authority:
+only true finite numbers count, everything is bounded, garbage reads
+the caller's default -- never a crash, never an unbounded sleep.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Optional
+
+__all__ = [
+    "MAX_BACKOFF_SECONDS",
+    "MAX_MULTIPLIER",
+    "attempt_or_default",
+    "bounded_seconds",
+    "bounded_multiplier",
+    "exponential_delay",
+    "retry_after_header",
+]
+
+#: Same band as the scheduler's delay_seconds bound (366 days): a
+#: retry_at timedelta built on anything larger can overflow.
+MAX_BACKOFF_SECONDS = 366 * 86400.0
+MAX_MULTIPLIER = 1000.0
+
+
+def _finite_number(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def attempt_or_default(value: Any, default: int = 1,
+                       *, lo: int = 0, hi: int = 10000) -> int:
+    """True int attempt clamped to [lo, hi]; garbage reads default."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return default
+    return max(lo, min(hi, value))
+
+
+def bounded_seconds(value: Any, default: float,
+                    *, lo: float = 0.0,
+                    hi: float = MAX_BACKOFF_SECONDS) -> float:
+    """Finite seconds clamped to [lo, hi]; garbage/negative -> default.
+
+    A negative base/cap is garbage, not a clamp-to-zero choice: the old
+    scheduler read a negative base as "jump to the cap".
+    """
+    number = _finite_number(value)
+    if number is None or number < 0:
+        return default
+    return max(lo, min(hi, number))
+
+
+def bounded_multiplier(value: Any, default: float = 2.0) -> float:
+    """Finite multiplier in [1, MAX_MULTIPLIER]; garbage -> default."""
+    number = _finite_number(value)
+    if number is None or number < 1:
+        return default
+    return min(MAX_MULTIPLIER, number)
+
+
+def exponential_delay(*, base: Any, multiplier: Any, cap: Any,
+                      attempt: Any, default_base: float = 2.0,
+                      default_multiplier: float = 2.0,
+                      default_cap: float = 300.0) -> float:
+    """Overflow-safe capped exponential delay from judged shapes."""
+    judged_base = bounded_seconds(base, default_base)
+    judged_cap = bounded_seconds(cap, default_cap)
+    judged_mult = bounded_multiplier(multiplier, default_multiplier)
+    judged_attempt = attempt_or_default(attempt, 1, lo=1)
+    if judged_base <= 0 or judged_cap <= 0:
+        return 0.0
+    if judged_base >= judged_cap or judged_mult <= 1:
+        return min(judged_base, judged_cap)
+    if judged_attempt - 1 >= math.ceil(
+            (math.log(judged_cap) - math.log(judged_base))
+            / math.log(judged_mult)):
+        return judged_cap
+    return min(judged_cap,
+               judged_base * (judged_mult ** (judged_attempt - 1)))
+
+
+def retry_after_header(raw: Any, *, cap: float = 60.0) -> Optional[float]:
+    """Judge a ``Retry-After`` header value (seconds or HTTP-date).
+
+    Only true text / true finite numbers count; ``nan``/``inf`` text,
+    containers and bools are ignored (None), never a NaN delay.
+    """
+    if raw is None or isinstance(raw, bool) \
+            or not isinstance(raw, (str, int, float)):
+        return None
+    if isinstance(raw, (int, float)):
+        seconds = _finite_number(raw)
+        if seconds is None or seconds <= 0:
+            return None
+        return min(seconds, cap)
+    text = raw.strip()
+    if not text or len(text) > 128:
+        return None
+    try:
+        seconds = float(text)
+    except ValueError:
+        try:
+            from email.utils import parsedate_to_datetime
+            import time as _time
+
+            seconds = parsedate_to_datetime(text).timestamp() \
+                - _time.time()
+        except Exception:  # noqa: BLE001 - garbage header ignored
+            return None
+    if not math.isfinite(seconds) or seconds <= 0:
+        return None
+    return min(seconds, cap)

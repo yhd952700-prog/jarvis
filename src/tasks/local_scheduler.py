@@ -115,6 +115,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Union
 
 from src._time import utc_now
 from src.common.sqlite_no_mmap import apply_no_mmap
+from src.common import backoff_value as _bv
 from src.common.transaction_value import rollback_quietly
 from src.common.dead_letter import DeadLetterHook, DeadLetterHooksMixin
 from src.common.duration_value import bounded_duration
@@ -942,6 +943,14 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             raise ValueError("backoff delays must be >= 0")
         if backoff_multiplier < 1:
             raise ValueError("backoff_multiplier must be >= 1")
+        # Bounded (backoff-check): a finite-but-huge cap overflowed
+        # the retry_at timedelta in _fail and left the job running.
+        backoff_seconds = _bv.bounded_seconds(
+            backoff_seconds, DEFAULT_BACKOFF_SECONDS)
+        max_backoff_seconds = _bv.bounded_seconds(
+            max_backoff_seconds, DEFAULT_MAX_BACKOFF_SECONDS)
+        backoff_multiplier = _bv.bounded_multiplier(
+            backoff_multiplier, DEFAULT_BACKOFF_MULTIPLIER)
         timeout = (
             self.job_timeout_seconds if timeout_seconds is None
             else bounded_duration(timeout_seconds, low=0.001)
@@ -1576,22 +1585,24 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         OverflowError left the job stuck in running. Compare in log
         space first, like dual_engine.compute_backoff.
         """
-        base = float(backoff_seconds)
-        cap = float(max_backoff_seconds)
-        mult = float(backoff_multiplier)
-        if not (math.isfinite(base) and math.isfinite(cap)
-                and math.isfinite(mult)) or base <= 0 or cap <= 0:
-            return max(0.0, cap) if math.isfinite(cap) else 0.0
-        if base >= cap or mult <= 1:
-            return min(base, cap)
-        if attempt - 1 >= math.ceil(
-                (math.log(cap) - math.log(base)) / math.log(mult)):
-            return cap
-        return min(cap, base * (mult ** (attempt - 1)))
+        # Judged shapes (backoff-check): tampered stock rows crashed
+        # float()/attempt arithmetic, a negative base jumped to the
+        # cap, and an unbounded cap overflowed retry_at.
+        return _bv.exponential_delay(
+            base=backoff_seconds, multiplier=backoff_multiplier,
+            cap=max_backoff_seconds, attempt=attempt,
+            default_base=DEFAULT_BACKOFF_SECONDS,
+            default_multiplier=DEFAULT_BACKOFF_MULTIPLIER,
+            default_cap=DEFAULT_MAX_BACKOFF_SECONDS)
 
     def _fail(self, job: Dict[str, Any], error: str) -> None:
-        attempt = int(job["attempts"])
-        max_attempts = int(job["max_attempts"])
+        # Judged (backoff-check): tampered attempt counters crashed
+        # int() and a container error crashed error[:1000] below.
+        attempt = _bv.attempt_or_default(job.get("attempts"), 1, lo=1)
+        max_attempts = _bv.attempt_or_default(
+            job.get("max_attempts"), 1, lo=1)
+        if not isinstance(error, str):
+            error = "unknown error"
         with self._lock:
             row = self._conn.execute(
                 "SELECT backoff_seconds, backoff_multiplier, max_backoff_seconds"
@@ -1605,9 +1616,9 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             self._dead_letter(job, error, attempts=attempt)
             return
         delay = self._retry_delay_seconds(
-            backoff_seconds=float(row[0]),
-            backoff_multiplier=float(row[1]),
-            max_backoff_seconds=float(row[2]), attempt=attempt)
+            backoff_seconds=row[0],
+            backoff_multiplier=row[1],
+            max_backoff_seconds=row[2], attempt=attempt)
         retry_at = (self._now() + timedelta(seconds=delay)).isoformat()
         now = self._now().isoformat()
         # fencing：claimed job dict 带 lease_token；旧 attempt 的

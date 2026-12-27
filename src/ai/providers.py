@@ -10,6 +10,7 @@ Usage:
    provider = get_provider()  # Auto-detects from env config
 """
 
+from src.common import backoff_value as _bv
 from src.common import failover_value as _fv
 from src.common import multimodal_value as _mmv
 from src.common import provider_value as _pv
@@ -1500,23 +1501,9 @@ def _retry_after_seconds(headers: Any) -> Optional[float]:
         raw = headers.get("retry-after")
     except Exception:  # noqa: BLE001 - 头部读取失败不影响主流程
         return None
-    if raw is None:
-        return None
-    text = str(raw).strip()
-    try:
-        seconds = float(text)
-    except (TypeError, ValueError):
-        try:
-            from email.utils import parsedate_to_datetime
-            import time as _time
-
-            delta = parsedate_to_datetime(text).timestamp() - _time.time()
-            seconds = delta
-        except Exception:  # noqa: BLE001
-            return None
-    if seconds <= 0:
-        return None
-    return min(seconds, 60.0)
+    # Judged (backoff-check): "nan" rode through as a NaN delay and
+    # containers were str()-repr'd into the parser.
+    return _bv.retry_after_header(raw)
 
 
 def _response_validation_error(exc: BaseException) -> bool:
@@ -2518,8 +2505,11 @@ class BaseProvider:
         是上游明确要求的等待时间，旧实现从不读取它（``retry_after`` 恒为
         None，分支实际是死代码），导致 ``Retry-After: 2`` 被无视。
         """
-        delay = self.retry_base_delay * (2 ** min(attempt, 16)) \
-            * random.uniform(0.8, 1.2)
+        # Judged (backoff-check): garbage attempt crashed min() and a
+        # tampered retry_base_delay rode into the sleep.
+        base = _bv.bounded_seconds(self.retry_base_delay, 1.0, hi=60.0)
+        judged_attempt = _bv.attempt_or_default(attempt, 0, lo=0, hi=16)
+        delay = base * (2 ** judged_attempt) * random.uniform(0.8, 1.2)
         retry_after = getattr(exc, "retry_after", None)
         if isinstance(retry_after, (int, float)) \
                 and not isinstance(retry_after, bool) \

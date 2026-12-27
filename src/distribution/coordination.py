@@ -56,6 +56,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import portalocker
 
+from src.common.backoff_value import attempt_or_default
 from src.common.expiry import epoch_expired
 from src.common.mutex_value import mutex_name_stem, mutex_root_or_none, mutex_stem_or_none
 from src.common.fence_value import (
@@ -395,7 +396,10 @@ def _safe_name(name: str) -> str:
 
 
 def _backoff_sleep(attempt: int) -> None:
-    delay = min(_RETRY_MAX_SLEEP, _RETRY_BASE_SLEEP * (1.5 ** attempt))
+    # Judged (backoff-check): a huge attempt overflowed 1.5 ** attempt
+    # before min() could cap it; garbage crashed the lock retry.
+    judged = attempt_or_default(attempt, 0, lo=0, hi=_RETRY_ATTEMPTS)
+    delay = min(_RETRY_MAX_SLEEP, _RETRY_BASE_SLEEP * (1.5 ** judged))
     time.sleep(delay + random.uniform(0.0, delay * 0.5))
 
 
