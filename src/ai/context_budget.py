@@ -60,6 +60,13 @@ from typing import Any
 
 logger = logging.getLogger("jarvis.ai.context_budget")
 
+from src.common.budget_value import (  # noqa: E402
+    context_window_or_none,
+    count_or_none,
+    seq_tag_or_empty,
+    text_or_empty,
+)
+
 #: 未知模型时的保守窗口：宁可早一点摘要，也不要发一个必然 400 的 prompt。
 DEFAULT_WINDOW_TOKENS = 8192
 #: 环境变量覆盖（启动前设置即可吃到更大的上下文，不必等配置字段落地）。
@@ -234,6 +241,10 @@ def resolve_context_window(
     ModelConfig 目前没有 ``context_window`` 字段，调用方可先传 ``None``。
     判定在 TS 核心；本适配按旧序探针并在首个潜在定案处停探。
     """
+    configured = context_window_or_none(
+        configured, MAX_CONTEXT_WINDOW_TOKENS)
+    provider = provider if isinstance(provider, str) else ""
+    model = model if isinstance(model, str) else ""
     probe = _ContextBudgetProbe()
     env_value: int | None = None
     raw = ""
@@ -333,6 +344,11 @@ def deterministic_summary(
     分层/去重/截断判定在 TS 核心；本适配按旧序
     探针候选（标签/句切/提示词/首句），原文不进 IPC。
     """
+    if not isinstance(messages, (list, tuple)):
+        return ""
+    messages = [m for m in messages if isinstance(m, dict)]
+    judged_max = count_or_none(max_chars, 100_000)
+    max_chars = SUMMARY_MAX_CHARS if judged_max is None else judged_max
     probe = _ContextBudgetProbe()
     candidates: list[dict[str, Any]] = []
     texts: list[str] = []
@@ -343,8 +359,7 @@ def deterministic_summary(
     has_parts = False
 
     def _tag(message: dict[str, str]) -> str:
-        seq = (message or {}).get("seq")
-        return f"[#{seq}] " if seq is not None else ""
+        return seq_tag_or_empty((message or {}).get("seq"))
 
     def _append(layer: str, msg: int, text: str) -> bool:
         # Staging simulation in legacy order so probe
@@ -450,6 +465,23 @@ def trim_history(
     分组/装填/拟合/摘要合并截断判定在 TS 核心；
     本适配按旧序分阶段探针，原文不进 IPC。
     """
+    judged_window = context_window_or_none(
+        window_tokens, MAX_CONTEXT_WINDOW_TOKENS)
+    if judged_window is None:
+        raise ValueError("window_tokens must be a positive integer")
+    window_tokens = judged_window
+    if not isinstance(system_text, str) or \
+            not isinstance(current_message, str):
+        raise ValueError("system/current text must be text")
+    if not isinstance(history, (list, tuple)):
+        raise ValueError("history must be a list of messages")
+    if count_or_none(keep_recent_turns, 10_000) is None or \
+            count_or_none(min_recent_turns, 10_000) is None:
+        raise ValueError("turn counts must be non-negative integers")
+    if not isinstance(early_summary, str):
+        early_summary = ""
+    if not isinstance(window_source, str):
+        window_source = ""
     probe = _ContextBudgetProbe()
     stage = "window_probe"
     items: list[Any] = []
@@ -478,7 +510,7 @@ def trim_history(
                     item_facts.append(
                         {"is_dict": False, "role_is_user": None})
                     continue
-                role = str(item.get("role") or "")
+                role = text_or_empty(item.get("role"), 32)
                 if not turns:
                     item_facts.append(
                         {"is_dict": True, "role_is_user": None})
@@ -616,7 +648,9 @@ def trim_history(
             pieces.append(summarize(dropped_messages))  # type: ignore[misc]
         elif mode in ("deterministic", "early_deterministic"):
             pieces.append(deterministic_summary(dropped_messages))
-        summary = "；".join(piece for piece in pieces if piece)
+        summary = "；".join(
+            piece for piece in pieces
+            if isinstance(piece, str) and piece)
         header = f"\n\n## 早期对话摘要（已省略 {dropped_turns} 轮）\n"
         available = budget - base_tokens - used_tokens - \
             estimate_tokens(header)
@@ -660,7 +694,15 @@ def trim_history(
     messages: list[dict[str, str]] = [
         {"role": "system", "content": system_content}]
     for index in selected_indices:
-        messages.append(items[index])
+        item = items[index]
+        if isinstance(item, dict) and (
+                not isinstance(item.get("role"), str)
+                or not isinstance(item.get("content"), str)):
+            item = {**item,
+                    "role": text_or_empty(item.get("role"), 32),
+                    "content": item.get("content")
+                    if isinstance(item.get("content"), str) else ""}
+        messages.append(item)
     messages.append({"role": "user", "content": current_message})
     counts = _ContextBudgetProbe()
     stage = "counts_probe"

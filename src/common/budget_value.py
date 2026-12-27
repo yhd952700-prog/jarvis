@@ -258,3 +258,38 @@ def stored_release_extra(releases: Any) -> Dict[str, float]:
         return {key: float(verdict[key]) for key in totals}
     except (KeyError, TypeError, ValueError):
         return totals
+
+
+def context_window_or_none(value: Any,
+                           maximum: int = 1_000_000) -> Optional[int]:
+    """True-int context window in [1, maximum], else None.
+
+    Bool is not a 1-token window and 10**30 is not a
+    configured window (budget-check-b probes); garbage
+    reads unset so resolution falls through honestly.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 1 <= value <= maximum else None
+
+
+def count_or_none(value: Any,
+                  maximum: int = 1_000_000) -> Optional[int]:
+    """True-int count in [0, maximum], else None."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 0 <= value <= maximum else None
+
+
+def seq_tag_or_empty(value: Any) -> str:
+    """Summary ``[#seq]`` tag from a judged seq only.
+
+    A container seq used to repr (secret included) into
+    the deterministic summary text.
+    """
+    if isinstance(value, bool):
+        return ""
+    if isinstance(value, int):
+        return f"[#{value}] " if 0 <= value <= 10**12 else ""
+    text = task_id_or_none(value)
+    return f"[#{text}] " if text else ""
