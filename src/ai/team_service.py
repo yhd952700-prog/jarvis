@@ -458,18 +458,43 @@ class TeamService:
         child_space_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """队长派活：校验 → TeamOrchestrator 预登记 → 异步执行 → 审计。"""
-        role_key = (role or "").strip().lower()
+        from src.common.delegate_value import (
+            judged_approval_required, judged_danger_kind,
+            judged_delegate_id, judged_role, judged_step_total,
+            judged_timeout, judged_title,
+        )
+
+        # delegate-check：容器 role/task 绝不崩/repr，步数/超时/
+        # 危险种类垃圾显性拒绝，approval 假值串不真值读。
+        role_key = judged_role(role) or ""
         if role_key not in ROLE_BY_NAME or role_key == "manager":
             raise ValueError(
-                f"没有这个队员角色：{role}（只认 researcher / analyst / "
+                "没有这个队员角色（只认 researcher / analyst / "
                 "reminder / coder；队长不接派活）"
             )
-        if not (task or "").strip():
+        task_clean = judged_title(task)
+        if not task_clean:
             raise ValueError("任务不能为空")
-        if danger_kind and danger_kind not in DANGER_KINDS:
+        danger_clean = judged_danger_kind(danger_kind, DANGER_KINDS)
+        if danger_clean is None:
             raise ValueError(
-                f"未知的危险动作种类：{danger_kind}（只认 {list(DANGER_KINDS)}）"
+                f"未知的危险动作种类（只认 {list(DANGER_KINDS)}）"
             )
+        danger_kind = danger_clean
+        step_clean = judged_step_total(step_total)
+        if step_clean is None:
+            raise ValueError("步数须为 1–10000 的整数")
+        step_total = step_clean
+        timeout_clean = judged_timeout(timeout)
+        if timeout_clean is None:
+            raise ValueError("超时秒数要在 1–600 秒之间")
+        timeout = timeout_clean
+        approval_required = judged_approval_required(approval_required)
+        plan_id = judged_delegate_id(plan_id)
+        principal = judged_delegate_id(principal)
+        space_id = judged_delegate_id(space_id)
+        child_space_id = (judged_delegate_id(child_space_id)
+                          if child_space_id is not None else None)
         # 接管阻断覆盖 team delegate：队员被 Hughes 接管/ops 暂停期间
         # 不派活（423）；释放后恢复。
         from .takeover_gate import assert_dispatch_allowed
@@ -477,8 +502,8 @@ class TeamService:
         assert_dispatch_allowed(role_key, self._display_name(role_key))
         self._ensure_members()
         result = self._delegate_async(
-            ROLE_BY_NAME[role_key], task.strip(),
-            plan_id=plan_id, step_total=max(1, step_total),
+            ROLE_BY_NAME[role_key], task_clean,
+            plan_id=plan_id, step_total=step_total,
             timeout=float(timeout), approval_required=approval_required,
             danger_kind=danger_kind, space_id=space_id,
             child_space_id=child_space_id,

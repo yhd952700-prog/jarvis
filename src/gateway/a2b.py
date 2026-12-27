@@ -444,11 +444,22 @@ def delegate_subtask(
     不批不派。执行仍走小队派活，不在这里另起一套执行器。
     """
     from .decision_approval import TEAM_DEF_ID, create_decision_approval
+    from src.common.delegate_value import (
+        judged_delegate_id, judged_delegate_text, judged_title,
+    )
 
-    title_clean = str(title or "").strip()
+    # delegate-check：容器/隐形/超长标题与容器 id 绝不 repr 进审批。
+    title_clean = judged_title(title)
     if not title_clean:
         raise ValueError("子任务标题不能为空")
-    if str(from_bot or "").strip() == str(to_bot or "").strip():
+    from_bot = judged_delegate_id(from_bot)
+    to_bot = judged_delegate_id(to_bot)
+    submitted_by = judged_delegate_id(submitted_by)
+    owner = judged_delegate_id(owner)
+    reason = judged_delegate_text(reason, 500).strip()
+    if not from_bot or not to_bot or not owner:
+        raise ValueError("派活双方与账号归属不能为空")
+    if from_bot == to_bot:
         raise ValueError("不能把子任务派给自己")
     # 接管阻断覆盖 delegate：派活方或接活方被 Hughes 接管/ops 暂停
     # 期间不建审批、不派活（423）；释放接管后恢复。
@@ -459,22 +470,22 @@ def delegate_subtask(
     # 最新配置），撤销即失效；不合规在建审批前就拒绝，不派不批。
     from .config_consumption import assert_delegate_allowed
 
-    assert_delegate_allowed(str(owner), str(from_bot), str(to_bot))
+    assert_delegate_allowed(owner, from_bot, to_bot)
     created = create_decision_approval(
         title=f"Bot 分派子任务：{title_clean}",
         operation="team.subtask",
         reason=(
             f"{from_bot} 想把子任务「{title_clean}」派给 {to_bot}。"
-            + (f"原因：{reason}" if str(reason or "").strip() else "（没写原因）")
+            + (f"原因：{reason}" if reason else "（没写原因）")
             + "通过后才真正派下去。"
         ),
-        submitted_by=str(submitted_by or from_bot),
-        owner_account_id=str(owner),
+        submitted_by=submitted_by or from_bot,
+        owner_account_id=owner,
         def_id=TEAM_DEF_ID,
-        extra_inputs={"from_bot": str(from_bot), "to_bot": str(to_bot), "title": title_clean},
+        extra_inputs={"from_bot": from_bot, "to_bot": to_bot, "title": title_clean},
     )
-    record = {"delegation_id": str(uuid.uuid4()), "from_bot": str(from_bot),
-              "to_bot": str(to_bot), "title": title_clean,
+    record = {"delegation_id": str(uuid.uuid4()), "from_bot": from_bot,
+              "to_bot": to_bot, "title": title_clean,
               "approval_id": created["approval_id"], "run_id": created["run_id"],
               "status": "pending_approval", "created_at": _now_iso()}
     state = load_state()
@@ -482,13 +493,13 @@ def delegate_subtask(
     save_state(state)
     # 派活者真实进入等待审批（还没真正派下去，不发协作活动）。
     emit_approval_event(created["approval_id"], "team.subtask", "pending",
-                        bot_id=str(from_bot), run_id=created["run_id"])
+                        bot_id=from_bot, run_id=created["run_id"])
     # H2：待审批通知按派活员工的 approval 偏好过滤发送。
     try:
         from .config_consumption import notify_bot_event
 
         notify_bot_event(
-            str(owner), str(from_bot), "approval",
+            owner, from_bot, "approval",
             f"要你拍板：Bot 分派子任务「{title_clean}」",
             f"{from_bot} 想把子任务派给 {to_bot}，通过后才真正派下去。")
     except Exception:  # noqa: BLE001 - 通知失败不影响分派记录
@@ -515,7 +526,8 @@ def delegation_status(approval_id: str, viewer=None) -> Dict[str, Any]:
         owner = str(approval.get("owner_account_id") or "")
         record = next(
             (r for r in load_state().get("delegations") or []
-             if str(r.get("approval_id") or "") == str(approval_id)),
+             if isinstance(r, dict)
+             and str(r.get("approval_id") or "") == str(approval_id)),
             {})
         if owner not in subtree \
                 or not entity_space_member_ok(
@@ -573,7 +585,7 @@ def request_human_decision(
             + "\n等你答复了再继续，不会自己猜着干。"
         ),
         submitted_by=str(submitted_by),
-        owner_account_id=str(owner),
+        owner_account_id=owner,
         def_id=TEAM_DEF_ID,
         extra_inputs={"task_id": str(task_id), "question": question_clean,
                       "context": str(context_text or ""), "person": who,
@@ -1432,7 +1444,7 @@ def ensure_rest_reminders(owner: str, *, created_by: Optional[str] = None) -> Di
     from ..tasks.routines import ensure_rest_reminder_routines
 
     routines = ensure_rest_reminder_routines(
-        owner_account_id=str(owner), created_by=str(created_by or owner))
+        owner_account_id=owner, created_by=str(created_by or owner))
     return {"routines": [
         {"routine_id": r.get("routine_id"), "name": r.get("name"),
          "schedule": r.get("schedule"), "enabled": bool(r.get("enabled"))}
@@ -1528,7 +1540,7 @@ def ensure_evening_digest(owner: str, *, created_by: Optional[str] = None) -> Di
     from ..tasks.routines import ensure_evening_digest_routine
 
     routine = ensure_evening_digest_routine(
-        owner_account_id=str(owner), created_by=str(created_by or owner))
+        owner_account_id=owner, created_by=str(created_by or owner))
     return {"routine_id": routine.get("routine_id"), "name": routine.get("name"),
             "schedule": routine.get("schedule"), "timezone": routine.get("timezone"),
             "enabled": routine.get("enabled"),

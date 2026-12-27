@@ -37,6 +37,10 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from src.common.chain_value import judged_chain_ids, judged_id, judged_paused, judged_text
+from src.common.delegate_value import (
+    judged_chain, judged_delegate_id, judged_delegate_text,
+    judged_status, judged_timestamp,
+)
 from src.common.limit_value import clamped_limit
 
 #: 委派链深度帽（Hermes MAX_ANCESTOR_HOPS 同值）。
@@ -66,6 +70,34 @@ class DelegationRecord:
     error: str = ""
     created_at: float = field(default_factory=time.time)
     finished_at: Optional[float] = None
+
+    def __post_init__(self) -> None:
+        # 直构同判定（delegate-check）：容器 id/裸串链/垃圾状态/
+        # NaN 时间绝不照存；缺归属显性拒绝。
+        self.delegation_id = judged_delegate_id(self.delegation_id)
+        self.parent_agent_id = judged_delegate_id(self.parent_agent_id)
+        self.child_agent_id = judged_delegate_id(self.child_agent_id)
+        if not (self.delegation_id and self.parent_agent_id
+                and self.child_agent_id):
+            raise ValueError("委派记录缺 delegation/parent/child 归属")
+        self.space_id = judged_delegate_id(self.space_id)
+        self.goal = judged_delegate_text(self.goal, 500)
+        self.task_id = judged_delegate_id(self.task_id)
+        self.chain = judged_chain(self.chain)
+        status = judged_status(self.status)
+        if status is None:
+            raise ValueError("委派记录状态不合法")
+        self.status = status
+        self.error = judged_delegate_text(self.error, 500)
+        created = judged_timestamp(self.created_at)
+        if created is None:
+            raise ValueError("委派记录 created_at 不合法")
+        self.created_at = created
+        if self.finished_at is not None:
+            finished = judged_timestamp(self.finished_at)
+            if finished is None:
+                raise ValueError("委派记录 finished_at 不合法")
+            self.finished_at = finished
 
     @property
     def depth(self) -> int:
@@ -235,7 +267,7 @@ class DelegationRegistry:
                 "completed", "failed", "cancelled") else "failed"
             record.error = judged_text(error, 500)
             record.finished_at = time.time()
-            self._recent[delegation_id] = record
+            self._recent[record.delegation_id] = record
             while len(self._recent) > self._recent_cap:
                 self._recent.pop(next(iter(self._recent)))
             return record
@@ -245,14 +277,16 @@ class DelegationRegistry:
         with self._lock:
             rows = list(self._active.values())
         if space_id is not None:
-            rows = [r for r in rows if r.space_id == space_id]
+            wanted = judged_delegate_id(space_id)
+            rows = [r for r in rows if r.space_id == wanted]
         return rows
 
     def list_recent(self, *, space_id: Optional[str] = None) -> List[DelegationRecord]:
         with self._lock:
             rows = list(self._recent.values())
         if space_id is not None:
-            rows = [r for r in rows if r.space_id == space_id]
+            wanted = judged_delegate_id(space_id)
+            rows = [r for r in rows if r.space_id == wanted]
         return rows
 
     def attribution(self, delegation_id: str) -> Optional[Dict[str, Any]]:

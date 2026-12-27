@@ -1918,8 +1918,17 @@ def make_tools(
         **kwargs: Any,
     ) -> str:
         """把子任务派给一名队员（查资料/整理/提醒/写代码），异步执行。"""
-        role_value = (role or kwargs.get("member_role") or "").strip().lower()
-        task_text = (task or kwargs.get("text") or "").strip()
+        from src.common.delegate_value import (
+            judged_approval_required, judged_delegate_id,
+            judged_delegate_text, judged_role, judged_title,
+        )
+
+        # delegate-check：容器 role/task 绝不崩，kwargs 内
+        # approval_id 等敏感键不骑行（只取 member_role/text）。
+        role_value = judged_role(role) or judged_role(
+            kwargs.get("member_role")) or ""
+        task_text = judged_title(task) or judged_title(
+            kwargs.get("text")) or ""
         if role_value not in ("researcher", "analyst", "reminder", "coder"):
             return _serialize(
                 {
@@ -1939,9 +1948,10 @@ def make_tools(
                 principal,
                 role_value,
                 task_text,
-                plan_id=str(plan_id or ""),
-                approval_required=bool(approval_required),
-                danger_kind=str(danger_kind or ""),
+                plan_id=judged_delegate_id(plan_id),
+                approval_required=judged_approval_required(
+                    approval_required),
+                danger_kind=judged_delegate_text(danger_kind, 64).strip(),
             )
         except Exception as exc:  # noqa: BLE001 - 派活失败如实回给模型
             return _serialize({"status": "failed", "error": str(exc)})
