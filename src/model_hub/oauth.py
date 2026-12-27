@@ -33,6 +33,15 @@ from src.common.hub_value import (
     bundle_or_none, clock_or_none, extra_params_or_empty,
     hub_label_or_none, scopes_or_none, token_or_none,
 )
+from src.common.oauth_value import (
+    MAX_CHALLENGE, MAX_CODE, MAX_NAME, MAX_STATE,
+    client_id_or_none, declared_list_or_none,
+    discovery_scopes_cleaned, error_code_or_default,
+    error_message_or_default, extra_params_judged,
+    oauth_label_or_none, opaque_or_none, scopes_judged,
+    secret_name_or_none, secret_ref_or_none, status_or_none,
+    timeout_or_none, token_payload_judged,
+)
 from src.common.pkce import code_challenge_s256, generate_code_verifier  # noqa: F401
 from src.common.preset_value import (
     preset_id_for_message,
@@ -81,6 +90,14 @@ class HttpResponse:
     status_code: int
     json_data: Any = None
     text: str = ""
+
+    def __post_init__(self) -> None:
+        # oauth-check: garbage status/text never repr-ride into
+        # error messages; unknown status reads 0 (not success).
+        judged = status_or_none(self.status_code)
+        self.status_code = judged if judged is not None else 0
+        if not isinstance(self.text, str):
+            self.text = ""
 
 
 class TransportError(RuntimeError):
@@ -226,9 +243,10 @@ class OAuthError(RuntimeError):
     """OAuth 流程错误：``code`` 机器可读，``message`` 可直接展示且已脱敏。"""
 
     def __init__(self, code: str, message: str) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
+        # oauth-check: container code/message judged, never repr.
+        self.code = error_code_or_default(code)
+        self.message = error_message_or_default(message)
+        super().__init__(self.message)
 
 
 class OAuthUnsupportedError(OAuthError):
@@ -409,13 +427,9 @@ def get_subscription_preset(preset_id: str) -> SubscriptionPreset:
 # ---------------------------------------------------------------------------
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
-_SCOPE_RE = re.compile(r"^[\w\-.:/]+$")
-# extra_authorize_params 绝不许覆盖的保留参数（state/PKCE 被覆盖即
-# 防 CSRF 与 PKCE 失效）。
-_RESERVED_AUTHORIZE_PARAMS = frozenset({
-    "response_type", "client_id", "redirect_uri", "scope", "state",
-    "code_challenge", "code_challenge_method",
-})
+# scope/extra 参数形状与保留参数判定唯一权威
+# src/common/oauth_value（oauth-check）：裸串 scopes 绝不逐字拆、
+# extra 绝不覆盖 state/PKCE 保留参数。
 
 
 def is_loopback_url(url: str) -> bool:
@@ -474,42 +488,46 @@ def validate_custom_oauth_config(config: CustomOAuthConfig) -> CustomOAuthConfig
     端点必须 https；唯一例外是 loopback 字面量 http（本机 IdP /
     本地开发授权服务，凭证只发往本机）。私网/公网 http 一律拒绝。
     """
-    if not (config.name or "").strip() or len(config.name.strip()) > 80:
+    # oauth-check: direct-construct shapes judged by the sole
+    # authority; containers refuse instead of crashing/repr.
+    name = oauth_label_or_none(config.name, MAX_NAME)
+    if name is None:
         raise OAuthError("invalid_config", "自定义 OAuth 必须填写名称（≤80 字）。")
-    if not (config.client_id or "").strip() or len(config.client_id.strip()) > 512:
-        raise OAuthError("invalid_config", "自定义 OAuth 必须填写 client_id。")
-    if any(ch.isspace() for ch in config.client_id.strip()):
-        raise OAuthError("invalid_config", "client_id 不能包含空白字符。")
+    client_id = client_id_or_none(config.client_id)
+    if client_id is None:
+        raise OAuthError(
+            "invalid_config",
+            "自定义 OAuth 必须填写 client_id（不含空白/控制字符）。")
     _validate_endpoint(config.authorization_url, "authorization_url", allow_http_loopback=True)
     _validate_endpoint(config.token_url, "token_url", allow_http_loopback=True)
     _validate_endpoint(config.redirect_uri, "redirect_uri", allow_http_loopback=True)
-    if not config.scopes or len(config.scopes) > 32:
-        raise OAuthError("invalid_config", "自定义 OAuth 需要 1–32 个 scope。")
-    seen = set()
-    for scope in config.scopes:
-        if not isinstance(scope, str) or len(scope) > 256 or not _SCOPE_RE.match(scope):
-            raise OAuthError("invalid_config", f"scope 不合法：{scope!r}。")
-        if scope in seen:
-            raise OAuthError("invalid_config", f"scope 重复：{scope!r}。")
-        seen.add(scope)
-    for key, value in (config.extra_authorize_params or {}).items():
-        if key in _RESERVED_AUTHORIZE_PARAMS:
-            raise OAuthError(
-                "invalid_config",
-                f"extra_authorize_params 不能覆盖保留参数 {key!r}。",
-            )
-        if not isinstance(value, str) or len(value) > 512:
-            raise OAuthError("invalid_config", f"授权附加参数 {key!r} 不合法。")
+    scopes = scopes_judged(config.scopes)
+    if scopes is None:
+        raise OAuthError(
+            "invalid_config",
+            "自定义 OAuth 需要 1–32 个不重复的合法 scope（列表）。")
+    extra = extra_params_judged(config.extra_authorize_params)
+    if extra is None:
+        raise OAuthError(
+            "invalid_config",
+            "extra_authorize_params 不合法或覆盖了保留参数"
+            "（state/PKCE 等绝不许覆盖）。")
+    secret_ref = None
     if config.client_secret_ref is not None:
-        ref = config.client_secret_ref
-        if not isinstance(ref, str) or not ref.strip() or any(
-            ch.isspace() for ch in ref
-        ) or len(ref) > 256:
+        secret_ref = secret_ref_or_none(config.client_secret_ref)
+        if secret_ref is None:
             raise OAuthError(
                 "invalid_config",
                 "client_secret_ref 必须是 SecretStore 中的键名（不含空白），"
                 "不能直接填写 client_secret 明文。",
             )
+    # Judged copies: caller containers cannot mutate the
+    # validated config afterwards.
+    config.name = name
+    config.client_id = client_id
+    config.scopes = scopes
+    config.extra_authorize_params = extra
+    config.client_secret_ref = secret_ref
     return config
 
 
@@ -518,7 +536,7 @@ def _config_from_preset(
 ) -> CustomOAuthConfig:
     if not preset.supported:
         raise OAuthUnsupportedError(preset)
-    if not (client_id or "").strip():
+    if not isinstance(client_id, str) or not client_id.strip():
         raise OAuthError(
             "client_id_required",
             f"{preset.display_name} 官方授权需要你自己注册应用的 client_id，"
@@ -633,7 +651,12 @@ def discover_oidc_config(
     明示 PKCE 方法则必须含 S256（未声明时 pkce_s256=None 诚实标注
     未知，不假装支持）。返回值不含任何凭证。
     """
-    issuer = (issuer_url or "").strip().rstrip("/")
+    judged_timeout = timeout_or_none(timeout)
+    if judged_timeout is None:
+        raise OAuthError("invalid_config", "请求超时参数不合法。")
+    if not isinstance(issuer_url, str):
+        raise OAuthError("invalid_config", "issuer_url 必须是完整的 https URL。")
+    issuer = issuer_url.strip().rstrip("/")
     _validate_endpoint(issuer, "issuer_url", allow_http_loopback=True)
     well_known = issuer + "/.well-known/openid-configuration"
     validator = validate_target or _default_validate_target
@@ -650,39 +673,52 @@ def discover_oidc_config(
         resp = send(
             "GET", well_known,
             headers={"Accept": "application/json"},
-            params=None, data=None, timeout=timeout,
+            params=None, data=None, timeout=judged_timeout,
         )
     except TransportTimeout:
         raise OAuthError("timeout", "请求 OIDC discovery 文档超时。") from None
     except TransportError:
         raise OAuthError("network_error", "无法连接 OIDC issuer。") from None
-    doc = resp.json_data if isinstance(resp.json_data, dict) else None
-    if resp.status_code != 200 or doc is None:
+    # oauth-check: transport/doc shapes judged; containers never
+    # str()-ify into endpoints, bare-string declarations never
+    # silently skip the code-flow / PKCE checks.
+    status = status_or_none(getattr(resp, "status_code", None))
+    doc = resp.json_data if isinstance(
+        getattr(resp, "json_data", None), dict) else None
+    if status != 200 or doc is None:
         raise OAuthError(
             "oidc_discovery_failed",
-            f"OIDC discovery 返回 HTTP {resp.status_code}，"
+            f"OIDC discovery 返回 HTTP {status if status else '未知'}，"
             "请确认 issuer 地址正确且支持 OpenID Connect Discovery。",
         )
-    doc_issuer = str(doc.get("issuer") or "").rstrip("/")
+    doc_issuer_raw = doc.get("issuer")
+    doc_issuer = doc_issuer_raw.rstrip("/") \
+        if isinstance(doc_issuer_raw, str) else ""
     if doc_issuer != issuer:
         raise OAuthError(
             "oidc_issuer_mismatch",
             "discovery 文档声明的 issuer 与填写的 issuer 不一致，已拒绝。",
         )
-    authorization_url = str(doc.get("authorization_endpoint") or "")
-    token_url = str(doc.get("token_endpoint") or "")
-    _validate_endpoint(authorization_url, "authorization_endpoint",
-                       allow_http_loopback=True)
-    _validate_endpoint(token_url, "token_endpoint", allow_http_loopback=True)
-    response_types = doc.get("response_types_supported")
-    if isinstance(response_types, list) and "code" not in response_types:
-        raise OAuthError(
-            "oidc_unsupported",
-            "该 issuer 不支持 authorization code 流程，无法用订阅授权连接。",
-        )
-    methods = doc.get("code_challenge_methods_supported")
-    if isinstance(methods, list):
-        if "S256" not in methods:
+    authorization_url = doc.get("authorization_endpoint")
+    token_url = doc.get("token_endpoint")
+    _validate_endpoint(
+        authorization_url if isinstance(authorization_url, str) else "",
+        "authorization_endpoint", allow_http_loopback=True)
+    _validate_endpoint(
+        token_url if isinstance(token_url, str) else "",
+        "token_endpoint", allow_http_loopback=True)
+    if "response_types_supported" in doc:
+        response_types = declared_list_or_none(
+            doc.get("response_types_supported"))
+        if response_types is None or "code" not in response_types:
+            raise OAuthError(
+                "oidc_unsupported",
+                "该 issuer 不支持 authorization code 流程，无法用订阅授权连接。",
+            )
+    if "code_challenge_methods_supported" in doc:
+        methods = declared_list_or_none(
+            doc.get("code_challenge_methods_supported"))
+        if methods is None or "S256" not in methods:
             raise OAuthError(
                 "oidc_unsupported",
                 "该 issuer 不支持 PKCE S256，Jarvis 不降级为无 PKCE 授权。",
@@ -690,15 +726,12 @@ def discover_oidc_config(
         pkce_s256: Optional[bool] = True
     else:
         pkce_s256 = None
-    scopes = doc.get("scopes_supported")
     return {
         "issuer": issuer,
         "authorization_url": authorization_url,
         "token_url": token_url,
-        "scopes_supported": (
-            [str(s) for s in scopes if isinstance(s, str)][:64]
-            if isinstance(scopes, list) else []
-        ),
+        "scopes_supported": discovery_scopes_cleaned(
+            doc.get("scopes_supported")),
         "pkce_s256": pkce_s256,
     }
 
@@ -734,10 +767,13 @@ def build_authorization_url(
     config = resolve_oauth_config(
         preset_id=preset_id, custom=custom, client_id=client_id, redirect_uri=redirect_uri
     )
-    if not state:
-        raise OAuthError("invalid_config", "授权请求必须带 state。")
-    if not code_challenge:
-        raise OAuthError("invalid_config", "授权请求必须带 PKCE code_challenge。")
+    # oauth-check: container/control state or challenge never
+    # repr-rides into the authorization URL.
+    if opaque_or_none(state, MAX_STATE) is None:
+        raise OAuthError("invalid_config", "授权请求必须带合法 state。")
+    if opaque_or_none(code_challenge, MAX_CHALLENGE) is None:
+        raise OAuthError(
+            "invalid_config", "授权请求必须带合法 PKCE code_challenge。")
     # 附加参数先放、核心参数后放：即便校验被绕过，state/PKCE 等
     # 保留参数也绝不被覆盖。
     params = dict(config.extra_authorize_params or {})
@@ -786,6 +822,12 @@ def _token_request(
     previous_refresh_token: Optional[str] = None,
 ) -> Dict[str, Any]:
     """POST token 端点；token 束只写入 SecretStore，返回仅元数据。"""
+    # oauth-check: garbage secret_name/timeout refuse before
+    # any transport call.
+    judged_name = secret_name_or_none(secret_name)
+    judged_timeout = timeout_or_none(timeout)
+    if judged_name is None or judged_timeout is None:
+        raise OAuthError("invalid_config", "token 请求参数不合法。")
     if validate_target is not None:
         try:
             validate_target(config.token_url)
@@ -807,15 +849,20 @@ def _token_request(
             headers={"Accept": "application/json"},
             params=None,
             data=form,
-            timeout=timeout,
+            timeout=judged_timeout,
         )
     except TransportTimeout:
         raise OAuthError("timeout", "请求 token 端点超时。") from None
     except TransportError:
         raise OAuthError("network_error", "无法连接 token 端点。") from None
 
-    payload = resp.json_data if isinstance(resp.json_data, dict) else {}
-    if resp.status_code != 200 or not payload.get("access_token"):
+    # oauth-check: payload whitelist judged; a container
+    # access_token is a failed exchange, never a credential.
+    status = status_or_none(getattr(resp, "status_code", None))
+    payload = resp.json_data if isinstance(
+        getattr(resp, "json_data", None), dict) else {}
+    judged = token_payload_judged(payload) if status == 200 else None
+    if judged is None:
         upstream = payload.get("error")
         detail = (
             f"（上游错误码：{upstream}）"
@@ -824,25 +871,26 @@ def _token_request(
         )
         raise OAuthError(
             "token_exchange_failed",
-            f"token 端点返回 HTTP {resp.status_code}，授权未完成{detail}。",
+            f"token 端点返回 HTTP {status if status else '未知'}，"
+            f"授权未完成{detail}。",
         )
     obtained_at = int(time.time())
     expires_in = _expires_in_seconds(payload.get("expires_in"))
     bundle = {
-        "access_token": payload["access_token"],
-        "refresh_token": payload.get("refresh_token") or previous_refresh_token,
-        "token_type": payload.get("token_type") or "Bearer",
+        "access_token": judged["access_token"],
+        "refresh_token": judged["refresh_token"] or previous_refresh_token,
+        "token_type": judged["token_type"] or "Bearer",
         "expires_in": expires_in,
         "obtained_at": obtained_at,
         # 上游没给 expires_in 时过期时刻未知（None）：不编造，
         # 使用时直发、上游 401 如实呈现。
         "expires_at": obtained_at + int(expires_in) if expires_in else None,
-        "scope": payload.get("scope") or " ".join(config.scopes),
+        "scope": judged["scope"] or " ".join(config.scopes),
     }
-    secret_store.set(secret_name, json.dumps(bundle))
+    secret_store.set(judged_name, json.dumps(bundle))
     return {
         "ok": True,
-        "secret_name": secret_name,
+        "secret_name": judged_name,
         "token_type": bundle["token_type"],
         "expires_in": bundle["expires_in"],
         "expires_at": bundle["expires_at"],
@@ -882,8 +930,9 @@ def exchange_code(
     config = resolve_oauth_config(
         preset_id=preset_id, custom=custom, client_id=client_id, redirect_uri=redirect_uri
     )
-    if not code or not code_verifier:
-        raise OAuthError("invalid_config", "缺少授权码或 code_verifier。")
+    if opaque_or_none(code, MAX_CODE) is None or not isinstance(
+            code_verifier, str):
+        raise OAuthError("invalid_config", "缺少合法授权码或 code_verifier。")
     if not re.fullmatch(r"[A-Za-z0-9\-._~]{43,128}", code_verifier):
         raise OAuthError("invalid_config", "code_verifier 形状不合法（RFC 7636）。")
     return _token_request(
@@ -942,6 +991,10 @@ def refresh_token(
     config = resolve_oauth_config(
         preset_id=preset_id, custom=custom, client_id=client_id, redirect_uri=redirect_uri
     )
+    judged_name = secret_name_or_none(secret_name)
+    if judged_name is None:
+        raise OAuthError("invalid_config", "token 请求参数不合法。")
+    secret_name = judged_name
     raw = _scoped_get(secret_store, secret_name, space_id)
     try:
         bundle = json.loads(raw) if raw else {}
@@ -1029,6 +1082,11 @@ def ensure_fresh_access_token(
     （请重新授权）；刷新被上游拒绝 → token_exchange_failed 原样抛。
     返回值是凭证原文，仅供受控调用内部使用，绝不进响应/日志。
     """
+    judged_name = secret_name_or_none(secret_name)
+    if judged_name is None:
+        raise OAuthError(
+            "no_credential", "该订阅连接没有可用凭证，请重新走授权流程。")
+    secret_name = judged_name
     bundle = parse_token_bundle(_scoped_get(secret_store, secret_name, space_id))
     if bundle is None:
         raise OAuthError(
