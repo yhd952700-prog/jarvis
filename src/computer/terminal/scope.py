@@ -69,6 +69,7 @@ def require_scope(space_id: str) -> TerminalScope:
     from src.common.terminal_value import terminal_id_or_none
 
     if terminal_id_or_none(space_id) != scope.space_id:
+        # scope-check: garbage action space never repr-rides error.
         raise ScopeError(
-            f"cross_space: action space {space_id!r} != bound {scope.space_id!r}")
+            f"cross_space: action space != bound {scope.space_id}")
     return scope

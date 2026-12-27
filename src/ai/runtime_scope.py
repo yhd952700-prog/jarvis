@@ -217,9 +217,61 @@ class ScopeState:
     def __post_init__(self) -> None:
         if self.scope is not None and not isinstance(self.scope, Scope):
             raise TypeError("ScopeState.scope must be a Scope or None")
+        # scope-check: tampered-field Scope rejected at construction;
+        # _scope_shape_ok defined below, resolved at call time.
+        if self.scope is not None and not _scope_shape_ok(self.scope):
+            raise TypeError("ScopeState.scope must be a Scope or None")
 
 
 _EMPTY = ScopeState()
+
+
+def _scope_shape_ok(scope: object) -> bool:
+    """scope-check: post-construction tampered Scope fail-closed.
+
+    Frozen dataclasses can be object.__setattr__-tampered; readers
+    must not return a container space (secret repr) or a truthy
+    "false" can_administer. Judgement delegates session_value.
+    """
+    if not isinstance(scope, Scope):
+        return False
+    if scope_id_or_none(scope.space) != scope.space:
+        return False
+    if scope_id_or_none(scope.agent) != scope.agent:
+        return False
+    actor = scope.actor
+    if isinstance(actor, Principal):
+        if session_principal_or_none(actor.id) != actor.id:
+            return False
+    elif isinstance(actor, System):
+        if scope_reason_or_none(actor.reason) != actor.reason:
+            return False
+    else:
+        return False
+    owner = scope.owner
+    if isinstance(owner, Principal):
+        if session_principal_or_none(owner.id) != owner.id:
+            return False
+    elif isinstance(owner, Group):
+        if scope_id_or_none(owner.id) != owner.id:
+            return False
+    else:
+        return False
+    if type(scope.can_administer) is not bool:
+        return False
+    if isinstance(scope, TurnScope):
+        if scope_id_or_none(scope.session, 512) != scope.session:
+            return False
+        if scope_id_or_none(scope.turn, 512) != scope.turn:
+            return False
+        fence = scope.fence
+        if not isinstance(fence, Fence):
+            return False
+        if fence_counter_or_none(fence.epoch) is None:
+            return False
+        if fence_counter_or_none(fence.generation) is None:
+            return False
+    return True
 
 
 class _Change:
@@ -247,7 +299,15 @@ _STATE: ContextVar[_Node | None] = ContextVar("jarvis_runtime_scope_state", defa
 
 def current_state() -> ScopeState:
     node = _STATE.get()
-    return node.state if node is not None else _EMPTY
+    if node is None:
+        return _EMPTY
+    state = node.state
+    # scope-check: tampered state/scope reads unscoped fail-closed.
+    if not isinstance(state, ScopeState):
+        return _EMPTY
+    if state.scope is not None and not _scope_shape_ok(state.scope):
+        return _EMPTY
+    return state
 
 
 def current_scope() -> Scope | None:
@@ -302,7 +362,7 @@ def push_state(**fields: Any) -> StateToken:
     if set(fields) - {"scope"}:
         raise ValueError("push_state fields are not valid state fields")
     if "scope" in fields and fields["scope"] is not None \
-            and not isinstance(fields["scope"], Scope):
+            and not _scope_shape_ok(fields["scope"]):
         raise TypeError("push_state scope must be a Scope or None")
     node = _fold(_STATE.get())
     state = node.state if node is not None else _EMPTY
@@ -465,9 +525,13 @@ def resolve_space_id(explicit: object = None) -> Optional[str]:
     returns ``None`` -- callers that require attribution (the sandbox
     gate) fail closed; there is no default/fabricated Space here.
     """
-    scope = current_scope()
-    if scope is not None:
-        return scope.space
+    node = _STATE.get()
+    raw_scope = node.state.scope if node is not None else None
+    if raw_scope is not None:
+        # Bound (even tampered) scope wins; invalid reads None,
+        # never explicit attribution to another Space.
+        scope = current_scope()
+        return scope.space if scope is not None else None
     return scope_id_or_none(explicit)
 
 

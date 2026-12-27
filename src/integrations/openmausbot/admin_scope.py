@@ -48,7 +48,8 @@ ENABLED_ENV = "JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED"
 T = TypeVar("T")
 
 REFUSAL_TTL_SECONDS = 60.0
-_MAX_LATCHED_ROUTES = 128
+# scope-check: latch bound/judgement sole authority scope_value.
+from src.common.scope_value import MAX_LATCHED_ROUTES as _MAX_LATCHED_ROUTES
 _refused: dict[str, float] = {}
 
 
@@ -74,19 +75,22 @@ def _require_enabled() -> None:
 
 
 def _field(cause: object, name: str) -> object:
-    if isinstance(cause, dict):
-        return cause.get(name)
-    return getattr(cause, name, None)
+    # scope-check: evil property / tampered mapping must not crash
+    # the predicate or ride its exception text out.
+    try:
+        if isinstance(cause, dict):
+            return cause.get(name)
+        return getattr(cause, name, None)
+    except Exception:  # noqa: BLE001 - fail-closed predicate
+        return None
 
 
 def lacks_admin_scope(cause: object) -> bool:
     _require_enabled()
-    message = _field(cause, "message")
-    return (
-        _field(cause, "status") == 403
-        and isinstance(message, str)
-        and "lacks the admin scope" in message
-    )
+    from src.common.scope_value import refusal_fields_match
+
+    return refusal_fields_match(
+        _field(cause, "status"), _field(cause, "message"))
 
 
 async def unless_refused(
@@ -98,22 +102,46 @@ async def unless_refused(
     admin scope; from then on answers ``refused_answer`` without asking
     again. (Upstream doc comment, retained.)"""
     _require_enabled()
+    # scope-check: route/request/latch shapes judged fail-closed;
+    # garbage route never crashes or latches a secret key, tampered
+    # expiry never crashes or latches forever (inf).
+    from src.common.scope_value import clean_latch_table, route_key_or_none
+
+    judged_route = route_key_or_none(route)
+    if judged_route is None:
+        raise ValueError("route is not a valid route key")
+    if not callable(request):
+        raise TypeError("request must be callable")
+    global _refused
+    _refused = clean_latch_table(_refused)
     now = _monotonic()
-    expiry = _refused.get(route)
+    expiry = _refused.get(judged_route)
     if expiry is not None and expiry > now:
         return refused_answer
     if expiry is not None:
-        del _refused[route]
+        del _refused[judged_route]
     try:
-        return await request()
+        pending = request()
     except Exception as cause:
         if not lacks_admin_scope(cause):
             raise
-        if len(_refused) >= _MAX_LATCHED_ROUTES:
-            oldest = min(_refused, key=_refused.get)
-            del _refused[oldest]
-        _refused[route] = _monotonic() + REFUSAL_TTL_SECONDS
-        return refused_answer
+        pending = None
+        refused = True
+    else:
+        refused = False
+    if not refused:
+        if not hasattr(pending, "__await__"):
+            raise TypeError("request must return an awaitable")
+        try:
+            return await pending
+        except Exception as cause:
+            if not lacks_admin_scope(cause):
+                raise
+    if len(_refused) >= _MAX_LATCHED_ROUTES:
+        oldest = min(_refused, key=_refused.get)
+        del _refused[oldest]
+    _refused[judged_route] = _monotonic() + REFUSAL_TTL_SECONDS
+    return refused_answer
 
 
 def reset_refused_routes() -> None:
