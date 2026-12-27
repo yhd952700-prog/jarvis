@@ -37,6 +37,9 @@ from src.common.iso_time import parse_iso_datetime
 from src.common.note_value import (
     MAX_KNOWLEDGE_NOTE_CHARS, note_or_none)
 from src.common.query_text import like_escape
+from src.common.search_value import (
+    search_flag, search_identity_or_none, search_limit,
+    search_min_score, search_offset, search_query_or_none)
 
 from .store import (
     knowledge_db_path,
@@ -620,6 +623,18 @@ def _visible_documents(
     include_expired: bool = False,
 ) -> Tuple[str, Dict[str, Any]]:
     """拼 WHERE 片段（不含分页），返回 (sql, params)。"""
+    # 垃圾身份读无过滤会放大结果集：判定不过直接 422；
+    # 开关只认真 True（"false" 不包含过期/子分类）。
+    if category_id is not None and \
+            search_identity_or_none(category_id) is None:
+        raise invalid("分类标识不合法")
+    if project_id is not None and \
+            search_identity_or_none(project_id) is None:
+        raise invalid("项目标识不合法")
+    category_id = search_identity_or_none(category_id)
+    project_id = search_identity_or_none(project_id)
+    include_subcategories = search_flag(include_subcategories)
+    include_expired = search_flag(include_expired)
     clauses = ["d.status = 'active'"]
     params: Dict[str, Any] = {"viewer": viewer.principal}
     owners = viewer.owners
@@ -1317,8 +1332,9 @@ def list_documents(
     offset: int = 0,
     expiring_within_days: Optional[int] = None,
 ) -> Dict[str, Any]:
-    limit = max(1, min(int(limit), 200))
-    offset = max(0, int(offset))
+    limit = search_limit(limit, default=20, high=200)
+    offset = search_offset(offset)
+    q = search_query_or_none(q) or ""
     with open_knowledge() as connection:
         categories = _category_map(_category_rows(connection))
         where, params = _visible_documents(
@@ -1526,10 +1542,24 @@ def search(
     include_expired: bool = False,
     min_score: float = 0.0,
 ) -> Dict[str, Any]:
-    text = (query or "").strip()
+    # search-check-b：入口形状先判定（search_value 唯一权威）。
+    # 垃圾 query/category/project 422 不崩、不进 SQL 绑参；
+    # include_expired="false" 不再真值包含过期文档。
+    text = search_query_or_none(query)
     if not text:
         raise invalid("检索词不能为空")
-    top_k = max(1, min(int(top_k), 50))
+    if category_id not in ("", None) and \
+            search_identity_or_none(category_id) is None:
+        raise invalid("分类标识不合法")
+    if project_id not in ("", None) and \
+            search_identity_or_none(project_id) is None:
+        raise invalid("项目标识不合法")
+    category_id = search_identity_or_none(category_id) or ""
+    project_id = search_identity_or_none(project_id) or ""
+    include_subcategories = search_flag(include_subcategories)
+    include_expired = search_flag(include_expired)
+    min_score = search_min_score(min_score)
+    top_k = search_limit(top_k, default=8, high=50)
     with open_knowledge() as connection:
         where, params = _visible_documents(
             viewer,

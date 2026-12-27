@@ -35,6 +35,9 @@ from ..common.search_tokens import expand_run as _expand_token_run
 from ..common.search_tokens import segment_text as _segment_text
 from ..common.search_tokens import token_runs as _token_runs
 from ..common.pagination import clamp_limit, clamp_offset
+from ..common.search_value import (
+    known_principals_clean, search_identity_or_none, search_limit,
+    search_offset, search_query_or_none)
 from ..common.chat_value import (
     chat_content_or_none, chat_label_or_none, chat_limit_or_none,
     chat_principal_or_none, chat_role_or_none, chat_status_or_none,
@@ -2419,6 +2422,8 @@ class ConversationStore:
 
         回填失败不影响搜索：未回填的行保持空归属（不会命中任何账号）。
         """
+        # 裸字符串是一个账号，绝不逐字拆（search_value）。
+        known_principals = known_principals_clean(known_principals)
         if not known_principals:
             return
         assert self._conn is not None
@@ -2570,11 +2575,18 @@ class ConversationStore:
         known_principals: Sequence[str] = (),
     ) -> Dict[str, Any]:
         """在当前账号的会话里全文搜索消息（tantivy 优先，降级 FTS5/扫描并明说）。"""
-        text = (query or "").strip()
-        limit_i = max(1, min(200, int(limit or 20)))
-        offset_i = max(0, int(offset or 0))
+        # search-check-b：入口形状先判定（search_value 唯一权威）。
+        # 垃圾 query 读空、垃圾 limit/offset 钳制不崩；垃圾
+        # principal 绝不归一成空再放大为全账号搜索（fail-closed
+        # 空结果），只有显式 None 才是旧口径全账号。
+        text = search_query_or_none(query) or ""
+        limit_i = search_limit(limit, default=20, high=200)
+        offset_i = search_offset(offset)
+        if principal is not None and search_identity_or_none(
+                normalize_principal(principal)) is None:
+            text = ""
         status = self.search_status()
-        match = _fts_query(text)
+        match = _fts_query(text) if text else None
         if not text:
             return {
                 "results": [],

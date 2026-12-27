@@ -16,6 +16,9 @@ from dataclasses import dataclass, field
 from enum import Enum
 from abc import ABC, abstractmethod
 
+from ..common.search_value import (
+    search_identity_or_none, search_limit, search_query_or_none)
+
 
 #: mem0（及其传递依赖 openai / qdrant_client）**按需**导入，绝不在模块导入期拉起。
 #: 实测：冷进程 ``import src.knowledge.memory`` 曾因这条链花 8.4 秒，而所有
@@ -134,25 +137,61 @@ class MemoryItem:
 
     @classmethod
     def from_mem0_result(cls, result: Dict[str, Any]) -> "MemoryItem":
-        """Create MemoryItem from Mem0 search result"""
+        """Create MemoryItem from Mem0 search result.
+
+        search-check-b: a garbage row raises ValueError so search
+        callers skip that row instead of crashing the whole list;
+        scalar fields are cleaned, never container reprs.
+        """
+        if not isinstance(result, dict):
+            raise ValueError("mem0 result shape invalid")
         meta = result.get("metadata") or {}
+        if not isinstance(meta, dict):
+            raise ValueError("mem0 metadata shape invalid")
+        if "id" in result and \
+                search_identity_or_none(result.get("id")) is None:
+            raise ValueError("mem0 id shape invalid")
+        if "memory" in result and \
+                not isinstance(result.get("memory"), str):
+            raise ValueError("mem0 memory shape invalid")
+        try:
+            tier = KnowledgeMemoryTier(meta.get("tier", "semantic"))
+        except Exception as exc:
+            raise ValueError("mem0 tier shape invalid") from exc
+        importance = meta.get("importance", 0.5)
+        if isinstance(importance, bool) or not isinstance(
+                importance, (int, float)) or importance != importance \
+                or importance in (float("inf"), float("-inf")):
+            importance = 0.5
+        tags = meta.get("tags", [])
+        access_count = meta.get("access_count", 0)
         return cls(
-            id=result.get("id", str(uuid.uuid4())),
-            content=result.get("memory", ""),
-            tier=KnowledgeMemoryTier(meta.get("tier", "semantic")),
+            id=search_identity_or_none(result.get("id"))
+            or str(uuid.uuid4()),
+            content=result.get("memory")
+            if isinstance(result.get("memory"), str) else "",
+            tier=tier,
             metadata={k: v for k, v in meta.items() if k not in (
                 "tier", "importance", "tags", "user_id", "session_id", "agent_id",
                 "space_id", "created_at", "updated_at", "access_count"
             )},
-            importance=meta.get("importance", 0.5),
-            tags=meta.get("tags", []),
+            importance=max(0.0, min(1.0, float(importance))),
+            tags=[t for t in tags if isinstance(t, str)][:100]
+            if isinstance(tags, list) else [],
             # mem0 2.2.1 把 user_id/agent_id 提升到结果顶层（get/search），
             # 不只放在 metadata 里；两处都认，metadata 优先（本层写入的）。
-            user_id=meta.get("user_id") or result.get("user_id") or "default",
-            session_id=meta.get("session_id"),
-            agent_id=meta.get("agent_id") or result.get("agent_id"),
-            space_id=(meta.get("space_id") or result.get("space_id") or None),
-            access_count=meta.get("access_count", 0),
+            user_id=search_identity_or_none(meta.get("user_id"))
+            or search_identity_or_none(result.get("user_id"))
+            or "default",
+            session_id=search_identity_or_none(meta.get("session_id")),
+            agent_id=search_identity_or_none(meta.get("agent_id"))
+            or search_identity_or_none(result.get("agent_id")),
+            space_id=search_identity_or_none(meta.get("space_id"))
+            or search_identity_or_none(result.get("space_id")),
+            access_count=access_count
+            if isinstance(access_count, int)
+            and not isinstance(access_count, bool)
+            and access_count >= 0 else 0,
         )
 
 
@@ -205,7 +244,33 @@ def _space_matches(item: MemoryItem, space_id: Optional[str]) -> bool:
     global_legacy（None/''）不进任何 Space，fail-closed。"""
     if space_id is None:
         return True
-    return (item.space_id or "") == str(space_id)
+    judged = search_identity_or_none(space_id)
+    if judged is None:
+        return False
+    return (item.space_id or "") == judged
+
+
+def _judged_scope(user_id, tier, space_id):
+    """(user, tier, space) judged, or None = fail-closed empty.
+
+    A garbage user/space/tier never widens a search; only an
+    explicit space_id=None keeps the legacy unfiltered scope.
+    """
+    user = search_identity_or_none(user_id)
+    if user is None:
+        return None
+    if tier is not None and not isinstance(tier, KnowledgeMemoryTier):
+        return None
+    if space_id is not None and \
+            search_identity_or_none(space_id) is None:
+        return None
+    return user, tier, search_identity_or_none(space_id)
+
+
+def _bump_access(item: MemoryItem) -> None:
+    if isinstance(item.access_count, int) and \
+            not isinstance(item.access_count, bool):
+        item.access_count += 1
 
 
 class Mem0Backend(MemoryBackend):
@@ -354,29 +419,41 @@ class Mem0Backend(MemoryBackend):
         space_id: Optional[str] = None
     ) -> List[MemoryItem]:
         """Search memories with optional tier filtering"""
+        judged_query = search_query_or_none(query)
+        scope = _judged_scope(user_id, tier, space_id)
+        if judged_query is None or scope is None:
+            return []
+        user_id, tier, space_id = scope
         # 作用域只能走 filters（2.2.1 拒绝顶层 user_id）；本层 user_id
         # 覆盖调用方 filters 里的同名键，防越作用域。不改调用方的 dict。
-        search_filters = dict(filters or {})
+        search_filters = dict(filters) if isinstance(filters, dict) else {}
         search_filters["user_id"] = user_id
         if tier:
             search_filters["tier"] = tier.value
         if space_id is not None:
             # 写入时 space_id 进 metadata；上游是否按 metadata 过滤
             # 不作假设，结果再做精确后过滤 fail-closed。
-            search_filters["space_id"] = str(space_id)
+            search_filters["space_id"] = space_id
 
         results = self._memory.search(
-            query=query,
-            top_k=limit,
+            query=judged_query,
+            top_k=search_limit(limit, default=10, high=1000),
             filters=search_filters
         )
 
+        rows = results.get("results", []) \
+            if isinstance(results, dict) else []
         items = []
-        for r in results.get("results", []):
-            item = MemoryItem.from_mem0_result(r)
+        for r in rows if isinstance(rows, list) else []:
+            try:
+                item = MemoryItem.from_mem0_result(r)
+            except ValueError:
+                continue
+            if item.user_id != user_id:
+                continue
             if not _space_matches(item, space_id):
                 continue
-            item.access_count += 1
+            _bump_access(item)
             items.append(item)
         return items
 
@@ -387,13 +464,21 @@ class Mem0Backend(MemoryBackend):
         上游按 id 直取不带作用域，本层核对归属：结果里 user_id
         （顶层或 metadata）与请求 user_id 不符即当不存在，防跨用户读。
         """
-        result = self._memory.get(memory_id=memory_id)
-        if not result:
+        if search_identity_or_none(memory_id) is None or \
+                _judged_scope(user_id, None, space_id) is None:
             return None
-        owner = result.get("user_id") or (result.get("metadata") or {}).get("user_id")
+        result = self._memory.get(memory_id=memory_id)
+        if not isinstance(result, dict) or not result:
+            return None
+        meta = result.get("metadata")
+        owner = result.get("user_id") or (
+            meta.get("user_id") if isinstance(meta, dict) else None)
         if owner is not None and owner != user_id:
             return None
-        item = MemoryItem.from_mem0_result(result)
+        try:
+            item = MemoryItem.from_mem0_result(result)
+        except ValueError:
+            return None
         if not _space_matches(item, space_id):
             return None
         return item
@@ -430,15 +515,28 @@ class Mem0Backend(MemoryBackend):
         space_id: Optional[str] = None
     ) -> List[MemoryItem]:
         """Get all memories for user"""
+        scope = _judged_scope(user_id, tier, space_id)
+        if scope is None:
+            return []
+        user_id, tier, space_id = scope
         get_filters: dict[str, Any] = {"user_id": user_id}
         if tier:
             get_filters["tier"] = tier.value
         if space_id is not None:
-            get_filters["space_id"] = str(space_id)
-        results = self._memory.get_all(filters=get_filters, top_k=limit)
+            get_filters["space_id"] = space_id
+        results = self._memory.get_all(
+            filters=get_filters,
+            top_k=search_limit(limit, default=100, high=1000))
+        rows = results.get("results", []) \
+            if isinstance(results, dict) else []
         items = []
-        for r in results.get("results", []):
-            item = MemoryItem.from_mem0_result(r)
+        for r in rows if isinstance(rows, list) else []:
+            try:
+                item = MemoryItem.from_mem0_result(r)
+            except ValueError:
+                continue
+            if item.user_id != user_id:
+                continue
             if not _space_matches(item, space_id):
                 continue
             if tier is None or item.tier == tier:
@@ -468,9 +566,15 @@ class InMemoryBackend(MemoryBackend):
         filters: Optional[Dict[str, Any]] = None,
         space_id: Optional[str] = None
     ) -> List[MemoryItem]:
-        # Simple text search fallback
+        # Simple text search fallback; garbage/empty query reads
+        # empty (never everything), garbage scope fail-closed.
+        judged_query = search_query_or_none(query)
+        scope = _judged_scope(user_id, tier, space_id)
+        if judged_query is None or scope is None:
+            return []
+        user_id, tier, space_id = scope
         results = []
-        query_lower = query.lower()
+        query_lower = judged_query.lower()
         for item in self._store.values():
             if item.user_id != user_id:
                 continue
@@ -478,10 +582,11 @@ class InMemoryBackend(MemoryBackend):
                 continue
             if tier and item.tier != tier:
                 continue
-            if query_lower in item.content.lower():
-                item.access_count += 1
+            if isinstance(item.content, str) and \
+                    query_lower in item.content.lower():
+                _bump_access(item)
                 results.append(item)
-        return results[:limit]
+        return results[:search_limit(limit, default=10, high=1000)]
 
     def get(self, memory_id: str, user_id: str = "default",
             space_id: Optional[str] = None) -> Optional[MemoryItem]:
@@ -601,6 +706,10 @@ class InMemoryBackend(MemoryBackend):
         limit: int = 100,
         space_id: Optional[str] = None
     ) -> List[MemoryItem]:
+        scope = _judged_scope(user_id, tier, space_id)
+        if scope is None:
+            return []
+        user_id, tier, space_id = scope
         results = []
         for item in self._store.values():
             if item.user_id != user_id:
@@ -610,7 +719,7 @@ class InMemoryBackend(MemoryBackend):
             if tier and item.tier != tier:
                 continue
             results.append(item)
-        return results[:limit]
+        return results[:search_limit(limit, default=100, high=1000)]
 
 
 class MemoryManager:
