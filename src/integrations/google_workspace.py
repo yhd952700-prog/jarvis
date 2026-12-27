@@ -45,7 +45,7 @@ GOOGLE_ACCESS_TOKEN_ENV = "JARVIS_GOOGLE_ACCESS_TOKEN"
 GOOGLE_CALENDAR_ID_ENV = "JARVIS_GOOGLE_CALENDAR_ID"
 
 
-class NotConfiguredError(RuntimeError):
+class GoogleWorkspaceNotConfiguredError(RuntimeError):
     """Google 账号还没接通：token 没配。"""
 
 
@@ -159,7 +159,7 @@ def _require_token(token: Optional[str], center: Any = None, service_id: Optiona
         value = token.strip()
         if value:
             return value
-        raise NotConfiguredError(
+        raise GoogleWorkspaceNotConfiguredError(
             "Google 账号还没接通：请先在设置 → 连接里完成 Google 授权"
             "（或填 JARVIS_GOOGLE_ACCESS_TOKEN），再读邮件/日历。"
         )
@@ -170,18 +170,18 @@ def _require_token(token: Optional[str], center: Any = None, service_id: Optiona
     if space_id is not None:
         # Space 作用域内中心条目不可见即未接通：env owner 后备不进
         # Space（与 is_google_configured 同口径，fail-closed）。
-        raise NotConfiguredError(
+        raise GoogleWorkspaceNotConfiguredError(
             "Google 账号还没接通：请先在设置 → 连接里完成 Google 授权"
             "（或填 JARVIS_GOOGLE_ACCESS_TOKEN），再读邮件/日历。"
         )
     value = _env(GOOGLE_ACCESS_TOKEN_ENV)
     if not value:
-        raise NotConfiguredError(
+        raise GoogleWorkspaceNotConfiguredError(
             "Google 账号还没接通：请先在设置 → 连接里完成 Google 授权"
             "（或填 JARVIS_GOOGLE_ACCESS_TOKEN），再读邮件/日历。"
         )
     if _env_fallback_revoked(center, service_id):
-        raise NotConfiguredError(
+        raise GoogleWorkspaceNotConfiguredError(
             "Google 连接已撤销：环境变量 token 已失效，请在设置 → 连接里"
             "重新连接 Google 授权后再读邮件/日历。"
         )

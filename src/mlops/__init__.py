@@ -22,7 +22,7 @@ from .experiment_tracker import (
 
 from .model_registry_mlops import (
     ModelStage,
-    ApprovalStatus,
+    MlopsApprovalStatus,
     ModelVersionMLOps,
     ModelLineage,
     ApprovalRequest,
@@ -33,7 +33,7 @@ from .model_registry_mlops import (
 from .monitoring import (
     DriftType,
     DriftSeverity,
-    AlertLevel,
+    MlopsAlertLevel,
     DriftResult,
     MonitoringAlert,
     SLAConfig,
@@ -68,7 +68,7 @@ __all__ = [
     "ExperimentTracker",
     # Model registry (MLOps)
     "ModelStage",
-    "ApprovalStatus",
+    "MlopsApprovalStatus",
     "ModelVersionMLOps",
     "ModelLineage",
     "ApprovalRequest",
@@ -77,7 +77,7 @@ __all__ = [
     # Monitoring
     "DriftType",
     "DriftSeverity",
-    "AlertLevel",
+    "MlopsAlertLevel",
     "DriftResult",
     "MonitoringAlert",
     "SLAConfig",

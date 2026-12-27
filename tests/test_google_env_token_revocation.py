@@ -9,7 +9,7 @@ env_fallback_revoked，_require_token 取 env 值前查该标志，被撤销即
 
 断言（全部 fake transport / fake exchange，不碰真网、不含真实 token）：
 * 未撤销时 env 后备可用（基线）；
-* 撤销 gmail 后 env 后备失效：GmailClient 构造即抛 NotConfiguredError，
+* 撤销 gmail 后 env 后备失效：GmailClient 构造即抛 GoogleWorkspaceNotConfiguredError，
   is_google_configured 与 google_status 同步显示未接通；
 * 撤销后日历同路径失效（Calendar 与 Gmail 共用同一 Google token）；
 * 重新 OAuth 连接后标志清零、中心 token 恢复可用；
@@ -35,7 +35,7 @@ from src.integrations.connection_center import (
 from src.integrations.google_workspace import (
     GmailClient,
     GoogleCalendarClient,
-    NotConfiguredError,
+    GoogleWorkspaceNotConfiguredError,
     google_status,
     is_google_configured,
 )
@@ -114,7 +114,7 @@ def test_revoke_kills_env_fallback(center, monkeypatch):
     assert revoked["status"] == "invalid"
     assert center.is_env_fallback_revoked("gmail") is True
 
-    with pytest.raises(NotConfiguredError, match="已撤销"):
+    with pytest.raises(GoogleWorkspaceNotConfiguredError, match="已撤销"):
         GmailClient(center=center)
     assert is_google_configured(center=center) is False
     assert google_status(center=center)["configured"] is False
@@ -130,7 +130,7 @@ def test_revoke_kills_calendar_env_fallback(center, monkeypatch):
     assert [e["id"] for e in before.list_events()] == ["e1"]
 
     center.revoke("gmail", actor="owner")
-    with pytest.raises(NotConfiguredError, match="已撤销"):
+    with pytest.raises(GoogleWorkspaceNotConfiguredError, match="已撤销"):
         GoogleCalendarClient(center=center)
 
 

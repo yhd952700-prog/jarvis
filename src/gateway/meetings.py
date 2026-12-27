@@ -362,13 +362,13 @@ def google_meetings(
     space_id 服务端验 membership（非成员中性 404），成员省略只见
     global 条目，绑 Space 的中心条目不得经本面旁路借用。
     """
-    from src.integrations.google_workspace import GoogleCalendarClient, NotConfiguredError
+    from src.integrations.google_workspace import GoogleCalendarClient, GoogleWorkspaceNotConfiguredError
     from .space_guard import effective_space_scope
 
     eff_space = effective_space_scope(context, space_id)
     try:
         client = GoogleCalendarClient(space_id=eff_space)
-    except NotConfiguredError as exc:
+    except GoogleWorkspaceNotConfiguredError as exc:
         raise HTTPException(
             status_code=409,
             detail={"code": "not_configured", "message": str(exc)},

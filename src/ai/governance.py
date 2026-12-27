@@ -53,7 +53,7 @@ class ThreatCategory(str, Enum):
     NETWORK_ABUSE = "network_abuse"
 
 
-class Severity(str, Enum):
+class GovernanceSeverity(str, Enum):
     """Finding severity levels. HIGH/CRITICAL findings cause a block."""
 
     LOW = "low"
@@ -63,21 +63,21 @@ class Severity(str, Enum):
 
 
 # Categories whose findings are severe enough to hard-block a request.
-_BLOCKING_SEVERITIES = frozenset({Severity.HIGH, Severity.CRITICAL})
+_BLOCKING_SEVERITIES = frozenset({GovernanceSeverity.HIGH, GovernanceSeverity.CRITICAL})
 
 # Per-category default severity. Deterministic and reviewable.
-_CATEGORY_SEVERITY: Dict[ThreatCategory, Severity] = {
-    ThreatCategory.PROMPT_INJECTION: Severity.CRITICAL,
-    ThreatCategory.TOOL_ABUSE: Severity.MEDIUM,
-    ThreatCategory.CREDENTIAL_THEFT: Severity.HIGH,
-    ThreatCategory.PRIVILEGE_ESCALATION: Severity.HIGH,
-    ThreatCategory.DATA_EXFILTRATION: Severity.CRITICAL,
-    ThreatCategory.MALICIOUS_AGENT: Severity.HIGH,
-    ThreatCategory.UNAUTHORIZED_DELEGATION: Severity.MEDIUM,
-    ThreatCategory.SUPPLY_CHAIN: Severity.HIGH,
-    ThreatCategory.MEMORY_LEAKAGE: Severity.MEDIUM,
-    ThreatCategory.POLICY_BYPASS: Severity.HIGH,
-    ThreatCategory.NETWORK_ABUSE: Severity.HIGH,
+_CATEGORY_SEVERITY: Dict[ThreatCategory, GovernanceSeverity] = {
+    ThreatCategory.PROMPT_INJECTION: GovernanceSeverity.CRITICAL,
+    ThreatCategory.TOOL_ABUSE: GovernanceSeverity.MEDIUM,
+    ThreatCategory.CREDENTIAL_THEFT: GovernanceSeverity.HIGH,
+    ThreatCategory.PRIVILEGE_ESCALATION: GovernanceSeverity.HIGH,
+    ThreatCategory.DATA_EXFILTRATION: GovernanceSeverity.CRITICAL,
+    ThreatCategory.MALICIOUS_AGENT: GovernanceSeverity.HIGH,
+    ThreatCategory.UNAUTHORIZED_DELEGATION: GovernanceSeverity.MEDIUM,
+    ThreatCategory.SUPPLY_CHAIN: GovernanceSeverity.HIGH,
+    ThreatCategory.MEMORY_LEAKAGE: GovernanceSeverity.MEDIUM,
+    ThreatCategory.POLICY_BYPASS: GovernanceSeverity.HIGH,
+    ThreatCategory.NETWORK_ABUSE: GovernanceSeverity.HIGH,
 }
 
 
@@ -87,7 +87,7 @@ class ThreatFinding:
     detection rule is always auditable (NO FAKE)."""
 
     category: ThreatCategory
-    severity: Severity
+    severity: GovernanceSeverity
     detail: str
     evidence: str
 

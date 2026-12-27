@@ -85,7 +85,7 @@ class ResearchCreate(BaseModel):
 def _call(fn, *args, **kwargs):
     try:
         return fn(*args, path=_store_path(), **kwargs)
-    except ev.EvidenceError as exc:
+    except ev.EvidenceChainError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 

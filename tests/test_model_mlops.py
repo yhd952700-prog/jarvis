@@ -1359,7 +1359,7 @@ class TestMLOpsModelRegistry:
     def test_approval_workflow(self):
         from src.mlops.model_registry_mlops import (
             MLOpsModelRegistry,
-            ApprovalStatus,
+            MlopsApprovalStatus,
         )
 
         registry = MLOpsModelRegistry()
@@ -1368,13 +1368,13 @@ class TestMLOpsModelRegistry:
         request = registry.request_approval(
             version.version_id, requester="dev", approver="admin",
         )
-        assert request.status == ApprovalStatus.PENDING
+        assert request.status == MlopsApprovalStatus.PENDING
 
         approved = registry.approve_version(
             request.request_id, approver="admin", comments="Looks good",
         )
-        assert approved.status == ApprovalStatus.APPROVED
-        assert version.approval_status == ApprovalStatus.APPROVED
+        assert approved.status == MlopsApprovalStatus.APPROVED
+        assert version.approval_status == MlopsApprovalStatus.APPROVED
 
     def test_lineage(self):
         from src.mlops.model_registry_mlops import MLOpsModelRegistry

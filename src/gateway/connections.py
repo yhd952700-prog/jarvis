@@ -37,7 +37,7 @@ from src.integrations.github_digest import github_digest
 from src.integrations.google_workspace import (
     GoogleCalendarClient,
     GmailClient,
-    NotConfiguredError,
+    GoogleWorkspaceNotConfiguredError,
     apply_mail_rules,
 )
 from src.integrations.task_drafts import TaskDraftStore, draft_out
@@ -123,7 +123,7 @@ def sync_gmail(
     eff_space = effective_space_scope(context, body.space_id)
     try:
         client = GmailClient(space_id=eff_space)
-    except NotConfiguredError as exc:
+    except GoogleWorkspaceNotConfiguredError as exc:
         raise _not_configured(exc) from exc
     try:
         messages = client.list_recent_unread(max_results=body.max_results)
@@ -170,7 +170,7 @@ def send_gmail(
     eff_space = effective_space_scope(context, body.space_id)
     try:
         client = GmailClient(space_id=eff_space)
-    except NotConfiguredError as exc:
+    except GoogleWorkspaceNotConfiguredError as exc:
         raise _not_configured(exc) from exc
     # 畸形字段在审批消费之前拒绝（422），不消耗审批单。
     from src.integrations.mail_imap import MailError, validate_send_fields
@@ -280,7 +280,7 @@ def list_google_events(
     eff_space = effective_space_scope(context, space_id)
     try:
         client = GoogleCalendarClient(space_id=eff_space)
-    except NotConfiguredError as exc:
+    except GoogleWorkspaceNotConfiguredError as exc:
         raise _not_configured(exc) from exc
     try:
         events = client.list_events(time_min=time_min, time_max=time_max)
@@ -307,7 +307,7 @@ def create_google_event(
     eff_space = effective_space_scope(context, body.space_id)
     try:
         client = GoogleCalendarClient(space_id=eff_space)
-    except NotConfiguredError as exc:
+    except GoogleWorkspaceNotConfiguredError as exc:
         raise _not_configured(exc) from exc
     try:
         return client.create_event(
@@ -336,7 +336,7 @@ def update_google_event(
     eff_space = effective_space_scope(context, body.space_id)
     try:
         client = GoogleCalendarClient(space_id=eff_space)
-    except NotConfiguredError as exc:
+    except GoogleWorkspaceNotConfiguredError as exc:
         raise _not_configured(exc) from exc
     fields = {k: v for k, v in body.model_dump(exclude_unset=True).items()
               if v is not None and k != "space_id"}
@@ -358,7 +358,7 @@ def delete_google_event(
     eff_space = effective_space_scope(context, space_id)
     try:
         client = GoogleCalendarClient(space_id=eff_space)
-    except NotConfiguredError as exc:
+    except GoogleWorkspaceNotConfiguredError as exc:
         raise _not_configured(exc) from exc
     try:
         deleted = client.delete_event(event_id)
@@ -386,7 +386,7 @@ def import_google_calendar(
     eff_space = effective_space_scope(context, body.space_id)
     try:
         client = GoogleCalendarClient(space_id=eff_space)
-    except NotConfiguredError as exc:
+    except GoogleWorkspaceNotConfiguredError as exc:
         raise _not_configured(exc) from exc
     try:
         count = client.import_to_local(

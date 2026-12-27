@@ -42,7 +42,7 @@ class DriftSeverity(str, Enum):
     CRITICAL = "critical"
 
 
-class AlertLevel(str, Enum):
+class MlopsAlertLevel(str, Enum):
     """Alert severity levels."""
 
     INFO = "info"
@@ -109,7 +109,7 @@ class MonitoringAlert:
     """
 
     alert_id: str = field(default_factory=lambda: str(uuid4()))
-    level: AlertLevel = AlertLevel.INFO
+    level: MlopsAlertLevel = MlopsAlertLevel.INFO
     title: str = ""
     description: str = ""
     model_id: str = ""
@@ -918,9 +918,9 @@ class ModelMonitor:
         """Create an alert if drift is significant."""
         if drift.severity in (DriftSeverity.HIGH, DriftSeverity.CRITICAL):
             level = (
-                AlertLevel.CRITICAL
+                MlopsAlertLevel.CRITICAL
                 if drift.severity == DriftSeverity.CRITICAL
-                else AlertLevel.ERROR
+                else MlopsAlertLevel.ERROR
             )
 
             alert = MonitoringAlert(
@@ -942,7 +942,7 @@ class ModelMonitor:
     def get_alerts(
         self,
         *,
-        level: Optional[AlertLevel] = None,
+        level: Optional[MlopsAlertLevel] = None,
         acknowledged: Optional[bool] = None,
     ) -> List[MonitoringAlert]:
         """Get alerts, optionally filtered.

@@ -32,7 +32,7 @@ from .errors import (
     KeyLifecycleError,
     TimestampVerificationError,
     TrustError,
-    UnknownProviderError,
+    EvidenceUnknownProviderError,
 )
 from .factory import (
     DEFAULT_PROVIDER,
@@ -98,7 +98,7 @@ __all__ = [
     "build_default_subsystem",
     # errors
     "EvidenceError",
-    "UnknownProviderError",
+    "EvidenceUnknownProviderError",
     "TimestampVerificationError",
     "TrustError",
     "KeyLifecycleError",

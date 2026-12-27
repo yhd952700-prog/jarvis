@@ -190,3 +190,33 @@ DTO/枚举/ORM 行/私有类，职责域内自洽）。本批处置权威类六�
 守卫 `tests/test_dedup_check_j_guards.py`（先红 2 后绿）。
 剩余如实：同名 70 组其余多为域内 DTO/枚举/ORM/私有，
 后续逐组复审；A57/B1/C44 不清零，B15 真门不变。
+
+## dedup-check-k 同名组续批（2026-12-26）
+复扫 src 顶层类 3956 个、唯一名 3860、同名 70 组。本批处置
+权威类十组，规范名各恰一份，生产调用方全迁，处置后同名
+60 组：
+- ApprovalStatus 唯一 `src/ai/approval`；MLOps 登记
+  →`MlopsApprovalStatus`（包导出同步）。
+- AlertLevel 唯一 `src/cost/cost_tracker`；MLOps 监控
+  →`MlopsAlertLevel`（包导出同步）。
+- CostCategory 唯一 `src/cost/cost_tracker`；CLI
+  →`CliCostCategory`。
+- EvidenceError 唯一 `src/security/evidence/errors`；证据链
+  →`EvidenceChainError`（网关证据 API 同步）。
+- NotConfiguredError 唯一 `src/upgrade/errors`；Google
+  Workspace →`GoogleWorkspaceNotConfiguredError`
+  （网关 gmail/connections/meetings 同步）。
+- UnknownProviderError 唯一
+  `src/model_gateway/provider_normalization`；证据包
+  →`EvidenceUnknownProviderError`（包导出/factory 同步）。
+- KeyScope 唯一 `src/security/api_keys`；网关账号
+  →`AccountKeyScope`。
+- Severity 唯一 `src/audit/models`；治理威胁
+  →`GovernanceSeverity`。
+- GateDecision 唯一 `src/automation/gate`；双引擎
+  →`DualEngineGateDecision`。
+- ApplyResult 唯一 `src/upgrade/models`；吉祥物状态
+  →`AvatarApplyResult`（包导出/persistence 同步）。
+守卫 `tests/test_dedup_check_k_guards.py`（先红 2 后绿）。
+剩余如实：同名 60 组其余多为域内 DTO/枚举/ORM/私有，
+后续逐组复审；A57/B1/C44 不清零，B15 真门不变。

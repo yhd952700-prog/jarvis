@@ -156,7 +156,7 @@ _CORRUPT_CASES = [
     ("src.ai.seo_check", "SeoError"),
     ("src.ai.supplier_compare", "SupplierCompareError"),
     ("src.ai.support_draft", "SupportDraftError"),
-    ("src.ai.evidence_chain", "EvidenceError"),
+    ("src.ai.evidence_chain", "EvidenceChainError"),
     ("src.ai.opportunity_radar", "RadarError"),
 ]
 

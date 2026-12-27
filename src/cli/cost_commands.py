@@ -34,7 +34,7 @@ from typing import Any
 from src.common.env_parse import demo_seed_enabled as _demo_seed_enabled
 
 
-class CostCategory(str, Enum):
+class CliCostCategory(str, Enum):
     """Cost categories."""
     AI_PROVIDER = "ai_provider"
     STORAGE = "storage"
@@ -227,7 +227,7 @@ class CostReportManager:
         now = datetime.utcnow()
         for i in range(30):
             day = now - timedelta(days=i)
-            for idx, category in enumerate(CostCategory):
+            for idx, category in enumerate(CliCostCategory):
                 self._cost_records.append({
                     "date": day.strftime("%Y-%m-%d"),
                     "category": category.value,
@@ -307,7 +307,7 @@ class CostReportManager:
         records = self._cost_records if days_fact["kind"] == "ok" else []
         categories = [r["category"] for r in records]
         category_codes, category_reps = _codes(categories, key=True)
-        enum_values = [cat.value for cat in CostCategory]
+        enum_values = [cat.value for cat in CliCostCategory]
         facts = []
         for i, record in enumerate(records):
             date = record["date"]

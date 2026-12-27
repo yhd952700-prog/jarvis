@@ -292,8 +292,8 @@ def test_connections_aggregation_and_google_whatsapp_honesty(monkeypatch):
     with pytest.raises(KeyError):
         connection_status("no-such-platform")
 
-    from integrations.google_workspace import GmailClient, NotConfiguredError
-    with pytest.raises(NotConfiguredError):
+    from integrations.google_workspace import GmailClient, GoogleWorkspaceNotConfiguredError
+    with pytest.raises(GoogleWorkspaceNotConfiguredError):
         GmailClient().list_messages()
 
     import httpx

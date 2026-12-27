@@ -5,7 +5,7 @@
 写方法（不建、不改、不删、不分享），scope 亦只申请 drive.readonly；
 员工分配与撤销由连接中心 visible_bots / revoke 强制，token 只在
 服务端内存流转，永不返回给员工或前端。
-没接通（连接中心 google-drive 未连接）抛 NotConfiguredError，
+没接通（连接中心 google-drive 未连接）抛 GoogleWorkspaceNotConfiguredError，
 不返回假文件。
 """
 from __future__ import annotations

@@ -191,7 +191,7 @@ class SidecarCall:
 
 
 @dataclass(frozen=True)
-class GateDecision:
+class DualEngineGateDecision:
     status: str  # "allowed" | "denied" | "approval_required"
     reason_code: str
     detail: str = ""
@@ -202,8 +202,8 @@ class GateDecision:
         return self.status == "allowed"
 
 
-def _deny(code: str, detail: str = "") -> GateDecision:
-    return GateDecision(status="denied", reason_code=code, detail=detail)
+def _deny(code: str, detail: str = "") -> DualEngineGateDecision:
+    return DualEngineGateDecision(status="denied", reason_code=code, detail=detail)
 
 
 def evaluate_sidecar_call(
@@ -213,7 +213,7 @@ def evaluate_sidecar_call(
     space_company: Optional[Mapping[str, str]] = None,
     bot_space: Optional[Mapping[str, str]] = None,
     enforce_space: bool = True,
-) -> GateDecision:
+) -> DualEngineGateDecision:
     """裁定一次 sidecar 调用。顺序：身份完整 → Space 归属 → 跨 Space →
     明文密钥 → 敏感恒问 → 放行。任一不确定一律拒绝（fail-closed）。
 
@@ -278,18 +278,18 @@ def evaluate_sidecar_call(
             return _deny(f"safety_floor_{floor}", "never-list: sidecar may not self-approve")
         danger = detect_dangerous_command(command)
         if danger:
-            return GateDecision(status="approval_required",
+            return DualEngineGateDecision(status="approval_required",
                                 reason_code=f"dangerous_command_{danger}",
                                 detail="Hermes detection: human approval required")
     sensitive = sensitive_category_in(call.category, call.operation)
     if sensitive:
-        return GateDecision(
+        return DualEngineGateDecision(
             status="approval_required",
             reason_code=f"sensitive_{sensitive}",
             detail="sensitive/reserved operations never execute via sidecar; "
                    "route through the Python approval path",
         )
-    return GateDecision(status="allowed", reason_code="ok")
+    return DualEngineGateDecision(status="allowed", reason_code="ok")
 
 
 # ------------------------------------------------------- sidecar 无第二真相
@@ -493,7 +493,7 @@ def detect_dangerous_command(command: Any) -> Optional[str]:
 # ---- Paperclip governance 形态 (MIT)：审计事件交 Python 账本 ----
 
 def governance_audit_event(context: GateContext, call: SidecarCall,
-                           decision: GateDecision) -> dict[str, Any]:
+                           decision: DualEngineGateDecision) -> dict[str, Any]:
     """稳定 reason_code + actor 类型化上下文的审计事件（不写库，交账本）。"""
     return {
         "event_type": "dual_engine.gate_decision",

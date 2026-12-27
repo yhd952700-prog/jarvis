@@ -24,10 +24,10 @@ def test_garbage_stamp_and_repr_fields_never_valid():
 
 
 def test_record_shapes_judged(tmp_path):
-    with pytest.raises(ev.EvidenceError):
+    with pytest.raises(ev.EvidenceChainError):
         ev.record_run(space_id=["alice"], question="q", claims=[],
                       path=tmp_path / "e.json")
-    with pytest.raises(ev.EvidenceError):
+    with pytest.raises(ev.EvidenceChainError):
         ev.record_run(space_id="s", question="q", claims="abc",
                       path=tmp_path / "e.json")
     run = ev.record_run(

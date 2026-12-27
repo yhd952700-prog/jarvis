@@ -4,7 +4,7 @@ import pytest
 from src.common.hash_chain import canonical_bytes
 from src.security.evidence.adapter import ManifestEvidenceAdapter
 from src.security.evidence.factory import get_timestamp_provider
-from src.security.evidence.errors import AdapterError, UnknownProviderError
+from src.security.evidence.errors import AdapterError, EvidenceUnknownProviderError
 from src.security.evidence.interfaces import (
     EvidenceBundle, SignatureToken, TimestampToken, VerificationResult,
     artifact_digest,
@@ -74,7 +74,7 @@ def test_garbage_bundle_fail_closed():
 
 
 def test_factory_and_local_shape_judgement():
-    with pytest.raises(UnknownProviderError):
+    with pytest.raises(EvidenceUnknownProviderError):
         get_timestamp_provider(["local"])
     from src.security.evidence.local_provider import (
         LocalRfc3161LikeProvider)

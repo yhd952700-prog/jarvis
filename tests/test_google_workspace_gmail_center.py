@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from src.integrations.connection_center import ConnectionCenter, InMemoryCredentialVault
-from src.integrations.google_workspace import GmailClient, NotConfiguredError, google_status, is_google_configured
+from src.integrations.google_workspace import GmailClient, GoogleWorkspaceNotConfiguredError, google_status, is_google_configured
 
 
 @pytest.fixture()
@@ -73,5 +73,5 @@ def test_is_google_configured_via_center(center, monkeypatch):
 
 def test_no_token_anywhere_raises(center, monkeypatch):
     monkeypatch.delenv("JARVIS_GOOGLE_ACCESS_TOKEN", raising=False)
-    with pytest.raises(NotConfiguredError):
+    with pytest.raises(GoogleWorkspaceNotConfiguredError):
         GmailClient(center=center)

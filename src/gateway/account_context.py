@@ -50,7 +50,7 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
-class KeyScope:
+class AccountKeyScope:
     """某账号的 Key 使用视角（模型路由与存储过滤的唯一输入）。
 
     * ``visible_to``：列表/默认模型可见的归属账号集合；
@@ -318,7 +318,7 @@ def require_manage(context: AccountContext, target: str) -> None:
 
 def key_scope_for(
     context: Optional[AccountContext] = None, *, principal: Optional[str] = None
-) -> KeyScope:
+) -> AccountKeyScope:
     """构造 Key 使用视角。
 
     新规矩（Hughes 2026-11-14，Key 不共用）：**任何账号只用自己的
@@ -346,7 +346,7 @@ def key_scope_for(
             # （可认无归属历史模型）；树已存在时树外主体按成员收窄，
             # 不得借 Key 视角拿到根的 allow_unowned。
             standalone = not manager.account_nodes()
-            return KeyScope(
+            return AccountKeyScope(
                 principal=principal,
                 is_root=standalone,
                 visible_to=(principal,),
@@ -361,7 +361,7 @@ def key_scope_for(
         )
 
     if context.is_member:
-        return KeyScope(
+        return AccountKeyScope(
             principal=context.principal,
             is_root=False,
             visible_to=(context.principal,),
@@ -371,7 +371,7 @@ def key_scope_for(
 
     # 根账号：Key 不共用，不再把已授权成员的 Key 放进 allow_owners；
     # 可见范围也只含自己（列表/详情里不再出现成员的模型配置）。
-    return KeyScope(
+    return AccountKeyScope(
         principal=context.principal,
         is_root=True,
         visible_to=(context.principal,),
@@ -380,7 +380,7 @@ def key_scope_for(
     )
 
 
-def enforce_key_use(scope: KeyScope, owner: Optional[str]) -> None:
+def enforce_key_use(scope: AccountKeyScope, owner: Optional[str]) -> None:
     """显式模型选择时的 Key 归属判定（定稿码见 §5.2）。
 
     Key 不共用（Hughes 2026-11-14 亲口定，2026-11-15 彻底移除开关）：
@@ -399,7 +399,7 @@ def enforce_key_use(scope: KeyScope, owner: Optional[str]) -> None:
 
 
 def audit_key_use(
-    scope: KeyScope,
+    scope: AccountKeyScope,
     owner: Optional[str],
     *,
     outcome: str = "allowed",

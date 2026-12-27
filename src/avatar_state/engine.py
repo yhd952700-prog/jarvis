@@ -99,7 +99,7 @@ __all__ = [
     "EVENT_STATE_MAP",
     "Event",
     "ApplyReason",
-    "ApplyResult",
+    "AvatarApplyResult",
     "Snapshot",
     "AvatarStateEngine",
 ]
@@ -471,7 +471,7 @@ class Snapshot:
 
 
 @dataclass(frozen=True)
-class ApplyResult:
+class AvatarApplyResult:
     """apply/emit 的结果：是否生效、原因、（补全 seq/时间戳的）事件、快照。"""
 
     applied: bool
@@ -535,7 +535,7 @@ class AvatarStateEngine:
         clock: Optional[Callable[[], float]] = None,
         completed_ttl_seconds: float = 3.0,
         event_ttl_seconds: Optional[float] = None,
-        event_sink: Callable[[Event, ApplyResult], None] | None = None,
+        event_sink: Callable[[Event, AvatarApplyResult], None] | None = None,
     ) -> None:
         if bounded_duration(completed_ttl_seconds, low=0.0) is None:
             raise ValueError(
@@ -576,7 +576,7 @@ class AvatarStateEngine:
         del errors[:-MAX_RETAINED_ERRORS]
 
     def set_event_sink(
-        self, sink: Callable[[Event, ApplyResult], None] | None
+        self, sink: Callable[[Event, AvatarApplyResult], None] | None
     ) -> None:
         """挂/摘事件日志 sink（持久化层重放完成后再挂，避免重放重记）。"""
         with self._lock:
@@ -595,7 +595,7 @@ class AvatarStateEngine:
         event_id: Optional[str] = None,
         employee_id: Optional[str] = None,
         run_id: Optional[str] = None,
-    ) -> ApplyResult:
+    ) -> AvatarApplyResult:
         """服务端发事件：引擎分配 event_id（可指定）/全局 seq/时间戳并应用。
 
         agent_id 与 employee_id 同一标识，二选一（都给须一致）。
@@ -617,7 +617,7 @@ class AvatarStateEngine:
         )
         return self.apply(event)
 
-    def apply(self, event: Event) -> ApplyResult:
+    def apply(self, event: Event) -> AvatarApplyResult:
         """应用一个事件实体（外部投递/重放亦走此路，含幂等/乱序判定）。"""
         if not isinstance(event, Event):
             raise TypeError("event must be an Event")
@@ -640,7 +640,7 @@ class AvatarStateEngine:
 
     def _apply_locked(
         self, event: Event, now: float, notifications: List[_Notification]
-    ) -> ApplyResult:
+    ) -> AvatarApplyResult:
         # 大写事件名别名归一（USER_INPUT_REQUIRED 等 -> 点分规范名）。
         canonical = EVENT_ALIASES.get(event.type)
         if canonical is not None:
@@ -656,13 +656,13 @@ class AvatarStateEngine:
 
         agent = self._agents.get(event.agent_id)
 
-        def reject(reason: ApplyReason) -> ApplyResult:
+        def reject(reason: ApplyReason) -> AvatarApplyResult:
             snapshot = (
                 self._snapshot_locked(event.agent_id, agent)
                 if agent is not None
                 else self._idle_snapshot(event.agent_id)
             )
-            return ApplyResult(False, reason, event, snapshot)
+            return AvatarApplyResult(False, reason, event, snapshot)
 
         if event.event_id in self._seen_event_ids:
             return reject(ApplyReason.DUPLICATE)
@@ -716,7 +716,7 @@ class AvatarStateEngine:
         snapshot = self._snapshot_locked(event.agent_id, agent)
         if self._signature_locked(agent) != before:
             notifications.append((snapshot, event))
-        return ApplyResult(True, ApplyReason.APPLIED, event, snapshot)
+        return AvatarApplyResult(True, ApplyReason.APPLIED, event, snapshot)
 
     @staticmethod
     def _detail_from_payload(event: Event, target: AvatarState) -> dict:

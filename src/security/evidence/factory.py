@@ -7,7 +7,7 @@ system defaults to the offline local mock so nothing blocks on an external/paid
 provider or an irreversible key ceremony.
 
 Selecting an unregistered provider is fail-closed: it raises
-:class:`UnknownProviderError` rather than silently falling back to a working one.
+:class:`EvidenceUnknownProviderError` rather than silently falling back to a working one.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from typing import Dict, Optional
 
 from src.common import security_evidence_value as _sev
 
-from .errors import UnknownProviderError
+from .errors import EvidenceUnknownProviderError
 from .interfaces import KeyLifecycle, Signer, TimestampProvider, EvidenceBundleVerifier
 from .local_provider import LocalRfc3161LikeProvider
 from .rfc3161_provider import Rfc3161TimestampProvider
@@ -46,7 +46,7 @@ def get_timestamp_provider(name: Optional[str] = None) -> TimestampProvider:
     name = _sev.provider_name_judged(name)
     cls = PROVIDERS.get(name)
     if cls is None:
-        raise UnknownProviderError(
+        raise EvidenceUnknownProviderError(
             f"unknown TSA provider {name!r}; registered={sorted(PROVIDERS)}"
         )
     return cls()

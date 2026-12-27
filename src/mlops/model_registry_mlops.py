@@ -29,7 +29,7 @@ class ModelStage(str, Enum):
     ARCHIVED = "archived"
 
 
-class ApprovalStatus(str, Enum):
+class MlopsApprovalStatus(str, Enum):
     """Approval workflow status."""
 
     PENDING = "pending"
@@ -75,14 +75,14 @@ class ModelVersionMLOps:
     code_commit: str = ""
     approved_by: Optional[str] = None
     approved_at: Optional[str] = None
-    approval_status: ApprovalStatus = ApprovalStatus.PENDING
+    approval_status: MlopsApprovalStatus = MlopsApprovalStatus.PENDING
     lineage: List[str] = field(default_factory=list)
     metadata: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def is_approved(self) -> bool:
         """Whether this version is approved."""
-        return self.approval_status == ApprovalStatus.APPROVED
+        return self.approval_status == MlopsApprovalStatus.APPROVED
 
     @property
     def is_production(self) -> bool:
@@ -133,7 +133,7 @@ class ApprovalRequest:
     version_id: str = ""
     requester: str = ""
     approver: str = ""
-    status: ApprovalStatus = ApprovalStatus.PENDING
+    status: MlopsApprovalStatus = MlopsApprovalStatus.PENDING
     comments: List[Dict[str, Any]] = field(default_factory=list)
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     resolved_at: Optional[str] = None
@@ -543,11 +543,11 @@ class MLOpsModelRegistry:
             version_id=version_id,
             requester=requester,
             approver=approver,
-            status=ApprovalStatus.PENDING,
+            status=MlopsApprovalStatus.PENDING,
         )
 
         self._approvals[request.request_id] = request
-        version.approval_status = ApprovalStatus.PENDING
+        version.approval_status = MlopsApprovalStatus.PENDING
 
         return request
 
@@ -572,7 +572,7 @@ class MLOpsModelRegistry:
         if not request:
             return None
 
-        request.status = ApprovalStatus.REVIEWING
+        request.status = MlopsApprovalStatus.REVIEWING
         request.comments.append(
             {
                 "author": reviewer,
@@ -584,7 +584,7 @@ class MLOpsModelRegistry:
 
         version = self._versions.get(request.version_id)
         if version:
-            version.approval_status = ApprovalStatus.REVIEWING
+            version.approval_status = MlopsApprovalStatus.REVIEWING
 
         return request
 
@@ -609,7 +609,7 @@ class MLOpsModelRegistry:
         if not request:
             return None
 
-        request.status = ApprovalStatus.APPROVED
+        request.status = MlopsApprovalStatus.APPROVED
         request.decision = "approved"
         request.resolved_at = datetime.now(timezone.utc).isoformat()
         request.comments.append(
@@ -623,7 +623,7 @@ class MLOpsModelRegistry:
 
         version = self._versions.get(request.version_id)
         if version:
-            version.approval_status = ApprovalStatus.APPROVED
+            version.approval_status = MlopsApprovalStatus.APPROVED
             version.approved_by = approver
             version.approved_at = request.resolved_at
 
@@ -650,7 +650,7 @@ class MLOpsModelRegistry:
         if not request:
             return None
 
-        request.status = ApprovalStatus.REJECTED
+        request.status = MlopsApprovalStatus.REJECTED
         request.decision = "rejected"
         request.resolved_at = datetime.now(timezone.utc).isoformat()
         request.comments.append(
@@ -664,7 +664,7 @@ class MLOpsModelRegistry:
 
         version = self._versions.get(request.version_id)
         if version:
-            version.approval_status = ApprovalStatus.REJECTED
+            version.approval_status = MlopsApprovalStatus.REJECTED
 
         return request
 
@@ -822,7 +822,7 @@ class MLOpsModelRegistry:
             "approvals_pending": sum(
                 1
                 for a in self._approvals.values()
-                if a.status == ApprovalStatus.PENDING
+                if a.status == MlopsApprovalStatus.PENDING
             ),
             "total_transitions": len(self._transitions),
         }

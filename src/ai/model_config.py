@@ -388,7 +388,7 @@ def _usable(
 ) -> bool:
     """Key **可用性**：在可见的基础上，再要求归属一致（Key 不共用）。
 
-    ``allow_owners`` 是 ``KeyScope.allow_owners`` 的原样传入：根账号包含自己、
+    ``allow_owners`` 是 ``AccountKeyScope.allow_owners`` 的原样传入：根账号包含自己、
     空归属历史模型；成员只有自己。``None`` 表示不追加收窄
     （进程内部 / 旧调用方）。旧的“共享授权”口径已彻底移除
     （Hughes 2026-11-14 亲口定，2026-11-15 清掉开关）：没有任何授权能

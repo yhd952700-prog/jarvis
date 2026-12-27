@@ -239,7 +239,7 @@ def test_evidence_redirect_https_downgrade_rejected(authority):
     from src.ai import evidence_chain
 
     handler = evidence_chain._GuardedRedirect()
-    with pytest.raises(evidence_chain.EvidenceError):
+    with pytest.raises(evidence_chain.EvidenceChainError):
         handler.redirect_request(
             _redirect_req("https://feed.residual.test/a"), None,
             302, "Found", {}, "http://feed.residual.test/a")

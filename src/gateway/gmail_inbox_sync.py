@@ -87,7 +87,7 @@ def sync_gmail_inbox(
     """
     from src.integrations.google_workspace import (
         GmailClient,
-        NotConfiguredError,
+        GoogleWorkspaceNotConfiguredError,
         is_google_configured,
     )
     from . import inbox_store
@@ -98,7 +98,7 @@ def sync_gmail_inbox(
         gmail = client if client is not None else GmailClient(
             center=center, space_id=space_id)
         recent = gmail.list_recent_unread(max_results=max_results)
-    except NotConfiguredError:
+    except GoogleWorkspaceNotConfiguredError:
         return {"status": "not_connected", "synced": 0, "total": 0}
     except Exception as exc:  # noqa: BLE001 - 同步失败不拖垮调用方
         logger.warning("gmail inbox sync failed: %s", exc)

@@ -12,7 +12,7 @@ class EvidenceError(Exception):
     """Base class for all evidence-subsystem errors."""
 
 
-class UnknownProviderError(EvidenceError):
+class EvidenceUnknownProviderError(EvidenceError):
     """Raised when ``JARVIS_TSA_PROVIDER`` (or an explicit name) selects a
     provider that is not registered. Fail-closed: an unconfigured provider is
     rejected, never silently defaulted to a working one."""

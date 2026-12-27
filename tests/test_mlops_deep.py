@@ -14,12 +14,12 @@ from src.mlops.experiment_tracker import (
     RunStatus,
 )
 from src.mlops.model_registry_mlops import (
-    ApprovalStatus,
+    MlopsApprovalStatus,
     MLOpsModelRegistry,
     ModelStage,
 )
 from src.mlops.monitoring import (
-    AlertLevel,
+    MlopsAlertLevel,
     DriftSeverity,
     ModelMonitor,
     SLAConfig,
@@ -199,9 +199,9 @@ class TestMLOpsModelRegistry:
         reg = MLOpsModelRegistry()
         v = reg.register_version("model-a", "1.0.0")
         req = reg.request_approval(v.version_id, requester="dev", approver="lead")
-        assert req.status == ApprovalStatus.PENDING
+        assert req.status == MlopsApprovalStatus.PENDING
         approved = reg.approve_version(req.request_id, approver="lead", comments="lgtm")
-        assert approved.status == ApprovalStatus.APPROVED
+        assert approved.status == MlopsApprovalStatus.APPROVED
         assert reg.get_version(v.version_id).is_approved
 
     def test_rejection_workflow(self):
@@ -209,7 +209,7 @@ class TestMLOpsModelRegistry:
         v = reg.register_version("model-a", "1.0.0")
         req = reg.request_approval(v.version_id, requester="dev", approver="lead")
         rejected = reg.reject_version(req.request_id, approver="lead", reason="not ready")
-        assert rejected.status == ApprovalStatus.REJECTED
+        assert rejected.status == MlopsApprovalStatus.REJECTED
         assert not reg.get_version(v.version_id).is_approved
 
     def test_lineage_parent_child(self):

@@ -61,7 +61,7 @@ _LOCK = threading.Lock()
 # 留 Python，仅 hostname/provider 与 typed facts 进 IPC。
 
 
-class EvidenceError(ValueError):
+class EvidenceChainError(ValueError):
     """证据链契约非法（fail-closed）。"""
 
 
@@ -85,7 +85,7 @@ def _load(path: Optional[Path] = None) -> Dict[str, Any]:
 
     旧实现吞一切异常回空账本，下一次写入即整份覆盖损坏文件、
     历史静默全丢（2026-12-25 账本锁残留核查）。现在抛
-    EvidenceError 且原文件保留待人工恢复，绝不冒充空账本。
+    EvidenceChainError 且原文件保留待人工恢复，绝不冒充空账本。
     """
     from src.common.atomic_write import read_text_with_retry
 
@@ -95,19 +95,19 @@ def _load(path: Optional[Path] = None) -> Dict[str, Any]:
     except FileNotFoundError:
         return {"runs": []}
     except (OSError, UnicodeDecodeError) as exc:
-        raise EvidenceError(
+        raise EvidenceChainError(
             f"证据链账本不可读（{type(exc).__name__}），已停止操作，"
             "原文件保留。") from exc
     try:
         raw = json.loads(text)
     except ValueError as exc:
-        raise EvidenceError(
+        raise EvidenceChainError(
             "证据链账本已损坏（JSON 无法解析），已停止操作，"
             "原文件保留待恢复。") from exc
     if not isinstance(raw, dict):
-        raise EvidenceError("证据链账本已损坏（根节点不是对象），原文件保留。")
+        raise EvidenceChainError("证据链账本已损坏（根节点不是对象），原文件保留。")
     if not isinstance(raw.setdefault("runs", []), list):
-        raise EvidenceError("证据链账本已损坏（runs 形状非法），原文件保留。")
+        raise EvidenceChainError("证据链账本已损坏（runs 形状非法），原文件保留。")
     # 存量坏行读面清洗跳过（不回写）：一条坏行不崩整账本，
     # 重复 run_id 首条为准。
     raw["runs"] = evv.clean_runs(raw["runs"])
@@ -139,7 +139,7 @@ def _save(state: Dict[str, Any], path: Optional[Path] = None) -> None:
 def _require_space(space_id: Any) -> str:
     space = evv.space_or_empty(space_id)
     if not space:
-        raise EvidenceError("证据 run 必须带 space_id（Space 隔离，fail-closed）")
+        raise EvidenceChainError("证据 run 必须带 space_id（Space 隔离，fail-closed）")
     return space
 
 
@@ -339,9 +339,9 @@ def record_run(*, space_id: str, question: str,
     space = _require_space(space_id)
     q = evv.text_or_empty(question, evv.MAX_QUESTION)
     if not q:
-        raise EvidenceError("研究问题不能为空")
+        raise EvidenceChainError("研究问题不能为空")
     if claims is not None and not isinstance(claims, (list, tuple)):
-        raise EvidenceError("claims 必须是列表")
+        raise EvidenceChainError("claims 必须是列表")
     now = _now_iso()
     norm_claims: List[Dict[str, Any]] = []
     seen_claims, seen_sources = set(), set()
@@ -503,7 +503,7 @@ def _http_get_json(url: str, timeout: float) -> Any:
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         body = resp.read(_MAX_BODY_BYTES + 1)
     if len(body) > _MAX_BODY_BYTES:
-        raise EvidenceError("响应超限")
+        raise EvidenceChainError("响应超限")
     return json.loads(body.decode("utf-8", "replace"))
 
 
@@ -631,11 +631,11 @@ def search_crossref(query: str, limit: int = 5,
 # ---------------------------------------------------------------- 深读
 class _GuardedRedirect(CredentialSafeRedirectHandler):
     """逐跳复检 + https 降级一律拒（判定归 redirect_guard 权威；
-    拒绝保 EvidenceError，调用方按抓取失败诚实降级）。"""
+    拒绝保 EvidenceChainError，调用方按抓取失败诚实降级）。"""
 
     def __init__(self):
         super().__init__(refuse_downgrade=True,
-                         refusal_error=lambda m: EvidenceError(m))
+                         refusal_error=lambda m: EvidenceChainError(m))
 
     def validate_target(self, url):
         _assert_fetchable(url)
@@ -643,7 +643,7 @@ class _GuardedRedirect(CredentialSafeRedirectHandler):
 
 def _assert_fetchable(url: str) -> None:
     if not _valid_url(url):
-        raise EvidenceError("来源链接不合法，已拒绝抓取")
+        raise EvidenceChainError("来源链接不合法，已拒绝抓取")
     from src.ai.net_guard import (assert_safe_runtime_target,
                                   request_uses_proxy)
 
@@ -665,7 +665,7 @@ def fetch_excerpt(url: str, timeout: float = _FETCH_TIMEOUT,
         body = resp.read(_MAX_BODY_BYTES + 1)
         ctype = str(resp.headers.get("Content-Type") or "")
     if len(body) > _MAX_BODY_BYTES:
-        raise EvidenceError("原文超限，未深读")
+        raise EvidenceChainError("原文超限，未深读")
     text = body.decode("utf-8", "replace")
     if "html" in ctype or text.lstrip()[:1] == "<":
         from src.common.web_extract import extract_web_article
@@ -696,7 +696,7 @@ def research(*, space_id: str, question: str,
     space = _require_space(space_id)
     q = evv.text_or_empty(question, evv.MAX_QUESTION)
     if not q:
-        raise EvidenceError("研究问题不能为空")
+        raise EvidenceChainError("研究问题不能为空")
     max_results = evv.bounded_int(max_results, 6, 1, 12)
     deep_read_top = evv.bounded_int(deep_read_top, 3, 0, 12)
     include_scholarly = include_scholarly is True
