@@ -13,6 +13,16 @@ rode container stage/elapsed into the label, and read
 now fails closed: only bounded real text/scalars render, only
 real True enables/runs, budgets are judged and capped, nothing
 echoes. Text judgement delegates to ``show_value.display_text``.
+
+render-check-b: the pdf-render dual-engine adapter stringified
+a container space into the IPC envelope, crashed on unhashable
+method / bare-string params / non-mapping response, echoed
+unknown method, container errors and transport exceptions,
+let secret params ride, and refilled a tampered verdict raw
+(container engine, ``enabled="false"`` status, unknown action
+falling through). Envelope/params/error judgement delegates
+to ``failure_value``; only the TS core's real verdict shape
+per method refills.
 """
 from __future__ import annotations
 
@@ -24,6 +34,11 @@ from .show_value import display_text, mapping_or_empty
 __all__ = [
     "MAX_RENDER_CHARS",
     "judged_budget",
+    "judged_pdf_method",
+    "judged_pdf_params",
+    "judged_pdf_space",
+    "pdf_error_parts",
+    "pdf_verdict_or_none",
     "mapping_or_empty",
     "render_flag",
     "render_name",
@@ -83,3 +98,159 @@ def render_name(value: Any, fallback: str = "未命名技能") -> str:
     """Bounded real display name; container repr never rides."""
     text = display_text(value, 80).replace("<", "").replace(">", "").strip()
     return text or fallback
+
+
+# --- pdf render dual-engine adapter + verdict refill (render-check-b) ---
+
+def judged_pdf_space(value):
+    """Bounded single-token envelope Space; garbage reads None."""
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_pdf_method(value, methods):
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_pdf_params(value):
+    """Real mapping params, secret-named keys dropped; else None."""
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def pdf_error_parts(error) -> dict:
+    """Judged error parts; neutral message carries the core label."""
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "pdf-render core refused"
+    return parts
+
+
+_PDF_RAISE_SOURCES = {
+    "scale_gate": {"scale"},
+    "open_gate": {"isinstance", "truthy", "len"},
+    "header_gate": {"header"},
+    "load_outcome": {"import"},
+    "document_outcome": {"message", "len"},
+    "info_plan": set(),
+    "page_gate": {"page_index"},
+    "render_size": {"width", "height"},
+    "status_shape": {"version_bool"},
+}
+
+_PDF_ACTIONS = {
+    "scale_gate": {"raise", "raise_scale", "proceed"},
+    "open_gate": {"raise", "raise_empty", "raise_too_big",
+                  "proceed_header"},
+    "header_gate": {"raise", "raise_header", "proceed_load"},
+    "load_outcome": {"raise", "raise_unavailable", "proceed_open"},
+    "document_outcome": {"raise", "raise_unavailable_passthrough",
+                         "raise_encrypted", "raise_corrupt",
+                         "raise_no_pages", "raise_too_many_pages",
+                         "accept"},
+    "info_plan": {"info"},
+    "page_gate": {"raise", "raise_page_range", "proceed"},
+    "render_size": {"raise", "raise_too_many_pixels", "proceed"},
+    "status_shape": {"raise", "status"},
+}
+
+
+def _pdf_int(value, lo, hi):
+    return type(value) is int and lo <= value <= hi
+
+
+def pdf_verdict_or_none(method, params, verdict):
+    """Only the TS pdf-render core's real verdict shape per method.
+
+    Tampered verdicts (non-mapping, container/unknown action,
+    garbage status fields, page counts disagreeing with the
+    probed facts) read None; the caller fails closed neutral.
+    """
+    if type(verdict) is not dict or method not in _PDF_ACTIONS:
+        return None
+    action = verdict.get("action")
+    if type(action) is not str or action not in _PDF_ACTIONS[method]:
+        return None
+    facts = params if type(params) is dict else {}
+    keys = set(verdict)
+    if action == "raise":
+        if keys != {"action", "source"} \
+                or verdict["source"] not in _PDF_RAISE_SOURCES[method]:
+            return None
+        return dict(verdict)
+    if action in ("proceed", "proceed_header", "proceed_load",
+                  "proceed_open", "raise_empty", "raise_header",
+                  "raise_unavailable", "raise_unavailable_passthrough",
+                  "raise_encrypted", "raise_corrupt", "raise_no_pages"):
+        # page_gate proceed carries page_count, handled below.
+        if method == "page_gate" and action == "proceed":
+            pass
+        elif keys != {"action"}:
+            return None
+        else:
+            return dict(verdict)
+    if action == "raise_scale":
+        if keys != {"action", "min_scale", "max_scale"} \
+                or verdict["min_scale"] != 0.5 \
+                or verdict["max_scale"] != 3.0 \
+                or type(verdict["min_scale"]) not in (int, float) \
+                or type(verdict["max_scale"]) not in (int, float):
+            return None
+        return dict(verdict)
+    if action == "raise_too_big":
+        length = facts.get("length")
+        if keys != {"action", "size_mb", "max_mb"} \
+                or verdict["max_mb"] != 20 \
+                or not _pdf_int(verdict["size_mb"], 20, 10 ** 9) \
+                or type(length) is not int \
+                or verdict["size_mb"] != length // (1024 * 1024):
+            return None
+        return dict(verdict)
+    if action in ("accept", "raise_too_many_pages"):
+        page_count = verdict.get("page_count")
+        if page_count != facts.get("page_count") \
+                or type(page_count) is not int:
+            return None
+        if action == "accept":
+            if keys != {"action", "page_count"} \
+                    or not 1 <= page_count <= 300:
+                return None
+        elif keys != {"action", "page_count", "max_pages"} \
+                or verdict["max_pages"] != 300 or page_count <= 300:
+            return None
+        return dict(verdict)
+    if action == "info":
+        page_count = verdict.get("page_count")
+        if keys != {"action", "page_count", "indices"} \
+                or page_count != facts.get("page_count") \
+                or not _pdf_int(page_count, 0, 300) \
+                or verdict["indices"] != list(range(page_count)):
+            return None
+        return dict(verdict)
+    if action in ("proceed", "raise_page_range") \
+            and method == "page_gate":
+        page_count = verdict.get("page_count")
+        if keys != {"action", "page_count"} \
+                or page_count != facts.get("page_count") \
+                or not _pdf_int(page_count, 0, 300):
+            return None
+        return dict(verdict)
+    if action == "raise_too_many_pixels":
+        if keys != {"action", "max_mp"} or verdict["max_mp"] != 40:
+            return None
+        return dict(verdict)
+    if action == "status":
+        if keys != {"action", "engine", "enabled", "version_source",
+                    "max_pdf_mb", "max_pages"} \
+                or verdict["engine"] != "pypdfium2" \
+                or type(verdict["enabled"]) is not bool \
+                or verdict["version_source"] not in ("version", "none") \
+                or (not verdict["enabled"]
+                    and verdict["version_source"] != "none") \
+                or verdict["max_pdf_mb"] != 20 \
+                or verdict["max_pages"] != 300:
+            return None
+        return dict(verdict)
+    return None

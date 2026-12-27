@@ -29,6 +29,7 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
+from src.common.render_value import pdf_verdict_or_none
 from src.dual_engine import pdf_render_judgement as _contract
 
 __all__ = [
@@ -88,8 +89,19 @@ class RenderedPage:
 
 
 def _judge(method, params):
-    """One judgement call to the TS sole authority; fail closed."""
-    return _contract.judge(method, params)
+    """One judgement call to the TS sole authority; fail closed.
+
+    render-check-b: a tampered verdict refilled raw
+    (container engine, ``enabled="false"`` status, unknown
+    action falling through to a None document). Only the
+    TS core's real verdict shape per method refills;
+    garbage is a neutral contract refusal."""
+    verdict = pdf_verdict_or_none(
+        method, params, _contract.judge(method, params))
+    if verdict is None:
+        raise _contract.PdfRenderContractError(
+            "pdf-render core refused: malformed verdict")
+    return verdict
 
 
 def _err(exc):
