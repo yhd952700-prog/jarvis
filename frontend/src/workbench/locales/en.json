@@ -671,6 +671,7 @@
  "三级权限默认拒绝：账号状态、空间上限、员工勾选任一不过都不能用；员工看不到 Token。": "Three-level permissions deny by default: account status, Space cap and employee selection must all pass; employees never see the Token.",
  "上一级": "Up one level",
  "上一页": "Previous",
+ "上一条日历操作还在处理，请稍候，不要重复点。": "The previous calendar action is still running. Please wait and do not click again.",
  "上下文数据接口": "Context data API",
  "上传中…": "Uploading…",
  "上传企业文档": "Upload enterprise document",

@@ -13420,28 +13420,37 @@ function wkSaveBlob(blob,name){
  setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},500)}
 function calFail(label,e){
  st.calMsg=label+"失败："+JarvisAdapter.errorText(e);render()}
+var calInFlight={};
+function calGuard(act){/* beauty6-b60: mutating calendar acts drop re-entry while in flight; double-click created duplicate events and follow-up tasks. */
+ if(calInFlight[act]){st.calMsg="上一条日历操作还在处理，请稍候，不要重复点。";render();return true}
+ calInFlight[act]=true;return false}
+function calDone(act){delete calInFlight[act]}
 var calendarBridge={
  onImportIcs:function(file){
   if(!file)return;
   if(!live()){st.calMsg="还没连接后端，导入未执行。";render();return}
+  if(calGuard("calImport"))return;
   JarvisAdapter.importCalendarIcs(file).then(function(d){
    st.calMsg="已导入 "+((d&&d.imported)||0)+" 条日程（后端已确认）。";
-   load()}).catch(function(e){calFail("导入 .ics",e)})},
+   load()}).catch(function(e){calFail("导入 .ics",e)})
+   .finally(function(){calDone("calImport")})},
  onAct:function(act,a,b,c,d){
   var A=JarvisAdapter;
   if(!live()){st.calMsg="还没连接后端，操作未执行，不显示假成功。";render();return}
-  if(act==="calCreate"){
+  if(act==="calCreate"){if(calGuard(act))return;
    var body={title:String(a||"").trim(),start:b,location:String(d||"")};
    if(c)body.end=c;
    A.createCalendarEvent(body).then(function(r){
     var conf=(r&&r.conflicts)||[];
     st.calMsg="日程已创建（后端已确认）"+(conf.length?
      "；注意与 "+conf.length+" 条已有日程时间冲突。":"。");
-    load()}).catch(function(e){calFail("新建日程",e)})}
-  else if(act==="calDelete"){
+    load()}).catch(function(e){calFail("新建日程",e)})
+   .finally(function(){calDone(act)})}
+  else if(act==="calDelete"){if(calGuard(act))return;
    A.deleteCalendarEvent(a).then(function(){
     st.calMsg="日程已删除（后端已确认）。";load()})
-    .catch(function(e){calFail("删除日程",e)})}
+    .catch(function(e){calFail("删除日程",e)})
+   .finally(function(){calDone(act)})}
   else if(act==="calDue"){
    A.dueCalendarEvents(1440).then(function(r){
     st.calDue=(r&&r.events)||[];
@@ -13452,12 +13461,13 @@ var calendarBridge={
     wkSaveBlob(blob,"jarvis-calendar.ics");
     st.calMsg="日历 .ics 已导出下载（后端真文件）。";render()})
     .catch(function(e){calFail("导出 .ics",e)})}
-  else if(act==="caldavSync"){
+  else if(act==="caldavSync"){if(calGuard(act))return;
    A.syncCaldav({url:String(a||"").trim(),username:String(b||"").trim(),
     password:String(c||"")}).then(function(r){
     st.calMsg="CalDAV 同步完成，导入 "+((r&&r.imported)||0)+
      " 条（后端已确认，密码未存储）。";load()})
-    .catch(function(e){calFail("CalDAV 同步",e)})}
+    .catch(function(e){calFail("CalDAV 同步",e)})
+   .finally(function(){calDone(act)})}
   else if(act==="meetUpcoming"){
    A.upcomingMeetings(1440).then(function(r){
     st.meetUpcoming=(r&&r.meetings)||[];
@@ -13484,7 +13494,7 @@ var calendarBridge={
    A.getMeetingWrapUp(a).then(function(r){
     st.calDetail=JSON.stringify(r,null,2).slice(0,4000);render()})
     .catch(function(e){calFail("看会后整理",e)})}
-  else if(act==="meetWrapSave"){
+  else if(act==="meetWrapSave"){if(calGuard(act))return;
    var decisions=String(b||"").split("\n").map(function(x){return x.trim()})
     .filter(Boolean);
    var followUps=String(c||"").split("\n").map(function(x){return x.trim()})
@@ -13496,7 +13506,8 @@ var calendarBridge={
     st.calMsg="会后整理已保存（后端已确认，跟进任务 "+
      (((r&&r.task_ids)||[]).length)+" 个已建成小队任务；Bot 未进会）。";
     st.calDetail=JSON.stringify(r,null,2).slice(0,4000);render()})
-    .catch(function(e){calFail("保存会后整理",e)})}
+    .catch(function(e){calFail("保存会后整理",e)})
+   .finally(function(){calDone(act)})}
  }};
 function knRow(id,label,sub){return{id:String(id||""),label:String(label||"未命名"),
  sub:String(sub||"")}}

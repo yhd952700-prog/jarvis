@@ -354,3 +354,8 @@ NO-VISUAL-CHANGE: beauty6-b58 island card keyboard repeat/nested guards only, sh
 - [x] 真缺陷修（30类 派活/审批/连接）：连接应用/技能两岛弹窗 run(promise) 先求值 bridge 调用、无 busy 禁用，双击添加/连接/撤销/启用/删除/保存重复发变更（重复账号/技能/MCP、双撤销双启用）。修 run 改 thunk+busyRef 重入丢弃，十处提交按钮 disabled={busy}；守卫 test_beauty6_b59_modal_busy 先红3后绿，b5x 守卫共42 passed --noconftest（高载标注，终态 CI）；secondary islands 重建（借 fix-b2 node_modules symlink 已撤）+双入口同步+build:sw；形状不动。
 - [ ] 未验如实：真浏览器双击实测/截图（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes 视觉验收。
 NO-VISUAL-CHANGE: beauty6-b59 modal double-submit busy guards only, shape unchanged.
+
+## 第三十二批 beauty6-b60 日历变更防双击重复提交（2026-12-27）
+- [x] 真缺陷修（30类 日历/派活，b59 残留同类）：日历岛变更键（新建日程/CalDAV同步/保存整理/确认删除/导入.ics）岛+宿主双无在途守卫，宿主 calendarBridge 每点直发异步调用，双击新建重复日程、双击保存整理重复建跟进任务。修宿主唯一权威 calInFlight：变更 act 在途重入丢弃+人话提示、settle 释放，只读 act 不拦；守卫 test_beauty6_b60_calendar_busy 先红2后绿，b5x+b60 守卫回归 --noconftest（高载标注，终态 CI）；sync 双入口 md5 一致+build:sw；形状不动。
+- [ ] 未验如实：真浏览器双击实测/截图（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes 视觉验收。
+NO-VISUAL-CHANGE: beauty6-b60 calendar mutating-act in-flight guards only, shape unchanged.
