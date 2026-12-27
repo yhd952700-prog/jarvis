@@ -21,6 +21,11 @@ import logging
 import time
 from typing import Any, Callable, Dict, Iterator, List, Optional
 
+from src.common.integration_value import (
+    approval_token_or_none,
+    detail_text,
+)
+
 from .base_adapter import IntegrationError
 
 logger = logging.getLogger("jarvis.integrations.approval_gate")
@@ -39,11 +44,15 @@ def decision_approval_checker(approval_id: str) -> Optional[str]:
         from src.gateway.decision_approval import decision_status
     except Exception:
         return None
-    record = decision_status(approval_id)
-    if not record:
+    aid = approval_token_or_none(approval_id)
+    if aid is None:
         return None
-    status = str(record.get("status") or record.get("state") or "")
-    return status or None
+    record = decision_status(aid)
+    if not isinstance(record, dict) or not record:
+        return None
+    status = record.get("status") or record.get("state")
+    return status.strip() if isinstance(status, str) \
+        and status.strip() else None
 
 
 def decision_approval_consumer(operation: str, approval_id: str) -> Optional[str]:
@@ -59,12 +68,17 @@ def decision_approval_consumer(operation: str, approval_id: str) -> Optional[str
         store = get_workflow_store()
     except Exception:
         return "denied_no_channel"
-    record = store.get_approval(str(approval_id))
-    if not record:
+    op = approval_token_or_none(operation)
+    aid = approval_token_or_none(approval_id)
+    if op is None or aid is None:
         return "denied_not_found"
-    if str(record.get("operation") or "") != str(operation):
+    record = store.get_approval(aid)
+    if not isinstance(record, dict) or not record:
+        return "denied_not_found"
+    if approval_token_or_none(record.get("operation")) != op:
         return "denied_operation_mismatch"
-    status = str(record.get("status") or "")
+    raw_status = record.get("status")
+    status = raw_status.strip() if isinstance(raw_status, str) else ""
     if status != "approved":
         return {
             "rejected": "denied_rejected",
@@ -76,7 +90,8 @@ def decision_approval_consumer(operation: str, approval_id: str) -> Optional[str
 
     if epoch_expired(record.get("expires_at")):
         return "denied_expired"
-    if not store.consume_approval(str(approval_id), operation=str(operation)):
+    # consume 返回 "false" 此前真值读消费成功。
+    if store.consume_approval(aid, operation=op) is not True:
         return "denied_already_consumed"
     return None
 
@@ -93,8 +108,10 @@ class WriteApprovalGate:
         # 而是全部拒绝。consumer 在场时以消费判定为准（绑
         # operation + 过期 + 一单一次）；仅 checker 的注入面
         # （测试替身）保留旧状态判定。
-        self._checker = checker
-        self._consumer = consumer
+        # 非 callable checker 此前 has_channel 读有通道、require
+        # 才崩；构造面判定，垃圾读无通道 fail-closed。
+        self._checker = checker if callable(checker) else None
+        self._consumer = consumer if callable(consumer) else None
         self.audit_trail: List[Dict[str, Any]] = []
 
     @property
@@ -103,18 +120,35 @@ class WriteApprovalGate:
 
     def _record(self, operation: str, approval_id: str, verdict: str, detail: str) -> None:
         entry = {
-            "operation": operation,
-            "approval_id": approval_id,
-            "verdict": verdict,
-            "detail": detail,
+            "operation": approval_token_or_none(operation) or "",
+            "approval_id": approval_token_or_none(approval_id) or "",
+            "verdict": approval_token_or_none(verdict)
+            or "denied_unknown_status",
+            "detail": detail_text(detail),
             "at": time.time(),
         }
         self.audit_trail.append(entry)
+        # 留痕封顶，防无界增长（旧条目先出）。
+        del self.audit_trail[:-1000]
         logger.info("write-approval %s: %s (%s)", verdict, operation, detail)
 
     def require(self, operation: str, approval_id: Optional[str] = None,
                 adapter_name: Optional[str] = None) -> None:
         """断言本次写操作已获批准；任何不确定状态都抛 ApprovalRequiredError。"""
+        # integration-check：list operation/approval_id 此前
+        # str() 化 repr 身份照过 checker、unhashable verdict/
+        # status 崩门。凭单先判定，垃圾 fail-closed。
+        operation = approval_token_or_none(operation) or ""
+        approval_id = approval_token_or_none(approval_id)
+        if not operation:
+            self._record("", approval_id or "",
+                         "denied_no_approval_id",
+                         "调用方未提供有效 operation")
+            raise ApprovalRequiredError(
+                "操作未执行：缺少有效操作标识（operation），"
+                "按未批准处理。",
+                adapter_name=adapter_name,
+            )
         if self._checker is None and self._consumer is None:
             self._record(operation, approval_id or "", "denied_no_channel",
                          "未配置审批通道，写类操作默认拒绝（fail-closed）")
@@ -143,6 +177,8 @@ class WriteApprovalGate:
                     adapter_name=adapter_name,
                 ) from exc
             if verdict is not None:
+                if not isinstance(verdict, str):
+                    verdict = "denied_unknown_status"
                 human = {
                     "denied_operation_mismatch":
                         "该审批单批的是别的操作，与本次操作不绑定",
@@ -171,6 +207,10 @@ class WriteApprovalGate:
                 f"操作 {operation} 未执行：审批状态查询失败（{exc}），按未批准处理。",
                 adapter_name=adapter_name,
             ) from exc
+        if isinstance(status, str):
+            status = status.strip()
+        else:
+            status = None if status is None else "unknown"
         if status != "approved":
             verdict = {
                 "rejected": "denied_rejected",
@@ -208,7 +248,8 @@ _approval_id_var: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar
 @contextlib.contextmanager
 def approval_context(approval_id: Optional[str]) -> Iterator[None]:
     """在上下文内为写类调用提供审批单号（中央守卫的凭单来源之二）。"""
-    token = _approval_id_var.set(approval_id)
+    token = _approval_id_var.set(
+        approval_token_or_none(approval_id))
     try:
         yield
     finally:

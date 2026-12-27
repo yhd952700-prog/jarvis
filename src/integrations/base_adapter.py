@@ -22,6 +22,19 @@ from enum import Enum
 from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
 from urllib.parse import urljoin
 
+from src.common.integration_value import (
+    adapter_name,
+    adapter_name_or_none,
+    config_int_or_default,
+    config_text,
+    detail_text,
+    metadata_copy,
+    probe_value_ok,
+    status_count,
+    status_moment_or_none,
+    status_seconds,
+    true_flag,
+)
 from src.common.rate_value import rate_or_default
 from src.common.redaction import redact_log_text
 from src.common.redirect_guard import credential_safe_urlopen  # noqa: F401  (适配器重定向凭据唯一权威，redirect-sweep)
@@ -70,6 +83,36 @@ class IntegrationConfig:
     extra: Dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        # integration-check：名字/地址/凭据容器形状此前照收，
+        # list name 进注册表 unhashable 崩、list api_key 进请求头
+        # repr 骑行、timeout 字符串迟崩。构造即判定（判定归
+        # integration_value 唯一权威）；base_url 空串保留
+        # （meta_social 等自声明默认地址）。
+        self.name = adapter_name(self.name)
+        self.base_url = config_text(
+            self.base_url, "base_url") or ""
+        if isinstance(self.auth_type, str) and not isinstance(
+                self.auth_type, AuthType):
+            try:
+                self.auth_type = AuthType(self.auth_type.strip())
+            except ValueError:
+                raise ValueError(
+                    "invalid integration config auth_type") from None
+        elif not isinstance(self.auth_type, AuthType):
+            raise ValueError("invalid integration config auth_type")
+        for _field in ("api_key", "client_id", "client_secret",
+                       "access_token", "refresh_token", "username",
+                       "password", "webhook_secret"):
+            setattr(self, _field, config_text(
+                getattr(self, _field), _field, limit=8192))
+        self.timeout = config_int_or_default(
+            self.timeout, 30, 1, 3600)
+        self.max_retries = config_int_or_default(
+            self.max_retries, 3, 0, 10)
+        # extra 可带 transport/checker 注入对象，只浅拷贝防别名；
+        # 非 dict 读空（此前 .get 崩适配器构造）。
+        self.extra = dict(self.extra) if isinstance(
+            self.extra, dict) else {}
         self.normalize_rate_limits()
 
     def normalize_rate_limits(self) -> None:
@@ -109,6 +152,37 @@ class IntegrationStatus:
     last_error: Optional[str] = None
     last_request_at: Optional[float] = None
     extra: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        # integration-check：status 字符串 "connected" 因 str
+        # Enum 相等被计已连接、is_connected="false" 真值、负数/
+        # 字符串计数与秘密 last_error 全骑行。构造即清洗：
+        # 状态只认枚举/精确值，connected 与 is_connected 不一致
+        # 读 ERROR，计数/时刻有界，extra 凭据掩码拷贝。
+        self.name = adapter_name_or_none(self.name) or "unknown"
+        if isinstance(self.status, str) and not isinstance(
+                self.status, ConnectionStatus):
+            try:
+                self.status = ConnectionStatus(self.status.strip())
+            except ValueError:
+                self.status = ConnectionStatus.ERROR
+        elif not isinstance(self.status, ConnectionStatus):
+            self.status = ConnectionStatus.ERROR
+        self.is_connected = true_flag(self.is_connected)
+        if self.status is ConnectionStatus.CONNECTED \
+                and not self.is_connected:
+            self.status = ConnectionStatus.ERROR
+        if self.status is not ConnectionStatus.CONNECTED:
+            self.is_connected = False
+        self.uptime_seconds = status_seconds(self.uptime_seconds)
+        self.requests_sent = status_count(self.requests_sent)
+        self.errors_count = status_count(self.errors_count)
+        self.rate_limit_hit_count = status_count(
+            self.rate_limit_hit_count)
+        self.last_error = detail_text(self.last_error) or None
+        self.last_request_at = status_moment_or_none(
+            self.last_request_at)
+        self.extra = metadata_copy(self.extra)
 
 
 class IntegrationError(Exception):
@@ -362,7 +436,7 @@ class BaseIntegrationAdapter(ABC):
         try:
             if not self.is_connected():
                 return False
-            return bool(probe())
+            return probe_value_ok(probe())
         except Exception:
             return False
 
@@ -416,10 +490,16 @@ class BaseIntegrationAdapter(ABC):
             result = getattr(self, self._probe_method)(
                 *self._probe_args, **(self._probe_kwargs or {}))
             for key in self._probe_path:
+                if not isinstance(result, dict):
+                    return False
                 result = result.get(key, {})
+            if not isinstance(result, dict):
+                return False
             if self._probe_truthy_key is not None:
-                return result.get(self._probe_truthy_key, False)
-            return self._probe_key in result
+                # Slack ok="false" 此前真值读健康。
+                return result.get(self._probe_truthy_key) is True
+            # {"id": None} 此前键在即健康。
+            return probe_value_ok(result.get(self._probe_key))
 
         return self._probe_connection(probe)
 

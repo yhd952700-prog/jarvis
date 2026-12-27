@@ -13,6 +13,14 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Type
 
+from src.common.integration_value import (
+    adapter_name,
+    adapter_name_or_none,
+    detail_text,
+    metadata_copy,
+    true_flag,
+)
+
 from .base_adapter import (
     BaseIntegrationAdapter,
     ConnectionStatus,
@@ -83,7 +91,16 @@ class IntegrationRegistry:
             name: Unique name for this adapter type.
             adapter_class: The adapter class (not instance).
         """
+        # integration-check：list name unhashable 崩、非类照收
+        # 迟到 create 才崩。构造面先判定。
+        name = adapter_name(name)
+        if not (isinstance(adapter_class, type) and issubclass(
+                adapter_class, BaseIntegrationAdapter)):
+            raise ValueError("invalid adapter class")
         with self._lock:
+            if len(self._adapter_classes) >= 1000 and \
+                    name not in self._adapter_classes:
+                raise ValueError("adapter class registry full")
             self._adapter_classes[name] = adapter_class
             logger.info("Registered adapter class: %s", name)
 
@@ -111,7 +128,12 @@ class IntegrationRegistry:
             metadata: Optional metadata about the adapter.
         """
         with self._lock:
-            name = adapter.config.name
+            name = adapter_name(
+                getattr(getattr(adapter, "config", None),
+                        "name", None))
+            if len(self._adapters) >= 1000 and \
+                    name not in self._adapters:
+                raise ValueError("adapter registry full")
             if name in self._adapters:
                 logger.warning("Overwriting existing adapter: %s", name)
 
@@ -121,7 +143,7 @@ class IntegrationRegistry:
                 adapter_class=type(adapter),
                 config=adapter.config,
                 created_at=time.time(),
-                metadata=metadata or {},
+                metadata=metadata_copy(metadata),
             )
             self._adapters[name] = entry
             logger.info("Registered adapter instance: %s", name)
@@ -147,6 +169,7 @@ class IntegrationRegistry:
         Raises:
             KeyError: If adapter_type is not a registered class.
         """
+        adapter_type = adapter_name(adapter_type)
         with self._lock:
             if adapter_type not in self._adapter_classes:
                 raise KeyError(
@@ -157,7 +180,7 @@ class IntegrationRegistry:
             adapter_class = self._adapter_classes[adapter_type]
             adapter = adapter_class(config)
 
-            if auto_connect:
+            if true_flag(auto_connect):
                 try:
                     adapter.connect()
                 except Exception as e:
@@ -172,7 +195,7 @@ class IntegrationRegistry:
                 adapter_class=adapter_class,
                 config=config,
                 created_at=time.time(),
-                metadata=metadata or {},
+                metadata=metadata_copy(metadata),
             )
             self._adapters[config.name] = entry
             logger.info(
@@ -192,12 +215,15 @@ class IntegrationRegistry:
         Returns:
             True if the adapter was found and removed.
         """
+        name = adapter_name_or_none(name)
+        if name is None:
+            return False
         with self._lock:
             if name not in self._adapters:
                 return False
 
             entry = self._adapters.pop(name)
-            if disconnect:
+            if true_flag(disconnect):
                 try:
                     entry.adapter.disconnect()
                 except Exception as e:
@@ -225,13 +251,14 @@ class IntegrationRegistry:
         Raises:
             KeyError: If no adapter with that name is registered.
         """
+        clean = adapter_name_or_none(name)
         with self._lock:
-            if name not in self._adapters:
+            if clean is None or clean not in self._adapters:
                 raise KeyError(
-                    f"Adapter not found: {name}. "
+                    f"Adapter not found: {clean}. "
                     f"Available: {list(self._adapters.keys())}"
                 )
-            return self._adapters[name].adapter
+            return self._adapters[clean].adapter
 
     def get_or_none(self, name: str) -> Optional[BaseIntegrationAdapter]:
         """
@@ -268,7 +295,7 @@ class IntegrationRegistry:
         with self._lock:
             return [
                 name for name, entry in self._adapters.items()
-                if entry.adapter.is_connected()
+                if true_flag(entry.adapter.is_connected())
             ]
 
     # ------------------------------------------------------------------
@@ -286,7 +313,7 @@ class IntegrationRegistry:
         with self._lock:
             for name, entry in self._adapters.items():
                 try:
-                    results[name] = entry.adapter.connect()
+                    results[name] = true_flag(entry.adapter.connect())
                 except Exception as e:
                     logger.error("Error connecting adapter %s: %s", name, e)
                     results[name] = False
@@ -305,7 +332,8 @@ class IntegrationRegistry:
         with self._lock:
             for name, entry in self._adapters.items():
                 try:
-                    results[name] = entry.adapter.disconnect()
+                    results[name] = true_flag(
+                        entry.adapter.disconnect())
                 except Exception as e:
                     logger.error("Error disconnecting adapter %s: %s", name, e)
                     results[name] = False
@@ -325,13 +353,16 @@ class IntegrationRegistry:
         Returns:
             True if the adapter is healthy.
         """
+        name = adapter_name_or_none(name)
+        if name is None:
+            return False
         with self._lock:
             if name not in self._adapters:
                 return False
 
             entry = self._adapters[name]
             try:
-                healthy = entry.adapter.test_connection()
+                healthy = true_flag(entry.adapter.test_connection())
             except Exception as e:
                 logger.warning("Health check failed for %s: %s", name, e)
                 healthy = False
@@ -356,7 +387,8 @@ class IntegrationRegistry:
         with self._lock:
             for name, entry in self._adapters.items():
                 try:
-                    is_healthy = entry.adapter.test_connection()
+                    is_healthy = true_flag(
+                        entry.adapter.test_connection())
                     entry.last_health_check = time.time()
                     entry.last_health_status = is_healthy
                 except Exception as e:
@@ -366,6 +398,11 @@ class IntegrationRegistry:
 
                 try:
                     status = entry.adapter.get_status()
+                    if not isinstance(status, IntegrationStatus):
+                        raise TypeError("invalid adapter status")
+                    # 注册表键是身份权威，status.name 垃圾/不一致
+                    # 不骑行（构造清洗已处理其余字段）。
+                    status.name = name
                 except Exception as e:
                     logger.warning("Status error for %s: %s", name, e)
                     from .base_adapter import IntegrationStatus as IS
@@ -377,7 +414,7 @@ class IntegrationRegistry:
                         requests_sent=0,
                         errors_count=0,
                         rate_limit_hit_count=0,
-                        last_error=str(e),
+                        last_error=detail_text(str(e)) or None,
                     )
 
                 statuses[name] = status
@@ -419,7 +456,11 @@ class IntegrationRegistry:
         with self._lock:
             for name, entry in self._adapters.items():
                 try:
-                    statuses[name] = entry.adapter.get_status()
+                    status = entry.adapter.get_status()
+                    if not isinstance(status, IntegrationStatus):
+                        raise TypeError("invalid adapter status")
+                    status.name = name
+                    statuses[name] = status
                 except Exception as e:
                     logger.warning("Status error for %s: %s", name, e)
         return statuses
@@ -433,8 +474,11 @@ class IntegrationRegistry:
             return len(self._adapters)
 
     def __contains__(self, name: str) -> bool:
+        clean = adapter_name_or_none(name)
+        if clean is None:
+            return False
         with self._lock:
-            return name in self._adapters
+            return clean in self._adapters
 
     def __repr__(self) -> str:
         with self._lock:
