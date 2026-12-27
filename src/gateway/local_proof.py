@@ -35,6 +35,14 @@ from ..common.local_proof_ipc import (  # noqa: F401  re-export: src/gateway/own
     TRUSTED_LAUNCH_ENV,
     channel_name,
 )
+from ..common.token_value import (
+    MAX_PROOF_TOKENS,
+    bound_pid_clean,
+    bound_pid_or_raise,
+    finite_expiry_or_none,
+    proof_scope_or_none,
+    proof_token_or_none,
+)
 from ..common.ttl_value import env_ttl_seconds
 from ..common.windows_acl import (
     current_user_sid_string,
@@ -219,7 +227,10 @@ def _digest(raw: str) -> str:
 
 
 def _prune(now: float) -> None:
-    expired = [key for key, entry in _tokens.items() if now >= entry.expires_at]
+    # Tampered entries (NaN/str expiry) are dropped, never immortal.
+    expired = [key for key, entry in _tokens.items()
+               if finite_expiry_or_none(entry.expires_at) is None
+               or now >= entry.expires_at]
     for key in expired:
         _tokens.pop(key, None)
 
@@ -228,6 +239,11 @@ def issue_token(
     *, scope: str = SCOPE_ANY, bound_pid: Optional[int] = None
 ) -> str:
     """生成一次性令牌；只返回明文，内存里只留摘要。"""
+    judged_scope = proof_scope_or_none(scope)
+    if judged_scope is None:
+        raise ValueError("unknown proof scope")
+    scope = judged_scope
+    bound_pid = bound_pid_or_raise(bound_pid)
     raw = secrets.token_urlsafe(32)
     now = time.time()
     entry = _Entry(
@@ -238,6 +254,13 @@ def issue_token(
     )
     with _lock:
         _prune(now)
+        # Bounded store: evict oldest unclaimed; all-claimed refuses.
+        while len(_tokens) >= MAX_PROOF_TOKENS:
+            victim = next((k for k, e in _tokens.items()
+                           if e.claimed is not True), None)
+            if victim is None:
+                raise RuntimeError("proof token store full")
+            _tokens.pop(victim, None)
         _tokens[_digest(raw)] = entry
     return raw
 
@@ -261,27 +284,40 @@ def _check(
     consume: bool = False,
     claim: bool = False,
 ) -> bool:
-    if not raw:
+    judged = proof_token_or_none(raw)
+    if judged is None or proof_scope_or_none(scope) is None:
         return False
-    key = _digest(raw)
+    key = _digest(judged)
     now = time.time()
     with _lock:
         entry = _tokens.get(key)
         if entry is None:
             return False
-        if now >= entry.expires_at:
+        expiry = finite_expiry_or_none(entry.expires_at)
+        if expiry is None or now >= expiry:
+            _tokens.pop(key, None)
+            return False
+        if proof_scope_or_none(entry.scope) is None:
             _tokens.pop(key, None)
             return False
         if entry.scope not in (SCOPE_ANY, scope):
             return False
-        if entry.claimed:
+        if entry.claimed is True:
+            return False
+        if entry.claimed is not False:
+            _tokens.pop(key, None)
             return False
         if entry.sid and current_user_sid_string() != entry.sid:
             return False
-        if entry.bound_pid is not None:
-            if bound_pid is not None and int(bound_pid) != entry.bound_pid:
+        stored_pid = bound_pid_clean(entry.bound_pid)
+        if stored_pid is not None:
+            try:
+                presented_pid = bound_pid_or_raise(bound_pid)
+            except ValueError:
                 return False
-            if not _pid_alive(entry.bound_pid):
+            if presented_pid is not None and presented_pid != stored_pid:
+                return False
+            if not _pid_alive(stored_pid):
                 _tokens.pop(key, None)
                 return False
         if consume:
@@ -307,8 +343,11 @@ def claim_token(raw: str, *, scope: str = SCOPE_ANY) -> bool:
 
 def release_token(raw: str) -> None:
     """释放占用（业务失败、允许重试）。"""
+    judged = proof_token_or_none(raw)
+    if judged is None:
+        return
     with _lock:
-        entry = _tokens.get(_digest(raw))
+        entry = _tokens.get(_digest(judged))
         if entry is not None:
             entry.claimed = False
 
@@ -319,17 +358,20 @@ def redeem_token(raw: str, *, scope: str = SCOPE_ANY) -> bool:
 
 
 def consume_token(raw: str) -> None:
+    judged = proof_token_or_none(raw)
+    if judged is None:
+        return
     with _lock:
-        _tokens.pop(_digest(raw), None)
+        _tokens.pop(_digest(judged), None)
 
 
 def request_token(request: Any, header: str, legacy_header: Optional[str] = None) -> str:
     try:
-        return str(
-            request.headers.get(header)
-            or (request.headers.get(legacy_header) if legacy_header else "")
-            or ""
-        ).strip()
+        value = request.headers.get(header)
+        if not isinstance(value, str) or not value.strip():
+            value = (request.headers.get(legacy_header)
+                     if legacy_header else "")
+        return proof_token_or_none(value) or ""
     except Exception:  # noqa: BLE001
         return ""
 
@@ -341,7 +383,7 @@ def reset_token_store() -> None:
 
 
 def _pid_alive(pid: int) -> bool:
-    if pid <= 0:
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
         return False
     if os.name == "nt":
         try:

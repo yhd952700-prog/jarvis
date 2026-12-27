@@ -39,6 +39,7 @@ from src.common.fs_permissions import (
     is_restricted_to_current_user,
 )
 from src.common.base64_codec import b64_decode, b64_decode_urlsafe
+from src.common.token_value import mint_bytes_or_raise
 
 logger = logging.getLogger(__name__)
 
@@ -826,13 +827,13 @@ class SecureRandom:
 
     @staticmethod
     def token_hex(nbytes: int = 32) -> str:
-        """Generate a hex-encoded random token."""
-        return secrets.token_hex(nbytes)
+        """Generate a hex-encoded random token (>=128 bits)."""
+        return secrets.token_hex(mint_bytes_or_raise(nbytes))
 
     @staticmethod
     def token_urlsafe(nbytes: int = 32) -> str:
-        """Generate a URL-safe random token."""
-        return secrets.token_urlsafe(nbytes)
+        """Generate a URL-safe random token (>=128 bits)."""
+        return secrets.token_urlsafe(mint_bytes_or_raise(nbytes))
 
     @staticmethod
     def randbelow(n: int) -> int:

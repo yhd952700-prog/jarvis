@@ -308,3 +308,73 @@ def invite_row_clean(value: Any) -> Optional[Dict[str, Any]]:
     row["principal"] = principal
     row["created_by"] = created_by
     return row
+
+
+# --- token-check-d 2026-12-27: local-proof tokens + mint size ---
+PROOF_SCOPES = ("any", "handoff", "reset")
+MAX_PROOF_TOKEN_CHARS = 512
+MAX_PROOF_TOKENS = 512
+MIN_MINT_BYTES = 16
+MAX_MINT_BYTES = 1024
+
+
+def proof_scope_or_none(value: Any) -> Optional[str]:
+    """Local-proof scope: only the three minted scopes exist.
+
+    A garbage scope previously minted a token that validated
+    under that same garbage scope name.
+    """
+    if isinstance(value, str) and value in PROOF_SCOPES:
+        return value
+    return None
+
+
+def proof_token_or_none(value: Any) -> Optional[str]:
+    """A presented local-proof token: bounded whitespace-free text."""
+    if not isinstance(value, str):
+        return None
+    token = value.strip()
+    if not token or len(token) > MAX_PROOF_TOKEN_CHARS:
+        return None
+    if any(ch.isspace() or unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+           for ch in token):
+        return None
+    return token
+
+
+def bound_pid_or_raise(value: Any) -> Optional[int]:
+    """Optional bound pid: a real positive int, never bool/str."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or not 1 <= value <= 2 ** 31 - 1:
+        raise ValueError("bound_pid must be a positive int")
+    return value
+
+
+def bound_pid_clean(value: Any) -> Optional[int]:
+    """Stored bound pid; garbage reads the sentinel -1 (never alive)."""
+    try:
+        return bound_pid_or_raise(value)
+    except ValueError:
+        return -1
+
+
+def finite_expiry_or_none(value: Any) -> Optional[float]:
+    """Stored expiry: a real finite number, never NaN-immortal."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    expiry = float(value)
+    return expiry if math.isfinite(expiry) else None
+
+
+def mint_bytes_or_raise(value: Any) -> int:
+    """Random-token size: at least 128 bits, bounded above.
+
+    ``token_hex(0)`` minted the empty token and ``token_hex(True)``
+    a 1-byte token; huge sizes are a memory lever.
+    """
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or not MIN_MINT_BYTES <= value <= MAX_MINT_BYTES:
+        raise ValueError("token size out of range")
+    return value
