@@ -26,6 +26,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, Optional
 
+from src.common.hub_value import hub_flag_or_false, hub_label_or_none
+
 from .service import BindingInvalidError, ModelHubService
 
 logger = logging.getLogger(__name__)
@@ -43,15 +45,25 @@ def _provider_from_resolved(
 ) -> Any:
     from src.ai.providers import ProviderFactory
 
-    if resolved.get("is_mock"):
+    # hub-check: resolved shapes judged, never bool()/str() truth --
+    # is_mock="false" must not route to mock, containers never repr.
+    if not isinstance(resolved, dict):
+        raise BindingInvalidError("模型解析结果形状不合法",
+                                  code="binding_invalid")
+    upstream = hub_label_or_none(resolved.get("upstream_model_id"), 500)
+    if upstream is None and resolved.get("upstream_model_id") is not None:
+        raise BindingInvalidError("上游模型名形状不合法",
+                                  code="binding_invalid")
+    if hub_flag_or_false(resolved.get("is_mock")):
         provider = ProviderFactory.create_provider(
             "mock",
             name="jarvis-assistant",
-            model=str(resolved.get("upstream_model_id") or "mock-model"),
+            model=upstream or "mock-model",
         )
-        provider.model_config_id = str(resolved.get("model_pk") or "")
+        provider.model_config_id = hub_label_or_none(
+            resolved.get("model_pk")) or ""
         return provider
-    protocol = str(resolved.get("protocol") or "")
+    protocol = hub_label_or_none(resolved.get("protocol"), 100) or ""
     provider_type = _PROTOCOL_PROVIDER.get(protocol)
     if provider_type is None:
         raise BindingInvalidError(
@@ -59,7 +71,10 @@ def _provider_from_resolved(
             code="protocol_runtime_unsupported",
         )
     credential = None
-    account_id = resolved.get("account_id")
+    account_id = hub_label_or_none(resolved.get("account_id"))
+    if resolved.get("account_id") is not None and account_id is None:
+        raise BindingInvalidError("账号标识形状不合法",
+                                  code="binding_invalid")
     if account_id:
         # 订阅 OAuth 取 access_token（过期自动刷新），绝不把 token
         # 束 JSON 当 api_key；过期无 refresh 诚实报错，不静默换模型。
@@ -68,10 +83,12 @@ def _provider_from_resolved(
         try:
             # secret-space-ui 收敛：resolve 已按员工 Space 门控，
             # 取凭证再按凭证归属复核，不不限域（legacy eff=""）。
-            _own = resolved.get("credential_ownership") or {}
+            _own = resolved.get("credential_ownership")
+            _own = _own if isinstance(_own, dict) else {}
             credential = service.fetch_bearer_credential(
-                str(resolved.get("provider_id") or ""), str(account_id),
-                space_id=str(_own.get("space_id") or ""))
+                hub_label_or_none(resolved.get("provider_id")) or "",
+                account_id,
+                space_id=hub_label_or_none(_own.get("space_id")) or "")
         except OAuthError as exc:
             raise BindingInvalidError(exc.message, code=exc.code) from None
     if resolved.get("auth_kind") != "none" and not credential:
@@ -81,10 +98,10 @@ def _provider_from_resolved(
         )
     kwargs: Dict[str, Any] = {
         "name": "jarvis-assistant",
-        "model": str(resolved.get("upstream_model_id") or "default"),
+        "model": upstream or "default",
         "api_key": credential,
     }
-    base_url = str(resolved.get("base_url") or "").strip()
+    base_url = hub_label_or_none(resolved.get("base_url"), 2000) or ""
     if base_url:
         kwargs["base_url"] = base_url
     # 机器出站策略：环境代理 + SSL_CERT_FILE 自定义 CA（与模型发现
@@ -104,9 +121,11 @@ def _provider_from_resolved(
                 kwargs["verify"] = ssl.create_default_context(cafile=cafile)
     provider = ProviderFactory.create_provider(provider_type, **kwargs)
     # 运行期归属标记：账本按 Key 归集 + 用量归员工（session 口径另算）。
-    provider.model_config_id = str(resolved.get("model_pk") or "")
+    provider.model_config_id = hub_label_or_none(
+        resolved.get("model_pk")) or ""
     provider.owner_principal = ""
-    provider.model_hub_source_label = str(resolved.get("source_label") or "")
+    provider.model_hub_source_label = hub_label_or_none(
+        resolved.get("source_label"), 500) or ""
     return provider
 
 
@@ -134,8 +153,10 @@ def provider_for_agent(
         raise
     primary = _provider_from_resolved(service, resolved)
     fallback = resolved.get("fallback")
-    policy = str(resolved.get("fallback_policy") or "never")
-    if fallback and policy in ("on_error", "on_rate_limit"):
+    policy = hub_label_or_none(resolved.get("fallback_policy"), 50) \
+        or "never"
+    if isinstance(fallback, dict) and fallback \
+            and policy in ("on_error", "on_rate_limit"):
         try:
             backup = _provider_from_resolved(service, fallback)
         except BindingInvalidError:
@@ -149,8 +170,10 @@ def provider_for_agent(
         return FailoverProvider(
             [primary, backup],
             labels=[
-                str(resolved.get("upstream_model_id") or "主模型"),
-                str(fallback.get("upstream_model_id") or "备用模型"),
+                hub_label_or_none(
+                    resolved.get("upstream_model_id"), 500) or "主模型",
+                hub_label_or_none(
+                    fallback.get("upstream_model_id"), 500) or "备用模型",
             ],
             name="jarvis-assistant",
         )

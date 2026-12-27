@@ -29,6 +29,10 @@ from urllib.parse import urlencode
 # 全球扩展第十三批分片 B 真替换手写 sha256+base64url）；此处只
 # re-export 保既有调用面，非法 verifier 在单出口 fail-closed。
 from src.common.duration_value import bounded_duration
+from src.common.hub_value import (
+    bundle_or_none, clock_or_none, extra_params_or_empty,
+    hub_label_or_none, scopes_or_none, token_or_none,
+)
 from src.common.pkce import code_challenge_s256, generate_code_verifier  # noqa: F401
 from src.common.preset_value import (
     preset_id_for_message,
@@ -556,19 +560,32 @@ def custom_config_from_dict(raw: Optional[Dict[str, Any]]) -> Optional[CustomOAu
     """API/落库的 custom dict → CustomOAuthConfig（不丢 secret_ref/extra）。"""
     if not raw:
         return None
-    scopes = raw.get("scopes") or []
+    # hub-check: containers never str()-ify into endpoints/ids.
+    if not isinstance(raw, dict):
+        raise OAuthError("invalid_config", "自定义 OAuth 配置形状不合法。")
+    fields = {}
+    for key, high in (("name", 200), ("authorization_url", 2000),
+                      ("token_url", 2000), ("client_id", 512),
+                      ("redirect_uri", 2000)):
+        value = raw.get(key)
+        judged = hub_label_or_none(value, high)
+        if value is not None and value != "" and judged is None:
+            raise OAuthError(
+                "invalid_config", f"自定义 OAuth {key} 形状不合法。")
+        fields[key] = judged or ""
+    scopes = scopes_or_none(raw.get("scopes"))
+    if scopes is None:
+        raise OAuthError("invalid_config", "自定义 OAuth scopes 形状不合法。")
+    secret_ref = raw.get("client_secret_ref")
+    if secret_ref is not None and hub_label_or_none(secret_ref, 256) is None:
+        raise OAuthError(
+            "invalid_config", "client_secret_ref 形状不合法。")
     return CustomOAuthConfig(
-        name=str(raw.get("name") or ""),
-        authorization_url=str(raw.get("authorization_url") or ""),
-        token_url=str(raw.get("token_url") or ""),
-        client_id=str(raw.get("client_id") or ""),
-        scopes=[str(s) for s in scopes] if isinstance(scopes, list) else [],
-        redirect_uri=str(raw.get("redirect_uri") or ""),
-        client_secret_ref=raw.get("client_secret_ref") or None,
-        extra_authorize_params={
-            str(k): str(v)
-            for k, v in (raw.get("extra_authorize_params") or {}).items()
-        } if isinstance(raw.get("extra_authorize_params"), dict) else {},
+        scopes=scopes,
+        client_secret_ref=secret_ref or None,
+        extra_authorize_params=extra_params_or_empty(
+            raw.get("extra_authorize_params")),
+        **fields,
     )
 
 
@@ -579,11 +596,20 @@ def config_from_stored(oauth_config: Optional[Dict[str, Any]]) -> CustomOAuthCon
     redirect_uri}。缺失/损坏时诚实抛 invalid_config，不猜端点。
     """
     stored = oauth_config or {}
+    if not isinstance(stored, dict):
+        raise OAuthError("invalid_config", "落库 OAuth 配置形状不合法。")
+    preset_id = hub_label_or_none(stored.get("preset_id"), 100)
+    client_id = hub_label_or_none(stored.get("client_id"), 512)
+    redirect_uri = hub_label_or_none(stored.get("redirect_uri"), 2000)
+    if (stored.get("preset_id") and preset_id is None) or (
+            stored.get("client_id") and client_id is None) or (
+            stored.get("redirect_uri") and redirect_uri is None):
+        raise OAuthError("invalid_config", "落库 OAuth 配置形状不合法。")
     return resolve_oauth_config(
-        preset_id=stored.get("preset_id") or None,
+        preset_id=preset_id,
         custom=custom_config_from_dict(stored.get("custom")),
-        client_id=stored.get("client_id") or None,
-        redirect_uri=str(stored.get("redirect_uri") or ""),
+        client_id=client_id,
+        redirect_uri=redirect_uri or "",
     )
 
 
@@ -921,7 +947,8 @@ def refresh_token(
         bundle = json.loads(raw) if raw else {}
     except ValueError:
         bundle = {}
-    stored_refresh = bundle.get("refresh_token") if isinstance(bundle, dict) else None
+    stored_refresh = token_or_none(
+        bundle.get("refresh_token")) if isinstance(bundle, dict) else None
     if not stored_refresh:
         raise OAuthError(
             "no_refresh_token", "该连接没有可用的 refresh_token，请重新走授权流程。"
@@ -959,21 +986,27 @@ def parse_token_bundle(raw: Optional[str]) -> Optional[Dict[str, Any]]:
         bundle = json.loads(raw)
     except (ValueError, TypeError):
         return None
-    if not isinstance(bundle, dict) or not bundle.get("access_token"):
-        return None
-    return bundle
+    # hub-check: container/whitespace tokens never become Bearer.
+    return bundle_or_none(bundle)
 
 
 def bundle_expired(
     bundle: Dict[str, Any], *, now: Optional[float] = None, skew_seconds: int = 60
 ) -> bool:
     """已知 expires_at 且已过（含提前量）才判过期；未知不编造。"""
+    if not isinstance(bundle, dict):
+        return True
     expires_at = bundle.get("expires_at")
     if not isinstance(expires_at, (int, float)) or isinstance(expires_at, bool):
         return False
     if not math.isfinite(expires_at):
         return True  # NaN/inf 过期值按已过期，绝不永不过期
-    return (time.time() if now is None else now) >= expires_at - skew_seconds
+    judged_now = time.time() if now is None else clock_or_none(now)
+    judged_skew = clock_or_none(skew_seconds)
+    if judged_now is None or judged_skew is None:
+        return True  # 垃圾时钟 fail-closed 按已过期，不崩不永不过期
+    skew = min(max(judged_skew, 0.0), 86400.0)
+    return judged_now >= expires_at - skew
 
 
 def ensure_fresh_access_token(
@@ -1001,7 +1034,7 @@ def ensure_fresh_access_token(
         raise OAuthError(
             "no_credential", "该订阅连接没有可用凭证，请重新走授权流程。")
     if not bundle_expired(bundle, now=now):
-        return str(bundle["access_token"])
+        return bundle["access_token"]
     if not bundle.get("refresh_token"):
         raise OAuthError(
             "token_expired",
@@ -1017,4 +1050,4 @@ def ensure_fresh_access_token(
     if refreshed is None:
         raise OAuthError(
             "no_credential", "刷新后凭证不可用，请重新走授权流程。")
-    return str(refreshed["access_token"])
+    return refreshed["access_token"]

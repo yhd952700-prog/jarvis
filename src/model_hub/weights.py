@@ -25,6 +25,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
+from src.common.hub_value import (
+    hub_label_or_none, sha256_or_none, size_or_zero,
+    weight_source_or_empty, weight_status_or_missing,
+)
 from src.common.path_guard import resolve_guarded
 from src.common.size_value import bounded_size, size_or_default
 
@@ -160,20 +164,33 @@ class LocalWeightsManager:
         os.replace(tmp, self._registry_path)
 
     def _public(self, row: Dict[str, Any]) -> Dict[str, Any]:
+        # hub-check: whitelist view -- tampered registry rows never
+        # ride secret/extra fields or garbage shapes into public.
+        row = row if isinstance(row, dict) else {}
+        out: Dict[str, Any] = {
+            "id": hub_label_or_none(row.get("id"), 100),
+            "filename": hub_label_or_none(row.get("filename"), 500),
+            "format": hub_label_or_none(row.get("format"), 50),
+            "size_bytes": size_or_zero(row.get("size_bytes")),
+            "sha256": sha256_or_none(row.get("sha256")),
+            "source": weight_source_or_empty(row.get("source")),
+            "space_id": hub_label_or_none(row.get("space_id"), 200),
+            "created_at": hub_label_or_none(row.get("created_at"), 100),
+            "verified_at": hub_label_or_none(row.get("verified_at"), 100),
+            "provider_id": hub_label_or_none(row.get("provider_id"), 200),
+            "model_pk": hub_label_or_none(row.get("model_pk"), 200),
+        }
         try:
             path = self._guarded_path(row.get("filename"))
         except WeightsError:
-            # 登记被篡改指向目录外：如实降级 missing，不碰目录外文件
-            out = dict(row)
             out["status"] = "missing"
             out["available"] = False
             out["path"] = str(self.root)
             out["downloaded_bytes"] = 0
             return out
-        status = str(row.get("status") or "missing")
+        status = weight_status_or_missing(row.get("status"))
         if status == "available" and not path.is_file():
             status = "missing"  # 文件已不在：如实降级，不冒充可用
-        out = dict(row)
         out["status"] = status
         out["available"] = status == "available" and path.is_file()
         out["path"] = str(path)
@@ -186,7 +203,12 @@ class LocalWeightsManager:
                  space_id: Optional[str]) -> bool:
         if space_id is None:
             return True
-        return row.get("space_id") in (None, space_id)
+        judged_space = hub_label_or_none(space_id, 200)
+        if judged_space is None:
+            return False
+        row_space = row.get("space_id") if isinstance(row, dict) else None
+        return row_space is None or (
+            hub_label_or_none(row_space, 200) == judged_space)
 
     def _find(self, rows: List[Dict[str, Any]], weight_id: str,
               space_id: Optional[str] = None) -> Dict[str, Any]:
