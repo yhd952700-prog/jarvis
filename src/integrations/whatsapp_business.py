@@ -26,6 +26,7 @@
 """
 
 from __future__ import annotations
+from src.common.channel_value import channel_text_or_none, judged_flag
 from src.common.delivery_value import provider_receipt_ok
 from src.common.env_parse import env_str as _env
 
@@ -88,7 +89,8 @@ def send_whatsapp_message(
     Twilio Content 模板面（``ContentSid``，正文作变量 ``{{1}}``），
     绝不在窗口外发自由文本。窗口内直接发自由文本。
     """
-    if not within_24h_window and not _env(WHATSAPP_TEMPLATE_SID_ENV):
+    within = judged_flag(within_24h_window)
+    if not within and not _env(WHATSAPP_TEMPLATE_SID_ENV):
         return {
             "sent": False,
             "reason": "template_required",
@@ -101,7 +103,7 @@ def send_whatsapp_message(
     from src.ai.channels import TwilioWhatsAppSender
 
     sender = TwilioWhatsAppSender()
-    if not within_24h_window:
+    if not within:
         result = sender.send_template_message(
             to, text, content_sid=_env(WHATSAPP_TEMPLATE_SID_ENV))
         template = True
@@ -143,9 +145,11 @@ def handle_owner_task_message(
     """
     from src.ai.channels import deliver_inbound
 
-    if not getattr(message, "is_owner", False):
+    if not judged_flag(getattr(message, "is_owner", False)):
         return deliver_inbound(message, replier=replier)
-    text = (getattr(message, "text", "") or "").strip()
+    text = channel_text_or_none(getattr(message, "text", ""))
+    if text is None:
+        raise ValueError("入站消息形状不对。")
     for prefix in TASK_PREFIXES:
         if text.startswith(prefix):
             title = text[len(prefix):].strip()
@@ -169,8 +173,8 @@ def handle_owner_task_message(
                 title=title,
                 detail="WhatsApp 里 Owner 亲口说的待办（草稿，等确认后才建任务）。",
                 external_ref=f"whatsapp:{getattr(message, 'message_id', '') or ''}",
-                from_label=str(getattr(message, "sender_label", "") or ""),
-                account_id=account_id,
+                from_label=channel_text_or_none(getattr(message, "sender_label", "")) or "",
+                account_id=channel_text_or_none(account_id) or "",
             )
             if replier is not None:
                 try:

@@ -200,3 +200,108 @@ def judge_inbound_fields(fields: Dict[str, Any]) -> Dict[str, Any]:
         "received_at": epoch_or_zero(fields.get("received_at")),
         "persisted_id": callback_label_or_empty(fields.get("persisted_id")),
     }
+
+
+def judged_flag(value: Any) -> bool:
+    """Only true True counts (false-string never enables)."""
+    return value is True
+
+
+def channel_id_or_none(value: Any) -> Optional[str]:
+    """Snowflake/channel id: bounded digit text or true int."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return str(value) if 0 < value < 2 ** 63 else None
+    text = callback_id_or_empty(value)
+    return text if text.isdigit() and len(text) <= 32 else None
+
+
+def channel_limit(value: Any, default: int, hi: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return default
+    return max(1, min(value, hi))
+
+
+def clean_embed_dict(embed: Any) -> Dict[str, Any]:
+    """Discord embed object/dict -> judged API dict, garbage dropped."""
+    def _get(obj: Any, key: str) -> Any:
+        return obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
+    data: Dict[str, Any] = {"type": "rich"}
+    for key, cap in (("title", 256), ("description", 4096), ("url", 2048),
+                     ("timestamp", 64)):
+        text = channel_text_or_none(_get(embed, key))
+        if text and len(text) <= cap:
+            data[key] = text
+    color = _get(embed, "color")
+    if isinstance(color, int) and not isinstance(color, bool) and 0 < color <= 0xFFFFFF:
+        data["color"] = color
+    footer = _get(embed, "footer")
+    ftext = channel_text_or_none(_get(footer, "text")) if footer else None
+    if ftext:
+        data["footer"] = {"text": ftext[:2048]}
+    for key in ("image", "thumbnail"):
+        img = _get(embed, key)
+        url = channel_text_or_none(_get(img, "url")) if img else None
+        if url and url.startswith(("https://", "http://")):
+            data[key] = {"url": url}
+    fields = _get(embed, "fields")
+    if isinstance(fields, (list, tuple)):
+        cleaned = []
+        for f in fields[:25]:
+            name = channel_text_or_none(_get(f, "name"))
+            val = channel_text_or_none(_get(f, "value"))
+            if name and val:
+                cleaned.append({"name": name[:256], "value": val[:1024],
+                                "inline": judged_flag(_get(f, "inline"))})
+        if cleaned:
+            data["fields"] = cleaned
+    return data
+
+
+def clean_interaction_fields(payload: Any) -> Dict[str, Any]:
+    """Discord interaction payload -> judged fields, garbage empty."""
+    if not isinstance(payload, dict):
+        payload = {}
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    member = payload.get("member") if isinstance(payload.get("member"), dict) else {}
+    user = member.get("user") if isinstance(member.get("user"), dict) else {}
+    if not user and isinstance(payload.get("user"), dict):
+        user = payload["user"]
+    options: Dict[str, Any] = {}
+    raw_opts = data.get("options")
+    if isinstance(raw_opts, (list, tuple)):
+        for opt in raw_opts[:25]:
+            if not isinstance(opt, dict):
+                continue
+            name = channel_text_or_none(opt.get("name"))
+            if not name or len(name) > 64:
+                continue
+            val = opt.get("value")
+            if isinstance(val, (str, int, float, bool)) and not (
+                    isinstance(val, float) and val != val):
+                options[name] = val[:1000] if isinstance(val, str) else val
+    itype = payload.get("type")
+    return {
+        "id": callback_id_or_empty(payload.get("id")),
+        "type": itype if isinstance(itype, int) and not isinstance(itype, bool) else 0,
+        "token": credential_or_none(payload.get("token")) or "",
+        "guild_id": channel_id_or_none(payload.get("guild_id")) or "",
+        "channel_id": channel_id_or_none(payload.get("channel_id")) or "",
+        "user_id": channel_id_or_none(user.get("id")) or "",
+        "command_name": (channel_text_or_none(data.get("name")) or "")[:64],
+        "options": options,
+    }
+
+
+def webhook_url_or_none(value: Any) -> Optional[str]:
+    """Registered webhook: https only, bounded, no credentials/fragment."""
+    text = channel_text_or_none(value)
+    if not text or len(text) > 2048 or not text.startswith("https://"):
+        return None
+    rest = text[8:]
+    if not rest or "@" in rest.split("/")[0] or "#" in text:
+        return None
+    if any(ch.isspace() for ch in text):
+        return None
+    return text

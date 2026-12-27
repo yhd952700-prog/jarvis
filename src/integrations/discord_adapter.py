@@ -24,6 +24,11 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.channel_value import (
+    channel_id_or_none, channel_limit, channel_text_or_none,
+    clean_embed_dict, clean_interaction_fields, judged_flag,
+    webhook_url_or_none,
+)
 from src.common.path_quote import quote_segment
 
 
@@ -92,33 +97,8 @@ class DiscordEmbed:
     embed_type: DiscordEmbedType = DiscordEmbedType.RICH
 
     def to_dict(self) -> Dict[str, Any]:
-        """Convert embed to API-compatible dict."""
-        data: Dict[str, Any] = {"type": self.embed_type.value}
-        if self.title:
-            data["title"] = self.title
-        if self.description:
-            data["description"] = self.description
-        if self.url:
-            data["url"] = self.url
-        if self.color:
-            data["color"] = self.color
-        if self.timestamp:
-            data["timestamp"] = self.timestamp
-        if self.footer:
-            footer_data: Dict[str, str] = {"text": self.footer.text}
-            if self.footer.icon_url:
-                footer_data["icon_url"] = self.footer.icon_url
-            data["footer"] = footer_data
-        if self.image:
-            data["image"] = {"url": self.image.url}
-        if self.thumbnail:
-            data["thumbnail"] = {"url": self.thumbnail.url}
-        if self.fields:
-            data["fields"] = [
-                {"name": f.name, "value": f.value, "inline": f.inline}
-                for f in self.fields
-            ]
-        return data
+        """Convert embed to API-compatible dict (judged)."""
+        return clean_embed_dict(self)
 
 
 @dataclass
@@ -277,18 +257,22 @@ class DiscordAdapter(BaseIntegrationAdapter):
         Returns:
             Created message data.
         """
-        payload: Dict[str, Any] = {"content": message.content}
-
-        if message.embeds:
-            payload["embeds"] = [e.to_dict() for e in message.embeds]
-        if message.mention_everyone:
+        channel_id = channel_id_or_none(getattr(message, "channel_id", None))
+        content = channel_text_or_none(getattr(message, "content", ""))
+        embeds = getattr(message, "embeds", [])
+        if channel_id is None or (content is None and not embeds):
+            raise self._handle_error("Discord message shape invalid")
+        if embeds and not isinstance(embeds, (list, tuple)):
+            raise self._handle_error("Discord embeds shape invalid")
+        payload: Dict[str, Any] = {"content": content or ""}
+        if embeds:
+            payload["embeds"] = [clean_embed_dict(e) for e in list(embeds)[:10]]
+        if judged_flag(getattr(message, "mention_everyone", False)):
             payload["allowed_mentions"] = {"parse": ["everyone"]}
-        if message.extra:
-            payload.update(message.extra)
-
+        # extra never overrides judged payload / mentions / credentials
         return self._api_call(
             "POST",
-            f"channels/{quote_segment(message.channel_id)}/messages",
+            f"channels/{quote_segment(channel_id)}/messages",
             json_body=payload,
         )
 
@@ -321,10 +305,12 @@ class DiscordAdapter(BaseIntegrationAdapter):
                     embeds: List[DiscordEmbed],
                     content: str = "") -> Dict[str, Any]:
         """Send a message with multiple embeds (up to 10)."""
+        if not isinstance(embeds, (list, tuple)):
+            raise self._handle_error("Discord embeds shape invalid")
         msg = DiscordMessage(
             channel_id=channel_id,
             content=content,
-            embeds=embeds[:10],
+            embeds=list(embeds)[:10],
         )
         return self.send_message(msg)
 
@@ -333,9 +319,11 @@ class DiscordAdapter(BaseIntegrationAdapter):
                      embeds: Optional[List[DiscordEmbed]] = None
                      ) -> Dict[str, Any]:
         """Edit an existing message."""
-        payload: Dict[str, Any] = {"content": content}
+        payload: Dict[str, Any] = {"content": channel_text_or_none(content) or ""}
         if embeds is not None:
-            payload["embeds"] = [e.to_dict() for e in embeds]
+            if not isinstance(embeds, (list, tuple)):
+                raise self._handle_error("Discord embeds shape invalid")
+            payload["embeds"] = [clean_embed_dict(e) for e in list(embeds)[:10]]
         return self._api_call(
             "PATCH",
             f"channels/{quote_segment(channel_id)}/messages/{quote_segment(message_id)}",
@@ -448,13 +436,15 @@ class DiscordAdapter(BaseIntegrationAdapter):
         if not self._application_id:
             raise self._handle_error("Not connected: no application ID")
 
-        payload: Dict[str, Any] = {
-            "name": command.name,
-            "description": command.description,
-        }
-        if command.options:
-            payload["options"] = command.options
-        if not command.default_permission:
+        name = channel_text_or_none(getattr(command, "name", ""))
+        desc = channel_text_or_none(getattr(command, "description", ""))
+        if not name or not desc:
+            raise self._handle_error("Discord command shape invalid")
+        payload: Dict[str, Any] = {"name": name[:32], "description": desc[:100]}
+        if isinstance(getattr(command, "options", None), (list, tuple)):
+            payload["options"] = [o for o in list(command.options)[:25]
+                                  if isinstance(o, dict)]
+        if not judged_flag(command.default_permission):
             payload["default_permission"] = False
 
         if command.guild_id:
@@ -503,24 +493,10 @@ class DiscordAdapter(BaseIntegrationAdapter):
         Returns:
             DiscordInteraction object.
         """
-        data = payload.get("data", {})
-        member = payload.get("member", {})
-        user = member.get("user", payload.get("user", {}))
-
-        options: Dict[str, Any] = {}
-        for opt in data.get("options", []):
-            options[opt["name"]] = opt.get("value")
-
+        judged = clean_interaction_fields(payload)
         return DiscordInteraction(
-            id=payload.get("id", ""),
-            type=payload.get("type", 0),
-            token=payload.get("token", ""),
-            guild_id=payload.get("guild_id", ""),
-            channel_id=payload.get("channel_id", ""),
-            user_id=user.get("id", ""),
-            command_name=data.get("name", ""),
-            options=options,
-            raw=payload,
+            **judged,
+            raw=payload if isinstance(payload, dict) else {},
         )
 
     def respond_to_interaction(self, interaction: DiscordInteraction,
@@ -539,10 +515,10 @@ class DiscordAdapter(BaseIntegrationAdapter):
         Returns:
             True on success.
         """
-        data: Dict[str, Any] = {"content": content}
-        if embeds:
-            data["embeds"] = [e.to_dict() for e in embeds]
-        if ephemeral:
+        data: Dict[str, Any] = {"content": channel_text_or_none(content) or ""}
+        if embeds and isinstance(embeds, (list, tuple)):
+            data["embeds"] = [clean_embed_dict(e) for e in list(embeds)[:10]]
+        if judged_flag(ephemeral):
             data["flags"] = 64  # EPHEMERAL flag
 
         payload = {
@@ -574,7 +550,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
         Returns:
             List of DiscordGuild objects.
         """
-        params: Dict[str, Any] = {"limit": min(limit, 200)}
+        params: Dict[str, Any] = {"limit": channel_limit(limit, 200, 200)}
         if before:
             params["before"] = before
         if after:
@@ -582,21 +558,25 @@ class DiscordAdapter(BaseIntegrationAdapter):
 
         data = self._api_call("GET", "users/@me/guilds", params=params)
         guilds: List[DiscordGuild] = []
-        for g in data:
+        for g in data if isinstance(data, (list, tuple)) else []:
+            if not isinstance(g, dict):
+                continue
+            count = g.get("approximate_member_count")
             guilds.append(DiscordGuild(
-                id=g.get("id", ""),
-                name=g.get("name", ""),
-                icon=g.get("icon", ""),
-                owner_id=g.get("owner_id", ""),
-                approximate_member_count=g.get("approximate_member_count", 0),
-                extra=g,
+                id=channel_id_or_none(g.get("id")) or "",
+                name=channel_text_or_none(g.get("name")) or "",
+                icon=channel_text_or_none(g.get("icon")) or "",
+                owner_id=channel_id_or_none(g.get("owner_id")) or "",
+                approximate_member_count=count if isinstance(count, int)
+                and not isinstance(count, bool) and count >= 0 else 0,
+                extra={},
             ))
         return guilds
 
     def get_guild(self, guild_id: str,
                   with_counts: bool = False) -> DiscordGuild:
         """Get details for a specific guild."""
-        params = {"with_counts": "true"} if with_counts else {}
+        params = {"with_counts": "true"} if judged_flag(with_counts) else {}
         g = self._api_call("GET", f"guilds/{quote_segment(guild_id)}", params=params)
         return DiscordGuild(
             id=g.get("id", guild_id),
@@ -629,7 +609,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
                            after: Optional[str] = None
                            ) -> List[Dict[str, Any]]:
         """List members of a guild."""
-        params: Dict[str, Any] = {"limit": min(limit, 1000)}
+        params: Dict[str, Any] = {"limit": channel_limit(limit, 100, 1000)}
         if after:
             params["after"] = after
         return self._api_call(
@@ -641,8 +621,12 @@ class DiscordAdapter(BaseIntegrationAdapter):
     # ------------------------------------------------------------------
 
     def register_webhook(self, name: str, webhook_url: str) -> None:
-        """Register a named webhook URL for sending messages."""
-        self._webhooks[name] = webhook_url
+        """Register a named webhook URL (https only, judged)."""
+        judged_name = channel_text_or_none(name)
+        judged_url = webhook_url_or_none(webhook_url)
+        if not judged_name or len(judged_name) > 64 or not judged_url:
+            raise self._handle_error("Discord webhook shape invalid")
+        self._webhooks[judged_name] = judged_url
 
     def send_via_webhook(self, webhook_name: str,
                          content: str = "",
@@ -662,19 +646,19 @@ class DiscordAdapter(BaseIntegrationAdapter):
         Returns:
             Response data.
         """
-        if webhook_name not in self._webhooks:
-            raise self._handle_error(
-                f"Unknown webhook: {webhook_name}"
-            )
+        if not isinstance(webhook_name, str) or webhook_name not in self._webhooks:
+            raise self._handle_error("Unknown webhook")
 
         url = self._webhooks[webhook_name]
-        payload: Dict[str, Any] = {"content": content}
-        if embeds:
-            payload["embeds"] = [e.to_dict() for e in embeds]
-        if username:
-            payload["username"] = username
-        if avatar_url:
-            payload["avatar_url"] = avatar_url
+        payload: Dict[str, Any] = {"content": channel_text_or_none(content) or ""}
+        if embeds and isinstance(embeds, (list, tuple)):
+            payload["embeds"] = [clean_embed_dict(e) for e in list(embeds)[:10]]
+        judged_user = channel_text_or_none(username)
+        if judged_user:
+            payload["username"] = judged_user[:80]
+        judged_avatar = webhook_url_or_none(avatar_url)
+        if judged_avatar:
+            payload["avatar_url"] = judged_avatar
 
         try:
             import urllib.request

@@ -37,3 +37,13 @@ callback_value、sender 身份委托 owner_value）。
 残留：存量坏行读面清洗不回写（删数据待 Hughes 批）。
 未验：CI 终态、全量 conftest、常驻旧树、真渠道账号
 （Hughes 安装后自己接通）。
+
+## 续批 b（2026-12-27）
+WhatsApp/Discord 残留面，判定扩 channel_value（judged_flag/id/limit/embed/interaction/webhook）。
+1. within_24h_window 假值串绕模板门发自由文本，现只认真 True，无模板拒发。
+2. handle_owner_task_message is_owner 假值串/正文容器崩，现判定拒。
+3. DiscordEmbed 容器 repr 骑行/inline 假值串/embed_type 崩，现 clean_embed_dict。
+4. parse_interaction 非 dict/options 垃圾全崩，现 clean_interaction_fields。
+5. send_message extra 覆盖 content/allowed_mentions、mention_everyone 假值串、渠道 id 容器，现判定拒/extra 不覆盖。
+6. webhook 注册 http/内网/容器名照收，现 https 判定；limit 垃圾崩现钳制；guild 坏行毒化现跳过。
+守卫先红5后绿5，回归12 passed --noconftest。残留存量坏行不删，未验CI/真账号/Windows。
