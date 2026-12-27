@@ -300,3 +300,8 @@ NO-VISUAL-CHANGE: beauty6-b40 owner-eye work/calendar routing status badge colla
 - [x] 计数核对：技能602/工具42/聊天24/社交12 生成器 --check 同步；连接应用114（ci19 配套）；固定名按 integration 重建。
 - [x] b48 守卫：开机6口味、家族注册表动态+新增审核标准、规模无上限（只渲染当前间+全局搜索）防回归。
 - [ ] 未验如实：10空间/100Bot模拟截图（本地浏览器缓存已删、下载失败，待 CI artifact/浏览器恢复，脚本 beauty6-b48/scale.py 就绪）；真后端/真模型/真账号/真推送/真审批；Windows真机/GPU帧率/多屏DPI/托盘；3D真状态动作/穿模/会议聚拢（需真后端事件）；1000+Bot只数据层；Hughes视觉验收。
+
+## 第二十一批 beauty6-b49 多窗口同步（2026-12-27）
+- [x] 真缺陷修（30类#26 多窗口）：唯一 storage 监听原只管性能键，员工 KEY/空间 SKEY 一窗口写入另一窗口不重读，旧窗口下次保存静默覆盖新数据。修 jcStorageSync：两键重读校验形状（坏形状忽略保现状）、live 不读本地、清失效 sel/curCo、renderAll+renderSpaceList 后取消 saveSoon 防回写乒乓；守卫 test_beauty6_b49_storage 先红4后绿，b46-b49 共19 passed --noconftest（高载标注，终态 CI）。
+- [x] sync 双入口 md5 一致 + build:sw sw revision 一致；形状不动。
+- [ ] 未验如实：双窗口真浏览器截图对照（本地 Chromium 策略拦，脚本 beauty6-b49/audit.py 待 CI artifact/浏览器恢复，不假装）；主题/语言等偏好键多窗口即时同步（不丢数据，残留）；真后端/真账号；Windows/GPU；Hughes 视觉验收。

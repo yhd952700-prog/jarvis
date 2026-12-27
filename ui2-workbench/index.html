@@ -10226,6 +10226,30 @@ function badgeOf(id){
  return m;
 }
 function sSave(){try{localStorage.setItem(SKEY,JSON.stringify(companies))}catch(e){}}
+/* 多窗口同步（30类#26）：另一窗口写员工/空间后本窗口重读重渲，
+   否则本窗口旧状态下一次保存会静默覆盖新数据。live 走真后端不读本地；
+   坏形状忽略保现状；同步渲染后取消 saveSoon 防回写乒乓/覆盖。 */
+function jcStorageSync(e){
+ if(LIVE||!e||(e.key!==KEY&&e.key!==SKEY))return;
+ try{
+  if(e.key===KEY){
+   var p=e.newValue?JSON.parse(e.newValue):null;
+   if(!p||!Array.isArray(p.employees))return;
+   state=p;state.chats=state.chats||{};
+   state.archived=Array.isArray(state.archived)?state.archived:[];
+   try{migrateIds()}catch(_){}
+   if(sel&&!emp(sel))sel="";
+  }else{
+   var cs=e.newValue?JSON.parse(e.newValue):[];
+   if(!Array.isArray(cs))return;
+   companies=cs.filter(function(c){return c&&!c.def});
+   companies.forEach(function(c){c.members=(c.members||[]).filter(function(id){return id!=="jarvis"||emp(id)})});
+   if(curCo&&!companies.find(function(c){return c.id===curCo}))curCo=null;
+  }
+ }catch(_){return}
+ try{renderAll();renderSpaceList();}finally{clearTimeout(_saveT);_saveT=null;}
+}
+JarvisClean.on(window,"storage",jcStorageSync);
 function membersOf(c){return c.members||[]}
 function memberName(id){if(id==="jarvis")return"贾维斯";var e=emp(id);return e?e.name:"已移除员工"}
 function memberAvatar(id){if(id==="jarvis")return{src:EGG,alt:"贾维斯"};var e=emp(id);return e?avatarAsset(e):{src:EGG,alt:""}}
