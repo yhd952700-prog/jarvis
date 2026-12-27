@@ -22,6 +22,8 @@ from __future__ import annotations
 import ipaddress
 import math
 import re
+import subprocess
+import threading
 from typing import Any, Dict, List, Optional
 
 from .loopback import is_loopback_host
@@ -152,9 +154,15 @@ def listen_port_or_none(value: Any) -> Optional[int]:
 
 
 def probe_timeout(value: Any, default: float = 5.0) -> float:
-    """探测超时有限判定：垃圾回默认，有限值钳制 0.1..30 秒。"""
+    """探测超时有限判定：垃圾回默认，有限值钳制 0.1..30 秒。
+
+    默认值本身也判定：inf/负数/容器默认照回会让 subprocess 超时
+    挂死或崩，垃圾默认读出厂 5 秒。
+    """
     raw = _judge("probe_timeout", value)
-    return default if raw is None else float(raw)
+    if raw is None:
+        raw = _judge("probe_timeout", default)
+    return 5.0 if raw is None else float(raw)
 
 
 def ipv4_or_none(value: Any) -> Optional[str]:
@@ -295,4 +303,94 @@ def listen_host_or_none(value: Any) -> Optional[str]:
         return None
     if host.count(":") == 1:
         return None  # host:port 不是监听主机（IPv6 多冒号/方括号形保活）
+    if "[" in host or "]" in host:
+        # 方括号只认成对包住 IPv6 的 [::1] 形，未配对不透传绑定。
+        if not (host.startswith("[") and host.endswith("]")
+                and host.count("[") == 1 and host.count("]") == 1):
+            return None
+        inner = host[1:-1]
+    else:
+        inner = host
+    if ":" in inner:
+        try:
+            parsed = ipaddress.ip_address(inner.split("%", 1)[0])
+        except ValueError:
+            return None
+        if not isinstance(parsed, ipaddress.IPv6Address):
+            return None
+    elif "%" in inner:
+        return None  # zone 只属于 IPv6 字面量
     return host
+
+
+def tailscale_addresses_or_empty(value: Any) -> List[str]:
+    """Tailscale 地址表判定：exact list/tuple、只收 CGNAT、去重封顶 16。
+
+    网卡枚举/CLI 探针的原始结果不直接进 Host 白名单/证书 SAN：
+    无界表（实测 16384 条）会把白名单撑爆，垃圾项不骑行。
+    """
+    if type(value) not in (list, tuple):
+        return []
+    found: List[str] = []
+    for item in list(value)[:256]:
+        ip = tailscale_ipv4_or_none(item)
+        if ip is not None and ip not in found:
+            found.append(ip)
+            if len(found) >= 16:
+                break
+    return found
+
+
+def tailscale_cli_addresses(exe: Any, timeout: Any = 5.0) -> List[str]:
+    """有界跑 ``tailscale ip``（只读），返回 CGNAT 地址表。
+
+    此前三份拷贝都 ``capture_output`` 无界捕获：假/坏 tailscale
+    狂喷输出会把网关状态接口的内存吃光。现 stdout 封顶 64KiB
+    （超限杀进程、整表拒绝）、stderr 丢弃、超时判定；未安装/
+    未登录/非零退出一律空表，不编地址。
+    """
+    if type(exe) is not str or not exe or len(exe) > 4096 \
+            or "\x00" in exe:
+        return []
+    try:
+        proc = subprocess.Popen(
+            [exe, "ip"], stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL)
+    except (OSError, ValueError):
+        return []
+    chunks: List[bytes] = []
+    overflow = []
+
+    def _reader() -> None:
+        total = 0
+        try:
+            while True:
+                chunk = proc.stdout.read1(8192) \
+                    if proc.stdout is not None else b""
+                if not chunk:
+                    return
+                total += len(chunk)
+                if total > 65536:
+                    overflow.append(True)
+                    proc.kill()
+                    return
+                chunks.append(chunk)
+        except (OSError, ValueError):
+            return
+
+    reader = threading.Thread(target=_reader, daemon=True)
+    reader.start()
+    try:
+        proc.wait(timeout=probe_timeout(timeout))
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+        return []
+    reader.join(timeout=5)
+    if overflow or proc.returncode != 0:
+        return []
+    text = b"".join(chunks).decode("utf-8", errors="replace")
+    return tailscale_addresses_or_empty(text.splitlines()[:64])

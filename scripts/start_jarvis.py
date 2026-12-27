@@ -643,14 +643,10 @@ def _shutdown_all() -> None:
 
 
 def _is_loopback(host: str) -> bool:
-    """绑定地址是否只覆盖本机回环。"""
-    value = (host or "").strip()
-    if value in ("127.0.0.1", "localhost", "::1", "[::1]"):
-        return True
-    try:
-        return ipaddress.ip_address(value).is_loopback
-    except ValueError:
-        return False
+    """绑定地址是否只覆盖本机回环（判定归 common.loopback 唯一权威）。"""
+    from src.common.loopback import is_loopback_host
+
+    return is_loopback_host(host)
 
 
 def _warn_if_exposed(host: str, port: int) -> None:
@@ -922,7 +918,7 @@ def main() -> int:
     # 7-2 远程模式：显式 --remote-mode tailscale 时，默认的回环绑定改成
     # 0.0.0.0（与网关入口的 effective_bind_host 一致）；off 时什么都不改。
     # 未指定时不碰 args.host，网关按环境变量/持久化设置自己决定。
-    if (args.remote_mode or "").strip().lower() == "tailscale" and _is_loopback(args.host):
+    if args.remote_mode == "tailscale" and _is_loopback(args.host):
         args.host = "0.0.0.0"
 
     from src.logging_config import ensure_utf8_streams
@@ -1131,25 +1127,17 @@ def _console_url_with_proof(base: str) -> str:
 
 
 def _tailscale_ipv4() -> str | None:
-    """本机 Tailscale 虚拟 IPv4 地址（只读 ``tailscale ip``）；没有就返回 None。"""
+    """本机 Tailscale 虚拟 IPv4 地址（只读 ``tailscale ip``）；没有就返回 None。
+
+    有界捕获/判定归 remote_value 唯一权威。
+    """
     exe = shutil.which("tailscale")
     if not exe:
         return None
-    try:
-        proc = subprocess.run([exe, "ip"], capture_output=True, text=True, timeout=5)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if proc.returncode != 0:
-        return None
-    from src.common.remote_value import tailscale_ipv4_or_none
+    from src.common.remote_value import tailscale_cli_addresses
 
-    stdout = proc.stdout if type(proc.stdout) is str else ""
-    for line in stdout.splitlines()[:64]:
-        # 只认 CGNAT 段 Tailscale 地址，判定归 remote_value 唯一权威。
-        ip = tailscale_ipv4_or_none(line)
-        if ip:
-            return ip
-    return None
+    found = tailscale_cli_addresses(exe)
+    return found[0] if found else None
 
 
 def _print_lan_urls(
@@ -1175,7 +1163,7 @@ def _print_lan_urls(
         print(f"    http://{ip}:{api_port}/")
         if https_port is not None:
             print(f"    https://{ip}:{https_port}/   (PWA，需信任自签证书)")
-    if (remote_mode or "").strip().lower() == "tailscale":
+    if remote_mode == "tailscale":
         tailscale_ip = _tailscale_ipv4()
         print()
         if tailscale_ip:

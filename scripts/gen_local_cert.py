@@ -31,7 +31,6 @@ import ipaddress
 import os
 import shutil
 import socket
-import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Optional
@@ -79,32 +78,15 @@ def lan_ipv4_addresses() -> List[str]:
 def tailscale_ipv4_addresses() -> List[str]:
     """本机 Tailscale 虚拟 IPv4 地址（只读 ``tailscale ip``）。
 
-    未安装、未登录、超时一律返回空列表——调用方按“没有”处理，
-    不影响局域网 SAN。
+    有界捕获/判定归 remote_value 唯一权威；未安装、未登录、超时
+    一律空列表，不影响局域网 SAN。
     """
     exe = shutil.which("tailscale")
     if not exe:
         return []
-    try:
-        proc = subprocess.run(
-            [exe, "ip"], capture_output=True, text=True, timeout=5
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return []
-    if proc.returncode != 0:
-        return []
-    from src.common.remote_value import tailscale_ipv4_or_none
+    from src.common.remote_value import tailscale_cli_addresses
 
-    found: List[str] = []
-    stdout = proc.stdout if type(proc.stdout) is str else ""
-    for line in stdout.splitlines()[:64]:
-        # 只认 CGNAT 段 Tailscale 地址进 SAN，判定归 remote_value。
-        ip = tailscale_ipv4_or_none(line)
-        if ip and ip not in found:
-            found.append(ip)
-            if len(found) >= 16:
-                break
-    return found
+    return tailscale_cli_addresses(exe)
 
 
 def generate_certificate(cert_path: Path, key_path: Path,

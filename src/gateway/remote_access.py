@@ -41,7 +41,6 @@ import ipaddress
 import os
 import shutil
 import socket
-import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -54,8 +53,9 @@ from ..common.remote_value import (
     external_bind,
     listen_host_or_none,
     listen_port_or_none,
-    probe_timeout,
     remote_mode_or_none,
+    tailscale_addresses_or_empty,
+    tailscale_cli_addresses,
     tailscale_ipv4_or_none,
 )
 from ..common.upgrade_value import read_marker_json_file
@@ -93,74 +93,50 @@ def _valid_ipv4(value: object) -> Optional[str]:
 def _tailscale_ip_from_cli(timeout: float = 5.0) -> List[str]:
     """跑 ``tailscale ip``（只读），返回其中的 IPv4 地址列表。
 
-    未安装、未登录、超时、非零退出一律返回空列表——调用方按“未检测到”
-    处理，不把失败伪装成地址。
+    有界捕获/判定归 remote_value 唯一权威；未安装、未登录、超时、
+    非零退出一律空列表——不把失败伪装成地址。
     """
     exe = shutil.which("tailscale")
     if not exe:
         return []
-    try:
-        proc = subprocess.run(
-            [exe, "ip"],
-            capture_output=True,
-            text=True, encoding="utf-8", errors="replace",
-            timeout=probe_timeout(timeout),
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return []
-    if proc.returncode != 0:
-        return []
-    found: List[str] = []
-    stdout = proc.stdout if type(proc.stdout) is str else ""
-    for line in stdout.splitlines()[:64]:
-        ip = _valid_ipv4(line)
-        if ip and ip not in found:
-            found.append(ip)
-            if len(found) >= 16:
-                break
-    return found
+    return tailscale_cli_addresses(exe, timeout)
 
 
 def _tailscale_ip_from_interfaces() -> List[str]:
-    """枚举网卡：找 100.64/10 段地址或 tailscale 网卡上的 IPv4。"""
-    found: List[str] = []
+    """枚举网卡：只收 100.64/10 段 Tailscale IPv4，去重封顶 16。
+
+    枚举结果是外部形状：evil dict/list 子类钩子、evil addr 属性
+    此前崩状态接口且 secret 外抛，无界 CGNAT 表（实测 16384 条）
+    直进 Host 白名单。现 exact 容器、逐项隔离、表判定封顶。
+    """
     try:
         import psutil
     except ImportError:
-        return found
+        return []
     try:
         interfaces = psutil.net_if_addrs()
     except Exception:  # noqa: BLE001 - 枚举是尽力而为
-        return found
-    if not isinstance(interfaces, dict):
-        return found
-    for name, addrs in list(interfaces.items())[:256]:
-        is_tailscale_iface = type(name) is str \
-            and name.lower().startswith("tailscale")
-        if not isinstance(addrs, (list, tuple)):
+        return []
+    if type(interfaces) is not dict:
+        return []
+    candidates: List[Any] = []
+    for _name, addrs in list(dict.items(interfaces))[:256]:
+        if type(addrs) not in (list, tuple):
             continue
-        for addr in addrs[:64]:
-            if getattr(addr, "family", None) != socket.AF_INET:
-                continue
-            ip = _valid_ipv4(getattr(addr, "address", None))
-            if not ip:
-                continue
+        for addr in list(addrs)[:64]:
             try:
-                in_cgnat = ipaddress.ip_address(ip) in TAILSCALE_CGNAT
-            except ValueError:
-                in_cgnat = False
-            if (is_tailscale_iface or in_cgnat) and ip not in found:
-                found.append(ip)
-    return found
+                if getattr(addr, "family", None) != socket.AF_INET:
+                    continue
+                candidates.append(getattr(addr, "address", None))
+            except Exception:  # noqa: BLE001 - 单项坏不崩整表、不回吐
+                continue
+    return tailscale_addresses_or_empty(candidates)
 
 
 def tailscale_ipv4_addresses() -> List[str]:
     """本机 Tailscale 虚拟 IPv4 地址（去重；没有就返回空列表，不编）。"""
-    found = _tailscale_ip_from_cli()
-    for ip in _tailscale_ip_from_interfaces():
-        if ip not in found:
-            found.append(ip)
-    return found
+    return tailscale_addresses_or_empty(
+        _tailscale_ip_from_cli() + _tailscale_ip_from_interfaces())
 
 
 def tailscale_ipv4() -> Optional[str]:
@@ -257,15 +233,18 @@ def effective_bind_host(requested_host: str, mode: str) -> str:
     默认回环在 off 模式下绝不改动。
     """
     tailscale = remote_mode_or_none(mode) == "tailscale"
-    if type(requested_host) is not str or not requested_host.strip():
+    if type(requested_host) is str and not requested_host.strip():
         # 空 host 原样透传给 uvicorn 等于绑全部网卡；无显式地址时
-        # off 回环、tailscale 才通配。垃圾形状（含 evil 子类）
-        # fail-closed 回环，钩子不跑。
-        return "0.0.0.0" if tailscale and type(requested_host) is str \
-            else "127.0.0.1"
-    if tailscale and _is_loopback_host(requested_host):
+        # off 回环、tailscale 才通配。
+        return "0.0.0.0" if tailscale else "127.0.0.1"
+    judged = listen_host_or_none(requested_host)
+    if judged is None:
+        # 垃圾显式主机（换行/host:port/容器/evil 子类）不透传给
+        # uvicorn 与日志，fail-closed 回环，钩子不跑。
+        return "127.0.0.1"
+    if tailscale and _is_loopback_host(judged):
         return "0.0.0.0"
-    return requested_host
+    return judged
 
 
 def _listen_host() -> str:
@@ -364,7 +343,7 @@ def remote_access_set_mode(
     try:
         persist_remote_mode(mode)
     except OSError as exc:
-        raise HTTPException(status_code=500, detail=f"保存远程模式失败：{exc}") from exc
+        raise HTTPException(status_code=500, detail="保存远程模式失败。") from exc
     status = remote_access_status()
     status["saved"] = True
     return status

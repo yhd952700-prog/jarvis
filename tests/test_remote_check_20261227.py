@@ -94,25 +94,26 @@ def test_persisted_mode_and_port_files_strict(tmp_path, monkeypatch):
     assert R._listen_port() == 8080
 
 
-def test_tailscale_probe_only_cgnat(monkeypatch):
+def test_tailscale_probe_only_cgnat(tmp_path, monkeypatch):
     from src.gateway import remote_access as R
 
-    class _Proc:
-        returncode = 0
-        stdout = "8.8.8.8\n192.168.1.5\n100.100.1.2\n" + "1.2.3.4\n" * 5000
-
-    monkeypatch.setattr(R.shutil, "which", lambda _x: "/bin/true")
-    monkeypatch.setattr(R.subprocess, "run", lambda *a, **k: _Proc())
+    # 真假可执行文件走有界 CLI 探针（tailscale-check 20261227 换缝，
+    # 断言不降：公网/局域网行不收、CGNAT 行收、狂喷行不撑爆）。
+    fake = tmp_path / "tailscale"
+    fake.write_text(
+        "#!/usr/bin/env python3\n"
+        "print('8.8.8.8')\nprint('192.168.1.5')\nprint('100.100.1.2')\n"
+        "for _ in range(5000): print('1.2.3.4')\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(R.shutil, "which", lambda _x: str(fake))
     assert R._tailscale_ip_from_cli() == ["100.100.1.2"]
 
     import scripts.gen_local_cert as glc
     import scripts.start_jarvis as sj
 
-    monkeypatch.setattr(glc.shutil, "which", lambda _x: "/bin/true")
-    monkeypatch.setattr(glc.subprocess, "run", lambda *a, **k: _Proc())
+    monkeypatch.setattr(glc.shutil, "which", lambda _x: str(fake))
     assert glc.tailscale_ipv4_addresses() == ["100.100.1.2"]
-    monkeypatch.setattr(sj.shutil, "which", lambda _x: "/bin/true")
-    monkeypatch.setattr(sj.subprocess, "run", lambda *a, **k: _Proc())
+    monkeypatch.setattr(sj.shutil, "which", lambda _x: str(fake))
     assert sj._tailscale_ipv4() == "100.100.1.2"
 
 

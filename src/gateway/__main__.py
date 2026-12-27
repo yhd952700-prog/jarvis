@@ -121,8 +121,13 @@ def warn_if_exposed(host: str, port: int, remote_mode: str = "off") -> None:
     远程模式（``JARVIS_REMOTE_MODE=tailscale``）下多打一行：只说明“经
     Tailscale 虚拟局域网可达、未暴露公网端口”，不改变警告本身。
     """
-    if is_loopback_host(host):
+    from ..common.remote_value import (
+        listen_host_or_none, listen_port_or_none, remote_mode_or_none)
+    judged_host = listen_host_or_none(host)
+    if judged_host is None or is_loopback_host(judged_host):
         return
+    host = judged_host
+    port = listen_port_or_none(port) or 0
     logger.warning(
         "网关绑定到 %s:%s —— 已对外暴露，局域网可访问；"
         "仅在确实需要从其它设备访问时才这样启动，并确认防火墙/反代已收紧。",
@@ -132,7 +137,7 @@ def warn_if_exposed(host: str, port: int, remote_mode: str = "off") -> None:
     print("!" * 62)
     print(f"!! 警告：网关已绑定 {host}:{port}，已对外暴露，局域网可访问。")
     print("!! 如非必要，请改用默认的 127.0.0.1（只本机可达）。")
-    if (remote_mode or "").strip().lower() == "tailscale":
+    if remote_mode_or_none(remote_mode) == "tailscale":
         print("!! 远程模式已开（Tailscale）：手机在外面经 Tailscale 虚拟局域网可达，")
         print("!! 未暴露公网端口、未做端口转发；电脑关机后手机照样连不上。")
     print("!" * 62)
