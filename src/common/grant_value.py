@@ -35,8 +35,9 @@ MAX_CONSENT_SECONDS = 100 * 365 * 24 * 3600
 __all__ = [
     "MAX_CONSENT_SECONDS", "MAX_GRANT_ITEMS", "actor_or_none",
     "consent_scope_or_none", "enum_or_none", "expires_seconds_or_none",
-    "grant_id_or_none", "grant_ids_or_none", "stored_enabled",
-    "text_or_none", "true_flag",
+    "grant_id_or_none", "grant_ids_or_none", "grant_reason_or_none",
+    "lease_grant_id_or_none", "lease_grant_ttl_or_none",
+    "stored_enabled", "text_or_none", "true_flag",
 ]
 
 
@@ -110,3 +111,43 @@ def expires_seconds_or_none(value: Any) -> Optional[float]:
             or number > MAX_CONSENT_SECONDS:
         return None
     return number
+
+
+def grant_reason_or_none(value: Any) -> Optional[str]:
+    """Grant/revoke reason: empty allowed, garbage refused.
+
+    A container reason must never ride the audit record of a
+    grant that still took effect (grant-check-b 20261227).
+    """
+    if value is None or value == "":
+        return ""
+    return text_or_none(value, 2000)
+
+
+def lease_grant_ttl_or_none(value: Any) -> Optional[int]:
+    """etcd lease-grant TTL whole seconds in [1, 1y], else None.
+
+    Delegates the finite/positive judgement to ``expiry_value``;
+    bool/string/negative/NaN TTLs refuse instead of coercing
+    into a live lease (``max(1, int(-5))`` granted 1s before).
+    """
+    from .expiry_value import positive_ttl_or_none
+
+    judged = positive_ttl_or_none(value)
+    if judged is None:
+        return None
+    return max(1, math.ceil(judged))
+
+
+def lease_grant_id_or_none(value: Any) -> Optional[int]:
+    """etcd lease-grant ID: positive int (or digit string), else None.
+
+    Negative/zero/float/bool/container IDs from a garbage or
+    hostile gateway response never become a tracked lease.
+    """
+    if type(value) is int:
+        return value if 0 < value <= 2 ** 63 - 1 else None
+    if isinstance(value, str) and value.isdigit() and len(value) <= 19:
+        number = int(value)
+        return number if 0 < number <= 2 ** 63 - 1 else None
+    return None

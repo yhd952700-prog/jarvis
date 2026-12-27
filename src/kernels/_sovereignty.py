@@ -586,7 +586,7 @@ def issue_grant(
     ttl = ttl_or_none(ttl_seconds, MAX_GRANT_TTL_SECONDS)
     if ttl is None:
         raise ValueError(
-            f"ttl_seconds must be in (0, {MAX_GRANT_TTL_SECONDS}], got {ttl_seconds!r}"
+            f"ttl_seconds must be in (0, {MAX_GRANT_TTL_SECONDS}]"
         )
     judged_reason = text_or_none(reason, 2000)
     if judged_reason is None:
@@ -658,7 +658,7 @@ def revoke_grant(grant_id: str, *, revoked_by: str = "", reason: str = "") -> So
     with _grants_lock:
         grant = _grants.get(judged_id) if judged_id is not None else None
         if grant is None:
-            raise KeyError(f"unknown sovereignty grant: {grant_id!r}")
+            raise KeyError("unknown sovereignty grant")
         if grant.is_revoked:
             return grant
         revoked = SovereigntyGrant(

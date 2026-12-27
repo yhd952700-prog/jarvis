@@ -851,7 +851,8 @@ class GovernanceControl:
         actor = owner_actor_or_empty(actor)
         if not owner_flag(owner):
             self._audit("governance.tool_grant_denied", outcome="deny", details={
-                "bot_key": bot_key, "tool": tool_name, "actor": actor,
+                "bot_key": gov_key_or_empty(bot_key),
+                "tool": gov_key_or_empty(tool_name), "actor": actor,
                 "reason": "grant_requires_owner"})
             raise GovernanceError(403, "TOOL_GRANT_REQUIRES_OWNER",
                                   "只有机主能给 Bot 增加工具授权")

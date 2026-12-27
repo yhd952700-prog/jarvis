@@ -57,6 +57,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
+from src.common.grant_value import grant_id_or_none
 from src.common.singleton import LazySingleton
 from src.common.workflow_store_lazy import WorkflowStoreLazyMixin
 from src.computer import guard
@@ -213,13 +214,17 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         self._whitelist_check = check
 
     def _check_whitelist(self, bot_key: str) -> None:
+        judged = grant_id_or_none(bot_key)
         try:
-            allowed = bool(self._whitelist_check(str(bot_key or ""), TOOL_NAME))
+            # Only a real True grants; "false"/garbage bot keys
+            # and a broken check are a DENY, never a pass.
+            allowed = judged is not None and \
+                self._whitelist_check(judged, TOOL_NAME) is True
         except Exception:
-            allowed = False  # a broken whitelist check is a DENY, never a pass
+            allowed = False
         if not allowed:
             raise WhitelistDeniedError(
-                f"bot {bot_key!r} is not granted the {TOOL_CATEGORY} category "
+                f"bot is not granted the {TOOL_CATEGORY} category "
                 f"(tool {TOOL_NAME!r}); whitelist default is deny"
             )
 

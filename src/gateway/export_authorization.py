@@ -178,7 +178,7 @@ def create_grant(
     if owner == grantee:
         raise ValueError("cannot grant export permission to yourself")
     if scope_type not in GRANT_SCOPES:
-        raise ValueError(f"unknown grant scope: {scope_type}")
+        raise ValueError("unknown grant scope")
     if scope_type == SCOPE_KNOWLEDGE_DOCUMENT:
         document_id = single_line_or_none(document_id, 500)
         if document_id is None:

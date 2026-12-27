@@ -61,6 +61,8 @@ from src.common.mutex_value import mutex_name_stem, mutex_root_or_none, mutex_st
 from src.common.fence_value import (
     boot_gen_or_none, correlation_or_none, identity_or_none,
     last_token_or_sentinel, token_or_none)
+from src.common.grant_value import (
+    lease_grant_id_or_none, lease_grant_ttl_or_none)
 from src.common.lease_value import (
     capabilities_or_none, era_or_none, id_or_none, ttl_seconds_or_none)
 from src.common.http_client import httpx_client
@@ -1455,12 +1457,21 @@ class _EtcdHttpAdapter:
         return int(kvs[0].get("version", "0") or 0)
 
     def grant_ttl(self, ttl_sec: float) -> int:
-        data = self._post("/lease/grant", {"TTL": max(1, int(ttl_sec))})
-        lease_id = data.get("ID")
+        # grant-check-b: garbage TTL/ID fail closed as backend
+        # unavailable; never coerce into a live lease, never
+        # crash raw on a garbage gateway response.
+        judged_ttl = lease_grant_ttl_or_none(ttl_sec)
+        if judged_ttl is None:
+            raise CoordinationUnavailableError(
+                "etcd lease grant TTL invalid")
+        data = self._post("/lease/grant", {"TTL": judged_ttl})
+        lease_id = lease_grant_id_or_none(
+            data.get("ID") if isinstance(data, dict) else None)
         if lease_id is None:
-            raise CoordinationUnavailableError("etcd lease grant returned no ID")
-        self._leases[int(lease_id)] = True
-        return int(lease_id)
+            raise CoordinationUnavailableError(
+                "etcd lease grant returned no valid ID")
+        self._leases[lease_id] = True
+        return lease_id
 
     def put(self, key: str, value: bytes, lease_id: Optional[int] = None) -> None:
         payload: Dict[str, Any] = {

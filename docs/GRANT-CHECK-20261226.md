@@ -63,3 +63,36 @@ canonical 1/True、单行身份（strip 归一）、身份集（裸串是
 后绿 6；回归见 journal（`--noconftest` 主机高载如实标注，
 终态以 CI 为准）。
 CI 终态、全量 conftest、常驻旧树未验。
+
+## 续批 b 2026-12-27（授权残留面）
+
+范围：授予本体已查不重做；查残留面——导出授权 scope 错误、
+主权授予 ttl/撤销 id 错误、治理工具授予拒绝审计、活身份
+grant/revoke reason、etcd 租约授予 TTL/ID、桌面白名单拒绝。
+探针先实证。判定扩唯一权威 `grant_value`
+（grant_reason/lease_grant_ttl/lease_grant_id，TTL 委托
+expiry_value）。
+
+真缺陷与修复：
+1. 错误回吐垃圾：导出 `scope_type` 容器、主权 `ttl_seconds`
+   容器、撤销未知 grant_id 容器以 repr 进 ValueError/KeyError
+   （含敏感字段）。现错误文案中性不回吐。
+2. 治理 `grant_tool` 非机主拒绝审计 details 带原始容器
+   bot_key/tool。现判定后入审计，垃圾读空。
+3. 活身份 `grant_permission`/`revoke_permission` 的 reason
+   容器照收、授予真生效且容器进审计记录。现 reason 判定，
+   垃圾拒绝不授予/不撤销。
+4. etcd `grant_ttl`：容器/NaN/inf TTL 裸崩，bool/字符串/
+   负数/天文 TTL 强转成活租约（`max(1,int(-5))` 授 1 秒）；
+   网关回 ID 负数/零/浮点/bool 照收跟踪、容器/垃圾裸崩。
+   现 TTL/ID 全判定，垃圾读 CoordinationUnavailableError
+   fail-closed、不跟踪。
+5. 桌面白名单：容器 bot_key 以 repr 进拒绝错误且 str() 化
+   查白名单，白名单回 `"false"` 真值放行。现 bot_key 判定、
+   只认真 True、错误中性。
+
+验证：守卫 `tests/test_grant_check_b_20261227.py` 先红 7
+后绿 7；回归 grant+governance+sovereignty 40、etcd 27+2skip、
+desktop+identity 20（`--noconftest`，AUDIT_DB_PATH 临时库，
+高载标注，终态以 CI 为准）；ruff F,E9 净。
+存量坏行不回写（删数据待 Hughes 批）；真 etcd/真账号未验。

@@ -39,6 +39,7 @@ from src.common.invite_value import (
     activation_attempts_or_none, activation_hash_or_empty)
 from src.common.principal_names import (
     HUMAN_ID_PREFIX, normalize_principal, principal_or_none)
+from src.common.grant_value import grant_reason_or_none
 from src.common.ratio_value import clamped_unit_ratio
 from src.kernels._crosscutting import kernel_action, mark_action_denied
 from . import _persistence
@@ -2981,9 +2982,12 @@ class IdentityManager(Kernel):
         """Grant a permission to an identity."""
         judged_permission = permission_or_none(permission)
         judged_scope_name = scope_name_or_none(scope)
-        if judged_permission is None or judged_scope_name is None:
-            mark_action_denied("permission/scope invalid")
+        judged_reason = grant_reason_or_none(reason)
+        if judged_permission is None or judged_scope_name is None \
+                or judged_reason is None:
+            mark_action_denied("permission/scope/reason invalid")
             return False
+        reason = judged_reason
         permission = judged_permission
         scope = IdentityScope(judged_scope_name)
         with self._lock:
@@ -3052,9 +3056,11 @@ class IdentityManager(Kernel):
     ) -> bool:
         """Revoke a permission from an identity."""
         judged_permission = permission_or_none(permission)
-        if judged_permission is None:
-            mark_action_denied("permission invalid")
+        judged_reason = grant_reason_or_none(reason)
+        if judged_permission is None or judged_reason is None:
+            mark_action_denied("permission/reason invalid")
             return False
+        reason = judged_reason
         permission = judged_permission
         with self._lock:
             identity = self._get_identity(identity_id)
