@@ -353,8 +353,17 @@ class TeamService:
         self._ensure_members()
         return self._manager_id
 
-    def _spawn_member(self, role: Role) -> Agent:
-        """增派一名同角色队员（调用方持锁）。与首名同提示词/同模型解析。"""
+    def _spawn_member(self, role: Role) -> Optional[Agent]:
+        """增派一名同角色队员（调用方持锁）。与首名同提示词/同模型解析。
+
+        spawn-check：垃圾 role 绝不崩/repr、不增派；篡改 pool
+        形状重建为空表/空列，垃圾行不骑行。"""
+        if not isinstance(role, Role) or role not in ROLE_SYSTEM_PROMPTS:
+            return None
+        if not isinstance(self._pool, dict):
+            self._pool = {}
+        if not isinstance(self._pool.get(role.value), list):
+            self._pool[role.value] = []
         agent = Agent(
             id=f"{role.value}_{uuid.uuid4().hex[:8]}",
             agent_type=role.value, name=role.value,
@@ -400,13 +409,22 @@ class TeamService:
         达上限仍全忙返回 None（调用方按 no available 拒绝，不抢占）。
         上限 = 预算动态帽（预算紧时收紧，fail-closed 只用首名）。
         """
+        if not isinstance(role, Role) or role not in ROLE_SYSTEM_PROMPTS:
+            return None
         cap, _state = self._dynamic_cap()
         with self._lock:
+            if not isinstance(self._members, dict):
+                self._members = {}
+            if not isinstance(self._pool, dict):
+                self._pool = {}
+            pool_rows = self._pool.get(role.value)
             candidates = []
             primary = self._members.get(role.value)
-            if primary is not None:
+            if isinstance(primary, Agent):
                 candidates.append(primary)
-            candidates.extend(self._pool.get(role.value, []))
+            if isinstance(pool_rows, list):
+                candidates.extend(
+                    a for a in pool_rows if isinstance(a, Agent))
             for agent in candidates:
                 if agent.status in _AVAILABLE:
                     if reserve:
@@ -425,18 +443,26 @@ class TeamService:
         cap, budget_state = self._dynamic_cap()
         with self._lock:
             roles: Dict[str, Any] = {}
+            if not isinstance(self._members, dict):
+                self._members = {}
+            if not isinstance(self._pool, dict):
+                self._pool = {}
             for role in (Role.RESEARCHER, Role.ANALYST, Role.REMINDER, Role.CODER):
                 members = []
                 primary = self._members.get(role.value)
-                if primary is not None:
+                if isinstance(primary, Agent):
                     members.append(primary)
-                members.extend(self._pool.get(role.value, []))
+                pool_rows = self._pool.get(role.value)
+                if isinstance(pool_rows, list):
+                    members.extend(
+                        a for a in pool_rows if isinstance(a, Agent))
                 roles[role.value] = {
                     "members": len(members),
                     "running": sum(1 for m in members
                                    if m.status in (AgentStatus.RUNNING, AgentStatus.BUSY)),
                     "cap": cap,
-                    "agent_ids": [m.id for m in members],
+                    "agent_ids": [m.id for m in members
+                                  if isinstance(m.id, str)],
                 }
             return {"roles": roles, "manager_id": self._manager_id,
                     "budget_state": budget_state}

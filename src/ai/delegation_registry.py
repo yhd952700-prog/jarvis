@@ -37,6 +37,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from src.common.chain_value import judged_chain_ids, judged_id, judged_paused, judged_text
+from src.common.spawn_value import judged_spawn_flag
 from src.common.delegate_value import (
     judged_chain, judged_delegate_id, judged_delegate_text,
     judged_status, judged_timestamp,
@@ -192,7 +193,7 @@ class DelegationRegistry:
 
     def is_spawn_paused(self) -> bool:
         with self._lock:
-            return self._spawn_paused
+            return judged_spawn_flag(self._spawn_paused)
 
     # -- 登记（执行前唯一入口，拒绝即不执行） --------------------------------
     def register(
@@ -231,7 +232,7 @@ class DelegationRegistry:
                 "child_in_chain": child in base_chain,
                 "chain_length": len(base_chain),
                 "max_depth": self._max_depth,
-                "spawn_paused": self._spawn_paused,
+                "spawn_paused": judged_spawn_flag(self._spawn_paused),
             })
             if verdict.get("decision") != "accept":
                 raise DelegationRejected(_rejection_message(

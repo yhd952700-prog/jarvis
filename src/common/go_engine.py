@@ -17,6 +17,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from .spawn_value import judged_spawn_seq
 from .engine_value import (
     engine_error_text,
     engine_hello,
@@ -60,14 +61,21 @@ def _spawn() -> subprocess.Popen:
             "Go 引擎二进制未找到（JARVIS_GO_ENGINE_BIN / go-engine/bin/），"
             "文件哈希判定 fail-closed，不回落第二实现。"
         )
-    _proc = subprocess.Popen(
-        [str(binary)],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        text=True,
-        encoding="utf-8",
-    )
+    try:
+        _proc = subprocess.Popen(
+            [str(binary)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+        )
+    except OSError as exc:
+        # Spawn failure fails closed in the unavailable shape;
+        # the binary path / OS error text never rides out.
+        raise GoEngineUnavailable(
+            f"Go 引擎派生失败（{type(exc).__name__}），fail-closed。"
+        ) from exc
     _hello = None
     return _proc
 
@@ -81,8 +89,9 @@ def call(method: str, params: dict[str, Any], *, space_id: str = "system") -> An
     if judged_method is None or judged_params is None or judged_space is None:
         raise GoEngineUnavailable("Go 引擎请求形状不合法，fail-closed。")
     with _lock:
-        proc = _proc if (_proc is not None and _proc.poll() is None) else _spawn()
-        _next_id += 1
+        proc = _proc if (isinstance(_proc, subprocess.Popen)
+                         and _proc.poll() is None) else _spawn()
+        _next_id = judged_spawn_seq(_next_id) + 1
         req_id = _next_id
         req = {"id": req_id, "method": judged_method,
                "space_id": judged_space, "params": judged_params}
@@ -92,7 +101,8 @@ def call(method: str, params: dict[str, Any], *, space_id: str = "system") -> An
             proc.stdin.flush()
             line = proc.stdout.readline()
         except (OSError, AssertionError) as exc:
-            raise GoEngineUnavailable(f"Go 引擎通信失败：{exc}") from exc
+            raise GoEngineUnavailable(
+                f"Go 引擎通信失败（{type(exc).__name__}），fail-closed。") from exc
         if not line:
             raise GoEngineUnavailable("Go 引擎无响应（进程已退出），fail-closed。")
         resp = engine_response(line, req_id)
@@ -116,7 +126,7 @@ def call(method: str, params: dict[str, Any], *, space_id: str = "system") -> An
 def status() -> dict[str, Any]:
     """Health surface snapshot; never spawns just to report."""
     binary = _binary()
-    running = _proc is not None and _proc.poll() is None
+    running = isinstance(_proc, subprocess.Popen) and _proc.poll() is None
     go_version, methods = engine_status_hello(_hello)
     return {
         "engine": "go",
