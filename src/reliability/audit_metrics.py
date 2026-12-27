@@ -131,11 +131,13 @@ def refresh_audit_metrics(with_integrity_check: bool = False) -> Dict[str, Any]:
         if with_integrity_check is not True and \
                 with_integrity_check is not False:
             raise ValueError("garbage with_integrity_check")
-        raw_failures = audit_failure_count()
-        if isinstance(raw_failures, bool) \
-                or not isinstance(raw_failures, int) or raw_failures < 0:
+        # metrics-check-b: astronomical counts are garbage too;
+        # judged bound, never OverflowError false-missing.
+        from src.common.metrics_value import audit_count_or_none
+
+        failures = audit_count_or_none(audit_failure_count())
+        if failures is None:
             raise ValueError("garbage audit failure count")
-        failures = raw_failures
         # Counter 只增不减（prometheus_client 唯一权威）：按增量推进；
         # 计数源同值幂等、回退（不应发生）不减小也不误报 evidence missing。
         delta = failures - audit_failure_total.sample()
@@ -146,9 +148,8 @@ def refresh_audit_metrics(with_integrity_check: bool = False) -> Dict[str, Any]:
         stats = audit_stats()
         if not isinstance(stats, dict):
             raise ValueError("garbage audit stats")
-        total = stats.get("total_events", 0)
-        if isinstance(total, bool) or not isinstance(total, int) \
-                or total < 0:
+        total = audit_count_or_none(stats.get("total_events", 0))
+        if total is None:
             raise ValueError("garbage audit total_events")
         audit_total_events.set(total)
         status["total_events"] = total

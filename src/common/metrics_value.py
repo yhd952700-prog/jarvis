@@ -139,6 +139,21 @@ def counter_or_zero(value: Any) -> int:
     return value if 0 <= value <= 10**15 else 0
 
 
+def audit_count_or_none(value: Any) -> Optional[int]:
+    """Audit-store count judgement: real int in [0, 10**15] only.
+    Astronomical tampered counts read garbage (None), never an
+    OverflowError crashing the scrape into a false missing."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 0 <= value <= 10**15 else None
+
+
+def verdict_action_label(value: Any) -> str:
+    """Verdict action for error text: judged label only, a container
+    action never repr()-rides (secrets included) into the error."""
+    return label(value, default="unknown", max_len=64)
+
+
 def mapping_or_empty(value: Any) -> dict:
     """Real dict only; garbage details/metadata reads empty."""
     return value if isinstance(value, dict) else {}

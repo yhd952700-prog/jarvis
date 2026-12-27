@@ -82,3 +82,31 @@ delegating to `failure_value`; no second copy.
 Residual: stored bad rows not rewritten/deleted (Hughes approved
 deletion, backup+list+CI-green round); CI terminal / full
 conftest / resident old tree / Windows real machine unverified.
+
+## Residual b (metrics-check-b, same day)
+
+Scope: `src/common/system_metrics.py` error-echo faces +
+`src/reliability/audit_metrics.py` count bounds; prior batches
+(observability/reliability, registry, gateway counters, evaluation
+text, dual-engine contracts, providers) not redone. Probe first
+(sidecar absent in sparse tree, verdict stubbed for probe/guard).
+
+1. Container interval/pid secret repr echoed in ValueError;
+   percent/rss/rss-total garbage repr echoed in
+   SystemMetricsUnavailable. Neutral messages, no echo.
+2. Sampling exception raw text echoed (secrets included).
+   Type name only, chained as cause.
+3. Tampered verdict container action repr echoed in
+   `_unexpected`. Judged label via metrics_value.
+4. Astronomical audit failure/total counts (10**400) crashed
+   delta float conversion with OverflowError, reading false
+   evidence-missing. Judged bound [0, 10**15] via
+   `metrics_value.audit_count_or_none`; garbage reads
+   store_error:ValueError, stored rows untouched.
+
+Judgement extended in sole authority `src/common/metrics_value.py`
+(audit_count_or_none, verdict_action_label); TS cores untouched.
+
+Residual: stored bad rows not rewritten/deleted (Hughes approved
+deletion, backup+list+CI-green round); CI terminal / full
+conftest / resident old tree / real sidecar / Windows unverified.

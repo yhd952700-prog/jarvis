@@ -65,9 +65,13 @@ def _judge(params: dict[str, Any],
 
 
 def _unexpected(phase: str, verdict: dict[str, Any]) -> TypeError:
+    # metrics-check-b: container verdict action never repr()-rides
+    # (secrets included) into the error; judged label only.
+    from src.common.metrics_value import verdict_action_label
+
     return TypeError(
         f"system_metrics {phase} verdict unexpected: "
-        f"{verdict.get('action')!r}")
+        f"{verdict_action_label(verdict.get('action'))}")
 
 
 def _int_text(value: int) -> str:
@@ -111,10 +115,9 @@ def _check_interval(interval: float | None) -> float | None:
     if action == "none":
         return None
     if action == "raise_interval_type":
-        raise ValueError(
-            f"interval must be a number or None, got {interval!r}")
+        raise ValueError("interval must be a number or None")
     if action == "raise_interval_range":
-        raise ValueError(f"interval out of range: {interval!r}")
+        raise ValueError("interval out of range")
     if action == "ok":
         return value
     raise _unexpected("interval", verdict)
@@ -154,10 +157,9 @@ def _check_pid(pid: int | None) -> int | None:
     if action == "none":
         return None
     if action == "raise_pid_type":
-        raise ValueError(
-            f"pid must be a positive int or None, got {pid!r}")
+        raise ValueError("pid must be a positive int or None")
     if action == "raise_pid_positive":
-        raise ValueError(f"pid must be positive, got {pid!r}")
+        raise ValueError("pid must be positive")
     if action == "ok":
         return value
     raise _unexpected("pid", verdict)
@@ -194,15 +196,16 @@ def _percent(value: object, what: str) -> float:
     verdict = _judge(params, errors)
     action = verdict.get("action")
     if action == "raise_not_numeric":
-        raise SystemMetricsUnavailable(
-            f"{what} not numeric: {value!r}")
+        raise SystemMetricsUnavailable(f"{what} not numeric")
     if action == "raise_invalid":
-        raise SystemMetricsUnavailable(f"{what} invalid: {value!r}")
+        raise SystemMetricsUnavailable(f"{what} invalid")
     if action == "ok":
         return 100.0 if verdict.get("clamped") else number
     raise _unexpected("percent", verdict)
 
 
+# metrics-check-b: sampling exception raw text never echoed
+# (secrets included); type name only, chained as __cause__.
 _SAMPLE_MESSAGES = {
     "cpu_percent": "cpu_percent failed: {exc}",
     "cpu_memory": "cpu/memory sampling failed: {exc}",
@@ -224,7 +227,8 @@ def _sample_verdict(label: str,
     action = verdict.get("action")
     if action == "raise_sample":
         raise SystemMetricsUnavailable(
-            _SAMPLE_MESSAGES[label].format(exc=error)) from error
+            _SAMPLE_MESSAGES[label].format(
+                exc=type(error).__name__)) from error
     if action != "continue":
         raise _unexpected("sample", verdict)
 
@@ -304,12 +308,11 @@ def process_rss_bytes(pid: int | None = None) -> int:
     verdict = _judge(params, errors)
     action = verdict.get("action")
     if action == "raise_rss_invalid":
-        raise SystemMetricsUnavailable(f"rss invalid: {rss!r}")
+        raise SystemMetricsUnavailable("rss invalid")
     if action == "raise_rss_not_integer":
-        raise SystemMetricsUnavailable(
-            f"rss not an integer: {rss!r}")
+        raise SystemMetricsUnavailable("rss not an integer")
     if action == "raise_rss_negative":
-        raise SystemMetricsUnavailable(f"rss negative: {rss!r}")
+        raise SystemMetricsUnavailable("rss negative")
     if action == "ok":
         return value
     raise _unexpected("rss", verdict)
@@ -374,11 +377,9 @@ def process_memory_percent(pid: int | None = None) -> float:
     if action == "raise_pair_invalid":
         raise SystemMetricsUnavailable("rss/total invalid")
     if action == "raise_pair_not_integer":
-        raise SystemMetricsUnavailable(
-            f"rss/total not integers: {rss!r}/{total!r}")
+        raise SystemMetricsUnavailable("rss/total not integers")
     if action == "raise_pair_sign":
-        raise SystemMetricsUnavailable(
-            f"rss/total invalid: {rss!r}/{total!r}")
+        raise SystemMetricsUnavailable("rss/total invalid")
     if action == "raise_pair_overflow":
         raise OverflowError(
             "integer division result too large for a float")
