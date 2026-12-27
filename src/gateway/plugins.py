@@ -43,8 +43,9 @@ from .policy import admin_claim_ok, require_bearer_payload, require_human_princi
 from .space_guard import require_space_context
 from src.kernels._crosscutting import bind_request_principal
 from src.common.plugin_value import (
-    capabilities_or_empty, label_or_empty, plugin_list_plan_or_none,
-    scope_or_none, text_or_empty, true_flag,
+    capabilities_or_empty, label_or_empty, plugin_id_or_none,
+    plugin_list_plan_or_none, scope_or_none, text_or_empty,
+    translate_result_or_none, true_flag,
 )
 from src.kernels.plugin import PluginStatus, get_plugin_registry
 
@@ -178,13 +179,19 @@ def activate_plugin(
             ),
         )
     registry = get_plugin_registry()
-    info = registry.get_plugin(plugin_id)
+    judged_id = plugin_id_or_none(plugin_id)
+    info = registry.get_plugin(judged_id) if judged_id else None
     if info is None:
+        # activation-check: the raw path id rode unbounded into
+        # the 404 detail; judged id or neutral text only.
         raise HTTPException(
             status_code=404,
-            detail=f"没有找到插件「{plugin_id}」。请刷新列表后重试。",
+            detail=(f"没有找到插件「{judged_id}」。请刷新列表后重试。"
+                    if judged_id else "没有找到该插件。请刷新列表后重试。"),
         )
-    if not getattr(info, "activatable", False):
+    # activation-check: a stored activatable="false" is truthy
+    # and passed this gate while _serialize read it inactive.
+    if not true_flag(getattr(info, "activatable", False)):
         raise HTTPException(
             status_code=409,
             detail="该条目没有可加载的模块入口，属于历史登记占位，无需激活。",
@@ -193,7 +200,13 @@ def activate_plugin(
     # kernel audit to that human. Authority is still adjudicated exactly as
     # before (binding is attribution only).
     with bind_request_principal(principal, kind="human", source="http-request"):
-        result = registry.activate_plugin(plugin_id)
+        result = registry.activate_plugin(judged_id)
+    if result is None:
+        # activation-check: a None result serialized to an empty
+        # dict and read as a successful activation.
+        raise HTTPException(
+            status_code=503,
+            detail="插件激活失败，本次操作没有完成。请稍后重试。")
     return _serialize(result)
 
 
@@ -242,10 +255,11 @@ def translate_text_endpoint(
         if instance is None:
             raise HTTPException(
                 status_code=503,
-                detail=f"翻译插件加载失败：{info.error or '未知原因'}。",
+                detail=("翻译插件加载失败："
+                        f"{text_or_empty(getattr(info, 'error', None)) or '未知原因'}。"),
             )
     translate = getattr(instance, "translate_text", None)
-    if translate is None:
+    if not callable(translate):
         raise HTTPException(
             status_code=503,
             detail="翻译插件未提供 translate_text 能力。",
@@ -256,15 +270,15 @@ def translate_text_endpoint(
             body.target_language,
             source_language=body.source_language,
         )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {
-        "plugin_id": "translate",
-        "space_id": "",
-        "source_text": result.source_text,
-        "translated_text": result.translated_text,
-        "source_language": result.source_language,
-        "target_language": result.target_language,
-        "confidence": result.confidence,
-        "from_cache": result.from_cache,
-    }
+    except ValueError:
+        # activation-check: raw plugin error text rode to the
+        # caller; neutral unsupported-language text only.
+        raise HTTPException(
+            status_code=400,
+            detail="不支持的语种组合，本次翻译没有完成。") from None
+    judged = translate_result_or_none(result)
+    if judged is None:
+        raise HTTPException(
+            status_code=503,
+            detail="翻译插件返回了无法识别的结果，本次翻译没有完成。")
+    return {"plugin_id": "translate", "space_id": "", **judged}

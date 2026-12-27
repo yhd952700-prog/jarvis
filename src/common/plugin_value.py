@@ -12,6 +12,7 @@ plugin may activate stays with the kernel/gateway gates.
 """
 from __future__ import annotations
 
+import math
 import unicodedata
 from typing import Any, Optional
 
@@ -244,3 +245,41 @@ def plugin_list_plan_or_none(value: Any, count: Any) -> Optional[dict]:
         return None
     return {"visible_indices": list(indices), "total": total,
             "active": active, "hidden": hidden}
+
+
+def translate_result_or_none(value: Any) -> Optional[dict]:
+    """activation-check: translate plugin result shape.
+
+    The gateway activation endpoint returned result fields raw:
+    container source text rode its repr (secret included), a
+    100k translated text and NaN confidence crossed, and
+    from_cache="false" read as a cache hit.  Only the exact
+    emitted shape crosses; garbage reads None (neutral 503).
+    """
+    def _text(field: str, high: int) -> Optional[str]:
+        raw = getattr(value, field, None)
+        if type(raw) is not str or len(raw) > high:
+            return None
+        return raw
+
+    source_text = _text("source_text", 5000)
+    translated_text = _text("translated_text", 20000)
+    source_language = _text("source_language", 50)
+    target_language = _text("target_language", 50)
+    confidence = getattr(value, "confidence", None)
+    from_cache = getattr(value, "from_cache", None)
+    if (source_text is None or translated_text is None
+            or not source_language or not target_language
+            or type(confidence) not in (int, float)
+            or not math.isfinite(confidence)
+            or not 0.0 <= confidence <= 1.0
+            or type(from_cache) is not bool):
+        return None
+    return {
+        "source_text": source_text,
+        "translated_text": translated_text,
+        "source_language": source_language,
+        "target_language": target_language,
+        "confidence": float(confidence),
+        "from_cache": from_cache,
+    }

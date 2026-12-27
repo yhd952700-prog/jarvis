@@ -593,9 +593,13 @@ def activation_ttl_seconds() -> int:
 def resolve_role(role: Optional[str], permissions: Optional[Iterable[str]]) -> frozenset:
     """把角色预设 + 显式权限合并成一个作用域集合。"""
     merged: Set[str] = set()
-    if role:
-        preset = ROLE_PRESETS.get(
-            role.strip().lower() if isinstance(role, str) else "")
+    if role is not None and not (type(role) is str and not role.strip()):
+        # activation-check: an evil str subclass ran strip/lower
+        # hooks and echoed secrets; only exact bounded text is a
+        # role key, garbage reads unknown.
+        key = role.strip().lower() \
+            if type(role) is str and len(role) <= 64 else ""
+        preset = ROLE_PRESETS.get(key)
         if preset is None:
             raise AccountError(400, "ACCOUNT_ROLE_UNKNOWN", "未知的角色预设")
         merged.update(preset)

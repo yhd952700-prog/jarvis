@@ -2274,6 +2274,16 @@ class IdentityManager(Kernel):
                 raise _accounts.AccountError(
                     401, "ACTIVATION_CODE_INVALID", "激活信息无效或已过期"
                 )
+            # activation-check: bind the pair.  Consume used to
+            # spend whatever code was live at consume time, so a
+            # bare consume activated and a code reissued between
+            # verify and consume was spent never verified.  The
+            # stamp records the exact hash that was verified.
+            stamps = getattr(self, "_verified_activation", None)
+            if not isinstance(stamps, dict):
+                stamps = self._verified_activation = {}
+            stamps[principal] = activation_hash_or_empty(
+                node.activation_hash)
             return node
 
     def consume_activation_code(self, principal: str) -> _accounts.AccountNode:
@@ -2281,9 +2291,14 @@ class IdentityManager(Kernel):
         principal = normalize_principal(principal)
         with self._lock:
             node = self._accounts.get(principal)
+            stamps = getattr(self, "_verified_activation", None)
+            verified = stamps.get(principal) if isinstance(
+                stamps, dict) else None
             if (
                 node is None
                 or not activation_hash_or_empty(node.activation_hash)
+                or verified != activation_hash_or_empty(
+                    node.activation_hash)
                 or node.status not in (
                     _accounts.ACCOUNT_STATUS_PENDING,
                     _accounts.ACCOUNT_STATUS_ACTIVE)
@@ -2308,6 +2323,8 @@ class IdentityManager(Kernel):
                 # would replay.
                 self._accounts[principal] = node
                 raise self._persist_failed()
+            if isinstance(stamps, dict):
+                stamps.pop(principal, None)
             _accounts.limiter.reset(f"activate:{principal}")
             self._account_audit(
                 action="account.activated",
@@ -2333,6 +2350,15 @@ class IdentityManager(Kernel):
                 actor=actor, target=target, action="account.activation.issue"
             )
             node = self._accounts[target]
+            if node.status not in (
+                    _accounts.ACCOUNT_STATUS_PENDING,
+                    _accounts.ACCOUNT_STATUS_ACTIVE):
+                # activation-check: a code issued to a suspended
+                # account stayed live and activated it after a
+                # later unsuspend, with no reissue.  Only
+                # activatable states may receive a code.
+                raise _accounts.AccountError(
+                    409, "ACCOUNT_UNAVAILABLE", "该账号当前不可用")
             updated = node.with_changes(
                 activation_hash=_accounts.hash_code(
                     code, (_persistence.integrity_key() or "")
@@ -2344,6 +2370,9 @@ class IdentityManager(Kernel):
             if not self._persist_account(updated):
                 self._accounts[target] = node
                 raise self._persist_failed()
+            stamps = getattr(self, "_verified_activation", None)
+            if isinstance(stamps, dict):
+                stamps.pop(target, None)
             _accounts.limiter.reset(f"activate:{target}")
             self._account_audit(
                 action="account.activation.issued",
