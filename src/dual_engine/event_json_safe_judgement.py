@@ -90,14 +90,15 @@ class EventJsonSafeRefusalError(EventJsonSafeContractError):
     def __init__(self, reason: str, message: str,
                  params: Mapping[str, Any] | None = None):
         self.reason = reason
-        self.params = dict(params or {})
+        from src.common.event_value import judged_event_params
+        self.params = judged_event_params(params) or {}
         super().__init__(message or reason)
 
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    from src.common.event_value import judged_event_space
+    return judged_event_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -106,27 +107,34 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    from src.common.event_value import (
+        judged_event_method, judged_event_params)
+    judged_method = judged_event_method(method, METHODS)
+    if judged_method is None:
         raise EventJsonSafeContractError(
-            f"unknown event json safe method: {method}")
+            "unknown event json safe method")
+    judged_params = judged_event_params(params)
+    if judged_params is None:
+        raise EventJsonSafeContractError(
+            "event json safe params must be a mapping")
     return {
-        "method": method,
+        "method": judged_method,
         "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
+    from src.common.event_value import event_error_parts
+    if isinstance(response, Mapping) and response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "event json safe core refused")
-    reason = error.get("reason")
-    if name == "EventJsonSafeCoreError" \
-            and isinstance(reason, str) and reason:
-        raise EventJsonSafeRefusalError(reason, message, error.get("params"))
-    raise EventJsonSafeContractError(f"{name}: {message}")
+    error = response.get("error") if isinstance(response, Mapping) else None
+    parts = event_error_parts(error, "event json safe core refused")
+    if parts["name"] == "EventJsonSafeCoreError" and parts["reason"]:
+        raise EventJsonSafeRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise EventJsonSafeContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class EventJsonSafeClient:
@@ -147,7 +155,8 @@ class EventJsonSafeClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"event json safe sidecar unavailable: {exc}"
+                "event json safe sidecar unavailable: "
+                f"{type(exc).__name__}"
             ) from exc
         return unwrap_response(response)
 
@@ -160,7 +169,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        from src.common.event_value import (
+            event_error_parts, judged_event_method,
+            judged_event_params, judged_event_space)
+        space_id = judged_event_space(
+            request.get("space_id")) if isinstance(request, Mapping) else None
+        space_id = space_id or ""
         if not space_id:
             raise SidecarUnavailableError(
                 "event json safe op has no IPC envelope "
@@ -171,8 +185,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "ops.event_json_safe",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": judged_event_method(
+                        request.get("method"), METHODS) or "",
+                    "payload": judged_event_params(
+                        request.get("params")) or {},
                 },
                 space_id=space_id,
             )
@@ -182,13 +198,17 @@ def sidecar_transport(sidecar: Any) -> Transport:
                              message, re.S)
             if match and match.group(1) == \
                     "EventJsonSafeCoreError":
-                return {"ok": False, "error": {
+                return {"ok": False, "error": event_error_parts({
                     "name": "EventJsonSafeCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": match.group(3)},
+                    "event json safe core refused")}
             raise SidecarUnavailableError(
                 "event json safe sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "event json safe sidecar unavailable: malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -301,5 +321,9 @@ def judge(
     """One judgement call to the TS core under the
     given envelope Space. Fail closed; no verdict
     is fabricated locally."""
-    return default_client().call(
-        method, space_id, dict(params or {}))
+    from src.common.event_value import judged_event_params
+    judged = judged_event_params(params)
+    if judged is None:
+        raise EventJsonSafeContractError(
+            "event json safe params must be a mapping")
+    return default_client().call(method, space_id, judged)

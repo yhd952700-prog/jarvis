@@ -38,6 +38,8 @@ __all__ = [
     "max_history_or_default", "metadata_or_empty", "only_true",
     "pin_key", "priority_or_normal", "scope_or_closed",
     "subscription_scope", "tags_or_empty", "timestamp_or_none",
+    "event_error_parts", "judged_event_method",
+    "judged_event_params", "judged_event_space",
 ]
 
 
@@ -163,3 +165,31 @@ def max_dead_letters_or_default(raw: Any) -> int:
     if isinstance(raw, bool) or not isinstance(raw, int):
         return DEFAULT_DEAD_LETTERS
     return max(1, min(raw, MAX_DEAD_LETTERS))
+
+
+# --- event-check-c: dual event-json-safe contract shapes ---
+# Residual: adapter envelope/build/unwrap/transport/sidecar echoed
+# container reprs (secrets), crashed unhashable method / bare
+# params / non-mapping response or outcome. Delegates failure_value.
+
+def judged_event_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_event_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_event_params(value: Any) -> Optional[dict]:
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def event_error_parts(error: Any, fallback: str) -> dict:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = fallback
+    return parts
