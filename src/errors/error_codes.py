@@ -24,6 +24,10 @@ from enum import Enum
 from typing import Optional, Dict, Any
 import threading
 
+from src.common.definition_value import (
+    clean_message_params, definition_code_or_none, definition_details,
+    definition_flag, definition_http_status, definition_message,
+    definition_optional_text, definition_text, judged_enum, registry_rows)
 from src.common.registry_value import (
     error_code_or_none, flag_or_none, http_status_or_none,
     registry_optional_text_or_none, registry_text_or_none)
@@ -99,6 +103,23 @@ class ErrorDefinition:
     retryable: bool = False
     description: str = ""
 
+    def __post_init__(self):
+        # definition-check: direct construction judged too; garbage
+        # code/category/severity refused neutrally, rest fail closed.
+        code = definition_code_or_none(self.code)
+        category = judged_enum(self.category, ErrorCategory)
+        severity = judged_enum(self.severity, ErrorSeverity)
+        if code is None or category is None or severity is None:
+            raise ValueError("invalid error definition")
+        self.code = code
+        self.category = category
+        self.severity = severity
+        self.message_template = definition_text(
+            self.message_template, "An error occurred")
+        self.http_status = definition_http_status(self.http_status)
+        self.retryable = definition_flag(self.retryable)
+        self.description = definition_optional_text(self.description)
+
     def format_message(self, **kwargs: Any) -> str:
         """Format the message template with provided parameters.
 
@@ -161,13 +182,15 @@ class JarvisErrorCodeError(Exception):
             http_status: HTTP status code.
             retryable: Whether error is transient.
         """
-        self.error_code = error_code
-        self.category = category
-        self.severity = severity
-        self.message = message or "An error occurred"
-        self.details = details or {}
-        self.http_status = http_status
-        self.retryable = retryable
+        self.error_code = definition_code_or_none(error_code) or "internal_error"
+        self.category = judged_enum(
+            category, ErrorCategory, ErrorCategory.INTERNAL)
+        self.severity = judged_enum(
+            severity, ErrorSeverity, ErrorSeverity.MEDIUM)
+        self.message = definition_message(message)
+        self.details = definition_details(details)
+        self.http_status = definition_http_status(http_status)
+        self.retryable = definition_flag(retryable)
         super().__init__(self.message)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -176,23 +199,33 @@ class JarvisErrorCodeError(Exception):
         Returns:
             Dictionary representation of the error.
         """
+        # Tampered attributes re-judged; never crash or echo.
+        category = judged_enum(
+            getattr(self, "category", None), ErrorCategory,
+            ErrorCategory.INTERNAL)
+        severity = judged_enum(
+            getattr(self, "severity", None), ErrorSeverity,
+            ErrorSeverity.MEDIUM)
         return {
-            "error_code": self.error_code,
-            "category": self.category.value,
-            "severity": self.severity.value,
-            "message": self.message,
-            "details": self.details,
-            "http_status": self.http_status,
-            "retryable": self.retryable,
+            "error_code": definition_code_or_none(
+                getattr(self, "error_code", None)) or "internal_error",
+            "category": category.value,
+            "severity": severity.value,
+            "message": definition_message(getattr(self, "message", None)),
+            "details": definition_details(getattr(self, "details", None)),
+            "http_status": definition_http_status(
+                getattr(self, "http_status", None)),
+            "retryable": definition_flag(getattr(self, "retryable", None)),
         }
 
     def __repr__(self) -> str:
         """Return string representation."""
+        body = self.to_dict()
         return (
             f"{type(self).__name__}("
-            f"code={self.error_code!r}, "
-            f"severity={self.severity.value}, "
-            f"message={self.message!r})"
+            f"code={body['error_code']!r}, "
+            f"severity={body['severity']}, "
+            f"message={body['message']!r})"
         )
 
 
@@ -243,6 +276,10 @@ class ErrorCodeRegistry:
         self._definitions: Dict[str, ErrorDefinition] = {}
         self._lock = threading.Lock()
 
+    def _rows(self) -> Dict[str, ErrorDefinition]:
+        # Tampered store reads empty, never crashes read surfaces.
+        return registry_rows(getattr(self, "_definitions", None))
+
     def register(self, definition: ErrorDefinition) -> None:
         """Register an error code definition.
 
@@ -255,11 +292,13 @@ class ErrorCodeRegistry:
         if _judged_definition(definition) is None:
             raise ValueError("invalid error definition")
         with self._lock:
-            if definition.code in self._definitions:
+            rows = self._rows()
+            if definition.code in rows:
                 raise ValueError(
                     f"Error code '{definition.code}' is already registered"
                 )
-            self._definitions[definition.code] = definition
+            rows[definition.code] = definition
+            self._definitions = rows
 
     def register_many(self, definitions: list) -> None:
         """Register multiple error code definitions.
@@ -269,12 +308,21 @@ class ErrorCodeRegistry:
         """
         if not isinstance(definitions, (list, tuple)):
             raise ValueError("invalid error definitions")
-        # Atomic: judge all first, no partial registration.
+        # Atomic: judge all + duplicate check (within batch and
+        # against existing) before any registration; no partial.
         for definition in definitions:
             if _judged_definition(definition) is None:
                 raise ValueError("invalid error definition")
-        for definition in definitions:
-            self.register(definition)
+        codes = [d.code for d in definitions]
+        if len(set(codes)) != len(codes):
+            raise ValueError("duplicate error code in batch")
+        with self._lock:
+            rows = self._rows()
+            if any(code in rows for code in codes):
+                raise ValueError("error code is already registered")
+            for definition in definitions:
+                rows[definition.code] = definition
+            self._definitions = rows
 
     def unregister(self, code: str) -> bool:
         """Unregister an error code.
@@ -288,8 +336,10 @@ class ErrorCodeRegistry:
         if error_code_or_none(code) is None:
             return False
         with self._lock:
-            if code in self._definitions:
-                del self._definitions[code]
+            rows = self._rows()
+            if code in rows:
+                del rows[code]
+                self._definitions = rows
                 return True
             return False
 
@@ -305,7 +355,7 @@ class ErrorCodeRegistry:
         if error_code_or_none(code) is None:
             return None
         with self._lock:
-            return _judged_definition(self._definitions.get(code))
+            return _judged_definition(self._rows().get(code))
 
     def has(self, code: str) -> bool:
         """Check if an error code is registered.
@@ -320,7 +370,7 @@ class ErrorCodeRegistry:
             return False
         with self._lock:
             return _judged_definition(
-                self._definitions.get(code)) is not None
+                self._rows().get(code)) is not None
 
     def list_codes(self, category: Optional[ErrorCategory] = None) -> list:
         """List all registered error codes.
@@ -336,7 +386,7 @@ class ErrorCodeRegistry:
             return []
         with self._lock:
             return sorted(
-                code for code, defn in self._definitions.items()
+                code for code, defn in self._rows().items()
                 if error_code_or_none(code) is not None
                 and _judged_definition(defn) is not None
                 and (category is None or defn.category == category))
@@ -366,8 +416,9 @@ class ErrorCodeRegistry:
         if definition is None:
             raise KeyError("error code is not registered")
 
-        message = custom_message or definition.format_message(
-            **(message_params or {})
+        judged_custom = registry_text_or_none(custom_message)
+        message = judged_custom or definition.format_message(
+            **clean_message_params(message_params)
         )
 
         return JarvisErrorCodeError(
@@ -375,7 +426,7 @@ class ErrorCodeRegistry:
             message=message,
             category=definition.category,
             severity=definition.severity,
-            details=details or {},
+            details=definition_details(details),
             http_status=definition.http_status,
             retryable=definition.retryable,
         )
@@ -396,7 +447,7 @@ class ErrorCodeRegistry:
                     "retryable": defn.retryable,
                     "description": defn.description,
                 }
-                for code, defn in self._definitions.items()
+                for code, defn in self._rows().items()
                 if error_code_or_none(code) is not None
                 and _judged_definition(defn) is not None
             }
@@ -409,7 +460,10 @@ class ErrorCodeRegistry:
             Number of registered error codes.
         """
         with self._lock:
-            return len(self._definitions)
+            return sum(
+                1 for code, defn in self._rows().items()
+                if error_code_or_none(code) is not None
+                and _judged_definition(defn) is not None)
 
 
 # ============================================================================

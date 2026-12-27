@@ -29,6 +29,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from src.common.coded_error import CodedError
+from src.common.definition_value import clean_definition_outcome
 from src.common.dot_path import MISSING, resolve_dot_path
 from src.common.workflow_value import (
     workflow_condition_eq, workflow_condition_truthy,
@@ -125,13 +126,19 @@ def normalise_definition(
     if owner is None or creator is None:
         raise DefinitionError(
             "invalid_definition", "流程定义身份形状不合法")
-    core = client if client is not None else default_client()
-    if not callable(getattr(core, "call", None)):
+    try:
+        core = client if client is not None else default_client()
+        call = getattr(core, "call", None)
+    except Exception:  # noqa: BLE001 - evil client/default fail closed
+        raise DefinitionError(
+            "workflow_definition_unavailable",
+            "流程定义校验核心不可用", status_code=503) from None
+    if not callable(call):
         raise DefinitionError(
             "workflow_definition_unavailable",
             "流程定义校验核心不可用", status_code=503)
     try:
-        outcome = core.call(
+        outcome = call(
             "normalise_definition",
             envelope_space_id(space_id),
             {
@@ -142,12 +149,18 @@ def normalise_definition(
         )
     except WorkflowDefinitionRefusalError as exc:
         raise DefinitionError(exc.reason, str(exc)) from exc
-    except ComputerContractError as exc:
+    except ComputerContractError:
         raise DefinitionError(
             "workflow_definition_unavailable",
-            f"流程定义校验核心不可用：{exc}",
+            "流程定义校验核心不可用",
             status_code=503,
-        ) from exc
+        ) from None
+    except Exception:  # noqa: BLE001 - raw core errors never echo
+        raise DefinitionError(
+            "workflow_definition_unavailable",
+            "流程定义校验核心不可用",
+            status_code=503,
+        ) from None
     definition = workflow_core_definition_or_none(outcome)
     if definition is None:
         raise DefinitionError(
@@ -155,7 +168,7 @@ def normalise_definition(
             "流程定义校验核心返回了无效结果",
             status_code=503,
         )
-    return definition
+    return clean_definition_outcome(definition, owner, creator)
 
 
 # ── 图查询辅助 ───────────────────────────────────────────────
