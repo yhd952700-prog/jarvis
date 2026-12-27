@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import errno
+import http.client
 import ipaddress
 import json
 import os
@@ -17,7 +18,22 @@ import urllib.error
 import urllib.request
 from typing import Any
 
+from ..common.probe_value import (
+    lan_ip_or_none,
+    owner_label_text,
+    pid_or_none,
+    probe_count_or_none,
+    probe_host_or_none,
+    probe_port_or_none,
+    probe_ports,
+    probe_timeout,
+    probe_url_or_none,
+)
+
 DEFAULT_PORTS = (8080, 5173, 8443)
+
+#: 探测响应正文上限：健康检查正文很小，无界 read 会被坏服务撑爆内存。
+_MAX_BODY = 1024 * 1024
 
 
 def _opener() -> urllib.request.OpenerDirector:
@@ -31,25 +47,35 @@ def http_json(url: str, timeout: float = 3.0) -> dict[str, Any]:
     ``ok`` 表示拿到了 2xx/3xx/4xx 响应；连接失败时为 False 并带 ``error``。
     """
     result: dict[str, Any] = {"ok": False, "status": None, "body": None, "error": None}
+    judged_url = probe_url_or_none(url)
+    if judged_url is None:
+        result["error"] = "InvalidURL"
+        return result
     try:
-        with _opener().open(url, timeout=timeout) as resp:
-            result["status"] = resp.status
-            raw = resp.read()
+        with _opener().open(judged_url, timeout=probe_timeout(timeout)) as resp:
+            status = resp.status if isinstance(resp.status, int) \
+                and not isinstance(resp.status, bool) else None
+            result["status"] = status
+            raw = resp.read(_MAX_BODY + 1)[:_MAX_BODY]
             try:
                 result["body"] = json.loads(raw.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError):
                 result["body"] = raw.decode("utf-8", "replace")[:2000]
-            result["ok"] = 200 <= resp.status < 400
+            result["ok"] = status is not None and 200 <= status < 400
     except urllib.error.HTTPError as exc:  # 4xx/5xx 也是真实响应，保留状态码与正文
-        result["status"] = exc.code
-        result["error"] = f"HTTP {exc.code}"
+        code = exc.code if isinstance(exc.code, int) \
+            and not isinstance(exc.code, bool) else None
+        result["status"] = code
+        result["error"] = f"HTTP {code}" if code is not None else "HTTPError"
         try:
-            body = exc.read().decode("utf-8", "replace")
+            body = exc.read(_MAX_BODY + 1)[:_MAX_BODY].decode("utf-8", "replace")
             result["body"] = json.loads(body) if body.strip().startswith(("{", "[")) else body[:2000]
         except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             result["body"] = None
-    except (urllib.error.URLError, OSError, TimeoutError, ValueError) as exc:
-        result["error"] = f"{type(exc).__name__}: {exc}"
+    except (urllib.error.URLError, OSError, TimeoutError, ValueError,
+            TypeError, OverflowError, http.client.HTTPException) as exc:
+        # 只留类型名：异常原文可能带 URL 里的凭证/容器 repr。
+        result["error"] = type(exc).__name__
     return result
 
 
@@ -67,8 +93,12 @@ def _windows_probe_targets(port: int, host: str) -> list[tuple[tuple, int, bool 
     ``0.0.0.0:端口`` 时绑 ``127.0.0.1:端口`` 会成功，反之亦然。IPv6 通配
     用 ``V6ONLY=1``，避免与 IPv4 监听互相影响。
     """
+    judged_port = probe_port_or_none(port)
+    if judged_port is None:
+        return []
+    port = judged_port
     targets: list[tuple[tuple, int, bool | None]] = [(("", port), socket.AF_INET, None)]
-    address = (host or "").strip()
+    address = probe_host_or_none(host) or ""
     if address and address not in ("0.0.0.0", "::"):
         try:
             family = (
@@ -91,9 +121,13 @@ def _bind_status(address: tuple, family: int, v6only: bool | None = None) -> str
     其余任何失败都**不能**当成可用 —— 权限不足（保留端口）同样意味着网关自己
     也绑不上，必须让上层换端口或如实报错。
     """
+    if family not in (socket.AF_INET, socket.AF_INET6) \
+            or not isinstance(address, tuple) or len(address) < 2 \
+            or probe_port_or_none(address[1]) is None:
+        return "unavailable"
     try:
         sock = socket.socket(family, socket.SOCK_STREAM)
-    except OSError:
+    except (OSError, TypeError, OverflowError):
         return "unavailable"
     sock.settimeout(0.5)
     try:
@@ -114,7 +148,7 @@ def _bind_status(address: tuple, family: int, v6only: bool | None = None) -> str
         ):
             # IPv6 栈被禁用：这一路探测没有意义，跳过，不代表端口被占用。
             return "unavailable"
-        return f"error: {exc}"
+        return f"error: {type(exc).__name__}"
     finally:
         sock.close()
     return "free"
@@ -140,6 +174,11 @@ def port_is_free(port: int, host: str = "127.0.0.1") -> bool:
     各探一次，**任一失败即视为不可用**。权限不足 / 保留端口同样返回 False：
     网关自己也会绑不上，不能报成"空闲"再让它起不来。
     """
+    judged_port = probe_port_or_none(port)
+    judged_host = probe_host_or_none(host)
+    if judged_port is None or judged_host is None:
+        return False
+    port, host = judged_port, judged_host
     if os.name == "nt":
         for address, family, v6only in _windows_probe_targets(port, host):
             if _bind_status(address, family, v6only) in ("free", "unavailable"):
@@ -151,12 +190,20 @@ def port_is_free(port: int, host: str = "127.0.0.1") -> bool:
         # 里，不会把端口复用误判成占用。
         return not listener_pids(port)
 
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        family = socket.AF_INET6 if ipaddress.ip_address(host).version == 6 \
+            else socket.AF_INET
+    except ValueError:
+        family = socket.AF_INET
+    try:
+        sock = socket.socket(family, socket.SOCK_STREAM)
+    except (OSError, TypeError, OverflowError):
+        return False
     sock.settimeout(0.5)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         sock.bind((host, port))
-    except OSError:
+    except (OSError, TypeError, OverflowError, ValueError):
         return False
     finally:
         sock.close()
@@ -165,10 +212,15 @@ def port_is_free(port: int, host: str = "127.0.0.1") -> bool:
 
 def pick_port(preferred: int = 8080, count: int = 100) -> int:
     """返回 ``preferred`` 起的第一个空闲端口；全被占用时抛 ``RuntimeError``。"""
-    for candidate in range(preferred, preferred + count):
+    judged_preferred = probe_port_or_none(preferred)
+    judged_count = probe_count_or_none(count)
+    if judged_preferred is None or judged_count is None:
+        raise RuntimeError("端口参数不合法，找不到空闲端口")
+    last = min(judged_preferred + judged_count - 1, 65535)
+    for candidate in range(judged_preferred, last + 1):
         if port_is_free(candidate):
             return candidate
-    raise RuntimeError(f"{preferred}..{preferred + count - 1} 全部被占用，找不到空闲端口")
+    raise RuntimeError(f"{judged_preferred}..{last} 全部被占用，找不到空闲端口")
 
 
 #: 占用者查不到时的统一说法。用户需要能分清「查不到」和「没人占用」，
@@ -182,8 +234,10 @@ def listener_pids(port: int) -> list[int]:
     非 Windows 或命令不可用时返回空列表：占用者信息只是排障辅助，
     绝不能因此影响端口判定本身。
     """
-    if os.name != "nt":
+    judged_port = probe_port_or_none(port)
+    if judged_port is None or os.name != "nt":
         return []
+    port = judged_port
     try:
         listing = subprocess.run(
             ["netstat", "-ano"],
@@ -197,7 +251,8 @@ def listener_pids(port: int) -> list[int]:
         return []
     needle = f":{port}"
     pids: list[int] = []
-    for line in (listing.stdout or "").splitlines():
+    stdout = listing.stdout if isinstance(listing.stdout, str) else ""
+    for line in stdout.splitlines()[:10000]:
         parts = line.split()
         # Proto  Local Address  Foreign Address  State  PID
         if len(parts) != 5 or parts[0].upper() not in {"TCP", "TCPV6"}:
@@ -205,16 +260,20 @@ def listener_pids(port: int) -> list[int]:
         if not parts[1].endswith(needle) or parts[3].upper() not in {"LISTENING", "LISTEN"}:
             continue
         try:
-            pid = int(parts[4])
+            pid = pid_or_none(int(parts[4]))
         except ValueError:
             continue
-        if pid not in pids:
+        if pid is not None and pid not in pids and len(pids) < 64:
             pids.append(pid)
     return pids
 
 
 def _process_name_and_path(pid: int) -> tuple[str, str]:
     """尽力取进程名与可执行文件路径；拿不到就返回空串（不抛异常）。"""
+    judged_pid = pid_or_none(pid)
+    if judged_pid is None:
+        return "", ""
+    pid = judged_pid
     name = ""
     exe = ""
     try:
@@ -225,11 +284,11 @@ def _process_name_and_path(pid: int) -> tuple[str, str]:
         try:
             proc = psutil.Process(pid)
             try:
-                name = str(proc.name() or "")
+                name = proc.name() or ""
             except Exception:  # noqa: BLE001 - 权限不足
                 name = ""
             try:
-                exe = str(proc.exe() or "")
+                exe = proc.exe() or ""
             except Exception:  # noqa: BLE001 - 权限不足 / 进程已退出
                 exe = ""
         except Exception:  # noqa: BLE001 - 进程不存在
@@ -244,12 +303,13 @@ def _process_name_and_path(pid: int) -> tuple[str, str]:
                 errors="replace",
                 timeout=5,
             )
-            cells = (detail.stdout or "").strip().strip('"').split('","')
+            stdout = detail.stdout if isinstance(detail.stdout, str) else ""
+            cells = stdout.strip().strip('"').split('","')
             if cells and cells[0]:
                 name = cells[0]
         except (OSError, subprocess.SubprocessError):
             pass
-    return name, exe
+    return owner_label_text(name), owner_label_text(exe)
 
 
 def port_owner(port: int) -> dict[str, Any]:
@@ -281,8 +341,9 @@ def describe_port_owner(port: int) -> str:
 
 def discover_service(ports: tuple[int, ...] | range = range(8080, 8090), timeout: float = 0.8) -> str | None:
     """探测本机正在运行的网关，返回 ``http://127.0.0.1:<port>`` 或 None。"""
-    for port in ports:
-        info = http_json(f"http://127.0.0.1:{port}/v1/health", timeout=timeout)
+    for port in probe_ports(ports):
+        info = http_json(f"http://127.0.0.1:{port}/v1/health",
+                         timeout=probe_timeout(timeout, 0.8))
         if info["ok"] and isinstance(info["body"], dict) and info["body"].get("service") == "jarvis-gateway":
             return f"http://127.0.0.1:{port}"
     return None
@@ -293,16 +354,17 @@ def lan_addresses() -> list[str]:
     found: list[str] = []
     try:
         addrs = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
-    except OSError:
+    except (OSError, TypeError, ValueError):
         addrs = []
-    for info in addrs:
-        ip = info[4][0]
-        try:
-            parsed = ipaddress.ip_address(ip)
-        except ValueError:
+    if not isinstance(addrs, (list, tuple)):
+        return found
+    for info in addrs[:256]:
+        if not isinstance(info, (list, tuple)) or len(info) < 5:
             continue
-        if parsed.is_loopback or parsed.is_link_local or parsed.is_multicast:
+        sockaddr = info[4]
+        if not isinstance(sockaddr, (list, tuple)) or not sockaddr:
             continue
-        if ip not in found:
+        ip = lan_ip_or_none(sockaddr[0])
+        if ip is not None and ip not in found:
             found.append(ip)
     return found
