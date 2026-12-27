@@ -61,12 +61,27 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.aggregate_value import (
+    aggregate_decode_num,
+    aggregate_error_parts,
+    aggregate_verdict_count,
+    aggregate_verdict_float,
+    judged_aggregate_groups,
+    judged_aggregate_method,
+    judged_aggregate_params,
+    judged_aggregate_space,
+    judged_aggregate_tokens,
+    judged_aggregate_values,
+    judged_aggregate_verdict,
+)
+from src.common.failure_value import failure_text_or_empty
+
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -99,9 +114,13 @@ class EvaluationAggregateRefusalError(EvaluationAggregateContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space for a call: explicit space, else global bucket.
+
+    aggregate-check: a container space stringified (secret fields
+    included) into the IPC envelope and a huge space rode; garbage
+    reads the global bucket, never repr.
+    """
+    return judged_aggregate_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -109,29 +128,43 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    aggregate-check: unhashable method crashed, unknown method
+    echoed, bare-string params crashed, secret params rode, huge
+    space rode. All judged fail-closed, nothing echoes.
+    """
+    judged_method = judged_aggregate_method(method, METHODS)
+    if judged_method is None:
         raise EvaluationAggregateContractError(
-            f"unknown evaluation aggregate method: {method}")
+            "unknown evaluation aggregate method")
+    judged_space = judged_aggregate_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_aggregate_params(params)
+    if judged_params is None:
+        raise EvaluationAggregateContractError(
+            "evaluation aggregate params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise EvaluationAggregateContractError(
+            "evaluation aggregate core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(
-        error.get("message") or "evaluation aggregate core refused")
-    reason = error.get("reason")
-    if name == "EvaluationAggregateCoreError" \
-            and isinstance(reason, str) and reason:
-        raise EvaluationAggregateRefusalError(reason, message)
-    raise EvaluationAggregateContractError(f"{name}: {message}")
+    parts = aggregate_error_parts(response.get("error"))
+    if parts["name"] == "EvaluationAggregateCoreError" \
+            and parts["reason"]:
+        raise EvaluationAggregateRefusalError(
+            parts["reason"], parts["message"])
+    raise EvaluationAggregateContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class EvaluationAggregateClient:
@@ -152,7 +185,8 @@ class EvaluationAggregateClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"evaluation aggregate sidecar unavailable: {exc}"
+                "evaluation aggregate sidecar unavailable: "
+                f"{type(exc).__name__}"
             ) from exc
         return unwrap_response(response)
 
@@ -165,8 +199,20 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # aggregate-check: garbage envelope fields rode IPC (secret
+        # included), a non-mapping outcome crashed, and sidecar
+        # exceptions echoed raw. Garbage raises before the call
+        # (zero sidecar touch); exceptions keep only the type name,
+        # except a typed TS refusal mapped back to the envelope.
+        if not isinstance(request, Mapping):
+            raise SidecarUnavailableError(
+                "evaluation aggregate op has no IPC envelope "
+                "without a Space"
+            )
+        space_id = judged_aggregate_space(request.get("space_id"))
+        method = judged_aggregate_method(request.get("method"), METHODS)
+        params = judged_aggregate_params(request.get("params"))
+        if space_id is None or method is None or params is None:
             raise SidecarUnavailableError(
                 "evaluation aggregate op has no IPC envelope "
                 "without a Space"
@@ -176,8 +222,8 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "evaluation.aggregate",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -193,11 +239,14 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "evaluation aggregate sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "evaluation aggregate sidecar unavailable: "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
-
 
 def _supervisor_transport(request: dict[str, Any]) -> dict[str, Any]:
     from src.dual_engine.computer import ensure_default_supervisor
@@ -309,19 +358,44 @@ _ERROR_CLASSES = {
 }
 
 
-def _raise_verdict_error(verdict: dict[str, Any]) -> None:
-    error = verdict.get("error")
+def _raise_verdict_error(verdict: Any) -> dict[str, Any]:
+    """Judged verdict mapping, or raise: malformed verdict and
+    container/unknown error shapes fail closed neutral, never
+    echo; a known typed error still surfaces its class."""
+    judged = judged_aggregate_verdict(verdict)
+    if judged is None:
+        raise EvaluationAggregateContractError(
+            "evaluation aggregate core refused: malformed verdict")
+    error = judged.get("error")
     if error:
-        if error == "PercentileError":
+        name = failure_text_or_empty(error, 128)
+        message = failure_text_or_empty(judged.get("message")) \
+            or "evaluation aggregate failed"
+        if name == "PercentileError":
             from src.common.percentile import PercentileError
 
-            raise PercentileError(
-                verdict.get("message")
-                or "evaluation aggregate failed: PercentileError")
-        raise _ERROR_CLASSES.get(error, ValueError)(
-            verdict.get("message")
-            or f"evaluation aggregate failed: {error}")
+            raise PercentileError(message)
+        if name in _ERROR_CLASSES:
+            raise _ERROR_CLASSES[name](message)
+        raise EvaluationAggregateContractError(
+            "evaluation aggregate core refused: malformed verdict")
+    return judged
 
+
+def _verdict_float(verdict: dict[str, Any], key: str) -> float:
+    number = aggregate_verdict_float(verdict, key)
+    if number is None:
+        raise EvaluationAggregateContractError(
+            "evaluation aggregate core refused: malformed verdict")
+    return number
+
+
+def _judged_values(values: Any) -> list[Any]:
+    judged = judged_aggregate_values(values)
+    if judged is None:
+        raise EvaluationAggregateContractError(
+            "evaluation aggregate values must be a list")
+    return judged
 
 def _num_fact(value: Any) -> dict[str, Any]:
     """Numeric operand fact: exact int (bool as 1/0, as
@@ -360,15 +434,17 @@ def _confidence_fact(value: Any) -> dict[str, Any]:
         hash(value)
     except Exception as exc:  # unhashable lookup refusal
         return {"t": "error", "class": type(exc).__name__,
-                "message": str(exc)}
+                "message": "evaluation aggregate operand refused: "
+                           f"{type(exc).__name__}"}
     return {"t": "other"}
 
 
-def _decode_num(fact: dict[str, Any]) -> Any:
-    if fact.get("t") == "int":
-        return int(fact["v"])
-    return float(fact["v"])
-
+def _decode_num(fact: Any) -> Any:
+    decoded = aggregate_decode_num(fact)
+    if decoded is None:
+        raise EvaluationAggregateContractError(
+            "evaluation aggregate core refused: malformed verdict")
+    return decoded
 
 def _percentile_facts(values: list[Any]) -> list[dict[str, Any]]:
     """Percentile outcome facts from the numpy authority
@@ -397,6 +473,11 @@ def judge_meteor(ref_tokens: list[str], hyp_tokens: list[str],
     """METEOR verdict from the TS core. Fail closed.
     Tokens identity-encode to shared integer codes;
     token text never crosses IPC."""
+    ref = judged_aggregate_tokens(ref_tokens)
+    hyp = judged_aggregate_tokens(hyp_tokens)
+    if ref is None or hyp is None:
+        raise EvaluationAggregateContractError(
+            "evaluation aggregate tokens must be a list of text")
     codes: dict[str, int] = {}
 
     def encode(tokens: list[str]) -> list[int]:
@@ -408,14 +489,14 @@ def judge_meteor(ref_tokens: list[str], hyp_tokens: list[str],
         return out
 
     verdict = default_client().call("meteor", GLOBAL_SPACE, {
-        "ref": encode(ref_tokens),
-        "hyp": encode(hyp_tokens),
+        "ref": encode(ref),
+        "hyp": encode(hyp),
         "alpha": _num_fact(alpha),
         "beta": _num_fact(beta),
         "gamma": _num_fact(gamma),
     })
-    _raise_verdict_error(verdict)
-    return float(verdict["value"])
+    verdict = _raise_verdict_error(verdict)
+    return _verdict_float(verdict, "value")
 
 
 def judge_cost(input_tokens: Any, output_tokens: Any,
@@ -430,30 +511,33 @@ def judge_cost(input_tokens: Any, output_tokens: Any,
         "cost_per_1k_output": _num_fact(cost_per_1k_output),
         "latency_ms": _num_fact(latency_ms),
     })
-    _raise_verdict_error(verdict)
+    verdict = _raise_verdict_error(verdict)
     return {
-        "total_tokens": _decode_num(verdict["total"]),
-        "cost": float(verdict["cost"]),
-        "tokens_per_second": float(verdict["tokens_per_second"]),
+        "total_tokens": _decode_num(verdict.get("total")),
+        "cost": _verdict_float(verdict, "cost"),
+        "tokens_per_second": _verdict_float(
+            verdict, "tokens_per_second"),
     }
 
 
 def judge_mean(values: list[Any]) -> float:
     """Aggregator mean verdict from the TS core."""
+    values = _judged_values(values)
     verdict = default_client().call("mean", GLOBAL_SPACE, {
         "values": [_num_fact(v) for v in values],
     })
-    _raise_verdict_error(verdict)
-    return float(verdict["value"])
+    verdict = _raise_verdict_error(verdict)
+    return _verdict_float(verdict, "value")
 
 
 def judge_std_dev(values: list[Any]) -> float:
     """Aggregator std-dev verdict from the TS core."""
+    values = _judged_values(values)
     verdict = default_client().call("std_dev", GLOBAL_SPACE, {
         "values": [_num_fact(v) for v in values],
     })
-    _raise_verdict_error(verdict)
-    return float(verdict["value"])
+    verdict = _raise_verdict_error(verdict)
+    return _verdict_float(verdict, "value")
 
 
 def judge_confidence_interval(
@@ -461,38 +545,46 @@ def judge_confidence_interval(
     """Aggregator CI verdict from the TS core; the
     degenerate below-two case refills the original
     first value (or 0.0) locally, as deleted."""
+    values = _judged_values(values)
     verdict = default_client().call(
         "confidence_interval", GLOBAL_SPACE, {
             "values": [_num_fact(v) for v in values],
             "confidence": _confidence_fact(confidence),
         })
-    _raise_verdict_error(verdict)
-    if verdict.get("degenerate"):
+    verdict = _raise_verdict_error(verdict)
+    if verdict.get("degenerate") is True:
         val = values[0] if values else 0.0
         return (val, val)
-    return (float(verdict["lower"]), float(verdict["upper"]))
+    return (_verdict_float(verdict, "lower"),
+            _verdict_float(verdict, "upper"))
 
 
-def _decode_summary(verdict: dict[str, Any]) -> dict[str, Any]:
+def _decode_summary(verdict: Any) -> dict[str, Any]:
+    judged = judged_aggregate_verdict(verdict)
+    count = aggregate_verdict_count(judged, "count") \
+        if judged is not None else None
+    if judged is None or count is None:
+        raise EvaluationAggregateContractError(
+            "evaluation aggregate core refused: malformed verdict")
     return {
-        "count": verdict["count"],
-        "mean": float(verdict["mean"]),
-        "std_dev": float(verdict["std_dev"]),
-        "min": _decode_num(verdict["min"]),
-        "max": _decode_num(verdict["max"]),
-        "p25": float(verdict["p25"]),
-        "p50": float(verdict["p50"]),
-        "p75": float(verdict["p75"]),
+        "count": count,
+        "mean": _verdict_float(judged, "mean"),
+        "std_dev": _verdict_float(judged, "std_dev"),
+        "min": _decode_num(judged.get("min")),
+        "max": _decode_num(judged.get("max")),
+        "p25": _verdict_float(judged, "p25"),
+        "p50": _verdict_float(judged, "p50"),
+        "p75": _verdict_float(judged, "p75"),
     }
-
 
 def judge_summary(values: list[Any]) -> dict[str, Any]:
     """Aggregator summary verdict from the TS core."""
+    values = _judged_values(values)
     verdict = default_client().call("summary", GLOBAL_SPACE, {
         "values": [_num_fact(v) for v in values],
         "percentiles": _percentile_facts(values),
     })
-    _raise_verdict_error(verdict)
+    verdict = _raise_verdict_error(verdict)
     return _decode_summary(verdict)
 
 
@@ -501,15 +593,24 @@ def judge_all_metrics(
 ) -> dict[str, dict[str, Any]]:
     """Aggregator all-metrics verdict from the TS core;
     metric names refill locally by index."""
+    judged_groups = judged_aggregate_groups(groups)
+    if judged_groups is None:
+        raise EvaluationAggregateContractError(
+            "evaluation aggregate groups must be name/values pairs")
     verdict = default_client().call("all_metrics", GLOBAL_SPACE, {
         "groups": [{
             "values": [_num_fact(v) for v in values],
             "percentiles": _percentile_facts(values),
-        } for _name, values in groups],
+        } for _name, values in judged_groups],
     })
-    _raise_verdict_error(verdict)
+    verdict = _raise_verdict_error(verdict)
+    summaries = verdict.get("summaries")
+    if not isinstance(summaries, (list, tuple)) \
+            or len(summaries) != len(judged_groups):
+        raise EvaluationAggregateContractError(
+            "evaluation aggregate core refused: malformed verdict")
     return {
         name: _decode_summary(summary)
         for (name, _values), summary
-        in zip(groups, verdict["summaries"], strict=True)
+        in zip(judged_groups, summaries, strict=True)
     }
