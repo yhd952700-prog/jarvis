@@ -79,6 +79,19 @@ SOCIAL_LABELS = {
     "xiaohongshu": ["小红书", "笔记发布与互动（无官方接口，内部浏览器，排最后）",
                     "#ff2442", 0],
 }
+# apps-ax: backend PROVIDERS without a presentation row yet get one
+# appended from here (presentation only); Hughes installs then
+# connects the real account, status stays honest not_connected.
+APP_LABELS = {
+    "woocommerce": ["WooCommerce", "电商", "店铺订单、商品与客户（官方 REST API 密钥）", "#7f54b3", 0],
+    "freshdesk": ["Freshdesk", "客服", "工单与客户（官方 API Key）", "#25c16f", 0],
+    "greenhouse": ["Greenhouse", "人事", "候选人与职位（官方 API Key）", "#24a47f", 0],
+    "docusign": ["DocuSign", "法务", "电子签署与合同（官方 OAuth）", "#ffcc22", 0],
+    "canvas": ["Canvas LMS", "教育", "课程、作业与成绩（官方访问令牌）", "#e72429", 0],
+    "fitbit": ["Fitbit", "健康", "活动、心率与睡眠（官方 OAuth）", "#00b0b9", 0],
+    "homeassistant": ["Home Assistant", "家居", "智能家居状态与控制（自托管开源，长期令牌）", "#41bdf5", 0],
+    "mercury": ["Mercury", "财务", "账户与流水只读（官方 API 令牌）", "#5266eb", 0],
+}
 # backend PROVIDERS id -> APPS id where they differ
 PROVIDER_APP_ID = {"google-drive": "drive"}
 
@@ -160,7 +173,10 @@ def render_apps(host, root=ROOT):
     social = [[pid, SOCIAL_LABELS[pid][0], "社媒", SOCIAL_LABELS[pid][1],
                SOCIAL_LABELS[pid][2], SOCIAL_LABELS[pid][3]]
               for pid in social_ids(root)]
-    merged = keep + social
+    have = {a[0] for a in keep}
+    extra = [[pid] + APP_LABELS[pid] for pid in provider_ids(root)
+             if pid not in have and pid in APP_LABELS]
+    merged = keep + extra + social
     ids = [a[0] for a in merged]
     if len(ids) != len(set(ids)):
         raise SystemExit("APPS ids not unique")

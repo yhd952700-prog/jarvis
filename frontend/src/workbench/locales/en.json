@@ -8292,5 +8292,19 @@
  "已跳过（可恢复）": "Skipped (recoverable)",
  "先连推荐的几个；下面是全部": "Connect the recommended ones first; all ",
  "个应用，也可以搜索或选分类找。": " apps are below, or search / pick a category.",
- "Google Drive 已跳过（可恢复）：要连时先备好 OAuth 应用编号与密钥，再用测试账号授权开通。": "Google Drive is skipped (recoverable): to connect, prepare the OAuth app id and secret, then authorize with a test account."
+ "Google Drive 已跳过（可恢复）：要连时先备好 OAuth 应用编号与密钥，再用测试账号授权开通。": "Google Drive is skipped (recoverable): to connect, prepare the OAuth app id and secret, then authorize with a test account.",
+ "电商": "E-commerce",
+ "人事": "HR",
+ "法务": "Legal",
+ "教育": "Education",
+ "健康": "Health",
+ "家居": "Home",
+ "店铺订单、商品与客户（官方 REST API 密钥）": "Store orders, products and customers (official REST API key)",
+ "工单与客户（官方 API Key）": "Tickets and customers (official API key)",
+ "候选人与职位（官方 API Key）": "Candidates and jobs (official API key)",
+ "电子签署与合同（官方 OAuth）": "E-signatures and contracts (official OAuth)",
+ "课程、作业与成绩（官方访问令牌）": "Courses, assignments and grades (official access token)",
+ "活动、心率与睡眠（官方 OAuth）": "Activity, heart rate and sleep (official OAuth)",
+ "智能家居状态与控制（自托管开源，长期令牌）": "Smart home states and control (self-hosted open source, long-lived token)",
+ "账户与流水只读（官方 API 令牌）": "Accounts and transactions, read-only (official API token)"
 }

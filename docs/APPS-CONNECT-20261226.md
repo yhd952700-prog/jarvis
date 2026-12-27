@@ -94,3 +94,24 @@ MCP 预设），本批核 Composio / Pipedream / MCP 社区服务器，
   渲染服务、非纯本机，自托管渲染后端未接前不预置；
   需账号/Key 件（天气/地图付费面等）归连接应用既有权威；
   代码执行类 MCP 与终端面重复且风险高不预置。
+
+## 续批 ax（2026-12-27，Hughes 令补连接应用 + 逐个真试）
+- 新增 8 个官方接口入口，后端 PROVIDERS 唯一权威登记，
+  目录生成器配套展示行，连接应用 106→114：
+  WooCommerce（电商，REST API 密钥）、Freshdesk（客服，
+  API Key）、Greenhouse（人事，API Key）、DocuSign（法务，
+  官方 OAuth）、Canvas LMS（教育，访问令牌）、Fitbit
+  （健康，官方 OAuth）、Home Assistant（家居，自托管开源，
+  长期令牌）、Mercury（财务，API 令牌只读）。
+- 分类折叠归界面单例线（b40 在跑），本批只经生成器加
+  展示行与新细类（电商/客服/人事/法务/教育/健康/家居），
+  不手改界面设计。
+- 真试结果（本机临时库逐个走入口/连接流程）：
+  | 应用 | 入口 | 连接流程 | 结论 |
+  |---|---|---|---|
+  | WooCommerce/Freshdesk/Greenhouse/Canvas/Home Assistant/Mercury | 能建账号 not_connected | 假 Key 只 saved_unverified、verified=False，不冒充已连 | 待账号 |
+  | DocuSign/Fitbit | 能建账号，oauth_available=True | 无 Client ID 如实报错；给 dummy Client ID 能拼官方 authorize URL+scopes | 待账号（+Client ID/Secret） |
+  没有不能用的；真账号 Hughes 安装后自己接，接通前
+  一律未连接/已保存待验证。
+- 如实未验：真账号授权与上游验证、CI 终态、界面折叠
+  与双端截图（界面线）。

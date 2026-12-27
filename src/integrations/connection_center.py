@@ -167,6 +167,78 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "revoke_path": "连接中心撤销删本地凭据；X 侧请在 X 设置的已授权应用中撤销",
         "provider_revoke_supported": False,
     },
+    # apps-ax（2026-12-27，Hughes 令补连接应用）：电商/客服/人事/
+    # 法务/教育/健康/家居/财务官方接口入口。真账号 Hughes 安装后
+    # 自己接；未接时 not_connected，填 Key 未上游验证只
+    # saved_unverified，绝不假装已连。撤销删本地凭据，服务商侧
+    # 吊销在其控制台（revoke_path 写明）。
+    "woocommerce": {
+        "display_name": "WooCommerce", "auth_method": "api_key",
+        "default_scopes": ["orders:read", "products:read",
+                           "customers:read"],
+        "token_non_expiring": True,
+        "revoke_path": "连接中心撤销删本地凭据；WooCommerce 侧请在站点后台 REST API 密钥页吊销",
+        "provider_revoke_supported": False,
+    },
+    "freshdesk": {
+        "display_name": "Freshdesk", "auth_method": "api_key",
+        "default_scopes": ["tickets:read", "tickets:write",
+                           "contacts:read"],
+        "token_non_expiring": True,
+        "revoke_path": "连接中心撤销删本地凭据；Freshdesk 侧请在个人资料页重置 API Key",
+        "provider_revoke_supported": False,
+    },
+    "greenhouse": {
+        "display_name": "Greenhouse", "auth_method": "api_key",
+        "default_scopes": ["candidates:read", "jobs:read",
+                           "applications:read"],
+        "token_non_expiring": True,
+        "revoke_path": "连接中心撤销删本地凭据；Greenhouse 侧请在开发中心吊销 API Key",
+        "provider_revoke_supported": False,
+    },
+    "docusign": {
+        "display_name": "DocuSign", "auth_method": "oauth_authorization_code",
+        "authorize_url": "https://account.docusign.com/oauth/auth",
+        "token_url": "https://account.docusign.com/oauth/token",
+        "default_scopes": ["signature"],
+        "client_id_env": "JARVIS_DOCUSIGN_OAUTH_CLIENT_ID",
+        "client_secret_env": "JARVIS_DOCUSIGN_OAUTH_CLIENT_SECRET",
+        "revoke_path": "连接中心撤销删本地凭据；DocuSign 侧请在账号已授权应用中撤销",
+        "provider_revoke_supported": False,
+    },
+    "canvas": {
+        "display_name": "Canvas LMS", "auth_method": "api_key",
+        "default_scopes": ["courses:read", "assignments:read",
+                           "grades:read"],
+        "token_non_expiring": True,
+        "revoke_path": "连接中心撤销删本地凭据；Canvas 侧请在账号设置页删除访问令牌",
+        "provider_revoke_supported": False,
+    },
+    "fitbit": {
+        "display_name": "Fitbit", "auth_method": "oauth_authorization_code",
+        "authorize_url": "https://www.fitbit.com/oauth2/authorize",
+        "token_url": "https://api.fitbit.com/oauth2/token",
+        "default_scopes": ["activity", "heartrate", "sleep",
+                           "profile"],
+        "client_id_env": "JARVIS_FITBIT_OAUTH_CLIENT_ID",
+        "client_secret_env": "JARVIS_FITBIT_OAUTH_CLIENT_SECRET",
+        "revoke_path": "连接中心撤销删本地凭据；Fitbit 侧请在账号已授权应用中撤销",
+        "provider_revoke_supported": False,
+    },
+    "homeassistant": {
+        "display_name": "Home Assistant", "auth_method": "api_key",
+        "default_scopes": ["states:read", "services:call"],
+        "token_non_expiring": True,
+        "revoke_path": "连接中心撤销删本地凭据；Home Assistant 侧请在个人资料安全页删除长期访问令牌",
+        "provider_revoke_supported": False,
+    },
+    "mercury": {
+        "display_name": "Mercury", "auth_method": "api_key",
+        "default_scopes": ["accounts:read", "transactions:read"],
+        "token_non_expiring": True,
+        "revoke_path": "连接中心撤销删本地凭据；Mercury 侧请在设置 API 页吊销令牌",
+        "provider_revoke_supported": False,
+    },
 }
 
 
