@@ -183,20 +183,13 @@ def estimate_sizing(
         )
     except SizingEstimateRefusalError as exc:
         raise ValueError(str(exc)) from exc
-    from src.common.quality_value import score_or_raise
+    # sizing-check: non-mapping/missing-key verdict crashed raw,
+    # negative projection numbers were accepted, and a string
+    # bottleneck flag read False (hiding a bottleneck). Judged
+    # fail-closed in the sizing_value sole authority.
+    from src.common.sizing_value import judged_sizing_outcome
 
-    return {
-        "total_events": score_or_raise(result["total_events"]),
-        "storage_bytes": score_or_raise(result["storage_bytes"]),
-        "storage_bytes_with_overhead": score_or_raise(
-            result["storage_bytes_with_overhead"]),
-        "sustained_events_per_sec": score_or_raise(
-            result["sustained_events_per_sec"]),
-        "usable_ceiling_events_per_sec": score_or_raise(
-            result["usable_ceiling_events_per_sec"]),
-        "single_writer_bottleneck":
-            result["single_writer_bottleneck"] is True,
-    }
+    return judged_sizing_outcome(result)
 
 
 def harness_temp_db() -> Tuple[str, sqlite3.Connection]:

@@ -43,12 +43,19 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.sizing_value import (
+    judged_sizing_method,
+    judged_sizing_params,
+    judged_sizing_space,
+    sizing_error_parts,
+)
+
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -78,9 +85,13 @@ class SizingEstimateRefusalError(SizingEstimateContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space for a call: explicit space, else global bucket.
+
+    sizing-check: a container space stringified (secret fields
+    included) into the IPC envelope and a huge space rode;
+    garbage reads the global bucket, never repr.
+    """
+    return judged_sizing_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -88,27 +99,41 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    sizing-check: unhashable method crashed, unknown method
+    echoed, bare-string params crashed, secret params rode, huge
+    space rode. All judged fail-closed, nothing echoes.
+    """
+    judged_method = judged_sizing_method(method, METHODS)
+    if judged_method is None:
         raise SizingEstimateContractError(
-            f"unknown sizing estimate method: {method}")
+            "unknown sizing estimate method")
+    judged_space = judged_sizing_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_sizing_params(params)
+    if judged_params is None:
+        raise SizingEstimateContractError(
+            "sizing estimate params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise SizingEstimateContractError(
+            "sizing estimate core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "sizing estimate core refused")
-    reason = error.get("reason")
-    if name == "SizingEstimateCoreError" and isinstance(reason, str) and reason:
-        raise SizingEstimateRefusalError(reason, message)
-    raise SizingEstimateContractError(f"{name}: {message}")
+    parts = sizing_error_parts(response.get("error"))
+    if parts["name"] == "SizingEstimateCoreError" and parts["reason"]:
+        raise SizingEstimateRefusalError(parts["reason"], parts["message"])
+    raise SizingEstimateContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class SizingEstimateClient:
@@ -128,7 +153,8 @@ class SizingEstimateClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"sizing estimate sidecar unavailable: {exc}") from exc
+                "sizing estimate sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -140,8 +166,19 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # sizing-check: garbage envelope fields rode IPC (secret
+        # included), a non-mapping outcome crashed, and sidecar
+        # exceptions echoed raw. Garbage raises before the call
+        # (zero sidecar touch); exceptions keep only the type
+        # name, except a typed TS refusal mapped to the envelope.
+        if not isinstance(request, Mapping):
+            raise SidecarUnavailableError(
+                "sizing estimate op has no IPC envelope without a Space"
+            )
+        space_id = judged_sizing_space(request.get("space_id"))
+        method = judged_sizing_method(request.get("method"), METHODS)
+        params = judged_sizing_params(request.get("params"))
+        if space_id is None or method is None or params is None:
             raise SidecarUnavailableError(
                 "sizing estimate op has no IPC envelope without a Space"
             )
@@ -150,8 +187,8 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "sizing.estimate",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -164,7 +201,11 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
-                f"sizing estimate sidecar unavailable: {message}") from exc
+                "sizing estimate sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "sizing estimate sidecar unavailable: malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
