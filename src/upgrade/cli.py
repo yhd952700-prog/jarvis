@@ -216,16 +216,16 @@ def _manager(args: argparse.Namespace) -> UpgradeManager:
         data_dir=args.data_dir,
         backup_root=args.backup_root,
         state_dir=args.state_dir,
-        extra_state_files=tuple(args.extra_state or ()),
+        extra_state_files=getattr(args, "extra_state", None) or (),
         source=source,
         public_key=_load_public_key(getattr(args, "public_key", None)),
         channel=getattr(args, "channel", None) or "stable",
-        allow_same_or_downgrade=bool(
-            getattr(args, "allow_same_or_downgrade", False)
-        ),
-        allow_data_downgrade=bool(
-            getattr(args, "allow_data_downgrade", False)
-        ),
+        # 旗标原值进配置判定（只有真 True 放行降级），bool() 强转
+        # 会把 "false" 读成真。
+        allow_same_or_downgrade=getattr(
+            args, "allow_same_or_downgrade", False),
+        allow_data_downgrade=getattr(
+            args, "allow_data_downgrade", False),
     )
     return UpgradeManager(config)
 

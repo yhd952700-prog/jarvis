@@ -123,6 +123,8 @@ __all__ = [
     "judged_required_text", "judged_sha256", "judged_signature",
     "judged_busy_timeout_ms", "judged_dotted_name", "judged_attr_name",
     "judged_data_paths", "judged_expected_tables",
+    "judged_byte_cap", "judged_path_sequence", "clean_status_data",
+    "clean_check_state", "clean_notify_results", "clean_backup_migration",
 ]
 
 
@@ -304,3 +306,101 @@ def judged_expected_tables(value: Any) -> Optional[dict]:
             names.append(name.strip())
         out[path] = names
     return out
+
+
+_BYTE_CAP = 64 * 1024 * 1024 * 1024
+
+
+def judged_byte_cap(value: Any) -> Optional[int]:
+    """字节上限只认真 int 1..64GiB；NaN/负数/字符串/bool/天文一律 None。"""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 1 <= value <= _BYTE_CAP else None
+
+
+def judged_path_sequence(value: Any) -> Optional[tuple]:
+    """裸串/单个 Path 是一个路径（逐字拆是缺陷）；表须全为非空文本。"""
+    import os
+    if isinstance(value, (str, os.PathLike)):
+        text = judged_path_text(value)
+        return (text,) if text is not None else None
+    if not isinstance(value, (list, tuple)):
+        return None
+    out = []
+    for item in value:
+        text = judged_path_text(item)
+        if text is None:
+            return None
+        if text not in out:
+            out.append(text)
+    return tuple(out)
+
+
+def _clean_text_field(data: dict, key: str) -> str:
+    text = judged_text(data.get(key))
+    return text if text is not None else ""
+
+
+def _clean_optional_field(data: dict, key: str) -> Optional[str]:
+    text = judged_text(data.get(key))
+    return text if text else None
+
+
+def clean_status_data(data: Any) -> Optional[dict]:
+    """状态文件读面清洗：非 dict 读 None，字段白名单、敏感键不骑行。"""
+    if not isinstance(data, dict):
+        return None
+    detail = data.get("detail")
+    return {
+        "phase": _clean_text_field(data, "phase") or "unknown",
+        "phase_text": _clean_text_field(data, "phase_text"),
+        "message": _clean_text_field(data, "message"),
+        "updated_at": _clean_text_field(data, "updated_at"),
+        "current_version": _clean_optional_field(data, "current_version"),
+        "target_version": _clean_optional_field(data, "target_version"),
+        "backup_id": _clean_optional_field(data, "backup_id"),
+        "last_error": _clean_optional_field(data, "last_error"),
+        "technical_detail": _clean_optional_field(data, "technical_detail"),
+        "record_id": _clean_optional_field(data, "record_id"),
+        "detail": clean_mapping(detail) if isinstance(detail, dict) else None,
+    }
+
+
+def clean_check_state(data: Any, schema: str) -> Optional[dict]:
+    """上次检查记录读面清洗：schema 精确、旗标只认真 True。"""
+    if not isinstance(data, dict) or data.get("schema") != schema:
+        return None
+    out = {"schema": schema}
+    for key in ("checked_at", "updated_at", "trigger", "status", "message",
+                "current_version", "latest_version", "source", "channel",
+                "next_check_at", "job_id", "record_id"):
+        text = judged_text(data.get(key))
+        if text:
+            out[key] = text
+    out["offline"] = judged_flag(data.get("offline"))
+    out["notified"] = judged_flag(data.get("notified"))
+    out["notify_results"] = clean_notify_results(data.get("notify_results"))
+    return out
+
+
+def clean_notify_results(value: Any) -> list:
+    """通知结果表清洗：裸串逐字拆是缺陷，垃圾读空表。"""
+    if isinstance(value, dict):
+        return [clean_notify_row(value)]
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [clean_notify_row(row) for row in value[:200]]
+
+
+def clean_backup_migration(data: Any, schema: str) -> Optional[dict]:
+    """旧备份迁移记录读面清洗：schema 精确、计数判定、敏感键不骑行。"""
+    if not isinstance(data, dict) or data.get("schema") != schema:
+        return None
+    return {
+        "schema": schema,
+        "from": _clean_text_field(data, "from"),
+        "to": _clean_text_field(data, "to"),
+        "moved": judged_count(data.get("moved")) or 0,
+        "skipped": judged_count(data.get("skipped")) or 0,
+        "at": _clean_text_field(data, "at"),
+    }

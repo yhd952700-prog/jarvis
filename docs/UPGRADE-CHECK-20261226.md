@@ -56,3 +56,36 @@ clean_commit_marker/clean_request/clean_mapping），探针先实证。
 23 passed（--noconftest 高载如实，终态以 CI 为准）；ruff F,E9 净。
 残留：存量坏行读面清洗不回写（删数据待 Hughes 批）；manager
 内部编排归各自批次；真升级/Windows 真机未验。
+
+## 续批 c（manager 配置/入口/读面残留面）
+判定扩唯一权威 `src/common/upgrade_value.py`
+（judged_byte_cap/judged_path_sequence/clean_status_data/
+clean_check_state/clean_notify_results/clean_backup_migration），
+探针先实证。
+1. **降级旗标假值放行**：`allow_same_or_downgrade="false"`/
+   `allow_data_downgrade="false"` 真值照放行，CLI `bool()` 强转
+   同样绕过。现配置判定只有真 True，CLI 原值进判定。
+2. **裸串路径表逐字拆**：`install_roots="src"` 拆 s/r/c，
+   protected/extra 同理，容器条目 repr 骑行。现裸串是一个
+   路径，垃圾条目/空 install_roots 拒绝。
+3. **配置垃圾崩/骑行**：字节上限 NaN/负数/字符串/天文照收，
+   app/data/backup/state 容器 Path() 裸崩，public_key/source/
+   self_check 容器照存。现入口判定 ValueError 不回吐。
+4. **状态/检查记录篡改崩骑行**：status/last_check 非 dict
+   原样回吐致 `_set_status`/`annotate` 崩，字段容器/敏感键
+   骑行，`notified="false"` 读已通知、notify_results 裸串
+   逐字拆。现读面白名单清洗，旗标只认真 True。
+5. **迁移记录篡改骑行**：schema 不查、计数垃圾、token 字段
+   原样进 backup_summary。现 schema 精确、计数判定、敏感
+   键不留。
+6. **检查入口形状**：trigger 容器 repr 落盘，source 描述
+   容器崩 CheckResult，load ok/offline="false" 真值读，
+   manifest 非 dict/reason 容器崩，is_remote="false" 读远端、
+   manifest_sha256 容器读已固定哈希绕签名要求。现全判定
+   fail-closed，固定哈希须真 sha256。
+
+验证：守卫先红 7 后绿 7；upgrade a/b/c+selfcheck 守卫
+24 passed；cli/backup_root/weekly 回归 24 passed、4 红为
+Go 引擎二进制缺失既有环境（--noconftest 高载如实，终态
+以 CI 为准）。残留：存量坏行读面清洗不回写（删数据待
+Hughes 批）；真升级/真签名/Windows 真机未验。

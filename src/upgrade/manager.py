@@ -41,6 +41,11 @@ from src.common.redaction import redact_log_text
 from src.common.snapshot_value import (
     clean_backup_list_row, judged_list_limit,
 )
+from src.common.upgrade_value import (
+    clean_backup_migration, clean_check_state, clean_mapping,
+    clean_notify_results, clean_status_data, judged_byte_cap,
+    judged_flag, judged_path_sequence, judged_path_text, judged_sha256,
+)
 
 from .archive import (
     extract_zip_members,
@@ -294,7 +299,10 @@ def default_data_dir(app_root: str | Path) -> Path:
     每次解析都用 INFO 日志写明来源（marker / 安装默认 / 便携目录），排障时
     不用再猜 CLI 把数据写到哪去了。
     """
-    root = Path(app_root).resolve()
+    judged_root = judged_path_text(app_root)
+    if judged_root is None:
+        raise ValueError("app_root 必须是路径文本")
+    root = Path(judged_root).resolve()
     if (root / _INSTALL_MARKER).is_file():
         marker = _marker_data_dir(root)
         if marker is not None:
@@ -323,7 +331,10 @@ def resolve_data_dir(
     """
     raw = data_dir if data_dir else get_env("JARVIS_DATA_DIR")
     if raw:
-        resolved = Path(raw).expanduser().resolve()
+        judged_raw = judged_path_text(raw)
+        if judged_raw is None:
+            raise ValueError("data_dir 必须是路径文本")
+        resolved = Path(judged_raw).expanduser().resolve()
         logger.info(
             "数据目录来源：%s -> %s",
             "显式参数" if data_dir else "环境变量 JARVIS_DATA_DIR",
@@ -349,7 +360,8 @@ BACKUP_MIGRATION_RECORD = "backup-migration.json"
 
 def _volume_anchor(path: str | Path) -> str:
     """返回路径所在盘符（``d:``）；非 Windows 或相对路径返回空串。"""
-    return os.path.splitdrive(str(path))[0].lower()
+    text = judged_path_text(path)
+    return os.path.splitdrive(text)[0].lower() if text else ""
 
 
 def same_volume(first: str | Path, second: str | Path) -> bool:
@@ -408,6 +420,11 @@ def default_backup_root(
     return fallback
 
 
+def _source_description(source: Any) -> str:
+    text = getattr(source, "description", "")
+    return text if isinstance(text, str) else ""
+
+
 @dataclass
 class UpgradeConfig:
     app_root: str | Path
@@ -437,10 +454,46 @@ class UpgradeConfig:
 
     def __post_init__(self) -> None:
         self.channel = normalize_channel(self.channel, context="更新通道配置")
-        self.app_root = Path(self.app_root).resolve()
+        # 配置形状判定（upgrade-check-c）：假值串旗标绝不放行降级，
+        # 裸串路径表绝不逐字拆，容器绝不 repr 骑行，字节上限有限判定。
+        self.allow_same_or_downgrade = judged_flag(self.allow_same_or_downgrade)
+        self.allow_data_downgrade = judged_flag(self.allow_data_downgrade)
+        for field_name in ("max_artifact_bytes", "max_uncompressed_bytes"):
+            cap = judged_byte_cap(getattr(self, field_name))
+            if cap is None:
+                raise ValueError(f"{field_name} 必须是有限字节上限")
+            setattr(self, field_name, cap)
+        if self.public_key is not None and not isinstance(
+                self.public_key, (str, bytes)):
+            raise ValueError("public_key 必须是文本或字节")
+        if self.source is not None and not callable(
+                getattr(self.source, "load_manifest", None)):
+            raise ValueError("source 必须是发布源")
+        if not isinstance(self.self_check, SelfCheckConfig):
+            raise ValueError("self_check 必须是 SelfCheckConfig")
+        install_roots = judged_path_sequence(self.install_roots)
+        if not install_roots:
+            raise ValueError("install_roots 必须是非空路径表")
+        self.install_roots = install_roots
+        protected_paths = judged_path_sequence(self.protected_paths)
+        if protected_paths is None:
+            raise ValueError("protected_paths 必须是路径表")
+        extra_state_files = judged_path_sequence(self.extra_state_files)
+        if extra_state_files is None:
+            raise ValueError("extra_state_files 必须是路径表")
+        self.extra_state_files = extra_state_files
+        app_root = judged_path_text(self.app_root)
+        if app_root is None:
+            raise ValueError("app_root 必须是路径文本")
+        self.app_root = Path(app_root).resolve()
+        if self.data_dir is not None and judged_path_text(self.data_dir) is None:
+            raise ValueError("data_dir 必须是路径文本")
         self.data_dir = resolve_data_dir(self.app_root, self.data_dir)
         if self.backup_root:
-            candidate = Path(self.backup_root).expanduser().resolve()
+            backup_root = judged_path_text(self.backup_root)
+            if backup_root is None:
+                raise ValueError("backup_root 必须是路径文本")
+            candidate = Path(backup_root).expanduser().resolve()
             self.backup_root = candidate
             self.backup_root_source = "configured"
             # 显式配置是用户的明确意图：探针与备份都必须落在这个根里，
@@ -458,13 +511,14 @@ class UpgradeConfig:
             self.backup_root_source = (
                 "portable" if _is_within(self.backup_root, self.app_root) else "data_dir"
             )
-        self.state_dir = (
-            Path(self.state_dir).resolve()
-            if self.state_dir
-            else default_state_dir(self.app_root, self.data_dir)
-        )
-        self.install_roots = tuple(str(item) for item in self.install_roots)
-        protected = list(str(item) for item in self.protected_paths)
+        if self.state_dir:
+            state_dir = judged_path_text(self.state_dir)
+            if state_dir is None:
+                raise ValueError("state_dir 必须是路径文本")
+            self.state_dir = Path(state_dir).resolve()
+        else:
+            self.state_dir = default_state_dir(self.app_root, self.data_dir)
+        protected = list(protected_paths)
         for managed in (self.backup_root, self.state_dir):
             try:
                 rel = managed.relative_to(self.app_root).as_posix()
@@ -473,8 +527,6 @@ class UpgradeConfig:
             if rel not in protected:
                 protected.append(rel)
         self.protected_paths = tuple(protected)
-        self.extra_state_files = tuple(str(item) for item in self.extra_state_files)
-
 
 class UpgradeManager:
     def __init__(self, config: UpgradeConfig) -> None:
@@ -627,7 +679,7 @@ class UpgradeManager:
             )
         except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             return None
-        return data if isinstance(data, dict) else None
+        return clean_backup_migration(data, "jarvis.backup-migration/1")
 
     def backup_summary(self) -> Dict[str, Any]:
         """备份位置 + 是否与数据同盘 + 最近一次备份（设置页三行信息的唯一来源）。"""
@@ -635,7 +687,7 @@ class UpgradeManager:
         latest = backups[0] if backups else {}
         same = same_volume(self.config.data_dir, self.config.backup_root)
         configured = self.config.backup_root_source == "configured"
-        available = self.config.backup_root_available
+        available = judged_flag(self.config.backup_root_available)
         if not available:
             label = "备份盘不可写，备份未启用"
             warning = self.config.backup_root_error
@@ -656,7 +708,8 @@ class UpgradeManager:
             "source": self.config.backup_root_source,
             "configured": configured,
             "available": available,
-            "error": self.config.backup_root_error,
+            "error": self.config.backup_root_error
+            if isinstance(self.config.backup_root_error, str) else "",
             "label": label,
             "warning": warning,
             "same_volume": same,
@@ -718,9 +771,13 @@ class UpgradeManager:
         if not self.status_path.is_file():
             return {"phase": "idle", "message": "尚未执行升级操作", "updated_at": ""}
         try:
-            return json.loads(self.status_path.read_text(encoding="utf-8"))
+            data = json.loads(self.status_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             return {"phase": "unknown", "message": "状态文件无法读取", "updated_at": ""}
+        cleaned = clean_status_data(data)
+        if cleaned is None:
+            return {"phase": "unknown", "message": "状态文件无法读取", "updated_at": ""}
+        return cleaned
 
     def separation_status(self) -> Dict[str, Any]:
         """程序/数据分离核查（只读）：数据是否落在安装器覆盖目录之外。"""
@@ -927,9 +984,13 @@ class UpgradeManager:
         if not self.check_state_path.is_file():
             return {}
         try:
-            return json.loads(self.check_state_path.read_text(encoding="utf-8"))
+            data = json.loads(self.check_state_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             return {"status": "unreadable", "message": "上次检查记录无法读取"}
+        cleaned = clean_check_state(data, _CHECK_STATE_SCHEMA)
+        if cleaned is None:
+            return {"status": "unreadable", "message": "上次检查记录无法读取"}
+        return cleaned
 
     def annotate_last_check(
         self,
@@ -940,12 +1001,14 @@ class UpgradeManager:
         job_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Add notification details to the last check record (weekly job)."""
-        state = self.last_check() or {"schema": _CHECK_STATE_SCHEMA}
-        state["notified"] = bool(notified)
-        state["notify_results"] = list(notify_results)
-        if next_check_at:
+        state = self.last_check()
+        if state.get("schema") != _CHECK_STATE_SCHEMA:
+            state = {"schema": _CHECK_STATE_SCHEMA}
+        state["notified"] = judged_flag(notified)
+        state["notify_results"] = clean_notify_results(notify_results)
+        if isinstance(next_check_at, str) and next_check_at.strip():
             state["next_check_at"] = next_check_at
-        if job_id:
+        if isinstance(job_id, str) and job_id.strip():
             state["job_id"] = job_id
         state["updated_at"] = datetime.now(timezone.utc).isoformat()
         atomic_write_text(
@@ -1038,6 +1101,21 @@ class UpgradeManager:
         record_id: Optional[str] = None,
         detail: Optional[Dict[str, Any]] = None,
     ) -> None:
+        if isinstance(phase, str) and not isinstance(phase, Phase):
+            try:
+                phase = Phase(phase)
+            except ValueError:
+                raise ValueError("phase 必须是升级阶段") from None
+        if not isinstance(phase, Phase):
+            raise ValueError("phase 必须是升级阶段")
+        if not isinstance(message, str):
+            raise ValueError("message 必须是文本")
+        for value in (target_version, backup_id, error,
+                      technical_detail, record_id):
+            if value is not None and not isinstance(value, str):
+                raise ValueError("状态字段必须是文本")
+        if detail is not None and not isinstance(detail, dict):
+            raise ValueError("detail 必须是对象")
         previous = self.status()
         if self._current_version is None:
             try:
@@ -1063,7 +1141,7 @@ class UpgradeManager:
             "record_id": record_id or previous.get("record_id"),
             # 阶段详情：目前只承载"本次清理了什么、留下了什么"，让升级结果
             # 可追溯；不参与 API 对外裁剪，管理员可通过状态文件查看。
-            "detail": detail,
+            "detail": clean_mapping(detail) if detail is not None else None,
         }
         atomic_write_text(
             self.status_path,
@@ -1177,7 +1255,9 @@ class UpgradeManager:
     # 1. Check
     # ------------------------------------------------------------------
     def check(self, *, trigger: str = "manual") -> CheckResult:
-        self._check_trigger = str(trigger or "manual")
+        self._check_trigger = (
+            trigger.strip() if isinstance(trigger, str) and trigger.strip()
+            else "manual")
         self._set_status(Phase.CHECKING, "检查中：正在读取当前版本与更新源")
         source = self.config.source
         if source is None:
@@ -1196,7 +1276,7 @@ class UpgradeManager:
             result = CheckResult(
                 status=CheckStatus.VERSION_UNKNOWN,
                 message=f"无法确定当前版本，无法检查更新（{exc}）",
-                source=source.description,
+                source=_source_description(source),
                 checked_at=datetime.now(timezone.utc).isoformat(),
             )
             self._finish_check(result)
@@ -1209,31 +1289,36 @@ class UpgradeManager:
                 status=CheckStatus.INVALID_MANIFEST,
                 message=f"发布清单无效，无法检查更新：{exc}",
                 current_version=current,
-                source=source.description,
+                source=_source_description(source),
                 checked_at=datetime.now(timezone.utc).isoformat(),
             )
             self._finish_check(result)
             return result
 
-        if not load.ok or not load.manifest:
+        load_ok = judged_flag(getattr(load, "ok", False))
+        load_manifest = getattr(load, "manifest", None)
+        load_reason = getattr(load, "reason", "")
+        load_reason = load_reason if isinstance(load_reason, str) else ""
+        if not load_ok or not isinstance(load_manifest, dict) or not load_manifest:
             status = (
                 CheckStatus.INVALID_MANIFEST
-                if "清单" in load.reason and "无效" in load.reason
+                if "清单" in load_reason and "无效" in load_reason
                 else CheckStatus.UNREACHABLE
             )
             result = CheckResult(
                 status=status,
-                message=load.reason or "无法检查更新",
+                message=load_reason or "无法检查更新",
                 current_version=current,
-                source=source.description,
-                offline=load.offline,
+                source=_source_description(source),
+                offline=judged_flag(getattr(load, "offline", False)),
                 checked_at=datetime.now(timezone.utc).isoformat(),
             )
             self._finish_check(result)
             return result
 
         channel = self.config.channel
-        parsed = load.manifest.get("_parsed_releases") or []
+        parsed = load_manifest.get("_parsed_releases")
+        parsed = parsed if isinstance(parsed, list) else []
         if parsed and not eligible_releases(parsed, channel):
             # 清单有效、只是该通道暂无发布（如只有测试版而用户在稳定通道）：
             # 如实报已是最新并写明通道，不冒充清单无效，也不偷看测试版。
@@ -1244,20 +1329,20 @@ class UpgradeManager:
                     "清单中的其他通道发布不会推送到本通道"
                 ),
                 current_version=current,
-                source=source.description,
+                source=_source_description(source),
                 checked_at=datetime.now(timezone.utc).isoformat(),
                 channel=channel,
             )
             self._finish_check(result)
             return result
         try:
-            latest = select_latest(load.manifest, channel)
+            latest = select_latest(load_manifest, channel)
         except ManifestError as exc:
             result = CheckResult(
                 status=CheckStatus.INVALID_MANIFEST,
                 message=f"发布清单无效，无法检查更新：{exc}",
                 current_version=current,
-                source=source.description,
+                source=_source_description(source),
                 checked_at=datetime.now(timezone.utc).isoformat(),
             )
             self._finish_check(result)
@@ -1268,7 +1353,7 @@ class UpgradeManager:
         # 都**拒绝检查**，绝不降级成“已是最新”。
         try:
             self._establish_manifest_trust(
-                load.manifest, latest, source=source
+                load_manifest, latest, source=source
             )
         except UpgradeError as exc:
             result = CheckResult(
@@ -1276,7 +1361,7 @@ class UpgradeManager:
                 message=f"发布清单未通过可信校验，已拒绝检查更新：{exc}",
                 current_version=current,
                 latest_version=latest.version,
-                source=source.description,
+                source=_source_description(source),
                 checked_at=datetime.now(timezone.utc).isoformat(),
             )
             self._finish_check(result)
@@ -1292,7 +1377,7 @@ class UpgradeManager:
                 current_version=current,
                 latest_version=latest.version,
                 release=latest,
-                source=source.description,
+                source=_source_description(source),
                 checked_at=datetime.now(timezone.utc).isoformat(),
             )
         elif self.config.allow_same_or_downgrade:
@@ -1311,7 +1396,7 @@ class UpgradeManager:
                 current_version=current,
                 latest_version=latest.version,
                 release=latest,
-                source=source.description,
+                source=_source_description(source),
                 checked_at=datetime.now(timezone.utc).isoformat(),
             )
         else:
@@ -1329,7 +1414,7 @@ class UpgradeManager:
                 current_version=current,
                 latest_version=latest.version,
                 release=latest,
-                source=source.description,
+                source=_source_description(source),
                 checked_at=datetime.now(timezone.utc).isoformat(),
             )
         self._finish_check(result)
@@ -1351,12 +1436,12 @@ class UpgradeManager:
         只有"签名真验证通过"的清单才写水位线；固定哈希引导模式每次发布都要
         换哈希，不产生持久状态。
         """
-        remote = bool(getattr(source, "is_remote", False))
-        pinned = bool(getattr(source, "manifest_sha256", None))
+        remote = judged_flag(getattr(source, "is_remote", False))
+        pinned = judged_sha256(getattr(source, "manifest_sha256", None)) is not None
         verified = verify_manifest_signature(
             manifest, self.config.public_key, require=remote and not pinned
         )
-        if not verified:
+        if not judged_flag(verified):
             return
 
         sequence = manifest_sequence(manifest)
@@ -1402,7 +1487,7 @@ class UpgradeManager:
     def _assert_not_replayed_release(self, release: ReleaseInfo, *, phase: str) -> None:
         """远端源：低于水位线的发布包一律拒绝（防重放旧包）。"""
         source = self.config.source
-        if source is None or not getattr(source, "is_remote", False):
+        if source is None or not judged_flag(getattr(source, "is_remote", False)):
             return
         prior = self.manifest_trust_store.load()
         if prior is None:
@@ -1448,7 +1533,7 @@ class UpgradeManager:
             "latest_version": result.latest_version,
             "source": result.source,
             "channel": result.channel,
-            "offline": bool(result.offline),
+            "offline": judged_flag(result.offline),
             "notified": False,
             "record_id": record.get("id"),
         }
