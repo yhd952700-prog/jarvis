@@ -51,6 +51,7 @@ __all__ = [
     "source_url_or_none",
     "source_headers_or_none",
     "source_record_copy",
+    "sink_records_or_none",
 ]
 
 _MAX_NAME_CHARS = 128
@@ -314,3 +315,18 @@ def source_record_copy(value: Any) -> dict:
     record = pipeline_record_or_value(value)
     copied = _deep_copy(record, 0)
     return copied if isinstance(copied, dict) else {"value": copied}
+
+
+def sink_records_or_none(value: Any) -> Optional[list]:
+    """Deep-copied dict records only; garbage reads None (sink-check).
+
+    Shallow copies let caller mutation poison stored/written rows;
+    bare strings char-split in direct write_batch calls.
+    """
+    judged = pipeline_records_or_none(value)
+    if judged is None:
+        return None
+    try:
+        return [_deep_copy(row, 0) for row in judged]
+    except (ValueError, RecursionError):
+        return None
