@@ -485,6 +485,38 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "grade": "B", "permissions": ["exec"], "confirm": "none",
         "source_kind": "plugin", "default_enabled": False,
     },
+    "jarvis.tools.image_pillow": {
+        "grade": "B", "permissions": ["exec"], "confirm": "none",
+        "source_kind": "plugin", "default_enabled": False,
+    },
+    "jarvis.tools.probe": {
+        "grade": "B", "permissions": ["exec"], "confirm": "none",
+        "source_kind": "plugin", "default_enabled": False,
+    },
+    "jarvis.tools.docx": {
+        "grade": "B", "permissions": ["exec"], "confirm": "none",
+        "source_kind": "plugin", "default_enabled": False,
+    },
+    "jarvis.tools.xlsx": {
+        "grade": "B", "permissions": ["exec"], "confirm": "none",
+        "source_kind": "plugin", "default_enabled": False,
+    },
+    "jarvis.tools.sqlite": {
+        "grade": "B", "permissions": ["exec"], "confirm": "none",
+        "source_kind": "plugin", "default_enabled": False,
+    },
+    "jarvis.tools.backup_zip": {
+        "grade": "B", "permissions": ["exec"], "confirm": "none",
+        "source_kind": "plugin", "default_enabled": False,
+    },
+    "jarvis.tools.http_probe": {
+        "grade": "B", "permissions": ["network"], "confirm": "none",
+        "source_kind": "plugin", "default_enabled": False,
+    },
+    "jarvis.tools.notify": {
+        "grade": "B", "permissions": ["exec"], "confirm": "none",
+        "source_kind": "plugin", "default_enabled": False,
+    },
     # 派给一队（7-3 Step 2）：触发队员模型调用与下游动作，B 档默认关，
     # Owner 在技能页开了才进聊天工具集。
     "jarvis.team.delegate": {

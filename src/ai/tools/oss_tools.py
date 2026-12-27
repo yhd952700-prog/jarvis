@@ -417,3 +417,320 @@ def translate_argos(text: str = "", from_code: str = "zh",
     return _ok({"status": "ok", "engine": "argos-translate",
                 "from_code": from_resolved, "to_code": to_resolved,
                 "text": out})
+
+
+# ---------------------------------------------------------------------------
+# tools-ax（Hughes 2026-12-27 补工具并真试能不能用）：
+# 图片 Pillow（HPND）/ 音视频探针 ffprobe（FFmpeg LGPL 外部进程）/
+# 文档 python-docx（MIT）/ 表格 openpyxl（MIT）/ 数据 SQLite（公有
+# 领域，只读）/ 备份 zipfile（PSF 标准库）/ 网络 http 探针（标准库）/
+# 通知 notify-send（libnotify LGPL 外部进程，未装如实 unavailable）。
+# 语音已有 voice_speak/voice_transcribe/tts_piper 不重复补。
+# 全部 B 档默认关；写只进数据目录；失败人话不回吐垃圾。
+# ---------------------------------------------------------------------------
+_IMAGE_FORMATS = {"jpg": "JPEG", "jpeg": "JPEG", "png": "PNG",
+                  "webp": "WEBP"}
+_BACKUP_MAX_FILES = 5000
+_BACKUP_MAX_BYTES = 512 * 1024 * 1024
+
+
+def image_pillow_process(image_path: str = "", out_format: str = "jpg",
+                         max_width: int = 0, quality: int = 85,
+                         **kwargs: Any) -> Dict[str, Any]:
+    """图片缩放/转格式/压缩（Pillow，HPND 宽松许可）。
+
+    只写数据目录 images/；max_width=0 不缩放。未装 Pillow 如实
+    unavailable，不假装处理成功。
+    """
+    if not isinstance(image_path, str) or not image_path.strip():
+        return _fail("failed", "给一张图片路径才能处理。")
+    fmt = out_format.strip().lower().lstrip(".") \
+        if isinstance(out_format, str) else ""
+    if fmt not in _IMAGE_FORMATS:
+        return _fail("failed", "只支持 jpg、png、webp。")
+    if isinstance(max_width, bool) or not isinstance(max_width, int) \
+            or not 0 <= max_width <= 20000:
+        return _fail("failed", "max_width 只支持 0 到 20000。")
+    if isinstance(quality, bool) or not isinstance(quality, int) \
+            or not 1 <= quality <= 100:
+        return _fail("failed", "quality 只支持 1 到 100。")
+    src = Path(image_path)
+    if not src.is_file():
+        return _fail("failed", "找不到源图片。")
+    try:
+        from PIL import Image
+    except Exception:
+        return _fail("unavailable", "本机未装 Pillow，装好后可用。")
+    try:
+        with Image.open(src) as img:
+            img.load()
+            if max_width and img.width > max_width:
+                height = max(1, round(img.height * max_width / img.width))
+                img = img.resize((max_width, height))
+            if _IMAGE_FORMATS[fmt] == "JPEG" and img.mode not in (
+                    "RGB", "L"):
+                img = img.convert("RGB")
+            out_dir = data_dir() / "images"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            target = out_dir / f"image-{stamp}.{fmt}"
+            save_kw: Dict[str, Any] = {}
+            if _IMAGE_FORMATS[fmt] in ("JPEG", "WEBP"):
+                save_kw["quality"] = quality
+            img.save(target, _IMAGE_FORMATS[fmt], **save_kw)
+            width, height = img.width, img.height
+    except Exception:
+        return _fail("failed", "图片处理失败（文件损坏或格式不支持）。")
+    return _ok({"status": "ok", "engine": "pillow", "format": fmt,
+                "path": str(target), "bytes": target.stat().st_size,
+                "width": width, "height": height})
+
+
+def media_probe_ffprobe(input_path: str = "",
+                        **kwargs: Any) -> Dict[str, Any]:
+    """音视频信息探针（本机 ffprobe 外部进程，FFmpeg LGPL 构建）。"""
+    if not isinstance(input_path, str) or not input_path.strip():
+        return _fail("failed", "给一个音视频文件路径才能探针。")
+    exe = shutil.which("ffprobe")
+    if not exe:
+        return _fail("unavailable", "本机未装 ffprobe，装好后可用。")
+    src = Path(input_path)
+    if not src.is_file():
+        return _fail("failed", "找不到源文件。")
+    try:
+        proc = subprocess.run(
+            [exe, "-v", "error", "-show_format", "-show_streams",
+             "-of", "json", str(src)],
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return _fail("failed", "ffprobe 探针超时。")
+    if proc.returncode != 0:
+        return _fail("failed", "ffprobe 探针失败（不是音视频文件？）。")
+    try:
+        info = json.loads(proc.stdout)
+    except ValueError:
+        return _fail("failed", "ffprobe 返回不合法。")
+    streams = []
+    for row in info.get("streams") or []:
+        if not isinstance(row, dict):
+            continue
+        streams.append({
+            "codec_type": str(row.get("codec_type") or "")[:20],
+            "codec_name": str(row.get("codec_name") or "")[:40],
+            "width": row.get("width") if isinstance(
+                row.get("width"), int) else None,
+            "height": row.get("height") if isinstance(
+                row.get("height"), int) else None,
+        })
+    fmt_info = info.get("format") if isinstance(
+        info.get("format"), dict) else {}
+    try:
+        duration = float(fmt_info.get("duration"))
+        if not _math.isfinite(duration) or duration < 0:
+            duration = 0.0
+    except (TypeError, ValueError):
+        duration = 0.0
+    return _ok({"status": "ok", "engine": "ffprobe",
+                "format": str(fmt_info.get("format_name") or "")[:60],
+                "duration_seconds": duration, "streams": streams})
+
+
+def document_docx_text(path: str = "", **kwargs: Any) -> Dict[str, Any]:
+    """Word 文档 -> 文字（python-docx，MIT；只读不改原文件）。"""
+    if not isinstance(path, str) or not path.strip():
+        return _fail("failed", "给一个 .docx 路径才能读。")
+    src = Path(path)
+    if not src.is_file() or src.suffix.lower() != ".docx":
+        return _fail("failed", "找不到 .docx 文件。")
+    try:
+        import docx
+    except Exception:
+        return _fail("unavailable", "本机未装 python-docx，装好后可用。")
+    try:
+        doc = docx.Document(str(src))
+        lines = [p.text for p in doc.paragraphs if p.text.strip()]
+        for table in doc.tables:
+            for row in table.rows:
+                cells = [c.text.strip() for c in row.cells]
+                if any(cells):
+                    lines.append(" | ".join(cells))
+    except Exception:
+        return _fail("failed", "Word 文档读失败（文件损坏？）。")
+    return _ok({"status": "ok", "engine": "python-docx",
+                "text": "\n".join(lines)[:200_000],
+                "paragraphs": len(lines)})
+
+
+def data_openpyxl_read(path: str = "", sheet: str = "",
+                       max_rows: int = 50,
+                       **kwargs: Any) -> Dict[str, Any]:
+    """Excel 表格 -> 行数据（openpyxl，MIT；只读）。"""
+    if not isinstance(path, str) or not path.strip():
+        return _fail("failed", "给一个 .xlsx 路径才能读。")
+    if isinstance(max_rows, bool) or not isinstance(max_rows, int) \
+            or not 1 <= max_rows <= 1000:
+        return _fail("failed", "max_rows 只支持 1 到 1000。")
+    if not isinstance(sheet, str) or len(sheet) > 100:
+        return _fail("failed", "sheet 名不合法。")
+    src = Path(path)
+    if not src.is_file() or src.suffix.lower() not in (".xlsx", ".xlsm"):
+        return _fail("failed", "找不到 .xlsx 文件。")
+    try:
+        import openpyxl
+    except Exception:
+        return _fail("unavailable", "本机未装 openpyxl，装好后可用。")
+    try:
+        wb = openpyxl.load_workbook(
+            str(src), read_only=True, data_only=True)
+        try:
+            ws = wb[sheet] if sheet else wb.active
+            rows = []
+            for row in ws.iter_rows(values_only=True):
+                if len(rows) >= max_rows:
+                    break
+                rows.append([
+                    v if isinstance(v, (str, int, float, bool))
+                    or v is None else str(v)[:200] for v in row])
+            title = ws.title
+            names = list(wb.sheetnames)
+        finally:
+            wb.close()
+    except KeyError:
+        return _fail("failed", "没有这个 sheet。")
+    except Exception:
+        return _fail("failed", "Excel 表格读失败（文件损坏？）。")
+    return _ok({"status": "ok", "engine": "openpyxl", "sheet": title,
+                "sheets": names, "rows": rows})
+
+
+def data_sqlite_readonly(db_path: str = "", query: str = "",
+                         limit: int = 100,
+                         **kwargs: Any) -> Dict[str, Any]:
+    """SQLite 只读查询（公有领域；只收 SELECT/WITH，连接只读）。"""
+    if not isinstance(db_path, str) or not db_path.strip():
+        return _fail("failed", "给一个数据库路径才能查。")
+    if not isinstance(query, str) or not query.strip() \
+            or len(query) > 4000:
+        return _fail("failed", "给一句查询（4000 字内）。")
+    if isinstance(limit, bool) or not isinstance(limit, int) \
+            or not 1 <= limit <= 1000:
+        return _fail("failed", "limit 只支持 1 到 1000。")
+    sql = query.strip().rstrip(";").strip()
+    head = sql.split(None, 1)[0].upper() if sql else ""
+    if head not in ("SELECT", "WITH") or ";" in sql:
+        return _fail("failed", "只支持单句 SELECT 查询（只读）。")
+    src = Path(db_path)
+    if not src.is_file():
+        return _fail("failed", "找不到数据库文件。")
+    import sqlite3
+    try:
+        conn = sqlite3.connect(
+            f"file:{_urlparse.quote(str(src.resolve()))}?mode=ro",
+            uri=True, timeout=10)
+        try:
+            cur = conn.execute(sql)
+            cols = [d[0] for d in cur.description or []]
+            rows = [[
+                v if isinstance(v, (str, int, float, bool)) or v is None
+                else str(v)[:200] for v in row]
+                for row in cur.fetchmany(limit)]
+        finally:
+            conn.close()
+    except Exception:
+        return _fail("failed", "查询失败（表名/字段对不对？）。")
+    return _ok({"status": "ok", "engine": "sqlite-readonly",
+                "columns": cols, "rows": rows})
+
+
+def backup_zip_create(source_dir: str = "", name: str = "",
+                      **kwargs: Any) -> Dict[str, Any]:
+    """文件夹 -> zip 备份（标准库 zipfile，PSF；只写数据目录）。
+
+    只打包不删除源文件；恢复不在本工具（防误删，恢复走备份面）。
+    """
+    if not isinstance(source_dir, str) or not source_dir.strip():
+        return _fail("failed", "给一个文件夹路径才能备份。")
+    if not isinstance(name, str) or len(name) > 60 \
+            or any(c in name for c in '/\\:*?"<>|'):
+        return _fail("failed", "备份名不合法。")
+    src = Path(source_dir)
+    if not src.is_dir():
+        return _fail("failed", "找不到源文件夹。")
+    files = [p for p in sorted(src.rglob("*")) if p.is_file()
+             and not p.is_symlink()]
+    if not files:
+        return _fail("failed", "源文件夹是空的，没东西可备份。")
+    if len(files) > _BACKUP_MAX_FILES:
+        return _fail("failed", f"文件太多（上限 {_BACKUP_MAX_FILES}）。")
+    total = sum(p.stat().st_size for p in files)
+    if total > _BACKUP_MAX_BYTES:
+        return _fail("failed", "文件夹太大（上限 512MB）。")
+    import zipfile
+    out_dir = data_dir() / "backups"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    label = name.strip() or src.name
+    target = out_dir / f"{label}-{stamp}.zip"
+    try:
+        with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zf:
+            for p in files:
+                zf.write(p, p.relative_to(src).as_posix())
+    except OSError:
+        return _fail("failed", "备份打包失败。")
+    return _ok({"status": "ok", "engine": "zipfile",
+                "path": str(target), "files": len(files),
+                "bytes": target.stat().st_size})
+
+
+def network_http_probe(url: str = "", **kwargs: Any) -> Dict[str, Any]:
+    """网址探活（标准库；只探状态不下载正文）。"""
+    if not isinstance(url, str) or not url.strip() or len(url) > 2000 \
+            or any(c.isspace() or ord(c) < 32 for c in url):
+        return _fail("failed", "给一个网址才能探活。")
+    parsed = urlparse(url.strip())
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return _fail("failed", "只支持 http/https 网址。")
+    req = _urlrequest.Request(
+        url.strip(), method="HEAD",
+        headers={"User-Agent": "Jarvis/2.0 (local personal workbench)"})
+    started = time.monotonic()
+    try:
+        with _urlrequest.urlopen(req, timeout=15) as resp:
+            status = int(resp.status)
+            content_type = str(
+                resp.headers.get("Content-Type") or "")[:100]
+    except _urlrequest.HTTPError as exc:
+        status = int(exc.code)
+        content_type = str(
+            exc.headers.get("Content-Type") or "")[:100] \
+            if exc.headers else ""
+    except Exception:
+        return _fail("unavailable", "网址连不上（网络/地址）。")
+    return _ok({"status": "ok", "engine": "http-probe",
+                "status_code": status, "content_type": content_type,
+                "elapsed_ms": int((time.monotonic() - started) * 1000)})
+
+
+def notify_desktop(title: str = "", body: str = "",
+                   **kwargs: Any) -> Dict[str, Any]:
+    """桌面通知（libnotify notify-send 外部进程，LGPL；未装如实报）。"""
+    if not isinstance(title, str) or not title.strip() \
+            or len(title) > 120:
+        return _fail("failed", "给通知标题（120 字内）。")
+    if not isinstance(body, str) or len(body) > 500:
+        return _fail("failed", "通知正文不合法（500 字内）。")
+    exe = shutil.which("notify-send")
+    if not exe:
+        return _fail("unavailable",
+                     "本机未装 notify-send，装好后可发桌面通知。")
+    try:
+        proc = subprocess.run(
+            [exe, "--app-name=Jarvis", title.strip(), body.strip()],
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=15)
+    except subprocess.TimeoutExpired:
+        return _fail("failed", "桌面通知超时。")
+    if proc.returncode != 0:
+        return _fail("failed", "桌面通知发送失败。")
+    return _ok({"status": "ok", "engine": "notify-send"})

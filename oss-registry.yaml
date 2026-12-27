@@ -4035,3 +4035,39 @@ non_python_components:
     used: "optional-library"
     risk: low
     action: 保持；离线翻译可选档，语言包按需装不自动下载，未装如实 unavailable，默认关。
+  - name: pillow-tool
+    license: HPND
+    category: tool
+    used: "library"
+    risk: low
+    action: 保持；图片缩放/转格式/压缩工具面（Pillow 本体已登记），只写数据目录，默认关。
+  - name: ffprobe
+    license: LGPL-2.1-or-later
+    category: tool
+    used: "external-process"
+    risk: low
+    action: 保持；音视频探针外部进程不打包二进制，GPL 构建不随包分发，未装如实 unavailable，默认关。
+  - name: python-docx-tool
+    license: MIT
+    category: tool
+    used: "library"
+    risk: low
+    action: 保持；Word 文档只读工具面（python-docx 本体已登记），默认关。
+  - name: openpyxl-tool
+    license: MIT
+    category: tool
+    used: "library"
+    risk: low
+    action: 保持；Excel 表格只读工具面（openpyxl 本体已登记），默认关。
+  - name: sqlite-readonly-tool
+    license: Public-Domain
+    category: tool
+    used: "library"
+    risk: low
+    action: 保持；SQLite 只读 SELECT 工具面，连接 mode=ro，默认关。
+  - name: libnotify
+    license: LGPL-2.1-or-later
+    category: tool
+    used: "external-process"
+    risk: low
+    action: 保持；桌面通知 notify-send 外部进程不打包，未装如实 unavailable，默认关。

@@ -56,3 +56,23 @@
 - 五件均 B 档默认关，工具页目录/开关/分档同轮登记。
 - 如实未验：本机未装 piper/argos/caldav，真合成/真翻译/真同步
   待装后验；地图真查依赖网络，守卫只测形状与解析清洗。
+
+## tools-ax 已接（Hughes 2026-12-27 补工具并真试能不能用）
+- 图片 `image_pillow_process`：Pillow（HPND）缩放/转格式/压缩，
+  只写数据目录 images/。真试：64x32 PNG -> 16x8 JPG 成功。
+- 音视频 `media_probe_ffprobe`：ffprobe 外部进程（LGPL 构建）。
+  真试：ffmpeg 生成 1 秒正弦 wav，探针读出 audio 流与时长。
+- 文档 `document_docx_text`：python-docx（MIT）只读。
+  真试：生成 docx 读回中文段落。
+- 表格 `data_openpyxl_read`：openpyxl（MIT）只读。
+  真试：生成 xlsx 读回 sheet 与行。
+- 数据 `data_sqlite_readonly`：SQLite（公有领域）只收单句
+  SELECT、连接 mode=ro。真试：建库查询成功，DELETE/多句拒绝。
+- 备份 `backup_zip_create`：标准库 zipfile 打包进数据目录
+  backups/，只打包不删源、恢复不在本工具。真试：打包读回。
+- 网络 `network_http_probe`：标准库 HEAD 探活不下载正文。
+  真试：本机 HTTP 服务 200。
+- 通知 `notify_desktop`：libnotify notify-send 外部进程（LGPL）。
+  本机未装，如实 unavailable，待装后真试（待账号/待装档）。
+- 语音已有 voice_speak/voice_transcribe/tts_piper，不重复补。
+- 八件均 B 档默认关，工具页目录/开关/分档同轮登记（34->42）。

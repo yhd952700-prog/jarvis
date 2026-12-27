@@ -447,6 +447,13 @@ Argos Translate (MIT; language models installed on demand, never
 auto-downloaded): optional tools in src/ai/tools/oss_tools.py,
 default off, unavailable reported honestly when not installed.
 
+Pillow (HPND), ffprobe (FFmpeg LGPL build, external process only),
+python-docx (MIT), openpyxl (MIT), SQLite (public domain, read-only
+queries), Python standard library zipfile/urllib (PSF), libnotify
+notify-send (LGPL, external process only): optional tools in
+src/ai/tools/oss_tools.py (tools-ax), default off, unavailable
+reported honestly when not installed.
+
 Microsoft Playwright MCP (@playwright/mcp, Apache License 2.0):
 optional MCP preset invoked via npx on the user's own machine when
 the owner adds and enables it; not bundled or redistributed.
