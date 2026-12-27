@@ -24203,7 +24203,7 @@ function Jv({ title: e, items: t, live: n, bridge: r }) {
         className: "card tap-card jc-builtin-card",
         tabIndex: 0,
         role: "button",
-        "aria-label": o.name + "，详情",
+        "aria-label": o.name + "，查看详情 ›",
         onClick: (s) => {
           var l;
           s.target.closest("button,select,input,a") || (l = r.onBuiltinDetail) == null || l.call(r, o.kind, o.name);
@@ -24233,7 +24233,7 @@ function Jv({ title: e, items: t, live: n, bridge: r }) {
               {
                 type: "button",
                 className: "chip jc-builtin-detail",
-                "aria-label": o.name + "，详情",
+                "aria-label": o.name + "，查看详情 ›",
                 onClick: () => {
                   var s;
                   return (s = r.onBuiltinDetail) == null ? void 0 : s.call(r, o.kind, o.name);
@@ -25099,7 +25099,7 @@ function yA({ modal: e, live: t, bridge: n }) {
               /* @__PURE__ */ i.jsx("b", { children: P.on ? P.onLabel : "已停用" })
             ] })
           ] }),
-          /* @__PURE__ */ i.jsx("p", { className: "sub jc-modal-sub", children: e.live ? "开关在卡片上调整；执行仍走审批，不在此直接运行。" : "这是本机内置目录，状态只保存在本机。" })
+          /* @__PURE__ */ i.jsx("p", { className: "sub jc-modal-sub", children: e.live ? "开关在卡片上调整；执行仍走审批，不在此直接运行。" : "未连接后端：这是本机内置目录，状态只保存在本机。" })
         ]
       }
     );
@@ -25354,7 +25354,7 @@ function xA({ snap: e, bridge: t }) {
   const [n, r] = m.useState(e.q), [o, s] = m.useState({}), l = (a) => n || e.cat !== "全部" || e.filter !== "all" ? !0 : o[a.key] ?? a.key === "__rec";
   return /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
     e.err ? /* @__PURE__ */ i.jsx("p", { role: "alert", children: e.err }) : null,
-    e.live ? null : /* @__PURE__ */ i.jsx("p", { className: "sub", children: "还没连接后端，不显示假连接。" }),
+    e.live ? null : /* @__PURE__ */ i.jsx("p", { className: "sub", children: "还没连接后端：连接状态以连接后为准，不显示假连接。" }),
     /* @__PURE__ */ i.jsxs("div", { className: "jc-card-acts jc-mb jc-apps-tools", children: [
       /* @__PURE__ */ i.jsx(
         "input",
@@ -28223,6 +28223,7 @@ function KA({ snap: e, bridge: t }) {
               {
                 type: "button",
                 className: "chip",
+                "aria-label": "关闭详情",
                 onClick: () => {
                   var c;
                   return (c = t.onCloseDetail) == null ? void 0 : c.call(t);

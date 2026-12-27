@@ -28,7 +28,7 @@ export type MascotAccessory =
 
 export interface Mascot3DSpec {
   name: string;
-  color: string;
+  color: string | number;
   accessory: MascotAccessory;
   motion: "bob" | "sway" | "jump";
 }
@@ -44,9 +44,9 @@ export interface MascotRegistryEntry {
 // Warm family palette (same family as boot-v5); cycled by index
 // for members without a registry colour. Length is data, the
 // family size is whatever the registry says it is.
-const PALETTE = ["#e8b4b8", "#a8c3a0", "#9db8d2", "#e6c98a",
-  "#c3aed6", "#f2a65a", "#8ecae6", "#b5d99c", "#ffb4a2",
-  "#a2d2ff", "#ffc8dd", "#cdb4db", "#90e0a8", "#ffd6a5"];
+const PALETTE = [0xe8b4b8, 0xa8c3a0, 0x9db8d2, 0xe6c98a,
+  0xc3aed6, 0xf2a65a, 0x8ecae6, 0xb5d99c, 0xffb4a2,
+  0xa2d2ff, 0xffc8dd, 0xcdb4db, 0x90e0a8, 0xffd6a5];
 
 const ACCESSORY_CYCLE: MascotAccessory[] = [
   "scarf", "headphones", "bow", "star", "sprout", "beret",
@@ -112,7 +112,7 @@ export interface Mascot3DHandle {
   setDimmed(dimmed: boolean): void;
 }
 
-function mat(color: string, rough = 0.85): THREE.MeshStandardMaterial {
+function mat(color: string | number, rough = 0.85): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({
     color: new THREE.Color(color), roughness: rough,
     metalness: 0.02,
@@ -127,12 +127,12 @@ function mesh(geo: THREE.BufferGeometry,
   return m;
 }
 
-function buildAccessory(kind: MascotAccessory, accent: string,
+function buildAccessory(kind: MascotAccessory, accent: string | number,
   seg: number): THREE.Group {
   const g = new THREE.Group();
   const a = mat(accent, 0.7);
-  const dark = mat("#4a4038", 0.8);
-  const gold = mat("#e6c98a", 0.35);
+  const dark = mat(0x4a4038, 0.8);
+  const gold = mat(0xe6c98a, 0.35);
   switch (kind) {
     case "scarf": {
       const ring = mesh(new THREE.TorusGeometry(0.34, 0.11, seg, seg * 2), a, 0, 0.62, 0);
@@ -167,10 +167,10 @@ function buildAccessory(kind: MascotAccessory, accent: string,
     }
     case "sprout": {
       g.add(mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.24, seg),
-        mat("#6a994e"), 0, 1.56, 0));
+        mat(0x6a994e), 0, 1.56, 0));
       for (const s of [-1, 1]) {
         const leaf = mesh(new THREE.SphereGeometry(0.13, seg, seg),
-          mat("#90e0a8"), s * 0.13, 1.68, 0);
+          mat(0x90e0a8), s * 0.13, 1.68, 0);
         leaf.scale.set(1.4, 0.45, 0.7); leaf.rotation.z = s * 0.6; g.add(leaf);
       }
       break;
@@ -188,7 +188,7 @@ function buildAccessory(kind: MascotAccessory, accent: string,
         gold, 0, 0.52, 0.46);
       face.rotation.x = Math.PI / 2; g.add(face);
       const dial = mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.07, seg),
-        mat("#fff8ec"), 0, 0.52, 0.46);
+        mat(0xfff8ec), 0, 0.52, 0.46);
       dial.rotation.x = Math.PI / 2; g.add(dial);
       break;
     }
@@ -205,14 +205,14 @@ function buildAccessory(kind: MascotAccessory, accent: string,
       for (let i = 0; i < 9; i++) {
         const ang = (i / 8 - 0.5) * Math.PI * 1.1;
         g.add(mesh(new THREE.SphereGeometry(0.055, seg, seg),
-          mat("#fdf6ec", 0.3), Math.sin(ang) * 0.36,
+          mat(0xfdf6ec, 0.3), Math.sin(ang) * 0.36,
           0.66 - Math.cos(ang) * 0.1, Math.cos(ang) * 0.4));
       }
       break;
     }
     case "tool": {
       const handle = mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.5, seg),
-        mat("#b08968"), 0.52, 0.62, 0.2);
+        mat(0xb08968), 0.52, 0.62, 0.2);
       handle.rotation.z = 0.7; g.add(handle);
       g.add(mesh(new THREE.BoxGeometry(0.3, 0.12, 0.12), dark, 0.68, 0.84, 0.2));
       break;
@@ -226,9 +226,9 @@ function buildAccessory(kind: MascotAccessory, accent: string,
     }
     case "chef": {
       g.add(mesh(new THREE.CylinderGeometry(0.4, 0.42, 0.2, seg),
-        mat("#ffffff"), 0, 1.48, 0));
+        mat(0xffffff), 0, 1.48, 0));
       const puff = mesh(new THREE.SphereGeometry(0.42, seg, seg),
-        mat("#ffffff"), 0, 1.72, 0);
+        mat(0xffffff), 0, 1.72, 0);
       puff.scale.y = 0.72; g.add(puff);
       break;
     }
@@ -248,7 +248,7 @@ export function buildMascot3D(spec: Mascot3DSpec,
 
   const baseColor = new THREE.Color(spec.color);
   const bodyMat = mat(spec.color);
-  const bellyMat = mat("#fff6ea");
+  const bellyMat = mat(0xfff6ea);
   // Soft-egg body: sphere stretched vertically, flattened base.
   const egg = mesh(new THREE.SphereGeometry(0.52, seg * 2, seg * 2),
     bodyMat, 0, 0.78, 0);
@@ -260,14 +260,14 @@ export function buildMascot3D(spec: Mascot3DSpec,
   body.add(belly);
 
   // Face: eyes, blush, mouth (simple, readable at office zoom).
-  const eyeMat = mat("#33291f", 0.4);
+  const eyeMat = mat(0x33291f, 0.4);
   const eyes: THREE.Mesh[] = [];
   for (const s of [-1, 1]) {
     const eye = mesh(new THREE.SphereGeometry(0.055, seg, seg),
       eyeMat, s * 0.18, 1.02, 0.45);
     eye.scale.z = 0.55; body.add(eye); eyes.push(eye);
     const blush = mesh(new THREE.SphereGeometry(0.075, seg, seg),
-      mat("#ffb4a2", 1), s * 0.32, 0.88, 0.4);
+      mat(0xffb4a2, 1), s * 0.32, 0.88, 0.4);
     blush.scale.set(1.2, 0.6, 0.35); body.add(blush);
   }
   const mouth = mesh(new THREE.TorusGeometry(0.07, 0.018, seg, seg, Math.PI),
@@ -293,7 +293,7 @@ export function buildMascot3D(spec: Mascot3DSpec,
   const mkFoot = (side: number) => {
     const pivot = new THREE.Group();
     pivot.position.set(side * 0.2, 0.16, 0);
-    const foot = mesh(footGeo, mat("#8a7a5f"), 0, -0.06, 0.1);
+    const foot = mesh(footGeo, mat(0x8a7a5f), 0, -0.06, 0.1);
     foot.scale.set(0.9, 0.5, 1.5);
     pivot.add(foot);
     group.add(pivot);
@@ -309,7 +309,7 @@ export function buildMascot3D(spec: Mascot3DSpec,
 
   const applyDim = () => {
     const c = dimmed
-      ? baseColor.clone().lerp(new THREE.Color("#9a958c"), 0.75)
+      ? baseColor.clone().lerp(new THREE.Color(0x9a958c), 0.75)
       : baseColor;
     bodyMat.color.copy(c);
   };

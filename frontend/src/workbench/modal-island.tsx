@@ -208,7 +208,7 @@ function SpaceCreateModal({ snap, bridge }:
           {picked.includes(m.id) ? "✓ " : ""}{m.name}
           {m.role ? " · " + m.role : ""}
         </button>
-      )) : <span className="sub">还没有可加入的员工，可先建空间，之后创建员工时选这个空间。</span>}
+      )) : <span className="sub">还没有员工，可先建空间，之后再加成员。</span>}
     </div>
     {pickable.length && !leaderPicked
       ? <p className="sub">还没有空间负责人也没关系：可先建空间，之后创建负责人时选这个空间。</p>

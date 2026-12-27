@@ -182,7 +182,7 @@ function BuiltinCards({ title, items, live, bridge }:
       {items.map((it) => (
         <div className="card tap-card jc-builtin-card" key={it.kind + ":" + it.name}
           tabIndex={0} role="button"
-          aria-label={it.name + "，详情"}
+          aria-label={it.name + "，查看详情 ›"}
           onClick={(e) => {
             if ((e.target as HTMLElement)
               .closest("button,select,input,a")) return;
@@ -202,7 +202,7 @@ function BuiltinCards({ title, items, live, bridge }:
           <div className="jc-builtin-descrow">
             <p>{it.description}</p>
             <button type="button" className="chip jc-builtin-detail"
-              aria-label={it.name + "，详情"}
+              aria-label={it.name + "，查看详情 ›"}
               onClick={() => bridge.onBuiltinDetail?.(it.kind, it.name)}>详情</button>
           </div>
           {it.category ? (
@@ -802,7 +802,7 @@ function SkillsModalView({ modal, live, bridge }:
         </div>
         <p className="sub jc-modal-sub">{modal.live
           ? "开关在卡片上调整；执行仍走审批，不在此直接运行。"
-          : "这是本机内置目录，状态只保存在本机。"}</p>
+          : "未连接后端：这是本机内置目录，状态只保存在本机。"}</p>
       </ModalShell>
     );
   }

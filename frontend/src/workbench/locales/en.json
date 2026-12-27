@@ -1,5 +1,6 @@
 {
  "产品": "Product",
+ "设备不支持 WebGL 时会如实提示并保留 2D，不冒充已渲染。": "If the device does not support WebGL, this says so honestly and keeps the 2D view; it never pretends to have rendered.",
  "创意": "Creative",
  "当天日程": "That day's schedule",
  "还没连接后端，不显示假连接。": "Backend not connected yet; no fake connections shown.",

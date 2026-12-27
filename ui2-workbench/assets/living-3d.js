@@ -29113,20 +29113,20 @@ la.SkyShader = {
   )
 };
 const ah = [
-  "#e8b4b8",
-  "#a8c3a0",
-  "#9db8d2",
-  "#e6c98a",
-  "#c3aed6",
-  "#f2a65a",
-  "#8ecae6",
-  "#b5d99c",
-  "#ffb4a2",
-  "#a2d2ff",
-  "#ffc8dd",
-  "#cdb4db",
-  "#90e0a8",
-  "#ffd6a5"
+  0xe8b4b8,
+  0xa8c3a0,
+  0x9db8d2,
+  0xe6c98a,
+  0xc3aed6,
+  0xf2a65a,
+  0x8ecae6,
+  0xb5d99c,
+  0xffb4a2,
+  0xa2d2ff,
+  0xffc8dd,
+  0xcdb4db,
+  0x90e0a8,
+  0xffd6a5
 ], Ya = [
   "scarf",
   "headphones",
@@ -29207,7 +29207,7 @@ function nt(s, e, t = 0, n = 0, i = 0) {
   return r.position.set(t, n, i), r.castShadow = !0, r;
 }
 function Gx(s, e, t) {
-  const n = new Zt(), i = qt(e, 0.7), r = qt("#4a4038", 0.8), a = qt("#e6c98a", 0.35);
+  const n = new Zt(), i = qt(e, 0.7), r = qt(0x4a4038, 0.8), a = qt(0xe6c98a, 0.35);
   switch (s) {
     case "scarf": {
       const o = nt(new es(0.34, 0.11, t, t * 2), i, 0, 0.62, 0);
@@ -29258,7 +29258,7 @@ function Gx(s, e, t) {
     case "sprout": {
       n.add(nt(
         new rn(0.025, 0.035, 0.24, t),
-        qt("#6a994e"),
+        qt(0x6a994e),
         0,
         1.56,
         0
@@ -29266,7 +29266,7 @@ function Gx(s, e, t) {
       for (const o of [-1, 1]) {
         const l = nt(
           new Qt(0.13, t, t),
-          qt("#90e0a8"),
+          qt(0x90e0a8),
           o * 0.13,
           1.68,
           0
@@ -29303,7 +29303,7 @@ function Gx(s, e, t) {
       o.rotation.x = Math.PI / 2, n.add(o);
       const l = nt(
         new rn(0.13, 0.13, 0.07, t),
-        qt("#fff8ec"),
+        qt(0xfff8ec),
         0,
         0.52,
         0.46
@@ -29335,7 +29335,7 @@ function Gx(s, e, t) {
         const l = (o / 8 - 0.5) * Math.PI * 1.1;
         n.add(nt(
           new Qt(0.055, t, t),
-          qt("#fdf6ec", 0.3),
+          qt(0xfdf6ec, 0.3),
           Math.sin(l) * 0.36,
           0.66 - Math.cos(l) * 0.1,
           Math.cos(l) * 0.4
@@ -29346,7 +29346,7 @@ function Gx(s, e, t) {
     case "tool": {
       const o = nt(
         new rn(0.04, 0.04, 0.5, t),
-        qt("#b08968"),
+        qt(0xb08968),
         0.52,
         0.62,
         0.2
@@ -29368,14 +29368,14 @@ function Gx(s, e, t) {
     case "chef": {
       n.add(nt(
         new rn(0.4, 0.42, 0.2, t),
-        qt("#ffffff"),
+        qt(0xffffff),
         0,
         1.48,
         0
       ));
       const o = nt(
         new Qt(0.42, t, t),
-        qt("#ffffff"),
+        qt(0xffffff),
         0,
         1.72,
         0
@@ -29389,7 +29389,7 @@ function Gx(s, e, t) {
 function Vx(s, e) {
   const t = e != null && e.lowSpec ? 10 : 20, n = new Zt(), i = new Zt();
   n.add(i);
-  const r = new Re(s.color), a = qt(s.color), o = qt("#fff6ea"), l = nt(
+  const r = new Re(s.color), a = qt(s.color), o = qt(0xfff6ea), l = nt(
     new Qt(0.52, t * 2, t * 2),
     a,
     0,
@@ -29405,7 +29405,7 @@ function Vx(s, e) {
     0.24
   );
   c.scale.set(0.82, 1.05, 0.62), i.add(c);
-  const h = qt("#33291f", 0.4), u = [];
+  const h = qt(0x33291f, 0.4), u = [];
   for (const L of [-1, 1]) {
     const C = nt(
       new Qt(0.055, t, t),
@@ -29417,7 +29417,7 @@ function Vx(s, e) {
     C.scale.z = 0.55, i.add(C), u.push(C);
     const P = nt(
       new Qt(0.075, t, t),
-      qt("#ffb4a2", 1),
+      qt(0xffb4a2, 1),
       L * 0.32,
       0.88,
       0.4
@@ -29440,13 +29440,13 @@ function Vx(s, e) {
   }, v = _(-1), p = _(1), m = new Qt(0.16, t, t), x = (L) => {
     const C = new Zt();
     C.position.set(L * 0.2, 0.16, 0);
-    const P = nt(m, qt("#8a7a5f"), 0, -0.06, 0.1);
+    const P = nt(m, qt(0x8a7a5f), 0, -0.06, 0.1);
     return P.scale.set(0.9, 0.5, 1.5), C.add(P), n.add(C), C;
   }, A = x(-1), E = x(1);
   i.add(Gx(s.accessory, s.color, t));
   let T = "idle", b = !1;
   const g = s.name.length % 7 * 0.9, y = () => {
-    const L = b ? r.clone().lerp(new Re("#9a958c"), 0.75) : r;
+    const L = b ? r.clone().lerp(new Re(0x9a958c), 0.75) : r;
     a.color.copy(L);
   };
   return {
@@ -29593,7 +29593,7 @@ async function Xx(s) {
   const Me = document.createElement("canvas");
   Me.width = 1024, Me.height = 192;
   const Be = Me.getContext("2d");
-  Be.fillStyle = ne, Be.beginPath(), Be.roundRect(6, 6, 1012, 180, 36), Be.fill(), Be.fillStyle = "#ffffff", Be.textAlign = "center", Be.textBaseline = "middle", Be.font = "bold 84px system-ui, sans-serif", Be.fillText(s.snapshot.spaceName, 512, 100, 960);
+  Be.fillStyle = ne, Be.beginPath(), Be.roundRect(6, 6, 1012, 180, 36), Be.fill(), Be.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--pure-white").trim(), Be.textAlign = "center", Be.textBaseline = "middle", Be.font = "bold 84px system-ui, sans-serif", Be.fillText(s.snapshot.spaceName, 512, 100, 960);
   const J = new gc(Me);
   J.colorSpace = yt;
   const pe = new Ia(new Ps({ map: J, transparent: !0 }));
@@ -29648,7 +29648,7 @@ async function Xx(s) {
     const K = document.createElement("canvas");
     K.width = 512, K.height = 128;
     const w = K.getContext("2d");
-    w.fillStyle = "rgba(43,38,32,0.88)", w.beginPath(), w.roundRect(6, 18, 500, 92, 28), w.fill(), w.fillStyle = "#fff8ec", w.textAlign = "center", w.font = "bold 44px system-ui, sans-serif", w.fillText(F.name + " · " + (De[F.state] || F.state), 256, 78, 470);
+    w.fillStyle = "rgba(43,38,32,0.88)", w.beginPath(), w.roundRect(6, 18, 500, 92, 28), w.fill(), w.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--kind-approval-bg").trim(), w.textAlign = "center", w.font = "bold 44px system-ui, sans-serif", w.fillText(F.name + " · " + (De[F.state] || F.state), 256, 78, 470);
     const V = new gc(K);
     V.colorSpace = yt;
     const z = new Ia(new Ps({

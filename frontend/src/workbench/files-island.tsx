@@ -671,6 +671,7 @@ export function FilesIslandView({
   const artifacts = normalizeArtifacts(snap.sources);
   const resultText = snap.outcome?.resultText;
   // 未连接时成果占位与任务占位收成一处（任务卡已说明），不再堆两张空卡。
+  // 成果连接后显示在这里，不显示假成果。
   if (!snap.live) return null;
   return (
     <section className="bc-sec" data-bc-zone="results">

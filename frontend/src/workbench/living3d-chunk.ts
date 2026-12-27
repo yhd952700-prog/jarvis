@@ -237,7 +237,8 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
   const px = plate.getContext("2d")!;
   px.fillStyle = themeColor;
   px.beginPath(); px.roundRect(6, 6, 1012, 180, 36); px.fill();
-  px.fillStyle = "#ffffff"; px.textAlign = "center"; px.textBaseline = "middle";
+  const tok = (n: string) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  px.fillStyle = tok("--pure-white"); px.textAlign = "center"; px.textBaseline = "middle";
   px.font = "bold 84px system-ui, sans-serif";
   px.fillText(opts.snapshot.spaceName, 512, 100, 960);
   const plateTex = new THREE.CanvasTexture(plate);
@@ -313,7 +314,7 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
     const x = c.getContext("2d")!;
     x.fillStyle = "rgba(43,38,32,0.88)";
     x.beginPath(); x.roundRect(6, 18, 500, 92, 28); x.fill();
-    x.fillStyle = "#fff8ec"; x.textAlign = "center";
+    x.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--kind-approval-bg").trim(); x.textAlign = "center";
     x.font = "bold 44px system-ui, sans-serif";
     x.fillText(actor.name + " · "
       + (STATE_LABEL[actor.state] || actor.state), 256, 78, 470);
