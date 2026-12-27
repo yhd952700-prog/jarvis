@@ -423,6 +423,17 @@ EXTRACTED = {
     "convex-advisor": "Apache-2.0",
     "hono": "MIT",
     "hono-jsx": "MIT",
+    # 2026-12-26 skills-connect-ad: android/BuilderIO/stitch suitable batch.
+    "android-intent-security": "Apache-2.0",
+    "android-permissions-security": "Apache-2.0",
+    "anr-audit-and-fix": "Apache-2.0",
+    "r8-analyzer": "Apache-2.0",
+    "jetpack-compose-performance": "Apache-2.0",
+    "android-testing-setup": "Apache-2.0",
+    "plan-arbiter": "MIT",
+    "stay-within-limits": "MIT",
+    "read-the-damn-docs": "MIT",
+    "stitch-taste-design": "Apache-2.0",
 }
 
 SUPERPOWERS = {
