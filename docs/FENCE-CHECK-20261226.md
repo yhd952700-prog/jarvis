@@ -54,3 +54,38 @@ the audit single-writer fence and the distributed executor bridge.
 Residual: stored bad rows are not rewritten (deletion needs Hughes
 approval); real Redis/etcd/Windows liveness unverified in this
 batch.
+
+## Continuation b (20261227)
+
+Residual presentation/cache faces around the fence. Shape judgement
+extended in the same sole authority `src/common/fence_value.py`
+(`install_status_clean`/`failure_label`/`count_or_zero`):
+
+1. Install status: tampered `attached="false"`/`1` read installed
+   via readiness `bool()`, bypassing the armed-but-unattached
+   degraded signal; container error and garbage/inf timestamps rode
+   the surface. Status snapshot cleaned; health consumer only
+   accepts real True and judges leases/heartbeat/epoch counts.
+2. Failure record: exception message (secret, unbounded) rode the
+   readiness error; non-exception garbage accepted as repr. Now
+   exception type label only.
+3. Attach config: unknown/container backend echoed verbatim in the
+   error. Now neutral refusal, no echo.
+4. Process-lease cache: a narrower session inherited the broad
+   cached grant, a different executor inherited exec-1's identity,
+   and a tampered cache value was returned as the context. Cache
+   re-judged; scope/executor mismatch or failed heartbeat
+   re-acquires fail-closed.
+5. Counters/era/garbage faces: tampered denial total returned
+   verbatim, garbage `force_new_era` container returned,
+   `require_executor_lease`/`unbind` garbage crashed with echo, and
+   a garbage lease crashed later at acquire. All judged/refused at
+   the boundary.
+
+Guards `tests/test_fence_check_b_guards.py` red 5 -> green 5;
+regression fence+lease+expiry guards 33 passed (`--noconftest`
+high-load labelled, CI terminal; ubx005 wiring file errors are
+sparse-tree conftest environment, missing `scripts` module).
+Residual: stored bad rows not rewritten/deleted (Hughes approved
+deletion, needs backup+list+CI-green round); CI terminal, full
+conftest, resident old tree, Windows/real backend unverified.

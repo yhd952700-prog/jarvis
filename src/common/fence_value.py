@@ -30,9 +30,12 @@ __all__ = [
     "boot_gen_or_none",
     "capabilities_or_none",
     "correlation_or_none",
+    "count_or_zero",
     "counter_or_none",
     "epoch_seconds_or_none",
+    "failure_label",
     "identity_or_none",
+    "install_status_clean",
     "last_token_or_sentinel",
     "stored_capabilities",
     "token_or_none",
@@ -40,6 +43,7 @@ __all__ = [
 ]
 
 MAX_CORRELATION_CHARS = 1024
+MAX_STATUS_ERROR_CHARS = 512
 
 
 def identity_or_none(value: Any) -> Optional[str]:
@@ -124,3 +128,45 @@ def stored_capabilities(value: Any) -> Tuple[str, ...]:
         return ()
     judged = capabilities_or_none(parsed)
     return judged if judged is not None else ()
+
+
+def count_or_zero(value: Any) -> int:
+    """Non-negative counter (real int only); garbage reads 0."""
+    judged = fence_or_none(value)
+    return judged if judged is not None else 0
+
+
+def failure_label(exc: Any) -> str:
+    """Install-failure label: exception type name only.
+
+    The message may carry secrets/paths and rides the readiness
+    surface; the full text belongs in the boot log, not here.
+    Non-exception garbage reads as a neutral label, never repr.
+    """
+    if isinstance(exc, BaseException):
+        name = type(exc).__name__
+        if name and len(name) <= 128 and name.isidentifier():
+            return name
+    return "FenceInstallError"
+
+
+def install_status_clean(raw: Any) -> dict:
+    """Default-fence install status cleaned for presentation.
+
+    A tampered ``attached="false"``/``1`` must never read installed
+    (readiness bool() bypass), a container error must never ride
+    the surface, and garbage timestamps read None.
+    """
+    if not isinstance(raw, dict):
+        raw = {}
+    error = raw.get("error")
+    if not isinstance(error, str) or not error.strip() \
+            or len(error) > MAX_STATUS_ERROR_CHARS \
+            or any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in error):
+        error = None
+    return {
+        "attached": true_flag(raw.get("attached")),
+        "error": error,
+        "failed_at": epoch_or_none(raw.get("failed_at")),
+        "attached_at": epoch_or_none(raw.get("attached_at")),
+    }

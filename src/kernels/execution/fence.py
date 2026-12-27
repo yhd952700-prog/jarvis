@@ -47,9 +47,12 @@ from src.common.fence_value import (
     boot_gen_or_none,
     capabilities_or_none,
     correlation_or_none,
+    count_or_zero,
     counter_or_none,
     epoch_seconds_or_none,
+    failure_label,
     identity_or_none,
+    install_status_clean,
     last_token_or_sentinel,
     stored_capabilities,
     token_or_none,
@@ -1103,6 +1106,8 @@ class ExecutorFence:
         heartbeat_timeout: float = 60.0,
         max_executors: Optional[int] = None,
     ) -> None:
+        if not isinstance(lease, ExecutorLease):
+            raise ValueError("lease must be an ExecutorLease")
         self.lease = lease
         self.registry = registry
         self.audit_available = audit_available
@@ -1279,13 +1284,19 @@ class ExecutorFence:
         return self.lease.release(ctx.executor_id, ctx.token) is True
 
     def force_new_era(self) -> int:
-        return self.lease.force_new_era()
+        era = counter_or_none(self.lease.force_new_era())
+        if era is None:
+            raise ExecutorFenceDenied(
+                "lease backend returned a malformed era")
+        return era
 
 
 def require_executor_lease(fence: ExecutorFence, ctx: Optional[FenceContext], action: str,
                            required_capabilities: Sequence[str] = (),
                            correlation_id: Optional[str] = None) -> None:
     """Convenience wrapper: enforce or raise."""
+    if not isinstance(fence, ExecutorFence):
+        raise ExecutorUnknownError("no executor fence bound")
     fence.enforce(ctx, action, required_capabilities, correlation_id)
 
 
@@ -1353,7 +1364,7 @@ def get_default_fence_status() -> dict:
     in this process (e.g. a worker that never ran the gateway lifespan) -- NOT a
     confirmed failure. ``error is not None`` is the confirmed-failure signal.
     """
-    return dict(_DEFAULT_FENCE_STATUS)
+    return install_status_clean(_DEFAULT_FENCE_STATUS)
 
 
 def reset_default_fence_status() -> None:
@@ -1397,7 +1408,7 @@ def record_default_fence_failure(exc: BaseException) -> None:
     _DEFAULT_FENCE_STATUS.update(
         {
             "attached": False,
-            "error": f"{type(exc).__name__}: {exc}",
+            "error": failure_label(exc),
             "failed_at": time.time(),
             "attached_at": None,
         }
@@ -1441,7 +1452,7 @@ def attach_default_executor_fence(
                 max_executors = 1  # bad env cap: fail-closed, never unlimited
 
     if backend is not None and not isinstance(backend, str):
-        raise ValueError(f"Unsupported executor-fence backend: {backend!r}")
+        raise ValueError("Unsupported executor-fence backend")
     if lease_dir is not None and not isinstance(lease_dir, str):
         raise ValueError("lease_dir must be a string path")
     backend = (
@@ -1522,7 +1533,7 @@ def attach_default_executor_fence(
         return fence
 
     # Unknown backend -> refuse loudly rather than silently degrade.
-    raise ValueError(f"Unsupported executor-fence backend: {backend!r}")
+    raise ValueError("Unsupported executor-fence backend")
 
 
 # --------------------------------------------------------------------------- #
@@ -1548,6 +1559,8 @@ def current_executor_fence() -> Optional[FenceContext]:
 
 
 def unbind_executor_fence(token: contextvars.Token) -> None:
+    if not isinstance(token, contextvars.Token):
+        raise ValueError("token must be a contextvars Token")
     _FENCE_CONTEXT_VAR.reset(token)
 
 
@@ -1556,7 +1569,7 @@ def unbind_executor_fence(token: contextvars.Token) -> None:
 # --------------------------------------------------------------------------- #
 def get_executor_fence_total() -> int:
     """Expose the cumulative executor-fence (denial) count for observability."""
-    return _FENCE_DENIALS
+    return count_or_zero(_FENCE_DENIALS)
 
 
 # --------------------------------------------------------------------------- #
@@ -1591,13 +1604,34 @@ def _acquire_process_executor_lease(
 ) -> FenceContext:
     global _PROC_EXECUTOR_CTX
     with _PROC_EXECUTOR_LOCK:
-        if _PROC_EXECUTOR_CTX is not None:
-            # Refresh liveness so the executor does not go stale between actions.
+        cached = _PROC_EXECUTOR_CTX
+        if cached is not None:
+            # Re-judge the cache: a tampered/non-context value is
+            # dropped, never returned as an identity; a different
+            # executor or capability scope re-acquires instead of
+            # inheriting the cached (possibly broader) grant.
             try:
-                fence.heartbeat(_PROC_EXECUTOR_CTX)
-            except Exception:  # noqa: BLE001 - heartbeat must never break the action
-                pass
-            return _PROC_EXECUTOR_CTX
+                cached = FenceContext(
+                    cached.executor_id, cached.token, cached.epoch,
+                    cached.granted_capabilities, cached.boot_gen)
+            except (ValueError, AttributeError, TypeError):
+                cached = None
+                _PROC_EXECUTOR_CTX = None
+            else:
+                wanted = capabilities_or_none(capabilities)
+                if cached.executor_id == identity_or_none(executor_id) \
+                        and wanted is not None \
+                        and set(wanted) == set(cached.granted_capabilities):
+                    # Refresh liveness so the executor does not go
+                    # stale between actions; a failed heartbeat
+                    # re-acquires below instead of returning stale.
+                    try:
+                        fence.heartbeat(cached)
+                    except Exception:  # noqa: BLE001 - re-acquire fail-closed
+                        pass
+                    else:
+                        _PROC_EXECUTOR_CTX = cached
+                        return cached
         ctx = fence.acquire_for(executor_id, owner, capabilities, ttl_sec=ttl_sec)
         _PROC_EXECUTOR_CTX = ctx
         return ctx

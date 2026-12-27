@@ -1921,23 +1921,28 @@ def _readiness_payload_sync(
             get_executor_fence_total,
         )
 
+        from ..common.fence_value import count_or_zero, counter_or_none
+
         fence = get_executor_fence()
-        armed = executor_fence_armed()
+        armed = executor_fence_armed() is True
         install = get_default_fence_status()
-        installed = bool(install.get("attached"))
+        # Only a real True is installed: a tampered "false"/1 status
+        # must never read attached and bypass the degraded signal.
+        installed = install.get("attached") is True
         proc_ctx = current_executor_fence()
-        active_leases = fence.lease.count_active() if fence is not None else 0
+        active_leases = count_or_zero(
+            fence.lease.count_active()) if fence is not None else 0
         backend = type(fence.lease).__name__ if fence is not None else "none"
-        heartbeat_failures = (
-            getattr(fence.lease, "heartbeat_failures", 0) if fence is not None else 0
-        )
+        heartbeat_failures = count_or_zero(
+            getattr(fence.lease, "heartbeat_failures", 0)
+        ) if fence is not None else 0
         checks["executor_fence"] = {
             "status": "healthy",
             "armed": armed,
             "installed": installed,
             "backend": backend,
             "active_leases": active_leases,
-            "epoch": proc_ctx.epoch if proc_ctx is not None else None,
+            "epoch": counter_or_none(proc_ctx.epoch) if proc_ctx is not None else None,
             "denials_total": get_executor_fence_total(),
             "heartbeat_failures": heartbeat_failures,
         }
