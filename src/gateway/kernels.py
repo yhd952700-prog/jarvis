@@ -24,7 +24,8 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException
 
 from .policy import require_admin_principal, require_human_principal
-from src.kernels._base import KernelStateError
+from src.common.kernel_value import lifecycle_state, safe_text
+from src.kernels._base import KernelLifecycle, KernelStateError
 from src.kernels._registry import (
     get_entry,
     initialize_all,
@@ -110,7 +111,17 @@ def _drive_kernel_lifecycle(
                 "reason": entry.reason,
             },
         )
-    inst = entry.accessor()  # 不创建
+    try:
+        inst = entry.accessor()  # 不创建
+    except Exception as exc:  # 形状判定 kernel_value 同批
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "kernel_accessor_error",
+                "name": name,
+                "reason": safe_text(exc),
+            },
+        )
     verdict = _judge(
         "instance", instance_present=inst is not None)
     if verdict["outcome"] == "no_instance":
@@ -136,11 +147,20 @@ def _drive_kernel_lifecycle(
                 # 枚举必须先取 .value：应用的 HTTPException
                 # 处理器直接 json.dumps，原始 Enum 会让
                 # 409 变成 TypeError/500。
-                "current": getattr(current, "value", current),
-                "detail": str(exc),
+                "current": (
+                    current.value
+                    if isinstance(current, KernelLifecycle)
+                    else lifecycle_state(current) or None),
+                "detail": safe_text(exc),
             },
         )
-    lifecycle_value = getattr(inst, "lifecycle", None).value
+    try:
+        _lc = getattr(inst, "lifecycle", None)
+    except Exception:
+        _lc = None
+    lifecycle_value = (
+        _lc.value if isinstance(_lc, KernelLifecycle)
+        else lifecycle_state(_lc) or None)
     verdict = _judge("outcome", kind="success")
     return {
         "name": name,

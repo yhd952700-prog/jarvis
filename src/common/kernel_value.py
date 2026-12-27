@@ -1,0 +1,103 @@
+"""Kernel shape judgement sole authority (kernel-check 20261226).
+
+Kernel lifecycle/registry surfaces read mutated or caller shapes: a
+stored ``"paused"`` string must close the same gate the enum closes,
+garbage lifecycle must never read servable, a container kernel name
+must read missing (never crash, never repr), and a junk registry row
+must not take the whole snapshot/drive down.  Judgement of *whether*
+a transition is legal stays with each surface's existing authority
+(TS cores); this module only judges shapes.
+"""
+from __future__ import annotations
+
+import types
+from typing import Any, Optional
+
+#: Lifecycle state values (mirrors KernelLifecycle values; kept as
+#: plain strings so this module never imports the kernel layer).
+LIFECYCLE_VALUES = (
+    "uninitialized", "initializing", "ready",
+    "paused", "stopped", "error",
+)
+
+#: States that close the servable gate.
+NON_SERVABLE_VALUES = ("paused", "stopped")
+
+
+def lifecycle_state(value: Any) -> Optional[str]:
+    """Judged lifecycle state value, ``None`` absent, ``""`` garbage.
+
+    Enum members are judged by the caller (identity) before delegating
+    here; strings normalize strip/lower so ``" PAUSED "`` is paused.
+    Anything else -- container, number, unknown word -- is garbage.
+    """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        text = value.strip().lower()
+        return text if text in LIFECYCLE_VALUES else ""
+    try:
+        inner = getattr(value, "value", None)
+    except Exception:
+        return ""
+    if isinstance(inner, str):
+        text = inner.strip().lower()
+        return text if text in LIFECYCLE_VALUES else ""
+    return ""
+
+
+def kernel_name_or_none(value: Any) -> Optional[str]:
+    """Exact kernel name or None; containers never hash/repr."""
+    if isinstance(value, str) and value and value == value.strip() \
+            and len(value) <= 128:
+        return value
+    return None
+
+
+def entry_fields_ok(name: Any, target_class: Any, module: Any,
+                    var_name: Any, accessor: Any,
+                    reason: Any) -> bool:
+    """Direct-construction shape for a registry entry."""
+    return (
+        kernel_name_or_none(name) is not None
+        and isinstance(target_class, type)
+        and (module is None or isinstance(module, types.ModuleType))
+        and (var_name is None
+             or (isinstance(var_name, str) and var_name.isidentifier()))
+        and callable(accessor)
+        and isinstance(reason, str)
+    )
+
+
+def entry_shape_ok(entry: Any, *, need_target: bool = False) -> bool:
+    """Duck-typed registry row shape (fake rows in tests included).
+
+    A junk row (string, container name, non-callable accessor,
+    non-string reason) is skipped by snapshot/gap/drive instead of
+    crashing the whole observability surface.  Attribute access that
+    raises reads as junk.
+    """
+    try:
+        if kernel_name_or_none(entry.name) is None:
+            return False
+        if not callable(entry.accessor):
+            return False
+        if not isinstance(entry.reason, str):
+            return False
+        if need_target:
+            target_name = entry.target_class.__name__
+            if not isinstance(target_name, str) or not target_name:
+                return False
+    except Exception:
+        return False
+    return True
+
+
+def safe_text(value: Any, cap: int = 200) -> str:
+    """Bounded single-line text; ``str()`` explosions read invalid."""
+    try:
+        text = value if isinstance(value, str) else str(value)
+    except Exception:
+        return "invalid"
+    cleaned = "".join(ch if ch.isprintable() else " " for ch in text)
+    return cleaned.strip()[:cap]

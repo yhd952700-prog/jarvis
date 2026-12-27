@@ -13,7 +13,13 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Protocol, runtime_checkable
+from typing import Optional, Protocol, runtime_checkable
+
+from src.common.kernel_value import (
+    NON_SERVABLE_VALUES,
+    lifecycle_state,
+    safe_text,
+)
 
 
 class KernelLifecycle(Enum):
@@ -57,6 +63,20 @@ class KernelNotServableError(KernelStateError):
 _NON_SERVABLE = (KernelLifecycle.PAUSED, KernelLifecycle.STOPPED)
 
 
+def _judged_state(kernel: object) -> Optional[str]:
+    """Lifecycle 形状判定唯一权威 ``src/common/kernel_value.py``
+    （kernel-check 20261226）：枚举按身份、字符串 ``"paused"``
+    归一同关门、垃圾读 ``""``、缺失/None 读 None、属性爆炸读
+    ``""``，绝不让变异形状把门禁读成 fail-open 或崩面。"""
+    try:
+        value = getattr(kernel, "lifecycle", None)
+    except Exception:
+        return ""
+    if isinstance(value, KernelLifecycle):
+        return value.value
+    return lifecycle_state(value)
+
+
 def is_servable(kernel: object) -> bool:
     """该内核此刻是否应当接受受门禁保护的操作。
 
@@ -70,7 +90,12 @@ def is_servable(kernel: object) -> bool:
     ``uninitialized_but_present`` 负责暴露（可观测），而门禁只负责
     ``PAUSED``/``STOPPED`` 这两个**有人明确下达**的状态（可执行）。
     """
-    return getattr(kernel, "lifecycle", None) not in _NON_SERVABLE
+    state = _judged_state(kernel)
+    if state is None:
+        return True
+    if state == "":
+        return False
+    return state not in NON_SERVABLE_VALUES
 
 
 def assert_servable(kernel: object, operation: str) -> None:
@@ -86,8 +111,8 @@ def assert_servable(kernel: object, operation: str) -> None:
     """
     if not is_servable(kernel):
         raise KernelNotServableError(
-            f"{type(kernel).__name__}.{operation} refused: kernel is "
-            f"{getattr(kernel, 'lifecycle', None)}"
+            f"{type(kernel).__name__}.{safe_text(operation, 64)} "
+            f"refused: kernel is {_judged_state(kernel) or 'invalid'}"
         )
 
 
@@ -182,12 +207,13 @@ class Kernel:
         verdict = contract.judge(
             "transition", contract.GLOBAL_SPACE,
             {"action": "pause",
-             "in_legal_set": self.lifecycle in (
-                 KernelLifecycle.READY,
-                 KernelLifecycle.UNINITIALIZED)})
+             "in_legal_set": _judged_state(self) in (
+                 KernelLifecycle.READY.value,
+                 KernelLifecycle.UNINITIALIZED.value)})
         if verdict["outcome"] == "refuse":
             raise KernelStateError(
-                f"cannot pause from {self.lifecycle}")
+                f"cannot pause from "
+                f"{_judged_state(self) or 'invalid'}")
         self.lifecycle = KernelLifecycle(verdict["target_state"])
 
     def resume(self) -> None:
@@ -208,8 +234,10 @@ class Kernel:
             "transition", contract.GLOBAL_SPACE,
             {"action": "resume",
              "is_paused":
-                 self.lifecycle is KernelLifecycle.PAUSED})
+                 _judged_state(self)
+                 == KernelLifecycle.PAUSED.value})
         if verdict["outcome"] == "refuse":
             raise KernelStateError(
-                f"cannot resume from {self.lifecycle}")
+                f"cannot resume from "
+                f"{_judged_state(self) or 'invalid'}")
         self.lifecycle = KernelLifecycle(verdict["target_state"])

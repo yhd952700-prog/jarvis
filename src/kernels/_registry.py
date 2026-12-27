@@ -26,6 +26,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
 
+from src.common.kernel_value import (
+    entry_fields_ok,
+    entry_shape_ok,
+    kernel_name_or_none,
+    safe_text,
+)
 from src.kernels._base import KernelLifecycle
 
 # 每个内核模块的导入：仅为了读取其模块级私有状态与类名，**不会**在导入时构造
@@ -63,6 +69,15 @@ class KernelEntry:
     var_name: Optional[str]  # 模块级私有全局变量名；无规范实例时为 None
     accessor: Callable[[], Any]  # 返回实例或 None，不得创建
     reason: str = ""  # 仅当「无规范实例」时填写（context / execution）
+
+    def __post_init__(self) -> None:
+        # 直构形状判定唯一权威 kernel_value（kernel-check
+        # 20261226）：容器名/非类 target/垃圾 var/accessor/reason
+        # 当场拒绝，不留到 snapshot 才崩全表。
+        if not entry_fields_ok(
+                self.name, self.target_class, self.module,
+                self.var_name, self.accessor, self.reason):
+            raise ValueError("invalid KernelEntry fields")
 
 
 def _lookup_judge(method: str, present: bool) -> dict[str, Any]:
@@ -236,7 +251,8 @@ def get_entry(name: str) -> Optional[KernelEntry]:
     （present 布尔）进 IPC，内核名与条目不进 IPC
     本地回填，核心不可用 fail-closed。
     """
-    entry = _ENTRY_BY_NAME.get(name)
+    judged = kernel_name_or_none(name)
+    entry = _ENTRY_BY_NAME.get(judged) if judged is not None else None
     verdict = _lookup_judge("get_entry", entry is not None)
     return entry if verdict["outcome"] == "found" else None
 
@@ -278,12 +294,21 @@ def snapshot() -> Dict[str, Dict[str, Any]]:
     """
     out: Dict[str, Dict[str, Any]] = {}
     for entry in KERNEL_ENTRIES:
-        inst = entry.accessor()  # 不创建
+        if not entry_shape_ok(entry, need_target=True):
+            continue
+        accessor_error = None
+        try:
+            inst = entry.accessor()  # 不创建
+        except Exception as exc:  # 如实标注，不崩全表
+            inst = None
+            accessor_error = exc
         verdict = _snapshot_judge(
             "snapshot", phase="entry",
             instance_present=inst is not None)
         if not verdict["has_instance"]:
-            reason_value = entry.reason
+            reason_value = (
+                f"accessor error: {safe_text(accessor_error)}"
+                if accessor_error is not None else entry.reason)
             verdict = _snapshot_judge(
                 "snapshot", phase="reason",
                 reason_present=bool(reason_value))
@@ -302,7 +327,10 @@ def snapshot() -> Dict[str, Dict[str, Any]]:
         else:
             name_value = entry.name
             target_value = entry.target_class.__name__
-            lc = getattr(inst, "lifecycle", None)
+            try:
+                lc = getattr(inst, "lifecycle", None)
+            except Exception:
+                lc = None
             kind = (
                 "none" if lc is None
                 else "enum"
@@ -315,7 +343,7 @@ def snapshot() -> Dict[str, Dict[str, Any]]:
             lifecycle = (
                 None if source == "null"
                 else lc.value if source == "enum_value"
-                else str(lc)
+                else safe_text(lc)
             )
             out[entry.name] = {
                 "name": name_value,
@@ -357,9 +385,18 @@ def _drive_all(method: str) -> Dict[str, Any]:
     }
 
     for entry in KERNEL_ENTRIES:
-        inst = entry.accessor()  # 不创建
+        if not entry_shape_ok(entry):
+            continue
+        accessor_error = None
+        try:
+            inst = entry.accessor()  # 不创建
+        except Exception as exc:  # 进 errors 桶，不崩全表
+            inst = None
+            accessor_error = exc
         verdict = _drive_judge(
-            phase="entry", instance_present=inst is not None)
+            phase="entry",
+            instance_present=inst is not None
+            or accessor_error is not None)
         if verdict["outcome"] == "probe_reason":
             verdict = _drive_judge(
                 phase="absent",
@@ -367,13 +404,15 @@ def _drive_all(method: str) -> Dict[str, Any]:
             buckets[verdict["bucket"]].append(entry.name)
             continue
         try:
+            if accessor_error is not None:
+                raise accessor_error
             getattr(inst, method)()
             name_value = entry.name
         except Exception as exc:  # 如实记录，不静默
             verdict = _drive_judge(
                 phase="outcome", kind="error")
             buckets[verdict["bucket"]].append(
-                {"name": entry.name, "error": str(exc)})
+                {"name": entry.name, "error": safe_text(exc)})
         else:
             verdict = _drive_judge(
                 phase="outcome", kind="success")
@@ -446,13 +485,21 @@ def uninitialized_but_present() -> List[str]:
     """
     gap: List[str] = []
     for entry in KERNEL_ENTRIES:
-        inst = entry.accessor()  # 不创建
+        if not entry_shape_ok(entry):
+            continue
+        try:
+            inst = entry.accessor()  # 不创建
+        except Exception:
+            inst = None
         verdict = _snapshot_judge(
             "gap", phase="entry",
             instance_present=inst is not None)
         if verdict["outcome"] == "skip":
             continue
-        lc = getattr(inst, "lifecycle", None)
+        try:
+            lc = getattr(inst, "lifecycle", None)
+        except Exception:
+            lc = None
         verdict = _snapshot_judge(
             "gap", phase="lifecycle",
             is_none=lc is None,

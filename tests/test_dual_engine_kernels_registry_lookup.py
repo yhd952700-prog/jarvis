@@ -22,9 +22,10 @@ def test_get_entry_found_and_missing():
     assert registry.get_entry("") is None
 
 
-def test_get_entry_unhashable_propagates():
-    with pytest.raises(TypeError):
-        registry.get_entry(["audit"])  # type: ignore[arg-type]
+def test_get_entry_unhashable_reads_missing():
+    # kernel-check 20261226: container name reads missing
+    # fail-closed (kernel_value), never crashes the lookup.
+    assert registry.get_entry(["audit"]) is None  # type: ignore[arg-type]
 
 
 def test_read_private_present_and_absent():
