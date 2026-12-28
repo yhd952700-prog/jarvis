@@ -581,12 +581,13 @@ def data_openpyxl_read(path: str = "", sheet: str = "",
                        max_rows: int = 50,
                        **kwargs: Any) -> Dict[str, Any]:
     """Excel 表格 -> 行数据（openpyxl，MIT；只读）。"""
-    if not isinstance(path, str) or not path.strip():
+    # exact types only: an evil str subclass must not ride its
+    # hooks into path/sheet handling (spreadsheet-check).
+    if type(path) is not str or not path.strip() or len(path) > 4096:
         return _fail("failed", "给一个 .xlsx 路径才能读。")
-    if isinstance(max_rows, bool) or not isinstance(max_rows, int) \
-            or not 1 <= max_rows <= 1000:
+    if type(max_rows) is not int or not 1 <= max_rows <= 1000:
         return _fail("failed", "max_rows 只支持 1 到 1000。")
-    if not isinstance(sheet, str) or len(sheet) > 100:
+    if type(sheet) is not str or len(sheet) > 100:
         return _fail("failed", "sheet 名不合法。")
     src = Path(path)
     if not src.is_file() or src.suffix.lower() not in (".xlsx", ".xlsm"):

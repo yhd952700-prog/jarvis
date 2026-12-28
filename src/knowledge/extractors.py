@@ -106,6 +106,16 @@ from src.common.filetype_value import (
     suffix_or_empty,
 )
 from src.common.text_value import filename_or_none
+from src.common.spreadsheet_value import (
+    MAX_SHEET_CELL_TEXT,
+    MAX_SHEET_COLS,
+    MAX_SHEET_NAMES,
+    check_xlsx_zip_declared_size,
+    judged_cell_value,
+    judged_max_rows,
+    judged_sheet_name,
+    judged_xlsx_path,
+)
 
 _TEXT_SUFFIXES = frozenset({".txt", ".md"})
 _PDF_SUFFIXES = frozenset({".pdf"})
@@ -1138,7 +1148,9 @@ def _cell_text(value: Any) -> str:
         return str(int(value))
     if hasattr(value, "isoformat"):  # date / datetime / time
         return value.isoformat()
-    return str(value).strip()
+    # One huge cell must not blow the joined body before the
+    # char cap runs; same 5000 cap as the generation surface.
+    return str(value).strip()[:MAX_SHEET_CELL_TEXT]
 
 
 def _extract_xlsx(
@@ -1166,6 +1178,9 @@ def _extract_xlsx(
     truncated = False
     try:
         sheet_names = list(workbook.sheetnames)
+        if len(sheet_names) > MAX_SHEET_NAMES:
+            truncated = True
+            sheet_names = sheet_names[:MAX_SHEET_NAMES]
         for sheet_name in sheet_names:
             sheet = workbook[sheet_name]
             lines.append(f"# 工作表：{sheet_name}")
@@ -1190,6 +1205,8 @@ def _extract_xlsx(
     finally:
         workbook.close()
 
+    if truncated and not any("后续行未索引" in line for line in lines):
+        lines.append("…（工作表超过上限，后续表未索引）")
     body = "\n".join(lines).strip()
     # A workbook whose sheets hold no cell text is empty, not a heading-only
     # document that would pollute the index.
@@ -1219,25 +1236,42 @@ def read_xlsx_rows(path, sheet: str = "", max_rows: int = 50) -> dict:
     """Read-only XLSX rows for tool surfaces (single openpyxl authority).
 
     Raises XlsxReadUnavailable when openpyxl is missing, KeyError for
-    an unknown sheet, and propagates parse errors for the caller to
-    render as a failed read. Never writes the workbook.
+    an unknown sheet, ValueError for garbage shapes / zip bombs
+    (spreadsheet_value is the judging authority), and propagates
+    parse errors for the caller to render as a failed read. Cols,
+    cell text and sheet names are capped; ``truncated`` says so
+    honestly instead of posing as a complete read. Never writes
+    the workbook.
     """
+    path = judged_xlsx_path(path)
+    sheet = judged_sheet_name(sheet)
+    max_rows = judged_max_rows(max_rows)
+    check_xlsx_zip_declared_size(path)
     try:
         import openpyxl
     except Exception as exc:
         raise XlsxReadUnavailable("openpyxl not installed") from exc
-    wb = openpyxl.load_workbook(str(path), read_only=True, data_only=True)
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     try:
+        if sheet and sheet not in wb.sheetnames:
+            raise KeyError("没有这个 sheet。")
         ws = wb[sheet] if sheet else wb.active
         rows = []
+        truncated = len(wb.sheetnames) > MAX_SHEET_NAMES
         for row in ws.iter_rows(values_only=True):
             if len(rows) >= max_rows:
                 break
-            rows.append([
-                v if isinstance(v, (str, int, float, bool))
-                or v is None else str(v)[:200] for v in row])
-        return {"sheet": ws.title, "sheets": list(wb.sheetnames),
-                "rows": rows}
+            if len(row) > MAX_SHEET_COLS:
+                truncated = True
+            cells = []
+            for value in row[:MAX_SHEET_COLS]:
+                cell, cut = judged_cell_value(value)
+                truncated = truncated or cut
+                cells.append(cell)
+            rows.append(cells)
+        return {"sheet": ws.title,
+                "sheets": list(wb.sheetnames)[:MAX_SHEET_NAMES],
+                "rows": rows, "truncated": truncated}
     finally:
         wb.close()
 
