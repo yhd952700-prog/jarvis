@@ -19,7 +19,7 @@ from typing import Any, FrozenSet, List, Optional, Tuple
 
 from .principal_names import (  # noqa: F401
     MAX_PRINCIPAL_CHARS, MAX_PRINCIPALS, normalize_principal,
-    principal_or_none)
+    principal_or_none, shadow_fold_text)
 from .profile_value import judge_single_line
 
 #: Human principal names: the owner deciding a same-named bot's
@@ -126,7 +126,14 @@ def decider_allowed(requester: Any, approver: Any) -> bool:
     decider = canonical.casefold()
     if isinstance(requester, str):
         owner = normalize_principal(requester).casefold()
-        if decider == owner and decider not in HUMAN_PRINCIPALS:
+        # Redteam-check-b: a legacy shadow-spelled requester row
+        # (аlice / ａｌｉｃｅ) is the same identity as the
+        # canonical approver -- shadow-fold comparison, so the
+        # self-approval gate cannot be spelled around.
+        same = decider == owner or (
+            shadow_fold_text(canonical).strip()
+            == shadow_fold_text(normalize_principal(requester)).strip())
+        if same and decider not in HUMAN_PRINCIPALS:
             return False
     return True
 

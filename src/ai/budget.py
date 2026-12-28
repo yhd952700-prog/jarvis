@@ -153,11 +153,30 @@ def _iso(moment: datetime) -> str:
 # ─── 参数归一化 ────────────────────────────────────────────────
 
 
+#: Reserved placeholder spellings never name a budget bucket
+#: (redteam-check-b; role:/global_legacy already refused by
+#: principal judgement).
+_RESERVED_EMPLOYEE_NAMES = frozenset(
+    {"null", "none", "undefined", "n/a"})
+
+
 def _clean_name(name: str) -> str:
-    if not isinstance(name, str):
+    if type(name) is not str:
         raise BudgetError("员工名必须是文本。")
-    return clean_required_name(name, label="员工名", limit=_NAME_LIMIT,
-                               error=BudgetError)
+    cleaned = clean_required_name(name, label="员工名", limit=_NAME_LIMIT,
+                                  error=BudgetError)
+    # Redteam-check-b: the budget bucket key is the canonical
+    # principal identity.  A homoglyph name (аlice) used to pass
+    # require forever while record dropped its usage -- unlimited
+    # spend; human:alice / fullwidth alice were second buckets
+    # beside alice; role:admin / null got buckets of their own.
+    from src.common.principal_names import principal_or_none
+
+    canonical = principal_or_none(cleaned)
+    if canonical is None or \
+            canonical.casefold() in _RESERVED_EMPLOYEE_NAMES:
+        raise BudgetError("员工名不是可识别的员工身份。")
+    return canonical
 
 
 def _clean_id(value: Any, label: str) -> str:
@@ -548,6 +567,33 @@ class _Store:
                 )
             if matches:
                 return matches[0]
+            # Redteam-check-b: a legacy shadow-spelled row
+            # (human:alice / ａｌｉｃｅ / аlice key or name) is
+            # this employee's usage, never a fresh bucket beside
+            # it; two shadow rows are ambiguity, fail closed.
+            from src.common.principal_names import (
+                normalize_principal, shadow_fold_text)
+
+            def _shadow(text: Any) -> str:
+                if type(text) is not str:
+                    return ""
+                return shadow_fold_text(
+                    normalize_principal(text)).strip()
+
+            wanted = _shadow(name)
+            if wanted:
+                matches = [
+                    key for key, record in employees.items()
+                    if _shadow(key) == wanted
+                    or (isinstance(record, dict)
+                        and _shadow(record.get("employee_name")) == wanted)
+                ]
+                if len(matches) > 1:
+                    raise BudgetStoreError(
+                        f"预算表里员工「{name}」有多条记录，无法确认额度。"
+                    )
+                if matches:
+                    return matches[0]
         return None
 
     def read_entry(self, name: str, agent_id: str = "") -> Dict[str, Any]:
@@ -977,9 +1023,37 @@ def require_employee_budget(name: str, agent_id: str = "", space_id: str = "") -
     预算表读不出来时**按"无法确认额度"拦下**（fail-closed），
     而不是放行——放行等于预算从来没生效。
     """
-    employee = _clean_name(name)
-    agent_id = _clean_id(agent_id, "agent_id")
-    space_id = _clean_id(space_id, "space_id")
+    try:
+        employee = _clean_name(name)
+        agent_id = _clean_id(agent_id, "agent_id")
+        space_id = _clean_id(space_id, "space_id")
+    except BudgetError as exc:
+        # Redteam-check-b: an unjudgeable employee identity
+        # (homoglyph/reserved spelling) cannot confirm quota --
+        # fail closed as exceeded, never wave the dispatch
+        # through while settlement drops its usage.
+        label = name if type(name) is str else ""
+        view = {
+            "employee": label[:_NAME_LIMIT],
+            "configured": True,
+            "policy": _empty_policy(),
+            "usage": _empty_usage(),
+            "remaining": {"calls": None, "tokens": None, "cost": None},
+            "exceeded": True,
+            "enforced": True,
+            "violations": [{
+                "kind": "identity_unjudgeable",
+                "limit": None,
+                "used": None,
+                "message": str(exc),
+            }],
+            "notes": [],
+            "evaluations": [],
+            "space_id": "",
+            "store_error": str(exc),
+        }
+        raise BudgetExceeded(label[:_NAME_LIMIT], view["violations"],
+                             view) from exc
     try:
         view = _view_for(employee, agent_id=agent_id, space_id=space_id)
     except BudgetStoreError as exc:
@@ -1016,10 +1090,17 @@ def record_goal_usage(name: str, usage: Optional[Dict[str, Any]], agent_id: str 
 
     返回结算后的视图；结算失败返回 ``None``（调用方不打断业务）。
     """
-    employee = text_or_empty(name, _NAME_LIMIT)
+    # Same canonical identity as require/set (redteam-check-b):
+    # human:/fullwidth spellings settle into alice's bucket, a
+    # homoglyph/reserved name settles nowhere and require has
+    # already refused the dispatch fail-closed.
+    try:
+        employee = _clean_name(name)
+    except BudgetError:
+        return None
     agent_id = id_or_none(agent_id)
     space_id = id_or_none(space_id)
-    if not employee or agent_id is None or space_id is None:
+    if agent_id is None or space_id is None:
         return None
     store = _Store()
     try:
