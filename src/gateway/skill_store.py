@@ -27,8 +27,8 @@ from src.common.data_paths import workspace_store_path
 from src._time import utc_now_iso_z as _now
 from src.common.atomic_write import JsonDocumentStoreMixin
 from src.common.metadata_value import (
-    metadata_keep_or_none, metadata_key_or_none,
-    metadata_or_empty, metadata_updates_or_none,
+    metadata_appended_or_none, metadata_merged_or_none,
+    metadata_or_empty,
 )
 from src.common.skill_value import (
     clean_skill_record, skill_body_or_none, skill_flag_or_none,
@@ -825,8 +825,7 @@ class SkillStore(JsonDocumentStoreMixin):
         if judged_id is None:
             raise SkillNotFound("unknown")
         skill_id = judged_id
-        judged_updates = metadata_updates_or_none(updates)
-        if judged_updates is None:
+        if not isinstance(updates, dict):
             raise ValueError("metadata 更新形状无效")
         with _PROCESS_WRITE_LOCK:
             with self._lock:
@@ -834,8 +833,10 @@ class SkillStore(JsonDocumentStoreMixin):
                 record = document["skills"].get(skill_id)
                 if not isinstance(record, dict):
                     raise SkillNotFound(skill_id)
-                metadata = metadata_or_empty(record.get("metadata"))
-                metadata.update(judged_updates)
+                metadata = metadata_merged_or_none(
+                    record.get("metadata"), updates)
+                if metadata is None:
+                    raise ValueError("metadata 更新形状无效")
                 record["metadata"] = metadata
                 record["updated_at"] = _now()
                 document["skills"][skill_id] = record
@@ -850,24 +851,18 @@ class SkillStore(JsonDocumentStoreMixin):
         if judged_id is None:
             raise SkillNotFound("unknown")
         skill_id = judged_id
-        judged_key = metadata_key_or_none(key)
-        judged_keep = metadata_keep_or_none(keep)
-        if judged_key is None or judged_keep is None \
-                or not isinstance(item, dict):
+        if not isinstance(item, dict):
             raise ValueError("metadata 追加形状无效")
-        judged_item = metadata_or_empty(item)
         with _PROCESS_WRITE_LOCK:
             with self._lock:
                 document = self._load_document()
                 record = document["skills"].get(skill_id)
                 if not isinstance(record, dict):
                     raise SkillNotFound(skill_id)
-                metadata = metadata_or_empty(record.get("metadata"))
-                stored = metadata.get(judged_key)
-                rows = [r for r in stored if isinstance(r, dict)] \
-                    if isinstance(stored, list) else []
-                rows.append(judged_item)
-                metadata[judged_key] = rows[-judged_keep:]
+                metadata = metadata_appended_or_none(
+                    record.get("metadata"), key, item, keep)
+                if metadata is None:
+                    raise ValueError("metadata 追加形状无效")
                 record["metadata"] = metadata
                 record["updated_at"] = _now()
                 document["skills"][skill_id] = record
