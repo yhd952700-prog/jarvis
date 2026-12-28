@@ -299,3 +299,109 @@ def bounded_count_or_default(value: Any, default: int,
     if number is None or not low <= number <= high:
         return default
     return number
+
+
+# --- executor-check-b residual faces (2026-12-27) -------------------
+# Injected executor/journal/resolver shapes, claim verdict, raw
+# output judgement, replay verdict, artifact proof. A truthy garbage
+# journal must never read as a wired ledger (hard side effects ran
+# with journal=object() when no execution_id meant no claim call),
+# an evil dict subclass must never forge success via get(), and raw
+# executor output never rides secret/unbounded/spoofed into results.
+
+MAX_ARTIFACT_PATH = 4096
+_JOURNAL_METHODS = (
+    "claim_idempotency", "idempotent_result",
+    "remember_idempotent_result", "release_idempotency",
+)
+_FAILURE_STATUSES = frozenset({
+    "failed", "failure", "error", "timeout", "timed_out",
+    "unconfirmed", "unwired", "simulated", "refused", "cancelled",
+})
+_SUCCESS_STATUSES = frozenset({
+    "executed", "success", "succeeded", "ok", "completed", "done",
+})
+
+
+def callable_or_none(value: Any) -> Any:
+    """Injected executor/resolver: callable or None (unwired).
+
+    A non-callable injection must read as not wired, never as a
+    present executor that only fails when invoked.
+    """
+    try:
+        return value if callable(value) else None
+    except Exception:
+        return None
+
+
+def journal_or_none(value: Any) -> Any:
+    """Idempotency journal: full ledger interface or None.
+
+    Presence alone proves nothing: ``journal=object()`` / ``"false"``
+    satisfied the ledger gate, and with no execution_id (hence no
+    claim call to crash on) a hard side effect executed with no
+    ledger at all. All four ledger methods must be callable; evil
+    property hooks read as no journal.
+    """
+    if value is None:
+        return None
+    try:
+        for name in _JOURNAL_METHODS:
+            if not callable(getattr(value, name, None)):
+                return None
+    except Exception:
+        return None
+    return value
+
+
+def claim_verdict(value: Any) -> Optional[bool]:
+    """Journal claim verdict: only true True/False judge.
+
+    ``"false"``/1/a list from a broken journal must never read as
+    "claimed, execute the side effect".
+    """
+    return value if isinstance(value, bool) else None
+
+
+def judged_output_or_empty(value: Any) -> Dict[str, Any]:
+    """Raw executor dict output: cleaned mapping, evil-proof.
+
+    Secret keys drop, secret-shaped text redacts, strings/items
+    bound, non-token keys drop, and subclass hooks never run
+    (judged_jsonable reads via unbound base-class access), so an
+    evil dict cannot forge ``success`` through ``get()``.
+    """
+    return clean_mapping_or_empty(value)
+
+
+def reconcile_output_status(output: Dict[str, Any], ok: bool) -> Dict[str, Any]:
+    """Output status/executed must not contradict the verdict.
+
+    An executor reporting success with ``status="failed"`` /
+    ``executed=False`` (or failure dressed as executed) leaves
+    consumers two opposite answers; the judged verdict wins.
+    Custom statuses that do not contradict it are kept.
+    """
+    output["executed"] = bool(ok)
+    status = output.get("status")
+    text = status.strip().lower() if isinstance(status, str) else ""
+    if ok and text in _FAILURE_STATUSES:
+        output["status"] = "executed"
+    elif not ok and text in _SUCCESS_STATUSES:
+        output["status"] = "failed"
+    elif not text:
+        output["status"] = "executed" if ok else "failed"
+    return output
+
+
+def artifact_path_or_none(value: Any) -> Optional[str]:
+    """Declared artifact path: bounded exact text, no controls."""
+    if not isinstance(value, str):
+        return None
+    text = str.__getitem__(value, slice(MAX_ARTIFACT_PATH + 1))
+    if not text or len(text) > MAX_ARTIFACT_PATH:
+        return None
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+        return None
+    return text

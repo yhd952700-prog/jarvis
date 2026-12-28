@@ -32,7 +32,10 @@ from src.common.executor_value import (
     action_shape_or_none as _action_shape_or_none,
     attempt_or_zero as _attempt_or_zero,
     bounded_count_or_default as _bounded_count_or_default,
+    artifact_path_or_none as _artifact_path_or_none,
     bounded_text_or_empty as _bounded_text_or_empty,
+    callable_or_none as _callable_or_none,
+    claim_verdict as _claim_verdict,
     clean_mapping_or_empty as _clean_mapping_or_empty,
     clean_value_or_none as _clean_value_or_none,
     datetime_or_none as _datetime_or_none,
@@ -44,10 +47,13 @@ from src.common.executor_value import (
     finite_float_or_none as _finite_float_or_none,
     flag_or_false as _flag_or_false,
     inputs_or_none as _inputs_or_none,
+    journal_or_none as _journal_or_none,
+    judged_output_or_empty as _judged_output_or_empty,
     label_list_or_empty as _label_list_or_empty,
     label_set_or_empty as _label_set_or_empty,
     non_negative_int_or_zero as _non_negative_int_or_zero,
     optional_label_or_none as _optional_label_or_none,
+    reconcile_output_status as _reconcile_output_status,
     redacted_text_or_empty as _redacted_text_or_empty,
     retryable_or_none as _retryable_or_none,
     scope_or_none as _scope_or_none,
@@ -546,8 +552,8 @@ def replay_from_journal(
         prior = journal.idempotent_result(key)
     except Exception:
         return None, True
-    if isinstance(prior, dict) and isinstance(prior.get("output"), dict):
-        return _clean_mapping_or_empty(prior["output"]), False
+    if isinstance(prior, dict) and isinstance(dict.get(prior, "output"), dict):
+        return _clean_mapping_or_empty(dict.get(prior, "output")), False
     if prior is not None:
         cleaned = _clean_value_or_none(prior)
         if cleaned is not None:
@@ -593,7 +599,7 @@ def settle_idempotency(
                 type(exc).__name__,
             )
         return
-    if isinstance(raw, dict) and raw.get("success") is False:
+    if isinstance(raw, dict) and dict.get(raw, "success") is False:
         try:
             journal.release_idempotency(key)
         except Exception as exc:
@@ -1503,10 +1509,10 @@ class ActionExecutor:
     ) -> None:
         self.capability_registry = get_capability_registry()
         self.event_bus = get_event_bus()
-        self._capability_executor = capability_executor
+        self._capability_executor = _callable_or_none(capability_executor)
         #: 幂等账本（与执行 journal 同一个 SQLite 文件）。None 时不做任何去重，
         #: 与不注入 journal 的历史行为完全一致。
-        self._journal: Optional[ExecutionJournal] = journal
+        self._journal: Optional[ExecutionJournal] = _journal_or_none(journal)
         # ARM1: optional resolver mapping an assigned_agent id -> a callable that
         # performs the capability FOR that agent. When absent (the default), agent
         # attribution cannot be substantiated, so an action carrying an
@@ -1517,11 +1523,11 @@ class ActionExecutor:
 
     def set_capability_executor(self, capability_executor: Optional[CapabilityExecutor]) -> None:
         """Inject (or clear) the real capability executor after construction."""
-        self._capability_executor = capability_executor
+        self._capability_executor = _callable_or_none(capability_executor)
 
     def set_journal(self, journal: Optional[ExecutionJournal]) -> None:
         """Attach (or detach) the idempotency ledger used for non-reentrant tools."""
-        self._journal = journal
+        self._journal = _journal_or_none(journal)
 
     def set_agent_resolver(
         self,
@@ -1534,15 +1540,16 @@ class ActionExecutor:
         the agent is unknown. Returning ``None`` is what makes a dangling agent
         reference fail loudly instead of silently succeeding.
         """
-        self._agent_resolver = resolver
+        self._agent_resolver = _callable_or_none(resolver)
 
     def resolve_agent_executor(self, agent_id: str) -> Optional[Callable[..., Any]]:
         """Return the agent-specific executor, or None when unresolvable."""
-        if self._agent_resolver is None or not agent_id:
+        resolver = _callable_or_none(self._agent_resolver)
+        if resolver is None or not agent_id:
             return None
         try:
-            resolved = self._agent_resolver(agent_id)
-            return resolved if callable(resolved) else None
+            resolved = resolver(agent_id)
+            return _callable_or_none(resolved)
         except Exception:
             # A resolver that blows up must not be read as "agent exists".
             return None
@@ -1550,7 +1557,7 @@ class ActionExecutor:
     @property
     def has_capability_executor(self) -> bool:
         """True when a real capability executor has been injected."""
-        return self._capability_executor is not None
+        return _callable_or_none(self._capability_executor) is not None
 
     @kernel_action("execution.execute")
     def execute(self, action: Action) -> ActionResult:
@@ -1639,7 +1646,8 @@ class ActionExecutor:
                 and agent_executor is None
             )
 
-            executor = agent_executor if agent_executor is not None else self._capability_executor
+            executor = agent_executor if agent_executor is not None else _callable_or_none(self._capability_executor)
+            journal = _journal_or_none(self._journal)
 
             if executor is not None:
                 # ACTION-01 后续：账本缺席时分档处理。
@@ -1650,22 +1658,27 @@ class ActionExecutor:
                 # 同一个函数，避免一条路径拒绝、另一条路径放行。
                 gate = evaluate_ledger_gate(
                     action.capability_id,
-                    journal_available=self._journal is not None,
+                    journal_available=journal is not None,
                 )
                 if not gate.allowed:
                     return self._ledger_missing_refusal(action, start_time, gate)
                 # ACTION-01: 不可重入工具的稳定幂等键在此生效。先原子占坑再执行，
                 # 重试/重启命中同一 action id 时直接返回首次结果，绝不再执行一次。
                 idem_key = self._action_idempotency_key(action)
-                if idem_key is not None and self._journal is not None:
+                if idem_key is not None and journal is not None:
                     try:
-                        claimed = self._journal.claim_idempotency(
+                        claimed = _claim_verdict(journal.claim_idempotency(
                             idem_key, action.execution_id or "", task_name=None
-                        )
+                        ))
                     except Exception as exc:
                         # 账本存在但写不进去（磁盘只读/权限不足）：无法证明
                         # "只执行一次"，不可重入动作一律 fail-closed 拒绝执行。
                         return self._ledger_unavailable_result(action, exc, start_time)
+                    if claimed is None:
+                        return self._ledger_unavailable_result(
+                            action,
+                            RuntimeError("journal claim verdict garbage"),
+                            start_time)
                     if not claimed:
                         return self._replay_action(action, idem_key, start_time)
                 # Real timeout enforcement: ``timeout_seconds`` used to be
@@ -1710,12 +1723,12 @@ class ActionExecutor:
                     ok = False
                     error = f"执行超时（{timeout_seconds} 秒），已中止本次尝试"
                 elif isinstance(raw, dict):
-                    output = dict(raw)
+                    output = _judged_output_or_empty(raw)
                     output.setdefault("capability", action.capability_id)
                     if agent_unattributed:
                         output["agent_attribution"] = "unattributed"
                         output["unattributed_agent"] = action.assigned_agent
-                    explicit = _success_verdict(raw.get("success", None))
+                    explicit = _success_verdict(output.get("success", None))
                     if explicit is None:
                         # FAIL CLOSED: 没有 success 就无法证明成功，不得默认成功。
                         output["status"] = "unconfirmed"
@@ -1727,25 +1740,25 @@ class ActionExecutor:
                         )
                     else:
                         ok = explicit
-                        output.setdefault("status", "executed" if ok else "failed")
+                        _reconcile_output_status(output, ok)
                         error = None if ok else (
-                            _error_text_or_none(raw.get("error"))
+                            _redacted_text_or_empty(output.get("error")) or None
                             or "capability reported failure"
                         )
                         if not ok:
                             # 结构化失败原样带出（未连模型停重试的依据）。
                             error_code = (
-                                _error_code_or_none(raw.get("code"))
+                                _error_code_or_none(output.get("code"))
                                 or _error_code_or_none(
-                                    raw.get("error_code")))
+                                    output.get("error_code")))
                             retryable = _retryable_or_none(
-                                raw.get("retryable"))
+                                output.get("retryable"))
                 else:
                     output = {
                         "capability": action.capability_id,
                         "status": "unconfirmed",
                         "executed": False,
-                        "result": raw,
+                        "result": _clean_value_or_none(raw),
                     }
                     ok = False
                     error = "执行器返回了非结构化结果，无法确认执行成功（按失败处理）"
@@ -1865,7 +1878,7 @@ class ActionExecutor:
         computation / read-only tools are naturally idempotent, so forcing them
         through the ledger would turn a harmless retry into a false "replay".
         """
-        if self._journal is None:
+        if _journal_or_none(self._journal) is None:
             return None
         if not action.execution_id or not action.id:
             return None
@@ -1968,7 +1981,8 @@ class ActionExecutor:
         self, action: Action, idem_key: str, start_time: datetime
     ) -> ActionResult:
         """Serve a previously settled side effect instead of running it again."""
-        output, unknown = replay_from_journal(self._journal, idem_key)
+        output, unknown = replay_from_journal(
+            _journal_or_none(self._journal), idem_key)
         duration_ms = int((utc_now() - start_time).total_seconds() * 1000)
         if unknown:
             # Claimed but the result never landed (crash between the side effect
@@ -1996,7 +2010,6 @@ class ActionExecutor:
                 replayed=True,
             )
         output["replayed_from"] = action.id
-        output.setdefault("success", True)
         output["replayed"] = True
         publish_event(
             type="action_replayed",
@@ -2007,7 +2020,7 @@ class ActionExecutor:
         )
         return ActionResult(
             action_id=action.id,
-            success=bool(output.get("success", True)),
+            success=_success_verdict(output.get("success")) is True,
             output=output,
             duration_ms=duration_ms,
             replayed=True,
@@ -2029,7 +2042,7 @@ class ActionExecutor:
         明确失败释放 / 超时保留占坑」必须完全一致。
         """
         settle_idempotency(
-            self._journal,
+            _journal_or_none(self._journal),
             idem_key,
             ok=ok,
             output=output,
@@ -2072,9 +2085,11 @@ def artifact_path_from_output(output: Any) -> Optional[str]:
     if not isinstance(output, dict):
         return None
     for key in _FILE_WRITE_KEYS:
-        value = output.get(key)
-        if isinstance(value, str) and value:
-            return value
+        # Unbound base-class access: an evil dict subclass cannot
+        # forge a declared artifact through get().
+        path = _artifact_path_or_none(dict.get(output, key))
+        if path is not None:
+            return path
     return None
 
 
@@ -2090,10 +2105,13 @@ def artifact_currently_exists(path: Optional[str]) -> Optional[bool]:
     silently upgraded to "verified". Callers decide what an unprovable claim
     means; they cannot mistake it for evidence.
     """
-    if not path:
-        return None
+    judged = _artifact_path_or_none(path)
+    if judged is None:
+        return None if not path else False
     try:
-        return os.path.exists(path) and os.path.getsize(path) > 0
+        # Only a regular non-empty file proves the artifact: a
+        # directory (getsize > 0) or fifo is not a written file.
+        return os.path.isfile(judged) and os.path.getsize(judged) > 0
     except OSError:
         # A path we cannot even stat is not a path we can vouch for.
         return False
