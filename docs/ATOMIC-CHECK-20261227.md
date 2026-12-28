@@ -76,3 +76,37 @@ five24/25 + storage-failure combo 63 passed / 8 red, all
 `error_types` missing in the sparse `--noconftest` tree
 (environment, CI terminal authoritative). Ruff F,E9 clean.
 Residual/unverified unchanged from首批.
+
+## 续批 c (same day)
+
+Residual probes (temp dirs only) proved: secret/bidi/invisible
+principal and label text rode into stores and error messages,
+padded principal spellings (`" alice"`) split one identity into
+two principals-store rows, exception text echoed secret/bidi and
+joined unbounded args before the 500-char slice, an evil str
+errno name ran its eq hook, Windows alias/reserved file names
+(trailing dot/space, ADS colon, CON/NUL/COM/LPT stems) passed
+path judgement, orphan cleanup matched an empty/path-shaped
+target, JSON payload/loads accepted unbounded strings (a loaded
+shape could also brick the next save), a decode error surfaced
+raw, and `fsync_directory` silently skipped trailing-slash/root
+directories.
+
+Fix in the same sole authority: principal canonical strip +
+secret/invisible refusal (ZWNJ/ZWJ kept), label and its default
+both judged, encoding raw-length first, exception text sliced
+before joining with secret parts dropped and invisible chars
+neutralised, exact errno name, Windows alias/reserved path
+refusal, orphan target exact name shape, JSON 32MiB char budget
+both ways with load/resave plain-shape consistency, neutral
+decode `ValueError`, directory-shaped fsync paths accepted,
+principals store canonical keys only capped at 100k rows.
+Secret-shape judgement delegates to
+`session_value.secret_shaped_text`; no second判定.
+
+Guard `tests/test_atomic_check_c_20261227.py` red 5 -> green 5.
+Narrow regression atomic a/b/c/write 23 passed; glob +
+backend-five10/19/24/25 combo 71 passed / 12 red, stash
+baseline same 12 red (sparse tree missing sidecar, environment)
+— all `--noconftest` under load, CI terminal authoritative.
+Ruff F,E9 clean. Residual/unverified unchanged from首批.

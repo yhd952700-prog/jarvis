@@ -18,10 +18,12 @@ import json
 import math
 import re
 import threading
+import unicodedata
 from pathlib import Path
 from typing import Any, Optional, Tuple
 
 from .path_value import exact_bool, path_text_or_none
+from .session_value import secret_shaped_text
 
 __all__ = [
     "atomic_bytes_or_none",
@@ -45,6 +47,29 @@ _MAX_JSON_NODES = 1_000_000
 _MAX_INT_BITS = 8192
 _ENCODINGS = frozenset({"utf-8", "utf8", "ascii", "utf-8-sig"})
 _ORPHAN_TAIL = re.compile(r"\.[A-Za-z0-9_]{8}\.tmp\Z")
+_MAX_JSON_CHARS = 32 * 1024 * 1024
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
+_RESERVED_STEMS = frozenset({"CON", "PRN", "AUX", "NUL"} | {
+    f"{kind}{n}" for kind in ("COM", "LPT") for n in range(1, 10)})
+
+
+def _invisible(text: str) -> bool:
+    """Invisible format chars split one visual name into shadows.
+
+    Cc/Cf/Cs/Zl/Zp plus CGJ/variation-selector/tag suffixes;
+    ZWNJ/ZWJ keep their legit name/emoji use (knowledge-h).
+    """
+    for ch in text:
+        if ch in ("\u200c", "\u200d"):
+            continue
+        code = ord(ch)
+        if code == 0x034F or 0xFE00 <= code <= 0xFE0F \
+                or 0xE0100 <= code <= 0xE01EF \
+                or 0xE0000 <= code <= 0xE007F:
+            return True
+        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+            return True
+    return False
 
 
 def atomic_path_or_none(value: Any) -> Optional[Path]:
@@ -54,6 +79,13 @@ def atomic_path_or_none(value: Any) -> Optional[Path]:
         return None
     path = Path(text)
     if path.name in ("", ".", ".."):
+        return None
+    # Windows aliases one file under several spellings (trailing
+    # dot/space, ADS colon) and reserves device stems; a store
+    # written under an alias reads back as a different file.
+    if path.name.endswith((".", " ")) or ":" in path.name:
+        return None
+    if path.name.split(".", 1)[0].upper() in _RESERVED_STEMS:
         return None
     try:
         if len(path.name.encode("utf-8")) > _MAX_COMPONENT_BYTES:
@@ -81,16 +113,14 @@ def atomic_text_or_none(value: Any) -> Optional[str]:
     """Exact surrogate-free text; garbage None."""
     if type(value) is not str:
         return None
-    try:
-        value.encode("utf-8")
-    except UnicodeEncodeError:
-        return None
-    return value
+    # Regex scan only: encode() copied the whole (unbounded) text.
+    return None if _SURROGATE.search(value) else value
 
 
 def encoding_or_none(value: Any) -> Optional[str]:
     """Exact allowlisted text encoding; garbage None."""
-    if type(value) is str and value.lower() in _ENCODINGS:
+    if type(value) is str and len(value) <= 16 \
+            and value.lower() in _ENCODINGS:
         return value.lower()
     return None
 
@@ -107,15 +137,20 @@ def _plain_json(value: Any, depth: int, budget: list) -> bool:
     if kind is float:
         return math.isfinite(value)
     if kind is str:
-        return atomic_text_or_none(value) is not None
+        budget[1] -= len(value)
+        return budget[1] >= 0 and atomic_text_or_none(value) is not None
     if kind is list or kind is tuple:
         return all(_plain_json(item, depth + 1, budget) for item in value)
     if kind is dict:
-        return all(
-            type(key) is str and atomic_text_or_none(key) is not None
-            and _plain_json(item, depth + 1, budget)
-            for key, item in value.items()
-        )
+        for key, item in value.items():
+            if type(key) is not str:
+                return False
+            budget[1] -= len(key)
+            if budget[1] < 0 or atomic_text_or_none(key) is None:
+                return False
+            if not _plain_json(item, depth + 1, budget):
+                return False
+        return True
     return False
 
 
@@ -135,7 +170,7 @@ def json_payload_text_or_none(
     if indent is not None and not (type(indent) is int
                                    and 0 <= indent <= 8):
         return None
-    if not _plain_json(payload, 0, [_MAX_JSON_NODES]):
+    if not _plain_json(payload, 0, [_MAX_JSON_NODES, _MAX_JSON_CHARS]):
         return None
     try:
         text = json.dumps(
@@ -171,34 +206,58 @@ def _finite_float(text: str) -> float:
 
 def strict_json_loads(text: Any) -> Tuple[bool, Any]:
     """Strict JSON parse: duplicate keys / NaN constants rejected."""
-    if type(text) is not str:
+    if type(text) is not str or len(text) > _MAX_JSON_CHARS:
         return (False, None)
     try:
-        return (True, json.loads(
+        parsed = json.loads(
             text, object_pairs_hook=_no_duplicates,
             parse_constant=_no_constant,
             parse_float=_finite_float,
-        ))
+        )
     except (ValueError, RecursionError):
         return (False, None)
+    # Load/resave consistency: a shape the writer would refuse
+    # (huge int, deep/huge node count) must not load then brick
+    # the next save (the 1e999 lesson, generalised).
+    if not _plain_json(parsed, 0, [_MAX_JSON_NODES, _MAX_JSON_CHARS]):
+        return (False, None)
+    return (True, parsed)
 
 
 def principal_or_none(value: Any) -> Optional[str]:
-    """Exact bounded single-line principal name; garbage None."""
-    if type(value) is not str or not value.strip() or len(value) > 256:
+    """Exact bounded single-line principal name; garbage None.
+
+    Padding folds to the canonical spelling (``" alice"`` split
+    one identity into two store rows); secret-shaped and
+    invisible-format names never name a principal.
+    """
+    if type(value) is not str or len(value) > 256:
         return None
-    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+    name = value.strip()
+    if not name or _invisible(name) or secret_shaped_text(name):
         return None
-    return value if atomic_text_or_none(value) is not None else None
+    return name if atomic_text_or_none(name) is not None else None
+
+
+def _label_or_none(value: Any) -> Optional[str]:
+    if type(value) is str and len(value) <= 128 \
+            and atomic_text_or_none(value) is not None \
+            and not _invisible(value) \
+            and not secret_shaped_text(value):
+        return value
+    return None
 
 
 def label_or_default(value: Any, default: str = "") -> str:
-    """Exact bounded single-line label; garbage reads the default."""
-    if type(value) is str and len(value) <= 128 \
-            and atomic_text_or_none(value) is not None \
-            and not any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
-        return value
-    return default
+    """Exact bounded single-line label; garbage reads the default.
+
+    The default is judged too: a secret/garbage default rode
+    straight into error messages and broke the str contract.
+    """
+    judged = _label_or_none(value)
+    if judged is not None:
+        return judged
+    return _label_or_none(default) or ""
 
 
 def error_type_or_default(value: Any) -> type:
@@ -230,15 +289,27 @@ def exc_text_or_empty(exc: Any) -> str:
     except Exception:  # noqa: BLE001 - garbage reads empty
         return ""
     if type(args) is tuple:
-        parts = [arg for arg in args if type(arg) is str]
-        if parts:
-            return " ".join(parts)[:500]
+        # Slice before joining (unbounded args joined whole, then
+        # sliced); secret-shaped parts and invisible format
+        # characters never ride into error messages.
+        parts = []
+        for arg in args[:8]:
+            if type(arg) is not str:
+                continue
+            part = arg[:500]
+            if secret_shaped_text(part):
+                continue
+            parts.append("".join(
+                " " if _invisible(ch) else ch for ch in part))
+        text = " ".join(parts)[:500].strip()
+        if text and not secret_shaped_text(text):
+            return text
     return ""
 
 
 def exc_errno_or_none(exc: Any, name: str) -> Optional[int]:
     """Exact int errno/winerror attribute; garbage None, hooks never run."""
-    if name not in ("errno", "winerror") \
+    if type(name) is not str or name not in ("errno", "winerror") \
             or not isinstance(exc, OSError):
         return None
     descriptor = vars(OSError).get(name)
@@ -256,6 +327,11 @@ def is_orphan_temp_name(target_name: Any, candidate_name: Any) -> bool:
     A user's own ``store.json.backup.tmp`` is never cleanup fodder.
     """
     if type(target_name) is not str or type(candidate_name) is not str:
+        return False
+    # An empty/path-shaped target matched any generic temp name.
+    if not target_name or "/" in target_name or "\\" in target_name:
+        return False
+    if len(candidate_name) != len(target_name) + 13:
         return False
     if not candidate_name.startswith(target_name):
         return False

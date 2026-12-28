@@ -45,7 +45,11 @@ from .atomic_value import (
     strict_json_loads,
 )
 from .lock_value import lock_root_or_none, single_line_or_none, timeout_seconds_or_none
-from .path_value import exact_bool, literal_glob_pattern_or_none
+from .path_value import (
+    exact_bool,
+    literal_glob_pattern_or_none,
+    path_text_or_none,
+)
 from .retry_value import read_attempts_or_default
 
 #: ``os.replace`` 在 Windows 上会因目标文件正被别的句柄打开而失败
@@ -260,7 +264,12 @@ def read_text_with_retry(
             if len(raw) > _MAX_READ_BYTES:
                 raise StorageWriteError(
                     f"无法读取「{judged}」：文件过大，拒绝整份读入。")
-            return raw.decode(judged_encoding)
+            try:
+                return raw.decode(judged_encoding)
+            except UnicodeDecodeError:
+                # Neutral: the raw codec error is not actionable
+                # and its type leaked past OSError handlers.
+                raise ValueError("invalid text encoding") from None
         except FileNotFoundError:
             raise
         except OSError as exc:
@@ -363,11 +372,13 @@ def exclusive_file_lock(
 
 def fsync_directory(directory: Path) -> None:
     """Best-effort durability for the rename itself."""
-    judged = atomic_path_or_none(directory)
+    # A directory is not a file path: trailing-slash and root
+    # spellings are legit here and were silently skipped.
+    judged = path_text_or_none(directory)
     if judged is None:
         return
     try:
-        fd = os.open(str(judged), os.O_RDONLY)
+        fd = os.open(judged, os.O_RDONLY)
     except OSError:
         # Windows cannot open a directory this way; the rename is still announced
         # by the filesystem metadata and this is a best-effort hardening step.
@@ -517,7 +528,10 @@ def _read_bounded_text(target: Path, max_bytes: int) -> str:
             if len(raw) > max_bytes:
                 raise StorageWriteError(
                     f"无法读取「{target}」：文件过大，拒绝整份读入。")
-            return raw.decode("utf-8")
+            try:
+                return raw.decode("utf-8")
+            except UnicodeDecodeError:
+                raise ValueError("invalid text encoding") from None
         except FileNotFoundError:
             raise
         except OSError as exc:
@@ -576,8 +590,9 @@ def _principals_shape_ok(data: Any) -> bool:
     version = data.get("version", 1)
     principals = data.get("principals")
     return type(principals) is dict \
+        and len(principals) <= 100_000 \
         and type(version) is int and 1 <= version <= 999 \
-        and all(principal_or_none(name) is not None
+        and all(principal_or_none(name) == name
                 and type(row) is dict
                 for name, row in principals.items())
 
