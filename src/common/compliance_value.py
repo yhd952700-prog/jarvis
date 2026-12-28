@@ -56,6 +56,8 @@ __all__ = [
     "exact_row_fields",
     "compliance_exact_scope_list",
     "compliance_scope_key",
+    "compliance_identity_or_none",
+    "compliance_stored_identity_key",
 ]
 
 _PRIORITIES = ("critical", "high", "medium", "low")
@@ -109,12 +111,16 @@ def _shadow_word(value: Any) -> Optional[str]:
         return None
     import unicodedata
 
+    # NFKC (gdpr-check-f): a fullwidth "ｈｉｇｈ" is the same
+    # risk word, not a garbage word hiding a pending duty;
+    # enclosing/Me marks strip like other invisibles.
     text = "".join(
         " " if unicodedata.category(ch) == "Zs" else ch
-        for ch in unicodedata.normalize("NFC", value)
-        if unicodedata.category(ch) not in ("Cf", "Cs")
+        for ch in unicodedata.normalize("NFKC", value)
+        if unicodedata.category(ch) not in ("Cf", "Cs", "Me")
         and ch != "\u034f"
         and not ("\ufe00" <= ch <= "\ufe0f")
+        and not (0x20D0 <= ord(ch) <= 0x20F0)
         and not (0xFDD0 <= ord(ch) <= 0xFDEF)
         and ord(ch) & 0xFFFE != 0xFFFE)
     word = " ".join(text.split()).casefold()
@@ -241,8 +247,9 @@ def compliance_details(value: Any) -> dict:
             return item + 0.0  # -0.0 reads canonical 0.0
         if type(item) is dict:
             return {k: canon(v) for k, v in dict.items(item)
-                    if not (type(v) is str
-                            and _contains_secret_joined(v))}
+                    if not _contains_secret_joined(k)
+                    and not (type(v) is str
+                             and _contains_secret_joined(v))}
         if type(item) is list:
             return [canon(v) for v in item
                     if not (type(v) is str
@@ -365,6 +372,30 @@ def _contains_secret_joined(text: str) -> bool:
 
     if contains_secret(text):
         return True
+    # Separator-split spellings (gdpr-check-f, label-check-d
+    # precedent): "sk/-AAA", "s.k-AAA", "ghp/.AAA" rode body
+    # text/details verbatim when only space splits were joined.
+    # Judge each token with separators deleted and folded to
+    # the secret's own - / _ spellings; judgement still
+    # delegates to the redaction authority.
+    separators = " |./:\\·•・\u2010\u2011\u2012\u2013\u2014\u2015\u2212"
+
+    def _variants(token: str) -> tuple:
+        compact = "".join(ch for ch in token if ch not in separators)
+
+        def _folded(mark: str) -> str:
+            out = []
+            for ch in token:
+                if ch in separators:
+                    if not out or out[-1] != mark:
+                        out.append(mark)
+                else:
+                    out.append(ch)
+            return "".join(out)
+
+        return (compact, _folded("-"), _folded("_"),
+                token.replace("_", "-"), token.replace("-", "_"))
+
     tokens = text.split()
     for start in range(min(len(tokens), 10000)):
         joined = ""
@@ -372,7 +403,10 @@ def _contains_secret_joined(text: str) -> bool:
             joined += token
             if len(joined) > 256:
                 break
-            if len(joined) >= 12 and contains_secret(joined):
+            if len(joined) >= 12 and (
+                    contains_secret(joined)
+                    or any(contains_secret(v)
+                           for v in _variants(joined))):
                 return True
     return False
 
@@ -423,11 +457,69 @@ def compliance_exact_optional(value: Any, what: str,
 
 
 def compliance_exact_id(value: Any) -> Optional[str]:
-    """Exact bounded id text (no whitespace/control), else None."""
+    """Exact bounded id text (no whitespace/control), else None.
+
+    One path-component identity, never a Windows alias or a
+    namespace second identity (gdpr-check-f): CON/con.txt/nul,
+    trailing dot, ADS colon, slash/traversal and agent:alice
+    rode compliance id faces beside the bare identity while
+    approval/space/member already refused them; judgement
+    delegates to the path + approval authorities.  Control
+    ids (A.5.1, CC6.1), uuids and café/Chinese ids keep."""
     text = compliance_exact_text_or_none(value, cap=256)
     if text is None or " " in text:
         return None
+    from src.common.approval_value import _reserved_identity
+    from src.common.path_value import component_or_none
+
+    if _reserved_identity(text) or component_or_none(text) is None:
+        return None
     return text
+
+
+def compliance_identity_or_none(value: Any) -> Optional[str]:
+    """Data-subject identity or None (gdpr-check-f).
+
+    A namespace prefix (agent:/bot:/space:/owner:/system:,
+    human/alice separator spellings) is a second identity
+    beside the bare name: data registered under agent:alice
+    survived erasure of alice, while the consent face
+    (grant authority) already refused it.  Judgement
+    delegates to the approval reserved-identity authority;
+    email, café/Chinese and spaced names keep."""
+    text = compliance_exact_text_or_none(value, cap=256)
+    if text is None:
+        return None
+    from src.common.approval_value import _reserved_identity
+
+    return None if _reserved_identity(text) else text
+
+
+_NAMESPACE_PREFIXES = (
+    "role", "principal", "human", "agent", "bot", "user",
+    "owner", "space", "company", "system", "admin", "root",
+    "service", "team", "group", "member", "employee", "ceo",
+    "jarvis", "session", "device")
+
+
+def compliance_stored_identity_key(value: Any) -> Optional[str]:
+    """Canonical identity of a stock stored key (gdpr-check-f).
+
+    Stock shadow spellings (NFD/NBSP) and stock namespace rows
+    (agent:alice) are the same person, so access/erasure
+    resolve them instead of leaving personal data behind a
+    second identity; reserved placeholders resolve to None."""
+    text = compliance_scope_key(value)
+    if text is None:
+        return None
+    judged = compliance_identity_or_none(text)
+    if judged is not None:
+        return judged
+    for sep in (":", "/", "\\", "|", "∕", "⁄", "╱", "⧸"):
+        head, found, rest = text.partition(sep)
+        if found and head.casefold() in _NAMESPACE_PREFIXES:
+            return compliance_identity_or_none(rest)
+    return None
 
 
 def compliance_exact_count(value: Any) -> int:

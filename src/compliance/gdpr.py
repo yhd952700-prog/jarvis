@@ -31,8 +31,9 @@ from src.common.compliance_value import (
     compliance_exact_epoch, compliance_exact_id, compliance_exact_optional, compliance_exact_scope_list,
     compliance_exact_store_rows, compliance_exact_str_list,
     compliance_exact_str_list_or_empty, compliance_exact_text,
-    compliance_exact_text_or_none, compliance_risk_level,
-    compliance_scope_key, exact_row_fields, exact_store_get,
+    compliance_exact_text_or_none, compliance_identity_or_none,
+    compliance_risk_level, compliance_scope_key,
+    compliance_stored_identity_key, exact_row_fields, exact_store_get,
     valid_enum_member,
 )
 
@@ -244,6 +245,15 @@ class PrivacyByDesignChecklist:
 # ---------------------------------------------------------------------------
 
 
+def _required_identity(user_id: Any) -> str:
+    """Data-subject identity or ValueError (gdpr-check-f):
+    a namespace second identity never registers/submits."""
+    uid = compliance_identity_or_none(user_id)
+    if uid is None:
+        raise ValueError("invalid compliance user id")
+    return uid
+
+
 class DataSubjectRightsManager:
     """Manages data subject rights requests under GDPR.
 
@@ -275,7 +285,7 @@ class DataSubjectRightsManager:
         """
         request = DataSubjectRequest(
             request_id=str(uuid.uuid4()),
-            user_id=compliance_exact_text(user_id, "user id", cap=256),
+            user_id=_required_identity(user_id),
             right=compliance_exact_enum_or_raise(right, DataSubjectRight, "right"),
             details=compliance_details(details),
         )
@@ -300,12 +310,12 @@ class DataSubjectRightsManager:
         requests = compliance_exact_store_rows(
             self._requests, DataSubjectRequest, "request_id")
         if user_id is not None:
-            uid = compliance_exact_text_or_none(user_id, cap=256)
+            uid = compliance_identity_or_none(user_id)
             if uid is None:
                 return []
             requests = [r for r in requests
-                        if compliance_exact_text_or_none(
-                            exact_row_fields(r, DataSubjectRequest).get("user_id"), cap=256) == uid]
+                        if compliance_stored_identity_key(
+                            exact_row_fields(r, DataSubjectRequest).get("user_id")) == uid]
         if status is not None:
             text = compliance_exact_id(status)
             if text is None:
@@ -430,12 +440,12 @@ class DataSubjectRightsManager:
         from itertools import islice
 
         return [key for key in islice(dict.keys(self._user_data), 10000)
-                if compliance_scope_key(key) == uid]
+                if compliance_stored_identity_key(key) == uid]
 
     def _clean_user_data(self, user_id: Any) -> dict[str, Any]:
         """导出读面唯一清洗（export-check e）：存量篡改表读空、
         敏感键剥离、非 JSON 值读 None、深拷贝绝不活别名。"""
-        uid = compliance_exact_text_or_none(user_id, cap=256)
+        uid = compliance_identity_or_none(user_id)
         if uid is None or type(self._user_data) is not dict:
             return {}
         merged: dict[str, Any] = {}
@@ -456,7 +466,7 @@ class DataSubjectRightsManager:
         Returns a structured dictionary of all data categories held
         about the user.
         """
-        uid = compliance_exact_text_or_none(user_id, cap=256)
+        uid = compliance_identity_or_none(user_id)
         user_data = self._clean_user_data(user_id)
         return {
             "user_id": uid,
@@ -472,7 +482,7 @@ class DataSubjectRightsManager:
         Includes data the user has provided and data derived from
         their activities.
         """
-        uid = compliance_exact_text_or_none(user_id, cap=256)
+        uid = compliance_identity_or_none(user_id)
         user_data = self._clean_user_data(user_id)
         try:
             fmt = compliance_exact_optional(format, "format") or "json"
@@ -499,7 +509,7 @@ class DataSubjectRightsManager:
             Dictionary with counts of erased items per category.
         """
         erased: dict[str, int] = {}
-        uid = compliance_exact_text_or_none(user_id, cap=256)
+        uid = compliance_identity_or_none(user_id)
         if uid is None or type(self._user_data) is not dict:
             return erased
         stored_keys = self._stored_user_keys(uid)
@@ -586,7 +596,7 @@ class DataSubjectRightsManager:
 
     def register_user_data(self, user_id: str, data: dict[str, Any]) -> None:
         """Register user data for access/erasure operations."""
-        uid = compliance_exact_text(user_id, "user id", cap=256)
+        uid = _required_identity(user_id)
         if type(data) is not dict:
             raise ValueError("invalid compliance user data")
         cleaned = clean_export_value(data)
