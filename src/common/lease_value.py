@@ -27,18 +27,50 @@ MAX_CAPABILITIES = 128
 def _unsafe_text(text: str) -> bool:
     # Bidi/format/surrogate/line-separator characters disguise an
     # identity in logs and UIs; secret-shaped text is not an id.
+    # PUA/leading-mark shadow glyphs and separator-split secrets
+    # are the same second identity (lease-check-e); judgement
+    # delegates to the org authority, no second scan copy.
     if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
            for ch in text):
         return True
-    from src.common.session_value import secret_shaped_text
+    from src.common.org_value import _shadow_text, _split_secret
 
-    return secret_shaped_text(text)
+    if not text:
+        return False
+    if _shadow_text(text) or _split_secret(text):
+        return True
+    # A split secret hiding in one path segment is still the
+    # secret (``/lease/s.k-...`` compacted whole loses the
+    # ``sk-`` shape behind the prefix segment).
+    return any(_split_secret(segment)
+               for segment in text.replace("\\", "/").split("/"))
 
 
 def id_or_none(value: Any) -> Optional[str]:
-    """Bounded single-line identity, or None (never a repr)."""
-    judged = single_line_or_none(value, MAX_ID_CHARS)
+    """Bounded single-line identity, or None (never a repr).
+
+    Fullwidth spelling folds to the one identity; encoded,
+    Windows-device, ADS-stream and edge-punctuation spellings
+    are second identities beside the bare one (lease-check-e).
+    Prefix (``jarvis:lease:``), endpoint (``localhost:2379``),
+    model-scope (``llama3:8b``) and dotted capability names keep.
+    """
+    if type(value) is not str or len(value) > MAX_ID_CHARS + 64:
+        return None
+    judged = single_line_or_none(
+        unicodedata.normalize("NFKC", value), MAX_ID_CHARS)
     if judged is None or _unsafe_text(judged):
+        return None
+    from src.common.grant_value import _encoded_shadow
+    from src.common.path_value import _windows_alias_stem
+
+    if _encoded_shadow(judged) or _windows_alias_stem(judged):
+        return None
+    if judged[0] in ".-" or judged.endswith("."):
+        return None
+    segments = judged.split(":")
+    if any(seg.casefold() == "ads" or seg.startswith("$")
+           for seg in segments[1:]):
         return None
     return judged
 
@@ -118,11 +150,16 @@ def capabilities_or_none(value: Any) -> Optional[Tuple[str, ...]]:
     if len(value) > MAX_CAPABILITIES:
         return None
     out: List[str] = []
+    seen = set()
     for item in value:
         judged = id_or_none(item)
         if judged is None:
             return None
-        if judged not in out:
+        # Case/fullwidth shadow duplicates are one capability,
+        # first spelling wins (lease-check-e).
+        fold = judged.casefold()
+        if fold not in seen:
+            seen.add(fold)
             out.append(judged)
     return tuple(out)
 
@@ -132,11 +169,15 @@ def id_list_or_none(value: Any) -> Optional[List[str]]:
     if type(value) not in (list, tuple) or len(value) > 1024:
         return None
     out: List[str] = []
+    seen = set()
     for item in value:
         judged = id_or_none(item)
         if judged is None:
             return None
-        out.append(judged)
+        fold = judged.casefold()
+        if fold not in seen:
+            seen.add(fold)
+            out.append(judged)
     return out
 
 
@@ -188,7 +229,7 @@ def _plain_snapshot(value: Any, depth: int, budget: List[int]):
     if type(value) is int:
         return value if -(2**63) <= value <= 2**63 - 1 else None
     if type(value) is float:
-        return value if math.isfinite(value) else None
+        return value + 0.0 if math.isfinite(value) else None
     if type(value) is str:
         if len(value) > MAX_PATH_CHARS or _unsafe_text(value):
             return None
@@ -207,10 +248,21 @@ def _plain_snapshot(value: Any, depth: int, budget: List[int]):
         if len(value) > 128:
             return None
         out_dict = {}
+        seen_keys = set()
         for key, item in value.items():
             if type(key) is not str or not key \
                     or len(key) > MAX_ID_CHARS or _unsafe_text(key):
                 return None
+            # Sensitive-synonym keys (csrf/jwt/pass_word) and
+            # case-shadow duplicate keys rode the snapshot beside
+            # the real fields (lease-check-e); sensitive judgement
+            # delegates to the auth authority, author keeps.
+            from src.common.auth_value import _sensitive_key
+
+            fold = unicodedata.normalize("NFKC", key).casefold()
+            if _sensitive_key(key) or fold in seen_keys:
+                return None
+            seen_keys.add(fold)
             judged = _plain_snapshot(item, depth + 1, budget)
             if judged is None and item is not None:
                 return None
@@ -280,11 +332,15 @@ def endpoint_list_or_none(value: Any) -> Optional[List[str]]:
             or len(value) > 64:
         return None
     out: List[str] = []
+    seen = set()
     for item in value:
         judged = id_or_none(item)
         if judged is None:
             return None
-        out.append(judged)
+        fold = judged.casefold()
+        if fold not in seen:
+            seen.add(fold)
+            out.append(judged)
     return out
 
 
@@ -320,8 +376,11 @@ def redis_counter_or_none(value: Any, *, low: int = 0) -> Optional[int]:
     if type(value) is not str or not value or len(value) > 19:
         return None
     digits = value[1:] if value.startswith("-") else value
-    if not digits.isdigit() or (len(digits) > 1
-                                and digits.startswith("0")):
+    # ASCII digits only: fullwidth/Arabic digits parsed as a
+    # second counter spelling and superscript digits crashed
+    # int() outright (lease-check-e).
+    if not digits or any(ch not in "0123456789" for ch in digits) \
+            or (len(digits) > 1 and digits.startswith("0")):
         return None
     parsed = int(value)
     return parsed if low <= parsed <= MAX_REDIS_COUNTER else None
@@ -348,7 +407,8 @@ def redis_text_or_none(value: Any, max_len: int = 4096) -> Optional[str]:
             value = value.decode("utf-8")
         except UnicodeDecodeError:
             return None
-    if type(value) is not str or len(value) > max_len:
+    if type(value) is not str or len(value) > max_len \
+            or _unsafe_text(value):
         return None
     return value
 
@@ -400,9 +460,18 @@ def redis_capabilities_or_none(value: Any) -> Optional[Tuple[str, ...]]:
 
 
 def redis_holder_or_none(value: Any) -> Optional[str]:
-    """Stored lease holder: judged identity, never secret/bidi."""
+    """Stored lease holder: judged identity, never secret/bidi.
+
+    A namespace spelling (``agent:alice`` / ``human/alice``) is
+    a second holder beside the bare one (lease-check-e);
+    reserved judgement delegates to the principal authority.
+    """
     judged = id_or_none(value)
     if judged is None or "|" in judged:
+        return None
+    from src.common.principal_names import reserved_principal_identity
+
+    if reserved_principal_identity(judged):
         return None
     return judged
 
@@ -492,9 +561,21 @@ def etcd_endpoint_or_none(value: Any) -> Optional[Tuple[str, int]]:
             return None
     if not host or host.startswith((".", "-")) or ".." in host:
         return None
-    if not host.startswith("[") and any(
-            not (ch.isalnum() or ch in ".-_") for ch in host):
-        return None
+    if not host.startswith("["):
+        # Underscore/trailing-dot/over-long-label/hex-IP hosts
+        # are second endpoint spellings beside the real host
+        # (lease-check-e); labels are DNS-shaped, ASCII only.
+        if len(host) > 253 or host.endswith("."):
+            return None
+        labels = host.split(".")
+        if any(not label or len(label) > 63
+               or label.startswith("-") or label.endswith("-")
+               or any(not (ch.isascii() and ch.isalnum())
+                      and ch != "-" for ch in label)
+               for label in labels):
+            return None
+        if len(labels) == 1 and labels[0].casefold().startswith("0x"):
+            return None
     return host, port
 
 
@@ -533,12 +614,23 @@ def etcd_key_or_none(value: Any) -> Optional[str]:
 
 
 def etcd_value_or_none(value: Any) -> Optional[bytes]:
-    """Exact bounded etcd value bytes (exact str encodes)."""
+    """Exact bounded etcd value bytes (exact str encodes).
+
+    Secret/shadow text in bytes form rode the same judgement
+    the str form refused (lease-check-e); lease values are
+    text rows, so undecodable bytes refuse too.
+    """
     if type(value) is str:
         if len(value) > MAX_ETCD_VALUE_BYTES or _unsafe_text(value):
             return None
         return value.encode("utf-8")
     if type(value) is not bytes or len(value) > MAX_ETCD_VALUE_BYTES:
+        return None
+    try:
+        text = value.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if _unsafe_text(text):
         return None
     return value
 
@@ -576,7 +668,7 @@ def etcd_kvs_or_none(value: Any):
         except Exception:  # noqa: BLE001 - garbage gateway shape
             return None
         if etcd_key_or_none(key_text) is None \
-                or len(val) > MAX_ETCD_VALUE_BYTES:
+                or etcd_value_or_none(val) is None:
             return None
         out.append((key_text, val))
     return out
