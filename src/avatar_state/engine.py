@@ -78,10 +78,14 @@ from src.common.mascot_value import (
     detail_text,
     epoch_or_none,
     mascot_id_or_none,
+    next_seq_or_none,
+    past_epoch_or_none,
     payload_or_none,
     seen_ids_or_empty,
     seq_or_none,
 )
+
+_MAX_SEQ = 2**63 - 1  # exhausted sentinel, never assignable
 
 __all__ = [
     "AvatarState",
@@ -331,7 +335,7 @@ class AvatarEvent:
             raise ValueError("type must be a bounded single-line string")
         object.__setattr__(self, "type", event_type)
         # 校验并规范化 UUID（非法值抛 ValueError；非字符串不 str 化）。
-        if not isinstance(self.event_id, str):
+        if type(self.event_id) is not str:
             raise ValueError("event_id must be a UUID string")
         object.__setattr__(self, "event_id", str(uuid.UUID(self.event_id)))
         if seq_or_none(self.seq) is None:
@@ -612,7 +616,15 @@ class AvatarStateEngine:
         agent_id 与 employee_id 同一标识，二选一（都给须一致）。
         """
         if employee_id is not None:
-            if agent_id is not None and agent_id != employee_id:
+            # NFD/NFC and NBSP spellings are one identity
+            # (mascot-check-c); raw != reported them different.
+            judged_agent = mascot_id_or_none(agent_id)
+            judged_employee = mascot_id_or_none(employee_id)
+            if agent_id is not None and (
+                    judged_agent != judged_employee
+                    if judged_agent is not None
+                    and judged_employee is not None
+                    else agent_id != employee_id):
                 raise ValueError("agent_id and employee_id differ")
             agent_id = employee_id
         if not agent_id:
@@ -658,10 +670,13 @@ class AvatarStateEngine:
             event = replace(event, type=canonical)
         # 补全 seq（全局单调）与服务端时间戳。
         if event.seq == 0:
+            if self._next_seq > _MAX_SEQ - 1:
+                raise ValueError("avatar event seq exhausted")
             event = replace(event, seq=self._next_seq)
             self._next_seq += 1
         else:
-            self._next_seq = max(self._next_seq, event.seq + 1)
+            self._next_seq = max(
+                self._next_seq, min(event.seq + 1, _MAX_SEQ))
         if event.timestamp is None:
             event = replace(event, timestamp=now)
 
@@ -685,6 +700,10 @@ class AvatarStateEngine:
             self._event_ttl is not None
             and now - event.timestamp > self._event_ttl
         ):
+            return reject(ApplyReason.EXPIRED)
+        # Far-future timestamps pinned completed/updated_at and
+        # defeated prune; skew tolerance only (mascot-check-c).
+        if past_epoch_or_none(event.timestamp, now) is None:
             return reject(ApplyReason.EXPIRED)
 
         if agent is None:
@@ -934,8 +953,8 @@ class AvatarStateEngine:
         for scope in agent.scopes.values():
             if (
                 scope.state is AvatarState.COMPLETED
-                and scope.completed_deadline is not None
-                and scope.completed_deadline <= now
+                and (scope.completed_deadline is None
+                     or scope.completed_deadline <= now)
             ):
                 scope.state = AvatarState.IDLE
                 scope.completed_deadline = None
@@ -1190,7 +1209,7 @@ class AvatarStateEngine:
             return None
 
         with self._lock:
-            next_seq = seq_or_none(self._next_seq)
+            next_seq = next_seq_or_none(self._next_seq)
             seen_raw = self._seen_event_ids
             seen = seen_ids_or_empty(
                 list(seen_raw)[:MAX_SEEN_EVENT_IDS]
@@ -1290,8 +1309,9 @@ class AvatarStateEngine:
         if type(data) not in (dict, MappingProxyType):
             data = {}
         with self._lock:
-            next_seq = seq_or_none(data.get("next_seq"))
-            self._next_seq = next_seq if next_seq and next_seq >= 1 else 1
+            next_seq = next_seq_or_none(data.get("next_seq"))
+            self._next_seq = next_seq if next_seq is not None else 1
+            import_now = wall_reading(self._clock)
             self._seen_event_ids = {}
             seen = data.get("seen_event_ids")
             if type(seen) in (list, tuple):
@@ -1314,7 +1334,8 @@ class AvatarStateEngine:
                     last_seq=last_seq if last_seq is not None else -1,
                     last_event_id=mascot_id_or_none(
                         raw.get("last_event_id")),
-                    updated_at=epoch_or_none(raw.get("updated_at")),
+                    updated_at=past_epoch_or_none(
+                        raw.get("updated_at"), import_now),
                 )
                 max_last_seq = max(max_last_seq, agent.last_seq)
                 agent.scopes = {}
@@ -1338,10 +1359,20 @@ class AvatarStateEngine:
                                 continue
                         if task_id in agent.scopes:
                             continue
+                        deadline = epoch_or_none(
+                            scope_raw.get("completed_deadline"))
+                        if state is not AvatarState.COMPLETED:
+                            deadline = None
+                        elif (deadline is None or deadline
+                              > import_now + 300.0
+                              + self._completed_ttl):
+                            # Missing/far-future deadline pinned
+                            # completed forever; read idle.
+                            state = AvatarState.IDLE
+                            deadline = None
                         agent.scopes[task_id] = _Scope(
                             state=state,
-                            completed_deadline=epoch_or_none(
-                                scope_raw.get("completed_deadline")),
+                            completed_deadline=deadline,
                             detail=detail_or_empty(scope_raw.get("detail")),
                             activity=activity_or_none(
                                 scope_raw.get("activity")),
@@ -1369,13 +1400,13 @@ class AvatarStateEngine:
                             run_id=mascot_id_or_none(item.get("run_id")),
                             detail=detail_or_empty(item.get("detail")),
                             last_seq=task_seq if task_seq is not None else -1,
-                            updated_at=epoch_or_none(
-                                item.get("updated_at")),
+                            updated_at=past_epoch_or_none(
+                                item.get("updated_at"), import_now),
                         )
                 self._agents[judged_id] = agent
             # next_seq 永不回退到已用 seq 之下（序号不重复）。
             if max_last_seq >= self._next_seq:
-                self._next_seq = max_last_seq + 1
+                self._next_seq = min(max_last_seq + 1, _MAX_SEQ)
 
     def expire_transient_on_restore(
         self, now: float | None = None
@@ -1415,8 +1446,8 @@ class AvatarStateEngine:
                         counts["executing_expired"] += 1
                     elif (
                         scope.state is AvatarState.COMPLETED
-                        and scope.completed_deadline is not None
-                        and scope.completed_deadline <= moment
+                        and (scope.completed_deadline is None
+                             or scope.completed_deadline <= moment)
                     ):
                         scope.state = AvatarState.IDLE
                         scope.completed_deadline = None

@@ -26,7 +26,9 @@ __all__ = [
     "MAX_COLLABORATORS",
     "mascot_id_or_none",
     "epoch_or_none",
+    "past_epoch_or_none",
     "seq_or_none",
+    "next_seq_or_none",
     "detail_text",
     "collaborators_or_empty",
     "payload_or_none",
@@ -142,11 +144,38 @@ def epoch_or_none(value: Any) -> float | None:
     return number
 
 
+def past_epoch_or_none(value: Any, now: Any,
+                       skew: float = 300.0) -> float | None:
+    """Epoch that is not in the future (clock-skew tolerance).
+
+    A far-future event/updated_at/deadline pinned the mascot in
+    completed forever and defeated prune (mascot-check-c)."""
+    epoch = epoch_or_none(value)
+    moment = epoch_or_none(now)
+    if epoch is None or moment is None or epoch > moment + skew:
+        return None
+    return epoch
+
+
 def seq_or_none(value: Any) -> int | None:
-    """True-int sequence inside SQLite INTEGER range."""
+    """True-int sequence inside SQLite INTEGER range, with one
+    headroom value: _MAX_SEQ itself is the exhausted sentinel
+    for next_seq, never an assignable event seq (assigning it
+    overflowed next_seq past SQLite range and crashed emit)."""
     if type(value) is not int:
         return None
-    if value < 0 or value > _MAX_SEQ:
+    if value < 0 or value > _MAX_SEQ - 1:
+        return None
+    return value
+
+
+def next_seq_or_none(value: Any) -> int | None:
+    """Next assignable seq: 1.._MAX_SEQ, where _MAX_SEQ reads
+    exhausted (no seq left to assign) and must round-trip
+    export/import/meta instead of reading back as 1 (reuse)."""
+    if type(value) is not int:
+        return None
+    if value < 1 or value > _MAX_SEQ:
         return None
     return value
 
@@ -356,6 +385,11 @@ def persist_path_or_none(value: Any) -> str | None:
         if segment in ("", ".", "..") or (
                 len(segment) == 2 and segment[1] == ":"):
             continue
+        # NBSP/ideographic-space segments are visual shadows of
+        # the ASCII-space file (one db, two spellings).
+        if any(ch != " " and unicodedata.category(ch) == "Zs"
+               for ch in segment):
+            return None
         if alias_component_or_none(segment) is None:
             return None
     return text
@@ -393,7 +427,7 @@ def meta_seq_or_none(value: Any) -> int | None:
     if (not text or len(text) > 19
             or any(ch not in "0123456789" for ch in text)):
         return None
-    return seq_or_none(int(text))
+    return next_seq_or_none(int(text))
 
 
 _PRESENTATION_DETAIL_KEYS = frozenset(
@@ -441,6 +475,7 @@ def presentation_verdict_or_none(
             or not animation.startswith("mascot-anim-")
             or reduced != "mascot-static"
             or _has_control(static) or not _has_visible(static)
+            or static != _canonical(static)
             or _secret_shaped(static)):
         return None
     detail_keys = value.get("detail_keys")
@@ -470,8 +505,11 @@ def presentation_verdict_or_none(
                     "mascot-anim-")
                 or cleaned["reduced_motion_class"] != "mascot-static"
                 or cleaned["label_zh"] != cleaned["label_zh"].strip()
+                or cleaned["label_zh"] != _canonical(cleaned["label_zh"])
                 or cleaned["static_badge"]
-                != cleaned["static_badge"].strip()):
+                != cleaned["static_badge"].strip()
+                or cleaned["static_badge"]
+                != _canonical(cleaned["static_badge"])):
             return None
         activity = cleaned
     return {

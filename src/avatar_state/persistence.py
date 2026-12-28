@@ -33,8 +33,8 @@ from .engine import AvatarApplyResult, AvatarStateEngine, AvatarEvent
 from src.common.duration_value import bounded_duration
 from src.common.mascot_value import (
     applied_flag, epoch_or_none, mascot_id_or_none, meta_seq_or_none,
-    payload_or_none, persist_path_or_none, seen_ids_or_empty,
-    seq_or_none)
+    next_seq_or_none, past_epoch_or_none, payload_or_none,
+    persist_path_or_none, seen_ids_or_empty, seq_or_none)
 from src.common.sqlite_store import SqliteCloseMixin
 
 logger = logging.getLogger(__name__)
@@ -100,7 +100,7 @@ def _snapshot_consistent(state, snap_seq) -> bool:
     compact writes max_seq = next_seq - 1 and no agent
     high-water mark exceeds it. A tampered max_seq must not
     hide journal rows from replay (mascot-check-b)."""
-    next_seq = seq_or_none(state.get("next_seq"))
+    next_seq = next_seq_or_none(state.get("next_seq"))
     if next_seq is None or next_seq < 1 or snap_seq != next_seq - 1:
         return False
     agents = state.get("agents")
@@ -225,9 +225,10 @@ class AvatarStateStore(SqliteCloseMixin):
                         # 被拒事件不重放状态，但 seen/seq 须保留。
                         engine.remember_event_id(event_id)
                         engine._next_seq = max(  # noqa: SLF001
-                            engine._next_seq, judged_seq + 1)  # noqa: SLF001
+                            engine._next_seq,
+                            min(judged_seq + 1, 2**63 - 1))
                         continue
-                    judged_ts = epoch_or_none(ts)
+                    judged_ts = past_epoch_or_none(ts, self._now())
                     try:
                         parsed_payload = _strict_json_loads(payload) \
                             if type(payload) is str and payload \
@@ -367,7 +368,7 @@ class AvatarStateStore(SqliteCloseMixin):
         state = engine.export_state()
         if not isinstance(state, dict):
             state = {}
-        judged_next = seq_or_none(state.get("next_seq"))
+        judged_next = next_seq_or_none(state.get("next_seq"))
         max_seq = (judged_next - 1) if judged_next else 0
         state["next_seq"] = max_seq + 1
         with self._lock:
@@ -427,7 +428,8 @@ class AvatarStateStore(SqliteCloseMixin):
             "db_path": self._path,
             "journal_rows": rows,
             "snapshot_seq": seq_or_none(snap[0]) if snap else None,
-            "snapshot_at": epoch_or_none(snap[1]) if snap else None,
+            "snapshot_at": past_epoch_or_none(snap[1], self._now())
+            if snap else None,
             "recorded": self._recorded,
             "record_errors": self._record_errors,
             "compactions": self._compactions,
