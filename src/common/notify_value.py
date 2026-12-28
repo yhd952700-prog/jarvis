@@ -138,9 +138,84 @@ def push_enabled_value(value: Any) -> bool:
     return value is True
 
 
+def _invisible_char(char: str) -> bool:
+    code = ord(char)
+    return unicodedata.category(char) in (
+        "Cc", "Cf", "Cs", "Zl", "Zp") \
+        or char in ("\u2800", "\u3164", "\uffa0", "\ufffc",
+                    "\u034f", "\u17b4", "\u17b5") \
+        or 0xFE00 <= code <= 0xFE0F \
+        or 0xE0100 <= code <= 0xE01EF \
+        or 0xE0000 <= code <= 0xE007F \
+        or 0xFDD0 <= code <= 0xFDEF \
+        or code & 0xFFFE == 0xFFFE
+
+
+def _mixed_homoglyph(text: str) -> bool:
+    # Latin mixed with Cyrillic/Greek lookalikes is a shadow of
+    # the Latin identity; pure non-Latin names stay real
+    # (endpoint-check b, discovery/context shape). Judgement
+    # delegates to the one shadow-fold authority.
+    if not any(char.isascii() and char.isalpha() for char in text):
+        return False
+    from src.common.principal_names import shadow_fold_text
+
+    demarked = "".join(
+        char for char in unicodedata.normalize("NFKD", text)
+        if not unicodedata.category(char).startswith("M")
+        and char not in ("\u200c", "\u200d")).casefold()
+    return shadow_fold_text(text) != demarked
+
+
+def _exact_key_view(row: Any, fields: tuple) -> Optional[dict]:
+    """Exact-str-key view of a stored row, or None.
+
+    Evil dict/str-subclass hooks never run; a shadow spelling
+    of a known field beside the exact field refuses the whole
+    row instead of presenting two identities (endpoint-check b,
+    member-check-f shape)."""
+    if type(row) is not dict:
+        return None
+    from src.common.principal_names import shadow_fold_text
+
+    out = {}
+    for key, val in dict.items(row):
+        if type(key) is not str:
+            return None
+        if key not in fields \
+                and shadow_fold_text(key).strip() in fields:
+            return None
+        out[key] = val
+    return out
+
+
 def push_account_or_none(value: Any) -> Optional[str]:
+    """One principal identity for a push account, else None.
+
+    Fullwidth, ``human:``-prefixed and NBSP/multi-space
+    spellings were shadow accounts beside the principal:
+    subscriptions registered under one spelling were invisible
+    to sends/removals under the other. Canonical form is
+    NFKC + Zs folding + space collapse through the principal
+    authority; mixed-script homoglyphs refuse, pure non-Latin
+    names keep (endpoint-check b)."""
     text = _label(value, NOTICE_OWNER_MAX)
-    return text or None
+    if not text:
+        return None
+    canonical = " ".join(
+        "".join(" " if unicodedata.category(char) == "Zs" else char
+                for char in unicodedata.normalize("NFKC", text)
+                ).split())
+    if not canonical or any(_invisible_char(char)
+                            for char in canonical) \
+            or _mixed_homoglyph(canonical):
+        return None
+    from src.common.principal_names import principal_or_none
+
+    principal = principal_or_none(canonical)
+    if principal is None or _mixed_homoglyph(principal):
+        return None
+    return principal
 
 
 def subscription_key_or_none(value: Any, *, min_len: int,
@@ -384,22 +459,48 @@ def push_endpoint_text_or_none(value: Any) -> Optional[str]:
     """
     if type(value) is not str or len(value) > PUSH_ENDPOINT_MAX + 64:
         return None
-    text = value.strip()
-    # WNS endpoints carry the subscription capability as
-    # ?token=...; that query value is the endpoint itself, not
-    # a leaked secret. Mask it for the secret-shape check only
-    # (other secret shapes in path/query still refuse).
-    import re as _re
-
-    probe = _re.sub(r"([?&]token=)[^&#]+", r"\1x", text,
-                    flags=_re.IGNORECASE)
+    # Invisible bytes refuse on the raw value: strip() would
+    # silently swallow a trailing Zl/Zp into the root identity.
+    if any(_invisible_char(char) for char in value):
+        return None
+    text = value.strip(" \t")
     if not text or len(text) > PUSH_ENDPOINT_MAX \
             or any(char.isspace() for char in text) \
             or draft_label_or_none(text) != text \
-            or _secret_shaped(probe):
+            or any(_invisible_char(char) for char in text):
         return None
-    if any(unicodedata.category(char) in ("Cc", "Cs", "Cf")
-           for char in text):
+    # WNS endpoints carry the subscription capability as
+    # ?token=...; that query value is the endpoint itself, not
+    # a leaked secret. Drop the token parameter for the
+    # secret-shape check only (masking it in place falsely
+    # refused a token that was not the last parameter, and
+    # other secret shapes in path/query still refuse).
+    # Separator-split and percent-encoded secrets are judged
+    # on their reassembled/decoded spelling too: canonical
+    # normalisation turned %73%6b-... into a plain secret
+    # endpoint that had passed judgement (endpoint-check b).
+    from urllib.parse import unquote
+
+    base, sep, query = text.partition("?")
+    if sep:
+        kept = [part for part in query.split("&")
+                if unquote(part.split("=", 1)[0]).lower() != "token"]
+        probe = base + ("?" + "&".join(kept) if kept else "")
+    else:
+        probe = text
+    variants = {probe, unquote(probe), unquote(unquote(probe))}
+    # Per-segment spellings too: compacting the whole URL
+    # glues the host onto a split secret and loses the word
+    # boundary the secret judgement needs.
+    for segment in re.split(r"[/\?&=;]", probe):
+        variants.add(segment)
+        variants.add(unquote(segment))
+    for variant in list(variants):
+        variants.add("".join(
+            char for char in variant if char not in " |._:/\\"))
+        variants.add("".join(
+            "-" if char in " |._:/\\" else char for char in variant))
+    if any(_secret_shaped(variant) for variant in variants):
         return None
     return text
 
@@ -432,8 +533,22 @@ def canonical_push_endpoint_or_none(value: Any) -> Optional[str]:
     if canonical.startswith(dotted):
         canonical = f"https://{parsed.host_ascii}" \
             + canonical[len(dotted):]
-    # Secret shape already judged by push_endpoint_text_or_none
-    # (with the WNS ?token= capability exemption) above.
+    # Empty path and empty query segments are the same
+    # subscription as "/" and the compact query: each spelling
+    # registered a duplicate row (endpoint-check b).
+    base, sep, query = canonical.partition("?")
+    if base.count("/") == 2:
+        base += "/"
+    if sep:
+        kept = [part for part in query.split("&") if part]
+        canonical = base + ("?" + "&".join(kept) if kept else "")
+    else:
+        canonical = base
+    # Re-judge the canonical spelling itself: normalisation
+    # can reveal a secret the raw spelling hid (percent-encoded
+    # sk-...), and the canonical form is what rides outward.
+    if push_endpoint_text_or_none(canonical) is None:
+        return None
     if len(canonical) > PUSH_ENDPOINT_MAX:
         return None
     return canonical
@@ -494,7 +609,8 @@ def push_subscription_keys_or_none(keys: Any) -> Optional[dict]:
     to exactly 16 bytes; padding/whitespace variants of the
     same key read back as one canonical identity.
     """
-    if type(keys) is not dict:
+    keys = _exact_key_view(keys, ("p256dh", "auth"))
+    if keys is None:
         return None
     raw_point = _decoded_key_or_none(keys.get("p256dh"),
                                      min_len=80, max_len=128)
@@ -542,7 +658,10 @@ def judged_push_row(row: Any) -> Optional[dict]:
     Extra stored fields (secret-shaped or not) never ride out;
     the copy is detached from the stored row.
     """
-    if type(row) is not dict:
+    row = _exact_key_view(
+        row, ("account", "endpoint", "keys", "expiration_time",
+              "expirationTime", "created_at"))
+    if row is None:
         return None
     account = push_account_or_none(row.get("account"))
     # Canonical identity + decoded-shape keys (endpoint-check):
