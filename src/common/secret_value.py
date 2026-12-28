@@ -43,13 +43,19 @@ def _invisible(ch: str) -> bool:
     if ch in ("\u200c", "\u200d"):
         return False
     code = ord(ch)
-    if code == 0x034F or 0xFE00 <= code <= 0xFE0F \
+    if code == 0x034F or 0x20D0 <= code <= 0x20F0 \
+            or 0xFE20 <= code <= 0xFE2F \
+            or 0xFE00 <= code <= 0xFE0F \
             or 0xE0100 <= code <= 0xE01EF \
             or 0xE0000 <= code <= 0xE007F \
             or 0xFDD0 <= code <= 0xFDEF \
             or code & 0xFFFE == 0xFFFE:
         return True
-    return unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+    # Enclosing marks / private-use / unassigned code points are
+    # shadow spellings beside the bare identity (secret-check-f;
+    # approval face already refused Me/Co/Cn).
+    return unicodedata.category(ch) in (
+        "Cc", "Cf", "Cs", "Zl", "Zp", "Me", "Co", "Cn")
 
 
 def _identity_text(value, cap: int) -> Optional[str]:
@@ -72,6 +78,21 @@ def _identity_text(value, cap: int) -> Optional[str]:
     return value
 
 
+def _reserved_or_homoglyph(value: str) -> bool:
+    """Namespace/reserved second identity or mixed homoglyph.
+
+    Judgement delegates to the approval/path authorities, never a
+    local copy: agent:/human/ prefixes and null/global_legacy
+    placeholders rode secret names and Space keys beside the bare
+    identity while approval/budget/member already refused them
+    (secret-check-f)."""
+    from .approval_value import _reserved_identity
+    from .path_value import mixed_homoglyph
+
+    return value.lower() in ("n/a",) \
+        or _reserved_identity(value) or mixed_homoglyph(value)
+
+
 def secret_name(value) -> Optional[str]:
     """A usable secret name (canonical NFC spelling), or None.
 
@@ -87,7 +108,17 @@ def secret_name(value) -> Optional[str]:
         return None
     if value.endswith(_OWNERSHIP_SUFFIX) or "\\" in value:
         return None
-    if any(seg in ("", ".", "..") for seg in value.split("/")):
+    if _reserved_or_homoglyph(value):
+        return None
+    # Windows device-alias segments (CON/con.txt/COM1, 8.3 alias)
+    # and trailing dots were second spellings beside the bare name
+    # on Windows (secret-check-f); judgement delegates to the path
+    # authority.  Colon refs (model_hub:account:<id>) are the
+    # legitimate internal key shape and stay.
+    from .path_value import _windows_alias_stem
+
+    if any(seg in ("", ".", "..") or _windows_alias_stem(seg)
+           or seg.endswith(".") for seg in value.split("/")):
         return None
     return value
 
@@ -152,6 +183,14 @@ def secret_space_key(value) -> Optional[str]:
     if value is None or value == "__unassigned__" \
             or value.startswith(_RESERVED_SPACE_PREFIXES):
         return None
+    # Namespace/reserved/homoglyph spellings and Windows-alias or
+    # path shapes (a/b, ../alice, CON, alice., alice:ads) were a
+    # second Space beside the bare one (secret-check-f).
+    from .path_value import component_or_none
+
+    if _reserved_or_homoglyph(value) \
+            or component_or_none(value) != value:
+        return None
     return value
 
 
@@ -191,12 +230,44 @@ def secret_passphrase(value, *, new: bool = False) -> Optional[str]:
     if new:
         if any(_invisible(ch) for ch in value):
             return None
+        if _weak_new_passphrase(value):
+            return None
         visible = [ch for ch in value
                    if not ch.isspace()
                    and not unicodedata.category(ch).startswith("M")]
         if len(visible) < _MIN_NEW_PASSPHRASE:
             return None
     return value
+
+
+_WEAK_PASSPHRASES = frozenset({
+    "password", "passw0rd", "12345678", "123456789", "qwertyui",
+    "qwerty123", "abcd1234", "letmein1", "iloveyou", "admin123",
+    "jarvis123", "changeme", "secret123"})
+
+
+def _weak_new_passphrase(value: str) -> bool:
+    """Predictable new passphrase (secret-check-f).
+
+    Common words, one repeated character, short-period tiling and
+    monotonic sequences read as length-8 substance but guess in
+    seconds; historical unlock (new=False) is unchanged."""
+    folded = value.strip().lower()
+    if folded in _WEAK_PASSPHRASES or folded.startswith("jarvis"):
+        return True
+    compact = "".join(folded.split())
+    if len(set(compact)) == 1:
+        return True
+    for period in (2, 3, 4):
+        if len(compact) >= period * 2 and compact == (
+                compact[:period] * (len(compact) // period + 1)
+        )[:len(compact)]:
+            return True
+    codes = [ord(ch) for ch in compact]
+    if len(codes) >= 8 and all(
+            b - a == 1 for a, b in zip(codes, codes[1:])):
+        return True
+    return False
 
 
 def secret_kdf(value) -> Optional[str]:
