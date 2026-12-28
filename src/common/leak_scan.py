@@ -147,12 +147,15 @@ RULES: tuple[Rule, ...] = (
         ),
         value_group=1,
     ),
-    # 带前缀的 key 字段（api_key / access_key / azure_key ...）。
+    # 带前缀的 key 字段（api_key / access_key / azure_key ...）；
+    # 环境赋值 OPENAI_API_KEY=/FOO_KEY= 标签前是分隔符，同样命中，
+    # monkey=/hotkey= 标签前是字母，不误伤。
     Rule(
         "带前缀 key 明文",
         re.compile(
-            r"(?i)\b(?:api[_-]?key|access[_-]?key|secret[_-]?key|azure[_-]?key|"
-            r"subscription[_-]?key)\b[\"']?\s*[=:]\s*[\"']?"
+            r"(?i)(?<![A-Za-z0-9])(?:api[_-]?key|access[_-]?key|secret[_-]?key|"
+            r"azure[_-]?key|subscription[_-]?key|"
+            r"(?:[A-Za-z0-9]+[_-])+key)\b[\"']?\s*(?:=>|[=:])\s*[\"']?"
             r"([^\s,;\"'）)}]{4,})"
         ),
         value_group=1,
@@ -161,22 +164,41 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "凭据字段明文",
         re.compile(
-            r"(?i)(?<![A-Za-z0-9_])"
+            r"(?i)(?<![A-Za-z0-9])"
             r"(?:password|passwd|client[_-]?secret|otp[_-]?code|"
             r"totp(?:[_-]?secret)?|pin[_-]?code|ssn|"
+            r"verification[_-]?code|security[_-]?code|cvv|cvc|"
             r"social[_-]?security(?:[_-]?number)?|"
             r"seed[_-]?phrase|mnemonic(?:[_-]?phrase)?)"
-            r"[\"']?\s*(?:[=:]|%3[da]|\\u003[da])\s*[\"']?([^\s,;\"'）)}]{4,})"
+            r"[\"']?\s*(?:=>|[=:]|%3[da]|\\u003[da])\s*[\"']?([^\s,;\"'）)}]{3,})"
         ),
         value_group=1,
     ),
     Rule(
         "凭据字段明文",
         re.compile(
-            r"(?i)(?<![A-Za-z0-9_])"
+            r"(?i)(?<![A-Za-z0-9])"
             r"(?:access[_-]?token|refresh[_-]?token|auth[_-]?token|"
-            r"secret|token)"
-            r"[\"']?\s*[=:]\s*[\"']?([^\s,;\"'）)}]{8,})"
+            r"id[_-]?token|session[_-]?token|secret|token)"
+            r"[\"']?\s*(?:=>|[=:])\s*[\"']?([^\s,;\"'）)}]{8,})"
+        ),
+        value_group=1,
+    ),
+    # 中文凭据标签（验证码：/密码是）与 XML 凭据标签。
+    Rule(
+        "凭据字段明文",
+        re.compile(
+            r"(?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码)"
+            r"\s*(?:[=:：＝]|是)\s*[\"']?([^\s,;\"'）)}]{4,})"
+        ),
+        value_group=1,
+    ),
+    Rule(
+        "凭据字段明文",
+        re.compile(
+            r"(?i)<(?:password|passwd|api[_-]?key|secret|token|credential|"
+            r"private[_-]?key|client[_-]?secret|verification[_-]?code)>"
+            r"([^\s<]{4,})<"
         ),
         value_group=1,
     ),
@@ -192,8 +214,11 @@ RULES: tuple[Rule, ...] = (
             r"\b(?:(?:sk|rk)_(?:live|test)_|hf_|glpat-|gh[pousr]_|xox[baprs]-|"
             r"AIza|npm_|pypi-|github_pat_|ATATT|whsec_|shp(?:at|ss|ca|pa)_|"
             r"sq0(?:atp|csp)-|EAACEdEose0cBA|lin_api_|ntn_|secret_|"
-            r"gl(?:rt|dt|soat|cbt|agent)-|do[oprt]_v1_|HRKU-|xprv)"
+            r"gl(?:rt|dt|soat|cbt|agent)-|do[oprt]_v1_|HRKU-|xprv|"
+            r"pplx-|sbp_|tskey-(?:api|auth|client)-|sntrys_eyJ|phx_|"
+            r"lsv2_(?:pt|sk)_|pcsk_|fw_|ops_eyJ)"
             r"[A-Za-z0-9._-]{8,}"
+            r"|\bAGE-SECRET-KEY-1[A-Z0-9]{20,}"
             r"|\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"
             r"|\bpat[A-Za-z0-9]{14}\.[0-9a-f]{32,}"
             r"|\bdp\.(?:st|pt|sa|scim|audit)\.[A-Za-z0-9._-]{16,}"
@@ -238,7 +263,9 @@ def scan_text(text) -> dict[str, int]:
     # 规避视图：NFKC 折全角、剥零宽字符后再扫（只影响扫描，不回吐原文）。
     body = unicodedata.normalize("NFKC", body)
     body = "".join(c for c in body
-                   if c not in "\u200b\u200c\u200d\u2060\ufeff")
+                   if c not in "\u200b\u200c\u200d\u2060\ufeff"
+                               "\u00ad\u034f\u061c\u180e")
+    body = re.sub(r"(?<=[A-Za-z0-9])\ufe0f(?=[A-Za-z0-9])", "", body)
     hits: dict[str, int] = {}
     for rule in RULES:
         count = 0
