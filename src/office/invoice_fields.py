@@ -35,19 +35,22 @@ None）且不截断；名称非空且含「纳税人识别号」
 from __future__ import annotations
 
 import re
-from decimal import Decimal, InvalidOperation
 from typing import Any
+
+from src.common.invoice_value import (
+    invoice_money_cents_or_none, invoice_rate_or_none,
+    normalize_invoice_text)
 
 from . import OfficeError
 
-_MONEY = r"[¥￥]?\s*([\d,]+\.\d{1,2}|[\d,]+)"
+_MONEY = r"[¥￥]?\s*([\d,]+\.\d{1,2}|[\d,]+)(?![\d.])"
 _PATTERNS = {
-    "invoice_code": r"发票代码[:：\s]*([0-9A-Z]{10,12})",
-    "invoice_number": r"发票号码[:：\s]*([0-9]{8,20})",
+    "invoice_code": r"发票代码[:：\s]*([0-9A-Za-z]{10,12})(?![0-9A-Za-z])",
+    "invoice_number": r"发票号码[:：\s]*([0-9]{8,20})(?![0-9])",
     "buyer_name": r"购买方(?:名称)?[:：\s]*([^\n\r]{2,60})",
     "seller_name": r"销售方(?:名称)?[:：\s]*([^\n\r]{2,60})",
-    "buyer_tax_id": r"购买方纳税人识别号[:：\s]*([0-9A-Z]{15,20})",
-    "seller_tax_id": r"销售方纳税人识别号[:：\s]*([0-9A-Z]{15,20})",
+    "buyer_tax_id": r"购买方纳税人识别号[:：\s]*([0-9A-Za-z]{15,20})(?![0-9A-Za-z])",
+    "seller_tax_id": r"销售方纳税人识别号[:：\s]*([0-9A-Za-z]{15,20})(?![0-9A-Za-z])",
 }
 _MONEY_PATTERNS = {
     "subtotal_cents": r"(?:金额（不含税）|不含税金额|金额)[:：\s]*" + _MONEY,
@@ -66,13 +69,7 @@ _WARNING_TEXT = {
 
 
 def _cents(raw: str):
-    try:
-        value = Decimal(raw.replace(",", ""))
-    except InvalidOperation:
-        return None
-    if value < 0:
-        return None
-    return int((value * 100).to_integral_value())
+    return invoice_money_cents_or_none(raw)
 
 
 def parse_invoice_fields(text) -> dict:
@@ -95,7 +92,7 @@ def parse_invoice_fields(text) -> dict:
     cents: dict[str, Any] = {}
     rate_value = None
     try:
-        raw = str(text or "").strip()
+        raw = normalize_invoice_text(str(text or "")).strip()
     except BaseException as exc:  # noqa: BLE001 - TS selects
         raw = ""
         facts["stop"] = "error"
@@ -109,6 +106,9 @@ def parse_invoice_fields(text) -> dict:
         for key, pattern in _PATTERNS.items():
             match = re.search(pattern, raw)
             value = match.group(1).strip() if match else None
+            if value and key in ("invoice_code", "buyer_tax_id",
+                                 "seller_tax_id"):
+                value = value.upper()
             values[key] = value
             contains = bool(
                 value and "纳税人识别号" in value)
@@ -139,10 +139,11 @@ def parse_invoice_fields(text) -> dict:
         facts["rate"]["matched"] = rate is not None
         if rate:
             try:
-                rate_value = float(rate.group(1))
+                rate_value = invoice_rate_or_none(
+                    float(rate.group(1)))
             except ValueError:
                 rate_value = None
-            else:
+            if rate_value is not None:
                 facts["rate"]["parse_ok"] = True
         subtotal = cents["subtotal_cents"]
         tax = cents["tax_cents"]
