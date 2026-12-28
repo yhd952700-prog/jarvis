@@ -140,6 +140,51 @@ def httpx_client(
         return _credential_safe_client_class()(**{**kwargs, "trust_env": False})
 
 
+def _judged_json(value, _depth=0, _budget=None):
+    """json 载荷 exact/有界判定并回清洗副本（原输入不二次读）。
+
+    evil dict items()/子类、巨 int、surrogate/bidi、NaN/inf、
+    无界节点此前照交 httpx 序列化（巨 int 崩、evil 造载荷）。
+    合法密钥字段为调用方意图，不在此拒。
+    """
+    import math
+    import unicodedata
+
+    if _budget is None:
+        _budget = [100000]
+    _budget[0] -= 1
+    if _budget[0] < 0 or _depth > 100:
+        raise ValueError("http json payload too large")
+    if value is None or type(value) is bool:
+        return value
+    if type(value) is int:
+        if value.bit_length() > 256:
+            raise ValueError("http json payload integer too large")
+        return value
+    if type(value) is float:
+        if not math.isfinite(value):
+            raise ValueError("http json payload must be finite")
+        return value
+    if type(value) is str:
+        if len(value) > 1048576 or any(
+                unicodedata.category(ch) in ("Cf", "Cs")
+                for ch in value):
+            raise ValueError("invalid http json text")
+        return value
+    if type(value) is dict:
+        out = {}
+        for key, item in value.items():
+            if type(key) is not str or len(key) > 8192 or any(
+                    unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+                    for ch in key):
+                raise ValueError("invalid http json key")
+            out[key] = _judged_json(item, _depth + 1, _budget)
+        return out
+    if type(value) in (list, tuple):
+        return [_judged_json(v, _depth + 1, _budget) for v in value]
+    raise TypeError("invalid http json payload")
+
+
 def _request_kwargs(headers, params, json, data, files, content):
     from src.common.http_value import (
         http_headers_or_raise,
@@ -152,37 +197,44 @@ def _request_kwargs(headers, params, json, data, files, content):
     if params is not None:
         kwargs["params"] = http_params_or_raise(params)
     if json is not None:
-        kwargs["json"] = json
+        kwargs["json"] = _judged_json(json)
     if data is not None:
-        kwargs["data"] = data
+        if type(data) is dict or type(data) in (list, tuple):
+            form: Dict[str, Any] = {}
+            for key, value in http_params_or_raise(data):
+                form.setdefault(key, []).append(value)
+            kwargs["data"] = {k: v[0] if len(v) == 1 else v
+                              for k, v in form.items()}
+        elif type(data) in (str, bytes, bytearray):
+            if len(data) > 268435456:
+                raise ValueError("http data too large")
+            kwargs["data"] = bytes(data) if type(data) is bytearray else data
+        else:
+            raise TypeError("invalid http data")
     if files is not None:
-        kwargs["files"] = files
+        if type(files) is dict:
+            items = list(files.items())
+        elif type(files) in (list, tuple):
+            items = list(files)
+        else:
+            raise TypeError("invalid http files")
+        if len(items) > 1000:
+            raise ValueError("too many http files")
+        judged_files = []
+        for item in items:
+            if type(item) not in (list, tuple) or len(item) != 2 \
+                    or type(item[0]) is not str or not item[0]:
+                raise TypeError("invalid http files")
+            judged_files.append((item[0], item[1]))
+        kwargs["files"] = judged_files
     if content is not None:
-        if not isinstance(content, (bytes, bytearray, str)):
+        if type(content) not in (bytes, bytearray, str):
             raise TypeError("invalid http content")
-        kwargs["content"] = content
-    if data is not None and not isinstance(
-            data, (dict, list, tuple, str, bytes, bytearray)):
-        raise TypeError("invalid http data")
-    if json is not None:
-        _reject_nonfinite_json(json)
+        if len(content) > 268435456:
+            raise ValueError("http content too large")
+        kwargs["content"] = (bytes(content)
+                              if type(content) is bytearray else content)
     return kwargs
-
-
-def _reject_nonfinite_json(value, _depth=0):
-    """json 载荷 NaN/inf 预判（httpx 迟抛且文案含载荷面）。"""
-    import math
-
-    if _depth > 100:
-        raise ValueError("http json payload too deep")
-    if isinstance(value, float) and not math.isfinite(value):
-        raise ValueError("http json payload must be finite")
-    if isinstance(value, dict):
-        for item in value.values():
-            _reject_nonfinite_json(item, _depth + 1)
-    elif isinstance(value, (list, tuple)):
-        for item in value:
-            _reject_nonfinite_json(item, _depth + 1)
 
 
 def http_request(

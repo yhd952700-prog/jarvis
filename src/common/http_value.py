@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Any, Dict, Mapping
+import unicodedata
+from typing import Any, Dict
 from urllib.parse import urlparse
 
 __all__ = [
@@ -35,9 +36,19 @@ MAX_HTTP_TIMEOUT = 3600.0
 _TOKEN_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 _CTL_RE = re.compile(r"[\x00-\x20\x7f]")
 
+MAX_HTTP_URL = 16384
+MAX_HTTP_PARAMS = 1000
+MAX_HTTP_TEXT = 8192
+
+
+def _text_ok(value, limit=MAX_HTTP_TEXT):
+    return (type(value) is str and len(value) <= limit
+            and not any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+                        for ch in value))
+
 
 def _timeout_number(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         raise ValueError("invalid http timeout")
     number = float(value)
     if not math.isfinite(number) or number <= 0 or number > MAX_HTTP_TIMEOUT:
@@ -51,16 +62,17 @@ def http_timeout_or_raise(value: Any) -> Any:
     None（httpx 无限等）、NaN/inf、负数、0、bool、字符串、
     巨值一律拒绝；Timeout 任一面 None/垃圾同拒。
     """
-    if all(hasattr(value, attr)
-           for attr in ("connect", "read", "write", "pool")):
+    if type(value).__name__ == "Timeout" and \
+            type(value).__module__.startswith("httpx"):
         for attr in ("connect", "read", "write", "pool"):
-            _timeout_number(getattr(value, attr))
+            _timeout_number(vars(value).get(attr))
         return value
     return _timeout_number(value)
 
 
 def http_method_or_raise(value: Any) -> str:
-    if not isinstance(value, str) or not _TOKEN_RE.match(value):
+    if type(value) is not str or len(value) > 32 \
+            or not _TOKEN_RE.match(value):
         raise ValueError("invalid http method")
     return value.upper()
 
@@ -71,11 +83,15 @@ def http_url_or_raise(value: Any) -> str:
     userinfo 凭据改走 headers/auth：URL 里的密码会随异常
     ``request.url`` 与日志原样泄漏（探针实证）。
     """
-    if not isinstance(value, str) or not value or _CTL_RE.search(value):
+    if not _text_ok(value, MAX_HTTP_URL) or not value \
+            or _CTL_RE.search(value):
         raise ValueError("invalid http url")
     parsed = urlparse(value)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError("invalid http url")
+    from src.common.redaction import contains_secret
+    if contains_secret(parsed.hostname):
+        raise ValueError("invalid http url host")
     if parsed.username or parsed.password:
         raise ValueError("http url must not carry userinfo credentials")
     try:
@@ -113,42 +129,45 @@ def http_headers_or_raise(headers: Any) -> Dict[str, str]:
 
 
 def _param_scalar(value: Any) -> bool:
-    if isinstance(value, bool) or isinstance(value, str):
-        return not (isinstance(value, str) and _CTL_RE.search(value)
-                    and any(ord(ch) < 0x20 for ch in value))
-    if isinstance(value, int):
+    if type(value) is bool:
         return True
-    return isinstance(value, float) and math.isfinite(value)
+    if type(value) is str:
+        return _text_ok(value)
+    if type(value) is int:
+        return value.bit_length() <= 256
+    return type(value) is float and math.isfinite(value)
 
 
 def http_params_or_raise(params: Any) -> Any:
-    """查询参数判定：映射/对序列，值须有限标量（或其列表）。
+    """查询参数判定并回判定快照（对列表），原输入不再二次读。
 
-    裸字符串 query、None（httpx 读空值）、NaN/inf（照发
-    ``a=nan``）一律拒绝。
+    evil Mapping items() 此前判定后原样交 httpx 二次读造
+    secret 参数；裸串/None 值/NaN/巨 int/无界一律拒绝。
+    合法密钥参数（Trello key 等）为调用方意图，不在此拒。
     """
     if params is None:
         return None
-    if isinstance(params, (str, bytes)):
+    if type(params) is dict:
+        pairs = list(params.items())
+    elif type(params) in (list, tuple):
+        pairs = list(params)
+    else:
         raise ValueError("http params must be a mapping or pairs")
-    pairs = (list(params.items()) if isinstance(params, Mapping)
-             or hasattr(params, "items") else None)
-    if pairs is None:
-        try:
-            pairs = [tuple(pair) for pair in params]
-        except TypeError:
-            raise ValueError(
-                "http params must be a mapping or pairs") from None
+    if len(pairs) > MAX_HTTP_PARAMS:
+        raise ValueError("too many http params")
+    out = []
     for pair in pairs:
-        if len(pair) != 2:
+        if type(pair) not in (list, tuple) or len(pair) != 2:
             raise ValueError("http params must be a mapping or pairs")
         key, value = pair
-        if not isinstance(key, str) or not key or _CTL_RE.search(key):
+        if not _text_ok(key, 256) or not key or _CTL_RE.search(key):
             raise ValueError("invalid http param name")
-        values = value if isinstance(value, (list, tuple)) else [value]
-        if not values or not all(_param_scalar(v) for v in values):
-            raise ValueError(f"invalid http param value: {key}")
-    return params
+        values = value if type(value) in (list, tuple) else [value]
+        if not values or len(values) > MAX_HTTP_PARAMS or \
+                not all(_param_scalar(v) for v in values):
+            raise ValueError("invalid http param value")
+        out.extend((key, v) for v in values)
+    return out
 
 
 def http_transport_or_raise(transport: Any) -> Any:
@@ -158,8 +177,9 @@ def http_transport_or_raise(transport: Any) -> Any:
     """
     if transport is None:
         return None
-    if not (callable(getattr(transport, "handle_request", None))
-            and callable(getattr(transport, "close", None))):
+    cls = type(transport)
+    if not (callable(getattr(cls, "handle_request", None))
+            and callable(getattr(cls, "close", None))):
         raise TypeError("invalid http transport")
     return transport
 
@@ -168,10 +188,11 @@ def http_auth_or_raise(auth: Any) -> Any:
     """auth 须 (str, str) 对或带 auth_flow 的 httpx Auth 形状。"""
     if auth is None:
         return None
-    if isinstance(auth, (tuple, list)):
-        if len(auth) != 2 or not all(isinstance(v, str) for v in auth):
+    if type(auth) in (tuple, list):
+        if len(auth) != 2 or not all(_text_ok(v, 4096) for v in auth) \
+                or not auth[0]:
             raise ValueError("invalid http auth")
-        return tuple(auth)
-    if callable(getattr(auth, "auth_flow", None)):
+        return (auth[0], auth[1])
+    if callable(getattr(type(auth), "auth_flow", None)):
         return auth
     raise ValueError("invalid http auth")

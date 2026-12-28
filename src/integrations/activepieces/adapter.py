@@ -249,7 +249,8 @@ def execute_http_request(
             raise ValueError("timeout")
         if query_params is not None and not isinstance(query_params, dict):
             raise ValueError("query_params")
-        query_params = http_params_or_raise(query_params)
+        # http-check: judged snapshot pairs; payload shape stays dict
+        query_params = dict(http_params_or_raise(query_params) or [])
     except Exception:
         raise ActivepiecesPolicyError(
             "invalid piece request shape") from None
