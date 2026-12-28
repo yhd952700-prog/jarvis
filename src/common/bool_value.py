@@ -29,7 +29,61 @@ and word tables deleted.
 from __future__ import annotations
 
 import hashlib
+import unicodedata
 from typing import Any, Optional
+
+
+# bool-check-c: shadow spellings of a judged word (invisible
+# insertion, fullwidth/homoglyph letters, combining dressing,
+# heavy whitespace padding) hashed as garbage and landed on
+# the caller default -- a default-on switch read
+# "false<ZWSP>" as ON.  Canonicalize the probe word before
+# hashing; the word table/verdict stays in the TS core.
+_HOMOGLYPHS = {
+    "\u0430": "a", "\u0435": "e", "\u043e": "o",
+    "\u0440": "p", "\u0441": "c", "\u0443": "y",
+    "\u0445": "x", "\u0456": "i", "\u0455": "s",
+    "\u04bb": "h", "\u0458": "j", "\u03b1": "a",
+    "\u03b5": "e", "\u03bf": "o", "\u03c1": "p",
+    "\u03c4": "t", "\u03c5": "u", "\u03c7": "x",
+    "\u03b9": "i", "\u03bd": "v", "\u03ba": "k",
+    "\u03bc": "m", "\u03b7": "n", "\u03b2": "b",
+}
+
+
+def judged_bool_word(value: Any) -> Optional[str]:
+    """Canonical switch word, or None when not a bounded word.
+
+    Edge whitespace is scanned without copying the padding;
+    the core must stay short.  Invisible/format/combining
+    dressing is dropped and fullwidth/homoglyph letters fold
+    to ASCII, so a recognizable spelling reads as itself.
+    """
+    if type(value) is not str:
+        return None
+    start, end = 0, len(value)
+    while start < end and value[start].isspace():
+        start += 1
+    while end > start and value[end - 1].isspace():
+        end -= 1
+    if end - start > 256:
+        return None
+    core = unicodedata.normalize("NFKC", value[start:end])
+    chars = []
+    for ch in core:
+        # Surrogates/noncharacters stay invalid (flag-check),
+        # never dressing to drop into a judged word.
+        if unicodedata.category(ch) == "Cs" \
+                or "\ufdd0" <= ch <= "\ufdef" \
+                or ch in ("\ufffe", "\uffff"):
+            return None
+        if unicodedata.category(ch) in (
+                "Cc", "Cf", "Zl", "Zp", "Mn", "Me"):
+            continue
+        chars.append(_HOMOGLYPHS.get(ch, ch))
+    word = "".join(chars).strip().casefold()
+    return word or None
+
 
 
 def _fact(value: Any):
@@ -41,13 +95,16 @@ def _fact(value: Any):
     if type(value) is bool:
         return {"kind": "bool", "value": value}
     if type(value) is str:
-        # flag-check: length first -- a huge word was stripped,
-        # casefolded and hashed unbounded; surrogates crashed
-        # the encode.  Judged words are short.
-        if len(value) > 256:
+        # flag-check: bounded core only -- a huge word was
+        # stripped, casefolded and hashed unbounded;
+        # surrogates crashed the encode.  bool-check-c:
+        # canonical word, so shadow/padded spellings of a
+        # judged word hash as that word, never as garbage
+        # landing on a default-on caller.
+        word = judged_bool_word(value)
+        if word is None:
             return {"kind": "invalid", "value": None}
         try:
-            word = value.strip().casefold()
             digest = hashlib.sha256(
                 word.encode("utf-8")).hexdigest()
         except (UnicodeEncodeError, ValueError):
@@ -97,4 +154,5 @@ def parse_bool(value: Any, default: bool = False) -> bool:
     return (default is True) if parsed is None else parsed
 
 
-__all__ = ["parse_bool", "parse_bool_or_none"]
+__all__ = ["judged_bool_word", "parse_bool",
+           "parse_bool_or_none"]

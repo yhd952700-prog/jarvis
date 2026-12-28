@@ -104,7 +104,9 @@ def _routines_section(routine_store: Any, *, limit: int = 200) -> Dict[str, Any]
             "name": str(r.get("name") or ""),
             "enabled": parse_bool(r.get("enabled")),
             "auto_paused": parse_bool(r.get("auto_paused")),
-            "first_run_pending": bool(r.get("first_run_pending")),
+            # bool-check-c: "false" read pending while the
+            # sibling flags already went through parse_bool.
+            "first_run_pending": parse_bool(r.get("first_run_pending")),
             "trigger_type": str(r.get("trigger_type") or ""),
             "action_kind": str(r.get("action_kind") or ""),
             "agent_bot": str(r.get("agent_bot") or ""),

@@ -83,8 +83,10 @@ def _exact_float(value, fallback: float = 0.0) -> float:
 
 def env_str(name: str, default: str | None = "") -> str | None:
     """env 字符串唯一判定：去空白，空/未设回落 default。"""
-    judged_default = default if type(default) is str \
-        or default is None else ""
+    # bool-check-c: a huge default rode out verbatim.
+    judged_default = default if default is None or (
+        type(default) is str
+        and len(default) <= _MAX_ENV_RAW) else ""
     value = (_raw_env(name) or "").strip()
     return value or judged_default
 
@@ -100,13 +102,17 @@ def truthy_in(value, values) -> bool:
     # flag-check: exact shapes only -- str(value) ran evil
     # __str__ hooks and container reprs, an evil values
     # container forged membership, huge words copied whole.
-    if type(value) is not str or len(value) > 256:
-        return False
     if type(values) not in (set, frozenset, tuple, list) \
             or len(values) > 64:
         return False
-    word = value.strip().lower()
-    return any(type(v) is str and v == word for v in values)
+    # bool-check-c: shadow spellings read as themselves,
+    # same canonical word as the bool authority.
+    from src.common.bool_value import judged_bool_word
+
+    word = judged_bool_word(value)
+    if word is None:
+        return False
+    return any(judged_bool_word(v) == word for v in values)
 
 
 def env_int(name: str, default: int, *, minimum: int | None = None,
@@ -211,10 +217,11 @@ def env_interval_seconds(name: str, default: float,
     """
     if _judged_name(name) is None:
         raise ValueError("env name must be text")
-    if type(minimum) not in (int, float) \
-            or not math.isfinite(float(minimum)):
+    # bool-check-c: a huge int minimum crashed float()
+    # with OverflowError instead of the fail-fast shape.
+    minimum = _exact_float(minimum, float("nan"))
+    if not math.isfinite(minimum):
         raise ValueError("minimum must be finite")
-    minimum = float(minimum)
     default = _exact_float(default)
     raw = _numeric_raw(name)
     if not raw:
@@ -294,7 +301,16 @@ def env_failfast_int(name: str, default: int, minimum: int,
     except ValueError as exc:
         raise ValueError(f"{name} must be an integer") from exc
     if value < minimum:
-        suffix = minimum_suffix.format(value=value) if type(minimum_suffix) is str and len(minimum_suffix) <= 64 else ""
+        # bool-check-c: str.format ran attribute access
+        # ({value.__class__}) and crashed on {0}; only the
+        # plain {value} placeholder is honoured.
+        suffix = minimum_suffix.replace("{value}", str(value)) \
+            if type(minimum_suffix) is str \
+            and len(minimum_suffix) <= 64 \
+            and "{" not in minimum_suffix.replace(
+                "{value}", "") \
+            and "}" not in minimum_suffix.replace(
+                "{value}", "") else ""
         raise ValueError(f"{name} must be >= {minimum}{suffix}")
     if maximum is not None and value > maximum:
         raise ValueError(f"{name} must be <= {maximum}")
@@ -305,7 +321,10 @@ def env_flag(name: str, default: bool = True) -> bool:
     from src.common.bool_value import parse_bool_or_none
     if _judged_name(name) is None:
         return False
-    parsed = parse_bool_or_none(_raw_env(name))
+    # bool-check-c: an oversized padded "false" read as
+    # unset and landed on a default-on caller; judge the
+    # raw value (bounded core) instead of the capped read.
+    parsed = parse_bool_or_none(os.environ.get(name))
     # flag-check: garbage default never reads ON verbatim.
     return (default is True) if parsed is None else parsed
 

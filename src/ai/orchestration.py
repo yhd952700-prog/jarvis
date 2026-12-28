@@ -129,7 +129,9 @@ def _member_facts(members: List[Dict[str, Any]]):
     code_by_id: Dict[str, int] = {}
     pool_ids: List[str] = []
     for member in members:
-        hidden = bool(member.get("hidden"))
+        # bool-check-c: "false" hid a member from the pool
+        # while the count/list faces read exact True only.
+        hidden = member.get("hidden") is True
         if hidden:
             facts.append({"hidden": True, "id_code": -1, "id_rank": -1,
                           "job": "", "skills_kind": "list", "skills": [],
@@ -731,7 +733,7 @@ class TeamOrchestrator:
             "goal_id": goal_id,
             "goal_description": self.graph.goal.description if self.graph.goal else "",
             "task_count": len(tasks),
-            "member_count": len([m for m in self.members if not m.get("hidden")]),
+            "member_count": len([m for m in self.members if m.get("hidden") is not True]),
             "tasks": preview,
             "unassigned": [p["task_id"] for p in preview if not p["bot_id"]],
         }
