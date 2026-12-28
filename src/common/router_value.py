@@ -323,9 +323,16 @@ def headers(value: Any, field: str = "headers") -> dict:
         cleaned = label_or_none(item, 4096)
         if cleaned_key is None or cleaned is None:
             raise ValueError(f"{field} entries must be bounded labels")
-        if cleaned_key in out and out[cleaned_key] != cleaned:
-            raise ValueError(f"{field} shadow duplicate key")
-        out[cleaned_key] = cleaned
+        # HTTP header names are case-insensitive: X-Route/x-route
+        # with different values is a second routing identity.
+        for existing in out:
+            if existing.casefold() == cleaned_key.casefold():
+                if out[existing] != cleaned:
+                    raise ValueError(
+                        f"{field} shadow duplicate key")
+                break
+        else:
+            out[cleaned_key] = cleaned
     return out
 
 
@@ -396,6 +403,8 @@ SENSITIVE_MARKS = frozenset({
     "禁止外传", "仅供内部", "内部使用",
     # redteam-check-p: TLP/protected/work-product markings
     "protected", "protected_b", "work_product",
+    # router-check-f: bare internal (公司内部/内部) stays local
+    "内部",
     "attorney_work_product", "tlp_red", "tlp_amber",
 })
 _SENSITIVITY_KEYS = (
@@ -455,6 +464,9 @@ _SENSITIVE_TOKENS = frozenset({
     "internal", "proprietary", "biometric", "privileged",
     "embargoed", "sealed", "pii", "phi", "medical", "health",
     "financial", "salary", "passport",
+    # router-check-f: plural/regime spellings are the same mark
+    "secrets", "credential", "credentials", "password",
+    "passwords", "mnpi", "nonpublic", "embargo", "itar",
 })
 _SENSITIVITY_KEY_TOKENS = frozenset({
     "sensitivity", "sensitive", "classification",
@@ -466,6 +478,10 @@ _SENSITIVITY_KEY_TOKENS = frozenset({
     # redteam-check-n: deployment/hosting/connectivity keys
     # carry the same local-only declaration (on_premises).
     "deployment", "hosting", "connectivity",
+    # router-check-f: governance/policy/location keys carry the
+    # same declaration (policy=local_only, location=local)
+    "governance", "policy", "location", "jurisdiction",
+    "retention",
 })
 # redteam-check-l: negative-permission declarations.  Denying
 # cloud/external/export/sharing permission is a local-only
@@ -484,6 +500,9 @@ _PERMISSION_DENIED = frozenset({
     "disallowed", "banned", "closed", "restricted",
     # redteam-check-p: "cloud": "local" denies cloud routing
     "local", "ondevice", "onpremises", "onprem", "localonly",
+    # router-check-f: denial synonyms
+    "notpermitted", "refused", "rejected", "offlimits",
+    "nopermission", "notauthorized",
 })
 
 
@@ -492,6 +511,8 @@ def _permission_denied(value: Any) -> bool:
         return True
     if type(value) is int:
         return value == 0
+    if type(value) is float:
+        return value == 0.0
     return _squash_shadow(value) in _PERMISSION_DENIED
 
 
@@ -501,8 +522,7 @@ def _truthy_declaration(value: Any) -> bool:
     if type(value) is int:
         return value >= 1
     if type(value) is float:
-        return value == value and value != float("inf") \
-            and value >= 1
+        return value == value and value >= 1
     return _squash_shadow(value) in ("true", "yes", "on", "1")
 
 
@@ -545,6 +565,13 @@ def _permission_key(key: Any) -> bool:
     tokens = _shadow_tokens(key)
     if set(tokens) & _PERMISSION_KEY_TOKENS:
         return True
+    # router-check-f: can_share/may_share=false stays local; a
+    # bare count key (share_count=0) is not a permission denial.
+    if set(tokens) & {"share", "send", "forward"} and (
+            len(tokens) == 1 or set(tokens) & {
+                "can", "may", "allowed", "able", "permitted",
+                "permission", "allow"}):
+        return True
     if "leaves" in tokens or "leave" in tokens:
         return True
     return "off" in tokens and bool(
@@ -566,9 +593,13 @@ def _shadow_tokens(value: Any) -> list:
             return []
     if type(value) is not str or len(value) > 4096:
         return []
+    # Camel + acronym boundaries: isSensitiveData and
+    # PIIContaining both tokenise to their declaration words.
     spaced = "".join(
-        " " + ch if ch.isupper() and i
-        and (value[i - 1].islower() or value[i - 1].isdigit()) else ch
+        " " + ch if ch.isupper() and i and (
+            value[i - 1].islower() or value[i - 1].isdigit()
+            or (value[i - 1].isupper() and i + 1 < len(value)
+                and value[i + 1].islower())) else ch
         for i, ch in enumerate(value))
     tokens = []
     current = ""
@@ -605,6 +636,36 @@ def _compound_mark_sensitive(value: Any) -> bool:
         if token == "tlp" and i + 1 < len(tokens) \
                 and tokens[i + 1] in ("red", "amber"):
             return True
+    # router-check-f: local-retention / distribution compound
+    # marks as VALUES (stay_local, on_device_only,
+    # do_not_forward, cloud_forbidden, limited_distribution)
+    # are the same local-only declaration the bool-key face
+    # already judges; bare local_news/device_info never match.
+    token_set = set(tokens)
+    if token_set & {"local", "device", "machine", "premises",
+                    "prem", "offline"} and token_set & {
+            "must", "keep", "stay", "only", "retain",
+            "retention", "processing", "never", "leave",
+            "leaves"}:
+        return True
+    if token_set & {"send", "share", "sharing", "upload",
+                    "export", "distribute", "distribution",
+                    "disclose", "disclosure", "forward",
+                    "copy", "print"} and (
+            "never" in token_set or "no" in token_set
+            or tokens[:2] == ["do", "not"]):
+        return True
+    if token_set & _PERMISSION_KEY_TOKENS and token_set & {
+            "forbidden", "prohibited", "denied", "blocked",
+            "disallowed", "banned", "never", "refused"}:
+        return True
+    if "distribution" in token_set and "limited" in token_set:
+        return True
+    if "eyes" in token_set and "only" in token_set:
+        return True
+    if tokens[:3] == ["need", "to", "know"] or \
+            "needtoknow" in token_set:
+        return True
     return False
 
 
@@ -650,7 +711,7 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
                     return True
                 continue
             if type(node) is float:
-                if node == node and node != float("inf") and node >= 1:
+                if node == node and node >= 1:
                     return True
                 continue
             if type(node) in (bytes, bytearray):
