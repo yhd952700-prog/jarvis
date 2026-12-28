@@ -500,6 +500,17 @@ def _store_write_txn():
 
 
 def _load_store() -> Dict[str, Any]:
+    return _load_store_state()[0]
+
+
+def _load_store_state() -> tuple:
+    """(store, ok): ok False when a present store is corrupt.
+
+    A missing store is a healthy empty one; a present but
+    unreadable/corrupt/oversized store must never be
+    overwritten with the empty read -- the enable toggle
+    wiped every subscription that way (push-check d).
+    """
     # 严格有界不跟随链接（push-check-b）：重复键翻开关、NaN、
     # 符号链接库、巨库整段载入一律读空库 fail-closed；严格
     # JSON 委托 atomic_value 唯一权威。
@@ -517,10 +528,12 @@ def _load_store() -> Dict[str, Any]:
         finally:
             os.close(fd)
         if len(raw) > PUSH_STORE_MAX_BYTES:
-            return {"enabled": False, "subscriptions": []}
+            return {"enabled": False, "subscriptions": []}, False
         ok, loaded = strict_json_loads(raw.decode("utf-8"))
         if ok and type(loaded) is dict:
             rows = loaded.get("subscriptions")
+            if rows is not None and type(rows) is not list:
+                return {"enabled": False, "subscriptions": []}, False
             return {
                 "enabled": loaded.get("enabled", False),
                 # 非 dict 行读空不崩计数/发送（notify-check）；
@@ -529,14 +542,18 @@ def _load_store() -> Dict[str, Any]:
                 # the first rows let a garbage dict prefix hide
                 # real subscriptions behind it (push-check c).
                 # Judged-row caps still apply on every read face.
+                # No row slice: the 1MiB cap bounds the file,
+                # and slicing evicted real rows behind a
+                # garbage-dict prefix (push-check d).
                 "subscriptions": (
-                    [row for row in rows[:100000]
-                     if type(row) is dict]
+                    [row for row in rows if type(row) is dict]
                     if type(rows) is list else []),
-            }
-    except Exception:  # noqa: BLE001 - 文件不存在/损坏按空库处理，不炸推送
+            }, True
+    except FileNotFoundError:
+        return {"enabled": False, "subscriptions": []}, True
+    except Exception:  # noqa: BLE001 - 损坏按空库读，不炸推送
         pass
-    return {"enabled": False, "subscriptions": []}
+    return {"enabled": False, "subscriptions": []}, False
 
 
 def _save_store(store: Dict[str, Any]) -> None:
@@ -567,7 +584,10 @@ def set_push_enabled(enabled: bool) -> Dict[str, Any]:
     from src.common.notify_value import push_enabled_value
 
     with _store_write_txn():
-        store = _load_store()
+        store, store_ok = _load_store_state()
+        if not store_ok:
+            raise ValueError(
+                "推送订阅库损坏，拒绝覆盖；请先备份修复订阅库。")
         # 只有规范 True 开：bool("false") 不许把推送打开。
         store["enabled"] = push_enabled_value(enabled)
         _save_store(store)
@@ -589,7 +609,13 @@ def add_subscription(account: str, subscription: Dict[str, Any]) -> Dict[str, An
     )
 
     clean_account = push_account_or_none(account)
-    if clean_account is None or type(subscription) is not dict:
+    from src.common.notify_value import push_subscription_shape_or_none
+
+    # Shadow-spelled fields beside the exact ones refuse:
+    # a shadow expiry/endpoint was silently ignored into a
+    # differently-shaped subscription (push-check d).
+    subscription = push_subscription_shape_or_none(subscription)
+    if clean_account is None or subscription is None:
         raise ValueError("订阅不完整：账号或订阅格式不对。")
     endpoint = push_endpoint_text_or_none(subscription.get("endpoint")) or ""
     # 解码形状判定（push-check-b）：p256dh 须 65 字节未压缩点、
@@ -613,7 +639,10 @@ def add_subscription(account: str, subscription: Dict[str, Any]) -> Dict[str, An
     if not expiry_ok or not push_expiration_live(expires):
         raise ValueError("订阅已过期或过期时间不合法，请重新订阅。")
     with _store_write_txn():
-        store = _load_store()
+        store, store_ok = _load_store_state()
+        if not store_ok:
+            raise ValueError(
+                "推送订阅库损坏，拒绝覆盖；请先备份修复订阅库。")
         if not push_enabled_value(store.get("enabled")):
             raise ValueError("推送总开关还没开：先开启推送，再登记订阅。")
         from src.common.notify_value import (
@@ -824,18 +853,23 @@ def send_push(
             push_subscription_keys_or_none,
         )
 
+        from src.common.notify_value import push_row_shape_or_none
+
+        # Shadow-field rows never count/list; they must not
+        # send either (push-check d).
+        row = push_row_shape_or_none(row)
         endpoint = canonical_push_endpoint_or_none(
-            row.get("endpoint")) if type(row) is dict else None
+            row.get("endpoint")) if row is not None else None
         endpoint = endpoint or ""
         keys = push_subscription_keys_or_none(
-            row.get("keys")) if type(row) is dict else None
+            row.get("keys")) if row is not None else None
         from src.common.notify_value import (
             judged_push_expiration_fields,
             push_expiration_live,
         )
 
         expiry_ok, expires = judged_push_expiration_fields(row) \
-            if type(row) is dict else (False, None)
+            if row is not None else (False, None)
         live = expiry_ok and push_expiration_live(expires)
         if not endpoint or endpoint in seen_endpoints or keys is None \
                 or not live:
@@ -875,7 +909,10 @@ def send_push(
             failed += 1
     if dead:
         with _store_write_txn():
-            store = _load_store()
+            store, store_ok = _load_store_state()
+            if not store_ok:
+                return {"sent": sent, "failed": failed,
+                        "expired_removed": 0}
             # 只删本账号失效行：同 endpoint 他账号行绝不连带
             # 删除（push-check-b）。
             from src.common.notify_value import (

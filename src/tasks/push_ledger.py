@@ -96,20 +96,6 @@ def _decimal_of_int(value: int) -> str:
     return sign + head + "".join(f"{c:09d}" for c in reversed(chunks))
 
 
-def _int_from_decimal(text: str) -> int:
-    """十进制串 -> int（分块，避开 int(str) 的 4300 位限）。
-
-    形状转换不做判定：旧判定里超大 sent 整数原样保留，
-    TS 核心以十进制串回填，这里逐字还原。
-    """
-    sign = -1 if text.startswith("-") else 1
-    digits = text.lstrip("+-").lstrip("0") or "0"
-    value = 0
-    for start in range(0, len(digits), 9):
-        chunk = digits[start:start + 9]
-        value = value * (10 ** len(chunk)) + int(chunk)
-    return sign * value
-
 
 def load_push_ledger(path: Path, *, client: Any = None) -> dict[str, Any]:
     """读台账；不存在/损坏/非 dict 按空账处理（不炸推送）。
@@ -265,31 +251,43 @@ def notify_once(
     key = f"{kind}:{item_id}"
     try:
         core = _client(client)
+        from src.common.notify_value import judged_push_gate_verdict
+
         with lock:
-            verdict = core.call("gate", GLOBAL_SPACE, {
-                "has_item_id": bool(item_id),
-                "in_attempted": key in attempted,
-                "ledger_checked": False,
-                "in_ledger": False,
-                "account_blank": not str(account or "").strip(),
-            })
-            if verdict.get("action") == "check_ledger":
-                ledger = load_ledger()
-                verdict = core.call("gate", GLOBAL_SPACE, {
+            # Gate verdict judged (push-check d): a refusal,
+            # empty/garbage verdict or proceed without a send
+            # mode sent anyway. Invalid reads as core
+            # unavailable below: no send, slot not burned.
+            verdict = judged_push_gate_verdict(
+                core.call("gate", GLOBAL_SPACE, {
                     "has_item_id": bool(item_id),
                     "in_attempted": key in attempted,
-                    "ledger_checked": True,
-                    "in_ledger": _ledger_contains(ledger, key),
+                    "ledger_checked": False,
+                    "in_ledger": False,
                     "account_blank": not str(account or "").strip(),
-                })
-            if verdict.get("mark_attempted"):
+                }), ledger_checked=False)
+            if verdict is None:
+                raise _GateRefusal()
+            if verdict["action"] == "check_ledger":
+                ledger = load_ledger()
+                verdict = judged_push_gate_verdict(
+                    core.call("gate", GLOBAL_SPACE, {
+                        "has_item_id": bool(item_id),
+                        "in_attempted": key in attempted,
+                        "ledger_checked": True,
+                        "in_ledger": _ledger_contains(ledger, key),
+                        "account_blank": not str(account or "").strip(),
+                    }), ledger_checked=True)
+                if verdict is None:
+                    raise _GateRefusal()
+            if verdict["mark_attempted"]:
                 attempted.add(key)
-        action = verdict.get("action")
+        action = verdict["action"]
         if action == "skip_no_id":
             return {"status": "skipped_no_id", "sent": 0, "failed": 0}
         if action == "skip_duplicate":
             return {"status": "duplicate_skipped", "sent": 0, "failed": 0}
-        send_mode = verdict.get("send_mode")
+        send_mode = verdict["send_mode"]
         if ledger_path is not None:
             claimed = _claim_entry(
                 lock=lock, ledger_path=ledger_path, key=key,
@@ -355,17 +353,26 @@ def notify_once(
             }
             local_reason = ""
         verdict = core.call("classify", GLOBAL_SPACE, raw_facts)
-        if verdict.get("error"):
-            raise _ClassifyRefusal(str(verdict["error"]))
-        from src.common.notify_value import push_reason_or_empty
+        if type(verdict) is dict and verdict.get("error") is not None:
+            from src.common.notify_value import push_reason_or_empty
 
-        reason = push_reason_or_empty(verdict.get("reason")) \
-            if verdict.get("reason") is not None else None
+            raise _ClassifyRefusal(
+                push_reason_or_empty(verdict["error"]) or "refused")
+        # Classify verdict judged (push-check d): a tampered
+        # status/count fabricated delivery into the result
+        # and ledger. Invalid counts as a classify refusal.
+        from src.common.notify_value import (
+            judged_push_classify_verdict)
+
+        judged = judged_push_classify_verdict(verdict)
+        if judged is None:
+            raise _ClassifyRefusal("classify_refused")
         result = {
-            "status": verdict.get("status"),
-            "sent": _int_from_decimal(str(verdict.get("sent") or "0")),
-            "failed": _int_from_decimal(str(verdict.get("failed") or "0")),
-            "reason": local_reason if reason is None else reason,
+            "status": judged["status"],
+            "sent": judged["sent"],
+            "failed": judged["failed"],
+            "reason": local_reason if judged["reason"] is None
+            else judged["reason"],
         }
     except _ClassifyRefusal as refusal:
         # 旧判定 int() 转换抛错被外层 except 记录为
@@ -414,6 +421,10 @@ def notify_once(
     except Exception:  # noqa: BLE001 - 记账失败只记日志，进程内去重仍生效
         logger.warning("%s台账写入失败（%s/%s）", log_label, kind, item_id)
     return result
+
+
+class _GateRefusal(Exception):
+    """Gate verdict refused/garbage: fail closed, slot intact."""
 
 
 class _ClassifyRefusal(Exception):

@@ -277,8 +277,8 @@ def _exact_key_view(row: Any, fields: tuple) -> Optional[dict]:
     for key, val in dict.items(row):
         if type(key) is not str:
             return None
-        if key not in fields \
-                and shadow_fold_text(key).strip() in fields:
+        if key not in fields and shadow_fold_text(key).strip().lower() \
+                in {field.lower() for field in fields}:
             return None
         out[key] = val
     return out
@@ -873,7 +873,10 @@ def judged_push_rows(rows: Any) -> list:
     # Cheap garbage prefix must not hide real rows behind the
     # scan cap: only candidate-shaped rows count toward the
     # judged cap, total scan stays bounded (notify-check b).
-    for row in rows[:100000]:
+    # No row slice: the 1MiB store cap is the bound, and a
+    # garbage-dict prefix evicted real rows behind the old
+    # 100000 slice (push-check d). Candidate cap still breaks.
+    for row in rows:
         if type(row) is not dict \
                 or type(row.get("account")) is not str \
                 or type(row.get("endpoint")) is not str \
@@ -1123,3 +1126,115 @@ def judged_push_ledger(ledger: Any) -> dict:
                 clean[field] = push_reason_or_empty(value)
         out[key] = clean
     return {"entries": out}
+
+
+# --- push-check d 2026-12-28: verdict/store/account residual ---
+# A garbage-dict prefix evicted real subscriptions behind the
+# row slice, shadow-spelled fields registered/sent beside the
+# judged identity, a corrupt store was wiped empty by the
+# enable toggle, a gate refusal/garbage verdict still sent,
+# a tampered classify verdict fabricated giant/negative
+# counts and secret statuses into the ledger, and an explicit
+# garbage alert account silently redirected to the machine
+# owner. Judgement stays here; TS core remains the verdict
+# authority, this face only refuses shapes it never emits.
+
+_PUSH_ROW_FIELDS = ("account", "endpoint", "keys",
+                    "expiration_time", "expirationTime", "created_at")
+_PUSH_SUBSCRIPTION_FIELDS = ("endpoint", "keys",
+                             "expiration_time", "expirationTime")
+
+
+def push_subscription_shape_or_none(subscription: Any) -> Optional[dict]:
+    """Exact-key subscription view; shadow fields refuse."""
+    return _exact_key_view(subscription, _PUSH_SUBSCRIPTION_FIELDS)
+
+
+def push_row_shape_or_none(row: Any) -> Optional[dict]:
+    """Exact-key stored-row view; shadow fields refuse.
+
+    The judged list/count already excluded shadow rows while
+    the send path attempted them -- one shape, every face.
+    """
+    return _exact_key_view(row, _PUSH_ROW_FIELDS)
+
+
+def judged_push_gate_verdict(verdict: Any, *,
+                             ledger_checked: bool) -> Optional[dict]:
+    """Normalised gate verdict, else None (never send).
+
+    A refusal (``error``), an empty/garbage verdict, a second
+    ``check_ledger``, ``proceed`` before the ledger check, or
+    a missing send mode all read None: the caller fail-closes
+    without burning the once-ever slot.
+    """
+    if type(verdict) is not dict or verdict.get("error") is not None:
+        return None
+    action = verdict.get("action")
+    if type(action) is not str:
+        return None
+    mark = verdict.get("mark_attempted", False)
+    if type(mark) is not bool:
+        return None
+    if action == "check_ledger":
+        if ledger_checked:
+            return None
+        return {"action": action, "mark_attempted": False,
+                "send_mode": None}
+    if action == "skip_no_id":
+        return {"action": action, "mark_attempted": mark,
+                "send_mode": None}
+    if action == "skip_duplicate":
+        if mark is not True:
+            return None
+        return {"action": action, "mark_attempted": True,
+                "send_mode": None}
+    if action == "proceed":
+        send_mode = verdict.get("send_mode")
+        if not ledger_checked or mark is not True \
+                or send_mode not in ("send", "no_account"):
+            return None
+        return {"action": action, "mark_attempted": True,
+                "send_mode": send_mode}
+    return None
+
+
+_PUSH_CLASSIFY_STATUSES = frozenset({
+    "sent", "failed", "skipped_disabled", "skipped_no_account",
+    "skipped_no_subscriptions"})
+_PUSH_COUNT_TEXT = re.compile(r"^(0|[1-9][0-9]{0,4})$")
+
+
+def _push_count_or_none(value: Any) -> Optional[int]:
+    if type(value) is int:
+        return value if 0 <= value <= 10000 else None
+    if type(value) is str and _PUSH_COUNT_TEXT.match(value):
+        count = int(value)
+        return count if count <= 10000 else None
+    return None
+
+
+def judged_push_classify_verdict(verdict: Any) -> Optional[dict]:
+    """Normalised classify verdict, else None.
+
+    Status is a known token, counts are bounded canonical
+    decimals (a 5000-digit sent, a negative failed and a
+    secret/list status rode into the result and ledger), and
+    the reason is judged text. ``reason`` None keeps the
+    caller's local reason.
+    """
+    if type(verdict) is not dict:
+        return None
+    status = verdict.get("status")
+    if type(status) is not str \
+            or status not in _PUSH_CLASSIFY_STATUSES:
+        return None
+    sent = _push_count_or_none(verdict.get("sent"))
+    failed = _push_count_or_none(verdict.get("failed"))
+    if sent is None or failed is None:
+        return None
+    raw_reason = verdict.get("reason")
+    reason = None if raw_reason is None \
+        else push_reason_or_empty(raw_reason)
+    return {"status": status, "sent": sent, "failed": failed,
+            "reason": reason}

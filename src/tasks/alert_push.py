@@ -196,7 +196,15 @@ def notify_event(
     """
     from src.common.alert_value import alert_text_or_empty
 
-    account = alert_text_or_empty(account) or resolve_machine_owner_account()
+    # Only an absent/blank account resolves to the machine
+    # owner; explicit garbage rides to the judged face and
+    # refuses there, never silently redirected to the owner
+    # (push-check d).
+    if account is None or (type(account) is str
+                           and not account.strip()):
+        account = resolve_machine_owner_account()
+    elif type(account) is str:
+        account = alert_text_or_empty(account) or account
     kind = alert_text_or_empty(kind)
     event_id = alert_text_or_empty(event_id)
     if not kind or not event_id:

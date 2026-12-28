@@ -113,7 +113,8 @@ class SubscriptionRequest(BaseModel):
     def _keys_bounded(cls, value: Dict[str, str]) -> Dict[str, str]:
         # 订阅键只有 p256dh/auth 两项；无界 dict/超长值在
         # 网关面就拒绝，不进订阅判定面（push-check）。
-        if len(value) > 8 or any(len(v) > 256 for v in value.values()):
+        if len(value) > 8 or any(len(k) > 64 or len(v) > 256
+                                 for k, v in value.items()):
             raise ValueError("订阅 keys 不合法。")
         return value
 
@@ -148,7 +149,10 @@ def push_set_enabled(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     _require_owner(context)
-    return webpush.set_push_enabled(body.enabled)
+    try:
+        return webpush.set_push_enabled(body.enabled)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post("/subscriptions")
