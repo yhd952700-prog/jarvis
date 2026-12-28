@@ -14,7 +14,7 @@ traceability, and scope-based access control.
 from __future__ import annotations
 from src.kernels._base import Kernel, KernelLifecycle
 
-from dataclasses import dataclass, field, replace as _dc_replace
+from dataclasses import dataclass, field
 from datetime import datetime
 from src._time import utc_now
 from enum import Enum
@@ -78,10 +78,14 @@ class CapabilityEntry:
                 raise ValueError(
                     f"capability {field_name} must be a bounded token")
             setattr(self, field_name, judged)
-        if text_or_none(self.name, 256, allow_empty=False) is None:
+        name = text_or_none(self.name, 256, allow_empty=False)
+        if name is None:
             raise ValueError("capability name must be bounded text")
-        if text_or_none(self.description, 2000) is None:
+        self.name = name
+        description = text_or_none(self.description, 2000)
+        if description is None:
             raise ValueError("capability description must be bounded text")
+        self.description = description
         scope = enum_value_or_none(
             self.scope, tuple(s.value for s in CapabilityScope))
         if scope is None:
@@ -108,10 +112,12 @@ class CapabilityEntry:
         self.metadata = metadata
         for field_name in ("created_at", "updated_at", "deprecated_at"):
             value = getattr(self, field_name)
-            if value is not None and not isinstance(value, datetime):
+            if value is not None and type(value) is not datetime:
                 raise ValueError(f"capability {field_name} must be datetime")
         if self.traceability_chain:
-            chain = string_items_or_none(self.traceability_chain)
+            if type(self.traceability_chain) not in (list, tuple):
+                raise ValueError("traceability_chain must be bounded tokens")
+            chain = string_items_or_none(list(self.traceability_chain))
             if chain is None:
                 raise ValueError("traceability_chain must be bounded tokens")
             # Preserve caller order (string_items sorts via set judge).
@@ -125,11 +131,18 @@ class CapabilityEntry:
             self.traceability_chain = [self.owner, self.id, f"v{self.version}"]
 
     def _copy(self) -> "CapabilityEntry":
-        return _dc_replace(
-            self, tags=set(self.tags),
-            dependencies=list(self.dependencies),
-            metadata=dict(self.metadata),
-            traceability_chain=list(self.traceability_chain))
+        # Re-judged construction: a tampered entry cannot copy its
+        # garbage (container metadata, bare-string deps) into a
+        # trusted-looking copy; callers treat ValueError as absent.
+        return CapabilityEntry(
+            id=self.id, version=self.version, namespace=self.namespace,
+            name=self.name, description=self.description,
+            scope=self.scope, owner=self.owner, status=self.status,
+            tags=self.tags, dependencies=self.dependencies,
+            metadata=self.metadata, created_at=self.created_at,
+            updated_at=self.updated_at,
+            deprecated_at=self.deprecated_at,
+            traceability_chain=self.traceability_chain)
 
     @property
     def full_id(self) -> str:
@@ -179,25 +192,69 @@ class CapabilityRegistry(Kernel):
         self._by_owner: Dict[str, Set[str]] = {}  # owner -> set of full_ids
         self._by_tag: Dict[str, Set[str]] = {}  # tag -> set of full_ids
         self._deprecated_aliases: Dict[str, str] = {}  # old_full_id -> new_full_id
+        # Integrity seals (check b): grant-relevant fingerprint as
+        # registered / lifecycle-changed.  A stored entry mutated
+        # behind the registry (scope widened, status flipped) no
+        # longer matches its seal and reads as absent, never as a
+        # wider grant.  Aliases seal the same way.
+        self._seals: Dict[str, tuple] = {}
+        self._alias_seals: Dict[str, str] = {}
 
     def _judged(self, capability: Any) -> CapabilityEntry:
         """Re-judge a (possibly mutated) entry; refuse before mutation."""
-        if not isinstance(capability, CapabilityEntry):
+        if type(capability) is not CapabilityEntry:
             raise ValueError("capability must be a CapabilityEntry")
         return CapabilityEntry(
             id=capability.id, version=capability.version,
             namespace=capability.namespace, name=capability.name,
             description=capability.description, scope=capability.scope,
             owner=capability.owner, status=capability.status,
-            tags=set(capability.tags) if isinstance(
-                capability.tags, (set, frozenset, list, tuple))
-            else capability.tags,
+            tags=capability.tags,
             dependencies=capability.dependencies,
             metadata=capability.metadata,
             created_at=capability.created_at,
             updated_at=capability.updated_at,
             deprecated_at=capability.deprecated_at,
             traceability_chain=capability.traceability_chain)
+
+    @staticmethod
+    def _fingerprint(cap: CapabilityEntry) -> tuple:
+        return (cap.id, cap.version, cap.namespace, cap.name,
+                cap.description, cap.scope, cap.owner, cap.status,
+                frozenset(cap.tags), tuple(cap.dependencies),
+                tuple(cap.traceability_chain))
+
+    def _sealed_entry(self, key: Any,
+                      cap: Any) -> Optional[CapabilityEntry]:
+        """Judged copy iff stored entry still matches its seal."""
+        if type(key) is not str or type(cap) is not CapabilityEntry:
+            return None
+        # Raw-shape seal: a status/scope string that merely
+        # re-judges to the sealed enum is still tampering.
+        if type(cap.scope) is not CapabilityScope \
+                or type(cap.status) is not CapabilityStatus \
+                or type(cap.tags) is not set \
+                or type(cap.dependencies) is not list \
+                or type(cap.metadata) is not dict \
+                or type(cap.traceability_chain) is not list:
+            return None
+        try:
+            judged = cap._copy()
+        except (ValueError, TypeError, AttributeError):
+            return None
+        if judged.full_id != key:
+            return None
+        if self._seals.get(key) != self._fingerprint(judged):
+            return None
+        return judged
+
+    def _valid_entries(self):
+        if type(self._capabilities) is not dict:
+            return
+        for key, cap in list(self._capabilities.items())[:MAX_CAPABILITIES]:
+            judged = self._sealed_entry(key, cap)
+            if judged is not None:
+                yield key, judged
 
     def _index_remove(self, key: str, cap: CapabilityEntry) -> None:
         for index, name in ((self._by_namespace, cap.namespace),
@@ -231,7 +288,7 @@ class CapabilityRegistry(Kernel):
         """
         judged = self._judged(capability)
         key = judged.full_id
-        existing = self._capabilities.get(key)
+        existing = self._sealed_entry(key, self._capabilities.get(key))
         if existing is not None:
             if judged.scope is not existing.scope:
                 raise ValueError(
@@ -250,6 +307,7 @@ class CapabilityRegistry(Kernel):
             raise ValueError("capability registry is full")
         judged.updated_at = utc_now()
         self._capabilities[key] = judged
+        self._seals[key] = self._fingerprint(judged)
         self._index_add(key, judged)
         return existing is None
 
@@ -263,11 +321,12 @@ class CapabilityRegistry(Kernel):
             ver = token_or_none(version, 256)
             if ver is None:
                 return None
-            return self._capabilities.get(f"{ns}.{cid}@v{ver}")
+            key = f"{ns}.{cid}@v{ver}"
+            return self._sealed_entry(key, self._capabilities.get(key))
         candidates = [
-            cap for cap in self._capabilities.values()
+            cap for _key, cap in self._valid_entries()
             if cap.id == cid and cap.namespace == ns
-            and cap.status == CapabilityStatus.ACTIVE
+            and cap.status is CapabilityStatus.ACTIVE
         ]
         if not candidates:
             return None
@@ -288,7 +347,7 @@ class CapabilityRegistry(Kernel):
         if cid is None or ns is None:
             return None
         candidates = [
-            cap for cap in self._capabilities.values()
+            cap for _key, cap in self._valid_entries()
             if cap.id == cid and cap.namespace == ns]
         if not candidates:
             return None
@@ -319,7 +378,7 @@ class CapabilityRegistry(Kernel):
 
     def query(self, query: CapabilityQuery) -> List[CapabilityEntry]:
         """Query capabilities with flexible filters; garbage reads empty."""
-        if not isinstance(query, CapabilityQuery):
+        if type(query) is not CapabilityQuery:
             return []
         filters: Dict[str, Any] = {}
         for field_name in ("id", "namespace", "version", "owner"):
@@ -350,7 +409,7 @@ class CapabilityRegistry(Kernel):
                 return []
             tags = judged_tags
         results = []
-        for cap in self._capabilities.values():
+        for _key, cap in self._valid_entries():
             if any(getattr(cap, k) != v for k, v in filters.items()):
                 continue
             if scope is not None and cap.scope is not scope:
@@ -359,7 +418,7 @@ class CapabilityRegistry(Kernel):
                 continue
             if tags is not None and not tags.issubset(cap.tags):
                 continue
-            results.append(cap._copy())
+            results.append(cap)
         return results
 
     def check_scope(
@@ -444,11 +503,16 @@ class CapabilityRegistry(Kernel):
             if replacement is None or replacement.full_id == cap.full_id:
                 return False
             alias = replacement.full_id
-        cap.status = CapabilityStatus.DEPRECATED
-        cap.deprecated_at = utc_now()
-        cap.updated_at = utc_now()
+        stored = self._capabilities.get(cap.full_id)
+        if self._sealed_entry(cap.full_id, stored) is None:
+            return False
+        stored.status = CapabilityStatus.DEPRECATED
+        stored.deprecated_at = utc_now()
+        stored.updated_at = utc_now()
+        self._seals[cap.full_id] = self._fingerprint(stored)
         if alias is not None:
             self._deprecated_aliases[cap.full_id] = alias
+            self._alias_seals[cap.full_id] = alias
         return True
 
     @kernel_action("capability.retire")
@@ -457,8 +521,12 @@ class CapabilityRegistry(Kernel):
         cap = self._find_latest_any(capability_id, namespace)
         if cap is None or cap.status is CapabilityStatus.RETIRED:
             return False
-        cap.status = CapabilityStatus.RETIRED
-        cap.updated_at = utc_now()
+        stored = self._capabilities.get(cap.full_id)
+        if self._sealed_entry(cap.full_id, stored) is None:
+            return False
+        stored.status = CapabilityStatus.RETIRED
+        stored.updated_at = utc_now()
+        self._seals[cap.full_id] = self._fingerprint(stored)
         return True
 
     def _by_index(self, index: Dict[str, Set[str]], name: Any,
@@ -466,9 +534,14 @@ class CapabilityRegistry(Kernel):
         judged = token_or_none(name, 256)
         if judged is None:
             return []
+        if type(index) is not dict:
+            return []
+        bucket = index.get(judged)
+        if type(bucket) is not set or len(bucket) > MAX_CAPABILITIES:
+            return []
         out = []
-        for key in index.get(judged, set()):
-            cap = self._capabilities.get(key)
+        for key in bucket:
+            cap = self._sealed_entry(key, self._capabilities.get(key))
             if cap is None:
                 continue
             # Stale-index guard: the entry itself must still match.
@@ -477,7 +550,7 @@ class CapabilityRegistry(Kernel):
                     continue
             elif getattr(cap, field_name) != judged:
                 continue
-            out.append(cap._copy())
+            out.append(cap)
         return out
 
     def get_all_by_owner(self, owner: str) -> List[CapabilityEntry]:
@@ -495,15 +568,19 @@ class CapabilityRegistry(Kernel):
     def resolve_deprecated(self, full_id: str) -> Optional[str]:
         """Resolve deprecated capability to its replacement."""
         judged = token_or_none(full_id, 512)
-        if judged is None:
+        if judged is None or type(self._deprecated_aliases) is not dict:
             return None
-        return self._deprecated_aliases.get(judged)
+        alias = token_or_none(self._deprecated_aliases.get(judged), 512)
+        if alias is None or self._alias_seals.get(judged) != alias:
+            return None
+        return alias
 
     def count(self) -> int:
         return len(self._capabilities)
 
     def count_active(self) -> int:
-        return sum(1 for c in self._capabilities.values() if c.status == CapabilityStatus.ACTIVE)
+        return sum(1 for _k, c in self._valid_entries()
+                   if c.status is CapabilityStatus.ACTIVE)
 
 
 # Global registry instance

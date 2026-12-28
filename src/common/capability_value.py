@@ -20,11 +20,14 @@ never match a real grant.
 """
 from __future__ import annotations
 
+from enum import Enum
 from typing import Any, FrozenSet, List, Optional, Tuple
 
 from .shell_value import (
-    description_or_none, metadata_or_none, string_list_or_none,
-    token_or_none)
+    description_or_none as _shell_description_or_none,
+    metadata_or_none as _shell_metadata_or_none,
+    string_list_or_none,
+    token_or_none as _shell_token_or_none)
 
 MAX_TOKEN_CHARS = 256
 MAX_TEXT_CHARS = 2000
@@ -35,7 +38,9 @@ MAX_GRANTS = 10000
 __all__ = [
     "MAX_CAPABILITIES", "MAX_GRANTS", "actions_or_none",
     "days_or_none", "enum_value_or_none", "finite_epoch_or_none",
-    "metadata_or_none", "single_line_or_none", "text_or_none",
+    "description_text_or_none", "metadata_or_none",
+    "single_line_or_none", "string_items_or_none",
+    "string_set_or_none", "text_or_none",
     "token_or_none", "true_flag", "ttl_or_none",
 ]
 
@@ -48,12 +53,13 @@ def true_flag(value: Any) -> bool:
 def single_line_or_none(value: Any,
                         max_chars: int = 512) -> Optional[str]:
     """Bounded single-line text (targets, document ids), or None."""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > max_chars:
         return None
-    if any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in text):
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7f
+           or 0xD800 <= ord(ch) <= 0xDFFF for ch in text):
         return None
     return text
 
@@ -63,8 +69,9 @@ def text_or_none(value: Any, max_chars: int = MAX_TEXT_CHARS,
     """Bounded free text (name/description/reason/note), or None."""
     if value is None:
         return "" if allow_empty else None
-    if not isinstance(value, str) or len(value) > max_chars \
-            or "\x00" in value:
+    if type(value) is not str or len(value) > max_chars \
+            or "\x00" in value \
+            or any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
         return None
     if not allow_empty and not value.strip():
         return None
@@ -78,16 +85,27 @@ def enum_value_or_none(value: Any,
     No case-folding: ``"l7"`` / ``"ACTIVE"`` are garbage, not a
     scope/status the caller may stumble into.
     """
-    raw = getattr(value, "value", value)
-    if isinstance(raw, str) and raw in allowed:
+    raw = value.value if isinstance(value, Enum) else value
+    if type(raw) is str and raw in allowed:
         return raw
     return None
 
 
 def actions_or_none(value: Any) -> Optional[FrozenSet[str]]:
     """Granted action names: bare string is ONE action, garbage None."""
-    if isinstance(value, (set, frozenset)):
+    if type(value) in (set, frozenset):
+        if len(value) > MAX_ITEMS:
+            return None
         value = list(value)
+    elif type(value) in (list, tuple):
+        if len(value) > MAX_ITEMS:
+            return None
+        value = list(value)
+    elif type(value) is not str:
+        return None
+    items_raw = [value] if type(value) is str else value
+    if any(type(item) is not str for item in items_raw):
+        return None
     items = string_list_or_none(
         value, max_items=MAX_ITEMS, max_chars=MAX_TOKEN_CHARS)
     if items is None:
@@ -107,6 +125,8 @@ def string_items_or_none(value: Any) -> Optional[List[str]]:
 
 
 def finite_epoch_or_none(value: Any) -> Optional[float]:
+    if type(value) not in (int, float):
+        return None
     from .timestamp_value import judged_finite_number
 
     return judged_finite_number(value)
@@ -122,10 +142,35 @@ def ttl_or_none(value: Any, max_seconds: float) -> Optional[float]:
 
 def days_or_none(value: Any, max_days: int = 3650) -> Optional[int]:
     """Whole-day expiry: strict int in [1, max]; bool/float refused."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= max_days else None
 
 
-# Re-exported judgement delegates (single authority stays shell_value).
-description_text_or_none = description_or_none
+def token_or_none(value: Any,
+                  max_chars: int = 128) -> Optional[str]:
+    """Exact-text token: subclass hooks never run (check b)."""
+    if type(value) is not str:
+        return None
+    return _shell_token_or_none(value, max_chars)
+
+
+def description_text_or_none(value: Any) -> Optional[str]:
+    if value is not None and type(value) is not str:
+        return None
+    return _shell_description_or_none(value)
+
+
+def metadata_or_none(value: Any) -> Optional[dict]:
+    """Bounded exact metadata: secret keys drop at any depth,
+    subclass hooks never run, huge text never rides (check b)."""
+    if value is None:
+        return {}
+    if type(value) is not dict or len(value) > 64:
+        return None
+    from .log_value import judged_jsonable
+
+    cleaned = judged_jsonable(value)
+    if type(cleaned) is not dict:
+        return None
+    return _shell_metadata_or_none(cleaned)
