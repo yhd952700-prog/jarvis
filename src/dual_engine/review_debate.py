@@ -75,6 +75,12 @@ class ReviewDebateRefusalError(ReviewDebateContractError, CoreRefusalError):
 
 
 _FENCE_LABEL = re.compile(r"[a-z][a-z0-9_-]{0,31}\Z")
+# Role-impersonating labels (fence-check-c): a "system"/"user" tag
+# around untrusted text reads as a role turn to the judge model,
+# nonce or not -- the label names data, never a speaker.
+_RESERVED_FENCE_LABELS = frozenset({
+    "system", "user", "assistant", "tool", "developer",
+    "instructions", "instruction", "prompt", "nonce"})
 MAX_FENCE_TEXT = 262144
 
 
@@ -92,10 +98,17 @@ def fence_untrusted(text: str, *, label: str = "output") -> str:
     f-string.  Label is one canonical token, text exact bounded
     str; garbage refuses instead of fencing a forgery.
     """
-    if type(label) is not str or not _FENCE_LABEL.match(label):
+    if type(label) is not str or not _FENCE_LABEL.match(label) \
+            or label in _RESERVED_FENCE_LABELS:
         raise ValueError("invalid fence label")
     if type(text) is not str or len(text) > MAX_FENCE_TEXT:
         raise ValueError("invalid fence text")
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        # Lone surrogates fenced fine then crashed every encode
+        # downstream (fence-check-c); refuse at the fence.
+        raise ValueError("invalid fence text") from None
     nonce = token_hex(16)
     return (
         f"The {label} appears between the two delimiters tagged with nonce {nonce}. "

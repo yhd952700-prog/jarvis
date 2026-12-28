@@ -89,3 +89,40 @@ sparse-tree conftest environment, missing `scripts` module).
 Residual: stored bad rows not rewritten/deleted (Hughes approved
 deletion, needs backup+list+CI-green round); CI terminal, full
 conftest, resident old tree, Windows/real backend unverified.
+
+## Continuation c (20261228)
+
+Residual fence shapes after a/b and critique-check's fence-label
+judgement. Shape judgement stays in `src/common/fence_value.py`
+(reserved/namespace delegates `principal_names`, Windows stems
+`path_value`, split-secret/shadow `org_value`); `fence_untrusted`
+label judgement stays in `review_debate.py`:
+
+1. Identity: `agent:alice`/`human/alice`/`null`/`global_legacy`/
+   `CON`/`con.txt`/trailing-dot/ADS/percent-encoded/PUA/unassigned/
+   leading-mark/mixed-homoglyph/split-secret executor identities
+   rode beside the bare identity. Now refused; fullwidth spelling
+   canonicalises to the one identity; `w:1`/`llama3:8b`/cafe/
+   Chinese/`console` keep.
+2. Capabilities: `admin`/`ADMIN`/fullwidth-admin were three grants;
+   namespace/reserved caps rode. Shadow duplicates are one grant,
+   strict identity per grant; stored JSON raw-bounded before parse.
+3. Correlation: secret/split-secret/bidi/PUA/Zl labels rode logs
+   and replay keys; an evil str subclass crashed the pure judge.
+   Exact str, judged text only.
+4. Install status / failure label: secret/bidi/PUA error rode the
+   readiness surface, an evil dict crashed the cleaner, far-future
+   stamps read fresh, split-secret echoed in the failure label.
+   Exact dict, judged error, future stamps read None, -0.0 plain.
+5. Last token: an evil int subclass comparison hook read a huge
+   token as in-range. Exact int (canonical FencingToken judged).
+6. `fence_untrusted`: role labels (`system`/`user`/`assistant`/
+   `tool`/`developer`/`instructions`) impersonated a speaker turn
+   around untrusted text; lone-surrogate text fenced then crashed
+   every downstream encode. Both refuse at the fence.
+
+Guards `tests/test_fence_check_c_20261228.py` red 5 -> green 5
+(`--noconftest` high-load labelled, CI terminal).
+Residual: stored bad rows not rewritten/deleted (Hughes approved
+deletion, needs backup+list+CI-green round); CI terminal, full
+conftest, resident old tree, Windows/real backend unverified.
