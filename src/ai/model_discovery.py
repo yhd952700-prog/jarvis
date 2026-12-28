@@ -37,6 +37,15 @@ from .net_guard import (
     assert_safe_runtime_target,
     request_uses_proxy,
 )
+from ..common.model_value import (
+    discovery_event_or_none,
+    discovery_failure_or_none,
+    discovery_items_or_none,
+    discovery_plan_or_none,
+    discovery_shape_or_none,
+    discovery_status_or_none,
+    discovery_timeout_or_none,
+)
 from ..common.provider_value import api_key_or_empty, base_url_or_none, model_or_none, timeout_or_none
 from .providers import classify_upstream_error
 
@@ -109,13 +118,19 @@ def _render_failure(reason: str, detail_code: str,
 
 
 def _failure(reason: str, *, detail: str | None = None) -> dict[str, Any]:
-    verdict = _call("failure", {
-        "reason": reason, "explicit_detail": bool(detail)})
+    verdict = discovery_failure_or_none(_call("failure", {
+        "reason": reason, "explicit_detail": bool(detail)}))
+    if verdict is None:
+        return _render_failure("core_unavailable", "explicit",
+                               _CORE_UNAVAILABLE_DETAIL)
     return _render_failure(reason, verdict["detail_code"], detail)
 
 
 def _event_failure(event: str) -> dict[str, Any]:
-    verdict = _call("event", {"event": event})
+    verdict = discovery_event_or_none(_call("event", {"event": event}))
+    if verdict is None:
+        return _render_failure("core_unavailable", "explicit",
+                               _CORE_UNAVAILABLE_DETAIL)
     return _render_failure(verdict["reason"], verdict["detail_code"])
 
 
@@ -129,7 +144,7 @@ def _plan(provider: str, base_url: str | None,
     trimmed_given = given.rstrip("/") if given else ""
     default = DEFAULT_BASE_URLS.get(provider, "")
     trimmed_default = default.rstrip("/")
-    return _call("plan", {
+    verdict = discovery_plan_or_none(_call("plan", {
         "provider": provider,
         "base_given": bool(given),
         "given_ends_v1": trimmed_given.endswith("/v1"),
@@ -138,7 +153,11 @@ def _plan(provider: str, base_url: str | None,
         "default_ends_v1": trimmed_default.endswith("/v1"),
         "default_ends_v1beta": trimmed_default.endswith("/v1beta"),
         "key_present": key_present,
-    })
+    }), provider=provider, key_present=key_present,
+        base_given=bool(given), default_present=bool(default))
+    if verdict is None:
+        raise SidecarUnavailableError("model discovery plan verdict refused")
+    return verdict
 
 
 def _request_target(provider: str, base_url: str) -> tuple[str, dict[str, str], bool]:
@@ -198,14 +217,19 @@ def _candidate(shape: str, item: Any) -> tuple[str, dict[str, Any]]:
 
 def _parse_verdict(provider: str, data: Any):
     """Returns (shape, texts, verdict) or None for unrecognised shape."""
-    shape_verdict = _call("parse_shape", {
+    is_dict = type(data) is dict
+    models_is_list = is_dict and type(data.get("models")) is list
+    data_is_list = is_dict and type(data.get("data")) is list
+    shape_verdict = discovery_shape_or_none(_call("parse_shape", {
         "provider": provider,
-        "is_dict": isinstance(data, dict),
-        "models_is_list": isinstance(data, dict)
-        and isinstance(data.get("models"), list),
-        "data_is_list": isinstance(data, dict)
-        and isinstance(data.get("data"), list),
-    })
+        "is_dict": is_dict,
+        "models_is_list": models_is_list,
+        "data_is_list": data_is_list,
+    }), provider=provider, is_dict=is_dict,
+        models_is_list=models_is_list, data_is_list=data_is_list)
+    if shape_verdict is None:
+        raise SidecarUnavailableError(
+            "model discovery shape verdict refused")
     shape = shape_verdict["shape"]
     if shape == "none":
         return None
@@ -225,7 +249,12 @@ def _parse_verdict(provider: str, data: Any):
         fact["group"] = groups[final]
         texts.append(text)
         facts.append(fact)
-    verdict = _call("parse_items", {"shape": shape, "items": facts})
+    verdict = discovery_items_or_none(
+        _call("parse_items", {"shape": shape, "items": facts}),
+        shape=shape, item_count=len(raw_items))
+    if verdict is None:
+        raise SidecarUnavailableError(
+            "model discovery items verdict refused")
     return shape, texts, verdict
 
 
@@ -311,9 +340,15 @@ def _fetch(
             return _event_failure("rejected_b")
         return _event_failure("rejected_other")
 
-    clamped = _contract.decode_numeric(_call("timeout", {
-        "timeout": _contract.numeric_fact(timeout_or_none(timeout) or 10.0),
-    })["timeout_clamped"])
+    staged_timeout = timeout_or_none(timeout) or 10.0
+    timeout_verdict = _call("timeout", {
+        "timeout": _contract.numeric_fact(staged_timeout)})
+    clamped = discovery_timeout_or_none(
+        timeout_verdict.get("timeout_clamped")
+        if type(timeout_verdict) is dict else None, staged_timeout)
+    if clamped is None:
+        raise SidecarUnavailableError(
+            "model discovery timeout verdict refused")
     try:
         response = http_request(
             "GET",
@@ -328,11 +363,18 @@ def _fetch(
         logger.info("model discovery unreachable provider=%s", provider)
         return _event_failure("http_error")
 
-    status = int(getattr(response, "status_code", 0) or 0)
-    status_verdict = _call("status", {"status": status})
+    raw_status = getattr(response, "status_code", 0)
+    status = raw_status if type(raw_status) is int else 0
+    status_verdict = discovery_status_or_none(
+        _call("status", {"status": status}), status)
+    if status_verdict is None:
+        raise SidecarUnavailableError(
+            "model discovery status verdict refused")
     if status_verdict["action"] == "classify":
+        raw_text = getattr(response, "text", "")
         kind = classify_upstream_error(
-            status=status, text=getattr(response, "text", ""))
+            status=status,
+            text=raw_text if type(raw_text) is str else "")
         logger.info(
             "model discovery upstream failure provider=%s status=%s kind=%s",
             provider,

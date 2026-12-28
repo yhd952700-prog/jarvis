@@ -311,3 +311,186 @@ def pick_verdict_or_none(verdict: Any, *, difficulty: Any,
                              and type(got) is not type(want)):
             return None
     return expected
+
+
+# ─── model-discovery verdict 回填判定（续批 d） ───────────────
+# TS 核心是发现判定唯一权威；这里只认 TS 真发精确形状且与
+# staged facts 对账的 verdict，垃圾读 None（调用方 fail-closed
+# 手填，绝不发请求/不编造模型列表）。
+
+_DISCOVERY_PATHS = frozenset({
+    "/api/tags", "/models", "/v1/models", "/v1beta/models"})
+_DISCOVERY_AUTH = frozenset({
+    "none", "x-api-key", "x-goog-api-key", "Authorization"})
+_DISCOVERY_REASONS = frozenset({
+    "invalid_key", "key_revoked", "quota_exhausted",
+    "local_model_missing", "rate_limited", "unreachable",
+    "timeout", "unsupported", "redirect", "rejected_target",
+    "upstream_error"})
+_DISCOVERY_DETAIL_CODES = frozenset({
+    "explicit", "rejected_b", "empty_models", "message", "upstream"})
+
+
+def discovery_plan_or_none(verdict: Any, *, provider: Any,
+                           key_present: Any, base_given: Any,
+                           default_present: Any) -> Optional[dict]:
+    if type(verdict) is not dict or set(verdict) != {
+            "path", "is_ollama", "anthropic_version", "auth_header",
+            "auth_bearer", "base_source"}:
+        return None
+    if type(provider) is not str or len(provider) > 100:
+        return None
+    if type(key_present) is not bool or type(base_given) is not bool \
+            or type(default_present) is not bool:
+        return None
+    if type(verdict["path"]) is not str \
+            or verdict["path"] not in _DISCOVERY_PATHS \
+            or type(verdict["auth_header"]) is not str \
+            or verdict["auth_header"] not in _DISCOVERY_AUTH:
+        return None
+    for key in ("is_ollama", "anthropic_version", "auth_bearer"):
+        if type(verdict[key]) is not bool:
+            return None
+    if verdict["is_ollama"] is not (provider == "ollama") \
+            or verdict["anthropic_version"] is not (
+                provider == "anthropic"):
+        return None
+    if provider == "ollama" and verdict["path"] != "/api/tags":
+        return None
+    if provider != "ollama" and verdict["path"] == "/api/tags":
+        return None
+    if provider == "google" and verdict["path"] not in (
+            "/models", "/v1beta/models"):
+        return None
+    if provider != "google" and verdict["path"] == "/v1beta/models":
+        return None
+    want_auth = "none" if not key_present else (
+        "x-api-key" if provider == "anthropic" else
+        "x-goog-api-key" if provider == "google" else "Authorization")
+    if verdict["auth_header"] != want_auth:
+        return None
+    if verdict["auth_bearer"] is not (want_auth == "Authorization"):
+        return None
+    want_source = "given" if base_given else (
+        "default" if default_present else "none")
+    if verdict["base_source"] != want_source:
+        return None
+    return verdict
+
+
+def discovery_timeout_or_none(fact: Any, staged: Any) -> Optional[float]:
+    """timeout_clamped 只认 min(staged, 20) 精确值。"""
+    if type(staged) not in (int, float) or not math.isfinite(staged):
+        return None
+    want = min(float(staged), 20.0)
+    if type(fact) is not dict or set(fact) != {"kind", "value"} \
+            or fact["kind"] != "number":
+        return None
+    value = fact["value"]
+    if type(value) not in (int, float) or not math.isfinite(value) \
+            or float(value) != want:
+        return None
+    return want
+
+
+def discovery_event_or_none(verdict: Any) -> Optional[dict]:
+    if type(verdict) is not dict or set(verdict) != {
+            "reason", "detail_code"}:
+        return None
+    if type(verdict["reason"]) is not str \
+            or verdict["reason"] not in _DISCOVERY_REASONS \
+            or type(verdict["detail_code"]) is not str \
+            or verdict["detail_code"] not in _DISCOVERY_DETAIL_CODES \
+            or verdict["detail_code"] == "explicit":
+        return None
+    return verdict
+
+
+def discovery_failure_or_none(verdict: Any) -> Optional[dict]:
+    if type(verdict) is not dict or set(verdict) != {"detail_code"} \
+            or type(verdict["detail_code"]) is not str \
+            or verdict["detail_code"] not in _DISCOVERY_DETAIL_CODES:
+        return None
+    return verdict
+
+
+def discovery_status_or_none(verdict: Any, status: Any) -> Optional[dict]:
+    if type(status) is not int or not 0 <= status <= 999:
+        return None
+    if type(verdict) is not dict or set(verdict) != {
+            "action", "reason", "detail_code"}:
+        return None
+    if 300 <= status < 400:
+        want = ("failure", "redirect", "message")
+    elif status in (401, 403, 402, 429) or status >= 500:
+        want = ("classify", None, None)
+    elif status in (404, 405, 501):
+        want = ("failure", "unsupported", "message")
+    elif status != 200:
+        want = ("failure", "upstream_error", "message")
+    else:
+        want = ("parse", None, None)
+    got = (verdict["action"], verdict["reason"], verdict["detail_code"])
+    return verdict if got == want else None
+
+
+def discovery_shape_or_none(verdict: Any, *, provider: Any,
+                            is_dict: Any, models_is_list: Any,
+                            data_is_list: Any) -> Optional[dict]:
+    if type(provider) is not str or len(provider) > 100:
+        return None
+    if any(type(v) is not bool
+           for v in (is_dict, models_is_list, data_is_list)):
+        return None
+    if type(verdict) is not dict or set(verdict) != {"shape", "raw_key"}:
+        return None
+    if not is_dict:
+        want = ("none", None)
+    elif provider in ("google", "ollama"):
+        want = (provider, "models") if models_is_list else ("none", None)
+    else:
+        want = ("generic", "data") if data_is_list else ("none", None)
+    got = (verdict["shape"], verdict["raw_key"])
+    return verdict if got == want else None
+
+
+def discovery_items_or_none(verdict: Any, *, shape: Any,
+                            item_count: Any) -> Optional[dict]:
+    if type(shape) is not str \
+            or shape not in ("google", "ollama", "generic") \
+            or type(item_count) is not int \
+            or not 0 <= item_count <= 1000:
+        return None
+    if type(verdict) is not dict or set(verdict) != {
+            "kept", "unique_indices", "verdict"}:
+        return None
+    kept = verdict["kept"]
+    if type(kept) is not list or len(kept) > item_count:
+        return None
+    kept_indices = []
+    for entry in kept:
+        if type(entry) is not dict or set(entry) != {
+                "index", "strip_prefix"}:
+            return None
+        index = entry["index"]
+        if type(index) is not int or not 0 <= index < item_count \
+                or type(entry["strip_prefix"]) is not bool:
+            return None
+        if shape != "google" and entry["strip_prefix"]:
+            return None
+        kept_indices.append(index)
+    if kept_indices != sorted(set(kept_indices)):
+        return None
+    unique = verdict["unique_indices"]
+    if type(unique) is not list or len(unique) > len(kept):
+        return None
+    if any(type(i) is not int or i not in kept_indices for i in unique):
+        return None
+    if unique != sorted(set(unique)):
+        return None
+    want = "ok" if unique else (
+        "local_model_missing" if shape == "ollama"
+        else "unsupported_empty")
+    if verdict["verdict"] != want:
+        return None
+    return verdict

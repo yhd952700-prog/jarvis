@@ -77,9 +77,9 @@ def numeric_fact(value: Any) -> dict[str, Any]:
     infinity), and ``other`` for any non-numeric value
     whose content never crosses IPC.
     """
-    if isinstance(value, bool):
+    if type(value) is bool:
         return {"kind": "bool", "value": value}
-    if isinstance(value, (int, float)):
+    if type(value) in (int, float):
         try:
             number = float(value)
         except OverflowError:
@@ -97,18 +97,21 @@ def numeric_fact(value: Any) -> dict[str, Any]:
 
 def decode_numeric(fact: Any) -> float:
     """Decode a TS numeric verdict fact back to a float."""
-    fact = fact if isinstance(fact, Mapping) else {}
-    if fact.get("kind") == "number":
+    if type(fact) is dict and set(fact) == {"kind", "value"} \
+            and fact["kind"] == "number" \
+            and type(fact["value"]) in (int, float) \
+            and math.isfinite(fact["value"]):
         return float(fact["value"])
-    special = fact.get("special")
-    if special == "nan":
-        return math.nan
-    if special == "inf":
-        return math.inf
-    if special == "-inf":
-        return -math.inf
-    raise ModelDiscoveryContractError(
-        f"malformed numeric verdict: {fact!r}")
+    if type(fact) is dict and set(fact) == {"kind", "special"} \
+            and fact["kind"] == "special":
+        special = fact["special"]
+        if special == "nan":
+            return math.nan
+        if special == "inf":
+            return math.inf
+        if special == "-inf":
+            return -math.inf
+    raise ModelDiscoveryContractError("malformed numeric verdict")
 
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -142,8 +145,9 @@ class ModelDiscoveryRefusalError(ModelDiscoveryContractError):
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    from src.common.model_value import judged_model_space
+
+    return judged_model_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -152,28 +156,38 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    from src.common.model_value import (
+        judged_model_method, judged_model_params)
+
+    judged_method = judged_model_method(method, METHODS)
+    if judged_method is None:
         raise ModelDiscoveryContractError(
-            f"unknown model discovery method: {method}")
+            "unknown model discovery method")
+    judged_params = judged_model_params(params if params is not None
+                                        else {})
+    if judged_params is None:
+        raise ModelDiscoveryContractError(
+            "model discovery params refused")
     return {
-        "method": method,
+        "method": judged_method,
         "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
+    if type(response) is dict and response.get("ok") is True \
+            and set(response) <= {"ok", "result"}:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(
-        error.get("message") or "model discovery core refused")
-    reason = error.get("reason")
-    if name == "ModelDiscoveryCoreError" \
-            and isinstance(reason, str) and reason:
-        raise ModelDiscoveryRefusalError(reason, message)
-    raise ModelDiscoveryContractError(f"{name}: {message}")
+    error = response.get("error") if type(response) is dict else None
+    if type(error) is dict \
+            and error.get("name") == "ModelDiscoveryCoreError":
+        reason = error.get("reason")
+        if type(reason) is str and 0 < len(reason) <= 100 \
+                and all(c.isalnum() or c in "_-" for c in reason):
+            raise ModelDiscoveryRefusalError(
+                reason, "model discovery core refused")
+    raise ModelDiscoveryContractError("model discovery core refused")
 
 
 class ModelDiscoveryClient:
@@ -194,7 +208,8 @@ class ModelDiscoveryClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"model discovery sidecar unavailable: {exc}") from exc
+                "model discovery sidecar unavailable: "
+                + type(exc).__name__) from exc
         return unwrap_response(response)
 
 
@@ -206,7 +221,9 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        raw_space = request.get("space_id") \
+            if type(request) is dict else None
+        space_id = raw_space if type(raw_space) is str else ""
         if not space_id:
             raise SidecarUnavailableError(
                 "model discovery op has no IPC envelope without a Space"
@@ -217,12 +234,14 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 {
                     "space_id": space_id,
                     "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "payload": request.get("params")
+                    if type(request.get("params")) is dict else {},
                 },
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
+            raw_message = getattr(exc, "message", None)
+            message = raw_message if type(raw_message) is str else ""
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
             if match and match.group(1) == "ModelDiscoveryCoreError":
                 return {"ok": False, "error": {
@@ -230,7 +249,11 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
-                f"model discovery sidecar unavailable: {message}") from exc
+                "model discovery sidecar unavailable: "
+                + type(exc).__name__) from exc
+        if type(outcome) is not dict or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "model discovery sidecar outcome refused")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
