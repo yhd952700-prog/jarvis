@@ -42,7 +42,7 @@
 - [x] 034 高对比（b131核销: forced-colors系统色+prefers-contrast描边+守卫test_beauty6_b131_residual）
 - [x] 035 触摸反馈（b133核销: 按钮/链接/折叠标题active微缩+tap-highlight透明+touch-action manipulation+守卫test_beauty6_b133_residual）
 - [x] 036 开机淡入主界面（b124核销: boot-v5定版+开机美化落地批证据+守卫test_beauty6_b124_residual）
-- [ ] 037 气泡三式
+- [x] 037 气泡三式（b160核销: 我方右下小角+员工长行72ch限宽+空间对方左下/我方右下小角+守卫test_beauty6_b160_residual; 系统/错误独立式如实）
 - [x] 038 正在输入三点
 - [x] 039 代码块复制（b142核销: 代码块悬停/聚焦显复制键点了复制全文变已复制+守卫test_beauty6_b142_residual）
 - [x] 040 文件卡片按类型

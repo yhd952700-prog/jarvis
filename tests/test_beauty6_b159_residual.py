@@ -5,13 +5,13 @@ def test_b159_tabular_both_index():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         s=(ROOT/rel).read_text(encoding='utf-8')
         assert s.count(MARK)==1, rel
-        seg=s.split(MARK)[1].split('.jf-field-hint')[0]
+        seg=s.split(MARK)[1].split('.jf-field-hint')[0].split('/*beauty6-')[0]
         assert 'body{font-variant-numeric:tabular-nums}' in seg, rel
         assert 'time,.badge,td,th{font-variant-numeric:tabular-nums}' in seg, rel
 def test_b159_no_height_growth():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         s=(ROOT/rel).read_text(encoding='utf-8')
-        seg=s.split(MARK)[1].split('.jf-field-hint')[0]
+        seg=s.split(MARK)[1].split('.jf-field-hint')[0].split('/*beauty6-')[0]
         assert 'min-height' not in seg and 'height:' not in seg, rel
 def test_b159_dual_doc_186():
     import hashlib
