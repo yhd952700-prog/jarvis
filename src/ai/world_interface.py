@@ -42,7 +42,6 @@ from ..common.shell_value import (
     capabilities_or_none, command_or_none, max_seconds_or_none,
     metadata_or_none, optional_id_or_none, secret_names_judged,
     shell_flag)
-from ..common.principal_names import principal_or_none
 from ..common.text_decode import TextDecodeError, decode_text_bytes
 from ..kernels.execution import ActionResult
 from .observability import observe as _observe
@@ -197,8 +196,16 @@ class FilesystemAdapter(WorldAdapter):
     name = "filesystem"
     SUPPORTED_ACTIONS = frozenset({"read", "write", "list"})
 
-    def __init__(self, root: Optional[str] = None) -> None:
+    def __init__(self, root: Optional[str] = None,
+                 actor: str = "autonomous") -> None:
         self.root = root
+        # Trusted construction-time actor only (actor-check-b): a
+        # request metadata claim of "human" (or its fullwidth /
+        # human:human spellings) used to bypass protected-path
+        # blocking.  Garbage/shadow reads autonomous, fail-closed.
+        from ..common.actor_value import world_actor_or_none
+
+        self._actor = world_actor_or_none(actor) or "autonomous"
 
     def _resolve(self, path: Any) -> str:
         """收敛入参路径；``root`` 未设时原样返回（历史行为，便于既有测试）。"""
@@ -223,8 +230,13 @@ class FilesystemAdapter(WorldAdapter):
         if action == "write":
             # 0.4.6 起：敏感路径（审计库/密钥/程序本体/模式配置）**拦截**。
             # 先写审计，再拒绝写入；用户本人的手动操作不走这条拦截。
-            actor = principal_or_none(request.metadata.get("actor")) or "ai"
-            if actor.lower() != "human":
+            # Never trust request metadata for the human bypass:
+            # only the adapter/interface construction actor counts.
+            from ..common.actor_value import world_actor_or_none
+
+            actor = world_actor_or_none(
+                getattr(self, "_actor", None)) or "autonomous"
+            if actor != "human":
                 from ..security.protected_paths import check_write_blocked
 
                 blocked = check_write_blocked(
@@ -302,6 +314,9 @@ class WorldInterface:
         if judged_actor is None:
             raise ValueError("actor must be 'human' or 'autonomous'")
         self._actor = judged_actor
+        for adapter in self.adapters.values():
+            if isinstance(adapter, FilesystemAdapter):
+                adapter._actor = judged_actor
         # Policy gate. For a human actor the gate is default-allow (sovereignty);
         # for an autonomous actor it is default-deny and host-command
         # (shell=True) execution is blocked unless an explicit human-arming
@@ -310,7 +325,20 @@ class WorldInterface:
         self._verify_fn = verify
 
     def register_adapter(self, adapter: WorldAdapter) -> None:
+        if isinstance(adapter, FilesystemAdapter):
+            adapter._actor = self._judged_actor()
         self.adapters[adapter.name] = adapter
+
+    def _judged_actor(self) -> str:
+        """Re-judged interface actor; tampered/garbage is autonomous.
+
+        A shadow/garbage ``_actor`` used to read as the human
+        default-allow face (actor-check-b).
+        """
+        from ..common.actor_value import world_actor_or_none
+
+        return world_actor_or_none(
+            getattr(self, "_actor", None)) or "autonomous"
 
     # ------------------------------------------------------------- §37 contract
     def validate(self, request: WorldRequest) -> bool:
@@ -366,7 +394,7 @@ class WorldInterface:
                 return False  # global default-DENY gate OFF => shell denied.
             params = request.params if isinstance(
                 request.params, dict) else {}
-            if self._actor == "autonomous" and shell_flag(
+            if self._judged_actor() == "autonomous" and shell_flag(
                     params.get("shell")):
                 # autonomous raw-shell requires explicit human arming (keep+extend).
                 if self._authorize_fn is None \
@@ -380,7 +408,7 @@ class WorldInterface:
             adapter = self.adapters.get(request.adapter)
             if isinstance(adapter, FilesystemAdapter):
                 if adapter.root is None:
-                    if self._actor == "autonomous":
+                    if self._judged_actor() == "autonomous":
                         # Full-disk exposure for an autonomous actor: deny.
                         return False
                     # human/legacy unbounded root: historical default-allow.
@@ -392,7 +420,7 @@ class WorldInterface:
 
         # ---- General policy ----
         if self._authorize_fn is None:
-            return self._actor != "autonomous"
+            return self._judged_actor() != "autonomous"
         return self._authorize_fn(request) is True
 
     @_observe("world_interface.observe")
@@ -478,7 +506,10 @@ class WorldInterface:
             return ActionResult(action_id=request.action, success=False,
                                 error="denied by policy")
         try:
-            output = self.adapters[request.adapter].execute(request)
+            adapter = self.adapters[request.adapter]
+            if isinstance(adapter, FilesystemAdapter):
+                adapter._actor = self._judged_actor()
+            output = adapter.execute(request)
             return ActionResult(action_id=request.action, success=True, output=output)
         except Exception as exc:  # noqa: BLE001 - surface adapter error
             return ActionResult(action_id=request.action, success=False, error=str(exc))
@@ -588,7 +619,7 @@ class WorldInterface:
             raise ValueError("invalid shell request shape")
         return HostCommandRequest(
             command=command,
-            actor=self._actor,
+            actor=self._judged_actor(),
             adapter="shell",
             use_shell=shell_flag(params.get("shell", False)),
             cwd=cwd,

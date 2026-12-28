@@ -116,7 +116,9 @@ def _gate_authorize(
             )
             return permitted
         if authorize is None:
-            return actor != "autonomous"
+            from ..common.actor_value import world_actor_or_none
+
+            return world_actor_or_none(actor) == "human"
         return authorize(request) is True
 
     return fn
@@ -143,7 +145,16 @@ def make_world_interface_with_shell(
         A ``WorldInterface`` with the ``shell`` adapter registered and the
         fail-closed shell gate installed.
     """
-    if actor == "autonomous" and authorize is None:
+    # Shadow spellings are the same autonomous actor
+    # (actor-check-b): padded/fullwidth/case variants must not
+    # slip past the explicit-policy requirement into a
+    # permissive construction error path distinction.
+    from ..common.principal_names import shadow_fold_text
+
+    shadow_autonomous = type(actor) is str and \
+        shadow_fold_text(actor).strip() == "autonomous"
+    if (actor == "autonomous" or shadow_autonomous) \
+            and authorize is None:
         raise ValueError(
             "autonomous shell interface requires an explicit human-arming "
             "authorize policy; refusing to build a permissive-by-default "
