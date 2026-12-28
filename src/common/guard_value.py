@@ -12,6 +12,12 @@ redirect flags read any truthy garbage (``"false"``/``1``/
 container) as set. Garbage now fails closed: only exact
 bounded text and exact bools cross; nothing echoes.
 csv_guard/input_guard/redirect-check-b surfaces not redone.
+
+Guard-check-b 2026-12-28 residual: shadow-whitespace padded
+paths/URLs were stripped into a second spelling of the bare
+name, and control/bidi characters rode paths and URLs.
+Padded or unsafe text now refuses; judgement delegates the
+unsafe-text table to payload_value, no local copy.
 """
 from __future__ import annotations
 
@@ -37,18 +43,30 @@ def guard_path_or_none(value: Any) -> Optional[str]:
     empty root can never fall back to cwd/workspace default.
     """
     if type(value) is not str or not value.strip() \
-            or len(value) > _MAX_PATH_CHARS or "\x00" in value:
+            or value != value.strip() \
+            or len(value) > _MAX_PATH_CHARS:
+        return None
+    from src.common.payload_value import is_unsafe_text
+    if is_unsafe_text(value):
         return None
     return value
 
 
 def guard_url_or_none(value: Any) -> Optional[str]:
-    """Exact bounded URL text only; garbage reads None."""
+    """Exact bounded URL text only; garbage reads None.
+
+    Padded spellings refuse instead of stripping into the
+    bare URL; internal whitespace/control/bidi refuse too.
+    """
     if type(value) is not str or not value.strip() \
+            or value != value.strip() \
             or len(value) > _MAX_URL_CHARS \
-            or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
+            or any(c.isspace() for c in value):
         return None
-    return value.strip()
+    from src.common.payload_value import is_unsafe_text
+    if is_unsafe_text(value):
+        return None
+    return value
 
 
 def guard_header_name_or_empty(value: Any) -> str:
