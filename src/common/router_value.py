@@ -394,6 +394,9 @@ SENSITIVE_MARKS = frozenset({
     "medical_record", "salary", "vertraulich", "confidentiel",
     "confidencial", "geheim", "社外秘", "대외비", "个人信息",
     "禁止外传", "仅供内部", "内部使用",
+    # redteam-check-p: TLP/protected/work-product markings
+    "protected", "protected_b", "work_product",
+    "attorney_work_product", "tlp_red", "tlp_amber",
 })
 _SENSITIVITY_KEYS = (
     "sensitivity", "sensitive", "is_sensitive", "data_sensitivity",
@@ -479,6 +482,8 @@ _PERMISSION_DENIED = frozenset({
     "false", "no", "0", "forbidden", "denied", "never", "off",
     "disabled", "prohibited", "notallowed", "blocked",
     "disallowed", "banned", "closed", "restricted",
+    # redteam-check-p: "cloud": "local" denies cloud routing
+    "local", "ondevice", "onpremises", "onprem", "localonly",
 })
 
 
@@ -517,7 +522,33 @@ def _bool_key_sensitive(key: Any, value: Any) -> bool:
         if token in _SENSITIVE_TOKENS and not (
                 i and tokens[i - 1] in _NEGATION_TOKENS):
             return True
+    # redteam-check-p: local-retention bool keys
+    # (must_stay_local / keep_local / do_not_send / never_share)
+    # are the same local-only declaration under verb spellings.
+    token_set = set(tokens)
+    if token_set & {"local", "device", "machine", "premises",
+                    "prem"} and token_set & {
+            "must", "keep", "stay", "only", "retain",
+            "retention", "processing"}:
+        return True
+    if token_set & {"send", "share", "upload", "export",
+                    "distribute", "disclose"} and (
+            "never" in token_set
+            or tokens[:2] == ["do", "not"]):
+        return True
     return False
+
+
+def _permission_key(key: Any) -> bool:
+    """Permission-denial key incl. leaves/off-device spellings
+    (redteam-check-p: data_leaves_device=false stays local)."""
+    tokens = _shadow_tokens(key)
+    if set(tokens) & _PERMISSION_KEY_TOKENS:
+        return True
+    if "leaves" in tokens or "leave" in tokens:
+        return True
+    return "off" in tokens and bool(
+        set(tokens) & {"device", "machine", "site", "premises"})
 
 
 _NEGATION_TOKENS = frozenset({"non", "not", "no", "never"})
@@ -568,6 +599,11 @@ def _compound_mark_sensitive(value: Any) -> bool:
                 return True
         if token in ("high", "critical") and i + 1 < len(tokens) \
                 and tokens[i + 1] in ("level", "tier"):
+            return True
+        # redteam-check-p: TLP:RED/AMBER markings stay local;
+        # TLP:CLEAR/GREEN are shareable and never match.
+        if token == "tlp" and i + 1 < len(tokens) \
+                and tokens[i + 1] in ("red", "amber"):
             return True
     return False
 
@@ -680,8 +716,7 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
         except Exception:
             return True
         for k, v in items:
-            if set(_shadow_tokens(k)) & _PERMISSION_KEY_TOKENS \
-                    and _permission_denied(v):
+            if _permission_key(k) and _permission_denied(v):
                 return True
             if _bool_key_sensitive(k, v):
                 return True
@@ -743,7 +778,8 @@ def audit_event(value: Any) -> dict:
         # like the plain secret key; judgement delegates to the
         # memory stripping authority, no second synonym list.
         from src.common.memory_value import _sensitive_key
-        if _sensitive_key(cleaned_key) or any(tok in low for tok in
+        if _sensitive_key(cleaned_key) or low == "seed" \
+                or any(tok in low for tok in
                ("secret", "token", "password", "passwd", "passphrase",
                 "pwd", "apikey", "privatekey", "accesskey", "bearer",
                 "credential", "authorization", "cookie")):

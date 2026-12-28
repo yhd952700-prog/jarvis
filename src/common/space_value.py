@@ -242,7 +242,12 @@ _OWNERSHIP_SQUASHED = frozenset(
 # the canonical keys; refuse the whole meta fail-closed.
 _OWNERSHIP_SYNONYMS = frozenset({
     "space", "company", "agent", "bot", "tenant", "workspace",
-    "tenantid", "workspaceid", "botid", "ownerid"})
+    "tenantid", "workspaceid", "botid", "ownerid",
+    # redteam-check-p: org/team/project/namespace/scope/account
+    # ids are the same ownership declaration beside the
+    # canonical keys; refuse the whole meta fail-closed.
+    "orgid", "teamid", "projectid", "namespace", "scopeid",
+    "organisationid", "organizationid", "groupid", "accountid"})
 
 
 def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
@@ -745,6 +750,11 @@ def rel_path_or_none(value: Any, *, allow_empty: bool = False
     if _re.search(r"%(?:25)?(?:2e|2f|5c)", text, _re.IGNORECASE) \
             or _re.search(r"\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*"
                           r"|%[A-Za-z_][A-Za-z0-9_]*%", text):
+        return None
+    # redteam-check-p: ~user/... is shell home expansion, a
+    # shadow spelling of escaping the Space (~draft later in
+    # the path stays a literal filename).
+    if text.startswith("~"):
         return None
     parts = text.split("/")
     for part in parts:
