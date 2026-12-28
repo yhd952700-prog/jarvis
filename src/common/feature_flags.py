@@ -22,7 +22,11 @@ Python 探针/执行。approval_required 只是回传的布尔事实、本地
 global_legacy 信封由 TS 按探针事实裁定。核心不可用抛错
 fail-closed，绝不编造判定。收窄登记：percentage 事实取精确
 存储值（unbound as_integer_ratio），数值子类覆写的富比较不
-予 honoured。
+予 honoured。Python 侧形状（key/Space/subject 身份、spaces/
+allowlist 集合、approval 布尔、存量篡改行读面）判定归唯一
+权威 ``src/common/feature_value.py``（feature-check）：裸串
+名单不拆字、evil 子类钩子不冒充、secret/bidi/无界不存不骑
+行、垃圾 Space/subject 读缺上下文、垃圾存量作用域不扩宽。
 """
 from __future__ import annotations
 
@@ -30,6 +34,8 @@ import hashlib
 import math
 from dataclasses import dataclass, field
 from typing import Any
+
+from src.common import feature_value
 
 
 @dataclass
@@ -49,9 +55,26 @@ def _judge(envelope: str, params: dict[str, Any]) -> dict[str, Any]:
 def _envelope(space_id: Any) -> str:
     from src.dual_engine.feature_flags_judgement import GLOBAL_SPACE
 
-    if type(space_id) is str and space_id.strip():
-        return space_id
-    return GLOBAL_SPACE
+    return feature_value.identity(space_id) or GLOBAL_SPACE
+
+
+_DEFINE_ACTIONS = frozenset(
+    {"refuse_key", "refuse_percentage", "define_ok"})
+_EVALUATE_ACTIONS = frozenset({"verdict", "raise_percentage_compare"})
+_REASONS = frozenset({
+    "undefined_flag", "missing_context", "allowlist",
+    "space_out_of_scope", "full_rollout", "space_scope",
+    "percentage_bucket", "outside_bucket", "default_off"})
+
+
+def _verdict_action(verdict: Any, allowed: frozenset) -> str:
+    """Exact TS verdict action; garbage verdict fails closed."""
+    if type(verdict) is not dict:
+        raise RuntimeError("feature flag core verdict is not a mapping")
+    action = dict.get(verdict, "action")
+    if type(action) is not str or action not in allowed:
+        raise RuntimeError("feature flag core verdict action unknown")
+    return action
 
 
 def _percentage_fact(value: Any) -> dict[str, Any]:
@@ -59,12 +82,12 @@ def _percentage_fact(value: Any) -> dict[str, Any]:
     (unbound as_integer_ratio); overridden rich
     comparisons on a numeric subclass are not
     honoured -- registered narrowing."""
-    if isinstance(value, bool):
+    if type(value) is bool:
         return {"kind": "bool", "num": str(int(value)), "den": "1"}
-    if isinstance(value, int):
+    if type(value) is int:
         num, den = int.as_integer_ratio(value)
         return {"kind": "int", "num": str(num), "den": str(den)}
-    if isinstance(value, float):
+    if type(value) is float:
         if math.isnan(value):
             return {"kind": "float", "cls": "nan",
                     "num": None, "den": None}
@@ -78,10 +101,10 @@ def _percentage_fact(value: Any) -> dict[str, Any]:
     from decimal import Decimal
     from fractions import Fraction
 
-    if isinstance(value, (Decimal, Fraction)):
+    if type(value) in (Decimal, Fraction):
         # Mutated stored percentage only; define still
         # refuses non-int kinds in the TS core.
-        if isinstance(value, Decimal) and not value.is_finite():
+        if type(value) is Decimal and not value.is_finite():
             cls = ("nan" if value.is_nan()
                    else "inf" if value > 0 else "-inf")
             return {"kind": "float", "cls": cls,
@@ -103,31 +126,48 @@ class FlagRegistry:
                approval_required: bool = False) -> None:
         # Probes staged in legacy order, stopping where
         # the old gates would have raised; TS decides.
-        key_truthy = bool(key)
+        # Shape facts are judged first (feature_value):
+        # a garbage/secret/evil key reads as no key.
+        judged_key = feature_value.identity(key)
+        key_truthy = bool(judged_key)
         key_is_str: bool | None = None
         percentage_fact: dict[str, Any] | None = None
         if key_truthy:
-            key_is_str = isinstance(key, str)
-            if key_is_str:
-                percentage_fact = _percentage_fact(percentage)
+            key_is_str = True
+            percentage_fact = _percentage_fact(percentage)
         verdict = _judge(_envelope(None), {
             "phase": "define",
             "key_truthy": key_truthy,
             "key_is_str": key_is_str,
             "percentage": percentage_fact})
-        action = verdict.get("action")
+        action = _verdict_action(verdict, _DEFINE_ACTIONS)
         if action == "refuse_key":
             raise ValueError("flag key required")
         if action == "refuse_percentage":
             raise ValueError("percentage must be int 0..100")
-        self._flags[key] = _Flag(set(spaces or ()),
-                                 set(allowlist or ()),
-                                 percentage, bool(approval_required))
+        if type(self._flags) is not dict:
+            raise ValueError("flag registry storage is not a mapping")
+        self._flags[judged_key] = _Flag(
+            feature_value.identity_set(spaces, "spaces"),
+            feature_value.identity_set(allowlist, "allowlist"),
+            percentage, feature_value.approval(approval_required))
 
     def evaluate(self, key: str, *, space_id: str, subject: str) -> dict:
-        flag = self._flags.get(key)
+        # Judged identities only: evil eq/hash never
+        # impersonates, containers/secret/blank read
+        # missing, tampered stored rows read judged.
+        judged_key = feature_value.identity(key)
+        judged_space = feature_value.identity(space_id)
+        judged_subject = feature_value.identity(subject)
+        flag = None
+        if judged_key and type(self._flags) is dict:
+            stored = dict.get(self._flags, judged_key)
+            if type(stored) is _Flag:
+                flag = stored
         flag_found = flag is not None
-        approval_fact = False
+        fields = vars(flag) if flag_found else {}
+        approval_fact = feature_value.stored_approval(
+            fields.get("approval_required"))
         space_truthy: bool | None = None
         subject_truthy: bool | None = None
         subject_in_allowlist: bool | None = None
@@ -136,25 +176,29 @@ class FlagRegistry:
         percentage_fact: dict[str, Any] | None = None
         hash_prefix_text: str | None = None
         if flag_found:
-            # Exact approval value refilled locally below;
-            # only a plain bool crosses IPC as a fact.
-            approval_fact = (flag.approval_required
-                             if type(flag.approval_required) is bool
-                             else False)
-            space_truthy = bool(space_id)
+            space_truthy = bool(judged_space)
             if space_truthy:
-                subject_truthy = bool(subject)
+                subject_truthy = bool(judged_subject)
                 if subject_truthy:
+                    allowlist = feature_value.stored_set(
+                        fields.get("allowlist"))
                     subject_in_allowlist = bool(
-                        subject in flag.allowlist)
+                        allowlist is not None
+                        and judged_subject in allowlist)
                     if not subject_in_allowlist:
-                        spaces_truthy = bool(flag.spaces)
+                        spaces = feature_value.stored_set(
+                            fields.get("spaces"))
+                        # Garbage stored scope (None) is a
+                        # scope that matches no Space; it
+                        # never widens to unrestricted.
+                        spaces_truthy = spaces is None or bool(spaces)
                         if spaces_truthy:
                             space_in_spaces = bool(
-                                space_id in flag.spaces)
+                                spaces is not None
+                                and judged_space in spaces)
                         if not spaces_truthy or space_in_spaces:
                             percentage_fact = _percentage_fact(
-                                flag.percentage)
+                                fields.get("percentage"))
                             num = percentage_fact["num"]
                             den = percentage_fact["den"]
                             if percentage_fact.get("cls") == "nan" \
@@ -167,11 +211,12 @@ class FlagRegistry:
                                 # never does. Staged only where
                                 # the legacy bucket branch ran.
                                 digest = hashlib.sha256(
-                                    f"{key}:{space_id}:{subject}"
+                                    f"{judged_key}:{judged_space}:"
+                                    f"{judged_subject}"
                                     .encode()).hexdigest()
                                 hash_prefix_text = str(
                                     int(digest[:8], 16))
-        verdict = _judge(_envelope(space_id), {
+        verdict = _judge(_envelope(judged_space), {
             "phase": "evaluate",
             "flag_found": flag_found,
             "approval_required": approval_fact,
@@ -182,13 +227,18 @@ class FlagRegistry:
             "space_in_spaces": space_in_spaces,
             "percentage": percentage_fact,
             "hash_prefix_text": hash_prefix_text})
-        if verdict.get("action") == "raise_percentage_compare":
+        action = _verdict_action(verdict, _EVALUATE_ACTIONS)
+        if action == "raise_percentage_compare":
             raise TypeError(
                 "'>=' not supported between instances of "
-                f"'{type(flag.percentage).__name__}' and 'int'")
+                f"'{type(fields.get('percentage')).__name__}' and 'int'")
+        enabled = dict.get(verdict, "enabled")
+        reason = dict.get(verdict, "reason")
+        if type(enabled) is not bool or type(reason) is not str \
+                or reason not in _REASONS:
+            raise RuntimeError("feature flag core verdict is garbage")
         return {
-            "enabled": verdict.get("enabled"),
-            "reason": verdict.get("reason"),
-            "approval_required": (flag.approval_required
-                                  if flag_found else False),
+            "enabled": enabled,
+            "reason": reason,
+            "approval_required": approval_fact if flag_found else False,
         }
