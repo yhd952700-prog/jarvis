@@ -501,6 +501,14 @@ def bind_space_scope(
     if scope_reason_or_none(system_reason) is None:
         raise ValueError("system_reason is not a valid reason")
     current = current_scope()
+    if current is None and _STATE.get() is not None \
+            and _STATE.get().state.scope is not None:
+        # scope-check-c: a tampered bound scope reads unscoped, but
+        # binding another Space inside it must not slip the
+        # cross-Space refusal (resolve_space_id already fails closed).
+        _audit_bind(space, agent, "failure", "tampered bound scope")
+        raise ScopeSwitchRefused(
+            "bound scope is invalid; refusing to rebind inside it")
     if current is not None and current.space != space:
         _audit_bind(space, agent, "failure", "cross-Space rebind refused")
         raise ScopeSwitchRefused(
@@ -529,6 +537,12 @@ def bind_space_scope(
             owner=Principal(owner_canonical or actor_canonical or "owner"),
             can_administer=bool(can_administer),
         )
+    if current is not None and scope.can_administer \
+            and not current.can_administer:
+        # scope-check-c: a nested bind never escalates administer
+        # beyond the bound scope (explicit True or the global
+        # default-by-omission alike); de-escalation stays allowed.
+        scope = replace(scope, can_administer=False)
     with push_state(scope=scope):
         _audit_bind(space, agent, "success", "")
         yield scope

@@ -1,4 +1,4 @@
-"""作用域形状判定唯一权威（scope-check 2026-12-27，续批 b）。
+"""作用域形状判定唯一权威（scope-check 2026-12-27，续批 b/c）。
 
 首批: admin-scope 拒绝闩不可哈希/巨型/容器 route、篡改 expiry
 崩或 inf 永闩、status 403.0 冒充、恶意 property 崩判定回吐；
@@ -11,14 +11,21 @@ float()、1e308 篡改永闩、-0.0 非规范；闩表前缀垃圾遮蔽其后
 secret 委托 session 权威（含拆分拼回扫描）、expiry 有界且不超
 判定天花板、闩表越过廉价垃圾行扫描且规范键首行胜。
 runtime Space/agent/principal 判定仍归 session_value/owner_value，
-本模块不另立第二套。
+本模块不另立第二套。续批 c: 标签权威收紧（穿越/空段拒绝）误杀
+tray 的 URL 形闩路由（审批队列每轮抛错），路由改本模块自有规范化
+（闩身份从不作路径打开），编码/标点拆分 secret 委托 grant 拼回+
+解码副本扫描；refusal 否定句误闩、大小写/连字符变体漏判；
+clean 垃圾 now 读无天花板。
 """
 from __future__ import annotations
 
+import html
 import math
+import re
 import unicodedata
 from itertools import islice
 from typing import Any, Dict, Optional
+from urllib.parse import unquote
 
 ROUTE_KEY_MAX_CHARS = 2048
 ROUTE_RAW_MAX_CHARS = ROUTE_KEY_MAX_CHARS + 4096
@@ -32,63 +39,110 @@ _LATCH_SCAN_MAX = 65536
 
 
 def _split_secret_shaped(text: str) -> bool:
-    """Secret judgement incl. space/combining-mark split spellings."""
+    """Secret judgement incl. split/encoded spellings.
+
+    Punct-split judgement delegates the grant authority; percent /
+    entity encoded copies (decoded twice, bounded by the route cap)
+    are scanned too, so an encoded secret prefix never latches.
+    """
+    from src.common.grant_value import _split_secret
     from src.common.session_value import secret_shaped_text
 
-    if secret_shaped_text(text):
-        return True
-    # Combining-mark split: scan a mark-stripped copy.
-    stripped = "".join(
-        c for c in unicodedata.normalize("NFD", text)
-        if unicodedata.category(c) != "Mn")
-    if stripped != text and secret_shaped_text(stripped):
-        return True
-    # Adjacent-token split ("sk- <token>"): join windows of tokens.
-    tokens = text.split()
-    for width in (2, 3, 4):
-        for i in range(len(tokens) - width + 1):
-            if secret_shaped_text("".join(tokens[i:i + width])):
-                return True
+    copies = [text]
+    decoded = text
+    for _ in range(2):
+        nxt = html.unescape(unquote(decoded))
+        if nxt == decoded:
+            break
+        copies.append(nxt)
+        decoded = nxt
+    for copy in copies:
+        if secret_shaped_text(copy) or _split_secret(copy):
+            return True
+        stripped = "".join(
+            c for c in unicodedata.normalize("NFD", copy)
+            if unicodedata.category(c) != "Mn")
+        if stripped != copy and secret_shaped_text(stripped):
+            return True
+        tokens = copy.split()
+        for width in (2, 3, 4):
+            for i in range(len(tokens) - width + 1):
+                if secret_shaped_text("".join(tokens[i:i + width])):
+                    return True
     return False
+
+
+def _noncharacter(ch: str) -> bool:
+    code = ord(ch)
+    return 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE
 
 
 def route_key_or_none(value: Any) -> Optional[str]:
     """Canonical bounded latch route key, or None.
 
-    Shadow spellings (NBSP/NFD) fold to one latch identity via the
-    catalog label authority; invisible/noncharacter/pure-punctuation
-    and secret-shaped (incl. split) routes never latch.
+    A route key is a latch identity (the tray keys it by gateway
+    base URL + path + token fingerprint), never opened as a path:
+    URL spellings (leading slash, ``//``, ``:port``, ``#frag``)
+    keep. Shadow spellings (NBSP/NFD/fullwidth) fold to one latch
+    identity; invisible/noncharacter/pure-punctuation and
+    secret-shaped (incl. split/encoded) routes never latch.
     """
     if type(value) is not str or len(value) > ROUTE_RAW_MAX_CHARS:
         return None
-    from src.common.catalog_value import label_or_none
+    if any(unicodedata.category(c) == "Cc" for c in value):
+        return None
+    text = unicodedata.normalize("NFKC", value).strip()
+    text = " ".join(
+        "".join(" " if unicodedata.category(c) == "Zs" else c
+                for c in text).split())
+    if not text or len(text) > ROUTE_KEY_MAX_CHARS:
+        return None
+    if not any(c.isalnum() for c in text):
+        return None
+    if unicodedata.category(text[0]).startswith("M"):
+        return None
+    for c in text:
+        category = unicodedata.category(c)
+        if category in ("Cc", "Cf", "Cs", "Co") or _noncharacter(c):
+            return None
+    if _split_secret_shaped(text):
+        return None
+    return text
 
-    key = label_or_none(value, ROUTE_KEY_MAX_CHARS)
-    if not key:
-        return None
-    if not any(c.isalnum() for c in key):
-        return None
-    if _split_secret_shaped(key):
-        return None
-    return key
+
+_REFUSAL_NEGATIONS = frozenset({
+    "no", "not", "never", "longer", "doesn't", "doesnt", "isn't",
+    "isnt", "n't"})
 
 
 def refusal_fields_match(status: Any, message: Any) -> bool:
     """Admin-scope refusal: real int 403 + bounded phrase message.
 
-    Shadow spellings of the phrase (NBSP/ZWSP/fullwidth) read as
-    themselves; evil str subclasses never match.
+    Shadow/case/hyphen spellings of the phrase read as themselves;
+    a negated mention ("no longer lacks the admin scope") is not a
+    refusal and never latches; evil str subclasses never match.
     """
     if type(status) is not int or status != 403:
         return False
     if type(message) is not str or len(message) > REFUSAL_MESSAGE_MAX_CHARS:
         return False
-    folded = unicodedata.normalize("NFKC", message)
+    folded = unicodedata.normalize("NFKC", message).casefold()
     folded = "".join(
-        " " if unicodedata.category(c) in ("Zs", "Cf") else c
+        " " if unicodedata.category(c) in ("Zs", "Cf", "Pd") else c
         for c in folded
         if unicodedata.category(c) != "Mn")
-    return "lacks the admin scope" in " ".join(folded.split())
+    words = re.findall(r"[a-z']+", folded)
+    phrase = ["lacks", "the", "admin", "scope"]
+    for i in range(len(words) - 3):
+        if words[i:i + 4] != phrase:
+            continue
+        if any(w in _REFUSAL_NEGATIONS
+               for w in words[max(0, i - 3):i]):
+            continue
+        if words[i + 4:i + 6] in (["no", "more"], ["not", "anymore"]):
+            continue
+        return True
+    return False
 
 
 def latch_expiry_or_none(
@@ -128,7 +182,12 @@ def clean_latch_table(
     if not isinstance(raw, dict):
         return {}
     ceiling = None
-    if type(now) in (int, float) and math.isfinite(float(now)):
+    if now is not None:
+        # Garbage/nonfinite now must not read as "no ceiling": a
+        # tampered far-future latch would survive cleaning whole.
+        if type(now) not in (int, float) \
+                or not math.isfinite(float(now)):
+            return {}
         ceiling = float(now) + LATCH_HORIZON_SECONDS
     out: Dict[str, float] = {}
     for route, expiry in islice(dict.items(raw), _LATCH_SCAN_MAX):

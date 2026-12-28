@@ -68,11 +68,23 @@ def current_scope() -> Optional[TerminalScope]:
 def bind_scope(scope: TerminalScope) -> Iterator[TerminalScope]:
     if not _shape_ok(scope):
         raise ScopeError("terminal scope invalid")
+    if _current.get() is not None and current_scope() is None:
+        # scope-check-c: tampered bound scope reads unbound, but
+        # binding another Space inside it must not slip refusal.
+        raise ScopeError("terminal scope invalid: bound scope tampered")
     existing = current_scope()
     if existing is not None and existing.space_id != scope.space_id:
         raise ScopeError(
             f"cross_space: bound to {existing.space_id}, "
             f"refusing {scope.space_id}")
+    if existing is not None and (
+            (existing.bot_key and scope.bot_key != existing.bot_key)
+            or (existing.session_id
+                and scope.session_id != existing.session_id)):
+        # scope-check-c: nested bind keeps the bound bot/session
+        # identity; switching bot mid-activity borrows its terminal.
+        raise ScopeError(
+            "cross_bot: bound terminal identity cannot switch nested")
     token = _current.set(scope)
     try:
         yield scope
