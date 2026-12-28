@@ -29,6 +29,9 @@ from typing import Dict, Mapping, Tuple
 from src.common.sentiment_value import (
     NEUTRAL_MASS,
     NO_EVIDENCE_CONFIDENCE,
+    evidence_or_zero,
+    fold_identity,
+    shadow_stripped_text,
 )
 
 #: The six judged emotions, in table order. Primary ties
@@ -86,8 +89,21 @@ def emotion_shares(
     claim confidence 1.0, and the dict shape never changes.
     No evidence is neutral at NO_EVIDENCE_CONFIDENCE.
     """
-    evidence = {e: max(0.0, float(scores.get(e, 0.0)))
-                for e in EMOTIONS}
+    # Garbage evidence reads zero and shadow/fullwidth keys
+    # fold to the one emotion (sentiment-check-b: inf made
+    # NaN confidence, a giant int crashed, "ＪＯＹ" read as
+    # no evidence). First judged spelling wins.
+    judged = {}
+    if isinstance(scores, Mapping):
+        try:
+            items = list(scores.items())[:10000]
+        except Exception:
+            items = []
+        for key, value in items:
+            folded = fold_identity(key)
+            if folded in EMOTIONS and folded not in judged:
+                judged[folded] = evidence_or_zero(value)
+    evidence = {e: judged.get(e, 0.0) for e in EMOTIONS}
     total = sum(evidence.values())
     denom = total + NEUTRAL_MASS
     emotions = {e: round(evidence[e] / denom, 3) for e in EMOTIONS}
@@ -99,7 +115,7 @@ def emotion_shares(
 
 
 def _zh_negated(text: str, start: int) -> bool:
-    prefix = text[max(0, start - 3):start]
+    prefix = text[max(0, start - 4):start].rstrip()
     if prefix.endswith("非常"):
         return False
     return any(prefix.endswith(marker) for marker in _ZH_NEGATIONS)
@@ -113,18 +129,27 @@ def text_emotion_evidence(text: str) -> Dict[str, float]:
     emotion contributes nothing.
     """
     scores: Dict[str, float] = {}
-    if not isinstance(text, str) or not text:
+    if type(text) is not str or not text:
         return scores
+    # An invisible/PUA glyph between a negation marker and
+    # the emotion word must not hide the negation, and Zs
+    # variants read as plain spaces (sentiment-check-b).
+    text = shadow_stripped_text(text)
     words = sorted(
         ((word, emotion, weight)
          for emotion, table in ZH_EMOTION_WORDS.items()
          for word, weight in table.items()),
         key=lambda item: -len(item[0]))
+    # Repetition emphasis caps like emoji: the same word
+    # counts at most three times, never unbounded saturation.
+    word_counts: Dict[str, int] = {}
     index = 0
     while index < len(text):
         for word, emotion, weight in words:
             if text.startswith(word, index):
-                if not _zh_negated(text, index):
+                word_counts[word] = word_counts.get(word, 0) + 1
+                if word_counts[word] <= _EMOJI_REPEAT_CAP \
+                        and not _zh_negated(text, index):
                     scores[emotion] = scores.get(emotion, 0.0) + weight
                 index += len(word)
                 break
@@ -151,10 +176,9 @@ OWNER_SUBJECT_KINDS = frozenset({"owner", "hughes", "self"})
 def is_owner_subject(subject: object) -> bool:
     """True when a triage subject_kind names the owner.
 
-    Normalized (strip + casefold) so "Owner" and " owner "
-    refuse exactly like "owner". Non-strings are not owner
-    kinds; the caller probes them as before.
+    Folded (sentiment authority) so "Owner", " owner ", a
+    fullwidth/homoglyph/invisible spelling refuse exactly
+    like "owner" (sentiment-check-b). Non-strings are not
+    owner kinds; the caller probes them as before.
     """
-    if not isinstance(subject, str):
-        return False
-    return subject.strip().casefold() in OWNER_SUBJECT_KINDS
+    return fold_identity(subject) in OWNER_SUBJECT_KINDS

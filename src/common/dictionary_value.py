@@ -264,7 +264,9 @@ def lexicon_tokens(text: str) -> List[str]:
     stay whole (``café`` never truncates to ``caf``), curly
     apostrophes join contractions, and semicolon/colon/
     newline boundaries stop negation like periods do
-    (dictionary-check-b).
+    (dictionary-check-b). Commas keep a "," clause marker so
+    negation cannot leak across a comma clause ("not good,
+    great" -- sentiment-check-b).
     """
     plain = dictionary_text_or_none(text)
     if plain is None:
@@ -272,10 +274,12 @@ def lexicon_tokens(text: str) -> List[str]:
     folded = unicodedata.normalize("NFKC", plain).casefold()
     folded = folded.replace("’", "'").replace("‘", "'")
     tokens: List[str] = []
-    for chunk in re.split(r"([.!?。！？;；:：\n\r]+)", folded):
+    for chunk in re.split(r"([.!?。！？;；:：\n\r]+|[,，、]+)", folded):
         if not chunk:
             continue
-        if re.fullmatch(r"[.!?。！？;；:：\n\r]+", chunk):
+        if re.fullmatch(r"[,，、]+", chunk):
+            tokens.append(",")
+        elif re.fullmatch(r"[.!?。！？;；:：\n\r]+", chunk):
             tokens.append(".")
         else:
             tokens.extend(re.findall(

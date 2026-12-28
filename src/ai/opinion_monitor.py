@@ -272,7 +272,8 @@ def _lexicon_facts(raw: str) -> Dict[str, int]:
     registered token-set quirk).
     """
     from src.common.dictionary_value import lexicon_tokens
-    from src.common.sentiment_value import negation_parity
+    from src.common.sentiment_value import (
+        negation_parity, shadow_stripped_text)
 
     words = lexicon_tokens(raw)
     pos_en, neg_en = set(), set()
@@ -286,6 +287,10 @@ def _lexicon_facts(raw: str) -> Dict[str, int]:
             pos_en.add(stem)
         else:
             neg_en.add(stem)
+    # An invisible/PUA glyph between a Chinese negation
+    # marker and the word must not hide the negation
+    # (sentiment-check-b); judgement scan only.
+    raw = shadow_stripped_text(raw)
     pos_zh, neg_zh = set(), set()
     for lexicon, plain, flipped in (
             (_POS_ZH, pos_zh, neg_zh), (_NEG_ZH, neg_zh, pos_zh)):
@@ -296,7 +301,8 @@ def _lexicon_facts(raw: str) -> Dict[str, int]:
                 if at < 0:
                     break
                 prefix = raw[:at]
-                if any(prefix.endswith(m) for m in _NEG_ZH_PREFIXES):
+                if any(prefix.rstrip().endswith(m)
+                       for m in _NEG_ZH_PREFIXES):
                     flipped.add(word)
                 else:
                     plain.add(word)

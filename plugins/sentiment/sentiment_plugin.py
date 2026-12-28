@@ -153,9 +153,13 @@ class SentimentPlugin(BasePlugin):
     }
 
     # Negation words that flip sentiment
+    # barely/hardly/scarcely are diminishers only, never
+    # negation too: double-counting read "barely bad" as
+    # positive (sentiment-check-b, same modifier-exclusion
+    # rule as the sweep).
     NEGATION_WORDS = {
         "not", "no", "never", "neither", "nor", "none", "nobody",
-        "nothing", "nowhere", "hardly", "barely", "scarcely",
+        "nothing", "nowhere",
         "doesn't", "don't", "didn't", "won't", "wouldn't", "shouldn't",
         "couldn't", "can't", "cannot", "isn't", "aren't", "wasn't",
         "weren't", "haven't", "hasn't", "hadn't",
