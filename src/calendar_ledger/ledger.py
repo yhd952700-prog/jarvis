@@ -83,9 +83,16 @@ _DATE_RE = re.compile(
 )
 #: 金额：¥/￥/元 前后带数字；也认 \"合计 123.45\" 这类写法。
 _AMOUNT_RE = re.compile(
-    r"(?:¥|￥|人民币|合计|总计|小计|金额|应付|实付)[^\d]{0,8}([\d,]+\.\d{1,2}|[\d,]+)"
+    r"(?:¥|￥|人民币|合计|总计|小计|金额|应付|实付)[^\d]{0,8}"
+    r"([\d,，]+[.．]\d{1,2}|[\d,，]+)"
 )
-_BARE_AMOUNT_RE = re.compile(r"([\d,]+\.\d{2})")
+_BARE_AMOUNT_RE = re.compile(r"([\d,，]+[.．]\d{2})")
+#: Foreign-currency markers: this ledger is CNY cents, a
+#: dollar/euro amount must not draft as yuan (expense E).
+_FOREIGN_CURRENCY = (
+    "$", "€", "£", "₽", "USD", "EUR", "GBP", "HKD", "JPY",
+    "AUD", "CAD", "美元", "欧元", "英镑", "港币", "港元",
+    "日元")
 
 
 @dataclass(frozen=True)
@@ -132,10 +139,26 @@ def parse_invoice_text(text: str) -> ParsedInvoice:
             before = raw[max(0, m.start(1) - 3):m.start(1)]
             if any(c in before for c in "-\u2212("):
                 continue
+            # Fullwidth separators are the same amount
+            # (expense check E): 1，234.56 / 123．45 read
+            # true, not truncated to 1 / 123 yuan.
+            normalized = unicodedata.normalize("NFKC", value)
             # Garbage comma grouping (1,2,3.45) is not an amount.
-            int_part = value.split(".")[0]
+            int_part = normalized.split(".")[0]
             if "," in int_part and not re.fullmatch(
                     r"\d{1,3}(,\d{3})+", int_part):
+                continue
+            # Foreign currency is not a yuan expense draft:
+            # marker in the label gap, right before a bare
+            # amount, or right after the digits.
+            gap = raw[m.start():m.start(1)]
+            before_long = raw[max(0, m.start(1) - 8):m.start(1)]
+            after_long = raw[m.end(1):m.end(1) + 8]
+            if any(mark in gap for mark in _FOREIGN_CURRENCY) \
+                    or any(mark in before_long[-4:]
+                           for mark in _FOREIGN_CURRENCY) \
+                    or any(after_long.lstrip().startswith(mark)
+                           for mark in _FOREIGN_CURRENCY):
                 continue
             # Amount shape (expense check D): ".50" must not
             # inflate to 50 yuan (the label gap ate the dot),
@@ -147,13 +170,28 @@ def parse_invoice_text(text: str) -> ParsedInvoice:
             after = raw[m.end(1):m.end(1) + 1]
             if after.isdigit():
                 continue
-            normalized = unicodedata.normalize("NFKC", value)
+            # Truncated / non-amount shapes (expense E):
+            # percent, underscore/e-notation, a second dot,
+            # space-thousands and a date year are not the
+            # expense amount they prefix.
+            after2 = raw[m.end(1):m.end(1) + 2]
+            if after and after in "%％_年月日":
+                continue
+            if after in ".．eE" and after2[1:2].isdigit():
+                continue
+            if re.match(r" \d{3}([.．]\d{1,2})?(?!\d)",
+                        raw[m.end(1):m.end(1) + 8]):
+                continue
+            if pattern is _BARE_AMOUNT_RE and re.search(
+                    r"\d\s$", before_long) \
+                    and len(int_part.replace(",", "")) == 3:
+                continue
             yuan, _, frac = normalized.partition(".")
             cents = int(yuan.replace(",", "")) * 100 + int(
                 (frac + "00")[:2])
             if not 0 < cents <= MAX_EXPENSE_CENTS:
                 continue
-            out.append(value)
+            out.append(normalized)
         return out
 
     labeled = _candidates(_AMOUNT_RE)

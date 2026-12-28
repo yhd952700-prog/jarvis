@@ -61,7 +61,14 @@ def _unsafe_text(text: str, *, multiline: bool = False) -> bool:
         if ch in _ALLOWED_FORMAT:
             continue
         category = unicodedata.category(ch)
-        if category in ("Cf", "Cs", "Zl", "Zp"):
+        # Enclosing marks (U+20D0-20F0 / U+FE20-FE2F,
+        # mixed Mn/Me), private-use (Co) and unassigned
+        # (Cn) are shadow suffixes with no legitimate
+        # ledger text (expense check E).
+        if category in ("Cf", "Cs", "Zl", "Zp",
+                        "Me", "Co", "Cn") \
+                or "\u20d0" <= ch <= "\u20f0" \
+                or "\ufe20" <= ch <= "\ufe2f":
             return True
         if category == "Cc" and not (
                 multiline and ch in "\n\r\t"):
@@ -97,6 +104,8 @@ def _clean_text(value: Any, cap: int) -> Optional[str]:
     # expense id/category/merchant/account.  Squashed
     # case/shadow spelling is the same placeholder;
     # ``null corp`` is a real label and keeps.
+    if _unsafe_text(label):
+        return None
     squashed = "".join(label.casefold().split())
     if squashed in ("null", "none", "undefined", "n/a"):
         return None
