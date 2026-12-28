@@ -163,3 +163,9 @@ conftest、常驻旧树、Windows 真机、真 sidecar 判定。
 真缺陷：interval inf/nan/天文崩 Overflow、串照收、300.9 截断；slot 容器崩自续排链、job_key 容器/secret/bool/天文 repr 骑行进库；target_date 容器 repr 探针；audit/redteam job_key 垃圾 datetime 裸崩；register/seed 垃圾 scheduler 裸崩；natural outcome evil dict 钩子照跑、secret 形 cron/描述、换行 cron、bidi 描述骑行。现 exact 判定 fail-closed 中性，篡改 slot/target_date 读缺席按 now 派生链不断。
 验证：守卫 `tests/test_schedule_check_e_20261227.py` 先红 5 后绿 6；窄回归 schedule b/c/d/e+scheduler a/b/c 36 passed/2 红为 stash 基线同红（`--noconftest` 高载标注，终态 CI 为准）；ruff F,E9 净。
 残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删数据）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
+
+## 续批 g（schedule-check-f 2026-12-27）
+范围：排程残留面——唯一权威 `src/common/scheduler_value.py` 本体 exact/secret/无界形状；schedule a-e、scheduler a-c、cron/calendar/reminder 已判定面未重做，探针只临时目录先实证。secret 形委托 `session_value.secret_shaped_text`，无第二判定。
+真缺陷：tick/stop/retry 垃圾 default（inf/secret/负/天文）原样回吐、count cap 串崩/负读负/bool 读 True、job_limit 垃圾 default -1/天文照回；minutes/due/retry 巨 int `float()` 裸崩、垃圾/inf maximum 崩或扩宽；presentation/event_title secret/bidi 骑行、垃圾 limit 崩/负截断，event_id secret/天文/负照收；target_date `banana`/假日期/bidi 照收，cron `banana`/隐形描述照收；filter 巨 int str 崩、inf 照匹配、secret 键照匹配，claimed rows 无界扫描，job last_error secret 骑行，stats 规范化重复后者覆盖，name_list 重复，error fallback secret 骑行。现全 exact 判定 fail-closed 中性：default/cap/bounds 判定、巨数 bit_length 先判、display secret 读空隐形剥离、真日期/cron 字段、过滤有界标量、扫描封顶、统计首行胜、名单去重。
+验证：守卫 `tests/test_schedule_check_f_20261227.py` 先红 6 后绿 6；窄回归 schedule b-f+scheduler a-c 36 passed/8 红为 stash 基线同红（稀疏树缺 sidecar，`--noconftest` 高载标注，终态 CI 为准）；ruff F,E9 净。
+残留：存量坏行读面清洗不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删数据）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。

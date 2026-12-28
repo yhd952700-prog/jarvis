@@ -24,22 +24,80 @@ MAX_STOP_TIMEOUT = 3600.0
 MAX_SUBSCRIPTIONS = 1000
 
 
+# --- schedule-check-f: residual exact/secret/bounded shapes ---
+# Garbage defaults/caps/bounds crashed or rode verbatim, giant
+# ints crashed float(), secret/invisible text rode presentation.
+
+def _finite_number(value: Any) -> Optional[float]:
+    if type(value) is int:
+        if value.bit_length() > 63:
+            return None
+        return float(value)
+    if type(value) is float and value == value \
+            and value not in (float("inf"), float("-inf")):
+        return value
+    return None
+
+
+def _judged_cap(value: Any, fallback: int, maximum: int) -> int:
+    if type(value) is not int:
+        return fallback
+    return min(maximum, value) if value > 0 else 0
+
+
+def _secret_shaped(text: str) -> bool:
+    from src.common.session_value import secret_shaped_text
+
+    return secret_shaped_text(text)
+
+
+def _is_invisible(ch: str) -> bool:
+    import unicodedata
+
+    if ch in ("\u200c", "\u200d"):  # ZWNJ/ZWJ legitimate in names
+        return False
+    return unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") \
+        or ch == "\u034f" or "\ufe00" <= ch <= "\ufe0d" \
+        or "\U000e0100" <= ch <= "\U000e01ef" \
+        or "\U000e0000" <= ch <= "\U000e007f"
+
+
+def _clean_display(text: str, limit: int) -> str:
+    """Bounded display text: secret-shaped reads empty,
+    invisible format chars stripped, window before scan."""
+    window = text[:limit + 1024]
+    if _secret_shaped(window):
+        return ""
+    cleaned = "".join(ch for ch in window if not _is_invisible(ch))
+    return cleaned.strip()[:limit]
+
+
+def _judged_default_seconds(default: Any, maximum: float) -> float:
+    judged = clean_seconds(
+        default, minimum=0.0, exclusive_minimum=True,
+        maximum=maximum)
+    return 5.0 if judged is None else judged
+
+
 def tick_interval(value: Any, default: float = 5.0) -> float:
-    """调度拍间隔：有限正数封顶、最小 1 秒；垃圾回默认不崩。"""
+    """调度拍间隔：有限正数封顶、最小 1 秒；垃圾回判定默认。"""
     judged = clean_seconds(
         value, minimum=0.0, exclusive_minimum=True,
         maximum=MAX_TICK_INTERVAL)
     if judged is None:
-        return default
+        return max(1.0, _judged_default_seconds(
+            default, MAX_TICK_INTERVAL))
     return max(1.0, judged)
 
 
 def stop_timeout(value: Any, default: float = 5.0) -> float:
-    """停机等待上限：有限正数封顶；Inf/垃圾回默认，停机不挂死。"""
+    """停机等待上限：有限正数封顶；Inf/垃圾回判定默认。"""
     judged = clean_seconds(
         value, minimum=0.0, exclusive_minimum=True,
         maximum=MAX_STOP_TIMEOUT)
-    return default if judged is None else judged
+    if judged is None:
+        return _judged_default_seconds(default, MAX_STOP_TIMEOUT)
+    return judged
 
 
 def root_path(value: Any) -> Optional[Path]:
@@ -76,16 +134,21 @@ def filter_matches(config: Any, payload: Any) -> bool:
     from src.common.redaction import contains_secret
 
     for key, expected in dict.items(filters):
-        if type(key) is not str or len(key) > 256:
+        if type(key) is not str or not key or len(key) > 256 \
+                or contains_secret(key) or _secret_shaped(key) \
+                or any(_is_invisible(ch) for ch in key):
             return False
         actual = dict.get(payload, key)
         for value in (expected, actual):
             if type(value) not in (str, int, float, bool):
                 return False
-            if type(value) is float and value != value:
+            if type(value) is int and value.bit_length() > 63:
+                return False
+            if type(value) is float and _finite_number(value) is None:
                 return False
             if type(value) is str and (
-                    len(value) > 4096 or contains_secret(value)):
+                    len(value) > 4096 or contains_secret(value)
+                    or _secret_shaped(value)):
                 return False
         if str(actual) != str(expected):
             return False
@@ -100,17 +163,21 @@ MAX_JOB_TIMEOUT = 366 * 86400.0
 
 
 def count_or_zero(value: Any, cap: int = MAX_JOB_ATTEMPTS) -> int:
-    """True bounded count; bool/text/container/negative read 0."""
+    """True bounded count; bool/text/container/negative read 0,
+    garbage cap reads the judged fallback cap, never crashes."""
     if type(value) is not int:
         return 0
-    return min(cap, value) if value > 0 else 0
+    judged_cap = _judged_cap(cap, MAX_JOB_ATTEMPTS, 10 ** 12)
+    return min(judged_cap, value) if value > 0 else 0
 
 
 def job_limit(value: Any, default: int = 100) -> int:
-    """List limit: garbage/negative read default (never sqlite
-    LIMIT -1 = all rows), huge capped."""
+    """List limit: garbage/negative read judged default (never
+    sqlite LIMIT -1 = all rows), huge capped."""
+    judged_default = min(MAX_JOB_LIMIT, default) \
+        if type(default) is int and default >= 1 else 100
     if type(value) is not int or value <= 0:
-        return default
+        return judged_default
     return min(MAX_JOB_LIMIT, value)
 
 
@@ -164,6 +231,16 @@ def _text_or_none(value: Any) -> Optional[str]:
     return judged or None
 
 
+def _audit_text_or_none(value: Any) -> Optional[str]:
+    text = workflow_text_or_none(value)
+    if not text or _secret_shaped(text[:8192]):
+        return None
+    cleaned = "".join(
+        ch for ch in text if ch in ("\n", "\t")
+        or not _is_invisible(ch))
+    return cleaned or None
+
+
 def job_fields_or_none(row: Any) -> Optional[dict]:
     """Stored local_jobs row -> judged presentation dict (no
     priority keys; caller adds them). Bad id/short row reads
@@ -189,7 +266,7 @@ def job_fields_or_none(row: Any) -> Optional[dict]:
         "run_at": label_or_empty(row[5]),
         "attempts": count_or_zero(row[6]),
         "max_attempts": count_or_zero(row[7]),
-        "last_error": workflow_text_or_none(row[8]) or None,
+        "last_error": _audit_text_or_none(row[8]),
         "result": _json_value_or_none(row[9]),
         "created_at": label_or_empty(row[10]),
         "completed_at": _text_or_none(row[11]),
@@ -213,7 +290,7 @@ def stats_dict(value: Any) -> dict:
     out = {}
     for key, count in islice(dict.items(value), 64):
         label = label_or_empty(key)
-        if label and not _is_secret_key(label):
+        if label and label not in out and not _is_secret_key(label):
             out[label] = count_or_zero(count, cap=10 ** 9)
     return out
 
@@ -221,9 +298,14 @@ def stats_dict(value: Any) -> dict:
 def name_list(value: Any) -> list:
     if type(value) not in (list, tuple):
         return []
-    return [label for label in
-            (label_or_empty(item) for item in value[:1000])
-            if label]
+    out = []
+    seen = set()
+    for item in value[:1000]:
+        label = label_or_empty(item)
+        if label and label not in seen:
+            seen.add(label)
+            out.append(label)
+    return out
 
 
 def payload_text_or_empty(value: Any) -> str:
@@ -259,7 +341,9 @@ def schedule_error_parts(error: Any, fallback: str) -> dict:
     from src.common.failure_value import failure_error_parts
     parts = failure_error_parts(error)
     if parts["message"] == "model failure core refused":
-        parts["message"] = fallback
+        judged = _clean_display(fallback, 200) \
+            if type(fallback) is str else ""
+        parts["message"] = judged or "schedule core refused"
     return parts
 
 
@@ -276,13 +360,13 @@ MAX_EVENTS = 10000
 def minutes_or_none(value: Any, *, maximum: float,
                     allow_zero: bool) -> Optional[float]:
     """Minutes: real finite int/float in bounds; bool/str/
-    NaN/Inf/container/huge read None."""
-    if type(value) not in (int, float):
+    NaN/Inf/container/huge and garbage maximum read None."""
+    judged = _finite_number(value)
+    judged_max = _finite_number(maximum)
+    if judged is None or judged_max is None or judged_max <= 0 \
+            or judged_max > MAX_DURATION_MINUTES:
         return None
-    judged = float(value)
-    if judged != judged or judged in (float("inf"), float("-inf")):
-        return None
-    if judged < 0 or judged > maximum:
+    if judged < 0 or judged > judged_max:
         return None
     if judged == 0 and not allow_zero:
         return None
@@ -308,13 +392,14 @@ def events_or_none(value: Any) -> Optional[list]:
 def event_title_or_empty(value: Any) -> str:
     if type(value) is not str:
         return ""
-    return value[:500]
+    return _clean_display(value, 500)
 
 
 def event_id_or_none(value: Any) -> Any:
     if type(value) is str:
-        return value[:200] if value else None
-    if type(value) is int:
+        label = label_or_empty(value)
+        return label[:200] if label else None
+    if type(value) is int and 0 < value <= 10 ** 18:
         return value
     return None
 
@@ -348,10 +433,13 @@ MAX_RETRY_PAUSE = 300.0
 
 
 def presentation_text(value: Any, limit: int = MAX_PRESENTATION_TEXT) -> str:
-    """Exact bounded text; container/evil/huge reads empty/truncated."""
+    """Exact bounded display text; secret-shaped reads empty,
+    invisible stripped, garbage limit reads the judged cap."""
     if type(value) is not str:
         return ""
-    return value.strip()[:limit]
+    judged_limit = limit if type(limit) is int \
+        and 1 <= limit <= 5000 else MAX_PRESENTATION_TEXT
+    return _clean_display(value, judged_limit)
 
 
 def queue_dict(value: Any) -> dict:
@@ -371,26 +459,27 @@ def queue_dict(value: Any) -> dict:
 def due_epoch_or_none(value: Any) -> Optional[float]:
     """Followup due: real finite epoch in sane range only;
     bool/str/container/negative/astronomical read None."""
-    if type(value) not in (int, float):
-        return None
-    judged = float(value)
-    if judged != judged or judged in (float("inf"), float("-inf")):
-        return None
-    if not 0 < judged <= MAX_DUE_EPOCH:
+    judged = _finite_number(value)
+    if judged is None or not 0 < judged <= MAX_DUE_EPOCH:
         return None
     return judged
 
 
 def retry_seconds(value: Any, default: float, maximum: float) -> float:
-    """Retry budget/pause: finite non-negative capped; garbage default."""
-    if type(value) not in (int, float):
-        return default
-    judged = float(value)
-    if judged != judged or judged in (float("inf"), float("-inf")):
-        return default
-    if judged < 0:
-        return default
-    return min(maximum, judged)
+    """Retry budget/pause: finite non-negative capped; garbage
+    value/default/maximum read judged bounds, never ride."""
+    judged_max = _finite_number(maximum)
+    if judged_max is None or judged_max <= 0:
+        judged_max = MAX_RETRY_BUDGET
+    judged_max = min(MAX_RETRY_BUDGET, judged_max)
+    judged_default = _finite_number(default)
+    if judged_default is None or judged_default < 0:
+        judged_default = 5.0
+    judged_default = min(judged_max, judged_default)
+    judged = _finite_number(value)
+    if judged is None or judged < 0:
+        return judged_default
+    return min(judged_max, judged)
 
 
 # --- tick-check: LocalScheduler._tick residual shapes ---
@@ -437,7 +526,7 @@ def claimed_job_rows(value: Any, slots: Any) -> list:
     if limit <= 0:
         return []
     rows = []
-    for row in value:
+    for row in value[:MAX_CLAIMED_JOBS * 10]:
         if type(row) is dict:
             rows.append(row)
             if len(rows) >= limit:
@@ -494,7 +583,10 @@ MAX_SLOT = 10 ** 12
 
 def judged_interval_seconds(value: Any, *, minimum: int) -> Optional[int]:
     """Exact int (or integral float) interval in bounds;
-    bool/str/NaN/Inf/container/huge read None."""
+    bool/str/NaN/Inf/container/huge/garbage minimum read None."""
+    if type(minimum) is not int \
+            or not 1 <= minimum <= MAX_INTERVAL_SECONDS:
+        return None
     if type(value) is int:
         judged = value
     elif type(value) is float and value == value \
@@ -516,17 +608,32 @@ def judged_slot(value: Any) -> Optional[int]:
 
 
 def judged_target_date(value: Any) -> Optional[str]:
-    """Exact bounded ISO date/datetime text; garbage reads
-    None so the daily chain falls back to now-derivation."""
-    if type(value) is not str or not value or len(value) > 64:
+    """Exact real ISO date/datetime text; garbage/fake dates
+    read None so the daily chain falls back to now-derivation."""
+    if type(value) is not str or not value or len(value) > 64 \
+            or value != value.strip():
         return None
     from src.common.redaction import contains_secret
 
-    if contains_secret(value):
+    if contains_secret(value) or _secret_shaped(value):
         return None
-    if any(ord(ch) < 32 or ord(ch) == 0x7f for ch in value):
+    if any(_is_invisible(ch) or ch.isspace() for ch in value):
         return None
-    return value
+    from datetime import date, datetime
+
+    try:
+        if len(value) == 10:
+            parsed_date = date.fromisoformat(value)
+            if not 2000 <= parsed_date.year <= 2100:
+                return None
+            return parsed_date.isoformat()
+        parsed = datetime.fromisoformat(
+            value[:-1] + "+00:00" if value.endswith("Z") else value)
+    except ValueError:
+        return None
+    if parsed.year < 2000 or parsed.year > 2100:
+        return None
+    return parsed.date().isoformat()
 
 
 def judged_cron_outcome(value: Any) -> Optional[dict]:
@@ -543,10 +650,18 @@ def judged_cron_outcome(value: Any) -> Optional[dict]:
     from src.common.redaction import contains_secret
 
     for text in (cron, description):
-        if contains_secret(text):
+        if contains_secret(text) or _secret_shaped(text):
             return None
-        if any(ord(ch) < 32 or ord(ch) == 0x7f
-               or 0x202a <= ord(ch) <= 0x202e
-               or 0x2066 <= ord(ch) <= 0x2069 for ch in text):
+        if any(_is_invisible(ch) for ch in text):
+            return None
+    aliases = {"@hourly", "@daily", "@midnight", "@weekly",
+               "@monthly", "@yearly", "@annually"}
+    if cron not in aliases:
+        fields = cron.split(" ")
+        if len(fields) not in (5, 6) or any(not field for field in fields):
+            return None
+        allowed = set(
+            "0123456789*/,-ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
+        if any(ch not in allowed for field in fields for ch in field):
             return None
     return {"cron": cron, "description": description}
