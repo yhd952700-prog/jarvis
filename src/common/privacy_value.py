@@ -16,6 +16,7 @@ import re
 from typing import Any, Optional
 
 from src.common.capability_value import finite_epoch_or_none, single_line_or_none
+from src.common.redaction import contains_secret
 
 __all__ = [
     "PLAINTEXT_KEY_FIELDS", "has_plaintext_key_field", "judged_count",
@@ -29,6 +30,8 @@ _MAX_EPSILON = 1e6
 _MAX_COUNT = 10**12
 _MAX_TTL_DAYS = 36500.0
 _MAX_RECORD_CHARS = 1_000_000
+_MAX_RECORD_NODES = 100_000
+_MAX_PLAINTEXT_NODES = 100_000
 _HEX64 = re.compile(r"[0-9a-fA-F]{64}\Z")
 
 #: 轮换元数据里出现即拒绝的明文字段（归一化比对：小写去分隔符，
@@ -57,13 +60,19 @@ def _is_plaintext_field(key: Any) -> bool:
 def judged_space_id(value: Any) -> Optional[str]:
     if type(value) is not str:
         return None
-    return single_line_or_none(value, 200)
+    judged = single_line_or_none(value, 200)
+    if judged is None or contains_secret(judged):
+        return None
+    return judged
 
 
 def judged_key_id(value: Any) -> Optional[str]:
     if type(value) is not str:
         return None
-    return single_line_or_none(value, 200)
+    judged = single_line_or_none(value, 200)
+    if judged is None or contains_secret(judged):
+        return None
+    return judged
 
 
 def judged_epsilon(value: Any) -> Optional[float]:
@@ -123,22 +132,28 @@ def judged_hex64(value: Any) -> Optional[str]:
     return value.lower()
 
 
-def has_plaintext_key_field(row: Any, _depth: int = 0) -> bool:
-    """明文字段判定含嵌套 dict/list（有界深度），藏一层也拒。
+def has_plaintext_key_field(row: Any, _depth: int = 0,
+                            _budget: Optional[list] = None) -> bool:
+    """明文字段判定含嵌套 dict/list（有界深度/节点），藏一层也拒。
 
     只认 exact 容器：evil 子类钩子不跑，异形容器读有（fail-closed，
-    绝不因读不了就放行明文）。
+    绝不因读不了就放行明文）。身份字段只豁免 exact 文本标量——
+    容器值藏在 key_id/space_id 名下照样递归判定。
     """
-    if _depth > 8:
+    if _budget is None:
+        _budget = [_MAX_PLAINTEXT_NODES]
+    _budget[0] -= 1
+    if _depth > 8 or _budget[0] < 0:
         return True
     if type(row) is dict:
         return any(
             _is_plaintext_field(k)
-            or (k not in ("key_id", "space_id")
-                and has_plaintext_key_field(v, _depth + 1))
+            or not (k in ("key_id", "space_id") and type(v) is str)
+            and has_plaintext_key_field(v, _depth + 1, _budget)
             for k, v in row.items())
     if type(row) in (list, tuple):
-        return any(has_plaintext_key_field(v, _depth + 1) for v in row)
+        return any(
+            has_plaintext_key_field(v, _depth + 1, _budget) for v in row)
     if isinstance(row, (dict, list, tuple)):
         return True
     return False
@@ -169,22 +184,37 @@ def judged_hmac_key(value: Any) -> Optional[bytes]:
     return bytes(value)
 
 
-def _exact_json_shape(value: Any, _depth: int = 0) -> bool:
-    """记录值只认 exact JSON 形状，evil 子类钩子不跑。"""
-    if _depth > 32:
+def _exact_json_shape(value: Any, _depth: int = 0,
+                      _budget: Optional[list] = None) -> bool:
+    """记录值只认 exact JSON 形状，evil 子类钩子不跑。
+
+    节点总数有界（分支嵌套/共享引用绝不无界遍历挂死），文本与
+    整数有界，secret 形文本（键或值）绝不进审计链——明文字段名
+    判定之外，良性字段名下藏的密钥形态同拒（委托 redaction
+    唯一权威）。
+    """
+    if _budget is None:
+        _budget = [_MAX_RECORD_NODES]
+    _budget[0] -= 1
+    if _depth > 32 or _budget[0] < 0:
         return False
-    if value is None or type(value) in (bool, int):
+    if value is None or type(value) is bool:
         return True
+    if type(value) is int:
+        return abs(value) < 2 ** 63
     if type(value) is float:
         return value == value and abs(value) != float("inf")
     if type(value) is str:
-        return True
+        return len(value) <= _MAX_RECORD_CHARS \
+            and not contains_secret(value)
     if type(value) is list:
         return len(value) <= 10000 and all(
-            _exact_json_shape(v, _depth + 1) for v in value)
+            _exact_json_shape(v, _depth + 1, _budget) for v in value)
     if type(value) is dict:
         return len(value) <= 10000 and all(
-            type(k) is str and _exact_json_shape(v, _depth + 1)
+            type(k) is str and len(k) <= _MAX_RECORD_CHARS
+            and not contains_secret(k)
+            and _exact_json_shape(v, _depth + 1, _budget)
             for k, v in value.items())
     return False
 

@@ -153,13 +153,16 @@ def key_rotation_plan(keys: Any, *, space_id: str, now: float) -> dict[str, Any]
     due: list[dict[str, Any]] = []
     for k in keys:
         if type(k) is not dict:
-            if isinstance(k, dict):
-                raise ValueError("key metadata shape required")
+            # 垃圾行静默跳过等于该密钥永不轮换（fail-open），拒绝。
+            raise ValueError("key metadata shape required")
+        row_space = _pv.judged_space_id(k.get("space_id"))
+        if row_space is None:
+            raise ValueError("key metadata shape required")
+        if row_space != space:
+            # 他 Space 行不阻断、不泄漏进本 Space 计划（隔离）。
             continue
         if _pv.has_plaintext_key_field(k):
             raise ValueError("plaintext key material forbidden")
-        if _pv.judged_space_id(k.get("space_id")) != space:
-            continue
         created = _pv.judged_epoch(k.get("created_at"))
         ttl = _pv.judged_ttl_days(k.get("ttl_days"))
         key_id = _pv.judged_key_id(k.get("key_id"))
@@ -191,9 +194,13 @@ def audit_chain_append(chain: list[dict[str, Any]],
     if type(chain) is not list or len(chain) > 100000 or judged is None:
         raise ValueError("chain and record with space_id required")
     if chain:
-        tail = chain[-1]
-        prev = _pv.judged_hex64(tail.get("hash")) \
-            if type(tail) is dict else None
+        # 伪造/断链绝不续链，跨 Space 记录绝不混入本链。
+        if not audit_chain_verify(chain)["ok"] or any(
+                type(e) is not dict
+                or _pv.judged_space_id(e.get("space_id"))
+                != judged["space_id"] for e in chain):
+            raise ValueError("chain verification required")
+        prev = _pv.judged_hex64(chain[-1].get("hash"))
         if prev is None:
             raise ValueError("chain tail hash required")
     else:

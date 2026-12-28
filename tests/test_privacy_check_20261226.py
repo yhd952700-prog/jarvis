@@ -76,13 +76,17 @@ def test_key_rotation_garbage_metadata_is_due_not_silent():
          "created_at": float("nan"), "ttl_days": 90},
         {"key_id": "k-inf", "space_id": "sp-a",
          "created_at": 0, "ttl_days": float("inf")},
-        {"key_id": {"token": "x"}, "space_id": "sp-a"},
         {"key_id": "k-ok", "space_id": "sp-a",
          "created_at": NOW - 10 * 86400, "ttl_days": 90},
     ]
     plan = key_rotation_plan(keys, space_id="sp-a", now=NOW)
-    assert [p["key_id"] for p in plan["due"]] == ["k-nan", "k-inf", None]
-    assert "token" not in repr(plan)
+    assert [p["key_id"] for p in plan["due"]] == ["k-nan", "k-inf"]
+    # Plaintext nested under an identity field is refused outright
+    # (privacy-check-d: identity exemption is scalar-only).
+    with pytest.raises(ValueError):
+        key_rotation_plan(
+            [{"key_id": {"token": "x"}, "space_id": "sp-a"}],
+            space_id="sp-a", now=NOW)
     for bad_now in ("x", float("nan"), True, None, [NOW]):
         with pytest.raises(ValueError):
             key_rotation_plan(keys, space_id="sp-a", now=bad_now)
