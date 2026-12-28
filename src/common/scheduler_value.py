@@ -949,3 +949,102 @@ def _cron_fields_ok(cron: str) -> bool:
             if dash and values[0] > values[1]:
                 return False
     return True
+
+
+# --- scheduler-check-e: producer identity / payload / tick ---
+# Register/enqueue/converge shadow spellings were second
+# identities (double execution, second serial group, second
+# idempotency key), reentrant="false" read True (crash rerun
+# of a non-idempotent handler), payload secret/NaN/object
+# repr/huge rode to disk, tick garbage crashed or slept
+# forever, run_at far years rode and errors echoed raw input,
+# corrupt claimed payload crashed claiming for every job.
+
+MAX_JOB_NAME_CHARS = 200
+MAX_JOB_KEY_CHARS = 500
+
+
+def judged_job_identity(value: Any, maximum: int) -> Optional[str]:
+    """Job name/key/group identity: exact bounded text,
+    canonical shadow spelling is one identity; invisible/
+    secret/garbage reads None."""
+    if type(maximum) is not int or not 1 <= maximum <= 4096:
+        return None
+    if type(value) is not str or len(value) > maximum:
+        return None
+    label = label_or_empty(value)
+    if not label or len(label) > maximum:
+        return None
+    return label
+
+
+def reentrant_flag(value: Any) -> Optional[bool]:
+    """Reentrant only exact bool; "false" never reads True."""
+    return value if type(value) is bool else None
+
+
+def judged_enqueue_payload(value: Any) -> Optional[dict]:
+    """Producer payload: exact dict, strict JSON (no NaN,
+    no object repr via default=str), bounded serialized,
+    secret keys/values dropped by the export authority.
+    None reads empty (shipped contract); garbage reads None."""
+    if value is None:
+        return {}
+    if type(value) is not dict:
+        return None
+    import json
+
+    try:
+        text = json.dumps(value, ensure_ascii=False,
+                          allow_nan=False)
+    except (TypeError, ValueError, RecursionError):
+        return None
+    if len(text) > MAX_JOB_JSON_CHARS:
+        return None
+    return judged_payload_dict(value)
+
+
+def judged_tick_seconds(value: Any) -> Optional[float]:
+    """Local tick interval: exact finite number in
+    (0, MAX_TICK_INTERVAL]; str/bool/evil/huge read None."""
+    judged = _finite_number(value)
+    if judged is None or not 0 < judged <= MAX_TICK_INTERVAL:
+        return None
+    return judged
+
+
+def run_at_iso_or_none(value: Any) -> Optional[str]:
+    """Producer run_at: exact datetime or ISO text, sane
+    years, canonical naive-UTC ISO; garbage/far years read
+    None and never echo into errors."""
+    from datetime import datetime, timezone
+
+    if type(value) is datetime:
+        plain = datetime_or_none(value)
+        if plain is None:
+            return None
+        if plain.tzinfo is not None:
+            plain = plain.astimezone(timezone.utc).replace(
+                tzinfo=None)
+        return plain.isoformat()
+    stamp = _stamp_or_none(value, future_ok=True, min_year=1970)
+    if stamp is None:
+        return None
+    if len(stamp) == 10:
+        return stamp + "T00:00:00"
+    moment = _stamp_moment(stamp)
+    if moment is None:
+        return None
+    return moment.astimezone(timezone.utc).replace(
+        tzinfo=None).isoformat()
+
+
+def judged_claimed_payload(value: Any) -> Optional[dict]:
+    """Stored claimed payload: strict JSON exact dict cleaned
+    by the export authority; corrupt/non-dict reads None so
+    the row dead-letters instead of crashing every claim or
+    running the handler with garbage."""
+    parsed = _strict_json(value) if type(value) is str else None
+    if type(parsed) is not dict:
+        return None
+    return judged_payload_dict(parsed)

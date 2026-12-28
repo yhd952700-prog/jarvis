@@ -153,6 +153,12 @@ from src.common.scheduler_value import (
     tick_counter as _tick_counter,
     tick_flag as _tick_flag,
     tick_slots as _tick_slots,
+    judged_claimed_payload as _claimed_payload,
+    judged_enqueue_payload as _enqueue_payload,
+    judged_job_identity as _job_identity,
+    judged_tick_seconds as _tick_seconds,
+    reentrant_flag as _reentrant_flag,
+    run_at_iso_or_none as _run_at_iso,
 )
 from src.common.task_priority import (
     AGING_PROMOTION_SECONDS,
@@ -420,28 +426,18 @@ def local_scheduler_enabled() -> bool:
     )
 
 
-def _naive_utc(value: datetime) -> datetime:
-    """Normalise to the naive-UTC form used everywhere else (see ``src/_time.py``).
-
-    Aware inputs are converted instead of stored verbatim: mixing ``+00:00``
-    strings with naive ones makes the ``run_at <= now`` comparison wrong.
-    """
-    if value.tzinfo is not None:
-        return value.astimezone(timezone.utc).replace(tzinfo=None)
-    return value
-
-
 def _as_iso(value: Union[None, str, datetime]) -> Optional[str]:
+    # scheduler-check-e: judged run_at (sane years, canonical
+    # naive-UTC); garbage/far years refuse, raw input (secret
+    # shaped included) never echoes into the error.
     if value is None:
         return None
-    if isinstance(value, datetime):
-        return _naive_utc(value).isoformat()
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"run_at must be an ISO datetime or datetime, got {value!r}")
-    try:
-        return _naive_utc(datetime.fromisoformat(value.strip())).isoformat()
-    except ValueError as exc:
-        raise ValueError(f"run_at must be an ISO datetime or datetime, got {value!r}") from exc
+    judged = _run_at_iso(value)
+    if judged is None:
+        raise ValueError(
+            "run_at must be an ISO datetime or datetime"
+            " in a sane year range")
+    return judged
 
 
 def _epoch_of_dt(value: datetime) -> float:
@@ -565,11 +561,13 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         self._host_lease_renewed_at: Optional[datetime] = None
         # 定时唤醒间隔 fail-closed：非法值旧手写循环会忙转/永不唤醒，
         # APScheduler IntervalTrigger 亦拒绝——构造期即抛，不带病启动。
-        if not (tick_seconds == tick_seconds) or tick_seconds in (
-                float("inf"), float("-inf")) or tick_seconds <= 0:
+        # scheduler-check-e: exact judged tick (str/bool/evil
+        # crashed or forged, 1e308 slept forever).
+        judged_tick = _tick_seconds(tick_seconds)
+        if judged_tick is None:
             raise ValueError(
-                f"tick_seconds must be finite and > 0, got {tick_seconds!r}")
-        self.tick_seconds = float(tick_seconds)
+                "tick_seconds must be finite, > 0 and <= 3600")
+        self.tick_seconds = judged_tick
         #: APScheduler 定时触发器（run() 期间在位；单一账本不变）。
         self._trigger = None
         #: 触发器已启动、tick 真正开始的就绪信号（见 ``ready``）。
@@ -832,10 +830,19 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         在 handler 开始后崩溃/重启，该任务会直接进死信，不会被恢复重跑。
         只有明确幂等的 handler 才标 ``reentrant=True`` 允许崩溃后重试。
         """
-        if not name or not callable(handler):
-            raise ValueError("register() needs a non-empty name and an async callable")
-        self._handlers[name] = handler
-        self._reentrant[name] = bool(reentrant)
+        # scheduler-check-e: canonical identity (shadow spelling
+        # is the same handler, invisible/secret names refuse)
+        # and exact bool reentrant ("false" read True and a
+        # crash would rerun a non-idempotent handler).
+        judged_name = _job_identity(name, 200)
+        judged_reentrant = _reentrant_flag(reentrant)
+        if judged_name is None or not callable(handler) \
+                or judged_reentrant is None:
+            raise ValueError(
+                "register() needs a judged name, an async callable"
+                " and an exact bool reentrant")
+        self._handlers[judged_name] = handler
+        self._reentrant[judged_name] = judged_reentrant
 
     def registered_jobs(self) -> List[str]:
         return sorted(_sched_names(list(self._handlers)))
@@ -988,32 +995,42 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         同步端点 / 工作线程 / CLI 上直接调本方法无此问题。
         """
         _warn_sync_enqueue_on_loop()
-        # 形状判定（cron-check）：job_name/concurrency_key/payload/
-        # job_key/reentrant 此前无判定——None/int 名字 AttributeError
-        # 崩、空名落盘成永远无人认领的作业、reentrant='false'
-        # bool() 读成 True。
-        if not isinstance(job_name, str) or not job_name.strip() \
-                or len(job_name) > 200:
-            raise ValueError("job_name must be a non-empty string <= 200 chars")
-        job_name = job_name.strip()
-        if concurrency_key is not None and (
-                not isinstance(concurrency_key, str)
-                or len(concurrency_key) > 200):
-            raise ValueError("concurrency_key must be a string <= 200 chars")
-        if payload is not None and not isinstance(payload, dict):
-            raise ValueError("payload must be a dict")
-        if job_key is not None and (
-                not isinstance(job_key, str) or not job_key.strip()
-                or len(job_key) > 500):
-            raise ValueError("job_key must be a non-empty string <= 500 chars")
-        if reentrant is not None and not isinstance(reentrant, bool):
+        # 形状判定（cron-check + scheduler-check-e）：canonical
+        # identity (shadow job_name/job_key/concurrency_key were
+        # second identities: unclaimed job, double execution,
+        # parallel serial group), strict bounded payload (secret
+        # plaintext / NaN / object repr / huge rode to disk),
+        # exact bool reentrant.
+        judged_name = _job_identity(job_name, 200)
+        if judged_name is None:
+            raise ValueError("job_name must be a judged identity <= 200 chars")
+        job_name = judged_name
+        if concurrency_key is not None and concurrency_key != "":
+            judged_concurrency = _job_identity(concurrency_key, 200)
+            if judged_concurrency is None:
+                raise ValueError(
+                    "concurrency_key must be a judged identity"
+                    " <= 200 chars")
+            concurrency_key = judged_concurrency
+        judged_payload = _enqueue_payload(payload)
+        if judged_payload is None:
+            raise ValueError(
+                "payload must be a strict JSON dict <= 1MB")
+        payload = judged_payload
+        if job_key is not None:
+            judged_key = _job_identity(job_key, 500)
+            if judged_key is None:
+                raise ValueError(
+                    "job_key must be a judged identity <= 500 chars")
+            job_key = judged_key
+        if reentrant is not None and _reentrant_flag(reentrant) is None:
             raise ValueError("reentrant must be a bool")
         priority = self._canonical_priority(priority)
         space_id = _validate_space_id(space_id)
-        payload_space = (payload or {}).get("space_id")
-        if payload_space is not None and _validate_space_id(
-            str(payload_space)
-        ) != space_id:
+        payload_space = payload.get("space_id")
+        if payload_space is not None and (
+                type(payload_space) is not str
+                or _validate_space_id(payload_space) != space_id):
             # payload 自报归属与服务端参数不一致：拒绝，不静默改归属。
             raise ValueError(
                 "payload space_id does not match enqueue space_id; "
@@ -1062,17 +1079,18 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         absolute = _as_iso(run_at)
         if absolute is None:
             absolute = (self._now() + timedelta(seconds=delay)).isoformat()
-        elif delay_seconds:
+        elif delay:
             raise ValueError("pass either run_at or delay_seconds, not both")
 
         key = job_key or uuid.uuid4().hex
-        ckey = (concurrency_key or job_name).strip() or job_name
-        flag = bool(self._reentrant.get(job_name, False)) if reentrant is None else bool(reentrant)
+        ckey = concurrency_key or job_name
+        flag = self._reentrant.get(job_name, False) \
+            if reentrant is None else reentrant
         now_iso = self._now().isoformat()
         params = (
             key,
             job_name,
-            json.dumps(payload or {}, ensure_ascii=False, default=str),
+            json.dumps(payload, ensure_ascii=False, allow_nan=False),
             PENDING,
             absolute,
             0,
@@ -1198,11 +1216,30 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         （旧链原样保留，不留半收敛状态）。
         """
         _warn_sync_enqueue_on_loop()
+        # scheduler-check-e: canonical identity, strict seed
+        # payload, exact bool reentrant, judged priority upfront
+        # (keeper path previously ignored garbage priority).
+        judged_name = _job_identity(job_name, 200)
+        judged_seed_key = _job_identity(seed_job_key, 500)
+        judged_seed_payload = _enqueue_payload(seed_payload)
+        if judged_name is None or judged_seed_key is None \
+                or judged_seed_payload is None:
+            raise ValueError(
+                "converge needs judged job_name/seed_job_key"
+                " and a strict JSON seed_payload <= 1MB")
+        job_name = judged_name
+        seed_job_key = judged_seed_key
+        seed_payload = judged_seed_payload
+        if reentrant is not None and _reentrant_flag(reentrant) is None:
+            raise ValueError("reentrant must be a bool")
+        if keep_if is not None and not callable(keep_if):
+            raise ValueError("keep_if must be callable or None")
+        priority = self._canonical_priority(priority)
         space_id = _validate_space_id(space_id)
-        payload_space = (seed_payload or {}).get("space_id")
-        if payload_space is not None and _validate_space_id(
-            str(payload_space)
-        ) != space_id:
+        payload_space = seed_payload.get("space_id")
+        if payload_space is not None and (
+                type(payload_space) is not str
+                or _validate_space_id(payload_space) != space_id):
             raise ValueError(
                 "payload space_id does not match enqueue space_id; "
                 "pass the server-validated space_id explicitly"
@@ -1211,9 +1248,9 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         scope_sql, scope_params = _scope_clause(space_id)
         now_iso = self._now().isoformat()
         flag = (
-            bool(self._reentrant.get(job_name, False))
+            self._reentrant.get(job_name, False)
             if reentrant is None
-            else bool(reentrant)
+            else reentrant
         )
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
@@ -1228,23 +1265,23 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 ).fetchall()
                 active: List[Dict[str, Any]] = []
                 for row in rows:
-                    try:
-                        payload = json.loads(row[2]) if row[2] else {}
-                    except (TypeError, ValueError):
-                        payload = {}
+                    # Judged stock row: corrupt payload/attempts
+                    # never crash convergence for the whole chain.
                     active.append(
                         {
                             "id": int(row[0]),
-                            "job_key": row[1],
-                            "payload": payload if isinstance(payload, dict) else {},
-                            "status": row[3],
-                            "run_at": row[4],
-                            "attempts": int(row[5]),
-                            "space_id": row[6],
+                            "job_key": _sched_label(row[1]),
+                            "payload": _claimed_payload(row[2]) or {},
+                            "status": _sched_label(row[3]),
+                            "run_at": _run_at_iso(row[4]) or "",
+                            "attempts": _sched_count(row[5]),
+                            "space_id": _sched_label(row[6]) or None,
                         }
                     )
+                # Only exact True keeps a chain ("false" is truthy).
                 eligible = [
-                    job for job in active if keep_if is None or keep_if(job)
+                    job for job in active
+                    if keep_if is None or keep_if(job) is True
                 ]
                 eligible.sort(
                     key=lambda job: (
@@ -1296,8 +1333,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                     raise JobKeyConflictError(
                         "job_key already active under a different job or space"
                     )
-                self._check_admission(
-                    self._canonical_priority(priority))
+                self._check_admission(priority)
                 cur = self._conn.execute(
                     "INSERT INTO local_jobs"
                     " (job_key, job_name, payload, status, run_at, attempts,"
@@ -1309,7 +1345,8 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                         seed_job_key,
                         job_name,
                         json.dumps(
-                            seed_payload or {}, ensure_ascii=False, default=str
+                            seed_payload, ensure_ascii=False,
+                            allow_nan=False
                         ),
                         PENDING,
                         seed_run_iso,
@@ -1556,10 +1593,23 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         claimed: List[Dict[str, Any]] = []
         name_filter = ""
         params: List[Any] = [now]
+        # scheduler-check-e: judged limit/name filter (garbage
+        # limit crashed range(), bare-string names iterated
+        # per character, shadow names never matched).
+        judged_limit = min(_tick_counter(limit), 1000)
         if only_job_names:
-            placeholders = ",".join("?" for _ in sorted(only_job_names))
+            if type(only_job_names) not in (set, frozenset, list, tuple):
+                return []
+            judged_names = sorted({
+                name for name in (
+                    _job_identity(item, 200)
+                    for item in list(only_job_names)[:1000])
+                if name})
+            if not judged_names:
+                return []
+            placeholders = ",".join("?" for _ in judged_names)
             name_filter = f"   AND j.job_name IN ({placeholders})"
-            params.extend(sorted(only_job_names))
+            params.extend(judged_names)
         # CAP-18 有效档 SQL 式（task_priority 唯一口径）：基础档 +
         # aging 升档封顶 3。created_at 为 naive UTC ISO，strftime
         # 按 UTC 解 epoch；now 同口径换算。
@@ -1569,7 +1619,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
-                for _ in range(max(0, limit)):
+                for _ in range(judged_limit):
                     row = self._conn.execute(
                         "SELECT id, job_key, job_name, payload, attempts, max_attempts,"
                         " timeout_seconds, space_id, priority, created_at"
@@ -1612,16 +1662,23 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                     )
                     if cursor.rowcount == 0:
                         continue
+                    # Judged stock row (scheduler-check-e):
+                    # corrupt payload dead-letters via unknown
+                    # handler instead of crashing every claim or
+                    # running with garbage; text counters judged.
+                    claimed_payload = _claimed_payload(row[3])
                     claimed.append(
                         {
                             "id": int(row[0]),
-                            "job_key": row[1],
-                            "job_name": row[2],
-                            "payload": json.loads(row[3]),
-                            "attempts": int(row[4]) + 1,
-                            "max_attempts": int(row[5]),
+                            "job_key": _sched_label(row[1]),
+                            "job_name": _sched_label(row[2])
+                            if claimed_payload is not None else "",
+                            "payload": claimed_payload or {},
+                            "attempts": _sched_count(row[4]) + 1,
+                            "max_attempts": _sched_count(
+                                row[5], cap=1000) or 1,
                             "timeout_seconds": timeout_seconds_or_none(row[6]),
-                            "space_id": row[7],
+                            "space_id": _sched_label(row[7]) or None,
                             "priority": normalize_priority(row[8])
                             or DEFAULT_PRIORITY,
                             "lease_token": lease_token,
