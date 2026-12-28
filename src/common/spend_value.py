@@ -264,3 +264,122 @@ def spend_tokens_or_none(value: Any) -> Optional[int]:
 
 def spend_money_or_none(value: Any) -> Optional[float]:
     return _money(value)
+
+
+# --- spend-check-b: key spend verdict / status shapes ---
+
+def spend_id_or_none(value: Any, max_chars: int = 512):
+    """Exact bounded id/model text; None/empty reads "", garbage
+    (container/evil subclass/overlong/control) reads None so a
+    garbage id never stringifies into an unrestricted lookup."""
+    if value is None:
+        return ""
+    if type(value) is not str or len(value) > max_chars:
+        return None
+    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
+        return None
+    return value.strip()
+
+
+def spend_cost_fact(value: Any):
+    """(ok, cost): ledger cost fact for the key-limit core.
+    None is unknown price (never 0); exact finite non-negative
+    numbers only -- bool/container/negative/NaN is not ok."""
+    if value is None:
+        return True, None
+    if type(value) not in (int, float):
+        return False, None
+    try:
+        cost = float(value)
+    except OverflowError:
+        return False, None
+    if not math.isfinite(cost) or cost < 0:
+        return False, None
+    return True, cost
+
+
+def key_limit_verdict_or_none(verdict: Any, facts: dict,
+                              phase: int, cost: Any = None):
+    """Key-limit verdict, only the TS core's real shapes,
+    reconciled with the staged facts: a tampered verdict
+    (below-cap/NaN limit block, transition="false", revoked
+    on an active key, phase-one allow despite a cap, extra
+    secret keys) reads None and the caller fails closed --
+    it never crashes outside the fail-closed path and never
+    persists limit_exceeded."""
+    if type(verdict) is not dict:
+        return None
+    status = facts.get("status")
+    allowed = facts.get("allowed_models") or []
+    model = facts.get("model") or ""
+    cap = facts.get("spend_cap")
+    revoked = status == "revoked"
+    out_of_scope = bool(allowed) and bool(model) \
+        and model not in allowed
+    keys = set(verdict)
+    vstatus = verdict.get("status")
+    if vstatus == "allow" and keys == {"status"}:
+        if revoked or out_of_scope:
+            return None
+        if cap is not None and (phase == 1
+                                or (cost is not None
+                                    and cost >= cap)):
+            return None
+        return verdict
+    if vstatus == "need_spend" and keys == {"status"}:
+        if phase != 1 or revoked or out_of_scope or cap is None:
+            return None
+        return verdict
+    if vstatus != "block":
+        return None
+    code = verdict.get("code")
+    if code == "KEY_REVOKED" and keys == {"status", "code"}:
+        return verdict if revoked else None
+    if code == "KEY_MODEL_OUT_OF_SCOPE" \
+            and keys == {"status", "code"}:
+        return verdict if (not revoked and out_of_scope) else None
+    if code != "KEY_SPEND_LIMIT_EXCEEDED" or keys != {
+            "status", "code", "cost", "spend_cap",
+            "period_days", "transition"}:
+        return None
+    if revoked or out_of_scope or phase != 2 or cap is None \
+            or cost is None or cost < cap:
+        return None
+    ok, vcost = spend_cost_fact(verdict.get("cost"))
+    ok_cap, vcap = spend_cost_fact(verdict.get("spend_cap"))
+    if not ok or not ok_cap or vcost != cost or vcap != cap:
+        return None
+    if verdict.get("period_days") != facts.get("period_days") \
+            or type(verdict.get("period_days")) is not int:
+        return None
+    if verdict.get("transition") is not (
+            status != "limit_exceeded"):
+        return None
+    return {**verdict, "cost": vcost, "spend_cap": vcap}
+
+
+def spend_view_or_empty(value: Any) -> dict:
+    """Key spend summary view: garbage cost/pricing/counts
+    read honest unknown/0, container secret never rides."""
+    view = {"cost": None, "pricing_status": "unknown",
+            "calls": 0, "total_tokens": 0}
+    if type(value) is not dict:
+        return view
+    ok, cost = spend_cost_fact(value.get("cost"))
+    if ok and cost is not None:
+        view["cost"] = cost
+        view["pricing_status"] = "priced"
+    for key in ("calls", "total_tokens"):
+        count = _count(value.get(key))
+        if count is not None:
+            view[key] = count
+    return view
+
+
+def spend_text_or_none(value: Any, max_chars: int = 512):
+    """Bounded exact display text or None (status payload)."""
+    if type(value) is not str or len(value) > max_chars:
+        return None
+    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
+        return None
+    return value

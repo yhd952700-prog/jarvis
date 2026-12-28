@@ -459,9 +459,13 @@ def key_spend(config_id: str, *, days: Optional[int] = None) -> Dict[str, Any]:
     成本口径与账本一致：未定价模型 ``cost=None`` 且
     ``pricing_status="unknown"``，绝不按 0 元汇报。
     """
+    from src.common.spend_value import spend_id_or_none
     from src.gateway.account_usage import key_usage_summary
 
-    return key_usage_summary(str(config_id or ""), days=days)
+    # spend-check-b: a container id never stringifies (secret
+    # included) into the ledger lookup; garbage reads empty.
+    return key_usage_summary(spend_id_or_none(config_id) or "",
+                             days=days)
 
 
 # --------------------------------------------------------------------------- #
@@ -490,7 +494,20 @@ def evaluate_key(
     ``KEY_LIMIT_EVALUATION_UNAVAILABLE`` 拦截（两调用方异常即放行，
     抛错会被吞成放行，故必须返回拦截 dict）。
     """
-    cid = str(config_id or "").strip()
+    from src.common.spend_value import spend_id_or_none
+
+    cid = spend_id_or_none(config_id)
+    model = spend_id_or_none(model_name)
+    if cid is None or model is None:
+        # spend-check-b: a garbage id/model stringified into a
+        # lookup miss and read unrestricted; fail closed.
+        return {
+            "code": CODE_EVALUATION_UNAVAILABLE,
+            "detail": (
+                "这把 Key 的标识已损坏，已按安全口径暂时"
+                "停用该 Key；请重新设置可用模型范围与花费上限。"
+            ),
+        }
     if not cid:
         return None
     limit_store = store or get_key_limit_store()
@@ -507,7 +524,6 @@ def evaluate_key(
                 "停用该 Key；请重新设置可用模型范围与花费上限。"
             ),
         }
-    model = str(model_name or "").strip()
     facts: dict[str, Any] = {
         "status": limits["status"],
         "allowed_models": limits["allowed_models"],
@@ -517,17 +533,30 @@ def evaluate_key(
     }
     from src.dual_engine import key_limit as contract
 
+    from src.common.spend_value import (
+        key_limit_verdict_or_none,
+        spend_cost_fact,
+    )
+
     try:
-        verdict = contract.default_client().call(
-            "evaluate", contract.GLOBAL_SPACE, facts)
-        if (verdict or {}).get("status") == "need_spend":
+        verdict = key_limit_verdict_or_none(
+            contract.default_client().call(
+                "evaluate", contract.GLOBAL_SPACE, facts),
+            facts, phase=1)
+        if verdict is not None and verdict["status"] == "need_spend":
             # 两段式保旧顺序：吊销/超范围已在核心先判，账本只在此读；
             # 未定价 cost=None 如实进 IPC，核心不拦截、不按 0 读。
             spend = key_spend(cid, days=limits["period_days"])
-            cost = spend.get("cost")
-            facts["cost"] = float(cost) if cost is not None else None
-            verdict = contract.default_client().call(
-                "evaluate", contract.GLOBAL_SPACE, facts)
+            if type(spend) is not dict:
+                raise ValueError("ledger spend shape invalid")
+            ok, cost = spend_cost_fact(spend.get("cost"))
+            if not ok:
+                raise ValueError("ledger cost fact invalid")
+            facts["cost"] = cost
+            verdict = key_limit_verdict_or_none(
+                contract.default_client().call(
+                    "evaluate", contract.GLOBAL_SPACE, facts),
+                facts, phase=2, cost=cost)
     except Exception:  # noqa: BLE001 - 核心不可用 fail-closed 拦截
         logger.warning(
             "key limit core unavailable for config %s; blocking",
@@ -542,10 +571,10 @@ def evaluate_key(
                 "无需改限额。"
             ),
         }
-    status = (verdict or {}).get("status")
+    status = verdict.get("status") if verdict else None
     if status == "allow":
         return None
-    code = str((verdict or {}).get("code") or "")
+    code = verdict.get("code") if verdict else ""
     if status == "block" and code == CODE_REVOKED:
         return {
             "code": CODE_REVOKED,
@@ -557,10 +586,10 @@ def evaluate_key(
             "detail": f"这把 Key 的可用模型范围不包含「{model}」，已跳过该 Key。",
         }
     if status == "block" and code == CODE_LIMIT_EXCEEDED:
-        cost = float(verdict["cost"])
-        cap = float(verdict["spend_cap"])
-        period_days = int(verdict["period_days"])
-        if verdict.get("transition"):
+        cost = verdict["cost"]
+        cap = verdict["spend_cap"]
+        period_days = verdict["period_days"]
+        if verdict["transition"] is True:
             limit_store.set_status(
                 cid,
                 STATUS_LIMIT_EXCEEDED,
@@ -580,9 +609,8 @@ def evaluate_key(
         }
     # 核心返回了无法识别的裁定：fail-closed，不编造放行。
     logger.warning(
-        "key limit core returned unrecognised verdict for config %s: %r",
+        "key limit core returned unrecognised verdict for config %s",
         cid,
-        verdict,
     )
     return {
         "code": CODE_EVALUATION_UNAVAILABLE,
@@ -607,53 +635,73 @@ def key_status_payload(
     本函数**刻意不输出** ``api_key_masked``：状态面的契约是只有状态，
     没有任何 Key 片段。
     """
-    cid = str(config.get("id") or "")
-    limits = (store or get_key_limit_store()).get(cid)
+    # spend-check-b: config/spend shapes judged -- container
+    # fields never ride raw (secret included), "false" flags
+    # never read present/valid, garbage spend reads unknown.
+    from src.common.spend_value import (
+        spend_id_or_none,
+        spend_text_or_none,
+        spend_view_or_empty,
+    )
+
+    if type(config) is not dict:
+        config = {}
+    cid = spend_id_or_none(config.get("id")) or ""
+    limits = (store or get_key_limit_store()).get(cid) if cid else None
+    if type(limits) is not dict:
+        limits = None
     spend30 = key_spend(cid, days=30)
     period_days = limits["period_days"] if limits else DEFAULT_PERIOD_DAYS
-    spend_period = spend30 if period_days == 30 else key_spend(cid, days=period_days)
+    if type(period_days) is not int or not 1 <= period_days <= 366:
+        period_days = DEFAULT_PERIOD_DAYS
+    spend_period = spend30 if period_days == 30 else key_spend(
+        cid, days=period_days)
 
-    present = bool(config.get("api_key_set"))
-    raw_status = str(config.get("api_key_status") or "")
+    present = config.get("api_key_set") is True
+    raw_status = spend_text_or_none(config.get("api_key_status")) or ""
     if not present:
         validity = "missing"
     elif raw_status == "needs_reentry":
         validity = "invalid"
-    elif config.get("verified"):
+    elif config.get("verified") is True:
         validity = "valid"
     else:
         validity = "unknown"
 
-    limit_status = "none" if limits is None else limits["status"]
+    limit_status = "none" if limits is None else limits.get("status")
+    if limit_status not in _KEY_STATUSES and limits is not None:
+        limit_status = STATUS_ACTIVE
+    allowed = limits.get("allowed_models") if limits else None
+    if allowed is not None:
+        allowed = _allowed_or_none(allowed)
+    cap = limits.get("spend_cap") if limits else None
+    if cap is not None:
+        cap = _cap_or_none(cap)
     return {
         "id": cid,
-        "name": config.get("name"),
-        "provider": config.get("provider"),
-        "vendor": config.get("vendor"),
-        "model": config.get("model"),
+        "name": spend_text_or_none(config.get("name")),
+        "provider": spend_text_or_none(config.get("provider")),
+        "vendor": spend_text_or_none(config.get("vendor")),
+        "model": spend_text_or_none(config.get("model")),
         "enabled": parse_bool(config.get("enabled")),
         "key_present": present,
         "validity": validity,
-        "last_verified_at": config.get("last_verified_at"),
+        "last_verified_at": spend_text_or_none(
+            config.get("last_verified_at"), 64),
         "limit_status": limit_status,
-        "limits_invalid": bool(limits and limits.get("invalid")),
-        "allowed_models": limits["allowed_models"] if limits else None,
+        "limits_invalid": bool(
+            limits and limits.get("invalid") is True),
+        "allowed_models": allowed,
         "period_days": period_days,
-        "spend_cap": limits["spend_cap"] if limits else None,
+        "spend_cap": cap,
         "spend_period": {
             "days": period_days,
-            "cost": spend_period.get("cost"),
-            "pricing_status": spend_period.get("pricing_status"),
-            "calls": spend_period.get("calls"),
-            "total_tokens": spend_period.get("total_tokens"),
+            **spend_view_or_empty(spend_period),
         },
-        "spend_30d": {
-            "cost": spend30.get("cost"),
-            "pricing_status": spend30.get("pricing_status"),
-            "calls": spend30.get("calls"),
-            "total_tokens": spend30.get("total_tokens"),
-        },
-        "last_used_at": spend30.get("last_used_at"),
+        "spend_30d": spend_view_or_empty(spend30),
+        "last_used_at": spend_text_or_none(
+            spend30.get("last_used_at"), 64)
+        if type(spend30) is dict else None,
     }
 
 
