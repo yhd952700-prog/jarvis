@@ -28,6 +28,8 @@ import urllib.request as _urlrequest
 
 from src.ai.tools.base import tool_fail as _fail, tool_ok as _ok
 from src.common.download_value import judged_media_url, redacted_url_for_log
+from src.common.zip_value import (
+    backup_label_or_none, exact_text_or_none, open_fresh_file)
 from src.common.engines import data_dir
 from src.media.providers import media_out_dir
 
@@ -651,12 +653,14 @@ def backup_zip_create(source_dir: str = "", name: str = "",
 
     只打包不删除源文件；恢复不在本工具（防误删，恢复走备份面）。
     """
-    if not isinstance(source_dir, str) or not source_dir.strip():
+    source_text = exact_text_or_none(source_dir, 4096)
+    if source_text is None or not source_text.strip():
         return _fail("failed", "给一个文件夹路径才能备份。")
-    if not isinstance(name, str) or len(name) > 60 \
-            or any(c in name for c in '/\\:*?"<>|'):
+    name_text = exact_text_or_none(name, 60)
+    if name_text is None or (name_text.strip()
+                             and backup_label_or_none(name_text) is None):
         return _fail("failed", "备份名不合法。")
-    src = Path(source_dir)
+    src = Path(source_text.strip())
     if not src.is_dir():
         return _fail("failed", "找不到源文件夹。")
     files = [p for p in sorted(src.rglob("*")) if p.is_file()
@@ -668,17 +672,53 @@ def backup_zip_create(source_dir: str = "", name: str = "",
     total = sum(p.stat().st_size for p in files)
     if total > _BACKUP_MAX_BYTES:
         return _fail("failed", "文件夹太大（上限 512MB）。")
+    import os as _os
     import zipfile
     out_dir = data_dir() / "backups"
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    label = name.strip() or src.name
-    target = out_dir / f"{label}-{stamp}.zip"
+    label = backup_label_or_none(name_text) \
+        or backup_label_or_none(src.name) or "backup"
+    # 独占创建、绝不跟随预置符号链接、同秒已有备份编号顺延不覆写。
+    target = None
+    handle = None
+    for suffix in [""] + [f"-{i}" for i in range(2, 1000)]:
+        candidate = out_dir / f"{label}-{stamp}{suffix}.zip"
+        try:
+            handle = open_fresh_file(candidate)
+            target = candidate
+            break
+        except FileExistsError:
+            continue
+        except OSError:
+            return _fail("failed", "备份打包失败。")
+    if target is None or handle is None:
+        return _fail("failed", "备份打包失败。")
     try:
-        with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zf:
+        written = 0
+        with handle, zipfile.ZipFile(
+                handle, "w", zipfile.ZIP_DEFLATED) as zf:
             for p in files:
-                zf.write(p, p.relative_to(src).as_posix())
+                # 写时复查：扫描后被换成符号链接的文件不跟随。
+                fd = _os.open(p, _os.O_RDONLY
+                              | getattr(_os, "O_NOFOLLOW", 0)
+                              | getattr(_os, "O_BINARY", 0))
+                with _os.fdopen(fd, "rb") as source, zf.open(
+                        p.relative_to(src).as_posix(), "w",
+                        force_zip64=True) as dest:
+                    while True:
+                        chunk = source.read(1024 * 256)
+                        if not chunk:
+                            break
+                        written += len(chunk)
+                        if written > _BACKUP_MAX_BYTES:
+                            raise OSError("backup too large")
+                        dest.write(chunk)
     except OSError:
+        try:
+            target.unlink()
+        except OSError:
+            pass
         return _fail("failed", "备份打包失败。")
     return _ok({"status": "ok", "engine": "zipfile",
                 "path": str(target), "files": len(files),

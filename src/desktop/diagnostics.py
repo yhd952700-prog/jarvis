@@ -39,6 +39,10 @@ from ..common.byte_format import ByteFormatError, format_byte_size
 from ..common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC
 from ..common.hash_chain import sha256_text as _sha256
 from ..common.install_manifest import verify_install_hashes
+from ..common.zip_value import (
+    MAX_VERIFY_MEMBERS, MAX_VERIFY_MEMBER_BYTES,
+    MAX_VERIFY_TOTAL_BYTES, declared_size_or_none,
+    member_key_or_none)
 from ..common.leak_scan import (
     LOG_MEMBER_ALIAS_NOTE,
     OMITTED_MEMBERS_NAME,
@@ -3021,23 +3025,57 @@ def _verify_summary(summary: str, diagnosis: dict[str, Any] | None) -> list[str]
 def verify_bundle(path: str | Path) -> list[str]:
     """重新打开 zip 逐成员自检；返回问题列表（空表示通过）。"""
     violations: list[str] = []
+    if type(path) is not str and not isinstance(path, Path):
+        return ["无法读取诊断包：路径不合法"]
     target = Path(path)
     summary_text: str | None = None
     diagnosis_payload: dict[str, Any] | None = None
     has_manifest = False
     try:
         with zipfile.ZipFile(target, "r") as archive:
+            infos = archive.infolist()
+            if len(infos) > MAX_VERIFY_MEMBERS:
+                return ["诊断包成员过多，超过上限，已拒绝自检"]
             has_manifest = "manifest.json" in archive.namelist()
-            for info in archive.infolist():
+            seen: set[str] = set()
+            total = 0
+            for info in infos:
                 name = info.filename
+                key = member_key_or_none(name)
+                # 成员名只回判定过的短名，垃圾/敏感形状不回吐原文。
+                shown = name if key is not None and len(name) <= 128 \
+                    and not contains_secret(name) \
+                    else "<成员名不合法>"
+                if key is None:
+                    violations.append(f"{shown}: 成员名不合法")
+                    continue
+                if key in seen:
+                    violations.append(f"{shown}: 成员重复")
+                    continue
+                seen.add(key)
+                size = declared_size_or_none(
+                    info.file_size, MAX_VERIFY_MEMBER_BYTES)
+                if size is None:
+                    violations.append(f"{shown}: 成员过大，超过上限")
+                    continue
+                total += size
+                if total > MAX_VERIFY_TOTAL_BYTES:
+                    violations.append("诊断包总大小超过上限")
+                    break
                 if not name.endswith(_ALLOWED_SUFFIXES):
-                    violations.append(f"{name}: 成员后缀不在白名单内")
+                    violations.append(f"{shown}: 成员后缀不在白名单内")
                     continue
                 lowered = name.lower()
                 for token in _FORBIDDEN_NAME_TOKENS:
                     if token in lowered:
-                        violations.append(f"{name}: 成员名含敏感标识 {token!r}")
-                content = archive.read(name).decode("utf-8", "replace")
+                        violations.append(
+                            f"{shown}: 成员名含敏感标识 {token!r}")
+                with archive.open(info, "r") as stream:
+                    raw = stream.read(MAX_VERIFY_MEMBER_BYTES + 1)
+                if len(raw) > MAX_VERIFY_MEMBER_BYTES:
+                    violations.append(f"{shown}: 成员过大，超过上限")
+                    continue
+                content = raw.decode("utf-8", "replace")
                 if name == "SUMMARY.txt":
                     # SUMMARY 的两条完整性/泄漏断言由 _verify_summary 专门负责，
                     # 这里只记录内容，避免同一问题报两遍。
@@ -3046,19 +3084,27 @@ def verify_bundle(path: str | Path) -> list[str]:
                     leaked = leak_violations(content)
                     if leaked or contains_secret(content):
                         labels = "、".join(leaked) or "疑似密钥"
-                        violations.append(f"{name}: 内容仍含泄漏特征（{labels}）")
+                        violations.append(f"{shown}: 内容仍含泄漏特征（{labels}）")
                     residual = scan_text(content)
                     if residual:
                         violations.append(
-                            f"{name}: 内容仍含明文凭据（{format_hits(residual)}）"
+                            f"{shown}: 内容仍含明文凭据（{format_hits(residual)}）"
                         )
                 if name == "diagnosis.json":
+                    def _no_dupes(pairs):
+                        obj = {}
+                        for k, v in pairs:
+                            if k in obj:
+                                raise ValueError("duplicate key")
+                            obj[k] = v
+                        return obj
                     with contextlib.suppress(ValueError, TypeError):
-                        parsed = json.loads(content)
+                        parsed = json.loads(
+                            content, object_pairs_hook=_no_dupes)
                         if isinstance(parsed, dict):
                             diagnosis_payload = parsed
     except (OSError, zipfile.BadZipFile) as exc:
-        return [f"无法读取诊断包：{type(exc).__name__}: {exc}"]
+        return [f"无法读取诊断包：{type(exc).__name__}"]
 
     if summary_text is not None:
         violations.extend(_verify_summary(summary_text, diagnosis_payload))

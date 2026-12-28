@@ -44,7 +44,6 @@ import json
 import logging
 import os
 import queue
-import shutil
 import stat
 import tarfile
 import threading
@@ -57,6 +56,9 @@ from src.common.download_value import (
     judged_content_length, judged_download_state, open_fresh_download_file)
 from src.common.engines import EngineUnavailableError, data_dir
 from src.common.rate_value import sample_rate_or_default
+from src.common.zip_value import (
+    MAX_EXTRACT_FILE_BYTES, MAX_EXTRACT_MEMBERS,
+    MAX_EXTRACT_TOTAL_BYTES, declared_size_or_none, member_key_or_none)
 from src.common.voice_shape_value import (
     listening_flag,
     recording_bytes_or_raise,
@@ -209,16 +211,16 @@ def spot_in_result(result_json: str) -> bool:
 def _safe_member_target(dest_dir: Path, member_name: str) -> Path:
     """把归档成员名映射到 dest_dir 内的落点；越界/绝对路径直接拒绝。"""
     if not member_name or "\x00" in member_name:
-        raise ValueError(f"模型包成员名不合法：{member_name!r}，请重试。")
+        raise ValueError("模型包成员不合法，已拒绝解压。")
     # 归档规范用 "/"；把 "\" 也当分隔符校验，防 Windows 上穿越。
     normalized = member_name.replace("\\", "/")
     if normalized.startswith("/") or (
         len(normalized) >= 2 and normalized[1] == ":" and normalized[0].isalpha()
     ):
-        raise ValueError(f"模型包成员是绝对路径：{member_name!r}，已拒绝解压。")
+        raise ValueError("模型包成员不合法，已拒绝解压。")
     parts = PurePosixPath(normalized).parts
     if ".." in parts:
-        raise ValueError(f"模型包成员路径穿越：{member_name!r}，已拒绝解压。")
+        raise ValueError("模型包成员不合法，已拒绝解压。")
     dest_resolved = Path(dest_dir).resolve()
     # 未解析路径上已有符号链接也拒绝（哪怕它指向 dest 内），不借链接落盘。
     current = dest_resolved
@@ -227,12 +229,10 @@ def _safe_member_target(dest_dir: Path, member_name: str) -> Path:
             continue
         current = current / part
         if current.is_symlink():
-            raise ValueError(
-                f"模型包落点含符号链接：{member_name!r}，已拒绝解压。"
-            )
+            raise ValueError("模型包成员不合法，已拒绝解压。")
     target = (dest_resolved / normalized).resolve()
     if target != dest_resolved and dest_resolved not in target.parents:
-        raise ValueError(f"模型包成员落点越界：{member_name!r}，已拒绝解压。")
+        raise ValueError("模型包成员不合法，已拒绝解压。")
     return target
 
 
@@ -243,31 +243,56 @@ def _reject_symlink_components(dest_dir: Path, target: Path) -> None:
     for part in target.relative_to(dest_resolved).parts:
         current = current / part
         if current.is_symlink():
-            raise ValueError(f"模型包落点含符号链接：{current}，已拒绝解压。")
+            raise ValueError("模型包成员不合法，已拒绝解压。")
 
 
-def _write_member_file(source: Any, dest_dir: Path, target: Path) -> None:
+def _write_member_file(source: Any, dest_dir: Path, target: Path,
+                       limit: int = MAX_EXTRACT_FILE_BYTES) -> None:
     _reject_symlink_components(dest_dir, target)
     target.parent.mkdir(parents=True, exist_ok=True)
     # 建目录后复查：父链刚建的都是真目录，已有链接在上面已被拒。
     _reject_symlink_components(dest_dir, target)
+    written = 0
     with open(target, "wb") as out:
-        shutil.copyfileobj(source, out, length=1024 * 256)
+        while True:
+            chunk = source.read(1024 * 256)
+            if not chunk:
+                break
+            written += len(chunk)
+            if written > limit:
+                out.close()
+                target.unlink(missing_ok=True)
+                raise ValueError("模型包成员过大，已拒绝解压。")
+            out.write(chunk)
 
 
 def _safe_extract_zip(zf: zipfile.ZipFile, dest_dir: Path) -> None:
     """校验后解压 zip：只接受普通文件与目录，链接/特殊成员整包拒绝。"""
     dest_dir = Path(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
+    infos = zf.infolist()
+    if len(infos) > MAX_EXTRACT_MEMBERS:
+        raise ValueError("模型包成员过多，已拒绝解压。")
     planned = []
-    for info in zf.infolist():
+    seen = set()
+    total = 0
+    for info in infos:
         target = _safe_member_target(dest_dir, info.filename)
+        key = member_key_or_none(info.filename)
+        if key is None or key in seen:
+            raise ValueError("模型包成员不合法，已拒绝解压。")
+        seen.add(key)
+        size = declared_size_or_none(
+            getattr(info, "file_size", None), MAX_EXTRACT_FILE_BYTES)
+        if size is None:
+            raise ValueError("模型包成员过大，已拒绝解压。")
+        total += size
+        if total > MAX_EXTRACT_TOTAL_BYTES:
+            raise ValueError("模型包过大，已拒绝解压。")
         mode = (info.external_attr >> 16) & 0o170000
         if mode and not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
             # 符号链接（0o120000）/设备/FIFO/socket 等一律拒绝。
-            raise ValueError(
-                f"模型包成员类型不允许：{info.filename!r}，已拒绝解压。"
-            )
+            raise ValueError("模型包成员不合法，已拒绝解压。")
         planned.append((info, target))
     for info, target in planned:
         if info.is_dir():
@@ -275,24 +300,37 @@ def _safe_extract_zip(zf: zipfile.ZipFile, dest_dir: Path) -> None:
             target.mkdir(parents=True, exist_ok=True)
             continue
         with zf.open(info, "r") as source:
-            _write_member_file(source, dest_dir, target)
+            _write_member_file(source, dest_dir, target,
+                               info.file_size)
 
 
 def _safe_extract_tar(tf: tarfile.TarFile, dest_dir: Path) -> None:
     """校验后解压 tar：只接受普通文件与目录，链接/特殊成员整包拒绝。"""
     dest_dir = Path(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
+    members = tf.getmembers()
+    if len(members) > MAX_EXTRACT_MEMBERS:
+        raise ValueError("模型包成员过多，已拒绝解压。")
     planned = []
-    for member in tf.getmembers():
+    seen = set()
+    total = 0
+    for member in members:
         target = _safe_member_target(dest_dir, member.name)
+        key = member_key_or_none(member.name)
+        if key is None or key in seen:
+            raise ValueError("模型包成员不合法，已拒绝解压。")
+        seen.add(key)
+        size = declared_size_or_none(
+            getattr(member, "size", None), MAX_EXTRACT_FILE_BYTES)
+        if size is None:
+            raise ValueError("模型包成员过大，已拒绝解压。")
+        total += size
+        if total > MAX_EXTRACT_TOTAL_BYTES:
+            raise ValueError("模型包过大，已拒绝解压。")
         if member.issym() or member.islnk():
-            raise ValueError(
-                f"模型包成员是链接：{member.name!r}，已拒绝解压。"
-            )
+            raise ValueError("模型包成员不合法，已拒绝解压。")
         if not (member.isfile() or member.isdir()):
-            raise ValueError(
-                f"模型包成员类型不允许：{member.name!r}，已拒绝解压。"
-            )
+            raise ValueError("模型包成员不合法，已拒绝解压。")
         planned.append((member, target))
     for member, target in planned:
         if member.isdir():
@@ -301,9 +339,10 @@ def _safe_extract_tar(tf: tarfile.TarFile, dest_dir: Path) -> None:
             continue
         source = tf.extractfile(member)
         if source is None:
-            raise ValueError(f"模型包成员读不到：{member.name!r}，请重试。")
+            raise ValueError("模型包成员不合法，已拒绝解压。")
         with source:
-            _write_member_file(source, dest_dir, target)
+            _write_member_file(source, dest_dir, target,
+                               member.size)
 
 
 class _WakeDownloadState:
