@@ -1,4 +1,4 @@
-"""Index record shape sole authority (index-check 20261226).
+"""Index record shape sole authority (index-check 20261226, -b 20261227).
 
 Covers artifact write-observation index records and scoped
 full-text index documents/meta. Tokenisation stays in
@@ -25,6 +25,12 @@ MAX_TITLE = 10_000
 MAX_BODY = 2_000_000
 MAX_META_KEY = 64
 MAX_META_TEXT = 512
+MAX_DOCS = 1_000_000
+MAX_FINGERPRINT_PARTS = 10_000
+MAX_FINGERPRINT_TEXT = 100_000
+MAX_META_ENTRIES = 64
+MAX_FINGERPRINT = 512
+MAX_QUERY = 10_000
 
 _SOURCE_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
@@ -65,9 +71,9 @@ def require_optional_identity(value: Any, field: str) -> Optional[str]:
 def task_name_or_none(value: Any) -> Optional[str]:
     if value is None:
         return None
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
-    text = value.strip()
+    text = str.strip(value)
     if not text or len(text) > MAX_TASK_NAME or _has_control(text):
         return None
     return text
@@ -83,9 +89,9 @@ def require_optional_task_name(value: Any) -> Optional[str]:
 
 
 def source_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
-    text = value.strip()
+    text = str.strip(value)
     if not text or len(text) > MAX_SOURCE or not _SOURCE_RE.match(text):
         return None
     return text
@@ -99,7 +105,7 @@ def require_source(value: Any) -> str:
 
 
 def seq_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     if 0 <= value <= MAX_SEQ:
         return value
@@ -116,7 +122,7 @@ def require_optional_seq(value: Any, field: str) -> Optional[int]:
 
 
 def version_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     if 1 <= value <= MAX_VERSION:
         return value
@@ -124,13 +130,13 @@ def version_or_none(value: Any) -> Optional[int]:
 
 
 def sha256_or_none(value: Any) -> Optional[str]:
-    if isinstance(value, str) and _SHA256_RE.match(value.strip()):
-        return value.strip().lower()
+    if type(value) is str and _SHA256_RE.match(str.strip(value)):
+        return str.strip(value).lower()
     return None
 
 
 def size_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     if 0 <= value <= MAX_SEQ:
         return value
@@ -139,9 +145,9 @@ def size_or_none(value: Any) -> Optional[int]:
 
 def path_key_or_none(value: Any) -> Optional[str]:
     """Workspace-relative posix path key; traversal never valid."""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
-    text = value.strip()
+    text = str.strip(value)
     if not text or len(text) > MAX_PATH_KEY or _has_control(text):
         return None
     if "\\" in text or text.startswith("/") or ":" in text.split("/", 1)[0]:
@@ -153,7 +159,7 @@ def path_key_or_none(value: Any) -> Optional[str]:
 
 
 def bounded_text_or_empty(value: Any, *, max_len: int = MAX_PATH_KEY) -> str:
-    if not isinstance(value, str) or _has_control(value):
+    if type(value) is not str or _has_control(value):
         return ""
     return value[:max_len]
 
@@ -161,11 +167,11 @@ def bounded_text_or_empty(value: Any, *, max_len: int = MAX_PATH_KEY) -> str:
 def scope_id_or_none(value: Any) -> Optional[str]:
     """Scope identity: exact string (legacy '' bucket kept),
     garbage types never repr-ified into a shared scope."""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     if len(value) > MAX_ID or _has_control(value):
         return None
-    if value and not value.strip():
+    if value and not str.strip(value):
         return None
     return value
 
@@ -173,19 +179,19 @@ def scope_id_or_none(value: Any) -> Optional[str]:
 def _doc_text(value: Any, field: str, max_len: int) -> str:
     if value is None:
         return ""
-    if not isinstance(value, str):
+    if type(value) is not str:
         raise ValueError(f"{field} shape invalid")
     return value[:max_len]
 
 
 def validated_index_doc(doc: Any) -> Dict[str, str]:
-    if not isinstance(doc, dict):
+    if type(doc) is not dict:
         raise ValueError("index document shape invalid")
     doc_id = identity_or_none(doc.get("doc_id"), max_len=MAX_DOC_ID)
     if doc_id is None:
         raise ValueError("doc_id shape invalid")
     group_raw = doc.get("group_id")
-    if group_raw is None or group_raw == "":
+    if group_raw is None or (type(group_raw) is str and group_raw == ""):
         group_id = doc_id
     else:
         group_id = identity_or_none(group_raw, max_len=MAX_DOC_ID)
@@ -199,14 +205,34 @@ def validated_index_doc(doc: Any) -> Dict[str, str]:
     }
 
 
-def validated_index_docs(docs: Any) -> List[Dict[str, str]]:
+def validated_index_docs(
+    docs: Any, *, max_docs: int = MAX_DOCS
+) -> List[Dict[str, str]]:
     """All docs judged before any index mutation; duplicate
-    doc_id in one batch keeps the first, never double-hits."""
-    if docs is None or isinstance(docs, (str, bytes, dict)):
+    doc_id in one batch keeps the first, never double-hits.
+    Iteration is bounded: an endless/evil iterable is refused
+    neutrally, never hangs the rebuild or echoes its error."""
+    if docs is None or type(docs) in (str, bytes, dict):
+        raise ValueError("index documents shape invalid")
+    if type(max_docs) is not int or max_docs < 0:
         raise ValueError("index documents shape invalid")
     out: List[Dict[str, str]] = []
     seen = set()
-    for doc in docs:
+    try:
+        iterator = iter(docs)
+    except Exception:
+        raise ValueError("index documents shape invalid") from None
+    count = 0
+    while True:
+        try:
+            doc = next(iterator)
+        except StopIteration:
+            break
+        except Exception:
+            raise ValueError("index documents shape invalid") from None
+        count += 1
+        if count > max_docs:
+            raise ValueError("index documents too many")
         judged = validated_index_doc(doc)
         if judged["doc_id"] in seen:
             continue
@@ -218,21 +244,39 @@ def validated_index_docs(docs: Any) -> List[Dict[str, str]]:
 def fingerprint_bytes(parts: Any) -> bytes:
     """Length-prefixed typed encoding: ['a|b','c'] and
     ['a','b|c'] must never collide into a stale fingerprint."""
-    if parts is None or isinstance(parts, (str, bytes, dict)):
+    if parts is None or type(parts) in (str, bytes, dict):
         raise ValueError("fingerprint parts shape invalid")
+    try:
+        iterator = iter(parts)
+    except Exception:
+        raise ValueError("fingerprint parts shape invalid") from None
     chunks: List[bytes] = []
-    for part in parts:
+    count = 0
+    while True:
+        try:
+            part = next(iterator)
+        except StopIteration:
+            break
+        except Exception:
+            raise ValueError("fingerprint parts shape invalid") from None
+        count += 1
+        if count > MAX_FINGERPRINT_PARTS:
+            raise ValueError("fingerprint parts too many")
         if part is None:
             tag, raw = b"n", b""
-        elif isinstance(part, bool):
+        elif type(part) is bool:
             tag, raw = b"b", b"1" if part else b"0"
-        elif isinstance(part, int):
+        elif type(part) is int:
+            if abs(part) > MAX_SEQ:
+                raise ValueError("fingerprint part shape invalid")
             tag, raw = b"i", str(part).encode("ascii")
-        elif isinstance(part, float):
+        elif type(part) is float:
             if not math.isfinite(part):
                 raise ValueError("fingerprint part not finite")
             tag, raw = b"f", repr(part).encode("ascii")
-        elif isinstance(part, str):
+        elif type(part) is str:
+            if len(part) > MAX_FINGERPRINT_TEXT or _has_control(part):
+                raise ValueError("fingerprint part shape invalid")
             tag, raw = b"s", part.encode("utf-8")
         else:
             raise ValueError("fingerprint part shape invalid")
@@ -243,35 +287,100 @@ def fingerprint_bytes(parts: Any) -> bytes:
 def meta_extra_or_empty(
     extra: Any, *, allow_documents: bool = False
 ) -> Dict[str, Any]:
-    """Caller meta can never spoof schema/scope/fingerprint."""
+    """Caller meta can never spoof schema/scope/fingerprint,
+    carry secret-named/secret-shaped values into the meta file,
+    or grow unbounded.  ``documents`` (when allowed) is only a
+    judged non-negative count, never a false-string."""
     if extra is None:
         return {}
-    if not isinstance(extra, dict):
+    if type(extra) is not dict:
         raise ValueError("index meta shape invalid")
+    from .redaction import _is_secret_key, contains_secret
+
     out: Dict[str, Any] = {}
-    for key, value in extra.items():
-        if not isinstance(key, str) or len(key) > MAX_META_KEY:
+    for key, value in list(extra.items())[:MAX_META_ENTRIES]:
+        if type(key) is not str or len(key) > MAX_META_KEY:
             continue
         if not _META_KEY_RE.match(key):
             continue
-        if key in RESERVED_META_KEYS:
+        if key in RESERVED_META_KEYS or _is_secret_key(key):
             continue
-        if key == "documents" and not allow_documents:
+        if key == "documents":
+            if allow_documents and type(value) is int \
+                    and 0 <= value <= MAX_SEQ:
+                out[key] = value
             continue
-        if value is None or isinstance(value, bool):
+        if value is None or type(value) is bool:
             out[key] = value
-        elif isinstance(value, int) and abs(value) <= MAX_SEQ:
+        elif type(value) is int and abs(value) <= MAX_SEQ:
             out[key] = value
-        elif isinstance(value, float) and math.isfinite(value):
+        elif type(value) is float and math.isfinite(value):
             out[key] = value
-        elif isinstance(value, str) and len(value) <= MAX_META_TEXT \
-                and not _has_control(value):
+        elif type(value) is str and len(value) <= MAX_META_TEXT \
+                and not _has_control(value) \
+                and not contains_secret(value):
             out[key] = value
     return out
 
 
+def fingerprint_text_or_none(value: Any) -> Optional[str]:
+    """Stored fingerprint token: exact bounded text, no
+    whitespace/control/secret shape riding into the meta file."""
+    if type(value) is not str or not value:
+        return None
+    if len(value) > MAX_FINGERPRINT or _has_control(value):
+        return None
+    if any(ch.isspace() for ch in value):
+        return None
+    from .redaction import contains_secret
+
+    if contains_secret(value):
+        return None
+    return value
+
+
+def judged_index_meta(data: Any, scope_id: Any = None) -> Dict[str, Any]:
+    """Meta-file presentation: allowlist only.  A tampered meta
+    (duplicate keys are refused by the strict parser upstream)
+    never rides secret/unknown keys or false-string counts into
+    callers that trust ``documents``/``watermark_seq``."""
+    if type(data) is not dict:
+        return {}
+    out = meta_extra_or_empty(data, allow_documents=True)
+    schema = data.get("schema")
+    if type(schema) is int and 0 <= schema <= MAX_SEQ:
+        out["schema"] = schema
+    judged_scope = scope_id_or_none(data.get("scope_id"))
+    if judged_scope is not None and (
+            scope_id is None or judged_scope == scope_id):
+        out["scope_id"] = judged_scope
+    fingerprint = fingerprint_text_or_none(data.get("fingerprint"))
+    if fingerprint is not None:
+        out["fingerprint"] = fingerprint
+    return out
+
+
+def recorded_at_or_empty(value: Any) -> str:
+    """Legacy recorded_at presentation: ISO-shaped only, a
+    secret-shaped or garbage stamp reads empty, never rides."""
+    if type(value) is not str or len(value) > 64:
+        return ""
+    if not re.match(
+            r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?"
+            r"(\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$", value):
+        return ""
+    return value
+
+
+def query_text_or_none(value: Any) -> Optional[str]:
+    """Search query: exact bounded text; evil/huge reads empty."""
+    if type(value) is not str or len(value) > MAX_QUERY:
+        return None
+    return value
+
+
 def clamped_limit_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return max(1, min(MAX_LIMIT, value))
 
@@ -299,3 +408,24 @@ def fulltext_hit_or_none(scopes: Any, doc_ids: Any, scope_id: Any,
     if type(score) not in (int, float) or not math.isfinite(float(score)):
         return None
     return doc_id, float(score)
+
+
+def path_text_or_none(value: Any) -> Optional[str]:
+    """Filesystem path text: exact str or a real pathlib path;
+    an evil PathLike never redirects via __fspath__ hooks."""
+    if type(value) is str:
+        text = value
+    elif type(value).__module__ == "pathlib":
+        import os
+
+        try:
+            text = os.fspath(value)
+        except Exception:
+            return None
+    else:
+        return None
+    if type(text) is not str or not text or len(text) > MAX_PATH_KEY:
+        return None
+    if _has_control(text):
+        return None
+    return text

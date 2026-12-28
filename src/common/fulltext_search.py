@@ -31,7 +31,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
 import shutil
 import threading
 from pathlib import Path
@@ -40,9 +39,13 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from .index_value import (
     clamped_limit_or_none,
     fingerprint_bytes,
+    fingerprint_text_or_none,
     fulltext_hit_or_none,
     identity_or_none,
+    judged_index_meta,
     meta_extra_or_empty,
+    path_text_or_none,
+    query_text_or_none,
     scope_id_or_none,
     validated_index_docs,
 )
@@ -115,12 +118,13 @@ class ScopedFullTextIndex:
     """
 
     def __init__(self, root: Path, scope_id: str) -> None:
-        if not isinstance(root, (str, os.PathLike)) or not str(root):
+        root_text = path_text_or_none(root)
+        if root_text is None:
             raise ValueError("index root shape invalid")
         judged_scope = scope_id_or_none(scope_id)
         if judged_scope is None:
             raise ValueError("scope_id shape invalid")
-        self._root = Path(root)
+        self._root = Path(root_text)
         self._scope_id = judged_scope
         self._dir = _scope_dir(self._root, self._scope_id)
         self._meta_path = self._dir / "jarvis-index-meta.json"
@@ -153,11 +157,21 @@ class ScopedFullTextIndex:
             return tantivy.Index(schema, path=str(self._dir))
 
     def _read_meta(self) -> Dict[str, Any]:
+        # Bounded strict read: duplicate keys (fingerprint flip),
+        # NaN and huge meta files read as no meta, never trusted;
+        # presentation is allowlist-judged (index_value).
         try:
-            data = json.loads(self._meta_path.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
+            if self._meta_path.stat().st_size > 65536:
+                return {}
+            text = self._meta_path.read_text(encoding="utf-8")
         except (OSError, ValueError):
             return {}
+        from .atomic_value import strict_json_loads
+
+        ok, data = strict_json_loads(text)
+        if not ok:
+            return {}
+        return judged_index_meta(data, self._scope_id)
 
     def _write_meta(self, meta: Dict[str, Any]) -> None:
         self._dir.mkdir(parents=True, exist_ok=True)
@@ -169,7 +183,7 @@ class ScopedFullTextIndex:
     @property
     def fingerprint(self) -> str:
         value = self._read_meta().get("fingerprint")
-        return value if isinstance(value, str) else ''
+        return value if type(value) is str else ''
 
     @property
     def meta(self) -> Dict[str, Any]:
@@ -188,9 +202,10 @@ class ScopedFullTextIndex:
 
     @staticmethod
     def _judged_fingerprint(fingerprint: Any) -> str:
-        if not isinstance(fingerprint, str) or len(fingerprint) > 512:
+        judged = fingerprint_text_or_none(fingerprint)
+        if judged is None:
             raise ValueError("fingerprint shape invalid")
-        return fingerprint
+        return judged
 
     def rebuild(self, docs: Iterable[Dict[str, Any]], fingerprint: str,
                 meta_extra: Optional[Dict[str, Any]] = None) -> int:
@@ -229,6 +244,10 @@ class ScopedFullTextIndex:
         if judged_group is None:
             raise ValueError("group_id shape invalid")
         judged_docs = validated_index_docs(docs)
+        if any(doc["group_id"] != judged_group for doc in judged_docs):
+            # A doc filed under another group would survive this
+            # group's delete as a ghost hit.
+            raise ValueError("group_id shape invalid")
         judged_fp = self._judged_fingerprint(fingerprint)
         tantivy = _load_tantivy()
         with _lock:
@@ -291,9 +310,10 @@ class ScopedFullTextIndex:
         judged_limit = clamped_limit_or_none(limit)
         if judged_limit is None:
             raise ValueError("limit shape invalid")
-        if not isinstance(query, str):
+        judged_query = query_text_or_none(query)
+        if judged_query is None:
             return [], 0
-        terms = query_terms(query)
+        terms = query_terms(judged_query)
         if not terms:
             return [], 0
         tantivy = _load_tantivy()

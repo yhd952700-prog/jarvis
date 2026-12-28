@@ -52,7 +52,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import sqlite3
 import threading
@@ -69,6 +68,8 @@ from src.common.index_value import (
     identity_or_none,
     optional_identity_or_none,
     path_key_or_none,
+    path_text_or_none,
+    recorded_at_or_empty,
     require_optional_identity,
     require_optional_seq,
     require_optional_task_name,
@@ -143,13 +144,14 @@ def rewrite_workspace_paths(
     ``path_key`` 是工作区相对路径，用它重算新绝对路径即可，``artifact_id``
     作为历史事件标识保持不变。
     """
-    if root is not None and not isinstance(root, (str, os.PathLike)):
+    root_text = path_text_or_none(root) if root is not None else None
+    if root is not None and root_text is None:
         raise ValueError("root shape invalid")
-    if db_path is not None and not isinstance(db_path, (str, os.PathLike)):
+    db_text = path_text_or_none(db_path) if db_path is not None else None
+    if db_path is not None and db_text is None:
         raise ValueError("db_path shape invalid")
-    base = os.path.abspath(os.fspath(root) if root else workspace_root())
-    db = os.path.abspath(
-        os.fspath(db_path) if db_path else default_index_path())
+    base = os.path.abspath(root_text if root_text else workspace_root())
+    db = os.path.abspath(db_text if db_text else default_index_path())
     if not os.path.isfile(db):
         return 0
     rewritten = 0
@@ -223,23 +225,25 @@ class ArtifactVerification:
 
 def _normalize_workspace(workspace: str) -> str:
     """把工作区根解析为真实绝对路径；不存在则拒绝（不猜一个目录）。"""
-    if not isinstance(workspace, str) or not workspace.strip():
-        raise ValueError("workspace 不能为空")
+    if type(workspace) is not str or not str.strip(workspace):
+        raise ValueError("workspace shape invalid")
     real = os.path.realpath(os.path.abspath(workspace))
     if not os.path.isdir(real):
-        raise ValueError(f"workspace 不是已存在的目录：{workspace!r}")
+        raise ValueError("workspace is not an existing directory")
     return real
 
 
 def _path_key(workspace: str, path: str) -> Tuple[str, str]:
     """返回 ``(相对路径, 真实绝对路径)``；越界或指向目录即抛错。"""
+    if type(path) is not str or not path:
+        raise ValueError("path shape invalid")
     real = resolve_in_workspace(path, workspace)
     rel = os.path.relpath(real, workspace).replace(os.sep, "/")
     if rel in ("", ".", "..") or rel.startswith("../"):
         # 根目录本身不是产物；跨根相对路径理论上已被 resolve 拦掉，这里兜底。
-        raise ValueError(f"不是工作区内的文件路径：{path!r}")
+        raise ValueError("path is not a workspace file")
     if os.path.isdir(real):
-        raise ValueError(f"目录不能作为产物：{path!r}")
+        raise ValueError("directory cannot be an artifact")
     return rel, real
 
 
@@ -296,7 +300,7 @@ def _row_to_record(row: sqlite3.Row) -> Optional[ArtifactRecord]:
         agent_id=optional_identity_or_none(row["agent_id"]),
         journal_seq=seq_or_none(row["journal_seq"]),
         source=source_or_none(row["source"]) or "unknown",
-        recorded_at=bounded_text_or_empty(row["recorded_at"], max_len=128),
+        recorded_at=recorded_at_or_empty(row["recorded_at"]),
     )
 
 
@@ -309,9 +313,10 @@ class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
     """SQLite 支撑的产物写入观测索引。线程安全（单连接 + RLock）。"""
 
     def __init__(self, db_path: str) -> None:
-        if not isinstance(db_path, (str, os.PathLike)) or not str(db_path):
+        judged_db = path_text_or_none(db_path)
+        if judged_db is None:
             raise ValueError("db_path shape invalid")
-        db_path = os.fspath(db_path)
+        db_path = judged_db
         self.db_path = db_path
         directory = os.path.dirname(os.path.abspath(db_path))
         if directory:
@@ -330,7 +335,7 @@ class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
     # ------------------------------------------------------------------ #
     def read_rows(self, workspace: Optional[str] = None) -> List[sqlite3.Row]:
         """只读导出索引行；由本类持有锁，调用方不得直接碰 ``_conn``。"""
-        if workspace is not None and not isinstance(workspace, str):
+        if workspace is not None and type(workspace) is not str:
             return []
         sql = "SELECT * FROM artifact_writes"
         params: Tuple[Any, ...] = ()
@@ -428,7 +433,11 @@ class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
                 (artifact_id,),
             ).fetchone()
         record = _row_to_record(row) if row is not None else None
-        if record is None:
+        if record is None or record.workspace != ws \
+                or record.path != key or record.version != version:
+            # INSERT OR IGNORE hit a squatting legacy row with
+            # the same deterministic id: never return another
+            # path's record as this write's fake success.
             raise ValueError("artifact record could not be read back")
         return record
 
@@ -503,20 +512,30 @@ class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
         ws = _normalize_workspace(workspace_root or _default_workspace_root())
         indexed = 0
         skipped = 0
-        executions = journal.executions()
-        if isinstance(executions, (str, bytes, dict)) or executions is None:
+        try:
+            executions = journal.executions()
+        except Exception:
             return {"indexed": 0, "skipped": 0}
-        for execution_id in executions:
-            events = journal.events(execution_id)
-            if isinstance(events, (str, bytes, dict)) or events is None:
+        if type(executions) not in (list, tuple):
+            return {"indexed": 0, "skipped": 0}
+        scanned = 0
+        for execution_id in executions[:100000]:
+            try:
+                events = journal.events(execution_id)
+            except Exception:
+                continue
+            if type(events) not in (list, tuple):
                 continue
             for event in events:
+                scanned += 1
+                if scanned > 100000:
+                    return {"indexed": indexed, "skipped": skipped}
                 if getattr(event, "event_type", None) != "task_completed":
                     continue
-                payload = event.payload if isinstance(
-                    getattr(event, "payload", None), dict) else {}
+                payload = event.payload if type(
+                    getattr(event, "payload", None)) is dict else {}
                 claimed = payload.get("artifact_path")
-                if not isinstance(claimed, str) or not claimed:
+                if type(claimed) is not str or not claimed:
                     continue
                 try:
                     self.record(
@@ -549,23 +568,42 @@ class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
         只有相对路径、没有任务归属，因此这里写入的记录 ``task_id`` 为 ``NULL``；
         需要任务级归属时以 journal 对账为准。
         """
-        with open(goal_json_path, "r", encoding="utf-8") as handle:
-            data = json.load(handle)
-        if not isinstance(data, dict):
+        goal_text = path_text_or_none(goal_json_path)
+        if goal_text is None:
+            return {"indexed": 0, "skipped": 0}
+        try:
+            if os.path.getsize(goal_text) > 16 * 1024 * 1024:
+                return {"indexed": 0, "skipped": 0}
+            with open(goal_text, "r", encoding="utf-8") as handle:
+                text = handle.read(16 * 1024 * 1024 + 1)
+        except OSError:
+            return {"indexed": 0, "skipped": 0}
+        from src.common.atomic_value import strict_json_loads
+
+        ok, data = strict_json_loads(text)
+        if not ok or type(data) is not dict:
             return {"indexed": 0, "skipped": 0}
 
         ws = _normalize_workspace(workspace_root or _default_workspace_root())
         indexed = 0
         skipped = 0
-        for goal_id, entry in data.items():
-            if not isinstance(entry, dict):
+        scanned = 0
+        for goal_id, entry in list(data.items())[:100000]:
+            if type(entry) is not dict:
                 continue
             artifacts = entry.get("artifacts")
-            if not isinstance(artifacts, list):
+            if type(artifacts) is not list:
                 continue
+            seen_rel = set()
             for rel in artifacts:
-                if not isinstance(rel, str) or not rel.strip():
+                scanned += 1
+                if scanned > 100000:
+                    return {"indexed": indexed, "skipped": skipped}
+                if type(rel) is not str or not str.strip(rel):
                     continue
+                if rel in seen_rel:
+                    continue
+                seen_rel.add(rel)
                 try:
                     self.record(
                         workspace=ws,
@@ -691,14 +729,14 @@ class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
         """检查一条历史记录里的文件**现在**还在不在、内容是否仍是那一版。"""
         judged = identity_or_none(artifact_id)
         if judged is None:
-            raise KeyError(f"未知 artifact_id：{artifact_id!r}")
+            raise KeyError("unknown artifact_id")
         with self._lock:
             row = self._conn.execute(
                 "SELECT * FROM artifact_writes WHERE artifact_id = ?",
                 (judged,),
             ).fetchone()
         if row is None:
-            raise KeyError(f"未知 artifact_id：{artifact_id!r}")
+            raise KeyError("unknown artifact_id")
         expected = sha256_or_none(row["content_sha256"])
         workspace = bounded_text_or_empty(row["workspace"])
         abs_path = bounded_text_or_empty(row["abs_path"])
