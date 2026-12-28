@@ -76,6 +76,26 @@ _RESERVED_PRINCIPALS = frozenset(
     {"null", "none", "undefined", "n/a", "global_legacy"})
 
 
+def _identity_label_or_empty(value: Any, cap: int) -> str:
+    """Voice/engine/provider identity, one spelling
+    (speech-check-e): namespace prefixes (agent:/human/),
+    Windows aliases (CON) and path spellings (a/b, alice.,
+    alice:ads) rode as second voices/engines beside the
+    bare identity; reserved placeholders rode in synth
+    fields and provider tables.  Judgement delegates
+    approval/path sole authorities; café/Chinese/space
+    names keep."""
+    label = _label_or_empty(value, cap)
+    if not label or label.casefold() in _RESERVED_PRINCIPALS:
+        return ""
+    from src.common.approval_value import _reserved_identity
+    from src.common.path_value import component_or_none
+
+    if _reserved_identity(label) or component_or_none(label) is None:
+        return ""
+    return label
+
+
 def principal_or_empty(value: Any) -> str:
     """有界真文本 principal；secret/bidi/巨型读空走未注册门。
 
@@ -327,10 +347,13 @@ def gateway_space_or_none(value: Any) -> str | None:
     space = failure_space_or_none(value)
     # speech-check-d: fullwidth global canonicalised to
     # "global" but was a second (bound) bucket, not unbound.
-    if space == "global":
-        return ""
     if space is None:
         return None
+    if space.casefold() == "global":
+        # Case spellings (GLOBAL/Global) were a second
+        # bound bucket beside unbound global
+        # (speech-check-e).
+        return ""
     # Namespace/alias/path spellings were second spend and
     # membership buckets beside the bare Space
     # (voice-check-g); delegate approval/path authorities.
@@ -384,7 +407,7 @@ def providers_or_empty(value: Any) -> dict:
     out, poisoned = {}, set()
     for key, item in list(value.items())[:512]:
         label = _label_or_empty(key, 64)
-        provider = _label_or_empty(item, 64)
+        provider = _identity_label_or_empty(item, 64)
         if not label or not provider or label in poisoned:
             continue
         if label in out:
@@ -404,9 +427,15 @@ def status_section_or_empty(value: Any, _depth: int = 0) -> dict:
     if type(value) is not dict or _depth > 6:
         return {}
     out, poisoned = {}, set()
+    from src.common.memory_value import _sensitive_key
+
     for key, item in list(value.items())[:512]:
         label = _label_or_empty(key, 64)
-        if not label or label in poisoned:
+        # Sensitive-named keys (api_key/password/token)
+        # rode status sections verbatim when the value was
+        # not secret-shaped (speech-check-e); strip
+        # judgement delegates memory sole authority.
+        if not label or label in poisoned or _sensitive_key(label):
             continue
         cleaned_item, keep = None, True
         if type(item) is bool or item is None:
@@ -479,10 +508,8 @@ def voice_name_input_or_raise(value: Any) -> str:
     second voice, newline/homoglyph rode."""
     if type(value) is str and value == "":
         return ""
-    label = _label_or_empty(value, 128)
-    # Reserved placeholders rode as a real voice name
-    # (voice-check-g).
-    if label and label.casefold() not in _RESERVED_PRINCIPALS:
+    label = _identity_label_or_empty(value, 128)
+    if label:
         return label
     raise ValueError("音色不对，请换一个音色再试。")
 
@@ -595,8 +622,8 @@ def synth_fields_or_raise(wav_bytes: Any, sample_rate: Any,
                           estimated_cost_usd: Any, chars: Any) -> tuple:
     """SynthResult 全字段判定，返回规范化六元组。"""
     rate = sample_rate_or_zero(sample_rate)
-    voice_label = label_or_empty(voice)
-    engine_label = label_or_empty(engine)
+    voice_label = _identity_label_or_empty(voice, 256)
+    engine_label = _identity_label_or_empty(engine, 256)
     if not rate or not voice_label or not engine_label:
         raise ValueError("语音合成结果不对，本次未采用。")
     if type(chars) is not int or not 0 <= chars <= 10_000_000:
@@ -612,7 +639,7 @@ def voice_names_or_empty(value: Any) -> list:
         return []
     out, seen = [], set()
     for item in value[:512]:
-        label = _label_or_empty(item, 256)
+        label = _identity_label_or_empty(item, 256)
         if label and label not in seen:
             seen.add(label)
             out.append(label)
