@@ -165,33 +165,69 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
                     c in "0123456789abcdefABCDEF"
                     for c in text[i + 1:i + 3]):
                 return None
+        # Traversal / empty path segments, drive and UNC
+        # spellings (label-check-f): ../alice, alice/../bob,
+        # alice//bob, /alice, c:/alice and \\server\share
+        # address a different place than spelled beside the
+        # bare label; ordinary slash labels (a/b, and/or,
+        # docs/guide: intro) keep.
+        if any(seg in ("", ".", "..") for seg in segments) \
+                and len(segments) > 1 \
+                or len(text) > 2 and text[1] == ":" \
+                and text[0].isalpha() and text[2] in "/\\":
+            return None
+        # Entity / escape encoded shadow spelling
+        # (label-check-f): &#97;lice, alice&amp;bob and
+        # \u0061lice decode to the bare label beside it,
+        # the same encoded second identity as %61lice; a
+        # bare & ("rock & roll") keeps.
+        import re
+        if re.search(r"&(?:#[0-9]+|#[xX][0-9a-fA-F]+|amp|lt|gt"
+                     r"|quot|apos|nbsp|copy|reg|trade|hellip"
+                     r"|mdash|ndash|laquo|raquo);", text) \
+                or re.search(r"\\(?:u[0-9a-fA-F]{4}"
+                             r"|x[0-9a-fA-F]{2})", text):
+            return None
+        # Windows $ devices / ADS with extension
+        # (label-check-f): conin$/conout$/clock$ are device
+        # aliases the path stem table does not carry, and
+        # alice:ads.txt is the alice:ads stream with an
+        # extension; console/read:docs keep.
+        if any(seg.split(":", 1)[0].split(".", 1)[0]
+               .rstrip(" .").casefold()
+               in ("conin$", "conout$", "clock$")
+               for seg in segments) \
+                or ":" in text and text.rsplit(":", 1)[-1] \
+                .casefold().startswith(("ads.", "$data.")):
+            return None
+        # Punctuation-wrapped reserved identity
+        # (label-check-f): (null), [agent:alice] and (con)
+        # posed beside the bare placeholder/device while
+        # the unwrapped spelling already refused; wrapped
+        # ordinary words ([draft] report, (usd) price,
+        # __init__) keep.
+        core = text.strip(" \t()[]{}<>\"'`*_-.,;:!?#~")
+        if core != text and core and (
+                reserved_principal_identity(core)
+                or _windows_alias_stem(core.split(":", 1)[0])):
+            return None
     # allow_secret (gdpr-check-d): an erasure scope selector may
     # name a secret-shaped category for deletion; it is never
     # reported by name, only matched canonically.
-    # Separator-split secret (label-check-d): a secret split by
-    # . / : · or a typographic dash read clean when only space
-    # and | were compacted; compact every separator spelling.
-    separators = (" |./:\\·•・@#_+=~\u2010\u2011\u2012\u2013\u2014"
-                  "\u2015\u2212")
-    compact = "".join(ch for ch in text if ch not in separators)
-    # A separator may also stand in for the secret's own - or _
-    # (ghp/.AAA for ghp_AAA), so judge those spellings too.
-
-    def _folded(mark: str) -> str:
-        out = []
-        for ch in text:
-            if ch in separators:
-                if not out or out[-1] != mark:
-                    out.append(mark)
-            else:
-                out.append(ch)
-        return "".join(out)
-
-    dashed, underscored = _folded("-"), _folded("_")
-    if allow_secret is not True and (
-            _secret(text) or _secret(compact)
-            or _secret(dashed) or _secret(underscored)):
-        return None
+    # Separator-split secret (label-check-d/f): a secret split
+    # by any punctuation (s,k- / ghp, / sk; spellings rode past
+    # the local separator table) is the same secret; judgement
+    # delegates to the one grant split-secret authority, the
+    # local weaker table copy is deleted.
+    if allow_secret is not True:
+        from src.common.grant_value import _split_secret
+        # Underscore is a secret character itself, so the grant
+        # punctuation fold keeps it; s_k- is still the split
+        # spelling of sk- (catalog-check-g).
+        if _secret(text) or _split_secret(text) \
+                or _secret(text.replace("_", "")) \
+                or _secret(text.replace("_", "-")):
+            return None
     return text
 
 
