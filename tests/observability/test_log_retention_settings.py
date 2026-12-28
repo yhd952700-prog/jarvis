@@ -195,7 +195,9 @@ def test_readonly_directory_reports_notice_without_crashing(
     def deny(*args, **kwargs):  # noqa: ANN001 - 模拟只读目录
         raise PermissionError(13, "read only")
 
-    monkeypatch.setattr(logging_config, "replace_with_retry", deny)
+    # Report lands via atomic_write_text (mkstemp + replace);
+    # that is the write a read-only directory refuses.
+    monkeypatch.setattr(logging_config, "atomic_write_text", deny)
 
     report = prune_log_retention(logs, retention_days=14, max_total_bytes=0, now=NOW)
 

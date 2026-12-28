@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 import re
 from enum import Enum
-from pathlib import Path
+from pathlib import Path, PosixPath, WindowsPath
 from typing import Any, Iterable, Optional, Type
 
 from src.common.executor_value import SCOPES
@@ -82,8 +82,14 @@ def sha256_or_none(value: Any) -> Optional[str]:
 
 
 def path_or_none(value: Any) -> Optional[Path]:
-    """Exact str/Path, bounded, no control characters, or None."""
-    if type(value) is Path:
+    """Exact str/Path, bounded, no control characters, or None.
+
+    Concrete PosixPath/WindowsPath only: ``type is Path`` never
+    matches a real Path (Path() constructs the concrete subclass),
+    which rejected every legitimate Path caller (upgrade
+    release_dir); user subclasses with evil hooks stay refused.
+    """
+    if type(value) in (Path, PosixPath, WindowsPath):
         text = str(value)
     elif type(value) is str:
         text = value

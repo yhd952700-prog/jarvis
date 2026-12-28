@@ -61,8 +61,8 @@ from src.common.checkpoint_value import (
     MAX_ROLLING_EVERY_N_TICKS, MAX_SEGMENT_EVENTS, checkpoint_id_present,
     clean_last_error, clean_status_counts, clean_tick_counter,
     clean_tick_dict, count_clean_zero, count_or_zero, estimate_seconds,
-    failures_present, positive_int_or_none, rooted_flag, status_or_failed,
-    tick_error_label)
+    failures_present, positive_int_or_none, rooted_flag,
+    rolling_failure_label, status_or_failed, tick_error_label)
 from src.common.duration_value import bounded_duration
 
 from .structured_log import get_struct_logger
@@ -149,7 +149,8 @@ class CheckpointStats:
             if failures_present(dict.get(result, "failures")):
                 self.segment_failures = clean_tick_counter(
                     self.segment_failures) + 1
-                self.last_error = "rolling failures"
+                self.last_error = rolling_failure_label(
+                    dict.get(result, "failures"))
 
     def record_error(self, exc: BaseException) -> None:
         with self._lock:

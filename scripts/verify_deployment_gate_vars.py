@@ -387,6 +387,14 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
 # say what the unset branch does, not just "it is fine".
 # --------------------------------------------------------------------------- #
 ALLOWLIST: Dict[str, str] = {
+    "JARVIS_VAD_MIN_SILENCE_MS": (
+        "optional voice VAD silence-threshold override "
+        "(src/voice/settings.py load_voice_settings). Unset means no "
+        "environment override: the stored setting or the documented "
+        "800ms default applies and env_override reports False; "
+        "absence never widens a permission or disables a control "
+        "(CI 52201837018 Guardrails Extended)."
+    ),
     "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": (
         "registry row authentication key "
         "(src/kernels/identity/_persistence.py integrity_key). Unset is "

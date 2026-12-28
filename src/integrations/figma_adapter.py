@@ -924,13 +924,17 @@ class FigmaAdapter(BaseIntegrationAdapter):
         data = figma_body_or_raise(data)
         self.config.base_url = figma_base_url_or_raise(
             self.config.base_url)
+        # Shared preflight first: missing credentials must fail
+        # locally as AuthenticationError naming the missing
+        # credential (base _validate_credentials via
+        # _check_rate_limit), not as a generic request error.
+        self._check_rate_limit()
         credential = credential_or_none(
             self.config.access_token, space=True) \
             or credential_or_none(self.config.api_key, space=True)
         if not credential:
             raise self._handle_error(
                 "Request error: missing credential")
-        self._check_rate_limit()
         self._mark_request()
 
         url = self._build_url(path)

@@ -331,14 +331,16 @@ def test_write_probe_records_permission_failure(
     """ACL 拒绝写入时要留下 PermissionError + errno，而不是只写一个 False。"""
     target = tmp_path / "locked"
     target.mkdir()
-    real_open = open
+    real_mkstemp = __import__("tempfile").mkstemp
 
-    def deny(path, *args, **kwargs):
-        if str(path).startswith(str(target)):
+    def deny(*args, **kwargs):
+        if str(kwargs.get("dir", "")).startswith(str(target)):
             raise PermissionError(13, "denied")
-        return real_open(path, *args, **kwargs)
+        return real_mkstemp(*args, **kwargs)
 
-    monkeypatch.setattr("builtins.open", deny)
+    # Probe creates its temp file via mkstemp (atomic, no symlink
+    # following); that is the creation point ACL denial hits.
+    monkeypatch.setattr("tempfile.mkstemp", deny)
     probe = diagnostics._probe_directory_writable(target)
     assert probe["writable"] is False
     assert probe["error"]["type"] == "PermissionError"

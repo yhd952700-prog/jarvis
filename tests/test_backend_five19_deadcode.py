@@ -29,7 +29,7 @@ def _cfg(name="x"):
 
     return IntegrationConfig(
         name=name, auth_type=AuthType.API_KEY, api_key="k",
-        base_url="https://example.invalid")
+        base_url="")  # adapter default; figma pins its vendor host
 
 
 # ---------------------------------------------------------- hash chain

@@ -224,7 +224,10 @@ class TestFigmaAdapter(unittest.TestCase):
     def test_webhook_verification(self):
         adapter = FigmaAdapter(self.config)
         body = '{"event":"file_update"}'
-        timestamp = "1234567890"
+        # Fresh timestamp: stale signatures are refused (replay).
+        import time as _time
+
+        timestamp = str(int(_time.time()))
         passcode = "secret123"
 
         import hmac

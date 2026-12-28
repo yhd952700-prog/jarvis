@@ -1177,6 +1177,13 @@ def prune_log_retention(
         report["notice"] = "没有需要清理的日志备份。"
 
     report["report_written"] = True
+    # Return exactly the judged shape that lands on disk and is
+    # read back: judged_retention_report injects row defaults
+    # (reason/age_days/active), so an un-normalised return never
+    # equalled read_retention_report() for the same prune.
+    from .common.settings_value import judged_retention_report
+
+    report = judged_retention_report(report)
     written = _write_retention_report(directory, report)
     report["report_written"] = written
     if not written:

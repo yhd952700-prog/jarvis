@@ -236,12 +236,58 @@ def checkpoint_id_present(value: Any) -> bool:
 
 
 def tick_error_label(exc: Any) -> str:
-    """Error label: exception type name only, never str(exc)
-    (secret echo / evil __str__ crash)."""
+    """Error label: type name + redacted single-line message.
+
+    Type-only labels destroyed the diagnosis (a broken audit
+    backend read as bare "RuntimeError"); raw str(exc) echoes
+    secrets and an evil __str__ crashes record_error. The
+    message therefore crosses only through redact_log_text
+    (sole redaction authority), single-lined and capped, and
+    any failure in reading/redacting it falls back to the
+    type name alone.
+    """
     name = type(exc).__name__
     if type(name) is not str or not name:
-        return "Exception"
-    return name[:MAX_TICK_ERROR_CHARS]
+        name = "Exception"
+    name = name[:64]
+    try:
+        from src.common.redaction import redact_log_text
+
+        message = redact_log_text(str(exc))
+    except Exception:  # noqa: BLE001 - evil __str__ must not crash
+        return name
+    message = " ".join(message.split())[:MAX_TICK_ERROR_CHARS]
+    if not message or message == name:
+        return name
+    return f"{name}: {message}"[:MAX_TICK_ERROR_CHARS]
+
+
+def rolling_failure_label(failures: Any) -> str:
+    """Rolling-failure label with the safe classification kept.
+
+    Failure detail strings are store-authored ("content hash
+    mismatch at seq=N"); echoing them raw would ride whatever a
+    tampered store put there, but dropping them hid the one
+    fact operators need -- the chain no longer re-derives.
+    Only the known mismatch classification crosses, never the
+    raw detail (no seq, no secret-shaped payload).
+    """
+    texts = []
+    if type(failures) is str:
+        texts = [failures]
+    elif type(failures) in (list, tuple):
+        for entry in list(failures)[:50]:
+            if type(entry) is str:
+                texts.append(entry)
+            elif type(entry) is dict:
+                inner = dict.get(entry, "failures")
+                if type(inner) in (list, tuple):
+                    texts.extend(
+                        item for item in list(inner)[:50]
+                        if type(item) is str)
+    if any("hash mismatch" in text for text in texts):
+        return "rolling failures: hash mismatch"
+    return "rolling failures"
 
 
 def clean_tick_counter(value: Any) -> int:

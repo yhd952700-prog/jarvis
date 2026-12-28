@@ -67,10 +67,9 @@ def observation_enabled(env: Optional[Mapping[str, str]] = None) -> bool:
 
     # Garbage/evil env shapes read the default; hooks never
     # crash startup and container values never open/close it.
-    # nosemgrep: jarvis-swallow-exception-return-success
     # 结辩：True 是本函数文档明示的默认（默认开启、只有显式假值才关），
     # env 形状畸形读默认，不是谎报成功。
-    try:
+    try:  # nosemgrep: jarvis-swallow-exception-return-success
         value = env.get(OBSERVE_ENV) if env is not None \
             else os.environ.get(OBSERVE_ENV)
     except Exception:

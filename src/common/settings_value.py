@@ -93,11 +93,12 @@ def judged_path(value: Any) -> Optional[str]:
     """Settings file path: bounded str/PathLike, else None."""
     if value is None:
         return None
-    # Exact str / concrete Path only: a PathLike subclass hook
+    # Exact str / concrete PosixPath/WindowsPath only (type is
+    # Path never matches a real Path): a PathLike subclass hook
     # must not run (it can crash and throw its secret).
-    from pathlib import Path
+    from pathlib import Path, PosixPath, WindowsPath
 
-    if type(value) is Path:
+    if type(value) in (Path, PosixPath, WindowsPath):
         value = str(value)
     if type(value) is not str or not value \
             or len(value) > MAX_PATH_CHARS or "\x00" in value:

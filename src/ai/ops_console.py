@@ -138,8 +138,26 @@ class OpsStateStore:
     def _save(self, data: Dict[str, Any]) -> None:
         from src.common.atomic_write import atomic_write_text
 
+        # Legacy poisoned fields parse to non-finite floats (see
+        # state_data_or_none); a save must repair, never re-emit
+        # NaN/Infinity tokens. Non-finite reads as absent (None)
+        # for every judged reader of this file.
+        def clean(value: Any) -> Any:
+            if type(value) is float:
+                import math
+
+                return value if math.isfinite(value) else None
+            if type(value) is dict:
+                return {key: clean(item)
+                        for key, item in value.items()}
+            if type(value) is list:
+                return [clean(item) for item in value]
+            return value
+
         atomic_write_text(
-            self.path, json.dumps(data, ensure_ascii=False, indent=1))
+            self.path, json.dumps(
+                clean(data), ensure_ascii=False, indent=1,
+                allow_nan=False))
 
     def _mutate(self, fn: Callable[[Dict[str, Any]], Any]) -> Any:
         # 读改写整段进跨进程写事务（进程内 RLock 只串行化同进程线程，
@@ -303,6 +321,11 @@ class OpsStateStore:
                 if not isinstance(auto_recharge, bool):
                     raise ValueError("auto_recharge must be a boolean")
                 cfg["auto_recharge"] = auto_recharge
+            if alert_ratio is None and "alert_ratio" in cfg \
+                    and unit_ratio(cfg.get("alert_ratio")) is None:
+                # Updating another field must not preserve a
+                # poisoned stored ratio either.
+                cfg.pop("alert_ratio", None)
             if spend_cap is None:
                 # Updating another field must not preserve a
                 # poisoned stored cap (same calibre as ratio).

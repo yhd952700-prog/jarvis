@@ -8,7 +8,8 @@ updates, self-heal incidents were stored and echoed raw and
 unbounded, spaced bot ids bypassed pause/takeover checks, and
 garbage store paths read as the working directory. Garbage now
 fails closed: only exact plain shapes cross, nothing echoes.
-Strict state JSON delegates to atomic_value; path text judgement
+State JSON duplicate-key refusal is local (see state_data_or_none
+for the legacy NaN-constant carve-out); path text judgement
 delegates to atomic_value/path_value.
 """
 from __future__ import annotations
@@ -17,7 +18,7 @@ import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from .atomic_value import atomic_path_or_none, strict_json_loads
+from .atomic_value import atomic_path_or_none
 
 __all__ = [
     "STATE_MAX_BYTES",
@@ -93,12 +94,40 @@ def state_path_or_none(value: Any) -> Optional[Path]:
 
 
 def state_data_or_none(text: Any) -> Optional[Dict[str, Any]]:
-    """Strict state JSON object; duplicate/NaN/garbage None."""
+    """State JSON object; duplicate keys / syntax garbage None.
+
+    Duplicate keys stay refused (they flipped the ops lock).
+    NaN/Infinity constants and overflowing floats are legacy
+    Python-json writes of poisoned numeric fields (a stored
+    NaN spend_cap/alert_ratio): they parse to non-finite
+    floats here and are judged per-field by the ratio/money
+    authorities (fallback + invalid flag + repair on update).
+    Refusing the whole file for one bad balance field bricked
+    every ops mutation, including the repair write itself.
+    """
     if type(text) is not str or len(text.encode("utf-8", "ignore")) \
             > STATE_MAX_BYTES:
         return None
-    ok, data = strict_json_loads(text)
-    if not ok or type(data) is not dict:
+    import json
+
+    def no_duplicates(pairs: list) -> dict:
+        out: dict = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError("duplicate key")
+            out[key] = value
+        return out
+
+    try:
+        data = json.loads(
+            text, object_pairs_hook=no_duplicates,
+            parse_constant=lambda name: {
+                "NaN": math.nan, "Infinity": math.inf,
+                "-Infinity": -math.inf}[name],
+            parse_float=float)
+    except (ValueError, RecursionError):
+        return None
+    if type(data) is not dict:
         return None
     return data
 
@@ -125,9 +154,16 @@ def balance_cfg_or_empty(value: Any) -> Dict[str, Any]:
                     0 <= float(item) <= 1 if key == "alert_ratio"
                     else float(item) >= 0):
             cfg[key] = item
-        elif key == "spend_cap" and type(item) is str:
-            # Legacy numeric-string cap: range judged by caller.
-            cfg[key] = item
+        elif key == "spend_cap":
+            # A present-but-bad cap must stay visible as present:
+            # dropping it here erased spend_cap_invalid and made a
+            # poisoned cap indistinguishable from no cap. Scalar
+            # raw crosses for the caller's money judgement (never
+            # echoed: balance_config returns cap=None + invalid,
+            # updates pop/overwrite it); a container cap crosses
+            # only as a bounded sentinel, never its payload.
+            cfg[key] = item if type(item) in (str, bool, int, float) \
+                else "invalid"
     return cfg
 
 

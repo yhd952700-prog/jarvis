@@ -229,11 +229,10 @@ def _live_research_answer(query: str, report: "web_research.ResearchReport") -> 
         "providers": list(report.providers),
         "search_phrase": report.search_phrase,
     }
-    # nosemgrep: jarvis-swallow-exception-return-success
     # 结辩：联网检索已真实成功、来源在手，摘要模型失败时降级返回原始
     # 来源并带 model_error 明示降级（result 文案亦明说未生成摘要），
     # success 指检索这一步，不是谎报摘要成功。
-    try:
+    try:  # nosemgrep: jarvis-swallow-exception-return-success
         text = _model_call(prompt).strip()
     except BaseException as exc:  # noqa: BLE001 - retrieval succeeded, summary did not
         return {
