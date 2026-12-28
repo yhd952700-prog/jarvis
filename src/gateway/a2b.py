@@ -203,42 +203,70 @@ def record_turn(
     只记调用方传进来的真实内容：没记下来的参与者和分工就是空的，
     绝不反推、绝不编造“谁负责哪部分”。
     """
-    session = str(session_id or "").strip()
-    who = str(speaker or "").strip()
+    # Human-check-b: judge every shape; containers must not
+    # stringify into the record, a bare responsible string must
+    # not split into characters, text is bounded.
+    from src.common.human_value import (
+        judged_id, judged_optional_id, judged_responsible, judged_text)
+    from ..common.principal_names import normalize_principal
+
+    session = judged_id(session_id)
+    who = judged_id(speaker)
     if not session or not who:
         raise ValueError("会话 id 和说话人不能为空")
-    body = str(text or "").strip()
-    parts = [str(p).strip() for p in (responsible or []) if str(p).strip()]
+    body_raw = judged_text(text, 4000)
+    parts = judged_responsible(responsible)
+    owner_clean = judged_optional_id(owner)
+    if body_raw is None or parts is None or owner_clean is None:
+        raise ValueError("这一轮对话的形状不对")
+    body = body_raw.strip()
     state = load_state()
-    sessions = state.setdefault("participants", {})
+    sessions = state.get("participants")
+    if type(sessions) is not dict:
+        sessions = {}
+        state["participants"] = sessions
     existing = sessions.get(session)
-    if existing is not None and owner:
+    if type(existing) is dict and owner_clean:
         # 续记门（backend-five21）：他人会话不许续记/污染参与者
         # 记录，root 除外；中性报错不泄漏会话存在性细节。
-        record_owner = str(existing.get("owner") or "")
-        if record_owner and record_owner != str(owner):
+        # human: spelling of the owner is the same person.
+        record_owner = normalize_principal(existing.get("owner"))
+        if record_owner and record_owner != normalize_principal(owner_clean):
             from .space_guard import principal_is_root
 
-            if not principal_is_root(str(owner)):
+            if not principal_is_root(owner_clean):
                 raise ValueError("这个会话还没记过多人对话，谁参与了什么还没记下来。")
-    record = sessions.setdefault(session, {
-        "session_id": session, "owner": str(owner or ""),
-        "participants": {}, "updated_at": _now_iso(),
-    })
-    people = record.setdefault("participants", {})
-    person = people.setdefault(who, {"name": who, "said": [], "responsible": []})
+    if type(existing) is not dict:
+        existing = {"session_id": session, "owner": owner_clean,
+                    "participants": {}, "updated_at": _now_iso()}
+        sessions[session] = existing
+    record = existing
+    people = record.get("participants")
+    if type(people) is not dict:
+        people = {}
+        record["participants"] = people
+    person = people.get(who)
+    if type(person) is not dict:
+        person = {"name": who, "said": [], "responsible": []}
+        people[who] = person
     if body:
-        said = person.setdefault("said", [])
+        said = person.get("said")
+        if type(said) is not list:
+            said = []
+            person["said"] = said
         said.append({"text": body, "at": _now_iso()})
         del said[: max(0, len(said) - 50)]  # 每人只留最近 50 句，状态文件不无限长
+    current = judged_responsible(person.get("responsible")) or []
     for part in parts:
-        if part not in person.setdefault("responsible", []):
-            person["responsible"].append(part)
+        if part not in current:
+            current.append(part)
+    person["responsible"] = current[:50]
     record["updated_at"] = _now_iso()
     save_state(state)
+    said_now = person.get("said")
     return {"session_id": session, "speaker": who,
-            "said_count": len(person.get("said", [])),
-            "responsible": list(person.get("responsible", []))}
+            "said_count": len(said_now) if type(said_now) is list else 0,
+            "responsible": list(person["responsible"])}
 
 
 def session_participants(session_id: str, viewer: Any = None) -> Dict[str, Any]:
@@ -248,35 +276,34 @@ def session_participants(session_id: str, viewer: Any = None) -> Dict[str, Any]:
     猜 session id 只得中性空形；参与者名是 space-bound 员工时
     再过 space_guard 名字门，被移出成员 owner 本人也不见其发言。
     viewer=None 为进程内调用，口径不变。"""
-    record = load_state().get("participants", {}).get(str(session_id or ""))
-    empty = {"session_id": str(session_id or ""), "participants": [],
-             "message": "这个会话还没记过多人对话，谁参与了什么还没记下来。"}
-    if not record:
-        return empty
-    from src.common.human_value import viewer_is_root, viewer_principal
+    from src.common.human_value import (
+        clean_participant_rows, judged_id, viewer_is_root,
+        viewer_principal)
     from ..common.principal_names import normalize_principal
+
+    session = judged_id(session_id)
+    empty = {"session_id": session or "", "participants": [],
+             "message": "这个会话还没记过多人对话，谁参与了什么还没记下来。"}
+    if session is None:
+        return empty
+    sessions = load_state().get("participants")
+    record = sessions.get(session) if type(sessions) is dict else None
+    if type(record) is not dict:
+        return empty
     if viewer is not None and not viewer_is_root(viewer):
         # principal-check-f: only real True is root; human: spelling
         # of the owner is the same principal.
         if normalize_principal(record.get("owner")) != \
                 normalize_principal(viewer_principal(viewer)):
             return empty
-    people = []
-    for name, person in (record.get("participants") or {}).items():
-        if viewer is not None and not viewer_is_root(viewer):
-            from .space_guard import agent_name_space_member_ok
+    people = clean_participant_rows(record)
+    if viewer is not None and not viewer_is_root(viewer):
+        from .space_guard import agent_name_space_member_ok
 
-            if not agent_name_space_member_ok(
-                    normalize_principal(viewer_principal(viewer)), name):
-                continue
-        people.append({
-            "name": name,
-            "said_count": len(person.get("said", [])),
-            "last_said": (person.get("said") or [{}])[-1].get("text", "") if person.get("said") else "",
-            "responsible": list(person.get("responsible") or []),
-        })
-    people.sort(key=lambda p: p["said_count"], reverse=True)
-    return {"session_id": record.get("session_id"), "participants": people}
+        principal = normalize_principal(viewer_principal(viewer))
+        people = [row for row in people
+                  if agent_name_space_member_ok(principal, row["name"])]
+    return {"session_id": session, "participants": people}
 
 
 # ---------------------------------------------------------------------------
@@ -661,8 +688,10 @@ def human_wait_status(task_id: str, viewer: Any = None) -> Dict[str, Any]:
     if record is None:
         return empty
     if viewer is not None and not viewer_is_root(viewer):
-        person = record["person"]
-        principal = viewer_principal(viewer)
+        from ..common.principal_names import normalize_principal
+
+        person = normalize_principal(record["person"])
+        principal = normalize_principal(viewer_principal(viewer))
         if person and person != principal:
             return empty
         try:
@@ -713,14 +742,18 @@ def list_human_waits(owner: str = "") -> List[Dict[str, Any]]:
         viewer = SimpleNamespace(
             principal=owner_clean,
             is_root=principal_is_root(owner_clean) is True)
-    keys = sorted(k for k in waits if judged_id(k) == k)
+    from ..common.principal_names import normalize_principal
+
+    keys = sorted(k for k in list(waits)[:10000]
+                  if judged_id(k) == k)[:1000]
     items = [human_wait_status(task_id, viewer=viewer)
              for task_id in keys]
     if owner_clean:
+        owner_norm = normalize_principal(owner_clean)
         items = [w for w in items
                  if w.get("status") != "not_waiting"
-                 and (not w.get("person")
-                      or w.get("person") == owner_clean)]
+                 and (not normalize_principal(w.get("person"))
+                      or normalize_principal(w.get("person")) == owner_norm)]
     return items
 
 
@@ -824,13 +857,10 @@ def list_operation_log(kind: str = "", limit: int = 50,
     记录无 owner 字段（系统操作流水，标签/详情可能带任务内容）：
     viewer 给定时（HTTP 面）只给 root，成员得空列表，不再全集
     返回（backend-five21）；viewer=None 为进程内调用。"""
-    from src.common.human_value import viewer_is_root
+    from src.common.human_value import clean_op_log, viewer_is_root
     if viewer is not None and not viewer_is_root(viewer):
         return []
-    log = load_state().get("op_log", [])
-    if kind:
-        log = [e for e in log if str(e.get("kind") or "") == kind]
-    return list(reversed(log))[: max(1, int(limit))]
+    return clean_op_log(load_state().get("op_log"), kind, limit)
 
 
 # ---------------------------------------------------------------------------
@@ -936,24 +966,21 @@ def audit_result_only_notices(viewer: Any = None) -> Dict[str, Any]:
     """
     from .a2a import NOTICE_KINDS, load_state as _a2a_load
 
-    allowed = set(NOTICE_KINDS)
-    items = _a2a_load().get("notifications", [])
-    from src.common.human_value import viewer_is_root, viewer_principal
+    state = _a2a_load()
+    items = state.get("notifications") if type(state) is dict else None
+    from src.common.human_value import (
+        clean_notice_audit, viewer_is_root, viewer_principal)
     from ..common.principal_names import normalize_principal
     if viewer is not None and not viewer_is_root(viewer):
         # 审计面同样按 owner 过滤（backend-five21）：成员只审自己
         # 的通知，他人违规标题/计数不泄漏；root/进程内全集。
         principal = normalize_principal(viewer_principal(viewer))
-        items = [n for n in items if isinstance(n, dict)
+        items = [n for n in items if type(n) is dict
                  and normalize_principal(n.get("owner")) == principal
-                 and principal]
-    violations = [n for n in items if str(n.get("kind") or "") not in allowed]
-    by_kind: Dict[str, int] = {}
-    for notice in items:
-        by_kind[str(notice.get("kind") or "")] = by_kind.get(str(notice.get("kind") or ""), 0) + 1
-    return {"total": len(items), "by_kind": by_kind,
-            "violations": [{"id": v.get("id"), "kind": v.get("kind"),
-                            "title": v.get("title")} for v in violations],
+                 and principal] if type(items) is list else []
+    total, by_kind, violations = clean_notice_audit(items, NOTICE_KINDS)
+    return {"total": total, "by_kind": by_kind,
+            "violations": violations,
             "message": ("通知收件箱干净：只推三类结果，没有过程流水。"
                         if not violations else
                         f"发现 {len(violations)} 条过程事件混进了通知，需要收掉。")}
