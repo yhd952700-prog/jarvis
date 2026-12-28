@@ -60,6 +60,14 @@ def parse_origin_or_none(value: Any) -> Optional[ParsedUrl]:
     # allowed-origins set or logs as a canonical origin.
     if not parsed.host_ascii or contains_secret(parsed.host_ascii):
         return None
+    # cors-check-b: unspecified address (0.0.0.0 / ::) is not a
+    # real origin -- it is not loopback either, so production
+    # loopback filtering kept it in CORS/trusted-host lists.
+    try:
+        if ipaddress.ip_address(parsed.host_ascii).is_unspecified:
+            return None
+    except ValueError:
+        pass
     return parsed
 
 

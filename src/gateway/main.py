@@ -72,6 +72,7 @@ from ..common.host_value import (  # noqa: E402
 )
 from ..common.cors_value import (  # noqa: E402
     cors_flag_or_default as _cors_flag,
+    cors_max_age_or_default as _cors_max_age,
     normalize_cors_headers as _normalize_cors_headers,
     normalize_cors_methods as _normalize_cors_methods,
     normalize_cors_origins as _normalize_cors_origins,
@@ -678,7 +679,8 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
     plugins = _normalize_plugins_config(plugins_cfg, sandbox_cfg)
 
     server_cfg = document.get("server") if isinstance(document.get("server"), dict) else {}
-    cors_cfg = server_cfg.get("cors") if isinstance(server_cfg.get("cors"), dict) else {}
+    # cors-check-b: exact dict only -- evil dict get hooks.
+    cors_cfg = server_cfg.get("cors") if type(server_cfg.get("cors")) is dict else {}
     rate_cfg = (
         server_cfg.get("rate_limit")
         if isinstance(server_cfg.get("rate_limit"), dict)
@@ -691,7 +693,8 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
     raw_origins = os.environ.get(CORS_ORIGINS_ENV)
     if raw_origins:
         raw_origin_items = [
-            item.strip() for item in raw_origins.split(",") if item.strip()]
+            item.strip()
+            for item in raw_origins.split(",")[:1000] if item.strip()]
     else:
         # 配置形状判定：只收字符串项（非字符串不 str() 化
         # repr 入名单），裸字符串是一个 origin。
@@ -760,22 +763,9 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
     listen = (
         os.environ.get("JARVIS_LISTEN_HOST") or os.environ.get("HOST") or ""
     ).strip().lower()
-    # CORS max_age 形状判定：真整数/纯数字串 0..86400，
-    # 垃圾回默认 600，不 int() 崩启动。
-    _raw_max_age = cors_cfg.get("max_age")
-    if isinstance(_raw_max_age, bool):
-        cors_max_age = 600
-    elif isinstance(_raw_max_age, int):
-        cors_max_age = _raw_max_age
-    elif (isinstance(_raw_max_age, str)
-          and _raw_max_age.strip().isascii()
-          and _raw_max_age.strip().isdigit()
-          and len(_raw_max_age.strip()) <= 5):
-        cors_max_age = int(_raw_max_age.strip())
-    else:
-        cors_max_age = 600
-    if not 0 <= cors_max_age <= 86400:
-        cors_max_age = 600
+    # CORS max_age 判定归 cors_value 唯一权威（exact 类型，
+    # evil int/str 钩子不绕界、不造数字串）。
+    cors_max_age = _cors_max_age(cors_cfg.get("max_age"))
     return {
         "environment": environment,
         "production": production,

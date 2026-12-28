@@ -36,14 +36,16 @@ def _fact(value: Any):
     """Probe: kind + typed fact; verdict in TS."""
     if value is None:
         return {"kind": "none", "value": None}
-    if isinstance(value, bool):
+    # cors-check-b: exact types only -- evil str strip/casefold
+    # and evil int __float__ hooks forged True verdicts.
+    if type(value) is bool:
         return {"kind": "bool", "value": value}
-    if isinstance(value, str):
+    if type(value) is str:
         word = value.strip().casefold()
         digest = hashlib.sha256(
             word.encode("utf-8")).hexdigest()
         return {"kind": "word", "value": digest}
-    if isinstance(value, (int, float)):
+    if type(value) in (int, float):
         try:
             return {"kind": "number",
                     "value": repr(float(value))}

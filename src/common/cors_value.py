@@ -28,8 +28,8 @@ from __future__ import annotations
 import re
 from typing import Any, List, Optional, Tuple
 
+from .origin_value import parse_origin_or_none
 from .remote_value import string_items
-from .url_parse import UrlParseError, parse_absolute_url
 
 #: 名单封顶：配置垃圾无界入集是内存面，超限截断
 #: （fail-closed，其余条目不生效）。
@@ -48,24 +48,15 @@ def cors_origin_or_none(value: Any) -> Optional[str]:
     到浏览器实际发送的 ``Origin`` 形；path/query/fragment/
     userinfo/非 http(s)/``*``/``null`` 永不入名单。
     """
-    # returnurl-check: exact str -- evil strip() forged origins.
-    if type(value) is not str:
-        return None
-    text = value.strip()
-    if not text or len(text) > 512 or text in ("*", "null"):
-        return None
-    try:
-        parsed = parse_absolute_url(
-            text, allowed_schemes=("http", "https"))
-    except UrlParseError:
-        return None
-    if (parsed.has_userinfo or parsed.has_fragment
-            or parsed.query_string
-            or parsed.path not in ("", "/")):
+    # cors-check-b: delegate to origin_value sole authority --
+    # exact str, length-before-strip, raw tail (/./ and %2e
+    # disguised paths), secret-shaped and unspecified hosts
+    # all judged there; this surface only formats the browser
+    # serialized form (default port omitted).
+    parsed = parse_origin_or_none(value)
+    if parsed is None:
         return None
     host = parsed.host_ascii
-    if not host:
-        return None
     if ":" in host:  # IPv6 字面量还原方括号
         host = f"[{host}]"
     if parsed.port == _DEFAULT_PORTS[parsed.scheme]:
@@ -140,10 +131,31 @@ def cors_flag_or_default(cfg: Any, key: str, default: bool) -> bool:
     """
     from .bool_value import parse_bool_or_none
 
-    if not isinstance(cfg, dict) or key not in cfg:
+    # cors-check-b: exact dict only -- evil get/__contains__
+    # hooks forged an enabled flag.
+    if type(cfg) is not dict or type(key) is not str \
+            or key not in cfg:
         return default
     parsed = parse_bool_or_none(cfg.get(key))
     return parsed if parsed is not None else False
+
+
+def cors_max_age_or_default(value: Any, default: int = 600) -> int:
+    """max_age 判定：exact 整数/纯数字串 0..86400，垃圾回默认。
+
+    此前 gateway.main 手写判定：evil int 比较钩子绕界、
+    evil str strip 造数字串，篡改值原样进 CORSMiddleware。
+    """
+    if type(default) is not int or not 0 <= default <= 86400:
+        default = 600
+    if type(value) is int:
+        return value if 0 <= value <= 86400 else default
+    if type(value) is str and len(value) <= 16:
+        text = value.strip()
+        if text.isascii() and text.isdigit() and len(text) <= 5:
+            number = int(text)
+            return number if number <= 86400 else default
+    return default
 
 
 __all__ = [
@@ -151,6 +163,7 @@ __all__ = [
     "MAX_CORS_METHODS",
     "MAX_CORS_ORIGINS",
     "cors_flag_or_default",
+    "cors_max_age_or_default",
     "cors_origin_or_none",
     "normalize_cors_headers",
     "normalize_cors_methods",
