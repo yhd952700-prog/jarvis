@@ -37,7 +37,7 @@
 - [ ] 029 分页
 - [ ] 030 报错页吉祥物、人话、重试
 - [x] 031 打印样式
-- [ ] 032 125-150%缩放不崩
+- [x] 032 125-150%缩放不崩（b153核销: 125%/150%等效视口overflow0实测+媒体/弹窗视口封顶+守卫test_beauty6_b153_residual）
 - [x] 033 减少动效开关
 - [x] 034 高对比（b131核销: forced-colors系统色+prefers-contrast描边+守卫test_beauty6_b131_residual）
 - [x] 035 触摸反馈（b133核销: 按钮/链接/折叠标题active微缩+tap-highlight透明+touch-action manipulation+守卫test_beauty6_b133_residual）
