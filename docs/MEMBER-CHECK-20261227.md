@@ -57,3 +57,15 @@
 
 验证：守卫 `tests/test_member_check_f_20261227.py` 先红 5（+无界集合挂起）后绿 6；窄回归 member 五批 28 passed、space/squad/principal/owner/share 相关 32 passed（`--noconftest` 高载标注，终态以 CI 为准）；ruff/premerge 见 journal。
 残留：存量坏行读面清洗/跳过不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删数据）。部署注意：未来 created/updated 读 0、global_legacy/role: 不再是成员 space id。如实未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
+
+## 续批 g（2026-12-28）同形/保留身份残留
+
+范围：成员残留同形/保留/evil 形状；member a-f 已判定面未重做，探针只临时目录先实证。判定仍归唯一权威 `src/common/member_value.py`，保留/同形判定委托 `session_value`，不另立副本。
+
+真缺陷与修复：
+1. 西里尔同形或保留占位（null/none/undefined/n/a）space/principal 行读作规范成员，与真身份并存。现拒绝，café/中文保留。
+2. 保留 owner/member/agent/model id 照进小队行。现身份标签保留/同形拒绝。
+3. evil str 子类 space/principal/gate 值被提升为规范身份。现 exact str，钩子不跑。
+
+验证：守卫 `tests/test_member_check_g_20261228.py` 先红 4 后绿 4；窄回归 member 六批 32 passed、space-b+session-j 10 passed（`--noconftest` 高载标注，终态以 CI 为准）；ruff F,E9 净。
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删数据）。部署注意：同形/保留身份今后拒绝。如实未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。

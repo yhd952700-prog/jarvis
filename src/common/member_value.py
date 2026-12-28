@@ -76,6 +76,16 @@ collections scanned unbounded (an endless iterable hung the
 gate).  Identity folding delegates to ``principal_names``
 shadow judgement; stored shadow rows still skip fail-closed,
 never promoted.
+
+Member residual g (member-check-g 2026-12-28): homoglyph /
+reserved-placeholder identities still rode the member face --
+a Cyrillic-homoglyph or ``null``/``none``/``undefined`` space
+or principal row read as a canonical membership beside the
+real identity, reserved owner/member/agent/model ids rode in
+squad rows, and evil str-subclass space/principal/gate values
+were promoted to the canonical identity.  Reserved/homoglyph
+judgement delegates to ``session_value`` (the session face
+already refused these); exact str only, cafe/Chinese kept.
 """
 
 from __future__ import annotations
@@ -114,6 +124,11 @@ def _has_substance(text: str) -> bool:
     return any(unicodedata.category(ch)[0] in "LNS" for ch in text)
 
 
+def _reserved_or_homoglyph(text: str) -> bool:
+    from .session_value import _reserved_or_homoglyph as judge
+    return judge(text)
+
+
 def _secret_variant(text: str) -> bool:
     from .session_value import secret_shaped_text
     compact = "".join(
@@ -146,16 +161,17 @@ def member_space_id_or_none(value: Any) -> Optional[str]:
     Fullwidth/NFD spellings fold to the one identity the Space
     face already uses; reserved, secret-shaped, invisible and
     substanceless ids are refused (member-check-f)."""
-    if not isinstance(value, str) or str.__len__(value) > _RAW_ID_MAX:
+    if type(value) is not str or len(value) > _RAW_ID_MAX:
         return None
-    text = unicodedata.normalize("NFKC", str.__str__(value)).strip()
+    text = unicodedata.normalize("NFKC", value).strip()
     ident = record_id_or_none(text)
     if not ident or any(_invisible_char(ch) for ch in ident) \
             or not _has_substance(ident) or _secret_variant(ident):
         return None
     squashed = "".join(shadow_fold_text(ident).split())
     if squashed in _RESERVED_SPACE_IDS \
-            or squashed.startswith(_RESERVED_SPACE_PREFIXES):
+            or squashed.startswith(_RESERVED_SPACE_PREFIXES) \
+            or _reserved_or_homoglyph(ident):
         return None
     return ident
 
@@ -182,7 +198,10 @@ def member_row_out(row: Any) -> Optional[Dict[str, Any]]:
     if row is None:
         return None
     space_id = member_space_id_or_none(row.get("space_id"))
-    principal = principal_or_none(row.get("principal_id"))
+    raw_principal = row.get("principal_id")
+    principal = principal_or_none(raw_principal) \
+        if type(raw_principal) is str \
+        and not _reserved_or_homoglyph(raw_principal) else None
     role = row.get("role")
     if type(role) is not str:
         return None
@@ -259,11 +278,14 @@ MEMBER_FAILURES_MAX = 1000000
 TEAM_MEMBER_STATUSES = ("idle", "running", "failed")
 
 
-def _judged_label(value: Any, cap: int, *, fold: bool = False) -> Optional[str]:
+def _judged_label(value: Any, cap: int, *, fold: bool = False,
+                  identity: bool = False) -> Optional[str]:
     if fold and type(value) is str and len(value) <= cap + 1024:
         value = unicodedata.normalize("NFKC", value)
     text = label_or_none(value, cap)
     if text is None or not _has_substance(text):
+        return None
+    if identity and _reserved_or_homoglyph(text):
         return None
     return text
 
@@ -274,11 +296,11 @@ def member_text_or_none(value: Any, cap: int) -> Optional[str]:
 
 
 def member_owner_or_none(value: Any) -> Optional[str]:
-    return _judged_label(value, MEMBER_OWNER_MAX, fold=True)
+    return _judged_label(value, MEMBER_OWNER_MAX, fold=True, identity=True)
 
 
 def member_id_or_none(value: Any) -> Optional[str]:
-    return _judged_label(value, MEMBER_AGENT_ID_MAX, fold=True)
+    return _judged_label(value, MEMBER_AGENT_ID_MAX, fold=True, identity=True)
 
 
 def member_flag_or_none(value: Any) -> Optional[bool]:
@@ -290,17 +312,17 @@ def member_optional_text(value: Any, cap: int) -> Optional[str]:
     """Optional member text: unset/empty reads "", garbage None."""
     if value is None:
         return ""
-    if isinstance(value, str) and not value.strip():
+    if type(value) is str and not value.strip():
         return ""
-    return _judged_label(value, cap, fold=True)
+    return _judged_label(value, cap, fold=True, identity=True)
 
 
 def member_model_id_or_none(value: Any) -> Optional[str]:
     """Optional model id: unset reads None, garbage reads False-y
     sentinel via ``member_model_id_judged``; here None = unset."""
-    if value is None or (isinstance(value, str) and not value.strip()):
+    if value is None or (type(value) is str and not value.strip()):
         return None
-    return _judged_label(value, MEMBER_MODEL_ID_MAX, fold=True)
+    return _judged_label(value, MEMBER_MODEL_ID_MAX, fold=True, identity=True)
 
 
 def squad_member_row_out(row: Any) -> Optional[Dict[str, Any]]:
@@ -327,7 +349,7 @@ def squad_member_row_out(row: Any) -> Optional[Dict[str, Any]]:
     ):
         return None
     raw_model = row.get("model_id")
-    if raw_model is not None and not (isinstance(raw_model, str) and not raw_model.strip()):
+    if raw_model is not None and not (type(raw_model) is str and not raw_model.strip()):
         model_id = member_model_id_or_none(raw_model)
         if model_id is None:
             return None
@@ -447,9 +469,9 @@ def member_root_flag(value: Any) -> bool:
 
 
 def _member_exact_text(value: Any) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
-    return str.__str__(value)
+    return value
 
 
 def member_gate_space(value: Any) -> Optional[str]:
@@ -473,7 +495,7 @@ def member_gate_id(value: Any) -> Optional[str]:
         return None
     if not text.strip():
         return ""
-    judged = _judged_label(text, MEMBER_AGENT_ID_MAX, fold=True)
+    judged = _judged_label(text, MEMBER_AGENT_ID_MAX, fold=True, identity=True)
     if judged is None or any(ch.isspace() for ch in judged):
         return None
     return judged
