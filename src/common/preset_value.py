@@ -44,7 +44,28 @@ def preset_id_or_none(value: Any, *, lower: bool = False) -> Optional[str]:
     label = label_or_none(value, MAX_PRESET_ID)
     if label is None:
         return None
+    # preset-check-d: namespace/reserved (agent:alice,
+    # human/alice), Windows alias (CON/con.txt, trailing dot,
+    # ADS colon) and percent-encoded shadow ids rode beside
+    # the bare preset id; judgement delegates the principal /
+    # path authorities. Model-shaped llama3:8b keeps.
+    from src.common.path_value import _windows_alias_stem
+    from src.common.principal_names import (
+        reserved_principal_identity)
+    if reserved_principal_identity(label) \
+            or _windows_alias_stem(label) \
+            or label.endswith(".") or "::$" in label \
+            or label.casefold().endswith(":ads") \
+            or _percent_encoded(label):
+        return None
     return label.lower() if lower else label
+
+
+def _percent_encoded(text: str) -> bool:
+    return any(text[i] == "%" and i + 2 < len(text)
+               and all(c in "0123456789abcdefABCDEF"
+                       for c in text[i + 1:i + 3])
+               for i in range(len(text)))
 
 
 def preset_id_for_message(value: Any) -> str:
@@ -116,7 +137,11 @@ def mcp_preset_or_none(preset: Any) -> Optional[dict]:
             k = label_or_none(key, 128)
             v = _text_or_none(val, 512, empty_ok=True)
             # normalized duplicates ("A" / " A ") last-won silently
-            if k is None or v is None or k in env:
+            # case-shadow env keys (PATH/path) both rode; on
+            # Windows env names are case-insensitive, so one
+            # silently won at install (preset-check-d).
+            if k is None or v is None or any(
+                    k.casefold() == seen.casefold() for seen in env):
                 return None
             env[k] = v
     else:
@@ -187,7 +212,8 @@ def subscription_fields_or_none(*, pid, display_name, status,
         judged = label_or_none(scope, 256)
         if judged is None or any(ch.isspace() for ch in judged):
             return None
-        if judged not in judged_scopes:
+        if judged.casefold() not in (
+                s.casefold() for s in judged_scopes):
             judged_scopes.append(judged)
     if type(extra_authorize_params) is not dict:
         return None
@@ -197,7 +223,10 @@ def subscription_fields_or_none(*, pid, display_name, status,
     for key, val in extra_authorize_params.items():
         k = label_or_none(key, 64)
         v = _text_or_none(val, 512, empty_ok=True)
-        if (k is None or v is None or k in extra
+        if (k is None or v is None
+                or any(k.casefold() == seen.casefold()
+                       for seen in extra)
+                or _percent_encoded(k)
                 or k.lower() in RESERVED_AUTHORIZE_PARAMS):
             return None
         extra[k] = v
@@ -235,7 +264,7 @@ def supported_providers_or_none(value: Any) -> Optional[list]:
         label = label_or_none(item, 64)
         if label is None:
             return None
-        if label not in out:
+        if label.casefold() not in (o.casefold() for o in out):
             out.append(label)
     return out
 
@@ -327,7 +356,16 @@ def custom_preset_item_or_none(item: Any) -> Optional[dict]:
         # or invisible key names refuse the whole item.
         if _fact_text_or_none(key, 64) is None:
             return None
+        # shadow duplicate keys (id / fullwidth id) crossed as
+        # two keys for one field (preset-check-d).
+        folded = unicodedata.normalize("NFKC", key).casefold()
+        if any(unicodedata.normalize("NFKC", seen).casefold()
+               == folded for seen in keys):
+            return None
         keys.append(key)
+    if item.get("id") is not None \
+            and preset_id_or_none(item.get("id")) is None:
+        return None
     bounds = {"id": 64, "label": 128, "base_url": 512,
               "model": 128, "hint": 512}
     for field, high in bounds.items():
@@ -337,6 +375,12 @@ def custom_preset_item_or_none(item: Any) -> Optional[dict]:
         if type(value) is not str or len(value) > high:
             return None
         if _unsafe_text(value) or _secret(value):
+            return None
+        # separator split-secret (s.k-<token>) rode the hint
+        # while exact secret was refused (preset-check-d);
+        # judgement delegates the grant authority.
+        from src.common.grant_value import _split_secret
+        if _split_secret(value):
             return None
     return {"keys": keys,
             "item": {f: item.get(f) for f in bounds}}
