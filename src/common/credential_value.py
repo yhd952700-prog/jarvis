@@ -35,7 +35,8 @@ def _single_line(value: Any, cap: int) -> str:
     text = value.strip()
     if not text or len(text) > cap:
         return ""
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+    if any(ord(ch) < 32 or ord(ch) == 127
+           or 0xD800 <= ord(ch) <= 0xDFFF for ch in text):
         return ""
     return text
 
@@ -54,19 +55,21 @@ def secret_or_empty(value: Any) -> str:
     """口令明文：只认非空有界字符串（不 strip，空格也是口令）。"""
     if type(value) is not str or not value or len(value) > _MAX_SECRET:
         return ""
+    if any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
+        return ""
     return value
 
 
 def iterations_or_none(value: Any) -> Optional[int]:
     """PBKDF2 轮数：只认真整数 1..MAX（bool/字符串/浮点/巨值读 None）。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= MAX_ITERATIONS else None
 
 
 def salt_or_none(value: Any) -> Optional[bytes]:
     """显式盐：只认 8..64 字节 bytes（空/短盐/字符串读 None）。"""
-    if isinstance(value, (bytes, bytearray)) and 8 <= len(value) <= 64:
+    if type(value) in (bytes, bytearray) and 8 <= len(value) <= 64:
         return bytes(value)
     return None
 
@@ -141,8 +144,12 @@ def json_object_no_dup_or_none(text: Any) -> Optional[dict]:
             obj[key] = val
         return obj
 
+    def _no_const(name):
+        raise ValueError("non-finite constant")
+
     try:
-        parsed = _json.loads(text, object_pairs_hook=_no_dup)
+        parsed = _json.loads(text, object_pairs_hook=_no_dup,
+                             parse_constant=_no_const)
     except (ValueError, RecursionError):
         return None
     return parsed if type(parsed) is dict else None
@@ -160,9 +167,12 @@ def auto_login_payload_or_none(payload: Any, version: int) -> Optional[dict]:
     if not principal or not secret:
         return None
     sid_raw = payload.get("sid", "")
-    sid = "" if sid_raw == "" else _single_line(sid_raw, _MAX_PRINCIPAL)
-    if sid_raw not in ("", None) and not sid:
-        return None
+    if sid_raw is None or (type(sid_raw) is str and sid_raw == ""):
+        sid = ""
+    else:
+        sid = _single_line(sid_raw, _MAX_PRINCIPAL)
+        if not sid:
+            return None
     return {
         "version": version,
         "sid": sid,
@@ -204,7 +214,7 @@ def loopback_base_or_empty(value: Any) -> str:
 
 def login_timeout_or_none(value: Any) -> Optional[float]:
     """登录超时：只认有限真数 0< t <=30，inf/NaN/字符串读 None。"""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number = float(value)
     if not _math.isfinite(number) or not 0 < number <= 30:
@@ -215,17 +225,160 @@ def login_timeout_or_none(value: Any) -> Optional[float]:
 def data_dir_or_none(value: Any) -> Optional[str]:
     """数据目录：只认非空有界 str / PathLike（__fspath__ 回 str），
     容器读 None 且不回吐。"""
-    import os as _os
+    from pathlib import Path as _Path
 
     if type(value) is str:
         text = value
-    else:
+    elif isinstance(value, _Path) and type(value).__module__ == "pathlib":
         try:
-            text = _os.fspath(value)
-        except (TypeError, ValueError):
+            text = str(value)
+        except Exception:  # noqa: BLE001 - 路径形状垃圾读 None 不回吐
             return None
-        if type(text) is not str:
-            return None
-    if not text or len(text) > 4096 or "\x00" in text:
+    else:
+        return None
+    if not text or len(text) > 4096 or "\x00" in text \
+            or any(0xD800 <= ord(ch) <= 0xDFFF for ch in text):
         return None
     return text
+
+
+# --- credential-check-c 20261227: provider-key env-read literal shapes ---
+# A skill reading a model-provider key must be raised to high even when
+# the name is spelled as concatenated / parenthesized / triple-quoted /
+# keyword / escaped string literals; a plain-name regex read those as
+# the skill's own key (medium) and let the read through.
+
+__all__ += [
+    "scan_lines_or_none", "env_read_literal_names",
+]
+
+_MAX_SCAN_LINES = 100_000
+_MAX_ENV_LITERAL = 4096
+
+import ast as _ast
+import re as _re
+
+_ENV_CALL_RE = _re.compile(
+    r"(?:\bgetenv|\benviron\s*\.\s*get)\s*\(|\benviron\s*\[")
+_ENV_NAME_RE = _re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+
+
+def scan_lines_or_none(value: Any) -> Optional[list]:
+    """扫描行表：只认 exact list/tuple 且每行 exact str，封顶；
+    裸串逐字拆/容器行读 None（调用方回落原文扫描，fail-closed）。"""
+    if type(value) not in (list, tuple) or len(value) > _MAX_SCAN_LINES:
+        return None
+    if any(type(line) is not str for line in value):
+        return None
+    return list(value)
+
+
+def _skip_ws(text: str, i: int) -> int:
+    while i < len(text) and text[i] in " \t":
+        i += 1
+    return i
+
+
+def _literal_at(text: str, i: int):
+    """(value, next_i) for one str literal at i, else (None, i).
+
+    Handles single/double/triple quotes and an r/b/u/f prefix run;
+    escapes are decoded by ast.literal_eval on the bounded token only.
+    Bytes/f-string literals are not env names and read None.
+    """
+    start = i
+    while i < len(text) and text[i] in "rRbBuUfF":
+        i += 1
+    prefix = text[start:i].lower()
+    if "b" in prefix or "f" in prefix:
+        return None, start
+    if i >= len(text) or text[i] not in "\"'":
+        return None, start
+    quote = text[i]
+    if text.startswith(quote * 3, i):
+        end = text.find(quote * 3, i + 3)
+        if end < 0:
+            return None, start
+        token = text[start:end + 3]
+        nxt = end + 3
+    else:
+        j = i + 1
+        while j < len(text):
+            if text[j] == "\\" and "r" not in prefix:
+                j += 2
+                continue
+            if text[j] == quote:
+                break
+            j += 1
+        if j >= len(text):
+            return None, start
+        token = text[start:j + 1]
+        nxt = j + 1
+    if len(token) > _MAX_ENV_LITERAL:
+        return None, start
+    try:
+        value = _ast.literal_eval(token)
+    except (ValueError, SyntaxError, MemoryError, RecursionError):
+        return None, start
+    if type(value) is not str:
+        return None, start
+    return value, nxt
+
+
+def _literal_expr_at(text: str, i: int):
+    """Concatenated literal name at i: parens, ``+``/implicit joins.
+
+    Returns (name, next_i); name is None when the first argument is
+    not a pure string-literal expression (variable, call, f-string).
+    """
+    i = _skip_ws(text, i)
+    depth = 0
+    while i < len(text) and text[i] == "(":
+        depth += 1
+        if depth > 8:
+            return None, i
+        i = _skip_ws(text, i + 1)
+    parts = []
+    while True:
+        value, nxt = _literal_at(text, i)
+        if value is None:
+            return None, i
+        parts.append(value)
+        if sum(len(part) for part in parts) > _MAX_ENV_LITERAL:
+            return None, i
+        i = _skip_ws(text, nxt)
+        if i < len(text) and text[i] == "+":
+            i = _skip_ws(text, i + 1)
+            continue
+        # Implicit concatenation: another literal follows directly.
+        if i < len(text) and (text[i] in "\"'"
+                              or text[i] in "rRbBuUfF"):
+            probe, _ = _literal_at(text, i)
+            if probe is not None:
+                continue
+        break
+    return "".join(parts), i
+
+
+def env_read_literal_names(line: Any) -> list:
+    """[(start, name)] for getenv/environ.get/environ[...] first-arg
+    literal names on one line; garbage line reads empty.
+
+    Only the first argument counts: a provider name in a default
+    argument does not raise the read of the skill's own key.
+    """
+    if type(line) is not str or len(line) > 100_000:
+        return []
+    out = []
+    for match in _ENV_CALL_RE.finditer(line):
+        i = _skip_ws(line, match.end())
+        # Keyword form: getenv(key="...") / environ.get(key="...")
+        if line.startswith("key", i):
+            j = _skip_ws(line, i + 3)
+            if j < len(line) and line[j] == "=" and not line.startswith(
+                    "==", j):
+                i = j + 1
+        name, _ = _literal_expr_at(line, i)
+        if name is not None and _ENV_NAME_RE.match(name):
+            out.append((match.start(), name))
+    return out

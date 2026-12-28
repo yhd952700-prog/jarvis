@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import threading
+from pathlib import Path, PurePosixPath
 from typing import Dict, List
 
 _lock = threading.Lock()
@@ -25,8 +26,16 @@ def register_credential_file(space_id: str, workspace, relative_path: str) -> bo
     if judged_space is None or rel is None or judged_ws is None:
         return False
     base = judged_ws.resolve()
+    if base.exists() and not base.is_dir():
+        return False
     resolved = (base / rel).resolve()
     if base not in resolved.parents:
+        return False
+    if resolved.exists() and resolved.is_dir():
+        return False
+    # One spelling per file: ./a.key, a//./a.key and a.key are one entry.
+    rel = PurePosixPath(Path(rel).as_posix()).as_posix()
+    if rel in ("", "."):
         return False
     with _lock:
         if judged_space not in _registered and len(_registered) >= 1000:
@@ -50,12 +59,19 @@ def credential_files_for(space_id: str) -> List[str]:
 
 
 def clear_credential_files(space_id: str = "") -> None:
+    """Clear one Space, or all only for the exact empty-string default.
+
+    Garbage (0/False/None/containers) is a no-op: it must never read
+    as "clear every Space" (credential-check-c).
+    """
     from src.common.terminal_value import terminal_id_or_none
 
-    with _lock:
-        if space_id:
-            judged = terminal_id_or_none(space_id)
-            if judged is not None:
-                _registered.pop(judged, None)
-        else:
+    if type(space_id) is str and space_id == "":
+        with _lock:
             _registered.clear()
+        return
+    judged = terminal_id_or_none(space_id)
+    if judged is None:
+        return
+    with _lock:
+        _registered.pop(judged, None)
