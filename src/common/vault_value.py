@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import base64
 import binascii
-import copy
 import math
 import re
+import unicodedata
+from itertools import islice
 from typing import Any
 from urllib.parse import urlparse
 
@@ -31,22 +32,63 @@ _SEG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]*$")
 _LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
-def vault_segment(value: Any) -> str:
-    """单路径段：干净文本才收，穿越/斜杠/容器读空。"""
-    if type(value) is not str:
+def _invisible(text: str) -> bool:
+    """隐形格式字符造影子身份（CGJ/变体选择符/tag/Zl/Zp/Cf）。
+
+    ZWNJ/ZWJ 是人名合法连接符保留；其余 Cc/Cf/Cs/Zl/Zp 与
+    Mn 类 CGJ/变体选择符一律拒绝。
+    """
+    for c in text:
+        o = ord(c)
+        if o in (0x200C, 0x200D):
+            continue
+        if o == 0x034F or 0xFE00 <= o <= 0xFE0F \
+                or 0xE0100 <= o <= 0xE01EF or 0xE0000 <= o <= 0xE007F:
+            return True
+        if unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+            return True
+    return False
+
+
+def _secret(text: str) -> bool:
+    from .session_value import secret_shaped_text
+
+    return secret_shaped_text(text)
+
+
+def _cap(value: Any, maximum: int) -> int:
+    """cap 判定：垃圾/天文 cap 读 0（拒绝），绝不崩/扩宽。"""
+    if type(value) is not int or not 1 <= value <= maximum:
+        return 0
+    return value
+
+
+def _stripped(value: Any, limit: int) -> str:
+    """原始长度先判再 strip，巨填充不整段扫描。"""
+    if type(value) is not str or len(value) > limit + 1024:
         return ""
-    text = value.strip()
+    return value.strip()
+
+
+def vault_segment(value: Any) -> str:
+    """单路径段：干净文本才收，穿越/斜杠/容器读空。
+
+    Windows 保留名/尾点别名委托 path_value 唯一判定，同一
+    段不得多拼写。
+    """
+    from .path_value import alias_component_or_none
+
+    text = _stripped(value, 128)
     if not text or len(text) > 128 or text in {".", ".."} \
-            or not _SEG.match(text):
+            or not _SEG.match(text) \
+            or alias_component_or_none(text) is None:
         return ""
     return text
 
 
 def vault_path(value: Any) -> str:
     """相对保管箱路径：逐段判定，穿越段读空。"""
-    if type(value) is not str:
-        return ""
-    text = value.strip().strip("/")
+    text = _stripped(value, 512).strip("/")
     if not text or len(text) > 512:
         return ""
     parts = text.split("/")
@@ -56,12 +98,13 @@ def vault_path(value: Any) -> str:
 
 
 def vault_text(value: Any, *, cap: int = 4096) -> str:
-    if type(value) is not str:
+    judged_cap = _cap(cap, 131072)
+    if not judged_cap:
         return ""
-    text = value.strip()
-    if any(0xD800 <= ord(c) <= 0xDFFF for c in text):
+    text = _stripped(value, judged_cap)
+    if not text or len(text) > judged_cap or _invisible(text):
         return ""
-    return text if text and len(text) <= cap else ""
+    return text
 
 
 def vault_flag(value: Any) -> bool:
@@ -87,10 +130,16 @@ def vault_max_age(value: Any) -> int:
 def vault_addr(value: Any) -> str:
     """Vault 地址：https，或回环 http；明文外送 token 拒绝。"""
     text = vault_text(value, cap=512)
-    if not text:
+    if not text or _secret(text) \
+            or any(c.isspace() for c in text):
         return ""
-    parsed = urlparse(text)
-    if parsed.username or parsed.password or not parsed.hostname:
+    try:
+        parsed = urlparse(text)
+        port = parsed.port
+    except ValueError:
+        return ""
+    if parsed.username or parsed.password or not parsed.hostname \
+            or parsed.query or parsed.fragment or port == 0:
         return ""
     if parsed.scheme == "https":
         return text
@@ -102,19 +151,71 @@ def vault_addr(value: Any) -> str:
 def vault_kv_version(value: Any) -> int:
     if type(value) is int and value in (1, 2):
         return value
-    if type(value) is str and value.strip() in ("1", "2"):
-        return int(value.strip())
+    if type(value) is str and _stripped(value, 8) in ("1", "2"):
+        return int(_stripped(value, 8))
     return 0
 
 
 def vault_dict(value: Any) -> dict:
-    """dict 深拷贝判定；非 dict 读空 dict。"""
+    """dict 有界 plain 深拷贝判定；非 plain/超界读空 dict。
+
+    凭证数据本体合法保留 secret 值，但 evil 对象钩子、共享
+    DAG 指数展开、NaN/孤 surrogate、规范化重复键一律拒绝，
+    返回与调用方零别名。
+    """
     if type(value) is not dict:
         return {}
+    budget = [10000, 1000000]  # 节点, 字符
+
+    def plain(item: Any, depth: int) -> Any:
+        if depth > 16 or budget[0] <= 0:
+            raise ValueError
+        budget[0] -= 1
+        if item is None or type(item) is bool:
+            return item
+        if type(item) is int:
+            if item.bit_length() > 256:
+                raise ValueError
+            return item
+        if type(item) is float:
+            if not math.isfinite(item):
+                raise ValueError
+            return item
+        if type(item) is str:
+            budget[1] -= len(item)
+            if budget[1] < 0 or any(
+                    0xD800 <= ord(c) <= 0xDFFF for c in item):
+                raise ValueError
+            return item
+        if type(item) is list:
+            if len(item) > 10000:
+                raise ValueError
+            return [plain(x, depth + 1) for x in item]
+        if type(item) is dict:
+            if len(item) > 10000:
+                raise ValueError
+            out = {}
+            seen = set()
+            for key, sub in item.items():
+                if type(key) is not str or len(key) > 512 \
+                        or _invisible(key):
+                    raise ValueError
+                norm = key.strip()
+                if norm in seen:
+                    raise ValueError
+                seen.add(norm)
+                budget[1] -= len(key)
+                if budget[1] < 0:
+                    raise ValueError
+                out[key] = plain(sub, depth + 1)
+            return out
+        raise ValueError
+
     try:
-        return copy.deepcopy(value)
-    except Exception:
+        result = plain(value, 0)
+    except (ValueError, RecursionError):
         return {}
+    return result if type(result) is dict else {}
 
 
 _ID = re.compile(r"^[^\s\x00-\x1f\x7f]{1,200}$")
@@ -123,17 +224,22 @@ _BACKEND_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9 .()\-]{0,63}$")
 
 
 def vault_id(value: Any, *, cap: int = 200) -> str:
-    """条目/归属 id：只认无空白控制符的文本，容器 repr 读空。"""
-    if type(value) is not str:
+    """条目/归属 id：只认无空白控制符的文本，容器 repr 读空。
+
+    隐形字符/secret 形拒绝，NFD/NFC 折叠同一身份。
+    """
+    judged_cap = _cap(cap, 4096)
+    if not judged_cap:
         return ""
-    text = value.strip()
-    return text if len(text) <= cap and _ID.match(text) else ""
+    text = unicodedata.normalize("NFC", _stripped(value, judged_cap))
+    if len(text) > judged_cap or not _ID.match(text) \
+            or _invisible(text) or _secret(text):
+        return ""
+    return text
 
 
 def vault_field_name(value: Any) -> str:
-    if type(value) is not str:
-        return ""
-    text = value.strip()
+    text = _stripped(value, 64)
     return text if _FIELD.match(text) else ""
 
 
@@ -157,18 +263,24 @@ def vault_owner_space(value: Any) -> Any:
 
 def vault_priority(value: Any) -> float:
     """keyring 后端优先级：有限正数才可用，NaN/垃圾读 0。"""
-    if type(value) not in (int, float):
+    if type(value) is int:
+        if value.bit_length() > 64:
+            return 0.0
+        value = float(value)
+    if type(value) is not float or not math.isfinite(value) \
+            or not 0 < value <= 10 ** 6:
         return 0.0
-    return float(value) if math.isfinite(value) and value > 0 else 0.0
+    return value
 
 
 def vault_backend_name(value: Any, fallback: str = "") -> str:
     """后端名状态面：只认普通词形，密钥形/换行注入读 fallback。"""
-    if type(value) is str and _BACKEND_NAME.match(value.strip()):
-        from src.common.redaction import contains_secret
-        if not contains_secret(value.strip()):
-            return value.strip()
-    return fallback if _BACKEND_NAME.match(fallback or "") else "keyring"
+    text = _stripped(value, 64)
+    if text and _BACKEND_NAME.match(text) and not _secret(text):
+        return text
+    judged = _stripped(fallback, 64)
+    return judged if judged and _BACKEND_NAME.match(judged) \
+        and not _secret(judged) else "keyring"
 
 
 def vault_kek_entry(value: Any) -> Any:
@@ -178,7 +290,7 @@ def vault_kek_entry(value: Any) -> Any:
     巨值条目是损坏或篡改，绝不宽松解码冒充可用（巨值先封顶
     再解码，防损坏条目把读面拖进大内存解码）。外围空白容忍。
     """
-    if type(value) is not str:
+    if type(value) is not str or len(value) > 44 + 1024:
         return None
     text = value.strip()
     if len(text) != 44:
@@ -206,26 +318,27 @@ def vault_transit_name(value: Any) -> str:
 
 
 def vault_transit_key_type(value: Any) -> str:
-    if type(value) is str and value.strip() in _TRANSIT_KEY_TYPES:
-        return value.strip()
-    return ""
+    text = _stripped(value, 32)
+    return text if text in _TRANSIT_KEY_TYPES else ""
 
 
 def vault_transit_text(value: Any, *, cap: int = 8192) -> str:
     """Transit 入/出文本：只认有界非空文本，容器 repr 读空。"""
-    if type(value) is not str:
+    judged_cap = _cap(cap, 4194304)
+    if type(value) is not str or not judged_cap \
+            or not value or len(value) > judged_cap:
         return ""
     if any(0xD800 <= ord(c) <= 0xDFFF for c in value):
         return ""
-    return value if value and len(value) <= cap else ""
+    return value
 
 
 def vault_transit_data(result: Any) -> dict:
-    """Transit 回包 data 段：非 dict 形状读空 dict。"""
+    """Transit 回包 data 段：plain 有界拷贝，零别名。"""
     if type(result) is not dict:
         return {}
     data = result.get("data")
-    return data if type(data) is dict else {}
+    return vault_dict(data) if type(data) is dict else {}
 
 
 def vault_transit_version(value: Any) -> int:
@@ -240,9 +353,14 @@ _CODE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
 def vault_code(value: Any, fallback: str = "vault_unavailable") -> str:
     """错误/结果 code：只认小写蛇形词，容器 repr 读 fallback。"""
-    if type(value) is str and _CODE.match(value.strip()):
-        return value.strip()
-    return fallback if fallback == "" or _CODE.match(fallback or "") else "vault_unavailable"
+    text = _stripped(value, 64)
+    if text and _CODE.match(text):
+        return text
+    judged = _stripped(fallback, 64)
+    if fallback == "":
+        return ""
+    return judged if judged and _CODE.match(judged) \
+        else "vault_unavailable"
 
 
 def vault_claim_ids(value: Any) -> list:
@@ -250,7 +368,7 @@ def vault_claim_ids(value: Any) -> list:
     if type(value) is str:
         items = [value]
     elif type(value) in (list, tuple):
-        items = list(value)[:64]
+        items = islice(value, 64)
     else:
         return []
     out = []
@@ -262,15 +380,26 @@ def vault_claim_ids(value: Any) -> list:
 
 
 def vault_needles(value: Any) -> list:
-    """脱敏针集：裸串是一根针绝不逐字拆，垃圾针丢弃。"""
+    """脱敏针集：裸串是一根针绝不逐字拆，垃圾针丢弃。
+
+    去重、孤 surrogate 丢弃、总长封顶，扫描有界。
+    """
     if type(value) is str:
         items = [value]
     elif type(value) in (list, tuple):
-        items = list(value)[:64]
+        items = islice(value, 64)
     else:
         return []
-    return [s for s in items if type(s) is str and s
-            and len(s) <= 100000]
+    out = []
+    total = 0
+    for s in items:
+        if type(s) is not str or not s or len(s) > 100000 \
+                or s in out or total + len(s) > 200000 \
+                or any(0xD800 <= ord(c) <= 0xDFFF for c in s):
+            continue
+        out.append(s)
+        total += len(s)
+    return out
 
 
 def vault_finalize_result(value: Any) -> dict:
@@ -285,10 +414,11 @@ def vault_finalize_result(value: Any) -> dict:
     states = {}
     raw_states = value.get("states")
     if type(raw_states) is dict:
-        for key, state in list(raw_states.items())[:64]:
+        for key, state in islice(raw_states.items(), 64):
             judged_key = vault_id(key)
             judged_state = vault_code(state, "")
-            if judged_key and judged_state:
+            if judged_key and judged_state \
+                    and judged_key not in states:
                 states[judged_key] = judged_state
     if value.get("ok") is True and outcome != "unavailable":
         return {"ok": True, "outcome": outcome, "states": states}
@@ -321,26 +451,42 @@ def vault_fields(value: Any) -> Any:
 
 
 def vault_rows(value: Any) -> list:
-    """审批行集：只认 plain dict 行，垃圾行跳过封顶不崩整面。"""
+    """审批行集：plain dict 行有界拷贝，垃圾行跳过不崩整面。"""
     if type(value) not in (list, tuple):
         return []
-    return [r for r in list(value)[:256] if type(r) is dict]
+    out = []
+    for row in islice(value, 256):
+        if type(row) is not dict:
+            continue
+        judged = vault_dict(row)
+        if judged or not row:
+            out.append(judged)
+    return out
 
 
 def vault_purpose(value: Any) -> str:
-    """用途文本：只认有界文本（HTTP 口径 500），容器读空、超长截断。"""
+    """用途文本：有界审计文本，secret 形整段读空、隐形剥离。"""
     if type(value) is not str:
         return ""
-    return value.strip()[:500]
+    text = value[:5000].strip()
+    if _secret(text):
+        return ""
+    text = "".join(c for c in text
+                   if not _invisible(c) or c in "\n\t")
+    return text.strip()[:500]
 
 
 def vault_actor(value: Any, fallback: str) -> str:
-    """审计操作者：只认无控制符有界文本，容器 repr 读 fallback。"""
-    if type(value) is str:
-        text = value.strip()
-        if text and len(text) <= 200 and all(ord(c) >= 32 for c in text):
-            return text
-    return fallback
+    """审计操作者：无隐形/secret 有界文本，垃圾读判定 fallback。"""
+    text = unicodedata.normalize("NFC", _stripped(value, 200))
+    if text and len(text) <= 200 and not _invisible(text) \
+            and not _secret(text):
+        return text
+    judged = unicodedata.normalize("NFC", _stripped(fallback, 200))
+    if judged and len(judged) <= 200 and not _invisible(judged) \
+            and not _secret(judged):
+        return judged
+    return "bot:unknown"
 
 
 def vault_effective_space(value: Any) -> Any:
@@ -362,7 +508,7 @@ def vault_keys(value: Any) -> list:
     if type(value) is not list:
         return []
     out = []
-    for item in value[:1000]:
+    for item in islice(value, 1000):
         if type(item) is not str:
             continue
         folder = item.endswith("/")
@@ -376,12 +522,9 @@ def vault_keys(value: Any) -> list:
 
 
 def vault_posture_name(value: Any) -> str:
-    """姿态报表条目名：有界无控制符文本，容器/换行注入读空。"""
-    if type(value) is not str:
-        return ""
-    text = value.strip()
-    if not text or len(text) > 200 or any(ord(c) < 32 or ord(c) == 127
-                                          or 0xD800 <= ord(c) <= 0xDFFF
-                                          for c in text):
+    """姿态报表条目名：有界无隐形/secret 文本，注入读空。"""
+    text = unicodedata.normalize("NFC", _stripped(value, 200))
+    if not text or len(text) > 200 or _invisible(text) \
+            or _secret(text):
         return ""
     return text
