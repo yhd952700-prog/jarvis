@@ -49,25 +49,38 @@ def _bad_text(text: str) -> bool:
 
 
 def _label_or_empty(value: Any, cap: int) -> str:
-    if type(value) is not str or type(cap) is not int or cap <= 0:
+    """Single-line label, one identity (voice-check-f).
+
+    Delegates usage_label sole authority: NFKC canonical
+    (fullwidth was a second identity), homoglyph/reserved/
+    secret refuse, inner newline/tab never ride (header
+    label allowed ``zh\\nX-Evil:`` injection)."""
+    if type(cap) is not int or cap <= 0:
         return ""
-    text = value[:cap + 1024].strip()[:cap]
-    return "" if not text or _bad_text(text) else text
+    from src.common.usage_value import usage_label_or_none
+
+    return usage_label_or_none(value, cap) or ""
+
+
+_RESERVED_PRINCIPALS = frozenset(
+    {"null", "none", "undefined", "n/a", "global_legacy"})
 
 
 def principal_or_empty(value: Any) -> str:
-    """有界真文本 principal；secret/bidi/巨型读空走未注册门。"""
-    if type(value) is not str or len(value) > 256:
-        return ""
-    text = value.strip()
-    return "" if not text or _bad_text(text) else text
+    """有界真文本 principal；secret/bidi/巨型读空走未注册门。
+
+    One identity (voice-check-f): fullwidth alice enrolled
+    as a second principal, Cyrillic homoglyph and reserved
+    placeholders (null/global_legacy/role:admin) rode."""
+    text = _label_or_empty(value, 256)
+    return "" if text.casefold() in _RESERVED_PRINCIPALS else text
 
 
 def similarities_or_empty(value: Any) -> list:
     """标定相似度只认 exact list/tuple 的有限真数字（-1..1）。"""
     if type(value) not in (list, tuple):
         return []
-    return [float(item) for item in value[:10000]
+    return [float(item) + 0.0 for item in value[:10000]
             if type(item) in (int, float)
             and math.isfinite(float(item)) and -1.0 <= float(item) <= 1.0]
 
@@ -118,7 +131,9 @@ def recording_filename_or_default(value: Any) -> str:
     else:
         raw = ""
     if type(raw) is str and raw and len(raw) <= 1024 \
-            and not _bad_text(raw):
+            and not _bad_text(raw) and not any(
+                unicodedata.category(c) in ("Cc", "Zl", "Zp")
+                for c in raw):
         return raw
     raise ValueError("录音文件名不对，请重新录一段再发。")
 
@@ -181,10 +196,13 @@ def segments_container_or_raise(segments: Any) -> list:
 
 
 def wake_text_or_empty(value: Any) -> str:
-    """唤醒识别文本须有界真文本；secret/bidi/容器读空。"""
+    """唤醒识别文本须有界真文本；secret/bidi/容器读空。
+
+    NFKC one spelling (voice-check-f): fullwidth wake text
+    never matched the wake word."""
     if type(value) is not str:
         return ""
-    text = value[:10000]
+    text = unicodedata.normalize("NFKC", value[:10000])[:10000]
     return "" if _bad_text(text) else text
 
 
@@ -220,8 +238,19 @@ def voice_path_or_none(value: Any):
 
 
 def bounded_text_or_empty(value: Any, cap: int = 256) -> str:
-    """结果面文本须有界真文本；secret/bidi/垃圾读空。"""
-    return _label_or_empty(value, cap)
+    """结果面文本须有界真文本；secret/bidi/垃圾读空。
+
+    Multiline transcript road kept (voice-check-f): labels
+    canonicalise via _label_or_empty, transcript text only
+    truncates and refuses bidi/control/secret."""
+    if type(value) is not str or type(cap) is not int or cap <= 0:
+        return ""
+    text = value[:cap + 1024].strip()[:cap]
+    if not text or _bad_text(text) or any(
+            unicodedata.category(c) in ("Cc", "Zl", "Zp")
+            and c not in "\n\t\r" for c in text):
+        return ""
+    return text
 
 
 def sample_rate_or_zero(value: Any) -> int:
@@ -232,11 +261,16 @@ def sample_rate_or_zero(value: Any) -> int:
 
 
 def cost_or_zero(value: Any) -> float:
-    """预估成本须有限非负真数字；垃圾读 0.0。"""
+    """预估成本须有限非负真数字；垃圾读 0.0。
+
+    -0.0 second zero and 1e308 astronomical cost rode
+    (voice-check-f); cap aligns voice_value spend."""
     if type(value) not in (int, float):
         return 0.0
     number = float(value)
-    return number if math.isfinite(number) and number >= 0 else 0.0
+    if math.isfinite(number) and 0 <= number <= 10 ** 15:
+        return number + 0.0
+    return 0.0
 
 
 # --- gateway voice residual (voice-check-c 2026-12-27) ---
@@ -284,39 +318,52 @@ def error_text_or_neutral(value: Any, neutral: str) -> str:
 
 
 def providers_or_empty(value: Any) -> dict:
-    """provider 表只认 exact dict 且值有界真文本；篡改行丢弃。"""
+    """provider 表只认 exact dict 且值有界真文本；篡改行丢弃。
+
+    Shadow duplicate keys conflict-drop (voice-check-f):
+    ``tts`` + fullwidth ``ｔｔｓ`` were two providers, and
+    padded spellings overwrote by order."""
     if type(value) is not dict:
         return {}
-    out = {}
+    out, poisoned = {}, set()
     for key, item in list(value.items())[:512]:
         label = _label_or_empty(key, 64)
         provider = _label_or_empty(item, 64)
-        if label and provider:
-            out[label] = provider
+        if not label or not provider or label in poisoned:
+            continue
+        if label in out:
+            del out[label]
+            poisoned.add(label)
+            continue
+        out[label] = provider
     return out
 
 
 def status_section_or_empty(value: Any, _depth: int = 0) -> dict:
-    """状态分节只认 exact dict 的判定标量叶子；篡改行丢弃。"""
+    """状态分节只认 exact dict 的判定标量叶子；篡改行丢弃。
+
+    Shadow duplicate keys conflict-drop, -0.0 normalised
+    (voice-check-f): ready + fullwidth ready coexisted and
+    padded spellings overwrote by order."""
     if type(value) is not dict or _depth > 6:
         return {}
-    out = {}
+    out, poisoned = {}, set()
     for key, item in list(value.items())[:512]:
         label = _label_or_empty(key, 64)
-        if not label:
+        if not label or label in poisoned:
             continue
+        cleaned_item, keep = None, True
         if type(item) is bool or item is None:
-            out[label] = item
+            cleaned_item = item
         elif type(item) is int and abs(item) <= 10**15:
-            out[label] = item
+            cleaned_item = item
         elif type(item) is float and math.isfinite(item):
-            out[label] = item
+            cleaned_item = item + 0.0
         elif type(item) is str:
-            text = _label_or_empty(item, 256)
-            if text:
-                out[label] = text
+            cleaned_item = _label_or_empty(item, 256)
+            keep = bool(cleaned_item)
         elif type(item) is dict:
-            out[label] = status_section_or_empty(item, _depth + 1)
+            cleaned_item = status_section_or_empty(item, _depth + 1)
         elif type(item) in (list, tuple):
             cleaned = []
             for x in item[:512]:
@@ -325,13 +372,22 @@ def status_section_or_empty(value: Any, _depth: int = 0) -> dict:
                 elif type(x) is int and abs(x) <= 10**15:
                     cleaned.append(x)
                 elif type(x) is float and math.isfinite(x):
-                    cleaned.append(x)
+                    cleaned.append(x + 0.0)
                 elif type(x) is str and _label_or_empty(x, 256):
                     cleaned.append(_label_or_empty(x, 256))
                 elif type(x) is dict:
                     cleaned.append(
                         status_section_or_empty(x, _depth + 1))
-            out[label] = cleaned
+            cleaned_item = cleaned
+        else:
+            keep = False
+        if not keep:
+            continue
+        if label in out:
+            del out[label]
+            poisoned.add(label)
+            continue
+        out[label] = cleaned_item
     return out
 
 
@@ -348,17 +404,28 @@ def interrupt_ms_or_default(value: Any, default: int) -> int:
 # 语速 repr 回吐、字符串录音直达引擎、容器文件名/语言崩。
 # 入口先判定 fail-closed 中性报错，垃圾零触达引擎/云端。
 def speech_text_or_raise(value: Any) -> str:
-    """合成/切句文本须真文本有界；容器/数字人话拒绝不回吐。"""
-    if type(value) is str and len(value) <= 200_000:
+    """合成/切句文本须真文本有界；容器/数字人话拒绝不回吐。
+
+    Bidi/control rode to engines (voice-check-f); multiline
+    road kept."""
+    if type(value) is str and len(value) <= 200_000 \
+            and not any(
+                unicodedata.category(c) in ("Cf", "Cs", "Cc", "Zl", "Zp")
+                and c not in "\n\t\r" for c in value):
         return value
     raise ValueError("要读的文字不对，请给我一段文字再试。")
 
 
 def voice_name_input_or_raise(value: Any) -> str:
-    """音色须真文本（空串走默认/可选判定）；容器不回吐。"""
-    if type(value) is str and len(value) <= 128 \
-            and not _bad_text(value):
-        return value
+    """音色须真文本（空串走默认/可选判定）；容器不回吐。
+
+    One identity (voice-check-f): fullwidth name was a
+    second voice, newline/homoglyph rode."""
+    if type(value) is str and value == "":
+        return ""
+    label = _label_or_empty(value, 128)
+    if label:
+        return label
     raise ValueError("音色不对，请换一个音色再试。")
 
 
@@ -408,9 +475,9 @@ def budget_estimate_or_raise(value: Any) -> float:
     if type(value) not in (int, float):
         raise ValueError("语音合成预估成本不对，本次未调用。")
     number = float(value)
-    if not math.isfinite(number) or number < 0:
+    if not math.isfinite(number) or not 0 <= number <= 10 ** 15:
         raise ValueError("语音合成预估成本不对，本次未调用。")
-    return number
+    return number + 0.0  # -0.0 second zero (voice-check-f)
 
 
 def moment_or_none(value: Any):
@@ -424,27 +491,35 @@ def evaluations_or_empty(value: Any) -> dict:
     """预算判定视图只认 exact dict 的标量叶子；容器/secret 行丢弃。"""
     if type(value) is not dict:
         return {}
-    out = {}
+    out, poisoned = {}, set()
     for key, item in list(value.items())[:512]:
         label = _label_or_empty(key, 64)
-        if not label or type(item) is not dict:
+        if not label or type(item) is not dict or label in poisoned:
             continue
-        clean = {}
+        clean, sub_poisoned = {}, set()
         for sub_key, sub in list(item.items())[:512]:
             sub_label = _label_or_empty(sub_key, 64)
-            if not sub_label:
+            if not sub_label or sub_label in sub_poisoned:
+                continue
+            if sub_label in clean:
+                del clean[sub_label]
+                sub_poisoned.add(sub_label)
                 continue
             if type(sub) is bool or sub is None:
                 clean[sub_label] = sub
             elif type(sub) is int and abs(sub) <= 10**15:
                 clean[sub_label] = sub
             elif type(sub) is float and math.isfinite(sub):
-                clean[sub_label] = sub
+                clean[sub_label] = sub + 0.0
             elif sub_label in ("source", "status", "window_kind",
                                "scope_type", "severity", "action"):
                 text = _label_or_empty(sub, 64)
                 if text:
                     clean[sub_label] = text
+        if label in out:
+            del out[label]
+            poisoned.add(label)
+            continue
         out[label] = clean
     return out
 
@@ -477,10 +552,11 @@ def voice_names_or_empty(value: Any) -> list:
     """模型文件声音名只认有界真文本列表；坏名丢弃不骑行。"""
     if type(value) not in (list, tuple):
         return []
-    out = []
+    out, seen = [], set()
     for item in value[:512]:
         label = _label_or_empty(item, 256)
-        if label:
+        if label and label not in seen:
+            seen.add(label)
             out.append(label)
     return out
 
