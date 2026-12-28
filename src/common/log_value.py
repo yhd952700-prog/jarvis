@@ -145,6 +145,7 @@ def judged_jsonable(
     *,
     max_depth: int = MAX_JSON_DEPTH,
     max_items: int = MAX_JSON_ITEMS,
+    max_string_chars: int = MAX_LOG_MESSAGE_CHARS,
 ) -> Any:
     """JSON-safe bounded copy: cycles/deep/NaN/garbage read None,
     secret-named keys drop, non-token keys drop, strings redacted.
@@ -153,7 +154,9 @@ def judged_jsonable(
     silently nulled; metadata surfaces keep the None default.
     Deep typed-fact params (summary-check-c project facts nest
     past the log depth) pass wider bounds explicitly; defaults
-    are unchanged. Subclass hooks never run: unbound base-class
+    are unchanged. IPC params pass a wider ``max_string_chars``
+    (ci33-skill: the 20k log cap silently truncated skill
+    documents the TS core must judge whole). Subclass hooks never run: unbound base-class
     access reads the stored value, so an evil dict/list/str
     subclass cannot crash the cleaner or throw its secret."""
     if value is None or isinstance(value, bool):
@@ -166,7 +169,7 @@ def judged_jsonable(
         return number if math.isfinite(number) else None
     if isinstance(value, str):
         return redact(str.__getitem__(
-            value, slice(MAX_LOG_MESSAGE_CHARS)))
+            value, slice(max_string_chars)))
     if _depth > max_depth:
         return None
     seen = _seen if _seen is not None else set()
@@ -180,7 +183,8 @@ def judged_jsonable(
                 judged_jsonable(
                     base.__getitem__(value, index), redact,
                     _depth + 1, seen, stringify,
-                    max_depth=max_depth, max_items=max_items)
+                    max_depth=max_depth, max_items=max_items,
+                    max_string_chars=max_string_chars)
                 for index in range(
                     min(base.__len__(value), max_items))
             ]
@@ -199,7 +203,8 @@ def judged_jsonable(
                     continue
                 out[judged] = judged_jsonable(
                     item, redact, _depth + 1, seen, stringify,
-                    max_depth=max_depth, max_items=max_items)
+                    max_depth=max_depth, max_items=max_items,
+                    max_string_chars=max_string_chars)
             return out
         finally:
             seen.discard(id(value))

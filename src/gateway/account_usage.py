@@ -72,12 +72,27 @@ def _clamped_cache_sums() -> "tuple[str, str]":
 
 
 def _scope_owners(owners):
-    raw = usage_id_set_or_none(owners)
-    if raw is None:
+    # Normalize BEFORE label judgement: " human:alice " is
+    # alice, but the label judge drops the human: spelling
+    # outright, so judging first emptied the owner set and
+    # the summary matched nothing (ci33-skill). Reserved
+    # spellings (role:admin) still drop in the label judge
+    # after normalization.
+    if owners is None:
         return None
-    return tuple(dict.fromkeys(
-        normalize_principal(item) for item in raw
-        if normalize_principal(item)))
+    if type(owners) is str:
+        items = [owners]
+    elif type(owners) in (list, tuple, set, frozenset):
+        items = []
+        for index, item in enumerate(owners):
+            if index >= 100000:
+                break
+            items.append(item)
+    else:
+        return ()
+    raw = usage_id_set_or_none(
+        [normalize_principal(item) for item in items])
+    return tuple(dict.fromkeys(raw or ()))
 
 
 def _space_filter(space_id):

@@ -765,8 +765,12 @@ def _summary_model_row(value: Any) -> Optional[dict]:
         row[field] = number
     if row["total_tokens"] != row["tokens_in"] + row["tokens_out"]:
         return None
+    # account_usage/economy-billing rows spell it "unknown";
+    # the usage-grouping TS face spells it "unknown_price".
+    # Accepting only the latter 502'd every summary containing
+    # an unpriced model (ci33-skill).
     status = _word(value.get("pricing_status"),
-                   ("priced", "unknown_price"))
+                   ("priced", "unknown", "unknown_price"))
     message = _summary_text(value.get("message", ""))
     if status is None or message is None:
         return None

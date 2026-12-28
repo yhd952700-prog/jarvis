@@ -43,17 +43,22 @@ _MAX_TEXT_CHARS = 2000
 _MAX_RAW_CHARS = 8192
 _MAX_ROWS_SCAN = 100000
 _MAX_ROWS_OUT = 10000
+# IPC params carry whole documents (skill text up to 100k,
+# contract review text up to 2M); the log-scale caps below
+# silently dropped/truncated them (ci33-skill).
+_MAX_PARAMS_CHARS = 2_000_000
 _DROP = object()
 
 
-def _judged_text(value: Any, limit: int, *, body: bool = False) -> str:
+def _judged_text(value: Any, limit: int, *, body: bool = False,
+                 max_raw: int = _MAX_RAW_CHARS) -> str:
     """NFKC canonical text; invisible/split-secret garbage empty.
 
     Fullwidth/NFD spellings are the one canonical spelling, never
     a second identity; filler/bidi/noncharacter shapes and
     separator-split secrets never ride (failure-check-c).
     """
-    if type(value) is not str or len(value) > _MAX_RAW_CHARS:
+    if type(value) is not str or len(value) > max_raw:
         return ""
     from src.common.audit_value import _split_secret, _unsafe
     if any(_unsafe(c, body=body) for c in value):
@@ -99,7 +104,14 @@ def _scrub_params(value: Any) -> Any:
     if type(value) is str:
         if not value.strip():
             return value
-        return value if _judged_text(value, _MAX_RAW_CHARS) else drop
+        # Params are documents, not labels: judge as body so
+        # newlines/tabs do not drop the whole string (the
+        # single-line judgement read every multiline skill /
+        # html / ticket text as unsafe and deleted the param,
+        # ci33-skill). Secret/invisible shapes still drop.
+        return value if _judged_text(
+            value, _MAX_PARAMS_CHARS, body=True,
+            max_raw=_MAX_PARAMS_CHARS) else drop
     if isinstance(value, dict):
         out = {}
         for key, item in value.items():
@@ -127,7 +139,8 @@ def failure_params_or_none(
     if type(value) is not dict:
         return None
     cleaned = judged_jsonable(
-        dict(value), max_depth=max_depth, max_items=max_items)
+        dict(value), max_depth=max_depth, max_items=max_items,
+        max_string_chars=_MAX_PARAMS_CHARS)
     if not isinstance(cleaned, dict):
         return None
     return _scrub_params(cleaned)
