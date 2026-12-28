@@ -62,6 +62,8 @@ from typing import Any
 
 from src.common.billing_value import (
     billing_error_parts,
+    billing_exception_name,
+    billing_refusal_text,
     judged_billing_method,
     judged_billing_params,
     judged_billing_space,
@@ -148,12 +150,13 @@ def build_request(
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if not isinstance(response, Mapping):
+    # billing-check-c: evil Mapping get() forged ok/result.
+    if type(response) is not dict:
         raise CostMeteringContractError(
             "cost metering core refused: malformed response")
-    if response.get("ok") is True:
-        return response.get("result")
-    parts = billing_error_parts(response.get("error"), "cost metering")
+    if dict.get(response, "ok") is True:
+        return dict.get(response, "result")
+    parts = billing_error_parts(dict.get(response, "error"), "cost metering")
     if parts["name"] == "CostMeteringCoreError" and parts["reason"]:
         raise CostMeteringRefusalError(
             parts["reason"], parts["message"], parts["params"])
@@ -180,7 +183,7 @@ class CostMeteringClient:
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
                 "cost metering sidecar unavailable: "
-                f"{type(exc).__name__}"
+                f"{billing_exception_name(exc)}"
             ) from exc
         return unwrap_response(response)
 
@@ -199,13 +202,13 @@ def sidecar_transport(sidecar: Any) -> Transport:
         # before the call (zero sidecar touch); exceptions
         # keep only the type name, typed TS refusal maps
         # to envelope.
-        if not isinstance(request, Mapping):
+        if type(request) is not dict:
             raise SidecarUnavailableError(
                 "cost metering op has no IPC envelope "
                 "without a Space")
-        space_id = judged_billing_space(request.get("space_id"))
-        method = judged_billing_method(request.get("method"), METHODS)
-        params = judged_billing_params(request.get("params"))
+        space_id = judged_billing_space(dict.get(request, "space_id"))
+        method = judged_billing_method(dict.get(request, "method"), METHODS)
+        params = judged_billing_params(dict.get(request, "params"))
         if space_id is None or method is None or params is None:
             raise SidecarUnavailableError(
                 "cost metering op has no IPC envelope "
@@ -221,23 +224,29 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
+            # billing-check-c: message property/str hooks and
+            # secret refusal text rode; stored exact text only.
+            stored = exc.args[0] if type(exc.args) is tuple \
+                and len(exc.args) == 1 else ""
+            message = billing_refusal_text(stored, 4000)
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
                              message, re.S)
             if match and match.group(1) == \
                     "CostMeteringCoreError":
                 return {"ok": False, "error": {
                     "name": "CostMeteringCoreError",
-                    "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "reason": billing_refusal_text(
+                        match.group(2), 128) or None,
+                    "message": billing_refusal_text(
+                        match.group(3)) or "core refused"}}
             raise SidecarUnavailableError(
                 "cost metering sidecar unavailable: "
-                f"{type(exc).__name__}") from exc
-        if not isinstance(outcome, Mapping) \
-                or "outcome" not in outcome:
+                f"{billing_exception_name(exc)}") from exc
+        if type(outcome) is not dict \
+                or not dict.__contains__(outcome, "outcome"):
             raise SidecarUnavailableError(
                 "cost metering sidecar unavailable: malformed outcome")
-        return {"ok": True, "result": outcome["outcome"]}
+        return {"ok": True, "result": dict.get(outcome, "outcome")}
 
     return transport
 

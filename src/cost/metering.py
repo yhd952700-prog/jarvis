@@ -58,9 +58,11 @@ def _raise_selected(outcome: dict[str, Any],
     # (secret included); only known sources name a probe.
     from src.common.billing_value import METERING_ERROR_SOURCES
 
-    source = outcome.get("error_source") \
+    # billing-check-c: evil __bool__ source crashed/echoed;
+    # exact known source only, checked before truthiness.
+    source = dict.get(outcome, "error_source") \
         if type(outcome) is dict else None
-    if source:
+    if source is not None:
         if type(source) is str and source in METERING_ERROR_SOURCES:
             exc = errors.get(source)
             if exc is not None:
@@ -71,7 +73,8 @@ def _raise_selected(outcome: dict[str, Any],
 def mock_metering_enabled() -> bool:
     outcome = _judge("mock_enabled",
                      {"env_raw": os.environ.get(MOCK_ENV)})
-    return outcome.get("enabled") is True
+    return type(outcome) is dict \
+        and dict.get(outcome, "enabled") is True
 
 
 def record_mock_usage(
@@ -127,7 +130,12 @@ def record_mock_usage(
     if judged_in is None or judged_out is None:
         raise ValueError("token 数不合法")
     tokens_in, tokens_out = judged_in, judged_out
-    mock_model = model if outcome.get("prefix_action") == "keep" \
+    # billing-check-c: evil-eq prefix_action forged "keep",
+    # leaving mock usage unlabelled; exact kind only.
+    prefix_action = dict.get(outcome, "prefix_action") \
+        if type(outcome) is dict else None
+    mock_model = model if type(prefix_action) is str \
+        and prefix_action == "keep" \
         else MOCK_MODEL_PREFIX + model
     actor = str(bot_id)
     key_owner = str(bot_id)
@@ -209,6 +217,15 @@ def savings_estimate(
 
     tokens_in = savings_tokens(tokens_in)
     tokens_out = savings_tokens(tokens_out)
+    # billing-check-c: secret/container/huge model identities
+    # echoed raw in the reply and unknown list; judged first.
+    from src.common.billing_value import judged_billing_identity
+
+    judged_actual = judged_billing_identity(actual_model)
+    judged_baseline = judged_billing_identity(baseline_model)
+    if judged_actual is None or judged_baseline is None:
+        raise ValueError("model 身份不合法")
+    actual_model, baseline_model = judged_actual, judged_baseline
     actual = _estimate(actual_model, tokens_in, tokens_out, price_table)
     baseline = _estimate(baseline_model, tokens_in, tokens_out, price_table)
 
@@ -239,10 +256,12 @@ def savings_estimate(
         "actual_float": actual_exc, "baseline_float": baseline_exc,
         "actual_model": actual_model_exc,
         "baseline_model": baseline_model_exc})
+    if type(outcome) is not dict:
+        outcome = {}
     unknown = []
-    if outcome.get("unknown_actual") is True:
+    if dict.get(outcome, "unknown_actual") is True:
         unknown.append(actual_model)
-    if outcome.get("unknown_baseline") is True:
+    if dict.get(outcome, "unknown_baseline") is True:
         unknown.append(baseline_model)
     # savings-check: tampered outcome numbers read unknown,
     # never NaN/inf savings or a container crash.
@@ -250,18 +269,22 @@ def savings_estimate(
     from src.common.savings_value import judged_savings
 
     return {
-        "mock": outcome.get("mock") is True,
+        "mock": dict.get(outcome, "mock") is True,
         "actual_model": actual_model,
         "baseline_model": baseline_model,
-        "actual_cost": judged_savings(outcome.get("actual_cost")),
-        "baseline_cost": judged_savings(outcome.get("baseline_cost")),
-        "savings": judged_savings(outcome.get("savings")),
+        "actual_cost": judged_savings(
+            dict.get(outcome, "actual_cost")),
+        "baseline_cost": judged_savings(
+            dict.get(outcome, "baseline_cost")),
+        "savings": judged_savings(dict.get(outcome, "savings")),
         # metering-check: tampered pricing_status rode raw.
         "pricing_status": judged_pricing_status(
-            outcome.get("pricing_status")),
+            dict.get(outcome, "pricing_status")),
         "unknown_models": unknown,
         "message": "未知价：价格表没有该模型，节省无法计算（不报 0）"
-        if outcome.get("message_kind") == "unknown" else "",
+        if type(dict.get(outcome, "message_kind")) is str
+        and dict.get(outcome, "message_kind") == "unknown"
+        else "",
     }
 
 
@@ -334,6 +357,8 @@ def cap_fuse_check(bot_id: str) -> dict[str, Any]:
     _field("cost_complete_again", "cost_complete", True)
     outcome = _judge("cap_fuse", params)
     _raise_selected(outcome, errors)
+    if type(outcome) is not dict:
+        outcome = {}
     # metering-check: status amounts/flags rode raw
     # (secret container cap, NaN cost, inf ratio).
     from src.common.billing_value import (
@@ -342,20 +367,23 @@ def cap_fuse_check(bot_id: str) -> dict[str, Any]:
 
     return {
         "bot_id": bot_id_text,
-        "capped": outcome.get("capped") is True,
-        "warning": outcome.get("warning") is True,
+        "capped": dict.get(outcome, "capped") is True,
+        "warning": dict.get(outcome, "warning") is True,
         "cap_usd": judged_metering_amount(values["cap_usd"]),
         "cost": judged_metering_amount(values["cost"]),
         "cost_complete": judged_metering_flag(
             values["cost_complete"]),
         "unknown_models": values["unknown_models"]
-        if outcome.get("unknown_source") == "status" else [],
+        if type(dict.get(outcome, "unknown_source")) is str
+        and dict.get(outcome, "unknown_source") == "status"
+        else [],
         "usage_ratio": judged_metering_ratio(
             values["usage_ratio"]),
         "note": (
             "未定价模型只统计用量、不参与预算拦截（费用未知，既不按 0 元放行，"
             "也不因缺价拒绝）"
-            if outcome.get("note_kind") == "unpriced"
+            if type(dict.get(outcome, "note_kind")) is str
+            and dict.get(outcome, "note_kind") == "unpriced"
             else ""
         ),
     }
