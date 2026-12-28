@@ -23,6 +23,12 @@ secret 形拒绝（委托 session_value 扫描，无第二份），读面
 标记/隐形填充/私用区/未分配码点照骑标题与路径，歌单
 params -0.0 第二零。现委托 approval/principal 权威同判，
 params 归一 +0.0；llama3:8b、café、中文、emoji 标题保留。
+
+续批 e 残留：拆分 secret（s.k-/ghp/）照骑标题/路径/params，
+alice:ads 与 a..b 第二身份，行首组合标记，%2e%2e 编码穿越
+路径，params 大小写影子重复键与 jwt/csrf 同义词键，巨型
+时长上限 float() 崩，evil verdict 键。现委托 grant/auth
+权威同判；llama3:8b、track.1、100% coverage 保留。
 """
 from __future__ import annotations
 
@@ -65,10 +71,16 @@ def _bad_text(text: str) -> bool:
     no second table.
     """
     from src.common.approval_value import _invisible
+    from src.common.grant_value import _split_secret
     from src.common.principal_names import _INVISIBLE_FILLERS
     from src.common.session_value import secret_shaped_text
 
-    if secret_shaped_text(text) or _invisible(text, body=True):
+    # Separator-split secret is the same secret (e); a leading
+    # combining mark has no base letter to attach to.
+    if secret_shaped_text(text) or _split_secret(text) \
+            or _invisible(text, body=True):
+        return True
+    if text and unicodedata.category(text[0]).startswith("M"):
         return True
     return any(
         unicodedata.category(c) in ("Cf", "Cs", "Co", "Cn")
@@ -85,6 +97,16 @@ def _namespace_identity(judged: str) -> bool:
     from src.common.approval_value import _reserved_identity
 
     return _reserved_identity(judged)
+
+
+def _ads_or_double_dot(judged: str) -> bool:
+    """alice:ads is a Windows ADS second identity and a..b a
+    dot-segment shadow (e); llama3:8b / track.1 keep."""
+    if ".." in judged:
+        return True
+    suffix = judged.rsplit(":", 1)[-1].casefold() \
+        if ":" in judged else ""
+    return suffix in ("ads", "$data")
 
 
 def _judged_cap(cap: Any, ceiling: int) -> int | None:
@@ -126,7 +148,8 @@ def audio_id_or_raise(value: Any, field: str) -> str:
 
     judged = session_id_or_none(value, MAX_AUDIO_ID_CHARS)
     if judged is None or _bad_text(judged) \
-            or _namespace_identity(judged):
+            or _namespace_identity(judged) \
+            or _ads_or_double_dot(judged):
         raise ValueError(f"{field} must be text")
     return judged
 
@@ -153,7 +176,8 @@ def audio_id_read_clean(value: Any) -> str | None:
 
     judged = session_id_or_none(value, MAX_AUDIO_ID_CHARS)
     if judged is None or _bad_text(judged) \
-            or _namespace_identity(judged):
+            or _namespace_identity(judged) \
+            or _ads_or_double_dot(judged):
         return None
     return judged
 
@@ -172,10 +196,13 @@ def audio_duration_or_none(
         return None
     if max_seconds is None:
         cap = MAX_AUDIO_DURATION_SECONDS
-    elif type(max_seconds) in (int, float) \
-            and math.isfinite(float(max_seconds)) \
-            and 0 < float(max_seconds) <= MAX_AUDIO_DURATION_SECONDS:
+    elif type(max_seconds) is int \
+            and 0 < max_seconds <= MAX_AUDIO_DURATION_SECONDS:
         cap = float(max_seconds)
+    elif type(max_seconds) is float \
+            and math.isfinite(max_seconds) \
+            and 0 < max_seconds <= MAX_AUDIO_DURATION_SECONDS:
+        cap = max_seconds
     else:
         raise ValueError("duration_seconds out of range")
     if type(value) not in (int, float):
@@ -223,8 +250,11 @@ def audio_path_or_raise(value: Any) -> Path:
         raw = os.fspath(value)
     else:
         raise ValueError("audio path must be a filesystem path")
+    from src.common.archive_value import _encoded_or_split_secret
+
     if type(raw) is not str or not raw \
-            or len(raw) > MAX_AUDIO_PATH_CHARS or _bad_text(raw):
+            or len(raw) > MAX_AUDIO_PATH_CHARS or _bad_text(raw) \
+            or _encoded_or_split_secret(raw):
         raise ValueError("audio path must be a filesystem path")
     return Path(raw)
 
@@ -264,8 +294,12 @@ def wav_samples_or_raise(samples: Any) -> Any:
 
 def audio_verdict_or_raise(value: Any) -> dict:
     """TS verdict refill shape: exact dict only, hooks never run."""
-    if type(value) is not dict:
+    if type(value) is not dict or len(value) > 1000:
         raise ValueError("audio verdict shape refused")
+    for key in dict.keys(value):
+        if type(key) is not str or len(key) > MAX_AUDIO_ID_CHARS \
+                or _bad_text(key):
+            raise ValueError("audio verdict shape refused")
     return value
 
 
@@ -362,7 +396,8 @@ def playlist_space_or_none(value: Any) -> str | None:
     from src.common.session_value import session_id_or_none
 
     if session_id_or_none(space, MAX_AUDIO_ID_CHARS) is None \
-            or _namespace_identity(space):
+            or _namespace_identity(space) \
+            or _ads_or_double_dot(space):
         return None
     return space
 
@@ -406,8 +441,15 @@ def playlist_params_or_none(value: Any) -> dict | None:
             if len(item) > 4096 or _bad_text(item):
                 return None
         elif type(item) is dict:
+            from src.common.auth_value import _sensitive_key
+
+            folded = [key.casefold() for key in item
+                      if type(key) is str]
+            if len(folded) != len(set(folded)):
+                return None
             for key, sub in item.items():
-                if type(key) is str and _bad_text(key):
+                if type(key) is str and (_bad_text(key)
+                                         or _sensitive_key(key)):
                     return None
                 if type(sub) is float:
                     # -0.0 was a second zero in params (d).
