@@ -87,6 +87,7 @@ def cost_label_or_none(value: Any, cap: int,
             return None
         if identity:
             from .approval_value import _reserved_identity
+            from .grant_value import _colon_shadow, _encoded_shadow
             from .path_value import _RESERVED_STEMS
             if _reserved_identity(label):
                 return None
@@ -95,6 +96,20 @@ def cost_label_or_none(value: Any, cap: int,
                     and stem.upper() in _RESERVED_STEMS:
                 return None
             if label.endswith("."):
+                return None
+            # Encoded/ADS/edge spellings are second identities
+            # beside the bare name (cost-check-i: alice%3aads,
+            # alice:ads, alice::$DATA, ::alice, .alice, a..b
+            # rode policy/provider/model/space faces; grant
+            # authority already refused them).  Model colons
+            # (llama3:8b), version dots and spaced names keep.
+            if _colon_shadow(label) or _encoded_shadow(label) \
+                    or squashed.endswith((":ads", ":$data")):
+                return None
+            if " " not in label and "/" not in label and (
+                    not (label[0].isalnum()
+                         and label[-1].isalnum())
+                    or ".." in label):
                 return None
     return label
 
@@ -347,11 +362,54 @@ def cost_optimizer_period_or_none(value: Any) -> Optional[str]:
     return period if period in COST_OPTIMIZER_PERIODS else None
 
 
+def _clean_cost_metadata(value: Any) -> Any:
+    """Drop sensitive keys / split-secret values recursively.
+
+    Separator-split secrets and csrf/jwt/session/cookie/
+    signature keys rode tracker metadata into JSON export
+    under innocent keys (cost-check-i; auth/grant
+    authorities already judged them).  Case-shadow duplicate
+    keys are one key, first wins; ``author`` keeps."""
+    from .auth_value import _sensitive_key
+    from .grant_value import _split_secret
+    from .principal_names import shadow_fold_text
+
+    if type(value) is dict:
+        out: dict = {}
+        seen = set()
+        for key, item in value.items():
+            if type(key) is not str:
+                continue
+            folded = shadow_fold_text(key)
+            if folded in seen or _sensitive_key(key):
+                continue
+            cleaned = _clean_cost_metadata(item)
+            if cleaned is _DROP:
+                continue
+            seen.add(folded)
+            out[key] = cleaned
+        return out
+    if type(value) is list:
+        return [cleaned for item in value
+                if (cleaned := _clean_cost_metadata(item))
+                is not _DROP]
+    if type(value) is str and (
+            _split_secret(value) or _unsafe_text(value)):
+        return _DROP
+    return value
+
+
+_DROP = object()
+
+
 def cost_metadata_or_empty(value: Any) -> dict:
     """Bounded JSON-safe metadata; secret-named keys drop."""
     from .log_value import judged_jsonable
 
     cleaned = judged_jsonable(value)
+    if not isinstance(cleaned, dict):
+        return {}
+    cleaned = _clean_cost_metadata(cleaned)
     return cleaned if isinstance(cleaned, dict) else {}
 
 
@@ -663,14 +721,27 @@ def _cost_cli_money_or_none(value: Any) -> Optional[float]:
 
 
 def _cost_cli_stamp_or_none(value: Any) -> Optional[str]:
-    """ISO datetime stamp text, else None (junk refuses)."""
-    from datetime import datetime
+    """ISO datetime stamp text, else None (junk refuses).
+
+    Far-future (9999) and ancient (0001) stamps rode CLI
+    budget/alert rows as created/triggered times
+    (cost-check-i); a stamp outside [2000, now+7d skew]
+    is garbage, never a fresh budget."""
+    from datetime import datetime, timedelta, timezone
 
     if type(value) is not str or len(value) > 64:
         return None
     try:
-        datetime.fromisoformat(value.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(
+            value.replace("Z", "+00:00"))
     except ValueError:
+        return None
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(timezone.utc).replace(
+            tzinfo=None)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if parsed < datetime(2000, 1, 1) \
+            or parsed > now + timedelta(days=7):
         return None
     return value
 
