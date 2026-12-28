@@ -53,3 +53,35 @@ ruff F,E9 净。
 未验：CI 终态、全量 conftest、常驻旧树、真 sidecar 判定、
 Windows 真机、真 CalDAV。存量坏行不回写不删（Hughes 已批
 删，须备份+清单+CI 绿轮，本线未删）。
+
+## 续批 c（calendar-check-c）
+
+范围：调用方 verdict 回填对账 + 网关账号集 + CalDAV/
+.ics 入口残留面；首批 store 形状、续批 b 双引擎信封、
+TS 判定核心未重做，探针只临时目录、假 judge 先实证。
+
+真缺陷：bogus validate verdict 照过（空标题/倒置入库）、
+fake empty 藏自己日程、upsert bogus IndexError、
+insert_new 造重复行、extra_count=999 扩删、import_row
+bogus 崩 dtstart、raise source 容器 repr 回吐 secret；
+evil str/datetime 子类钩子崩且 secret 外抛；重复 id
+原始 IntegrityError；账号集无界 IN 占位、dict 拆键；
+网关 subtree 裸串逐字拆、is_root="false" 读根可见旧
+数据；.ics 无界读；CalDAV file: scheme/凭据 URL/垃圾
+store 照连。
+
+修复：判定扩唯一权威 `src/common/calendar_value.py`
+（`judged_calendar_verdict` exact 键集+staged facts 精确
+对账、exact 文本/datetime/路径、账号集封顶 1000、
+`caldav_url_or_none` 只认 http/https 无凭据）；store
+verdict 中性拒绝零写入、重复 id 中性 ValueError、.ics
+5MB/10000 条封顶；网关账号集判定 fail-closed。TS 核心
+仍是判定权威，对账只拒自相矛盾 verdict。
+
+验证：守卫先红 7 后绿 7；窄回归 calendar 全套+网关
+43 passed（`--noconftest` 高载标注，终态以 CI 为准）；
+ruff F,E9 净。
+
+未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、
+真 CalDAV/真账号。存量坏行不回写不删（Hughes 已批删，
+须备份+清单+CI 绿轮，本线未删）。

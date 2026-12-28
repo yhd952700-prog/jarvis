@@ -23,9 +23,11 @@ from pathlib import Path
 from typing import Collection, List, Optional
 
 from src.common.calendar_value import (
-    DESCRIPTION_MAX, LOCATION_MAX, SOURCE_MAX, TITLE_MAX, UID_MAX,
-    account_ids_or_none, account_or_none, datetime_or_none,
-    due_minutes, event_id_or_none, path_or_none, text_or_none,
+    DESCRIPTION_MAX, ICS_MAX_BYTES, LOCATION_MAX, SOURCE_MAX,
+    TITLE_MAX, UID_MAX, account_ids_or_none, account_or_none,
+    caldav_url_or_none, datetime_or_none, due_minutes,
+    event_id_or_none, judged_calendar_verdict, path_or_none,
+    text_or_none,
 )
 from src.common.data_paths import resolve_store_path
 from src.common.engines import EngineUnavailableError, data_dir
@@ -47,14 +49,17 @@ def _judge(method, envelope, facts, errors):
     from src.dual_engine.calendar_store_judgement import judge
 
     verdict = judge(method, envelope, facts)
-    if not isinstance(verdict, dict):
+    # calendar-check-c: verdict 回填与 staged facts 精确
+    # 对账，bogus/fake verdict 中性拒绝零写入零回吐。
+    judged = judged_calendar_verdict(verdict, facts)
+    if judged is None:
         raise TypeError("calendar store probe verdict malformed")
-    if verdict.get("action") == "raise":
-        source = str(verdict.get("source"))
+    if judged["action"] == "raise":
+        source = judged["source"]
         if source in errors:
             raise errors[source]
-        raise TypeError(f"calendar store probe {source} failed")
-    return verdict
+        raise TypeError("calendar store probe failed")
+    return judged
 
 
 def _gate(method, envelope, phase, facts, errors):
@@ -184,6 +189,8 @@ class CalendarStore(SqlitePathConnectMixin):
 
     @staticmethod
     def _validate(event: CalendarEvent, method: str = "add") -> None:
+        if not isinstance(event, CalendarEvent):
+            raise ValueError("日程字段无效。")
         title = text_or_none(event.title, TITLE_MAX, allow_empty=True)
         location = text_or_none(event.location, LOCATION_MAX, allow_empty=True)
         description = text_or_none(event.description, DESCRIPTION_MAX,
@@ -217,13 +224,19 @@ class CalendarStore(SqlitePathConnectMixin):
         if verdict.get("action") == "refuse_range":
             raise ValueError("日程结束时间不能早于开始时间。")
 
-    def add(self, event: CalendarEvent) -> CalendarEvent:
-        self._validate(event)
-        with self._connect() as conn:
+    def _insert(self, conn, event: CalendarEvent) -> None:
+        try:
             conn.execute(
                 "INSERT INTO calendar_events VALUES (?,?,?,?,?,?,?,?,?,?)",
                 self._to_row(event),
             )
+        except sqlite3.IntegrityError:
+            raise ValueError("日程已存在。") from None
+
+    def add(self, event: CalendarEvent) -> CalendarEvent:
+        self._validate(event)
+        with self._connect() as conn:
+            self._insert(conn, event)
         return event
 
     def upsert_imported(self, event: CalendarEvent) -> CalendarEvent:
@@ -253,10 +266,7 @@ class CalendarStore(SqlitePathConnectMixin):
         with self._connect() as conn:
             if verdict.get("action") == "insert":
                 event.id = uuid.uuid4().hex[:16]
-                conn.execute(
-                    "INSERT INTO calendar_events VALUES (?,?,?,?,?,?,?,?,?,?)",
-                    self._to_row(event),
-                )
+                self._insert(conn, event)
                 return event
             keep = rows[0]["id"]
             conn.execute(
@@ -390,9 +400,10 @@ class CalendarStore(SqlitePathConnectMixin):
     def import_ics(self, data: bytes, source: str = "ics-import",
                    account_id: str = "") -> int:
         """解析 .ics 字节并幂等入库（同账号同 UID 更新不复制），返回处理条数。格式坏了抛 ValueError。"""
-        if isinstance(data, str):
+        if type(data) is str:
             data = data.encode("utf-8")
-        if not isinstance(data, (bytes, bytearray)):
+        if type(data) not in (bytes, bytearray) \
+                or len(data) > ICS_MAX_BYTES:
             raise ValueError(".ics 文件无效。")
         source = text_or_none(source, SOURCE_MAX)
         account_id = account_or_none(account_id)
@@ -408,6 +419,8 @@ class CalendarStore(SqlitePathConnectMixin):
             raise ValueError(".ics 文件解析失败。") from exc
         count = 0
         for component in cal.walk("VEVENT"):
+            if count >= 10000:
+                break
             summary = str(component.get("summary") or "").strip()
             dtstart = component.get("dtstart")
             if _gate("import", _envelope(account_id), "import_row",
@@ -468,11 +481,14 @@ def sync_caldav(url: str, username: str, password: str,
         raise EngineUnavailableError(
             "接外部日历需要 caldav。", _CALDAV_HINT,
         ) from exc
-    url = text_or_none(url, 2048)
+    url = caldav_url_or_none(url)
     username = text_or_none(username, 256)
     account_id = account_or_none(account_id)
     if url is None or username is None or account_id is None \
-            or not isinstance(password, str) or not password:
+            or type(password) is not str or not password \
+            or len(password) > 500 \
+            or (store is not None
+                and not isinstance(store, CalendarStore)):
         raise ValueError("外部日历连接参数无效。")
     store = store or CalendarStore()
     client = caldav.DAVClient(url=url, username=username, password=password)

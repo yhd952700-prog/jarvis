@@ -23,20 +23,27 @@ SOURCE_MAX = 64
 DUE_MINUTES_DEFAULT = 60
 DUE_MINUTES_MAX = 1440
 
+ACCOUNT_SET_MAX = 1000
+ICS_MAX_BYTES = 5 * 1024 * 1024
+
 __all__ = [
     "account_ids_or_none", "account_or_none", "calendar_error_parts",
-    "datetime_or_none", "due_minutes", "event_id_or_none",
-    "judged_calendar_method", "judged_calendar_params",
-    "judged_calendar_space", "path_or_none", "text_or_none",
+    "caldav_url_or_none", "datetime_or_none", "due_minutes",
+    "event_id_or_none", "judged_calendar_method",
+    "judged_calendar_params", "judged_calendar_space",
+    "judged_calendar_verdict", "path_or_none", "text_or_none",
 ]
 
 
 def text_or_none(value: Any, max_len: int, *,
                  allow_empty: bool = False) -> Optional[str]:
-    """有界真文本（strip 后）；容器/超界/空（不许空时）读 None。"""
-    if not isinstance(value, str) or len(value) > max_len:
+    """有界真文本（strip 后）；容器/超界/空（不许空时）读 None。
+
+    calendar-check-c: exact str only, evil subclass strip
+    hooks never run; the copy is a plain str."""
+    if type(value) is not str or len(value) > max_len:
         return None
-    text = value.strip()
+    text = str.strip(value)
     if not text:
         return "" if allow_empty else None
     if any(ord(ch) < 32 and ch not in "\n\t" for ch in text):
@@ -58,13 +65,16 @@ def account_ids_or_none(value: Any) -> Optional[List[str]]:
     （全垃圾读空集 fail-closed），去重保序。"""
     if value is None:
         return None
-    if isinstance(value, str):
+    if type(value) is str:
         account = account_or_none(value)
         return [account] if account is not None else []
-    if not isinstance(value, (list, tuple, set, frozenset)):
+    if type(value) not in (list, tuple, set, frozenset):
+        # dict keys / generators / containers never split
         return []
     ids: List[str] = []
     for item in value:
+        if len(ids) >= ACCOUNT_SET_MAX:
+            break
         account = account_or_none(item)
         if account is not None and account not in ids:
             ids.append(account)
@@ -72,10 +82,18 @@ def account_ids_or_none(value: Any) -> Optional[List[str]]:
 
 
 def datetime_or_none(value: Any) -> Optional[datetime]:
-    """真 datetime，或 date 按当天 00:00 UTC（全天日程）；其余 None。"""
-    if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-    if isinstance(value, date):
+    """真 datetime，或 date 按当天 00:00 UTC（全天日程）；其余 None。
+
+    calendar-check-c: exact types only, evil subclass
+    tzinfo hooks never run; returns a plain copy."""
+    if type(value) is datetime:
+        plain = datetime(value.year, value.month, value.day,
+                         value.hour, value.minute, value.second,
+                         value.microsecond, tzinfo=value.tzinfo,
+                         fold=value.fold)
+        return plain if plain.tzinfo else plain.replace(
+            tzinfo=timezone.utc)
+    if type(value) is date:
         return datetime(value.year, value.month, value.day,
                         tzinfo=timezone.utc)
     return None
@@ -89,11 +107,100 @@ def due_minutes(value: Any) -> int:
 
 
 def path_or_none(value: Any) -> Optional[Path]:
-    if isinstance(value, Path):
-        return value
-    if isinstance(value, str) and value.strip() and len(value) <= 4096:
+    if type(value).__name__ in ("Path", "PosixPath", "WindowsPath") \
+            and type(value).__module__ == "pathlib":
+        return Path(str(value))
+    if type(value) is str and value.strip() and len(value) <= 4096:
         return Path(value)
     return None
+
+
+def caldav_url_or_none(value: Any) -> Optional[str]:
+    """CalDAV 入口只认 http/https 有主机无凭据 URL；
+    file: 等 scheme 与 userinfo 凭据不进连接。"""
+    from urllib.parse import urlsplit
+
+    url = text_or_none(value, 2048)
+    if url is None:
+        return None
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not host \
+            or parts.username or parts.password:
+        return None
+    return url
+
+
+def judged_calendar_verdict(verdict: Any, facts: Any) -> Optional[dict]:
+    """调用方 verdict 回填对账（calendar-check-c）。
+
+    TS 核心仍是判定权威；这里只拒与 staged facts
+    自相矛盾的 verdict（bogus action 照过 validate、
+    fake empty 藏日程、insert_new 造重复、extra_count
+    扩删、import bogus 崩 dtstart、raise source 容器
+    repr 回吐）。exact 键集，额外 secret 键拒绝。"""
+    if type(verdict) is not dict or type(facts) is not dict:
+        return None
+    action = verdict.get("action")
+    if type(action) is not str:
+        return None
+    if facts.get("outcome") == "error":
+        stage = facts.get("error_stage")
+        if set(verdict) == {"action", "source"} \
+                and action == "raise" and type(stage) is str \
+                and verdict.get("source") == stage:
+            return {"action": "raise", "source": stage}
+        return None
+    phase = facts.get("phase")
+    expected = None
+    if phase == "validate":
+        title_empty = facts.get("title_empty")
+        inverted = facts.get("end_before_start")
+        if type(title_empty) is not bool \
+                or type(inverted) is not bool:
+            return None
+        expected = "refuse_title" if title_empty else \
+            "refuse_range" if inverted else "proceed"
+    elif phase == "account_set":
+        filtered = facts.get("filtered")
+        count = facts.get("account_count")
+        if type(filtered) is not bool or type(count) is not int \
+                or count < 0:
+            return None
+        expected = "empty" if filtered and count == 0 else "proceed"
+    elif phase == "import_row":
+        flags = [facts.get(k) for k in
+                 ("summary_empty", "has_dtstart", "inverted")]
+        if any(type(f) is not bool for f in flags):
+            return None
+        expected = "skip" if flags[0] or not flags[1] or flags[2] \
+            else "proceed"
+    elif phase == "upsert":
+        uid_empty = facts.get("uid_empty")
+        match = facts.get("match_count")
+        if type(uid_empty) is not bool or type(match) is not int \
+                or match < 0:
+            return None
+        if uid_empty:
+            expected = "insert_new"
+        elif match == 0:
+            expected = "insert"
+        else:
+            if set(verdict) != {"action", "extra_count"} \
+                    or action != "update_keep" \
+                    or type(verdict.get("extra_count")) is not int \
+                    or verdict["extra_count"] != match - 1:
+                return None
+            return {"action": "update_keep",
+                    "extra_count": match - 1}
+    else:
+        return None
+    if set(verdict) != {"action"} or action != expected:
+        return None
+    return {"action": expected}
 
 
 def judged_calendar_space(value: Any) -> Optional[str]:

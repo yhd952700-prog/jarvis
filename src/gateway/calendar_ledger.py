@@ -68,18 +68,27 @@ async def _read_capped_upload(file: UploadFile, cap: int, detail: str) -> bytes:
 
 
 def _visible_accounts(context: AccountContext) -> list:
-    """读可见的账号集合：自己子树；根额外可见分账前旧数据（account_id=''）。"""
-    ids = list(context.subtree)
-    if context.is_root:
+    """读可见的账号集合：自己子树；根额外可见分账前旧数据（account_id=''）。
+
+    calendar-check-c: subtree 裸串是一个 principal 不逐字
+    拆，is_root 只认真 True（"false" 不读根），垃圾元素
+    丢弃 fail-closed。"""
+    from src.common.calendar_value import account_ids_or_none
+
+    ids = account_ids_or_none(getattr(context, "subtree", None)) or []
+    if getattr(context, "is_root", None) is True and "" not in ids:
         ids.append("")
     return ids
 
 
 def _writable_accounts(context: AccountContext) -> list:
     """写/删可作用的账号集合：只自己；根可管整树（含旧数据）。"""
-    if context.is_root:
+    if getattr(context, "is_root", None) is True:
         return _visible_accounts(context)
-    return [context.principal]
+    from src.common.calendar_value import account_or_none
+
+    principal = account_or_none(getattr(context, "principal", None))
+    return [principal] if principal else []
 
 
 def _event_out(event) -> Dict[str, Any]:
