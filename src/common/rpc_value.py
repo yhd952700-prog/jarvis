@@ -19,17 +19,23 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import unicodedata
 from typing import Any, Dict, Optional
 
 from .catalog_value import label_or_none
 from .mcp_value import (
     mcp_description_or_empty, mcp_name_or_none, mcp_secret_text,
-    mcp_tool_name_or_none,
+    mcp_tool_name_or_none, mcp_unsafe_text,
 )
 
 MAX_DEPTH = 16
 MAX_NODES = 4096
 MAX_TEXT = 65536
+# Aggregate text budget (rpc-check-b): the node budget alone let
+# 4096 strings of 64k ride as a 256MB argument/result/schema.
+# 262144 aligns the mcp write-call arguments byte cap.
+MAX_TOTAL_TEXT = 262144
+MAX_FINGERPRINT_TEXT = 1048576
 MAX_CONTENT_ITEMS = 128
 MAX_IDENTITY = 200
 _FINGERPRINT_FIELDS = (
@@ -56,7 +62,18 @@ def rpc_identity_or_none(value: Any) -> Optional[str]:
     """
     if value is None or (type(value) is str and value == ""):
         return ""
-    return label_or_none(value, MAX_IDENTITY)
+    clean = label_or_none(value, MAX_IDENTITY)
+    if clean is None:
+        return None
+    # Reserved spellings (rpc-check-b, human/feature shape):
+    # principal:/role:/global_legacy/__unassigned__ posed as an
+    # agent/Space identity on the execution attribution path.
+    squashed = unicodedata.normalize(
+        "NFKC", clean).replace(" ", "").casefold()
+    if squashed in ("__unassigned__", "global_legacy") \
+            or squashed.startswith(("role:", "principal:")):
+        return None
+    return clean
 
 
 def _json_safe(value: Any, depth: int, budget: list,
@@ -77,6 +94,14 @@ def _json_safe(value: Any, depth: int, budget: list,
     if type(value) is str:
         if len(value) > MAX_TEXT:
             return _BAD
+        budget[1] -= len(value)
+        # Surrogate/noncharacter/bidi text refused (rpc-check-b):
+        # a surrogate env value crashed fingerprint encoding, and
+        # invisible text rode arguments/results verbatim. Emoji
+        # variation selectors keep their legitimate use.
+        if budget[1] < 0 or mcp_unsafe_text(
+                value, multiline=True, allow_variation=True):
+            return _BAD
         if refuse_secret and mcp_secret_text(value):
             return _BAD
         return value
@@ -95,8 +120,24 @@ def _json_safe(value: Any, depth: int, budget: list,
         if len(value) > MAX_NODES:
             return _BAD
         out = {}
+        canonical_keys = set()
         for key, item in dict.items(value):
-            if type(key) is not str or len(key) > MAX_IDENTITY:
+            if type(key) is not str or len(key) > MAX_IDENTITY \
+                    or mcp_unsafe_text(key):
+                return _BAD
+            # Canonical duplicate keys (rpc-check-b, mcp-check-d
+            # shape): NFD/NFC and NBSP/space spellings are one
+            # argument spelled twice; the executor must not see a
+            # shadow second value the approver never saw.
+            canonical = " ".join(
+                "".join(" " if unicodedata.category(ch) == "Zs"
+                        else ch for ch in unicodedata.normalize(
+                            "NFC", key)).split())
+            if canonical in canonical_keys:
+                return _BAD
+            canonical_keys.add(canonical)
+            budget[1] -= len(key)
+            if budget[1] < 0:
                 return _BAD
             if refuse_secret and mcp_secret_text(key):
                 return _BAD
@@ -125,7 +166,7 @@ def rpc_arguments_or_none(value: Any) -> Optional[Dict[str, Any]]:
     """
     if type(value) is not dict:
         return None
-    clean = _json_safe(value, 0, [MAX_NODES])
+    clean = _json_safe(value, 0, [MAX_NODES, MAX_TOTAL_TEXT])
     return clean if type(clean) is dict else None
 
 
@@ -145,7 +186,8 @@ def rpc_fingerprint(server_cfg: Any) -> Optional[str]:
         if value is None:
             fields[key] = None
             continue
-        clean = _json_safe(value, 0, [MAX_NODES])
+        clean = _json_safe(
+            value, 0, [MAX_NODES, MAX_FINGERPRINT_TEXT])
         if clean is _BAD:
             return None
         fields[key] = clean
@@ -153,6 +195,16 @@ def rpc_fingerprint(server_cfg: Any) -> Optional[str]:
         fields, ensure_ascii=False, sort_keys=True,
         separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _safe_attr(obj: Any, name: str) -> Any:
+    """External-object attribute read that never runs a hook
+    into judgement (rpc-check-b): an evil property crashed the
+    result/discovery shaping instead of reading as absent."""
+    try:
+        return getattr(obj, name, None)
+    except Exception:  # noqa: BLE001 - external shape, fail-closed
+        return None
 
 
 def rpc_result_text(result: Any, tool_name: Any) -> str:
@@ -164,17 +216,19 @@ def rpc_result_text(result: Any, tool_name: Any) -> str:
     no content, never a str() dump.
     """
     tool = rpc_tool_name(tool_name) or "tool"
-    content = getattr(result, "content", None)
+    content = _safe_attr(result, "content")
     texts = []
     total = 0
     if type(content) in (list, tuple):
         for item in content[:MAX_CONTENT_ITEMS]:
-            text = getattr(item, "text", None)
+            text = _safe_attr(item, "text")
             # Exact str + secret refusal (bridge-check-c): an
             # external server returning a credential (or split
             # spelling) rode verbatim to the model/logs, and an
             # evil str subclass crashed the join via __len__.
             if type(text) is not str or not text \
+                    or mcp_unsafe_text(
+                        text, multiline=True, allow_variation=True) \
                     or mcp_secret_text(text):
                 continue
             total += len(text)
@@ -183,13 +237,14 @@ def rpc_result_text(result: Any, tool_name: Any) -> str:
                 break
             texts.append(text)
     joined = "\n".join(texts).strip()
-    if getattr(result, "is_error", False) is True:
+    if _safe_attr(result, "is_error") is True:
         return f"MCP 工具 {tool} 返回错误：{joined or '（无内容）'}"
     if joined:
         return joined
-    structured = getattr(result, "structured_content", None)
+    structured = _safe_attr(result, "structured_content")
     if structured is not None:
-        clean = _json_safe(structured, 0, [MAX_NODES],
+        clean = _json_safe(structured, 0,
+                           [MAX_NODES, MAX_TOTAL_TEXT],
                            refuse_secret=True)
         if clean is not _BAD:
             return json.dumps(clean, ensure_ascii=False)
@@ -197,31 +252,59 @@ def rpc_result_text(result: Any, tool_name: Any) -> str:
 
 
 def rpc_discovered_tool(tool: Any) -> Optional[Dict[str, Any]]:
-    """One tools/list entry -> bounded JSON-safe dict or None."""
-    name = rpc_tool_name(getattr(tool, "name", None))
+    """One tools/list entry -> bounded JSON-safe dict or None.
+
+    Garbage annotations/schema refuse the whole tool
+    (rpc-check-b): replacing them with empty defaults hid a
+    destructiveHint / locator parameter and classified the
+    tool read. Both schema spellings present must agree --
+    a benign ``input_schema`` must not hide a locator
+    ``inputSchema`` (mcp-check-d shape at discovery time).
+    """
+    name = rpc_tool_name(_safe_attr(tool, "name"))
     if name is None:
         return None
     description = mcp_description_or_empty(
-        getattr(tool, "description", None))
-    annotations = getattr(tool, "annotations", None)
-    if hasattr(annotations, "model_dump"):
+        _safe_attr(tool, "description"))
+    annotations = _safe_attr(tool, "annotations")
+    if annotations is not None and type(annotations) is not dict:
+        dump = _safe_attr(annotations, "model_dump")
+        if not callable(dump):
+            return None
         try:
-            annotations = annotations.model_dump()
-        except Exception:
-            annotations = {}
-    clean_annotations = _json_safe(
-        annotations, 0, [MAX_NODES], refuse_secret=True) \
-        if type(annotations) is dict else _BAD
-    schema = getattr(tool, "input_schema", None) \
-        or getattr(tool, "inputSchema", None)
-    clean_schema = _json_safe(
-        schema, 0, [MAX_NODES], refuse_secret=True) \
-        if type(schema) is dict else _BAD
+            annotations = dump()
+        except Exception:  # noqa: BLE001 - external shape
+            return None
+    if annotations is None:
+        clean_annotations: Dict[str, Any] = {}
+    elif type(annotations) is dict:
+        judged = _json_safe(
+            annotations, 0, [MAX_NODES, MAX_TOTAL_TEXT],
+            refuse_secret=True)
+        if type(judged) is not dict:
+            return None
+        clean_annotations = judged
+    else:
+        return None
+    schemas = []
+    for field in ("input_schema", "inputSchema"):
+        schema = _safe_attr(tool, field)
+        if schema is None:
+            continue
+        if type(schema) is not dict:
+            return None
+        judged = _json_safe(
+            schema, 0, [MAX_NODES, MAX_TOTAL_TEXT],
+            refuse_secret=True)
+        if type(judged) is not dict:
+            return None
+        schemas.append(judged)
+    if len(schemas) == 2 and schemas[0] != schemas[1]:
+        return None
     return {
         "name": name,
         "description": description,
-        "inputSchema": clean_schema if type(clean_schema) is dict
+        "inputSchema": schemas[0] if schemas
         else {"type": "object", "properties": {}},
-        "annotations": clean_annotations
-        if type(clean_annotations) is dict else {},
+        "annotations": clean_annotations,
     }

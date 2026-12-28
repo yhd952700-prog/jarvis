@@ -43,12 +43,16 @@ def _noncharacter(ch: str) -> bool:
     return 0xFDD0 <= ord(ch) <= 0xFDEF or ord(ch) & 0xFFFE == 0xFFFE
 
 
-def _unsafe_text(text: str, *, multiline: bool = False) -> bool:
+def _unsafe_text(text: str, *, multiline: bool = False,
+                 allow_variation: bool = False) -> bool:
     """Invisible-format / surrogate text (ZWJ/ZWNJ keep name use)."""
     for ch in text:
         if ch in ("\u200c", "\u200d"):
             continue
         if multiline and ch in "\n\t\r":
+            continue
+        if allow_variation and ("\ufe00" <= ch <= "\ufe0f"
+                                or "\U000e0100" <= ch <= "\U000e01ef"):
             continue
         if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") \
                 or ch == "\u034f" or "\ufe00" <= ch <= "\ufe0f" \
@@ -56,6 +60,13 @@ def _unsafe_text(text: str, *, multiline: bool = False) -> bool:
                 or _noncharacter(ch):
             return True
     return False
+
+
+def mcp_unsafe_text(value: Any, *, multiline: bool = False,
+                    allow_variation: bool = False) -> bool:
+    """Public unsafe-text judgement for sibling authorities."""
+    return type(value) is not str or _unsafe_text(
+        value, multiline=multiline, allow_variation=allow_variation)
 
 
 def _secret(text: str) -> bool:
