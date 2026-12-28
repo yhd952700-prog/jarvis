@@ -60,6 +60,8 @@ from src.common.metrics_value import (
     judged_presentation_space,
     presentation_error_parts,
     presentation_gate_or_none,
+    presentation_name_or,
+    presentation_refill_text,
     presentation_verdict_or_none,
 )
 
@@ -135,12 +137,14 @@ def build_request(
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if not isinstance(response, Mapping):
+    # presentation-check-b: evil Mapping get() hooks forged
+    # ok/result; only an exact dict envelope counts.
+    if type(response) is not dict:
         raise ForecastPresentationContractError(
             "forecast presentation core refused: malformed response")
-    if response.get("ok") is True:
-        return response.get("result")
-    parts = presentation_error_parts(response.get("error"))
+    if dict.get(response, "ok") is True:
+        return dict.get(response, "result")
+    parts = presentation_error_parts(dict.get(response, "error"))
     if parts["name"] == "ForecastPresentationCoreError" \
             and parts["reason"]:
         raise ForecastPresentationRefusalError(
@@ -168,7 +172,7 @@ class ForecastPresentationClient:
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
                 "forecast presentation sidecar unavailable: "
-                f"{type(exc).__name__}") from exc
+                f"{presentation_name_or(type(exc).__name__, 'Exception')}") from exc
         return unwrap_response(response)
 
 
@@ -182,14 +186,16 @@ def sidecar_transport(sidecar: Any) -> Transport:
     def transport(request: dict[str, Any]) -> dict[str, Any]:
         # presentation-check 2026-12-27: garbage envelope
         # rode IPC and touched the sidecar; judge first.
-        if not isinstance(request, Mapping):
+        if type(request) is not dict:
             raise SidecarUnavailableError(
                 "forecast presentation op has no IPC envelope "
                 "without a Space")
-        space_id = judged_presentation_space(request.get("space_id"))
+        space_id = judged_presentation_space(
+            dict.get(request, "space_id"))
         method = judged_presentation_method(
-            request.get("method"), METHODS)
-        params = judged_presentation_params(request.get("params"))
+            dict.get(request, "method"), METHODS)
+        params = judged_presentation_params(
+            dict.get(request, "params"))
         if space_id is None or method is None or params is None:
             raise SidecarUnavailableError(
                 "forecast presentation op has no IPC envelope "
@@ -205,24 +211,31 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
+            raw = getattr(exc, "message", None)
+            message = raw if type(raw) is str \
+                and len(raw) <= 4096 else str(exc)[:4096]
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
                              message, re.S)
             if match and match.group(1) == \
                     "ForecastPresentationCoreError":
-                return {"ok": False, "error": {
+                parts = presentation_error_parts({
                     "name": "ForecastPresentationCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": match.group(3)})
+                return {"ok": False, "error": {
+                    "name": parts["name"],
+                    "reason": parts["reason"],
+                    "message": parts["message"]}}
             raise SidecarUnavailableError(
                 "forecast presentation sidecar unavailable: "
-                f"{type(exc).__name__}") from exc
-        if not isinstance(outcome, Mapping) \
+                f"{presentation_name_or(type(exc).__name__, 'Exception')}"
+            ) from exc
+        if type(outcome) is not dict \
                 or "outcome" not in outcome:
             raise SidecarUnavailableError(
                 "forecast presentation sidecar unavailable: "
                 "malformed outcome")
-        return {"ok": True, "result": outcome["outcome"]}
+        return {"ok": True, "result": dict.get(outcome, "outcome")}
 
     return transport
 
@@ -342,8 +355,8 @@ def _error_fact(exc: Exception) -> dict[str, Any]:
     # presentation-check 2026-12-27: raw exception text
     # (secret series values included) rode IPC facts and
     # the raised error; only the type name crosses.
-    return {"t": "error", "error": type(exc).__name__,
-            "message": type(exc).__name__}
+    name = presentation_name_or(type(exc).__name__, "Exception")
+    return {"t": "error", "error": name, "message": name}
 
 
 def _float_fact(value: Any) -> tuple[dict[str, Any], float | None]:
@@ -402,10 +415,13 @@ def _steps_fact(steps: Any) -> dict[str, Any]:
 
 
 def _type_name(value: Any) -> str:
+    # presentation-check-b: secret-shaped module/class names
+    # rode IPC facts; judged identifier names only.
     cls = type(value)
     if cls.__module__ in ("builtins", "__main__"):
-        return cls.__name__
-    return f"{cls.__module__}.{cls.__qualname__}"
+        return presentation_name_or(cls.__name__, "object")
+    return presentation_name_or(
+        f"{cls.__module__}.{cls.__qualname__}", "object")
 
 
 def _element_fact(element: Any) -> dict[str, Any]:
@@ -444,8 +460,14 @@ def _result_facts(result: Any) -> tuple[dict[str, Any], Any]:
     slope = _attr_float_fact(result, "slope")
     historical = _attr_float_fact(result, "historical_avg")
     try:
-        projected_items = [_element_fact(item)
-                           for item in result.projected]
+        # presentation-check-b: unbounded projected walk hung
+        # on an infinite/huge injected sequence; cap aligns
+        # the forecast projected authority (1_000_000).
+        projected_items = []
+        for item in result.projected:
+            if len(projected_items) >= 1_000_000:
+                raise ValueError("projected too large")
+            projected_items.append(_element_fact(item))
         projected: dict[str, Any] = {"t": "items",
                                      "items": projected_items}
     except Exception as exc:
@@ -523,7 +545,8 @@ def judge_presentation(
                 verdict = _judged_verdict(default_client().call(
                     "unavailable", GLOBAL_SPACE,
                     {"values": facts,
-                     "error_type": type(exc).__name__}))
+                     "error_type": presentation_name_or(
+                         type(exc).__name__, "Exception")}))
             else:
                 result_facts, trend_obj = _result_facts(result)
                 verdict = _judged_verdict(default_client().call(
@@ -532,10 +555,8 @@ def judge_presentation(
     _raise_verdict_error(verdict)
     # presentation-check 2026-12-27: container label/steps
     # rode the result; only bounded text / true int refill.
-    judged_label = label if isinstance(label, str) \
-        and len(label) <= 2000 else ""
-    judged_steps = steps if isinstance(steps, int) \
-        and not isinstance(steps, bool) else None
+    judged_label = presentation_refill_text(label)
+    judged_steps = steps if type(steps) is int else None
     base = {"label": judged_label, "sample": verdict["sample"],
             "steps": judged_steps}
     status = verdict["status"]
@@ -548,8 +569,9 @@ def judge_presentation(
         return {**base, "status": status, "projected": None,
                 "interval": None, "note": verdict["note"]}
     trend = verdict["trend"] if forecaster is None else (
-        trend_obj if isinstance(trend_obj, str)
-        and len(trend_obj) <= 128 else None)
+        presentation_refill_text(trend_obj, cap=128)
+        or ("" if type(trend_obj) is str and not trend_obj
+            else None))
     return {
         **base,
         "status": status,

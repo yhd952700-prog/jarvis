@@ -252,11 +252,43 @@ def judged_presentation_params(value: Any) -> Optional[dict]:
 
 
 def presentation_error_parts(error: Any) -> dict:
+    # presentation-check-b: failure text judgement does not
+    # screen secret-shaped/bidi text, so a plain-string
+    # secret message/reason rode the raised error verbatim.
     from src.common.failure_value import failure_error_parts
     parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "forecast presentation core refused"
-    return parts
+    name = _presentation_text(parts.get("name"), cap=128)
+    message = _presentation_text(parts.get("message"))
+    reason = _presentation_text(parts.get("reason"), cap=128)
+    return {
+        "name": name if name and name.strip() else "Error",
+        "message": message if message and message.strip()
+        and message != "model failure core refused"
+        else "forecast presentation core refused",
+        "reason": reason if reason and reason.strip() else None,
+        "params": parts.get("params") or {},
+    }
+
+
+def presentation_refill_text(value: Any, cap: int = 2000) -> str:
+    """Local label/trend refill: exact bounded secret/bidi-free
+    text only; garbage (incl. evil-len subclasses) reads ""."""
+    text = _presentation_text(value, cap=cap)
+    return text if text is not None else ""
+
+
+def presentation_name_or(value: Any, default: str) -> str:
+    """Dotted identifier name (type/module) for IPC facts:
+    exact bounded identifier segments only, secret-shaped
+    class/module names read the neutral default."""
+    import re
+    if type(value) is not str or len(value) > 256:
+        return default
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*"
+                        r"(\.[A-Za-z_][A-Za-z0-9_]*)*", value):
+        return default
+    from src.common.redaction import contains_secret
+    return default if contains_secret(value) else value
 
 
 def _presentation_count(value: Any) -> Optional[int]:
@@ -277,9 +309,13 @@ def _presentation_decimal(value: Any) -> Optional[float]:
     if not re.fullmatch(r"-?\d+(\.\d+)?([eE][+-]?\d+)?", value):
         return None
     try:
-        return float(value)
+        decoded = float(value)
     except ValueError:
         return None
+    # presentation-check-b: finite text overflowing to inf
+    # ("1e999") is not canonical roundDecimal output (that
+    # emits "inf"); garbage reads None, fail closed.
+    return decoded if math.isfinite(decoded) else None
 
 
 def _presentation_text(value: Any, cap: int = 2000) -> Optional[str]:
@@ -301,28 +337,36 @@ def presentation_verdict_or_none(value: Any) -> Optional[dict]:
     interval/note/trend/basis read None (fail closed)."""
     if type(value) is not dict:
         return None
-    error = value.get("error")
+    error = dict.get(value, "error")
     if error is not None:
-        if error not in _PRESENTATION_ERRORS:
+        if type(error) is not str \
+                or error not in _PRESENTATION_ERRORS:
             return None
-        message = _presentation_text(value.get("message", ""))
+        message = _presentation_text(dict.get(value, "message", ""))
         if message is None:
             return None
         return {"error": error, "message": message}
-    status = value.get("status")
-    sample = _presentation_count(value.get("sample"))
-    if status not in _PRESENTATION_STATUSES or sample is None:
+    status = dict.get(value, "status")
+    sample = _presentation_count(dict.get(value, "sample"))
+    if type(status) is not str \
+            or status not in _PRESENTATION_STATUSES \
+            or sample is None:
+        return None
+    # presentation-check-b: sample/status consistency the TS
+    # core really emits (MIN_FORECAST_SAMPLE=4); a tampered
+    # ok verdict on 0 samples is a fake presentation.
+    if status == "ok" and sample < 4:
         return None
     if status in ("insufficient_sample", "unavailable"):
-        note = _presentation_text(value.get("note"))
+        note = _presentation_text(dict.get(value, "note"))
         if note is None or not note.strip():
             return None
         cleaned = {"error": None, "status": status,
                    "sample": sample, "note": note}
         if status == "insufficient_sample":
             required = _presentation_count(
-                value.get("required_sample"))
-            if required is None or required < 1:
+                dict.get(value, "required_sample"))
+            if sample >= 4 or required != 4:
                 return None
             cleaned["required_sample"] = required
         return cleaned
@@ -393,6 +437,8 @@ def presentation_gate_or_none(value: Any) -> Optional[dict]:
     proceed = value.get("proceed")
     sample = _presentation_count(value.get("sample"))
     if type(proceed) is not bool or sample is None:
+        return None
+    if proceed and sample < 4:
         return None
     if proceed:
         return {"error": None, "proceed": True, "sample": sample}
