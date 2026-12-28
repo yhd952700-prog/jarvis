@@ -458,25 +458,37 @@ def crm_dict_rows(data: Any, key: str) -> list:
 
 
 def crm_deep_copy(value: Any, _depth: int = 0) -> Any:
-    """读面深拷贝：只留 JSON 原生有界形状，嵌套不再别名原载荷
-    （浅 dict() 此前让调用方改 extra/properties 毒化上游行）。"""
+    """读面深拷贝：只留 JSON 原生有界形状，嵌套不再别名原载荷。
+
+    Exact types only (vision-check-d): evil dict/list/int/str
+    subclass hooks never run; dict keys canonicalise NFKC so a
+    fullwidth key cannot shadow the real one (first wins,
+    invisible/bidi keys drop); -0.0 normalises to 0.0.
+    """
     if _depth > 20:
         return None
-    if value is None or isinstance(value, bool):
+    if value is None or type(value) is bool:
         return value
-    if isinstance(value, int):
+    if type(value) is int:
         return value if abs(value) <= 10 ** 15 else 0
-    if isinstance(value, float):
-        return value if math.isfinite(value) else None
-    if isinstance(value, str):
+    if type(value) is float:
+        return (value + 0.0) if math.isfinite(value) else None
+    if type(value) is str:
         return value[:100000]
-    if isinstance(value, dict):
-        return {str(k)[:256]: crm_deep_copy(v, _depth + 1)
-                for k, v in list(value.items())[:1000]
-                if isinstance(k, str)}
-    if isinstance(value, list):
-        return [crm_deep_copy(v, _depth + 1)
-                for v in value[:1000]]
+    if type(value) is dict:
+        out = {}
+        for k, v in list(value.items())[:1000]:
+            if type(k) is not str or len(k) > 1024:
+                continue
+            key = unicodedata.normalize("NFKC", k)[:256]
+            if not key or key in out or any(
+                    unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+                    and ch not in ("\u200c", "\u200d") for ch in key):
+                continue
+            out[key] = crm_deep_copy(v, _depth + 1)
+        return out
+    if type(value) is list:
+        return [crm_deep_copy(v, _depth + 1) for v in value[:1000]]
     return None
 
 

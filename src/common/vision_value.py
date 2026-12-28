@@ -8,18 +8,19 @@ modality garbage rode into source/provenance as a repr, and
 Observation/WorldModel direct shapes crashed or aliased.
 Judgement of entity/state/confidence/combine stays with the
 TS core ``sidecar/src/perception-judgement.ts``; this module
-only judges shapes.  Single-line text delegates to
-``policy_value``, confidence to ``ocr_value``, deep copy to
+only judges shapes.  Labels delegate to
+``catalog_value``, confidence to ``ocr_value``, deep copy to
 ``crm_value`` -- no second copy of those judgements.
 """
 from __future__ import annotations
 
 import re
+import unicodedata
+from itertools import islice
 from typing import Any, List, Optional
 
 from src.common.crm_value import crm_deep_copy
 from src.common.ocr_value import ocr_confidence_or_zero
-from src.common.policy_value import single_line_text
 
 MAX_ITEMS = 32
 MAX_BYTES = 64 * 1024 * 1024
@@ -34,37 +35,51 @@ _MODALITY_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}\Z")
 
 
 def modality_or_none(value: Any) -> Optional[str]:
-    """Modality token: strip/lower, closed token shape, else None."""
-    if not isinstance(value, str):
+    """Modality token: one canonical spelling, closed shape.
+
+    Label judgement delegates to catalog_value (vision-check-d):
+    a fullwidth spelling is the same modality, a homoglyph /
+    invisible / evil-subclass spelling is refused, never a
+    second modality beside the real one.
+    """
+    from src.common.catalog_value import label_or_none
+
+    judged = label_or_none(value, 32)
+    if judged is None:
         return None
-    text = value.strip().lower()
+    text = judged.lower()
     return text if _MODALITY_RE.fullmatch(text) else None
 
 
 def label_or_empty(value: Any, cap: int = MAX_LABEL_CHARS) -> str:
-    """Bounded single-line label; containers read empty, never repr."""
-    return single_line_text(value, cap)
+    """Bounded label, one canonical spelling (catalog authority).
+
+    Fullwidth is the same label; homoglyph/invisible/pure-
+    punctuation/secret labels read empty, never a shadow label.
+    """
+    from src.common.catalog_value import label_or_empty as _judged
+
+    return _judged(value, cap)
 
 
 def keywords_or_empty(value: Any) -> List[str]:
     """Bare string is one keyword; garbage entries are skipped.
 
-    Lower-cased, stripped, de-duplicated in order, capped.
-    Empty keywords never match (they previously became the
-    entity with a hit count of len(text)+1).
+    Exact containers only (evil iterators never run), scan
+    bounded, each keyword canonicalised by the label authority
+    so a fullwidth spelling de-duplicates with the real one;
+    pure-punctuation/invisible keywords never match.
     """
-    if isinstance(value, str):
+    if type(value) is str:
         entries: Any = [value]
-    elif isinstance(value, (list, tuple, set, frozenset)):
-        entries = value
+    elif type(value) in (list, tuple, set, frozenset):
+        entries = islice(iter(value), 1000)
     else:
         return []
     out: List[str] = []
     seen = set()
     for entry in entries:
-        if not isinstance(entry, str):
-            continue
-        word = single_line_text(entry, MAX_KEYWORD_CHARS).lower()
+        word = label_or_empty(entry, MAX_KEYWORD_CHARS).lower()
         if word and word not in seen:
             seen.add(word)
             out.append(word)
@@ -74,22 +89,26 @@ def keywords_or_empty(value: Any) -> List[str]:
 
 
 def text_or_empty(value: Any) -> str:
-    """Text input: str as-is, bytes decoded, anything else empty.
+    """Text input: exact str, exact bytes decoded, else empty.
 
-    None/list/dict/number previously str()-ified into a repr
-    that read UNDERSTOOD with a fabricated word count.
+    Evil str subclasses never ride; bidi/invisible format
+    controls are stripped (newlines/tabs and ZWNJ/ZWJ keep)
+    so perceived text cannot forge its display order.
     """
-    if isinstance(value, str):
-        return value[:MAX_TEXT_CHARS]
-    if isinstance(value, (bytes, bytearray, memoryview)):
-        return bytes(value).decode(
-            "utf-8", "replace")[:MAX_TEXT_CHARS]
-    return ""
+    if type(value) in (bytes, bytearray, memoryview):
+        value = bytes(value).decode("utf-8", "replace")
+    if type(value) is not str:
+        return ""
+    text = value[:MAX_TEXT_CHARS]
+    return "".join(
+        ch for ch in text
+        if ch in ("\n", "\t", "\u200c", "\u200d")
+        or unicodedata.category(ch) not in ("Cc", "Cf", "Cs", "Zl", "Zp"))
 
 
 def bytes_or_none(value: Any) -> Optional[bytes]:
-    """Media bytes: bytes-like only, non-empty, size-capped."""
-    if not isinstance(value, (bytes, bytearray, memoryview)):
+    """Media bytes: exact bytes-like only, non-empty, capped."""
+    if type(value) not in (bytes, bytearray, memoryview):
         return None
     if not value or len(value) > MAX_BYTES:
         return None
@@ -102,10 +121,20 @@ def confidence_or_zero(value: Any) -> float:
 
 
 def filename_or_default(value: Any, default: str) -> str:
-    """Bare filename only: no directories, no control characters."""
-    text = single_line_text(value, MAX_LABEL_CHARS)
-    text = text.replace("\\", "/").rsplit("/", 1)[-1].strip(" .")
-    return text or default
+    """Bare filename only; Windows alias/reserved reads default.
+
+    Separators (incl. fullwidth) drop directories, then the
+    component judgement delegates to path_value: CON/ADS/
+    trailing-dot aliases never name a different file on
+    Windows than the one judged here (vision-check-d).
+    """
+    if type(value) is not str or len(value) > 1024:
+        return default
+    text = unicodedata.normalize("NFKC", value)
+    text = text.replace("\\", "/").rsplit("/", 1)[-1].strip()
+    from src.common.path_value import component_or_none
+
+    return component_or_none(text) or default
 
 
 def language_or_default(value: Any, default: str = "zh") -> str:
@@ -121,7 +150,7 @@ def language_or_default(value: Any, default: str = "zh") -> str:
 
 def dict_or_empty(value: Any) -> dict:
     """Bounded JSON-native deep copy of a dict; else empty."""
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {}
     copied = crm_deep_copy(value)
     return copied if isinstance(copied, dict) else {}
@@ -129,10 +158,10 @@ def dict_or_empty(value: Any) -> dict:
 
 def relations_or_empty(value: Any) -> List[dict]:
     """Relation rows: dict rows only, deep-copied, capped."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     return [dict_or_empty(row) for row in value[:MAX_RELATIONS]
-            if isinstance(row, dict)]
+            if type(row) is dict]
 
 
 def deep_copy(value: Any) -> Any:
@@ -141,52 +170,60 @@ def deep_copy(value: Any) -> Any:
 
 
 def space_id_or_empty(value: Any) -> str:
-    """Space identity: text (legacy int id ok), never container repr."""
-    if isinstance(value, int) and not isinstance(value, bool):
+    """Space identity: one canonical spelling (label authority).
+
+    Legacy exact int id ok; a fullwidth/NBSP spelling is the
+    same Space, homoglyph/invisible/evil shapes read empty.
+    """
+    if type(value) is int:
         return str(value)
-    return single_line_text(value, 256)
+    return label_or_empty(value, 256)
 
 
 def strict_int_or_none(value: Any) -> Optional[int]:
-    """True int only: bool/float/str/container read None."""
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    return value
+    """Exact int only: bool/float/str/subclass read None."""
+    return value if type(value) is int else None
 
 
 def bound_int_or_none(value: Any) -> Optional[int]:
-    """Dimension bound: true int or legacy digit string."""
+    """Dimension bound: exact int or legacy digit string.
+
+    Fullwidth digits canonicalise; an overlong digit string
+    reads None instead of crashing int() conversion limits.
+    """
     strict = strict_int_or_none(value)
     if strict is not None:
         return strict
-    if isinstance(value, str) and value.strip().isdigit():
-        return int(value.strip())
+    if type(value) is not str or len(value) > 64:
+        return None
+    text = unicodedata.normalize("NFKC", value).strip()
+    if text.isascii() and text.isdigit() and len(text) <= 18:
+        return int(text)
     return None
 
 
 def allowed_formats_judged(value: Any, known: Any):
-    """Allowed-format set judgement.
+    """Allowed-format set judgement, one canonical spelling.
 
-    A bare string is one format (previously split into
-    characters); garbage entries read as bounded unknown
-    labels, never container repr (a token dict rode into the
-    error text).  Returns (frozenset, unknown_sorted).
+    A bare string is one format; a fullwidth spelling is the
+    same format; exact containers only, scan bounded, garbage
+    entries read as bounded unknown labels, never repr.
+    Returns (frozenset, unknown_sorted).
     """
-    if isinstance(value, str):
+    if type(value) is str:
         entries: Any = [value]
-    elif isinstance(value, (list, tuple, set, frozenset)):
-        entries = value
+    elif type(value) in (list, tuple, set, frozenset):
+        entries = islice(iter(value), 1000)
     else:
         return frozenset(), ["<invalid>"]
     allowed = set()
     unknown = []
     for entry in entries:
-        if isinstance(entry, str):
-            name = entry.strip().upper()
-            if name in known:
-                allowed.add(name)
-            elif name:
-                unknown.append(single_line_text(name, 32))
+        name = label_or_empty(entry, 32).upper()
+        if name and name in known:
+            allowed.add(name)
+        elif name:
+            unknown.append(name)
         else:
             unknown.append("<invalid>")
     return frozenset(allowed), sorted(set(unknown))
