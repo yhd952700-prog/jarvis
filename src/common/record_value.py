@@ -32,6 +32,15 @@ noncharacters/Zl/Zp/CGJ and stray variation selectors, and
 the read face bounds/cleans stored rows (giant-int epoch
 crashed ``float()``, future epochs pinned rows fresh, secret
 identity fields rode back out, evil keys ran eq hooks).
+
+Record check c (2026-12-28): mixed-script homoglyph kinds/ids
+and reserved placeholders (``null``/``none``/``undefined``/
+``n/a``) posed as a second record identity, joiner-suffixed
+tokens split the identity, and the read face let homoglyph/
+filler shadow keys, megabyte/secret keys and unbounded key
+counts ride the JSON face.  Homoglyph judgement delegates to
+the path authority; row keys are bounded and shadow duplicates
+drop, known fields read first.
 """
 from __future__ import annotations
 
@@ -56,7 +65,11 @@ RECORD_PAYLOAD_READ_MAX_CHARS = 1_000_000
 
 _FORMAT_KEEP = frozenset("\u200c\u200d")
 _RAW_TOKEN_MAX = 4096
-_RESERVED_IDS = frozenset({"global_legacy", "__unassigned__"})
+_RESERVED_IDS = frozenset({
+    "global_legacy", "__unassigned__", "null", "none",
+    "undefined", "n/a"})
+_RECORD_ROW_MAX_KEYS = 128
+_RECORD_KEY_MAX_CHARS = 128
 _RESERVED_PREFIXES = ("role:", "principal:")
 _INVISIBLE_FILLERS = frozenset(
     "\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
@@ -95,7 +108,8 @@ def _token_or_none(value: Any, cap: int) -> Optional[str]:
     token = unicodedata.normalize("NFKC", value).strip()
     if not token or len(token) > cap:
         return None
-    if any(char.isspace() or _unsafe(char, body=False)
+    if any(char.isspace() or char in _FORMAT_KEEP
+           or _unsafe(char, body=False)
            or 0xFE00 <= ord(char) <= 0xFE0F
            or 0xE0100 <= ord(char) <= 0xE01EF
            or 0xE0000 <= ord(char) <= 0xE007F for char in token):
@@ -108,6 +122,9 @@ def _token_or_none(value: Any, cap: int) -> Optional[str]:
             or squashed.startswith(_RESERVED_PREFIXES):
         return None
     if _secret_variant(token):
+        return None
+    from .path_value import mixed_homoglyph
+    if mixed_homoglyph(token):
         return None
     return token
 
@@ -193,21 +210,36 @@ def record_row_out(row: Dict[str, Any]) -> Dict[str, Any]:
     dropped, never a second identity in the output.  Stored
     identity/kind fields re-judge canonical or read "";
     payload/text fields clean and bound; epochs judge.
+    Keys are bounded (count/length, secret-shaped dropped,
+    record-check-c) and shadow duplicates of any key drop;
+    known fields read before unknown ones so a flood of
+    garbage keys cannot push the real row out.
     """
     if type(row) is not dict and not isinstance(row, dict):
         return {}
+    known = _IDENTITY_FIELDS | {
+        "kind", "payload", "created_at", "action", "actor",
+        "detail"}
+    items = list(dict.items(row))
+    ordered = [kv for kv in items
+               if type(kv[0]) is str and kv[0] in known]
+    ordered += [kv for kv in items
+                if not (type(kv[0]) is str and kv[0] in known)]
     out: Dict[str, Any] = {}
-    for key, value in dict.items(row):
-        if type(key) is not str:
+    seen = set()
+    for key, value in ordered:
+        if len(out) >= _RECORD_ROW_MAX_KEYS:
+            break
+        if type(key) is not str or len(key) > _RECORD_KEY_MAX_CHARS:
             continue
-        if key not in out and unicodedata.normalize(
-                "NFKC", key).strip() in (
-                _IDENTITY_FIELDS | {"kind", "payload", "created_at",
-                                    "action", "actor", "detail"}) \
-                and key not in (_IDENTITY_FIELDS | {
-                    "kind", "payload", "created_at", "action",
-                    "actor", "detail"}):
+        canonical = "".join(shadow_fold_text(key).split())
+        if not canonical or canonical in seen:
             continue
+        if canonical in known and key not in known:
+            continue
+        if key not in known and _secret_variant(key):
+            continue
+        seen.add(canonical)
         if key == "created_at":
             out[key] = _epoch_or_none(value)
         elif key == "kind":
