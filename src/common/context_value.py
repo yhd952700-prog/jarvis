@@ -28,12 +28,20 @@ revived, superscript digits crashed verdict parsing, and
 huge padded text was strip-scanned unbounded. Exact copies,
 raw-length-first, secret-shape refusal (delegated to
 ``session_value``) and strict stock JSON close the residue.
+
+Context-check-d 2026-12-27: ``human:``/NFD principal
+spellings split one owner into shadow profiles, ``role:``
+stored, CGJ/VS shadow ids passed, normalised-duplicate
+keys second-won, cookie/session/otp/bearer nested keys
+rode, and far-future timestamps rendered as real.
 """
 from __future__ import annotations
 
 import ipaddress
 import json
 import math
+import re
+import time
 import unicodedata
 from typing import Any, Optional
 
@@ -47,6 +55,23 @@ MAX_ITEM_CHARS = 512
 MAX_VALUE_CHARS = 2000
 MAX_DEVICE_CHARS = 64
 _CHANNELS = frozenset({"local", "lan"})
+
+
+def _invisible_identity(text: str) -> bool:
+    # CGJ / variation selectors (Mn) split one visual identity
+    # into shadow spellings (context-check-d).
+    return any(
+        ch == "\u034f" or "\ufe00" <= ch <= "\ufe0f"
+        or "\U000e0100" <= ch <= "\U000e01ef"
+        or unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        and ch not in ("\u200c", "\u200d")
+        for ch in text)
+
+
+def _reserved_identity(text: str) -> bool:
+    folded = text.casefold()
+    return (folded.startswith(("role:", "principal:"))
+            or text == "__unassigned__")
 
 
 def judged_text_or_none(value: Any, limit: int) -> Optional[str]:
@@ -68,13 +93,48 @@ def judged_text_or_none(value: Any, limit: int) -> Optional[str]:
     judged = judge_single_line(text, limit)
     if not judged or secret_shaped_text(judged):
         return None
-    return judged
+    # NFC fold: NFD/NFC spellings of one key/name are one
+    # identity, not two shadow rows (context-check-d).
+    return unicodedata.normalize("NFC", judged)
 
 
 def require_text(value: Any, limit: int, what: str) -> str:
     judged = judged_text_or_none(value, limit)
     if judged is None:
         raise ValueError(f"invalid {what}")
+    return judged
+
+
+def judged_principal_id(value: Any) -> str:
+    """Canonical principal for context stores; garbage reads "".
+
+    Delegates folding to ``principal_names`` (sole authority):
+    ``human:alice``/``alice`` and NFD/NFC are one principal,
+    reserved ``role:``/``principal:``/``__unassigned__`` and
+    secret/invisible spellings never store (context-check-d:
+    personal context split one owner into shadow profiles and
+    stored ``role:admin``). Cap stays the context 256.
+    """
+    if not isinstance(value, str):
+        return ""
+    text = str.__str__(value)
+    if type(text) is not str or len(text) > 4096:
+        return ""
+    from .principal_names import normalize_principal
+    canonical = normalize_principal(text)
+    if not canonical or len(canonical) > MAX_PRINCIPAL_CHARS:
+        return ""
+    if _invisible_identity(canonical) or _reserved_identity(canonical):
+        return ""
+    if secret_shaped_text(canonical):
+        return ""
+    return canonical
+
+
+def require_principal_id(value: Any) -> str:
+    judged = judged_principal_id(value)
+    if not judged:
+        raise ValueError("invalid principal")
     return judged
 
 
@@ -123,6 +183,44 @@ def judged_limit(value: Any, default: int, cap: int = 100) -> int:
     return max(0, min(int.__int__(value), cap))
 
 
+_PROFILE_SENSITIVE_SEGMENTS = frozenset(
+    {"cookie", "session", "otp", "bearer", "passwd"})
+
+
+def _profile_sensitive_key(key: str) -> bool:
+    segments = [seg.lower() for seg in re.split(
+        r"[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])", key) if seg]
+    return any(seg in _PROFILE_SENSITIVE_SEGMENTS for seg in segments)
+
+
+def _profile_pre_clean(value: Any, depth: int = 0) -> Any:
+    """Exact-container pre-clean: normalised-duplicate keys
+    first-wins and cookie/session/otp/bearer variants drop
+    before ``judged_jsonable`` (which kept ``cookie`` and let
+    ``"a "``/``"a"`` second-wins; context-check-d). Evil/other
+    shapes pass through for the log authority to judge."""
+    if depth > 8:
+        return value
+    if type(value) is dict:
+        out = {}
+        for key, item in list(dict.items(value))[:1000]:
+            if type(key) is str:
+                canonical = unicodedata.normalize(
+                    "NFC", str.__str__(key).strip())
+                if not canonical or canonical in out:
+                    continue
+                if _profile_sensitive_key(canonical):
+                    continue
+                out[canonical] = _profile_pre_clean(item, depth + 1)
+            else:
+                out[key] = _profile_pre_clean(item, depth + 1)
+        return out
+    if type(value) in (list, tuple):
+        return [_profile_pre_clean(item, depth + 1)
+                for item in value[:1000]]
+    return value
+
+
 def judged_profile_value(value: Any) -> Any:
     """Bounded JSON-safe profile value: secret keys drop, strings and
     containers bounded, NaN/Inf/cycles/non-JSON read None.
@@ -144,7 +242,7 @@ def judged_profile_value(value: Any) -> Any:
             return ""
         return single_line_for_prompt(text, MAX_VALUE_CHARS)
     return judged_jsonable(
-        value,
+        _profile_pre_clean(value),
         redact=lambda s: "" if secret_shaped_text(s)
         else single_line_for_prompt(s, MAX_VALUE_CHARS))
 
@@ -176,11 +274,14 @@ def judged_epoch(value: Any) -> float:
         return 0.0
     # Exact numeric value first: giant ints crashed float()
     # and evil float hooks threw their secret (c).
+    # Past + 300s skew only: a far-future updated_at rode
+    # rendering as a real timestamp (context-check-d).
+    ceiling = min(4102444800.0, time.time() + 300)
     if isinstance(value, int):
         number = int.__int__(value)
-        return float(number) if 0 <= number <= 4102444800 else 0.0
+        return float(number) if 0 <= number <= ceiling else 0.0
     number = float.__float__(value)
-    return number if math.isfinite(number) and 0 <= number <= 4102444800 else 0.0
+    return number if math.isfinite(number) and 0 <= number <= ceiling else 0.0
 
 
 MAX_STOCK_JSON_CHARS = 1_000_000
@@ -237,11 +338,10 @@ def bounded_id(value: Any, limit: int = MAX_ID_CHARS) -> str:
         return ""
     # Normalized identity: padded variants split one Space/
     # principal into two; secret/unsafe ids rode audit (c).
-    text = text.strip()
+    text = unicodedata.normalize("NFC", text.strip())
     if not text or len(text) > limit or secret_shaped_text(text):
         return ""
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
-           for ch in text):
+    if _invisible_identity(text) or _reserved_identity(text):
         return ""
     return text
 
@@ -283,6 +383,29 @@ def verdict_indices(value: Any, count: int) -> Optional[list]:
         seen.add(index)
         out.append(index)
     return out
+
+
+def original_entry_times_ok(data: Any, now: Optional[float] = None) -> bool:
+    """Stored-original time consistency (context-check-d).
+
+    A tampered far-future ``created_at``/``expires_at`` made
+    an original immortal and eviction-proof. True entries:
+    created in the past (+300s skew), expiry after creation
+    and within the 30-day TTL ceiling.
+    """
+    if type(data) is not dict:
+        return False
+    moment = time.time() if now is None else now
+    created = data.get("created_at")
+    expires = data.get("expires_at")
+    for value in (created, expires):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False
+        if not math.isfinite(float(value)):
+            return False
+    return (0 <= float(created) <= moment + 300
+            and float(created) < float(expires)
+            <= float(created) + 30 * 24 * 3600)
 
 
 def strict_json_object(raw: Any) -> Optional[dict]:

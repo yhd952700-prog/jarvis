@@ -66,7 +66,8 @@ from src.common.env_parse import env_int
 from src.common.expiry import epoch_expired, finite_epoch
 from src.common.context_value import (
     MAX_ORIGINAL_CHARS, MAX_ORIGINAL_FILE_BYTES,
-    bounded_id, exact_text, strict_json_object)
+    bounded_id, exact_text, judged_principal_id,
+    original_entry_times_ok, strict_json_object)
 from src.common.telemetry_value import (
     is_forbidden_module, judged_lossless, judged_min_chars,
     judged_reverted, judged_token_count, only_real_true)
@@ -519,7 +520,7 @@ class SpaceOriginalStore:
             except Exception:  # noqa: BLE001 - 坏条目直接清
                 path.unlink(missing_ok=True)
                 continue
-            if data is None:
+            if data is None or not original_entry_times_ok(data, now):
                 path.unlink(missing_ok=True)
                 continue
             if epoch_expired(data.get("expires_at") or 0, now=now):
@@ -553,7 +554,8 @@ class SpaceOriginalStore:
             except Exception:  # noqa: BLE001 - 坏条目中立失败
                 return None
             judged_space = bounded_id(space_id)
-            if data is None or data.get("space_id") != judged_space:
+            if data is None or data.get("space_id") != judged_space \
+                    or not original_entry_times_ok(data):
                 return None
             if epoch_expired(data.get("expires_at") or 0):
                 path.unlink(missing_ok=True)
@@ -562,6 +564,7 @@ class SpaceOriginalStore:
             # Tampered entry under a token returned other text:
             # token/chars/content hash must all reconcile (c).
             if text is None or data.get("token") != token \
+                    or type(data.get("chars")) is not int \
                     or data.get("chars") != len(text) \
                     or retrieve_token(judged_space, text) != token:
                 return None
@@ -596,7 +599,7 @@ def _default_audit(event: str, details: Dict[str, Any]) -> None:
             AuditEventType, AuditScope, log_event)
         log_event(
             AuditEventType.CONTEXT_COMPRESSION,
-            bounded_id(details.get("principal_id")) or "jarvis",
+            judged_principal_id(details.get("principal_id")) or "jarvis",
             AuditScope.L2,
             "allow" if event != "retrieve_denied" else "deny",
             {"event": event, **{
@@ -660,7 +663,7 @@ def compress_tool_output(
                                   "non_text", 0, 0)
     text = judged_text
     space_id = bounded_id(space_id)
-    principal_id = bounded_id(principal_id)
+    principal_id = judged_principal_id(principal_id)
     tool_name = bounded_id(tool_name)
     kind = classify(text)
     threshold = judged_min_chars(min_chars, min_compress_chars()) \
@@ -769,7 +772,7 @@ def retrieve_original(
     checker = membership_checker if callable(membership_checker) \
         else _default_membership_checker
     space_id = bounded_id(space_id)
-    principal_id = bounded_id(principal_id)
+    principal_id = judged_principal_id(principal_id)
     token = exact_text(token, 32) or ""
     ids_ok = bool(space_id) and bool(principal_id) \
         and re.fullmatch(r"[0-9a-f]{32}", token) is not None

@@ -38,9 +38,10 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from ..common.context_value import (
-    MAX_ITEM_CHARS, MAX_KEY_CHARS, MAX_PRINCIPAL_CHARS, judged_epoch,
-    judged_limit, judged_profile_value, judged_text_or_none, loads_or_none,
-    render_profile_value, require_text,
+    MAX_ITEM_CHARS, MAX_KEY_CHARS, judged_epoch,
+    judged_limit, judged_principal_id, judged_profile_value,
+    judged_text_or_none, loads_or_none, render_profile_value,
+    require_principal_id, require_text,
 )
 from ..common.data_paths import resolve_store_path
 from ..common.ratio_value import ratio_or_default, unit_ratio
@@ -64,7 +65,7 @@ def _request_attribution(requested_by: Optional[str]):
         bind_system_principal,
     )
 
-    judged = judged_text_or_none(requested_by, MAX_PRINCIPAL_CHARS)
+    judged = judged_principal_id(requested_by) or None
     if judged:
         return bind_request_principal(judged)
     if acting_principal() is not None:
@@ -153,20 +154,20 @@ class UserProfile:
         if isinstance(self.preferences, dict):
             for k, v in list(dict.items(self.preferences))[:1000]:
                 key = judged_text_or_none(k, MAX_KEY_CHARS)
-                if key and isinstance(v, Preference):
+                if key and key not in prefs and isinstance(v, Preference):
                     prefs[key] = v.to_dict()
         facts = {}
         if isinstance(self.facts, dict):
             for k, v in list(dict.items(self.facts))[:1000]:
                 key = judged_text_or_none(k, MAX_KEY_CHARS)
-                if key:
+                if key and key not in facts:
                     facts[key] = judged_profile_value(v)
         rels = {}
         if isinstance(self.relationships, dict):
             for k, v in list(dict.items(self.relationships))[:1000]:
                 who = judged_text_or_none(k, MAX_ITEM_CHARS)
                 rel = judged_text_or_none(v, MAX_ITEM_CHARS)
-                if who and rel:
+                if who and rel and who not in rels:
                     rels[who] = rel
 
         def items(value: Any) -> List[str]:
@@ -177,13 +178,12 @@ class UserProfile:
             for index in range(min(base.__len__(value), 1000)):
                 item = base.__getitem__(value, index)
                 judged = judged_text_or_none(item, MAX_ITEM_CHARS)
-                if judged:
+                if judged and judged not in out:
                     out.append(judged)
             return out
 
         return {
-            "principal_id": judged_text_or_none(
-                self.principal_id, MAX_PRINCIPAL_CHARS) or "",
+            "principal_id": judged_principal_id(self.principal_id),
             "display_name": judged_text_or_none(
                 self.display_name, MAX_ITEM_CHARS),
             "preferences": prefs,
@@ -336,7 +336,7 @@ class PersonalContextManager:
         clean_confidence = unit_ratio(confidence)
         if clean_confidence is None:
             raise ValueError("confidence must be a finite ratio in [0, 1]")
-        principal_id = require_text(principal_id, MAX_PRINCIPAL_CHARS, "principal")
+        principal_id = require_principal_id(principal_id)
         key = require_text(key, MAX_KEY_CHARS, "key")
         source = judged_text_or_none(source, 64) or "explicit"
         value = judged_profile_value(value)
@@ -361,7 +361,7 @@ class PersonalContextManager:
 
         profile-check-b: garbage principal/key reads None (container
         used to crash sqlite binding on the read face)."""
-        principal_id = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS)
+        principal_id = judged_principal_id(principal_id) or None
         key = judged_text_or_none(key, MAX_KEY_CHARS)
         if not principal_id or not key:
             return None
@@ -386,7 +386,7 @@ class PersonalContextManager:
 
     def get_all_preferences(self, principal_id: str) -> Dict[str, Preference]:
         """返回该主体全部偏好（按 key 排序）。垃圾主体读空。"""
-        principal_id = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS)
+        principal_id = judged_principal_id(principal_id) or None
         if not principal_id:
             return {}
         with self._lock:
@@ -420,7 +420,7 @@ class PersonalContextManager:
         同步失败时返回 False（画像本身已落盘，只记 warning），调用方据此
         在回执里标 ``kernel_synced=false``。
         """
-        principal_id = require_text(principal_id, MAX_PRINCIPAL_CHARS, "principal")
+        principal_id = require_principal_id(principal_id)
         key = require_text(key, MAX_KEY_CHARS, "key")
         source = judged_text_or_none(source, 64) or "explicit"
         value = judged_profile_value(value)
@@ -437,7 +437,7 @@ class PersonalContextManager:
 
     def get_facts(self, principal_id: str) -> Dict[str, Any]:
         """返回该主体全部事实。垃圾主体读空。"""
-        principal_id = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS)
+        principal_id = judged_principal_id(principal_id) or None
         if not principal_id:
             return {}
         with self._lock:
@@ -456,7 +456,7 @@ class PersonalContextManager:
 
     def get_fact(self, principal_id: str, key: str) -> Optional[Any]:
         """读取单条事实。垃圾主体/key 读 None。"""
-        principal_id = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS)
+        principal_id = judged_principal_id(principal_id) or None
         key = judged_text_or_none(key, MAX_KEY_CHARS)
         if not principal_id or not key:
             return None
@@ -513,11 +513,11 @@ class PersonalContextManager:
         if table not in ("profile_facts", "profile_preferences") or \
                 kind not in ("fact", "preference"):
             return False
-        principal_id = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS)
+        principal_id = judged_principal_id(principal_id) or None
         key = judged_text_or_none(key, MAX_KEY_CHARS)
         if not principal_id or not key:
             return False
-        requested_by = judged_text_or_none(requested_by, MAX_PRINCIPAL_CHARS)
+        requested_by = judged_principal_id(requested_by) or None
         with self._lock:
             cursor = self._conn.execute(
                 f"DELETE FROM {table} WHERE principal_id = ? AND key = ?",
@@ -589,7 +589,7 @@ class PersonalContextManager:
         source: str = "assistant",
     ) -> Dict[str, Any]:
         """把模型提议的事实写进待审区，不直接进入长期记忆。"""
-        principal_id = require_text(principal_id, MAX_PRINCIPAL_CHARS, "principal")
+        principal_id = require_principal_id(principal_id)
         key = require_text(key, MAX_KEY_CHARS, "key")
         source = judged_text_or_none(source, 64) or "assistant"
         value = judged_profile_value(value)
@@ -621,7 +621,7 @@ class PersonalContextManager:
     def list_pending_facts(
         self, principal_id: str, status: str = "pending"
     ) -> List[Dict[str, Any]]:
-        principal_id = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS)
+        principal_id = judged_principal_id(principal_id) or None
         status = judged_text_or_none(status, 32)
         if not principal_id or not status:
             return []
@@ -652,7 +652,7 @@ class PersonalContextManager:
         # profile-check 2026-12-27: validate the row before consuming
         # it -- a bad-JSON/key row used to be marked approved/rejected
         # first, then read as "not found" with the fact never recorded.
-        principal_id = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS)
+        principal_id = judged_principal_id(principal_id) or None
         pending_id = judged_text_or_none(pending_id, 128)
         if not principal_id or not pending_id or \
                 status not in ("approved", "rejected"):
@@ -719,7 +719,7 @@ class PersonalContextManager:
         self._add_list_item(principal_id, "behavior", item)
 
     def _add_list_item(self, principal_id: str, kind: str, item: str) -> None:
-        principal_id = require_text(principal_id, MAX_PRINCIPAL_CHARS, "principal")
+        principal_id = require_principal_id(principal_id)
         kind = require_text(kind, 32, "kind")
         if isinstance(item, str):
             # Exact copy first: evil strip hooks threw (c);
@@ -734,7 +734,7 @@ class PersonalContextManager:
             self._conn.commit()
 
     def _list_items(self, principal_id: str, kind: str) -> List[str]:
-        principal_id = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS)
+        principal_id = judged_principal_id(principal_id) or None
         kind = judged_text_or_none(kind, 32)
         if not principal_id or not kind:
             return []
@@ -753,7 +753,7 @@ class PersonalContextManager:
 
     def add_relationship(self, principal_id: str, who: str, relation: str) -> None:
         """记录一条关系上下文（who → relation）。"""
-        principal_id = require_text(principal_id, MAX_PRINCIPAL_CHARS, "principal")
+        principal_id = require_principal_id(principal_id)
         who = require_text(who, MAX_ITEM_CHARS, "who")
         relation = require_text(relation, MAX_ITEM_CHARS, "relation")
         with self._lock:
@@ -765,7 +765,7 @@ class PersonalContextManager:
             self._conn.commit()
 
     def _relationships(self, principal_id: str) -> Dict[str, str]:
-        principal_id = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS)
+        principal_id = judged_principal_id(principal_id) or None
         if not principal_id:
             return {}
         with self._lock:
@@ -783,7 +783,7 @@ class PersonalContextManager:
         return out
 
     def set_display_name(self, principal_id: str, name: str) -> None:
-        principal_id = require_text(principal_id, MAX_PRINCIPAL_CHARS, "principal")
+        principal_id = require_principal_id(principal_id)
         name = require_text(name, MAX_ITEM_CHARS, "name")
         with self._lock:
             self._conn.execute(
@@ -794,7 +794,7 @@ class PersonalContextManager:
             self._conn.commit()
 
     def _display_name(self, principal_id: str) -> Optional[str]:
-        principal_id = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS)
+        principal_id = judged_principal_id(principal_id) or None
         if not principal_id:
             return None
         with self._lock:
@@ -813,8 +813,7 @@ class PersonalContextManager:
     @observe("personal.get_profile")
     def get_profile(self, principal_id: str) -> UserProfile:
         """返回该主体的完整画像快照。垃圾主体读空画像。"""
-        principal_id = judged_text_or_none(
-            principal_id, MAX_PRINCIPAL_CHARS) or ""
+        principal_id = judged_principal_id(principal_id)
         return UserProfile(
             principal_id=principal_id,
             display_name=self._display_name(principal_id),
@@ -886,7 +885,7 @@ class PersonalContextManager:
             parts.append(f"关系：{rels}")
 
         if not parts:
-            who = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS) or "用户"
+            who = judged_principal_id(principal_id) or "用户"
             return f"（{who} 暂无个人画像）"
         return "；".join(parts)
 
@@ -934,9 +933,8 @@ class PersonalContextManager:
         检索到（用户以为删了、其实没删）。这里先做内核删穿，再提交 SQLite；
         任一失败都回滚 SQLite 并抛错，绝不“假成功”。
         """
-        principal_id = require_text(principal_id, MAX_PRINCIPAL_CHARS,
-                                    "principal")
-        requested_by = judged_text_or_none(requested_by, MAX_PRINCIPAL_CHARS)
+        principal_id = require_principal_id(principal_id)
+        requested_by = judged_principal_id(requested_by) or None
         kernel_deleted = 0
         with self._lock:
             try:
@@ -971,8 +969,7 @@ class PersonalContextManager:
     def stats(self, principal_id: Optional[str] = None) -> Dict[str, Any]:
         """返回画像存储统计（给定 principal 时只看该主体）。"""
         if principal_id is not None:
-            principal_id = judged_text_or_none(
-                principal_id, MAX_PRINCIPAL_CHARS)
+            principal_id = judged_principal_id(principal_id) or None
             if not principal_id:
                 return {"preferences": 0, "facts": 0,
                         "list_items": 0, "relationships": 0}
