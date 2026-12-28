@@ -25,7 +25,9 @@ from typing import Any, Optional
 from src.common.redaction import contains_secret
 
 MAX_IDENTITY = 500
+MAX_RAW_IDENTITY = 100000
 MAX_ITEMS = 10000
+_RESERVED = frozenset({"global_legacy", "__unassigned__"})
 
 
 def identity(value: Any) -> str:
@@ -34,7 +36,9 @@ def identity(value: Any) -> str:
     Exact str, stripped canonical form, bounded, no
     secret/bidi/control/surrogate text.
     """
-    if type(value) is not str or len(value) > MAX_IDENTITY:
+    # feature-check-b: raw-length cap mis-killed padded legit
+    # names; scan is bounded, canonical length still capped.
+    if type(value) is not str or len(value) > MAX_RAW_IDENTITY:
         return ""
     # flag-check-b: shadow identities -- NFD/NFC and NBSP
     # spellings were two keys/subjects/Spaces, CGJ/VS/tag/
@@ -62,15 +66,26 @@ def identity(value: Any) -> str:
                 or "\ufdd0" <= ch <= "\ufdef" \
                 or ch in ("\ufffe", "\uffff"):
             return ""
-    if not any(unicodedata.category(ch)[0] in "LNMPS"
-               and unicodedata.category(ch) not in ("Mn", "Me")
+    # feature-check-b: pure punctuation is not a name (letter,
+    # number, or pictograph substance required); reserved
+    # envelope/principal spellings never impersonate; a
+    # combining-mark-split secret is scanned de-marked.
+    if not any(unicodedata.category(ch)[0] in "LN"
+               or unicodedata.category(ch) == "So"
                for ch in cleaned):
+        return ""
+    squashed = cleaned.replace(" ", "").lower()
+    if squashed in _RESERVED or squashed.startswith(
+            ("role:", "principal:")):
         return ""
     try:
         cleaned.encode("utf-8")
     except UnicodeEncodeError:
         return ""
-    compact = cleaned.replace(" ", "")
+    compact = "".join(
+        ch for ch in cleaned
+        if ch != " " and ch not in ("\u200c", "\u200d")
+        and unicodedata.category(ch) not in ("Mn", "Me"))
     if len(compact) >= 8 and (contains_secret(cleaned)
                               or contains_secret(compact)):
         return ""

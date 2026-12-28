@@ -65,15 +65,32 @@ _REASONS = frozenset({
     "undefined_flag", "missing_context", "allowlist",
     "space_out_of_scope", "full_rollout", "space_scope",
     "percentage_bucket", "outside_bucket", "default_off"})
+# feature-check-b: reason -> enabled is one consistency fact;
+# a fabricated verdict cannot pair True with default_off.
+_ENABLED_REASONS = frozenset({
+    "allowlist", "full_rollout", "space_scope",
+    "percentage_bucket"})
+MAX_FLAGS = 10000
 
 
 def _verdict_action(verdict: Any, allowed: frozenset) -> str:
-    """Exact TS verdict action; garbage verdict fails closed."""
+    """Exact TS verdict action; garbage verdict fails closed.
+
+    Exact key set per action (feature-check-b): extra keys
+    riding a verdict are fabrication, never ignored.
+    """
     if type(verdict) is not dict:
         raise RuntimeError("feature flag core verdict is not a mapping")
+    if any(type(key) is not str for key in verdict):
+        raise RuntimeError("feature flag core verdict keys garbage")
     action = dict.get(verdict, "action")
     if type(action) is not str or action not in allowed:
         raise RuntimeError("feature flag core verdict action unknown")
+    expected = ({"action", "enabled", "reason",
+                 "approval_required"}
+                if action == "verdict" else {"action"})
+    if set(verdict) != expected:
+        raise RuntimeError("feature flag core verdict shape garbage")
     return action
 
 
@@ -85,6 +102,13 @@ def _percentage_fact(value: Any) -> dict[str, Any]:
     if type(value) is bool:
         return {"kind": "bool", "num": str(int(value)), "den": "1"}
     if type(value) is int:
+        # feature-check-b: a tampered astronomical int crashed
+        # str() conversion; beyond exact range it classifies
+        # by bound (define still refuses, evaluate full/off).
+        if value.bit_length() > 64:
+            return {"kind": "float",
+                    "cls": "inf" if value > 0 else "-inf",
+                    "num": None, "den": None}
         num, den = int.as_integer_ratio(value)
         return {"kind": "int", "num": str(num), "den": str(den)}
     if type(value) is float:
@@ -109,9 +133,23 @@ def _percentage_fact(value: Any) -> dict[str, Any]:
                    else "inf" if value > 0 else "-inf")
             return {"kind": "float", "cls": cls,
                     "num": None, "den": None}
-        num, den = value.as_integer_ratio()
+        # feature-check-b: astronomical Decimal/Fraction ratios
+        # crashed/unbounded the fact text. Classify by bound
+        # first; inside (0, 100) only the integer bucket
+        # comparison matters, so floor (+1/2 when fractional)
+        # preserves every TS comparison exactly.
+        if value >= 100:
+            return {"kind": "float", "cls": "inf",
+                    "num": None, "den": None}
+        if value <= 0:
+            return {"kind": "float", "cls": "-inf",
+                    "num": None, "den": None}
+        floor = int(value)
+        if value == floor:
+            return {"kind": "float", "cls": "finite",
+                    "num": str(floor), "den": "1"}
         return {"kind": "float", "cls": "finite",
-                "num": str(num), "den": str(den)}
+                "num": str(2 * floor + 1), "den": "2"}
     return {"kind": "other", "num": None, "den": None}
 
 
@@ -141,12 +179,18 @@ class FlagRegistry:
             "key_is_str": key_is_str,
             "percentage": percentage_fact})
         action = _verdict_action(verdict, _DEFINE_ACTIONS)
+        if (action == "refuse_key") is key_truthy:
+            raise RuntimeError(
+                "feature flag core verdict is garbage")
         if action == "refuse_key":
             raise ValueError("flag key required")
         if action == "refuse_percentage":
             raise ValueError("percentage must be int 0..100")
         if type(self._flags) is not dict:
             raise ValueError("flag registry storage is not a mapping")
+        if judged_key not in self._flags \
+                and len(self._flags) >= MAX_FLAGS:
+            raise ValueError("flag registry is full")
         self._flags[judged_key] = _Flag(
             feature_value.identity_set(spaces, "spaces"),
             feature_value.identity_set(allowlist, "allowlist"),
@@ -165,9 +209,13 @@ class FlagRegistry:
             if type(stored) is _Flag:
                 flag = stored
         flag_found = flag is not None
+        # feature-check-b: a tampered evil __dict__ subclass
+        # get() hook must never run; exact dict or no fields.
         fields = vars(flag) if flag_found else {}
+        if type(fields) is not dict:
+            fields = {}
         approval_fact = feature_value.stored_approval(
-            fields.get("approval_required"))
+            dict.get(fields, "approval_required"))
         space_truthy: bool | None = None
         subject_truthy: bool | None = None
         subject_in_allowlist: bool | None = None
@@ -181,13 +229,13 @@ class FlagRegistry:
                 subject_truthy = bool(judged_subject)
                 if subject_truthy:
                     allowlist = feature_value.stored_set(
-                        fields.get("allowlist"))
+                        dict.get(fields, "allowlist"))
                     subject_in_allowlist = bool(
                         allowlist is not None
                         and judged_subject in allowlist)
                     if not subject_in_allowlist:
                         spaces = feature_value.stored_set(
-                            fields.get("spaces"))
+                            dict.get(fields, "spaces"))
                         # Garbage stored scope (None) is a
                         # scope that matches no Space; it
                         # never widens to unrestricted.
@@ -198,7 +246,7 @@ class FlagRegistry:
                                 and judged_space in spaces)
                         if not spaces_truthy or space_in_spaces:
                             percentage_fact = _percentage_fact(
-                                fields.get("percentage"))
+                                dict.get(fields, "percentage"))
                             num = percentage_fact["num"]
                             den = percentage_fact["den"]
                             if percentage_fact.get("cls") == "nan" \
@@ -231,11 +279,15 @@ class FlagRegistry:
         if action == "raise_percentage_compare":
             raise TypeError(
                 "'>=' not supported between instances of "
-                f"'{type(fields.get('percentage')).__name__}' and 'int'")
+                f"'{type(dict.get(fields, 'percentage')).__name__}' and 'int'")
         enabled = dict.get(verdict, "enabled")
         reason = dict.get(verdict, "reason")
         if type(enabled) is not bool or type(reason) is not str \
-                or reason not in _REASONS:
+                or reason not in _REASONS \
+                or enabled is not (reason in _ENABLED_REASONS) \
+                or (reason == "undefined_flag") is flag_found \
+                or dict.get(verdict, "approval_required") \
+                is not (approval_fact if flag_found else False):
             raise RuntimeError("feature flag core verdict is garbage")
         return {
             "enabled": enabled,
