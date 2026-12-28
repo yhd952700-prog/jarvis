@@ -49,8 +49,12 @@ from urllib.parse import parse_qs, quote, urlsplit
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+from src.common.atomic_value import strict_json_loads  # noqa: E402
 from src.common.remote_value import (  # noqa: E402
+    bounded_text_file_or_none,
+    judged_log_record,
     lan_host_or_none,
+    loopback_backend_or_none,
     private_lan_ipv4_or_none,
 )
 from src.common.relay_value import (  # noqa: E402
@@ -64,6 +68,7 @@ from src.common.relay_value import (  # noqa: E402
     connection_tokens,
     content_length_or_none,
     judged_count,
+    judged_json_loads,
     judged_epoch,
     judged_upstream_status,
     normalized_path,
@@ -163,7 +168,11 @@ def _write_private(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     # 唯一 tmp 名：固定名并发写（touch/remember）会互相覆盖/抢 replace。
     tmp = path.with_suffix(path.suffix + f".{secrets.token_hex(6)}.tmp")
-    tmp.write_text(content, encoding="utf-8")
+    # O_EXCL 不跟随预置符号链接：tmp 名被抢占也不覆写界外文件。
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                 | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(content)
     try:
         os.chmod(tmp, 0o600)
     except OSError:
@@ -174,6 +183,9 @@ def _write_private(path: Path, content: str) -> None:
             break
         except PermissionError:
             if attempt == 5:
+                # 退化直写只认非符号链接：链接目标绝不覆写。
+                if path.is_symlink():
+                    raise
                 path.write_text(content, encoding="utf-8")
                 try:
                     tmp.unlink()
@@ -189,14 +201,11 @@ def _write_private(path: Path, content: str) -> None:
 
 def _admin_token() -> str:
     path = _relay_dir() / ADMIN_TOKEN_FILE
-    if path.is_file():
-        try:
-            value = clean_token(
-                (path.read_text(encoding="utf-8") or "").strip())
-        except OSError:
-            value = None
-        if value:
-            return value
+    # 有界 + 不跟随符号链接：链接指向的界外令牌不采信，轮换新令牌。
+    text = bounded_text_file_or_none(path, 8192)
+    value = clean_token(text.strip()) if text else None
+    if value:
+        return value
     value = secrets.token_urlsafe(32)
     _write_private(path, value)
     return value
@@ -208,11 +217,9 @@ def _relay_secret() -> str:
     网关侧由 ``src/gateway/device_sessions.py`` 读取同一个文件；两边路径必须一致。
     """
     path = _relay_dir() / "relay.secret"
-    try:
-        value = clean_token(
-            (path.read_text(encoding="utf-8") or "").strip()) or ""
-    except OSError:
-        value = ""
+    text = bounded_text_file_or_none(path, 8192)
+    value = clean_token(text.strip()) if text else None
+    value = value or ""
     if not value:
         value = secrets.token_urlsafe(32)
         _write_private(path, value)
@@ -254,7 +261,7 @@ def _lan_ipv4_addresses() -> List[str]:
 
 
 def _device_name(user_agent: Any) -> str:
-    ua = user_agent[:500] if isinstance(user_agent, str) else ""
+    ua = user_agent[:500] if type(user_agent) is str else ""
     if "iPhone" in ua:
         return "iPhone"
     if "iPad" in ua:
@@ -267,6 +274,31 @@ def _device_name(user_agent: Any) -> str:
     if "Windows" in ua:
         return "Windows 浏览器"
     return "手机浏览器"
+
+
+def _judged_foreign(value: Any) -> Dict[str, Any]:
+    """旧版外键保留有界：键数/单键体积/总体积封顶，垃圾不回写。
+
+    外键此前无界原样保留：注入的巨 blob/secret 每次保存都回写
+    （lan-check-b）。合法旧键（pairing_codes/devices）远小于上限。"""
+    if type(value) is not dict:
+        return {}
+    out: Dict[str, Any] = {}
+    total = 0
+    for key in list(dict.keys(value))[:16]:
+        if type(key) is not str or not key or len(key) > 128:
+            continue
+        item = dict.get(value, key)
+        try:
+            size = len(json.dumps(item, ensure_ascii=False).encode("utf-8"))
+        except (TypeError, ValueError, RecursionError):
+            continue
+        if size > 256 * 1024 or total + size > 1024 * 1024:
+            continue
+        total += size
+        out[key] = item
+    return out
+
 
 
 class DeviceStore:
@@ -283,46 +315,54 @@ class DeviceStore:
         self._load()
 
     def _load(self) -> None:
-        try:
-            raw_text = self._path.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            return
-        except OSError:
+        # 有界 + 严格 JSON + 不跟随符号链接：重复键换设备 secret、
+        # 巨表无界读、链接读界外一律整表不采信（lan-check-b）。
+        raw_text = bounded_text_file_or_none(self._path, 8 * 1024 * 1024)
+        if raw_text is None:
+            if self._path.exists() or self._path.is_symlink():
+                self._quarantine()
             self._devices = {}
             return
-        try:
-            raw = json.loads(raw_text)
-        except ValueError:
-            raw = None
-        if not isinstance(raw, dict):
+        ok, raw = strict_json_loads(raw_text)
+        if not ok or type(raw) is not dict:
             # 损坏表不拖垮中继，但原文件先隔离保留，保存时不静默覆盖证据。
-            try:
-                quarantine = self._path.with_suffix(
-                    self._path.suffix + f".corrupt-{int(time.time())}")
-                if not quarantine.exists():
-                    quarantine.write_text(raw_text, encoding="utf-8")
-            except OSError:
-                pass
+            self._quarantine(raw_text)
             self._devices = {}
             return
-        for key, value in raw.items():
+        for key in list(dict.keys(raw))[:11000]:
+            value = dict.get(raw, key)
             cleaned = clean_device_record(key, value)
             if cleaned is not None:
-                self._devices[cleaned["id"]] = cleaned
-            elif isinstance(value, dict) and value.get("secret"):
+                if len(self._devices) < 10000:
+                    self._devices[cleaned["id"]] = cleaned
+            elif type(value) is dict and dict.get(value, "secret"):
                 # 形似设备但垃圾的行不冒充设备、也不当外键原样回写。
                 continue
             else:
-                self._foreign_keys[str(key)] = value
+                self._foreign_keys = _judged_foreign(
+                    {**self._foreign_keys, str(key): value})
+
+    def _quarantine(self, raw_text: str = "") -> None:
+        try:
+            quarantine = self._path.with_suffix(
+                self._path.suffix + f".corrupt-{int(time.time())}")
+            if quarantine.exists() or quarantine.is_symlink():
+                return
+            fd = os.open(quarantine, os.O_WRONLY | os.O_CREAT
+                         | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(raw_text[:1024 * 1024])
+        except OSError:
+            pass
 
     def _save(self) -> None:
-        merged = {**self._foreign_keys, **self._devices}
+        merged = {**_judged_foreign(self._foreign_keys), **self._devices}
         payload = json.dumps(merged, ensure_ascii=False, indent=2, sort_keys=True)
         _write_private(self._path, payload)
 
     def has(self, device_id: Any) -> bool:
         with self._lock:
-            return isinstance(device_id, str) and device_id in self._devices
+            return type(device_id) is str and device_id in self._devices
 
     def add(self, *, name: str, ip: str) -> Dict[str, Any]:
         with self._lock:
@@ -331,17 +371,21 @@ class DeviceStore:
                 device_id = secrets.token_hex(8)
             record = clean_device_record(device_id, {
                 "secret": secrets.token_urlsafe(32),
-                "name": name, "ip": ip,
+                "name": name if type(name) is str else "手机",
+                "ip": ip if type(ip) is str else "",
                 "paired_at": time.time(), "last_seen_at": time.time(),
                 "tokens": [],
-            })
+            }) or {"id": device_id, "secret": secrets.token_urlsafe(32),
+                  "name": "手机", "ip": "", "paired_at": time.time(),
+                  "last_seen_at": time.time(), "tokens": [],
+                  "session": None}
             self._devices[device_id] = record
             self._save()
             return dict(record)
 
     def identify(self, device_id: Any, secret: Any) -> Optional[Dict[str, Any]]:
         with self._lock:
-            if not isinstance(device_id, str):
+            if type(device_id) is not str:
                 return None
             record = clean_device_record(
                 device_id, self._devices.get(device_id))
@@ -351,18 +395,18 @@ class DeviceStore:
 
     def touch(self, device_id: str, ip: str) -> None:
         with self._lock:
-            record = self._devices.get(device_id) if isinstance(device_id, str) else None
-            if not record:
+            record = self._devices.get(device_id) \
+                if type(device_id) is str else None
+            if type(record) is not dict:
                 return
-            if not isinstance(ip, str) or len(ip) > 100:
+            if type(ip) is not str or len(ip) > 100:
                 ip = ""
             now = time.time()
-            moved = bool(ip) and ip != record.get("ip")
+            moved = bool(ip) and ip != dict.get(record, "ip")
             # 一次页面加载会打十几个请求；每 15 秒落一次盘足够"最近连接时间"用，
             # 也避免高频 os.replace 与杀毒/索引器抢文件。
-            last = record.get("last_seen_at")
-            last = last if isinstance(last, (int, float)) and not isinstance(last, bool) else 0
-            if not moved and now - float(last) < 15:
+            last = judged_epoch(dict.get(record, "last_seen_at")) or 0.0
+            if not moved and now - last < 15:
                 return
             record["last_seen_at"] = now
             if ip:
@@ -371,14 +415,16 @@ class DeviceStore:
 
     def remember_token(self, device_id: Any, token: Any) -> None:
         cleaned = clean_token(token)
-        if cleaned is None or not isinstance(device_id, str):
+        if cleaned is None or type(device_id) is not str:
             return
         with self._lock:
             record = self._devices.get(device_id)
-            if not record:
+            if type(record) is not dict:
                 return
-            tokens = [item for item in (record.get("tokens") or [])
-                      if clean_token(item)]
+            raw_tokens = dict.get(record, "tokens")
+            tokens = [item for item in list(raw_tokens)[:1000]
+                      if clean_token(item)] \
+                if type(raw_tokens) in (list, tuple) else []
             if cleaned in tokens:
                 tokens.remove(cleaned)
             tokens.append(cleaned)
@@ -388,16 +434,18 @@ class DeviceStore:
     def remember_session(self, device_id: Any, session: Any) -> None:
         """记住这台设备换到的会话（令牌 + 展示字段），避免每次加载都换一次。"""
         cleaned = clean_session(session)
-        if cleaned is None or not isinstance(device_id, str):
+        if cleaned is None or type(device_id) is not str:
             return
         with self._lock:
             record = self._devices.get(device_id)
-            if not record:
+            if type(record) is not dict:
                 return
             record["session"] = cleaned
             token = cleaned["access_token"]
-            tokens = [item for item in (record.get("tokens") or [])
-                      if clean_token(item)]
+            raw_tokens = dict.get(record, "tokens")
+            tokens = [item for item in list(raw_tokens)[:1000]
+                      if clean_token(item)] \
+                if type(raw_tokens) in (list, tuple) else []
             if token in tokens:
                 tokens.remove(token)
             tokens.append(token)
@@ -406,17 +454,18 @@ class DeviceStore:
 
     def session(self, device_id: Any) -> Optional[Dict[str, Any]]:
         with self._lock:
-            if not isinstance(device_id, str):
+            if type(device_id) is not str:
                 return None
             record = self._devices.get(device_id)
-            if not record:
+            if type(record) is not dict:
                 return None
-            return clean_session(record.get("session"))
+            return clean_session(dict.get(record, "session"))
 
     def list(self) -> List[Dict[str, Any]]:
         with self._lock:
             items = []
-            for key, raw in list(self._devices.items()):
+            for key in list(dict.keys(self._devices))[:10000]:
+                raw = dict.get(self._devices, key)
                 record = clean_device_record(key, raw)
                 if record is None:
                     continue
@@ -434,7 +483,7 @@ class DeviceStore:
 
     def pop(self, device_id: Any) -> Optional[Dict[str, Any]]:
         with self._lock:
-            if not isinstance(device_id, str):
+            if type(device_id) is not str:
                 return None
             record = self._devices.pop(device_id, None)
             if record is not None:
@@ -450,6 +499,29 @@ class DeviceStore:
             return records
 
 
+def _judged_guard_maps(failures: Any, blocked: Any):
+    """限流表篡改判定：exact dict/deque/epoch，垃圾行丢弃不崩。
+
+    篡改成字符串/巨 epoch 此前 register_failure 直接崩、限流失效
+    （lan-check-b）。"""
+    clean_failures: Dict[str, deque] = {}
+    if type(failures) is dict:
+        for key in list(dict.keys(failures))[:10000]:
+            value = dict.get(failures, key)
+            if type(key) is str and type(value) is deque:
+                clean_failures[key] = deque(
+                    item for item in list(value)[:1000]
+                    if judged_epoch(item) is not None)
+    clean_blocked: Dict[str, float] = {}
+    if type(blocked) is dict:
+        for key in list(dict.keys(blocked))[:10000]:
+            until = judged_epoch(dict.get(blocked, key))
+            if type(key) is str and until is not None:
+                clean_blocked[key] = until
+    return clean_failures, clean_blocked
+
+
+
 class LoginGuard:
     """按 设备 + 来源 IP 的登录失败计数与冷却（与网关的按账号限流并存）。"""
 
@@ -460,24 +532,23 @@ class LoginGuard:
 
     @staticmethod
     def _key(device_id: Any, ip: Any) -> str:
-        device = device_id[:128] if isinstance(device_id, str) else "?"
-        addr = ip[:100] if isinstance(ip, str) else "?"
+        device = device_id[:128] if type(device_id) is str else "?"
+        addr = ip[:100] if type(ip) is str else "?"
         return f"{device}|{addr}"
 
     def _prune(self, now: float) -> None:
-        for key in [k for k, v in self._blocked_until.items()
-                    if judged_epoch(v) is None or v <= now]:
+        self._failures, self._blocked_until = _judged_guard_maps(
+            self._failures, self._blocked_until)
+        for key in [k for k, v in self._blocked_until.items() if v <= now]:
             self._blocked_until.pop(key, None)
         for key in [k for k, v in self._failures.items() if not v]:
             self._failures.pop(key, None)
-        while len(self._failures) > 10000:
-            self._failures.pop(next(iter(self._failures)), None)
-        while len(self._blocked_until) > 10000:
-            self._blocked_until.pop(next(iter(self._blocked_until)), None)
 
     def blocked_for(self, device_id: str, ip: str) -> int:
         key = self._key(device_id, ip)
         with self._lock:
+            self._failures, self._blocked_until = _judged_guard_maps(
+                self._failures, self._blocked_until)
             until = judged_epoch(self._blocked_until.get(key)) or 0.0
             if until <= time.time():
                 self._blocked_until.pop(key, None)
@@ -501,6 +572,8 @@ class LoginGuard:
     def clear(self, device_id: str, ip: str) -> None:
         key = self._key(device_id, ip)
         with self._lock:
+            self._failures, self._blocked_until = _judged_guard_maps(
+                self._failures, self._blocked_until)
             self._failures.pop(key, None)
             self._blocked_until.pop(key, None)
 
@@ -524,8 +597,10 @@ class PairGuard:
         self._global_failures = 0
 
     def blocked_for(self, ip: Any) -> int:
-        ip = ip[:100] if isinstance(ip, str) else "?"
+        ip = ip[:100] if type(ip) is str else "?"
         with self._lock:
+            self._failures, self._locked_until = _judged_guard_maps(
+                self._failures, self._locked_until)
             until = judged_epoch(self._locked_until.get(ip)) or 0.0
             if until <= time.time():
                 self._locked_until.pop(ip, None)
@@ -533,14 +608,14 @@ class PairGuard:
             return int(until - time.time()) + 1
 
     def register_failure(self, ip: Any) -> None:
-        ip = ip[:100] if isinstance(ip, str) else "?"
+        ip = ip[:100] if type(ip) is str else "?"
         now = time.time()
         with self._lock:
+            self._failures, self._locked_until = _judged_guard_maps(
+                self._failures, self._locked_until)
             for key in [k for k, v in self._locked_until.items()
-                        if judged_epoch(v) is None or v <= now]:
+                        if v <= now]:
                 self._locked_until.pop(key, None)
-            while len(self._failures) > 10000:
-                self._failures.pop(next(iter(self._failures)), None)
             recent = self._failures.setdefault(ip, deque())
             while recent and (judged_epoch(recent[0]) is None
                               or now - recent[0] > PAIR_FAIL_WINDOW_SECONDS):
@@ -578,15 +653,20 @@ class RelayState:
         devices: DeviceStore,
         admin_token: str,
     ) -> None:
-        # 后端只认回环（中继共享密钥只发给本机网关）；端口真整数判定。
-        if backend_host not in ("127.0.0.1", "::1", "localhost"):
+        # 后端只认 exact 回环（中继共享密钥只发给本机网关）；
+        # evil eq 子类冒充回环不算，判定值落存不用原值。
+        judged_backend = loopback_backend_or_none(backend_host, backend_port)
+        if judged_backend is None:
             raise ValueError("backend_host 只允许回环地址")
-        if port_or_none(backend_port) is None:
-            raise ValueError("backend_port 不合法")
-        if port_or_none(lan_port, allow_zero=True) is None:
+        backend_host, backend_port = judged_backend
+        lan_port = port_or_none(lan_port, allow_zero=True)
+        if lan_port is None:
             raise ValueError("lan_port 不合法")
-        if port_or_none(admin_port, allow_zero=True) is None:
+        admin_port = port_or_none(admin_port, allow_zero=True)
+        if admin_port is None:
             raise ValueError("admin_port 不合法")
+        if clean_token(admin_token) is None:
+            raise ValueError("admin_token 不合法")
         # 监听地址判定归 remote_value：公网/主机名/容器不绑、不进
         # urls；通配只留给 CLI 显式运行，inline 另行收紧。
         judged_host = lan_host_or_none(
@@ -630,6 +710,13 @@ class RelayState:
         self.started_at = time.time()
         self._server: Optional[ThreadingHTTPServer] = None
 
+    def _backend(self):
+        """使用时再判定后端目标：篡改成局域网主机读 None，
+        共享密钥/设备令牌绝不外发（lan-check-b）。"""
+        return loopback_backend_or_none(
+            getattr(self, "backend_host", None),
+            getattr(self, "backend_port", None))
+
     def _new_code(self) -> str:
         # 不以 0 开头，避免被某些输入法当成空值吞掉。
         first = secrets.choice("123456789")
@@ -647,7 +734,8 @@ class RelayState:
 
     def _judged_pair_code(self) -> str:
         code = self.pair_code
-        if isinstance(code, str) and code.isdigit() and len(code) <= 12:
+        if type(code) is str and len(code) == PAIR_CODE_DIGITS \
+                and all("0" <= ch <= "9" for ch in code):
             return code
         return ""
 
@@ -666,7 +754,7 @@ class RelayState:
             expires = judged_epoch(self.pair_expires_at)
             if expires is None or time.time() > expires:
                 return False
-            supplied = code.strip() if isinstance(code, str) else None
+            supplied = code.strip() if type(code) is str else None
             if not secret_equal(supplied, self._judged_pair_code()):
                 return False
             # 一次性：无论后续绑定是否成功，这个码都不再可用。
@@ -679,10 +767,11 @@ class RelayState:
         if port is None:
             return []
         urls = []
-        for ip in self._lan_urls if isinstance(
-                self._lan_urls, (list, tuple)) else []:
+        raw_urls = self._lan_urls if type(
+            self._lan_urls) in (list, tuple) else []
+        for ip in list(raw_urls)[:64]:
             judged = private_lan_ipv4_or_none(ip)
-            if judged:
+            if judged and f"http://{judged}:{port}" not in urls:
                 urls.append(f"http://{judged}:{port}")
         return urls
 
@@ -692,15 +781,26 @@ class RelayState:
         if not judged or connection is None:
             return
         with self._lock:
-            self.connections.setdefault(judged, set()).add(connection)
+            if type(self.connections) is not dict:
+                self.connections = {}
+            bucket = dict.get(self.connections, judged)
+            if type(bucket) is not set:
+                bucket = set()
+                self.connections[judged] = bucket
+            if len(bucket) < 10000:
+                bucket.add(connection)
 
     def unregister_connection(self, device_id: str, connection) -> None:
         judged = clean_device_id(device_id)
         if not judged or connection is None:
             return
         with self._lock:
-            bucket = self.connections.get(judged)
-            if bucket is None:
+            if type(self.connections) is not dict:
+                self.connections = {}
+                return
+            bucket = dict.get(self.connections, judged)
+            if type(bucket) is not set:
+                self.connections.pop(judged, None)
                 return
             bucket.discard(connection)
             if not bucket:
@@ -712,19 +812,24 @@ class RelayState:
         if not judged:
             return 0
         with self._lock:
-            bucket = list(self.connections.pop(judged, set()))
-        return _shutdown_sockets(bucket)
+            if type(self.connections) is not dict:
+                self.connections = {}
+                return 0
+            bucket = self.connections.pop(judged, set())
+        return _shutdown_sockets(
+            list(bucket)[:10000] if type(bucket) is set else [])
 
     def close_all_connections(self) -> int:
         with self._lock:
-            buckets = list(self.connections.values()) \
-                if isinstance(self.connections, dict) else []
+            buckets = [dict.get(self.connections, key)
+                       for key in list(dict.keys(self.connections))[:10000]] \
+                if type(self.connections) is dict else []
             self.connections = {}
         closed = 0
         for bucket in buckets:
             closed += _shutdown_sockets(
-                list(bucket) if isinstance(
-                    bucket, (list, tuple, set, frozenset)) else [])
+                list(bucket)[:10000]
+                if type(bucket) in (list, tuple, set, frozenset) else [])
         return closed
 
     def online_device_ids(self) -> set:
@@ -732,15 +837,15 @@ class RelayState:
         now = time.time()
         online = set()
         for record in self.devices.list():
-            last = record.get("last_seen_at")
-            if (isinstance(last, (int, float))
-                    and not isinstance(last, bool)
-                    and 0 <= now - float(last) <= 60):
+            last = judged_epoch(record.get("last_seen_at"))
+            if last is not None and 0 <= now - last <= 60:
                 judged_id = clean_device_id(record.get("id"))
                 if judged_id:
                     online.add(judged_id)
         with self._lock:
-            for key in list(self.connections.keys()):
+            keys = list(dict.keys(self.connections))[:10000] \
+                if type(self.connections) is dict else []
+            for key in keys:
                 judged = clean_device_id(key)
                 if judged:
                     online.add(judged)
@@ -761,17 +866,32 @@ class RelayState:
     # ---- 网关设备注册表互通 ---------------------------------------------
     def _gateway_call(self, method: str, path: str, body: Optional[Dict[str, Any]] = None):
         """回环调网关互通端点（relay.secret 身份）；失败返回 None 不抛。"""
+        backend = self._backend()
+        if backend is None:
+            return None
+        if type(method) is not str or method not in ("GET", "POST") \
+                or type(path) is not str or not path.startswith("/v1/") \
+                or len(path) > 2048 or any(
+                    ord(ch) < 0x21 or ord(ch) == 0x7f for ch in path):
+            return None
+        if body is not None and type(body) is not dict:
+            return None
         raw = None
         headers = {
-            "Host": f"127.0.0.1:{self.backend_port}",
+            "Host": f"127.0.0.1:{backend[1]}",
             "X-Jarvis-Relay": _relay_secret(),
         }
         if body is not None:
-            raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            try:
+                raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            except (TypeError, ValueError, RecursionError):
+                return None
+            if len(raw) > 65536:
+                return None
             headers["Content-Type"] = "application/json"
             headers["Content-Length"] = str(len(raw))
         connection = http.client.HTTPConnection(
-            self.backend_host, self.backend_port, timeout=2
+            backend[0], backend[1], timeout=2
         )
         try:
             connection.request(method, path, body=raw, headers=headers)
@@ -779,7 +899,10 @@ class RelayState:
             payload = response.read(1024 * 1024 + 1)
             if len(payload) > 1024 * 1024 or response.status >= 400:
                 return None
-            return json.loads(payload.decode("utf-8")) if payload else {}
+            if not payload:
+                return {}
+            ok, parsed = strict_json_loads(payload.decode("utf-8"))
+            return parsed if ok else None
         except (OSError, ValueError, UnicodeDecodeError,
                 http.client.HTTPException):
             return None
@@ -796,14 +919,18 @@ class RelayState:
         with self._revoked_lock:
             cached_at = judged_epoch(self._revoked_cache_at)
             if cached_at is not None and 0 <= now - cached_at < 3:
-                return set(self._revoked_cache) \
-                    if isinstance(self._revoked_cache, (set, list, tuple)) \
+                return {judged for item in list(self._revoked_cache)[:10000]
+                        if (judged := clean_device_id(item))} \
+                    if type(self._revoked_cache) in (set, list, tuple) \
                     else set()
             self._revoked_cache_at = now
         payload = self._gateway_call("GET", "/v1/cross-device/relay-revocations")
-        if not isinstance(payload, dict):
+        if type(payload) is not dict:
             with self._revoked_lock:
-                return set(self._revoked_cache)
+                return {judged for item in list(self._revoked_cache)[:10000]
+                        if (judged := clean_device_id(item))} \
+                    if type(self._revoked_cache) in (set, list, tuple) \
+                    else set()
         revoked = revoked_ids_or_empty(payload)
         with self._revoked_lock:
             self._revoked_cache = revoked
@@ -815,7 +942,7 @@ class RelayState:
     def register_with_gateway(self, record: Any) -> None:
         """配对成功后向网关注册表登记（尽力而为；换令牌时还会自动登记）。"""
         cleaned = clean_device_record(
-            record.get("id") if isinstance(record, dict) else None, record)
+            record.get("id") if type(record) is dict else None, record)
         if cleaned is None:
             return
         self._gateway_call(
@@ -845,9 +972,8 @@ class RelayState:
                 for base in self.lan_urls()
             ] if snapshot["pair_code"] else [],
             "backend": (
-                f"{self.backend_host}:{port_or_none(self.backend_port)}"
-                if self.backend_host in ("127.0.0.1", "::1", "localhost")
-                and port_or_none(self.backend_port) is not None else ""),
+                f"{self._backend()[0]}:{self._backend()[1]}"
+                if self._backend() is not None else ""),
             "device_count": len(self.devices.list()),
             "online_count": len(self.online_device_ids()),
             "devices": self.devices_snapshot(),
@@ -879,11 +1005,11 @@ class AdminHandler(BaseHTTPRequestHandler):
 
     def _authorized(self) -> bool:
         values = self.headers.get_all("authorization") or []
-        if len(values) != 1:
+        if type(values) not in (list, tuple) or len(values) != 1:
             return False
-        header = values[0] if isinstance(values[0], str) else ""
+        header = values[0] if type(values[0]) is str else ""
         supplied = header[7:].strip() if header.lower().startswith("bearer ") else ""
-        return secret_equal(supplied, self.relay.admin_token)
+        return secret_equal(supplied, getattr(self.relay, "admin_token", None))
 
     def _json(self, status: int, payload: Any) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -907,7 +1033,7 @@ class AdminHandler(BaseHTTPRequestHandler):
             return
         parsed = urlsplit(self.path)
         path = (normalized_path(parsed.path) or "/__invalid__").rstrip("/") or "/"
-        method = self.command.upper()
+        method = self.command.upper() if type(self.command) is str else ""
 
         if path == "/status" and method == "GET":
             self._json(200, self.relay.status())
@@ -954,20 +1080,24 @@ def _shutdown_sockets(sockets) -> int:
     只关监听端口不够 —— keep-alive 连接会继续复用，手机看起来"还连着"。
     """
     closed = 0
-    if not isinstance(sockets, (list, tuple, set, frozenset)):
+    if type(sockets) not in (list, tuple, set, frozenset):
         return 0
-    for sock in sockets:
-        if not callable(getattr(sock, "shutdown", None)) \
-                or not callable(getattr(sock, "close", None)):
+    for sock in list(sockets)[:10000]:
+        try:
+            shutdown = getattr(sock, "shutdown", None)
+            close = getattr(sock, "close", None)
+        except Exception:  # noqa: BLE001 - property 钩子不崩关开关
+            continue
+        if not callable(shutdown) or not callable(close):
             continue
         try:
-            sock.shutdown(socket.SHUT_RDWR)
-        except (OSError, AttributeError, TypeError, ValueError):
+            shutdown(socket.SHUT_RDWR)
+        except Exception:  # noqa: BLE001
             pass
         try:
-            sock.close()
-        except (OSError, AttributeError, TypeError, ValueError):
-            pass
+            close()
+        except Exception:  # noqa: BLE001
+            continue
         closed += 1
     return closed
 
@@ -977,23 +1107,23 @@ _LOG_LOCK = threading.Lock()
 
 def _log_access(record: Dict[str, Any]) -> None:
     """把一条手机请求写进本机明细日志；写不进去也不能影响请求本身。"""
-    bounded = {}
-    for key, value in list(record.items())[:20]:
-        if isinstance(value, str):
-            bounded[str(key)[:50]] = value[:500]
-        elif isinstance(value, (int, float)) and not isinstance(value, bool):
-            bounded[str(key)[:50]] = value
+    bounded = judged_log_record(record)
     try:
         with _LOG_LOCK:
             path = _relay_dir() / ACCESS_LOG_FILE
+            if path.is_symlink():
+                return  # 符号链接不跟随追加、不覆写界外文件
             try:
                 if path.stat().st_size > ACCESS_LOG_MAX_BYTES:
                     backup = path.with_suffix(".jsonl.1")
-                    os.replace(path, backup)
+                    if not backup.is_symlink():
+                        os.replace(path, backup)
             except OSError:
                 pass
             line = json.dumps(bounded, ensure_ascii=False, separators=(",", ":"))
-            with open(path, "a", encoding="utf-8") as handle:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND
+                         | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as handle:
                 handle.write(line + "\n")
     except OSError:
         pass
@@ -1007,17 +1137,20 @@ def _revoke_tokens(relay: RelayState, record: Any) -> None:
     session = cleaned.get("session") if cleaned else None
     if session and session["access_token"] not in tokens:
         tokens = [*tokens, session["access_token"]]
+    backend = relay._backend() if isinstance(relay, RelayState) else None
+    if backend is None:
+        return
     for token in tokens:
         connection = None
         try:
             connection = http.client.HTTPConnection(
-                relay.backend_host, relay.backend_port, timeout=3
+                backend[0], backend[1], timeout=3
             )
             connection.request(
                 "POST",
                 "/v1/auth/logout",
                 headers={
-                    "Host": f"127.0.0.1:{relay.backend_port}",
+                    "Host": f"127.0.0.1:{backend[1]}",
                     # 私有头与标准头一样要求 ``Bearer <token>``：网关只认这个格式，
                     # 裸令牌会被当成"没提供令牌"，注销静默失败而令牌仍然可用。
                     "X-Jarvis-Token": f"Bearer {token}",
@@ -1174,12 +1307,17 @@ class RelayHandler(BaseHTTPRequestHandler):
             200,
             _PAIR_PAGE.format(
                 touch=MIN_TOUCH_PX,
-                code=html.escape(code[:20], quote=True),
-                hint=html.escape(hint[:500])),
+                code=html.escape(code[:20] if type(code) is str else "",
+                                 quote=True),
+                hint=html.escape(hint[:500] if type(hint) is str else "")),
         )
 
     def _client_ip(self) -> str:
-        return str((self.client_address or ("", 0))[0] or "")
+        address = self.client_address
+        if type(address) in (list, tuple) and address \
+                and type(address[0]) is str and len(address[0]) <= 100:
+            return address[0]
+        return ""
 
     # ---- 连接跟踪 ---------------------------------------------------------
     def setup(self) -> None:
@@ -1211,7 +1349,11 @@ class RelayHandler(BaseHTTPRequestHandler):
         return self.relay.devices.identify(device_id, secret)
 
     def _set_device_cookie(self, record: Dict[str, Any]) -> str:
-        value = f"{record['id']}:{record['secret']}"
+        cleaned = clean_device_record(
+            record.get("id") if type(record) is dict else None, record)
+        if cleaned is None:
+            return f"{COOKIE_NAME}=; Path=/; HttpOnly; Max-Age=0"
+        value = f"{cleaned['id']}:{cleaned['secret']}"
         return (
             f"{COOKIE_NAME}={value}; Path=/; HttpOnly; SameSite=Lax; "
             f"Max-Age={60 * 60 * 24 * 365}"
@@ -1363,8 +1505,8 @@ class RelayHandler(BaseHTTPRequestHandler):
                 "ip": ip,
                 "method": self.command,
                 "path": normalized[:500],
-                "query": parsed.query[:200],
-                "ua": (self.headers.get("user-agent") or "")[:200],
+                "ua": (self.headers.get("user-agent") or "")[:200]
+                if type(self.headers.get("user-agent")) is str else "",
             }
         )
 
@@ -1483,7 +1625,7 @@ class RelayHandler(BaseHTTPRequestHandler):
         for name in self.headers.keys():
             if len(headers) >= MAX_HEADER_COUNT:
                 break
-            lowered = name.lower() if isinstance(name, str) else ""
+            lowered = name.lower() if type(name) is str else ""
             if lowered in seen or strip_upstream_header(name, conn_tokens):
                 continue
             value = self.headers[name]
@@ -1491,7 +1633,8 @@ class RelayHandler(BaseHTTPRequestHandler):
                 continue
             seen.add(lowered)
             headers[name] = value
-        port = self.relay.backend_port
+        backend = self.relay._backend()
+        port = backend[1] if backend is not None else 0
         # 关键：让网关看到「本机回环来源」。Origin 已在入口校验后剥掉；
         # 跨站写已经在 _origin_is_own 处拒绝，这一层就是新的信任边界。
         # 手机自带身份/鉴权/转发头已全剥（大小写变体同剥），下面只写真值。
@@ -1503,7 +1646,7 @@ class RelayHandler(BaseHTTPRequestHandler):
             headers["X-Jarvis-Token"] = f"Bearer {token}"
             headers["Authorization"] = f"Bearer {token}"
         device_id = clean_device_id(
-            device.get("id") if isinstance(device, dict) else None)
+            device.get("id") if type(device) is dict else None)
         if device_id is not None:
             headers["X-Jarvis-Channel"] = "lan"
             headers["X-Jarvis-Device"] = device_id
@@ -1545,7 +1688,9 @@ class RelayHandler(BaseHTTPRequestHandler):
                 "/v1/auth/device",
                 body=body,
                 headers={
-                    "Host": f"127.0.0.1:{self.relay.backend_port}",
+                    "Host": "127.0.0.1:%d" % (
+                        self.relay._backend()[1]
+                        if self.relay._backend() else 0),
                     "Content-Type": "application/json",
                     "Content-Length": str(len(body)),
                     "X-Jarvis-Relay": _relay_secret(),
@@ -1560,8 +1705,10 @@ class RelayHandler(BaseHTTPRequestHandler):
         finally:
             connection.close()
         try:
-            payload = json.loads(raw.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
+            ok, payload = judged_json_loads(raw.decode("utf-8"))
+            if not ok:
+                payload = None
+        except UnicodeDecodeError:
             payload = None
         if response.status != 200:
             # 网关注册表已撤销这台设备：本地设备表同步 pop，Cookie 失效，
@@ -1569,11 +1716,13 @@ class RelayHandler(BaseHTTPRequestHandler):
             # 网关结构化错误体把 code 摊平到顶层（detail 是文案字符串）；
             # 兼容 detail 为 dict 的形状。
             code = ""
-            if isinstance(payload, dict):
-                code = str(payload.get("code") or "")
-                detail = payload.get("detail")
-                if not code and isinstance(detail, dict):
-                    code = str(detail.get("code") or "")
+            if type(payload) is dict:
+                raw_code = dict.get(payload, "code")
+                code = raw_code if type(raw_code) is str else ""
+                detail = dict.get(payload, "detail")
+                if not code and type(detail) is dict:
+                    raw_code = dict.get(detail, "code")
+                    code = raw_code if type(raw_code) is str else ""
             if code == "device_revoked":
                 device_id = cleaned["id"]
                 # 只 pop 不掐连接：当前这条连接还要回 401，掐了客户端只看到断开；
@@ -1608,17 +1757,24 @@ class RelayHandler(BaseHTTPRequestHandler):
         return body
 
     def _connect(self) -> http.client.HTTPConnection:
-        return http.client.HTTPConnection(
-            self.relay.backend_host, self.relay.backend_port, timeout=60
-        )
+        backend = self.relay._backend()
+        if backend is None:
+            raise OSError("backend target not loopback")
+        return http.client.HTTPConnection(backend[0], backend[1], timeout=60)
 
     def _send_response_headers(self, response, *, skip_length: bool = False,
                                skip_names=()) -> None:
+        raw_headers = response.getheaders()
+        if type(raw_headers) not in (list, tuple):
+            raw_headers = []
         conn_tokens = connection_tokens(
-            [v for k, v in response.getheaders() if k.lower() == "connection"])
+            [v for k, v in list(raw_headers)[:1000]
+             if type(k) is str and k.lower() == "connection"])
         seen = set()
         count = 0
-        for name, value in response.getheaders():
+        for name, value in list(raw_headers)[:1000]:
+            if type(name) is not str or type(value) is not str:
+                continue
             if count >= MAX_HEADER_COUNT:
                 break
             lowered = name.lower()
@@ -1661,7 +1817,8 @@ class RelayHandler(BaseHTTPRequestHandler):
         if status is None:
             self._json(502, {"detail": "本地服务返回了不合法的状态。"})
             return
-        content_type = (response.getheader("Content-Type") or "").lower()
+        raw_type = response.getheader("Content-Type")
+        content_type = raw_type.lower() if type(raw_type) is str else ""
         if status == 200 and "html" in content_type:
             page = raw.decode("utf-8", "replace")
             raw = self._inject_bootstrap(page, session).encode("utf-8")
@@ -1718,8 +1875,10 @@ class RelayHandler(BaseHTTPRequestHandler):
             connection.close()
 
         try:
-            payload = json.loads(raw.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
+            ok, payload = judged_json_loads(raw.decode("utf-8"))
+            if not ok:
+                payload = None
+        except UnicodeDecodeError:
             payload = None
         cleaned = clean_health(payload, response.status)
         if cleaned is None:
@@ -1763,8 +1922,8 @@ class RelayHandler(BaseHTTPRequestHandler):
             connection.close()
             self._json(502, {"detail": "本地服务返回了不合法的状态。"})
             return
-        lengths = [v for k, v in response.getheaders()
-                   if k.lower() == "content-length"]
+        lengths = [v for k, v in list(response.getheaders())[:1000]
+                   if type(k) is str and k.lower() == "content-length"]
         length = content_length_or_none(lengths) if lengths else None
         if lengths and length is None:
             connection.close()
@@ -1942,18 +2101,24 @@ def _hard_stop(relay: RelayState) -> None:
 
 
 def _write_state(relay: RelayState) -> None:
+    backend = relay._backend()
     payload = {
-        "admin_port": relay.admin_port,
-        "lan_port": relay.lan_port,
-        "backend": f"{relay.backend_host}:{relay.backend_port}",
+        "admin_port": port_or_none(relay.admin_port, allow_zero=True),
+        "lan_port": port_or_none(relay.lan_port, allow_zero=True),
+        "backend": f"{backend[0]}:{backend[1]}" if backend else "",
         "pid": os.getpid(),
-        "started_at": relay.started_at,
+        "started_at": judged_epoch(relay.started_at),
         "lan_urls": relay.lan_urls(),
     }
     _write_private(_relay_dir() / STATE_FILE, json.dumps(payload, ensure_ascii=False, indent=2))
 
 
 def _serve(relay: RelayState, lan_host: str, lan_port: int, admin_port: int) -> int:
+    # 绑定判定值不用原参：空格/篡改形不原样进 bind。
+    lan_host = lan_host_or_none(
+        relay.lan_host, allow_wildcard=True, allow_loopback=True) or ""
+    lan_port = port_or_none(relay.lan_port, allow_zero=True) or 0
+    admin_port = port_or_none(relay.admin_port, allow_zero=True) or 0
     lan_server = QuietHTTPServer((lan_host, lan_port), RelayHandler)
     lan_server.relay = relay  # type: ignore[attr-defined]
 
@@ -1988,7 +2153,9 @@ def _serve(relay: RelayState, lan_host: str, lan_port: int, admin_port: int) -> 
     print(f"[relay]   配对码：{snapshot['pair_code']}（{PAIR_TTL_SECONDS // 60} 分钟内一次有效）", flush=True)
     for url in relay.status().get("pair_urls") or []:
         print(f"[relay]   一步配对：{url}", flush=True)
-    print(f"[relay]   转发到：http://{relay.backend_host}:{relay.backend_port}", flush=True)
+    backend = relay._backend()
+    print(f"[relay]   转发到：http://{backend[0]}:{backend[1]}"
+          if backend else "[relay]   转发到：（后端目标不合法）", flush=True)
     print(f"[relay]   管理面：http://127.0.0.1:{admin_port}", flush=True)
 
     try:
@@ -2008,7 +2175,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="贾维斯局域网手机中继（默认关闭，显式运行才开启）")
     parser.add_argument("--lan-host", default="0.0.0.0", help="局域网监听地址（默认 0.0.0.0）")
     def _port(text: str) -> int:
-        value = port_or_none(int(text)) if text.isdigit() else None
+        value = port_or_none(int(text)) if type(text) is str \
+            and text.isascii() and text.isdigit() and len(text) <= 5 else None
         if value is None:
             raise argparse.ArgumentTypeError("端口须为 1..65535")
         return value

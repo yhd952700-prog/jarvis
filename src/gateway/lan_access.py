@@ -19,6 +19,7 @@ from __future__ import annotations
 import importlib.util
 import ipaddress
 import json
+import math
 import os
 import socket
 import threading
@@ -43,7 +44,13 @@ from ..common.device_value import (
     true_flag,
 )
 from ..common.env_compat import platform_data_dir
-from ..common.remote_value import private_lan_ipv4_or_none
+from ..common.atomic_value import strict_json_loads
+from ..common.atomic_write import atomic_write_text
+from ..common.redaction import contains_secret
+from ..common.remote_value import (
+    bounded_text_file_or_none,
+    private_lan_ipv4_or_none,
+)
 from ..common.fs_permissions import restrict_to_current_user
 from ..common.request_context import current_origin
 from .policy import require_admin_principal
@@ -96,16 +103,20 @@ def _relay_module_data_dir() -> Path:
 
 
 def _load_settings() -> Dict[str, Any]:
-    try:
-        raw = json.loads((_relay_dir() / SETTINGS_FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    # 严格 JSON + 有界 + 不跟随符号链接：重复键 enabled 翻转、
+    # NaN、巨文件一律读空（保持关闭），不自动敞开（lan-check-b）。
+    text = bounded_text_file_or_none(_relay_dir() / SETTINGS_FILE, 65536)
+    if text is None:
         return {}
-    return raw if isinstance(raw, dict) else {}
+    ok, raw = strict_json_loads(text)
+    return raw if ok and type(raw) is dict else {}
 
 
 def _judged_settings(values: Dict[str, Any]) -> Dict[str, Any]:
     """落盘设置只认判定字段：enabled 只认真 True，principal/
     subnet/port 垃圾不落盘，容器绝不 repr 骑行（device-check-b）。"""
+    if type(values) is not dict:
+        values = {}
     out: Dict[str, Any] = {"enabled": true_flag(values.get("enabled"))}
     lan_ip = _private_ipv4(values.get("lan_ip"))
     if lan_ip:
@@ -119,18 +130,20 @@ def _judged_settings(values: Dict[str, Any]) -> Dict[str, Any]:
     principal = principal_or_empty(values.get("principal"))
     if principal:
         out["principal"] = principal
-    updated = values.get("updated_at")
-    if isinstance(updated, (int, float)) and not isinstance(updated, bool) \
-            and updated == updated and abs(updated) != float("inf"):
+    updated = values.get("updated_at") if type(values) is dict else None
+    if type(updated) in (int, float) \
+            and (type(updated) is int or math.isfinite(updated)) \
+            and 0 <= updated <= 4102444800:
         out["updated_at"] = float(updated)
     return out
 
 
 def _save_settings(values: Dict[str, Any]) -> None:
     path = _relay_dir() / SETTINGS_FILE
-    path.write_text(
-        json.dumps(_judged_settings(values), ensure_ascii=False, indent=2),
-        encoding="utf-8")
+    # 原子替换不跟随符号链接：预置链接不覆写界外文件。
+    atomic_write_text(
+        path,
+        json.dumps(_judged_settings(values), ensure_ascii=False, indent=2))
     try:
         os.chmod(path, 0o600)
     except OSError:
@@ -147,6 +160,8 @@ def _private_ipv4(candidate: Any) -> Optional[str]:
 def _notice_or_none(value: Any) -> Optional[str]:
     """状态提示只认有界单行文本，容器绝不 repr 骑行。"""
     text = principal_or_empty(value)
+    if not text or contains_secret(text):
+        return None
     return text[:512] or None
 
 
@@ -198,6 +213,14 @@ def _require_local() -> None:
         )
 
 
+def _safe_attr(obj: Any, name: str) -> Any:
+    """篡改 property 不崩状态面、不回吐异常文案。"""
+    try:
+        return getattr(obj, name, None)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 class _Runtime:
     """进程内中继的持有者；所有状态变更都在锁内完成。"""
 
@@ -234,15 +257,18 @@ class _Runtime:
                 "notice": _notice_or_none(self._notice),
                 "risk_notice": RISK_NOTICE,
             }
-        snapshot = relay.status()
-        if not isinstance(snapshot, dict):
+        try:
+            snapshot = relay.status()
+        except Exception:  # noqa: BLE001 - 篡改中继不崩状态面
             snapshot = {}
-        lan_ip = _private_ipv4(getattr(relay, "lan_host", None))
+        if type(snapshot) is not dict:
+            snapshot = {}
+        lan_ip = _private_ipv4(_safe_attr(relay, "lan_host"))
         pair_urls = snapshot_urls(snapshot.get("pair_urls"))
         return {
             "enabled": True,
             "lan_ip": lan_ip,
-            "port": lan_port_or_none(getattr(relay, "lan_port", None))
+            "port": lan_port_or_none(_safe_attr(relay, "lan_port"))
             or _listen_port(),
             "urls": snapshot_urls(snapshot.get("lan_urls")),
             "pair_code": pair_code_or_none(snapshot.get("pair_code")),
@@ -334,7 +360,7 @@ class _Runtime:
             if not current:
                 self.disable(notice="网络已变化，局域网访问已关闭：这台电脑现在没有局域网地址。")
                 return
-            if _subnet_of(current) != _subnet_of(relay.lan_host):
+            if _subnet_of(current) != _subnet_of(_safe_attr(relay, "lan_host")):
                 self.disable(notice="网络已变化，局域网访问已关闭。需要时请在设置里重新开启。")
 
     def resume(self) -> None:

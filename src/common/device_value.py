@@ -138,10 +138,10 @@ def principal_or_empty(value: Any) -> str:
 
 def snapshot_urls(value: Any) -> List[str]:
     """Relay URL list: bare string reads [], judged items only."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out: List[str] = []
-    for item in value[:16]:
+    for item in list(value)[:16]:
         text = heartbeat_text(item, limit=512)
         if text and text not in out:
             out.append(text)
@@ -155,23 +155,22 @@ def pair_code_or_none(value: Any):
 
 def expires_in_or_zero(value: Any) -> float:
     """Pair-code countdown: finite non-negative number only."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float) or not 0 <= value <= 86400:
         return 0
     number = float(value)
-    if number != number or number in (float("inf"), float("-inf")) \
-            or number < 0:
+    if number != number:
         return 0
-    return min(number, 86400.0)
+    return number
 
 
 def judged_device_rows(value: Any) -> List[Dict[str, Any]]:
     """Relay device snapshot rows: dict rows with scalar judged
     fields only; bare string/container rows never ride."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out: List[Dict[str, Any]] = []
-    for row in value[:256]:
-        if isinstance(row, dict):
+    for row in list(value)[:256]:
+        if type(row) is dict:
             cleaned = audit_details(row)
             out.append({k: v for k, v in cleaned.items()
                         if k.lower() != "code"
@@ -181,10 +180,11 @@ def judged_device_rows(value: Any) -> List[Dict[str, Any]]:
 
 def trust_score_or_none(value: Any):
     """Trust score: finite real number only, NaN/container None."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float) \
+            or not -10 ** 12 <= value <= 10 ** 12:
         return None
     number = float(value)
-    if number != number or number in (float("inf"), float("-inf")):
+    if number != number:
         return None
     return number
 

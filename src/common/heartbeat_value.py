@@ -81,7 +81,7 @@ def now_or_default(value: Any) -> float:
 
 def heartbeat_text(value: Any, *, limit: int = 200) -> str:
     """身份/状态文本：只认真单行文本，容器/换行读空串。"""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return ""
     text = value.strip()
     if not text or len(text) > limit:

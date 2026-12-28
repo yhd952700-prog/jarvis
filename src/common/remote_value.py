@@ -21,9 +21,12 @@ from __future__ import annotations
 
 import ipaddress
 import math
+import os
+import stat
 import re
 import subprocess
 import threading
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .loopback import is_loopback_host
@@ -264,12 +267,97 @@ def external_bind(value: Any) -> bool:
 
 
 def string_items(value: Any) -> List[str]:
-    """容器判定：裸字符串是一个条目（不逐字拆），只收字符串项。"""
+    """容器判定：裸字符串是一个条目（不逐字拆），只收 exact 字符串项。
+
+    扫描封顶 1000、单项封顶 8192：存量巨表不无界物化，evil 子类
+    钩子永不跑（lan-check-b）。"""
     if type(value) is str:
-        return [value]
+        return [value] if len(value) <= 8192 else []
     if type(value) in (list, tuple):
-        return [item for item in value if type(item) is str]
+        return [item for item in list(value)[:1000]
+                if type(item) is str and len(item) <= 8192]
     return []
+
+
+_LOOPBACK_BACKEND_HOSTS = ("127.0.0.1", "::1", "localhost")
+
+
+def loopback_backend_or_none(host: Any, port: Any):
+    """中继后端目标判定：exact 回环主机 + exact 真整数端口。
+
+    evil eq 子类冒充回环、篡改成局域网主机时读 None——中继共享
+    密钥与设备令牌绝不发给非回环目标（lan-check-b）。"""
+    if type(host) is not str or host not in _LOOPBACK_BACKEND_HOSTS:
+        return None
+    if type(port) is not int or not 1 <= port <= 65535:
+        return None
+    return (host, port)
+
+
+def bounded_text_file_or_none(path: Any, max_bytes: Any) -> Optional[str]:
+    """有界读普通文件：符号链接/非普通/超限/坏编码一律 None。
+
+    设置/设备/令牌文件被换成符号链接时不跟随读界外内容，巨文件
+    不无界读入（lan-check-b）。"""
+    if type(max_bytes) is not int or not 1 <= max_bytes <= 64 * 1024 * 1024:
+        return None
+    try:
+        target = Path(path) if type(path) is str else path
+        if not isinstance(target, Path) or target.is_symlink():
+            return None
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) \
+            | getattr(os, "O_BINARY", 0)
+        fd = os.open(target, flags)
+    except (OSError, ValueError, TypeError):
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        chunks = []
+        total = 0
+        while True:
+            chunk = os.read(fd, min(65536, max_bytes + 1 - total))
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                return None
+            chunks.append(chunk)
+        return b"".join(chunks).decode("utf-8")
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    finally:
+        os.close(fd)
+
+
+_LOG_SENSITIVE = ("secret", "password", "token", "api_key", "apikey",
+                  "authorization", "cookie", "pair_code", "code")
+
+
+def judged_log_record(record: Any) -> Dict[str, Any]:
+    """访问日志判定：敏感键丢弃、secret 形值脱敏、非有限数丢弃。
+
+    evil dict/子类钩子永不跑，日志不骑行令牌（lan-check-b）。"""
+    if type(record) is not dict:
+        return {}
+    from .redaction import contains_secret
+
+    out: Dict[str, Any] = {}
+    for key in list(dict.keys(record))[:20]:
+        if type(key) is not str or not key or len(key) > 50:
+            continue
+        lower = key.lower()
+        if any(word in lower for word in _LOG_SENSITIVE):
+            continue
+        value = dict.get(record, key)
+        if type(value) is str:
+            text = value[:500]
+            out[key] = "[redacted]" if contains_secret(text) else text
+        elif type(value) is int and abs(value) <= 10 ** 12:
+            out[key] = value
+        elif type(value) is float and math.isfinite(value):
+            out[key] = value
+    return out
 
 
 _TAILSCALE_CGNAT = ipaddress.ip_network("100.64.0.0/10")

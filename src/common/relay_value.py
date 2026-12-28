@@ -9,6 +9,7 @@ lan_relay 本体此前手写判定：非 ASCII 秘密使 compare_digest
 """
 from __future__ import annotations
 
+import json
 import math
 import re
 import secrets
@@ -50,7 +51,7 @@ _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 def secret_equal(supplied: Any, expected: Any) -> bool:
     """秘密等值：非字符串/空/非 ASCII 一律 False，永不崩。"""
-    if not isinstance(supplied, str) or not isinstance(expected, str):
+    if type(supplied) is not str or type(expected) is not str:
         return False
     if not supplied or not expected:
         return False
@@ -62,7 +63,7 @@ def secret_equal(supplied: Any, expected: Any) -> bool:
 
 def safe_header(name: Any, value: Any) -> bool:
     return (
-        isinstance(name, str) and isinstance(value, str)
+        type(name) is str and type(value) is str
         and len(value) <= MAX_HEADER_VALUE
         and bool(_HEADER_NAME_RE.match(name))
         and not _HEADER_VALUE_BAD_RE.search(value))
@@ -71,10 +72,12 @@ def safe_header(name: Any, value: Any) -> bool:
 def connection_tokens(values: Iterable[Any]) -> set:
     """Connection 头点名的 hop-by-hop 头名（小写集合）。"""
     out = set()
-    for value in values or ():
-        if not isinstance(value, str):
+    if type(values) not in (list, tuple):
+        return out
+    for value in list(values)[:16]:
+        if type(value) is not str or len(value) > 8192:
             continue
-        for token in value.split(","):
+        for token in value.split(",")[:100]:
             token = token.strip().lower()
             if token and _HEADER_NAME_RE.match(token):
                 out.add(token)
@@ -82,10 +85,12 @@ def connection_tokens(values: Iterable[Any]) -> set:
 
 
 def strip_upstream_header(name: Any, conn_tokens: Iterable[str] = ()) -> bool:
-    if not isinstance(name, str):
+    if type(name) is not str:
         return True
     lowered = name.lower()
-    if lowered in _STRIP_EXACT or lowered in set(conn_tokens or ()):
+    tokens = {t for t in list(conn_tokens)[:1000] if type(t) is str} \
+        if type(conn_tokens) in (list, tuple, set, frozenset) else set()
+    if lowered in _STRIP_EXACT or lowered in tokens:
         return True
     # x-forwarded-* 全族（for/host/proto/port/server 等）手机自报不采信。
     return lowered.startswith("x-forwarded-")
@@ -94,16 +99,19 @@ def strip_upstream_header(name: Any, conn_tokens: Iterable[str] = ()) -> bool:
 def strip_response_header(name: Any, value: Any,
                           conn_tokens: Iterable[str] = (),
                           relay_cookie_name: str = "") -> bool:
-    if not isinstance(name, str):
+    if type(name) is not str:
         return True
     lowered = name.lower()
-    if lowered in _HOP_BY_HOP or lowered in set(conn_tokens or ()):
+    tokens = {t for t in list(conn_tokens)[:1000] if type(t) is str} \
+        if type(conn_tokens) in (list, tuple, set, frozenset) else set()
+    if lowered in _HOP_BY_HOP or lowered in tokens:
         return True
     if lowered in ("x-jarvis-relay", "x-jarvis-token"):
         return True
-    if lowered == "set-cookie" and relay_cookie_name and isinstance(value, str):
+    if lowered == "set-cookie" and relay_cookie_name and type(value) is str:
         cookie_name = value.split("=", 1)[0].strip()
-        if cookie_name == relay_cookie_name:
+        if type(relay_cookie_name) is str \
+                and cookie_name == relay_cookie_name:
             return True
     return False
 
@@ -115,7 +123,7 @@ def normalized_path(path: Any) -> Optional[str]:
     fail-closed 拒绝。转发仍用原路径（只剥绝对形与 fragment），
     规范形只作判定，保守口径：%2f 读作分隔符。
     """
-    if not isinstance(path, str) or not path or len(path) > 8192:
+    if type(path) is not str or not path or len(path) > 8192:
         return None
     if any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in path):
         return None
@@ -155,17 +163,16 @@ def content_length_or_none(values: Any) -> Optional[int]:
     """
     if values is None:
         return 0
-    if isinstance(values, str):
+    if type(values) is str:
         values = [values]
-    try:
-        items = list(values)
-    except TypeError:
+    if type(values) not in (list, tuple) or len(values) > 16:
         return None
+    items = list(values)
     if not items:
         return 0
     cleaned = []
     for item in items:
-        if not isinstance(item, str):
+        if type(item) is not str:
             return None
         text = item.strip()
         if not _DIGITS_RE.match(text) or len(text) > 12:
@@ -178,7 +185,7 @@ def content_length_or_none(values: Any) -> Optional[int]:
 
 
 def _single_line(value: Any, limit: int) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > limit:
@@ -189,10 +196,14 @@ def _single_line(value: Any, limit: int) -> Optional[str]:
 
 
 def _finite_number(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    # exact 真数字 + 有界：巨 int 不 OverflowError，evil 子类钩子不跑。
+    if type(value) not in (int, float):
         return None
-    number = float(value)
-    return number if math.isfinite(number) else None
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if not -253402300799 <= value <= 253402300799:
+        return None
+    return float(value)
 
 
 def clean_token(value: Any) -> Optional[str]:
@@ -204,7 +215,7 @@ def clean_token(value: Any) -> Optional[str]:
 
 def clean_session(value: Any) -> Optional[Dict[str, Any]]:
     """缓存会话清洗：令牌形状、过期、is_root 只认真 True。"""
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return None
     token = clean_token(value.get("access_token"))
     if token is None:
@@ -213,22 +224,25 @@ def clean_session(value: Any) -> Optional[Dict[str, Any]]:
         value.get("expires_at", value.get("expiresAt")))
     permissions = value.get("permissions")
     cleaned_permissions = []
-    if isinstance(permissions, (list, tuple)):
-        for item in permissions[:200]:
+    if type(permissions) in (list, tuple):
+        for item in list(permissions)[:200]:
             text = _single_line(item, 200)
             if text:
                 cleaned_permissions.append(text)
     principal = value.get("principal")
     cleaned_principal = None
-    if isinstance(principal, dict):
+    if type(principal) is dict:
         cleaned_principal = {}
-        for key, item in list(principal.items())[:50]:
-            if not isinstance(key, str):
+        for key in list(dict.keys(principal))[:50]:
+            if type(key) is not str:
                 continue
-            if isinstance(item, (str, int, float, bool)) or item is None:
-                if isinstance(item, str) and len(item) > 500:
+            item = dict.get(principal, key)
+            if type(item) in (str, int, float, bool) or item is None:
+                if type(item) is str and len(item) > 500:
                     continue
-                if isinstance(item, float) and not math.isfinite(item):
+                if type(item) is int and abs(item) > 10 ** 12:
+                    continue
+                if type(item) is float and not math.isfinite(item):
                     continue
                 cleaned_principal[key[:100]] = item
     return {
@@ -253,22 +267,23 @@ def session_fresh(session: Any, now: Optional[float] = None) -> bool:
     expires = cleaned.get("expires_at")
     if expires is None:
         return True
-    return expires > (time.time() if now is None else now) + 30
+    judged_now = _finite_number(now)
+    return expires > (time.time() if judged_now is None else judged_now) + 30
 
 
 def clean_device_record(key: Any, value: Any) -> Optional[Dict[str, Any]]:
     """设备表行清洗：垃圾行读 None（不崩整表、不冒充设备）。"""
-    if not isinstance(key, str) or not _ID_RE.match(key):
+    if type(key) is not str or not _ID_RE.match(key):
         return None
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return None
     secret = clean_token(value.get("secret"))
     if secret is None:
         return None
     tokens: List[str] = []
     raw_tokens = value.get("tokens")
-    if isinstance(raw_tokens, (list, tuple)):
-        for item in raw_tokens:
+    if type(raw_tokens) in (list, tuple):
+        for item in list(raw_tokens)[:1000]:
             token = clean_token(item)
             if token and token not in tokens:
                 tokens.append(token)
@@ -285,19 +300,19 @@ def clean_device_record(key: Any, value: Any) -> Optional[Dict[str, Any]]:
 
 
 def clean_device_id(value: Any) -> Optional[str]:
-    return value if isinstance(value, str) and _ID_RE.match(value) else None
+    return value if type(value) is str and _ID_RE.match(value) else None
 
 
 def revoked_ids_or_empty(payload: Any) -> set:
     """网关撤销名单清洗：裸串不逐字拆，垃圾条目跳过，封顶。"""
-    if not isinstance(payload, dict):
+    if type(payload) is not dict:
         return set()
-    raw = payload.get("revoked_relay_device_ids")
-    if not isinstance(raw, (list, tuple)):
+    raw = dict.get(payload, "revoked_relay_device_ids")
+    if type(raw) not in (list, tuple):
         return set()
     out = set()
-    for item in raw[:10000]:
-        if isinstance(item, str) and _ID_RE.match(item):
+    for item in list(raw)[:10000]:
+        if type(item) is str and _ID_RE.match(item):
             out.add(item)
     return out
 
@@ -309,13 +324,13 @@ def judged_epoch(value: Any) -> Optional[float]:
 
 def judged_count(value: Any) -> Optional[int]:
     """篡改的失败计数：真非负整数才算，bool/容器/串读 None。"""
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if type(value) is not int or value < 0:
         return None
     return min(value, 10 ** 12)
 
 
 def port_or_none(value: Any, *, allow_zero: bool = False) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     low = 0 if allow_zero else 1
     return value if low <= value <= 65535 else None
@@ -327,9 +342,35 @@ def judged_upstream_status(value: Any) -> Optional[int]:
     中继不支持协议升级（101 WebSocket 无隧道实现），此前把 101
     当普通响应分块写回，手机以为升级成功实则假转发。
     """
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 200 <= value <= 599 else None
+
+
+def judged_json_loads(text: Any):
+    """网关响应 JSON：重复键整份拒绝，NaN/Infinity 读 None。
+
+    重复 access_token/status 键 last-wins 换值不采信；非有限
+    时间戳由 clean_* 读 None，不拖垮整份健康面（lan-check-b）。
+    返回 (ok, value)。"""
+    if type(text) is not str or len(text) > 1024 * 1024:
+        return (False, None)
+
+    def _no_duplicates(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError("duplicate key")
+            out[key] = value
+        return out
+
+    try:
+        return (True, json.loads(
+            text, object_pairs_hook=_no_duplicates,
+            parse_constant=lambda _name: None))
+    except (ValueError, RecursionError):
+        return (False, None)
+
 
 
 def clean_health(payload: Any, upstream_status: Any):
@@ -337,14 +378,14 @@ def clean_health(payload: Any, upstream_status: Any):
 
     返回 (relay_status, minimal)；payload 非映射读 None。
     """
-    if not isinstance(payload, dict):
+    if type(payload) is not dict:
         return None
     status = judged_upstream_status(upstream_status)
     if status is None:
         status = 502
     minimal = {
-        "status": _single_line(payload.get("status"), 50),
-        "timestamp": _finite_number(payload.get("timestamp")),
+        "status": _single_line(dict.get(payload, "status"), 50),
+        "timestamp": _finite_number(dict.get(payload, "timestamp")),
     }
     return status, minimal
 
@@ -359,13 +400,12 @@ def parse_device_cookie(values: Any, cookie_name: str):
     """
     had = False
     found = []
-    if isinstance(values, str):
+    if type(values) is str:
         values = [values]
-    try:
-        items = list(values or ())
-    except TypeError:
+    if type(values) not in (list, tuple) or len(values) > 16:
         return False, None, None
-    raw = "; ".join(v for v in items if isinstance(v, str))[:8192]
+    items = list(values)
+    raw = "; ".join(v for v in items if type(v) is str)[:8192]
     for part in raw.split(";"):
         name, sep, value = part.strip().partition("=")
         if name != cookie_name or not sep:
@@ -384,13 +424,12 @@ def parse_device_cookie(values: Any, cookie_name: str):
 
 
 def _one_header(values: Any) -> Optional[str]:
-    if isinstance(values, str):
+    if type(values) is str:
         values = [values]
-    try:
-        items = list(values or ())
-    except TypeError:
+    if type(values) not in (list, tuple) or len(values) > 16:
         return None
-    if len(items) != 1 or not isinstance(items[0], str):
+    items = list(values)
+    if len(items) != 1 or type(items[0]) is not str:
         return None
     return items[0].strip()
 
@@ -403,6 +442,10 @@ def origin_is_own(origin_values: Any, host_values: Any,
     此前无 Origin 一律放行：跨站表单/请求只要不带 Origin，
     哪怕 Sec-Fetch-Site: cross-site 或 Referer 是外站也照写。
     """
+    for _values in (origin_values, host_values,
+                    sec_fetch_site_values, referer_values):
+        if _values is not None and type(_values) not in (str, list, tuple):
+            return False
     fetch_site = _one_header(sec_fetch_site_values) \
         if sec_fetch_site_values else ""
     if fetch_site is None:
