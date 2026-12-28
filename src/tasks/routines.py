@@ -74,7 +74,6 @@ from src.common.cron_value import (
     flag_or_none,
     timezone_name_or_none,
 )
-from src.common.draft_value import clean_draft_body
 from src.common.trigger_value import (
     calendar_mode_or_none,
     email_rule_keywords,
@@ -86,7 +85,15 @@ from src.common.trigger_value import (
 from src.common.routine_value import (
     RUN_STATUSES,
     artifacts_or_none,
+    claim_key_or_none,
+    clean_artifacts,
+    clean_run_text,
+    cost_shape_ok,
     e6_json_or_none,
+    failures_or_none,
+    judged_e6_dict,
+    judged_trigger_config,
+    owners_or_none,
     plan_steps_json_or_none,
     plan_steps_or_none,
     routine_body_or_none,
@@ -94,6 +101,7 @@ from src.common.routine_value import (
     routine_label_or_none,
     space_id_or_none,
     tokens_or_none,
+    window_shape_ok,
 )
 
 logger = logging.getLogger(__name__)
@@ -206,6 +214,8 @@ def validate_window(value: Any) -> str:
             "hour": "", "minute": ""})
         _raise_verdict_error(verdict, errors)
         raise AssertionError("unreachable") from None
+    if not window_shape_ok(value):
+        raise RoutineError(422, "bad_window", f"执行窗口要写成 HH:MM，例如 08:00，收到：{value!r}")
     parts = text.split(":")
     hour_text = ""
     minute_text = ""
@@ -245,6 +255,8 @@ def validate_cost_limit(value: Any) -> Optional[float]:
     空等值/布尔/数值与转换错误 kind 作 typed facts，round
     本地回填保 Python 舍入语义。
     """
+    if not cost_shape_ok(value):
+        raise RoutineError(422, "bad_cost_limit", f"费用上限必须是数字，收到：{value!r}")
     errors: dict[tuple, BaseException] = {}
     is_none = value is None
     eq_empty = False
@@ -279,7 +291,7 @@ def validate_cost_limit(value: Any) -> Optional[float]:
     if outcome == "none":
         return None
     if outcome == "ok":
-        return round(_fact_number(verdict["value"]), 6)
+        return round(_fact_number(verdict["value"]), 6) + 0.0
     if outcome == "error":
         _raise_verdict_error(verdict, errors)
     if outcome == "bad_bool":
@@ -512,15 +524,27 @@ def validate_trigger_config(trigger_type: str, raw: Any) -> Dict[str, Any]:
     字段在位布尔/模式等值探针/分钟数值作 typed facts，关键
     词原文不进 IPC 本地回填。
     """
-    cfg = raw if isinstance(raw, dict) else {}
+    cfg = raw if type(raw) is dict else {}
+    # Shadow/secret keys refuse instead of silently reading as
+    # no config (routine-check-c); unrelated keys keep the
+    # schedule/webhook ignore contract.
+    from src.common.routine_value import _secret, _secret_key, _shadow_key
+    _known = {"sender_contains", "subject_contains", "body_contains",
+              "mode", "minutes_before"}
+    for _key in dict.keys(cfg):
+        if type(_key) is not str or _secret_key(_key) or (
+                _shadow_key(_key) in {_shadow_key(k) for k in _known}
+                and _key not in _known):
+            raise RoutineError(
+                422, "bad_trigger_config", "触发器配置字段不合法")
     errors: dict[tuple, BaseException] = {}
     if trigger_type == TRIGGER_EMAIL:
         local: dict[str, str] = {}
         fields = []
         for index, key in enumerate(
                 ("sender_contains", "subject_contains", "body_contains")):
-            keyword = keyword_or_none(cfg.get(key))
-            if keyword is None:
+            keyword = keyword_or_none(dict.get(cfg, key))
+            if keyword is None or (keyword and _secret(keyword)):
                 raise RoutineError(
                     422, "bad_trigger_config",
                     "邮件触发器关键词必须是单行文字（最多 200 字）",
@@ -541,7 +565,10 @@ def validate_trigger_config(trigger_type: str, raw: Any) -> Dict[str, Any]:
         )
     if trigger_type == TRIGGER_CALENDAR:
         try:
-            mode = str(cfg.get("mode") or "before_start").strip()
+            _mode = dict.get(cfg, "mode")
+            if _mode is not None and type(_mode) is not str:
+                raise TypeError("mode must be text")
+            mode = (_mode or "before_start").strip()
         except BaseException as err:  # noqa: BLE001 - error outcome fact
             errors[("mode", -1)] = err
             verdict = _routine_config_judge("trigger", {
@@ -554,12 +581,16 @@ def validate_trigger_config(trigger_type: str, raw: Any) -> Dict[str, Any]:
         minutes_kind = "missing"
         minutes_value = ""
         if mode_probe == 0:
-            minutes = cfg.get("minutes_before", 15)
-            if isinstance(minutes, bool):
+            minutes = dict.get(cfg, "minutes_before", 15)
+            if type(minutes) is bool:
                 minutes_kind = "bool"
-            elif isinstance(minutes, int):
+            elif type(minutes) is int:
                 minutes_kind = "int"
-                minutes_value = str(minutes)
+                # Bound before str(): a giant int crashed the
+                # conversion instead of reading bad_minutes.
+                minutes_value = str(
+                    minutes if -100000 <= minutes <= 100000
+                    else 10081 if minutes > 0 else -1)
             else:
                 minutes_kind = "other"
         verdict = _routine_config_judge("trigger", {
@@ -703,6 +734,70 @@ def _judged_flag(value: Any, field: str) -> bool:
     return flag
 
 
+def _routine_row_view(row: Any) -> Dict[str, Any]:
+    """Stored routine row read clean (routine-check-c).
+
+    Stock bad rows never ride raw: secret name/owner/action
+    text reads empty, garbage JSON columns read empty
+    containers, giant failure counts cap, inf/negative cost
+    reads unset.  Stored rows are not rewritten or deleted.
+    """
+    item = dict(row)
+    item["plan_steps"] = plan_steps_or_none(
+        _loads(item.pop("plan_steps_json", "[]"), [])) or []
+    item["trigger_config"] = judged_trigger_config(
+        _loads(item.pop("trigger_config_json", "{}"), {}))
+    item["e6"] = judged_e6_dict(
+        _loads(item.pop("e6_json", "{}"), {})) or {}
+    for field in ("name", "owner_account_id", "created_by",
+                  "agent_bot", "source"):
+        item[field] = routine_label_or_none(
+            item.get(field), field) or ""
+    for field in ("action_text", "plan_goal"):
+        item[field] = routine_body_or_none(
+            item.get(field), field) or ""
+    item["plan_title"] = routine_label_or_none(
+        item.get("plan_title"), "plan_title") or ""
+    item["space_id"] = space_id_or_none(item.get("space_id"))
+    if item.get("trigger_type") not in ALLOWED_TRIGGERS:
+        item["trigger_type"] = ""
+    if item.get("action_kind") not in ALLOWED_ACTIONS:
+        item["action_kind"] = ""
+    failures = failures_or_none(item.get("consecutive_failures"))
+    item["consecutive_failures"] = (
+        failures if failures is not None else 10 ** 12
+        if type(item.get("consecutive_failures")) is int
+        and item["consecutive_failures"] > 0 else 0)
+    cost = item.get("cost_limit")
+    item["cost_limit"] = (
+        float(cost) + 0.0 if type(cost) in (int, float)
+        and cost == cost and abs(cost) != float("inf")
+        and 0 <= cost <= 10 ** 12 else None)
+    for field in ("last_run_at", "next_run_at",
+                  "created_at", "updated_at"):
+        item[field] = epoch_or_none(item.get(field))
+    item["enabled"] = flag_or_none(item.get("enabled")) is True
+    item["auto_paused"] = flag_or_none(item.get("auto_paused")) is True
+    item["first_run_pending"] = flag_or_none(
+        item.get("first_run_pending")) is True
+    item["auto_run"] = flag_or_none(item.get("auto_run", 1)) is True
+    item.pop("webhook_secret_hash", None)
+    return item
+
+
+def _run_row_view(row: Any) -> Dict[str, Any]:
+    item = dict(row)
+    item["artifacts"] = clean_artifacts(
+        _loads(item.pop("artifacts_json", "[]"), []))
+    if item.get("status") not in RUN_STATUSES:
+        item["status"] = ""
+    for field in ("reason", "result_text", "error"):
+        item[field] = clean_run_text(item.get(field), 20000)
+    tokens = tokens_or_none(item.get("tokens_used"))
+    item["tokens_used"] = tokens if tokens is not None else 0
+    return item
+
+
 class RoutineStore(SqliteCloseMixin):
     def __init__(self, db_path: Optional[str] = None) -> None:
         self._db_path = str(db_path or default_routines_db())
@@ -787,7 +882,7 @@ class RoutineStore(SqliteCloseMixin):
                        cost_limit: Any = None,
                        cost_period: str = "day",
                        space_id: Optional[str] = None) -> Dict[str, Any]:
-        if trigger_type not in ALLOWED_TRIGGERS:
+        if type(trigger_type) is not str or trigger_type not in ALLOWED_TRIGGERS:
             raise RoutineError(422, "bad_trigger", f"没有这种触发器：{trigger_type!r}")
         # 例程本体判定（routine-check）：网关 cap 不是唯一门，
         # 内部写面此前全无判定——空/换行/超长名、无主例程、
@@ -798,7 +893,7 @@ class RoutineStore(SqliteCloseMixin):
         owner_account_id = _judged_label(
             owner_account_id, "owner_account_id", required=True)
         created_by = _judged_label(created_by, "created_by", required=True)
-        if action_kind not in ALLOWED_ACTIONS:
+        if type(action_kind) is not str or action_kind not in ALLOWED_ACTIONS:
             raise RoutineError(422, "bad_action", f"没有这种动作：{action_kind!r}")
         action_text = _judged_body(
             action_text, "action_text",
@@ -820,7 +915,9 @@ class RoutineStore(SqliteCloseMixin):
         auto_run = _judged_flag(auto_run, "auto_run")
         if webhook_secret is None:
             webhook_secret = ""
-        if not isinstance(webhook_secret, str) or len(webhook_secret) > 512:
+        if type(webhook_secret) is not str or len(webhook_secret) > 512 \
+                or any(ord(ch) < 32 or 0xD800 <= ord(ch) <= 0xDFFF
+                       for ch in webhook_secret):
             raise RoutineError(422, "bad_webhook_secret", "webhook 密钥不合法")
         trigger_config = validate_trigger_config(trigger_type, trigger_config or {})
         window_start = validate_window(window_start)
@@ -889,19 +986,7 @@ class RoutineStore(SqliteCloseMixin):
                 " ORDER BY created_at ASC",
                 (owner_account_id, name),
             ).fetchall()
-        items = []
-        for row in rows:
-            item = dict(row)
-            item["plan_steps"] = _loads(item.pop("plan_steps_json"), [])
-            item["trigger_config"] = _loads(item.pop("trigger_config_json", "{}"), {})
-            item["e6"] = _loads(item.pop("e6_json", "{}"), {})
-            item["enabled"] = flag_or_none(item.get("enabled")) is True
-            item["auto_paused"] = flag_or_none(item.get("auto_paused")) is True
-            item["first_run_pending"] = flag_or_none(item.get("first_run_pending")) is True
-            item["auto_run"] = flag_or_none(item.get("auto_run", 1)) is True
-            item.pop("webhook_secret_hash", None)
-            items.append(item)
-        return items
+        return [_routine_row_view(row) for row in rows]
 
     def get_routine(self, routine_id: str) -> Optional[Dict[str, Any]]:
         routine_id = routine_id_or_none(routine_id)
@@ -913,17 +998,8 @@ class RoutineStore(SqliteCloseMixin):
             ).fetchone()
         if row is None:
             return None
-        item = dict(row)
-        item["plan_steps"] = _loads(item.pop("plan_steps_json"), [])
-        item["trigger_config"] = _loads(item.pop("trigger_config_json", "{}"), {})
-        item["e6"] = _loads(item.pop("e6_json", "{}"), {})
-        item["enabled"] = flag_or_none(item.get("enabled")) is True
-        item["auto_paused"] = flag_or_none(item.get("auto_paused")) is True
-        item["first_run_pending"] = flag_or_none(item.get("first_run_pending")) is True
-        item["auto_run"] = flag_or_none(item.get("auto_run", 1)) is True
-        # 密钥只存哈希，永不外泄。
-        item.pop("webhook_secret_hash", None)
-        return item
+        # 密钥只存哈希，永不外泄（row view 已摘除）。
+        return _routine_row_view(row)
 
     def list_routines(self, *, owners: Optional[Sequence[str]] = None,
                       limit: int = 100, offset: int = 0,
@@ -941,13 +1017,7 @@ class RoutineStore(SqliteCloseMixin):
         if owners is not None:
             # 裸字符串不是名单（此前逐字拆成单字符 owner 全读空），
             # 非字符串条目过滤；过滤后为空读空集不退回全表。
-            if isinstance(owners, (str, bytes)) or not isinstance(
-                    owners, Sequence):
-                return []
-            judged_owners = [
-                label for label in (
-                    routine_label_or_none(owner, "owner_account_id")
-                    for owner in owners) if label]
+            judged_owners = owners_or_none(owners)
             if not judged_owners:
                 return []
             placeholders = ", ".join("?" for _ in judged_owners)
@@ -961,19 +1031,7 @@ class RoutineStore(SqliteCloseMixin):
                 + " ORDER BY created_at DESC, routine_id DESC LIMIT ? OFFSET ?",
                 params,
             ).fetchall()
-        items = []
-        for row in rows:
-            item = dict(row)
-            item["plan_steps"] = _loads(item.pop("plan_steps_json"), [])
-            item["trigger_config"] = _loads(item.pop("trigger_config_json", "{}"), {})
-            item["e6"] = _loads(item.pop("e6_json", "{}"), {})
-            item["enabled"] = flag_or_none(item.get("enabled")) is True
-            item["auto_paused"] = flag_or_none(item.get("auto_paused")) is True
-            item["first_run_pending"] = flag_or_none(item.get("first_run_pending")) is True
-            item["auto_run"] = flag_or_none(item.get("auto_run", 1)) is True
-            item.pop("webhook_secret_hash", None)
-            items.append(item)
-        return items
+        return [_routine_row_view(row) for row in rows]
 
     # ── S3-2 触发去重记账 ──
 
@@ -981,8 +1039,8 @@ class RoutineStore(SqliteCloseMixin):
         """原子地认领一次触发：首次返回 True，同一 (例程, 来源键)
         再来返回 False。落盘记账，重启不重复触发。"""
         routine_id = routine_id_or_none(routine_id)
-        source_key = routine_label_or_none(source_key, "routine_id")
-        if routine_id is None or not source_key:
+        source_key = claim_key_or_none(source_key)
+        if routine_id is None or source_key is None:
             return False
         with self._lock:
             cursor = self._conn.execute(
@@ -996,8 +1054,8 @@ class RoutineStore(SqliteCloseMixin):
     def claim_missed_digest(self, occurrence: str) -> bool:
         """原子地认领一次错过例程汇总：首次返回 True，同一 occurrence
         再来返回 False。落盘记账，重启不重发（R4 F-9061）。"""
-        occurrence = routine_label_or_none(occurrence, "routine_id")
-        if not occurrence:
+        occurrence = claim_key_or_none(occurrence)
+        if occurrence is None:
             return False
         with self._lock:
             cursor = self._conn.execute(
@@ -1010,8 +1068,8 @@ class RoutineStore(SqliteCloseMixin):
 
     def release_missed_digest(self, occurrence: str) -> None:
         """撤回一次错过例程汇总的认领（通知发送失败时调用，下次开机可重试）。"""
-        occurrence = routine_label_or_none(occurrence, "routine_id")
-        if not occurrence:
+        occurrence = claim_key_or_none(occurrence)
+        if occurrence is None:
             return
         with self._lock:
             self._conn.execute(
@@ -1039,7 +1097,8 @@ class RoutineStore(SqliteCloseMixin):
         judged: Dict[str, Any] = {}
         for key, value in fields.items():
             if key not in allowed:
-                continue
+                raise RoutineError(
+                    422, "bad_field", f"例程没有这个可改字段：{key}")
             if key in ("enabled", "auto_paused", "first_run_pending", "auto_run"):
                 flag = flag_or_none(value)
                 if flag is None:
@@ -1060,15 +1119,15 @@ class RoutineStore(SqliteCloseMixin):
                 resolve_timezone(cleaned)
                 value = cleaned
             elif key == "trigger_type":
-                if value not in ALLOWED_TRIGGERS:
+                if type(value) is not str or value not in ALLOWED_TRIGGERS:
                     raise RoutineError(422, "bad_trigger", f"没有这种触发器：{value!r}")
             elif key == "consecutive_failures":
-                if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                if failures_or_none(value) is None:
                     raise RoutineError(422, "bad_failures", "连续失败次数必须是非负整数")
             elif key == "name":
                 value = _judged_label(value, "name", required=True)
             elif key == "action_kind":
-                if value not in ALLOWED_ACTIONS:
+                if type(value) is not str or value not in ALLOWED_ACTIONS:
                     raise RoutineError(422, "bad_action", f"没有这种动作：{value!r}")
             elif key == "action_text":
                 value = _judged_body(value, "action_text")
@@ -1206,7 +1265,8 @@ class RoutineStore(SqliteCloseMixin):
 
     def verify_webhook_secret(self, routine_id: str, secret: str) -> bool:
         routine_id = routine_id_or_none(routine_id)
-        if routine_id is None or not isinstance(secret, str) or not secret:
+        if routine_id is None or type(secret) is not str or not secret \
+                or len(secret) > 512:
             return False
         with self._lock:
             row = self._conn.execute(
@@ -1273,22 +1333,25 @@ class RoutineStore(SqliteCloseMixin):
         # 文本清洗有界（失败记录不能因文本形状记不上）。
         routine_id = routine_id_or_none(routine_id)
         trigger = routine_label_or_none(trigger, "source")
-        plan_id = routine_label_or_none(plan_id, "routine_id")
+        plan_id = (routine_id_or_none(plan_id)
+                   if isinstance(plan_id, str) and plan_id.strip()
+                   else "" if plan_id in (None, "") else None)
         judged_tokens = tokens_or_none(tokens_used)
         judged_artifacts = artifacts_or_none(artifacts)
         started = epoch_or_none(started_at)
         ended = epoch_or_none(ended_at)
         if (routine_id is None or not trigger or plan_id is None
+                or type(status) is not str
                 or status not in RUN_STATUSES or judged_tokens is None
                 or judged_artifacts is None or started is None
-                or ended is None):
+                or ended is None or ended < started):
             raise RoutineError(422, "bad_run", "运行记录不合法")
         tokens_used = judged_tokens
         artifacts = judged_artifacts
         started_at, ended_at = started, ended
-        reason = clean_draft_body(reason, 2000)
-        result_text = clean_draft_body(result_text, 20000)
-        error = clean_draft_body(error, 20000)
+        reason = clean_run_text(reason, 2000)
+        result_text = clean_run_text(result_text, 20000)
+        error = clean_run_text(error, 20000)
         run_id = _new_id("rrun")
         with self._lock:
             self._conn.execute(
@@ -1335,9 +1398,7 @@ class RoutineStore(SqliteCloseMixin):
             ).fetchone()
         if row is None:
             return None
-        item = dict(row)
-        item["artifacts"] = _loads(item.pop("artifacts_json"), [])
-        return item
+        return _run_row_view(row)
 
     def list_runs(self, routine_id: str, *, limit: int = 50, offset: int = 0) -> List[Dict[str, Any]]:
         routine_id = routine_id_or_none(routine_id)
@@ -1349,12 +1410,7 @@ class RoutineStore(SqliteCloseMixin):
                 " ORDER BY started_at DESC, run_id DESC LIMIT ? OFFSET ?",
                 (routine_id, *clamp_page(limit, offset)),
             ).fetchall()
-        items = []
-        for row in rows:
-            item = dict(row)
-            item["artifacts"] = _loads(item.pop("artifacts_json"), [])
-            items.append(item)
-        return items
+        return [_run_row_view(row) for row in rows]
 
     def recent_failures(self, *, owners: Optional[Sequence[str]] = None,
                         since: Optional[float] = None, limit: int = 100) -> List[Dict[str, Any]]:
@@ -1366,32 +1422,29 @@ class RoutineStore(SqliteCloseMixin):
             if judged_since is None:
                 return []
             moment = judged_since
+        owner_clause = ""
+        params: List[Any] = [moment]
         if owners is not None:
-            if isinstance(owners, (str, bytes)) or not isinstance(
-                    owners, Sequence):
+            judged_owners = owners_or_none(owners)
+            if not judged_owners:
                 return []
-            owners = [label for label in (
-                routine_label_or_none(owner, "owner_account_id")
-                for owner in owners) if label]
-            if not owners:
-                return []
+            # Owner filter in SQL: other owners' failures must
+            # not eat the limit hiding this owner's (the old
+            # post-limit filter did exactly that).
+            placeholders = ", ".join("?" for _ in judged_owners)
+            owner_clause = (
+                f" AND t.owner_account_id IN ({placeholders})")
+            params.extend(judged_owners)
+        params.append(clamp_limit(limit))
         with self._lock:
             rows = self._conn.execute(
                 "SELECT r.* FROM routine_runs r JOIN routines t ON t.routine_id = r.routine_id"
                 " WHERE r.status='failed' AND r.started_at >= ?"
-                " ORDER BY r.started_at DESC LIMIT ?",
-                (moment, clamp_limit(limit)),
+                + owner_clause
+                + " ORDER BY r.started_at DESC LIMIT ?",
+                params,
             ).fetchall()
-        items = []
-        for row in rows:
-            item = dict(row)
-            item["artifacts"] = _loads(item.pop("artifacts_json"), [])
-            if owners is not None and item.get("routine_id"):
-                routine = self.get_routine(str(item["routine_id"]))
-                if routine is None or routine.get("owner_account_id") not in owners:
-                    continue
-            items.append(item)
-        return items
+        return [_run_row_view(row) for row in rows]
 
     # ── 全局暂停 ──
 
@@ -1511,7 +1564,7 @@ def validate_plan_steps(raw: Any) -> List[Dict[str, Any]]:
     条目结构探针/在位布尔/枚举等值探针/转换错误 outcome 作
     typed facts，标题/内容原文不进 IPC 本地回填。
     """
-    is_list = isinstance(raw, list)
+    is_list = type(raw) is list
     length = len(raw) if is_list else 0
     errors: dict[tuple, BaseException] = {}
     items: list[dict[str, Any]] = []
@@ -1519,7 +1572,7 @@ def validate_plan_steps(raw: Any) -> List[Dict[str, Any]]:
     if is_list and 0 < length <= 50:
         for index, item in enumerate(raw):
             fact: dict[str, Any] = {
-                "is_dict": isinstance(item, dict),
+                "is_dict": type(item) is dict,
                 "conv_error_fact": "",
                 "title_present": False, "what_present": False,
                 "assignee_probe": -1, "risk_probe": -1,
@@ -1528,11 +1581,34 @@ def validate_plan_steps(raw: Any) -> List[Dict[str, Any]]:
             local: dict[str, Any] = {}
             if fact["is_dict"]:
                 converted: dict[str, str] = {}
+                from src.common.routine_value import (
+                    _secret, _secret_key, _shadow_key)
+                _step_keys = {
+                    "title", "what", "assignee", "risk", "targets",
+                    "bot_id", "tool", "expected_impact", "reversible",
+                    "rollback_note", "approval_required"}
+                for _key in dict.keys(item):
+                    if type(_key) is not str or _secret_key(_key) or (
+                            _shadow_key(_key) in {
+                                _shadow_key(k) for k in _step_keys}
+                            and _key not in _step_keys):
+                        fact["conv_error_fact"] = "title"
+                        errors[("title", index)] = RoutineError(
+                            422, "bad_step", "步骤字段不合法")
+                        break
                 for key, default in (("title", ""), ("what", ""),
                                      ("assignee", ""), ("risk", "low")):
+                    if fact["conv_error_fact"]:
+                        break
                     try:
-                        converted[key] = str(
-                            item.get(key) or default).strip()
+                        _value = dict.get(item, key)
+                        if _value is not None and type(_value) is not str:
+                            raise RoutineError(
+                                422, "bad_step", "步骤字段必须是文字")
+                        converted[key] = (_value or default).strip()
+                        if converted[key] and _secret(converted[key]):
+                            raise RoutineError(
+                                422, "bad_step", "步骤不能含密钥")
                     except BaseException as err:  # noqa: BLE001
                         fact["conv_error_fact"] = key
                         errors[(key, index)] = err
@@ -1554,15 +1630,18 @@ def validate_plan_steps(raw: Any) -> List[Dict[str, Any]]:
                         and fact["risk_probe"] >= 0)
                     if checks_pass:
                         try:
-                            targets = item.get("targets") or []
+                            targets = dict.get(item, "targets") or []
                         except BaseException as err:  # noqa: BLE001
                             fact["conv_error_fact"] = "targets"
                             errors[("targets", index)] = err
                             targets = []
                         if not fact["conv_error_fact"]:
                             fact["targets_ok"] = (
-                                isinstance(targets, list)
-                                and all(isinstance(t, str)
+                                type(targets) is list
+                                and len(targets) <= 100
+                                and all(type(t) is str
+                                        and len(t) <= 1000
+                                        and not _secret(t)
                                         for t in targets))
                             if fact["targets_ok"]:
                                 out: dict[str, Any] = {
@@ -1575,8 +1654,16 @@ def validate_plan_steps(raw: Any) -> List[Dict[str, Any]]:
                                 # assignee 固定角色不猜员工。
                                 for key in ("bot_id", "tool"):
                                     try:
-                                        out[key] = str(
-                                            item.get(key) or "").strip()
+                                        _value = dict.get(item, key)
+                                        if _value is not None and type(_value) is not str:
+                                            raise RoutineError(
+                                                422, "bad_step",
+                                                "步骤字段必须是文字")
+                                        out[key] = (_value or "").strip()
+                                        if out[key] and _secret(out[key]):
+                                            raise RoutineError(
+                                                422, "bad_step",
+                                                "步骤不能含密钥")
                                     except BaseException as err:  # noqa: BLE001
                                         fact["conv_error_fact"] = key
                                         errors[(key, index)] = err
@@ -1584,9 +1671,19 @@ def validate_plan_steps(raw: Any) -> List[Dict[str, Any]]:
                                 if not fact["conv_error_fact"]:
                                     out["risk"] = converted["risk"]
                                     try:
-                                        out["expected_impact"] = str(
-                                            item.get("expected_impact")
-                                            or "").strip()
+                                        _value = dict.get(
+                                            item, "expected_impact")
+                                        if _value is not None and type(_value) is not str:
+                                            raise RoutineError(
+                                                422, "bad_step",
+                                                "步骤字段必须是文字")
+                                        out["expected_impact"] = (
+                                            _value or "").strip()
+                                        if out["expected_impact"] and _secret(
+                                                out["expected_impact"]):
+                                            raise RoutineError(
+                                                422, "bad_step",
+                                                "步骤不能含密钥")
                                     except BaseException as err:  # noqa: BLE001
                                         fact["conv_error_fact"] = (
                                             "expected_impact")
@@ -1594,23 +1691,40 @@ def validate_plan_steps(raw: Any) -> List[Dict[str, Any]]:
                                                 index)] = err
                                 if not fact["conv_error_fact"]:
                                     try:
-                                        out["targets"] = [
-                                            str(t) for t in targets]
+                                        out["targets"] = list(targets)
                                     except BaseException as err:  # noqa: BLE001
                                         fact["conv_error_fact"] = "targets"
                                         errors[("targets", index)] = err
                                 if not fact["conv_error_fact"]:
                                     try:
-                                        out["reversible"] = bool(
-                                            item.get("reversible", True))
+                                        _flag = dict.get(
+                                            item, "reversible", True)
+                                        if type(_flag) is bool:
+                                            out["reversible"] = _flag
+                                        elif type(_flag) is int and _flag in (0, 1):
+                                            out["reversible"] = bool(_flag)
+                                        else:
+                                            raise RoutineError(
+                                                422, "bad_step",
+                                                "reversible 只能是开或关")
                                     except BaseException as err:  # noqa: BLE001
                                         fact["conv_error_fact"] = "reversible"
                                         errors[("reversible", index)] = err
                                 if not fact["conv_error_fact"]:
                                     try:
-                                        out["rollback_note"] = str(
-                                            item.get("rollback_note")
-                                            or "").strip()
+                                        _value = dict.get(
+                                            item, "rollback_note")
+                                        if _value is not None and type(_value) is not str:
+                                            raise RoutineError(
+                                                422, "bad_step",
+                                                "步骤字段必须是文字")
+                                        out["rollback_note"] = (
+                                            _value or "").strip()
+                                        if out["rollback_note"] and _secret(
+                                                out["rollback_note"]):
+                                            raise RoutineError(
+                                                422, "bad_step",
+                                                "步骤不能含密钥")
                                     except BaseException as err:  # noqa: BLE001
                                         fact["conv_error_fact"] = (
                                             "rollback_note")
@@ -1618,9 +1732,16 @@ def validate_plan_steps(raw: Any) -> List[Dict[str, Any]]:
                                                 index)] = err
                                 if not fact["conv_error_fact"]:
                                     try:
-                                        out["approval_required"] = bool(
-                                            item.get("approval_required",
-                                                     False))
+                                        _flag = dict.get(
+                                            item, "approval_required", False)
+                                        if type(_flag) is bool:
+                                            out["approval_required"] = _flag
+                                        elif type(_flag) is int and _flag in (0, 1):
+                                            out["approval_required"] = bool(_flag)
+                                        else:
+                                            raise RoutineError(
+                                                422, "bad_step",
+                                                "approval_required 只能是开或关")
                                     except BaseException as err:  # noqa: BLE001
                                         fact["conv_error_fact"] = (
                                             "approval_required")
@@ -2221,7 +2342,9 @@ def validate_e6(raw):
     chain_to 原文不进 IPC 本地回填。
     """
     is_none = raw is None
-    is_dict = isinstance(raw, dict)
+    is_dict = type(raw) is dict
+    if is_dict and judged_e6_dict(raw, strict_condition=False) is None:
+        raise RoutineError(422, "bad_e6", "e6 settings must be an object")
     errors: dict[tuple, BaseException] = {}
     keys: dict[str, Any] = {}
     local: dict[str, Any] = {}
@@ -2242,13 +2365,13 @@ def validate_e6(raw):
             if fact["present"]:
                 try:
                     if key == "condition":
-                        cond = str(raw[key] or "").strip().lower()
+                        cond = (raw[key] or "").strip().lower()
                         fact["probe"] = (
                             E6_CONDITIONS.index(cond)
                             if cond in E6_CONDITIONS else -1)
                         local[key] = cond
                     elif key == "chain_to":
-                        local[key] = str(raw[key] or "").strip()[:80]
+                        local[key] = (raw[key] or "").strip()
                     else:
                         local[key] = bool(raw[key])
                 except BaseException as err:  # noqa: BLE001
