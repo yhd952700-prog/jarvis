@@ -43,3 +43,10 @@ rewritten (deletion awaits Hughes approval).
 修复: 判定扩唯一权威 src/common/report_value.py judged_report_title/columns/fmt/verdict、judged_csv_prefixes、judged_summary_agg; 入参 exact 判定 fail-closed, verdict 只认 TS 真 action 形状, prefixes exact bool 等长, summary count 与行数一致且 fact 有限/特殊值真形状; 死代码 _float_value 删除.
 验证: 守卫 tests/test_report_check_c_20261227.py 先红 6 后绿 7; 回归 report a/b/c+csv 37 passed、data_ops report 3 passed (--noconftest 高载标注, 终态 CI 为准); ruff F,E9 净.
 残留: 存量坏行不回写不删(Hughes 已批删, 备份+清单+CI 绿轮). 未验: CI 终态/全量 conftest/常驻旧树/真 sidecar/Windows 真机/真账号.
+
+## 续批 d (20261227)
+范围: report_value 本体 exact 形状、intel 报表写文件/默认路径/表格/状态码/plan 回填、eval 报表 verdict 回填; 首批 KPI/SEO、b 双引擎信封、c report_render 已判定不重做, 探针只临时目录先实证全中.
+真缺陷: evil str 子类 strip 返回 secret 作判定文本/映射键、columns 无界 100000 且空/重复照收、summary special evil-eq 冒充 nan、SEO 行 evil space/id; intel 表格管道/换行注入且容器 repr(含 secret)骑行、status/gap evil-eq 冒充 fetched/existing、label/pick 下标 -1 回绕选错、write_report 跟随 symlink 覆盖目标、default_report_path stamp ../ 穿越出 reports 目录且 take 篡改任意切、plan counts/indices/unfetched 篡改选错行或崩; eval verdict healthy="false" 读健康、code=-1 回绕/code=999 崩、容器 count/total 崩、NaN/9 率与负 total 骑行、非 dict/top_failures 垃圾崩、额外 secret 键骑行.
+修复: 判定扩唯一权威 src/common/report_value.py exact 类型全线 + judged_report_indices + judged_eval_report (exact 键集/计数率/代码界内唯一/总量对账); intel 表格 exact 标量折叠转义、状态码 exact、label/pick 界内、write_report 走 atomic_write 唯一权威不跟随 symlink、stamp 只留字母数字且 take 判定、plan counts/indices/unfetched 与 staged 对账 fail-closed; eval 适配 verdict 判定后才解码, 垃圾中性 RuntimeError 零回吐.
+验证: 守卫 tests/test_report_check_d_20261227.py 先红 4 后绿 4; 窄回归 report a/b/c/d+dual intel/eval+ai eval_report 53 passed (--noconftest 高载标注, 终态 CI 为准); ruff F,E9 净.
+残留: 存量坏行不回写不删(Hughes 已批删, 备份+清单+CI 绿轮). 未验: CI 终态/全量 conftest/常驻旧树/Windows 真机/真账号.

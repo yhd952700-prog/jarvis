@@ -54,19 +54,32 @@ def _judge(method, params):
 
 
 def default_report_path(now: str | None = None) -> Path:
-    """默认报告路径；``data/`` 已被 gitignore，不会污染代码库。"""
-    stamp = (now or utc_now().isoformat()).replace(
-        ":", "").replace("-", "")
-    take = _judge("stamp", {"length": len(stamp)})["take"]
+    """默认报告路径；``data/`` 已被 gitignore，不会污染代码库。
+
+    The stamp is alphanumerics only: a ``../`` stamp previously
+    traversed out of the reports directory, and a tampered
+    ``take`` (-1/999/container) sliced arbitrarily.
+    """
+    raw = now if type(now) is str and now else utc_now().isoformat()
+    stamp = "".join(ch for ch in raw if ch.isalnum())[:64] or "report"
+    verdict = _judge("stamp", {"length": len(stamp)})
+    take = verdict.get("take") if type(verdict) is dict else None
+    if type(take) is not int or take < 1 or take > len(stamp):
+        take = min(len(stamp), 15)
     return (
         _PROJECT_ROOT / "data" / "intel" / "reports"
         / f"osi-radar-{stamp[:take]}.md")
 
 
 def write_report(text: str, path: Path | str) -> Path:
+    """Atomic write via the sole authority: a symlinked
+    destination is replaced itself, never followed into the
+    victim file (report-check-d)."""
+    from src.common.atomic_write import atomic_write_text
+    if type(text) is not str:
+        raise ValueError("report text must be text")
     destination = Path(path)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(text, encoding="utf-8")
+    atomic_write_text(destination, text)
     return destination
 
 
@@ -74,17 +87,36 @@ def _table(
     headers: Sequence[str],
     rows: Iterable[Sequence[Any]],
 ) -> list[str]:
+    def cell(value: Any) -> str:
+        # Exact scalar text only: containers previously repr-rode
+        # (secrets included) and pipes/newlines forged table rows.
+        if type(value) is str:
+            text = value
+        elif type(value) is int:
+            text = str(value)
+        elif type(value) is float and value == value and \
+                abs(value) != float("inf"):
+            text = str(value)
+        else:
+            return "-"
+        folded = "".join(
+            ch if ch.isprintable() else " " for ch in text)
+        return folded.replace("|", "\\|")[:500]
+
+    safe_headers = [cell(h) for h in headers]
     lines = [
-        "| " + " | ".join(headers) + " |",
-        "|" + "|".join(["---"] * len(headers)) + "|",
+        "| " + " | ".join(safe_headers) + " |",
+        "|" + "|".join(["---"] * len(safe_headers)) + "|",
     ]
     for row in rows:
         lines.append(
-            "| " + " | ".join(str(cell) for cell in row) + " |")
+            "| " + " | ".join(cell(c) for c in row) + " |")
     return lines
 
 
 def _status_code(value: Any) -> int:
+    if type(value) is not str:
+        return 3
     if value == "fetched":
         return 0
     if value == "partial":
@@ -95,6 +127,8 @@ def _status_code(value: Any) -> int:
 
 
 def _gap_code(value: Any) -> int:
+    if type(value) is not str:
+        return 4
     if value == "existing":
         return 0
     if value == "partial":
@@ -107,15 +141,21 @@ def _gap_code(value: Any) -> int:
 
 
 def _status_label(code: int, raw: Any) -> Any:
-    return _STATUS_LABELS[code] if code < 3 else raw
+    if type(code) is int and 0 <= code < 3:
+        return _STATUS_LABELS[code]
+    return raw if type(raw) is str else "-"
 
 
 def _gap_label(code: int, raw: Any) -> Any:
-    return _GAP_LABELS[code] if code < 4 else raw
+    if type(code) is int and 0 <= code < 4:
+        return _GAP_LABELS[code]
+    return raw if type(raw) is str else "-"
 
 
 def _pick(choice: int, first: Any, second: Any, last: Any) -> Any:
-    return (first, second, last)[choice]
+    if type(choice) is int and choice in (0, 1):
+        return (first, second)[choice]
+    return last
 
 
 def render_report(
@@ -225,7 +265,42 @@ def render_report(
             },
         } for r in provenance],
     })
-    fetched_count, partial_count, unfetched_count = plan["counts"]
+    # Verdict refill judged (report-check-d): tampered counts /
+    # indices (-1 wrap, 999 crash) / unfetched entries must
+    # never select the wrong row or fake the tallies.
+    from src.common.report_value import judged_report_indices
+    if type(plan) is not dict:
+        raise ValueError("intel report verdict invalid")
+    counts = plan.get("counts")
+    if type(counts) is not list or len(counts) != 3 or any(
+            type(c) is not int or c < 0 for c in counts) or \
+            sum(counts) > len(candidates):
+        raise ValueError("intel report verdict invalid")
+    for key, staged in (("relevant", gaps),
+                        ("adoptable", proposals),
+                        ("rejected", proposals)):
+        judged = judged_report_indices(plan.get(key), len(staged))
+        if judged is None:
+            raise ValueError("intel report verdict invalid")
+        plan[key] = judged
+    unfetched_plan = plan.get("unfetched")
+    if type(unfetched_plan) is not list:
+        raise ValueError("intel report verdict invalid")
+    for entry in unfetched_plan:
+        if type(entry) is not dict:
+            raise ValueError("intel report verdict invalid")
+        kind, index = entry.get("kind"), entry.get("index")
+        pools = (candidates, snapshots, advisories)
+        if type(kind) is not int or kind not in (0, 1, 2) or \
+                type(index) is not int or \
+                not 0 <= index < len(pools[kind]):
+            raise ValueError("intel report verdict invalid")
+        if kind == 1:
+            detail = entry.get("detail")
+            if type(detail) is not int or not 0 <= detail < len(
+                    snapshots[index].details):
+                raise ValueError("intel report verdict invalid")
+    fetched_count, partial_count, unfetched_count = counts
     lines: list[str] = [
         "# 贾维斯 · 开源技术雷达周报",
         "",

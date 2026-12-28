@@ -192,7 +192,17 @@ def build_evaluation_report(
     except EvalReportRefusalError as exc:
         raise ValueError(str(exc)) from exc
     except Exception as exc:  # core unavailable: fail closed
-        raise RuntimeError(f"eval report core unavailable: {exc}") from exc
+        raise RuntimeError(
+            "eval report core unavailable: "
+            f"{type(exc).__name__}") from exc
+    from src.common.report_value import judged_eval_report
+    result = judged_eval_report(
+        result, outcomes=len(outcome_values),
+        feedback_types=len(feedback_type_values),
+        feedbacks=len(feedback_values), goals=len(goal_values),
+        staged_total=len(results))
+    if result is None:
+        raise RuntimeError("eval report core returned invalid verdict")
 
     return EvaluationReport(
         total=int(result["total"]),
@@ -224,7 +234,7 @@ def build_evaluation_report(
         },
         since=since_dt.isoformat() if since_dt else None,
         until=until_dt.isoformat() if until_dt else None,
-        healthy=bool(result["healthy"]),
+        healthy=result["healthy"],
     )
 
 
