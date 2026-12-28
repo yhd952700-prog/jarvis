@@ -46,7 +46,8 @@ from ..common.model_value import (
     discovery_status_or_none,
     discovery_timeout_or_none,
 )
-from ..common.provider_value import api_key_or_empty, base_url_or_none, model_or_none, timeout_or_none
+from ..common.discovery_value import model_id_or_none as model_or_none
+from ..common.provider_value import api_key_or_empty, base_url_or_none, timeout_or_none
 from .providers import classify_upstream_error
 
 logger = logging.getLogger("jarvis.ai.model_discovery")

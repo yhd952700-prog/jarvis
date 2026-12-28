@@ -21,9 +21,7 @@ HTTP 经可注入 transport（见 oauth.py）。
 """
 from __future__ import annotations
 
-import ipaddress
 from typing import Any, Callable, Dict, List, Optional
-from urllib.parse import urlparse
 
 from src.model_gateway.provider_normalization import (
     UnknownProviderError,
@@ -32,11 +30,12 @@ from src.model_gateway.provider_normalization import (
 
 from src.common.catalog_value import context_length_or_none
 from src.common.discovery_value import (
-    MAX_MODELS, display_name_or_none, protocol_or_empty,
-    status_or_none, string_set_or_empty, upstream_text_or_empty,
+    MAX_MODELS, display_name_or_none, host_class_or_none,
+    model_id_or_none, protocol_or_empty, status_or_none,
+    string_set_or_empty, upstream_text_or_empty,
 )
 from src.common.provider_value import (
-    api_key_or_empty, base_url_or_none, model_or_none, timeout_or_none,
+    api_key_or_empty, base_url_or_none, timeout_or_none,
 )
 
 from .oauth import HttpResponse, Transport, OAuthTransportError, TransportTimeout, default_transport
@@ -88,7 +87,7 @@ def _parse_openai(payload: Any) -> Optional[List[Dict[str, Any]]]:
     for item in payload["data"][:MAX_MODELS]:
         if type(item) is not dict:
             continue
-        upstream_id = model_or_none(item.get("id"))
+        upstream_id = model_id_or_none(item.get("id"))
         if not upstream_id or upstream_id in seen:
             continue
         seen.add(upstream_id)
@@ -113,7 +112,7 @@ def _parse_anthropic(payload: Any) -> Optional[List[Dict[str, Any]]]:
     for item in payload["data"][:MAX_MODELS]:
         if type(item) is not dict:
             continue
-        upstream_id = model_or_none(item.get("id"))
+        upstream_id = model_id_or_none(item.get("id"))
         if not upstream_id or upstream_id in seen:
             continue
         seen.add(upstream_id)
@@ -135,7 +134,7 @@ def _parse_gemini(payload: Any) -> Optional[List[Dict[str, Any]]]:
     for item in payload["models"][:MAX_MODELS]:
         if type(item) is not dict:
             continue
-        upstream_id = model_or_none(item.get("name"))
+        upstream_id = model_id_or_none(item.get("name"))
         if not upstream_id:
             continue
         if upstream_id.startswith("models/"):
@@ -182,8 +181,8 @@ def _parse_ollama(payload: Any) -> Optional[List[Dict[str, Any]]]:
     for item in payload["models"][:MAX_MODELS]:
         if type(item) is not dict:
             continue
-        upstream_id = model_or_none(item.get("name")) \
-            or model_or_none(item.get("model"))
+        upstream_id = model_id_or_none(item.get("name")) \
+            or model_id_or_none(item.get("model"))
         if not upstream_id or upstream_id in seen:
             continue
         seen.add(upstream_id)
@@ -191,7 +190,7 @@ def _parse_ollama(payload: Any) -> Optional[List[Dict[str, Any]]]:
         families = string_set_or_empty(details.get("families"))
         if families:
             caps = dict(_DEFAULT_CAPABILITIES)
-            caps["vision"] = "clip" in families
+            caps["vision"] = "clip" in {f.lower() for f in families}
             models.append(
                 _model(upstream_id, capabilities=caps, capability_source="provider")
             )
@@ -238,29 +237,13 @@ def _request_spec(
 
 
 def _is_private_literal_host(base_url: str) -> bool:
-    host = urlparse(base_url or "").hostname or ""
-    try:
-        addr = ipaddress.ip_address(host)
-    except ValueError:
-        return host.lower() == "localhost"
-    return bool(
-        addr.is_private
-        or addr.is_loopback
-        or addr.is_link_local
-        or addr.is_reserved
-        or addr.is_multicast
-        or addr.is_unspecified
-    )
+    # Alternate spellings (2130706433, 192.168.1, metadata decimal)
+    # classify in discovery_value; garbage fails closed as private.
+    return host_class_or_none(base_url) not in ("public", "loopback")
 
 
 def _is_loopback_literal_host(base_url: str) -> bool:
-    host = (urlparse(base_url or "").hostname or "").lower()
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
+    return host_class_or_none(base_url) == "loopback"
 
 
 def _default_validate_target(base_url: str, *, allow_loopback: bool, has_credential: bool) -> None:
@@ -309,6 +292,22 @@ def _upstream_error_message(payload: Any, api_key: Optional[str]) -> str:
     text = " ".join(text.split())[:240]
     if api_key and api_key in text:
         text = text.replace(api_key, "[redacted]")
+    if api_key:
+        # Percent-encoded echo (gemini key travels in the query
+        # string; an upstream may reflect it encoded) is the same
+        # credential -- redact every encoding/case variant (d).
+        import re as _re
+        from urllib.parse import quote as _quote
+
+        for encoded in {_quote(api_key, safe=""),
+                        _quote(api_key, safe="/")}:
+            if encoded != api_key:
+                pattern = _re.escape(encoded).replace(
+                    r"\%", "%").replace("%", "%")
+                pattern = _re.sub(
+                    r"%([0-9A-Fa-f]{2})",
+                    lambda m: "%(?i:" + m.group(1) + ")", pattern)
+                text = _re.sub(pattern, "[redacted]", text)
     # Other credential forms delegate to the redaction sole
     # authority (AIza/x-api-key/api_key=/ghp_/sk-/Bearer/...).
     from src.common.redaction import redact_text

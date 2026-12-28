@@ -90,6 +90,14 @@ def base_url_or_none(value: Any) -> Optional[str]:
     # gateway save path already enforces (discovery-check).
     if parsed.username or parsed.password or parsed.query or parsed.fragment:
         return None
+    try:
+        port = parsed.port
+    except ValueError:
+        # :99999 / :abc judged valid and rode to the transport
+        # (discovery-check d); a garbage port is no base URL.
+        return None
+    if port == 0:
+        return None
     return text
 
 
@@ -100,13 +108,23 @@ def proxy_or_none(value: Any) -> Optional[str]:
     return proxy_url_or_none(value)
 
 
+def _finite_float(value: Any) -> Optional[float]:
+    """Exact int/float as a finite float; a giant int (10**400)
+    crashed float() with OverflowError instead of reading garbage
+    (discovery-check d)."""
+    if type(value) not in (int, float):
+        return None
+    if type(value) is int and value.bit_length() > 1024:
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
 def timeout_or_none(value: Any) -> Optional[float]:
     """Explicit finite timeout clamped 0.1..3600s; garbage/NaN/inf/
     bool read as *not configured* (None), never crash or hang."""
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    if not math.isfinite(number):
+    number = _finite_float(value)
+    if number is None:
         return None
     return max(TIMEOUT_LOW, min(number, TIMEOUT_HIGH))
 
@@ -191,10 +209,8 @@ def latency_ms_or_none(value: Any) -> Optional[float]:
     """Finite non-negative latency; bool/string/container/NaN/inf
     read as invalid (NaN used to become SQL NULL and crash, inf and
     negative and text used to store and read back raw)."""
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    if not math.isfinite(number) or number < 0 or number > MAX_LATENCY_MS:
+    number = _finite_float(value)
+    if number is None or number < 0 or number > MAX_LATENCY_MS:
         return None
     return number
 
@@ -213,8 +229,12 @@ def database_url_for_display(value: Any) -> str:
     if not parsed.scheme:
         return ""
     host = parsed.hostname or ""
-    if parsed.port:
-        host = f"{host}:{parsed.port}"
+    try:
+        port = parsed.port
+    except ValueError:
+        return ""
+    if port:
+        host = f"{host}:{port}"
     return urllib.parse.urlunparse(
         (parsed.scheme, host, parsed.path, "", "", ""))
 
@@ -233,10 +253,8 @@ def text_or_default(value: Any, default: str = "") -> str:
 def price_or_none(value: Any) -> Optional[float]:
     """Finite non-negative per-1k price; tampered NaN/negative/
     container/bool reads as unpriced (None), never a fake cost."""
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    if not math.isfinite(number) or number < 0:
+    number = _finite_float(value)
+    if number is None or number < 0:
         return None
     return number
 
