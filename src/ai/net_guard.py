@@ -60,6 +60,7 @@ from src.common.admin_value import (
     MAX_REASON_TEXT,
     admin_text_or_none,
     address_objects_or_none,
+    allowlist_entry_keys_ok,
     allowlist_version_ok,
     context_text_or_default,
     credential_flag,
@@ -369,6 +370,10 @@ def validate_allowlist_entry(entry: object) -> Tuple[Optional[Dict[str, Optional
     """
     if type(entry) is not dict:
         return None, "条目必须是对象"
+    # egress-check-e: shadow duplicate keys (fullwidth/case host)
+    # silently ignored beside the exact key; whole entry refused.
+    if not allowlist_entry_keys_ok(entry):
+        return None, "条目字段形状不合法"
     # admin-check-b: evil str-subclass keys ran eq hooks on .get()
     # and crashed the admin endpoint; exact-str-key view only.
     entry = {key: value for key, value in entry.items()
@@ -391,6 +396,11 @@ def validate_allowlist_entry(entry: object) -> Tuple[Optional[Dict[str, Optional
         return None, "host 只能是单个主机名，不能带 scheme、路径、端口、通配符或后缀写法"
     if host in ("localhost",) or host.endswith(".localhost"):
         return None, "localhost 不需要也不允许加入白名单"
+    # egress-check-e: internal-suffix names resolve inside a proxy;
+    # allowlisting one resurrects the proxied DNS-layer skip for
+    # metadata/LAN names (localhost was already refused).
+    if internal_hostname_shape(host):
+        return None, "内网主机名不允许加入白名单"
     if _is_ip_literal(host):
         return None, "host 不能是 IP 地址"
     if host in TRUSTED_VENDOR_HOSTS:
@@ -446,7 +456,7 @@ def _expiry_moment(raw: object) -> Optional[datetime]:
                 date.fromisoformat(text), datetime.min.time())
         except Exception:  # noqa: BLE001
             return None
-    if not isinstance(moment, datetime):
+    if type(moment) is not datetime:
         return None
     if moment.tzinfo is None:
         # naive 是用户写的本地墙钟：按本地时区在该日期的偏移盖章
@@ -468,12 +478,14 @@ def _entry_expired(entry: Dict[str, Optional[str]], *, now: Optional[datetime] =
     # admin-check-b: evil key eq hooks crashed the expiry read.
     raw = next((value for key, value in entry.items()
                 if type(key) is str and key == "expires_at"), None)
-    if raw is None or raw == "":
+    # egress-check-e: evil str-subclass raw ran its eq hook on == "".
+    if raw is None or (type(raw) is str and raw == ""):
         return False
     moment = _expiry_moment(raw)
     if moment is None:
         return True  # 解析不出的过期时间按已失效处理
-    if not isinstance(now, datetime):
+    # egress-check-e: evil datetime-subclass now ran tzinfo hooks.
+    if type(now) is not datetime:
         now = datetime.now().astimezone()
     elif now.tzinfo is None:
         try:
@@ -648,8 +660,11 @@ def request_uses_proxy(
         return False
     from src.common.proxy_value import proxy_url_or_none
 
-    if proxy_url_or_none(explicit_proxy) is not None:
-        return True
+    # egress-check-e: an explicit empty/garbage proxy means the
+    # client direct-connects or fails; falling back to the env
+    # proxy judged "proxied" and skipped the DNS layer.
+    if explicit_proxy is not None:
+        return proxy_url_or_none(explicit_proxy) is not None
     if trust_env is not True:
         return False
     try:

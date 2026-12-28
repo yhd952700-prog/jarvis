@@ -178,17 +178,18 @@ def admin_text_or_none(value: Any, limit: int) -> Optional[str]:
 
     # egress-check-d: combining-mark-split secret reassembles too.
     # admin-check-b: separator-split (sk-/ token, sk-. token) too.
+    # egress-check-e: any punctuation separator (sk-\, sk:, sk|,
+    # sk~ ...) reassembles the same way; keep only alnum + hyphen.
     compact = "".join(
         ch for ch in unicodedata.normalize("NFKC", text)
-        if not ch.isspace() and ch not in ("\u200c", "\u200d", "/", ".", "_")
-        and not unicodedata.category(ch).startswith("M"))
+        if ch.isalnum() or ch == "-")
     if contains_secret(text) or contains_secret(compact):
         return None
     # admin-check-b: whole-text compaction destroys the word
     # boundary contains_secret needs (MITsk-... reads benign);
     # adjacent-token windows reassemble the split secret alone.
     tokens = "".join(
-        " " if ch in ("/", ".", "_") else ch
+        ch if (ch.isalnum() or ch == "-") else " "
         for ch in unicodedata.normalize("NFKC", text)
         if ch not in ("\u200c", "\u200d")
         and not unicodedata.category(ch).startswith("M")).split()
@@ -215,6 +216,35 @@ def extra_host_items(value: Any) -> List[str]:
 def allowlist_version_ok(value: Any) -> bool:
     """存量文件版本只认真整数 1（True/"1"/"false" 均不认）。"""
     return type(value) is int and value == 1
+
+
+_ALLOWLIST_ENTRY_KEYS = ("host", "label", "reason", "expires_at")
+
+
+def allowlist_entry_keys_ok(entry: Any) -> bool:
+    """白名单条目键判定：影子重复键整份拒绝。
+
+    egress-check-e: ``host`` + 全角 ``ｈost`` / ``HOST`` 并存时
+    读面只认 exact 键、影子键静默忽略——同一条目两个身份，
+    审计/呈现与判定不一致。影子折叠归 principal 唯一权威；
+    未知 exact 键仍透传忽略，键数/键长有界扫描。
+    """
+    if type(entry) is not dict or len(entry) > 128:
+        return False
+    from src.common.principal_names import shadow_fold_text
+
+    known_folds = {shadow_fold_text(key) for key in _ALLOWLIST_ENTRY_KEYS}
+    seen_folds = set()
+    for key in entry:
+        if type(key) is not str or len(key) > 128:
+            return False
+        folded = "".join(shadow_fold_text(key).split())
+        if folded in seen_folds:
+            return False
+        seen_folds.add(folded)
+        if folded in known_folds and key not in _ALLOWLIST_ENTRY_KEYS:
+            return False
+    return True
 
 
 def url_text_or_none(value: Any) -> Optional[str]:
