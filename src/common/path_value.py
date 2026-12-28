@@ -168,6 +168,21 @@ def _canonical_identity(text: str) -> str:
     return re.sub(r" {2,}", " ", folded)
 
 
+_SHORT_NAME_ALIAS = re.compile(r"[^~.]{1,6}~\d{1,3}\Z")
+
+
+def _windows_alias_stem(text: str) -> bool:
+    """Reserved stem / 8.3 short-name alias (redteam-check-n).
+
+    Windows trims trailing spaces/dots off the stem before the
+    device check ("CON .txt" is CON) and aliases long names to
+    PROGRA~1 form; both address a different file than spelled.
+    """
+    stem = text.split(".", 1)[0].rstrip(" .")
+    return stem.upper() in _RESERVED_STEMS \
+        or bool(_SHORT_NAME_ALIAS.match(stem))
+
+
 def component_or_none(value: Any) -> Optional[str]:
     """One exact path component; Windows alias/reserved None.
 
@@ -192,7 +207,7 @@ def component_or_none(value: Any) -> Optional[str]:
             or _invisible(text) or secret_shaped_text(text) \
             or _split_secret_shape(text) or not _stem_substance(text):
         return None
-    if text.split(".", 1)[0].upper() in _RESERVED_STEMS:
+    if _windows_alias_stem(text):
         return None
     if len(text.encode("utf-8")) > _MAX_COMPONENT_BYTES:
         return None
@@ -232,7 +247,7 @@ def alias_component_or_none(value: Any) -> Optional[str]:
             or any(ch in text for ch in "／＼："):
         return None
     folded = _canonical_identity(text)
-    if folded.split(".", 1)[0].upper() in _RESERVED_STEMS:
+    if _windows_alias_stem(folded):
         return None
     return text
 

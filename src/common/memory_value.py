@@ -56,6 +56,9 @@ _SENSITIVE = {
     "pwd", "passphrase", "passcode", "totp", "cvv", "mnemonic",
     "seedphrase", "recoverycode", "mfacode", "encryptionkey",
     "signingkey",
+    # redteam-check-n: glued auth/session key spellings rode
+    # audit/import records beside the segmented forms.
+    "authkey", "sessionkey",
 }
 _SENSITIVE_SUFFIXES = (
     "apikey", "accesstoken", "refreshtoken", "authtoken",

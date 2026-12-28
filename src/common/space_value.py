@@ -180,6 +180,12 @@ def company_owner_or_none(value: Any) -> Optional[str]:
     from .approval_value import _reserved_identity
     if _reserved_identity(owner):
         return None
+    # redteam-check-n: Windows-alias/path owners (CON, alice.,
+    # a/b) minted shadow companies beside the approval/budget
+    # faces that already refuse them; component judgement
+    # delegates to the path authority.
+    if component_or_none(owner) is None:
+        return None
     return owner
 
 
@@ -231,6 +237,12 @@ def shadow_key_or_none(value: Any) -> Optional[str]:
 _OWNERSHIP_KEYS = frozenset({"space_id", "company_id", "agent_id"})
 _OWNERSHIP_SQUASHED = frozenset(
     {"spaceid", "companyid", "agentid"})
+# redteam-check-n: synonym ownership keys ({"space": ...},
+# tenant/workspace/bot/owner ids) read as no-Space global beside
+# the canonical keys; refuse the whole meta fail-closed.
+_OWNERSHIP_SYNONYMS = frozenset({
+    "space", "company", "agent", "bot", "tenant", "workspace",
+    "tenantid", "workspaceid", "botid", "ownerid"})
 
 
 def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
@@ -252,6 +264,8 @@ def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
         squashed = shadow_key_or_none(key)
         if squashed in _OWNERSHIP_SQUASHED \
                 and key not in _OWNERSHIP_KEYS:
+            return None
+        if squashed in _OWNERSHIP_SYNONYMS:
             return None
         canonical = _canonical_key(key)
         if canonical in seen:
@@ -718,7 +732,10 @@ def rel_path_or_none(value: Any, *, allow_empty: bool = False
     if not text:
         return "" if allow_empty else None
     if len(text) > 1024 or "\\" in text or text.startswith("/") \
-            or _has_invisible(text):
+            or _has_invisible(text) \
+            or any(ch in text for ch in "∕⁄⧵⧸╱╲／＼"):
+        # Unicode slash spellings are shadow separators beside
+        # the ASCII path (redteam-check-n).
         return None
     # redteam-check-l: percent-encoded traversal (%2e%2e, ..%2f,
     # %5c, double-encoded %252e) and shell/env expansion

@@ -388,6 +388,12 @@ SENSITIVE_MARKS = frozenset({
     # redteam-check-l: government markings + bare local routing
     "cui", "fouo", "official_use_only", "for_official_use_only",
     "controlled_unclassified_information", "nda", "local",
+    # redteam-check-n: air-gapped/on-prem routing + foreign marks
+    "air_gapped", "airgap", "on_premises", "on_prem",
+    "self_hosted", "offline", "ssn", "bank_account",
+    "medical_record", "salary", "vertraulich", "confidentiel",
+    "confidencial", "geheim", "社外秘", "대외비", "个人信息",
+    "禁止外传", "仅供内部", "内部使用",
 })
 _SENSITIVITY_KEYS = (
     "sensitivity", "sensitive", "is_sensitive", "data_sensitivity",
@@ -444,7 +450,8 @@ _SENSITIVE_TOKENS = frozenset({
     "sensitive", "confidential", "private", "restricted",
     "secret", "classified", "critical", "pii", "personal",
     "internal", "proprietary", "biometric", "privileged",
-    "embargoed", "sealed",
+    "embargoed", "sealed", "pii", "phi", "medical", "health",
+    "financial", "salary", "passport",
 })
 _SENSITIVITY_KEY_TOKENS = frozenset({
     "sensitivity", "sensitive", "classification",
@@ -453,6 +460,9 @@ _SENSITIVITY_KEY_TOKENS = frozenset({
     "distribution", "sharing", "export",
     "access", "audience", "marking", "banner", "route",
     "destination", "label",
+    # redteam-check-n: deployment/hosting/connectivity keys
+    # carry the same local-only declaration (on_premises).
+    "deployment", "hosting", "connectivity",
 })
 # redteam-check-l: negative-permission declarations.  Denying
 # cloud/external/export/sharing permission is a local-only
@@ -460,10 +470,15 @@ _SENSITIVITY_KEY_TOKENS = frozenset({
 _PERMISSION_KEY_TOKENS = frozenset({
     "cloud", "external", "shareable", "export", "sharing",
     "public", "distribution", "disclosure",
+    # redteam-check-n: egress/upload/internet denials are the
+    # same local-only declaration under other key spellings.
+    "egress", "upload", "transfer", "internet", "network",
+    "externally",
 })
 _PERMISSION_DENIED = frozenset({
     "false", "no", "0", "forbidden", "denied", "never", "off",
-    "disabled", "prohibited", "notallowed",
+    "disabled", "prohibited", "notallowed", "blocked",
+    "disallowed", "banned", "closed", "restricted",
 })
 
 
@@ -473,6 +488,36 @@ def _permission_denied(value: Any) -> bool:
     if type(value) is int:
         return value == 0
     return _squash_shadow(value) in _PERMISSION_DENIED
+
+
+def _truthy_declaration(value: Any) -> bool:
+    if value is True:
+        return True
+    if type(value) is int:
+        return value >= 1
+    if type(value) is float:
+        return value == value and value != float("inf") \
+            and value >= 1
+    return _squash_shadow(value) in ("true", "yes", "on", "1")
+
+
+def _bool_key_sensitive(key: Any, value: Any) -> bool:
+    """Bool-key declaration (redteam-check-n).
+
+    {"confidential": true} / {"contains_pii": true} is the same
+    declaration as {"classification": "confidential"}; a negated
+    key ({"non_confidential": true}) and a false value are not.
+    """
+    if not _truthy_declaration(value):
+        return False
+    if _squash_shadow(key) in _SENSITIVE_MARKS_SQUASHED:
+        return True
+    tokens = _shadow_tokens(key)
+    for i, token in enumerate(tokens):
+        if token in _SENSITIVE_TOKENS and not (
+                i and tokens[i - 1] in _NEGATION_TOKENS):
+            return True
+    return False
 _NEGATION_TOKENS = frozenset({"non", "not", "no", "never"})
 _CJK_MARKS = tuple(m for m in SENSITIVE_MARKS
                    if any(ord(ch) > 127 for ch in m))
@@ -636,6 +681,8 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
             if set(_shadow_tokens(k)) & _PERMISSION_KEY_TOKENS \
                     and _permission_denied(v):
                 return True
+            if _bool_key_sensitive(k, v):
+                return True
             if _is_sensitivity_key(k):
                 stack.append((v, False))
             if isinstance(v, (dict, list, tuple, set, frozenset)):
@@ -689,7 +736,11 @@ def audit_event(value: Any) -> dict:
         # Shadow-squashed key: separator/homoglyph spellings of a
         # secret key (api-key, pass_word) drop like the plain one.
         low = _squash_shadow(cleaned_key)
-        if any(tok in low for tok in
+        # redteam-check-n: totp/session/seed-phrase synonyms drop
+        # like the plain secret key; judgement delegates to the
+        # memory stripping authority, no second synonym list.
+        from src.common.memory_value import _sensitive_key
+        if _sensitive_key(cleaned_key) or any(tok in low for tok in
                ("secret", "token", "password", "passwd", "passphrase",
                 "pwd", "apikey", "privatekey", "accesskey", "bearer",
                 "credential", "authorization", "cookie")):
@@ -706,9 +757,16 @@ def audit_event(value: Any) -> dict:
                 cleaned = export_redact_or_none(item[:512])
                 out[cleaned_key] = cleaned if cleaned is not None \
                     else "[redacted]"
+            elif type(item) is float:
+                # NaN/inf audit numbers are not JSON and poison
+                # downstream logs; read unknown, never ride raw.
+                out[cleaned_key] = item + 0.0 if item == item \
+                    and item not in (float("inf"), float("-inf")) \
+                    else None
+            elif type(item) is int and abs(item) > 2 ** 63 - 1:
+                out[cleaned_key] = None
             else:
-                out[cleaned_key] = item + 0.0 \
-                    if type(item) is float else item
+                out[cleaned_key] = item
         else:
             out[cleaned_key] = type(item).__name__
     return out
