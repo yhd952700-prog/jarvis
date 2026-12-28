@@ -88,7 +88,7 @@ class ModelVersionMLOps:
         self.stage = mv.enum_or(self.stage, ModelStage, ModelStage.NONE)
         self.description = mv.text(self.description)
         self.metrics = mv.metric_map(self.metrics) \
-            if isinstance(self.metrics, dict) else {}
+            if type(self.metrics) is dict else {}
         self.artifacts = mv.text_list(self.artifacts)
         self.created_by = mv.text(self.created_by)
         self.created_at = mv.text(
@@ -102,7 +102,7 @@ class ModelVersionMLOps:
             MlopsApprovalStatus.PENDING)
         self.lineage = mv.text_list(self.lineage)
         self.metadata = mv.params_map(self.metadata) \
-            if isinstance(self.metadata, dict) else {}
+            if type(self.metadata) is dict else {}
 
     @property
     def is_approved(self) -> bool:
@@ -180,8 +180,8 @@ class MlopsApprovalRequest:
         self.status = mv.enum_or(
             self.status, MlopsApprovalStatus, MlopsApprovalStatus.PENDING)
         self.comments = [mv.params_map(c) for c in self.comments
-                         if isinstance(c, dict)] \
-            if isinstance(self.comments, list) else []
+                         if type(c) is dict] \
+            if type(self.comments) is list else []
         self.created_at = mv.text(
             self.created_at, datetime.now(timezone.utc).isoformat())
         self.resolved_at = mv.text(self.resolved_at) or None
@@ -839,7 +839,7 @@ class MLOpsModelRegistry:
             return None
 
         current = mv.metric_map(version.metrics) \
-            if isinstance(version.metrics, dict) else {}
+            if type(version.metrics) is dict else {}
         current.update(judged)
         version.metrics = current
         return version
@@ -872,14 +872,14 @@ class MLOpsModelRegistry:
                 "stage": mv.enum_text(version.stage, ModelStage),
                 "created_at": mv.text(version.created_at),
                 "metrics": mv.metric_map(version.metrics)
-                if isinstance(version.metrics, dict) else {},
+                if type(version.metrics) is dict else {},
             }
             comparison["versions"][version.version_id] = version_data
 
         # Find best version for each metric
         all_metrics: Set[str] = set()
         for v in versions:
-            if isinstance(v.metrics, dict):
+            if type(v.metrics) is dict:
                 all_metrics.update(mv.metric_map(v.metrics).keys())
 
         comparison["best_by_metric"] = {}

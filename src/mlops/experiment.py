@@ -33,7 +33,9 @@ class TrainingJob:
     """Simulated training job that returns a completed training marker."""
 
     def __init__(self, experiment: MlopsExperiment):
-        if not isinstance(experiment, MlopsExperiment):
+        # Exact type: an evil subclass property must never ride
+        # secret identity/version into the result.
+        if type(experiment) is not MlopsExperiment:
             raise TypeError("experiment must be a MlopsExperiment")
         self.experiment = experiment
         self.status = "pending"
@@ -42,9 +44,11 @@ class TrainingJob:
         """Run the training job and return completion marker."""
         self.status = "completed"
         return {
-            "experiment_id": self.experiment.experiment_id,
+            "experiment_id": mv.identity(
+                self.experiment.experiment_id),
             "status": "completed",
-            "model_version": f"v{self.experiment.version}",
+            "model_version": "v" + (
+                mv.identity(self.experiment.version) or "v1"),
             "metrics": self._get_metrics(),
         }
 

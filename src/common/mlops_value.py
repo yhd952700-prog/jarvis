@@ -10,31 +10,69 @@ NaN/string/bool metrics poisoned comparisons, garbage stage/status
 strings crashed ``.value`` reads, a parent cycle hung the run
 hierarchy forever, feature validation accepted NaN/bool/string
 numerics, and container metadata (sensitive fields riding) was
-stored and echoed. This module only judges shapes, fail-closed;
-identity judgement delegates to quality_value.
+stored and echoed. This module only judges shapes, fail-closed.
+
+Experiment-check-b residual: every judgement is exact-type (evil
+str/float/int/list/dict subclass hooks never run and never fake a
+metric/status), secret-shaped and bidi/control text never rides
+identity/text/params (embedded secret in a path counts), camelCase
+credential keys (privateKey/apiKey/authToken) are sensitive, huge
+ints read non-finite instead of OverflowError, and cleaning carries
+a node budget so a shared-DAG params blob cannot hang traversal.
 """
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+import re
+import unicodedata
 from typing import Any, Optional
 
-from src.common.quality_value import identity_text
+from src.common.redaction import contains_secret
 
 MAX_ITEMS = 1000
 MAX_TEXT = 10000
 MAX_DEPTH = 4
-_SENSITIVE = ("token", "secret", "password", "passwd", "api_key",
-              "apikey", "credential", "authorization", "private_key")
+MAX_NODES = 10000
+MAX_SCAN = 10000
+_SENSITIVE_NORM = {
+    "token", "password", "passwd", "secret", "apikey", "xapikey",
+    "authorization", "credential", "credentials", "privatekey",
+    "accesstoken", "refreshtoken", "authtoken", "bearertoken",
+    "clientsecret", "cookie", "cookies", "session", "sessionid",
+    "bearer",
+}
+_SENSITIVE_SUFFIXES = (
+    "apikey", "privatekey", "clientsecret", "accesstoken",
+    "refreshtoken", "authtoken", "bearertoken", "password",
+    "passwd", "secret", "credential", "credentials",
+)
+
+
+def _bad_text(value: str) -> bool:
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+           and ch not in "\n\t" for ch in value):
+        return True
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return True
+    return len(value) >= 8 and contains_secret(value)
 
 
 def identity(value: Any) -> str:
-    """Real identity text or '' (containers never repr-ride)."""
-    return identity_text(value)
+    """Real identity text or '' (exact str, no secret/bidi/control)."""
+    if type(value) is not str or len(value) > 500:
+        return ""
+    cleaned = value.strip()
+    if not cleaned or len(cleaned) > 500 or _bad_text(cleaned):
+        return ""
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in cleaned):
+        return ""
+    return cleaned
 
 
 def identity_or_raise(value: Any, name: str) -> str:
-    text = identity_text(value)
+    text = identity(value)
     if not text:
         raise ValueError(f"{name} must be real text")
     return text
@@ -42,34 +80,34 @@ def identity_or_raise(value: Any, name: str) -> str:
 
 def lookup_key(value: Any) -> Optional[str]:
     """Judged lookup key or None (unhashable/garbage reads missing)."""
-    return identity_text(value) or None
+    return identity(value) or None
 
 
 def text(value: Any, default: str = "") -> str:
-    """Real text (bounded, surrogate-free) or the default."""
-    if not isinstance(value, str) or len(value) > MAX_TEXT:
+    """Real text (exact, bounded, secret/bidi-free) or the default."""
+    if type(value) is not str or len(value) > MAX_TEXT:
         return default
-    try:
-        value.encode("utf-8")
-    except UnicodeEncodeError:
-        return default
-    return value
+    return default if _bad_text(value) else value
 
 
 def text_list(value: Any) -> list:
     """Judged text list; a bare string is ONE item, never widened."""
     if value is None:
         return []
-    if isinstance(value, str):
+    if type(value) is str:
         raw = [value]
-    elif isinstance(value, (list, tuple, set, frozenset)):
-        raw = list(value)
+    elif type(value) in (list, tuple):
+        raw = value[:MAX_SCAN]
+    elif type(value) in (set, frozenset):
+        raw = list(value)[:MAX_SCAN]
     else:
         return []
     out = []
+    seen = set()
     for item in raw:
-        item_text = identity_text(item)
-        if item_text and item_text not in out:
+        item_text = identity(item)
+        if item_text and item_text not in seen:
+            seen.add(item_text)
             out.append(item_text)
         if len(out) >= MAX_ITEMS:
             break
@@ -77,12 +115,12 @@ def text_list(value: Any) -> list:
 
 
 def enum_or_raise(value: Any, enum_cls: Any, name: str) -> Any:
-    """Enum member, or a real value string naming one; else raise."""
-    if isinstance(value, enum_cls):
+    """Enum member, or an exact value string naming one; else raise."""
+    if type(value) is enum_cls:
         return value
-    if isinstance(value, str):
+    if type(value) is str:
         for member in enum_cls:
-            if member.value == value:
+            if type(member.value) is str and member.value == value:
                 return member
     raise ValueError(f"{name} must be a valid {enum_cls.__name__}")
 
@@ -101,10 +139,13 @@ def enum_text(value: Any, enum_cls: Any) -> str:
 
 
 def finite_or_none(value: Any) -> Optional[float]:
-    """Finite real number (never bool/string) or None."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    """Finite exact number (never bool/string/subclass/huge) or None."""
+    if type(value) not in (int, float):
         return None
-    number = float(value)
+    try:
+        number = float(value)
+    except (OverflowError, ValueError):
+        return None
     return number if math.isfinite(number) else None
 
 
@@ -116,14 +157,14 @@ def metric_or_raise(value: Any, name: str = "metric value") -> float:
 
 
 def metric_map(value: Any) -> dict:
-    """Judged metric map; non-mapping raises, garbage entries drop."""
+    """Judged metric map; non-dict raises, garbage entries drop."""
     if value is None:
         return {}
-    if not isinstance(value, Mapping):
+    if type(value) is not dict:
         raise TypeError("metrics must be a mapping")
     out = {}
-    for key, item in value.items():
-        key_text = identity_text(key)
+    for key, item in list(dict.items(value))[:MAX_SCAN]:
+        key_text = identity(key)
         number = finite_or_none(item)
         if key_text and number is not None:
             out[key_text] = number
@@ -133,45 +174,8 @@ def metric_map(value: Any) -> dict:
 
 
 def _sensitive_key(key: str) -> bool:
-    lowered = key.lower()
-    return any(marker in lowered for marker in _SENSITIVE)
-
-
-def clean_value(value: Any, depth: int = 0) -> Any:
-    """Bounded JSON-like copy, or the _DROP sentinel for garbage.
-
-    Non-finite numbers, container keys, surrogate text, sensitive
-    keys and over-deep/over-wide containers never store or echo.
-    """
-    if value is None or isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return value if finite_or_none(value) is not None else _DROP
-    if isinstance(value, str):
-        cleaned = text(value, "\x00drop")
-        return cleaned if cleaned != "\x00drop" else _DROP
-    if depth >= MAX_DEPTH:
-        return _DROP
-    if isinstance(value, Mapping):
-        out = {}
-        for key, item in value.items():
-            key_text = identity_text(key)
-            if not key_text or _sensitive_key(key_text):
-                continue
-            cleaned = clean_value(item, depth + 1)
-            if cleaned is not _DROP:
-                out[key_text] = cleaned
-            if len(out) >= MAX_ITEMS:
-                break
-        return out
-    if isinstance(value, (list, tuple)):
-        out = []
-        for item in value[:MAX_ITEMS]:
-            cleaned = clean_value(item, depth + 1)
-            if cleaned is not _DROP:
-                out.append(cleaned)
-        return out
-    return _DROP
+    norm = re.sub(r"[^a-z0-9]", "", key.strip().lower())
+    return norm in _SENSITIVE_NORM or norm.endswith(_SENSITIVE_SUFFIXES)
 
 
 class _MlopsDrop:
@@ -181,18 +185,66 @@ class _MlopsDrop:
 _DROP = _MlopsDrop()
 
 
+def clean_value(value: Any, depth: int = 0,
+                _budget: Optional[list] = None) -> Any:
+    """Bounded JSON-like copy, or the _DROP sentinel for garbage.
+
+    Exact types only; non-finite/huge numbers, secret/bidi text,
+    sensitive keys and over-deep/over-wide/shared-DAG containers
+    never store, echo, or hang traversal (node budget).
+    """
+    if _budget is None:
+        _budget = [MAX_NODES]
+    if _budget[0] <= 0:
+        return _DROP
+    _budget[0] -= 1
+    if value is None or type(value) is bool:
+        return value
+    if type(value) is int:
+        return value if abs(value) <= 10 ** 18 else _DROP
+    if type(value) is float:
+        return value if math.isfinite(value) else _DROP
+    if type(value) is str:
+        cleaned = text(value, "\x00drop")
+        return cleaned if cleaned != "\x00drop" else _DROP
+    if depth >= MAX_DEPTH:
+        return _DROP
+    if type(value) is dict:
+        out = {}
+        for key, item in list(dict.items(value))[:MAX_ITEMS]:
+            key_text = identity(key)
+            if not key_text or _sensitive_key(key_text):
+                continue
+            cleaned = clean_value(item, depth + 1, _budget)
+            if cleaned is not _DROP:
+                out[key_text] = cleaned
+            if _budget[0] <= 0:
+                break
+        return out
+    if type(value) in (list, tuple):
+        out = []
+        for item in value[:MAX_ITEMS]:
+            cleaned = clean_value(item, depth + 1, _budget)
+            if cleaned is not _DROP:
+                out.append(cleaned)
+            if _budget[0] <= 0:
+                break
+        return out
+    return _DROP
+
+
 def params_map(value: Any) -> dict:
-    """Judged params/metadata map; non-mapping raises."""
+    """Judged params/metadata map; non-dict raises."""
     if value is None:
         return {}
-    if not isinstance(value, Mapping):
+    if type(value) is not dict:
         raise TypeError("params must be a mapping")
-    cleaned = clean_value(dict(value))
-    return cleaned if isinstance(cleaned, dict) else {}
+    cleaned = clean_value(value)
+    return cleaned if type(cleaned) is dict else {}
 
 
 def step_int(value: Any, name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         raise TypeError(f"{name} must be an integer")
     if value < 0 or value > 10 ** 9:
         raise ValueError(f"{name} out of range")
@@ -200,15 +252,15 @@ def step_int(value: Any, name: str) -> int:
 
 
 def count_or(value: Any, default: int, *, maximum: int = 10 ** 7) -> int:
-    """Real int count in [0, maximum], else the default."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    """Exact int count in [0, maximum], else the default."""
+    if type(value) is not int:
         return default
     return value if 0 <= value <= maximum else default
 
 
 def valid_range(value: Any) -> Optional[tuple]:
     """Finite (low, high) with low <= high, else None."""
-    if not isinstance(value, (list, tuple)) or len(value) != 2:
+    if type(value) not in (list, tuple) or len(value) != 2:
         return None
     low = finite_or_none(value[0])
     high = finite_or_none(value[1])
@@ -220,12 +272,11 @@ def valid_range(value: Any) -> Optional[tuple]:
 def shape_list(value: Any) -> Optional[list]:
     if value is None:
         return None
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple) or len(value) > 32:
         return None
     out = []
-    for item in value[:32]:
-        if isinstance(item, bool) or not isinstance(item, int) \
-                or item < -1 or item > 10 ** 9:
+    for item in value:
+        if type(item) is not int or item < -1 or item > 10 ** 9:
             return None
         out.append(item)
     return out

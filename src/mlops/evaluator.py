@@ -12,9 +12,10 @@ class MlopsEvaluator:
         """Evaluate the experiment and return deterministic metrics."""
         from src.common.eval_value import experiment_id
 
+        if type(experiment) is not MlopsExperiment:
+            raise TypeError("experiment must be a MlopsExperiment")
         return {
-            "experiment_id": experiment_id(
-                getattr(experiment, "experiment_id", None)),
+            "experiment_id": experiment_id(experiment.experiment_id),
             "accuracy": 0.85,
             "task_success_rate": 0.78,
             "human_score": 0.82,

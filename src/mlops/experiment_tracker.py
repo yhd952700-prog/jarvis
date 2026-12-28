@@ -14,6 +14,7 @@ Provides experiment tracking with:
 from __future__ import annotations
 
 import os
+import stat
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -79,7 +80,7 @@ class Artifact:
         self.path = mv.text(self.path)
         self.size_bytes = mv.count_or(self.size_bytes, 0)
         self.metadata = mv.params_map(self.metadata) \
-            if isinstance(self.metadata, dict) else {}
+            if type(self.metadata) is dict else {}
         self.created_at = mv.text(
             self.created_at, datetime.now(timezone.utc).isoformat())
 
@@ -154,12 +155,21 @@ class ExperimentRun:
         self.name = mv.text(self.name)
         self.status = mv.enum_or(self.status, RunStatus, RunStatus.CREATED)
         self.hyperparameters = mv.params_map(self.hyperparameters) \
-            if isinstance(self.hyperparameters, dict) else {}
-        if not isinstance(self.metrics, dict):
-            self.metrics = {}
-        self.artifacts = [a for a in self.artifacts
-                          if isinstance(a, Artifact)] \
-            if isinstance(self.artifacts, list) else []
+            if type(self.hyperparameters) is dict else {}
+        judged_metrics: Dict[str, List[MetricLog]] = {}
+        if type(self.metrics) is dict:
+            for key, logs in list(dict.items(self.metrics))[:10000]:
+                name = mv.identity(key)
+                if name and type(logs) is list:
+                    judged_metrics[name] = [
+                        log for log in logs[-10000:]
+                        if type(log) is MetricLog]
+                if len(judged_metrics) >= 1000:
+                    break
+        self.metrics = judged_metrics
+        self.artifacts = [a for a in self.artifacts[:1000]
+                          if type(a) is Artifact] \
+            if type(self.artifacts) is list else []
         self.tags = mv.text_list(self.tags)
         self.parent_run_id = mv.lookup_key(self.parent_run_id)
         self.child_run_ids = mv.text_list(self.child_run_ids)
@@ -169,7 +179,7 @@ class ExperimentRun:
         self.duration_seconds = duration if duration and duration > 0 else 0.0
         self.notes = mv.text(self.notes)
         self.metadata = mv.params_map(self.metadata) \
-            if isinstance(self.metadata, dict) else {}
+            if type(self.metadata) is dict else {}
 
     @property
     def is_running(self) -> bool:
@@ -196,9 +206,11 @@ class ExperimentRun:
             Latest metric log, or None if not found
         """
         name = mv.lookup_key(metric_name)
-        logs = self.metrics.get(name, []) if name else []
-        for log in reversed(logs if isinstance(logs, list) else []):
-            if mv.finite_or_none(getattr(log, "value", None)) is not None:
+        logs = self.metrics.get(name, []) \
+            if name and type(self.metrics) is dict else []
+        for log in reversed(logs[-10000:] if type(logs) is list else []):
+            if type(log) is MetricLog and mv.finite_or_none(
+                    log.value) is not None:
                 return log
         return None
 
@@ -212,11 +224,15 @@ class ExperimentRun:
             List of metric values
         """
         name = mv.lookup_key(metric_name)
-        logs = self.metrics.get(name, []) if name else []
-        return [float(log.value) for log in
-                (logs if isinstance(logs, list) else [])
-                if mv.finite_or_none(getattr(log, "value", None))
-                is not None]
+        logs = self.metrics.get(name, []) \
+            if name and type(self.metrics) is dict else []
+        values = []
+        for log in (logs[-10000:] if type(logs) is list else []):
+            if type(log) is MetricLog:
+                number = mv.finite_or_none(log.value)
+                if number is not None:
+                    values.append(number)
+        return values
 
 
 @dataclass
@@ -253,7 +269,7 @@ class Experiment:
             self.created_at, datetime.now(timezone.utc).isoformat())
         self.created_by = mv.text(self.created_by)
         self.metadata = mv.params_map(self.metadata) \
-            if isinstance(self.metadata, dict) else {}
+            if type(self.metadata) is dict else {}
 
 
 class ExperimentTracker:
@@ -281,14 +297,22 @@ class ExperimentTracker:
         self._experiments: Dict[str, Experiment] = {}
         self._runs: Dict[str, ExperimentRun] = {}
         self._active_run_id: Optional[str] = None
-        if tracking_dir is not None and not isinstance(
-                tracking_dir, (str, os.PathLike)):
-            raise TypeError("tracking_dir must be a path or None")
+        if tracking_dir is not None:
+            from pathlib import Path, PosixPath, WindowsPath
+            if type(tracking_dir) in (Path, PosixPath, WindowsPath):
+                tracking_dir = str(tracking_dir)
+            if type(tracking_dir) is not str or not mv.text(
+                    tracking_dir) or "\x00" in tracking_dir:
+                raise TypeError("tracking_dir must be a judged path or None")
+            if os.path.islink(tracking_dir):
+                raise ValueError("tracking_dir must not be a symlink")
         self._tracking_dir = tracking_dir
         self._tag_index: Dict[str, List[str]] = {}
 
         if tracking_dir:
             os.makedirs(tracking_dir, exist_ok=True)
+            if os.path.islink(tracking_dir):
+                raise ValueError("tracking_dir must not be a symlink")
 
     # ------------------------------------------------------------------
     # Experiment management
@@ -319,12 +343,17 @@ class ExperimentTracker:
             tags=mv.text_list(tags),
             created_by=mv.text(created_by),
         )
+        if type(self._experiments) is not dict:
+            self._experiments = {}
         self._experiments[experiment.experiment_id] = experiment
-
+        if type(self._tag_index) is not dict:
+            self._tag_index = {}
         for tag in experiment.tags:
-            if tag not in self._tag_index:
-                self._tag_index[tag] = []
-            self._tag_index[tag].append(experiment.experiment_id)
+            current = mv.text_list(self._tag_index.get(tag))
+            if experiment.experiment_id not in current \
+                    and len(current) < 10000:
+                current.append(experiment.experiment_id)
+            self._tag_index[tag] = current
 
         return experiment
 
@@ -338,7 +367,9 @@ class ExperimentTracker:
             Experiment if found, None otherwise
         """
         key = mv.lookup_key(experiment_id)
-        return self._experiments.get(key) if key else None
+        store = self._experiments if type(self._experiments) is dict else {}
+        exp = store.get(key) if key else None
+        return exp if type(exp) is Experiment else None
 
     def get_experiment_by_name(self, name: str) -> Optional[Experiment]:
         """Get an experiment by name.
@@ -350,8 +381,10 @@ class ExperimentTracker:
             Experiment if found, None otherwise
         """
         judged = mv.identity(name)
-        for exp in self._experiments.values():
-            if judged and exp.name == judged:
+        store = self._experiments if type(self._experiments) is dict else {}
+        for exp in list(store.values())[:10000]:
+            if judged and type(exp) is Experiment \
+                    and mv.identity(exp.name) == judged:
                 return exp
         return None
 
@@ -368,15 +401,19 @@ class ExperimentTracker:
         Returns:
             List of matching experiments
         """
-        experiments = list(self._experiments.values())
+        store = self._experiments if type(self._experiments) is dict else {}
+        experiments = [e for e in list(store.values())[:10000]
+                       if type(e) is Experiment]
 
         judged_tags = mv.text_list(tags)
         if tags and not judged_tags:
             return []
         if judged_tags:
+            index = self._tag_index if type(self._tag_index) is dict else {}
             for tag in judged_tags:
-                exp_ids = set(self._tag_index.get(tag, []))
-                experiments = [e for e in experiments if e.experiment_id in exp_ids]
+                exp_ids = set(mv.text_list(index.get(tag)))
+                experiments = [e for e in experiments
+                               if mv.identity(e.experiment_id) in exp_ids]
 
         return experiments
 
@@ -390,21 +427,25 @@ class ExperimentTracker:
             True if deleted, False if not found
         """
         key = mv.lookup_key(experiment_id)
-        experiment = self._experiments.pop(key, None) if key else None
-        if not experiment:
+        if not key or type(self._experiments) is not dict:
+            return False
+        experiment = self._experiments.pop(key, None)
+        if type(experiment) is not Experiment:
             return False
 
         # Delete all runs
-        for run_id in experiment.run_ids:
-            self._runs.pop(run_id, None)
+        if type(self._runs) is dict:
+            for run_id in mv.text_list(experiment.run_ids):
+                self._runs.pop(run_id, None)
 
         # Remove from tag index
-        for tag in experiment.tags:
-            if tag in self._tag_index:
-                self._tag_index[tag] = [
-                    eid for eid in self._tag_index[tag]
-                    if eid != key
-                ]
+        if type(self._tag_index) is dict:
+            for tag in mv.text_list(experiment.tags):
+                if tag in self._tag_index:
+                    self._tag_index[tag] = [
+                        eid for eid in mv.text_list(
+                            self._tag_index[tag]) if eid != key
+                    ]
 
         return True
 
@@ -448,13 +489,25 @@ class ExperimentTracker:
             start_time=datetime.now(timezone.utc).isoformat(),
         )
 
+        if type(self._runs) is not dict:
+            self._runs = {}
         self._runs[run.run_id] = run
-        experiment.run_ids.append(run.run_id)
+        if type(experiment.run_ids) is not list:
+            experiment.run_ids = mv.text_list(experiment.run_ids)
+        if run.run_id not in experiment.run_ids \
+                and len(experiment.run_ids) < 10000:
+            experiment.run_ids.append(run.run_id)
         self._active_run_id = run.run_id
 
         # Register as child of parent
-        if run.parent_run_id and run.parent_run_id in self._runs:
-            self._runs[run.parent_run_id].child_run_ids.append(run.run_id)
+        parent = self._runs.get(run.parent_run_id) \
+            if run.parent_run_id else None
+        if type(parent) is ExperimentRun:
+            if type(parent.child_run_ids) is not list:
+                parent.child_run_ids = mv.text_list(parent.child_run_ids)
+            if run.run_id not in parent.child_run_ids \
+                    and len(parent.child_run_ids) < 1000:
+                parent.child_run_ids.append(run.run_id)
 
         return run
 
@@ -478,8 +531,9 @@ class ExperimentTracker:
         if not run_id:
             return None
 
-        run = self._runs.get(run_id)
-        if not run:
+        store = self._runs if type(self._runs) is dict else {}
+        run = store.get(run_id)
+        if type(run) is not ExperimentRun:
             return None
 
         run.status = status
@@ -492,7 +546,10 @@ class ExperimentTracker:
                 duration = (end - start).total_seconds()
             except Exception:
                 duration = 0.0
-            run.duration_seconds = duration if duration > 0 else 0.0
+            judged_duration = mv.finite_or_none(duration)
+            run.duration_seconds = judged_duration \
+                if judged_duration and 0 < judged_duration <= 10 ** 9 \
+                else 0.0
 
         if run_id == self._active_run_id:
             self._active_run_id = None
@@ -509,7 +566,9 @@ class ExperimentTracker:
             Run if found, None otherwise
         """
         key = mv.lookup_key(run_id)
-        return self._runs.get(key) if key else None
+        store = self._runs if type(self._runs) is dict else {}
+        run = store.get(key) if key else None
+        return run if type(run) is ExperimentRun else None
 
     def list_runs(
         self,
@@ -528,11 +587,14 @@ class ExperimentTracker:
         Returns:
             List of matching runs
         """
-        runs = list(self._runs.values())
+        store = self._runs if type(self._runs) is dict else {}
+        runs = [r for r in list(store.values())[:10000]
+                if type(r) is ExperimentRun]
 
         if experiment_id is not None:
             key = mv.lookup_key(experiment_id)
-            runs = [r for r in runs if key and r.experiment_id == key]
+            runs = [r for r in runs if key
+                    and mv.identity(r.experiment_id) == key]
 
         if status is not None:
             judged_status = mv.enum_or(status, RunStatus, None)
@@ -568,7 +630,11 @@ class ExperimentTracker:
         judged = mv.params_map(params)
         run = self._get_active_run(run_id)
         if run:
-            run.hyperparameters.update(judged)
+            current = mv.params_map(run.hyperparameters) \
+                if type(run.hyperparameters) is dict else {}
+            current.update(judged)
+            run.hyperparameters = mv.params_map(
+                dict(list(current.items())[:1000]))
 
     def log_param(
         self,
@@ -625,9 +691,17 @@ class ExperimentTracker:
             epoch=epoch,
         )
 
+        if type(run.metrics) is not dict:
+            run.metrics = {}
         if name not in run.metrics:
+            if len(run.metrics) >= 1000:
+                return
+            run.metrics[name] = []
+        if type(run.metrics[name]) is not list:
             run.metrics[name] = []
         run.metrics[name].append(log_entry)
+        if len(run.metrics[name]) > 10000:
+            del run.metrics[name][:-10000]
 
     def log_metrics(
         self,
@@ -645,11 +719,13 @@ class ExperimentTracker:
             epoch: Epoch number
             run_id: Run identifier
         """
-        if not isinstance(metrics, dict):
+        if type(metrics) is not dict:
             raise TypeError("metrics must be a mapping")
+        if len(metrics) > 1000:
+            raise ValueError("too many metrics")
         judged = [(mv.identity_or_raise(name, "metric name"),
                    mv.metric_or_raise(value))
-                  for name, value in metrics.items()]
+                  for name, value in dict.items(metrics)]
         step = mv.step_int(step, "step")
         epoch = mv.step_int(epoch, "epoch")
         for name, value in judged:
@@ -691,8 +767,10 @@ class ExperimentTracker:
 
         size = 0
         try:
-            if os.path.exists(path):
-                size = os.path.getsize(path)
+            info = os.lstat(path)
+            if stat.S_ISREG(info.st_mode):
+                size = mv.count_or(info.st_size, 0,
+                                   maximum=10 ** 12)
         except Exception:
             pass
 
@@ -704,7 +782,10 @@ class ExperimentTracker:
             metadata=metadata,
         )
 
-        run.artifacts.append(artifact)
+        if type(run.artifacts) is not list:
+            run.artifacts = []
+        if len(run.artifacts) < 1000:
+            run.artifacts.append(artifact)
         return artifact
 
     # ------------------------------------------------------------------
@@ -733,12 +814,16 @@ class ExperimentTracker:
         if not parent_id:
             raise ValueError("No parent run available")
 
-        parent_run = self._runs.get(parent_id)
-        if not parent_run:
+        runs_store = self._runs if type(self._runs) is dict else {}
+        parent_run = runs_store.get(parent_id)
+        if type(parent_run) is not ExperimentRun:
             raise ValueError("Parent run not found")
 
-        experiment = self._experiments.get(parent_run.experiment_id)
-        if not experiment:
+        exp_store = self._experiments \
+            if type(self._experiments) is dict else {}
+        experiment = exp_store.get(
+            mv.identity(parent_run.experiment_id))
+        if type(experiment) is not Experiment:
             raise ValueError("Parent experiment not found")
 
         child_run = ExperimentRun(
@@ -750,9 +835,20 @@ class ExperimentTracker:
             start_time=datetime.now(timezone.utc).isoformat(),
         )
 
+        if type(self._runs) is not dict:
+            self._runs = {}
         self._runs[child_run.run_id] = child_run
-        parent_run.child_run_ids.append(child_run.run_id)
-        experiment.run_ids.append(child_run.run_id)
+        if type(parent_run.child_run_ids) is not list:
+            parent_run.child_run_ids = mv.text_list(
+                parent_run.child_run_ids)
+        if child_run.run_id not in parent_run.child_run_ids \
+                and len(parent_run.child_run_ids) < 1000:
+            parent_run.child_run_ids.append(child_run.run_id)
+        if type(experiment.run_ids) is not list:
+            experiment.run_ids = mv.text_list(experiment.run_ids)
+        if child_run.run_id not in experiment.run_ids \
+                and len(experiment.run_ids) < 10000:
+            experiment.run_ids.append(child_run.run_id)
         self._active_run_id = child_run.run_id
 
         return child_run
@@ -773,33 +869,48 @@ class ExperimentTracker:
 
         parent_chain: List[str] = []
         seen = set()
+        store = self._runs if type(self._runs) is dict else {}
         current = mv.lookup_key(run.parent_run_id)
-        while current and current not in seen:
+        while current and current not in seen \
+                and len(parent_chain) < 1000:
             seen.add(current)
             parent_chain.append(current)
-            parent = self._runs.get(current)
-            current = mv.lookup_key(parent.parent_run_id) if parent else None
+            parent = store.get(current)
+            current = mv.lookup_key(parent.parent_run_id) \
+                if type(parent) is ExperimentRun else None
 
-        def get_children(rid: str, path: frozenset) -> List[Dict[str, Any]]:
-            r = self._runs.get(rid)
-            if not r:
-                return []
-            children = []
-            for child_id in mv.text_list(r.child_run_ids):
-                children.append({
+        # Iterative, node-capped: a deep/cyclic child chain must
+        # never RecursionError or expand without bound.
+        root_node: Dict[str, Any] = {
+            "run_id": key, "name": mv.text(run.name), "children": []}
+        budget = [1000]
+        stack = [(key, root_node, frozenset({key}))]
+        while stack and budget[0] > 0:
+            rid, node, path = stack.pop()
+            current_run = store.get(rid)
+            if type(current_run) is not ExperimentRun:
+                continue
+            for child_id in mv.text_list(current_run.child_run_ids):
+                if budget[0] <= 0:
+                    break
+                budget[0] -= 1
+                child = store.get(child_id)
+                child_node: Dict[str, Any] = {
                     "run_id": child_id,
-                    "name": mv.text(self._runs[child_id].name)
-                    if child_id in self._runs else "",
-                    "children": [] if child_id in path
-                    else get_children(child_id, path | {child_id}),
-                })
-            return children
+                    "name": mv.text(child.name)
+                    if type(child) is ExperimentRun else "",
+                    "children": [],
+                }
+                node["children"].append(child_node)
+                if child_id not in path:
+                    stack.append(
+                        (child_id, child_node, path | {child_id}))
 
         return {
             "run_id": key,
             "name": mv.text(run.name),
             "parent_chain": list(reversed(parent_chain)),
-            "children": get_children(key, frozenset({key})),
+            "children": root_node["children"],
         }
 
     # ------------------------------------------------------------------
@@ -823,8 +934,9 @@ class ExperimentTracker:
         Returns:
             Comparison data
         """
-        runs = [self._runs[rid] for rid in mv.text_list(run_ids)
-                if rid in self._runs]
+        store = self._runs if type(self._runs) is dict else {}
+        runs = [store[rid] for rid in mv.text_list(run_ids)
+                if type(store.get(rid)) is ExperimentRun]
 
         if not runs:
             return {"runs": {}}
@@ -834,10 +946,10 @@ class ExperimentTracker:
         all_param_names: Set[str] = set()
 
         for run in runs:
-            if isinstance(run.metrics, dict):
+            if type(run.metrics) is dict:
                 all_metric_names.update(
                     mv.text_list(list(run.metrics.keys())))
-            if isinstance(run.hyperparameters, dict):
+            if type(run.hyperparameters) is dict:
                 all_param_names.update(
                     mv.text_list(list(run.hyperparameters.keys())))
 
@@ -864,7 +976,7 @@ class ExperimentTracker:
             }
 
             judged_params_map = mv.params_map(run.hyperparameters) \
-                if isinstance(run.hyperparameters, dict) else {}
+                if type(run.hyperparameters) is dict else {}
             for param_name in param_names:
                 run_data["hyperparameters"][param_name] = \
                     judged_params_map.get(param_name, None)
@@ -879,7 +991,7 @@ class ExperimentTracker:
                     "count": len(values),
                 }
 
-            comparison["runs"][run.run_id] = run_data
+            comparison["runs"][mv.identity(run.run_id)] = run_data
 
         # Find best run for each metric
         comparison["best_runs"] = {}
@@ -891,7 +1003,7 @@ class ExperimentTracker:
                 if latest and (best_value is None
                                or float(latest.value) > best_value):
                     best_value = float(latest.value)
-                    best_run = run.run_id
+                    best_run = mv.identity(run.run_id)
             comparison["best_runs"][metric_name] = {
                 "run_id": best_run,
                 "value": best_value,
@@ -921,13 +1033,14 @@ class ExperimentTracker:
             "run_id": key,
             "experiment_id": mv.identity(run.experiment_id),
             "hyperparameters": mv.params_map(run.hyperparameters)
-            if isinstance(run.hyperparameters, dict) else {},
+            if type(run.hyperparameters) is dict else {},
             "artifact_paths": mv.text_list(
-                [getattr(a, "path", None) for a in run.artifacts]
-                if isinstance(run.artifacts, list) else []),
+                [a.path for a in run.artifacts[:1000]
+                 if type(a) is Artifact]
+                if type(run.artifacts) is list else []),
             "tag": mv.text_list(run.tags),
             "metadata": mv.params_map(run.metadata)
-            if isinstance(run.metadata, dict) else {},
+            if type(run.metadata) is dict else {},
             "python_version": "",
             "dependencies": [],
         }
@@ -938,10 +1051,12 @@ class ExperimentTracker:
 
     def _get_active_run(self, run_id: Optional[str] = None) -> Optional[ExperimentRun]:
         """Get the active run (specified or current)."""
-        rid = mv.lookup_key(run_id) or self._active_run_id
-        if not rid:
+        rid = mv.lookup_key(run_id) or mv.lookup_key(
+            self._active_run_id)
+        if not rid or type(self._runs) is not dict:
             return None
-        return self._runs.get(rid)
+        run = self._runs.get(rid)
+        return run if type(run) is ExperimentRun else None
 
     # ------------------------------------------------------------------
     # Statistics
@@ -954,20 +1069,29 @@ class ExperimentTracker:
             Dictionary of statistics
         """
         status_counts: Dict[str, int] = {}
-        for run in self._runs.values():
+        runs = self._runs if type(self._runs) is dict else {}
+        experiments = self._experiments \
+            if type(self._experiments) is dict else {}
+        index = self._tag_index if type(self._tag_index) is dict else {}
+        for run in list(runs.values())[:10000]:
+            if type(run) is not ExperimentRun:
+                continue
             key = mv.enum_text(run.status, RunStatus)
             status_counts[key] = status_counts.get(key, 0) + 1
 
         return {
-            "experiments": len(self._experiments),
-            "total_runs": len(self._runs),
+            "experiments": len(experiments),
+            "total_runs": len(runs),
             "runs_by_status": status_counts,
             "active_run": mv.lookup_key(self._active_run_id),
-            "tags": len(self._tag_index),
+            "tags": len(index),
         }
 
     def __repr__(self) -> str:
+        experiments = self._experiments \
+            if type(self._experiments) is dict else {}
+        runs = self._runs if type(self._runs) is dict else {}
         return (
-            f"ExperimentTracker(experiments={len(self._experiments)}, "
-            f"runs={len(self._runs)})"
+            f"ExperimentTracker(experiments={len(experiments)}, "
+            f"runs={len(runs)})"
         )
