@@ -245,6 +245,24 @@ def translate_text_endpoint(
     """
     if space_id:
         require_space_context(context, space_id)
+    # Language input judged before the plugin (language-
+    # check-c 2026-12-28): junk/fullwidth/auto target and
+    # shadow spellings rode raw into the plugin while only
+    # its result was judged. Normalized tags only; source
+    # None stays None (auto-detect).
+    from src.common.translate_value import (
+        translate_source_or_none, translate_target_or_none)
+
+    target_language = translate_target_or_none(body.target_language)
+    source_language = (
+        None if body.source_language is None
+        else translate_source_or_none(body.source_language))
+    if target_language is None or (
+            body.source_language is not None
+            and source_language is None):
+        raise HTTPException(
+            status_code=400,
+            detail="不支持的语种组合，本次翻译没有完成。")
     registry = get_plugin_registry()
     info = registry.get_plugin("translate")
     if info is None:
@@ -277,8 +295,8 @@ def translate_text_endpoint(
     try:
         result = translate(
             body.text,
-            body.target_language,
-            source_language=body.source_language,
+            target_language,
+            source_language=source_language,
         )
     except ValueError:
         # activation-check: raw plugin error text rode to the

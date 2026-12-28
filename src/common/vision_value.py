@@ -143,9 +143,11 @@ def language_or_default(value: Any, default: str = "zh") -> str:
     Local regex copy (language-check 2026-12-28) ran evil str
     hooks and read fullwidth / zh_CN / zh-Hans-CN as garbage.
     """
-    from src.common.locale_value import language_tag_or_none
+    from src.common.locale_value import language_tag_or_default
 
-    return language_tag_or_none(value) or default
+    # Garbage default judged by the same authority
+    # (language-check-c 2026-12-28), never verbatim.
+    return language_tag_or_default(value, default)
 
 
 def dict_or_empty(value: Any) -> dict:

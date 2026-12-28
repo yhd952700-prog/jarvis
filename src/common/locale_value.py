@@ -27,6 +27,10 @@ DEFAULT_UI_LANGUAGE = "zh"
 #: translation system prompt.
 MAX_LANGUAGE_TAG_CHARS = 35
 
+#: Undetermined/no-content/multiple/uncoded/reserved
+#: primaries (ISO 639 special codes), never a language.
+_RESERVED_PRIMARIES = frozenset(
+    {"und", "zxx", "mul", "mis", "non"})
 _TAG_RE = re.compile(
     r"[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*")
 _CURRENCY_RE = re.compile(r"[A-Z]{3}")
@@ -52,7 +56,18 @@ def ui_language_or_none(value: Any) -> Optional[str]:
     # 2026-12-28), as currency already canonicalized.
     code = unicodedata.normalize(
         "NFKC", value).strip().lower()
-    return code if code in UI_LANGUAGES else None
+    if code in UI_LANGUAGES:
+        return code
+    # Regional/script forms denote the same UI language
+    # (language-check-c 2026-12-28): stored "en-US" read
+    # garbage and fell back to Chinese. Well-formed tag
+    # primary only; junk/other languages still refuse.
+    tag = language_tag_or_none(value)
+    if tag is not None:
+        primary = tag.split("-", 1)[0]
+        if primary in UI_LANGUAGES:
+            return primary
+    return None
 
 
 def currency_code_or_none(value: Any) -> Optional[str]:
@@ -94,6 +109,14 @@ def language_tag_or_none(value: Any) -> Optional[str]:
     if not _TAG_RE.fullmatch(tag):
         return None
     parts = re.split(r"[-_]", tag)
+    # Reserved/undetermined/private-use primaries are not a
+    # language (language-check-c 2026-12-28): und/zxx/mul/
+    # mis/non and qaa-qtz presented as Box/Stripe/translate/
+    # STT language; OCR already reserved the same set.
+    primary = parts[0].lower()
+    if primary in _RESERVED_PRIMARIES or (
+            len(primary) == 3 and "qaa" <= primary <= "qtz"):
+        return None
     # Duplicate / disordered subtags are a second identity
     # (locale-check-b 2026-12-28): zh-CN-CN, zh-Hans-Hans and
     # zh-CN-Hans (script after region) rode beside the one
@@ -143,6 +166,21 @@ def language_tags_or_empty(value: Any) -> list:
     return out
 
 
+def language_tag_or_default(
+        value: Any, default: Any = "zh") -> str:
+    """Judged tag, else judged default, else "zh".
+
+    A garbage default rode verbatim (language-check-c
+    2026-12-28): secret-shaped/giant defaults presented as
+    the language. The fallback is judged by the same
+    authority, never trusted.
+    """
+    tag = language_tag_or_none(value)
+    if tag is not None:
+        return tag
+    return language_tag_or_none(default) or "zh"
+
+
 def stt_language_or_default(value: Any, default: str = "zh") -> str:
     """STT language: primary subtag of a well-formed tag, else default.
 
@@ -155,7 +193,9 @@ def stt_language_or_default(value: Any, default: str = "zh") -> str:
     """
     tag = language_tag_or_none(value)
     if tag is None:
-        return default
+        # Garbage default judged too (language-check-c):
+        # giant/secret defaults rode to the engine verbatim.
+        tag = language_tag_or_none(default) or "zh"
     return tag.split("-", 1)[0]
 
 
