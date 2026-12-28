@@ -142,6 +142,30 @@ def token_text_or_none(value: Any, cap: int = 256) -> Optional[str]:
     return token_or_none(value, cap)
 
 
+def signature_text_or_none(value: Any,
+                           cap: int = 8192) -> Optional[str]:
+    """Canonical base64 signature text, else None (ci35).
+
+    A signature is judged by its encoding shape, not by the
+    generic token/secret scan: a random RSA base64 signature
+    trips secret-shape patterns roughly 1 in 500 times, so a
+    genuine STH was refused as garbage in CI.  Exact str,
+    bounded, standard alphabet, canonical padding (decode
+    then re-encode is identity)."""
+    if type(value) is not str or not value or len(value) > cap:
+        return None
+    import base64
+    import binascii
+
+    try:
+        raw = base64.b64decode(value, validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    if not raw or base64.b64encode(raw).decode("ascii") != value:
+        return None
+    return value
+
+
 def read_jsonl_records(path: Any, record_type) -> list:
     """Bounded JSONL anchor file: list of judged record dicts.
 
@@ -185,5 +209,6 @@ __all__ = [
     "hex_bytes_or_none", "hex_digest_or_none", "index_or_none",
     "leaves_or_none", "proof_hex_or_none", "provenance_or_none",
     "read_jsonl_records", "record_or_none", "seq_or_none",
-    "siblings_or_none", "token_text_or_none",
+    "siblings_or_none", "signature_text_or_none",
+    "token_text_or_none",
 ]

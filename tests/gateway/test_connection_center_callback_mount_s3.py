@@ -43,7 +43,9 @@ _FAKE_GH_CLIENT_SECRET = "fake-gh-oauth-client-secret"
 _FAKE_GOOGLE_CLIENT_ID = "fake-google-oauth-client-id"
 _FAKE_GOOGLE_CLIENT_SECRET = "fake-google-oauth-client-secret"
 
-_CALLBACK_BASE = "http://testserver/v1/connect-apps/oauth/callback"
+# ci35: http redirect_uri is loopback-only (pkce-check-d);
+# testserver is not loopback, 127.0.0.1 is.
+_CALLBACK_BASE = "http://127.0.0.1/v1/connect-apps/oauth/callback"
 
 
 def _fake_token_exchange(token_url, payload):

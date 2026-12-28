@@ -50,7 +50,8 @@ def _secret(text: str) -> bool:
 
 
 def label_or_none(value: Any, high: int = MAX_LABEL, *,
-                  allow_secret: bool = False) -> Optional[str]:
+                  allow_secret: bool = False,
+                  allow_reserved: bool = False) -> Optional[str]:
     """Single-line bounded label; containers/control read None.
 
     Exact str only (a subclass strip() fabricated "admin"),
@@ -115,9 +116,14 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
     # (model/provider/owner) beside real ones; whole-label
     # judgement only, "null corp" / "team: alpha" keep.
     squashed = "".join(shadow_fold_text(text).split())
-    if squashed in ("null", "none", "undefined", "n/a",
-                    "global_legacy", "__unassigned__") or (
-            squashed.startswith(("role:", "principal:"))):
+    # ci35: allow_reserved is for non-identity faces only --
+    # free text ("null" description) and OIDC declarations
+    # (response_type "none") are ordinary words there, while
+    # identity labels keep refusing placeholders.
+    if not allow_reserved and (
+            squashed in ("null", "none", "undefined", "n/a",
+                         "global_legacy", "__unassigned__") or (
+                squashed.startswith(("role:", "principal:")))):
         return None
     # allow_secret (gdpr-check-d): an erasure scope selector may
     # name a secret-shaped category for deletion; it is never

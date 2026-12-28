@@ -626,6 +626,21 @@ def shared_bot_name_or_none(value: Any) -> Optional[str]:
     if not clean or len(clean) > SHARED_BOT_MAX_CHARS \
             or not _shared_substance(clean):
         return None
+    # ci35/thread-c: a bot name is a display name -- the
+    # fullwidth spelling is the name as chosen, not a shadow
+    # to fold to ASCII.  Validation above still judges the
+    # folded identity (reserved/shadow/secret); only the
+    # presentation keeps NFC + Zs-collapsed original spelling
+    # (human: prefix stripped, as one participant).
+    display = " ".join(
+        "".join(" " if unicodedata.category(ch) == "Zs" else ch
+                for ch in unicodedata.normalize(
+                    "NFC", str.__str__(value))).split())
+    while display[:6].casefold() == "human:":
+        display = display[6:].strip()
+    if display and len(display) <= SHARED_BOT_MAX_CHARS \
+            and judged_participant_id(display) == clean:
+        return display
     return clean
 
 
@@ -646,10 +661,15 @@ def shared_participants_or_empty(value: Any) -> List[str]:
     if type(value) is not list:
         return []
     out: List[str] = []
+    seen = set()
     for item in list.__getitem__(value, slice(1000)):
         name = shared_bot_name_or_none(item)
-        if name and name not in out:
-            out.append(name)
+        if name:
+            from .human_value import judged_participant_id
+            key = judged_participant_id(name) or name
+            if key not in seen:
+                seen.add(key)
+                out.append(name)
             if len(out) >= SHARED_MAX_PARTICIPANTS:
                 break
     return out
@@ -678,11 +698,15 @@ def shared_participant_names_or_none(
     if len(value) > 1000:
         return None
     out = []
+    seen = set()
     for item in value:
         name = shared_bot_name_or_none(item)
         if not name:
             return None
-        if name not in out:
+        from .human_value import judged_participant_id
+        key = judged_participant_id(name) or name
+        if key not in seen:
+            seen.add(key)
             out.append(name)
     # Gate lists obey the participant cap; duplicates fold
     # instead of inflating the gate scan.  The create face passes

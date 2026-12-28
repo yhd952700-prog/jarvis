@@ -16,7 +16,7 @@ import pytest
 from src.kernels.identity import _persistence as P
 from src.kernels.identity.shadow_migrate import migrate_shadow_principals
 
-KEY = "k" * 64
+KEY = "9f2c7a41b8e05d63c1f4a9276b3e58d0a4c6f19e2b7d3058a9c4e6f1b2d8073a"  # strong fixture (ci35)
 
 
 @pytest.fixture

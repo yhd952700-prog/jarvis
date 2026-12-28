@@ -62,7 +62,7 @@ from src.kernels.identity._persistence import (  # noqa: E402  (needs sys.path a
     HUMAN_IDENTITIES_INTEGRITY_KEY_ENV,
 )
 
-KEY = "k" * 64
+KEY = "9f2c7a41b8e05d63c1f4a9276b3e58d0a4c6f19e2b7d3058a9c4e6f1b2d8073a"  # strong fixture (ci35)
 ENTRY = {
     "principal": "boss",
     "display_name": "Owner",

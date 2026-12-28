@@ -704,8 +704,10 @@ def judged_release_row(row: Any) -> Optional[Dict[str, Any]]:
         except ValueError:
             return "", None
         # Far-future stamps (9999) are corruption, not a
-        # release window (redteam-check-j; epoch band 2100).
-        if parsed.year < 2000 or parsed.year > 2100:
+        # release window (redteam-check-j).  ci35: 2999 is the
+        # permanent-release sentinel budget-check-h/i write;
+        # the 2100 band refused it and dropped the whole row.
+        if parsed.year < 2000 or parsed.year > 2999:
             return "", None
         instant = parsed
         if instant.tzinfo is not None:

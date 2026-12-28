@@ -61,6 +61,7 @@ from src.common.anchor_value import (
     index_or_none,
     read_jsonl_records,
     record_or_none,
+    signature_text_or_none,
     token_text_or_none,
 )
 from src.common.base64_codec import b64_decode
@@ -118,7 +119,7 @@ class AnchorLogEntry:
         gen_time = token_text_or_none(self.gen_time, 64)
         sig_alg = token_text_or_none(self.sig_alg, 64)
         key_id = token_text_or_none(self.key_id, 256)
-        signature = token_text_or_none(self.signature, 8192)
+        signature = signature_text_or_none(self.signature, 8192)
         digest = hex_digest_or_none(self.digest) \
             if self.digest != "" else ""
         if None in (seq, prev, root, gen_time, sig_alg, key_id,

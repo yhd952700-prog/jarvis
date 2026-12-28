@@ -18,7 +18,7 @@ from src.common.session_value import secret_shaped_text
 REGISTRY_STATUSES = ("active", "deprecated", "disabled")
 
 
-def _label(v: Any, cap: int) -> Optional[str]:
+def _label(v: Any, cap: int, *, allow_reserved: bool = False) -> Optional[str]:
     """Exact bounded label (model-check-e): an evil str subclass
     strip() fabricated an identity, secret-shaped and Zl/Zp text
     rode into the registry, and megabyte padding was scanned
@@ -27,7 +27,7 @@ def _label(v: Any, cap: int) -> Optional[str]:
     delegate for the cleaned text."""
     if type(v) is not str or len(v) > cap + 1024:
         return None
-    x = label_or_none(v, cap)
+    x = label_or_none(v, cap, allow_reserved=allow_reserved)
     if x is None:
         return None
     # model-check-f: Zs variants (NBSP / ideographic space) are
@@ -183,7 +183,9 @@ def model_benchmarks_or_empty(v: Any) -> dict:
 
 
 def model_text_or_empty(v: Any) -> str:
-    return _label(v, 2000) or ""
+    # Free text, not an identity (model-check-g): "null" is an
+    # ordinary description word; identity faces refuse it.
+    return _label(v, 2000, allow_reserved=True) or ""
 
 
 def judged_model_space(value: Any) -> Optional[str]:

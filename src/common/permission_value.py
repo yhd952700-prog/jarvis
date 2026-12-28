@@ -214,6 +214,18 @@ def actor_or_none(value: Any) -> Optional[str]:
     if not judged:
         return None
     folded = unicodedata.normalize("NFKC", judged)
+    # ci35/p1: "bot:<agent_id>" is the runtime gate's actor
+    # format -- a namespace-qualified actor, not a bare
+    # identity posing beside the agent.  Only the bot:
+    # namespace is legitimate here (agent:/role:/... refuse,
+    # grant-check-i); the bare id after it is judged as an id.
+    if folded[:4].casefold() == "bot:":
+        bare = folded[4:]
+        if not bare or _homoglyph_shadow(bare) \
+                or _reserved_or_invisible(bare) \
+                or _secret_shaped(bare):
+            return None
+        return "bot:" + bare
     if _homoglyph_shadow(folded) \
             or _reserved_or_invisible(folded) \
             or _secret_shaped(folded) \

@@ -258,11 +258,13 @@ def _exact_text(value: Any, high: int) -> Optional[str]:
     return value
 
 
-def oauth_label_or_none(value: Any, high: int) -> Optional[str]:
+def oauth_label_or_none(value: Any, high: int, *,
+                        allow_reserved: bool = False) -> Optional[str]:
     """Bounded single-line label; containers/control read None."""
     if type(value) is not str:
         return None
-    judged = label_or_none(value, high)
+    judged = label_or_none(value, high,
+                           allow_reserved=allow_reserved)
     if judged is None or _secret_shaped(judged):
         return None
     return judged
@@ -446,7 +448,10 @@ def declared_list_or_none(value: Any) -> Optional[list]:
         return None
     out = []
     for item in value:
-        judged = oauth_label_or_none(item, MAX_SCOPE)
+        # Declaration, not identity: response_type "none" is a
+        # legitimate OIDC value (oauth-check-e).
+        judged = oauth_label_or_none(item, MAX_SCOPE,
+                                     allow_reserved=True)
         if judged is not None:
             judged = _canonical_identity(judged)
         if judged is None:

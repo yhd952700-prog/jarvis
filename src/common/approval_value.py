@@ -517,7 +517,12 @@ def targets_or_none(value: Any) -> Optional[list]:
         # Fullwidth spelling is the same target beside the
         # canonical one, never a second target (redteam-j).
         key = _canonical_token(text)
-        if key in seen_keys and text not in out:
+        # ci35: a bare identity and its fullwidth spelling are
+        # one shadow target (redteam-j), but a path target is a
+        # filesystem name -- /tmp/file and /tmp/<fullwidth>file
+        # are two distinct files (approval-check-i).
+        if key in seen_keys and text not in out \
+                and "/" not in text and "\\" not in text:
             return None
         seen_keys.add(key)
         out.append(text)

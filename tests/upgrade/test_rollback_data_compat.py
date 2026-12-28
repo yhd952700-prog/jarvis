@@ -89,7 +89,7 @@ def test_newer_schema_with_legacy_backup_clears_stale_marker(tmp_path):
 def test_wrapped_integrity_key_downgrades_to_plaintext(tmp_path):
     key_dir = tmp_path / "config"
     key_dir.mkdir()
-    original = "ab" * 32
+    original = "9f2c7a41b8e05d63c1f4a9276b3e58d0a4c6f19e2b7d3058a9c4e6f1b2d8073a"  # strong fixture (ci35)
     (key_dir / "integrity.key").write_text(
         _wrapped(original.encode(), INTEGRITY_DPAPI_PURPOSE), encoding="utf-8"
     )

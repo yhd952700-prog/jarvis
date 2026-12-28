@@ -150,7 +150,13 @@ def reserved_principal_identity(text: str) -> bool:
     The one authority -- approval_value delegates here
     instead of carrying its own copy (principal-check-l).
     """
-    squashed = _squashed_shadow(text).translate(
+    # ci35: check the reserved set before separator folding --
+    # "n/a" folded to "n:a" and escaped the placeholder set,
+    # so wall person/item accepted it as a real identity.
+    raw = _squashed_shadow(text)
+    if raw in RESERVED_PRINCIPAL_IDENTITIES:
+        return True
+    squashed = raw.translate(
         {ord(ch): ":" for ch in "/\\|∕⁄╱⧸"})
     return squashed in RESERVED_PRINCIPAL_IDENTITIES \
         or squashed.startswith(RESERVED_PRINCIPAL_NAMESPACES)

@@ -37,7 +37,7 @@ from src.upgrade.keyformat import (
 )
 from src.upgrade.startup_guard import check_startup_data
 
-PLAINTEXT_KEY = "a" * 64
+PLAINTEXT_KEY = "9f2c7a41b8e05d63c1f4a9276b3e58d0a4c6f19e2b7d3058a9c4e6f1b2d8073a"  # strong fixture (ci35)
 
 
 def _rows(key: str, count: int = 3) -> List[Dict[str, Any]]:

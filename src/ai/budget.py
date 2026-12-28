@@ -1028,6 +1028,13 @@ def require_employee_budget(name: str, agent_id: str = "", space_id: str = "") -
         agent_id = _clean_id(agent_id, "agent_id")
         space_id = _clean_id(space_id, "space_id")
     except BudgetError as exc:
+        # ci35: a container/non-str identity is a caller bug,
+        # not a quota verdict (budget-check: BudgetError, never
+        # repr-stored); only a string identity that cannot be
+        # judged fails closed as exceeded below.
+        if any(v is not None and type(v) is not str
+               for v in (name, agent_id, space_id)):
+            raise
         # Redteam-check-b: an unjudgeable employee identity
         # (homoglyph/reserved spelling) cannot confirm quota --
         # fail closed as exceeded, never wave the dispatch

@@ -178,11 +178,11 @@ def test_identity_code_and_tag_matches_malformed():
                     ("ABC123", None), ("ABC123", "sïg")):
         assert code_matches(code, s) is False
     entry = {"id": "x"}
-    tag = compute_row_tag(entry, "k" * 16)
-    assert tag_matches(entry, "k" * 16, tag) is True
+    tag = compute_row_tag(entry, "9f2c7a41b8e05d63c1f4a9276b3e58d0")
+    assert tag_matches(entry, "9f2c7a41b8e05d63c1f4a9276b3e58d0", tag) is True
     for bad_tag in (None, "", b"tag", "sïg:abc", tag + "ï"):
-        assert tag_matches(entry, "k" * 16, bad_tag) is False
-        assert account_tag_matches(entry, "k" * 16, bad_tag) is False
+        assert tag_matches(entry, "9f2c7a41b8e05d63c1f4a9276b3e58d0", bad_tag) is False
+        assert account_tag_matches(entry, "9f2c7a41b8e05d63c1f4a9276b3e58d0", bad_tag) is False
     assert tag_matches(entry, None, tag) is False
 
 
