@@ -358,47 +358,84 @@ def device_record(value: Any) -> Optional[dict]:
 SENSITIVE_MARKS = frozenset({
     "sensitive", "high", "confidential", "private", "restricted",
     "secret", "true", "1", "yes", "on",
+    # sensitivity-check-b: classification vocabulary fail-closed —
+    # an unrecognised high-classification word must never read as
+    # non-sensitive and reroute private data to the cloud.
+    "critical", "top_secret", "classified", "pii", "personal",
+    "personal_data", "restricted_data", "confidential_data",
+    "internal_only", "sensitive_data", "private_data",
+    "敏感", "机密", "绝密", "秘密", "隐私",
 })
+_SENSITIVITY_KEYS = (
+    "sensitivity", "sensitive", "is_sensitive", "data_sensitivity",
+    "classification", "data_classification", "privacy",
+    "confidentiality", "sensitivity_level", "data_class",
+)
 MAX_MODELS = 256
 MAX_AUDIT_KEYS = 64
 
 
-def sensitivity_mark(value: Any) -> bool:
-    """敏感标记读面：真 True/1/高敏感词算敏感，假值永不算。
+def sensitivity_mark(value: Any, _depth: int = 0) -> bool:
+    """敏感标记读面：真 True/正数/高敏感词算敏感，假值永不算。
 
     隐私路由 fail-closed：high/confidential/private 等标记
-    必须留本机，绝不因词表不认而改走云端。
+    必须留本机，绝不因词表不认而改走云端。容器（list/tuple/
+    {level|value: ...}）任一敏感即敏感；dict 子类经 unbound
+    dict.items 读取，不跑 evil 钩子、也不 fail-open。
     """
+    if _depth > 4:
+        return False
     if value is True:
         return True
     if type(value) is int:
-        return value == 1
+        return value >= 1
+    if type(value) is float:
+        return value == value and value not in (float("inf"),) and value >= 1
     if type(value) is str:
-        return _fold(value).lower() in SENSITIVE_MARKS
+        folded = _fold(value).lower().replace("-", "_").replace(" ", "_")
+        return folded in SENSITIVE_MARKS
+    if type(value) in (list, tuple):
+        return any(sensitivity_mark(v, _depth + 1)
+                   for v in list(value)[:64])
+    if isinstance(value, dict):
+        try:
+            items = list(dict.items(value))[:256]
+        except Exception:
+            return False
+        for k, v in items:
+            if _fold(k).lower() in ("level", "value", "sensitivity",
+                                    "classification") \
+                    and sensitivity_mark(v, _depth + 1):
+                return True
+        return sensitivity_from_mapping(value, _depth + 1)
     return False
 
 
 def sensitivity_from_mapping(value: Any, _depth: int = 0) -> bool:
-    """metadata/role-card 敏感声明读面：循环/evil mapping 不崩。"""
-    if _depth > 4 or type(value) is not dict:
+    """metadata/role-card 敏感声明读面：循环/evil mapping 不崩。
+
+    影子重复键任一敏感即敏感（first-wins 会让 low 影子键
+    盖掉 high 真声明 fail-open）；嵌套 list 容器同样下钻。
+    """
+    if _depth > 6:
+        return False
+    if type(value) in (list, tuple):
+        return any(sensitivity_from_mapping(v, _depth + 1)
+                   for v in list(value)[:64])
+    if not isinstance(value, dict):
         return False
     try:
-        folded = {}
-        for k, v in list(value.items())[:256]:
-            fk = _fold(k).lower()
-            if fk and fk not in folded:
-                folded[fk] = v
-        for key in ("sensitivity", "sensitive", "is_sensitive",
-                    "data_sensitivity"):
-            if key in folded and sensitivity_mark(folded.get(key)):
-                return True
-        for key in ("metadata", "profile", "role_card", "bot_card"):
-            nested = folded.get(key)
-            if type(nested) is dict and nested is not value \
-                    and sensitivity_from_mapping(nested, _depth + 1):
-                return True
+        items = list(dict.items(value))[:256]
     except Exception:
         return False
+    for k, v in items:
+        fk = _fold(k).lower()
+        if fk in _SENSITIVITY_KEYS and sensitivity_mark(v, _depth + 1):
+            return True
+        if fk in ("metadata", "profile", "role_card", "bot_card") \
+                and v is not value \
+                and sensitivity_from_mapping(v, _depth + 1):
+            return True
     return False
 
 
