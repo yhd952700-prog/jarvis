@@ -267,7 +267,7 @@ function PluginCard({ snap, bridge }: { snap: PluginSnapshot; bridge: CardBridge
 function PushRow({ snap, bridge }: { snap: PushSnapshot; bridge: CardBridge }) {
   return (
     <>
-      <div className="set-line jc-wrap">
+      <div className="set-line jc-wrap jc-push-line">
         <div>
           <b>系统推送（这台设备）</b>
           <span>{snap.detail}{snap.counts ? " " + snap.counts : ""}</span>
