@@ -47,23 +47,79 @@ _VERDICT_KEYS = frozenset({
     "basis_points", "slope"})
 
 
+def _invisible(c: str) -> bool:
+    import unicodedata
+    o = ord(c)
+    return unicodedata.category(c) in ("Cf", "Cs", "Zl", "Zp") \
+        or o == 0x034F \
+        or 0xFE00 <= o <= 0xFE0F or 0xE0100 <= o <= 0xE01EF \
+        or 0xFDD0 <= o <= 0xFDEF \
+        or o & 0xFFFE == 0xFFFE
+
+
 def _secret_or_bidi(text: str) -> bool:
     import unicodedata
 
     from src.common.redaction import contains_secret
-    if any(unicodedata.category(c) in ("Cf", "Cs", "Zl", "Zp")
-           for c in text):
+    # forecast-check-d: variation-selector / noncharacter /
+    # CGJ / NBSP insertion split a secret past the exact
+    # screen and rode params/error/space verbatim.
+    if any(_invisible(c) for c in text):
         return True
-    return contains_secret(text)
+    if contains_secret(text):
+        return True
+    compact = "".join(
+        c for c in text
+        if unicodedata.category(c) != "Zs")
+    return compact != text and contains_secret(compact)
+
+
+def _exact_keys(value: dict, expected: frozenset) -> bool:
+    # forecast-check-d: set(value) ran evil str-subclass
+    # hash/eq hooks; exact str keys first, hooks never run.
+    keys = list(dict.keys(value))
+    return all(type(k) is str for k in keys) \
+        and set(keys) == expected
+
+
+def _plain_copy(value: Any, depth: int = 0) -> Any:
+    """Bounded plain copy; alias refill after judgement
+    never changes the accepted envelope (check-d)."""
+    if depth > 32:
+        return value
+    if type(value) is dict:
+        if not all(type(k) is str for k in dict.keys(value)):
+            return value
+        return {k: _plain_copy(v, depth + 1)
+                for k, v in dict.items(value)}
+    if type(value) is list:
+        return [_plain_copy(v, depth + 1) for v in value]
+    return value
+
+
+def _judged_type_name(kind: type) -> str:
+    # forecast-check-d: a class named with a secret rode
+    # the steps/values type fact into IPC verbatim.
+    import re
+    name = kind.__name__
+    if type(name) is not str or len(name) > 128 \
+            or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) is None \
+            or _secret_or_bidi(name):
+        return "other"
+    return name
 
 
 def judged_forecast_space(value: Any) -> Optional[str]:
+    import unicodedata
+
     from src.common.failure_value import failure_space_or_none
     space = failure_space_or_none(value)
     # forecast-check-c: secret-shaped space rode the envelope.
+    # forecast-check-d: NFD/NFC spellings were two shadow
+    # Spaces; one NFC identity.
     if space is None or _secret_or_bidi(space):
         return None
-    return space
+    return unicodedata.normalize("NFC", space)
 
 
 def judged_forecast_method(value: Any, methods: Any) -> Optional[str]:
@@ -115,6 +171,10 @@ def forecast_error_parts(error: Any) -> dict:
         parts["reason"] = None
     if parts["message"] == "model failure core refused":
         parts["message"] = "series forecast core refused"
+    # forecast-check-d: secret values under benign params
+    # keys rode the error parts unscreened.
+    if judged_forecast_params(parts["params"]) is None:
+        parts["params"] = {}
     return parts
 
 
@@ -124,21 +184,24 @@ def forecast_envelope_or_none(value: Any) -> Optional[dict]:
     if type(value) is not dict:
         return None
     if dict.get(value, "ok") is True:
-        if set(value) != {"ok", "result"}:
+        if not _exact_keys(value, frozenset({"ok", "result"})):
             return None
-        return {"ok": True, "result": dict.get(value, "result")}
+        return {"ok": True,
+                "result": _plain_copy(dict.get(value, "result"))}
     if dict.get(value, "ok") is False:
-        if set(value) != {"ok", "error"}:
+        if not _exact_keys(value, frozenset({"ok", "error"})):
             return None
-        return {"ok": False, "error": dict.get(value, "error")}
+        return {"ok": False,
+                "error": _plain_copy(dict.get(value, "error"))}
     return None
 
 
 def forecast_outcome_or_none(value: Any) -> Optional[dict]:
     """Exact sidecar outcome envelope; hooks never run."""
-    if type(value) is not dict or set(value) != {"outcome"}:
+    if type(value) is not dict \
+            or not _exact_keys(value, frozenset({"outcome"})):
         return None
-    return {"outcome": dict.get(value, "outcome")}
+    return {"outcome": _plain_copy(dict.get(value, "outcome"))}
 
 
 def forecast_exception_name(exc: Any) -> str:
@@ -208,7 +271,7 @@ def forecast_steps_fact(steps: Any) -> Dict[str, Any]:
         return {"t": "other", "repr": repr(steps)}
     if type(steps) is float:
         return {"t": "other", "repr": repr(steps)}
-    return {"t": "other", "repr": type(steps).__name__}
+    return {"t": "other", "repr": _judged_type_name(type(steps))}
 
 
 def _element_fact(value: Any) -> Dict[str, Any]:
@@ -238,7 +301,7 @@ def _element_fact(value: Any) -> Dict[str, Any]:
         return {"t": "list"}
     if kind is dict:
         return {"t": "dict"}
-    return {"t": "other", "type": kind.__name__}
+    return {"t": "other", "type": _judged_type_name(kind)}
 
 
 def forecast_values_facts_or_none(
@@ -262,7 +325,7 @@ def forecast_values_facts_or_none(
         return {"values_kind": "dict"}
     if isinstance(values, (str, bytes, dict)):
         return {"values_kind": "other",
-                "values_type": kind.__name__}
+                "values_type": _judged_type_name(kind)}
     samples = []
     try:
         iterator = iter(values)
@@ -282,7 +345,8 @@ def _finite(value: Any) -> Optional[float]:
         number = float(value)
     except OverflowError:
         return None
-    return number if math.isfinite(number) else None
+    # forecast-check-d: -0.0 read non-canonical.
+    return number + 0.0 if math.isfinite(number) else None
 
 
 def forecast_verdict_or_none(
@@ -290,7 +354,8 @@ def forecast_verdict_or_none(
     """TS series-forecast verdict backfill: only the emitted
     shape; tampered projected/trend/confidence/basis/slope
     read None (fail closed, neutral)."""
-    if type(value) is not dict or set(value) != _VERDICT_KEYS:
+    if type(value) is not dict \
+            or not _exact_keys(value, _VERDICT_KEYS):
         return None
     projected_raw = value["projected"]
     if type(projected_raw) is not list \
@@ -318,6 +383,10 @@ def forecast_verdict_or_none(
     if not 0.0 <= confidence <= 1.0 or type(trend) is not str \
             or trend not in _TRENDS:
         return None
+    # forecast-check-d: garbage basis crashed the fit loop
+    # comparison (evil-int hooks ran) before its type check.
+    if type(basis) is not int or not 0 <= basis <= _MAX_BASIS:
+        return None
     # TS confidence is pyRound4 output (check-c).
     if abs(confidence * 10000 - round(confidence * 10000)) > 1e-6:
         return None
@@ -333,8 +402,6 @@ def forecast_verdict_or_none(
             if abs(item - expected) > 1e-9 * max(
                     1.0, abs(item), abs(expected)):
                 return None
-    if type(basis) is not int or not 0 <= basis <= _MAX_BASIS:
-        return None
     # TS consistency: empty/single sample fabricates nothing.
     if basis == 0:
         if historical != 0 or slope != 0 or confidence != 0 \
