@@ -103,7 +103,12 @@ def task_id_text(value: Any) -> str:
     if reserved_principal_identity(text) \
             or _windows_alias_stem(text.split(":", 1)[0]) \
             or text.endswith(".") or "/" in text or "\\" in text \
-            or _colon_shadow(text) or _encoded_shadow(text):
+            or _colon_shadow(text) or _encoded_shadow(text) \
+            or not text[0].isalnum() or not text[-1].isalnum() \
+            or ".." in text:
+        # Edge-punctuation / double-dot ids (task-check-f):
+        # ``.alice``/``-alice``/``alice..bob``/``alice-`` were
+        # second identities beside the bare id.
         return ""
     return text
 
@@ -147,16 +152,31 @@ def task_mapping(value: Any) -> Mapping[str, Any]:
                 return None
             import re
             if len(item) <= 10000 and re.search(
-                    r"[A-Za-z0-9]{16,}", item):
+                    r"[A-Za-z0-9]{8,}", item):
                 from src.common.grant_value import _split_secret
                 if _split_secret(item):
                     return None
+            # Shadow glyphs rode mapping text verbatim while
+            # task_text refused them (task-check-f): PUA/bidi/
+            # invisible/unassigned + leading mark drop; café/
+            # Chinese/emoji ZWJ/multiline prose keeps.
+            from src.common.grant_value import _leading_mark
+            if _leading_mark(item) or any(
+                    unicodedata.category(ch) in ("Co", "Cn")
+                    or (unicodedata.category(ch) == "Cf"
+                        and ch not in ("\u200c", "\u200d"))
+                    for ch in item):
+                return None
             return item
         if type(item) is dict:
             out = {}
+            seen = set()
             for k, v in dict.items(item):
                 key = label_or_none(k, 256)
-                if key and key not in out and not _reserved_key(key):
+                if key and key.casefold() not in seen \
+                        and not _reserved_key(key) \
+                        and not _sensitive_key(key):
+                    seen.add(key.casefold())
                     out[key] = plain(v, depth + 1)
             return out
         if type(item) in (list, tuple):
@@ -164,11 +184,24 @@ def task_mapping(value: Any) -> Mapping[str, Any]:
         return None
 
     out: dict[str, Any] = {}
+    seen = set()
     for key, item in dict.items(value):
         judged = label_or_none(key, 256)
-        if judged and judged not in out and not _reserved_key(judged):
+        # Case-shadow duplicate keys (Vision/VISION) presented
+        # twice and csrf/jwt/cookie synonym keys rode values
+        # (task-check-f); first wins, sensitive judgement
+        # delegates to the auth authority, author keeps.
+        if judged and judged.casefold() not in seen \
+                and not _reserved_key(judged) \
+                and not _sensitive_key(judged):
+            seen.add(judged.casefold())
             out[judged] = plain(item, 0)
     return out
+
+
+def _sensitive_key(key: str) -> bool:
+    from src.common.auth_value import _sensitive_key as judged
+    return judged(key)
 
 
 def _reserved_key(key: str) -> bool:
@@ -281,7 +314,7 @@ def task_number_or_none(value: Any) -> Optional[float]:
             return None
         text = value
         if not re.fullmatch(
-                r"-?(?:[0-9]+)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?",
+                r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?(?:0|[1-9][0-9]*))?",
                 text):
             return None
         value = float(text)

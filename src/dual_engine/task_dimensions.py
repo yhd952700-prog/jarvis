@@ -335,7 +335,10 @@ def _raise_verdict_error(verdict: dict[str, Any]) -> None:
     from src.common.task_value import task_mapping, task_text
     verdict = task_mapping(verdict)
     error = task_text(verdict.get("error"), 128)
-    if verdict.get("error") and not error:
+    if "error" in verdict and not error:
+        # A secret/shadow error value cleans to None in the
+        # judged mapping (task-check-f); the error verdict
+        # must still raise, never decode as success.
         raise ValueError("task dimensions failed")
     if error:
         raise _error_classes().get(error, ValueError)(
