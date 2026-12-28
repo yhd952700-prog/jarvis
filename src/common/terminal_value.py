@@ -173,6 +173,31 @@ def risk_or_unknown(value: Any) -> str:
     return risk if risk in RISKS else "unknown"
 
 
+def assessment_text(value: Any, limit: int = 500) -> str:
+    """Judged assessment presentation text, or "".
+
+    Exact str only; control/bidi/surrogate shadow text and
+    secret-shaped text never ride a tampered assessment row
+    (risk-check-c). Secret shape delegates to session_value.
+    """
+    if type(value) is not str or type(limit) is not int \
+            or not 1 <= limit <= 100_000:
+        return ""
+    for ch in value:
+        code = ord(ch)
+        if code < 32 or 127 <= code <= 159 or ch in _BIDI_CONTROLS:
+            return ""
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return ""
+    from .session_value import secret_shaped_text
+
+    if secret_shaped_text(value):
+        return ""
+    return value[:limit]
+
+
 def tier_or_default(value: Any) -> str:
     if type(value) is str and value.strip().lower() in APPROVAL_TIERS:
         return value.strip().lower()

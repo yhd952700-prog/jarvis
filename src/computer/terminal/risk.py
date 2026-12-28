@@ -35,12 +35,21 @@ APPROVAL_TIERS = ("ask_first", "run_all", "never_ask", "purchase_always")
 # Privilege escalation, incl. wrapper chains (env/command/xargs/timeout/
 # nice/nohup/eval ...) and doas/pkexec: previously env sudo / pkexec read
 # safe (risk-check-b). Wrapper args are flags, durations or assignments.
+# Wrapper args: flags (some taking a value: env -u FOO, watch -n 2,
+# nsenter -t 1), assignments, durations, plain paths (flock /tmp/x,
+# chroot /). Assignment prefixes and quoted command words are shell
+# spellings of the same command (FOO=bar sudo, 'sudo').
+_WRAPPER_ARG = (r"(?:-\S+(?:\s+(?!-\S)\S+)?|\d+(?:\.\d+)?[smhd]?|"
+                r"[A-Za-z_]\w*=\S*|/\S*|\.{1,2}/\S*)")
 _SUDO_RE = re.compile(
     r"(?:^|[\n;&|]\s*)"
+    r"(?:[A-Za-z_]\w*=\S*\s+)*"
     r"(?:(?:\S+/)?(?:env|command|exec|xargs|timeout|nice|nohup|eval|"
-    r"stdbuf|setsid)(?:\s+(?:-\S+|\d+(?:\.\d+)?[smhd]?|"
-    r"[A-Za-z_]\w*=\S*))*\s+)*"
-    r"(?:\S+/)?(?:sudo|doas|pkexec)(?:\s|$)", re.IGNORECASE)
+    r"stdbuf|setsid|busybox|toybox|ionice|flock|watch|time|chroot|"
+    r"nsenter)(?:\s+" + _WRAPPER_ARG + r")*\s+)*"
+    r"['\"\\]?(?:\S+/)?(?:s\\?u\\?d\\?o|d\\?o\\?a\\?s|"
+    r"p\\?k\\?e\\?x\\?e\\?c)['\"]?(?:\s|$)",
+    re.IGNORECASE)
 _SUDO_STDIN_RE = re.compile(r"\bsudo\b[^;&|\n]*\s-\w*S\b|--stdin\b", re.IGNORECASE)
 # 对外发送/发布与凭证面：命令形态的敏感第六类 + 保留边界。
 _SENSITIVE_RES = (
@@ -54,11 +63,38 @@ _SENSITIVE_RES = (
     (re.compile(r"\b(?:gh|glab)\b[^;&|\n]*\b(?:release|pr\s+merge|api\b[^;&|\n]*-X\s*(?:POST|PUT|PATCH|DELETE))",
                 re.IGNORECASE),
      "remote repository write (external publish)"),
-    (re.compile(r"(?:~|\$home|\$\{home\})/\.(?:ssh|aws|gnupg)\b|"
+    # Credential reads: home-relative, $HOME, and absolute homes
+    # (/home/<user>/, /root/) spell the same files; kube/docker/
+    # gcloud/gh configs and netrc-family files carry live tokens.
+    (re.compile(r"(?:~|\$home|\$\{home\}|/home/[^/\s'\"]+|/root)"
+                r"/\.(?:ssh|aws|gnupg|kube|docker)(?:/|\s|$|['\"])|"
+                r"(?:~|\$home|\$\{home\}|/home/[^/\s'\"]+|/root)"
+                r"/\.(?:netrc|pgpass|npmrc|pypirc|git-credentials)\b|"
+                r"(?:~|\$home|\$\{home\}|/home/[^/\s'\"]+|/root)"
+                r"/\.config/(?:gcloud|gh)(?:/|\s|$|['\"])|"
+                r"/etc/shadow\b|"
                 r"\bid_(?:rsa|ed25519|ecdsa|dsa)\b|"
-                r"(?:^|[\s'\"=])\.env(?:\.[\w-]+)?(?:\s|$|['\"])",
+                r"(?:^|[\s'\"=])\.env(?:rc|\.[\w-]+)?(?:\s|$|['\"])",
                 re.IGNORECASE),
      "credential/secret file access"),
+    (re.compile(r"\b(?:docker\s+push|(?:npm|pnpm|yarn)\s+publish|"
+                r"twine\s+upload|hg\s+push)\b", re.IGNORECASE),
+     "external publish"),
+    # Cloud copy with the remote as destination (download direction
+    # stays safe: remote first, local last).
+    (re.compile(r"\baws\b[^;&|\n]*\bs3\b[^;&|\n]*\b(?:cp|mv|sync)\b"
+                r"\s+(?!s3://)\S+[^;&|\n]*\ss3://", re.IGNORECASE),
+     "cloud upload (external send)"),
+    (re.compile(r"\bgsutil\b[^;&|\n]*\b(?:cp|mv|rsync)\b"
+                r"\s+(?!gs://)\S+[^;&|\n]*\sgs://", re.IGNORECASE),
+     "cloud upload (external send)"),
+    (re.compile(r"\brclone\b[^;&|\n]*\b(?:copy|sync|move)\b"
+                r"\s+\S+[^;&|\n]*\s[\w][\w-]*:(?:\S*)\s*(?:$|[;&|])",
+                re.IGNORECASE),
+     "cloud upload (external send)"),
+    (re.compile(r"\b(?:nc|ncat|netcat)\b[^;&|\n]*"
+                r"(?:--send-only|<\s*\S+)", re.IGNORECASE),
+     "raw socket send (external send)"),
     (re.compile(r"\b(?:passwd|useradd|usermod|userdel|groupadd|groupmod|groupdel|visudo)\b", re.IGNORECASE),
      "account/privilege administration"),
 )
@@ -84,14 +120,12 @@ class CommandAssessment:
     def as_dict(self) -> dict:
         # Judged presentation: container/secret-shaped fields never ride,
         # garbage risk reads unknown, false-string incomplete reads False.
-        from src.common.terminal_value import risk_or_unknown
-
-        def text(v: object) -> str:
-            return v[:500] if type(v) is str else ""
+        from src.common.terminal_value import (
+            assessment_text, risk_or_unknown)
 
         return {"risk": risk_or_unknown(self.risk),
-                "description": text(self.description),
-                "pattern_key": text(self.pattern_key),
+                "description": assessment_text(self.description),
+                "pattern_key": assessment_text(self.pattern_key),
                 "scan_incomplete": self.scan_incomplete is True}
 
 
