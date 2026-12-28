@@ -375,3 +375,55 @@ def retry_seconds(value: Any, default: float, maximum: float) -> float:
     if judged < 0:
         return default
     return min(maximum, judged)
+
+
+# --- tick-check: LocalScheduler._tick residual shapes ---
+# Shed signal false-string, container deferred count, garbage
+# claim rows iterated as jobs, tampered counters/cap/active
+# crashed the tick (on_error then stops the scheduler).
+
+MAX_TICK_COUNTER = 10 ** 9
+MAX_CLAIMED_JOBS = 1000
+
+
+def tick_flag(value: Any) -> bool:
+    """Shed/transition flag: only true True sheds."""
+    return value is True
+
+
+def tick_counter(value: Any) -> int:
+    """Exact bounded counter; bool/text/container/negative read 0."""
+    if type(value) is not int or value < 0:
+        return 0
+    return min(MAX_TICK_COUNTER, value)
+
+
+def tick_slots(cap: Any, active: Any) -> int:
+    """Free claim slots from judged cap/active shapes.
+
+    Garbage cap reads 0 (claim nothing this tick, never crash
+    or over-claim); garbage active set reads full.
+    """
+    judged_cap = tick_counter(cap)
+    if judged_cap <= 0:
+        return 0
+    if type(active) not in (set, frozenset):
+        return 0
+    return max(0, judged_cap - min(len(active), judged_cap))
+
+
+def claimed_job_rows(value: Any, slots: Any) -> list:
+    """Claimed rows: exact list/tuple of exact dicts, capped
+    at judged slots; a bare string/dict never iterates as jobs."""
+    if type(value) not in (list, tuple):
+        return []
+    limit = min(tick_counter(slots), MAX_CLAIMED_JOBS)
+    if limit <= 0:
+        return []
+    rows = []
+    for row in value:
+        if type(row) is dict:
+            rows.append(row)
+            if len(rows) >= limit:
+                break
+    return rows

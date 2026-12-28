@@ -58,8 +58,11 @@ import time
 from typing import Any, Callable, Dict, Optional
 
 from src.common.checkpoint_value import (
-    MAX_ROLLING_EVERY_N_TICKS, MAX_SEGMENT_EVENTS, count_clean_zero, count_or_zero,
-    estimate_seconds, positive_int_or_none, rooted_flag, status_or_failed)
+    MAX_ROLLING_EVERY_N_TICKS, MAX_SEGMENT_EVENTS, checkpoint_id_present,
+    clean_last_error, clean_status_counts, clean_tick_counter,
+    clean_tick_dict, count_clean_zero, count_or_zero, estimate_seconds,
+    failures_present, positive_int_or_none, rooted_flag, status_or_failed,
+    tick_error_label)
 from src.common.duration_value import bounded_duration
 
 from .structured_log import get_struct_logger
@@ -81,8 +84,8 @@ def _rooted(cov: Dict[str, Any]) -> bool:
     # (false-red, residual-C probe).
     if not isinstance(cov, dict):
         return False
-    return rooted_flag(cov.get("rooted_at_genesis")) \
-        or rooted_flag(cov.get("rooted_at_retention_floor"))
+    return rooted_flag(dict.get(cov, "rooted_at_genesis")) \
+        or rooted_flag(dict.get(cov, "rooted_at_retention_floor"))
 
 
 def estimate_verify_seconds(events: int, us_per_event: float = US_PER_EVENT_VERIFY) -> float:
@@ -112,42 +115,46 @@ class CheckpointStats:
 
     def record_tick(self, coverage: Optional[Dict[str, Any]]) -> None:
         with self._lock:
-            self.ticks += 1
+            self.ticks = clean_tick_counter(self.ticks) + 1
             self.last_tick_at = time.time()
             if coverage is not None:
-                self.last_coverage = coverage
+                self.last_coverage = clean_tick_dict(coverage)
 
     def record_incremental(self, result: Dict[str, Any]) -> None:
         if not isinstance(result, dict):
             result = {}
         with self._lock:
-            self.incremental_runs += 1
-            self.events_verified += count_or_zero(
-                result.get("events_checked"))
-            if result.get("new_checkpoint_id") is not None:
-                self.checkpoints_written += 1
-            if result.get("segment_verified") is not True:
-                self.segment_failures += 1
-                self.last_error = (
-                    "incremental segment failed: "
-                    f"{str(result.get('failures'))[:500]}")
+            self.incremental_runs = clean_tick_counter(
+                self.incremental_runs) + 1
+            self.events_verified = clean_tick_counter(
+                self.events_verified) + count_or_zero(
+                dict.get(result, "events_checked"))
+            if checkpoint_id_present(
+                    dict.get(result, "new_checkpoint_id")):
+                self.checkpoints_written = clean_tick_counter(
+                    self.checkpoints_written) + 1
+            if dict.get(result, "segment_verified") is not True:
+                self.segment_failures = clean_tick_counter(
+                    self.segment_failures) + 1
+                self.last_error = "incremental segment failed"
 
     def record_rolling(self, result: Dict[str, Any]) -> None:
         if not isinstance(result, dict):
             result = {}
         with self._lock:
-            self.rolling_runs += 1
-            self.events_reverified += count_or_zero(
-                result.get("events_reverified"))
-            failures = result.get("failures")
-            if failures:
-                self.segment_failures += 1
-                self.last_error = f"rolling failures: {str(failures)[:500]}"
+            self.rolling_runs = clean_tick_counter(self.rolling_runs) + 1
+            self.events_reverified = clean_tick_counter(
+                self.events_reverified) + count_or_zero(
+                dict.get(result, "events_reverified"))
+            if failures_present(dict.get(result, "failures")):
+                self.segment_failures = clean_tick_counter(
+                    self.segment_failures) + 1
+                self.last_error = "rolling failures"
 
     def record_error(self, exc: BaseException) -> None:
         with self._lock:
-            self.tick_errors += 1
-            self.last_error = f"{type(exc).__name__}: {exc}"
+            self.tick_errors = clean_tick_counter(self.tick_errors) + 1
+            self.last_error = tick_error_label(exc)
 
     def record_status(self, status: str) -> None:
         """Record the tick's outcome so 'it ran' is never the only evidence.
@@ -160,7 +167,9 @@ class CheckpointStats:
         status = status_or_failed(status)
         with self._lock:
             self.last_status = status
-            self.status_counts[status] = self.status_counts.get(status, 0) + 1
+            counts = clean_status_counts(self.status_counts)
+            counts[status] = clean_tick_counter(counts.get(status)) + 1
+            self.status_counts = counts
         try:
             from .audit_metrics import set_checkpointer_status
 
@@ -170,20 +179,35 @@ class CheckpointStats:
 
     def snapshot(self) -> Dict[str, Any]:
         with self._lock:
+            last_tick_at = self.last_tick_at
+            if type(last_tick_at) not in (int, float) or \
+                    last_tick_at != last_tick_at or \
+                    last_tick_at in (float("inf"), float("-inf")):
+                last_tick_at = None
             return {
-                "ticks": self.ticks,
-                "incremental_runs": self.incremental_runs,
-                "rolling_runs": self.rolling_runs,
-                "events_verified": self.events_verified,
-                "events_reverified": self.events_reverified,
-                "checkpoints_written": self.checkpoints_written,
-                "segment_failures": self.segment_failures,
-                "tick_errors": self.tick_errors,
-                "last_tick_at": self.last_tick_at,
-                "last_error": self.last_error,
-                "last_status": self.last_status,
-                "status_counts": dict(self.status_counts),
-                "last_coverage": self.last_coverage,
+                "ticks": clean_tick_counter(self.ticks),
+                "incremental_runs": clean_tick_counter(
+                    self.incremental_runs),
+                "rolling_runs": clean_tick_counter(self.rolling_runs),
+                "events_verified": clean_tick_counter(
+                    self.events_verified),
+                "events_reverified": clean_tick_counter(
+                    self.events_reverified),
+                "checkpoints_written": clean_tick_counter(
+                    self.checkpoints_written),
+                "segment_failures": clean_tick_counter(
+                    self.segment_failures),
+                "tick_errors": clean_tick_counter(self.tick_errors),
+                "last_tick_at": last_tick_at,
+                "last_error": clean_last_error(self.last_error),
+                "last_status": (
+                    status_or_failed(self.last_status)
+                    if self.last_status is not None else None),
+                "status_counts": clean_status_counts(
+                    self.status_counts),
+                "last_coverage": (
+                    clean_tick_dict(self.last_coverage)
+                    if self.last_coverage is not None else None),
             }
 
 
@@ -205,12 +229,13 @@ class BackgroundVerifier:
         rolling_max_age_sec: Optional[float] = None,
         daemon: bool = False,
     ) -> None:
+        if not callable(store_factory):
+            raise ValueError("store_factory must be callable")
         self._store_factory = store_factory
         judged_segment = positive_int_or_none(
             segment_events, high=MAX_SEGMENT_EVENTS)
         if judged_segment is None:
-            raise ValueError(
-                f"segment_events invalid: {segment_events!r}")
+            raise ValueError("segment_events invalid")
         self.segment_events = judged_segment
         interval = bounded_duration(
             incremental_interval_sec, low=0.001, high=86400.0)
@@ -218,19 +243,21 @@ class BackgroundVerifier:
             raise ValueError(
                 'incremental_interval_sec must be finite and > 0')
         self.incremental_interval_sec = interval
-        if rolling_max_age_sec is not None and bounded_duration(
-                rolling_max_age_sec, low=0.0) is None:
-            raise ValueError(
-                'rolling_max_age_sec must be finite and >= 0')
+        judged_max_age = None
+        if rolling_max_age_sec is not None:
+            judged_max_age = bounded_duration(
+                rolling_max_age_sec, low=0.0)
+            if judged_max_age is None:
+                raise ValueError(
+                    'rolling_max_age_sec must be finite and >= 0')
         judged_rolling = positive_int_or_none(
             rolling_every_n_ticks, high=MAX_ROLLING_EVERY_N_TICKS)
         if judged_rolling is None:
-            raise ValueError(
-                f"rolling_every_n_ticks invalid: {rolling_every_n_ticks!r}")
+            raise ValueError("rolling_every_n_ticks invalid")
         self.rolling_every_n_ticks = judged_rolling
-        self.rolling_max_age_sec = rolling_max_age_sec
-        if not isinstance(daemon, bool):
-            raise ValueError(f"daemon must be a true bool: {daemon!r}")
+        self.rolling_max_age_sec = judged_max_age
+        if type(daemon) is not bool:
+            raise ValueError("daemon must be a true bool")
         # NON-DAEMON by default so a checkpoint write is never killed mid-flight
         # on interpreter exit. The obligation this creates is real: callers MUST
         # call stop() (the gateway lifespan does, in its shutdown half). The
@@ -252,75 +279,107 @@ class BackgroundVerifier:
         evidence without the substance.
         """
         out: Dict[str, Any] = {"rolling": None, "incremental": None, "status": None}
+        recorded = False
         try:
+            if not callable(self._store_factory):
+                raise ValueError("store_factory must be callable")
             store = self._store_factory()
+            segment = positive_int_or_none(
+                self.segment_events, high=MAX_SEGMENT_EVENTS) \
+                or DEFAULT_SEGMENT_EVENTS
 
-            inc = store.verify_incremental(max_events=self.segment_events)
+            inc = store.verify_incremental(max_events=segment)
             self.stats.record_incremental(inc)
-            out["incremental"] = inc
+            out["incremental"] = clean_tick_dict(inc)
 
             # Cadence: run rolling on every Nth COMPLETED tick. Two guards:
             #  - `every == 1` means "every tick, including the first";
             #  - otherwise skip tick 1, because `0 % N == 0` is True in Python
             #    and would fire rolling immediately at startup.
             completed = self.stats.snapshot()["ticks"]
-            every = self.rolling_every_n_ticks
+            every = positive_int_or_none(
+                self.rolling_every_n_ticks,
+                high=MAX_ROLLING_EVERY_N_TICKS) \
+                or DEFAULT_ROLLING_EVERY_N_TICKS
             due = (every == 1) or (completed > 0 and completed % every == 0)
+            rol = None
             if due:
+                max_age = None
+                if self.rolling_max_age_sec is not None:
+                    max_age = bounded_duration(
+                        self.rolling_max_age_sec, low=0.0)
                 rol = store.verify_rolling(
-                    budget_events=self.segment_events,
-                    max_age_sec=self.rolling_max_age_sec,
+                    budget_events=segment,
+                    max_age_sec=max_age,
                 )
                 self.stats.record_rolling(rol)
-                out["rolling"] = rol
+                out["rolling"] = clean_tick_dict(rol)
+                rol_clean = out["rolling"]
                 _log.info(
                     "rolling_pass_complete",
-                    events_reverified=rol.get("events_reverified"),
-                    failures=len(rol.get("failures") or []),
-                    remaining_stale=rol.get("remaining_stale"),
+                    events_reverified=rol_clean.get("events_reverified"),
+                    failures=(
+                        len(rol_clean["failures"])
+                        if type(rol_clean.get("failures")) is list
+                        else 1 if failures_present(
+                            dict.get(rol, "failures")
+                            if isinstance(rol, dict) else None)
+                        else 0),
+                    remaining_stale=rol_clean.get("remaining_stale"),
                 )
 
             cov = store.verification_coverage()
             self.stats.record_tick(cov)
+            cov_clean = clean_tick_dict(cov)
 
             # Outcome, not just liveness:
             #   failed   -- a segment did not re-derive, or the tick errored
             #   degraded -- it ran and wrote, but coverage is still behind
             #               (uncovered events or not rooted at genesis)
             #   ok       -- the covered range is complete and genesis-rooted
+            rolling_failed = due and (
+                not isinstance(rol, dict)
+                or failures_present(dict.get(rol, "failures")))
             if not isinstance(inc, dict) \
-                    or inc.get("segment_verified") is not True or (
-                    out.get("rolling") or {}).get("failures"):
+                    or dict.get(inc, "segment_verified") is not True \
+                    or rolling_failed:
                 status = "failed"
             elif not isinstance(cov, dict) \
-                    or not count_clean_zero(cov.get("uncovered_events")) \
                     or not count_clean_zero(
-                        cov.get("invalid_checkpoint_count")) \
+                        dict.get(cov, "uncovered_events")) \
+                    or not count_clean_zero(
+                        dict.get(cov, "invalid_checkpoint_count")) \
                     or not _rooted(cov):
                 status = "degraded"
             else:
                 status = "ok"
             out["status"] = status
-            self.stats.record_status(status)
             _log.info(
                 "checkpoint_tick_complete",
                 status=status,
-                checkpoints=cov.get("checkpoint_count"),
-                uncovered=cov.get("uncovered_events"),
-                coverage_ratio=cov.get("coverage_ratio"),
-                rooted_at_genesis=cov.get("rooted_at_genesis"),
+                checkpoints=cov_clean.get("checkpoint_count"),
+                uncovered=cov_clean.get("uncovered_events"),
+                coverage_ratio=cov_clean.get("coverage_ratio"),
+                rooted_at_genesis=cov_clean.get("rooted_at_genesis"),
             )
+            self.stats.record_status(status)
+            recorded = True
         except Exception as exc:  # never propagate into the host process
             self.stats.record_error(exc)
-            self.stats.record_status("failed")
+            if not recorded:
+                self.stats.record_status("failed")
             out["status"] = "failed"
-            _log.error("checkpoint_tick_failed", error=f"{type(exc).__name__}: {exc}")
+            _log.error(
+                "checkpoint_tick_failed", error=tick_error_label(exc))
         return out
 
     def _run(self) -> None:
         while not self._stop.is_set():
             self.tick()
-            self._stop.wait(self.incremental_interval_sec)
+            interval = bounded_duration(
+                self.incremental_interval_sec, low=0.001, high=86400.0)
+            self._stop.wait(
+                interval or DEFAULT_INCREMENTAL_INTERVAL_SEC)
 
     # -- lifecycle ------------------------------------------------------ #
     def start(self) -> bool:

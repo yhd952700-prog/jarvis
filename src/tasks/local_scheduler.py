@@ -142,8 +142,12 @@ from src.common.scheduler_value import (
     job_status_or_none as _job_status,
     label_or_empty as _sched_label,
     name_list as _sched_names,
+    claimed_job_rows as _claimed_rows,
     payload_text_or_empty as _sched_payload_text,
     stats_dict as _sched_stats,
+    tick_counter as _tick_counter,
+    tick_flag as _tick_flag,
+    tick_slots as _tick_slots,
 )
 from src.common.task_priority import (
     AGING_PROMOTION_SECONDS,
@@ -2130,10 +2134,10 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
     def _shedding_now(self) -> bool:
         """当前是否处于 shedding（信号函数失败按不 shed 计，不杀排程器）。"""
         fn = self._load_shed_fn
-        if fn is None:
+        if fn is None or not callable(fn):
             return False
         try:
-            return bool(fn())
+            return _tick_flag(fn())
         except Exception:  # noqa: BLE001 - 信号失败不阻断排程
             logger.warning("local scheduler load-shed signal failed", exc_info=True)
             return False
@@ -2157,25 +2161,30 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         # 宿主租约续期先行：已失即抛错停领（run() 收尾释放/排空），
         # 绝不在无租约状态下继续 claim。
         await self._db_write(self._renew_host_lease_if_due)
-        self._ticks += 1
+        self._ticks = _tick_counter(self._ticks) + 1
         # 不再每 tick 全量续租：租约只由 handler 显式 heartbeat() 续。
         # 每 30 个 tick 扫一次**别人**的过期租约（本进程的行不会被回收）。
         # 全部库操作走工作线程，不堵事件循环（Wave 4 P1(a)）。
         if self._ticks % 30 == 0:
             await self._db_write(self.recover_expired_leases)
-        slots = self._concurrency_cap() - len(self._active)
+        try:
+            cap = self._concurrency_cap()
+        except Exception:  # noqa: BLE001 - garbage cap claims nothing
+            cap = 0
+        slots = _tick_slots(cap, self._active)
         if slots <= 0:
             return
         # FULLMARKS Phase 2：shedding 时非关键例行作业延期——只认领关键
         # （提醒）作业，其余留在队列里下个 tick 重试；进/出 shed 各记一条
         # WARNING，单 tick 延期数记 DEBUG + 累计计数（stats 可见）。
         shedding = self._shedding_now()
-        if shedding and not self._shedding:
+        was_shedding = _tick_flag(self._shedding)
+        if shedding and not was_shedding:
             logger.warning(
                 "LOCAL SCHEDULER LOAD SHED ON: deferring non-critical jobs "
                 "(reminders still run)"
             )
-        elif not shedding and self._shedding:
+        elif not shedding and was_shedding:
             logger.warning(
                 "LOCAL SCHEDULER LOAD SHED OFF (recovered): resuming "
                 "non-critical jobs"
@@ -2183,18 +2192,20 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         self._shedding = shedding
         only: Optional[frozenset] = CRITICAL_SCHEDULER_JOBS if shedding else None
         if shedding:
-            deferred = await self._db_write(self._count_due_non_critical)
+            deferred = _tick_counter(
+                await self._db_write(self._count_due_non_critical))
             if deferred:
-                self._shed_deferred += deferred
+                self._shed_deferred = _tick_counter(
+                    self._shed_deferred) + deferred
                 logger.debug(
                     "local scheduler load shed: deferred %d non-critical "
                     "job(s) this tick (total deferred %d)",
                     deferred,
                     self._shed_deferred,
                 )
-        for job in await self._db_write(
-            self._claim_due, slots, only_job_names=only
-        ):
+        claimed = await self._db_write(
+            self._claim_due, slots, only_job_names=only)
+        for job in _claimed_rows(claimed, slots):
             task = asyncio.create_task(self._execute(job))
             self._active.add(task)
             task.add_done_callback(self._active.discard)

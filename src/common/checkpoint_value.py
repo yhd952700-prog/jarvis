@@ -187,3 +187,85 @@ def estimate_seconds(events: Any, us_per_event: Any) -> float:
     raw = _judge("estimate", {"events": _fact(events),
                               "rate": _fact(us_per_event)})
     return 0.0 if raw is None else float(raw)
+
+
+
+# --- tick-check: checkpointer tick/record residual shapes ---
+# Container coverage/result secret rode snapshot/output,
+# failures repr echoed into last_error, evil exception __str__
+# crashed record_error (tick must never raise into host),
+# non-dict rolling/coverage crashed after partial recording
+# (double status / ticks never counted).
+
+MAX_TICK_ERROR_CHARS = 200
+_FALSE_FAILURE_TEXT = ("", "false", "0", "[]", "none", "null")
+
+
+def clean_tick_dict(value: Any) -> dict:
+    """Store result/coverage -> bounded JSON copy, secret keys
+    dropped (log_value sole cleaner); non-dict reads {}."""
+    if not isinstance(value, dict):
+        return {}
+    from src.common.log_value import judged_jsonable
+
+    judged = judged_jsonable(value)
+    return judged if isinstance(judged, dict) else {}
+
+
+def failures_present(value: Any) -> bool:
+    """Failures prove failure as a non-empty exact list/tuple,
+    a real failure-detail string, or a container shape;
+    false-string/empty/None never fabricate a failure."""
+    if value is None:
+        return False
+    if type(value) in (list, tuple):
+        return len(value) > 0
+    if type(value) is str:
+        return value.strip().lower() not in _FALSE_FAILURE_TEXT
+    if type(value) is bool:
+        return value
+    return True
+
+
+def checkpoint_id_present(value: Any) -> bool:
+    """Written checkpoint id: exact positive int or bounded
+    single-line text; container/bool never counts as written."""
+    if type(value) is int:
+        return 0 < value <= MAX_COUNT
+    return _single_line(value, 128) is not None
+
+
+def tick_error_label(exc: Any) -> str:
+    """Error label: exception type name only, never str(exc)
+    (secret echo / evil __str__ crash)."""
+    name = type(exc).__name__
+    if type(name) is not str or not name:
+        return "Exception"
+    return name[:MAX_TICK_ERROR_CHARS]
+
+
+def clean_tick_counter(value: Any) -> int:
+    if type(value) is not int or value < 0:
+        return 0
+    return min(MAX_COUNT, value)
+
+
+def clean_last_error(value: Any) -> Optional[str]:
+    if type(value) is not str or not value:
+        return None
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        return None
+    return value[:MAX_TICK_ERROR_CHARS]
+
+
+def clean_status_counts(value: Any) -> dict:
+    if not isinstance(value, dict):
+        return {}
+    out = {}
+    for status in STATUSES:
+        count = clean_tick_counter(
+            dict.get(value, status) if type(value) is dict
+            else None)
+        if count:
+            out[status] = count
+    return out
