@@ -44,7 +44,8 @@ from src.common.atomic_write import atomic_write_text, is_database_busy
 from src.common.disk_pressure import is_disk_full_error, probe_write
 from src.common.redaction import contains_secret, redact_text
 from src.common.simulation_value import (
-    CHAOS_SCENARIOS, chaos_evidence_or_none, chaos_text_or_none,
+    CHAOS_SCENARIOS, chaos_error_text,
+    chaos_passed_evidence_or_none, chaos_text_or_none,
     chaos_verdict_or_none)
 from src.dual_engine import chaos_drill_judgement as _contract
 from src.dual_engine.chaos_drill_judgement import judge as _judge
@@ -118,11 +119,14 @@ def _scenario(sid: str, label: str, fn: Callable[[Path], Dict[str, Any]],
         raw = dict(raw)
         _missing = object()
         raw_detail = raw.pop("detail", _missing)
-        judged_evidence = chaos_evidence_or_none(raw)
+        # simulation-check-b: passed evidence is non-empty with
+        # no error key, else this scene fails -- never the whole
+        # report at recording time.
+        judged_evidence = chaos_passed_evidence_or_none(raw)
         if judged_evidence is None:
             raise ValueError("chaos drill evidence shape is invalid")
         evidence = judged_evidence
-        if raw_detail is not _missing:
+        if raw_detail is not _missing and raw_detail != "":
             detail_value = chaos_text_or_none(raw_detail, 512)
             if detail_value is None:
                 raise ValueError(
@@ -132,7 +136,10 @@ def _scenario(sid: str, label: str, fn: Callable[[Path], Dict[str, Any]],
         raise  # 核心不可用 fail-closed，绝不吞成 failed 场景
     except Exception as exc:  # noqa: BLE001 - 演练失败如实入报告，不抛
         failed = True
-        error_text = redact_text(f"{type(exc).__name__}: {exc}")
+        # simulation-check-b: single-line only; a newline in the
+        # message lost the whole report at the report judge.
+        error_text = chaos_error_text(
+            redact_text(f"{type(exc).__name__}: {exc}"))
         # chaos-check-b: if redaction still leaves secret-shaped
         # text, keep only the exception type; the report judge
         # rejects secret text and must not lose the whole report.

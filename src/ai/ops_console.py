@@ -343,6 +343,10 @@ class OpsStateStore:
 
         def fn(data: Dict[str, Any]) -> Dict[str, Any]:
             history = judged_chaos_history(data.get("chaos_drills"))
+            # simulation-check-b: replaying one report replaces
+            # its row, never stores a duplicate.
+            history = [row for row in history
+                       if row["drill_id"] != judged["drill_id"]]
             history.append(judged)
             data["chaos_drills"] = history[-CHAOS_HISTORY_CAP:]
             return chaos_report_or_none(judged)

@@ -373,6 +373,36 @@ def chaos_evidence_or_none(value: Any) -> Optional[dict]:
     return _chaos_evidence(value)
 
 
+def chaos_passed_evidence_or_none(value: Any) -> Optional[dict]:
+    """Evidence a passed scene may emit (simulation-check-b).
+
+    Empty evidence (or detail only) and an error key read passed
+    before, then the report judge rejected the whole report and
+    recording crashed instead of failing one scene. A passed
+    scene carries non-empty evidence with no error key, exactly
+    the shape chaos_report_or_none accepts.
+    """
+    judged = _chaos_evidence(value)
+    if not judged or "error" in judged:
+        return None
+    return judged
+
+
+def chaos_error_text(value: Any) -> str:
+    """Single-line error text (simulation-check-b).
+
+    A newline/control char in an exception message rode into
+    evidence.error, which the report judge rejects whole; the
+    scene fails, the report survives. Control chars read as a
+    space; secret judgement stays with the caller/redaction.
+    """
+    if type(value) is not str:
+        return "Error: [redacted]"
+    return "".join(
+        ch if ord(ch) >= 32 and ord(ch) != 127 else " "
+        for ch in value)
+
+
 def chaos_report_or_none(value: Any) -> Optional[dict]:
     """Judged deep copy of a chaos drill report, or None.
 
