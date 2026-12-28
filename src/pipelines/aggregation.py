@@ -24,6 +24,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Tuple, Union
 
 from src.common.aggregation_value import (
     aggregation_aggregations_or_none,
+    aggregation_avg_or_none,
     aggregation_enum_or_none,
     aggregation_field_or_none,
     aggregation_key_or_none,
@@ -31,7 +32,10 @@ from src.common.aggregation_value import (
     aggregation_optional_field_or_none,
     aggregation_percentiles_or_none,
     aggregation_positive_int_or_none,
+    aggregation_record_copy,
     aggregation_records_or_none,
+    aggregation_result_or_none,
+    aggregation_sum_or_none,
 )
 from src.common.chunking import chunked_batches
 from src.common.percentile import percentile
@@ -60,15 +64,18 @@ def _optional_field(value: Any, stage: str) -> Optional[str]:
 
 
 def _grouped_values(records: Records, group_by: str,
-                    field: str) -> Dict[Any, List[float]]:
-    groups: Dict[Any, List[float]] = {}
+                    field: str) -> List[Tuple[Any, List[float]]]:
+    # Typed group identity (aggregate-check-d): shadow text
+    # spellings are one group, True/1/1.0 stay distinct.
+    groups: Dict[Tuple[Any, ...], Tuple[Any, List[float]]] = {}
     for record in records:
-        key = aggregation_key_or_none(record.get(group_by))
+        judged = aggregation_key_or_none(record.get(group_by))
         number = aggregation_number_or_none(record.get(field))
-        if key is None or number is None:
+        if judged is None or number is None:
             continue
-        groups.setdefault(key[0], []).append(number)
-    return groups
+        display, identity = judged
+        groups.setdefault(identity, (display, []))[1].append(number)
+    return list(groups.values())
 
 
 @dataclass
@@ -183,6 +190,19 @@ class _FieldAggregator(BaseAggregator):
         self.output_field = judged_output or \
             f"{self.field}_{self._output_suffix}"
 
+    def _rejudge(self) -> None:
+        """Tampered field/group/output state re-judges at run
+        time (aggregate-check-d), never rides the stage."""
+        field = aggregation_field_or_none(self.field)
+        group_by = aggregation_optional_field_or_none(self.group_by)
+        output = aggregation_optional_field_or_none(self.output_field)
+        if field is None or group_by == "" or output == "":
+            raise PipelineError(
+                "Invalid field name", stage_name=self._default_name)
+        self.field, self.group_by = field, group_by
+        self.output_field = output or \
+            f"{self.field}_{self._output_suffix}"
+
 
 class SumAggregator(_FieldAggregator):
     """Compute the sum of numeric fields.
@@ -198,11 +218,12 @@ class SumAggregator(_FieldAggregator):
 
     def aggregate(self, records: Records, context: PipelineContext) -> Records:
         """Compute sum of the field."""
+        self._rejudge()
         if self.group_by:
             return self._grouped_sum(records)
         else:
             values = self._extract_numeric_values(records, self.field)
-            total = sum(values)
+            total = aggregation_sum_or_none(values)
             self._results.append(
                 AggregationResult(
                     field=self.field,
@@ -218,8 +239,8 @@ class SumAggregator(_FieldAggregator):
         groups = _grouped_values(records, self.group_by, self.field)
 
         result: Records = []
-        for key, values in groups.items():
-            total = sum(values)
+        for key, values in groups:
+            total = aggregation_sum_or_none(values)
             self._results.append(
                 AggregationResult(
                     field=self.field,
@@ -252,11 +273,12 @@ class AverageAggregator(_FieldAggregator):
 
     def aggregate(self, records: Records, context: PipelineContext) -> Records:
         """Compute average of the field."""
+        self._rejudge()
         if self.group_by:
             return self._grouped_avg(records)
         else:
             values = self._extract_numeric_values(records, self.field)
-            avg = sum(values) / len(values) if values else 0.0
+            avg = aggregation_avg_or_none(values)
             self._results.append(
                 AggregationResult(
                     field=self.field,
@@ -272,8 +294,8 @@ class AverageAggregator(_FieldAggregator):
         groups = _grouped_values(records, self.group_by, self.field)
 
         result: Records = []
-        for key, values in groups.items():
-            avg = sum(values) / len(values) if values else 0.0
+        for key, values in groups:
+            avg = aggregation_avg_or_none(values)
             self._results.append(
                 AggregationResult(
                     field=self.field,
@@ -313,17 +335,24 @@ class CountAggregator(BaseAggregator):
 
     def aggregate(self, records: Records, context: PipelineContext) -> Records:
         """Count records."""
+        group_by = aggregation_optional_field_or_none(self.group_by)
+        output = aggregation_field_or_none(self.output_field)
+        if group_by == "" or output is None:
+            raise PipelineError(
+                "Invalid field name", stage_name="CountAggregator")
+        self.group_by, self.output_field = group_by, output
         if self.group_by:
-            groups: Dict[Any, int] = {}
+            groups: Dict[Tuple[Any, ...], Tuple[Any, int]] = {}
             for record in records:
                 judged = aggregation_key_or_none(record.get(self.group_by))
                 if judged is None:
                     continue
-                key = judged[0]
-                groups[key] = groups.get(key, 0) + 1
+                display, identity = judged
+                entry = groups.get(identity, (display, 0))
+                groups[identity] = (display, entry[1] + 1)
 
             result: Records = []
-            for key, count in groups.items():
+            for key, count in groups.values():
                 self._results.append(
                     AggregationResult(
                         field=self.group_by or "records",
@@ -368,6 +397,12 @@ class MinMaxAggregator(BaseAggregator):
 
     def aggregate(self, records: Records, context: PipelineContext) -> Records:
         """Compute min and max of the field."""
+        field = aggregation_field_or_none(self.field)
+        group_by = aggregation_optional_field_or_none(self.group_by)
+        if field is None or group_by == "":
+            raise PipelineError(
+                "Invalid field name", stage_name="MinMaxAggregator")
+        self.field, self.group_by = field, group_by
         if self.group_by:
             return self._grouped_minmax(records)
         else:
@@ -406,7 +441,7 @@ class MinMaxAggregator(BaseAggregator):
         groups = _grouped_values(records, self.group_by, self.field)
 
         result: Records = []
-        for key, values in groups.items():
+        for key, values in groups:
             if not values:
                 continue
             min_val = min(values)
@@ -448,8 +483,8 @@ class GroupByAggregator(BaseAggregator):
     """
 
     BUILTIN_AGGREGATIONS: Dict[str, Callable[[List[float]], float]] = {
-        "sum": sum,
-        "avg": lambda v: sum(v) / len(v) if v else 0.0,
+        "sum": aggregation_sum_or_none,
+        "avg": aggregation_avg_or_none,
         "min": lambda v: min(v) if v else None,
         "max": lambda v: max(v) if v else None,
         "count": len,
@@ -501,7 +536,20 @@ class GroupByAggregator(BaseAggregator):
 
     def aggregate(self, records: Records, context: PipelineContext) -> Records:
         """Group and aggregate records."""
-        groups: Dict[Any, Records] = {}
+        if not callable(self.group_by):
+            judged_field = aggregation_field_or_none(self.group_by)
+            if judged_field is None:
+                raise PipelineError(
+                    "Invalid field name",
+                    stage_name="GroupByAggregator")
+            self.group_by = judged_field
+        judged_aggs = aggregation_aggregations_or_none(
+            self.aggregations)
+        if judged_aggs is None:
+            raise PipelineError(
+                "Invalid aggregations", stage_name="GroupByAggregator")
+        self.aggregations = judged_aggs
+        groups: Dict[Tuple[Any, ...], Tuple[Any, Records]] = {}
 
         for record in records:
             try:
@@ -511,13 +559,11 @@ class GroupByAggregator(BaseAggregator):
             judged = aggregation_key_or_none(raw_key)
             if judged is None:
                 continue
-            key = judged[0]
-            if key not in groups:
-                groups[key] = []
-            groups[key].append(record)
+            display, identity = judged
+            groups.setdefault(identity, (display, []))[1].append(record)
 
         result: Records = []
-        for key, group_records in groups.items():
+        for key, group_records in groups.values():
             group_result: Record = {}
 
             key_field = self.group_by if isinstance(self.group_by, str) else "group_key"
@@ -528,7 +574,7 @@ class GroupByAggregator(BaseAggregator):
                 values = self._extract_numeric_values(group_records, src_field)
                 agg_func = self._resolve_agg_func(agg_spec)
                 try:
-                    group_result[out_field] = agg_func(values)
+                    raw_result = agg_func(values)
                 except Exception as e:  # noqa: BLE001 - agg is user code
                     group_result[out_field] = None
                     context.add_warning(
@@ -536,6 +582,18 @@ class GroupByAggregator(BaseAggregator):
                         f"{out_field} aggregation failed: "
                         f"{type(e).__name__}"
                     )
+                else:
+                    # Callable results judge too: secret /
+                    # container / inf never rides output.
+                    ok, judged_result = aggregation_result_or_none(
+                        raw_result)
+                    group_result[out_field] = \
+                        judged_result if ok else None
+                    if not ok:
+                        context.add_warning(
+                            "GroupByAggregator: "
+                            f"{out_field} aggregation result "
+                            "refused")
 
                 self._results.append(
                     AggregationResult(
@@ -589,6 +647,15 @@ class PercentileAggregator(BaseAggregator):
 
     def aggregate(self, records: Records, context: PipelineContext) -> Records:
         """Compute percentiles."""
+        field = aggregation_field_or_none(self.field)
+        group_by = aggregation_optional_field_or_none(self.group_by)
+        percentiles = aggregation_percentiles_or_none(self.percentiles)
+        if field is None or group_by == "" or percentiles is None:
+            raise PipelineError(
+                "Invalid percentiles",
+                stage_name="PercentileAggregator")
+        self.field, self.group_by = field, group_by
+        self.percentiles = percentiles
         if self.group_by:
             return self._grouped_percentiles(records)
         else:
@@ -612,7 +679,7 @@ class PercentileAggregator(BaseAggregator):
         groups = _grouped_values(records, self.group_by, self.field)
 
         result: Records = []
-        for key, values in groups.items():
+        for key, values in groups:
             group_result: Record = {
                 self.group_by: key,
                 "count": len(values),
@@ -677,17 +744,33 @@ class MovingAverageAggregator(BaseAggregator):
 
     def aggregate(self, records: Records, context: PipelineContext) -> Records:
         """Compute moving average for each record."""
+        field = aggregation_field_or_none(self.field)
+        window_size = aggregation_positive_int_or_none(
+            self.window_size)
+        min_periods = aggregation_positive_int_or_none(
+            self.min_periods)
+        output = aggregation_optional_field_or_none(
+            self.output_field)
+        if field is None or window_size is None \
+                or min_periods is None or output == "":
+            raise PipelineError(
+                "Invalid window size",
+                stage_name="MovingAverageAggregator")
+        self.field, self.window_size = field, window_size
+        self.min_periods = min_periods
+        self.output_field = output or \
+            f"{self.field}_ma{self.window_size}"
         window: Deque[float] = deque(maxlen=self.window_size)
         result: Records = []
 
         for record in records:
-            new_record = dict(record)
+            new_record = aggregation_record_copy(record)
             number = aggregation_number_or_none(record.get(self.field))
             if number is not None:
                 window.append(number)
 
             if len(window) >= self.min_periods:
-                avg = sum(window) / len(window)
+                avg = aggregation_avg_or_none(list(window))
                 new_record[self.output_field] = avg
             else:
                 new_record[self.output_field] = None
@@ -765,8 +848,8 @@ class WindowedAggregator(BaseAggregator):
         self.key_field = _optional_field(key_field, "WindowedAggregator")
 
         agg_map = {
-            "sum": sum,
-            "avg": lambda v: sum(v) / len(v) if v else 0.0,
+            "sum": aggregation_sum_or_none,
+            "avg": aggregation_avg_or_none,
             "min": lambda v: min(v) if v else None,
             "max": lambda v: max(v) if v else None,
             "count": len,
@@ -775,6 +858,32 @@ class WindowedAggregator(BaseAggregator):
 
     def aggregate(self, records: Records, context: PipelineContext) -> Records:
         """Compute windowed aggregations."""
+        field = aggregation_field_or_none(self.field)
+        window_type = aggregation_enum_or_none(
+            self.window_type, ("tumbling", "sliding"))
+        window_size = aggregation_positive_int_or_none(
+            self.window_size)
+        slide = aggregation_positive_int_or_none(self.slide)
+        agg_name = aggregation_enum_or_none(
+            self.agg_func_name, ("sum", "avg", "min", "max", "count"))
+        key_field = aggregation_optional_field_or_none(self.key_field)
+        if field is None or window_type is None \
+                or window_size is None or slide is None \
+                or agg_name is None or key_field == "":
+            raise PipelineError(
+                "Invalid window configuration",
+                stage_name="WindowedAggregator")
+        self.field, self.window_type = field, window_type
+        self.window_size, self.slide = window_size, slide
+        self.agg_func_name, self.key_field = agg_name, key_field
+        agg_map = {
+            "sum": aggregation_sum_or_none,
+            "avg": aggregation_avg_or_none,
+            "min": lambda v: min(v) if v else None,
+            "max": lambda v: max(v) if v else None,
+            "count": len,
+        }
+        self._agg_func = agg_map[self.agg_func_name]
         values = self._extract_numeric_values(records, self.field)
 
         # sliding 配置先经唯一权威校验（调用点即时），空记录

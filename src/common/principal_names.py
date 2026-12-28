@@ -246,6 +246,24 @@ def identity_shape_refused(text: str) -> bool:
         or _windows_alias_stem(core.split(":", 1)[0])))
 
 
+def identity_edge_refused(text: str) -> bool:
+    """Edge punctuation / empty segments split one identity
+    (principal-check-m; shared by aggregate-check-d task,
+    group, space and pipeline field identities so the rule
+    has one home): ``.alice`` / ``-alice`` / ``(alice)`` /
+    ``_alice`` / ``alice-`` / ``a..b`` / ``alice::bob`` pose
+    beside ``alice``.  Symbol names (star, cafe star) and
+    internal punctuation (o'brien, alice-bob, llama3:8b)
+    keep."""
+    if not text or ".." in text or "::" in text:
+        return True
+    for edge in (text[0], text[-1]):
+        category = unicodedata.category(edge)
+        if category[0] in "PS" and category != "So":
+            return True
+    return False
+
+
 def normalize_principal(principal: object) -> str:
     """Principal 唯一归一权威：空白与 ``human:`` 前缀的任意拼写同一主体。
 
@@ -401,12 +419,8 @@ def principal_or_none(value: Any) -> Optional[str]:
     # / ``_alice`` / ``alice-`` / ``a..b`` / ``alice::bob``
     # beside ``alice``.  Symbol names (★, café ★) and internal
     # punctuation (o'brien, alice-bob, llama3:8b) keep.
-    if ".." in canonical or "::" in canonical:
+    if identity_edge_refused(canonical):
         return None
-    for edge in (canonical[0], canonical[-1]):
-        category = unicodedata.category(edge)
-        if category[0] in "PS" and category != "So":
-            return None
     # Mixed-script homoglyph shadow (principal-check-j):
     # Cyrillic/Greek lookalikes inside an ASCII name are a
     # second ``alice``; a pure-script name is a real name.

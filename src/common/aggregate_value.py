@@ -49,7 +49,8 @@ def judged_aggregate_space(value: Any) -> Optional[str]:
     text = token_or_none(value, 128)
     if text is None:
         return None
-    if text != "global_legacy" and _reserved(text):
+    if text != "global_legacy" and (
+            _reserved(text) or _identity_shape_bad(text)):
         return None
     return text
 
@@ -59,6 +60,19 @@ def _reserved(text: str) -> bool:
     squashed = _squashed(text)
     return squashed.startswith(("role:", "principal:", "human:")) \
         or squashed in ("global_legacy", "__unassigned__")
+
+
+def _identity_shape_bad(text: str) -> bool:
+    """Edge/encoded/traversal second identity (aggregate-
+    check-d): ``.alice`` / ``alice//bob`` / ``&#97;lice`` /
+    ``conin$`` / ``(null)`` counted beside the bare task,
+    group or Space identity while principal/label/report
+    already refused them.  Judgement delegates to the
+    principal authority, no local copy."""
+    from src.common.principal_names import (
+        identity_edge_refused, identity_shape_refused)
+    return identity_shape_refused(text) \
+        or identity_edge_refused(text)
 
 
 def judged_aggregate_method(value: Any, methods: Any) -> Optional[str]:
@@ -165,7 +179,8 @@ def judged_aggregate_groups(value: Any) -> Optional[list]:
         judged = judged_aggregate_values(values)
         canonical = report_text(name)
         if not canonical or judged is None \
-                or canonical in seen or _reserved(canonical):
+                or canonical in seen or _reserved(canonical) \
+                or _identity_shape_bad(canonical):
             return None
         seen.add(canonical)
         groups.append((canonical, judged))
@@ -357,10 +372,14 @@ def aggregate_result_rows(value: Any) -> list:
     from src.common.report_value import (
         _fields, judged_report_vocab, report_text)
     rows, seen = [], set()
-    for key, row in islice(value.items(), 100000):
+    # aggregate-check-d: 100k garbage keys hid every real
+    # task past the scan cap; scan wider, collect judged
+    # rows to the unchanged output cap.
+    for key, row in islice(value.items(), 1000000):
         canonical = report_text(key)
         if not canonical or canonical in seen \
-                or _reserved(canonical):
+                or _reserved(canonical) \
+                or _identity_shape_bad(canonical):
             continue
         seen.add(canonical)
         fields = _fields(row, ("status", "result", "error",
@@ -399,6 +418,21 @@ def aggregate_text(value: Any) -> str:
     window = value[:_MAX_RESULT_TEXT + 1024]
     if _secret(window):
         return ""
+    # aggregate-check-d: entity/percent-encoded secret
+    # (``&#115;k-...`` / ``%73k-...``) rode result text
+    # while the exact/split spelling was refused; decoded
+    # copies judge the same (discovery/oauth shape).
+    if any(ch in window for ch in "%&\\"):
+        import html as _html
+        from urllib.parse import unquote
+        decoded = window
+        for _ in range(3):
+            nxt = _html.unescape(unquote(decoded))
+            if nxt == decoded:
+                break
+            decoded = nxt
+            if _secret(decoded):
+                return ""
     text = unicodedata.normalize(
         "NFC", value[:_MAX_RESULT_TEXT])
     if not text.strip():

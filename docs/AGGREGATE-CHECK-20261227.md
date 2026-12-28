@@ -77,3 +77,41 @@ are sparse-tree missing error_types, stash baseline same
 red. Ruff F,E9 clean. Stock bad rows not rewritten/deleted.
 Unverified: CI terminal, full conftest, resident old tree,
 Windows, real account/sidecar.
+
+## Continuation d (aggregate-check-d 2026-12-28)
+Scope: aggregate residual identity/overflow/tamper shapes;
+a-c (envelope/judge, employee/pool, shadow/consistency),
+aggregation-check (pipeline garbage shapes) and kpi a/b not
+redone. Probe-proven: edge/encoded/traversal task, group,
+Space and pipeline field identities (`.alice` / `alice//bob`
+/ `&#97;lice` / `conin$` / `(null)`) counted beside the bare
+identity, 100k garbage task keys hid every real task past
+the scan cap, entity/percent-encoded secret rode result
+text, shadow group spellings double-counted while True/1/1.0
+merged into one group, secret group keys and callable
+aggregation results rode output records, evil container/int
+subclasses ran hooks through isinstance gates, finite inputs
+summed/averaged to inf (true mean finite), the moving-
+average stage copied whole records credential fields
+included, and tampered field/window/percentile/aggregation
+state rode or crashed the run.
+Fix: identity shape delegates to the principal authority
+(edge rule extracted to `identity_edge_refused`, one home),
+secret shape to discovery, sensitive keys to audit; typed
+group identity, exact config containers, finite sum/mean
+judgement (overflow sum reads None), judged callable
+results, cleaned record copy, run-time re-judgement of
+tampered aggregator state, wider judged-row scan.
+Guard tests/test_aggregate_check_d_20261228.py red 6 ->
+green 6; narrow regression aggregate a/b/c + aggregation +
+kpi-b 36 passed (kpi sparse-tree error_types baseline,
+green after sparse补齐), pipelines Aggregat 12 passed,
+principal-m 6 passed (--noconftest, high-load labelled;
+terminal by CI). Ruff F,E9 clean; premerge script not in
+sparse tree, not run honestly. Stock bad rows not
+rewritten/deleted. Deployment: edge/encoded task/group/
+field identities refuse, shadow group text is one group,
+True/1/1.0 are distinct groups, overflow sum reads None,
+moving-average output drops credential/secret/container
+fields. Unverified: CI terminal, full conftest, resident
+old tree, Windows, real account/sidecar.
