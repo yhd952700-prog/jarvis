@@ -44,9 +44,12 @@ from .common.redaction import REDACTION_VERSION, redact_log_text
 from .common.journal_value import (
     epoch_or_none, retention_bytes_or_none, retention_days_or_none)
 from .common.log_value import (
-    judged_component_or_none, judged_event_or_none, judged_jsonable,
+    MAX_LOG_LINE_CHARS, capped_redact, judged_backup_count_or_none,
+    judged_bool_or_none, judged_component_or_none, judged_encoding_or_none,
+    judged_event_or_none, judged_formatter_text_or_none, judged_jsonable,
     judged_level_name, judged_level_no, judged_log_path,
-    judged_message_or_none)
+    judged_max_bytes_or_none, judged_message_or_none,
+    judged_writer_text_or_none, log_tail_parts_or_none)
 from .common.stdio import ensure_utf8_streams  # noqa: F401  (re-export，旧调用点不变)
 
 #: Repo-root ``config/logging.yaml``. The installed build copies it into the
@@ -155,38 +158,68 @@ def resolve_log_file(filename: str) -> Path:
     if data_override:
         root = resolve_data_dir()
         if not path.is_absolute():
-            return root / path
+            tail = log_tail_parts_or_none(path.parts)
+            if tail is None:
+                raise ValueError("invalid log path")
+            return root.joinpath(*tail)
         # Rebase an absolute filename while keeping its meaningful tail
         # (``.../logs/jarvis.log`` -> ``<data>/logs/jarvis.log``) so installs
         # that hard-code the real data dir cannot keep writing there under
         # JARVIS_DATA_DIR isolation.
         parts = path.parts
         if "logs" in parts:
-            return root.joinpath(*parts[parts.index("logs"):])
+            tail = log_tail_parts_or_none(parts[parts.index("logs"):])
+            if tail is None:
+                raise ValueError("invalid log path")
+            return root.joinpath(*tail)
         return root / path.name
     if path.is_absolute():
         return path
-    return resolve_data_dir() / path
+    tail = log_tail_parts_or_none(path.parts)
+    if tail is None:
+        raise ValueError("invalid log path")
+    return resolve_data_dir().joinpath(*tail)
 
 
 def _normalize_runtime_config(config: dict[str, Any]) -> dict[str, Any]:
     handlers = config.get("handlers")
+    if handlers is not None and not isinstance(handlers, dict):
+        raise ValueError("invalid log config handlers")
     if isinstance(handlers, dict):
         for handler in handlers.values():
             if not isinstance(handler, dict):
-                continue
+                raise ValueError("invalid log config handler")
+            if "class" in handler and (
+                    type(handler["class"]) is not str
+                    or len(handler["class"]) > 512):
+                raise ValueError("invalid log config handler class")
+            for key, judge in (("maxBytes", judged_max_bytes_or_none),
+                               ("backupCount", judged_backup_count_or_none),
+                               ("encoding", judged_encoding_or_none)):
+                if key in handler and judge(handler[key]) is None:
+                    raise ValueError("invalid log config handler value")
             if handler.get("class") == _STDLIB_ROTATING_CLASS:
                 handler["class"] = f"{__name__}.MultiProcessRotatingFileHandler"
             filename = handler.get("filename")
-            if isinstance(filename, str) and filename:
+            if filename is not None:
                 handler["filename"] = str(resolve_log_file(filename))
     # 所有 formatter 套一层脱敏：日志允许保留技术细节（异常、堆栈、文件名），
     # 但不允许带出内部政策编号与本机绝对路径。安装版留下的旧配置副本也走这里，
     # 不需要用户手动升级配置。
     formatters = config.get("formatters")
+    if formatters is not None and not isinstance(formatters, dict):
+        raise ValueError("invalid log config formatters")
     if isinstance(formatters, dict):
         for formatter in formatters.values():
-            if isinstance(formatter, dict) and "()" not in formatter and "class" not in formatter:
+            if not isinstance(formatter, dict):
+                raise ValueError("invalid log config formatter")
+            for key in ("format", "datefmt"):
+                if key in formatter and \
+                        judged_formatter_text_or_none(formatter[key]) is False:
+                    raise ValueError("invalid log config formatter value")
+            if "style" in formatter and formatter["style"] not in ("%", "{", "$"):
+                raise ValueError("invalid log config formatter style")
+            if "()" not in formatter and "class" not in formatter:
                 formatter["()"] = f"{__name__}.RedactingFormatter"
     # console 可见性（p2）：旧安装版配置副本的 console 仍是生成形态
     # （StreamHandler + level WARNING + 无 filters）时，注入白名单
@@ -235,9 +268,10 @@ class ConsoleVisibilityFilter(logging.Filter):
             return True
         if levelno < logging.INFO:
             return False
-        msg = record.msg if isinstance(record.msg, str) else ""
-        return any(record.name == name and msg.startswith(prefix)
-                   for name, prefix in _CONSOLE_INFO_ALLOWLIST)
+        msg = record.msg if type(record.msg) is str else ""
+        name = record.name if type(record.name) is str else ""
+        return any(name == allowed and msg.startswith(prefix)
+                   for allowed, prefix in _CONSOLE_INFO_ALLOWLIST)
 
 
 class RedactingFormatter(logging.Formatter):
@@ -257,10 +291,14 @@ class RedactingFormatter(logging.Formatter):
     ) -> None:
         # dictConfig 走自定义工厂时会把 ``format``/``datefmt`` 原样当 kwargs
         # 传进来；``logging.Formatter`` 的参数名是 ``fmt``，这里做一次映射。
-        super().__init__(fmt=format, datefmt=datefmt, style=style, **kwargs)
+        if judged_formatter_text_or_none(format) is False \
+                or judged_formatter_text_or_none(datefmt) is False \
+                or style not in ("%", "{", "$") or kwargs:
+            raise ValueError("invalid log formatter arguments")
+        super().__init__(fmt=format, datefmt=datefmt, style=style)
 
     def format(self, record: logging.LogRecord) -> str:
-        return redact_log_text(super().format(record))
+        return capped_redact(super().format(record), redact_log_text)
 
 
 #: ``logging.LogRecord`` 的标准属性名：结构化输出时这些不进 ``fields``，
@@ -316,18 +354,21 @@ class StructuredJsonFormatter(logging.Formatter):
             "level": judged_level_name(getattr(record, "levelname", None)),
             "component": component,
             "event": event,
-            "message": redact_log_text(
-                message if isinstance(message, str) else "<unformattable log record>"),
+            "message": capped_redact(message, redact_log_text),
         }
-        for key, value in vars(record).items():
-            if key in _STANDARD_RECORD_ATTRS or key in ("event", "component"):
+        extras = {}
+        for key, value in list(vars(record).items())[:100]:
+            if type(key) is not str or key in _STANDARD_RECORD_ATTRS \
+                    or key in ("event", "component") or key.startswith("_"):
                 continue
-            if key.startswith("_"):
-                continue
-            payload[key] = _jsonable(value)
+            extras[key] = value
+        payload.update(judged_jsonable(
+            extras, lambda s: capped_redact(s, redact_log_text),
+            stringify=True))
         if record.exc_info:
             try:
-                payload["error"] = redact_log_text(self.formatException(record.exc_info))
+                payload["error"] = capped_redact(
+                    self.formatException(record.exc_info), redact_log_text)
             except Exception:  # noqa: BLE001 - 异常格式化失败也不丢日志
                 payload["error"] = "<exception formatting failed>"
         try:
@@ -387,8 +428,10 @@ def log_event(
 
 def _rollover_needed(base_filename: str, max_bytes: int, incoming: int) -> bool:
     """轮转判定唯一权威（backend-five14）：handler 与启动器写入器共用。"""
-    if max_bytes <= 0:
+    judged = judged_max_bytes_or_none(max_bytes)
+    if judged is None or judged <= 0 or type(incoming) is not int:
         return False
+    max_bytes = judged
     try:
         size = os.path.getsize(base_filename)
     except OSError:
@@ -400,6 +443,10 @@ def _append_log_text(
     directory: str, base_filename: str, encoding: str, text: str
 ) -> None:
     """追加写唯一权威（backend-five14）：每次 open/append/close。"""
+    if judged_encoding_or_none(encoding) is None \
+            or type(text) is not str:
+        raise ValueError("invalid log append arguments")
+    encoding = judged_encoding_or_none(encoding)
     if directory:
         os.makedirs(directory, exist_ok=True)
     with open(base_filename, "a", encoding=encoding, newline="") as handle:
@@ -436,32 +483,59 @@ class MultiProcessRotatingFileHandler(logging.Handler):
         encoding: str = "utf-8",
         delay: bool = False,
     ) -> None:
+        judged_max = judged_max_bytes_or_none(maxBytes)
+        judged_count = judged_backup_count_or_none(backupCount)
+        judged_enc = judged_encoding_or_none(encoding)
+        if judged_max is None or judged_count is None or judged_enc is None \
+                or judged_bool_or_none(delay) is None:
+            raise ValueError("invalid rotating log handler arguments")
         super().__init__()
-        self.baseFilename = os.path.abspath(os.fspath(filename))
-        self.maxBytes = int(maxBytes)
-        self.backupCount = int(backupCount)
-        self.encoding = encoding
+        self.baseFilename = os.path.abspath(str(judged_log_path(filename)))
+        self.maxBytes = judged_max
+        self.backupCount = judged_count
+        self.encoding = judged_enc
         # 兼容旧配置里的 ``delay``：本实现每次 emit 才打开文件，天然"延迟"。
         self.delay = delay
+        self._judged = (self.baseFilename, judged_max, judged_count, judged_enc)
         self._lock_path = self.baseFilename + ".lock"
         self._directory = os.path.dirname(self.baseFilename)
         self._warned_unwritable = False
         self.terminator = "\n"
 
-    def emit(self, record: logging.LogRecord) -> None:
+    def _effective(self):
+        # Public attrs are tamperable after construction; the judged
+        # constructor values stay authoritative, valid public edits win.
+        filename, max_bytes, count, encoding = self._judged
         try:
-            message = self.format(record) + self.terminator
+            filename = os.path.abspath(str(judged_log_path(self.baseFilename)))
+        except Exception:
+            pass
+        max_bytes = judged_max_bytes_or_none(self.maxBytes)
+        if max_bytes is None:
+            max_bytes = self._judged[1]
+        count = judged_backup_count_or_none(self.backupCount)
+        if count is None:
+            count = self._judged[2]
+        encoding = judged_encoding_or_none(self.encoding) or self._judged[3]
+        return filename, max_bytes, count, encoding
+
+    def emit(self, record: logging.LogRecord) -> None:
+        terminator = self.terminator if type(self.terminator) is str \
+            and len(self.terminator) <= 8 else "\n"
+        try:
+            message = self.format(record)[:50000] + terminator
         except Exception:  # noqa: BLE001 - 格式化失败由 logging 自己上报
             self.handleError(record)
             return
+        filename = self._effective()[0]
         try:
-            with exclusive_file_lock(self._lock_path, description="日志"):
+            with exclusive_file_lock(filename + ".lock", description="日志"):
                 self._write_locked(message)
         except Exception:  # noqa: BLE001 - 锁超时/轮转失败：宁可超限也不丢记录
             self._write_unlocked(message)
 
     def _write_locked(self, message: str) -> None:
-        incoming = len(message.encode(self.encoding))
+        incoming = len(message.encode(self._effective()[3]))
         if self._needs_rollover(incoming):
             self._rollover()
         self._append(message)
@@ -475,17 +549,20 @@ class MultiProcessRotatingFileHandler(logging.Handler):
             if not self._warned_unwritable:
                 self._warned_unwritable = True
                 sys.stderr.write(
-                    f"[log] 无法写入 {self.baseFilename}（文件锁超时或磁盘/权限问题）\n"
+                    f"[log] 无法写入 {self._effective()[0]}（文件锁超时或磁盘/权限问题）\n"
                 )
 
     def _append(self, message: str) -> None:
-        _append_log_text(self._directory, self.baseFilename, self.encoding, message)
+        filename, _, _, encoding = self._effective()
+        _append_log_text(os.path.dirname(filename), filename, encoding, message)
 
     def _needs_rollover(self, incoming: int) -> bool:
-        return _rollover_needed(self.baseFilename, self.maxBytes, incoming)
+        filename, max_bytes, _, _ = self._effective()
+        return _rollover_needed(filename, max_bytes, incoming)
 
     def _rollover(self) -> None:
-        rotate_backups(self.baseFilename, self.backupCount)
+        filename, _, count, _ = self._effective()
+        rotate_backups(filename, count)
 
 
 def _rolltmp_path(base_filename: str, kind: str) -> str:
@@ -564,6 +641,11 @@ def rotate_backups(base_filename: str, backup_count: int) -> None:
     全文、要么是新空文件，绝不缺位；旧一代内容也始终至少有一份在盘上
     （``.1`` 或 rolltmp，下次轮转由 ``_recover_rolltmp_leftovers`` 回收）。
     """
+    base_filename = os.path.abspath(str(judged_log_path(base_filename)))
+    judged_count = judged_backup_count_or_none(backup_count)
+    if judged_count is None:
+        raise ValueError("invalid log backup count")
+    backup_count = judged_count
     _recover_rolltmp_leftovers(base_filename)
     if backup_count <= 0:
         _replace_with_empty_file(base_filename)
@@ -610,6 +692,8 @@ _BACKUP_INDEX = re.compile(r"^\.(\d+)$")
 
 
 def _prune_extra_backups(base_filename: str, backup_count: int) -> None:
+    if judged_backup_count_or_none(backup_count) is None:
+        return
     directory = os.path.dirname(base_filename) or "."
     prefix = os.path.basename(base_filename)
     try:
@@ -665,7 +749,16 @@ def scrub_log_file(path: Path, *, max_bytes: int = _MAX_SCRUB_BYTES) -> bool:
     （同目录临时文件 + ``os.replace``）保证中途失败不会留下半份日志。
     """
     try:
-        if not path.is_file() or path.stat().st_size > max_bytes:
+        path = judged_log_path(path)
+    except ValueError:
+        return False
+    judged_max = judged_max_bytes_or_none(max_bytes)
+    if judged_max is None:
+        return False
+    max_bytes = judged_max
+    try:
+        if path.is_symlink() or not path.is_file() \
+                or path.stat().st_size > max_bytes:
             return False
     except OSError:
         return False
@@ -686,6 +779,8 @@ def scrub_log_file(path: Path, *, max_bytes: int = _MAX_SCRUB_BYTES) -> bool:
     # Windows 上文件被另一个句柄占用时不允许改名（``WinError 32``）。桌面壳
     # 自己的 ``desktop.log`` 在启动清理时就是这种状态，退回就地改写：写入方
     # 以 append 模式打开，下次写会落到新的文件末尾。
+    if path.is_symlink():
+        return False
     try:
         with path.open("r+", encoding="utf-8", errors="replace", newline="") as handle:
             handle.seek(0)
@@ -702,15 +797,23 @@ def scrub_legacy_log_leaks(log_dir: Path | None = None) -> list[Path]:
     ``log_dir`` 省略时用 ``jarvis.log`` 的落点（即数据目录的日志目录）。
     目录不存在、或当前 ``REDACTION_VERSION`` 的 marker 已存在时直接返回。
     """
-    directory = (
-        Path(log_dir)
-        if log_dir is not None
-        else resolve_log_file(Path("logs") / "jarvis.log").parent
-    )
+    try:
+        directory = (
+            judged_log_path(log_dir)
+            if log_dir is not None
+            else resolve_log_file(Path("logs") / "jarvis.log").parent
+        )
+    except ValueError:
+        return []
     if not directory.is_dir():
         return []
     marker = directory / f"{LEGACY_SCRUB_MARKER_PREFIX}{REDACTION_VERSION}"
-    if marker.exists():
+    if marker.is_symlink():
+        # Planted link: neither fake "already scrubbed" nor a
+        # write-through to its target.
+        with contextlib.suppress(OSError):
+            marker.unlink()
+    elif marker.is_file():
         return []
     try:
         entries = list(directory.iterdir())
@@ -719,7 +822,7 @@ def scrub_legacy_log_leaks(log_dir: Path | None = None) -> list[Path]:
     rewritten: list[Path] = []
     for entry in entries:
         try:
-            if not entry.is_file():
+            if entry.is_symlink() or not entry.is_file():
                 continue
         except OSError:
             continue
@@ -731,8 +834,10 @@ def scrub_legacy_log_leaks(log_dir: Path | None = None) -> list[Path]:
                 if scrub_log_file(entry):
                     rewritten.append(entry)
                 break
-    with contextlib.suppress(OSError):
-        marker.write_text(f"redaction_version={REDACTION_VERSION}\n", encoding="utf-8")
+    with contextlib.suppress(OSError, ValueError):
+        if not marker.is_symlink():
+            atomic_write_text(
+                marker, f"redaction_version={REDACTION_VERSION}\n")
     return rewritten
 
 
@@ -1120,24 +1225,59 @@ class RotatingTextWriter:
         encoding: str = "utf-8",
         redact: bool = True,
     ) -> None:
-        self.baseFilename = os.path.abspath(os.fspath(filename))
-        self.maxBytes = int(maxBytes)
-        self.backupCount = int(backupCount)
-        self.encoding = encoding
+        judged_max = judged_max_bytes_or_none(maxBytes)
+        judged_count = judged_backup_count_or_none(backupCount)
+        judged_enc = judged_encoding_or_none(encoding)
+        if judged_max is None or judged_count is None or judged_enc is None \
+                or judged_bool_or_none(redact) is None:
+            raise ValueError("invalid rotating log writer arguments")
+        self.baseFilename = os.path.abspath(str(judged_log_path(filename)))
+        self.maxBytes = judged_max
+        self.backupCount = judged_count
+        self.encoding = judged_enc
         self.redact = redact
+        self._judged = (self.baseFilename, judged_max, judged_count,
+                        judged_enc, redact)
         self._lock_path = self.baseFilename + ".lock"
         self._directory = os.path.dirname(self.baseFilename)
         self._at_line_start = True
 
+    def _effective(self):
+        filename = self._judged[0]
+        try:
+            filename = os.path.abspath(str(judged_log_path(self.baseFilename)))
+        except Exception:
+            pass
+        max_bytes = judged_max_bytes_or_none(self.maxBytes)
+        count = judged_backup_count_or_none(self.backupCount)
+        return (filename,
+                self._judged[1] if max_bytes is None else max_bytes,
+                self._judged[2] if count is None else count,
+                judged_encoding_or_none(self.encoding) or self._judged[3],
+                # Only an exact False disables redaction; a tampered
+                # "false" string must never read as a choice either way.
+                self.redact if type(self.redact) is bool else self._judged[4])
+
     def write(self, data: str) -> int:
+        if judged_writer_text_or_none(data) is None:
+            raise ValueError("invalid log writer data")
         if not data:
             return 0
-        text = redact_log_text(data) if self.redact else data
-        incoming = len(text.encode(self.encoding))
+        filename, _, count, encoding, redact = self._effective()
+        if redact:
+            text = "".join(
+                capped_redact(line, redact_log_text)
+                if len(line) > MAX_LOG_LINE_CHARS
+                else redact_log_text(line)
+                for line in data.splitlines(keepends=True)) or \
+                capped_redact(data, redact_log_text)
+        else:
+            text = data
+        incoming = len(text.encode(encoding))
         try:
-            with exclusive_file_lock(self._lock_path, description="启动器日志"):
+            with exclusive_file_lock(filename + ".lock", description="启动器日志"):
                 if self._at_line_start and self._needs_rollover(incoming):
-                    rotate_backups(self.baseFilename, self.backupCount)
+                    rotate_backups(filename, count)
                 self._append(text)
         except Exception:  # noqa: BLE001 - 日志写不下去也不能打断启动流程
             with contextlib.suppress(OSError):
@@ -1156,10 +1296,12 @@ class RotatingTextWriter:
         return False
 
     def _needs_rollover(self, incoming: int) -> bool:
-        return _rollover_needed(self.baseFilename, self.maxBytes, incoming)
+        filename, max_bytes, _, _, _ = self._effective()
+        return _rollover_needed(filename, max_bytes, incoming)
 
     def _append(self, text: str) -> None:
-        _append_log_text(self._directory, self.baseFilename, self.encoding, text)
+        filename, _, _, encoding, _ = self._effective()
+        _append_log_text(os.path.dirname(filename), filename, encoding, text)
 
 
 def resolve_log_config_path(default: Path | None = None) -> Path:

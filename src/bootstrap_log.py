@@ -107,7 +107,17 @@ def read_bootstrap_log(max_lines: int = 20) -> Optional[str]:
     for target in _candidates():
         try:
             if target.is_file():
-                lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+                # Tail-bounded: a huge bootstrap log must not be
+                # read whole just to show its last lines.
+                with open(target, "rb") as handle:
+                    handle.seek(0, os.SEEK_END)
+                    size = handle.tell()
+                    handle.seek(max(0, size - 262144))
+                    text = handle.read(262144).decode(
+                        "utf-8", errors="replace")
+                lines = text.splitlines()
+                if size > 262144 and lines:
+                    lines = lines[1:]  # first line may be partial
                 return "\n".join(lines[-count:])
         except OSError:
             continue

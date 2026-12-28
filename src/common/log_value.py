@@ -252,3 +252,78 @@ def judged_ts_or_none(value: Any) -> Any:
     if isinstance(value, str) and len(value) <= 128 and not any(ord(c) < 0x20 for c in value):
         return value
     return None
+
+
+# --- log-check-b: rotation / formatter / scrub residual shapes ---
+import codecs as _codecs
+
+MAX_ROTATION_BYTES = 1 << 30
+MAX_BACKUP_COUNT = 100
+MAX_LOG_LINE_CHARS = 4000
+MAX_WRITER_CHARS = 1_000_000
+
+
+def judged_rotation_int_or_none(value: Any, maximum: int) -> Optional[int]:
+    if type(value) is not int or not 0 <= value <= maximum:
+        return None
+    return value
+
+
+def judged_max_bytes_or_none(value: Any) -> Optional[int]:
+    return judged_rotation_int_or_none(value, MAX_ROTATION_BYTES)
+
+
+def judged_backup_count_or_none(value: Any) -> Optional[int]:
+    return judged_rotation_int_or_none(value, MAX_BACKUP_COUNT)
+
+
+def judged_encoding_or_none(value: Any) -> Optional[str]:
+    if type(value) is not str or not value.strip() or len(value) > 64:
+        return None
+    try:
+        return _codecs.lookup(value.strip()).name
+    except (LookupError, ValueError):
+        return None
+
+
+def judged_bool_or_none(value: Any) -> Optional[bool]:
+    return value if type(value) is bool else None
+
+
+def judged_writer_text_or_none(value: Any) -> Optional[str]:
+    if type(value) is not str or len(value) > MAX_WRITER_CHARS:
+        return None
+    return value
+
+
+def capped_redact(text: Any, redact: Callable[[str], str],
+                  cap: int = MAX_LOG_LINE_CHARS) -> str:
+    """Redact at most ``cap`` chars; a 100k single-token message
+    otherwise stalls the redaction regexes for over a minute."""
+    if type(text) is not str:
+        return "<unformattable log record>"
+    if len(text) > cap:
+        return redact(text[:cap]) + "…<truncated>"
+    return redact(text)
+
+
+def judged_formatter_text_or_none(value: Any, maximum: int = 1000):
+    if value is None:
+        return None
+    if type(value) is not str or len(value) > maximum:
+        return False
+    return value
+
+
+def log_tail_parts_or_none(parts) -> Optional[list]:
+    """Relative log path tail; any ``..`` (either separator, so a
+    Windows traversal cannot hide in a POSIX-parsed config) refuses."""
+    cleaned = []
+    for part in parts:
+        for piece in str(part).replace("\\", "/").split("/"):
+            if piece in ("", "."):
+                continue
+            if piece == "..":
+                return None
+            cleaned.append(piece)
+    return cleaned or None
