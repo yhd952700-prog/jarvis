@@ -30,18 +30,34 @@ MAX_INVOICE_NAME_CHARS = 60
 
 
 def normalize_invoice_text(raw: Any) -> str:
-    """NFKC one-spelling OCR text, filler stripped, bounded."""
+    """NFKC one-spelling OCR text, filler stripped, bounded.
+
+    Other-number glyphs (superscript/fraction/circled) read
+    as the per-mille sentinel, never merge into a money or
+    id token ("100²" presented 1002 yuan, invoice-check-d).
+    Truncated text ends with the same sentinel so a field
+    cut mid-token at the bound refuses instead of
+    presenting its partial digits as the real value.
+    """
     if type(raw) is not str:
         return ""
-    text = unicodedata.normalize("NFKC", raw[:MAX_INVOICE_TEXT_CHARS])
-    return "".join(
+    truncated = len(raw) > MAX_INVOICE_TEXT_CHARS
+    bounded = "".join(
+        "‰" if unicodedata.category(ch) == "No" else ch
+        for ch in raw[:MAX_INVOICE_TEXT_CHARS])
+    text = unicodedata.normalize("NFKC", bounded)
+    text = "".join(
         ch for ch in text
         if ch in "\n\t" or unicodedata.category(ch) != "Cf")
+    return text + "‰" if truncated else text
 
 
 def invoice_money_cents_or_none(raw: Any) -> Optional[int]:
     """Exact cents for a labelled money string, else None."""
-    if type(raw) is not str or not _MONEY_RE.fullmatch(raw):
+    # Bounded before Decimal: a 100k-digit string burned
+    # 0.6s in conversion before the cap refused it (d).
+    if type(raw) is not str or len(raw) > 32 \
+            or not _MONEY_RE.fullmatch(raw):
         return None
     try:
         cents = int((Decimal(raw.replace(",", "")) * 100)
@@ -64,6 +80,22 @@ def invoice_rate_or_none(value: Any) -> Optional[float]:
     return rate + 0.0  # normalize -0.0
 
 
+_RATE_TEXT_RE = re.compile(r"^(?:0|[1-9]\d{0,2})(?:\.\d{1,4})?$")
+
+
+def invoice_rate_text_or_none(raw: Any) -> Optional[float]:
+    """Canonical labelled rate text, else None (d).
+
+    "013"/".13"/"13.5.5" rode float() into a presented
+    rate beside the canonical spelling; only the canonical
+    decimal spelling judges, range via invoice_rate_or_none.
+    """
+    if type(raw) is not str or len(raw) > 16 \
+            or not _RATE_TEXT_RE.fullmatch(raw):
+        return None
+    return invoice_rate_or_none(float(raw))
+
+
 def invoice_name_or_none(value: Any) -> Optional[str]:
     """Buyer/seller name, else None (invoice-check-c).
 
@@ -80,5 +112,13 @@ def invoice_name_or_none(value: Any) -> Optional[str]:
 
     name = label_or_none(value, MAX_INVOICE_NAME_CHARS)
     if name is None or _reserved_identity(name):
+        return None
+    # A second labelled field riding the same OCR line
+    # ("甲公司 税额:100") is not part of the company name,
+    # and the truncation/other-number sentinel never rides
+    # a presented name (invoice-check-d).
+    if "‰" in name or "%" in name or re.search(
+            r"(?:发票代码|发票号码|购买方|销售方|纳税人识别号"
+            r"|不含税金额|价税合计|税额|税率)\s*[:：]", name):
         return None
     return name

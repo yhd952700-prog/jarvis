@@ -39,22 +39,31 @@ from typing import Any
 
 from src.common.invoice_value import (
     invoice_money_cents_or_none, invoice_name_or_none,
-    invoice_rate_or_none, normalize_invoice_text)
+    invoice_rate_text_or_none, normalize_invoice_text)
 
 from . import OfficeError
 
 # invoice-check-c: "1 000.00"/"1_000.00" captured only "1"
 # (100 cents presented for 1000 yuan) and "100.00%" rode as
 # money; grouping/percent continuations refuse the capture.
+# invoice-check-d: exponent/hex/letter/slash/operator/range/
+# trailing-minus/per-mille continuations likewise truncated
+# ("1e3" presented 100 cents, "100.00-" presented positive);
+# a bare currency code suffix (CNY/RMB/USD) keeps.
 _MONEY = (r"[¥￥]?\s*([\d,]+\.\d{1,2}|[\d,]+)"
-          r"(?![\d._%]|[ _]\d{3}(?:[ _]\d{3})*(?:\.\d|$))")
+          r"(?![\d._%‰/+\-−–—~*=:]"
+          r"|(?!(?:CNY|RMB|USD)(?![A-Za-z]))[A-Za-z]"
+          r"|[ _]\d{3}(?:[ _]\d{3})*(?:\.\d|$))")
+# invoice-check-d: dash/dot/letter continuations truncated
+# code/number/tax-id tokens to a presented shorter id.
+_ID_TAIL = r"(?![0-9A-Za-z‰]|[.\-](?=[0-9A-Za-z]))"
 _PATTERNS = {
-    "invoice_code": r"发票代码[:：\s]*([0-9A-Za-z]{10,12})(?![0-9A-Za-z])",
-    "invoice_number": r"发票号码[:：\s]*([0-9]{8,20})(?![0-9])",
+    "invoice_code": r"发票代码[:：\s]*([0-9A-Za-z]{10,12})" + _ID_TAIL,
+    "invoice_number": r"发票号码[:：\s]*([0-9]{8,20})" + _ID_TAIL,
     "buyer_name": r"购买方(?:名称)?[:：\s]*([^\n\r]{2,200})",
     "seller_name": r"销售方(?:名称)?[:：\s]*([^\n\r]{2,200})",
-    "buyer_tax_id": r"购买方纳税人识别号[:：\s]*([0-9A-Za-z]{15,20})(?![0-9A-Za-z])",
-    "seller_tax_id": r"销售方纳税人识别号[:：\s]*([0-9A-Za-z]{15,20})(?![0-9A-Za-z])",
+    "buyer_tax_id": r"购买方纳税人识别号[:：\s]*([0-9A-Za-z]{15,20})" + _ID_TAIL,
+    "seller_tax_id": r"销售方纳税人识别号[:：\s]*([0-9A-Za-z]{15,20})" + _ID_TAIL,
 }
 _MONEY_PATTERNS = {
     "subtotal_cents": r"(?:金额[（(]不含税[）)]|不含税金额|金额)[:：\s]*" + _MONEY,
@@ -147,14 +156,13 @@ def parse_invoice_fields(text) -> dict:
                 "matched": match is not None,
                 "cents_present": cents[key] is not None,
             })
-        rate = re.search(r"税率[:：\s]*([\d.]+)\s*%", raw)
+        # invoice-check-d: "13%-17%"/"13%%" presented 13;
+        # canonical rate text judges in the authority.
+        rate = re.search(
+            r"税率[:：\s]*([\d.]+)\s*%(?![%\dA-Za-z\-−~])", raw)
         facts["rate"]["matched"] = rate is not None
         if rate:
-            try:
-                rate_value = invoice_rate_or_none(
-                    float(rate.group(1)))
-            except ValueError:
-                rate_value = None
+            rate_value = invoice_rate_text_or_none(rate.group(1))
             if rate_value is not None:
                 facts["rate"]["parse_ok"] = True
         subtotal = cents["subtotal_cents"]
