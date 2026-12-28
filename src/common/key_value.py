@@ -24,12 +24,13 @@ def judged_integrity_key(value) -> Optional[str]:
     at least 16 chars, single-line, bounded. Weak keys never sign or
     verify (a 1-char HMAC key is brute-forceable offline).
     """
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = value.strip()
     if not (_MIN_KEY <= len(text) <= _MAX_KEY):
         return None
-    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
+    from src.common.audit_value import _unsafe
+    if any(ch.isspace() or _unsafe(ch) for ch in text):
         return None
     return text
 
@@ -43,9 +44,15 @@ def judged_key_path(value) -> Optional[Path]:
             text = os.fspath(value)
         else:
             return None
-        if not isinstance(text, str) or not text.strip() \
+        if type(text) is not str or not text.strip() \
                 or len(text) > _MAX_PATH or "\x00" in text:
             return None
+        from src.common.path_value import alias_component_or_none
+        for part in text.replace("\\", "/").split("/"):
+            if part in ("", ".", "..") or part.endswith(":"):
+                continue
+            if alias_component_or_none(part) is None:
+                return None
         return Path(text).expanduser()
     except Exception:  # noqa: BLE001 - evil __fspath__ is not a path
         return None
@@ -60,12 +67,13 @@ def integrity_tag_state(value) -> str:
     """
     if value is None:
         return "absent"
-    if isinstance(value, str):
+    if type(value) is str:
         text = value.strip()
         if not text:
             return "absent"
+        from src.common.audit_value import _unsafe
         if len(text) > _MAX_TAG or any(
-                ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
+                ch.isspace() or _unsafe(ch) for ch in text):
             return "invalid"
         return "tagged"
     return "invalid"
