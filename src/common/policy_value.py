@@ -11,6 +11,28 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+import unicodedata as _unicodedata
+
+_MAX_ENTRIES = 1000
+_MAX_TEXT = 4096
+
+
+def _unsafe_text(text: str) -> bool:
+    return any(_unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+               for ch in text)
+
+
+def _secret_shaped(text: str) -> bool:
+    from .session_value import secret_shaped_text
+    return secret_shaped_text(text)
+
+
+def _judged_cap(cap: Any, maximum: int = 1000000):
+    if type(cap) is not int or not 1 <= cap <= maximum:
+        return None
+    return cap
+
+
 
 def true_bool(value: Any) -> bool:
     """Only the real JSON/Python True is on."""
@@ -20,109 +42,136 @@ def true_bool(value: Any) -> bool:
 def strict_bool(value: Any, default: bool) -> Optional[bool]:
     """True/False pass, absent (None) takes default, garbage is None."""
     if value is None:
-        return default
-    if isinstance(value, bool):
+        return default if type(default) is bool else None
+    if type(value) is bool:
         return value
     return None
 
 
 def strict_int(value: Any) -> Optional[int]:
     """Real ints only; bool/float/str are garbage, not numbers."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value
 
 
 def wire_int(value: Any) -> Optional[int]:
-    """Int or decimal-digit string from a wire verdict; else None."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str):
+    """Int or ASCII decimal-digit string from a wire verdict; else None.
+
+    Exact types only (a str subclass strip hook, a superscript or
+    Arabic-Indic digit, or a 5000-digit string must never crash or
+    impersonate a wire int); magnitude caps at 10**18."""
+    if type(value) is int:
+        return value if abs(value) <= 10 ** 18 else None
+    if type(value) is str and len(value) <= 32:
         text = value.strip()
-        if text and (text.isdigit()
-                     or (text[0] == "-" and text[1:].isdigit())):
-            return int(text)
+        digits = text[1:] if text.startswith("-") else text
+        if digits and len(digits) <= 19 and digits.isascii() \
+                and digits.isdigit():
+            number = int(text)
+            return number if abs(number) <= 10 ** 18 else None
     return None
 
 
 def text_or_empty(value: Any) -> str:
     """Strings only; a list/dict identity reads empty, never repr."""
-    return value if isinstance(value, str) else ""
+    if type(value) is not str or len(value) > _MAX_TEXT \
+            or _unsafe_text(value) or _secret_shaped(value):
+        return ""
+    return value
 
 
 def str_entries(value: Any) -> list:
     """A bare string is one entry; sequences keep string entries only.
 
-    Dicts contribute nothing (keys are not entries/claims).
+    Exact containers/entries only (a list subclass ``__iter__`` must
+    never fabricate entries), capped at 1000.  Secret-shaped entries
+    are kept: scrub callers pass the very values to redact.  Dicts
+    contribute nothing (keys are not entries/claims).
     """
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, (list, tuple, set, frozenset)):
-        return [item for item in value if isinstance(item, str)]
+    if type(value) is str:
+        return [value] if len(value) <= 65536 else []
+    if type(value) in (list, tuple, set, frozenset):
+        return [item for item in list(value)[:_MAX_ENTRIES]
+                if type(item) is str and len(item) <= 65536]
     return []
 
 
 def claim_set(value: Any) -> set:
-    """Lowercased claim names from a real sequence of strings only."""
-    if isinstance(value, str) or not isinstance(
-            value, (list, tuple, set, frozenset)):
+    """Lowercased claim names from a real sequence of strings only.
+
+    Secret-shaped/unsafe entries are not claims and never ride."""
+    if type(value) not in (list, tuple, set, frozenset):
         return set()
-    return {item.strip().lower() for item in value
-            if isinstance(item, str) and item.strip()}
+    return {item.strip().lower() for item in list(value)[:_MAX_ENTRIES]
+            if type(item) is str and len(item) <= 256 and item.strip()
+            and not _unsafe_text(item) and not _secret_shaped(item)}
 
 
 def single_line_text(value: Any, cap: int) -> str:
     """Bounded single-line text for audit/log surfaces.
 
-    Non-strings read empty (never repr); control characters --
-    including newlines that would forge a second audit/log line --
-    become spaces; result is capped.
+    Exact strings only; secret-shaped text reads empty (never rides
+    an audit/log line); control characters -- including newlines
+    that would forge a second audit/log line -- become spaces;
+    work is bounded to a window around the cap, result capped.
     """
-    if not isinstance(value, str):
+    judged = _judged_cap(cap)
+    if type(value) is not str or judged is None:
         return ""
-    cleaned = "".join(ch if ch.isprintable() else " " for ch in value)
-    return cleaned.strip()[:cap]
+    window = value[:judged + 4096]
+    if _secret_shaped(window):
+        return ""
+    cleaned = "".join(ch if ch.isprintable() else " " for ch in window)
+    return cleaned.strip()[:judged]
 
 
 def bounded_value_ok(value: Any, _depth: int = 0, _budget=None,
                      max_string: int = 4096) -> bool:
     """JSON-like condition/metadata value within sane bounds.
 
-    A rule condition value or metadata blob is copied on every
-    registration/evaluation; an unbounded list/string/nesting is a
-    memory-amplification shape, not a policy.  Scalars pass;
-    strings cap at 4096, containers at 1000 entries, depth at 6,
-    and the whole tree at 4096 nodes.
+    Exact types only (evil container/dict hooks never run),
+    secret-shaped keys/values never register; strings cap at
+    max_string, containers at 1000 entries, depth at 6, and the
+    whole tree at 4096 nodes.
     """
+    cap = _judged_cap(max_string)
+    if cap is None or type(_depth) is not int or _depth > 6:
+        return False
     if _budget is None:
         _budget = [4096]
-    _budget[0] -= 1
-    if _budget[0] < 0 or _depth > 6:
+    if type(_budget) is not list or len(_budget) != 1 \
+            or type(_budget[0]) is not int:
         return False
-    if value is None or isinstance(value, bool):
+    _budget[0] -= 1
+    if _budget[0] < 0:
+        return False
+    if value is None or type(value) is bool:
         return True
-    if isinstance(value, int):
+    if type(value) is int:
         return abs(value) <= 10 ** 18
-    if isinstance(value, float):
+    if type(value) is float:
         return value == value and abs(value) != float("inf")
-    if isinstance(value, str):
-        return len(value) <= max_string
-    if isinstance(value, (list, tuple, set, frozenset)):
+    if type(value) is str:
+        return len(value) <= cap and not _unsafe_text(value) \
+            and not _secret_shaped(value)
+    if type(value) in (list, tuple, set, frozenset):
         return len(value) <= 1000 and all(
-            bounded_value_ok(v, _depth + 1, _budget, max_string)
-            for v in value)
-    if isinstance(value, dict):
+            bounded_value_ok(v, _depth + 1, _budget, cap)
+            for v in list(value))
+    if type(value) is dict:
         return len(value) <= 256 and all(
-            isinstance(k, str) and len(k) <= 256
-            and bounded_value_ok(v, _depth + 1, _budget, max_string)
+            type(k) is str and len(k) <= 256 and not _unsafe_text(k)
+            and not _secret_shaped(k)
+            and bounded_value_ok(v, _depth + 1, _budget, cap)
             for k, v in value.items())
     return False
 
 
 def finite_number(value: Any):
     """Finite real number (never bool/str/NaN/Inf), else None."""
+    if type(value) not in (int, float):
+        return None
     from .timestamp_value import judged_finite_number
 
     return judged_finite_number(value)
@@ -140,7 +189,9 @@ def canonical_rel_path(value: Any, *, allow_parent: bool = False):
     ``allow_parent`` (gate matching strips it and still matches).
     Case is preserved; compare with :func:`path_key`.
     """
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or len(value) > _MAX_TEXT \
+            or not value.strip() or _unsafe_text(value) \
+            or _secret_shaped(value):
         return None
     text = value.replace("\\", "/").strip()
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
@@ -165,6 +216,8 @@ def canonical_rel_path(value: Any, *, allow_parent: bool = False):
 
 def path_key(rel: str) -> str:
     """Case-insensitive comparison key (Windows/macOS filesystems)."""
+    if type(rel) is not str or len(rel) > _MAX_TEXT:
+        return ""
     return rel.lower()
 
 
@@ -175,10 +228,10 @@ def prefix_entries(value: Any) -> tuple:
     str()-ified into ``"None"``/``"123"`` prefixes); each entry is
     canonicalised so ``./src/security/`` blocks ``src/security``.
     """
-    if isinstance(value, str):
+    if type(value) is str:
         raw = [value]
-    elif isinstance(value, (list, tuple, set, frozenset)):
-        raw = list(value)
+    elif type(value) in (list, tuple, set, frozenset):
+        raw = list(value)[:_MAX_ENTRIES]
     else:
         return ()
     out = []
@@ -191,13 +244,15 @@ def prefix_entries(value: Any) -> tuple:
 
 def mapping_or_empty(value: Any) -> dict:
     """Dict rows only; a stored string/list row reads empty."""
-    return value if isinstance(value, dict) else {}
+    return value if type(value) is dict else {}
 
 
 def scope_set(value: Any) -> set:
     """Held-scope shape: a bare string is ONE scope, sequences keep
     string entries only, dict keys are not scopes."""
-    return {item.strip() for item in str_entries(value) if item.strip()}
+    return {item.strip() for item in str_entries(value)
+            if len(item) <= 256 and item.strip()
+            and not _unsafe_text(item) and not _secret_shaped(item)}
 
 
 def pending_seq_or_none(value: Any):
@@ -251,9 +306,11 @@ def judged_policy_int(value: Any, default: int = 0) -> int:
 
     bool/float/container verdict fields must never int()-coerce
     (True -> 1 unpriced event, 1.9 -> 1 remaining)."""
+    judged_default = default if type(default) is int \
+        and abs(default) <= 10 ** 18 else 0
     number = wire_int(value)
-    if number is None or abs(number) > 10 ** 18:
-        return default
+    if number is None:
+        return judged_default
     return number
 
 
@@ -298,7 +355,9 @@ def exact_text_or_none(value: Any, cap: int) -> Optional[str]:
     policy gate (it can crash the gate and leak its message), and
     a container must never str()-repr into a channel/kind/sender
     field.  Callers pass plain text by construction."""
-    if type(value) is not str or len(value) > cap:
+    judged = _judged_cap(cap)
+    if type(value) is not str or judged is None or len(value) > judged \
+            or _unsafe_text(value) or _secret_shaped(value):
         return None
     return value
 
