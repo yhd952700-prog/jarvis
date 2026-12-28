@@ -11,8 +11,10 @@ never traverse out of the config directory.
 """
 from __future__ import annotations
 
+import os
 import re
-from pathlib import Path
+import unicodedata
+from pathlib import Path, PosixPath, WindowsPath
 from typing import Any, Dict, Optional
 
 import yaml
@@ -27,17 +29,67 @@ __all__ = [
 ]
 
 MAX_YAML_BYTES = 1024 * 1024
+_MAX_CAP = 64 * 1024 * 1024
 _MAX_NODES = 200_000
 _MAX_DEPTH = 100
+_MAX_KEY_CHARS = 4096
+_MAX_NUM_CHARS = 64
 _ENV_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+_PLAIN_TAGS = frozenset(
+    "tag:yaml.org,2002:" + name
+    for name in ("map", "seq", "str", "int", "float", "bool", "null"))
+_NONFINITE = frozenset({".nan", ".inf", "+.inf", "-.inf"})
+
+
+def _judged_max_bytes(value: Any) -> Optional[int]:
+    # Exact bounded cap (yaml-check-b): an evil-int cap compared
+    # False against every size and silently widened the bound;
+    # bool/astronomical caps are garbage, not caller intent.
+    if type(value) is not int or not 1 <= value <= _MAX_CAP:
+        return None
+    return value
 
 
 def environment_name(value: Any, default: str = "development") -> str:
-    """APP_ENV judgement: bounded slug, else the default. Never a path."""
-    if not isinstance(value, str):
-        return default
+    """APP_ENV judgement: bounded slug, else the default. Never a path.
+
+    Exact str only and raw length first (yaml-check-b): a str
+    subclass strip()/lower() forged "production" from a traversal
+    string, a garbage default was returned verbatim as the path
+    segment, and megabyte whitespace was strip-scanned whole.
+    """
+    fallback = "development"
+    if type(default) is str and len(default) <= 128:
+        cand = default.strip().lower()
+        if _ENV_RE.match(cand):
+            fallback = cand
+    if type(value) is not str or len(value) > 128:
+        return fallback
     name = value.strip().lower()
-    return name if _ENV_RE.match(name) else default
+    return name if _ENV_RE.match(name) else fallback
+
+
+def _check_key(key_node: Any) -> str:
+    """Mapping keys: exact plain strings only (yaml-check-b).
+
+    Semantic duplicates (on/yes, 1/0x1, 1/true, ~/null) collapsed
+    last-wins in the constructed dict because only exact-string
+    markers were compared; merge keys injected entries silently.
+    Non-string keys are dead weight no config consumer can read.
+    """
+    if getattr(key_node, "tag", "") != "tag:yaml.org,2002:str":
+        raise ValueError("yaml mapping key must be a string")
+    key = getattr(key_node, "value", None)
+    if type(key) is not str or len(key) > _MAX_KEY_CHARS:
+        raise ValueError("yaml mapping key too large")
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+           for ch in key):
+        raise ValueError("yaml mapping key is not plain text")
+    from .session_value import secret_shaped_text
+
+    if secret_shaped_text(key):
+        raise ValueError("yaml mapping key is secret-shaped")
+    return key
 
 
 def _check_node(node: Any, seen: set, depth: int, counter: list) -> None:
@@ -47,19 +99,27 @@ def _check_node(node: Any, seen: set, depth: int, counter: list) -> None:
     counter[0] += 1
     if counter[0] > _MAX_NODES or depth > _MAX_DEPTH:
         raise ValueError("yaml document too large")
+    tag = getattr(node, "tag", "")
+    if tag not in _PLAIN_TAGS:
+        # timestamp/binary/set/omap/merge/python tags construct
+        # datetime/bytes/set/tuple values downstream JSON and
+        # config consumers crash on; plain shapes only.
+        raise ValueError("yaml tag is not a plain shape")
     value = getattr(node, "value", None)
+    if tag in ("tag:yaml.org,2002:int", "tag:yaml.org,2002:float"):
+        if type(value) is not str or len(value) > _MAX_NUM_CHARS:
+            raise ValueError("yaml number too large")
+        if value.strip().lower() in _NONFINITE:
+            raise ValueError("yaml number is not finite")
     if isinstance(value, list):
         keys = set()
         for item in value:
             if isinstance(item, tuple):
                 key_node, val_node = item
-                key = getattr(key_node, "value", None)
-                tag = getattr(key_node, "tag", "")
-                marker = (tag, key) if isinstance(key, str) else None
-                if marker is not None:
-                    if marker in keys:
-                        raise ValueError("duplicate yaml key")
-                    keys.add(marker)
+                key = _check_key(key_node)
+                if key in keys:
+                    raise ValueError("duplicate yaml key")
+                keys.add(key)
                 _check_node(key_node, seen, depth + 1, counter)
                 _check_node(val_node, seen, depth + 1, counter)
             else:
@@ -68,17 +128,24 @@ def _check_node(node: Any, seen: set, depth: int, counter: list) -> None:
 
 def parse_yaml_text(text: Any, *, max_bytes: int = MAX_YAML_BYTES) -> Any:
     """Parse YAML text fail-closed; neutral ValueError, no echo."""
-    if isinstance(text, (bytes, bytearray)):
+    cap = _judged_max_bytes(max_bytes)
+    if cap is None:
+        raise ValueError("yaml size cap is not judged")
+    if type(text) in (bytes, bytearray):
         raw = bytes(text)
-        if len(raw) > max_bytes:
+        if len(raw) > cap:
             raise ValueError("yaml document too large")
         try:
             text = raw.decode("utf-8")
         except UnicodeDecodeError:
             raise ValueError("yaml document is not utf-8") from None
-    if not isinstance(text, str):
+    if type(text) is not str:
         raise ValueError("yaml document must be text")
-    if len(text.encode("utf-8", "ignore")) > max_bytes:
+    try:
+        size = len(text.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise ValueError("yaml document is not utf-8") from None
+    if size > cap:
         raise ValueError("yaml document too large")
     loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)(text)
     try:
@@ -87,8 +154,10 @@ def parse_yaml_text(text: Any, *, max_bytes: int = MAX_YAML_BYTES) -> Any:
             return None
         _check_node(node, set(), 0, [0])
         return loader.construct_document(node)
-    except ValueError:
-        raise
+    except ValueError as exc:
+        if str(exc).startswith(("yaml ", "duplicate yaml")):
+            raise
+        raise ValueError("yaml parse failed: ValueError") from None
     except Exception as exc:
         raise ValueError(f"yaml parse failed: {type(exc).__name__}") from None
     finally:
@@ -107,16 +176,31 @@ def parse_yaml_mapping(text: Any, *, max_bytes: int = MAX_YAML_BYTES) -> Dict[st
 
 
 def read_yaml_text_bounded(path: Any, *, max_bytes: int = MAX_YAML_BYTES) -> Optional[str]:
-    """Bounded UTF-8 read: stat first, never whole-read an unbounded file."""
+    """Bounded UTF-8 read: stat first, never whole-read an unbounded file.
+
+    Exact str/Path only, no symlink file or directory component
+    (yaml-check-b): an evil PathLike __fspath__ and a planted
+    config symlink both read arbitrary files as config.
+    """
+    cap = _judged_max_bytes(max_bytes)
+    if cap is None or type(path) not in (str, Path, PosixPath, WindowsPath):
+        return None
     try:
         p = Path(path)
-        if not p.is_file() or p.stat().st_size > max_bytes:
+        if len(str(p)) > 4096:
+            return None
+        probe = p if p.is_absolute() else Path.cwd() / p
+        parts = probe.parts
+        for i in range(2, len(parts) + 1):
+            if os.path.islink(os.path.join(*parts[:i])):
+                return None
+        if not p.is_file() or p.stat().st_size > cap:
             return None
         with p.open("rb") as fh:
-            raw = fh.read(max_bytes + 1)
+            raw = fh.read(cap + 1)
     except (OSError, TypeError, ValueError):
         return None
-    if len(raw) > max_bytes:
+    if len(raw) > cap:
         return None
     try:
         return raw.decode("utf-8")
