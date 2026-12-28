@@ -132,9 +132,10 @@ def test_judge_judged(monkeypatch):
     class GoodClient:
         def call(self, method, space, params):
             assert SECRET not in repr(params)
-            return {"action": "return", "value": "30"}
+            return {"action": "clamped", "value": "30"}
 
     monkeypatch.setattr(m, "default_client", lambda: GoodClient())
     verdict = m.judge("code_runner_judgement", {
-        "api_key": SECRET, "phase": "clamp_timeout"})
+        "api_key": SECRET, "phase": "timeout_first",
+        "value": {"kind": "int", "value": "30"}})
     assert verdict["value"] == "30"

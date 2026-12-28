@@ -137,12 +137,13 @@ def build_request(
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if not isinstance(response, Mapping):
+    # runner-check-d: evil dict get hooks fabricated ok.
+    if type(response) is not dict:
         raise CodeRunnerContractError(
             "code runner core refused: malformed response")
-    if response.get("ok") is True:
-        return response.get("result")
-    parts = runner_error_parts(response.get("error"))
+    if dict.get(response, "ok") is True:
+        return dict.get(response, "result")
+    parts = runner_error_parts(dict.get(response, "error"))
     if parts["name"] == "CodeRunnerCoreError" \
             and parts["reason"]:
         raise CodeRunnerRefusalError(
@@ -189,15 +190,15 @@ def sidecar_transport(sidecar: Any) -> Transport:
         # Garbage raises before the call (zero sidecar
         # touch); exceptions keep only the type name, typed
         # TS refusal maps to envelope.
-        if not isinstance(request, Mapping):
+        if type(request) is not dict:
             raise SidecarUnavailableError(
                 "code runner op has no IPC envelope "
                 "without a Space"
             )
-        space_id = judged_runner_space(request.get("space_id"))
+        space_id = judged_runner_space(dict.get(request, "space_id"))
         method = judged_runner_method(
-            request.get("method"), METHODS)
-        params = judged_runner_params(request.get("params"))
+            dict.get(request, "method"), METHODS)
+        params = judged_runner_params(dict.get(request, "params"))
         if space_id is None or method is None or params is None:
             raise SidecarUnavailableError(
                 "code runner op has no IPC envelope "
@@ -214,24 +215,34 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
+            # Stored field only: a message property hook
+            # must not run or echo; secret text is
+            # neutralised by runner_error_parts downstream.
+            stored = vars(exc).get("message")
+            message = stored if type(stored) is str else str(exc)
+            if len(message) > 1024:
+                message = ""
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
                              message, re.S)
             if match and match.group(1) == \
                     "CodeRunnerCoreError":
-                return {"ok": False, "error": {
+                parts = runner_error_parts({
                     "name": "CodeRunnerCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": match.group(3)})
+                return {"ok": False, "error": {
+                    "name": "CodeRunnerCoreError",
+                    "reason": parts["reason"],
+                    "message": parts["message"]}}
             raise SidecarUnavailableError(
                 "code runner sidecar unavailable: "
                 f"{type(exc).__name__}") from exc
-        if not isinstance(outcome, Mapping) \
+        if type(outcome) is not dict \
                 or "outcome" not in outcome:
             raise SidecarUnavailableError(
                 "code runner sidecar unavailable: "
                 "malformed outcome")
-        return {"ok": True, "result": outcome["outcome"]}
+        return {"ok": True, "result": dict.get(outcome, "outcome")}
 
     return transport
 
@@ -345,8 +356,10 @@ def judge(
     if judged_params is None:
         raise CodeRunnerContractError(
             "code runner params must be a mapping")
-    verdict = runner_verdict_or_none(default_client().call(
-        method, GLOBAL_SPACE, judged_params))
+    verdict = runner_verdict_or_none(
+        default_client().call(
+            method, GLOBAL_SPACE, judged_params),
+        judged_params)
     if verdict is None:
         raise CodeRunnerContractError(
             "code runner core refused: malformed verdict")

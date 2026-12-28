@@ -116,8 +116,18 @@ function asObj(value: unknown): Record<string, unknown> {
     : {};
 }
 
+const SOURCES = new Set([
+  "int_probe", "max_probe", "availability_probe",
+  "outcome_probe", "result_probe",
+]);
+
 function raiseSource(source: unknown): Verdict {
-  return { action: "raise", source: String(source) };
+  // runner-check-d: an arbitrary/secret/huge source was
+  // echoed verbatim into the verdict and caller error.
+  if (typeof source !== "string" || !SOURCES.has(source)) {
+    return fail("bad_fact", "unknown code runner error source");
+  }
+  return { action: "raise", source };
 }
 
 function timeoutOp(params: Record<string, unknown>): Verdict {
@@ -126,7 +136,16 @@ function timeoutOp(params: Record<string, unknown>): Verdict {
   // Exact int fact: {kind:"int", value:"<decimal>"}.
   // Python max(1, v) with exact BigInt arithmetic.
   const fact = asObj(params.value);
-  const value = BigInt(String(fact.value));
+  // runner-check-d: unbounded digit strings went straight
+  // into BigInt; garbage crashed with an echoing error.
+  if (
+    fact.kind !== "int" ||
+    typeof fact.value !== "string" ||
+    !/^-?(0|[1-9][0-9]{0,4095})$/.test(fact.value)
+  ) {
+    return fail("bad_fact", "code runner int fact is malformed");
+  }
+  const value = BigInt(fact.value);
   const clamped = value > 1n ? value : 1n;
   return { action: "clamped", value: clamped.toString() };
 }
@@ -165,7 +184,10 @@ export interface CodeRunnerRequest {
 
 function guardSpace(envelope: string, claimed: unknown): void {
   if (claimed === undefined || claimed === null) return;
-  const value = typeof claimed === "string" ? claimed.trim() : "";
+  const value =
+    typeof claimed === "string" && claimed.length <= 320
+      ? claimed.trim()
+      : "\u0000";
   if (value && value !== envelope) {
     fail("space_mismatch", "payload space does not match envelope space");
   }
@@ -174,13 +196,22 @@ function guardSpace(envelope: string, claimed: unknown): void {
 export function dispatchCodeRunner(
   request: CodeRunnerRequest,
 ): Record<string, unknown> {
+  const req = asObj(request);
   const envelopeSpace =
-    typeof request.space_id === "string" ? request.space_id.trim() : "";
-  if (!envelopeSpace) fail("space_missing", "space_id is required");
-  const params = asObj(request.params);
+    typeof req.space_id === "string" && req.space_id.length <= 320
+      ? req.space_id.trim()
+      : "";
+  if (
+    !envelopeSpace ||
+    envelopeSpace.length > 256 ||
+    /[\s\u0000-\u001f\u007f-\u009f]/.test(envelopeSpace)
+  ) {
+    fail("space_missing", "space_id is required");
+  }
+  const params = asObj(req.params);
   guardSpace(envelopeSpace, params.space_id);
   guardSpace(envelopeSpace, params.code_runner_space_id);
-  switch (request.method) {
+  switch (req.method) {
     case "code_runner_judgement":
       switch (params.phase) {
         case "timeout_first":
@@ -193,16 +224,10 @@ export function dispatchCodeRunner(
         case "result_form":
           return resultFormOp(params);
         default:
-          return fail(
-            "bad_phase",
-            `unknown code runner phase: ${String(params.phase)}`,
-          );
+          return fail("bad_phase", "unknown code runner phase");
       }
     default:
-      return fail(
-        "unknown_method",
-        `unknown code runner method: ${String(request.method)}`,
-      );
+      return fail("unknown_method", "unknown code runner method");
   }
 }
 
