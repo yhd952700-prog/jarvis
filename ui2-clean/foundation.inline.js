@@ -152,9 +152,7 @@
       isolate(bucket, path + ".notifyEvents", e.notifyEvents);
       delete e.notifyEvents; changed = true;
     }
-    /* 根因种子形状：advancedConfig.skills_tools.connected_apps 非空而
-       disabled_apps 缺失/非数组。connected_apps 原样保留，
-       disabled_apps 补 []（坏型先隔离），其余未知字段一律不动。 */
+    /* 根因种子形状：advancedConfig.skills_tools.connected_apps 非空而 disabl */
     if (e.advancedConfig != null) {
       if (!isObj(e.advancedConfig)) {
         isolate(bucket, path + ".advancedConfig", e.advancedConfig);
@@ -351,9 +349,7 @@
     return report;
   }
 
-  /* ---- 真/演示标识机制 ----
-     liveCapable=true 的功能仅在 live 模式为「真」，其余恒为演示/本地；
-     后续模块接回真后端时只改此注册表，徽标与 featureState 自动跟随。 */
+  /* ---- 真/演示标识机制 ---- liveCapable=true 的功能仅在 live 模式为「真」，其余恒为演示 */
   var features = {
     employees: { liveCapable: true, label: "员工列表/创建/编辑" },
     chat: { liveCapable: true, label: "聊天" },
@@ -490,15 +486,11 @@
     clickHandlers[capture ? "capture" : "bubble"].push(entry);
     return function off() { entry.active = false; };
   }
-  /* click 双相注册同样走 on 单 dispatch（第八批 residual）：全作者源
-     原生监听字面只剩 on 本体一处。无 on(document,"click") 直消费者，
-     桶序与旧原生注册序一致。 */
+  /* click 双相注册同样走 on 单 dispatch（第八批 residual）：全作者源 原生监听字面只剩 on 本 */
   on(document, "click", function (ev) { dispatchClick("capture", ev); }, { capture: true });
   on(document, "click", function (ev) { dispatchClick("bubble", ev); });
 
-  /* render* 后置钩子：替代 window.renderPhone/renderComp/... 包装链。
-     核心渲染函数在尾部调用 runRenderHooks(name, arg)，模块以
-     afterRender(name, fn) 注册，注册序执行，异常隔离并上报。 */
+  /* render* 后置钩子：替代 window.renderPhone/renderComp/... 包装链。 核心渲染函 */
   var renderHooks = {};
   function afterRender(name, fn) {
     (renderHooks[name] = renderHooks[name] || []).push(fn);
@@ -533,8 +525,7 @@
 
   /* Rakazo 移植 1cf4ae33 Apache-2.0 NOTICE.md: textDirection/copyText/tableCsv */
 
-  /* ① text-direction.ts：Hebrew, Arabic and the other right-to-left
-     scripts, with their presentation forms. */
+  /* ① text-direction.ts：Hebrew, Arabic and the other right-to-le */
   var RTL_LETTER =
     /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
   var FIRST_LETTER = /\p{L}/u;
@@ -556,8 +547,7 @@
       if (rtl === 0) return "auto";
       return rtl > letters.length - rtl ? "rtl" : "auto";
     },
-    /* Reading direction of a table, from the first letter of its header
-       row (falling back to the first body row that contains a letter). */
+    /* Reading direction of a table, from the first letter of its h */
     table: function (headers, rows) {
       var headerText = headers.join(" ");
       if (FIRST_LETTER.test(headerText)) {
@@ -573,9 +563,7 @@
     }
   };
 
-  /* ② copy-text.ts：Copies by selecting the text in a hidden field,
-     which works in the click that asked for it where the Clipboard API
-     does not exist: a self-hosted server on plain http, for one. */
+  /* ② copy-text.ts：Copies by selecting the text in a hidden fiel */
   function copyBySelection(text) {
     var active = document.activeElement instanceof HTMLElement
       ? document.activeElement : null;
@@ -600,9 +588,7 @@
     if (active) active.focus({ preventScroll: true });
     return copied;
   }
-  /* Clipboard API first; selection fallback when it is missing or the
-     document lost focus. `isCurrent` lets a superseded attempt drop its
-     fallback instead of overwriting the newer copy. Resolves boolean. */
+  /* Clipboard API first; selection fallback when it is missing o */
   function copyText(text, isCurrent) {
     var current = typeof isCurrent === "function"
       ? isCurrent : function () { return true; };
@@ -719,8 +705,7 @@
   }
   function landBottom(scroller) {
     haltBottomChase(scroller);
-    /* JARVIS 适配差异：.stream/.ph-stream 带 CSS scroll-behavior:smooth，
-       不写 instant 时落底变动画、landed 判定与追赶都会失真。 */
+    /* JARVIS 适配差异：.stream/.ph-stream 带 CSS scroll-behavi */
     scroller.scrollTo({ top: scroller.scrollHeight, behavior: "instant" });
   }
   function chaseStep(scroller, chase, now) {
