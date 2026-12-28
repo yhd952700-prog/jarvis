@@ -34,6 +34,7 @@ import abc
 import base64
 from contextlib import contextmanager
 import hashlib
+import itertools
 import json
 import logging
 import os
@@ -437,6 +438,10 @@ def normalize_ownership(ownership: Any) -> Optional[Dict[str, str]]:
         return None
     if type(ownership) is not dict:
         raise ValueError("ownership must be a dict or None")
+    if len(ownership) > len(_OWNERSHIP_FIELDS):
+        # Only three fields are ever valid; a giant mapping must not
+        # be scanned whole to learn it is garbage (d).
+        raise ValueError("unknown ownership fields")
     if any(type(k) is not str for k in ownership):
         raise ValueError("unknown ownership fields")
     out: Dict[str, str] = {}
@@ -525,7 +530,8 @@ class SecretStore(abc.ABC):
 
     def get_ownership(self, name: str) -> Dict[str, Any]:
         """Value-free ownership label for ``name`` (legacy if unbound)."""
-        if secret_name(name) is None:
+        name = secret_name(name)
+        if name is None:
             return {"scope": "corrupt", "space_id": None,
                     "company_id": None, "agent_id": None,
                     "isolated": True}
@@ -605,7 +611,8 @@ class InMemorySecretStore(SecretStore):
             self._ownership[name] = dict(ownership)
 
     def get(self, name: str, space_id: Any = UNSCOPED) -> Optional[str]:
-        if secret_name(name) is None:
+        name = secret_name(name)
+        if name is None:
             return None
         with self._lock:
             if not self._check_visible(name, space_id):
@@ -631,7 +638,8 @@ class InMemorySecretStore(SecretStore):
                     self._write_ownership(name, meta)  # 显式清除最后 widen
 
     def delete(self, name: str) -> bool:
-        if secret_name(name) is None:
+        name = secret_name(name)
+        if name is None:
             return False
         with self._lock:
             existed = name in self._store
@@ -641,11 +649,16 @@ class InMemorySecretStore(SecretStore):
 
     def list(self, space_id: Any = UNSCOPED) -> List[str]:
         with self._lock:
-            return [n for n in self._store
-                    if secret_name(n) is not None
-                    and secret_value(self._store.get(n),
-                                     allow_empty=True) is not None
-                    and self._check_visible(n, space_id)]
+            out: List[str] = []
+            for n, v in itertools.islice(self._store.items(), 20000):
+                if len(out) >= 10000:
+                    break
+                judged = secret_name(n)
+                if judged is not None and judged == n \
+                        and secret_value(v, allow_empty=True) is not None \
+                        and self._check_visible(n, space_id):
+                    out.append(n)
+            return out
 
     def health(self) -> bool:
         return True
@@ -993,7 +1006,8 @@ class LocalEncryptedSecretStore(SecretStore):
         _secure_chmod(path)
 
     def get_ownership(self, name: str) -> Dict[str, Any]:
-        if secret_name(name) is None:
+        name = secret_name(name)
+        if name is None:
             return {"scope": "corrupt", "space_id": None,
                     "company_id": None, "agent_id": None,
                     "isolated": True}
@@ -1044,7 +1058,8 @@ class LocalEncryptedSecretStore(SecretStore):
                 self._write_ownership(name, None)
 
     def get(self, name: str, space_id: Any = UNSCOPED) -> Optional[str]:
-        if secret_name(name) is None:
+        name = secret_name(name)
+        if name is None:
             return None
         with _master_write_lock(self._master_path()):
             self._refresh_master_if_changed()
@@ -1093,7 +1108,8 @@ class LocalEncryptedSecretStore(SecretStore):
             return judged
 
     def delete(self, name: str) -> bool:
-        if secret_name(name) is None:
+        name = secret_name(name)
+        if name is None:
             return False
         with _master_write_lock(self._master_path()):
             self._refresh_master_if_changed()
@@ -1111,18 +1127,30 @@ class LocalEncryptedSecretStore(SecretStore):
             self._refresh_master_if_changed()
             out: List[str] = []
             seen = set()
-            for fname in os.listdir(self._storage_dir)[:20000]:
-                if len(out) >= 10000:
-                    break
-                if fname.endswith(".bin"):
-                    try:
-                        name = _filename_to_name(fname[: -len(".bin")])
-                    except Exception:
-                        continue
-                    if name not in seen and secret_name(name) is not None \
-                            and self._check_visible(name, space_id):
-                        seen.add(name)
-                        out.append(name)
+            visited = 0
+            with os.scandir(self._storage_dir) as entries:
+                for entry in entries:
+                    visited += 1
+                    if visited > 20000 or len(out) >= 10000:
+                        break
+                    fname = entry.name
+                    if fname.endswith(".bin"):
+                        stem = fname[: -len(".bin")]
+                        try:
+                            name = _filename_to_name(stem)
+                        except Exception:
+                            continue
+                        # Only the canonical filename spelling lists:
+                        # a shadow non-canonical file decoding to the
+                        # same name is unreachable by get/delete and
+                        # must not list as a live secret (d).
+                        if _name_to_filename(name) != stem:
+                            continue
+                        judged = secret_name(name)
+                        if name not in seen and judged == name \
+                                and self._check_visible(name, space_id):
+                            seen.add(name)
+                            out.append(name)
             return out
 
     def health(self) -> bool:
@@ -1238,14 +1266,15 @@ class VaultSecretStore(SecretStore):
         secret_name_or_raise(name)
 
     def get_ownership(self, name: str) -> Dict[str, Any]:
-        if secret_name(name) is None:
+        name = secret_name(name)
+        if name is None:
             return {"scope": "corrupt", "space_id": None,
                     "company_id": None, "agent_id": None,
                     "isolated": True}
         return ownership_view(self._read_ownership(name))
 
     def set_ownership(self, name: str, ownership: Any) -> Dict[str, Any]:
-        self._validate_name(name)
+        name = secret_name_or_raise(name)
         meta = normalize_ownership(ownership)
         self._write_ownership(name, meta)
         return ownership_view(meta)
@@ -1294,7 +1323,8 @@ class VaultSecretStore(SecretStore):
 
     def get(self, name: str, space_id: Any = UNSCOPED) -> Optional[str]:
         reject_ownership_suffix_name(name)
-        if secret_name(name) is None:
+        name = secret_name(name)
+        if name is None:
             return None
         if not self._check_visible(name, space_id):
             return None
@@ -1335,7 +1365,8 @@ class VaultSecretStore(SecretStore):
 
     def delete(self, name: str) -> bool:
         reject_ownership_suffix_name(name)
-        if secret_name(name) is None:
+        name = secret_name(name)
+        if name is None:
             return False
         # 先删值、后删 ownership：值删失败/崩溃时绑定仍在，绝不把
         # Space 密钥 widen 成 global_legacy；孤儿 ownership 由下次
@@ -1383,7 +1414,9 @@ class VaultSecretStore(SecretStore):
         seen = set()
         out = []
         for n in names:
-            if n not in seen and secret_name(n) is not None \
+            if len(out) >= 10000:
+                break
+            if n not in seen and secret_name(n) == n \
                     and self._check_visible(n, space_id):
                 seen.add(n)
                 out.append(n)

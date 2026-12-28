@@ -6,44 +6,88 @@ value back to the caller.
 """
 from __future__ import annotations
 
+import unicodedata
 from typing import Optional
+
+from .session_value import secret_shaped_text
 
 _OWNERSHIP_SUFFIX = ".__ownership__"
 _MAX_NAME = 512
 _MAX_VALUE = 1_000_000
 _MAX_SPACE = 200
+# Raw-length slack: judge the raw length before any strip/scan, so a
+# multi-megabyte padded string is refused without scanning it whole.
+_SLACK = 1024
 
 
-def _exact_text(value) -> Optional[str]:
-    """Exact str without surrogates, or None.
+def _exact_text(value, cap: int) -> Optional[str]:
+    """Exact str within cap+slack and without surrogates, or None.
 
     Subclasses are refused whole: overridden strip/encode/endswith
     hooks must never decide a name, identity or value, and surrogate
     text crashes utf-8 encoding downstream (filenames, AAD, JSON).
+    The raw length is judged first: scanning a giant padded string
+    for surrogates before the cap applied was an unbounded scan (d).
     """
-    if type(value) is not str:
+    if type(value) is not str or len(value) > cap + _SLACK:
         return None
     if any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
         return None
     return value
 
 
-def secret_name(value) -> Optional[str]:
-    """A usable secret name, or None for garbage.
+def _invisible(ch: str) -> bool:
+    """Format/invisible characters that split one visual identity
+    into shadow spellings (Cf/Zl/Zp, CGJ, variation selectors, tag
+    characters, noncharacters). ZWNJ/ZWJ keep legitimate name use."""
+    if ch in ("\u200c", "\u200d"):
+        return False
+    code = ord(ch)
+    if code == 0x034F or 0xFE00 <= code <= 0xFE0F \
+            or 0xE0100 <= code <= 0xE01EF \
+            or 0xE0000 <= code <= 0xE007F \
+            or 0xFDD0 <= code <= 0xFDEF \
+            or code & 0xFFFE == 0xFFFE:
+        return True
+    return unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
 
-    Names are opaque ids: no control characters (they ride into file
-    names, Vault paths and AAD), not blank, bounded, and never ending
-    in the ownership-record suffix (key collision with the binding
-    record in the same namespace).
-    """
-    value = _exact_text(value)
+
+def _identity_text(value, cap: int) -> Optional[str]:
+    """Canonical identity text: exact, bounded, NFC-folded, no
+    whitespace/invisible/secret-shaped spelling, with visible
+    substance. NFD and NFC spellings are one identity, not shadows;
+    a credential-shaped name must never ride list/UI surfaces."""
+    value = _exact_text(value, cap)
     if value is None:
         return None
-    if not value.strip() or len(value) > _MAX_NAME:
+    value = unicodedata.normalize("NFC", value)
+    if not value or len(value) > cap:
         return None
-    if value.endswith(_OWNERSHIP_SUFFIX):
+    if any(ch.isspace() or _invisible(ch) for ch in value):
         return None
-    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+    if not any(unicodedata.category(ch)[0] in "LNS" for ch in value):
+        return None
+    if secret_shaped_text(value):
+        return None
+    return value
+
+
+def secret_name(value) -> Optional[str]:
+    """A usable secret name (canonical NFC spelling), or None.
+
+    Names are opaque ids that ride into Vault paths and list/UI
+    surfaces: single-token segments joined by ``/`` (nested refs
+    like ``connctr/github`` are legitimate), never traversal or
+    empty segments escaping the Vault prefix, never ending in the
+    ownership-record suffix (key collision with the binding record
+    in the same namespace).
+    """
+    value = _identity_text(value, _MAX_NAME)
+    if value is None:
+        return None
+    if value.endswith(_OWNERSHIP_SUFFIX) or "\\" in value:
+        return None
+    if any(seg in ("", ".", "..") for seg in value.split("/")):
         return None
     return value
 
@@ -56,7 +100,9 @@ def reject_ownership_suffix_name(value) -> None:
     attempt against the binding record and must be refused loudly
     (vault-sweep2), never read as the binding or deleted as a value.
     """
-    if type(value) is str and value.endswith(_OWNERSHIP_SUFFIX):
+    if type(value) is str and len(value) <= _MAX_NAME + _SLACK \
+            and unicodedata.normalize("NFC", value).endswith(
+                _OWNERSHIP_SUFFIX):
         raise ValueError("invalid secret name")
 
 
@@ -68,9 +114,14 @@ def secret_name_or_raise(value) -> str:
 
 
 def secret_value(value, *, allow_empty: bool = False) -> Optional[str]:
-    """A storable secret value (text only, bounded), or None."""
-    value = _exact_text(value)
-    if value is None or len(value) > _MAX_VALUE:
+    """A storable secret value (text only, bounded), or None.
+
+    The value itself is owner content and is not shape-judged
+    beyond exact text and the bound."""
+    if type(value) is not str or len(value) > _MAX_VALUE:
+        return None
+    value = _exact_text(value, _MAX_VALUE)
+    if value is None:
         return None
     if not value and not allow_empty:
         return None
@@ -84,17 +135,22 @@ def secret_value_or_raise(value) -> str:
     return judged
 
 
+_RESERVED_SPACE_PREFIXES = ("role:", "principal:")
+
+
 def secret_space_key(value) -> Optional[str]:
-    """A Space identity token; "" means no Space context.
+    """A Space identity token (canonical NFC); "" means no Space.
 
     Containers/bools/numbers are not identities -- ``str()`` of them
-    must never match a stored binding.
+    must never match a stored binding. Reserved spellings
+    (``__unassigned__``, ``role:``/``principal:`` prefixes) are not
+    Spaces and must never bind or match one.
     """
-    value = _exact_text(value)
-    if value is None or len(value) > _MAX_SPACE:
-        return None
-    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F
-           for ch in value):
+    if type(value) is str and value == "":
+        return ""
+    value = _identity_text(value, _MAX_SPACE)
+    if value is None or value == "__unassigned__" \
+            or value.startswith(_RESERVED_SPACE_PREFIXES):
         return None
     return value
 
@@ -111,28 +167,35 @@ def secret_path(value) -> Optional[str]:
     from pathlib import Path, PosixPath, WindowsPath
     if type(value) in (Path, PosixPath, WindowsPath):
         value = str(value)
-    value = _exact_text(value)
+    value = _exact_text(value, _MAX_PATH)
     if value is None or not value.strip() or len(value) > _MAX_PATH:
         return None
-    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+    if any(_invisible(ch) for ch in value):
         return None
     return value
 
 
 def secret_passphrase(value, *, new: bool = False) -> Optional[str]:
-    """Passphrase text; new passphrases need a minimum length.
+    """Passphrase text; new passphrases need visible substance.
 
     Existing stores keep unlocking with their historical passphrase
-    (``new=False`` only judges shape); creating/rotating to a trivial
-    passphrase is refused.
+    (``new=False`` only judges shape); creating/rotating to a
+    trivial or invisible-only passphrase (eight ZWSP/spaces/combining
+    marks read as length 8) is refused.
     """
     if value is None:
         return None
-    value = _exact_text(value)
+    value = _exact_text(value, _MAX_PASSPHRASE)
     if value is None or not value or len(value) > _MAX_PASSPHRASE:
         return None
-    if new and len(value) < _MIN_NEW_PASSPHRASE:
-        return None
+    if new:
+        if any(_invisible(ch) for ch in value):
+            return None
+        visible = [ch for ch in value
+                   if not ch.isspace()
+                   and not unicodedata.category(ch).startswith("M")]
+        if len(visible) < _MIN_NEW_PASSPHRASE:
+            return None
     return value
 
 
@@ -153,4 +216,5 @@ def secret_env_flag(value) -> bool:
     downgrades secret storage to memory, so anything but an exact
     true spelling reads disabled.
     """
-    return type(value) is str and value.strip().lower() in _TRUE_FLAGS
+    return type(value) is str and len(value) <= 64 \
+        and value.strip().lower() in _TRUE_FLAGS
