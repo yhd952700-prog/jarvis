@@ -248,18 +248,35 @@ def assess_mfa_posture(config: Any) -> dict[str, Any]:
     config = plain_identity_mapping(config)
     if config is None:
         return {"ready": False, "reasons": ["bad_config"]}
-    if config.get("sms_enabled") is True:
+    # Shadow/camel spellings are the same key (mfa-check
+    # 20261228): only the exact spelling was checked, so a
+    # fullwidth sms_enabled / recovery_codes rode past the
+    # rejection while exact-True gates failed closed.
+    from src.common.catalog_value import shadow_known_key
+
+    def _shadow_present(name: str) -> bool:
+        return any(shadow_known_key(key, (name,))
+                   for key in list(config)[:10000])
+
+    if config.get("sms_enabled") is True \
+            or _shadow_present("sms_enabled"):
         reasons.append("sms_otp_rejected")
     if config.get("totp_enabled") is not True and \
             config.get("webauthn_enabled") is not True:
         reasons.append("totp_or_webauthn_required")
-    if "recovery_codes" in config:
+    if "recovery_codes" in config \
+            or _shadow_present("recovery_codes"):
         reasons.append("recovery_codes_must_be_hashed")
     hashes = identity_rows_or_empty(config.get("recovery_code_hashes"))
+    # Duplicate hashes are one recovery code, not many, and
+    # the all-zero placeholder is not a recovery hash.
+    lowered = [h.lower() for h in hashes if type(h) is str]
     if not hashes or len(hashes) > 64 or not all(
             type(h) is str and len(h) == 64
             and all(c in "0123456789abcdef" for c in h.lower())
-            for h in hashes):
+            for h in hashes) \
+            or len(set(lowered)) != len(hashes) \
+            or "0" * 64 in lowered:
         reasons.append("recovery_code_hashes_required")
     if config.get("rate_limited") is not True:
         reasons.append("rate_limit_required")

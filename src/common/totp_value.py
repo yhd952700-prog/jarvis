@@ -68,6 +68,28 @@ def moment_or_none(value: Any) -> Optional[float]:
     return None
 
 
+def step_or_none(step: Any, now: Any, period: Any) -> Optional[int]:
+    """Matched TOTP time step: exact int near now or None.
+
+    A giant provider step (10**18) was stored as last-used
+    and pinned replay bookkeeping forever; a tampered giant
+    last-used did the same (mfa-check 20261228). Period is
+    the params-gate range 1..300; garbage period bounds by
+    the most permissive legit period (1s) instead of
+    widening further. One future step is the drift window.
+    """
+    if type(step) is not int or step < 0:
+        return None
+    moment = moment_or_none(now)
+    if moment is None:
+        return None
+    judged_period = period if type(period) is int \
+        and 1 <= period <= 300 else 1
+    if step > int(moment // judged_period) + 1:
+        return None
+    return step
+
+
 def label_or_none(value: Any) -> Optional[str]:
     """otpauth label part (principal/issuer) or None.
 

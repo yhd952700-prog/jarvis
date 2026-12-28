@@ -776,7 +776,13 @@ class MfaManager:
     _ATTEMPT_WINDOW = 300.0
 
     def __init__(self, default_method: MfaMethod = MfaMethod.TOTP) -> None:
-        self._default_method = default_method
+        # Garbage default was accepted and never used: enable
+        # silently enrolled TOTP whatever was configured
+        # (mfa-check 20261228).
+        judged_default = self._judged_method(default_method)
+        if judged_default is None:
+            raise ValueError("invalid default MFA method")
+        self._default_method = judged_default
         self._providers: dict[MfaMethod, MfaProvider] = {
             MfaMethod.TOTP: TotpMfaProvider(),
         }
@@ -817,12 +823,55 @@ class MfaManager:
 
     @staticmethod
     def _mint_backup_codes() -> list[str]:
-        return [secrets.token_hex(8).upper() for _ in range(10)]
+        # Unique within the batch (mfa-check 20261228): the
+        # gateway mint already dedupes; ten copies of one
+        # code here would spend once and strand the user.
+        codes: list[str] = []
+        for _ in range(100):
+            if len(codes) >= 10:
+                return codes
+            candidate = secrets.token_hex(8).upper()
+            if candidate not in codes:
+                codes.append(candidate)
+        raise ValueError("could not mint unique backup codes")
+
+    def _table(self, name: str):
+        """Exact dict table or None (tampered container)."""
+        table = getattr(self, name, None)
+        return table if type(table) is dict else None
+
+    def _enabled_contains(self, judged_user: str) -> bool:
+        """Enabled membership, exact set of exact strings.
+
+        A tampered string container read substring membership
+        (``"ali" in "alicebob"``) and an evil-eq element
+        fabricated an enabled user (mfa-check 20261228).
+        """
+        enabled = getattr(self, "_enabled_users", None)
+        if type(enabled) not in (set, frozenset):
+            return False
+        return any(type(row) is str and row == judged_user
+                   for row in list(enabled)[:10000])
+
+    def _ensure_tables(self) -> None:
+        """Mutation surfaces rebuild tampered containers.
+
+        Read surfaces fail closed on a tampered container;
+        enable/disable/regenerate replace it with fresh
+        exact state instead of crashing on ``.pop``/``.add``
+        (mfa-check 20261228).
+        """
+        for name in ("_user_secrets", "_backup_codes",
+                     "_last_used_step", "_failures"):
+            if type(getattr(self, name, None)) is not dict:
+                setattr(self, name, {})
+        if type(getattr(self, "_enabled_users", None)) is not set:
+            self._enabled_users = set()
 
     def enable_mfa(
         self,
         user_id: str,
-        method: MfaMethod = MfaMethod.TOTP,
+        method: MfaMethod = None,
     ) -> tuple[str, str]:
         """Enable MFA for a user.
 
@@ -832,16 +881,24 @@ class MfaManager:
         judged_user = self._judged_user(user_id)
         if judged_user is None:
             raise ValueError("invalid user_id")
-        judged_method = self._judged_method(method)
-        provider = (self._providers.get(judged_method)
-                    if judged_method is not None else None)
+        judged_method = self._judged_method(
+            self._default_method if method is None else method)
+        providers = self._table("_providers")
+        provider = (providers.get(judged_method)
+                    if providers is not None
+                    and judged_method is not None else None)
         if provider is None:
             raise ValueError("Unsupported MFA method")
 
         secret = provider.generate_secret()
         uri = provider.get_provisioning_uri(
             secret, judged_user, "Jarvis AI OS")
-        self._user_secrets.setdefault(judged_user, {})[judged_method] = secret
+        self._ensure_tables()
+        existing = self._user_secrets.get(judged_user)
+        if type(existing) is not dict:
+            existing = {}
+            self._user_secrets[judged_user] = existing
+        existing[judged_method] = secret
         self._enabled_users.add(judged_user)
         self._backup_codes[judged_user] = self._mint_backup_codes()
         self._last_used_step.pop(judged_user, None)
@@ -857,7 +914,7 @@ class MfaManager:
         judged_user = self._judged_user(user_id)
         if judged_user is None or type(code) is not str or not code:
             return False
-        if judged_user not in self._enabled_users:
+        if not self._enabled_contains(judged_user):
             return False
         # Method judged before anything is spent
         # (totp-check-b): garbage methods burned backup
@@ -870,7 +927,12 @@ class MfaManager:
         # crashed the subtraction, future stamps pinned the
         # account forever. Only exact finite stamps inside
         # the window count; the scan is bounded.
-        raw_failures = self._failures.get(judged_user, [])
+        failures_table = self._table("_failures")
+        if failures_table is None:
+            # Rate-limit state unknown: fail closed instead
+            # of crashing or verifying uncounted.
+            return False
+        raw_failures = failures_table.get(judged_user, [])
         failures = []
         if type(raw_failures) is list:
             for stamp in raw_failures[:10000]:
@@ -878,7 +940,7 @@ class MfaManager:
                         and abs(stamp) != float("inf") \
                         and 0 <= now - stamp < self._ATTEMPT_WINDOW:
                     failures.append(float(stamp))
-        self._failures[judged_user] = failures
+        failures_table[judged_user] = failures
         if len(failures) >= self._ATTEMPT_LIMIT:
             return False
 
@@ -890,7 +952,9 @@ class MfaManager:
         from src.common.totp_value import backup_code_canonical_or_none
 
         canonical = backup_code_canonical_or_none(code)
-        raw_backup = self._backup_codes.get(judged_user, [])
+        backup_table = self._table("_backup_codes")
+        raw_backup = backup_table.get(judged_user, []) \
+            if backup_table is not None else []
         backup_rows = raw_backup[:10000] \
             if type(raw_backup) is list else []
         if canonical is not None:
@@ -906,17 +970,20 @@ class MfaManager:
                 else:
                     kept.append(bc)
             if matched:
-                self._backup_codes[judged_user] = kept
-                self._failures.pop(judged_user, None)
+                backup_table[judged_user] = kept
+                failures_table.pop(judged_user, None)
                 return True
 
         if judged_method is not MfaMethod.TOTP:
             return fail()
-        provider = self._providers.get(judged_method) \
-            if type(self._providers) is dict else None
+        providers = self._table("_providers")
+        provider = providers.get(judged_method) \
+            if providers is not None else None
         if provider is None:
             return fail()
-        secrets_for_user = self._user_secrets.get(judged_user, {})
+        secrets_table = self._table("_user_secrets")
+        secrets_for_user = secrets_table.get(judged_user, {}) \
+            if secrets_table is not None else {}
         secret = secrets_for_user.get(judged_method) \
             if type(secrets_for_user) is dict else None
         if type(secret) is not str or not secret:
@@ -927,22 +994,40 @@ class MfaManager:
         step_fn = getattr(provider, "verify_code_step", None)
         if not callable(step_fn):
             return fail()
-        step = step_fn(secret, code)
-        if type(step) is not int or step < 0:
+        from src.common.totp_value import step_or_none
+
+        # Giant/future steps pin replay bookkeeping forever
+        # (mfa-check 20261228); judge against now/period.
+        step = step_or_none(
+            step_fn(secret, code), now,
+            getattr(provider, "_period", None))
+        if step is None:
             return fail()
-        last_used = self._last_used_step.get(judged_user, -1)
-        if type(last_used) is not int:
+        last_table = self._table("_last_used_step")
+        if last_table is None:
+            return fail()
+        raw_last = last_table.get(judged_user, -1)
+        if raw_last == -1 and type(raw_last) is int:
             last_used = -1
+        else:
+            # Tampered giant/garbage last-used refuses instead
+            # of pinning forever or resetting to -1 and
+            # reopening the spent step.
+            last_used = step_or_none(
+                raw_last, now, getattr(provider, "_period", None))
+            if last_used is None:
+                return fail()
         if step <= last_used:
             return fail()  # replay of a spent step
-        self._last_used_step[judged_user] = step
-        self._failures.pop(judged_user, None)
+        last_table[judged_user] = step
+        failures_table.pop(judged_user, None)
         return True
 
     def is_enabled(self, user_id: str) -> bool:
         """Check if MFA is enabled for a user."""
         judged_user = self._judged_user(user_id)
-        return judged_user is not None and judged_user in self._enabled_users
+        return judged_user is not None \
+            and self._enabled_contains(judged_user)
 
     def disable_mfa(self, user_id: str) -> bool:
         """Disable MFA for a user.
@@ -950,7 +1035,9 @@ class MfaManager:
         Returns True if MFA was previously enabled.
         """
         judged_user = self._judged_user(user_id)
-        if judged_user is not None and judged_user in self._enabled_users:
+        if judged_user is not None \
+                and self._enabled_contains(judged_user):
+            self._ensure_tables()
             self._enabled_users.discard(judged_user)
             self._user_secrets.pop(judged_user, None)
             self._backup_codes.pop(judged_user, None)
@@ -962,18 +1049,34 @@ class MfaManager:
     def get_backup_codes(self, user_id: str) -> list[str]:
         """Get remaining backup codes for a user."""
         judged_user = self._judged_user(user_id)
-        if judged_user is None:
+        if judged_user is None or not self._enabled_contains(judged_user):
             return []
-        rows = self._backup_codes.get(judged_user, [])
+        backup_table = self._table("_backup_codes")
+        rows = backup_table.get(judged_user, []) \
+            if backup_table is not None else []
         if type(rows) is not list:
             return []
-        return [row for row in rows[:10000] if type(row) is str]
+        # Only canonical backup-code rows echo back: tampered
+        # secret/huge rows rode this read verbatim, and
+        # duplicate rows double-counted the remainder
+        # (mfa-check 20261228).
+        from src.common.totp_value import (
+            backup_code_canonical_or_none)
+
+        codes = []
+        for row in rows[:10000]:
+            canonical = backup_code_canonical_or_none(row)
+            if canonical is not None and canonical not in codes:
+                codes.append(canonical)
+        return codes
 
     def regenerate_backup_codes(self, user_id: str) -> list[str]:
         """Regenerate backup codes for a user."""
         judged_user = self._judged_user(user_id)
-        if judged_user is None or judged_user not in self._enabled_users:
+        if judged_user is None \
+                or not self._enabled_contains(judged_user):
             raise ValueError("MFA not enabled for user")
+        self._ensure_tables()
         self._backup_codes[judged_user] = self._mint_backup_codes()
         return list(self._backup_codes[judged_user])
 
