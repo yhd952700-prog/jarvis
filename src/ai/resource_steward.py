@@ -40,6 +40,7 @@ fail-closed，绝不编造宽松判定。采样失败仍是 Python 侧真相：
 from __future__ import annotations
 
 import logging
+import math
 import os
 import threading
 import time
@@ -167,6 +168,13 @@ def pressure() -> dict:
     last_age, file_age = _owner_signal_ages()
     try:
         cpu_pct, mem_pct, source = _sample_system()
+        # resource-check: a giant/evil sample crashed round()
+        # despite the never-throw contract; unusable sample
+        # facts are sampling-unavailable truth (None, no numbers).
+        for value in (cpu_pct, mem_pct):
+            if type(value) not in (int, float) or not math.isfinite(value):
+                raise ValueError("sample is not a finite number")
+        cpu_pct, mem_pct = float(cpu_pct), float(mem_pct)
     except Exception:
         cpu_pct = mem_pct = source = None
     try:
@@ -189,6 +197,23 @@ def pressure() -> dict:
                         if cpu_pct is not None else None),
             "mem_pct": (round(float(mem_pct), 1)
                         if mem_pct is not None else None),
+            "owner_active": False,
+            "reason": "core_unavailable; failing closed as strained",
+        }
+        with _lock:
+            _cache = result
+            _cache_at = now_mono
+        return dict(result)
+    # resource-check: a malformed verdict raised KeyError out
+    # of pressure(); shape-check and fail closed strained.
+    if type(verdict) is not dict or not all(
+            key in verdict for key in (
+                "owner_active", "sampling_unavailable", "raw_level",
+                "level", "pending_level", "pending_count")):
+        result = {
+            "level": "strained",
+            "cpu_pct": (round(cpu_pct, 1) if cpu_pct is not None else None),
+            "mem_pct": (round(mem_pct, 1) if mem_pct is not None else None),
             "owner_active": False,
             "reason": "core_unavailable; failing closed as strained",
         }
@@ -237,12 +262,26 @@ def pressure() -> dict:
 def _weight_facts(task_weight: Any) -> dict:
     """权重 typed facts：数字/字符串原样进 IPC，其它类型只报 kind
     （旧公式对非数字非字符串走别名表未命中 -> normal，TS 核同口径；
-    任意对象的 repr 绝不进 IPC）。"""
-    if isinstance(task_weight, (int, float)) and not isinstance(
-            task_weight, bool):
-        return {"weight_kind": "number",
-                "weight_number": float(task_weight)}
-    if isinstance(task_weight, str):
+    任意对象的 repr 绝不进 IPC）。
+
+    resource-check: exact types only -- an evil int/float
+    subclass ran its __float__ hook and fabricated the weight,
+    a giant int crashed float() outside throttle's try, and an
+    evil/overlong string crossed IPC unbounded.  A giant exact
+    int saturates to a finite fact of the same sign (the TS
+    core still judges the thresholds); overlong text cannot
+    match an alias and reads other/normal, same verdict.
+    """
+    if type(task_weight) is int:
+        try:
+            return {"weight_kind": "number",
+                    "weight_number": float(task_weight)}
+        except OverflowError:
+            return {"weight_kind": "number",
+                    "weight_number": 1e308 if task_weight > 0 else -1e308}
+    if type(task_weight) is float:
+        return {"weight_kind": "number", "weight_number": task_weight}
+    if type(task_weight) is str and len(task_weight) <= 64:
         return {"weight_kind": "string", "weight_text": task_weight}
     return {"weight_kind": "other"}
 

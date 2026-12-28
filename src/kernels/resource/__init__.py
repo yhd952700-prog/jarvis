@@ -160,7 +160,10 @@ class Quota:
             return 1.0
         if limit <= 0:
             return 0.0
-        return (used + reserved) / limit
+        # resource-check: used+reserved overflowed to inf for
+        # huge buckets; ratio per bucket saturates finite.
+        ratio = used / limit + reserved / limit
+        return ratio if ratio == ratio and ratio != float("inf") else 1e308
 
     @property
     def is_exhausted(self) -> bool:
@@ -365,8 +368,14 @@ class ResourceQuotaManager(Kernel):
             # PARENT scope. Using the requested scope's key here produced an id
             # that no quota answers to, so commit()/release() could never resolve
             # it and the parent quota's ``reserved`` leaked forever.
+            # resource-check: 8 hex chars (32 bits) collide and
+            # silently overwrite a live allocation, leaking its
+            # reserved bucket.  Full id, unique in the table.
+            alloc_id = uuid.uuid4().hex
+            while alloc_id in self._allocations:
+                alloc_id = uuid.uuid4().hex
             allocation = Allocation(
-                id=str(uuid.uuid4())[:8],
+                id=alloc_id,
                 quota_id=self._quota_key(quota.scope, quota.owner, quota.resource_type),
                 amount=amount,
                 owner=owner,
@@ -669,16 +678,31 @@ class ResourceQuotaManager(Kernel):
                 if resource_type and quota.resource_type != resource_type:
                     continue
 
-                # Find allocations for this quota
+                # Find allocations for this quota.  Snapshot copies
+                # only, judged: a mutated stored allocation echoed
+                # its shadow owner and secret purpose verbatim
+                # (resource-check); live objects never leave here.
+                from src.common.limit_value import judged_quota_purpose
                 quota_allocations = [
-                    a for a in self._allocations.values()
+                    Allocation(
+                        id=a.id if type(a.id) is str else "",
+                        quota_id=a.quota_id if type(a.quota_id) is str else "",
+                        amount=_quota_number(a.amount) or 0.0,
+                        owner=_judged_owner(a.owner) or "",
+                        purpose=judged_quota_purpose(a.purpose),
+                        created_at=a.created_at,
+                        expires_at=a.expires_at,
+                        metadata=_judged_metadata(a.metadata),
+                        committed=a.committed is True,
+                    )
+                    for a in self._allocations.values()
                     if a.quota_id == self._quota_key(quota.scope, quota.owner, quota.resource_type)
                 ]
 
                 usage = ResourceUsage(
                     resource_type=quota.resource_type,
                     scope=quota.scope,
-                    owner=quota.owner,
+                    owner=_judged_owner(quota.owner) or "",
                     limit=_quota_number(quota.limit) or 0.0,
                     used=_quota_number(quota.used) or 0.0,
                     reserved=_quota_number(quota.reserved) or 0.0,
@@ -763,8 +787,13 @@ class ResourceQuotaManager(Kernel):
                 if t not in by_type:
                     by_type[t] = {"count": 0, "total_limit": 0, "total_used": 0}
                 by_type[t]["count"] += 1
-                by_type[t]["total_limit"] += _quota_number(quota.limit) or 0.0
-                by_type[t]["total_used"] += _quota_number(quota.used) or 0.0
+                # resource-check: huge limits summed to inf.
+                for field_name, raw in (("total_limit", quota.limit),
+                                        ("total_used", quota.used)):
+                    total = by_type[t][field_name] + (_quota_number(raw) or 0.0)
+                    by_type[t][field_name] = (
+                        total if total == total and total != float("inf")
+                        else 1e308)
 
             return {
                 "total_quotas": total_quotas,

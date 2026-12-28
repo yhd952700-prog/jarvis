@@ -256,7 +256,11 @@ function normalizeWeight(params: Obj): string {
         "weight_text must be a string for a string weight",
       );
     }
-    return WEIGHT_ALIASES[text.trim().toLowerCase()] ?? "normal";
+    // resource-check: fullwidth/NBSP shadow spellings of
+    // "heavy" read normal and dodged the throttle; one
+    // NFKC identity, bounded scan.
+    if (text.length > 64) return "normal";
+    return WEIGHT_ALIASES[text.normalize("NFKC").trim().toLowerCase()] ?? "normal";
   }
   if (kind === "other") return "normal";
   return fail(
