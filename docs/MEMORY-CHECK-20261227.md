@@ -147,3 +147,34 @@ Windows real machine, live mem0/model memory loop. Not
 pushed public, no tags. Stock bad rows read-cleaned/skipped,
 not rewritten or deleted (Hughes approved deletion; backup +
 list + CI-green round still required, not done in this line).
+
+## memory-check-e 20261227
+
+Residual exact/secret/unbounded shapes in the sole authority
+`src/common/memory_value.py` (a-d judged surfaces not redone;
+probe first, temp dir only). Fixed: CGJ/variation-selector
+invisible identity suffixes split shadow spellings while
+ZWNJ/ZWJ legitimate name/emoji joiners were rejected;
+`judged_str_list` sorted unbounded sets and kept duplicate/
+50k-char items; context sensitive-key variants (x-api-key,
+auth, bearer, cookie, session, otp) rode along and
+normalised duplicate keys both presented; Arabic-digit and
+underscore score strings parsed silently; empty/astronomical
+embeddings accepted; far-future (year 9999) memory timestamps
+accepted (now past + 300s skew). Legit author/tokenizer keys,
+emoji VS16, numeric-string score and normal embeddings kept.
+
+Guards `tests/test_memory_check_e_20261227.py` red 4 ->
+green 4. Narrow regression guards b/c/c26/d/e + guard file
+40 passed (`--noconftest` under high load, terminal proof is
+CI); memory-check-a file cannot collect in the sparse tree
+(missing root `error_types.py`, pre-existing). One d fixture
+synchronised to dedupe semantics (cap assertion unchanged).
+Ruff F,E9 clean; premerge script not in sparse tree, not run,
+stated honestly. Tests zero deletion.
+
+Unverified: CI terminal, full conftest, resident old tree,
+Windows real machine, live mem0/model memory loop. Not
+pushed public, no tags. Stock bad rows read-cleaned/skipped,
+not rewritten or deleted (Hughes approved deletion; backup +
+list + CI-green round still required, not done in this line).

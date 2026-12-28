@@ -12,6 +12,8 @@ secret 形委托 session_value、context 节点/字符双预算。
 """
 from __future__ import annotations
 import math
+import re
+import time
 import unicodedata
 from itertools import islice
 from typing import Any, Optional
@@ -47,7 +49,18 @@ _SENSITIVE = {
     "token", "approvalid", "password", "passwd", "secret", "apikey",
     "authorization", "credential", "credentials", "privatekey",
     "accesstoken", "refreshtoken", "authtoken", "sessiontoken",
-    "clientsecret", "accesskey", "secretkey",
+    "clientsecret", "accesskey", "secretkey", "auth", "bearer",
+    "cookie", "session", "otp",
+}
+_SENSITIVE_SUFFIXES = (
+    "apikey", "accesstoken", "refreshtoken", "authtoken",
+    "sessiontoken", "clientsecret", "secretkey", "privatekey",
+    "password", "passwd", "authorization", "credential",
+    "credentials",
+)
+_SENSITIVE_SEGMENTS = {
+    "token", "password", "passwd", "secret", "auth", "bearer",
+    "cookie", "session", "otp", "credential", "credentials",
 }
 _RAW_SLACK = 1024
 _CONTEXT_NODES = 10000
@@ -60,12 +73,34 @@ def _secret(text: str) -> bool:
     return secret_shaped_text(text)
 
 
-def _unsafe(text: str, *, multiline: bool = True) -> bool:
+def _is_variation_selector(ch: str) -> bool:
+    return "\ufe00" <= ch <= "\ufe0f" or "\U000e0100" <= ch <= "\U000e01ef"
+
+
+def _unsafe(text: str, *, multiline: bool = True,
+            identity: bool = False) -> bool:
+    prev = ""
     for ch in text:
         if multiline and ch in "\n\t\r":
+            prev = ch
+            continue
+        if ch in ("\u200c", "\u200d"):  # ZWNJ/ZWJ: names, emoji
+            if identity:
+                return True
+            prev = ch
+            continue
+        if ch == "\u034f":  # combining grapheme joiner: invisible
+            return True
+        if _is_variation_selector(ch):
+            # Legitimate only as emoji presentation selector in body
+            # text; in identity/labels it splits shadow spellings.
+            if identity or not prev or ord(prev) < 0x2000:
+                return True
+            prev = ch
             continue
         if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
             return True
+        prev = ch
     return False
 
 
@@ -75,12 +110,14 @@ def _judged_cap(cap: Any, maximum: int, default: Optional[int] = None):
     return cap
 
 
-def _exact_text(value: Any, cap: int) -> Optional[str]:
+def _exact_text(value: Any, cap: int,
+                identity: bool = False) -> Optional[str]:
     """Exact bounded non-secret text, stripped; raw length first."""
     if type(value) is not str or len(value) > cap + _RAW_SLACK:
         return None
     text = value.strip()
-    if not text or len(text) > cap or _unsafe(text) or _secret(text):
+    if not text or len(text) > cap \
+            or _unsafe(text, identity=identity) or _secret(text):
         return None
     return text
 
@@ -100,7 +137,7 @@ def judged_text_or_none(value: Any, cap: int = 100000) -> Optional[str]:
 
 def judged_identity(value: Any) -> Optional[str]:
     """Space/employee/project identity: true text, no whitespace/control."""
-    text = judged_text_or_none(value, cap=256)
+    text = _exact_text(value, 256, identity=True)
     if text is None or any(ch.isspace() or ord(ch) < 32 for ch in text):
         return None
     return text
@@ -149,7 +186,7 @@ def judged_interval(value: Any, default: float) -> float:
 
 
 def judged_id(value: Any) -> Optional[str]:
-    text = _exact_text(value, 256)
+    text = _exact_text(value, 256, identity=True)
     if text is None or any(ch.isspace() for ch in text):
         return None
     return text
@@ -162,14 +199,20 @@ def judged_str_list(value: Any, cap: int = 200) -> list:
     if type(value) is str:
         value = [value]
     if type(value) in (set, frozenset):
+        # Bounded scan: never sort an unbounded set.
         value = sorted(
-            (v for v in value if type(v) is str), key=lambda v: v)
+            (v for v in islice(value, 10000) if type(v) is str),
+            key=lambda v: v)
     if type(value) not in (list, tuple):
         return []
     out = []
+    seen = set()
+    total = 0
     for item in value[:judged_cap]:
-        text = judged_text_or_none(item)
-        if text:
+        text = judged_text_or_none(item, cap=10000)
+        if text and text not in seen and total + len(text) <= 200000:
+            seen.add(text)
+            total += len(text)
             out.append(text)
     return out
 
@@ -196,7 +239,7 @@ def judged_count(value: Any, default: int, lo: int = 1,
 
 def _score_number(value: Any) -> Optional[float]:
     if type(value) is str:
-        if len(value) > 64:
+        if len(value) > 64 or not value.isascii() or "_" in value:
             return None
         try:
             number = float(value.strip())
@@ -232,8 +275,11 @@ def judged_timestamp(value: Any, default: float = 0.0) -> float:
     fallback = fallback_number if fallback_number is not None \
         and 0 <= fallback_number <= _TIMESTAMP_MAX else 0.0
     number = _exact_number(value)
+    # Memory timestamps are past facts; far-future stamps are forged
+    # (300s clock-skew tolerance, same as other authorities).
     return number if number is not None \
-        and 0 <= number <= _TIMESTAMP_MAX else fallback
+        and 0 <= number <= min(_TIMESTAMP_MAX, time.time() + 300) \
+        else fallback
 
 
 def judged_duration_ms(value: Any) -> float:
@@ -250,7 +296,13 @@ def _sensitive_key(key: Any) -> bool:
         return True
     normalised = "".join(
         ch for ch in key.lower() if ch.isalnum())
-    return normalised in _SENSITIVE
+    if normalised in _SENSITIVE \
+            or normalised.endswith(_SENSITIVE_SUFFIXES):
+        return True
+    segments = [seg.lower() for seg in
+                re.split(r"[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])", key)
+                if seg]
+    return any(seg in _SENSITIVE_SEGMENTS for seg in segments)
 
 
 class _Budget:
@@ -273,12 +325,15 @@ def _clean(value: Any, budget: _Budget, depth: int = 0) -> Any:
         out = {}
         for key, item in islice(value.items(), 1000):
             if type(key) is not str or len(key) > 512 \
-                    or _unsafe(key, multiline=False) or _secret(key) \
-                    or _sensitive_key(key):
+                    or _unsafe(key, multiline=False, identity=True) \
+                    or _secret(key) or _sensitive_key(key):
                 continue
+            canonical = key.strip()
+            if not canonical or canonical in out:
+                continue  # normalised duplicate: first row wins
             cleaned = _clean(item, budget, depth + 1)
             if cleaned is not _DROP:
-                out[key] = cleaned
+                out[canonical] = cleaned
         return out
     if type(value) in (list, tuple):
         out = []
@@ -329,12 +384,12 @@ def judged_access_count(value: Any) -> int:
 def judged_embedding(value: Any) -> Optional[list]:
     """Embedding vector: finite numbers only, bounded; garbage -> None."""
     if value is None or type(value) not in (list, tuple) \
-            or len(value) > 8192:
+            or not value or len(value) > 8192:
         return None
     out = []
     for item in value:
         number = _exact_number(item)
-        if number is None:
+        if number is None or abs(number) > 1e6:
             return None
         out.append(number)
     return out

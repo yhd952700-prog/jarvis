@@ -68,7 +68,7 @@ def test_numeric_giant_evil_garbage_bounds():
 def test_str_list_exact_secret_cap():
     assert m.judged_str_list(EvilList()) == []
     assert m.judged_str_list([SECRET, "ok"]) == ["ok"]
-    assert m.judged_str_list(["a"] * 5000, cap=EvilInt(5)) == ["a"] * 200
+    assert m.judged_str_list([f"a{i}" for i in range(5000)], cap=EvilInt(5)) == [f"a{i}" for i in range(200)]  # e: dedupe, cap still 200
 
 
 def test_context_exact_secret_camel_breadth_dag():
