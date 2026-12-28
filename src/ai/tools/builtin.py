@@ -977,13 +977,22 @@ class DateTimeTool(BaseTool):
             }
 
         if action == "add_days":
+            from src.common.duration_value import judged_days
+            judged = judged_days(days)
+            if judged is None:
+                raise ValueError(
+                    "days must be a whole number of days")
             dt = now if gate_action == "use_now" else \
                 self._parse_date(date_str)
-            result = dt + timedelta(days=days)
+            try:
+                result = dt + timedelta(days=judged)
+            except OverflowError:
+                raise ValueError(
+                    "result date out of range") from None
             return {
                 "operation": "add_days",
                 "original": dt.strftime("%Y-%m-%d"),
-                "days_added": days,
+                "days_added": judged,
                 "result": result.strftime("%Y-%m-%d"),
             }
 

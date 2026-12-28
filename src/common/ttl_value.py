@@ -21,7 +21,6 @@ neither mint permanent tokens nor crash expiry arithmetic.
 """
 from __future__ import annotations
 
-import math
 import os
 import re
 from datetime import timedelta
@@ -31,6 +30,8 @@ from .duration_value import (
     MAX_DURATION_SECONDS,
     bounded_duration,
     clamped_duration,
+    judged_duration_default,
+    judged_duration_window,
 )
 
 __all__ = ["approval_timeout_or_raise", "clamped_ttl",
@@ -55,20 +56,14 @@ def _ttl_shape_ok(value: Any) -> bool:
 
 
 def _judged_window(low: Any, high: Any) -> tuple:
-    judged_low = low if type(low) in (int, float) \
-        and math.isfinite(low) and 0.0 <= low <= MAX_DURATION_SECONDS \
-        else 0.0
-    judged_high = high if type(high) in (int, float) \
-        and math.isfinite(high) \
-        and judged_low <= high <= MAX_DURATION_SECONDS \
-        else MAX_DURATION_SECONDS
-    return float(judged_low), float(judged_high)
+    # duration-check 2026-12-28: window/default judgement is
+    # duration_value's sole authority; local copy deleted.
+    # TTL floor stays 0 (a negative TTL window is garbage).
+    return judged_duration_window(low, high, floor=0.0)
 
 
 def _judged_default(default: Any, low: float, high: float) -> float:
-    if type(default) in (int, float) and math.isfinite(default):
-        return min(max(float(default), low), high)
-    return float(low)
+    return judged_duration_default(default, low, high)
 
 
 def judged_ttl(

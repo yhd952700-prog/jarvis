@@ -12,8 +12,9 @@ default. Retry is allowed only for a true ``True``.
 """
 from __future__ import annotations
 
-import math
 from typing import Any
+
+from .duration_value import judged_duration_number
 
 __all__ = [
     "retry_allowed",
@@ -27,14 +28,22 @@ __all__ = [
 MAX_TIMEOUT_SECONDS = 86400.0
 
 
-def _usable(value: Any, high: float) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+def _judged_high(high: Any) -> float:
+    # duration-check 2026-12-28: inf/NaN/garbage high widened
+    # the wait ceiling without bound; garbage reads the cap.
+    judged = judged_duration_number(high)
+    if judged is None or not 0 < judged <= MAX_TIMEOUT_SECONDS:
+        return MAX_TIMEOUT_SECONDS
+    return judged
+
+
+def _usable(value: Any, high: float, *, allow_text: bool = False) -> float | None:
+    # Exact/canonical only (duration authority): shadow-digit
+    # text and evil subclass hooks forged timeouts via float().
+    if type(value) is str and not allow_text:
         return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    if not math.isfinite(number) or not 0 < number <= high:
+    number = judged_duration_number(value)
+    if number is None or not 0 < number <= _judged_high(high):
         return None
     return number
 
@@ -59,12 +68,7 @@ def timeout_seconds_or_none(
     by the same rule: ``"inf"``/``"nan"``/huge/bool/container
     never read as a usable wait.
     """
-    if isinstance(value, str):
-        try:
-            value = float(value.strip())
-        except (TypeError, ValueError, OverflowError):
-            return None
-    return _usable(value, high)
+    return _usable(value, high, allow_text=True)
 
 
 def timeout_seconds_judged(

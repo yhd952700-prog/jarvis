@@ -27,6 +27,8 @@ deleted.
 from __future__ import annotations
 
 import math
+import re
+from decimal import Decimal
 from typing import Any, Optional
 
 #: Hard ceiling for any single duration judgement: 10 years in
@@ -35,21 +37,104 @@ from typing import Any, Optional
 MAX_DURATION_SECONDS = 10 * 365 * 86400.0
 
 
+# duration-check 2026-12-28: only canonical decimal text is a
+# duration spelling. float() silently accepted fullwidth/Arabic
+# digits, underscores, signs, leading zeros and exponents as
+# second spellings, and evil subclass/object __float__ hooks
+# forged durations on every direct caller that bypassed the
+# TTL shape gate. Exact int/float/Decimal and padded canonical
+# text keep the shipped setter contract (" 60 ", Decimal).
+_CANONICAL_DURATION_TEXT = re.compile(
+    r"^-?(0|[1-9]\d*)(\.\d+)?$")
+
+
+def judged_duration_number(value: Any) -> Optional[float]:
+    """Exact finite number or canonical text as float, else None."""
+    if type(value) is int:
+        if value.bit_length() > 1023:
+            return None
+        return float(value)
+    if type(value) is float:
+        return value if math.isfinite(value) else None
+    if type(value) is Decimal:
+        if not value.is_finite() or abs(value.adjusted()) > 308:
+            return None
+        return float(value)
+    if type(value) is str:
+        text = value.strip(" \t")
+        if len(text) <= 32 and _CANONICAL_DURATION_TEXT.match(text):
+            return float(text)
+    return None
+
+
+def judged_duration_window(
+        low: Any, high: Any, *, floor: float = -MAX_DURATION_SECONDS
+) -> tuple:
+    """Judged [low, high]; garbage reads the shipped bounds.
+
+    duration-check 2026-12-28: inf/NaN/str/bool bounds and
+    low>high rode into the TS facts and the verdict check, so a
+    garbage window could widen or void the judgement.
+    """
+    judged_low = judged_duration_number(low)
+    if judged_low is None or not floor <= judged_low <= MAX_DURATION_SECONDS:
+        judged_low = max(floor, 0.0)
+    judged_high = judged_duration_number(high)
+    if judged_high is None or not judged_low <= judged_high \
+            <= MAX_DURATION_SECONDS:
+        judged_high = MAX_DURATION_SECONDS
+    return judged_low, judged_high
+
+
+def judged_duration_default(
+        default: Any, low: float, high: float) -> float:
+    """Judged caller default clamped into the window.
+
+    duration-check 2026-12-28: inf/NaN/huge/bool/str defaults
+    rode straight out of or_default/clamped on garbage input
+    (a permanent or crashing duration); garbage reads ``low``.
+    """
+    judged = judged_duration_number(default)
+    if judged is None:
+        return float(low)
+    return min(max(judged, low), high)
+
+
+def judged_days(value: Any) -> Optional[int]:
+    """Whole days within 100 years, else None.
+
+    duration-check 2026-12-28 (2026-12-27 residual): builtin
+    add_days fed caller days straight to timedelta -- bool read
+    1, float shifted hours, str/huge/inf crashed, evil hooks
+    forged. Exact int / integral exact float only.
+    """
+    if type(value) is int:
+        return value if abs(value) <= 36500 else None
+    if type(value) is float and math.isfinite(value) \
+            and value.is_integer() and abs(value) <= 36500:
+        return int(value)
+    return None
+
+
 def _fact(value: Any):
-    """Probe: kind + float() repr string; verdict in TS."""
+    """Probe: kind + judged number repr string; verdict in TS."""
     if value is None:
         return {"kind": "none", "value": None}
     if isinstance(value, bool):
         return {"kind": "bool", "value": None}
-    try:
-        return {"kind": "value", "value": repr(float(value))}
-    except (TypeError, ValueError, OverflowError):
+    judged = judged_duration_number(value)
+    if judged is None:
         return {"kind": "invalid", "value": None}
+    return {"kind": "value", "value": repr(judged)}
 
 
 def _judge(method: str, value: Any, **extra: Any) -> Optional[float]:
-    low = extra.get("low", 0.0)
-    high = extra.get("high", MAX_DURATION_SECONDS)
+    low, high = judged_duration_window(
+        extra.get("low", 0.0), extra.get("high", MAX_DURATION_SECONDS))
+    extra["low"], extra["high"] = low, high
+    if "default" in extra:
+        extra["default"] = judged_duration_default(
+            extra["default"], low, high)
     from src.dual_engine.duration_value_judgement import judge
 
     params = {"value": _fact(value)}
@@ -71,18 +156,11 @@ def _judge(method: str, value: Any, **extra: Any) -> Optional[float]:
     # default, which or_default/clamped may return as-is).
     if not math.isfinite(value):
         return None
-    try:
-        lo, hi = float(low), float(high)  # type: ignore[arg-type]
-    except (TypeError, ValueError, OverflowError):
-        return None
-    if lo <= value <= hi:
+    if low <= value <= high:
         return value
     default = extra.get("default")
-    try:
-        if default is not None and value == float(default):  # type: ignore[arg-type]
-            return value
-    except (TypeError, ValueError, OverflowError):
-        pass
+    if default is not None and value == default:
+        return value
     return None
 
 
@@ -103,7 +181,10 @@ def duration_or_default(
     """Stored/configured duration if usable, else the safe ``default``."""
     duration = _judge(
         "or_default", value, low=low, high=high, default=default)
-    return float(default) if duration is None else duration
+    if duration is not None:
+        return duration
+    judged_low, judged_high = judged_duration_window(low, high)
+    return judged_duration_default(default, judged_low, judged_high)
 
 
 def clamped_duration(
@@ -117,7 +198,10 @@ def clamped_duration(
     """
     duration = _judge(
         "clamped", value, low=low, high=high, default=default)
-    return float(default) if duration is None else duration
+    if duration is not None:
+        return duration
+    judged_low, judged_high = judged_duration_window(low, high)
+    return judged_duration_default(default, judged_low, judged_high)
 
 
 # --- duration-check 2026-12-27: contract envelope shapes ---

@@ -211,11 +211,21 @@ def tray_text_for_display(value: Any, max_chars: int) -> str:
 def duration_or_default(
     value: Any, default: float, *, low: float, high: float
 ) -> float:
-    """Finite duration clamped to [low, high], else default."""
+    """Finite duration clamped to [low, high], else default.
+
+    duration-check 2026-12-28: garbage bounds/default rode
+    out (NaN low + inf high read inf, inf default read inf);
+    window/default judgement delegates duration_value.
+    """
+    from src.common.duration_value import (
+        judged_duration_default, judged_duration_window)
+    judged_low, judged_high = judged_duration_window(
+        low, high, floor=0.0)
     duration = _exact_number(value)
     if duration is None:
-        return default
-    return min(high, max(low, duration)) + 0.0
+        return judged_duration_default(
+            default, judged_low, judged_high)
+    return min(judged_high, max(judged_low, duration)) + 0.0
 
 
 __all__ = [
