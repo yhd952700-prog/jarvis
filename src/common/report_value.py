@@ -37,13 +37,91 @@ _MAX_RAW = 8192
 
 
 def _unsafe(text: str) -> bool:
-    return any(unicodedata.category(ch) in
-               ("Cc", "Cf", "Cs", "Zl", "Zp") for ch in text)
+    # report-check-f: noncharacters/invisible fillers too
+    # (audit authority per char); ZWNJ/ZWJ keep for real text.
+    from src.common.audit_value import _unsafe as _audit_unsafe
+    return any(_audit_unsafe(ch) or unicodedata.category(ch) in
+               ("Zl", "Zp") for ch in text)
 
 
 def _secret(text: str) -> bool:
-    from src.common.session_value import secret_shaped_text
-    return secret_shaped_text(text)
+    # report-check-f: separator-split spellings
+    # (``sk-|<token>`` / ``s.k.-<token>``) judge as the secret.
+    from src.common.audit_value import _split_secret
+    if _split_secret(text):
+        return True
+    compact = "".join(ch for ch in text if ch not in ".|:_/")
+    return compact != text and _split_secret(compact)
+
+
+def _shadow_spelling(text: str) -> bool:
+    """Mixed-script homoglyph spelling; pure non-Latin keeps."""
+    if not any(ch.isascii() and ch.isalpha() for ch in text):
+        return False
+    from src.common.principal_names import shadow_fold_text
+    demarked = "".join(
+        ch for ch in unicodedata.normalize("NFKD", text)
+        if not unicodedata.category(ch).startswith("M")
+        and ch not in ("\u200c", "\u200d")).casefold()
+    return shadow_fold_text(text) != demarked
+
+
+def _canonical_text(value: Any, cap: int) -> str:
+    """NFKC + Zs folding + whitespace collapse: one identity.
+
+    Fullwidth/NBSP/multi-space spellings are not second rows;
+    homoglyph/filler/noncharacter, pure-punctuation and
+    split-secret text read blank.  Pure non-Latin and
+    café/★ keep (report-check-f).
+    """
+    if type(value) is not str or len(value) > _MAX_RAW:
+        return ""
+    text = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in unicodedata.normalize("NFKC", value))
+    text = " ".join(text.split())
+    if not text or _unsafe(text) or _shadow_spelling(text) \
+            or _secret(text):
+        return ""
+    if not any(ch.isalnum()
+               or unicodedata.category(ch).startswith("S")
+               for ch in text):
+        return ""
+    return text[:cap]
+
+
+def _squashed(text: str) -> str:
+    from src.common.principal_names import shadow_fold_text
+    return "".join(shadow_fold_text(text).split())
+
+
+def _vocab(value: Any, vocab) -> Optional[str]:
+    """Vocabulary word by exact or shadow spelling, else None."""
+    if type(value) is not str or len(value) > 64:
+        return None
+    folded = _squashed(value)
+    for word in vocab:
+        if folded == _squashed(word):
+            return word
+    return None
+
+
+def _fields(value: Any, known) -> Optional[dict]:
+    """Known fields by exact/shadow spelling; conflict None.
+
+    Unknown keys are dropped here; callers that refuse unknown
+    keys check the raw exact key set themselves.
+    """
+    if type(value) is not dict:
+        return None
+    from src.common.audit_value import _shadow_fields
+    return _shadow_fields(value, known)
+
+
+def _exact_keys(value: dict) -> Optional[set]:
+    if any(type(key) is not str for key in value):
+        return None
+    return set(value)
 
 
 def _bounded_float(value: Any) -> Optional[float]:
@@ -52,7 +130,9 @@ def _bounded_float(value: Any) -> Optional[float]:
     if type(value) is int and value.bit_length() > 1024:
         return None
     result = float(value)
-    return result if math.isfinite(result) else None
+    if not math.isfinite(result):
+        return None
+    return 0.0 if result == 0 else result
 
 
 def report_count(value: Any) -> int:
@@ -66,25 +146,29 @@ def report_count(value: Any) -> int:
 
 def report_text(value: Any, fallback: str = "") -> str:
     """Bounded real text only; containers/numbers read fallback."""
-    if type(value) is str and len(value) <= _MAX_RAW and \
-            value.strip() and not _unsafe(value) and \
-            not _secret(value):
-        return value.strip()[:_MAX_TEXT]
-    if type(fallback) is str and len(fallback) <= _MAX_RAW and \
-            not _unsafe(fallback) and not _secret(fallback):
-        return fallback
-    return ""
+    text = _canonical_text(value, _MAX_TEXT)
+    if text:
+        return text
+    return _canonical_text(fallback, _MAX_TEXT)
 
 
 def report_text_list(value: Any) -> list:
-    """Bounded list of bounded real text items only."""
+    """Bounded list of bounded real text items only.
+
+    Garbage prefix rows must not mask real items past the
+    output cap; the scan itself stays bounded and canonical
+    duplicates collapse (report-check-f).
+    """
     if type(value) not in (list, tuple):
         return []
-    out = []
-    for item in value[:_MAX_ITEMS]:
+    out, seen = [], set()
+    for item in value[:10000]:
         text = report_text(item)
-        if text:
+        if text and text not in seen:
+            seen.add(text)
             out.append(text)
+            if len(out) >= _MAX_ITEMS:
+                break
     return out
 
 
@@ -106,14 +190,21 @@ def report_avg_latency(total_ms: Any, completed: Any,
 
 
 def report_mapping(value: Any) -> dict:
-    """Real dict registry with bounded text keys only."""
+    """Real dict registry with bounded text keys only.
+
+    Canonical duplicate keys keep the first row, never
+    overwrite it; garbage prefix rows must not mask real
+    keys (report-check-f).
+    """
     if type(value) is not dict:
         return {}
     out = {}
-    for key, item in islice(value.items(), 10000):
+    for key, item in islice(value.items(), 100000):
         text = report_text(key)
-        if text:
+        if text and text not in out:
             out[text] = item
+            if len(out) >= 10000:
+                break
     return out
 
 
@@ -127,14 +218,18 @@ def _score(value: Any) -> float:
 def _issues(value: Any) -> list:
     if type(value) is not list:
         return []
-    out = []
-    for item in value[:_MAX_ITEMS]:
-        if type(item) is not dict:
+    out, seen = [], set()
+    for item in value[:10000]:
+        fields = _fields(item, ("code", "detail"))
+        if fields is None:
             continue
-        code = report_text(item.get("code"))
-        detail = report_text(item.get("detail"))
-        if code or detail:
+        code = report_text(fields.get("code"))
+        detail = report_text(fields.get("detail"))
+        if (code or detail) and (code, detail) not in seen:
+            seen.add((code, detail))
             out.append({"code": code, "detail": detail})
+            if len(out) >= _MAX_ITEMS:
+                break
     return out
 
 
@@ -143,19 +238,28 @@ def clean_seo_report_row(row: Any, space: str) -> Optional[dict]:
 
     Non-dict rows and other spaces read None; unknown fields
     (which may carry secrets) never ride into the listing.
+    Shadow field/space spellings are that field/space, never
+    an absent one beside it; exact+shadow conflicts refuse
+    (report-check-f).
     """
-    if type(row) is not dict or type(space) is not str or \
-            type(row.get("space_id")) is not str or \
-            row.get("space_id") != space:
+    fields = _fields(row, ("id", "space_id", "engine", "title",
+                           "word_count", "score", "issues"))
+    if fields is None or type(space) is not str:
+        return None
+    canonical_space = unicodedata.normalize("NFKC", space).strip()
+    row_space = fields.get("space_id")
+    if type(row_space) is not str or \
+            unicodedata.normalize("NFKC", row_space).strip() \
+            != canonical_space:
         return None
     return {
-        "id": report_text(row.get("id")),
-        "space_id": space,
-        "engine": report_text(row.get("engine")),
-        "title": report_text(row.get("title")),
-        "word_count": report_count(row.get("word_count")),
-        "score": _score(row.get("score")),
-        "issues": _issues(row.get("issues")),
+        "id": report_text(fields.get("id")),
+        "space_id": canonical_space,
+        "engine": report_text(fields.get("engine")),
+        "title": report_text(fields.get("title")),
+        "word_count": report_count(fields.get("word_count")),
+        "score": _score(fields.get("score")),
+        "issues": _issues(fields.get("issues")),
     }
 
 
@@ -198,35 +302,46 @@ def judged_report_title(value: Any) -> str:
 
     Container titles previously str()-ified their repr (secrets
     included) into the report; newlines injected headings.
+    Canonical spelling is one title identity (report-check-f).
     """
-    if type(value) is not str or len(value) > _MAX_RAW or \
-            _secret(value):
+    if type(value) is not str or len(value) > _MAX_RAW:
+        return ""
+    if _unsafe("".join(ch for ch in value
+                       if ch not in "\n\t\r")):
         return ""
     folded = "".join(
-        ch if ch.isprintable() else " " for ch in value)
-    return folded.strip()[:500]
+        ch if ch.isprintable() or
+        unicodedata.category(ch) == "Zs" else " "
+        for ch in value)
+    return _canonical_text(folded, 500)
 
 
 def judged_report_columns(value: Any) -> Optional[list]:
-    """Exact bounded single-line column names; garbage None."""
+    """Exact bounded single-line column names; garbage None.
+
+    Canonical duplicates (fullwidth/NBSP spellings) are one
+    column, never two (report-check-f).
+    """
     if type(value) not in (list, tuple) or not value or \
             len(value) > 256:
         return None
     out = []
     for item in value:
-        if type(item) is not str or not item.strip() or \
-                len(item) > 200 or _secret(item) or any(
-                not ch.isprintable() for ch in item):
+        if type(item) is not str or len(item) > 200 or \
+                any(ch in "\n\t\r" for ch in item):
             return None
-        out.append(item)
+        text = _canonical_text(item, 200)
+        if not text and item.strip() != "*":
+            return None
+        out.append(text or "*")
     if len(set(out)) != len(out):
         return None
     return out
 
 
 def judged_report_fmt(value: Any) -> Optional[str]:
-    """Whitelisted exact format only; garbage reads None."""
-    return value if type(value) is str and value in _RENDER_FMTS else None
+    """Whitelisted format by exact/shadow spelling; else None."""
+    return _vocab(value, _RENDER_FMTS)
 
 
 def judged_report_verdict(value: Any) -> Optional[dict]:
@@ -234,30 +349,41 @@ def judged_report_verdict(value: Any) -> Optional[dict]:
 
     Non-dict verdicts crashed unwrap in the adapter and a
     container action/source rode repr into the raise.
+    Shadow field/action spellings read their true value;
+    exact+shadow conflicts and evil keys refuse
+    (report-check-f).
     """
-    if type(value) is not dict or not set(value) <= {
-            "action", "source", "fmt_class", "prefixes",
-            "summary"}:
+    known = ("action", "source", "fmt_class", "prefixes",
+              "summary")
+    keys = _exact_keys(value) if type(value) is dict else None
+    if keys is None:
         return None
-    action = value.get("action")
-    if type(action) is not str or action not in _VERDICT_ACTIONS:
+    fields = _fields(value, known)
+    if fields is None or len(fields) != len(keys):
         return None
-    source = value.get("source")
-    if action == "raise" and (
-            type(source) is not str
-            or not source or len(source) > 128 or _unsafe(source)
-            or _secret(source)):
+    action = _vocab(fields.get("action"), _VERDICT_ACTIONS)
+    if action is None:
         return None
-    if "fmt_class" in value and \
-            judged_report_fmt(value.get("fmt_class")) is None:
+    out = dict(fields)
+    out["action"] = action
+    if action == "raise":
+        source = _canonical_text(fields.get("source"), 128)
+        if not source:
+            return None
+        out["source"] = source
+    if "fmt_class" in out:
+        fmt = judged_report_fmt(out.get("fmt_class"))
+        if fmt is None:
+            return None
+        out["fmt_class"] = fmt
+    if "prefixes" in out and type(out["prefixes"]) is not list:
         return None
-    if "prefixes" in value and type(value["prefixes"]) is not list:
+    if "summary" in out and type(out["summary"]) is not dict:
         return None
-    if "summary" in value and type(value["summary"]) is not dict:
-        return None
-    out = dict(value)
     if type(out.get("prefixes")) is list:
         out["prefixes"] = list(out["prefixes"])
+    if type(out.get("summary")) is dict:
+        out["summary"] = dict(out["summary"])
     return out
 
 
@@ -275,16 +401,19 @@ def judged_csv_prefixes(value: Any, expected: int) -> Optional[list]:
 
 
 def _summary_fact(value: Any) -> Optional[float]:
-    if type(value) is not dict:
+    fields = _fields(value, ("special", "value"))
+    if fields is None or len(fields) != len(value):
         return None
-    special = value.get("special")
-    if type(special) is str and special in (
-            "nan", "inf", "-inf", "negzero"):
+    special = _vocab(fields.get("special"),
+                     ("nan", "inf", "-inf", "negzero")) \
+        if fields.get("special") is not None else None
+    if fields.get("special") is not None:
+        if special is None:
+            return None
+        # -0.0 presents as 0.0 (report-check-f consistency).
         return {"nan": float("nan"), "inf": float("inf"),
-                "-inf": float("-inf"), "negzero": -0.0}[special]
-    if special is not None:
-        return None
-    return _bounded_float(value.get("value"))
+                "-inf": float("-inf"), "negzero": 0.0}[special]
+    return _bounded_float(fields.get("value"))
 
 
 def judged_summary_agg(value: Any, row_count: int) -> Optional[dict]:
@@ -292,15 +421,18 @@ def judged_summary_agg(value: Any, row_count: int) -> Optional[dict]:
 
     Container counts rode into the report and container fact
     values crashed float() with the garbage in the message.
+    Shadow field spellings read their true value
+    (report-check-f).
     """
-    if type(value) is not dict:
+    fields = _fields(value, ("count", "sum", "avg", "min", "max"))
+    if fields is None or len(fields) != len(value):
         return None
-    count = value.get("count")
+    count = fields.get("count")
     if type(count) is not int or count != row_count or count < 1:
         return None
     out = {"count": count}
     for key in ("sum", "avg", "min", "max"):
-        fact = _summary_fact(value.get(key))
+        fact = _summary_fact(fields.get(key))
         if fact is None:
             return None
         out[key] = fact
@@ -349,7 +481,10 @@ def _eval_code_rows(value: Any, decoded: int, keys: tuple) -> Optional[list]:
         return None
     out, seen = [], set()
     for item in value:
-        if type(item) is not dict or set(item) != set(keys):
+        raw_len = len(item) if type(item) is dict else -1
+        item = _fields(item, keys)
+        if item is None or set(item) != set(keys) or \
+                len(item) != raw_len:
             return None
         code = item.get("code")
         if type(code) is not int or code < 0 or code >= decoded:
@@ -387,7 +522,10 @@ def judged_eval_report(value: Any, *, outcomes: int,
     rates and negative totals rode into the report, and extra
     secret keys rode along (report-check-d).
     """
-    if type(value) is not dict or set(value) != _EVAL_KEYS:
+    raw_len = len(value) if type(value) is dict else -1
+    value = _fields(value, _EVAL_KEYS)
+    if value is None or set(value) != _EVAL_KEYS or \
+            len(value) != raw_len:
         return None
     total = _eval_count(value.get("total"))
     if total is None or total > staged_total:
@@ -448,7 +586,7 @@ def judged_report_cell(value: Any) -> str:
     if type(value) is int:
         return str(value) if value.bit_length() <= 3320 else ""
     if type(value) is float:
-        return repr(value)
+        return repr(0.0 if value == 0 else value)
     import datetime
     if type(value) in (datetime.datetime, datetime.date,
                        datetime.time):

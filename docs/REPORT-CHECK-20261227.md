@@ -57,3 +57,10 @@ rewritten (deletion awaits Hughes approval).
 修复: 判定仍归唯一权威 src/common/report_value.py (secret 形委托 session_value.secret_shaped_text): 文本原始长度先判+secret/unsafe 拒绝、_bounded_float 巨 int 先判、verdict 只认已知键集+source 判定+拷贝、summary 有限时 min<=avg<=max 且 sum=avg*count 对账、indices 封顶 100000、新增 judged_report_cell exact 标量/日期判定; report_render 单元格消费判定、容器走既有 export 清洗、_num_fact 巨 int 中性 OverflowError 走既有 summary probe.
 验证: 守卫 tests/test_report_check_e_20261227.py 先红 4 后绿 4; 窄回归 report a/b/c/d/e 38 passed (--noconftest 高载标注, 终态 CI 为准); ruff F,E9 净.
 残留: 存量坏行不回写不删(Hughes 已批删, 备份+清单+CI 绿轮). 未验: CI 终态/全量 conftest/常驻旧树/真 sidecar/Windows 真机/真账号.
+
+## 续批 f (20261227)
+范围: 报告残留影子/隐形/一致性形状; a-e 已判定不重做, 探针只临时目录先实证全中.
+真缺陷: 全角/NBSP/多空格文本/标题/列名/映射键是第二身份双行、混排同形/填充字/非字符/纯标点照作标签、分隔拆分 secret 绕 exact 扫描; 影子字段 (verdict/SEO/summary/eval) 被忽略藏真值、evil 键 eq 钩子运行; 垃圾前缀遮蔽真实 list/mapping/issues 行; -0.0 非规范呈现.
+修复: 判定仍归唯一权威 src/common/report_value.py (影子折叠委托 principal_names.shadow_fold_text, 填充/非字符与拆分 secret 与影子字段委托 audit_value): 文本 NFKC+Zs 折叠+空白收敛一身份、同形/填充/非字符/纯标点/拆分 secret 拒绝 (纯非拉丁/café/★ 保留), list/mapping/issues 有界扫描越过垃圾前缀且规范去重首行胜, fmt/verdict action 影子词读真值, verdict/SEO/summary/eval 影子字段读真值且 exact+影子冲突/evil 键/未知键拒绝, -0.0 归一 0.0. 批内修正: summary special=None 真形保留、列名换行仍拒绝、eval 未知键仍拒绝.
+验证: 守卫 tests/test_report_check_f_20261227.py 先红 4 后绿 4; 窄回归 report a-f 42 passed (--noconftest 高载标注, 终态 CI 为准); ruff F,E9 净; tests 零删除.
+残留: 存量坏行读面清洗不回写不删 (Hughes 已批删, 备份+清单+CI 绿轮). 未验: CI 终态/全量 conftest/常驻旧树/Windows 真机/真账号.
