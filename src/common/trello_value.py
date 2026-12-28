@@ -22,16 +22,19 @@ from typing import Any, Optional
 from urllib.parse import urlsplit
 
 from src.common.callback_value import webhook_url_or_none
+from src.common.distill_value import secret_shaped
 from src.common.crm_value import (
-    crm_bool_or_raise, crm_id_or_raise, crm_retry_after,
+    crm_bool_or_raise, crm_retry_after,
 )
 from src.common.token_value import judged_token_params
 
 __all__ = [
     "crm_bool_or_raise", "crm_retry_after",
     "trello_base_url_or_raise", "trello_body_or_raise",
-    "trello_bool_param", "trello_bool_value",
+    "trello_bool_param", "trello_bool_result", "trello_bool_value",
     "trello_choice_or_raise", "trello_color_or_raise",
+    "trello_date_value", "trello_path_or_raise",
+    "trello_squashed_key",
     "trello_dict_rows_value", "trello_dict_value",
     "trello_due_or_raise", "trello_error_envelope",
     "trello_extra_clean", "trello_fields_or_raise",
@@ -75,8 +78,13 @@ def _clean(value: Any, limit: int,
     if not text or len(text) > limit:
         return None
     allowed = "\n\t\r" if multiline else ""
-    if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf")
+    if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf", "Co", "Cn")
            and ch not in allowed for ch in text):
+        return None
+    # trello-check: plain/split/encoded secret and PUA shadow
+    # glyphs rode board/card/comment text to the external
+    # service; secret judgement delegates to distill authority.
+    if secret_shaped(text):
         return None
     return text
 
@@ -100,28 +108,39 @@ def trello_optional_text_or_raise(value: Any, what: str,
 
 def trello_text_value(value: Any, limit: int = 10000) -> str:
     """读面文字：非文字/控制字符读空，绝不 repr 骑行。"""
-    if isinstance(value, bool):
-        return ""
-    if isinstance(value, int):
+    if type(value) is int:
         return str(value) if abs(value) <= 10 ** 15 else ""
     if type(value) is not str:
         return ""
     text = value.strip()
     if len(text) > limit:
         text = text[:limit]
-    if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf")
+    if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf", "Co", "Cn")
            and ch not in "\n\t\r" for ch in text):
+        return ""
+    if secret_shaped(text):
         return ""
     return text
 
 
+_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+
+
 def trello_id_or_raise(value: Any, what: str = "id") -> str:
-    if type(value) is not str and not isinstance(value, int):
+    """Trello id/username: one spelling only (trello-check).
+
+    Encoded/entity/ADS/wrapped/edge/namespace/comma/query
+    spellings (``%61lice``/``(alice)``/``human:alice``/
+    ``alice,bob``) posed beside the bare id; Trello ids and
+    usernames are alphanumeric plus ``-``/``_`` (``me`` keeps).
+    """
+    if type(value) is int:
+        if not 0 < value <= 10 ** 15:
+            raise ValueError(f"invalid trello {what}")
+        return str(value)
+    if type(value) is not str or not _ID.match(value.strip()):
         raise ValueError(f"invalid trello {what}")
-    try:
-        return crm_id_or_raise(value, what)
-    except ValueError:
-        raise ValueError(f"invalid trello {what}") from None
+    return value.strip()
 
 
 def trello_optional_id_or_raise(value: Any,
@@ -163,8 +182,7 @@ def trello_choice_or_raise(value: Any, choices: Any,
 
 
 def trello_limit_or_raise(value: Any, maximum: int = 1000) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
-            or not 1 <= value <= maximum:
+    if type(value) is not int or not 1 <= value <= maximum:
         raise ValueError("invalid trello limit")
     return value
 
@@ -173,8 +191,7 @@ def trello_pos_or_raise(value: Any) -> str:
     """位置：top/bottom 或有限数值，容器/NaN 拒绝。"""
     if type(value) is str and value in ("top", "bottom"):
         return value
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         raise ValueError("invalid trello pos")
     number = float(value)
     if not math.isfinite(number) or abs(number) > 10 ** 15:
@@ -185,9 +202,7 @@ def trello_pos_or_raise(value: Any) -> str:
 
 def trello_pos_value(value: Any) -> float:
     """读面位置：容器/NaN/巨数读 0，-0.0 归一。"""
-    if isinstance(value, bool):
-        return 0.0
-    if isinstance(value, (int, float)):
+    if type(value) in (int, float):
         number = float(value)
     elif type(value) is str and re.fullmatch(
             r"-?\d{1,16}(\.\d{1,10})?", value.strip()):
@@ -200,9 +215,7 @@ def trello_pos_value(value: Any) -> float:
 
 
 def trello_int_value(value: Any) -> int:
-    if isinstance(value, bool):
-        return 0
-    if isinstance(value, int):
+    if type(value) is int:
         return value if abs(value) <= 10 ** 15 else 0
     if type(value) is str \
             and re.fullmatch(r"-?\d{1,16}", value.strip()):
@@ -225,8 +238,9 @@ def trello_fields_or_raise(value: Any) -> Optional[list]:
         if type(item) is not str or not _FIELD.match(item.strip()):
             raise ValueError("invalid trello fields")
         text = item.strip()
-        if text not in out:
-            out.append(text)
+        if text.casefold() in {x.casefold() for x in out}:
+            raise ValueError("invalid trello fields")
+        out.append(text)
     return out
 
 
@@ -254,17 +268,22 @@ def trello_id_list_value(value: Any) -> list:
     if type(value) not in (list, tuple):
         return []
     out = []
-    for item in value[:_MAX_ROWS]:
+    for item in value[:100_000]:
         text = trello_id_value(item)
         if text and text not in out:
             out.append(text)
+            if len(out) >= _MAX_ROWS:
+                break
     return out
 
 
 def trello_due_or_raise(value: Any, what: str = "due") -> str:
     """日期：ISO 日期/时刻，年份有界，垃圾拒绝零调用。"""
     text = _clean(value, 64)
-    if text is None:
+    if text is None or not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}([T]\d{2}:\d{2}"
+            r"(:\d{2}(\.\d{1,9})?)?"
+            r"(Z|[+-]\d{2}:?\d{2})?)?", text):
         raise ValueError(f"invalid trello {what}")
     candidate = text[:-1] + "+00:00" if text.endswith("Z") else text
     try:
@@ -274,6 +293,17 @@ def trello_due_or_raise(value: Any, what: str = "due") -> str:
     if not 1970 <= parsed.year <= 2100:
         raise ValueError(f"invalid trello {what}")
     return text
+
+
+def trello_date_value(value: Any) -> str:
+    """Read-face date: garbage/far dates read empty, never ride."""
+    text = trello_text_value(value, 64)
+    if not text:
+        return ""
+    try:
+        return trello_due_or_raise(text)
+    except ValueError:
+        return ""
 
 
 def trello_base_url_or_raise(value: Any) -> str:
@@ -306,25 +336,22 @@ def trello_base_url_or_raise(value: Any) -> str:
 def trello_url_or_raise(value: Any, what: str = "url") -> str:
     """写面 URL（附件/urlSource）：公网 http(s) 无凭据/片段。"""
     judged = webhook_url_or_none(value)
-    if judged is None:
+    if judged is None or secret_shaped(judged):
         raise ValueError(f"invalid trello {what}")
     return judged
 
 
 def trello_url_value(value: Any) -> str:
-    """读面 URL：只认 http(s)，javascript:/file: 读空。"""
+    """读面 URL：公网 http(s) 无凭据/secret，内网/javascript 读空。
+
+    trello-check: metadata IP + token query rode read faces
+    while the write face already judged public-only.
+    """
     text = trello_text_value(value, 2048)
-    if not text or any(ch.isspace() for ch in text):
+    if not text or secret_shaped(text):
         return ""
-    try:
-        parts = urlsplit(text)
-        _ = parts.port
-    except ValueError:
-        return ""
-    if parts.scheme not in ("http", "https") or not parts.hostname \
-            or parts.username or parts.password:
-        return ""
-    return text
+    judged = webhook_url_or_none(text)
+    return judged or ""
 
 
 def trello_color_or_raise(value: Any) -> str:
@@ -339,8 +366,13 @@ def trello_rows(result: Any) -> list:
     """应答行表（裸列表）：坏行跳过不崩整表，有界。"""
     if type(result) is not list:
         return []
-    return [row for row in result[:_MAX_ROWS]
-            if type(row) is dict]
+    out = []
+    for row in result[:100_000]:
+        if type(row) is dict:
+            out.append(row)
+            if len(out) >= _MAX_ROWS:
+                break
+    return out
 
 
 def trello_dict_value(result: Any, key: str) -> dict:
@@ -366,15 +398,36 @@ def _extra_walk(value: Any, depth: int = 0) -> Any:
     if type(value) is list:
         return [_extra_walk(item, depth + 1)
                 for item in value[:_MAX_ROWS]]
-    return value
+    if type(value) is str:
+        text = trello_text_value(value, 100_000)
+        if re.match(r"(?i)(javascript|data|file|vbscript):",
+                    text.strip()):
+            return ""
+        return text
+    if value is None or type(value) is bool:
+        return value
+    if type(value) is int:
+        return value if abs(value) <= 10 ** 15 else None
+    if type(value) is float:
+        return value if math.isfinite(value) else None
+    return None
 
 
 def trello_extra_clean(data: Any) -> dict:
     """extra 读面：有界副本，secret/凭据键丢弃，嵌套 URL 清洗。"""
     if type(data) is not dict:
         return {}
-    cleaned = judged_token_params(
-        dict(list(data.items())[:_MAX_ROWS]))
+    items = list(data.items())[:100_000]
+    if len(items) > _MAX_ROWS:
+        # Garbage-prefix keys hid the real id past the cap.
+        priority_keys = ("id", "name", "url", "shortUrl",
+                         "callbackURL", "type", "state")
+        priority = [(k, v) for k, v in items
+                    if k in priority_keys]
+        rest = [(k, v) for k, v in items
+                if k not in priority_keys]
+        items = (priority + rest)[:_MAX_ROWS]
+    cleaned = judged_token_params(dict(items))
     if type(cleaned) is not dict:
         return {}
     walked = _extra_walk(cleaned)
@@ -406,13 +459,13 @@ def trello_dict_rows_value(value: Any) -> list:
 
 
 def _scalar_param(key: str, item: Any) -> Any:
-    if isinstance(item, bool):
+    if type(item) is bool:
         return "true" if item else "false"
-    if isinstance(item, int):
+    if type(item) is int:
         if abs(item) > 10 ** 15:
             raise ValueError("invalid trello params")
         return item
-    if isinstance(item, float):
+    if type(item) is float:
         if not math.isfinite(item):
             raise ValueError("invalid trello params")
         return item
@@ -422,6 +475,18 @@ def _scalar_param(key: str, item: Any) -> Any:
             raise ValueError("invalid trello params")
         return text or ""
     raise ValueError("invalid trello params")
+
+
+def trello_squashed_key(key: Any) -> str:
+    """Shadow key fold: NFKC/case/separator spellings are one key."""
+    if type(key) is not str:
+        return ""
+    folded = unicodedata.normalize("NFKC", key).casefold()
+    return "".join(ch for ch in folded if ch.isalnum())
+
+
+_AUTH_SQUASHED = frozenset(
+    trello_squashed_key(k) for k in _AUTH_KEYS)
 
 
 def trello_params_or_raise(value: Any) -> dict:
@@ -434,7 +499,8 @@ def trello_params_or_raise(value: Any) -> dict:
     out = {}
     for key, item in value.items():
         if type(key) is not str or not _PARAM_KEY.match(key) \
-                or key in _AUTH_KEYS:
+                or trello_squashed_key(key) in _AUTH_SQUASHED \
+                or trello_squashed_key(key) == "approvalid":
             raise ValueError("invalid trello params")
         out[key] = _scalar_param(key, item)
     return out
@@ -447,8 +513,15 @@ def trello_kwargs_or_raise(named: Any, kwargs: Any) -> dict:
         raise ValueError("invalid trello kwargs")
     extra = {k: v for k, v in kwargs.items()
              if k != "approval_id"}
-    if set(named) & set(extra):
-        raise ValueError("trello field given twice")
+    # Shadow spellings (Name/approvalId/id_board) are the same
+    # field beside the exact one, never a second payload key.
+    named_squashed = {trello_squashed_key(k) for k in named}
+    seen = set()
+    for key in extra:
+        squashed = trello_squashed_key(key)
+        if squashed in named_squashed or squashed in seen:
+            raise ValueError("trello field given twice")
+        seen.add(squashed)
     return trello_params_or_raise(extra)
 
 
@@ -466,9 +539,29 @@ def trello_body_or_raise(value: Any) -> Optional[dict]:
         if depth > 32 or seen > 100_000:
             raise ValueError("invalid trello data")
         if type(item) is dict:
-            stack.extend((v, depth + 1) for v in item.values())
+            for key, sub in item.items():
+                if type(key) is not str or len(key) > 256 \
+                        or trello_squashed_key(key) in _AUTH_SQUASHED \
+                        or secret_shaped(key):
+                    raise ValueError("invalid trello data")
+                stack.append((sub, depth + 1))
         elif type(item) in (list, tuple):
             stack.extend((v, depth + 1) for v in item)
+        elif type(item) is str:
+            if len(item) > 100_000 or secret_shaped(item) or any(
+                    unicodedata.category(ch) in ("Co", "Cn")
+                    for ch in item):
+                raise ValueError("invalid trello data")
+        elif item is None or type(item) is bool:
+            pass
+        elif type(item) is int:
+            if abs(item) > 10 ** 15:
+                raise ValueError("invalid trello data")
+        elif type(item) is float:
+            if not math.isfinite(item):
+                raise ValueError("invalid trello data")
+        else:
+            raise ValueError("invalid trello data")
     try:
         encoded = json.dumps(value, allow_nan=False)
     except (TypeError, ValueError, RecursionError):
@@ -486,9 +579,41 @@ def trello_error_envelope(result: Any) -> bool:
     """
     if type(result) is not dict:
         return False
-    err = result.get("error")
-    if type(err) is str and err.strip():
-        return True
-    if type(err) is dict and err:
-        return True
+    for key, item in result.items():
+        squashed = trello_squashed_key(key)
+        if squashed == "error" and item not in (None, "", False):
+            return True
+        if squashed == "errors" and item:
+            return True
+        if squashed in ("ok", "success") and (
+                item is False or type(item) is str
+                and item.strip().casefold()
+                in ("false", "0", "no")):
+            return True
     return False
+
+
+def trello_bool_result(result: Any) -> bool:
+    """Bool-call verdict: error/false/zero/empty never fake True."""
+    if result is False or type(result) is int and result == 0:
+        return False
+    if type(result) is list and not result:
+        return False
+    if type(result) is str and result.strip().casefold() in (
+            "false", "0", "no"):
+        return False
+    return not trello_error_envelope(result)
+
+
+def trello_path_or_raise(path: Any) -> str:
+    """API path: no query/fragment/empty or ; segments.
+
+    trello-check: ``boards?key=evil`` rode beside the real auth
+    query; internal callers quote ids into plain segments.
+    """
+    if type(path) is not str or not path or len(path) > 2048 \
+            or path.startswith("/") or "?" in path or "#" in path \
+            or "\\" in path or ";" in path or "//" in path \
+            or any(ch.isspace() for ch in path):
+        raise ValueError("invalid trello path")
+    return path

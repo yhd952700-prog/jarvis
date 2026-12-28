@@ -40,8 +40,10 @@ from src.common.integration_value import (
 from src.common.path_quote import quote_segment
 from src.common.trello_value import (
     crm_retry_after, trello_base_url_or_raise,
-    trello_body_or_raise, trello_bool_param, trello_bool_value,
+    trello_body_or_raise, trello_bool_param, trello_bool_result,
+    trello_bool_value,
     trello_choice_or_raise, trello_color_or_raise,
+    trello_date_value,
     trello_dict_rows_value, trello_dict_value,
     trello_due_or_raise, trello_error_envelope,
     trello_extra_clean, trello_fields_or_raise,
@@ -49,8 +51,10 @@ from src.common.trello_value import (
     trello_id_or_raise, trello_id_value, trello_int_value,
     trello_kwargs_or_raise, trello_limit_or_raise,
     trello_optional_id_or_raise, trello_optional_text_or_raise,
-    trello_params_or_raise, trello_pos_or_raise,
-    trello_pos_value, trello_rows, trello_text_or_raise,
+    trello_params_or_raise, trello_path_or_raise,
+    trello_pos_or_raise,
+    trello_pos_value, trello_rows, trello_squashed_key,
+    trello_text_or_raise,
     trello_text_value, trello_url_or_raise, trello_url_value,
 )
 
@@ -269,16 +273,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
             result = self._api_call(method, path, params=params)
         except Exception:
             return False
-        if result is False or trello_error_envelope(result):
-            return False
-        if isinstance(result, str) and result.strip().lower() in (
-                "false", "0", "no"):
-            return False
-        if isinstance(result, dict) and (
-                result.get("ok") is False
-                or result.get("success") is False):
-            return False
-        return True
+        return trello_bool_result(result)
 
     # ------------------------------------------------------------------
     # Base interface
@@ -415,6 +410,27 @@ class TrelloAdapter(BaseIntegrationAdapter):
         extra.pop("approval_id", None)
         if not extra:
             raise ValueError("invalid trello update: no fields")
+        # trello-check: shadow spellings of known fields
+        # (Closed/id_board/approvalId) rode as second payload
+        # keys; desc+description are one field given twice.
+        known = ("closed", "starred", "subscribed", "dueComplete",
+                 "active", "name", "desc", "description",
+                 "idBoard", "idList", "idOrganization", "idModel",
+                 "idMember", "pos", "due", "color", "state",
+                 "callbackURL", "prefs_permissionLevel")
+        known_squashed = {trello_squashed_key(k) for k in known}
+        seen_squashed = set()
+        for key in extra:
+            squashed = trello_squashed_key(key)
+            if key not in known and (
+                    squashed in known_squashed
+                    or squashed == "approvalid"):
+                raise ValueError("invalid trello update field")
+            if squashed in seen_squashed:
+                raise ValueError("trello field given twice")
+            seen_squashed.add(squashed)
+        if "desc" in extra and "description" in extra:
+            raise ValueError("trello field given twice")
         params: Dict[str, Any] = {}
         for key in list(extra):
             value = extra.pop(key)
@@ -765,7 +781,11 @@ class TrelloAdapter(BaseIntegrationAdapter):
             f"cards/{quote_segment(judged_card)}"
             f"/checkItem/{quote_segment(judged_item)}",
             params=self._update_params(kwargs))
-        return trello_extra_clean(data)
+        cleaned = trello_extra_clean(data)
+        if not trello_id_value(cleaned.get("id")):
+            raise self._handle_error(
+                "Request error: invalid Trello check item response")
+        return cleaned
 
     def set_check_item_state(self, card_id: str,
                              check_item_id: str,
@@ -891,7 +911,11 @@ class TrelloAdapter(BaseIntegrationAdapter):
             f"boards/{quote_segment(judged_board)}"
             f"/members/{quote_segment(judged_member)}",
             params={"type": judged_type})
-        return trello_extra_clean(data)
+        cleaned = trello_extra_clean(data)
+        if not trello_id_value(cleaned.get("id")):
+            raise self._handle_error(
+                "Request error: invalid Trello board response")
+        return cleaned
 
     def remove_member_from_board(self, board_id: str,
                                  member_id: str) -> bool:
@@ -1162,10 +1186,10 @@ class TrelloAdapter(BaseIntegrationAdapter):
             id_checklists=trello_id_list_value(
                 data.get("idChecklists")),
             labels=trello_dict_rows_value(data.get("labels")),
-            date_last_activity=trello_text_value(
-                data.get("dateLastActivity"), 64),
-            date_last_viewed=trello_text_value(
-                data.get("dateLastView"), 64),
+            date_last_activity=trello_date_value(
+                data.get("dateLastActivity")),
+            date_last_viewed=trello_date_value(
+                data.get("dateLastView")),
             extra=trello_extra_clean(data),
         )
 
@@ -1219,7 +1243,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
     def _parse_action(self, data: Any) -> TrelloAction:
         if type(data) is not dict:
             data = {}
-        date = trello_text_value(data.get("date"), 64)
+        date = trello_date_value(data.get("date"))
         return TrelloAction(
             id=trello_id_value(data.get("id")),
             type=trello_text_value(data.get("type"), 128),
@@ -1246,8 +1270,8 @@ class TrelloAdapter(BaseIntegrationAdapter):
             active=trello_bool_value(data.get("active")),
             consecutive_failures=max(0, trello_int_value(
                 data.get("consecutiveFailures"))),
-            first_consecutive_fail_date=trello_text_value(
-                data.get("firstConsecutiveFailDate"), 64),
+            first_consecutive_fail_date=trello_date_value(
+                data.get("firstConsecutiveFailDate")),
             extra=trello_extra_clean(data),
         )
 
@@ -1259,8 +1283,10 @@ class TrelloAdapter(BaseIntegrationAdapter):
                       params: Optional[Dict[str, Any]],
                       json_body: Optional[Dict[str, Any]]) -> Any:
         """Execute a single Trello API request."""
-        if method not in ("GET", "POST", "PUT", "DELETE"):
+        if type(method) is not str or method not in (
+                "GET", "POST", "PUT", "DELETE"):
             raise ValueError("invalid trello http_method")
+        path = trello_path_or_raise(path)
         # adapter-check-c: params 容器 secret 此前 repr 进 URL、
         # key/token 可被 params 覆盖、篡改 base_url/凭据照发。
         judged_params = trello_params_or_raise(params)
