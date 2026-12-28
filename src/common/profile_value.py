@@ -33,7 +33,10 @@ from typing import Any, Optional
 from .session_value import secret_shaped_text
 
 #: Same caps as the gateway BotCreate/BotPatch payloads.
-_PROFILE_CAPS = {
+#: Immutable under both names: the private table was the same
+#: dict behind the exported proxy, so mutating it widened
+#: judgement anyway (profile-check-d).
+_PROFILE_CAPS = MappingProxyType({
     "name": 64,
     "job": 200,
     "personality": 500,
@@ -42,12 +45,10 @@ _PROFILE_CAPS = {
     "gender": 20,
     "color": 32,
     "accessory": 64,
-}
-#: Exported read-only: tampering the table must not widen
-#: judgement (profile-check-c); internals use the private copy.
-PROFILE_CAPS = MappingProxyType(_PROFILE_CAPS)
+})
+PROFILE_CAPS = _PROFILE_CAPS
 
-_PROFILE_LABELS = {
+_PROFILE_LABELS = MappingProxyType({
     "name": "名字",
     "job": "职责",
     "personality": "性格",
@@ -56,8 +57,8 @@ _PROFILE_LABELS = {
     "gender": "性别",
     "color": "配色",
     "accessory": "配件",
-}
-PROFILE_LABELS = MappingProxyType(_PROFILE_LABELS)
+})
+PROFILE_LABELS = _PROFILE_LABELS
 
 # Format controls that can visually reorder or invisibly split
 # a label; ZWNJ/ZWJ stay (legitimate in some scripts/emoji).
@@ -81,6 +82,10 @@ def _unsafe_char(text: str, index: int) -> bool:
         return True
     if char == "\u034f":
         return True
+    if 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE:
+        # Noncharacters are not for interchange; they rode
+        # display/prompt faces verbatim (profile-check-d).
+        return True
     if unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") \
             and char not in _FORMAT_KEEP:
         return True
@@ -94,6 +99,28 @@ def _unsafe_char(text: str, index: int) -> bool:
     return False
 
 
+def _canonical(text: str) -> str:
+    """NFC + ASCII-space fold (profile-check-d): NFD/NFC and
+    NBSP/ideographic-space spellings of one visual identity
+    were shadow identities; the prompt face already folded
+    space separators via split()."""
+    folded = "".join(
+        " " if unicodedata.category(char) == "Zs" else char
+        for char in text)
+    return unicodedata.normalize("NFC", folded)
+
+
+def _has_visible(text: str) -> bool:
+    """A name of only combining marks / variation selectors /
+    joiners is an invisible identity (profile-check-d)."""
+    return any(
+        unicodedata.category(char) not in ("Mn", "Me")
+        and char not in _FORMAT_KEEP
+        and not (0xFE00 <= ord(char) <= 0xFE0F
+                 or 0xE0100 <= ord(char) <= 0xE01EF)
+        for char in text)
+
+
 def judge_single_line(value: Any, max_chars: int) -> Optional[str]:
     """Trimmed single-line text, "" when unset, None invalid."""
     if value is None:
@@ -105,12 +132,14 @@ def judge_single_line(value: Any, max_chars: int) -> Optional[str]:
         # Raw length first: huge padding was strip-scanned
         # unbounded before the cap ever applied (c).
         return None
-    trimmed = value.strip()
+    trimmed = _canonical(value.strip())
     if len(trimmed) > cap:
         return None
     for index in range(len(trimmed)):
         if _unsafe_char(trimmed, index):
             return None
+    if trimmed and not _has_visible(trimmed):
+        return None
     return trimmed
 
 
@@ -128,11 +157,14 @@ def single_line_for_prompt(value: Any, max_chars: int) -> str:
         " " if _unsafe_char(window, index) else char
         for index, char in enumerate(window)
     )
-    result = " ".join(cleaned.split())[:cap].strip()
-    return "" if secret_shaped_text(result) else result
+    result = _canonical(
+        " ".join(cleaned.split())[:cap].strip())
+    if secret_shaped_text(result) or not _has_visible(result):
+        return ""
+    return result
 
 
-def _field_cap(caps: dict, field: Any) -> int:
+def _field_cap(caps: Any, field: Any) -> int:
     if type(field) is not str or field not in caps:
         # Neutral: a secret/evil field name never echoes (c).
         raise KeyError("unknown profile field")
@@ -174,7 +206,7 @@ AVATAR_SHAPES = frozenset({
 })
 
 #: Registry profile fields beside the text profile, gateway caps.
-_REGISTRY_CAPS = {
+_REGISTRY_CAPS = MappingProxyType({
     "shape": 32,
     "model_id": 128,
     "group_id": 64,
@@ -184,10 +216,10 @@ _REGISTRY_CAPS = {
     "company_id": 128,
     "space_id": 128,
     "parent_agent_id": 128,
-}
-REGISTRY_CAPS = MappingProxyType(_REGISTRY_CAPS)
+})
+REGISTRY_CAPS = _REGISTRY_CAPS
 
-_REGISTRY_LABELS = {
+_REGISTRY_LABELS = MappingProxyType({
     "shape": "头像形状",
     "model_id": "模型",
     "group_id": "分组",
@@ -197,8 +229,8 @@ _REGISTRY_LABELS = {
     "company_id": "公司",
     "space_id": "空间",
     "parent_agent_id": "上级",
-}
-REGISTRY_LABELS = MappingProxyType(_REGISTRY_LABELS)
+})
+REGISTRY_LABELS = _REGISTRY_LABELS
 
 #: Owner-authored multiline system prompt, gateway cap.
 SYSTEM_PROMPT_CAP = 8000
@@ -305,12 +337,16 @@ def avatar_url_or_empty(value: Any, bot_id: Any = None) -> str:
     segment = match.group(1)
     if len(segment) > 128 or segment in (".", "..") \
             or secret_shaped_text(segment) \
+            or not _has_visible(segment) \
             or any(_unsafe_char(segment, i)
                    for i in range(len(segment))):
         return ""
     if bot_id is not None:
         # Exact bot id only: subclass eq forged a match, and a
         # slash/secret id is never this Bot's stable path (c).
-        if type(bot_id) is not str or segment != bot_id:
+        # NFC-equivalent spellings are the same Bot (d); the
+        # stored spelling is returned unchanged for fetching.
+        if type(bot_id) is not str or len(bot_id) > 1024 \
+                or _canonical(segment) != _canonical(bot_id):
             return ""
     return value

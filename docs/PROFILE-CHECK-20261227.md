@@ -96,3 +96,36 @@ avatar + context-c + invite-d + mood **43 passed**
 残留：存量坏行读面清洗/跳过不回写不删（Hughes 已批删，
 须备份+清单+CI 绿轮，本线未删数据）。如实未验：CI 终态、
 全量 conftest、常驻旧树、Windows 真机、真账号。
+
+## 续批 d（2026-12-27）
+
+范围：唯一权威 `src/common/profile_value.py` 残留
+exact/secret/无界形状；profile sweep/首批/b/c、context
+a/b/c/d 已判定面未重做，探针只临时目录先实证全中。
+守卫 `tests/test_profile_check_d_20261227.py` 先红 4 后绿 4。
+
+1. **NFC/NFD 与空格分隔符影子身份**：`cafe\u0301` 与
+   `caf\u00e9`、NBSP/表意空格拼写的 space_id/name 是两个
+   影子身份，prompt 面却已折叠空格。现 `judge_single_line`
+   与 prompt 面 NFC + Zs 折 ASCII 空格，cap 按规范长度计。
+2. **非字符与纯隐形名**：U+FDD0–FDEF、U+FFFE/U+FFFF 等
+   非字符原样上屏/进 prompt/system_prompt；纯组合标记/
+   变体选择符/连接符的名字是隐形身份。现非字符判
+   unsafe，单行/prompt/avatar 段须含可见字符（ZWJ emoji、
+   带基字标记合法保留）。
+3. **cap/label 表私有篡改**：私有表与导出只读代理是同一
+   dict，改私有名字照样扩宽判定。现四表双名同为
+   MappingProxyType，不可变。
+4. **avatar NFC 等价**：segment 为 NFC、bot_id 为 NFD
+   （或反之）此前读缺席。现规范形比较，返回存量拼写
+   不变供抓取；bot_id 原始长度先判防无界扫描。
+
+验证：守卫 4 passed；窄回归 profile sweep/首批/b/c/d
+**27 passed** + context-d/avatar-c/avatar/mood/binding-c
+**29 passed**（`--noconftest` 高载标注，终态以 CI 为准）；
+ruff F,E9 净；premerge 脚本不在稀疏树未跑如实；
+tests 零删除。
+
+残留：存量坏行读面清洗/跳过不回写不删（Hughes 已批删，
+须备份+清单+CI 绿轮，本线未删数据）。如实未验：CI 终态、
+全量 conftest、常驻旧树、Windows 真机、真账号。
