@@ -121,3 +121,28 @@ test("space mismatch and unknown method refuse", () => {
     space_id: "", method: "parse_utc", params: {},
   }), MoneyTimeCoreError);
 });
+
+// exchange-check 2026-12-27: bounded facts, no echo,
+// exact space claim.
+test("exchange residual shapes refuse", () => {
+  assert.throws(() => convert({ minor: "9".repeat(100000) }),
+    MoneyTimeCoreError);
+  assert.throws(() => convert(
+    { rate: " ".repeat(100000) + "7.2" }), MoneyTimeCoreError);
+  assert.throws(() => dispatchMoneyTime({
+    space_id: "global_legacy", method: "convert",
+    params: { space_id: ["other_space"] },
+  }), MoneyTimeCoreError);
+  assert.throws(() => dispatchMoneyTime({
+    space_id: "x".repeat(100000), method: "convert",
+    params: {},
+  }), MoneyTimeCoreError);
+  try {
+    convert({ to_currency: "sk-" + "a".repeat(40),
+      snapshot_to: "sk-" + "a".repeat(40) });
+    assert.fail("secret currency must refuse");
+  } catch (error) {
+    assert.ok(!String((error as Error).message)
+      .includes("sk-"));
+  }
+});

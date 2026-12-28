@@ -238,11 +238,11 @@ def convert_money(money: Money, to_currency: str, snapshot: dict, *,
     as_of_state, as_of_us = _probe_utc(as_of)
     now_state, now_us = _probe_utc(now_utc)
     rate_ok, rate_text = _probe_rate(snap.get("rate"))
-    source = snap.get("source")
-    has_source = False
-    if type(source) is str and 0 < len(source.strip()) <= 256:
-        from .session_value import secret_shaped_text
-        has_source = not secret_shaped_text(source)
+    # Bounded plain-text provenance only
+    # (exchange-check 2026-12-27): bidi/control/
+    # surrogate or huge-padded source counted.
+    from .exchange_value import fx_source_ok
+    has_source = fx_source_ok(snap.get("source"))
     snap_from = _currency_fact(snap.get("from"))
     snap_to = _currency_fact(snap.get("to"))
     try:

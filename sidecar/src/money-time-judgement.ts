@@ -54,7 +54,11 @@ function bool(f: Facts, k: string): boolean {
   return f[k] as boolean;
 }
 function str(f: Facts, k: string): string {
-  if (typeof f[k] !== "string") return invalid();
+  // Bounded typed facts only (exchange-check
+  // 2026-12-27): a huge currency/rate/minor string
+  // rode straight into BigInt or an echoed error.
+  if (typeof f[k] !== "string" ||
+      (f[k] as string).length > 256) return invalid();
   return f[k] as string;
 }
 function epochUsOrNull(f: Facts, k: string): number | null {
@@ -76,8 +80,12 @@ const EXPONENT: Record<string, number> = {
 function exponent(currency: string): number {
   const exp = EXPONENT[currency];
   if (exp === undefined) {
+    // Never echo a secret/huge currency fact
+    // (exchange-check 2026-12-27).
     return fail("unknown_currency",
-      `unknown currency: '${currency}'`);
+      /^[A-Z]{3}$/.test(currency)
+        ? `unknown currency: '${currency}'`
+        : "unknown currency");
   }
   return exp;
 }
@@ -92,7 +100,10 @@ function formatMoney(minor: bigint, currency: string): string {
 }
 function minorBig(f: Facts, k: string): bigint {
   const v = str(f, k);
-  if (!/^-?\d+$/.test(v)) return invalid();
+  // Input minor is capped at 1e36 by the Python probe
+  // (37 digits + sign); a 100k-digit fact went straight
+  // into exact BigInt arithmetic (exchange-check).
+  if (v.length > 38 || !/^-?\d+$/.test(v)) return invalid();
   return BigInt(v);
 }
 function parseState(f: Facts, k: string): string {
@@ -117,7 +128,9 @@ function judgeParse(state: string): void {
 // unbounded digit string or 1e10000 went straight into
 // exact BigInt arithmetic; a rate is a short decimal.
 function rateRational(v: string): [bigint, bigint] | null {
-  if (v.trim().length > 64) return null;
+  // Raw length first: a huge whitespace pad trimmed
+  // down to a valid rate (exchange-check 2026-12-27).
+  if (v.length > 64) return null;
   const m = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/
     .exec(v.trim());
   if (!m || (m[2] === "" && !m[3])) return null;
@@ -240,7 +253,7 @@ function gate(method: string, p: Facts): Verdict {
     }
     default:
       return fail("unknown_method",
-        `unknown money time method: ${method}`);
+        "unknown money time method");
   }
 }
 export interface MoneyTimeRequest {
@@ -250,8 +263,11 @@ export interface MoneyTimeRequest {
 }
 function guardSpace(envelope: string, claimed: unknown): void {
   if (claimed === undefined || claimed === null) return;
-  const v = typeof claimed === "string" ? claimed.trim() : "";
-  if (v && v !== envelope) {
+  // A non-string claim passed the guard outright
+  // (exchange-check 2026-12-27); a claim is exact
+  // bounded text equal to the envelope, or refusal.
+  if (typeof claimed !== "string" ||
+      claimed.trim() !== envelope) {
     fail("space_mismatch",
       "payload space does not match envelope space");
   }
@@ -264,14 +280,17 @@ export function dispatchMoneyTime(
   const envelope =
     typeof request.space_id === "string"
       ? request.space_id.trim() : "";
-  if (!envelope) fail("space_missing", "space_id is required");
+  if (!envelope || envelope.length > 128 ||
+      /\s/.test(envelope)) {
+    fail("space_missing", "space_id is required");
+  }
   const params = asObj(request.params);
   guardSpace(envelope, params.space_id);
   guardSpace(envelope, params.money_time_space_id);
   if (typeof request.method !== "string" ||
       !METHODS.has(request.method)) {
     return fail("unknown_method",
-      `unknown money time method: ${String(request.method)}`);
+      "unknown money time method");
   }
   return gate(request.method, params);
 }
