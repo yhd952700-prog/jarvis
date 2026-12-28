@@ -108,6 +108,10 @@ import tempfile
 from pathlib import Path, PurePosixPath
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from src.common.sbom_value import judged_sbom_text  # noqa: E402
+
 REQUIREMENTS = REPO_ROOT / "requirements.txt"
 UV_LOCK = REPO_ROOT / "uv.lock"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
@@ -764,14 +768,24 @@ def _norm(name: str) -> str:
 
 
 def parse_requirements(path: Path) -> dict:
-    """Pinned ``name==version`` lines (comments and ``-r`` includes skipped)."""
+    """Pinned ``name==version`` lines; anything else fail-closed.
+
+    Unpinned, direct-URL and option lines used to be silently
+    dropped, so drift checks compared a smaller lock than the one
+    pip would install (sbom-check-b).  Only comments, pins and
+    ``--hash=`` continuations are judgeable here.
+    """
     out: dict = {}
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    text = path.read_text(encoding="utf-8")
+    if len(text) > 4_000_000:
+        raise ValueError(f"{path}: requirements too large")
+    for raw in text.splitlines():
         line = raw.strip()
-        if not line or line.startswith("#") or line.startswith("-"):
+        if not line or line.startswith("#") \
+                or line.startswith("--hash="):
             continue
         if "==" not in line:
-            continue
+            raise ValueError(f"{path}: unpinned or option line")
         name, version = line.split("==", 1)
         # Hashed lock lines end with a continuation backslash
         # (``name==ver \`` + ``--hash=...`` lines); markers follow
@@ -780,12 +794,20 @@ def parse_requirements(path: Path) -> dict:
         if not tokens or not tokens[0].rstrip("\\"):
             raise ValueError(f"{path}: pin without version")
         version = tokens[0].rstrip("\\")
+        if any(tok != "\\" and not tok.startswith("--hash=")
+               for tok in tokens[1:]):
+            raise ValueError(f"{path}: inline option on pin line")
+        if not re.fullmatch(r"[A-Za-z0-9_.\-]+", name.strip()) \
+                or judged_sbom_text(name.strip()) is None \
+                or version.startswith("=") or "*" in version \
+                or judged_sbom_text(version) is None:
+            raise ValueError(f"{path}: unjudgeable pin")
         key = _norm(name)
-        if not key:
-            raise ValueError(f"{path}: pin without name")
         if key in out:
             raise ValueError(f"{path}: duplicate pin {key}")
         out[key] = version
+    if not out:
+        raise ValueError(f"{path}: no pins")
     return out
 
 
@@ -793,31 +815,59 @@ def parse_uv_lock(path: Path) -> dict:
     """``[[package]]`` blocks of uv.lock (name + version only)."""
     out: dict = {}
     text = path.read_text(encoding="utf-8")
+    if len(text) > 16_000_000:
+        raise ValueError(f"{path}: uv.lock too large")
     for block in re.split(r"\[\[package\]\]", text)[1:]:
         name = re.search(r'name = "([^"]+)"', block)
         version = re.search(r'version = "([^"]+)"', block)
         if name and version:
-            out[_norm(name.group(1))] = version.group(1)
+            if judged_sbom_text(name.group(1)) is None \
+                    or judged_sbom_text(version.group(1)) is None:
+                raise ValueError(f"{path}: unjudgeable uv.lock entry")
+            key = _norm(name.group(1))
+            if key in out and out[key] != version.group(1):
+                raise ValueError(f"{path}: duplicate uv.lock package")
+            out[key] = version.group(1)
     return out
+
+
+def _strict_json(text: str):
+    def no_dupes(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError("duplicate JSON key")
+            obj[key] = value
+        return obj
+    return json.loads(text, object_pairs_hook=no_dupes,
+                      parse_constant=lambda c: (_ for _ in ()).throw(
+                          ValueError("non-finite JSON constant")))
 
 
 def sbom_components(path: Path) -> dict:
     """``{name: version}`` from a CycloneDX JSON SBOM."""
-    data = json.loads(path.read_text(encoding="utf-8"))
+    text = path.read_text(encoding="utf-8")
+    if len(text) > 16_000_000:
+        raise ValueError(f"{path}: SBOM too large")
+    try:
+        data = _strict_json(text)
+    except ValueError as exc:
+        raise ValueError(f"{path}: unjudgeable SBOM JSON") from exc
     if type(data) is not dict or data.get("bomFormat") != "CycloneDX" \
-            or type(data.get("components")) is not list:
+            or type(data.get("components")) is not list \
+            or not data["components"] \
+            or len(data["components"]) > 100_000:
         raise ValueError(f"{path}: not a CycloneDX SBOM")
     out: dict = {}
     for component in data["components"]:
         if type(component) is not dict \
-                or type(component.get("name")) is not str \
-                or not component["name"].strip() \
-                or type(component.get("version")) is not str:
+                or judged_sbom_text(component.get("name")) is None \
+                or judged_sbom_text(component.get("version")) is None:
             raise ValueError(f"{path}: malformed SBOM component")
         key = _norm(component["name"])
         if key in out:
             raise ValueError(f"{path}: duplicate SBOM component {key}")
-        out[key] = component["version"]
+        out[key] = component["version"].strip()
     return out
 
 

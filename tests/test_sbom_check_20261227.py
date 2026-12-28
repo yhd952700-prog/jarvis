@@ -31,11 +31,11 @@ def test_sbom_garbage_components_not_ok():
 
 def test_sbom_empty_license_shapes_missing():
     r = sbom_check({"bomFormat": "CycloneDX", "components": [
-        {"name": "a", "licenses": [{"license": {}}]},
-        {"name": "b", "licenses": ["false"]},
-        {"name": "c", "licenses": [{"expression": ""}]},
-        {"name": "d", "licenses": [{"license": {"id": "MIT"}}]},
-        {"name": "e", "licenses": [{"expression": "Apache-2.0"}]},
+        {"name": "a", "version": "1", "licenses": [{"license": {}}]},
+        {"name": "b", "version": "1", "licenses": ["false"]},
+        {"name": "c", "version": "1", "licenses": [{"expression": ""}]},
+        {"name": "d", "version": "1", "licenses": [{"license": {"id": "MIT"}}]},
+        {"name": "e", "version": "1", "licenses": [{"expression": "Apache-2.0"}]},
     ]})
     assert r["ok"] is False
     assert r["missing_license"] == ["a", "b", "c"]
@@ -43,7 +43,7 @@ def test_sbom_empty_license_shapes_missing():
 
 def test_sbom_container_name_no_secret_riding():
     r = sbom_check({"bomFormat": "CycloneDX", "components": [
-        {"name": ["sk-secret123"], "licenses": []}]})
+        {"name": ["sk-secret123"], "version": "1", "licenses": []}]})
     assert r["ok"] is False
     assert "sk-secret123" not in json.dumps(r)
 
