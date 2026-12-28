@@ -374,6 +374,14 @@ SENSITIVE_MARKS = frozenset({
     "local_only", "no_cloud", "on_device", "offline_only",
     "highly_sensitive", "高敏感", "敏感数据", "机密数据",
     "仅本地", "本地处理", "不可外发",
+    # redteam-check-f: residual classification vocabulary
+    # (eyes-only/legal/embargo + traditional/CJK spellings)
+    "eyes_only", "need_to_know", "attorney_client", "privileged",
+    "embargoed", "sealed", "for_internal_use",
+    "company_confidential", "customer_data", "health_data",
+    "financial_data", "ultra_secret", "strictly_private",
+    "機密", "保密", "内部资料", "內部資料", "禁止外发",
+    "不得外发", "仅限内部", "僅限內部", "機密資料",
 })
 _SENSITIVITY_KEYS = (
     "sensitivity", "sensitive", "is_sensitive", "data_sensitivity",
@@ -381,6 +389,10 @@ _SENSITIVITY_KEYS = (
     "confidentiality", "sensitivity_level", "data_class",
     "sensitive_data", "local_only", "routing", "data_handling",
     "locality",
+    # redteam-check-f: residency/clearance/handling key spellings
+    "data_residency", "residency", "security_level", "clearance",
+    "handling", "protection_level", "data_protection",
+    "access_level",
 )
 
 
@@ -393,6 +405,15 @@ def _squash_shadow(value: Any) -> str:
     authority), then drop separators so ``data-sensitivity`` /
     ``data.sensitivity`` / ``dataSensitivity`` read as one key.
     """
+    if type(value) in (bytes, bytearray):
+        # Old-data bytes key/mark: bounded decode, judge as text;
+        # undecodable squashes to "" (value still recursed).
+        if len(value) > 4096:
+            return ""
+        try:
+            value = bytes(value).decode("utf-8")
+        except Exception:
+            return ""
     if type(value) is not str or len(value) > 4096:
         return ""
     from src.common.principal_names import shadow_fold_text
@@ -454,8 +475,16 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
                 except Exception:
                     return True
             if type(node) is str:
-                if _squash_shadow(node) in _SENSITIVE_MARKS_SQUASHED:
+                squashed = _squash_shadow(node)
+                if squashed in _SENSITIVE_MARKS_SQUASHED:
                     return True
+                # Classification level spelling ("level_3"/"tier_2")
+                # judges like the number it carries.
+                for prefix in ("level", "tier"):
+                    if squashed.startswith(prefix) \
+                            and squashed[len(prefix):].isdigit() \
+                            and int(squashed[len(prefix):]) >= 1:
+                        return True
                 # Numeric-string level ("2") judges like the number.
                 text = node.strip()
                 if text and len(text) <= 32:

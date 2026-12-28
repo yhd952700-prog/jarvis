@@ -98,6 +98,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from ..company_space.roles import SPACE_ROLES, parse_space_role
 from .catalog_value import base_url_or_none, flag_or_none, label_or_none
+from .path_value import component_or_none
 from .principal_names import principal_or_none, shadow_fold_text
 from .record_value import record_id_or_none
 
@@ -175,6 +176,12 @@ def member_space_id_or_none(value: Any) -> Optional[str]:
     if squashed in _RESERVED_SPACE_IDS \
             or squashed.startswith(_RESERVED_SPACE_PREFIXES) \
             or _reserved_or_homoglyph(ident):
+        return None
+    # Same component judgement as the Space face (redteam-check-f:
+    # human:/agent: second identities, Windows aliases CON/con.txt,
+    # trailing dot, ADS colon and slash ids rode the member face
+    # straight into store/guard while space_id refused them).
+    if component_or_none(ident) is None:
         return None
     return ident
 
@@ -288,7 +295,14 @@ def _judged_label(value: Any, cap: int, *, fold: bool = False,
     text = label_or_none(value, cap)
     if text is None or not _has_substance(text):
         return None
-    if identity and _reserved_or_homoglyph(text):
+    if identity and (_reserved_or_homoglyph(text)
+                     or any(_invisible_char(ch) for ch in text)
+                     or "".join(shadow_fold_text(text).split())
+                     .startswith(("human:", "agent:", "bot:",
+                                  "user:", "owner:"))):
+        # redteam-check-f: enclosing-mark shadow and human:/agent:
+        # prefixed spellings are a second identity beside the bare
+        # one, never a distinct member/owner.
         return None
     return text
 
