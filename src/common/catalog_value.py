@@ -121,11 +121,14 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
             if any(not nb or unicodedata.category(nb)[0] in "PZ"
                    for nb in neighbours):
                 return None
-    # Reserved placeholders (label-check-d): null/none/undefined
-    # and role:/principal: spellings posed as catalog labels
-    # (model/provider/owner) beside real ones; whole-label
-    # judgement only, "null corp" / "team: alpha" keep.
-    squashed = "".join(shadow_fold_text(text).split())
+    # Reserved/namespace second identities (label-check-d/e):
+    # null/none/undefined placeholders and agent:/human//bot:/
+    # owner:/system:/space:/team: spellings posed as catalog
+    # labels (model/provider/owner) beside the bare label while
+    # principal faces already refused them.  Judgement delegates
+    # to the one principal authority (the local placeholder /
+    # role: copy is deleted); "null corp" / "llama3:8b" /
+    # "read:docs" / email shapes keep.
     # ci35: allow_reserved is for non-identity faces only --
     # free text ("null" description) and OIDC declarations
     # (response_type "none") are ordinary words there, while
@@ -133,11 +136,35 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
     # Allow flags are exact True only (catalog-check-g): a
     # garbage "false"/1 from a stored/caller shape read truthy
     # and bypassed the reserved/secret judgement whole.
-    if allow_reserved is not True and (
-            squashed in ("null", "none", "undefined", "n/a",
-                         "global_legacy", "__unassigned__") or (
-                squashed.startswith(("role:", "principal:")))):
-        return None
+    if allow_reserved is not True:
+        from src.common.path_value import _windows_alias_stem
+        from src.common.principal_names import (
+            reserved_principal_identity)
+        if reserved_principal_identity(text):
+            return None
+        # Windows alias / ADS spellings (label-check-e): CON /
+        # con.txt / progra~1 / alice. / alice:ads / alice::$DATA
+        # address a different file than spelled on Windows and
+        # split one label into a shadow identity; judgement
+        # delegates to the path authority stem check.
+        segments = text.replace("\\", "/").split("/")
+        if text.endswith(".") or text.startswith(":") \
+                or text.endswith(":") or ":$" in text \
+                or text.rsplit(":", 1)[-1].casefold() == "ads" \
+                and ":" in text \
+                or any(_windows_alias_stem(seg.split(":", 1)[0])
+                       for seg in segments):
+            return None
+        # Percent-encoded shadow spelling (label-check-e):
+        # alice%3aads / %61lice / alice%20bob is the same label
+        # in encoded form beside the bare one (and an encoded
+        # secret prefix read clean); a bare % ("100% coverage")
+        # keeps.
+        for i, ch in enumerate(text[:-2]):
+            if ch == "%" and all(
+                    c in "0123456789abcdefABCDEF"
+                    for c in text[i + 1:i + 3]):
+                return None
     # allow_secret (gdpr-check-d): an erasure scope selector may
     # name a secret-shaped category for deletion; it is never
     # reported by name, only matched canonically.

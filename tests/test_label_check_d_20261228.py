@@ -11,7 +11,9 @@ def test_reserved_placeholder_label_refused():
         assert label_or_none(bad) is None, bad
     assert label_or_none("null corp") == "null corp"
     assert label_or_none("none of the above") == "none of the above"
-    assert label_or_none("team: alpha") == "team: alpha"
+    # label-check-e: team: is a principal-authority namespace,
+    # so "team: alpha" is a second identity, not a free label.
+    assert label_or_none("team: alpha") is None
 
 
 def test_joiner_and_invisible_shadow_refused():
