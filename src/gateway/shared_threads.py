@@ -99,14 +99,17 @@ def _not_found(thread_id: str) -> HTTPException:
 
 
 def _participants_space_ok(principal: str, participants,
-                           is_root: bool) -> bool:
+                           is_root: bool,
+                           max_participants: int = _MAX_PARTICIPANTS
+                           ) -> bool:
     """参与者 Space 成员门（十八批）：参与者含 space-bound 员工
     时非 root 调用者须本人是该 Space 成员——祖先借下属 owner、
     被移出成员 owner 本人不绕门（space_guard 名字解析单权威）；
     未绑/自由文本参与者沿 E11 账号口径。"""
     from .space_guard import agent_name_space_member_ok, principal_is_root
 
-    names = shared_participant_names_or_none(participants)
+    names = shared_participant_names_or_none(
+        participants, max_participants)
     if names is None:
         return False
     root = bool(is_root is True or principal_is_root(principal))
@@ -144,7 +147,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         """
         _principals, _is_root = _visibility(principal)
         if not _participants_space_ok(principal, payload.bot_names,
-                                      _is_root):
+                                      _is_root,
+                                      max_participants=1000):
             raise _not_found("shared")
         try:
             thread = _store().create_shared_thread(

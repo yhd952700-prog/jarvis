@@ -3068,14 +3068,21 @@ class ConversationStore:
                 # NBSP / multi-space) are get-visible via
                 # judgement but missed the IN list; bounded
                 # candidate scan, visibility re-judged.
+                # Share-check-c: NFD and the other Zs spellings
+                # (em/thin/narrow/ogham/medium spaces) were
+                # get-visible yet list-invisible -- the LIKE/
+                # instr predicate enumerated only two spaces.
+                # Any non-canonical owner row is a candidate;
+                # re-judgement below is the only visibility
+                # decision, the scan bound is the crowding cap.
+                placeholders = ",".join("?" * len(visible))
                 rows += self._conn.execute(
                     f"{cols}typeof(owner) = 'text' AND "
-                    "(owner LIKE 'human:%' OR trim(owner) <> owner "
-                    "OR owner LIKE '%  %' "
-                    "OR instr(owner, char(160)) > 0 "
-                    "OR instr(owner, char(12288)) > 0) "
+                    f"owner NOT IN ({placeholders}) AND "
+                    "owner <> ? AND length(owner) <= 4096 "
                     f"{order} LIMIT 10000",
-                    (epoch_bound,)).fetchall()
+                    [*visible, self.SHARED_THREAD_UNASSIGNED_OWNER,
+                     epoch_bound]).fetchall()
             views = []
             seen_ids = set()
             for row in rows:

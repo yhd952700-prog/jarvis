@@ -559,6 +559,13 @@ def shared_thread_id_or_none(value: Any) -> Optional[str]:
 SHARED_UNASSIGNED_OWNER = "__unassigned__"
 
 
+def _shared_substance(clean: str) -> bool:
+    # Share-check-c: pure-punctuation names ("!!!") posed as a
+    # participant/owner identity; a letter/digit/symbol (★/emoji
+    # bot names keep working) is the minimum substance.
+    return any(unicodedata.category(c)[0] in "LNS" for c in clean)
+
+
 def shared_owner_or_none(value: Any) -> Optional[str]:
     """Shared-thread owner judgement (thread check b).
 
@@ -577,7 +584,7 @@ def shared_owner_or_none(value: Any) -> Optional[str]:
     # the human_value sole authority, principal cap kept.
     from .human_value import judged_participant_id
     owner = judged_participant_id(value)
-    if not owner or len(owner) > 128:
+    if not owner or len(owner) > 128 or not _shared_substance(owner):
         return None
     return owner
 
@@ -616,7 +623,8 @@ def shared_bot_name_or_none(value: Any) -> Optional[str]:
     # identity sole authority, shared cap kept.
     from .human_value import judged_participant_id
     clean = judged_participant_id(value)
-    if not clean or len(clean) > SHARED_BOT_MAX_CHARS:
+    if not clean or len(clean) > SHARED_BOT_MAX_CHARS \
+            or not _shared_substance(clean):
         return None
     return clean
 
@@ -647,13 +655,19 @@ def shared_participants_or_empty(value: Any) -> List[str]:
     return out
 
 
-def shared_participant_names_or_none(value: Any) -> Optional[List[str]]:
+def shared_participant_names_or_none(
+        value: Any,
+        max_participants: Any = SHARED_MAX_PARTICIPANTS,
+) -> Optional[List[str]]:
     """Participants argument for gates: bare string is ONE name.
 
     None reads empty (no participants to gate); dict/container-entry
     garbage reads None so callers fail closed instead of iterating
     keys/characters through a membership gate.
     """
+    if type(max_participants) is not int \
+            or not 1 <= max_participants <= 1000:
+        return None
     if value is None:
         return []
     if type(value) is str:
@@ -670,9 +684,12 @@ def shared_participant_names_or_none(value: Any) -> Optional[List[str]]:
             return None
         if name not in out:
             out.append(name)
-    # Gate lists obey the same participant cap as creation;
-    # duplicates fold instead of inflating the gate scan.
-    return out if len(out) <= SHARED_MAX_PARTICIPANTS else None
+    # Gate lists obey the participant cap; duplicates fold
+    # instead of inflating the gate scan.  The create face passes
+    # its raw cap so an over-cap create is space-checked whole
+    # and refused by the store count, not a gate 404
+    # (share-check-c).
+    return out if len(out) <= max_participants else None
 
 
 def stored_shared_title(value: Any) -> str:
