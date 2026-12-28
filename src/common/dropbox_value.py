@@ -11,12 +11,16 @@ approval_id 绝不进载荷。
 from __future__ import annotations
 
 import json
+import os
+import stat
 import unicodedata
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Optional
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
+from src.common.atomic_value import strict_json_loads
 from src.common.export_value import clean_export_value
+from src.common.integration_value import credential_or_none
 from src.common.redaction import contains_secret
 from src.common.crm_value import (
     crm_bool_or_raise, crm_deep_copy, crm_int_value,
@@ -34,7 +38,24 @@ __all__ = [
     "dbx_path_or_raise", "dbx_path_value",
     "dbx_settings_or_raise", "dbx_text_or_raise",
     "dbx_text_value", "dbx_url_or_raise", "dbx_url_value",
+    "dbx_api_base_or_raise", "dbx_bounded_body",
+    "dbx_content_base", "dbx_highlights_value",
+    "dbx_local_path_or_raise", "dbx_response_json",
+    "dbx_token_or_raise", "dbx_write_mode_value",
+    "DBX_MAX_DOWNLOAD_BYTES", "DBX_MAX_PAPER_BYTES",
+    "DBX_MAX_RESPONSE_BYTES", "DBX_MAX_UPLOAD_BYTES",
 ]
+
+#: Dropbox 单次上传官方上限 150MB；下载/应答同口径封顶，
+#: 此前 r.read() 无界整读（dropbox-check-b）。
+DBX_MAX_UPLOAD_BYTES = 150 * 1024 * 1024
+DBX_MAX_DOWNLOAD_BYTES = 150 * 1024 * 1024
+DBX_MAX_RESPONSE_BYTES = 10 * 1024 * 1024
+DBX_MAX_PAPER_BYTES = 10 * 1024 * 1024
+_API_HOST = "api.dropboxapi.com"
+_CONTENT_HOST = "content.dropboxapi.com"
+_LINK_HOSTS = {"dropbox.com", "www.dropbox.com",
+               "dl.dropbox.com", "dl.dropboxusercontent.com"}
 
 _VISIBILITY = {"public", "team_only", "password",
                "team_and_password", "shared_folder_only"}
@@ -105,10 +126,14 @@ def dbx_path_or_raise(value: Any, what: str = "path",
             raise ValueError(f"invalid dropbox {what}")
         return text
     if not text.startswith("/") or text == "/" \
-            or "//" in text or text.endswith("/"):
+            or "//" in text or text.endswith("/") \
+            or "\\" in text:
         raise ValueError(f"invalid dropbox {what}")
-    if any(seg in (".", "..") for seg in text.split("/")):
-        raise ValueError(f"invalid dropbox {what}")
+    for seg in text.split("/"):
+        decoded = unquote(seg)
+        if decoded in (".", "..") or "/" in decoded \
+                or "\\" in decoded:
+            raise ValueError(f"invalid dropbox {what}")
     return text
 
 
@@ -172,9 +197,12 @@ def dbx_url_or_raise(value: Any, what: str = "url") -> str:
     if text is None or any(ch.isspace() for ch in text):
         raise ValueError(f"invalid dropbox {what}")
     parts = urlsplit(text)
-    if parts.scheme not in ("http", "https") \
-            or not parts.hostname or parts.username \
-            or parts.password:
+    # 共享链接只认 Dropbox 官方主机 https：localhost/
+    # 任意主机此前照收成假链接（dropbox-check-b）。
+    if parts.scheme != "https" \
+            or parts.hostname not in _LINK_HOSTS \
+            or parts.username or parts.password \
+            or parts.fragment or parts.port not in (None, 443):
         raise ValueError(f"invalid dropbox {what}")
     return text
 
@@ -213,11 +241,14 @@ def dbx_settings_or_raise(value: Any) -> dict:
             if text is None:
                 raise ValueError("invalid dropbox expires")
             try:
-                datetime.fromisoformat(
+                moment = datetime.fromisoformat(
                     text.replace("Z", "+00:00"))
             except ValueError as exc:
                 raise ValueError(
                     "invalid dropbox expires") from exc
+            if moment.tzinfo is None or moment <= datetime.now(
+                    timezone.utc):
+                raise ValueError("invalid dropbox expires")
             out[key] = text
         else:
             raise ValueError("unknown dropbox setting")
@@ -329,5 +360,132 @@ def dbx_entries(result: Any, key: str = "entries") -> list:
             # 清洗副本：secret 键值不骑行、活别名不回源行
             cleaned = clean_export_value(row)
             if type(cleaned) is dict:
+                out.append(cleaned)
+    return out
+
+
+def dbx_api_base_or_raise(value: Any) -> str:
+    """API base 钉死官方主机：evil base 此前照收、令牌
+    外发任意主机（dropbox-check-b）。"""
+    text = _clean(value, 2048)
+    if text is None:
+        raise ValueError("invalid dropbox api base")
+    parts = urlsplit(text)
+    if parts.scheme != "https" or parts.hostname != _API_HOST \
+            or parts.username or parts.password or parts.query \
+            or parts.fragment or parts.port not in (None, 443) \
+            or parts.path not in ("", "/", "/2", "/2/"):
+        raise ValueError("invalid dropbox api base")
+    return f"https://{_API_HOST}/2"
+
+
+def dbx_content_base() -> str:
+    """内容主机常量：篡改 _content_url 不再外发令牌。"""
+    return f"https://{_CONTENT_HOST}/2"
+
+
+def dbx_token_or_raise(access_token: Any, api_key: Any) -> str:
+    """令牌使用时判定：篡改 list/CRLF 此前 repr/注入进
+    Authorization 头（dropbox-check-b）。"""
+    for raw in (access_token, api_key):
+        if raw is None or (type(raw) is str and not raw.strip()):
+            continue
+        if type(raw) is not str:
+            raise ValueError("invalid dropbox token")
+        token = credential_or_none(raw, space=True)
+        if token is None:
+            raise ValueError("invalid dropbox token")
+        return token
+    return ""
+
+
+def dbx_write_mode_value(mode: Any, rev: Any = "") -> Any:
+    """upload mode union 形：update 须 rev 参数发
+    {".tag":"update","update":rev}（首批登记残留，
+    此前无 rev 发字符串照发服务端）。"""
+    if type(mode) is not str or mode not in (
+            "add", "overwrite", "update"):
+        raise ValueError("invalid dropbox mode")
+    rev_text = dbx_optional_text(rev, "rev", 255)
+    if rev_text and any(ch.isspace() for ch in rev_text):
+        raise ValueError("invalid dropbox rev")
+    if mode == "update":
+        if not rev_text:
+            raise ValueError("invalid dropbox rev")
+        return {".tag": "update", "update": rev_text}
+    if rev_text:
+        raise ValueError("invalid dropbox rev")
+    return mode
+
+
+def dbx_bounded_body(resp: Any, limit: int) -> bytes:
+    """有界读应答体：此前 r.read() 无界整读。"""
+    if type(limit) is not int or limit <= 0:
+        raise ValueError("invalid dropbox response limit")
+    body = resp.read(limit + 1)
+    if type(body) is not bytes or len(body) > limit:
+        raise ValueError("dropbox response too large")
+    return body
+
+
+def dbx_response_json(body: Any,
+                      limit: int = DBX_MAX_RESPONSE_BYTES) -> Any:
+    """严格 JSON 应答：重复键/NaN 此前 last-wins 换身份
+    （dropbox-check-b），严格判定委托 atomic_value。"""
+    if type(body) is bytes:
+        if len(body) > limit:
+            raise ValueError("dropbox response too large")
+        try:
+            text = body.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValueError(
+                "invalid dropbox response") from exc
+    elif type(body) is str and len(body) <= limit:
+        text = body
+    else:
+        raise ValueError("invalid dropbox response")
+    ok, data = strict_json_loads(text)
+    if not ok:
+        raise ValueError("invalid dropbox response")
+    return data
+
+
+def dbx_local_path_or_raise(value: Any,
+                            write: bool = False) -> str:
+    """本地路径：符号链接此前上传读目标、下载覆写目标
+    （dropbox-check-b）。只认普通文件/待建普通文件。"""
+    text = dbx_text_or_raise(value, "local_path", 4096)
+    try:
+        info = os.lstat(text)
+    except FileNotFoundError:
+        if not write:
+            raise ValueError("invalid dropbox local_path") from None
+        parent = os.path.dirname(os.path.abspath(text))
+        try:
+            parent_info = os.lstat(parent)
+        except OSError as exc:
+            raise ValueError(
+                "invalid dropbox local_path") from exc
+        if stat.S_ISLNK(parent_info.st_mode) or not stat.S_ISDIR(
+                parent_info.st_mode):
+            raise ValueError("invalid dropbox local_path")
+        return text
+    except OSError as exc:
+        raise ValueError("invalid dropbox local_path") from exc
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(
+            info.st_mode):
+        raise ValueError("invalid dropbox local_path")
+    return text
+
+
+def dbx_highlights_value(rows: Any) -> list:
+    """搜索 highlights 清洗副本：secret 此前深拷贝骑行。"""
+    if type(rows) is not list:
+        return []
+    out = []
+    for row in rows[:100]:
+        if type(row) is dict:
+            cleaned = dbx_dict_value(row)
+            if cleaned:
                 out.append(cleaned)
     return out

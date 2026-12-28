@@ -9,20 +9,26 @@ and Paper docs.
 from __future__ import annotations
 
 import json
+import os
 import time
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from src.common.dropbox_value import (
-    crm_bool_or_raise, crm_deep_copy, crm_limit_or_raise,
-    dbx_bool_value, dbx_count_value, dbx_cursor_value,
+    DBX_MAX_DOWNLOAD_BYTES, DBX_MAX_PAPER_BYTES,
+    DBX_MAX_RESPONSE_BYTES, DBX_MAX_UPLOAD_BYTES,
+    crm_bool_or_raise, crm_limit_or_raise,
+    dbx_api_base_or_raise, dbx_bool_value, dbx_bounded_body,
+    dbx_content_base, dbx_count_value, dbx_cursor_value,
     dbx_dict_value, dbx_doc_ids_value, dbx_entries,
-    dbx_enum_or_raise, dbx_id_list_or_raise, dbx_id_or_raise,
-    dbx_id_value, dbx_kwargs_or_raise, dbx_optional_path,
-    dbx_optional_text, dbx_path_or_raise, dbx_path_value,
-    dbx_settings_or_raise, dbx_text_or_raise, dbx_text_value,
-    dbx_url_or_raise, dbx_url_value,
+    dbx_enum_or_raise, dbx_highlights_value,
+    dbx_id_list_or_raise, dbx_id_or_raise,
+    dbx_id_value, dbx_kwargs_or_raise, dbx_local_path_or_raise,
+    dbx_optional_path, dbx_optional_text, dbx_path_or_raise,
+    dbx_path_value, dbx_response_json, dbx_settings_or_raise,
+    dbx_text_or_raise, dbx_text_value, dbx_token_or_raise,
+    dbx_url_or_raise, dbx_url_value, dbx_write_mode_value,
 )
 
 from .base_adapter import (
@@ -258,14 +264,10 @@ class DropboxSearchResult:
     highlights: List[Dict[str, Any]] = field(default_factory=list)
 
     def __post_init__(self):
-        if not isinstance(self.metadata, DropboxFileMetadata):
+        if type(self.metadata) is not DropboxFileMetadata:
             self.metadata = DropboxFileMetadata()
         self.match_type = dbx_text_value(self.match_type, 64)
-        rows = self.highlights
-        self.highlights = [
-            crm_deep_copy(r) for r in rows[:100]
-            if isinstance(r, dict)
-        ] if isinstance(rows, list) else []
+        self.highlights = dbx_highlights_value(self.highlights)
 
 
 class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
@@ -288,16 +290,29 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     def __init__(self, config: IntegrationConfig):
         if config.auth_type == AuthType.NONE:
             config.auth_type = AuthType.BEARER_TOKEN
-        if not config.base_url:
-            config.base_url = "https://api.dropboxapi.com/2"
+        # base 钉死官方主机（dropbox-check-b）：evil base
+        # 此前照收、令牌外发任意主机。
+        config.base_url = dbx_api_base_or_raise(
+            config.base_url or "https://api.dropboxapi.com/2")
         super().__init__(config)
         self._user_account_id: Optional[str] = None
         self._user_email: Optional[str] = None
         self._user_name: Optional[str] = None
         self._team_id: Optional[str] = None
         self._team_name: Optional[str] = None
-        self._content_url = "https://content.dropboxapi.com/2"
+        self._content_url = dbx_content_base()
         self._cached_metadata: Dict[str, DropboxFileMetadata] = BoundedTtlDict()
+
+    def _token(self) -> str:
+        return dbx_token_or_raise(
+            self.config.access_token, self.config.api_key)
+
+    def _auth_headers(self) -> Dict[str, str]:
+        return {"Authorization": f"Bearer {self._token()}"}
+
+    def _cache_put(self, key: str, meta: Any) -> None:
+        if type(self._cached_metadata) in (dict, BoundedTtlDict):
+            self._cached_metadata[key] = meta
 
     # ------------------------------------------------------------------
     # Base interface
@@ -309,7 +324,7 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
 
         try:
             result = self._api_call("users/get_current_account")
-            if not isinstance(result, dict):
+            if type(result) is not dict:
                 result = {}
             account_id = dbx_id_value(result.get("account_id"))
             if not account_id:
@@ -322,9 +337,9 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             name = result.get("name")
             self._user_name = dbx_text_value(
                 name.get("display_name")
-                if isinstance(name, dict) else None)
+                if type(name) is dict else None)
             team = result.get("team")
-            if isinstance(team, dict):
+            if type(team) is dict:
                 self._team_id = dbx_id_value(
                     team.get("id")) or None
                 self._team_name = dbx_text_value(
@@ -347,13 +362,16 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     _disconnect_resets = {"_user_account_id": None, "_user_email": None, "_user_name": None, "_team_id": None, "_team_name": None, "_cached_metadata": BoundedTtlDict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
+        cache = self._cached_metadata
         return self._build_status({
-            "user_name": self._user_name,
-            "user_email": self._user_email,
-            "user_account_id": self._user_account_id,
-            "team_id": self._team_id,
-            "team_name": self._team_name,
-            "cached_metadata": len(self._cached_metadata),
+            "user_name": dbx_text_value(self._user_name) or None,
+            "user_email": dbx_text_value(self._user_email) or None,
+            "user_account_id": dbx_id_value(
+                self._user_account_id) or None,
+            "team_id": dbx_id_value(self._team_id) or None,
+            "team_name": dbx_text_value(self._team_name) or None,
+            "cached_metadata": len(cache) if type(cache) in (
+                dict, BoundedTtlDict) else 0,
         })
 
     _probe_args = ('users/get_current_account',)
@@ -385,11 +403,11 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         )
         metadata = self._parse_metadata(result)
         if metadata.id:
-            self._cached_metadata[path] = metadata
+            self._cache_put(path, metadata)
         return metadata
 
     def _parse_metadata(self, data: Any) -> DropboxFileMetadata:
-        if not isinstance(data, dict):
+        if type(data) is not dict:
             data = {}
         is_folder = data.get(".tag", "") == "folder"
         is_file = data.get(".tag", "") == "file"
@@ -424,13 +442,16 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                     mode: DropboxWriteMode = DropboxWriteMode.ADD,
                     autorename: bool = True,
                     mute: bool = False,
-                    strict_conflict: bool = False) -> DropboxFileMetadata:
+                    strict_conflict: bool = False,
+                    rev: str = "") -> DropboxFileMetadata:
         path = dbx_path_or_raise(path)
-        if isinstance(file_data, (bytearray, memoryview)):
+        if type(file_data) in (bytearray, memoryview):
             file_data = bytes(file_data)
-        if not isinstance(file_data, bytes):
+        if type(file_data) is not bytes \
+                or len(file_data) > DBX_MAX_UPLOAD_BYTES:
             raise ValueError("invalid dropbox file_data")
         mode = dbx_enum_or_raise(mode, DropboxWriteMode, "mode")
+        mode_value = dbx_write_mode_value(mode.value, rev)
         autorename = crm_bool_or_raise(autorename, "autorename")
         mute = crm_bool_or_raise(mute, "mute")
         strict_conflict = crm_bool_or_raise(
@@ -438,16 +459,16 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         self._check_rate_limit()
         self._mark_request()
 
-        url = f"{self._content_url}/files/upload"
+        url = f"{dbx_content_base()}/files/upload"
         api_args = {
             "path": path,
-            "mode": mode.value,
+            "mode": mode_value,
             "autorename": autorename,
             "mute": mute,
             "strict_conflict": strict_conflict,
         }
         headers = {
-            "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
+            **self._auth_headers(),
             "Content-Type": "application/octet-stream",
             "Dropbox-API-Arg": json.dumps(api_args),
         }
@@ -465,16 +486,19 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                 url, data=file_data, headers=headers, method="POST"
             )
             with credential_safe_urlopen(req, timeout=self.config.timeout) as r:
-                response_body = r.read().decode("utf-8")
-                self._log_response("POST", url, r.status, response_body)
-                result = json.loads(response_body)
+                body = dbx_bounded_body(r, DBX_MAX_RESPONSE_BYTES)
+                self._log_response(
+                    "POST", url, r.status,
+                    body.decode("utf-8", errors="replace"))
+                result = dbx_response_json(body)
                 metadata = self._parse_metadata(result)
                 if metadata.id:
-                    self._cached_metadata[path] = metadata
+                    self._cache_put(path, metadata)
                 return metadata
 
         except urllib.error.HTTPError as e:
-            response_body = e.read().decode("utf-8", errors="replace")
+            response_body = e.read(65536).decode(
+                "utf-8", errors="replace")
             self._log_response("POST", url, e.code, response_body)
             if e.code == 429:
                 self._rate_limit_hits += 1
@@ -494,14 +518,17 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     def upload_file_from_path(self, local_path: str,
                               dropbox_path: str,
                               **kwargs: Any) -> DropboxFileMetadata:
-        local_path = dbx_text_or_raise(
-            local_path, "local_path", 4096)
+        local_path = dbx_local_path_or_raise(local_path)
         kwargs.pop("approval_id", None)
         if set(kwargs) - {"mode", "autorename", "mute",
-                          "strict_conflict"}:
+                          "strict_conflict", "rev"}:
             raise ValueError("unknown dropbox upload option")
-        with open(local_path, "rb") as f:
-            file_data = f.read()
+        fd = os.open(local_path, os.O_RDONLY
+                     | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "rb") as f:
+            file_data = f.read(DBX_MAX_UPLOAD_BYTES + 1)
+        if len(file_data) > DBX_MAX_UPLOAD_BYTES:
+            raise ValueError("invalid dropbox file_data")
         return self.upload_file(dropbox_path, file_data, **kwargs)
 
     def download_file(self, path: str,
@@ -513,13 +540,13 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         self._check_rate_limit()
         self._mark_request()
 
-        url = f"{self._content_url}/files/download"
+        url = f"{dbx_content_base()}/files/download"
         api_args: Dict[str, Any] = {"path": path}
         if rev:
             api_args["rev"] = rev
 
         headers = {
-            "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
+            **self._auth_headers(),
             "Dropbox-API-Arg": json.dumps(api_args),
         }
 
@@ -533,14 +560,17 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                 url, data=b"", headers=headers, method="POST"
             )
             with credential_safe_urlopen(req, timeout=self.config.timeout) as r:
-                data = r.read()
-                # Metadata is in the response header
+                data = dbx_bounded_body(
+                    r, DBX_MAX_DOWNLOAD_BYTES)
+                # Metadata is in the response header; strict
+                # JSON: duplicate keys never swap identity.
                 meta_header = r.headers.get("Dropbox-API-Result", "{}")
                 try:
-                    metadata = json.loads(meta_header)
-                except (TypeError, ValueError):
+                    metadata = dbx_response_json(
+                        meta_header, 65536)
+                except ValueError:
                     metadata = {}
-                if not isinstance(metadata, dict):
+                if type(metadata) is not dict:
                     metadata = {}
                 self._log_response(
                     "POST", url, r.status,
@@ -549,11 +579,12 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                 if metadata.get("name"):
                     meta = self._parse_metadata(metadata)
                     if meta.id:
-                        self._cached_metadata[path] = meta
+                        self._cache_put(path, meta)
                 return data
 
         except urllib.error.HTTPError as e:
-            response_body = e.read().decode("utf-8", errors="replace")
+            response_body = e.read(65536).decode(
+                "utf-8", errors="replace")
             self._log_response("POST", url, e.code, response_body)
             if e.code == 429:
                 self._rate_limit_hits += 1
@@ -573,13 +604,19 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     def download_file_to_path(self, dropbox_path: str,
                               local_path: str,
                               **kwargs: Any) -> DropboxFileMetadata:
-        local_path = dbx_text_or_raise(
-            local_path, "local_path", 4096)
+        local_path = dbx_local_path_or_raise(
+            local_path, write=True)
         kwargs.pop("approval_id", None)
         if set(kwargs) - {"rev"}:
             raise ValueError("unknown dropbox download option")
         data = self.download_file(dropbox_path, **kwargs)
-        with open(local_path, "wb") as f:
+        if type(data) is not bytes \
+                or len(data) > DBX_MAX_DOWNLOAD_BYTES:
+            raise ValueError("invalid dropbox download")
+        fd = os.open(local_path, os.O_WRONLY | os.O_CREAT
+                     | os.O_TRUNC
+                     | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "wb") as f:
             f.write(data)
         return self.get_metadata(dropbox_path)
 
@@ -622,8 +659,8 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                    for e in dbx_entries(result)]
         for entry in entries:
             if entry.path_lower:
-                self._cached_metadata[entry.path_lower] = entry
-        if not isinstance(result, dict):
+                self._cache_put(entry.path_lower, entry)
+        if type(result) is not dict:
             result = {}
         return {
             "entries": entries,
@@ -640,7 +677,7 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         )
         entries = [self._parse_metadata(e)
                    for e in dbx_entries(result)]
-        if not isinstance(result, dict):
+        if type(result) is not dict:
             result = {}
         return {
             "entries": entries,
@@ -657,7 +694,7 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             data={"cursor": cursor, "timeout": timeout},
             http_method="POST",
         )
-        if not isinstance(result, dict):
+        if type(result) is not dict:
             result = {}
         return {
             "changes": dbx_bool_value(result.get("changes")),
@@ -696,12 +733,12 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             "sharing/get_shared_links", data=data, http_method="POST"
         )
         rows = result.get("links") \
-            if isinstance(result, dict) else None
-        if not isinstance(rows, list):
+            if type(result) is dict else None
+        if type(rows) is not list:
             rows = []
         return [self._parse_shared_link(link)
                 for link in rows[:1000]
-                if isinstance(link, dict)]
+                if type(link) is dict]
 
     def modify_shared_link(self, url: str,
                            settings: Dict[str, Any]) -> DropboxSharedLink:
@@ -726,7 +763,7 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         return True
 
     def _parse_shared_link(self, data: Any) -> DropboxSharedLink:
-        if not isinstance(data, dict):
+        if type(data) is not dict:
             data = {}
         permissions = data.get("link_permissions", {})
         return DropboxSharedLink(
@@ -768,7 +805,7 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         result = self._api_call(
             "sharing/list_folders", data=data, http_method="POST"
         )
-        if not isinstance(result, dict):
+        if type(result) is not dict:
             result = {}
         return {
             "entries": dbx_entries(result),
@@ -805,18 +842,18 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             "files/search_v2", data=data, http_method="POST"
         )
         matches = result.get("matches") \
-            if isinstance(result, dict) else None
-        if not isinstance(matches, list):
+            if type(result) is dict else None
+        if type(matches) is not list:
             matches = []
         search_results = []
         for m in matches[:1000]:
-            if not isinstance(m, dict):
+            if type(m) is not dict:
                 continue
             meta_data = m.get("metadata")
-            if not isinstance(meta_data, dict):
+            if type(meta_data) is not dict:
                 continue
             file_meta = meta_data.get("metadata", meta_data)
-            if not isinstance(file_meta, dict):
+            if type(file_meta) is not dict:
                 continue
             metadata = self._parse_metadata(file_meta)
             if not metadata.id and not metadata.name:
@@ -826,7 +863,7 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                 match_type=m.get(".tag", ""),
                 highlights=m.get("highlights", []),
             ))
-        if not isinstance(result, dict):
+        if type(result) is not dict:
             result = {}
         return {
             "matches": search_results,
@@ -841,7 +878,7 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     def list_revisions(self, path: str,
                        limit: int = 10,
                        mode: str = "path") -> Dict[str, Any]:
-        if mode not in ("path", "id"):
+        if type(mode) is not str or mode not in ("path", "id"):
             raise ValueError("invalid dropbox mode")
         data: Dict[str, Any] = {
             "path": dbx_path_or_raise(path),
@@ -864,7 +901,7 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             )
             for r in dbx_entries(result)
         ]
-        if not isinstance(result, dict):
+        if type(result) is not dict:
             result = {}
         return {
             "revisions": revisions,
@@ -909,10 +946,10 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             data={"account_ids": account_ids},
             http_method="POST",
         )
-        if not isinstance(result, list):
+        if type(result) is not list:
             return []
         users = [self._parse_user(u) for u in result[:1000]
-                 if isinstance(u, dict)]
+                 if type(u) is dict]
         return [u for u in users if u.account_id]
 
     def get_space_usage(self) -> Dict[str, Any]:
@@ -921,7 +958,7 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         return dbx_dict_value(result)
 
     def _parse_user(self, data: Any) -> DropboxUser:
-        if not isinstance(data, dict):
+        if type(data) is not dict:
             data = {}
         return DropboxUser(
             account_id=data.get("account_id", ""),
@@ -940,8 +977,8 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     def get_team_info(self) -> DropboxTeam:
         result = self._api_call("users/get_current_account")
         team = result.get("team") \
-            if isinstance(result, dict) else None
-        if not isinstance(team, dict):
+            if type(result) is dict else None
+        if type(team) is not dict:
             team = {}
         return DropboxTeam(
             id=team.get("id", ""),
@@ -960,11 +997,11 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                         sort_order: str = "descending",
                         limit: int = 1000,
                         **kwargs: Any) -> Dict[str, Any]:
-        if filter_by not in ("", "docs_created", "docs_accessed"):
+        if type(filter_by) is not str or filter_by not in ("", "docs_created", "docs_accessed"):
             raise ValueError("invalid dropbox filter_by")
-        if sort_by not in ("accessed", "modified", "created"):
+        if type(sort_by) is not str or sort_by not in ("accessed", "modified", "created"):
             raise ValueError("invalid dropbox sort_by")
-        if sort_order not in ("ascending", "descending"):
+        if type(sort_order) is not str or sort_order not in ("ascending", "descending"):
             raise ValueError("invalid dropbox sort_order")
         data: Dict[str, Any] = {
             "filter_by": {".tag": filter_by or "docs_created"},
@@ -977,7 +1014,7 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         result = self._api_call(
             "paper/docs/list", data=data, http_method="POST"
         )
-        if not isinstance(result, dict):
+        if type(result) is not dict:
             result = {}
         return {
             "doc_ids": dbx_doc_ids_value(
@@ -989,15 +1026,15 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     def get_paper_doc(self, doc_id: str,
                       export_format: str = "markdown") -> Dict[str, Any]:
         doc_id = dbx_id_or_raise(doc_id, "doc_id")
-        if export_format not in ("markdown", "html"):
+        if type(export_format) is not str or export_format not in ("markdown", "html"):
             raise ValueError("invalid dropbox export_format")
         self._check_rate_limit()
         self._mark_request()
 
-        url = f"{self._content_url}/paper/docs/download"
+        url = f"{dbx_content_base()}/paper/docs/download"
         api_args = {"doc_id": doc_id, "export_format": export_format}
         headers = {
-            "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
+            **self._auth_headers(),
             "Dropbox-API-Arg": json.dumps(api_args),
         }
 
@@ -1009,7 +1046,8 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                 url, data=b"", headers=headers, method="POST"
             )
             with credential_safe_urlopen(req, timeout=self.config.timeout) as r:
-                content = r.read().decode("utf-8")
+                content = dbx_bounded_body(
+                    r, DBX_MAX_PAPER_BYTES).decode("utf-8")
                 self._log_response(
                     "POST", url, r.status,
                     f"<text {len(content)} chars>"
@@ -1027,8 +1065,8 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                          content: str = "",
                          parent_folder_id: str = "") -> DropboxPaperDoc:
         title = dbx_text_or_raise(title, "title", 255)
-        if not isinstance(content, str) \
-                or len(content) > 10_000_000:
+        if type(content) is not str \
+                or len(content) > DBX_MAX_PAPER_BYTES:
             raise ValueError("invalid dropbox content")
         parent_folder_id = dbx_optional_text(
             parent_folder_id, "parent_folder_id", 255)
@@ -1038,13 +1076,13 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         self._check_rate_limit()
         self._mark_request()
 
-        url = f"{self._content_url}/paper/docs/create"
+        url = f"{dbx_content_base()}/paper/docs/create"
         api_args: Dict[str, Any] = {"title": title}
         if parent_folder_id:
             api_args["parent_folder_id"] = parent_folder_id
 
         headers = {
-            "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
+            **self._auth_headers(),
             "Content-Type": "application/octet-stream",
             "Dropbox-API-Arg": json.dumps(api_args),
         }
@@ -1058,10 +1096,12 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                 url, data=body, headers=headers, method="POST"
             )
             with credential_safe_urlopen(req, timeout=self.config.timeout) as r:
-                response_body = r.read().decode("utf-8")
-                self._log_response("POST", url, r.status, response_body)
-                result = json.loads(response_body)
-                if not isinstance(result, dict):
+                body = dbx_bounded_body(r, DBX_MAX_RESPONSE_BYTES)
+                self._log_response(
+                    "POST", url, r.status,
+                    body.decode("utf-8", errors="replace"))
+                result = dbx_response_json(body)
+                if type(result) is not dict:
                     result = {}
                 return DropboxPaperDoc(
                     doc_id=result.get("doc_id", ""),
@@ -1085,10 +1125,17 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                   http_method: str = "POST") -> Dict[str, Any]:
         self._check_rate_limit()
         self._mark_request()
-
+        # 篡改 base_url 使用时再钉官方主机，令牌不外发。
+        try:
+            self.config.base_url = dbx_api_base_or_raise(
+                self.config.base_url)
+        except ValueError as exc:
+            raise IntegrationError(
+                "adapter base_url is invalid",
+                adapter_name=self.config.name) from exc
         url = self._build_url(path)
         headers = {
-            "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
+            **self._auth_headers(),
             "Content-Type": "application/json",
             "Accept": "application/json",
         }
@@ -1110,14 +1157,18 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             with credential_safe_urlopen(
                 req, timeout=self.config.timeout
             ) as response:
-                response_body = response.read().decode("utf-8")
+                body = dbx_bounded_body(
+                    response, DBX_MAX_RESPONSE_BYTES)
                 self._log_response(
-                    http_method, url, response.status, response_body
-                )
-                return json.loads(response_body)
+                    http_method, url, response.status,
+                    body.decode("utf-8", errors="replace"))
+                if not body.strip():
+                    return {}
+                return dbx_response_json(body)
 
         except urllib.error.HTTPError as e:
-            response_body = e.read().decode("utf-8", errors="replace")
+            response_body = e.read(65536).decode(
+                "utf-8", errors="replace")
             self._log_response(http_method, url, e.code, response_body)
             if e.code == 429:
                 self._rate_limit_hits += 1
