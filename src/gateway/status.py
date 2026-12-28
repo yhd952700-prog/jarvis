@@ -184,14 +184,20 @@ def _collect_disk() -> dict[str, Any]:
         usage = shutil.disk_usage(str(path))
     except Exception as exc:  # noqa: BLE001 - 单源失败只污染本字段
         return _unknown(f"磁盘用量读取失败：{type(exc).__name__}: {exc}")
-    used_fraction = (usage.used / usage.total) if usage.total else 0.0
+    from ..common.health_value import judged_disk_usage
+
+    used_percent, _free_gb = judged_disk_usage(usage)
+    if used_percent < 0:
+        # Zero/garbage total read 0% "ok" (disk-check-b).
+        return _unknown("磁盘用量读数不可用（总量为零或不一致）。")
     return {
-        "status": "degraded" if used_fraction >= _DISK_DEGRADED_USAGE else "ok",
+        "status": "degraded"
+        if used_percent >= _DISK_DEGRADED_USAGE * 100 else "ok",
         "path": str(path),
         "total_bytes": usage.total,
         "used_bytes": usage.used,
         "free_bytes": usage.free,
-        "used_percent": round(used_fraction * 100, 1),
+        "used_percent": used_percent,
     }
 
 

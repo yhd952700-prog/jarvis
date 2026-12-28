@@ -157,7 +157,14 @@ def judged_alive(value: Any) -> bool:
 
 def _unsafe_text(text: str) -> bool:
     import unicodedata
-    if any(ord(ch) < 32 or unicodedata.category(ch) in ("Cf", "Cs")
+    # PUA/unassigned/enclosing/line-separator/noncharacter glyphs
+    # rode watch dirs and error text as shadow spellings
+    # (disk-check-b); café/中文/emoji stay legitimate.
+    if any(ord(ch) < 32 or ord(ch) == 127 or ch == "\u034f"
+           or 0xFDD0 <= ord(ch) <= 0xFDEF
+           or (ord(ch) & 0xFFFE) == 0xFFFE
+           or unicodedata.category(ch)
+           in ("Cf", "Cs", "Co", "Cn", "Zl", "Zp", "Me")
            for ch in text):
         return True
     from src.common.audit_value import _split_secret

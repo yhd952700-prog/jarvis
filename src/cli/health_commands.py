@@ -112,11 +112,22 @@ def _probe_disk() -> ComponentHealth:
     started = time.monotonic()
     try:
         usage = shutil.disk_usage("/")
-        used_fraction = usage.used / usage.total if usage.total else 0.0
+        from src.common.health_value import judged_disk_usage
+
+        used_percent, free_gb = judged_disk_usage(usage)
+        if used_percent < 0:
+            return ComponentHealth(
+                name="disk",
+                status=_probe_status("disk", False),
+                message="Disk usage reading unavailable",
+                response_time_ms=round(
+                    (time.monotonic() - started) * 1000, 2),
+            )
+        used_fraction = used_percent / 100.0
         return ComponentHealth(
             name="disk",
             status=_probe_status("disk", True, used_fraction),
-            message=f"Disk {used_fraction:.1%} used ({usage.free // (1024 ** 3)} GiB free)",
+            message=f"Disk {used_fraction:.1%} used ({free_gb:.0f} GiB free)",
             response_time_ms=round((time.monotonic() - started) * 1000, 2),
         )
     except Exception as exc:  # noqa: BLE001 - probe must never raise

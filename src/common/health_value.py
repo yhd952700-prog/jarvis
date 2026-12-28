@@ -107,10 +107,12 @@ def judged_disk_usage(usage: Any) -> tuple:
         return -1.0, -1.0
     parts = []
     for value in raw:
-        number = _exact_number(value)
-        if number is None or number < 0:
+        # disk_usage fields are exact ints; a float/bool shape
+        # fabricated a percent from garbage (disk-check-b).
+        if type(value) is not int or value < 0 \
+                or value > _MAX_COUNTER:
             return -1.0, -1.0
-        parts.append(number)
+        parts.append(float(value))
     total, used, free = parts
     # free beyond the un-used remainder fabricates space that is
     # not there (health-check-h: free=1e12 on a 100-byte disk

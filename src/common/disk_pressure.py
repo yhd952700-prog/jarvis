@@ -94,9 +94,38 @@ _DISK_FULL_SUBSTRINGS = (
     "database or disk is full",
     "no space left",
     "disk quota exceeded",
-    "quota exceeded",
+    # disk-check-b: bare "quota exceeded" classified API/model
+    # quota errors as disk-full and paused backups; the real
+    # EDQUOT strerror is "disk quota exceeded" (above).
+    "insufficient disk space",
     "no space left on device",
 )
+
+
+def _disk_full_present_flags(text: str) -> list:
+    """Substring-presence flags on the folded matching form.
+
+    Fullwidth / NBSP / zero-width spellings of "disk full" are
+    the same verdict (disk-check-b); judgement stays in the TS
+    core, the adapter only extracts flags from folded text.
+    """
+    import unicodedata
+
+    folded = unicodedata.normalize("NFKC", text)
+
+    def _form(replacement):
+        chars = "".join(
+            replacement if unicodedata.category(ch) == "Cf"
+            or ch == "\u034f"
+            or 0xFE00 <= ord(ch) <= 0xFE0F else ch
+            for ch in folded)
+        return " ".join(chars.lower().split())
+
+    # Invisible split inside a word ("d\u200bisk") and between
+    # words ("disk\u200bfull") are both the same phrase.
+    forms = (_form(""), _form(" "))
+    return [any(sub in form for form in forms)
+            for sub in _DISK_FULL_SUBSTRINGS]
 
 
 def _disk_full_judge(params, errors):
@@ -175,10 +204,8 @@ def is_disk_full_error(exc: BaseException | None) -> bool:
             params = {"phase": "text", "present": None,
                       "error_source": None}
             try:
-                text = str.__getitem__(
-                    str(exc), slice(None)).lower()
-                params["present"] = [
-                    sub in text for sub in _DISK_FULL_SUBSTRINGS]
+                text = str.__getitem__(str(exc), slice(None))
+                params["present"] = _disk_full_present_flags(text)
             except BaseException as probe_exc:  # noqa: BLE001
                 errors["text_probe"] = probe_exc
                 params["error_source"] = "text_probe"
@@ -356,7 +383,13 @@ class DiskPressureMonitor(StoppableThreadMixin):
         """
         now = time.time()
         if not callable(self._probe_fn):
-            return "ok"
+            # Tampered probe_fn read "ok" forever (disk-check-b:
+            # degraded state with a fabricated ok action, and a
+            # healthy state that never probes again). Rebuild
+            # the real default probe, same as construction.
+            self._probe_fn = lambda: probe_write(
+                judged_watch_dir(self.probe_dir, _default_probe_dir()),
+                min_free_bytes=judged_min_free(self.min_free_bytes))
         try:
             self._probe_fn()
         except Exception as exc:  # noqa: BLE001 - 探针失败本身就是信号
@@ -510,7 +543,7 @@ def get_disk_monitor() -> DiskPressureMonitor:
     """进程内单例磁盘压力监视器（懒建；线程安全）。"""
     global _monitor
     with _monitor_lock:
-        if _monitor is None:
+        if type(_monitor) is not DiskPressureMonitor:
             _monitor = DiskPressureMonitor()
         return _monitor
 
@@ -522,7 +555,10 @@ def set_disk_monitor(monitor: DiskPressureMonitor) -> None:
     同一个，否则就绪检查读到的是一个从未探针过的空单例、永远报健康。
     旧单例（如有）先停掉，避免两个探针线程并存。
     """
-    if not isinstance(monitor, DiskPressureMonitor):
+    # Exact type only: a subclass overriding ``degraded`` to
+    # always-False became the singleton authority and hid real
+    # disk pressure (disk-check-b).
+    if type(monitor) is not DiskPressureMonitor:
         return
     global _monitor
     with _monitor_lock:

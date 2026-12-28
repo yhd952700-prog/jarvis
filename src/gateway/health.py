@@ -2473,10 +2473,12 @@ def _disk_snapshot() -> Dict[str, Any]:
     if path:
         try:
             usage = shutil.disk_usage(path)
-            total, used, free = int(usage.total), int(usage.used), int(usage.free)
-            if total:
-                used_percent = round(100.0 * used / total, 1)
-                free_gb = round(free / (1024 ** 3), 2)
+            from ..common.health_value import judged_disk_usage
+
+            percent, gb = judged_disk_usage(usage)
+            if percent >= 0:
+                total, used, free = usage.total, usage.used, usage.free
+                used_percent, free_gb = percent, gb
         except OSError:  # noqa: BLE001 - 测不到即 unknown，不编数
             pass
     try:
