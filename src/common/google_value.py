@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from src.common.crm_value import crm_id_or_raise
 from src.common.gdrive_value import gd_token_value
+from src.common.atomic_value import strict_json_loads
 from src.common.redaction import contains_secret
 
 __all__ = [
@@ -19,7 +20,8 @@ __all__ = [
     "gw_id_or_raise", "gw_keywords", "gw_max_results_or_raise",
     "gw_message_out", "gw_message_rows", "gw_query_or_raise",
     "gw_range_or_raise", "gw_sheet_values", "gw_sheet_write_out",
-    "gw_text_or_raise", "gw_text_value", "gw_time_or_raise",
+    "gw_response_json", "gw_text_or_raise", "gw_text_value",
+    "gw_time_or_raise",
     "gw_token_value", "gw_values_or_raise",
 ]
 
@@ -197,7 +199,16 @@ def gw_range_or_raise(value: Any) -> str:
 
 def _cell_value(value: Any) -> Optional[str]:
     if type(value) is str:
-        return value[:10000]
+        # google-check-b: secret-shaped / bidi-format cells never
+        # ride the read projection nor the write surface; plain
+        # newlines/tabs in a cell stay legitimate.
+        if len(value) > 10000 or contains_secret(value) or any(
+                unicodedata.category(ch) in ("Cs", "Cf")
+                or (unicodedata.category(ch) == "Cc"
+                    and ch not in "\n\t\r")
+                for ch in value):
+            return None
+        return value
     if type(value) is int:
         return str(value) if abs(value) <= _MAX_COUNT else None
     if type(value) is float and value == value and \
@@ -249,7 +260,7 @@ def gw_count_value(value: Any) -> int:
     if type(value) is int:
         return value if 0 <= value <= _MAX_COUNT else 0
     if type(value) is str and len(value) <= 32 \
-            and value.strip().isdigit():
+            and value.strip().isascii() and value.strip().isdigit():
         parsed = int(value.strip())
         return parsed if parsed <= _MAX_COUNT else 0
     return 0
@@ -274,3 +285,28 @@ def gw_sheet_write_out(data: Any, fallback_id: str) -> Dict[str, Any]:
             dict.get(updates, "updatedCells",
                      dict.get(data, "updatedCells"))),
     }
+
+
+def gw_response_json(resp: Any) -> Dict[str, Any]:
+    """Upstream JSON body, strict: duplicate keys / NaN rejected.
+
+    Real httpx responses carry exact bytes in ``content``; parse
+    those strictly (bounded) so a duplicated ``values``/``id`` key
+    cannot swap the payload last-wins.  Fakes without content fall
+    back to ``json()``; garbage reads ``{}`` either way.
+    """
+    content = getattr(resp, "content", None)
+    if type(content) is bytes:
+        if len(content) > 5 * 1024 * 1024:
+            return {}
+        try:
+            text = content.decode("utf-8")
+        except UnicodeDecodeError:
+            return {}
+        ok, data = strict_json_loads(text)
+        return data if ok and type(data) is dict else {}
+    try:
+        data = resp.json()
+    except Exception:
+        return {}
+    return data if type(data) is dict else {}

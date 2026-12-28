@@ -38,7 +38,8 @@ from src.common.iso_time import parse_iso_datetime
 from src.common.google_value import (
     gw_calendar_id_or_raise, gw_event_out, gw_id_or_raise, gw_keywords,
     gw_max_results_or_raise, gw_message_out, gw_message_rows,
-    gw_query_or_raise, gw_text_or_raise, gw_time_or_raise,
+    gw_query_or_raise, gw_response_json, gw_text_or_raise,
+    gw_time_or_raise,
     gw_token_value)
 from src.common.http_client import httpx_client
 from src.common.mail_value import mail_exact_text, mail_id_text, mail_send_out
@@ -89,7 +90,7 @@ def is_google_configured(center: Any = None, space_id: Any = None) -> bool:
     # env 后备是 owner 全局凭证：仅不限域（space_id=None，root/内部
     # 路径）算接通；给定 Space 作用域（含 "" 成员省略）只认中心条目
     # 的 Space 归属，成员不得借 env 以 owner 身份调用。
-    if space_id is None and _env(GOOGLE_ACCESS_TOKEN_ENV) \
+    if space_id is None and gw_token_value(_env(GOOGLE_ACCESS_TOKEN_ENV)) \
             and not _env_fallback_revoked(center, "gmail"):
         return True
     cc = center if center is not None else _default_center()
@@ -103,7 +104,10 @@ def is_google_configured(center: Any = None, space_id: Any = None) -> bool:
 
 
 def google_calendar_id() -> str:
-    return _env(GOOGLE_CALENDAR_ID_ENV) or "primary"
+    try:
+        return gw_calendar_id_or_raise(_env(GOOGLE_CALENDAR_ID_ENV))
+    except ValueError:
+        return "primary"
 
 
 def google_status(center: Any = None, space_id: Any = None) -> Dict[str, Any]:
@@ -143,7 +147,7 @@ def _env_fallback_revoked(center: Any = None, service_id: Optional[str] = None) 
     if cc is None:
         return False
     try:
-        return bool(cc.is_env_fallback_revoked(service_id or "gmail"))
+        return cc.is_env_fallback_revoked(service_id or "gmail") is True
     except Exception:
         return False
 
@@ -169,7 +173,7 @@ def _require_token(token: Optional[str], center: Any = None, service_id: Optiona
             "Google 账号还没接通：请先在设置 → 连接里完成 Google 授权"
             "（或填 JARVIS_GOOGLE_ACCESS_TOKEN），再读邮件/日历。"
         )
-    if service_id:
+    if type(service_id) is str and service_id:
         center_token = gw_token_value(
             _center_token(service_id, center, space_id=space_id))
         if center_token:
@@ -234,10 +238,7 @@ class GmailClient:
                 params={"q": clean_query, "maxResults": clean_max},
             )
         resp.raise_for_status()
-        try:
-            data = resp.json()
-        except Exception:
-            data = {}
+        data = gw_response_json(resp)
         return gw_message_rows(data)
 
     def get_message(self, message_id: str) -> Dict[str, Any]:
@@ -252,10 +253,7 @@ class GmailClient:
                 params={"format": "metadata", "metadataHeaders": ["From", "Subject", "Date"]},
             )
         resp.raise_for_status()
-        try:
-            data = resp.json()
-        except Exception:
-            data = {}
+        data = gw_response_json(resp)
         return gw_message_out(data, mid)
 
     def list_recent_unread(self, max_results: int = 10) -> List[Dict[str, Any]]:
@@ -290,10 +288,7 @@ class GmailClient:
                 json={"raw": encoded},
             )
         resp.raise_for_status()
-        try:
-            data = resp.json()
-        except Exception:
-            data = {}
+        data = gw_response_json(resp)
         return mail_send_out(data)
 
 
@@ -423,10 +418,7 @@ class GoogleCalendarClient:
         with _client(self.__dict__.get('_transport')) as client:
             resp = client.get(f"{self._base()}/events", headers=self._headers(), params=params)
         resp.raise_for_status()
-        try:
-            data = resp.json()
-        except Exception:
-            data = {}
+        data = gw_response_json(resp)
         items = dict.get(data, "items") if type(data) is dict else None
         if type(items) is not list:
             return []
@@ -453,10 +445,7 @@ class GoogleCalendarClient:
         with _client(self.__dict__.get('_transport')) as client:
             resp = client.post(f"{self._base()}/events", headers=self._headers(), json=body)
         resp.raise_for_status()
-        try:
-            data = resp.json()
-        except Exception:
-            data = {}
+        data = gw_response_json(resp)
         return self._event_out(data)
 
     def update_event(self, event_id: str, **fields: Any) -> Dict[str, Any]:
@@ -476,7 +465,7 @@ class GoogleCalendarClient:
                 body[mapping[key]] = gw_text_or_raise(
                     value, key, 10000, allow_empty=True)
             else:
-                raise ValueError(f"invalid google event field: {key}")
+                raise ValueError("invalid google event field")
         if not body:
             raise ValueError("invalid google event update: no fields")
         with _client(self.__dict__.get('_transport')) as client:
@@ -484,10 +473,7 @@ class GoogleCalendarClient:
                 f"{self._base()}/events/{quote_segment(clean_id)}", headers=self._headers(), json=body
             )
         resp.raise_for_status()
-        try:
-            data = resp.json()
-        except Exception:
-            data = {}
+        data = gw_response_json(resp)
         return self._event_out(data)
 
     def delete_event(self, event_id: str) -> bool:
@@ -511,11 +497,24 @@ class GoogleCalendarClient:
         from datetime import timezone
 
         count = 0
+        try:
+            rows = store.list()
+        except Exception:
+            rows = []
+        existing_uids = set()
+        if type(rows) in (list, tuple):
+            for row in list(rows)[:10000]:
+                uid_value = getattr(row, "__dict__", {}).get("uid") \
+                    if hasattr(row, "__dict__") else None
+                if type(uid_value) is str:
+                    existing_uids.add(uid_value)
         for event in self.list_events(time_min=time_min, time_max=time_max, max_results=50):
-            uid = f"google:{event['id']}"
-            existing = [e for e in store.list() if e.uid == uid]
-            if existing:
+            if not event["id"]:
                 continue
+            uid = f"google:{event['id']}"
+            if uid in existing_uids:
+                continue
+            existing_uids.add(uid)
             start_raw = event["start"]
             try:
                 start = parse_iso_datetime(start_raw)

@@ -30,11 +30,12 @@ from .base_adapter import (
 )
 from src.common.path_quote import quote_segment
 from src.common.google_value import (
-    gw_id_or_raise, gw_range_or_raise, gw_sheet_values,
-    gw_sheet_write_out, gw_text_value, gw_token_value,
-    gw_values_or_raise)
+    gw_id_or_raise, gw_range_or_raise, gw_response_json,
+    gw_sheet_values, gw_sheet_write_out, gw_text_value,
+    gw_token_value, gw_values_or_raise)
 
-from .google_workspace import _env, GOOGLE_ACCESS_TOKEN_ENV
+from .google_workspace import (
+    _env, _env_fallback_revoked, GOOGLE_ACCESS_TOKEN_ENV)
 
 SHEETS_BASE = "https://sheets.googleapis.com/v4"
 
@@ -46,10 +47,12 @@ READ_OPERATIONS = ("get_values",)
 
 def _human_error(status_code: int, body: Any) -> str:
     """把 Sheets API 错误体翻成人话。"""
-    err = body.get("error") if isinstance(body, dict) else None
-    if isinstance(err, dict):
-        status = gw_text_value(err.get("status"), 128)
-        message = gw_text_value(err.get("message"), 500)
+    if type(status_code) is not int:
+        status_code = 0
+    err = dict.get(body, "error") if type(body) is dict else None
+    if type(err) is dict:
+        status = gw_text_value(dict.get(err, "status"), 128)
+        message = gw_text_value(dict.get(err, "message"), 500)
         if status == "PERMISSION_DENIED":
             return ("Google Sheets 拒绝了这次访问：当前 Google 账号没有这张表的权限，"
                     "或令牌缺少 spreadsheets 作用域。请确认表格已共享给该账号、授权时勾选了电子表格权限。")
@@ -73,9 +76,11 @@ def _human_error(status_code: int, body: Any) -> str:
 
 
 def _value_input_option(value: Any) -> str:
-    if value not in ("USER_ENTERED", "RAW"):
-        raise ValueError("invalid sheets value_input_option")
-    return value
+    if type(value) is str and value == "USER_ENTERED":
+        return "USER_ENTERED"
+    if type(value) is str and value == "RAW":
+        return "RAW"
+    raise ValueError("invalid sheets value_input_option")
 
 
 class GoogleSheetsAdapter(BaseIntegrationAdapter):
@@ -86,18 +91,21 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
                  transport: Any = None) -> None:
         if config.auth_type == AuthType.NONE:
             config.auth_type = AuthType.OAUTH
-        if not config.base_url:
-            config.base_url = SHEETS_BASE
+        # google-check-b: the Google bearer token only ever goes to
+        # the official Sheets host; a supplied/tampered base_url
+        # must not redirect it.
+        config.base_url = SHEETS_BASE
         super().__init__(config)
+        extra = config.extra if type(config.extra) is dict else {}
         # transport 注入（测试用假传输/本地 stub）；也可经 config.extra 传入。
-        self._transport = transport if transport is not None else config.extra.get("transport")
-        if approval_gate is not None:
+        self._transport = transport if transport is not None else dict.get(extra, "transport")
+        if type(approval_gate) is WriteApprovalGate:
             self._approval_gate = approval_gate
-        elif not config.extra.get("use_decision_approval", True):
+        elif dict.get(extra, "use_decision_approval", True) is False:
             self._approval_gate = WriteApprovalGate()
-        elif config.extra.get("approval_checker"):
+        elif dict.get(extra, "approval_checker"):
             self._approval_gate = WriteApprovalGate(
-                checker=config.extra["approval_checker"])
+                checker=dict.get(extra, "approval_checker"))
         else:
             # 默认门带消费面：绑 operation、过期、一单一次。
             self._approval_gate = default_gate()
@@ -106,15 +114,26 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
     # 凭据（复用 google_workspace 凭据链）
     # ------------------------------------------------------------------
 
+    def _gate(self) -> WriteApprovalGate:
+        gate = self.__dict__.get("_approval_gate")
+        if type(gate) is not WriteApprovalGate:
+            # Tampered/fake gate never approves: fail closed with a
+            # channel-less real gate.
+            return WriteApprovalGate()
+        return gate
+
     def _token(self) -> str:
-        token = gw_token_value(self.config.access_token) or \
-            gw_token_value(self.config.api_key) or \
-            gw_token_value(_env(GOOGLE_ACCESS_TOKEN_ENV)) or ""
+        cfg = self.__dict__.get("config")
+        fields = getattr(cfg, "__dict__", {}) if cfg is not None else {}
+        token = gw_token_value(fields.get("access_token")) or \
+            gw_token_value(fields.get("api_key")) or ""
+        if not token and not _env_fallback_revoked(None, "gmail"):
+            token = gw_token_value(_env(GOOGLE_ACCESS_TOKEN_ENV)) or ""
         if not token:
             raise IntegrationError(
                 "Google 账号还没接通：请先在设置 → 连接里完成 Google 授权"
                 "（或填 JARVIS_GOOGLE_ACCESS_TOKEN），再使用电子表格。",
-                adapter_name=self.config.name,
+                adapter_name=gw_text_value(fields.get("name"), 128) or None,
             )
         return token
 
@@ -142,7 +161,7 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
             "route": "official_api",
             "api": "Google Sheets API v4",
             "write_operations": list(WRITE_OPERATIONS),
-            "approval_channel": self._approval_gate.has_channel,
+            "approval_channel": self._gate().has_channel is True,
         })
 
     _probe_via_token = True
@@ -161,24 +180,27 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
         headers = self._headers()
         self._check_rate_limit()
         self._mark_request()
-        url = self._build_url(path)
+        url = SHEETS_BASE + "/" + path.lstrip("/")
         self._log_request(method, url, headers, json_body)
-        kwargs: Dict[str, Any] = {"timeout": float(self.config.timeout), "trust_env": False}
+        raw_timeout = getattr(self.__dict__.get("config"), "__dict__", {}).get("timeout")
+        timeout = float(raw_timeout) if type(raw_timeout) in (int, float) \
+            and raw_timeout == raw_timeout and 0 < raw_timeout <= 300 else 30.0
+        kwargs: Dict[str, Any] = {"timeout": timeout, "trust_env": False}
         if self._transport is not None:
             kwargs["transport"] = self._transport
         with httpx_client(kwargs.pop('transport', None), **kwargs) as client:
             resp = client.request(method, url, headers=headers,
                                   params=params or {}, json=json_body)
-        self._log_response(method, url, resp.status_code, resp.text[:500])
-        try:
-            body = resp.json()
-        except Exception:
-            body = {}
-        if resp.status_code >= 400:
-            raise self._handle_error(_human_error(resp.status_code, body),
-                                     status_code=resp.status_code,
-                                     response_body=resp.text[:500])
-        return body if isinstance(body, dict) else {}
+        status_code = resp.status_code if type(resp.status_code) is int else 0
+        resp_text = resp.text if type(resp.text) is str else ""
+        self._log_response(method, url, status_code, resp_text[:500])
+        body = gw_response_json(resp)
+        if status_code >= 400 or status_code == 0:
+            raise self._handle_error(
+                _human_error(status_code, body),
+                status_code=status_code,
+                response_body=gw_text_value(resp_text, 500))
+        return body
 
     # ------------------------------------------------------------------
     # 读类
@@ -205,8 +227,8 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
         clean_range = gw_range_or_raise(range_)
         clean_values = gw_values_or_raise(values)
         clean_option = _value_input_option(value_input_option)
-        self._approval_gate.require("sheets.append_values", approval_id,
-                                    adapter_name=self.config.name)
+        self._gate().require("sheets.append_values", approval_id,
+                                    adapter_name=gw_text_value(getattr(self.__dict__.get("config"), "__dict__", {}).get("name"), 128) or None)
         path = (f"spreadsheets/{quote_segment(clean_id)}"
                 f"/values/{quote_segment(clean_range)}:append")
         data = self._request("POST", path,
@@ -224,8 +246,8 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
         clean_range = gw_range_or_raise(range_)
         clean_values = gw_values_or_raise(values)
         clean_option = _value_input_option(value_input_option)
-        self._approval_gate.require("sheets.update_values", approval_id,
-                                    adapter_name=self.config.name)
+        self._gate().require("sheets.update_values", approval_id,
+                                    adapter_name=gw_text_value(getattr(self.__dict__.get("config"), "__dict__", {}).get("name"), 128) or None)
         path = f"spreadsheets/{quote_segment(clean_id)}/values/{quote_segment(clean_range)}"
         data = self._request("PUT", path,
                              params={"valueInputOption": clean_option},
