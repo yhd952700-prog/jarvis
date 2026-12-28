@@ -10,14 +10,18 @@ None/False 由调用方按各自口径拒绝。
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import math
+import unicodedata
+from itertools import islice
 from pathlib import Path as _Path, PosixPath as _PosixPath, WindowsPath as _WindowsPath
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional, Tuple
 
 from src.common.backup_value import judged_backup_id
-from src.common.upgrade_value import judged_flag, judged_required_text
+from src.common.upgrade_value import judged_flag
 
 __all__ = [
     "clean_archive_data", "clean_drill_record", "clean_trash_record",
@@ -35,12 +39,107 @@ __all__ = [
 _COLLECTIONS = frozenset({"auto", "pre-restore"})
 
 
-def _parse_stamp(value: Any) -> Optional[datetime]:
-    text = judged_required_text(value)
-    if text is None:
+# --- restore-check-e: residual exact/secret/invisible shapes ---
+# Evil str/list/dict/int subclasses ran hooks that forged "admin"
+# identities and sizes; secret-shaped and invisible (CGJ/VS/tag/
+# bidi/noncharacter) names rode ids, sources, trash, drill and
+# archive entries; NFD/NFC and NBSP spellings split one visual
+# name into shadow identities that deduped as different files.
+# Secret shape delegates session_value, Windows alias delegates
+# path_value, sha256 delegates download_value: no second copies.
+
+def _secret_shaped(text: str) -> bool:
+    from src.common.session_value import secret_shaped_text
+    return secret_shaped_text(text)
+
+
+def _invisible(text: str, *, allow_vs: bool = False) -> bool:
+    for ch in text:
+        if ch in ("‌", "‍"):
+            continue
+        code = ord(ch)
+        if code == 0x034F or 0xE0000 <= code <= 0xE007F \
+                or 0xFDD0 <= code <= 0xFDEF \
+                or code & 0xFFFE == 0xFFFE:
+            return True
+        if not allow_vs and (0xFE00 <= code <= 0xFE0F
+                             or 0xE0100 <= code <= 0xE01EF):
+            return True
+        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+            return True
+    return False
+
+
+def _canonical(text: str) -> str:
+    folded = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in text)
+    return unicodedata.normalize("NFC", folded)
+
+
+def _has_visible(text: str) -> bool:
+    return any(
+        unicodedata.category(ch) not in ("Mn", "Me")
+        and ch not in ("‌", "‍")
+        for ch in text)
+
+
+def _label(value: Any, cap: int = 256) -> Optional[str]:
+    """Exact bounded identity text: canonical, visible, no secret."""
+    if type(value) is not str or len(value) > cap + 1024:
         return None
-    text = text.strip()
-    if not text or len(text) > 64:
+    text = _canonical(value.strip())
+    if not text or len(text) > cap or not _has_visible(text) \
+            or _invisible(text) or _secret_shaped(text):
+        return None
+    return text
+
+
+def _display(value: Any, cap: int = 4096) -> Optional[str]:
+    """Exact bounded display text; secret/invisible reads None.
+
+    Emoji variation selectors and ZWJ/ZWNJ stay legal; newlines
+    and tabs stay legal in messages.
+    """
+    if type(value) is not str or len(value) > cap + 1024:
+        return None
+    text = _canonical(value.strip())
+    if not text or len(text) > cap or _secret_shaped(text):
+        return None
+    probe = text.replace("\n", "").replace("\t", "")
+    if _invisible(probe, allow_vs=True):
+        return None
+    return text
+
+
+def _path_text(value: Any) -> Optional[str]:
+    """Exact bounded path text, original spelling kept.
+
+    Secret-shaped/invisible paths never name a restore target or
+    entry; a Windows drive segment keeps its colon.
+    """
+    if type(value) is not str or len(value) > 4096:
+        return None
+    text = value.strip()
+    if not text or _invisible(text) or _secret_shaped(text):
+        return None
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return text
+
+
+def _alias_ok(name: str) -> bool:
+    from src.common.path_value import alias_component_or_none
+    return alias_component_or_none(name) is not None
+
+
+def _parse_stamp(value: Any) -> Optional[datetime]:
+    if type(value) is not str or len(value) > 128:
+        return None
+    text = value.strip()
+    if not text or len(text) > 64 or _invisible(text):
         return None
     try:
         parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
@@ -60,7 +159,7 @@ def judged_window(since: Any, until: Any) -> Optional[Tuple[str, str]]:
     out = []
     stamps = []
     for value in (since, until):
-        if value is None or value == "":
+        if value is None or (type(value) is str and value.strip() == ""):
             out.append("")
             stamps.append(None)
             continue
@@ -82,6 +181,10 @@ def in_window(created_at: Any, since: Any, until: Any) -> bool:
     stamp = _parse_stamp(created_at)
     if stamp is None:
         return False
+    # A future-dated row is tampered stock, not a restore candidate.
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if stamp > now + timedelta(seconds=300):
+        return False
     low = _parse_stamp(window[0]) if window[0] else None
     high = _parse_stamp(window[1]) if window[1] else None
     if low is not None and stamp < low:
@@ -92,25 +195,23 @@ def in_window(created_at: Any, since: Any, until: Any) -> bool:
 
 
 def judged_item_id(row: Any) -> str:
-    if not isinstance(row, dict):
+    if type(row) is not dict:
         return ""
     for key in ("id", "document_id", "decision_id"):
-        value = row.get(key)
-        if value is None or value == "":
+        value = dict.get(row, key)
+        if value is None or (type(value) is str and not value.strip()):
             continue
-        text = judged_required_text(value)
-        return text.strip() if text and text.strip() else ""
+        return _label(value) or ""
     return ""
 
 
 def judged_row_text(row: Any, key: str) -> str:
-    if not isinstance(row, dict):
+    if type(row) is not dict or type(key) is not str:
         return ""
-    value = row.get(key)
-    if value is None or value == "":
+    value = dict.get(row, key)
+    if value is None or (type(value) is str and not value.strip()):
         return ""
-    text = judged_required_text(value)
-    return text.strip() if text else ""
+    return _display(value, 1024) or ""
 
 
 def judged_dry_run(value: Any) -> bool:
@@ -119,36 +220,33 @@ def judged_dry_run(value: Any) -> bool:
 
 
 def judged_collection(value: Any) -> Optional[str]:
-    return value if isinstance(value, str) and value in _COLLECTIONS else None
+    return value if type(value) is str and value in _COLLECTIONS else None
 
 
 def clean_drill_record(outcome: Any, *, at: str) -> dict:
     row = outcome if type(outcome) is dict else {}
-    stamp = judged_required_text(at)
-    stamp = stamp.strip() if stamp and len(stamp.strip()) <= 64 else ""
+    parsed = _parse_stamp(at)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    stamp = at.strip() if parsed is not None \
+        and parsed <= now + timedelta(seconds=300) else ""
 
     def _count(key: str) -> Optional[int]:
-        value = row.get(key)
+        value = dict.get(row, key)
         if type(value) is not int:
             return None
         return value if 0 <= value <= 2**63 - 1 else None
 
-    def _text(key: str) -> Optional[str]:
-        value = row.get(key)
-        if value is None or value == "":
-            return None
-        text = judged_required_text(value)
-        return text.strip() if text and text.strip() else None
-
-    message = _text("message")
+    backup_id = judged_backup_id(dict.get(row, "backup_id"))
+    if backup_id is not None and _label(backup_id) is None:
+        backup_id = None
     return {
         "at": stamp,
-        "ok": judged_flag(row.get("ok")),
-        "backup_id": judged_backup_id(row.get("backup_id")),
-        "encryption_format": _text("encryption_format"),
+        "ok": judged_flag(dict.get(row, "ok")),
+        "backup_id": backup_id,
+        "encryption_format": _label(dict.get(row, "encryption_format"), 64),
         "restored_files": _count("restored_files"),
         "restored_bytes": _count("restored_bytes"),
-        "message": message or "",
+        "message": _display(dict.get(row, "message")) or "",
     }
 
 
@@ -171,7 +269,7 @@ def judged_drill_evidence_ok(payload: Any) -> bool:
     if type(checks) is not dict or not checks or len(checks) > 1000:
         return False
     for name, check in checks.items():
-        if type(name) is not str or not name or len(name) > 256:
+        if _label(name) is None:
             return False
         if type(check) is not dict or check.get("ok") is not True:
             return False
@@ -243,13 +341,17 @@ def judged_drill_history(value: Any) -> list:
     if type(value) is not list:
         return []
     out = []
-    for row in value[-1000:]:
+    start = max(0, len(value) - 1000)
+    for index in range(start, len(value)):
+        row = value[index]
         if type(row) is not dict:
             continue
-        at = row.get("at")
-        if type(at) is not str or not at.strip() or len(at.strip()) > 64:
+        at = dict.get(row, "at")
+        if _parse_stamp(at) is None:
             continue
-        out.append(clean_drill_record(row, at=at.strip()))
+        cleaned = clean_drill_record(row, at=at.strip())
+        if cleaned["at"]:
+            out.append(cleaned)
     return out[-DRILL_HISTORY_CAP:]
 
 
@@ -261,17 +363,16 @@ def judged_sources(value: Any) -> Optional[list]:
     还报成功。None 读 None（调用方用包内源）。"""
     if value is None:
         return None
-    if isinstance(value, str):
-        text = judged_required_text(value)
-        return [text.strip()] if text and text.strip() else None
-    if not isinstance(value, (list, tuple)) or len(value) > 64:
+    if type(value) is str:
+        name = _label(value)
+        return [name] if name else None
+    if type(value) not in (list, tuple) or len(value) > 64:
         return None
     out: list = []
     for item in value:
-        text = judged_required_text(item)
-        if text is None or not text.strip():
+        name = _label(item)
+        if name is None:
             return None
-        name = text.strip()
         if name not in out:
             out.append(name)
     return out
@@ -282,26 +383,20 @@ def judged_entry_size(value: Any) -> Optional[int]:
     （调用方跳过该条目，绝不 int() 崩/负字节假报）。"""
     if value is None:
         return 0
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= 2**63 - 1 else None
 
 
 def judged_entry_path(value: Any) -> Optional[str]:
     """条目路径真文本；容器绝不 str() repr 当落盘路径。"""
-    text = judged_required_text(value)
-    if text is None or not text.strip() or len(text) > 4096:
-        return None
-    return text
+    return _path_text(value)
 
 
 def judged_restore_id(value: Any) -> Optional[str]:
     """恢复对象 id：真文本、无空白/控制、封顶；垃圾读 None。"""
-    text = judged_required_text(value)
-    if text is None:
-        return None
-    text = text.strip()
-    if not text or len(text) > 256 or any(c.isspace() for c in text):
+    text = _label(value)
+    if text is None or any(c.isspace() for c in text):
         return None
     return text
 
@@ -309,35 +404,32 @@ def judged_restore_id(value: Any) -> Optional[str]:
 def clean_trash_record(record: Any) -> Optional[dict]:
     """回收站记录读面清洗：容器字段绝不 str() repr 骑行进可见性
     判定/列表回显；垃圾文本读空串、垃圾时间读 None。"""
-    if not isinstance(record, dict):
+    if type(record) is not dict:
         return None
 
     def _text(key: str) -> str:
-        value = record.get(key)
-        if value is None or value == "":
-            return ""
-        text = judged_required_text(value)
-        return text if text is not None else ""
+        return _label(dict.get(record, key)) or ""
 
-    deleted_at = record.get("deleted_at")
-    if isinstance(deleted_at, bool) or not isinstance(
-            deleted_at, (int, float)):
+    deleted_at = dict.get(record, "deleted_at")
+    if type(deleted_at) not in (int, float) \
+            or not math.isfinite(deleted_at) or deleted_at < 0 \
+            or deleted_at > datetime.now(timezone.utc).timestamp() + 300:
         deleted_at = None
-    elif deleted_at != deleted_at or deleted_at in (
-            float("inf"), float("-inf")) or deleted_at < 0 \
-            or deleted_at > 4102444800:
-        deleted_at = None
+    stored_name = _path_text(dict.get(record, "stored_name")) or ""
+    if stored_name and ("/" in stored_name or "\\" in stored_name
+                        or not _alias_ok(stored_name)):
+        stored_name = ""
     return {
         "backup_id": _text("backup_id"),
         "approval_id": _text("approval_id"),
         "account": _text("account"),
         "space_id": _text("space_id"),
         "area": _text("area"),
-        "path": _text("path"),
+        "path": _path_text(dict.get(record, "path")) or "",
         "kind": _text("kind"),
         "deleted_by": _text("deleted_by"),
         "deleted_at": deleted_at,
-        "stored_name": _text("stored_name"),
+        "stored_name": stored_name,
     }
 
 
@@ -358,33 +450,75 @@ def _exact_bool(value: Any) -> bool:
     return type(value) is bool
 
 
+def _judged_machine_bound(marker: Any) -> bool:
+    """标记只认生产者两种形状 {"file": 名} / {"env": [名]}。"""
+    if type(marker) is not dict or not marker \
+            or not set(marker) <= {"file", "env"}:
+        return False
+    if "file" in marker:
+        name = _label(marker["file"])
+        if name is None or "/" in name or "\\" in name \
+                or not _alias_ok(name):
+            return False
+    if "env" in marker:
+        names = marker["env"]
+        if type(names) is not list or not names or len(names) > 64:
+            return False
+        seen = set()
+        for name in names:
+            judged = _label(name, 128)
+            if judged is None or judged in seen \
+                    or not all(c.isalnum() or c == "_" for c in judged):
+                return False
+            seen.add(judged)
+    return True
+
+
 def _judged_archive_entry(entry: Any) -> bool:
-    """单文件条目形状：旗标真 bool、内容真文本、尺寸真 int。"""
+    """单文件条目形状：旗标真 bool、内容真文本、尺寸真 int。
+
+    base64 条目须真可解码且 size/sha256 与解码字节对账
+    （生产者口径），垃圾绝不拖到写一半才暴露；sha256 委托
+    download_value 唯一判定，假哈希绝不冒充完整性证明。
+    """
     if type(entry) is not dict:
         return False
     for flag in _ARCHIVE_FLAGS:
         if flag in entry and not _exact_bool(entry[flag]):
             return False
-    if "machine_bound" in entry and type(entry["machine_bound"]) is not dict:
+    if "machine_bound" in entry \
+            and not _judged_machine_bound(entry["machine_bound"]):
         return False
-    for key in ("path", "encoding"):
-        if key in entry and type(entry[key]) is not str:
-            return False
+    if "path" in entry and _path_text(entry["path"]) is None:
+        return False
+    if "encoding" in entry and _label(entry["encoding"], 64) is None:
+        return False
     if entry.get("deleted") is True or entry.get("from_parent") is True:
         return True
-    content_b64 = entry.get("content_b64")
-    if content_b64 is not None:
-        if type(content_b64) is not str:
-            return False
-    elif type(entry.get("content")) is not str:
-        return False
     size = entry.get("size_bytes")
     if size is not None and (
             type(size) is not int or not 0 <= size <= 2**63 - 1):
         return False
     digest = entry.get("sha256")
-    if digest is not None and (
-            type(digest) is not str or not digest or len(digest) > 128):
+    if digest is not None:
+        from src.common.download_value import judged_sha256
+        if type(digest) is not str or judged_sha256(digest) is None:
+            return False
+        digest = judged_sha256(digest)
+    content_b64 = entry.get("content_b64")
+    if content_b64 is not None:
+        if type(content_b64) is not str:
+            return False
+        try:
+            raw = base64.b64decode(content_b64, validate=True)
+        except Exception:
+            return False
+        if size is not None and size != len(raw):
+            return False
+        if digest is not None \
+                and hashlib.sha256(raw).hexdigest() != digest:
+            return False
+    elif type(entry.get("content")) is not str:
         return False
     return True
 
@@ -397,9 +531,13 @@ def clean_archive_data(backup_data: Any) -> Optional[dict]:
     if type(data) is not dict or len(data) > 64:
         return None
     total_files = 0
+    seen_sources = set()
     for source_name, source_data in data.items():
-        if type(source_name) is not str or type(source_data) is not dict:
+        judged_source = _label(source_name)
+        if judged_source is None or judged_source in seen_sources \
+                or type(source_data) is not dict:
             return None
+        seen_sources.add(judged_source)
         exists = source_data.get("exists")
         if not _exact_bool(exists):
             return None
@@ -422,9 +560,21 @@ def clean_archive_data(backup_data: Any) -> Optional[dict]:
             total_files += len(files)
             if total_files > _ARCHIVE_MAX_FILES:
                 return None
+            seen_rel = set()
             for rel_path, file_info in files.items():
-                if type(rel_path) is not str or not _judged_archive_entry(
-                        file_info):
+                if _path_text(rel_path) is None:
+                    return None
+                canonical = _canonical(rel_path.strip()).casefold()
+                if canonical in seen_rel:
+                    return None
+                seen_rel.add(canonical)
+                # Windows 别名/保留名段装不上目标机，校验期拒绝，
+                # 绝不解压/恢复中途失败留半成品。
+                for segment in rel_path.replace("\\", "/").split("/"):
+                    if segment in ("", ".", "..") \
+                            or not _alias_ok(segment):
+                        return None
+                if not _judged_archive_entry(file_info):
                     return None
     return backup_data
 
@@ -479,7 +629,8 @@ def judged_commit_pairs(value: Any) -> Optional[list]:
     if type(value) is not list or len(value) > _MAX_COMMIT_PAIRS:
         return None
     out = []
-    seen = set()
+    seen_final = set()
+    seen_stage = set()
     for item in value:
         if type(item) is not tuple or len(item) != 2:
             return None
@@ -487,10 +638,15 @@ def judged_commit_pairs(value: Any) -> Optional[list]:
         final = judged_concrete_path(item[1])
         if stage is None or final is None or stage == final:
             return None
-        key = str(final).casefold()
-        if key in seen:
+        if _path_text(str(final)) is None \
+                or not _alias_ok(final.name):
             return None
-        seen.add(key)
+        final_key = _canonical(str(final)).casefold()
+        stage_key = _canonical(str(stage)).casefold()
+        if final_key in seen_final or stage_key in seen_stage:
+            return None
+        seen_final.add(final_key)
+        seen_stage.add(stage_key)
         out.append((stage, final))
     return out
 
@@ -504,14 +660,21 @@ def judged_stage_plan(value: Any) -> Optional[list]:
     if type(value) is not list or len(value) > _MAX_COMMIT_PAIRS:
         return None
     out = []
+    seen_final = set()
     for item in value:
         if type(item) is not tuple or len(item) != 3:
             return None
         final = judged_concrete_path(item[0])
         if final is None or final.name in ("", ".", "..") \
                 or "/" in final.name or "\\" in final.name \
-                or "\x00" in final.name:
+                or "\x00" in final.name \
+                or _path_text(str(final)) is None \
+                or not _alias_ok(final.name):
             return None
+        final_key = _canonical(str(final)).casefold()
+        if final_key in seen_final:
+            return None
+        seen_final.add(final_key)
         if type(item[1]) is not dict:
             return None
         size = item[2]
@@ -530,7 +693,7 @@ def judged_rollback_shapes(created_files: Any, created_dirs: Any,
     dirs = [p for p in created_dirs
             if judged_concrete_path(p) is not None] \
         if type(created_dirs) is list else []
-    keys = {k for k in existed
+    keys = {k for k in islice(existed, _MAX_COMMIT_PAIRS)
             if type(k) is str and len(k) <= 4096} \
         if type(existed) is set else set()
     return files[:_MAX_COMMIT_PAIRS], dirs[:_MAX_COMMIT_PAIRS], keys

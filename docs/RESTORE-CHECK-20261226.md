@@ -41,3 +41,24 @@ judged_stage_plan/judged_rollback_shapes/judged_concrete_path）。
   篡改 meta file_path/checksum/size/encrypted 复判定，
   归档须普通文件非链接；恢复 meta 路径不再回吐。
 未验：CI 终态、全量 conftest、常驻旧树、真账号恢复、Windows 真机。
+
+续批 e（restore-check-e 20261227）：restore_value 本体残留
+exact/secret/隐形/无界形状，判定仍归唯一权威（secret 形委托
+session_value、Windows 别名委托 path_value、sha256 委托
+download_value，无第二判定）。
+- evil 子类钩子造形全堵：str 子类 strip/eq/hash 造 admin/auto、
+  list 子类迭代造源、dict 子类 get 造 id、int 子类比较造尺寸，
+  现全 exact 类型，钩子永不运行。
+- secret/隐形骑行：secret 形与 CGJ/变体选择符/tag/bidi/非字符
+  进源/id/条目路径/回收站/演练记录/证据名/归档源与相对路径/
+  落点名，现拒绝或读空；ZWNJ/ZWJ 与正文 emoji 变体选择符保留。
+- 影子身份：NFD/NFC 与 NBSP 拼写同一视觉名此前是两个源/文件/
+  落点，现 canonical 折叠去重或整单拒绝；提交同 stage 双落点、
+  暂存重复落点拒绝。
+- 假日期/未来行：演练 at="banana" 与未来 deleted_at/created_at
+  此前照呈现/入窗，现真日期判定、未来读空/不入窗。
+- 归档对账：base64 须真可解码且 size/sha256 与解码字节一致
+  （假哈希/垃圾 b64 此前拖到写一半才暴露）、machine_bound 只认
+  生产者 {"file"}/{"env"} 形状、相对路径 Windows 别名/保留名
+  段校验期拒绝；回滚 existed 扫描封顶 100000。
+未验：CI 终态、全量 conftest、常驻旧树、真账号恢复、Windows 真机。
