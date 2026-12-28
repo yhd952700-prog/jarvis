@@ -15,6 +15,12 @@ spellings (Zl/Zp/CGJ, NFD/NBSP variants) fold or fail closed,
 bare hex-letter host labels are names not inet_aton garbage, and
 upstream error text drops invisible insertions so an echoed key
 cannot be reassembled past redaction.
+Discovery-check f: fullwidth spellings are the same identity
+(NFKC), mixed-script homoglyph / invisible-filler spellings and
+pure-punctuation labels fail closed, separator-split secrets
+read secret, reserved principal spellings are not model ids,
+and a shadow-spelled localhost host fails closed as private
+instead of reading public (or borrowing loopback trust).
 Model discovery reads caller config and upstream payloads at the
 exact point where a wrong reading sends a credential to a
 userinfo/query base URL, smuggles CRLF into an Authorization
@@ -53,6 +59,10 @@ def _unsafe(text: str, *, identity: bool = False) -> bool:
     for index, ch in enumerate(text):
         if ch in ("\u200c", "\u200d"):
             continue
+        # Invisible fillers (braille blank, Hangul filler, object
+        # replacement, Khmer inherent) are shadow suffixes (f).
+        if ch in "\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5":
+            return True
         if unicodedata.category(ch).startswith("C") \
                 or unicodedata.category(ch) in ("Zl", "Zp") \
                 or ch == "\u034f":
@@ -65,11 +75,48 @@ def _unsafe(text: str, *, identity: bool = False) -> bool:
 
 
 def _canonical(text: str) -> str:
-    """NFC + Zs-space folding: NFD/NBSP spellings are the same
-    identity as their NFC/ASCII-space form, never a shadow (e)."""
+    """NFKC + Zs-space folding: NFD/NBSP/fullwidth spellings are
+    the same identity as their canonical form, never a shadow
+    beside it (e/f)."""
     return "".join(
         " " if unicodedata.category(ch) == "Zs" else ch
-        for ch in unicodedata.normalize("NFC", text))
+        for ch in unicodedata.normalize("NFKC", text))
+
+
+def _shadow_spelling(text: str) -> bool:
+    """Mixed-script homoglyph spelling (f): judgement delegates
+    to the one shadow-fold authority; a pure non-Latin name is
+    a real name, not a shadow of an ASCII one."""
+    if not any(ch.isascii() and ch.isalpha() for ch in text):
+        return False
+    from src.common.principal_names import shadow_fold_text
+
+    demarked = "".join(
+        ch for ch in unicodedata.normalize("NFKD", text)
+        if not unicodedata.category(ch).startswith("M")
+        and ch not in ("\u200c", "\u200d")).casefold()
+    return shadow_fold_text(text) != demarked
+
+
+def _no_substance(text: str) -> bool:
+    """Pure punctuation is no label (f); symbol labels keep."""
+    return text != "*" and not any(
+        ch.isalnum() or unicodedata.category(ch).startswith("S")
+        for ch in text)
+
+
+def _secret_shaped(text: str) -> bool:
+    """Exact plus separator-split secret shape (f): removing
+    separators must not reassemble a credential past judgement,
+    while ordinary dotted/slashed names keep reading clean."""
+    if secret_shaped_text(text):
+        return True
+    compact = "".join(
+        ch for ch in text if ch not in " |._:/\\")
+    dashed = "".join(
+        "-" if ch in " |._:/\\" else ch for ch in text)
+    return compact != text and (
+        secret_shaped_text(compact) or secret_shaped_text(dashed))
 
 
 def protocol_or_empty(value: Any) -> str:
@@ -80,7 +127,8 @@ def protocol_or_empty(value: Any) -> str:
     text = _canonical(value).strip().lower()
     if not text or len(text) > 64 or _unsafe(text, identity=True) \
             or any(ch.isspace() for ch in text) \
-            or secret_shaped_text(text):
+            or _no_substance(text) or _shadow_spelling(text) \
+            or _secret_shaped(text):
         return ""
     return text
 
@@ -94,7 +142,8 @@ def display_name_or_none(value: Any) -> Optional[str]:
         return None
     text = _canonical(value).strip()
     if not text or len(text) > MAX_DISPLAY_NAME or _unsafe(text) \
-            or secret_shaped_text(text):
+            or _no_substance(text) or _shadow_spelling(text) \
+            or _secret_shaped(text):
         return None
     # A name of pure combining marks is an invisible identity.
     if all(unicodedata.category(ch) in ("Mn", "Me")
@@ -110,10 +159,18 @@ def model_id_or_none(value: Any) -> Optional[str]:
     text = model_or_none(value)
     if text is None:
         return None
-    text = unicodedata.normalize("NFC", text)
+    text = unicodedata.normalize("NFKC", text)
     if _unsafe(text, identity=True) \
             or any(unicodedata.category(ch) == "Zs" for ch in text) \
-            or secret_shaped_text(text):
+            or _no_substance(text) or _shadow_spelling(text) \
+            or _secret_shaped(text):
+        return None
+    # Reserved principal spellings are not model ids (f).
+    from src.common.principal_names import shadow_fold_text
+
+    squashed = "".join(shadow_fold_text(text).split())
+    if squashed in ("global_legacy", "__unassigned__") \
+            or squashed.startswith(("role:", "principal:", "human:")):
         return None
     return text
 
@@ -132,7 +189,9 @@ def string_set_or_empty(value: Any) -> set:
         text = _canonical(item).strip()
         if text and len(text) <= MAX_METHOD_LEN \
                 and not _unsafe(text, identity=True) \
-                and not secret_shaped_text(text):
+                and not _no_substance(text) \
+                and not _shadow_spelling(text) \
+                and not _secret_shaped(text):
             out.add(text)
     return out
 
@@ -155,7 +214,8 @@ def upstream_text_or_empty(value: Any) -> str:
     return "".join(
         ch for ch in value[:MAX_UPSTREAM_TEXT]
         if ch in ("\n", "\t", "\r")
-        or not (unicodedata.category(ch).startswith("C")
+        or not (ch in "\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5"
+                or unicodedata.category(ch).startswith("C")
                 or unicodedata.category(ch) in ("Zl", "Zp")
                 or ch == "\u034f"
                 or "\ufe00" <= ch <= "\ufe0f"
@@ -236,6 +296,10 @@ def numeric_host_ok(host: Any) -> bool:
     """
     if type(host) is not str or not host or len(host) > 253:
         return False
+    # Fullwidth digits are the same numeric spelling host_class
+    # folds (f): ９９９... must not read as a DNS name here while
+    # classifying as numeric garbage there.
+    host = unicodedata.normalize("NFKC", host)
     parts = host.rstrip(".").split(".")
     if not all(_numeric_attempt(part) for part in parts):
         return True
@@ -271,6 +335,14 @@ def host_class_or_none(base_url: Any) -> Optional[str]:
         return None
     if host == "localhost" or host.endswith(".localhost"):
         return "loopback"
+    # Shadow-spelled localhost (homoglyph / zero-width / filler)
+    # fails closed as private (f): never public, and never
+    # borrowing the owner's loopback trust either.
+    from src.common.principal_names import shadow_fold_text
+
+    squashed = "".join(shadow_fold_text(host).split())
+    if squashed == "localhost" or squashed.endswith(".localhost"):
+        return "private"
     addr = None
     try:
         addr = ipaddress.ip_address(host)

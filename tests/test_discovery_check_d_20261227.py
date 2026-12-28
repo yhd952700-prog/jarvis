@@ -35,7 +35,12 @@ def test_private_alternate_forms_blocked_loopback_forms_classified():
             api_key="sk-testkey123456", provider_type="openai",
             transport=_transport(payload, sent), validate_target=None)
         assert not sent, host
-        assert r["error"]["code"] == "ssrf_blocked", host
+        # Numeric garbage (999.1.1.1) is refused even earlier as
+        # invalid_config by base-URL judgement; both fail closed
+        # before any credential is sent (discovery-check-f).
+        expected = "invalid_config" if host == "999.1.1.1" \
+            else "ssrf_blocked"
+        assert r["error"]["code"] == expected, host
     # Alternate loopback spellings are the owner's explicit local
     # endpoint, same as 127.0.0.1: classified loopback, not private.
     for host in ("2130706433", "0x7f000001", "0177.0.0.1", "127.1",
