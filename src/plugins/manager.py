@@ -66,6 +66,32 @@ def _friendly_plugin_error(
     return f"插件 {plugin_name} {stage}失败：{type(exc).__name__}: {exc}"
 
 
+_MAX_STATE_BYTES = 1_048_576
+_MAX_STATE_ROWS = 10000
+
+
+def _strict_state_data(path):
+    """(ok, data): bounded strict JSON state (reload-check-b).
+
+    Duplicate keys last-wins swapped plugin metadata, a symlinked
+    state file was followed outside the plugins dir, and the file
+    was read unbounded (64MiB reader cap). Strict/bounded/no-link
+    only; garbage reads not-ok, never raises.
+    """
+    try:
+        if path.is_symlink() or not path.is_file():
+            return False, None
+        if path.stat().st_size > _MAX_STATE_BYTES:
+            return False, None
+        text = read_text_with_retry(str(path))
+    except Exception:
+        return False, None
+    if type(text) is not str or len(text) > _MAX_STATE_BYTES:
+        return False, None
+    from ..common.atomic_value import strict_json_loads
+    return strict_json_loads(text)
+
+
 class PluginManager:
     """
     Manages plugin lifecycle for Jarvis AI OS.
@@ -109,16 +135,18 @@ class PluginManager:
         Reload replaces (reload-check): deleted metadata leaves;
         a corrupt file keeps last-known state; a missing file clears.
         """
-        if not self._state_file.exists():
+        if not self._state_file.exists() and not self._state_file.is_symlink():
             self._metadata = {}
             return
         if True:
             try:
-                data = json.loads(read_text_with_retry(str(self._state_file)))
-                if not isinstance(data, dict) or not isinstance(
-                        data.get("metadata", {}), dict):
+                _ok, data = _strict_state_data(self._state_file)
+                if not _ok or type(data) is not dict or type(
+                        data.get("metadata", {})) is not dict:
                     raise ValueError("plugin state is not a metadata mapping")
                 rows = data.get("metadata", {})
+                if len(rows) > _MAX_STATE_ROWS:
+                    raise ValueError("plugin state has too many rows")
                 fresh: Dict[str, PluginMetadata] = {}
                 for raw_name, meta_data in rows.items():
                     name = plugin_id_or_none(raw_name)
@@ -156,32 +184,59 @@ class PluginManager:
             with exclusive_file_lock(f"{state_file}.lock", description="插件状态"):
                 metadata: Dict[str, Any] = {}
                 if self._state_file.exists():
-                    try:
-                        disk = json.loads(read_text_with_retry(state_file))
-                    except ValueError:
-                        disk = {}
-                    if isinstance(disk, dict) and isinstance(
-                            disk.get("metadata"), dict):
-                        metadata.update({
-                            k: v for k, v in disk["metadata"].items()
-                            if plugin_id_or_none(k) is not None
-                            and isinstance(v, dict)})
-                metadata.update({
-                    name: {
-                        "name": m.name,
-                        "version": m.version,
-                        "description": m.description,
-                        "author": m.author,
-                        "license": m.license,
-                        "scopes": m.scopes,
-                    } for name, m in self._metadata.items()
-                })
+                    _ok, disk = _strict_state_data(self._state_file)
+                    if _ok and type(disk) is dict and type(
+                            disk.get("metadata")) is dict:
+                        # Judged rows only: secret/extra fields in a
+                        # tampered disk row never ride a rewrite.
+                        for k, v in list(disk["metadata"].items())[
+                                :_MAX_STATE_ROWS]:
+                            name = plugin_id_or_none(k)
+                            if name is None or type(v) is not dict:
+                                continue
+                            meta_name = label_or_none(v.get("name", name))
+                            version = label_or_none(
+                                v.get("version", "0.1.0"))
+                            if meta_name is None or version is None:
+                                continue
+                            metadata[name] = {
+                                "name": meta_name,
+                                "version": version,
+                                "description": text_or_empty(
+                                    v.get("description")),
+                                "author": text_or_empty(v.get("author"), 128),
+                                "license": text_or_empty(
+                                    v.get("license"), 128),
+                                "scopes": capabilities_or_empty(
+                                    v.get("scopes")),
+                            }
+                for name, m in list(self._metadata.items())[
+                        :_MAX_STATE_ROWS]:
+                    judged_name = plugin_id_or_none(name)
+                    meta_name = label_or_none(getattr(m, "name", None))
+                    version = label_or_none(getattr(m, "version", None))
+                    if judged_name is None or meta_name is None \
+                            or version is None:
+                        continue
+                    metadata[judged_name] = {
+                        "name": meta_name,
+                        "version": version,
+                        "description": text_or_empty(
+                            getattr(m, "description", None)),
+                        "author": text_or_empty(
+                            getattr(m, "author", None), 128),
+                        "license": text_or_empty(
+                            getattr(m, "license", None), 128),
+                        "scopes": capabilities_or_empty(
+                            getattr(m, "scopes", None)),
+                    }
                 data = {
                     "version": 1,
                     "saved_at": __import__('time').time(),
                     "metadata": metadata,
                 }
-                atomic_write_text(state_file, json.dumps(data, indent=2))
+                atomic_write_text(state_file, json.dumps(
+                    data, indent=2, allow_nan=False))
 
     # ==================== Plugin Discovery ====================
 

@@ -70,7 +70,9 @@ def parse_mode(value: str | None) -> str:
 
     Judged shapes only (policy-check-d): a container mode reads
     standard, never crashes on .strip and never reprs."""
-    if not isinstance(value, str):
+    # reload-check-b: exact str only -- an evil subclass strip()/
+    # lower() read "standard" as "full".
+    if type(value) is not str or len(value) > 64:
         return MODE_STANDARD
     text = value.strip().lower()
     return text if text in _VALID_MODES else MODE_STANDARD
@@ -97,7 +99,7 @@ def stored_mode() -> str:
     documents read standard (fail-safe direction)."""
     try:
         path = _settings_path()
-        if path.stat().st_size > 1_048_576:
+        if path.is_symlink() or path.stat().st_size > 1_048_576:
             return MODE_STANDARD
         text = read_text_with_retry(path)
     except (FileNotFoundError, OSError, ValueError):
@@ -220,7 +222,11 @@ def describe() -> dict[str, Any]:
         "default_mode": MODE_STANDARD,
         "enable_requires_owner_second_confirm": True,
         "env_var": ENV_VAR,
-        "env_value": os.environ.get(ENV_VAR, ""),
+        # reload-check-b: never echo a raw env value (secret-shaped
+        # garbage rode describe()); only a judged mode is shown.
+        "env_value": (os.environ.get(ENV_VAR, "").strip().lower()
+                      if os.environ.get(ENV_VAR, "").strip().lower()
+                      in _VALID_MODES else ""),
     }
 
 

@@ -13,7 +13,7 @@ from __future__ import annotations
 import threading
 from typing import Any, Callable, Generic, Optional, TypeVar
 
-from .reload_value import generation_or_zero
+from .reload_value import cache_key_or_none, generation_or_zero
 
 T = TypeVar("T")
 
@@ -97,30 +97,47 @@ class ReloadableCache(Generic[T]):
         # 失效落盘，旧结果绝不回填覆盖新值（cache-sweep 2026-12-26）。
         self._generation = 0
 
+    def _hit_locked(self, judged_key: Any) -> bool:
+        # reload-check-b: only judged exact keys ever compare; an
+        # evil/mutable/tampered key can neither hit nor crash.
+        if self._key is _MISSING:
+            return False
+        stored = cache_key_or_none(self._key)
+        if stored is None and self._key is not None:
+            return False
+        return type(stored) is type(judged_key) and stored == judged_key
+
     def get(self, key: Any, loader: Callable[[], T]) -> T:
         if not callable(loader):
             raise TypeError("loader must be callable")
+        judged_key = cache_key_or_none(key)
+        cacheable = judged_key is not None or key is None
         with self._lock:
-            if self._key is not _MISSING and self._key == key:
+            if cacheable and self._hit_locked(judged_key):
                 return self._value  # type: ignore[return-value]
             generation = generation_or_zero(self._generation)
         value = loader()
+        if not cacheable:
+            return value
         with self._lock:
-            if self._generation != generation:
+            if generation_or_zero(self._generation) != generation:
                 # 加载期间已被 set/reload：新状态优先，旧结果不回填；
                 # 同键已有新值直接返新值，否则返本次结果但不缓存，
                 # 下次 get 重新加载。
-                if self._key is not _MISSING and self._key == key:
+                if self._hit_locked(judged_key):
                     return self._value  # type: ignore[return-value]
                 return value
-            self._key = key
+            self._key = judged_key
             self._value = value
         return value
 
     def set(self, value: T, key: Any = None) -> None:
+        judged_key = cache_key_or_none(key)
         with self._lock:
             self._generation = generation_or_zero(self._generation) + 1
-            self._key = key
+            # Garbage keys store as uncacheable, never as a hit target.
+            self._key = judged_key if (
+                judged_key is not None or key is None) else _MISSING
             self._value = value
 
     def reload(self) -> None:

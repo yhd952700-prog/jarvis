@@ -25,7 +25,8 @@ import math
 import time
 from typing import Any, Dict, List, Optional
 
-__all__ = ["clean_model_row", "generation_or_zero", "mode_or_none"]
+__all__ = ["cache_key_or_none", "clean_model_row",
+           "generation_or_zero", "mode_or_none"]
 
 _MAX_TEXT = 512
 _MAX_LIST = 256
@@ -55,9 +56,14 @@ def _text_or_empty(value: Any, limit: int = _MAX_TEXT) -> str:
 
 
 def _finite(value: Any) -> Optional[float]:
+    # reload-check-b: a huge int (10**400) overflowed float() and
+    # crashed the whole reload; garbage reads None, never raises.
     if type(value) not in (int, float):
         return None
-    out = float(value)
+    try:
+        out = float(value)
+    except (OverflowError, ValueError):
+        return None
     return out if math.isfinite(out) else None
 
 
@@ -85,7 +91,7 @@ def _metrics(value: Any) -> Optional[Dict[str, float]]:
     for key, item in list(value.items())[:_MAX_LIST]:
         name = _text(key, 128)
         number = _finite(item)
-        if name and number is not None:
+        if name and number is not None and abs(number) <= 1e15:
             out[name] = number
     return out
 
@@ -117,7 +123,8 @@ def clean_model_row(row: Any) -> Optional[Dict[str, Any]]:
         "capabilities": _text_list(row.get("capabilities")),
         "source": _text(row.get("source"), 64) or "local",
         "training_data_hash": _text_or_empty(row.get("training_data_hash"), 256),
-        "created_at": created if created and created > 0 else time.time(),
+        "created_at": created if created and 0 < created < 4102444800
+        else time.time(),
         "created_by": _text_or_empty(row.get("created_by"), 256),
         "parent_version": _text(row.get("parent_version"), 128),
         "derivative_of": _text(row.get("derivative_of"), 256),
@@ -127,14 +134,47 @@ def clean_model_row(row: Any) -> Optional[Dict[str, Any]]:
         "baseline_metrics": _metrics(row.get("baseline_metrics")),
         "estimated_latency_ms": _count(
             row.get("estimated_latency_ms", 1000), 1000, 0, 3_600_000),
-        "estimated_cost_per_1k": cost if cost is not None and cost >= 0 else 0.01,
+        "estimated_cost_per_1k": cost if cost is not None
+        and 0 <= cost <= 1_000_000 else 0.01,
     }
 
 
 def generation_or_zero(value: Any) -> int:
-    if type(value) is not int or value < 0:
+    if type(value) is not int or value < 0 or value > 10 ** 18:
         return 0
     return value
+
+
+def cache_key_or_none(value: Any, _depth: int = 0) -> Any:
+    """Judged immutable cache key, or None for garbage keys.
+
+    reload-check-b: an evil ``__eq__`` key hit another entry's
+    value, a raising ``__eq__`` crashed get(), and a mutable list
+    key mutated after caching still hit. Only exact bounded
+    scalars / tuples / frozensets are keys; anything else is
+    uncacheable (loader runs, result is not stored).
+    """
+    if value is None or type(value) is bool:
+        return value
+    if type(value) is int:
+        return value if abs(value) <= 10 ** 18 else None
+    if type(value) is float:
+        return value if math.isfinite(value) else None
+    if type(value) is str:
+        return value if len(value) <= 4096 else None
+    if _depth >= 4:
+        return None
+    if type(value) in (tuple, frozenset):
+        if len(value) > 256:
+            return None
+        items = []
+        for item in value:
+            judged = cache_key_or_none(item, _depth + 1)
+            if judged is None and item is not None:
+                return None
+            items.append(judged)
+        return tuple(items) if type(value) is tuple else frozenset(items)
+    return None
 
 
 def mode_or_none(value: Any) -> Optional[str]:

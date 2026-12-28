@@ -100,7 +100,10 @@ class ConfigManager(SingletonMixin):
 
     def _load_env_file(self):
         """加载 .env 文件（python-dotenv 唯一解析权威，见 common.env_file）"""
-        if ENV_FILE.exists() and ENV_FILE.stat().st_size <= 1_048_576:
+        # reload-check-b: a symlinked .env/config file was followed
+        # outside the project and loaded as live config.
+        if ENV_FILE.exists() and not ENV_FILE.is_symlink() \
+                and ENV_FILE.stat().st_size <= 1_048_576:
             with open(ENV_FILE, 'r', encoding='utf-8') as f:
                 self._env_configs.update(parse_env_text(f.read()))
 
@@ -125,9 +128,13 @@ class ConfigManager(SingletonMixin):
             return
 
         # 加载所有.yml和.json配置文件
-        for config_file in sorted(CONFIG_DIR.glob("*.yml")) + sorted(CONFIG_DIR.glob("*.yaml")) + sorted(CONFIG_DIR.glob("*.json")):
+        config_files = (sorted(CONFIG_DIR.glob("*.yml"))
+                        + sorted(CONFIG_DIR.glob("*.yaml"))
+                        + sorted(CONFIG_DIR.glob("*.json")))[:256]
+        for config_file in config_files:
             try:
-                if config_file.stat().st_size > 1_048_576:
+                if config_file.is_symlink() \
+                        or config_file.stat().st_size > 1_048_576:
                     continue
                 with open(config_file, 'r', encoding='utf-8') as f:
                     content = f.read()
