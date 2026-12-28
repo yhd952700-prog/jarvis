@@ -31,7 +31,7 @@
 - [x] 023 数字角标99+（b143核销: 数字角标超99读99+全数留title+守卫test_beauty6_b143_residual）
 - [x] 024 标签小片
 - [x] 025 搜索框清除叉、无结果人话（b141核销: 搜索输入有字显清除叉点了清空触发input/change+守卫test_beauty6_b141_residual; 无结果人话各页既有空态如实）
-- [ ] 026 表格表头hover、数字右对齐
+- [x] 026 表格表头hover、数字右对齐（b144核销: 表头hover底色+纯数字单元格自动右对齐等宽数字+守卫test_beauty6_b144_residual）
 - [x] 027 列表行hover
 - [x] 028 面包屑（b124核销: 设置/组织截图click-audit-b124返回+当前页+守卫test_beauty6_b124_residual）
 - [ ] 029 分页
