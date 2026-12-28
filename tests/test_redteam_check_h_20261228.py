@@ -53,7 +53,7 @@ def test_budget_namespace_prefix_identity_refused():
         assert B.seq_tag_or_empty(name) == ""
     assert B.task_id_or_none("ａｇｅｎｔ:alice") is None
     row = B.judged_release_row({
-        "extra_cost": 5, "expires_at": "2999-01-01T00:00:00",
+        "extra_cost": 5, "expires_at": "2099-01-01T00:00:00",
         "id": "agent:alice"})
     assert "id" not in row
     assert B.task_id_or_none("alice") == "alice"

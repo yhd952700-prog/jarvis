@@ -127,9 +127,15 @@ def _reserved_identity(text: str) -> bool:
     # are tag/actor namespaces, not bare identities --
     # member_value already refused them, approval/budget
     # accepted them beside the bare name (redteam-check-h).
+    # redteam-check-j: space:/company:/system:/admin:/... are
+    # likewise namespaces, not bare identities -- a second
+    # approval/budget bucket beside the bare name.
     return squashed in _RESERVED_IDENTITIES or squashed.startswith(
         ("role:", "principal:", "human:", "agent:", "bot:",
-         "user:", "owner:"))
+         "user:", "owner:", "space:", "company:", "system:",
+         "admin:", "root:", "service:", "team:", "group:",
+         "member:", "employee:", "ceo:", "jarvis:", "session:",
+         "device:"))
 
 
 def _joiner(text: str) -> bool:
@@ -140,6 +146,40 @@ def _joiner(text: str) -> bool:
     (redteam-check-e, record-check-c token rule).
     """
     return any(ch in _FORMAT_KEEP for ch in text)
+
+
+def _mixed_homoglyph(text: str) -> bool:
+    # Mixed-script homoglyph spellings (Cyrillic-a "alice") are
+    # a shadow identity beside the true one on every approval
+    # face; budget/record/company already refused them, approval
+    # accepted them (redteam-check-j).  Pure-script names stay.
+    from .path_value import mixed_homoglyph
+
+    return mixed_homoglyph(text)
+
+
+def _shadow_conflict(value: dict, known) -> bool:
+    """Two spellings of one known field (exact + fullwidth).
+
+    The shadow spelling was silently ignored beside the exact
+    one, so a stored binding/rule carried a second consumed /
+    amount_cap claim no reader judged (redteam-check-j).
+    """
+    from .principal_names import shadow_fold_text
+
+    folds = {shadow_fold_text(k): k for k in known}
+    seen = set()
+    for key in dict.keys(value):
+        if type(key) is not str or len(key) > 4096:
+            continue
+        name = key if key in known else folds.get(
+            shadow_fold_text(key))
+        if name is None:
+            continue
+        if name in seen:
+            return True
+        seen.add(name)
+    return False
 
 
 def _canonical_token(text: str) -> str:
@@ -208,6 +248,7 @@ def space_id_or_none(value: Any) -> Optional[str]:
         return None
     if text and (any(ch.isspace() for ch in text)
                  or _reserved_identity(text)
+                 or _mixed_homoglyph(text)
                  or not _has_substance(text)):
         return None
     return text
@@ -222,6 +263,7 @@ def approval_id_or_none(value: Any) -> Optional[str]:
     text = _canonical_token(value)
     if not _ID_RE.fullmatch(text) or _secret(text) \
             or _invisible(text) or _reserved_identity(text) \
+            or _mixed_homoglyph(text) \
             or not _has_substance(text):
         return None
     return text
@@ -307,6 +349,11 @@ def binding_record_or_none(value: Any) -> Optional[dict]:
     """
     if type(value) is not dict:
         return None
+    if _shadow_conflict(value, {
+            "session_id", "space_id", "bot_key", "kind",
+            "fingerprint", "created_at", "expires_at",
+            "consumed", "consumed_at"}):
+        return None
     out: dict = {}
     for name, cap, allow_empty in _BINDING_TEXT_FIELDS:
         raw = dict.get(value, name, "")
@@ -318,6 +365,7 @@ def binding_record_or_none(value: Any) -> Optional[dict]:
                 or any(ch.isspace() for ch in text):
             return None
         if text and (_reserved_identity(text)
+                     or _mixed_homoglyph(text)
                      or not _has_substance(text)):
             return None
         if not text and not allow_empty:
@@ -409,6 +457,7 @@ def identity_or_invalid(value: Any) -> str:
     text = _canonical_token(raw) if raw else raw
     if not text or len(text) > MAX_IDENTITY_CHARS or _secret(text) \
             or _invisible(text) or _reserved_identity(text) \
+            or _mixed_homoglyph(text) \
             or not _has_substance(text):
         return INVALID_IDENTITY
     if any(ch.isspace() for ch in text):
@@ -434,6 +483,7 @@ def targets_or_none(value: Any) -> Optional[list]:
     from .path_value import mixed_homoglyph
 
     out = []
+    seen_keys = set()
     for item in items:
         if _exact_text(item, MAX_TARGET_CHARS) is None \
                 or _invisible(item) or _noncharacter(item):
@@ -447,6 +497,12 @@ def targets_or_none(value: Any) -> Optional[list]:
                 or _invisible(text) or not _has_substance(text) \
                 or mixed_homoglyph(text):
             return None
+        # Fullwidth spelling is the same target beside the
+        # canonical one, never a second target (redteam-j).
+        key = _canonical_token(text)
+        if key in seen_keys and text not in out:
+            return None
+        seen_keys.add(key)
         out.append(text)
     return sorted(set(out))
 
@@ -511,6 +567,11 @@ def rule_record_or_none(value: Any) -> Optional[dict]:
     """
     if type(value) is not dict:
         return None
+    if _shadow_conflict(value, {
+            *(name for name, _ in _RULE_TEXT_FIELDS),
+            "targets", "space_id", "agent_id", "amount_cap",
+            "created_at"}):
+        return None
     out: dict = {}
     for name, cap in _RULE_TEXT_FIELDS:
         raw = dict.get(value, name, "")
@@ -523,14 +584,21 @@ def rule_record_or_none(value: Any) -> Optional[dict]:
         if name in ("rule_id", "fingerprint"):
             # Over-cap identity truncating into a shorter rule
             # could match another rule; refuse, never truncate.
-            if len(raw.strip()) > cap or _noncharacter(raw):
+            if len(raw.strip()) > cap or _noncharacter(raw) \
+                    or _invisible(raw) or _joiner(raw):
                 return None
             out[name] = _canonical_token(raw)
             if out[name] and (_reserved_identity(out[name])
+                              or _mixed_homoglyph(out[name])
+                              or _secret(out[name])
                               or not _has_substance(out[name])):
                 return None
         else:
             out[name] = text_or_empty(raw, cap)
+            if name == "created_by" and out[name] and (
+                    _reserved_identity(out[name])
+                    or _mixed_homoglyph(out[name])):
+                out[name] = ""
     if not out["rule_id"] or not out["fingerprint"]:
         return None
     targets = dict.get(value, "targets") or []
@@ -540,11 +608,14 @@ def rule_record_or_none(value: Any) -> Optional[dict]:
         targets = []
     from .path_value import mixed_homoglyph
 
-    out["targets"] = sorted({
-        _canonical_label(t) for t in (
+    _deduped = {}
+    for _t in (_canonical_label(t) for t in (
             text_or_empty(i, MAX_TARGET_CHARS)
             for i in list(targets)[:MAX_TARGETS])
-        if t and _has_substance(t) and not mixed_homoglyph(t)})
+            if t and _has_substance(t)
+            and not mixed_homoglyph(t)):
+        _deduped.setdefault(_canonical_token(_t), _t)
+    out["targets"] = sorted(_deduped.values())
     if "space_id" in value:
         out["space_id"] = identity_or_invalid(
             dict.get(value, "space_id"))
@@ -730,6 +801,7 @@ def exact_token_or_empty(value: Any, cap: int = 128) -> str:
         return ""
     if _invisible(text) or any(ch.isspace() for ch in text) \
             or _reserved_identity(text) \
+            or _mixed_homoglyph(text) \
             or not _has_substance(text):
         return ""
     return text

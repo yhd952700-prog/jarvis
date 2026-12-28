@@ -129,7 +129,11 @@ def _reserved_identity(text: str) -> bool:
                         "n/a") or \
         squashed.startswith(("role:", "principal:", "human:",
                              "agent:", "bot:", "user:",
-                             "owner:"))
+                             "owner:", "space:", "company:",
+                             "system:", "admin:", "root:",
+                             "service:", "team:", "group:",
+                             "member:", "employee:", "ceo:",
+                             "jarvis:", "session:", "device:"))
 
 
 def _judged_cap(value: Any, ceiling: int) -> Optional[int]:
@@ -685,7 +689,9 @@ def judged_release_row(row: Any) -> Optional[Dict[str, Any]]:
             parsed = datetime.fromisoformat(text)
         except ValueError:
             return "", None
-        if parsed.year < 2000:
+        # Far-future stamps (9999) are corruption, not a
+        # release window (redteam-check-j; epoch band 2100).
+        if parsed.year < 2000 or parsed.year > 2100:
             return "", None
         instant = parsed
         if instant.tzinfo is not None:

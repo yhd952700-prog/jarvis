@@ -175,12 +175,10 @@ def company_owner_or_none(value: Any) -> Optional[str]:
     # redteam-check-i: namespace-prefixed owners (agent:/human:/
     # space:/...) minted a second owner beside the bare name and
     # shadow companies under it; judgement delegates to the
-    # approval reserved-identity authority plus space/company.
+    # approval reserved-identity authority (space/company
+    # folded into it redteam-check-j; no second list here).
     from .approval_value import _reserved_identity
-    from .principal_names import shadow_fold_text
-    squashed = "".join(shadow_fold_text(owner).split())
-    if _reserved_identity(owner) or squashed.startswith(
-            ("space:", "company:")):
+    if _reserved_identity(owner):
         return None
     return owner
 
