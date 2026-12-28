@@ -50,12 +50,6 @@ MAX_STORED_TOKENS = 1_000_000_000_000
 #: not a window -- timedelta overflow crashed the face.
 MAX_USAGE_DAYS = 36500
 
-_SPOOF_FORMAT = frozenset(
-    "\u200b\u200e\u200f\u061c\ufeff"
-    "\u202a\u202b\u202c\u202d\u202e"
-    "\u2066\u2067\u2068\u2069")
-
-
 def _fact(value: Any) -> dict:
     """Probe: kind + int/float repr / codepoints.
 
@@ -111,7 +105,13 @@ def _unsafe_label(value: str) -> bool:
         code = ord(ch)
         if _audit_unsafe(ch) \
                 or unicodedata.category(ch) in (
-                    "Cc", "Cf", "Cs", "Zl", "Zp") \
+                    "Cc", "Cf", "Cs", "Zl", "Zp",
+                    # PUA/unassigned/enclosing glyphs render as
+                    # nothing portable and split one visual
+                    # label into a shadow identity
+                    # (usage-check-f; voice/catalog precedent).
+                    "Co", "Cn", "Me") \
+                or 0x20D0 <= code <= 0x20F0 \
                 or code == 0x034F \
                 or 0xFE00 <= code <= 0xFE0F \
                 or 0xE0100 <= code <= 0xE01EF \
@@ -128,12 +128,35 @@ def _unsafe_label(value: str) -> bool:
     return False
 
 
+_SECRET_SEPARATORS = (
+    " |./:\\·•・@#_+=~"
+    "\u2010\u2011\u2012\u2013\u2014\u2015\u2212")
+
+
 def _secret_label(value: str) -> bool:
+    # Separator-split secret (usage-check-f): s@k-/sk#-/ghp/.
+    # spellings read clean when only .|:_/ compacted.  Compact
+    # every separator spelling, and judge separator-as-dash /
+    # separator-as-underscore folds too (catalog precedent).
     from src.common.audit_value import _split_secret
     if _split_secret(value):
         return True
-    compact = "".join(ch for ch in value if ch not in ".|:_/")
-    return compact != value and _split_secret(compact)
+    compact = "".join(
+        ch for ch in value if ch not in _SECRET_SEPARATORS)
+    if compact != value and _split_secret(compact):
+        return True
+    for mark in ("-", "_"):
+        folded = []
+        for ch in value:
+            if ch in _SECRET_SEPARATORS:
+                if not folded or folded[-1] != mark:
+                    folded.append(mark)
+            else:
+                folded.append(ch)
+        text = "".join(folded)
+        if text != value and _split_secret(text):
+            return True
+    return False
 
 
 def _shadow_spelling(value: str) -> bool:
@@ -212,6 +235,8 @@ def usage_label_or_none(value: Any, cap: int) -> Optional[str]:
     label = " ".join(label.split())
     if not label:
         return ""
+    if unicodedata.category(label[0]).startswith("M"):
+        return None  # leading mark has no base character
     if len(label) > cap or _unsafe_label(label) \
             or _shadow_spelling(label) or _secret_label(label):
         return None
@@ -226,6 +251,44 @@ def usage_label_or_none(value: Any, cap: int) -> Optional[str]:
     return label
 
 
+def _usage_identity_or_none(value: Any,
+                            cap: int) -> Optional[str]:
+    """Usage identity (model/Space/id/gate/metric), else None.
+
+    Blank reads "".  Namespace/reserved/Windows-alias/ADS/
+    percent-encoded/dot-segment spellings posed as a second
+    identity beside the bare one while principal/catalog
+    faces already refused them (usage-check-f); judgement
+    delegates to the principal and path authorities, no copy.
+    Generic labels keep merchant/category spellings (CON/null
+    stay legal there), so this never enters usage_label.
+    ``llama3:8b`` / ``openai/gpt-4`` / ``read:docs`` / email
+    shapes / bare ``%`` keep."""
+    label = usage_label_or_none(value, cap)
+    if not label:
+        return label
+    from src.common.path_value import _windows_alias_stem
+    from src.common.principal_names import (
+        reserved_principal_identity)
+    if reserved_principal_identity(label):
+        return None
+    segments = label.replace("\\", "/").split("/")
+    if any(seg in (".", "..") for seg in segments) \
+            or label.endswith(".") or label.startswith(":") \
+            or label.endswith(":") or ":$" in label \
+            or (":" in label
+                and label.rsplit(":", 1)[-1].casefold() == "ads") \
+            or any(_windows_alias_stem(seg.split(":", 1)[0])
+                   for seg in segments):
+        return None
+    for i, ch in enumerate(label[:-2]):
+        if ch == "%" and all(
+                c in "0123456789abcdefABCDEF"
+                for c in label[i + 1:i + 3]):
+            return None
+    return label
+
+
 def usage_space_or_none(value: Any) -> Optional[str]:
     """Space attribution: blank/global reads legacy empty.
 
@@ -233,7 +296,7 @@ def usage_space_or_none(value: Any) -> Optional[str]:
     id; it used to land as a fake Space of its own, invisible
     to both the legacy claim window and any real Space
     filter."""
-    space = usage_label_or_none(value, MAX_USAGE_SPACE_CHARS)
+    space = _usage_identity_or_none(value, MAX_USAGE_SPACE_CHARS)
     if space is None:
         return None
     return "" if _squashed(space) == "global" else space
@@ -251,7 +314,7 @@ def usage_id_set_or_none(value: Any) -> Optional[list]:
     if value is None:
         return None
     if type(value) is str:
-        label = usage_label_or_none(value, MAX_USAGE_ID_CHARS)
+        label = _usage_identity_or_none(value, MAX_USAGE_ID_CHARS)
         return [label] if label else []
     if type(value) in (list, tuple, set, frozenset):
         ids: list = []
@@ -259,9 +322,11 @@ def usage_id_set_or_none(value: Any) -> Optional[list]:
         for index, item in enumerate(value):
             if index >= 100000 or len(ids) >= MAX_USAGE_IDS:
                 break
-            label = usage_label_or_none(item, MAX_USAGE_ID_CHARS)
-            if label and label not in seen:
-                seen.add(label)
+            label = _usage_identity_or_none(item, MAX_USAGE_ID_CHARS)
+            # Case-shadow spellings are one id (usage-check-f):
+            # alice/ALICE carried two owner buckets.
+            if label and _squashed(label) not in seen:
+                seen.add(_squashed(label))
                 ids.append(label)
         return ids
     return []
@@ -363,10 +428,12 @@ def price_table_or_none(value: Any) -> Optional[dict]:
     if type(value) is not dict or len(value) > MAX_PRICE_MODELS:
         return None
     table: dict = {}
+    seen_names: set = set()
     for model, entry in value.items():
-        name = usage_label_or_none(model, MAX_USAGE_MODEL_CHARS)
-        if not name or name in table:
+        name = usage_model_or_none(model)
+        if not name or _squashed(name) in seen_names:
             return None
+        seen_names.add(_squashed(name))
         if type(entry) is dict:
             entry = _fields(entry, _PRICE_FIELDS,
                             refuse_unknown=True)
@@ -389,7 +456,7 @@ def price_table_or_none(value: Any) -> Optional[dict]:
 
 def usage_model_or_none(value: Any) -> Optional[str]:
     """Billing model identity: bounded single-line, else None."""
-    name = usage_label_or_none(value, MAX_USAGE_MODEL_CHARS)
+    name = _usage_identity_or_none(value, MAX_USAGE_MODEL_CHARS)
     return name or None
 
 
@@ -407,9 +474,9 @@ def usage_aggregates_or_none(value: Any) -> Optional[list]:
     for model, agg in value.items():
         name = usage_model_or_none(model)
         agg = _fields(agg, _AGG_FIELDS)
-        if name is None or name in seen or agg is None:
+        if name is None or _squashed(name) in seen or agg is None:
             return None
-        seen.add(name)
+        seen.add(_squashed(name))
         cleaned = {}
         for field in _AGG_FIELDS:
             number = _price_number(agg.get(field, 0.0))
@@ -726,21 +793,12 @@ def _summary_money(value: Any,
 def _summary_text(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > _MESSAGE_CHARS:
         return None
-    # analytics-check-c: noncharacters/fillers/CGJ/variation
-    # selectors and separator-split secrets rode summary text;
-    # unsafe/split judgement delegates to audit_value.
-    from src.common.audit_value import _split_secret, _unsafe
-    if any(_unsafe(ch)
-           or unicodedata.category(ch) in ("Cc", "Cf", "Cs",
-                                           "Zl", "Zp")
-           or ch in _SPOOF_FORMAT
-           or ord(ch) == 0x034F
-           or 0xFE00 <= ord(ch) <= 0xFE0F
-           for ch in value):
-        return None
-    compact = "".join(ch for ch in value if ch not in ".|:_/")
-    if _split_secret(value) or (
-            compact != value and _split_secret(compact)):
+    # analytics-check-c / usage-check-f: noncharacters/
+    # fillers/CGJ/variation selectors, PUA/unassigned/
+    # enclosing glyphs and separator-split secrets (s@k-)
+    # rode summary text; unsafe/split judgement is the one
+    # label authority above, no second copy.
+    if _unsafe_label(value) or _secret_label(value):
         return None
     return value
 
@@ -810,9 +868,9 @@ def usage_summary_view_or_none(value: Any, *,
     seen_models: set = set()
     for entry in by_model_raw:
         row = _summary_model_row(entry)
-        if row is None or row["model"] in seen_models:
+        if row is None or _squashed(row["model"]) in seen_models:
             return None
-        seen_models.add(row["model"])
+        seen_models.add(_squashed(row["model"]))
         by_model.append(row)
     if window:
         calls = _summary_count(value.get("total"))
@@ -836,7 +894,8 @@ def usage_summary_view_or_none(value: Any, *,
     unknown = []
     for item in unknown_raw:
         name = usage_model_or_none(item)
-        if name is None or name in unknown:
+        if name is None or _squashed(name) in {
+                _squashed(u) for u in unknown}:
             return None
         unknown.append(name)
     if complete is bool(unknown):
@@ -876,10 +935,9 @@ def usage_analytics_view_or_none(value: Any) -> Optional[dict]:
     # analytics-check-c: shadow field keys hid/duplicated the
     # true fields, fullwidth model was a second identity, and
     # split-secret version text rode.  Shadow-field judgement
-    # delegates to audit_value, label identity to
-    # analytics_value (lazy: it imports this module).
-    from src.common.analytics_value import (
-        analytics_label_or_none, analytics_version)
+    # delegates to audit_value; daily model identity is
+    # judged here (usage-check-f).
+    from src.common.analytics_value import analytics_version
     from src.common.audit_value import _shadow_fields
     if type(value) is not dict:
         return None
@@ -933,7 +991,9 @@ def usage_analytics_view_or_none(value: Any) -> Optional[dict]:
         if entry is None:
             return None
         date = _summary_text(entry.get("date"))
-        model = analytics_label_or_none(
+        # Daily model is an identity face (usage-check-f);
+        # empty stays the cleaned-row shape.
+        model = _usage_identity_or_none(
             entry.get("model"), MAX_USAGE_MODEL_CHARS)
         row_calls = _summary_count(entry.get("calls"))
         row_in = _summary_count(entry.get("tokens_in"))
@@ -955,7 +1015,7 @@ def usage_analytics_view_or_none(value: Any) -> Optional[dict]:
             return None
         if row_complete and row_known is None:
             return None
-        key = (date, model)
+        key = (date, _squashed(model))
         if key in seen:
             return None
         seen.add(key)
@@ -1002,12 +1062,12 @@ def _gate_entries(value: Any, key: str) -> Optional[list]:
                                 "violations"))
         if entry is None:
             return None
-        name = usage_label_or_none(entry.get(key), 512)
+        name = _usage_identity_or_none(entry.get(key), 512)
         state = _word(entry.get("state"),
                       ("ok", "warning", "paused"))
-        if not name or name in seen or state is None:
+        if not name or _squashed(name) in seen or state is None:
             return None
-        seen.add(name)
+        seen.add(_squashed(name))
         cleaned = {key: name, "state": state}
         for field in ("warnings", "violations"):
             items = entry.get(field)
@@ -1041,8 +1101,9 @@ def _gate_limits(value: Any) -> Optional[dict]:
         return None
     out = {}
     for key, raw in value.items():
-        name = usage_label_or_none(key, 512)
-        if not name or name in out:
+        name = _usage_identity_or_none(key, 512)
+        if not name or _squashed(name) in {
+                _squashed(k) for k in out}:
             return None
         if type(raw) is bool:
             out[name] = raw
@@ -1096,7 +1157,7 @@ def usage_llm_eval_view_or_none(value: Any) -> Optional[dict]:
                                 "min", "max"))
         if entry is None:
             return None
-        metric = usage_label_or_none(entry.get("metric"), 128)
+        metric = _usage_identity_or_none(entry.get("metric"), 128)
         count = _summary_count(entry.get("count"))
         numbers = {}
         for field in ("avg", "min", "max"):
@@ -1108,11 +1169,11 @@ def usage_llm_eval_view_or_none(value: Any) -> Optional[dict]:
                     or abs(float(raw)) > 1e12:
                 return None
             numbers[field] = float(raw) + 0.0
-        if not metric or metric in seen or not count \
+        if not metric or _squashed(metric) in seen or not count \
                 or not numbers["min"] <= numbers["avg"] \
                 <= numbers["max"]:
             return None
-        seen.add(metric)
+        seen.add(_squashed(metric))
         rows.append({"metric": metric, "count": count, **numbers})
     if total != sum(r["count"] for r in rows):
         return None

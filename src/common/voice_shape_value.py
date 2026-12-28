@@ -63,13 +63,10 @@ def _label_or_empty(value: Any, cap: int) -> str:
         return ""
     from src.common.usage_value import usage_label_or_none
 
-    label = usage_label_or_none(value, cap) or ""
-    # usage_label keeps enclosing/private-use shadow suffixes
-    # (voice-check-g): alice + U+20D0 was a second label.
-    if any(unicodedata.category(c) in ("Me", "Co", "Cn")
-           or 0x20D0 <= ord(c) <= 0x20F0 for c in label):
-        return ""
-    return label
+    # Enclosing/private-use/unassigned shadow suffixes refuse
+    # in the usage-label authority itself (usage-check-f;
+    # voice-check-g copy deleted).
+    return usage_label_or_none(value, cap) or ""
 
 
 _RESERVED_PRINCIPALS = frozenset(
