@@ -22,7 +22,7 @@
 - [x] 014 深色模式单独调（b122核销: 双端深浅截图click-audit-b122-dark/light+守卫test_beauty6_b122_residual）
 - [x] 015 手机按钮放大、底部导航同语言（b162核销: 手机底栏三钮等分flex1点区放大+按下surface-hover+标签同字号同色+守卫test_beauty6_b162_residual; 底栏高守恒72）
 - [x] 016 轻过渡动效
-- [ ] 017 配色各一色号
+- [x] 017 配色各一色号（b163核销: 原生勾选/单选/滑杆/进度accent琥珀+输入光标caret琥珀+已访链接同蓝不跳紫+守卫test_beauty6_b163_residual; 图表/状态色既有token如实）
 - [x] 018 选中文字品牌色（b125核销: ::selection amber+on-accent守卫test_beauty6_b125_residual）
 - [x] 019 键盘焦点圈（b125核销: :focus-visible 2px focus-ring守卫test_beauty6_b125_residual）
 - [x] 020 开关顺滑（b138核销: jc-switch拇指left/width过渡+按下变宽+reduced-motion关过渡+守卫test_beauty6_b138_residual）
