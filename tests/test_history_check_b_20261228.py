@@ -120,9 +120,14 @@ def test_reflection_score_history_judged():
                        entry(5.0), entry(-3.0), entry(True),
                        entry(0.5)]
     assert engine.score_history() == [0.0, 0.5]
+    # Critique-check: journal handouts are judged copies, so
+    # tampering one poisons nothing; the stored entry tampered
+    # directly is skipped/refused on read.
     engine.journal[0].critique.summary = SECRET
+    assert engine.journal[0].to_dict()["critique"]["summary"] == "ok"
+    engine._journal[0].critique.summary = SECRET
     with pytest.raises(ValueError):
-        engine.journal[0].to_dict()
+        engine._journal[0].to_dict()
     engine._journal = ["garbage", None]
     assert engine.score_history() == []
     assert engine.journal == []

@@ -36,6 +36,7 @@ only."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -73,6 +74,10 @@ class ReviewDebateRefusalError(ReviewDebateContractError, CoreRefusalError):
     """The TS review core refused; ``reason`` is readable."""
 
 
+_FENCE_LABEL = re.compile(r"[a-z][a-z0-9_-]{0,31}\Z")
+MAX_FENCE_TEXT = 262144
+
+
 def fence_untrusted(text: str, *, label: str = "output") -> str:
     """Wrap untrusted text in per-call nonce delimiters.
 
@@ -80,7 +85,17 @@ def fence_untrusted(text: str, *, label: str = "output") -> str:
     self-contained (delimiters + untrusted-data instruction), and
     the per-call random nonce means text containing a literal
     closing tag cannot forge a close.
+
+    Critique-check: the label itself was unjudged -- a label
+    carrying quotes/newlines forged delimiter/instruction lines
+    around the nonce, and evil/container/huge text rode the
+    f-string.  Label is one canonical token, text exact bounded
+    str; garbage refuses instead of fencing a forgery.
     """
+    if type(label) is not str or not _FENCE_LABEL.match(label):
+        raise ValueError("invalid fence label")
+    if type(text) is not str or len(text) > MAX_FENCE_TEXT:
+        raise ValueError("invalid fence text")
     nonce = token_hex(16)
     return (
         f"The {label} appears between the two delimiters tagged with nonce {nonce}. "

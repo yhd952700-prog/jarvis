@@ -181,16 +181,23 @@ def critique_text_or_none(value: Any, allow_empty: bool = True):
         if ch in "\n\t":
             continue
         if code < 32 or 0x7F <= code <= 0x9F \
-                or 0xD800 <= code <= 0xDFFF \
-                or code in (0x200E, 0x200F, 0x202A, 0x202B, 0x202C,
-                            0x202D, 0x202E, 0x2066, 0x2067, 0x2068,
-                            0x2069, 0xFEFF):
+                or 0xD800 <= code <= 0xDFFF:
             return None
-        if unicodedata.category(ch) in ("Co", "Cn", "Cs"):
+        # Critique-check: format/line-separator/non-plain-space/
+        # enclosing shadow glyphs (ZWJ, soft hyphen, NBSP,
+        # U+2028) rode critique text beside the bidi set.
+        category = unicodedata.category(ch)
+        if category in ("Co", "Cn", "Cs", "Cf", "Zl", "Zp", "Me") \
+                or 0x20D0 <= code <= 0x20F0 \
+                or 0xFE20 <= code <= 0xFE2F \
+                or (category == "Zs" and ch != " "):
             return None
-    from src.common.session_value import secret_shaped_text
+    # Separator-split secret is the same secret (s.k-/sk@-/ghp/.):
+    # delegate to the org/auth split-secret authorities, no copy.
+    from src.common.auth_value import _split_secret as _auth_split
+    from src.common.org_value import _split_secret as _org_split
 
-    if secret_shaped_text(value):
+    if _org_split(value) or _auth_split(value):
         return None
     return value
 
@@ -200,11 +207,20 @@ def critique_text_list_or_none(value: Any):
     if type(value) not in (list, tuple) \
             or len(value) > MAX_CRITIQUE_ITEMS:
         return None
+    from src.common.principal_names import shadow_fold_text
+
     judged = []
+    seen = set()
     for item in value:
         text = critique_text_or_none(item, allow_empty=False)
         if text is None:
             return None
+        # Shadow duplicates (good/GOOD/fullwidth) are one
+        # verdict listed twice (critique-check).
+        fold = " ".join(shadow_fold_text(text).split())
+        if fold in seen:
+            return None
+        seen.add(fold)
         judged.append(text)
     return judged
 
@@ -248,6 +264,13 @@ def critique_fields_judged(overall_score: Any, scores: Any,
         if score is False or text is None:
             return None
         judged_scores.append((dim, score, text))
+    # Overall outside every dimension is a fabricated verdict:
+    # 0.99 over 0.0/0.0 dimensions passed and converged
+    # (critique-check).  A weighted summary lies within range.
+    if judged_scores:
+        dim_scores = [score for _, score, _ in judged_scores]
+        if not min(dim_scores) <= overall <= max(dim_scores):
+            return None
     judged_summary = critique_text_or_none(summary)
     judged_lists = [critique_text_list_or_none(v) for v in
                     (strengths, weaknesses, suggestions)]

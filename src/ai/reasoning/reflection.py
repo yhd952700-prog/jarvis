@@ -69,7 +69,7 @@ def _judged_dimension_score(dimension: Any, score: Any,
     return dimension, judged_score, judged_feedback
 
 
-@dataclass
+@dataclass(repr=False)
 class CritiqueScore:
     """A score for a specific critique dimension.
 
@@ -102,8 +102,18 @@ class CritiqueScore:
             "feedback": feedback,
         }
 
+    def __repr__(self) -> str:
+        # Tampered feedback never echoes through repr/logs
+        # (critique-check); judged fields only.
+        judged = _judged_dimension_score(
+            self.dimension, self.score, self.feedback)
+        if judged is None:
+            return "CritiqueScore(<invalid>)"
+        dimension, score, _ = judged
+        return f"CritiqueScore({dimension.value!r}, {score!r})"
 
-@dataclass
+
+@dataclass(repr=False)
 class SelfCritique:
     """Result of a self-critique evaluation."""
 
@@ -178,6 +188,14 @@ class SelfCritique:
             "weaknesses": list(judged["weaknesses"]),
             "suggestions": list(judged["suggestions"]),
         }
+
+    def __repr__(self) -> str:
+        judged = self._judged()
+        if judged is None:
+            return "SelfCritique(<invalid>)"
+        return (f"SelfCritique(overall_score="
+                f"{judged['overall_score']!r}, "
+                f"scores={len(judged['scores'])})")
 
     @property
     def passed(self) -> bool:
@@ -480,8 +498,20 @@ class ReflectionEngine:
         Returns:
             ReflectionResult with full iteration history.
         """
+        # Settings tampered after construction re-judge here:
+        # NaN target never converged, string max crashed
+        # (critique-check).
+        from src.common.limit_value import clamped_limit
+        from src.common.score_value import (
+            convergence_threshold_or_default, target_score_or_default)
+
+        self.max_iterations = clamped_limit(
+            self.max_iterations, default=5, low=0, high=1000)
+        self.convergence_threshold = \
+            convergence_threshold_or_default(self.convergence_threshold)
+        self.target_score = target_score_or_default(self.target_score)
         start_time = time.time()
-        self._journal.clear()
+        self._journal = []
         improvements: List[IterationDelta] = []
         previous_score: Optional[float] = None
         previous_critique: Optional[SelfCritique] = None
@@ -492,9 +522,13 @@ class ReflectionEngine:
         for iteration in range(1, self.max_iterations + 1):
             # --- Phase 1: Action (generate output) ---
             if current_output is None or iteration > 1:
+                # Caller gets a judged copy: mutating it must not
+                # poison previous_critique/delta/journal
+                # (critique-check).
                 current_output = generate_fn(
                     context,
-                    critique=last_critique,
+                    critique=(last_critique.judged_copy()
+                              if last_critique is not None else None),
                 )
                 self._journal.append(ReflectionEntry(
                     entry_id=f"ref_{uuid.uuid4().hex[:8]}",
@@ -564,7 +598,7 @@ class ReflectionEngine:
                 break
 
             # --- Phase 4: Prepare for improvement ---
-            previous_critique = critique
+            previous_critique = critique.judged_copy()
             previous_score = critique.overall_score
 
             self._journal.append(ReflectionEntry(
@@ -642,15 +676,25 @@ class ReflectionEngine:
 
     @property
     def journal(self) -> List[ReflectionEntry]:
-        """Get the reflection journal from the last run.
+        """Judged copies of the last run's journal.
 
-        Bounded exact-list read (history-check-b): a tampered
-        str/evil-subclass journal never iterates per character
-        or crashes the history faces.
+        Bounded exact-list read (history-check-b) plus judged
+        copies (critique-check): live handouts let callers
+        tamper entries in place; tampered entries are skipped.
         """
         from src.common.history_value import history_rows
-        return [e for e in history_rows(self._journal)
-                if type(e) is ReflectionEntry]
+
+        copies = []
+        for entry in history_rows(self._journal):
+            if type(entry) is not ReflectionEntry:
+                continue
+            judged = entry._judged()
+            if judged is None:
+                continue
+            clean = object.__new__(ReflectionEntry)
+            clean._apply(judged)
+            copies.append(clean)
+        return copies
 
     def journal_by_phase(self, phase: ReflectionPhase) -> List[ReflectionEntry]:
         """Get journal entries filtered by phase.
@@ -695,6 +739,12 @@ class ReflectionEngine:
         previous: Optional[SelfCritique],
     ) -> str:
         """Build a reflection summary text."""
+        # Judged copies only: tampered previous crashed/echoed
+        # here, and unbounded strengths overflowed the journal
+        # entry cap and crashed reflect (critique-check).
+        current = current.judged_copy()
+        previous = (previous.judged_copy()
+                    if previous is not None else None)
         parts = [f"Overall score: {current.overall_score:.3f}"]
 
         if current.strengths:
@@ -713,7 +763,10 @@ class ReflectionEngine:
             parts.append(f"Compared to previous iteration: {direction} "
                          f"by {abs(delta):.3f}")
 
-        return "\n".join(parts)
+        text = "\n".join(parts)
+        if len(text) > 4000:
+            text = text[:3987] + "\n<truncated>"
+        return text
 
     def _compute_dimension_changes(
         self,
@@ -724,7 +777,8 @@ class ReflectionEngine:
         changes: Dict[str, float] = {}
         if previous is None:
             return changes
-
+        current = current.judged_copy()
+        previous = previous.judged_copy()
         prev_map = {s.dimension.value: s.score for s in previous.scores}
         for s in current.scores:
             prev = prev_map.get(s.dimension.value, 0.0)
