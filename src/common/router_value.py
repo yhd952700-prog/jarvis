@@ -447,6 +447,11 @@ SENSITIVE_MARKS = frozenset({
     "poufne", "fortrolig", "konfidentiellt",
     "luottamuksellinen", "конфиденциально", "εμπιστευτικό",
     "गोपनीय", "ลับ", "bí mật",
+    # classification-check: CJK regulated-data nouns are the
+    # same declaration as customer/financial/salary/medical/
+    # national-id data (substring-judged like other CJK marks).
+    "客户资料", "财务资料", "薪酬", "病历", "身份证",
+    "个人资料", "银行账户", "信用卡",
 })
 _SENSITIVITY_KEYS = (
     "sensitivity", "sensitive", "is_sensitive", "data_sensitivity",
@@ -578,6 +583,12 @@ _PERMISSION_DENIED = frozenset({
     # deny cloud/external permission (cloud_allowed=only_local).
     "onlylocal", "internalonly", "ondeviceonly",
     "localdeviceonly",
+    # classification-check: British/unapproved denial spellings
+    # (unauthorised / not_approved / impermissible / ineligible)
+    # deny the same permission; bare authorised never matches.
+    "unauthorized", "unauthorised", "unapproved",
+    "impermissible", "ineligible", "notapproved",
+    "notauthorised", "noteligible", "notgranted",
 })
 
 
@@ -598,9 +609,12 @@ def _permission_denied(value: Any) -> bool:
         "denied", "prohibited", "forbidden", "never", "blocked",
         "disallowed", "banned", "refused", "rejected",
         "declined", "vetoed", "revoked", "suspended",
-        "withdrawn"}) or \
+        "withdrawn", "unauthorized", "unauthorised",
+        "unapproved", "impermissible", "ineligible"}) or \
         tokens[:2] in (["not", "allowed"], ["not", "permitted"],
-                       ["not", "authorized"])
+                       ["not", "authorized"], ["not", "authorised"],
+                       ["not", "approved"], ["not", "eligible"],
+                       ["not", "granted"])
 
 
 def _truthy_declaration(value: Any) -> bool:
@@ -737,11 +751,17 @@ def _compound_mark_sensitive(value: Any) -> bool:
         if token in _SENSITIVE_TOKENS and not (
                 i and tokens[i - 1] in _NEGATION_TOKENS):
             return True
-        if token in ("level", "tier", "grade") \
+        if token in ("level", "tier", "grade", "class",
+                     "category", "rank") \
                 and i + 1 < len(tokens):
             nxt = tokens[i + 1]
+            # classification-check: class_2/category_2/rank_2 and
+            # word levels (level_two/tier_three) judge like the
+            # number they carry; class_0/category_0 never match.
             if nxt in ("high", "critical", "medium", "moderate",
-                       "ii", "iii", "iv", "v") \
+                       "ii", "iii", "iv", "v", "one", "two",
+                       "three", "four", "five", "six", "seven",
+                       "eight", "nine", "ten") \
                     or (nxt.isdigit() and int(nxt) >= 1):
                 return True
         if token in ("high", "critical", "medium", "moderate") \
@@ -777,6 +797,11 @@ def _compound_mark_sensitive(value: Any) -> bool:
                     "copy", "print", "disclosed", "shared",
                     "distributed", "circulated", "forwarded",
                     "published", "released", "retain",
+                    # classification-check: not_for_circulation /
+                    # not_for_release are the same prohibition;
+                    # bare release_notes/circulation_list (no
+                    # negation) never match.
+                    "circulation", "release",
                     "retention"} and (
             token_set & {"never", "no", "not", "forbidden",
                          "prohibited", "denied", "blocked",
@@ -868,6 +893,51 @@ def _compound_mark_sensitive(value: Any) -> bool:
     if token_set & {"no", "never", "not"} and token_set & {
             "external", "cloud", "remote", "offsite"}:
         return True
+    # classification-check residual compounds: in-confidence
+    # (commercial/cabinet/security), audience-only (staff/
+    # employees/authorised personnel), limited access,
+    # controlled-unclassified (CUI expansion), special
+    # handling.  Bare staff/employee/patient nouns never match
+    # (staff_directory, employee_handbook, patient_education).
+    if {"in", "confidence"} <= token_set:
+        return True
+    if "only" in token_set and token_set & {
+            "staff", "employee", "employees", "personnel",
+            "authorised", "authorized", "members"}:
+        return True
+    if {"limited", "access"} <= token_set:
+        return True
+    if {"controlled", "unclassified"} <= token_set:
+        return True
+    if {"special", "handling"} <= token_set:
+        return True
+    # Regulated-data nouns in compound form only.
+    if "patient" in token_set and token_set & {
+            "data", "information", "record", "records"}:
+        return True
+    if token_set & {"payroll"} and token_set & {
+            "data", "information", "record", "records"}:
+        return True
+    if "compensation" in token_set and token_set & {
+            "data", "information", "record", "records"}:
+        return True
+    if token_set & {"credit", "payment"} and "card" in token_set:
+        return True
+    if "national" in token_set and token_set & {
+            "id", "identifier", "identity"}:
+        return True
+    if token_set & {"employee", "employees", "tax"} and \
+            token_set & {"data", "information", "record",
+                         "records"}:
+        return True
+    if "bank" in token_set and token_set & {
+            "detail", "details", "account", "accounts"}:
+        return True
+    if token_set & {"driver", "drivers", "driving"} and \
+            token_set & {"license", "licence"}:
+        return True
+    if {"date", "birth"} <= token_set:
+        return True
     return False
 
 
@@ -939,7 +1009,10 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
                     return True
                 # Classification level spelling ("level_3"/"tier_2")
                 # judges like the number it carries.
-                for prefix in ("level", "tier"):
+                # classification-check: glued class2/category2/
+                # grade2/rank2 are the same level declaration.
+                for prefix in ("level", "tier", "class",
+                               "category", "grade", "rank"):
                     if squashed.startswith(prefix) \
                             and squashed[len(prefix):].isdigit() \
                             and int(squashed[len(prefix):]) >= 1:
