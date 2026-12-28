@@ -74,6 +74,12 @@ def _parse_currency(value: Any) -> str:
     return code.lower() if code else ""
 
 
+def _parse_preferred_locales(value: Any) -> List[str]:
+    from src.common.locale_value import language_tags_or_empty
+
+    return language_tags_or_empty(value)
+
+
 def _require_currency(value: Any) -> str:
     """Write-side currency: enum or 3-letter code, else refuse."""
     raw = value.value if isinstance(value, StripeCurrency) else value
@@ -563,7 +569,11 @@ class StripeAdapter(BaseIntegrationAdapter):
             invoice_settings=dict_or_empty(data.get("invoice_settings")),
             livemode=bool_or_default(data.get("livemode")),
             metadata=metadata_or_empty(data.get("metadata")),
-            preferred_locales=str_list_or_empty(
+            # Preferred locales delegate locale_value sole
+            # authority (language-check-b 2026-12-28): raw
+            # junk/shadow duplicates rode beside the tag
+            # judgement currency already delegates.
+            preferred_locales=_parse_preferred_locales(
                 data.get("preferred_locales")),
             shipping=optional_dict(data.get("shipping")),
             tax_exempt=text_or_empty(data.get("tax_exempt"), 32) or "none",

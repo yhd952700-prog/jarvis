@@ -408,7 +408,13 @@ class BoxUser:
         self.login = box_text_value(self.login, 320)
         self.created_at = box_text_value(self.created_at, 64)
         self.modified_at = box_text_value(self.modified_at, 64)
-        self.language = box_text_value(self.language, 32) or "en"
+        # Language delegates locale_value sole authority
+        # (language-check-b 2026-12-28): junk/"null"/fullwidth/
+        # underscore spellings presented beside the one tag
+        # judgement Dropbox/Zendesk already delegate.
+        from src.common.locale_value import language_tag_or_none
+
+        self.language = language_tag_or_none(self.language) or "en"
         self.space_amount = box_count_value(self.space_amount)
         self.space_used = box_count_value(self.space_used)
         self.max_upload_size = box_count_value(self.max_upload_size)

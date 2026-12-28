@@ -123,6 +123,26 @@ def language_tag_or_none(value: Any) -> Optional[str]:
     return "-".join(normalized)
 
 
+def language_tags_or_empty(value: Any) -> list:
+    """Language-tag list normalized/deduped, else empty.
+
+    Stripe preferred_locales rode raw text beside this
+    authority (language-check-b 2026-12-28): junk/"null"
+    presented as locales, "en"/"EN"/fullwidth shadow
+    duplicates coexisted, a 100-char string rode verbatim.
+    Exact list, bounded scan, each entry judged by
+    language_tag_or_none, duplicates by normalized identity.
+    """
+    if type(value) is not list:
+        return []
+    out = []
+    for entry in value[:1000]:
+        tag = language_tag_or_none(entry)
+        if tag is not None and tag not in out:
+            out.append(tag)
+    return out
+
+
 def stt_language_or_default(value: Any, default: str = "zh") -> str:
     """STT language: primary subtag of a well-formed tag, else default.
 
