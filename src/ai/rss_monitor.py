@@ -261,10 +261,10 @@ def _save(state: dict[str, Any], path: Optional[Path] = None) -> None:
 
 
 def _require_space(space_id: Any) -> str:
-    from src.common.rss_value import rss_text_or_none
+    from src.common.rss_value import rss_space_or_none
 
     errors: dict[str, BaseException] = {}
-    judged = rss_text_or_none(space_id, 256)
+    judged = rss_space_or_none(space_id)
     if judged is None and space_id not in (None, ""):
         raise RssError("订阅必须带合法 space_id（fail-closed）")
     space = (judged or "").strip()
@@ -319,6 +319,16 @@ def validate_feed_url(url: Any) -> str:
         raise RssError("订阅源只支持 http/https 地址，已拒绝。")
     if parsed.username or parsed.password:
         raise RssError("订阅源地址不能包含用户名或密码，已拒绝。")
+    # One canonical feed URL (rss authority): case/trailing-dot/
+    # default-port/fragment spellings are the same subscription,
+    # shadow hosts refuse (feed-check-b).
+    from src.common.rss_value import rss_link_or_empty
+
+    canonical = rss_link_or_empty(value)
+    if not canonical:
+        raise RssError("订阅源 URL 形状非法，已拒绝。")
+    value = canonical.split("#", 1)[0]
+    parsed = urlparse(value)
     host = parsed.hostname
     if not host:
         raise RssError("订阅源地址缺少合法主机名，已拒绝。")
@@ -904,8 +914,9 @@ def _published_at(entry: Any) -> Optional[float]:
             stamp = float(calendar.timegm(parsed))
         except (TypeError, ValueError, OverflowError):
             return None
-        # 荒谬时间戳（负数/2100 年后）不入账，防排序被毒化
-        return stamp if 0 < stamp < 4102444800 else None
+        # Future stamps poison sorting/eviction and the ledger
+        # read face drops them; parse agrees (feed-check-b).
+        return stamp if 0 < stamp <= time.time() + 300 else None
     return None
 
 

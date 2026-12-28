@@ -57,7 +57,8 @@ def build_digest(*, space_id: str,
     from src.dual_engine.market_intel_judgement import GLOBAL_SPACE
 
     from src.common.feed_value import (
-        feed_display_text, feed_link_or_empty, feed_space_or_none)
+        feed_display_text, feed_keyword_or_none, feed_link_or_empty,
+        feed_markdown_text, feed_space_or_none)
 
     space = feed_space_or_none(space_id) or ""
     envelope = space if space else GLOBAL_SPACE
@@ -95,6 +96,24 @@ def build_digest(*, space_id: str,
     if verdict.get("action") == "refuse_limit":
         raise MarketIntelError("limit 须为正整数")
 
+    # Judge topics once: shadow-duplicate topic names are one
+    # topic (first wins) and shadow keywords fold to the
+    # canonical spelling that matches (feed-check-b).
+    judged_topics: list[tuple[str, list[str]]] = []
+    if topics_is_dict:
+        seen_topic_names: set[str] = set()
+        for raw_name, keywords in dict.items(topic_map):
+            name = feed_display_text(raw_name, 100)
+            if not name or name.casefold() in seen_topic_names:
+                continue
+            seen_topic_names.add(name.casefold())
+            judged_keywords = []
+            if type(keywords) is list:
+                for kw in keywords[:200]:
+                    cleaned = feed_keyword_or_none(kw)
+                    if cleaned:
+                        judged_keywords.append(cleaned)
+            judged_topics.append((name, judged_keywords))
     rows: list[dict[str, Any]] = []
     refills: list[dict[str, Any]] = []
     identity: dict[str, int] = {}
@@ -137,21 +156,10 @@ def build_digest(*, space_id: str,
         seen_staging.add(row["title_id"])
         summary = feed_display_text(
             dict.get(entry, "summary"), 5000)
-        haystack = f"{title} {summary}".lower()
-        names: list[Any] = []
-        matches: list[bool] = []
-        for raw_name, keywords in dict.items(topic_map):
-            name = feed_display_text(raw_name, 100)
-            names.append(name)
-            judged_keywords = []
-            if type(keywords) is list:
-                for kw in keywords[:200]:
-                    if type(kw) is str and len(kw) <= 200:
-                        cleaned = kw.strip().lower()
-                        if cleaned:
-                            judged_keywords.append(cleaned)
-            matches.append(bool(name) and any(
-                kw in haystack for kw in judged_keywords))
+        haystack = f"{title} {summary}".casefold()
+        names = [name for name, _ in judged_topics]
+        matches = [any(kw in haystack for kw in keywords)
+                   for _, keywords in judged_topics]
         row["topic_matches"] = matches
         url = feed_link_or_empty(dict.get(entry, "url"))
         source = feed_display_text(dict.get(entry, "source"), 200)
@@ -190,13 +198,16 @@ def build_digest(*, space_id: str,
             "topics": [refill["names"][index]
                        for index in plan["topics"]],
         })
-    lines = [f"# 市场情报摘要（{space}）", ""]
+    lines = [f"# 市场情报摘要（{feed_markdown_text(space)}）", ""]
     for item, plan in zip(items, kept_plans, strict=True):
-        tag = f" [{'、'.join(item['topics'])}]" if plan["has_tag"] else ""
-        src = f"（来源：{item['source']}）" if plan["has_source"] else ""
-        lines.append(f"- {item['title']}{tag}{src}")
+        tag = (f" [{'、'.join(feed_markdown_text(t) for t in item['topics'])}]"
+               if plan["has_tag"] else "")
+        src = (f"（来源：{feed_markdown_text(item['source'])}）"
+               if plan["has_source"] else "")
+        lines.append(
+            f"- {feed_markdown_text(item['title'])}{tag}{src}")
         if plan["has_summary"]:
-            lines.append(f"  {item['summary']}")
+            lines.append(f"  {feed_markdown_text(item['summary'])}")
     finish = _judge(envelope, {
         "phase": "finish", "total_in": len(entries)})
     return {

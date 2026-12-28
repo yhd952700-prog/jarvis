@@ -48,6 +48,7 @@ __all__ = [
     "rss_interval_or_none",
     "rss_ledger_or_none",
     "rss_link_or_empty",
+    "rss_space_or_none",
     "rss_text_or_none",
     "rss_validator_or_none",
     "rss_error_parts",
@@ -117,11 +118,33 @@ def _canonical_label(value: Any, cap: int) -> Optional[str]:
     return text
 
 
-def rss_envelope_space(value: Any) -> str:
-    text = _canonical_label(value, 256)
-    if text is None or any(ch.isspace() for ch in text):
+def rss_space_or_none(value: Any) -> Optional[str]:
+    """One canonical Space identity; shadow spellings refuse.
+
+    Namespace/ADS/percent-encoded/Windows-device/reserved
+    spellings (``agent:alice`` / ``alice:ads`` / ``%61lice`` /
+    ``CON``) rode beside the bare Space, so a subscription or
+    digest entry under a shadow Space was invisible to the
+    real one (feed-check-b). Identity judgement delegates to
+    the grant authority; ``human:``/fullwidth fold to the one
+    Space and the legacy global envelope keeps verbatim.
+    """
+    if type(value) is not str or len(value) > 4096:
+        return None
+    text = _unicodedata.normalize("NFKC", value.strip())
+    if text == GLOBAL_SPACE:
         return GLOBAL_SPACE
-    return text
+    if any(ch.isspace() for ch in text):
+        return None
+    from src.common.grant_value import grant_id_or_none
+    judged = grant_id_or_none(text)
+    if judged is None or any(ch.isspace() for ch in judged):
+        return None
+    return judged
+
+
+def rss_envelope_space(value: Any) -> str:
+    return rss_space_or_none(value) or GLOBAL_SPACE
 
 
 def rss_method_or_none(value: Any, methods: Any) -> Optional[str]:
@@ -618,34 +641,91 @@ def rss_validator_or_none(value: Any) -> Optional[str]:
 
 
 def rss_link_or_empty(raw: Any, base_url: Any = None) -> str:
+    """Canonical feed link, or empty (feed-check-b).
+
+    Credential-bearing links, secret/split-secret path, query
+    or fragment, percent-encoded traversal and shadow hosts
+    (underscore / hex / octal / decimal inet_aton / encoded /
+    edge-hyphen labels) rode into entries and digests beside
+    the canonical link. Host judgement delegates to the admin
+    egress shape authority; case/trailing-dot/default-port
+    spellings canonicalise to the one link, IDN hosts encode
+    to punycode, and a normal query/fragment keeps.
+    """
     if type(raw) is not str or len(raw) > 8192 or any(
             _bad_char(ch) for ch in raw):
         return ""
-    link = raw
-    link = link.strip()
+    link = raw.strip()
     if link and type(base_url) is str and base_url:
         link = _urljoin(base_url, link)
     if len(link) > 2048 or "\\" in link:
         return ""
     if any(_bad_char(ch) or ord(ch) <= 0x20 for ch in link):
         return ""
+    from urllib.parse import unquote as _unquote
+
+    from src.common.grant_value import _split_secret
+    import re as _re
+    if _split_secret(link) or any(
+            _split_secret(segment)
+            for segment in _re.split(r"[/\?#&=;]+", link)):
+        return ""
     parsed = _urlparse(link)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         return ""
+    if parsed.username or parsed.password:
+        return ""
+    # Percent-encoded traversal / separator segments are a
+    # second path identity beside the decoded one.
+    for segment in parsed.path.split("/"):
+        decoded = segment
+        for _ in range(3):
+            nxt = _unquote(decoded)
+            if nxt == decoded:
+                break
+            decoded = nxt
+        if decoded in (".", "..") and segment != decoded:
+            return ""
+        if "/" in decoded or "\\" in decoded:
+            return ""
     host = _unicodedata.normalize("NFKC", parsed.hostname)
     if _mixed_homoglyph(host) or any(_bad_char(ch) for ch in host):
         return ""
-    netloc = host
-    if parsed.username:
-        auth = parsed.username
-        if parsed.password:
-            auth = f"{auth}:{parsed.password}"
-        netloc = f"{auth}@{netloc}"
+    host = host.casefold().rstrip(".")
+    if not host or "%" in host:
+        return ""
+    if ":" in host:  # IPv6 literal: stdlib canonical form only
+        import ipaddress as _ipaddress
+        try:
+            host = f"[{_ipaddress.ip_address(host).compressed}]"
+        except ValueError:
+            return ""
+    else:
+        if not host.isascii():
+            try:
+                host = host.encode("idna").decode("ascii")
+            except (UnicodeError, ValueError):
+                return ""
+        labels = host.split(".")
+        if not all(label.isdigit() for label in labels):
+            from src.common.admin_value import (
+                egress_hostname_shape_ok)
+            if not egress_hostname_shape_ok(host):
+                return ""
+        if all(label.isdigit() for label in labels):
+            # Numeric host: only a canonical dotted quad.
+            if len(labels) != 4 or any(
+                    len(label) > 1 and label.startswith("0")
+                    or int(label) > 255 for label in labels):
+                return ""
+        elif len(labels) == 1 and labels[0].startswith("0x"):
+            return ""
     try:
         port = parsed.port
     except ValueError:
         return ""
-    if port:
+    netloc = host
+    if port and port != (443 if parsed.scheme == "https" else 80):
         netloc = f"{netloc}:{port}"
     return _urlunsplit((parsed.scheme, netloc, parsed.path,
                         parsed.query, parsed.fragment))
@@ -670,6 +750,8 @@ def _ledger_field(kind: str, value: Any, field: str = "") -> Any:
                 and len(value) == 64 and all(
                     ch in "0123456789abcdef" for ch in value):
             return value
+        if field == "space_id":
+            return rss_space_or_none(value)
         if field in _LEDGER_IDENTITY_FIELDS:
             return _canonical_label(value, 8192)
         if type(value) is not str or len(value) > 8192 or any(

@@ -32,15 +32,20 @@ from src.common.failure_value import (
     failure_error_parts,
     failure_method_or_none,
     failure_params_or_none,
-    failure_space_or_none,
 )
-from src.common.rss_value import rss_display_text, rss_link_or_empty
+from src.common.rss_value import (
+    rss_display_text,
+    rss_link_or_empty,
+    rss_space_or_none,
+)
 
 __all__ = [
     "feed_display_text",
     "feed_envelope_space",
     "feed_error_parts",
+    "feed_keyword_or_none",
     "feed_link_or_empty",
+    "feed_markdown_text",
     "feed_method_or_none",
     "feed_params_or_none",
     "feed_space_or_none",
@@ -63,15 +68,52 @@ _ROW_KEYS = frozenset({
     "is_dict", "entry_index", "owner_nonempty",
     "owner_eq_space", "title_nonempty", "title_id",
     "topic_matches", "source_nonempty", "summary_nonempty"})
-_LIMIT_TEXT_RE = re.compile(r"^-?\d{1,32}$")
+_LIMIT_TEXT_RE = re.compile(r"^(?:0|-?[1-9][0-9]{0,31})$")
 
 
 def feed_space_or_none(value: Any) -> Optional[str]:
-    return failure_space_or_none(value)
+    # One Space identity (rss authority): namespace/ADS/encoded/
+    # Windows/reserved shadow spellings refuse (feed-check-b).
+    return rss_space_or_none(value)
 
 
 def feed_envelope_space(value: Any) -> str:
-    return failure_space_or_none(value) or GLOBAL_SPACE
+    return rss_space_or_none(value) or GLOBAL_SPACE
+
+
+def feed_keyword_or_none(value: Any) -> Optional[str]:
+    """Canonical topic keyword; shadow spellings match.
+
+    Fullwidth / invisible-split keywords (``ｇｐｕ`` /
+    ``g<ZWSP>pu``) never matched the canonical title text, so
+    a shadow-spelled topic silently tagged nothing
+    (feed-check-b). Folding delegates to the display
+    authority, then invisible joiners drop.
+    """
+    if type(value) is not str or len(value) > 200:
+        return None
+    stripped = "".join(
+        ch for ch in value
+        if ch not in ("\u200b", "\u200c", "\u200d", "\ufeff"))
+    text = rss_display_text(stripped, 200)
+    text = " ".join(text.split()).casefold()
+    return text or None
+
+
+_MARKDOWN_ESCAPE_RE = re.compile(r"([\\`*_\[\]()#|~>])")
+
+
+def feed_markdown_text(value: Any) -> str:
+    """Display text escaped for a digest markdown line.
+
+    A feed title ``[click](javascript:...)`` or
+    ``![x](tracker)`` rendered as a live link/image in the
+    digest markdown (feed-check-b); plain items keep the
+    unescaped display text, only the markdown face escapes.
+    """
+    if type(value) is not str:
+        return ""
+    return _MARKDOWN_ESCAPE_RE.sub(r"\\\1", value)
 
 
 def feed_method_or_none(value: Any, methods: Any) -> Optional[str]:
@@ -104,9 +146,11 @@ def _row_or_none(row: Any) -> Optional[Dict[str, Any]]:
     if "owner_eq_space" in out and out["owner_eq_space"] \
             is not None and type(out["owner_eq_space"]) is not bool:
         return None
-    for key in ("entry_index", "title_id"):
-        if key in out and _exact_int(out[key], -1) is None:
-            return None
+    if "entry_index" in out \
+            and _exact_int(out["entry_index"]) is None:
+        return None
+    if "title_id" in out and _exact_int(out["title_id"], -1) is None:
+        return None
     if "topic_matches" in out:
         matches = out["topic_matches"]
         if type(matches) is not list or len(matches) > 50 \
@@ -235,6 +279,7 @@ def feed_verdict_or_none(verdict: Any,
         if type(rows) is not list:
             return None
         items, seen, duplicates, foreign = [], set(), 0, 0
+        seen_entries = set()
         for row in rows:
             if type(row.get("is_dict")) is not bool:
                 return None
@@ -253,14 +298,19 @@ def feed_verdict_or_none(verdict: Any,
                 return None
             if not row["title_nonempty"]:
                 continue
-            title_id = _exact_int(row.get("title_id"), -1)
+            # A titled row carries a real title identity and
+            # each entry stages once: title_id -1 / a repeated
+            # entry_index fabricated digest items (feed-check-b).
+            title_id = _exact_int(row.get("title_id"))
             entry_index = _exact_int(row.get("entry_index"))
             matches = row.get("topic_matches")
             if title_id is None or entry_index is None \
+                    or entry_index in seen_entries \
                     or type(matches) is not list \
                     or type(row.get("source_nonempty")) is not bool \
                     or type(row.get("summary_nonempty")) is not bool:
                 return None
+            seen_entries.add(entry_index)
             if title_id in seen:
                 duplicates += 1
                 continue
