@@ -34,10 +34,20 @@ _MODES = {"standard", "full"}
 
 
 def _text(value: Any, limit: int = _MAX_TEXT) -> Optional[str]:
-    if not isinstance(value, str):
+    # registry-check-h: exact str only (evil subclass hooks never run),
+    # secret-shaped / bidi / control text is garbage, never stored.
+    if type(value) is not str or len(value) > limit * 4:
         return None
     out = value.strip()
-    return out[:limit] if out else None
+    if not out:
+        return None
+    if any(ord(c) < 32 or ord(c) == 127 or "\u202a" <= c <= "\u202e"
+           or "\u2066" <= c <= "\u2069" for c in out):
+        return None
+    from src.common.redaction import contains_secret
+    if contains_secret(out):
+        return None
+    return out[:limit]
 
 
 def _text_or_empty(value: Any, limit: int = _MAX_TEXT) -> str:
@@ -45,20 +55,20 @@ def _text_or_empty(value: Any, limit: int = _MAX_TEXT) -> str:
 
 
 def _finite(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     out = float(value)
     return out if math.isfinite(out) else None
 
 
 def _count(value: Any, default: int, lo: int, hi: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return default
     return max(lo, min(hi, value))
 
 
 def _text_list(value: Any) -> List[str]:
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple) or len(value) > _MAX_LIST * 4:
         return []
     out: List[str] = []
     for item in value[:_MAX_LIST]:
@@ -69,7 +79,7 @@ def _text_list(value: Any) -> List[str]:
 
 
 def _metrics(value: Any) -> Optional[Dict[str, float]]:
-    if not isinstance(value, dict):
+    if type(value) is not dict or len(value) > _MAX_LIST * 4:
         return None
     out: Dict[str, float] = {}
     for key, item in list(value.items())[:_MAX_LIST]:
@@ -82,7 +92,7 @@ def _metrics(value: Any) -> Optional[Dict[str, float]]:
 
 def clean_model_row(row: Any) -> Optional[Dict[str, Any]]:
     """Judged ModelMetadata kwargs, or None for a garbage row."""
-    if not isinstance(row, dict):
+    if type(row) is not dict or len(row) > 64:
         return None
     model_id = _text(row.get("model_id"), 256)
     version = _text(row.get("version"), 128)
@@ -111,7 +121,7 @@ def clean_model_row(row: Any) -> Optional[Dict[str, Any]]:
         "created_by": _text_or_empty(row.get("created_by"), 256),
         "parent_version": _text(row.get("parent_version"), 128),
         "derivative_of": _text(row.get("derivative_of"), 256),
-        "status": status if isinstance(status, str) and status in _STATUSES else "registered",
+        "status": status if type(status) is str and status in _STATUSES else "registered",
         "tags": _text_list(row.get("tags")),
         "eval_metrics": _metrics(row.get("eval_metrics")) or {},
         "baseline_metrics": _metrics(row.get("baseline_metrics")),
@@ -122,10 +132,10 @@ def clean_model_row(row: Any) -> Optional[Dict[str, Any]]:
 
 
 def generation_or_zero(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if type(value) is not int or value < 0:
         return 0
     return value
 
 
 def mode_or_none(value: Any) -> Optional[str]:
-    return value if isinstance(value, str) and value in _MODES else None
+    return value if type(value) is str and value in _MODES else None

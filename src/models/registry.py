@@ -27,6 +27,75 @@ from src.common.reload_value import clean_model_row
 
 logger = logging.getLogger(__name__)
 
+# registry-check-h: bounded strict-JSON reads; row judgement stays with
+# clean_model_row (reload authority), write faces reject garbage
+# instead of silently defaulting it.
+_MAX_FILE_BYTES = 16 * 1024 * 1024
+_MAX_ROWS = 100000
+_REGISTER_FIELDS = {
+    "author", "license", "max_tokens", "temperature", "capabilities",
+    "source", "training_data_hash", "created_at", "created_by",
+    "parent_version", "derivative_of", "status", "tags",
+    "eval_metrics", "baseline_metrics", "estimated_latency_ms",
+    "estimated_cost_per_1k",
+}
+
+
+def _strict_json_file(path):
+    """(ok, data): bounded strict JSON (dup keys/NaN reject whole)."""
+    try:
+        if path.is_symlink() or not path.is_file():
+            return False, None
+        if path.stat().st_size > _MAX_FILE_BYTES:
+            return False, None
+        text = read_text_with_retry(path)
+    except Exception:
+        return False, None
+    if type(text) is not str or len(text) > _MAX_FILE_BYTES:
+        return False, None
+    from src.common.atomic_value import strict_json_loads
+    return strict_json_loads(text)
+
+
+def _state_json_file(path):
+    """State file: duplicate keys reject whole; legacy NaN/Infinity
+    values survive parsing only to be cleaned per row (reload
+    contract), never re-persisted."""
+    try:
+        if path.is_symlink() or not path.is_file():
+            return False, None
+        if path.stat().st_size > _MAX_FILE_BYTES:
+            return False, None
+        text = read_text_with_retry(path)
+    except Exception:
+        return False, None
+    if type(text) is not str or len(text) > _MAX_FILE_BYTES:
+        return False, None
+
+    def no_dups(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError("duplicate key")
+            out[key] = value
+        return out
+
+    try:
+        return True, json.loads(text, object_pairs_hook=no_dups)
+    except Exception:
+        return False, None
+
+
+def _judged_copy(metadata):
+    """Exact-type tamper-checked copy, or None for a garbage row."""
+    if type(metadata) is not ModelMetadata:
+        return None
+    raw = vars(metadata)
+    if type(raw) is not dict:
+        return None
+    cleaned = clean_model_row(dict(raw))
+    return ModelMetadata(**cleaned) if cleaned is not None else None
+
 #: 同进程内多个 registry 实例（以及多 worker 进程）的写入串行锁。
 _PROCESS_WRITE_LOCK = threading.Lock()
 
@@ -136,6 +205,10 @@ class ModelRegistry:
         """
         from src.common.data_paths import resolve_store_path
 
+        for _path in (storage_path, pricing_path):
+            if _path is not None and type(_path) is not str \
+                    and not isinstance(_path, os.PathLike):
+                raise ValueError("registry path is invalid")
         self.storage_path = Path(
             storage_path
             or resolve_store_path(
@@ -183,14 +256,11 @@ class ModelRegistry:
                 self.pricing_path,
             )
             return
-        try:
-            with open(self.pricing_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except Exception:  # pragma: no cover - defensive, config is untrusted
+        _ok, data = _strict_json_file(self.pricing_path)
+        if not _ok:
             logger.warning(
                 "model pricing file %s could not be read; ignoring it",
                 self.pricing_path,
-                exc_info=True,
             )
             return
 
@@ -202,11 +272,11 @@ class ModelRegistry:
             return
 
         applied = 0
-        for model_id, price in data.items():
+        for model_id, price in list(data.items())[:10000]:
             # ``_``-prefixed keys carry documentation, not prices.
             if model_id.startswith("_"):
                 continue
-            if not isinstance(price, (int, float)) or isinstance(price, bool):
+            if type(price) not in (int, float):
                 logger.warning(
                     "model pricing: price for %r is not a number (%r); skipping",
                     model_id,
@@ -234,7 +304,15 @@ class ModelRegistry:
 
     def _set_price(self, model_id: str, price: float) -> None:
         """Set the per-1k-token price of ``model_id``, creating a minimal entry."""
+        probe = clean_model_row({
+            "model_id": model_id, "version": "pricing",
+            "model_type": ModelType.LLM, "name": model_id})
+        if probe is None or probe["model_id"] != model_id:
+            logger.warning("model pricing: invalid model id; skipping")
+            return
         existing = self._models.get(model_id)
+        if existing is not None and _judged_copy(existing) is None:
+            existing = None
         if existing is not None:
             existing.estimated_cost_per_1k = price
             return
@@ -260,13 +338,12 @@ class ModelRegistry:
         if not self.storage_path.exists():
             self._models, self._version_index, self._name_index = {}, {}, {}
             return
-        try:
-            data = json.loads(read_text_with_retry(self.storage_path))
-        except Exception as e:
-            logger.error("Failed to load model registry: %s", type(e).__name__)
+        _ok, data = _state_json_file(self.storage_path)
+        if not _ok:
+            logger.error("Failed to load model registry: strict json")
             return
-        rows = data.get("models") if isinstance(data, dict) else None
-        if not isinstance(rows, list):
+        rows = data.get("models") if type(data) is dict else None
+        if type(rows) is not list or len(rows) > _MAX_ROWS:
             logger.error("Failed to load model registry: not a models list")
             return
         models: Dict[str, ModelMetadata] = {}
@@ -288,10 +365,16 @@ class ModelRegistry:
         读-改-写事务：进程锁 → OS 文件锁 → 锁内重读磁盘 → 按 model_id 合并
         （同 id 以内存为准，磁盘上其它进程刚注册的模型保留）→ 原子替换。
         """
+        rows = []
+        models = self._models if type(self._models) is dict else {}
+        for metadata in list(models.values())[:_MAX_ROWS]:
+            judged = _judged_copy(metadata)
+            if judged is not None:
+                rows.append(asdict(judged))
         payload = {
             "version": 1,
             "saved_at": time.time(),
-            "models": [asdict(metadata) for metadata in self._models.values()],
+            "models": rows,
         }
         with _PROCESS_WRITE_LOCK:
             with exclusive_file_lock(
@@ -301,18 +384,23 @@ class ModelRegistry:
                 merged_payload = dict(payload, models=merged)
                 atomic_write_text(
                     str(self.storage_path),
-                    json.dumps(merged_payload, indent=2),
+                    json.dumps(merged_payload, indent=2, allow_nan=False),
                 )
 
     def _merge_disk_models(self, memory_models: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """锁内重读磁盘模型列表；同 id 以内存为准，磁盘独有模型保留。"""
         by_id: Dict[str, Dict[str, Any]] = {}
         if self.storage_path.exists():
-            disk = json.loads(read_text_with_retry(self.storage_path))
-            if isinstance(disk, dict):
-                for item in disk.get("models", []):
-                    if isinstance(item, dict) and item.get("model_id"):
-                        by_id[item["model_id"]] = item
+            _ok, disk = _state_json_file(self.storage_path)
+            if not _ok or type(disk) is not dict:
+                raise ValueError("model registry state is corrupt")
+            disk_rows = disk.get("models", [])
+            if type(disk_rows) is not list or len(disk_rows) > _MAX_ROWS:
+                raise ValueError("model registry state is corrupt")
+            for item in disk_rows:
+                cleaned = clean_model_row(item)
+                if cleaned is not None:
+                    by_id[cleaned["model_id"]] = cleaned
         for item in memory_models:
             by_id[item["model_id"]] = item
         return list(by_id.values())
@@ -340,33 +428,45 @@ class ModelRegistry:
         Returns:
             ModelMetadata object for the registered model
         """
-        # Generate version if not provided
+        if type(name) is not str or type(model_type) is not str \
+                or type(description) is not str \
+                or (version is not None and type(version) is not str) \
+                or not set(kwargs) <= _REGISTER_FIELDS:
+            raise ValueError("model registration is invalid")
         if version is None:
             version = f"v{int(time.time())}"
-
-        # Generate model_id if not provided
-        model_id = f"{name.lower().replace(' ', '-')}-{version}"
-
-        # Create metadata
-        metadata = ModelMetadata(
-            model_id=model_id,
-            version=version,
-            model_type=model_type,
-            name=name,
-            description=description,
-            **kwargs,
-        )
-
-        # Register
+        model_id = f"{name.strip().lower().replace(' ', '-')}-{version}"
+        raw = {
+            "model_id": model_id, "version": version,
+            "model_type": model_type, "name": name,
+            "description": description, **kwargs,
+        }
+        cleaned = clean_model_row(raw)
+        # Write face: garbage is rejected, never silently defaulted,
+        # clamped, truncated or stripped into a different row.
+        if cleaned is None or cleaned["model_id"] != model_id \
+                or cleaned["status"] not in (
+                    ModelStatus.REGISTERED, ModelStatus.ACTIVE) \
+                or any(cleaned[key] != value
+                       for key, value in raw.items()
+                       if key not in ("created_at",)) \
+                or ("created_at" in raw
+                    and cleaned["created_at"] != raw["created_at"]):
+            raise ValueError("model registration is invalid")
+        metadata = ModelMetadata(**cleaned)
+        old = self._models.get(model_id)
+        if old is not None and type(old) is ModelMetadata:
+            for index, key in ((self._version_index, old.version),
+                               (self._name_index, old.name)):
+                ids = index.get(key) if type(index) is dict else None
+                if type(ids) is list and model_id in ids:
+                    ids.remove(model_id)
         self._models[model_id] = metadata
-
-        if version not in self._version_index:
-            self._version_index[version] = []
-        self._version_index[version].append(model_id)
-
-        if name not in self._name_index:
-            self._name_index[name] = []
-        self._name_index[name].append(model_id)
+        for index, key in ((self._version_index, version),
+                           (self._name_index, name)):
+            ids = index.setdefault(key, [])
+            if model_id not in ids:
+                ids.append(model_id)
 
         # Persist
         self._save_state()
@@ -377,18 +477,40 @@ class ModelRegistry:
     # ==================== Model Retrieval ====================
 
     def get_model(self, model_id: str) -> Optional[ModelMetadata]:
-        """Get model metadata by model_id."""
-        return self._models.get(model_id)
+        """Get model metadata by model_id (judged copy, never live)."""
+        if type(model_id) is not str or type(self._models) is not dict:
+            return None
+        return _judged_copy(self._models.get(model_id))
 
     def get_model_by_name(self, name: str) -> List[ModelMetadata]:
         """Get all models with the given name (for version history)."""
+        if type(name) is not str:
+            return []
         model_ids = self._name_index.get(name, [])
-        return [self._models[mid] for mid in model_ids if mid in self._models]
+        if type(model_ids) is not list:
+            return []
+        out = []
+        for mid in model_ids[:_MAX_ROWS]:
+            judged = self.get_model(mid) if type(mid) is str else None
+            if judged is not None and judged.name == name \
+                    and judged not in out:
+                out.append(judged)
+        return out
 
     def get_model_by_version(self, version: str) -> List[ModelMetadata]:
         """Get all models with the given version string."""
+        if type(version) is not str:
+            return []
         model_ids = self._version_index.get(version, [])
-        return [self._models[mid] for mid in model_ids if mid in self._models]
+        if type(model_ids) is not list:
+            return []
+        out = []
+        for mid in model_ids[:_MAX_ROWS]:
+            judged = self.get_model(mid) if type(mid) is str else None
+            if judged is not None and judged.version == version \
+                    and judged not in out:
+                out.append(judged)
+        return out
 
     def list_models(
         self,
@@ -398,35 +520,45 @@ class ModelRegistry:
         tags: Optional[List[str]] = None,
     ) -> List[ModelMetadata]:
         """List models with optional filtering."""
-        models = list(self._models.values())
-
+        for value in (model_type, status, name):
+            if value is not None and type(value) is not str:
+                return []
+        if tags is not None and (type(tags) is not list
+                                 or len(tags) > 256
+                                 or any(type(t) is not str for t in tags)):
+            return []
+        models = []
+        source = self._models if type(self._models) is dict else {}
+        for metadata in list(source.values())[:_MAX_ROWS]:
+            judged = _judged_copy(metadata)
+            if judged is not None:
+                models.append(judged)
         if model_type:
             models = [m for m in models if m.model_type == model_type]
-
         if status:
             models = [m for m in models if m.status == status]
-
         if name:
             models = [m for m in models if m.name == name]
-
         if tags:
-            models = [m for m in models if any(t in m.tags for t in tags)]
-
+            models = [m for m in models
+                      if any(t in m.tags for t in tags)]
         return models
 
     # ==================== Lifecycle Management ====================
 
     def activate_model(self, model_id: str) -> bool:
-        """Activate a model version (deactivate others with same name)."""
-        if model_id not in self._models:
+        """Activate a model version (deactivate others with same name).
+
+        Archived/deprecated are terminal: never revived by activate.
+        """
+        target = self.get_model(model_id)
+        if target is None or target.status not in (
+                ModelStatus.REGISTERED, ModelStatus.ACTIVE):
             return False
-
-        # Deactivate other versions with same name
-        name = self._models[model_id].name
-        for mid in self._name_index.get(name, []):
-            self._models[mid].status = ModelStatus.ARCHIVED
-
-        # Activate target
+        for other in self.get_model_by_name(target.name):
+            if other.model_id != model_id and other.status in (
+                    ModelStatus.REGISTERED, ModelStatus.ACTIVE):
+                self._models[other.model_id].status = ModelStatus.ARCHIVED
         self._models[model_id].status = ModelStatus.ACTIVE
 
         self._save_state()
@@ -435,9 +567,8 @@ class ModelRegistry:
 
     def archive_model(self, model_id: str) -> bool:
         """Archive a model version."""
-        if model_id not in self._models:
+        if self.get_model(model_id) is None:
             return False
-
         self._models[model_id].status = ModelStatus.ARCHIVED
         self._save_state()
         logger.info(f"Model archived: {model_id}")
@@ -445,9 +576,8 @@ class ModelRegistry:
 
     def deprecate_model(self, model_id: str) -> bool:
         """Deprecate a model version."""
-        if model_id not in self._models:
+        if self.get_model(model_id) is None:
             return False
-
         self._models[model_id].status = ModelStatus.DEPRECATED
         self._save_state()
         logger.info(f"Model deprecated: {model_id}")
@@ -460,23 +590,23 @@ class ModelRegistry:
         lineage = []
         visited = set()
 
-        current = model_id
-        while current and current in self._models:
+        current = model_id if type(model_id) is str else None
+        while current and len(lineage) <= _MAX_ROWS:
             if current in visited:
                 break
             visited.add(current)
-            metadata = self._models[current]
+            metadata = self.get_model(current)
+            if metadata is None:
+                break
             lineage.append(metadata)
-
-            # Move to parent if exists
             current = metadata.parent_version
 
         return lineage
 
     def compare_models(self, model_id_1: str, model_id_2: str) -> Dict[str, Any]:
         """Compare two model versions."""
-        m1 = self._models.get(model_id_1)
-        m2 = self._models.get(model_id_2)
+        m1 = self.get_model(model_id_1)
+        m2 = self.get_model(model_id_2)
 
         if not m1 or not m2:
             return {"error": "One or both models not found"}
@@ -498,7 +628,7 @@ class ModelRegistry:
                     comparison["metrics_comparison"][key] = {
                         "v1": v1,
                         "v2": v2,
-                        "change": v2 - v1 if isinstance(v1, (int, float)) and isinstance(v2, (int, float)) else "N/A",
+                        "change": v2 - v1,  # judged finite metrics only
                     }
 
         # Compare basic metadata
@@ -557,10 +687,13 @@ class ModelRegistry:
     def import_registry(self, path: str) -> int:
         """Import registry from JSON file. Returns number of models imported."""
         try:
-            with open(path, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-            rows = data.get("models") if isinstance(data, dict) else None
-            if not isinstance(rows, list):
+            if type(path) is not str and not isinstance(path, os.PathLike):
+                return 0
+            _ok, data = _strict_json_file(Path(path))
+            if not _ok:
+                return 0
+            rows = data.get("models") if type(data) is dict else None
+            if type(rows) is not list or len(rows) > _MAX_ROWS:
                 return 0
             count = 0
             for row in rows:
@@ -603,10 +736,10 @@ def registry_price_per_1k(model_name: Optional[str]) -> Optional[float]:
     未定价/注册表不可用返回 None——调用方必须按「价格未知」处理，
     绝不拿 0 元当便宜。
     """
-    if not model_name:
+    if type(model_name) is not str or not model_name:
         return None
     try:
-        metadata = get_model_registry().get_model(str(model_name))
+        metadata = get_model_registry().get_model(model_name)
         if metadata is None:
             return None
         from src.common.money_amount import finite_nonnegative
