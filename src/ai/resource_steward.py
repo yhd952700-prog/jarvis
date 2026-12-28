@@ -40,12 +40,16 @@ fail-closed，绝不编造宽松判定。采样失败仍是 Python 侧真相：
 from __future__ import annotations
 
 import logging
-import math
 import os
 import threading
 import time
 from pathlib import Path
 from typing import Any, Optional, Tuple
+
+from src.common.pressure_value import (
+    judged_activity_path, judged_cache_fresh, judged_pressure_decision,
+    judged_pressure_level, judged_pressure_result, judged_sample_pct,
+    judged_stamp_or_none)
 
 logger = logging.getLogger(__name__)
 
@@ -77,9 +81,12 @@ def note_owner_activity() -> None:
         now = time.time()
         with _lock:
             _last_owner_activity = now
-            path = _activity_file
+            # pressure-check-c: tampered path/touch stamp crashed
+            # or rode; judged shapes only.
+            path = judged_activity_path(_activity_file)
+            last_touch = judged_stamp_or_none(_last_activity_touch) or 0.0
             if path is not None and (
-                now - _last_activity_touch
+                now - last_touch
                 < _ACTIVITY_TOUCH_INTERVAL_SEC
             ):
                 path = None  # 节流窗内：内存戳已更新，不重复 touch
@@ -99,17 +106,19 @@ def set_activity_file(path) -> None:
     """指定机主活动文件（None 为取消）。也可用环境变量预先指定。"""
     global _activity_file, _last_activity_touch
     with _lock:
-        _activity_file = Path(path) if path else None
+        # pressure-check-c: garbage crashed Path(), a secret path
+        # rode; judged path or None, never raise.
+        _activity_file = judged_activity_path(path)
         _last_activity_touch = 0.0  # 新路径首触不被旧节流挡住
 
 
 def _activity_file_path() -> Optional[Path]:
     with _lock:
         configured = _activity_file
-    if configured is not None:
-        return configured
-    env = os.environ.get(ACTIVITY_FILE_ENV, "").strip()
-    return Path(env) if env else None
+    judged = judged_activity_path(configured)
+    if judged is not None:
+        return judged
+    return judged_activity_path(os.environ.get(ACTIVITY_FILE_ENV, ""))
 
 
 def _owner_signal_ages(now: Optional[float] = None):
@@ -118,15 +127,20 @@ def _owner_signal_ages(now: Optional[float] = None):
     返回 (触点年龄, 活动文件年龄)，无信号为 None；年龄可为负
     （时钟回拨），窗判定 [0, 120] 在 TS 核逐字保旧。
     """
-    now = time.time() if now is None else now
+    # pressure-check-c: a garbage activity stamp crashed
+    # pressure() outside its try (never-throw broken).
+    moment = judged_stamp_or_none(now)
+    if moment is None:
+        moment = time.time()
     with _lock:
-        last = _last_owner_activity
-    last_age = (now - last) if last is not None else None
+        last = judged_stamp_or_none(_last_owner_activity)
+    last_age = (moment - last) if last is not None else None
     file_age = None
     path = _activity_file_path()
     if path is not None:
         try:
-            file_age = now - path.stat().st_mtime
+            mtime = judged_stamp_or_none(path.stat().st_mtime)
+            file_age = (moment - mtime) if mtime is not None else None
         except OSError:
             file_age = None
     return last_age, file_age
@@ -161,20 +175,36 @@ def pressure() -> dict:
     global _cache, _cache_at, _level, _pending_level, _pending_count
     now_mono = time.monotonic()
     with _lock:
-        if _cache is not None and now_mono - _cache_at < CACHE_TTL_SEC:
-            return dict(_cache)
-        level, pending_level, pending_count = (
-            _level, _pending_level, _pending_count)
+        # pressure-check-c: a future/garbage cache stamp pinned a
+        # fabricated normal forever (or crashed); judged fresh
+        # window + canonical result only.
+        if _cache is not None and judged_cache_fresh(
+                _cache_at, now_mono, CACHE_TTL_SEC):
+            return judged_pressure_result(_cache)
+        level = judged_pressure_level(_level, default="normal")
+        pending_level = (
+            judged_pressure_level(_pending_level, default="")
+            or None)
+        pending_count = (
+            _pending_count if type(_pending_count) is int
+            and 0 <= _pending_count <= 1000000 else 0)
+        if pending_level is None:
+            pending_count = 0
     last_age, file_age = _owner_signal_ages()
     try:
         cpu_pct, mem_pct, source = _sample_system()
         # resource-check: a giant/evil sample crashed round()
         # despite the never-throw contract; unusable sample
         # facts are sampling-unavailable truth (None, no numbers).
-        for value in (cpu_pct, mem_pct):
-            if type(value) not in (int, float) or not math.isfinite(value):
-                raise ValueError("sample is not a finite number")
-        cpu_pct, mem_pct = float(cpu_pct), float(mem_pct)
+        # pressure-check-c: out-of-range percents (9999/-50) rode
+        # into the status and a secret/bidi source echoed in the
+        # reason; judged percent range + judged source text.
+        cpu_pct = judged_sample_pct(cpu_pct)
+        mem_pct = judged_sample_pct(mem_pct)
+        if cpu_pct is None or mem_pct is None:
+            raise ValueError("sample is not a percent")
+        from src.common.watch_value import judged_error_text
+        source = judged_error_text(source) or "sampling"
     except Exception:
         cpu_pct = mem_pct = source = None
     try:
@@ -221,11 +251,14 @@ def pressure() -> dict:
             type(verdict["owner_active"]) is bool
             and type(verdict["sampling_unavailable"]) is bool
             and verdict["sampling_unavailable"] is (cpu_pct is None)
+            and type(verdict["level"]) is str
             and verdict["level"] in _levels
             and (verdict["raw_level"] is None
-                 or verdict["raw_level"] in _levels)
+                 or (type(verdict["raw_level"]) is str
+                     and verdict["raw_level"] in _levels))
             and (verdict["pending_level"] is None
-                 or verdict["pending_level"] in _levels)
+                 or (type(verdict["pending_level"]) is str
+                     and verdict["pending_level"] in _levels))
             and type(verdict["pending_count"]) is int
             and 0 <= verdict["pending_count"] <= 1000000
             and (verdict["pending_level"] is None)
@@ -328,21 +361,26 @@ def throttle_decision(task_weight: Any = "normal") -> str:
         # downstream only honours exact defer/slow, so heavy
         # work ran full-speed.  Exact decisions only; the
         # first leg may only short-circuit light work to run.
-        if type(first) is not dict or first.get("decision") not in (
-                None, "run"):
+        if type(first) is not dict or (
+                first.get("decision") is not None
+                and judged_pressure_decision(
+                    first.get("decision"), default="") != "run"):
             return "defer"
         if first["decision"] is not None:
-            return first["decision"]
+            return "run"
         info = pressure()
         verdict = _core_call("throttle_decision", {
             **facts,
-            "level": info.get("level", "normal"),
-            "owner_active": bool(info.get("owner_active")),
+            "level": judged_pressure_level(
+                info.get("level") if type(info) is dict else None),
+            "owner_active": type(info) is dict
+            and info.get("owner_active") is True,
         })
-        if type(verdict) is not dict or verdict.get("decision") not in (
-                "run", "slow", "defer"):
+        if type(verdict) is not dict:
             return "defer"
-        return verdict["decision"]
+        # pressure-check-c: an evil-str decision rode verbatim
+        # and downstream exact checks read it as run.
+        return judged_pressure_decision(verdict.get("decision"))
     except Exception:
         logger.warning(
             "resource_steward: TS core unavailable; deferring",

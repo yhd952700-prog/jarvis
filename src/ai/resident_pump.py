@@ -47,6 +47,8 @@ from typing import Any, Callable, Dict, List, Optional
 from src.common.duration_value import clamped_duration
 from src.common.timeout_value import timeout_seconds_or_default
 from src.common.bool_value import parse_bool
+from src.common.pressure_value import (
+    judged_heavy, judged_pressure_level, judged_pressure_result)
 
 logger = logging.getLogger(__name__)
 
@@ -72,19 +74,18 @@ def steward_pressure() -> Dict[str, Any]:
         fn = getattr(resource_steward, "pressure", None)
         if fn is None:
             return {"level": "normal"}
-        out = fn()
-        if isinstance(out, dict) and out.get("level") in (
-            "normal",
-            "busy",
-            "strained",
-        ):
-            return out
-        return {"level": "normal"}
+        if not callable(fn):
+            # pressure-check-c: a present-but-tampered steward
+            # read normal and heavy work ran under strain.
+            return {"level": "strained"}
+        # Canonical result only: shadow strained folds, garbage
+        # fails closed, extra/secret keys never ride.
+        return judged_pressure_result(fn())
     except ImportError:
         return {"level": "normal"}
     except Exception:  # noqa: BLE001 - steward must never break the pump
-        logger.warning("resource_steward.pressure failed; treating as normal", exc_info=True)
-        return {"level": "normal"}
+        logger.warning("resource_steward.pressure failed; failing closed as strained", exc_info=True)
+        return {"level": "strained"}
 
 
 class ResidentPump:
@@ -354,12 +355,19 @@ class ResidentPump:
         return parse_bool(out)
 
     def _pressure_level(self) -> str:
+        # pressure-check-c: shadow strained spellings, a raising
+        # or non-callable steward and evil dict/str hooks all
+        # read normal (heavy work full-speed under strain);
+        # judged level, garbage fails closed strained.
         try:
+            if not callable(self.steward_fn):
+                return "strained"
             out = self.steward_fn()
-            level = str((out or {}).get("level") or "normal")
-            return level if level in ("normal", "busy", "strained") else "normal"
+            if type(out) is not dict:
+                return "strained"
+            return judged_pressure_level(out.get("level"))
         except Exception:  # noqa: BLE001
-            return "normal"
+            return "strained"
 
     # -- execution with reroute -------------------------------------------------
     async def _execute(self, item: Dict[str, Any], route: str) -> Dict[str, Any]:
@@ -571,7 +579,7 @@ class ResidentPump:
                         self._deferred.append(item)
                         await self._wait_interval(multiplier=2.0)
                         continue
-                    if level == "busy" and item.get("heavy"):
+                    if level == "busy" and judged_heavy(item.get("heavy")):
                         self._deferred.append(item)
                         await self._wait_interval(multiplier=2.0)
                         continue
