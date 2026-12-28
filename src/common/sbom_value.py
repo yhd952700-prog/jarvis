@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import lru_cache
 from typing import Any
 
 from .session_value import secret_shaped_text
@@ -35,6 +36,20 @@ _VERSION = re.compile(
     r"[-._]?\d*)?(?:-\d+)?"
     r"(?:\+[A-Za-z0-9]+(?:[-._][A-Za-z0-9]+)*)?$")
 _HASH = re.compile(r"--hash=sha256:([0-9a-fA-F]{64})(?![0-9A-Za-z])")
+# Component versions also arrive as semver / git SHA / distro shapes;
+# a URL or free-text "version" is unjudged inventory (supply-check-e).
+_COMPONENT_VERSION = re.compile(
+    r"^(?:[0-9a-f]{7,40}"
+    r"|v?\d+(?:\.\d+)*"
+    r"(?:[-+][0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)*"
+    r"|\d+:\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.-]+)?)$")
+_ECOSYSTEM = re.compile(
+    r"^[A-Za-z][A-Za-z0-9]*(?:[ .:_/-][A-Za-z0-9]+)*$")
+
+
+def _version_ok(version: str) -> bool:
+    return bool(_VERSION.fullmatch(version)
+                or _COMPONENT_VERSION.fullmatch(version))
 _UNSAFE_CATEGORIES = {"Cc", "Cf", "Cs", "Zl", "Zp"}
 _MARKER_VARS = {"python_version", "python_full_version",
                 "sys_platform", "platform_system", "platform_machine",
@@ -50,11 +65,35 @@ def _text(value: Any) -> str | None:
     # (scanned) before the bound applies (sbom-check-b).
     if type(value) is not str or len(value) > MAX_TEXT + 1024:
         return None
-    text = value.strip()
+    return _text_cached(value)
+
+
+@lru_cache(maxsize=8192)
+def _text_cached(value: str) -> str | None:
+    # Bounded memo: a 100k-component SBOM repeats names, versions
+    # and license ids; re-judging each copy is the slow path.
+    # NFC + Zs fold: NFD/NBSP spellings are the same identity, not
+    # a shadow component beside the judged one (supply-check-e).
+    text = unicodedata.normalize("NFC", value)
+    text = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in text).strip()
     if not text or len(text) > MAX_TEXT:
         return None
-    if any(unicodedata.category(ch) in _UNSAFE_CATEGORIES
-           for ch in text):
+    for ch in text:
+        code = ord(ch)
+        if unicodedata.category(ch) in _UNSAFE_CATEGORIES \
+                or code == 0x034F \
+                or 0xFE00 <= code <= 0xFE0F \
+                or 0xE0100 <= code <= 0xE01EF \
+                or 0xFDD0 <= code <= 0xFDEF \
+                or code & 0xFFFE == 0xFFFE:
+            # CGJ / variation selectors / noncharacters ride
+            # invisibly in names and ids.
+            return None
+    if all(unicodedata.category(ch) in ("Mn", "Me")
+           for ch in text if not ch.isspace()):
+        # A name of pure combining marks has no visible identity.
         return None
     if secret_shaped_text(text):
         return None
@@ -70,7 +109,10 @@ def _no_license(text: str) -> bool:
     # "Unknown license" / "N/A" / "no license" are the same empty
     # claim as NOASSERTION, spelled out (supply-check-b).
     norm = re.sub(r"[^a-z0-9-]", "", text.lower())
-    return norm in _NO_LICENSE or norm.startswith("licenseref-")
+    return norm in _NO_LICENSE \
+        or norm.startswith("licenseref-") \
+        or "proprietary" in norm \
+        or "allrightsreserved" in norm
 
 
 def _expression_ok(expr: str) -> bool:
@@ -135,7 +177,7 @@ def judged_sbom(sbom: Any) -> dict[str, Any]:
             or ("specVersion" in sbom
                 and not (type(sbom.get("specVersion")) is str
                          and re.fullmatch(
-                             r"1\.\d{1,2}", sbom["specVersion"]))) \
+                             r"1\.\d", sbom["specVersion"]))) \
             or type(sbom.get("components")) is not list \
             or not sbom["components"] \
             or len(sbom["components"]) > MAX_COMPONENTS:
@@ -145,6 +187,7 @@ def judged_sbom(sbom: Any) -> dict[str, Any]:
     missing: list[str] = []
     duplicates: list[str] = []
     seen: set[str] = set()
+    dup_seen: set[str] = set()
     for comp in sbom["components"]:
         if type(comp) is not dict:
             missing.append("unknown")
@@ -156,11 +199,13 @@ def judged_sbom(sbom: Any) -> dict[str, Any]:
         # absence.  Duplicate names hide drift.
         if name is None or version is None \
                 or name.lower() in _NO_LICENSE \
-                or version.lower() in _NO_LICENSE | {"latest", "*"}:
+                or version.lower() in _NO_LICENSE | {"latest", "*"} \
+                or not _version_ok(version):
             missing.append(name or "unknown")
             continue
-        norm = re.sub(r"[-_.]+", "-", name).lower()
-        if norm in seen and name not in duplicates:
+        norm = re.sub(r"[-_.\s]+", "-", name).lower()
+        if norm in seen and norm not in dup_seen:
+            dup_seen.add(norm)
             duplicates.append(name)
         seen.add(norm)
         if not _license_ok(comp.get("licenses")):
@@ -171,25 +216,83 @@ def judged_sbom(sbom: Any) -> dict[str, Any]:
 
 
 def _marker_ok(tokens: list[str]) -> bool:
-    """Environment marker: known vars, comparisons, and/or/not.
+    """Environment marker grammar, not just known words.
 
-    A bare garbage word after ';' is not a marker.
+    "and and and python_version == '3'" and chained comparisons
+    name no real environment; parse or/and/not/comparison with
+    exactly one operator per comparison (supply-check-e).
     """
     if not tokens or len(tokens) > 64:
         return False
-    comparisons = 0
-    for tok in tokens:
-        if tok in _MARKER_VARS or tok in ("and", "or", "not", "in",
-                                          "(", ")"):
-            continue
-        if tok in _MARKER_OPS:
-            comparisons += 1
-            continue
-        if len(tok) >= 2 and tok[0] in "'\"" and tok[-1] == tok[0] \
+    pos = 0
+
+    def peek() -> str | None:
+        return tokens[pos] if pos < len(tokens) else None
+
+    def parse_expr() -> bool:
+        nonlocal pos
+        if not parse_and():
+            return False
+        while peek() == "or":
+            pos += 1
+            if not parse_and():
+                return False
+        return True
+
+    def parse_and() -> bool:
+        nonlocal pos
+        if not parse_not():
+            return False
+        while peek() == "and":
+            pos += 1
+            if not parse_not():
+                return False
+        return True
+
+    def parse_not() -> bool:
+        nonlocal pos
+        if peek() == "not":
+            pos += 1
+        return parse_atom()
+
+    def parse_atom() -> bool:
+        nonlocal pos
+        if peek() == "(":
+            pos += 1
+            if not parse_expr() or peek() != ")":
+                return False
+            pos += 1
+            return True
+        return parse_comparison()
+
+    def operand() -> bool:
+        nonlocal pos
+        tok = peek()
+        if tok in _MARKER_VARS:
+            pos += 1
+            return True
+        if tok is not None and len(tok) >= 2 \
+                and tok[0] in "'\"" and tok[-1] == tok[0] \
                 and _text(tok[1:-1]) is not None:
-            continue
+            pos += 1
+            return True
         return False
-    return comparisons > 0
+
+    def parse_comparison() -> bool:
+        nonlocal pos
+        if not operand():
+            return False
+        tok = peek()
+        if tok in _MARKER_OPS or tok == "in":
+            pos += 1
+        elif tok == "not" and pos + 1 < len(tokens) \
+                and tokens[pos + 1] == "in":
+            pos += 2
+        else:
+            return False
+        return operand()
+
+    return parse_expr() and pos == len(tokens)
 
 
 def _remainder_ok(remainder: str) -> bool:
@@ -265,6 +368,7 @@ def judged_lockfile(text: Any) -> dict[str, Any]:
     unsafe_options: list[str] = []
     duplicates: list[str] = []
     seen: set[str] = set()
+    dup_seen: set[str] = set()
     for raw in logical:
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -297,7 +401,8 @@ def judged_lockfile(text: Any) -> dict[str, Any]:
             pinned += 1
             name = match.group(1)
             norm = re.sub(r"[-_.]+", "-", name).lower()
-            if norm in seen and name not in duplicates:
+            if norm in seen and norm not in dup_seen:
+                dup_seen.add(norm)
                 duplicates.append(name)
             seen.add(norm)
             hashes = _HASH.findall(code)
@@ -338,8 +443,9 @@ def judged_vuln_report(report: Any, *, source: Any) -> dict[str, Any]:
             or type(report.get("results")) is not list \
             or len(report["results"]) > MAX_RESULTS:
         return fail
-    findings: list[dict[str, Any]] = []
+    findings: dict[tuple[str, str], dict[str, Any]] = {}
     scanned = 0
+    vuln_seen = 0
     for result in report["results"]:
         if type(result) is not dict \
                 or type(result.get("packages")) is not list:
@@ -357,17 +463,29 @@ def judged_vuln_report(report: Any, *, source: Any) -> dict[str, Any]:
             package = pkg.get("package")
             name = _text(package.get("name")) \
                 if type(package) is dict else None
-            if name is None or any(
-                    key in package and package[key] is not None
-                    and _text(package.get(key)) is None
-                    for key in ("version", "ecosystem")):
+            pkg_version = _text(package.get("version")) \
+                if type(package) is dict else None
+            ecosystem = _text(package.get("ecosystem")) \
+                if type(package) is dict else None
+            if name is None \
+                    or ("version" in package
+                        and package["version"] is not None
+                        and (pkg_version is None
+                             or not _version_ok(pkg_version))) \
+                    or ("ecosystem" in package
+                        and package["ecosystem"] is not None
+                        and (ecosystem is None
+                             or not _ECOSYSTEM.fullmatch(ecosystem))):
                 return fail
             for vuln in pkg["vulnerabilities"]:
+                fixed = _text(vuln.get("fixed")) \
+                    if type(vuln) is dict else None
                 if type(vuln) is not dict \
                         or _text(vuln.get("id")) is None \
                         or ("fixed" in vuln
                             and vuln["fixed"] is not None
-                            and _text(vuln.get("fixed")) is None):
+                            and (fixed is None
+                                 or not _version_ok(fixed))):
                     return fail
                 # Judge the maximum stated severity: a low label
                 # must not mask a critical database_specific/CVSS,
@@ -426,17 +544,30 @@ def judged_vuln_report(report: Any, *, source: Any) -> dict[str, Any]:
                     if candidates else "unknown"
                 if unjudged and rank[severity] < rank["critical"]:
                     severity = "unknown"
-                counts[severity] += 1
-                findings.append({
-                    "id": _text(vuln.get("id")),
-                    "package": name,
-                    "severity": severity,
-                    "fixed": _text(vuln.get("fixed")),
-                })
-                if len(findings) > MAX_RESULTS:
+                # The same advisory repeated for one package is
+                # one finding; keep the worst stated severity so
+                # a low repeat cannot mask a critical one.
+                vuln_seen += 1
+                if vuln_seen > MAX_RESULTS:
                     return fail
+                key = (name, _text(vuln.get("id")))
+                prior = findings.get(key)
+                if prior is None:
+                    findings[key] = {
+                        "id": key[1],
+                        "package": name,
+                        "severity": severity,
+                        "fixed": fixed,
+                    }
+                elif rank[severity] > rank[prior["severity"]]:
+                    prior["severity"] = severity
+                    prior["fixed"] = fixed or prior["fixed"]
+                elif prior["fixed"] is None:
+                    prior["fixed"] = fixed
+    for finding in findings.values():
+        counts[finding["severity"]] += 1
     # Unknown severity is unjudged, not safe: fail-closed.
     gate = "fail" if counts["critical"] or counts["high"] \
         or counts["unknown"] else "pass"
     return {"gate": gate, "counts": counts, "total": len(findings),
-            "findings": findings}
+            "findings": list(findings.values())}
