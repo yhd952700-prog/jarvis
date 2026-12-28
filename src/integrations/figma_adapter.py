@@ -28,6 +28,17 @@ from .base_adapter import (
 )
 from src.common.path_quote import quote_segment
 from src.common.page_value import page_cursor_or_raise, per_page_or_raise
+from src.common.figma_value import (
+    crm_retry_after, figma_bool_param, figma_depth_or_raise,
+    figma_dict_value, figma_endpoint_or_raise, figma_extra_clean,
+    figma_geometry_or_raise, figma_id_list_or_raise,
+    figma_id_or_raise, figma_id_value, figma_image_map_value,
+    figma_int_value, figma_meta_or_raise, figma_nodes_value,
+    figma_optional_id_or_raise, figma_rows, figma_scale_or_raise,
+    figma_text_or_raise, figma_text_value, figma_url_value,
+)
+
+_MAX_RESPONSE = 16 * 1024 * 1024
 
 
 class FigmaNodeType(str, Enum):
@@ -215,8 +226,14 @@ class FigmaAdapter(BaseIntegrationAdapter):
 
         try:
             result = self._api_call("me")
-            self._user_id = result.get("id", "")
-            self._handle = result.get("handle", "")
+            user_id = figma_id_value(
+                result.get("id") if isinstance(result, dict) else None)
+            if not user_id:
+                self._status = ConnectionStatus.ERROR
+                raise self._handle_error(
+                    "Connection error: invalid response")
+            self._user_id = user_id
+            self._handle = figma_text_value(result.get("handle"), 255)
             self._status = ConnectionStatus.CONNECTED
             self._connected_at = time.time()
             self._logger.info(
@@ -225,10 +242,13 @@ class FigmaAdapter(BaseIntegrationAdapter):
             )
             return True
         except IntegrationError:
+            if self._status is ConnectionStatus.CONNECTING:
+                self._status = ConnectionStatus.ERROR
             raise
         except Exception as e:
             self._status = ConnectionStatus.ERROR
-            raise self._handle_error(f"Connection error: {e}")
+            raise self._handle_error(
+                f"Connection error: {type(e).__name__}")
 
     _disconnect_label = 'Figma'
     _disconnect_resets = {"_user_id": None, "_handle": None, "_team_id": None, "_cached_files": BoundedTtlDict, "_webhook_endpoints": list, "_session": None}
@@ -277,32 +297,44 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             FigmaFile with document structure.
         """
+        judged_key = figma_id_or_raise(file_key, "file_key")
         params: Dict[str, Any] = {
-            "geometry": geometry,
-            "plugin_data": str(plugin_data).lower(),
-            "branch_data": str(branch_data).lower(),
+            "geometry": figma_geometry_or_raise(geometry),
+            "plugin_data": figma_bool_param(plugin_data, "plugin_data"),
+            "branch_data": figma_bool_param(branch_data, "branch_data"),
         }
-        if version:
-            params["version"] = version
-        if ids:
-            params["ids"] = ids
-        if depth is not None:
-            params["depth"] = depth
+        judged_version = figma_optional_id_or_raise(version, "version")
+        if judged_version:
+            params["version"] = judged_version
+        if ids is not None:
+            params["ids"] = ",".join(
+                figma_id_list_or_raise(ids, "ids"))
+        judged_depth = figma_depth_or_raise(depth)
+        if judged_depth is not None:
+            params["depth"] = judged_depth
 
-        result = self._api_call(f"files/{quote_segment(file_key)}", params=params)
+        result = self._api_call(
+            f"files/{quote_segment(judged_key)}", params=params)
+        if not isinstance(result, dict):
+            result = {}
         fig_file = FigmaFile(
-            key=file_key,
-            name=result.get("name", ""),
-            last_modified=result.get("lastModified", ""),
-            thumbnail_url=result.get("thumbnailUrl", ""),
-            nodes=result.get("nodes", {}),
-            schema_version=result.get("schemaVersion", 0),
-            role=result.get("role", ""),
-            editor_type=result.get("editorType", ""),
-            link_access=result.get("linkAccess", ""),
-            extra=result,
+            key=judged_key,
+            name=figma_text_value(result.get("name")),
+            last_modified=figma_text_value(
+                result.get("lastModified"), 64),
+            thumbnail_url=figma_url_value(
+                result.get("thumbnailUrl")),
+            nodes=figma_nodes_value(result.get("nodes")),
+            schema_version=figma_int_value(
+                result.get("schemaVersion")),
+            role=figma_text_value(result.get("role"), 255),
+            editor_type=figma_text_value(
+                result.get("editorType"), 255),
+            link_access=figma_text_value(
+                result.get("linkAccess"), 255),
+            extra=figma_extra_clean(result),
         )
-        self._cached_files[file_key] = fig_file
+        self._cached_files[judged_key] = fig_file
         return fig_file
 
     def get_file_nodes(self, file_key: str,
@@ -323,17 +355,23 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             Dictionary of node ID to node data.
         """
+        judged_key = figma_id_or_raise(file_key, "file_key")
         params: Dict[str, Any] = {
-            "ids": ",".join(ids),
-            "geometry": geometry,
+            "ids": ",".join(figma_id_list_or_raise(ids, "ids")),
+            "geometry": figma_geometry_or_raise(geometry),
         }
-        if version:
-            params["version"] = version
-        if depth is not None:
-            params["depth"] = depth
+        judged_version = figma_optional_id_or_raise(version, "version")
+        if judged_version:
+            params["version"] = judged_version
+        judged_depth = figma_depth_or_raise(depth)
+        if judged_depth is not None:
+            params["depth"] = judged_depth
 
-        result = self._api_call(f"files/{quote_segment(file_key)}/nodes", params=params)
-        return result.get("nodes", {})
+        result = self._api_call(
+            f"files/{quote_segment(judged_key)}/nodes",
+            params=params)
+        return figma_nodes_value(
+            result.get("nodes") if isinstance(result, dict) else None)
 
     def get_file_versions(self, file_key: str) -> List[Dict[str, Any]]:
         """
@@ -345,8 +383,11 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             List of version objects.
         """
-        result = self._api_call(f"files/{quote_segment(file_key)}/versions")
-        return result.get("versions", [])
+        judged_key = figma_id_or_raise(file_key, "file_key")
+        result = self._api_call(
+            f"files/{quote_segment(judged_key)}/versions")
+        return [figma_extra_clean(row)
+                for row in figma_rows(result, "versions")]
 
     # ------------------------------------------------------------------
     # File images
@@ -376,19 +417,29 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             Dictionary mapping node IDs to image URLs.
         """
+        judged_key = figma_id_or_raise(file_key, "file_key")
+        if not isinstance(format, FigmaImageFormat):
+            raise ValueError("invalid figma format")
         params: Dict[str, Any] = {
-            "ids": ",".join(ids),
-            "scale": scale,
+            "ids": ",".join(figma_id_list_or_raise(ids, "ids")),
+            "scale": figma_scale_or_raise(scale),
             "format": format.value,
-            "svg_include_id": str(svg_include_id).lower(),
-            "svg_simplify_stroke": str(svg_simplify_stroke).lower(),
-            "use_absolute_bounds": str(use_absolute_bounds).lower(),
+            "svg_include_id": figma_bool_param(
+                svg_include_id, "svg_include_id"),
+            "svg_simplify_stroke": figma_bool_param(
+                svg_simplify_stroke, "svg_simplify_stroke"),
+            "use_absolute_bounds": figma_bool_param(
+                use_absolute_bounds, "use_absolute_bounds"),
         }
-        if version:
-            params["version"] = version
+        judged_version = figma_optional_id_or_raise(version, "version")
+        if judged_version:
+            params["version"] = judged_version
 
-        result = self._api_call(f"images/{quote_segment(file_key)}", params=params)
-        return result.get("images", {})
+        result = self._api_call(
+            f"images/{quote_segment(judged_key)}", params=params)
+        return figma_image_map_value(
+            result.get("images") if isinstance(result, dict)
+            else None)
 
     def get_image_fills(self, file_key: str) -> Dict[str, str]:
         """
@@ -400,8 +451,11 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             Dictionary mapping image references to URLs.
         """
-        result = self._api_call(f"files/{quote_segment(file_key)}/images")
-        return result.get("meta", {}).get("images", {})
+        judged_key = figma_id_or_raise(file_key, "file_key")
+        result = self._api_call(
+            f"files/{quote_segment(judged_key)}/images")
+        return figma_image_map_value(
+            figma_dict_value(result, "meta").get("images"))
 
     # ------------------------------------------------------------------
     # Comments
@@ -419,26 +473,41 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             List of FigmaComment objects.
         """
-        params = {"as_md": str(as_md).lower()}
-        result = self._api_call(f"files/{quote_segment(file_key)}/comments", params=params)
-        comments_data = result.get("comments", [])
-        return [
-            FigmaComment(
-                id=c.get("id", ""),
-                file_key=file_key,
-                body_text=c.get("message", ""),
-                user_id=c.get("user", {}).get("id", ""),
-                user_handle=c.get("user", {}).get("handle", ""),
-                user_img_url=c.get("user", {}).get("img_url", ""),
-                created_at=c.get("created_at", ""),
-                resolved_at=c.get("resolved_at", ""),
-                order_id=c.get("order_id", ""),
-                parent_id=c.get("parent_id", ""),
-                client_meta=c.get("client_meta", {}),
-                extra=c,
-            )
-            for c in comments_data
-        ]
+        judged_key = figma_id_or_raise(file_key, "file_key")
+        params = {"as_md": figma_bool_param(as_md, "as_md")}
+        result = self._api_call(
+            f"files/{quote_segment(judged_key)}/comments",
+            params=params)
+        rows = []
+        for row in figma_rows(result, "comments"):
+            parsed = self._parse_comment(row, judged_key)
+            if parsed is not None:
+                rows.append(parsed)
+        return rows
+
+    @staticmethod
+    def _parse_comment(c: Any, file_key: str) -> Optional[FigmaComment]:
+        if not isinstance(c, dict):
+            return None
+        comment_id = figma_id_value(c.get("id"))
+        if not comment_id or not isinstance(c.get("message"), str):
+            return None
+        user = figma_dict_value(c, "user")
+        return FigmaComment(
+            id=comment_id,
+            file_key=file_key,
+            body_text=figma_text_value(c.get("message"), 100000),
+            user_id=figma_id_value(user.get("id")),
+            user_handle=figma_text_value(user.get("handle"), 255),
+            user_img_url=figma_url_value(user.get("img_url")),
+            created_at=figma_text_value(c.get("created_at"), 64),
+            resolved_at=figma_text_value(c.get("resolved_at"), 64),
+            order_id=figma_text_value(c.get("order_id"), 255),
+            parent_id=figma_id_value(c.get("parent_id")),
+            client_meta=figma_extra_clean(
+                figma_dict_value(c, "client_meta")),
+            extra=figma_extra_clean(c),
+        )
 
     def post_comment(self, file_key: str,
                      message: str,
@@ -456,32 +525,28 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             Created FigmaComment.
         """
-        payload: Dict[str, Any] = {"message": message}
-        if client_meta:
-            payload["client_meta"] = client_meta
-        if comment_id:
-            payload["comment_id"] = comment_id
+        judged_key = figma_id_or_raise(file_key, "file_key")
+        payload: Dict[str, Any] = {
+            "message": figma_text_or_raise(
+                message, "message", 10000, multiline=True)}
+        judged_meta = figma_meta_or_raise(client_meta, "client_meta")
+        if judged_meta:
+            payload["client_meta"] = judged_meta
+        judged_parent = figma_optional_id_or_raise(
+            comment_id, "comment_id")
+        if judged_parent:
+            payload["comment_id"] = judged_parent
 
         result = self._api_call(
-            f"files/{quote_segment(file_key)}/comments",
+            f"files/{quote_segment(judged_key)}/comments",
             data=payload,
             http_method="POST",
         )
-        c = result
-        return FigmaComment(
-            id=c.get("id", ""),
-            file_key=file_key,
-            body_text=c.get("message", ""),
-            user_id=c.get("user", {}).get("id", ""),
-            user_handle=c.get("user", {}).get("handle", ""),
-            user_img_url=c.get("user", {}).get("img_url", ""),
-            created_at=c.get("created_at", ""),
-            resolved_at=c.get("resolved_at", ""),
-            order_id=c.get("order_id", ""),
-            parent_id=c.get("parent_id", ""),
-            client_meta=c.get("client_meta", {}),
-            extra=c,
-        )
+        parsed = self._parse_comment(result, judged_key)
+        if parsed is None:
+            raise self._handle_error(
+                "Request error: invalid response")
+        return parsed
 
     def delete_comment(self, file_key: str, comment_id: str) -> bool:
         """
@@ -492,13 +557,17 @@ class FigmaAdapter(BaseIntegrationAdapter):
             comment_id: Comment ID.
 
         Returns:
-            True if deletion was successful.
+            True only if the response confirms the same comment id.
         """
+        judged_key = figma_id_or_raise(file_key, "file_key")
+        judged_id = figma_id_or_raise(comment_id, "comment_id")
         result = self._api_call(
-            f"files/{quote_segment(file_key)}/comments/{quote_segment(comment_id)}",
+            f"files/{quote_segment(judged_key)}/comments/"
+            f"{quote_segment(judged_id)}",
             http_method="DELETE",
         )
-        return result.get("id") == comment_id or True
+        return isinstance(result, dict) and \
+            figma_id_value(result.get("id")) == judged_id
 
     # ------------------------------------------------------------------
     # Teams and projects
@@ -514,16 +583,18 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             List of FigmaProject objects.
         """
-        result = self._api_call(f"teams/{quote_segment(team_id)}/projects")
-        projects_data = result.get("projects", [])
-        return [
-            FigmaProject(
-                id=p.get("id", ""),
-                name=p.get("name", ""),
-                extra=p,
-            )
-            for p in projects_data
-        ]
+        judged_team = figma_id_or_raise(team_id, "team_id")
+        result = self._api_call(
+            f"teams/{quote_segment(judged_team)}/projects")
+        rows = []
+        for row in figma_rows(result, "projects"):
+            project_id = figma_id_value(row.get("id"))
+            if project_id:
+                rows.append(FigmaProject(
+                    id=project_id,
+                    name=figma_text_value(row.get("name")),
+                    extra=figma_extra_clean(row)))
+        return rows
 
     def get_project_files(self, project_id: str,
                           branch_data: bool = False
@@ -538,11 +609,14 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             List of file data.
         """
-        params = {"branch_data": str(branch_data).lower()}
+        judged_project = figma_id_or_raise(project_id, "project_id")
+        params = {"branch_data": figma_bool_param(
+            branch_data, "branch_data")}
         result = self._api_call(
-            f"projects/{quote_segment(project_id)}/files", params=params
-        )
-        return result.get("files", [])
+            f"projects/{quote_segment(judged_project)}/files",
+            params=params)
+        return [figma_extra_clean(row)
+                for row in figma_rows(result, "files")]
 
     def _get_team_library(self, kind: str, team_id: str,
                           page_size: int, cursor: Optional[str]
@@ -552,7 +626,11 @@ class FigmaAdapter(BaseIntegrationAdapter):
             "page_size": per_page_or_raise(page_size, 1000)}
         if cursor is not None:
             params["cursor"] = page_cursor_or_raise(cursor, 4096)
-        return self._api_call(f"teams/{quote_segment(team_id)}/{quote_segment(kind)}", params=params)
+        judged_team = figma_id_or_raise(team_id, "team_id")
+        result = self._api_call(
+            f"teams/{quote_segment(judged_team)}/"
+            f"{quote_segment(kind)}", params=params)
+        return figma_extra_clean(result)
 
     def get_team_components(self, team_id: str,
                             page_size: int = 30,
@@ -582,20 +660,26 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             FigmaComponent object.
         """
-        result = self._api_call(f"components/{quote_segment(component_key)}")
-        data = result.get("meta", {})
+        judged_key = figma_id_or_raise(
+            component_key, "component_key")
+        result = self._api_call(
+            f"components/{quote_segment(judged_key)}")
+        data = figma_dict_value(result, "meta")
         return FigmaComponent(
-            key=data.get("key", component_key),
-            file_key=data.get("file_key", ""),
-            node_id=data.get("node_id", ""),
-            thumbnail_url=data.get("thumbnail_url", ""),
-            name=data.get("name", ""),
-            description=data.get("description", ""),
-            created_at=data.get("created_at", ""),
-            updated_at=data.get("updated_at", ""),
-            user=data.get("user", {}),
-            containing_frame=data.get("containing_frame", {}),
-            extra=data,
+            key=figma_id_value(data.get("key")) or judged_key,
+            file_key=figma_id_value(data.get("file_key")),
+            node_id=figma_text_value(data.get("node_id"), 255),
+            thumbnail_url=figma_url_value(
+                data.get("thumbnail_url")),
+            name=figma_text_value(data.get("name")),
+            description=figma_text_value(
+                data.get("description"), 100000),
+            created_at=figma_text_value(data.get("created_at"), 64),
+            updated_at=figma_text_value(data.get("updated_at"), 64),
+            user=figma_extra_clean(figma_dict_value(data, "user")),
+            containing_frame=figma_extra_clean(
+                figma_dict_value(data, "containing_frame")),
+            extra=figma_extra_clean(data),
         )
 
     def get_style(self, style_key: str) -> FigmaStyle:
@@ -608,21 +692,26 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             FigmaStyle object.
         """
-        result = self._api_call(f"styles/{quote_segment(style_key)}")
-        data = result.get("meta", {})
+        judged_key = figma_id_or_raise(style_key, "style_key")
+        result = self._api_call(
+            f"styles/{quote_segment(judged_key)}")
+        data = figma_dict_value(result, "meta")
         return FigmaStyle(
-            key=data.get("key", style_key),
-            file_key=data.get("file_key", ""),
-            node_id=data.get("node_id", ""),
-            style_type=data.get("style_type", ""),
-            name=data.get("name", ""),
-            description=data.get("description", ""),
-            thumbnail_url=data.get("thumbnail_url", ""),
-            user=data.get("user", {}),
-            updated_at=data.get("updated_at", ""),
-            created_at=data.get("created_at", ""),
-            sort_position=data.get("sort_position", ""),
-            extra=data,
+            key=figma_id_value(data.get("key")) or judged_key,
+            file_key=figma_id_value(data.get("file_key")),
+            node_id=figma_text_value(data.get("node_id"), 255),
+            style_type=figma_text_value(data.get("style_type"), 255),
+            name=figma_text_value(data.get("name")),
+            description=figma_text_value(
+                data.get("description"), 100000),
+            thumbnail_url=figma_url_value(
+                data.get("thumbnail_url")),
+            user=figma_extra_clean(figma_dict_value(data, "user")),
+            updated_at=figma_text_value(data.get("updated_at"), 64),
+            created_at=figma_text_value(data.get("created_at"), 64),
+            sort_position=figma_text_value(
+                data.get("sort_position"), 255),
+            extra=figma_extra_clean(data),
         )
 
     # ------------------------------------------------------------------
@@ -647,26 +736,40 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             Created FigmaWebhook.
         """
+        judged_team = figma_id_or_raise(team_id, "team_id")
+        if not isinstance(event_type, FigmaWebhookEvent):
+            raise ValueError("invalid figma event_type")
+        judged_endpoint = figma_endpoint_or_raise(endpoint)
+        judged_passcode = figma_text_or_raise(
+            passcode, "passcode", 512)
+        judged_description = (
+            figma_text_or_raise(description, "description", 1000)
+            if description else "")
         payload: Dict[str, Any] = {
-            "team_id": team_id,
+            "team_id": judged_team,
             "event_type": event_type.value,
-            "endpoint": endpoint,
-            "passcode": passcode,
-            "description": description,
+            "endpoint": judged_endpoint,
+            "passcode": judged_passcode,
+            "description": judged_description,
         }
 
         result = self._api_call(
             "webhooks", data=payload, http_method="POST"
         )
+        webhook_id = figma_id_value(
+            result.get("id") if isinstance(result, dict) else None)
+        if not webhook_id:
+            raise self._handle_error(
+                "Request error: invalid response")
         webhook = FigmaWebhook(
-            id=result.get("id", ""),
-            team_id=team_id,
+            id=webhook_id,
+            team_id=judged_team,
             event_type=event_type,
-            endpoint=endpoint,
-            passcode=passcode,
-            status=result.get("status", ""),
-            description=description,
-            extra=result,
+            endpoint=judged_endpoint,
+            passcode="",
+            status=figma_text_value(result.get("status"), 255),
+            description=judged_description,
+            extra=figma_extra_clean(result),
         )
         self._webhook_endpoints.append(webhook)
         return webhook
@@ -681,21 +784,30 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             List of FigmaWebhook objects.
         """
-        result = self._api_call(f"teams/{quote_segment(team_id)}/webhooks")
-        webhooks_data = result.get("webhooks", [])
-        webhooks = [
-            FigmaWebhook(
-                id=w.get("id", ""),
-                team_id=team_id,
-                event_type=FigmaWebhookEvent(w.get("event_type", "FILE_UPDATE")),
-                endpoint=w.get("endpoint", ""),
-                status=w.get("status", ""),
-                description=w.get("description", ""),
-                extra=w,
-            )
-            for w in webhooks_data
-        ]
-        return webhooks
+        judged_team = figma_id_or_raise(team_id, "team_id")
+        result = self._api_call(
+            f"teams/{quote_segment(judged_team)}/webhooks")
+        rows = []
+        for row in figma_rows(result, "webhooks"):
+            webhook_id = figma_id_value(row.get("id"))
+            endpoint = figma_url_value(row.get("endpoint"))
+            try:
+                event = FigmaWebhookEvent(row.get("event_type"))
+            except (ValueError, TypeError):
+                continue
+            if not webhook_id or not endpoint:
+                continue
+            rows.append(FigmaWebhook(
+                id=webhook_id,
+                team_id=judged_team,
+                event_type=event,
+                endpoint=endpoint,
+                passcode="",
+                status=figma_text_value(row.get("status"), 255),
+                description=figma_text_value(
+                    row.get("description")),
+                extra=figma_extra_clean(row)))
+        return rows
 
     def delete_webhook(self, webhook_id: str) -> bool:
         """
@@ -707,11 +819,17 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             True if deletion was successful.
         """
-        self._api_call(f"webhooks/{quote_segment(webhook_id)}", http_method="DELETE")
-        self._webhook_endpoints = [
-            w for w in self._webhook_endpoints if w.id != webhook_id
-        ]
-        return True
+        judged_id = figma_id_or_raise(webhook_id, "webhook_id")
+        result = self._api_call(
+            f"webhooks/{quote_segment(judged_id)}",
+            http_method="DELETE")
+        confirmed = isinstance(result, dict) and \
+            figma_id_value(result.get("id")) == judged_id
+        if confirmed:
+            self._webhook_endpoints = [
+                w for w in self._webhook_endpoints
+                if w.id != judged_id]
+        return confirmed
 
     def verify_webhook(self, request_body: str,
                        x_figma_timestamp: str,
@@ -730,7 +848,16 @@ class FigmaAdapter(BaseIntegrationAdapter):
             True if the webhook is verified.
         """
         # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
-        if not isinstance(request_body, str) or not isinstance(x_figma_timestamp, str) or not isinstance(x_figma_signature, str) or not x_figma_signature or not isinstance(passcode, str) or not passcode:
+        if not isinstance(request_body, str) \
+                or len(request_body) > 1_000_000 \
+                or not isinstance(x_figma_timestamp, str) \
+                or not x_figma_timestamp \
+                or len(x_figma_timestamp) > 64 \
+                or not isinstance(x_figma_signature, str) \
+                or not x_figma_signature \
+                or len(x_figma_signature) > 512 \
+                or not isinstance(passcode, str) or not passcode \
+                or len(passcode) > 512:
             return False
         signed_content = f"{x_figma_timestamp}\n{request_body}"
         expected = hmac.new(
@@ -765,6 +892,16 @@ class FigmaAdapter(BaseIntegrationAdapter):
             IntegrationError: On API errors.
             RateLimitError: On rate limit exceeded.
         """
+        if http_method not in ("GET", "POST", "PUT", "DELETE"):
+            raise ValueError("invalid figma http_method")
+        if params is not None and not isinstance(params, dict):
+            raise ValueError("invalid figma params")
+        if data is not None and not isinstance(data, dict):
+            raise ValueError("invalid figma data")
+        credential = self.config.access_token or self.config.api_key
+        if not credential:
+            raise self._handle_error(
+                "Request error: missing credential")
         self._check_rate_limit()
         self._mark_request()
 
@@ -774,12 +911,12 @@ class FigmaAdapter(BaseIntegrationAdapter):
             url = f"{url}?{urlencode(params)}"
 
         headers = {
-            "X-Figma-Token": self.config.access_token or self.config.api_key or "",
+            "X-Figma-Token": credential,
             "Content-Type": "application/json",
             "Accept": "application/json",
         }
 
-        body = json.dumps(data) if data else None
+        body = json.dumps(data) if data is not None else None
         self._log_request(http_method, url, headers, body)
 
         try:
@@ -788,7 +925,7 @@ class FigmaAdapter(BaseIntegrationAdapter):
 
             req = urllib.request.Request(
                 url,
-                data=body.encode("utf-8") if body else None,
+                data=body.encode("utf-8") if body is not None else None,
                 headers=headers,
                 method=http_method,
             )
@@ -796,21 +933,37 @@ class FigmaAdapter(BaseIntegrationAdapter):
             with credential_safe_urlopen(
                 req, timeout=self.config.timeout
             ) as response:
-                response_body = response.read().decode("utf-8")
+                raw = response.read(_MAX_RESPONSE + 1)
+                if len(raw) > _MAX_RESPONSE:
+                    raise self._handle_error(
+                        "Request error: response too large")
+                response_body = raw.decode("utf-8")
                 self._log_response(
                     http_method, url, response.status, response_body
                 )
-                return json.loads(response_body)
+                if not response_body.strip():
+                    return {}
+                parsed = json.loads(response_body)
+                if not isinstance(parsed, dict):
+                    raise self._handle_error(
+                        "Request error: invalid response")
+                return parsed
 
         except urllib.error.HTTPError as e:
-            response_body = e.read().decode("utf-8", errors="replace")
+            raw = e.read(_MAX_RESPONSE + 1)
+            response_body = raw[:_MAX_RESPONSE].decode(
+                "utf-8", errors="replace")
             self._log_response(http_method, url, e.code, response_body)
             if e.code == 429:
-                retry_after = int(e.headers.get("Retry-After", 60))
-                self._rate_limit_hits += 1
+                hits = figma_int_value(
+                    getattr(self, "_rate_limit_hits", 0))
+                self._rate_limit_hits = max(0, hits) + 1
+                retry = None
+                if e.headers is not None:
+                    retry = e.headers.get("Retry-After")
                 raise RateLimitError(
                     "Rate limited by Figma",
-                    retry_after=retry_after,
+                    retry_after=crm_retry_after(retry, 60),
                     adapter_name=self.config.name,
                 )
             if e.code == 401 or e.code == 403:
@@ -820,11 +973,12 @@ class FigmaAdapter(BaseIntegrationAdapter):
                     response_body=response_body,
                 )
             raise self._handle_error(
-                f"HTTP error {e.code}: {e.reason}",
+                f"HTTP error {e.code}",
                 status_code=e.code,
                 response_body=response_body,
             )
         except (IntegrationError, RateLimitError):
             raise
         except Exception as e:
-            raise self._handle_error(f"Request error: {e}")
+            raise self._handle_error(
+                f"Request error: {type(e).__name__}")
