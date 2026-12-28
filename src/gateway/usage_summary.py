@@ -85,7 +85,12 @@ def _group_bots(events, space_id=None):
 def _window_since(days: Optional[int]) -> Optional[str]:
     if days is None:
         return None
-    return (utc_now() - timedelta(days=int(days))).isoformat()
+    from src.common.usage_value import usage_window_days_or_none
+
+    judged = usage_window_days_or_none(days)
+    if judged is None:
+        raise ValueError("usage window days is invalid")
+    return (utc_now() - timedelta(days=judged)).isoformat()
 
 
 def _iter_window_events(
@@ -97,10 +102,13 @@ def _iter_window_events(
     visible_space_ids: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
     """逐页取回窗口内全部明细行（``usage_events`` 单页上限 200 行）。"""
+    from src.common.usage_value import (
+        MAX_SUMMARY_EVENTS, usage_page_or_none)
+
     events: List[Dict[str, Any]] = []
     offset = 0
     while True:
-        page = usage_events(
+        page = usage_page_or_none(usage_events(
             principal,
             include_callers=include_callers,
             owners=owners,
@@ -108,13 +116,16 @@ def _iter_window_events(
             limit=200,
             offset=offset,
             visible_space_ids=visible_space_ids,
-        )
-        events.extend(page.get("events") or [])
-        if not page.get("has_more"):
+        ))
+        if page is None:
+            raise ValueError("usage events page is invalid")
+        rows, has_more = page
+        events.extend(rows)
+        if len(events) > MAX_SUMMARY_EVENTS:
+            raise ValueError("usage events page is invalid")
+        if not has_more:
             break
-        offset += len(page.get("events") or [])
-        if not page.get("events"):
-            break
+        offset += len(rows)
     return events
 
 
@@ -141,13 +152,21 @@ def _space_filter(viewer: Any, space_id: Optional[str]):
 
 def _llm_eval_view(space_id, visible):
     try:
+        from src.common.usage_value import (
+            usage_llm_eval_view_or_none)
         from src.evaluation.llm_eval import eval_summary
 
-        return eval_summary(space_id=space_id, visible_space_ids=visible)
+        view = usage_llm_eval_view_or_none(
+            eval_summary(space_id=space_id,
+                         visible_space_ids=visible))
+        if view is not None:
+            return view
+        logger.warning("llm eval summary shape invalid")
     except Exception:  # 评估面不可用如实标，不编数字、不拖垮用量
         logger.exception("llm eval summary failed")
-        return {"engine": "opik-local", "total": 0, "by_metric": [],
-                "space_id": space_id, "unavailable": True}
+    return {"engine": "opik-local", "total": 0, "by_metric": [],
+            "space_id": space_id if isinstance(space_id, str)
+            else None, "unavailable": True}
 
 
 def _analytics_view(events, space_id):
@@ -155,9 +174,24 @@ def _analytics_view(events, space_id):
     （principal/owners/可见 Space/Space 员工）过滤后的同一批，
     duckdb 只聚合不落账；未装 extra 如实 unavailable。"""
     from src.common.analytics_query import usage_analytics
+    from src.common.usage_value import (
+        usage_analytics_view_or_none)
 
-    result = usage_analytics(events)
-    result["space_id"] = space_id
+    try:
+        result = usage_analytics_view_or_none(
+            usage_analytics(events))
+    except Exception:
+        logger.exception("usage analytics failed")
+        result = None
+    if result is None:
+        result = {"engine": "duckdb", "available": False,
+                  "reason": "分析引擎不可用", "calls": 0,
+                  "total_tokens": 0, "daily_by_model": [],
+                  "p95_total_tokens": None,
+                  "cost_known_part": None,
+                  "cost_complete": False}
+    result["space_id"] = space_id if isinstance(space_id, str) \
+        else None
     return result
 
 
@@ -174,9 +208,18 @@ def _filter_space_events(events, bot_ids, space_id=None):
 def _spend_gate_view() -> Dict[str, Any]:
     try:
         from ..ai.budget import spend_gate_summary
-        return spend_gate_summary()
-    except Exception as exc:  # noqa: BLE001 - 如实报不可用，不冒充无提醒
-        return {"employees": [], "tasks": [], "unavailable": str(exc)}
+        from src.common.usage_value import (
+            usage_spend_gate_view_or_none)
+
+        view = usage_spend_gate_view_or_none(spend_gate_summary())
+        if view is not None:
+            return view
+        logger.warning("spend gate summary shape invalid")
+    except Exception:  # noqa: BLE001 - 如实报不可用，不冒充无提醒
+        logger.exception("spend gate summary failed")
+    # 异常原文可能带 secret，只报不可用，不回吐。
+    return {"employees": [], "tasks": [],
+            "unavailable": "spend gate unavailable"}
 
 
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
@@ -211,25 +254,19 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         principal, include_callers, owners, visible = _scope(viewer)
         bot_ids = _space_filter(viewer, space_id)
         since = _window_since(days)
+        from src.common.usage_value import (
+            usage_summary_view_or_none)
+
         if since is None:
-            base = usage_summary(
-                principal, include_callers=include_callers, owners=owners,
-                visible_space_ids=visible,
-            )
-            calls = int(base.get("calls") or 0)
-            tokens_in = int(base.get("tokens_in") or 0)
-            tokens_out = int(base.get("tokens_out") or 0)
-            cost = base.get("cost")
-            cost_complete = bool(base.get("cost_complete"))
-            unknown_models = list(base.get("unknown_models") or [])
-            cost_message = str(base.get("cost_message") or "")
-            budget_note = str(base.get("budget_note") or "")
-            by_model = list(base.get("by_model") or [])
+            judged = usage_summary_view_or_none(usage_summary(
+                principal, include_callers=include_callers,
+                owners=owners, visible_space_ids=visible,
+            ))
         else:
             # 窗口口径：沿用 a3s owner_monthly_cost 的做法，取
             # usage_events 自带的窗口合计（_billing_report 全量聚合），
-            # 不自己重算价格；token 总量由按模型分项加总。
-            window = usage_events(
+            # 不自己重算价格；token 总量由判定后的按模型分项加总。
+            judged = usage_summary_view_or_none(usage_events(
                 principal,
                 include_callers=include_callers,
                 owners=owners,
@@ -237,16 +274,20 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 limit=1,
                 offset=0,
                 visible_space_ids=visible,
-            )
-            by_model = list(window.get("by_model") or [])
-            calls = int(window.get("total") or 0)
-            tokens_in = sum(int(entry.get("tokens_in") or 0) for entry in by_model)
-            tokens_out = sum(int(entry.get("tokens_out") or 0) for entry in by_model)
-            cost = window.get("cost")
-            cost_complete = bool(window.get("cost_complete"))
-            unknown_models = list(window.get("unknown_models") or [])
-            cost_message = str(window.get("cost_message") or "")
-            budget_note = str(window.get("budget_note") or "")
+            ), window=True)
+        if judged is None:
+            raise HTTPException(
+                502, detail={"code": "usage_summary_unavailable",
+                             "message": "用量汇总不可用"})
+        calls = judged["calls"]
+        tokens_in = judged["tokens_in"]
+        tokens_out = judged["tokens_out"]
+        cost = judged["cost"]
+        cost_complete = judged["cost_complete"]
+        unknown_models = judged["unknown_models"]
+        cost_message = judged["cost_message"]
+        budget_note = judged["budget_note"]
+        by_model = judged["by_model"]
         events = _iter_window_events(
             principal,
             include_callers=include_callers,
@@ -276,8 +317,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
         calls_by_model = judge_model_calls(events, space_id=space_id)
         by_model = [
-            {**entry, "calls": calls_by_model.get(str(entry.get("model") or ""), 0)}
+            {**entry, "calls": calls_by_model.get(
+                entry.get("model") if isinstance(
+                    entry.get("model"), str) else "", 0)}
             for entry in by_model
+            if isinstance(entry, dict)
         ]
         return {
             "principal": principal,

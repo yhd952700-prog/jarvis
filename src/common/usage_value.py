@@ -534,3 +534,331 @@ def usage_report_verdict_or_none(value: Any, *, names: int,
         "tip_unknown": tip_unknown, "tip_empty": tip_empty,
         "tip_top_model": tip_model,
         "tip_top_share_pct": tip_share}
+
+
+# --- Usage summary presentation (usage-check-c 2026-12-27) ---
+# /v1/usage adapter trusted its inputs raw: bool/float/negative
+# window days read as a real window, huge/container crashed; a
+# tampered events page (bare-string events, has_more="false")
+# looped forever extending characters; summary garbage rode
+# secret, "false" read cost_complete, bare unknown_models
+# split per character, non-dict crashed; analytics/spend-gate/
+# llm-eval side views rode secret keys, NaN and raw exception
+# text. Only the real shapes refill now, else fail closed.
+MAX_SUMMARY_ROWS = 10000
+MAX_SUMMARY_EVENTS = 1000000
+_MESSAGE_CHARS = 512
+
+
+def usage_window_days_or_none(value: Any) -> Optional[int]:
+    """Summary window: exact int in [1, 365] (Query range)."""
+    if type(value) is not int or not 1 <= value <= 365:
+        return None
+    return value
+
+
+def usage_page_or_none(value: Any) -> Optional[tuple]:
+    """One events page -> (rows, has_more), else None.
+
+    has_more only true bool and then rows must be non-empty,
+    so a tampered page can never loop the pager forever."""
+    if type(value) is not dict:
+        return None
+    rows = value.get("events")
+    has_more = value.get("has_more")
+    if type(rows) is not list or len(rows) > 10000 \
+            or type(has_more) is not bool \
+            or (has_more and not rows) \
+            or any(type(row) is not dict for row in rows):
+        return None
+    return list(rows), has_more
+
+
+def _summary_count(value: Any) -> Optional[int]:
+    # TS-decoded token legs arrive as integral floats.
+    if type(value) is int:
+        return value if 0 <= value <= 10 ** 15 else None
+    if type(value) is float and _math.isfinite(value) \
+            and value.is_integer() and 0 <= value <= 10 ** 15:
+        return int(value)
+    return None
+
+
+def _summary_money(value: Any) -> Optional[float]:
+    if type(value) not in (int, float):
+        return None
+    number = float(value)
+    if not _math.isfinite(number) or not 0 <= number <= 1e12:
+        return None
+    return number
+
+
+def _summary_text(value: Any) -> Optional[str]:
+    if type(value) is not str or len(value) > _MESSAGE_CHARS:
+        return None
+    if any(unicodedata.category(ch) == "Cc"
+           or ch in _SPOOF_FORMAT for ch in value):
+        return None
+    return value
+
+
+def _summary_model_row(value: Any) -> Optional[dict]:
+    if type(value) is not dict:
+        return None
+    model = usage_model_or_none(value.get("model"))
+    if model is None:
+        return None
+    row: dict = {"model": model}
+    for field in ("tokens_in", "tokens_out",
+                  "tokens_cache_read", "tokens_cache_write",
+                  "total_tokens"):
+        number = _summary_count(value.get(field))
+        if number is None:
+            return None
+        row[field] = number
+    if row["total_tokens"] != row["tokens_in"] + row["tokens_out"]:
+        return None
+    status = value.get("pricing_status")
+    message = _summary_text(value.get("message", ""))
+    if status not in ("priced", "unknown") or message is None:
+        return None
+    if status == "priced":
+        cost = _summary_money(value.get("cost"))
+        if cost is None:
+            return None
+    else:
+        if value.get("cost") is not None:
+            return None
+        cost = None
+    row.update({"cost": cost, "pricing_status": status,
+                "message": message})
+    return row
+
+
+def usage_summary_view_or_none(value: Any, *,
+                               window: bool = False
+                               ) -> Optional[dict]:
+    """Judged summary/window totals, else None.
+
+    Window face carries total instead of calls/tokens; tokens
+    then sum from judged by_model rows. cost is the known
+    part (numeric) and cost_complete only true bool,
+    consistent with unknown_models."""
+    if type(value) is not dict:
+        return None
+    by_model_raw = value.get("by_model")
+    if type(by_model_raw) is not list \
+            or len(by_model_raw) > MAX_SUMMARY_ROWS:
+        return None
+    by_model = []
+    seen_models: set = set()
+    for entry in by_model_raw:
+        row = _summary_model_row(entry)
+        if row is None or row["model"] in seen_models:
+            return None
+        seen_models.add(row["model"])
+        by_model.append(row)
+    if window:
+        calls = _summary_count(value.get("total"))
+        tokens_in = sum(r["tokens_in"] for r in by_model)
+        tokens_out = sum(r["tokens_out"] for r in by_model)
+    else:
+        calls = _summary_count(value.get("calls"))
+        tokens_in = _summary_count(value.get("tokens_in"))
+        tokens_out = _summary_count(value.get("tokens_out"))
+    cost = _summary_money(value.get("cost"))
+    complete = value.get("cost_complete")
+    unknown_raw = value.get("unknown_models")
+    cost_message = _summary_text(value.get("cost_message", ""))
+    budget_note = _summary_text(value.get("budget_note", ""))
+    if None in (calls, tokens_in, tokens_out, cost,
+                cost_message, budget_note) \
+            or type(complete) is not bool \
+            or type(unknown_raw) is not list \
+            or len(unknown_raw) > MAX_SUMMARY_ROWS:
+        return None
+    unknown = []
+    for item in unknown_raw:
+        name = usage_model_or_none(item)
+        if name is None or name in unknown:
+            return None
+        unknown.append(name)
+    if complete is bool(unknown):
+        return None
+    return {"calls": calls, "tokens_in": tokens_in,
+            "tokens_out": tokens_out, "cost": cost,
+            "cost_complete": complete,
+            "unknown_models": unknown,
+            "cost_message": cost_message,
+            "budget_note": budget_note, "by_model": by_model}
+
+
+def usage_analytics_view_or_none(value: Any) -> Optional[dict]:
+    if type(value) is not dict \
+            or value.get("engine") != "duckdb" \
+            or type(value.get("available")) is not bool:
+        return None
+    calls = _summary_count(value.get("calls"))
+    tokens = _summary_count(value.get("total_tokens"))
+    complete = value.get("cost_complete")
+    daily_raw = value.get("daily_by_model")
+    if None in (calls, tokens) or type(complete) is not bool \
+            or type(daily_raw) is not list \
+            or len(daily_raw) > MAX_SUMMARY_ROWS:
+        return None
+    known_raw = value.get("cost_known_part")
+    known = None if known_raw is None else _summary_money(known_raw)
+    if known_raw is not None and known is None:
+        return None
+    p95_raw = value.get("p95_total_tokens")
+    p95 = None if p95_raw is None else _summary_money(p95_raw)
+    if p95_raw is not None and p95 is None:
+        return None
+    daily = []
+    for entry in daily_raw:
+        if type(entry) is not dict:
+            return None
+        date = _summary_text(entry.get("date"))
+        model = usage_model_or_none(entry.get("model"))
+        row_calls = _summary_count(entry.get("calls"))
+        row_in = _summary_count(entry.get("tokens_in"))
+        row_out = _summary_count(entry.get("tokens_out"))
+        row_total = _summary_count(entry.get("total_tokens"))
+        row_complete = entry.get("cost_complete")
+        row_known_raw = entry.get("cost_known_part")
+        row_known = None if row_known_raw is None else \
+            _summary_money(row_known_raw)
+        if None in (date, model, row_calls, row_in, row_out,
+                    row_total) \
+                or type(row_complete) is not bool \
+                or (row_known_raw is not None
+                    and row_known is None):
+            return None
+        daily.append({"date": date, "model": model,
+                      "calls": row_calls, "tokens_in": row_in,
+                      "tokens_out": row_out,
+                      "total_tokens": row_total,
+                      "cost_known_part": row_known,
+                      "cost_complete": row_complete})
+    view = {"engine": "duckdb", "available": value["available"],
+            "calls": calls, "total_tokens": tokens,
+            "daily_by_model": daily, "p95_total_tokens": p95,
+            "cost_known_part": known, "cost_complete": complete}
+    for field in ("version", "note", "reason"):
+        text = _summary_text(value[field]) \
+            if field in value else None
+        if text is not None and field != "reason":
+            view[field] = text
+    if not value["available"]:
+        view["reason"] = "分析引擎不可用"
+    return view
+
+
+def _gate_entries(value: Any, key: str) -> Optional[list]:
+    if type(value) is not list or len(value) > MAX_SUMMARY_ROWS:
+        return None
+    out = []
+    for entry in value:
+        if type(entry) is not dict:
+            return None
+        name = usage_label_or_none(entry.get(key), 512)
+        state = entry.get("state")
+        if not name or state not in ("ok", "warning", "paused"):
+            return None
+        cleaned = {key: name, "state": state}
+        for field in ("warnings", "violations"):
+            items = entry.get(field)
+            if type(items) is not list or len(items) > 100:
+                return None
+            rows = []
+            for item in items:
+                if type(item) is not dict:
+                    return None
+                kind = _summary_text(item.get("kind"))
+                message = _summary_text(item.get("message", ""))
+                if kind is None or message is None:
+                    return None
+                row = {"kind": kind, "message": message}
+                for num in ("used", "limit", "ratio"):
+                    if num in item:
+                        number = _summary_money(item[num])
+                        if number is None:
+                            return None
+                        row[num] = number
+                rows.append(row)
+            cleaned[field] = rows
+        out.append(cleaned)
+    return out
+
+
+def _gate_limits(value: Any) -> Optional[dict]:
+    if type(value) is not dict or len(value) > 20:
+        return None
+    out = {}
+    for key, raw in value.items():
+        name = _summary_text(key)
+        if name is None:
+            return None
+        if type(raw) is bool:
+            out[name] = raw
+        else:
+            number = _summary_money(raw)
+            if number is None:
+                return None
+            out[name] = number
+    return out
+
+
+def usage_spend_gate_view_or_none(value: Any) -> Optional[dict]:
+    if type(value) is not dict:
+        return None
+    employees = _gate_entries(value.get("employees"), "employee")
+    tasks = _gate_entries(value.get("tasks"), "task_id")
+    truncated = value.get("truncated", False)
+    suggested = _gate_limits(value.get("suggested_limits", {}))
+    default = _gate_limits(value.get("default_limits", {}))
+    if None in (employees, tasks, suggested, default) \
+            or type(truncated) is not bool:
+        return None
+    return {"employees": employees, "tasks": tasks,
+            "truncated": truncated,
+            "suggested_limits": suggested,
+            "default_limits": default}
+
+
+def usage_llm_eval_view_or_none(value: Any) -> Optional[dict]:
+    if type(value) is not dict \
+            or value.get("engine") != "opik-local":
+        return None
+    total = _summary_count(value.get("total"))
+    rows_raw = value.get("by_metric")
+    space = value.get("space_id")
+    if total is None or type(rows_raw) is not list \
+            or len(rows_raw) > MAX_SUMMARY_ROWS \
+            or (space is not None
+                and usage_space_or_none(space) != space):
+        return None
+    rows = []
+    for entry in rows_raw:
+        if type(entry) is not dict:
+            return None
+        metric = usage_label_or_none(entry.get("metric"), 128)
+        count = _summary_count(entry.get("count"))
+        numbers = {}
+        for field in ("avg", "min", "max"):
+            raw = entry.get(field)
+            if type(raw) not in (int, float) \
+                    or not _math.isfinite(float(raw)) \
+                    or abs(float(raw)) > 1e12:
+                return None
+            numbers[field] = float(raw)
+        if not metric or not count:
+            return None
+        rows.append({"metric": metric, "count": count, **numbers})
+    if total != sum(r["count"] for r in rows):
+        return None
+    view = {"engine": "opik-local", "total": total,
+            "by_metric": rows, "space_id": space}
+    if value.get("unavailable") is True:
+        view["unavailable"] = True
+    return view
