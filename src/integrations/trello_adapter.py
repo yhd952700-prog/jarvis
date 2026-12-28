@@ -3,6 +3,9 @@ Trello Integration Adapter for Jarvis AI OS.
 
 Provides integration with Trello for boards, lists, cards,
 card CRUD, checklists, labels, members, actions/activity, and webhooks.
+
+adapter-check-c 20261228: 写面/读面形状判定归唯一权威
+src/common/trello_value.py（登记 docs/ADAPTER-CHECK-C-20261228.md）。
 """
 
 from __future__ import annotations
@@ -10,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from enum import Enum
@@ -25,11 +29,33 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.atomic_value import strict_json_loads
 from src.common.callback_value import (
     callback_timeout_or_default,
     webhook_url_or_none,
 )
+from src.common.integration_value import (
+    config_int_or_default, credential_or_none,
+)
 from src.common.path_quote import quote_segment
+from src.common.trello_value import (
+    crm_retry_after, trello_base_url_or_raise,
+    trello_body_or_raise, trello_bool_param, trello_bool_value,
+    trello_choice_or_raise, trello_color_or_raise,
+    trello_dict_rows_value, trello_dict_value,
+    trello_due_or_raise, trello_error_envelope,
+    trello_extra_clean, trello_fields_or_raise,
+    trello_id_list_or_raise, trello_id_list_value,
+    trello_id_or_raise, trello_id_value, trello_int_value,
+    trello_kwargs_or_raise, trello_limit_or_raise,
+    trello_optional_id_or_raise, trello_optional_text_or_raise,
+    trello_params_or_raise, trello_pos_or_raise,
+    trello_pos_value, trello_rows, trello_text_or_raise,
+    trello_text_value, trello_url_or_raise, trello_url_value,
+)
+
+_MAX_RESPONSE = 16 * 1024 * 1024
+_TOKEN_PATH = re.compile(r"/tokens/[^/]+")
 
 
 class CardStatus(str, Enum):
@@ -202,45 +228,57 @@ class TrelloAdapter(BaseIntegrationAdapter):
     """
     Trello integration adapter for Jarvis AI OS.
 
-    Supports Trello REST API v1 with:
-    - Boards, lists, and cards management
-    - Card CRUD operations
-    - Checklists and checklist items
-    - Labels (create, update, delete, assign)
-    - Members (users) lookup and management
-    - Actions and activity history
-    - Webhook registration and verification
+    Supports Trello REST API v1 with boards, lists, cards,
+    checklists, labels, members, actions, and webhooks.
+    Uses API key + token authentication.
     """
 
     def __init__(self, config: IntegrationConfig):
-        """
-        Initialize Trello adapter.
-
-        Uses API key + token authentication.
-
-        Args:
-            config: Integration config.
-                    api_key: Trello API key
-                    access_token: Trello token
-                    base_url: https://api.trello.com/1/
-        """
         if config.auth_type == AuthType.NONE:
             config.auth_type = AuthType.API_KEY
-        if not config.base_url:
-            config.base_url = "https://api.trello.com/1/"
+        # adapter-check-c: evil/http base_url 此前照收，
+        # key+token 以查询参数发任意主机。
+        config.base_url = trello_base_url_or_raise(config.base_url)
         super().__init__(config)
         self._member_id: Optional[str] = None
         self._username: Optional[str] = None
         self._webhooks: Dict[str, str] = {}
 
     def _get_auth_params(self) -> Dict[str, str]:
-        """Get auth query parameters for Trello API."""
+        """Auth query params: 篡改容器凭据绝不 repr 进 URL。"""
         params: Dict[str, str] = {}
-        if self.config.api_key:
-            params["key"] = self.config.api_key
-        if self.config.access_token:
-            params["token"] = self.config.access_token
+        key = credential_or_none(self.config.api_key, space=True)
+        token = credential_or_none(
+            self.config.access_token, space=True)
+        if key:
+            params["key"] = key
+        if token:
+            params["token"] = token
         return params
+
+    def _require(self, entity: Any, what: str) -> Any:
+        if not getattr(entity, "id", ""):
+            raise self._handle_error(
+                f"Request error: invalid Trello {what} response")
+        return entity
+
+    def _bool_call(self, method: str, path: str,
+                   params: Optional[Dict[str, Any]] = None) -> bool:
+        """删除/增删成员标签：错误信封绝不假成功。"""
+        try:
+            result = self._api_call(method, path, params=params)
+        except Exception:
+            return False
+        if result is False or trello_error_envelope(result):
+            return False
+        if isinstance(result, str) and result.strip().lower() in (
+                "false", "0", "no"):
+            return False
+        if isinstance(result, dict) and (
+                result.get("ok") is False
+                or result.get("success") is False):
+            return False
+        return True
 
     # ------------------------------------------------------------------
     # Base interface
@@ -248,33 +286,42 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def connect(self) -> bool:
         """Connect to Trello and validate credentials."""
+        self._validate_credentials()
         self._status = ConnectionStatus.CONNECTING
         self._logger.info("Connecting to Trello API...")
-
         try:
             member_data = self._api_call("GET", "members/me")
-            self._member_id = member_data.get("id")
-            self._username = member_data.get("username")
+            member_id = trello_id_value(
+                member_data.get("id")
+                if isinstance(member_data, dict) else None)
+            if not member_id:
+                self._status = ConnectionStatus.ERROR
+                raise self._handle_error(
+                    "Connection error: invalid Trello member response")
+            self._member_id = member_id
+            self._username = trello_text_value(
+                member_data.get("username"), 255)
             self._status = ConnectionStatus.CONNECTED
             self._connected_at = time.time()
             self._logger.info(
-                "Connected to Trello as %s",
-                member_data.get("fullName", member_data.get("username", "")),
-            )
+                "Connected to Trello as %s", self._username)
             return True
         except IntegrationError:
             raise
         except Exception as e:
             self._status = ConnectionStatus.ERROR
-            raise self._handle_error(f"Connection error: {e}")
+            raise self._handle_error(
+                f"Connection error: {type(e).__name__}")
 
     _disconnect_label = 'Trello'
     _disconnect_resets = {"_member_id": None, "_username": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
-            "member_id": self._member_id,
-            "username": self._username,
+            "member_id": trello_id_value(
+                getattr(self, "_member_id", None)) or None,
+            "username": trello_text_value(
+                getattr(self, "_username", None), 255) or None,
         })
 
     _probe_args = ('GET', 'members/me')
@@ -288,32 +335,30 @@ class TrelloAdapter(BaseIntegrationAdapter):
                     filter_: BoardFilter = BoardFilter.ALL,
                     fields: Optional[List[str]] = None
                     ) -> List[TrelloBoard]:
-        """
-        List boards for the authenticated user.
-
-        Args:
-            filter_: Filter boards by status.
-            fields: List of fields to return.
-
-        Returns:
-            List of TrelloBoard objects.
-        """
-        params: Dict[str, Any] = {"filter": filter_.value}
-        if fields:
-            params["fields"] = ",".join(fields)
-
-        data = self._api_call("GET", "members/me/boards", params=params)
-        return [self._parse_board(b) for b in data]
+        params: Dict[str, Any] = {
+            "filter": trello_choice_or_raise(
+                filter_, {f.value for f in BoardFilter}, "filter"),
+        }
+        judged_fields = trello_fields_or_raise(fields)
+        if judged_fields:
+            params["fields"] = ",".join(judged_fields)
+        data = self._api_call(
+            "GET", "members/me/boards", params=params)
+        return [board for board in
+                (self._parse_board(b) for b in trello_rows(data))
+                if board.id]
 
     def get_board(self, board_id: str,
                   fields: Optional[List[str]] = None) -> TrelloBoard:
-        """Get a board by ID."""
+        judged_id = trello_id_or_raise(board_id, "board_id")
         params: Dict[str, Any] = {}
-        if fields:
-            params["fields"] = ",".join(fields)
-
-        data = self._api_call("GET", f"boards/{quote_segment(board_id)}", params=params)
-        return self._parse_board(data)
+        judged_fields = trello_fields_or_raise(fields)
+        if judged_fields:
+            params["fields"] = ",".join(judged_fields)
+        data = self._api_call(
+            "GET", f"boards/{quote_segment(judged_id)}",
+            params=params)
+        return self._require(self._parse_board(data), "board")
 
     def create_board(self, name: str,
                      description: str = "",
@@ -322,39 +367,85 @@ class TrelloAdapter(BaseIntegrationAdapter):
                      id_board_source: str = "",
                      permission_level: str = "private",
                      **kwargs: Any) -> TrelloBoard:
-        """Create a new board."""
         params: Dict[str, Any] = {
-            "name": name,
-            "desc": description,
-            "defaultLists": str(default_lists).lower(),
-            "prefs_permissionLevel": permission_level,
+            "name": trello_text_or_raise(name, "name"),
+            "desc": trello_optional_text_or_raise(
+                description, "description"),
+            "defaultLists": trello_bool_param(
+                default_lists, "default_lists"),
+            "prefs_permissionLevel": trello_choice_or_raise(
+                permission_level, {"private", "org", "public"},
+                "permission_level"),
         }
-        if id_organization:
-            params["idOrganization"] = id_organization
-        if id_board_source:
-            params["idBoardSource"] = id_board_source
-        if kwargs:
-            params.update(kwargs)
-
+        judged_org = trello_optional_id_or_raise(
+            id_organization, "id_organization")
+        if judged_org:
+            params["idOrganization"] = judged_org
+        judged_source = trello_optional_id_or_raise(
+            id_board_source, "id_board_source")
+        if judged_source:
+            params["idBoardSource"] = judged_source
+        params.update(trello_kwargs_or_raise(params, kwargs))
         data = self._api_call("POST", "boards", params=params)
-        return self._parse_board(data)
+        return self._require(self._parse_board(data), "board")
 
     def update_board(self, board_id: str, **kwargs: Any) -> TrelloBoard:
-        """Update a board."""
-        data = self._api_call("PUT", f"boards/{quote_segment(board_id)}", params=kwargs)
-        return self._parse_board(data)
+        judged_id = trello_id_or_raise(board_id, "board_id")
+        params = self._update_params(kwargs)
+        data = self._api_call(
+            "PUT", f"boards/{quote_segment(judged_id)}",
+            params=params)
+        return self._require(self._parse_board(data), "board")
 
     def close_board(self, board_id: str) -> TrelloBoard:
-        """Close (archive) a board."""
-        return self.update_board(board_id, closed="true")
+        return self.update_board(board_id, closed=True)
 
     def reopen_board(self, board_id: str) -> TrelloBoard:
-        """Reopen a closed board."""
-        return self.update_board(board_id, closed="false")
+        return self.update_board(board_id, closed=False)
 
     def delete_board(self, board_id: str) -> bool:
-        """Delete a board. Returns True on success."""
-        return self._delete_bool(f"boards/{quote_segment(board_id)}")
+        judged_id = trello_id_or_raise(board_id, "board_id")
+        return self._bool_call(
+            "DELETE", f"boards/{quote_segment(judged_id)}")
+
+    def _update_params(self, kwargs: Dict[str, Any]) -> Dict[str, Any]:
+        """update_* kwargs：已知键同口径判定，其余标量有界，
+        approval_id/凭据键绝不进载荷，空更新拒绝假成功。"""
+        extra = dict(kwargs)
+        extra.pop("approval_id", None)
+        if not extra:
+            raise ValueError("invalid trello update: no fields")
+        params: Dict[str, Any] = {}
+        for key in list(extra):
+            value = extra.pop(key)
+            if key in ("closed", "starred", "subscribed",
+                       "dueComplete", "active"):
+                params[key] = trello_bool_param(value, key)
+            elif key in ("name", "desc", "description"):
+                params[key] = trello_optional_text_or_raise(
+                    value, key) if key != "name" else \
+                    trello_text_or_raise(value, key)
+            elif key in ("idBoard", "idList", "idOrganization",
+                         "idModel", "idMember"):
+                params[key] = trello_id_or_raise(value, key)
+            elif key == "pos":
+                params[key] = trello_pos_or_raise(value)
+            elif key == "due":
+                params[key] = trello_due_or_raise(value)
+            elif key == "color":
+                params[key] = trello_color_or_raise(value)
+            elif key == "state":
+                params[key] = trello_choice_or_raise(
+                    value, {"complete", "incomplete"}, "state")
+            elif key == "callbackURL":
+                params[key] = trello_url_or_raise(value, key)
+            elif key == "prefs_permissionLevel":
+                params[key] = trello_choice_or_raise(
+                    value, {"private", "org", "public"}, key)
+            else:
+                extra[key] = value
+        params.update(trello_kwargs_or_raise(params, extra))
+        return params
 
     # ------------------------------------------------------------------
     # Lists
@@ -363,52 +454,54 @@ class TrelloAdapter(BaseIntegrationAdapter):
     def list_lists(self, board_id: str,
                    cards: str = "none",
                    filter_: str = "open") -> List[TrelloList]:
-        """
-        Get all lists on a board.
-
-        Args:
-            board_id: Board ID.
-            cards: "none", "open", "closed", "all".
-            filter_: "all", "closed", "open".
-
-        Returns:
-            List of TrelloList objects.
-        """
-        params = {"cards": cards, "filter": filter_}
+        judged_id = trello_id_or_raise(board_id, "board_id")
+        params = {
+            "cards": trello_choice_or_raise(
+                cards, {"none", "open", "closed", "all"}, "cards"),
+            "filter": trello_choice_or_raise(
+                filter_, {"all", "closed", "open"}, "filter"),
+        }
         data = self._api_call(
-            "GET", f"boards/{quote_segment(board_id)}/lists", params=params,
-        )
-        return [self._parse_list(item) for item in data]
+            "GET", f"boards/{quote_segment(judged_id)}/lists",
+            params=params)
+        return [item for item in
+                (self._parse_list(x) for x in trello_rows(data))
+                if item.id]
 
     def get_list(self, list_id: str) -> TrelloList:
-        """Get a list by ID."""
-        data = self._api_call("GET", f"lists/{quote_segment(list_id)}")
-        return self._parse_list(data)
+        judged_id = trello_id_or_raise(list_id, "list_id")
+        data = self._api_call(
+            "GET", f"lists/{quote_segment(judged_id)}")
+        return self._require(self._parse_list(data), "list")
 
     def create_list(self, board_id: str, name: str,
                     pos: str = "bottom") -> TrelloList:
-        """Create a new list on a board."""
-        params = {"name": name, "idBoard": board_id, "pos": pos}
+        params = {
+            "name": trello_text_or_raise(name, "name"),
+            "idBoard": trello_id_or_raise(board_id, "board_id"),
+            "pos": trello_pos_or_raise(pos),
+        }
         data = self._api_call("POST", "lists", params=params)
-        return self._parse_list(data)
+        return self._require(self._parse_list(data), "list")
 
     def update_list(self, list_id: str, **kwargs: Any) -> TrelloList:
-        """Update a list."""
-        data = self._api_call("PUT", f"lists/{quote_segment(list_id)}", params=kwargs)
-        return self._parse_list(data)
+        judged_id = trello_id_or_raise(list_id, "list_id")
+        data = self._api_call(
+            "PUT", f"lists/{quote_segment(judged_id)}",
+            params=self._update_params(kwargs))
+        return self._require(self._parse_list(data), "list")
 
     def archive_list(self, list_id: str) -> TrelloList:
-        """Archive a list."""
-        return self.update_list(list_id, closed="true")
+        return self.update_list(list_id, closed=True)
 
     def move_list_to_board(self, list_id: str,
                            board_id: str) -> TrelloList:
-        """Move a list to a different board."""
+        judged_list = trello_id_or_raise(list_id, "list_id")
+        judged_board = trello_id_or_raise(board_id, "board_id")
         data = self._api_call(
-            "PUT", f"lists/{quote_segment(list_id)}/idBoard",
-            params={"value": board_id},
-        )
-        return self._parse_list(data)
+            "PUT", f"lists/{quote_segment(judged_list)}/idBoard",
+            params={"value": judged_board})
+        return self._require(self._parse_list(data), "list")
 
     # ------------------------------------------------------------------
     # Cards
@@ -420,45 +513,45 @@ class TrelloAdapter(BaseIntegrationAdapter):
                    fields: Optional[List[str]] = None,
                    limit: int = 50
                    ) -> List[TrelloCard]:
-        """
-        List cards on a board or in a list.
-
-        Args:
-            board_id: Board ID (mutually exclusive with list_id).
-            list_id: List ID (mutually exclusive with board_id).
-            filter_: Card status filter.
-            fields: Fields to return.
-            limit: Max number of cards.
-
-        Returns:
-            List of TrelloCard objects.
-        """
-        params: Dict[str, Any] = {"filter": filter_.value, "limit": limit}
-        if fields:
-            params["fields"] = ",".join(fields)
-
-        if list_id:
+        judged_board = trello_optional_id_or_raise(
+            board_id, "board_id")
+        judged_list = trello_optional_id_or_raise(list_id, "list_id")
+        if bool(judged_board) == bool(judged_list):
+            raise ValueError(
+                "exactly one of board_id or list_id must be provided")
+        params: Dict[str, Any] = {
+            "filter": trello_choice_or_raise(
+                filter_, {f.value for f in CardStatus}, "filter"),
+            "limit": trello_limit_or_raise(limit),
+        }
+        judged_fields = trello_fields_or_raise(fields)
+        if judged_fields:
+            params["fields"] = ",".join(judged_fields)
+        if judged_list:
             data = self._api_call(
-                "GET", f"lists/{quote_segment(list_id)}/cards", params=params,
-            )
-        elif board_id:
-            data = self._api_call(
-                "GET", f"boards/{quote_segment(board_id)}/cards", params=params,
-            )
+                "GET",
+                f"lists/{quote_segment(judged_list)}/cards",
+                params=params)
         else:
-            raise ValueError("Either board_id or list_id must be provided")
-
-        return [self._parse_card(c) for c in data]
+            data = self._api_call(
+                "GET",
+                f"boards/{quote_segment(judged_board)}/cards",
+                params=params)
+        return [card for card in
+                (self._parse_card(c) for c in trello_rows(data))
+                if card.id]
 
     def get_card(self, card_id: str,
                  fields: Optional[List[str]] = None) -> TrelloCard:
-        """Get a card by ID."""
+        judged_id = trello_id_or_raise(card_id, "card_id")
         params: Dict[str, Any] = {}
-        if fields:
-            params["fields"] = ",".join(fields)
-
-        data = self._api_call("GET", f"cards/{quote_segment(card_id)}", params=params)
-        return self._parse_card(data)
+        judged_fields = trello_fields_or_raise(fields)
+        if judged_fields:
+            params["fields"] = ",".join(judged_fields)
+        data = self._api_call(
+            "GET", f"cards/{quote_segment(judged_id)}",
+            params=params)
+        return self._require(self._parse_card(data), "card")
 
     def create_card(self, list_id: str,
                     name: str,
@@ -470,227 +563,285 @@ class TrelloAdapter(BaseIntegrationAdapter):
                     id_card_source: str = "",
                     url_source: str = "",
                     **kwargs: Any) -> TrelloCard:
-        """
-        Create a new card.
-
-        Args:
-            list_id: List ID to create the card in.
-            name: Card name/title.
-            description: Card description.
-            pos: Position ("top", "bottom", or numeric).
-            due: Due date (ISO 8601).
-            id_members: List of member IDs to assign.
-            id_labels: List of label IDs to add.
-            id_card_source: Card ID to copy from.
-            url_source: URL attachment source.
-
-        Returns:
-            Created TrelloCard.
-        """
         params: Dict[str, Any] = {
-            "idList": list_id,
-            "name": name,
-            "desc": description,
-            "pos": pos,
+            "idList": trello_id_or_raise(list_id, "list_id"),
+            "name": trello_text_or_raise(name, "name"),
+            "desc": trello_optional_text_or_raise(
+                description, "description"),
+            "pos": trello_pos_or_raise(pos),
         }
-        if due:
-            params["due"] = due
-        if id_members:
-            params["idMembers"] = ",".join(id_members)
-        if id_labels:
-            params["idLabels"] = ",".join(id_labels)
-        if id_card_source:
-            params["idCardSource"] = id_card_source
+        if due is not None:
+            params["due"] = trello_due_or_raise(due)
+        members = trello_id_list_or_raise(id_members, "id_members")
+        if members:
+            params["idMembers"] = ",".join(members)
+        labels = trello_id_list_or_raise(id_labels, "id_labels")
+        if labels:
+            params["idLabels"] = ",".join(labels)
+        judged_source = trello_optional_id_or_raise(
+            id_card_source, "id_card_source")
+        if judged_source:
+            params["idCardSource"] = judged_source
         if url_source:
-            params["urlSource"] = url_source
-        if kwargs:
-            params.update(kwargs)
-
+            params["urlSource"] = trello_url_or_raise(
+                url_source, "url_source")
+        params.update(trello_kwargs_or_raise(params, kwargs))
         data = self._api_call("POST", "cards", params=params)
-        return self._parse_card(data)
+        return self._require(self._parse_card(data), "card")
 
     def update_card(self, card_id: str, **kwargs: Any) -> TrelloCard:
-        """Update a card."""
-        data = self._api_call("PUT", f"cards/{quote_segment(card_id)}", params=kwargs)
-        return self._parse_card(data)
+        judged_id = trello_id_or_raise(card_id, "card_id")
+        data = self._api_call(
+            "PUT", f"cards/{quote_segment(judged_id)}",
+            params=self._update_params(kwargs))
+        return self._require(self._parse_card(data), "card")
 
     def move_card(self, card_id: str,
                   list_id: Optional[str] = None,
                   board_id: Optional[str] = None,
                   pos: Optional[str] = None) -> TrelloCard:
-        """Move a card to another list/board."""
         params: Dict[str, Any] = {}
-        if list_id:
-            params["idList"] = list_id
-        if board_id:
-            params["idBoard"] = board_id
-        if pos:
-            params["pos"] = pos
+        judged_list = trello_optional_id_or_raise(list_id, "list_id")
+        if judged_list:
+            params["idList"] = judged_list
+        judged_board = trello_optional_id_or_raise(
+            board_id, "board_id")
+        if judged_board:
+            params["idBoard"] = judged_board
+        if pos is not None:
+            params["pos"] = trello_pos_or_raise(pos)
+        if not params:
+            raise ValueError(
+                "move_card requires list_id, board_id, or pos")
         return self.update_card(card_id, **params)
 
     def archive_card(self, card_id: str) -> TrelloCard:
-        """Archive a card."""
-        return self.update_card(card_id, closed="true")
+        return self.update_card(card_id, closed=True)
 
     def unarchive_card(self, card_id: str) -> TrelloCard:
-        """Unarchive a card."""
-        return self.update_card(card_id, closed="false")
+        return self.update_card(card_id, closed=False)
 
     def delete_card(self, card_id: str) -> bool:
-        """Delete a card. Returns True on success."""
-        return self._delete_bool(f"cards/{quote_segment(card_id)}")
+        judged_id = trello_id_or_raise(card_id, "card_id")
+        return self._bool_call(
+            "DELETE", f"cards/{quote_segment(judged_id)}")
 
-    def add_card_comment(self, card_id: str, text: str) -> Dict[str, Any]:
-        """Add a comment to a card."""
-        return self._api_call(
-            "POST", f"cards/{quote_segment(card_id)}/actions/comments",
-            params={"text": text},
-        )
+    def add_card_comment(self, card_id: str,
+                         text: str) -> Dict[str, Any]:
+        judged_id = trello_id_or_raise(card_id, "card_id")
+        judged_text = trello_text_or_raise(
+            text, "text", 100_000, multiline=True)
+        data = self._api_call(
+            "POST",
+            f"cards/{quote_segment(judged_id)}/actions/comments",
+            params={"text": judged_text})
+        cleaned = trello_extra_clean(data)
+        if not trello_id_value(cleaned.get("id")):
+            raise self._handle_error(
+                "Request error: invalid Trello comment response")
+        return cleaned
 
     def add_card_attachment(self, card_id: str,
                             url: str = "",
                             name: str = "",
                             file_content: Optional[bytes] = None,
                             mime_type: str = "") -> Dict[str, Any]:
-        """Add an attachment to a card."""
-        params: Dict[str, Any] = {}
-        if url:
-            params["url"] = url
-        if name:
-            params["name"] = name
-
-        # Note: file uploads would need multipart handling
-        return self._api_call(
-            "POST", f"cards/{quote_segment(card_id)}/attachments",
-            params=params if params else None,
-        )
+        judged_id = trello_id_or_raise(card_id, "card_id")
+        # adapter-check-c: file_content 此前静默忽略假成功。
+        if file_content is not None:
+            raise ValueError(
+                "trello file attachment upload is not supported; "
+                "pass a public url instead")
+        if mime_type:
+            trello_text_or_raise(mime_type, "mime_type", 128)
+            raise ValueError(
+                "trello mime_type requires file upload, "
+                "which is not supported")
+        params: Dict[str, Any] = {
+            "url": trello_url_or_raise(url, "url"),
+        }
+        judged_name = trello_optional_text_or_raise(name, "name")
+        if judged_name:
+            params["name"] = judged_name
+        data = self._api_call(
+            "POST",
+            f"cards/{quote_segment(judged_id)}/attachments",
+            params=params)
+        cleaned = trello_extra_clean(data)
+        if "url" in cleaned:
+            cleaned["url"] = trello_url_value(cleaned["url"])
+        if not trello_id_value(cleaned.get("id")):
+            raise self._handle_error(
+                "Request error: invalid Trello attachment response")
+        return cleaned
 
     def list_card_attachments(self, card_id: str) -> List[Dict[str, Any]]:
-        """List attachments on a card."""
-        return self._api_call("GET", f"cards/{quote_segment(card_id)}/attachments")
+        judged_id = trello_id_or_raise(card_id, "card_id")
+        data = self._api_call(
+            "GET",
+            f"cards/{quote_segment(judged_id)}/attachments")
+        return trello_dict_rows_value(data)
 
     # ------------------------------------------------------------------
     # Checklists
     # ------------------------------------------------------------------
 
     def list_checklists(self, card_id: str) -> List[TrelloChecklist]:
-        """List checklists on a card."""
-        data = self._api_call("GET", f"cards/{quote_segment(card_id)}/checklists")
-        return [self._parse_checklist(cl) for cl in data]
+        judged_id = trello_id_or_raise(card_id, "card_id")
+        data = self._api_call(
+            "GET",
+            f"cards/{quote_segment(judged_id)}/checklists")
+        return [item for item in
+                (self._parse_checklist(x)
+                 for x in trello_rows(data)) if item.id]
 
     def get_checklist(self, checklist_id: str) -> TrelloChecklist:
-        """Get a checklist by ID."""
-        data = self._api_call("GET", f"checklists/{quote_segment(checklist_id)}")
-        return self._parse_checklist(data)
+        judged_id = trello_id_or_raise(checklist_id, "checklist_id")
+        data = self._api_call(
+            "GET", f"checklists/{quote_segment(judged_id)}")
+        return self._require(
+            self._parse_checklist(data), "checklist")
 
     def create_checklist(self, card_id: str, name: str,
                          id_checklist_source: str = "",
                          pos: str = "bottom") -> TrelloChecklist:
-        """Create a new checklist on a card."""
         params: Dict[str, Any] = {
-            "idCard": card_id,
-            "name": name,
-            "pos": pos,
+            "idCard": trello_id_or_raise(card_id, "card_id"),
+            "name": trello_text_or_raise(name, "name"),
+            "pos": trello_pos_or_raise(pos),
         }
-        if id_checklist_source:
-            params["idChecklistSource"] = id_checklist_source
-
+        judged_source = trello_optional_id_or_raise(
+            id_checklist_source, "id_checklist_source")
+        if judged_source:
+            params["idChecklistSource"] = judged_source
         data = self._api_call("POST", "checklists", params=params)
-        return self._parse_checklist(data)
+        return self._require(
+            self._parse_checklist(data), "checklist")
 
     def update_checklist(self, checklist_id: str,
                          **kwargs: Any) -> TrelloChecklist:
-        """Update a checklist."""
+        judged_id = trello_id_or_raise(checklist_id, "checklist_id")
         data = self._api_call(
-            "PUT", f"checklists/{quote_segment(checklist_id)}", params=kwargs,
-        )
-        return self._parse_checklist(data)
+            "PUT", f"checklists/{quote_segment(judged_id)}",
+            params=self._update_params(kwargs))
+        return self._require(
+            self._parse_checklist(data), "checklist")
 
     def delete_checklist(self, checklist_id: str) -> bool:
-        """Delete a checklist. Returns True on success."""
-        return self._delete_bool(f"checklists/{quote_segment(checklist_id)}")
+        judged_id = trello_id_or_raise(checklist_id, "checklist_id")
+        return self._bool_call(
+            "DELETE", f"checklists/{quote_segment(judged_id)}")
 
     def add_check_item(self, checklist_id: str, name: str,
                        pos: str = "bottom",
                        checked: bool = False,
                        due: Optional[str] = None) -> Dict[str, Any]:
-        """Add an item to a checklist."""
+        judged_id = trello_id_or_raise(checklist_id, "checklist_id")
         params: Dict[str, Any] = {
-            "name": name,
-            "pos": pos,
-            "checked": str(checked).lower(),
+            "name": trello_text_or_raise(name, "name"),
+            "pos": trello_pos_or_raise(pos),
+            "checked": trello_bool_param(checked, "checked"),
         }
-        if due:
-            params["due"] = due
-
-        return self._api_call(
-            "POST", f"checklists/{quote_segment(checklist_id)}/checkItems",
-            params=params,
-        )
+        if due is not None:
+            params["due"] = trello_due_or_raise(due)
+        data = self._api_call(
+            "POST",
+            f"checklists/{quote_segment(judged_id)}/checkItems",
+            params=params)
+        cleaned = trello_extra_clean(data)
+        if not trello_id_value(cleaned.get("id")):
+            raise self._handle_error(
+                "Request error: invalid Trello check item response")
+        return cleaned
 
     def update_check_item(self, card_id: str,
                           check_item_id: str,
                           **kwargs: Any) -> Dict[str, Any]:
-        """Update a checklist item on a card."""
-        return self._api_call(
+        judged_card = trello_id_or_raise(card_id, "card_id")
+        judged_item = trello_id_or_raise(
+            check_item_id, "check_item_id")
+        data = self._api_call(
             "PUT",
-            f"cards/{quote_segment(card_id)}/checkItem/{quote_segment(check_item_id)}",
-            params=kwargs,
-        )
+            f"cards/{quote_segment(judged_card)}"
+            f"/checkItem/{quote_segment(judged_item)}",
+            params=self._update_params(kwargs))
+        return trello_extra_clean(data)
 
     def set_check_item_state(self, card_id: str,
                              check_item_id: str,
                              complete: bool = True) -> Dict[str, Any]:
-        """Set a checklist item as complete or incomplete."""
-        state = "complete" if complete else "incomplete"
-        return self.update_check_item(card_id, check_item_id, state=state)
+        judged = trello_bool_param(complete, "complete")
+        state = "complete" if judged == "true" else "incomplete"
+        return self.update_check_item(
+            card_id, check_item_id, state=state)
 
     def delete_check_item(self, checklist_id: str,
                           check_item_id: str) -> bool:
-        """Delete a checklist item. Returns True on success."""
-        return self._delete_bool(f"checklists/{quote_segment(checklist_id)}/checkItems/{quote_segment(check_item_id)}")
+        judged_list = trello_id_or_raise(
+            checklist_id, "checklist_id")
+        judged_item = trello_id_or_raise(
+            check_item_id, "check_item_id")
+        return self._bool_call(
+            "DELETE",
+            f"checklists/{quote_segment(judged_list)}"
+            f"/checkItems/{quote_segment(judged_item)}")
 
     # ------------------------------------------------------------------
     # Labels
     # ------------------------------------------------------------------
 
     def list_labels(self, board_id: str) -> List[TrelloLabel]:
-        """List all labels on a board."""
-        data = self._api_call("GET", f"boards/{quote_segment(board_id)}/labels")
-        return [self._parse_label(item) for item in data]
+        judged_id = trello_id_or_raise(board_id, "board_id")
+        data = self._api_call(
+            "GET", f"boards/{quote_segment(judged_id)}/labels")
+        return [item for item in
+                (self._parse_label(x) for x in trello_rows(data))
+                if item.id]
 
     def get_label(self, label_id: str) -> TrelloLabel:
-        """Get a label by ID."""
-        data = self._api_call("GET", f"labels/{quote_segment(label_id)}")
-        return self._parse_label(data)
+        judged_id = trello_id_or_raise(label_id, "label_id")
+        data = self._api_call(
+            "GET", f"labels/{quote_segment(judged_id)}")
+        return self._require(self._parse_label(data), "label")
 
     def create_label(self, board_id: str, name: str,
                      color: str = "") -> TrelloLabel:
-        """Create a new label on a board."""
-        params = {"idBoard": board_id, "name": name, "color": color}
+        params = {
+            "idBoard": trello_id_or_raise(board_id, "board_id"),
+            "name": trello_optional_text_or_raise(name, "name"),
+            "color": trello_color_or_raise(color),
+        }
         data = self._api_call("POST", "labels", params=params)
-        return self._parse_label(data)
+        return self._require(self._parse_label(data), "label")
 
     def update_label(self, label_id: str, **kwargs: Any) -> TrelloLabel:
-        """Update a label."""
-        data = self._api_call("PUT", f"labels/{quote_segment(label_id)}", params=kwargs)
-        return self._parse_label(data)
+        judged_id = trello_id_or_raise(label_id, "label_id")
+        data = self._api_call(
+            "PUT", f"labels/{quote_segment(judged_id)}",
+            params=self._update_params(kwargs))
+        return self._require(self._parse_label(data), "label")
 
     def delete_label(self, label_id: str) -> bool:
-        """Delete a label. Returns True on success."""
-        return self._delete_bool(f"labels/{quote_segment(label_id)}")
+        judged_id = trello_id_or_raise(label_id, "label_id")
+        return self._bool_call(
+            "DELETE", f"labels/{quote_segment(judged_id)}")
 
     def add_label_to_card(self, card_id: str, label_id: str) -> bool:
-        """Add a label to a card. Returns True on success."""
-        return self._call_bool(
-            "POST", f"cards/{quote_segment(card_id)}/idLabels",
-            params={"value": label_id},
-        )
+        judged_card = trello_id_or_raise(card_id, "card_id")
+        judged_label = trello_id_or_raise(label_id, "label_id")
+        return self._bool_call(
+            "POST",
+            f"cards/{quote_segment(judged_card)}/idLabels",
+            params={"value": judged_label})
 
-    def remove_label_from_card(self, card_id: str, label_id: str) -> bool:
-        """Remove a label from a card. Returns True on success."""
-        return self._call_bool(
-            "DELETE", f"cards/{quote_segment(card_id)}/idLabels/{quote_segment(label_id)}")
+    def remove_label_from_card(self, card_id: str,
+                               label_id: str) -> bool:
+        judged_card = trello_id_or_raise(card_id, "card_id")
+        judged_label = trello_id_or_raise(label_id, "label_id")
+        return self._bool_call(
+            "DELETE",
+            f"cards/{quote_segment(judged_card)}"
+            f"/idLabels/{quote_segment(judged_label)}")
 
     # ------------------------------------------------------------------
     # Members
@@ -698,56 +849,76 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def get_member(self, member_id: str,
                    fields: Optional[List[str]] = None) -> TrelloMember:
-        """Get a member by ID or username."""
+        judged_id = trello_id_or_raise(member_id, "member_id")
         params: Dict[str, Any] = {}
-        if fields:
-            params["fields"] = ",".join(fields)
-
-        data = self._api_call("GET", f"members/{quote_segment(member_id)}", params=params)
-        return self._parse_member(data)
+        judged_fields = trello_fields_or_raise(fields)
+        if judged_fields:
+            params["fields"] = ",".join(judged_fields)
+        data = self._api_call(
+            "GET", f"members/{quote_segment(judged_id)}",
+            params=params)
+        return self._require(self._parse_member(data), "member")
 
     def get_current_member(self) -> TrelloMember:
-        """Get the authenticated member."""
         data = self._api_call("GET", "members/me")
-        return self._parse_member(data)
+        return self._require(self._parse_member(data), "member")
 
     def list_board_members(self, board_id: str) -> List[TrelloMember]:
-        """List members of a board."""
-        data = self._api_call("GET", f"boards/{quote_segment(board_id)}/members")
-        return [self._parse_member(m) for m in data]
+        judged_id = trello_id_or_raise(board_id, "board_id")
+        data = self._api_call(
+            "GET", f"boards/{quote_segment(judged_id)}/members")
+        return [item for item in
+                (self._parse_member(x) for x in trello_rows(data))
+                if item.id]
 
     def list_card_members(self, card_id: str) -> List[TrelloMember]:
-        """List members assigned to a card."""
-        data = self._api_call("GET", f"cards/{quote_segment(card_id)}/members")
-        return [self._parse_member(m) for m in data]
+        judged_id = trello_id_or_raise(card_id, "card_id")
+        data = self._api_call(
+            "GET", f"cards/{quote_segment(judged_id)}/members")
+        return [item for item in
+                (self._parse_member(x) for x in trello_rows(data))
+                if item.id]
 
     def add_member_to_board(self, board_id: str,
                             member_id: str,
                             type_: str = "normal") -> Dict[str, Any]:
-        """Add a member to a board."""
-        return self._api_call(
-            "PUT", f"boards/{quote_segment(board_id)}/members/{quote_segment(member_id)}",
-            params={"type": type_},
-        )
+        judged_board = trello_id_or_raise(board_id, "board_id")
+        judged_member = trello_id_or_raise(member_id, "member_id")
+        judged_type = trello_choice_or_raise(
+            type_, {"normal", "admin", "observer"}, "type")
+        data = self._api_call(
+            "PUT",
+            f"boards/{quote_segment(judged_board)}"
+            f"/members/{quote_segment(judged_member)}",
+            params={"type": judged_type})
+        return trello_extra_clean(data)
 
     def remove_member_from_board(self, board_id: str,
                                  member_id: str) -> bool:
-        """Remove a member from a board. Returns True on success."""
-        return self._call_bool(
-            "DELETE", f"boards/{quote_segment(board_id)}/members/{quote_segment(member_id)}")
+        judged_board = trello_id_or_raise(board_id, "board_id")
+        judged_member = trello_id_or_raise(member_id, "member_id")
+        return self._bool_call(
+            "DELETE",
+            f"boards/{quote_segment(judged_board)}"
+            f"/members/{quote_segment(judged_member)}")
 
-    def add_member_to_card(self, card_id: str, member_id: str) -> bool:
-        """Add a member to a card. Returns True on success."""
-        return self._call_bool(
-            "POST", f"cards/{quote_segment(card_id)}/idMembers",
-            params={"value": member_id},
-        )
+    def add_member_to_card(self, card_id: str,
+                           member_id: str) -> bool:
+        judged_card = trello_id_or_raise(card_id, "card_id")
+        judged_member = trello_id_or_raise(member_id, "member_id")
+        return self._bool_call(
+            "POST",
+            f"cards/{quote_segment(judged_card)}/idMembers",
+            params={"value": judged_member})
 
     def remove_member_from_card(self, card_id: str,
                                 member_id: str) -> bool:
-        """Remove a member from a card. Returns True on success."""
-        return self._call_bool(
-            "DELETE", f"cards/{quote_segment(card_id)}/idMembers/{quote_segment(member_id)}")
+        judged_card = trello_id_or_raise(card_id, "card_id")
+        judged_member = trello_id_or_raise(member_id, "member_id")
+        return self._bool_call(
+            "DELETE",
+            f"cards/{quote_segment(judged_card)}"
+            f"/idMembers/{quote_segment(judged_member)}")
 
     # ------------------------------------------------------------------
     # Actions / Activity
@@ -762,124 +933,112 @@ class TrelloAdapter(BaseIntegrationAdapter):
                      before: Optional[str] = None,
                      since: Optional[str] = None,
                      ) -> List[TrelloAction]:
-        """
-        List actions (activity history).
-
-        Args:
-            board_id: Filter by board.
-            card_id: Filter by card.
-            list_id: Filter by list.
-            member_id: Filter by member.
-            filter_types: List of action types to include.
-            limit: Max results.
-            before: Only actions before this date.
-            since: Only actions after this date.
-
-        Returns:
-            List of TrelloAction objects.
-        """
-        params: Dict[str, Any] = {"limit": limit}
-        if filter_types:
-            params["filter"] = ",".join(filter_types)
-        if before:
-            params["before"] = before
-        if since:
-            params["since"] = since
-
-        if card_id:
-            data = self._api_call(
-                "GET", f"cards/{quote_segment(card_id)}/actions", params=params,
-            )
-        elif list_id:
-            data = self._api_call(
-                "GET", f"lists/{quote_segment(list_id)}/actions", params=params,
-            )
-        elif board_id:
-            data = self._api_call(
-                "GET", f"boards/{quote_segment(board_id)}/actions", params=params,
-            )
-        elif member_id:
-            data = self._api_call(
-                "GET", f"members/{quote_segment(member_id)}/actions", params=params,
-            )
-        else:
+        scopes = {
+            "boards": trello_optional_id_or_raise(
+                board_id, "board_id"),
+            "cards": trello_optional_id_or_raise(card_id, "card_id"),
+            "lists": trello_optional_id_or_raise(list_id, "list_id"),
+            "members": trello_optional_id_or_raise(
+                member_id, "member_id"),
+        }
+        chosen = [(k, v) for k, v in scopes.items() if v]
+        if len(chosen) != 1:
             raise ValueError(
-                "One of board_id, card_id, list_id, or member_id required"
-            )
-
-        return [self._parse_action(a) for a in data]
+                "exactly one of board_id, card_id, list_id, "
+                "or member_id required")
+        params: Dict[str, Any] = {
+            "limit": trello_limit_or_raise(limit)}
+        if filter_types is not None:
+            types = filter_types
+            if type(types) is str:
+                types = [types]
+            if type(types) not in (list, tuple) \
+                    or not 1 <= len(types) <= 100:
+                raise ValueError("invalid trello filter_types")
+            judged_types = []
+            for item in types:
+                if isinstance(item, ActionType):
+                    item = item.value
+                text = trello_text_or_raise(
+                    item, "filter_types", 128)
+                if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,127}",
+                                    text):
+                    raise ValueError(
+                        "invalid trello filter_types")
+                if text not in judged_types:
+                    judged_types.append(text)
+            params["filter"] = ",".join(judged_types)
+        if before is not None:
+            params["before"] = trello_due_or_raise(before, "before")
+        if since is not None:
+            params["since"] = trello_due_or_raise(since, "since")
+        kind, judged_id = chosen[0]
+        data = self._api_call(
+            "GET",
+            f"{kind}/{quote_segment(judged_id)}/actions",
+            params=params)
+        return [item for item in
+                (self._parse_action(x) for x in trello_rows(data))
+                if item.id]
 
     def get_action(self, action_id: str) -> TrelloAction:
-        """Get a specific action by ID."""
-        data = self._api_call("GET", f"actions/{quote_segment(action_id)}")
-        return self._parse_action(data)
+        judged_id = trello_id_or_raise(action_id, "action_id")
+        data = self._api_call(
+            "GET", f"actions/{quote_segment(judged_id)}")
+        return self._require(self._parse_action(data), "action")
 
     # ------------------------------------------------------------------
     # Webhooks
     # ------------------------------------------------------------------
 
     def list_webhooks(self) -> List[TrelloWebhook]:
-        """List all webhooks for the token."""
-        data = self._api_call("GET", f"tokens/{quote_segment(self.config.access_token)}/webhooks")
-        return [self._parse_webhook(w) for w in data]
+        token = credential_or_none(
+            self.config.access_token, space=True)
+        if not token:
+            raise self._handle_error(
+                "Request error: missing credential")
+        data = self._api_call(
+            "GET", f"tokens/{quote_segment(token)}/webhooks")
+        return [item for item in
+                (self._parse_webhook(x) for x in trello_rows(data))
+                if item.id and item.callback_url]
 
     def create_webhook(self, callback_url: str,
                        id_model: str,
                        description: str = "") -> TrelloWebhook:
-        """
-        Create a new webhook.
-
-        Args:
-            callback_url: URL that Trello will call.
-            id_model: ID of the model to watch (board, card, etc.).
-            description: Description of the webhook.
-
-        Returns:
-            Created TrelloWebhook.
-        """
         judged_url = webhook_url_or_none(callback_url)
-        if judged_url is None or type(id_model) is not str \
-                or not id_model.strip() or len(id_model) > 256 \
-                or type(description) is not str \
-                or len(description) > 1024:
-            raise ValueError("invalid webhook callback parameters")
+        if judged_url is None:
+            raise ValueError("invalid trello callback_url")
         params = {
             "callbackURL": judged_url,
-            "idModel": id_model.strip(),
-            "description": description,
+            "idModel": trello_id_or_raise(id_model, "id_model"),
+            "description": trello_optional_text_or_raise(
+                description, "description", 1024),
         }
         data = self._api_call("POST", "webhooks", params=params)
-        return self._parse_webhook(data)
+        return self._require(self._parse_webhook(data), "webhook")
 
     def get_webhook(self, webhook_id: str) -> TrelloWebhook:
-        """Get a webhook by ID."""
-        data = self._api_call("GET", f"webhooks/{quote_segment(webhook_id)}")
-        return self._parse_webhook(data)
+        judged_id = trello_id_or_raise(webhook_id, "webhook_id")
+        data = self._api_call(
+            "GET", f"webhooks/{quote_segment(judged_id)}")
+        return self._require(self._parse_webhook(data), "webhook")
 
-    def update_webhook(self, webhook_id: str, **kwargs: Any) -> TrelloWebhook:
-        """Update a webhook."""
-        data = self._api_call("PUT", f"webhooks/{quote_segment(webhook_id)}", params=kwargs)
-        return self._parse_webhook(data)
+    def update_webhook(self, webhook_id: str,
+                       **kwargs: Any) -> TrelloWebhook:
+        judged_id = trello_id_or_raise(webhook_id, "webhook_id")
+        data = self._api_call(
+            "PUT", f"webhooks/{quote_segment(judged_id)}",
+            params=self._update_params(kwargs))
+        return self._require(self._parse_webhook(data), "webhook")
 
     def delete_webhook(self, webhook_id: str) -> bool:
-        """Delete a webhook. Returns True on success."""
-        return self._delete_bool(f"webhooks/{quote_segment(webhook_id)}")
+        judged_id = trello_id_or_raise(webhook_id, "webhook_id")
+        return self._bool_call(
+            "DELETE", f"webhooks/{quote_segment(judged_id)}")
 
     def verify_webhook_callback(self, callback_url: str) -> bool:
-        """
-        Verify a webhook callback.
-
-        Trello sends a HEAD request to the callback URL during creation.
-        The endpoint must return a 200 response. This performs a real
-        HEAD request (bounded timeout, never unconditional True):
-        only an HTTP 200 verifies the callback.
-
-        Args:
-            callback_url: The callback URL to verify.
-
-        Returns:
-            True only if the endpoint answers HEAD with HTTP 200.
-        """
+        """HEAD callback: only HTTP 200 verifies, never fake True."""
         judged_url = webhook_url_or_none(callback_url)
         if judged_url is None:
             return False
@@ -889,41 +1048,35 @@ class TrelloAdapter(BaseIntegrationAdapter):
             timeout = callback_timeout_or_default(
                 getattr(self.config, "timeout", None))
             req = urllib.request.Request(judged_url, method="HEAD")
-            with credential_safe_urlopen(req, timeout=timeout) as resp:
+            with credential_safe_urlopen(
+                    req, timeout=timeout) as resp:
                 return resp.status == 200
-        except Exception as exc:  # noqa: BLE001 - any failure = unverified
-            # Never log the callback URL / exception text: both can
-            # carry credentials (callback-check-b).
+        except Exception as exc:  # noqa: BLE001
             self._logger.warning(
                 "Webhook callback verification failed: %s",
-                type(exc).__name__,
-            )
+                type(exc).__name__)
             return False
 
     def verify_webhook_signature(self, body: str,
                                  signature: str,
                                  callback_url: str) -> bool:
+        """HMAC-SHA1(body + callback_url) with the app secret.
+
+        adapter-check-c: api_key 此前冒充 webhook secret 验签，
+        巨 body/signature/垃圾 callback 照算。只认
+        webhook_secret，有界 exact 文字。
         """
-        Verify a webhook request signature.
-
-        Trello generates HMAC-SHA1 of the content + callback URL,
-        using the app secret as the key.
-
-        Args:
-            body: Raw request body.
-            signature: X-Trello-Webhook-Signature header (base64).
-            callback_url: The full callback URL.
-
-        Returns:
-            True if signature is valid.
-        """
-        # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
-        if not isinstance(body, str) or not isinstance(signature, str) or not signature or not isinstance(callback_url, str):
+        if type(body) is not str or len(body) > 1_000_000 \
+                or type(signature) is not str \
+                or not signature or len(signature) > 512 \
+                or type(callback_url) is not str \
+                or webhook_url_or_none(callback_url) is None:
             return False
-        secret = self.config.webhook_secret or self.config.api_key or ""
-        if not isinstance(secret, str) or not secret:
+        secret = credential_or_none(
+            getattr(self.config, "webhook_secret", None),
+            space=True)
+        if not secret:
             return False
-
         import base64
         content = body + callback_url
         computed = hmac.new(
@@ -933,119 +1086,169 @@ class TrelloAdapter(BaseIntegrationAdapter):
         ).digest()
         computed_b64 = base64.b64encode(computed).decode("utf-8")
         return hmac.compare_digest(
-            computed_b64.encode("utf-8"), signature.encode("utf-8"))
+            computed_b64.encode("utf-8"),
+            signature.encode("utf-8"))
 
     # ------------------------------------------------------------------
-    # Parsing helpers
+    # Parsing helpers（读面判定归 trello_value）
     # ------------------------------------------------------------------
 
-    def _parse_board(self, data: Dict[str, Any]) -> TrelloBoard:
+    def _parse_board(self, data: Any) -> TrelloBoard:
+        if type(data) is not dict:
+            data = {}
+        label_names = {}
+        raw_labels = data.get("labelNames")
+        if type(raw_labels) is dict:
+            for key, value in list(raw_labels.items())[:100]:
+                judged_key = trello_text_value(key, 64)
+                if judged_key:
+                    label_names[judged_key] = trello_text_value(
+                        value, 255)
         return TrelloBoard(
-            id=data.get("id", ""),
-            name=data.get("name", ""),
-            description=data.get("desc", "") or "",
-            url=data.get("url", ""),
-            short_url=data.get("shortUrl", ""),
-            closed=data.get("closed", False),
-            starred=data.get("starred", False),
-            id_organization=data.get("idOrganization", "") or "",
-            prefs=data.get("prefs", {}) or {},
-            label_names=data.get("labelNames", {}) or {},
-            extra=data,
+            id=trello_id_value(data.get("id")),
+            name=trello_text_value(data.get("name")),
+            description=trello_text_value(
+                data.get("desc"), 100_000),
+            url=trello_url_value(data.get("url")),
+            short_url=trello_url_value(data.get("shortUrl")),
+            closed=trello_bool_value(data.get("closed")),
+            starred=trello_bool_value(data.get("starred")),
+            id_organization=trello_id_value(
+                data.get("idOrganization")),
+            prefs=trello_extra_clean(
+                trello_dict_value(data, "prefs")),
+            label_names=label_names,
+            extra=trello_extra_clean(data),
         )
 
-    def _parse_list(self, data: Dict[str, Any]) -> TrelloList:
+    def _parse_list(self, data: Any) -> TrelloList:
+        if type(data) is not dict:
+            data = {}
         return TrelloList(
-            id=data.get("id", ""),
-            name=data.get("name", ""),
-            id_board=data.get("idBoard", "") or "",
-            pos=float(data.get("pos", 0)),
-            closed=data.get("closed", False),
-            subscribed=data.get("subscribed", False),
-            extra=data,
+            id=trello_id_value(data.get("id")),
+            name=trello_text_value(data.get("name")),
+            id_board=trello_id_value(data.get("idBoard")),
+            pos=trello_pos_value(data.get("pos")),
+            closed=trello_bool_value(data.get("closed")),
+            subscribed=trello_bool_value(data.get("subscribed")),
+            extra=trello_extra_clean(data),
         )
 
-    def _parse_card(self, data: Dict[str, Any]) -> TrelloCard:
+    def _parse_card(self, data: Any) -> TrelloCard:
+        if type(data) is not dict:
+            data = {}
+        due = trello_text_value(data.get("due"), 64)
+        try:
+            due = trello_due_or_raise(due) if due else ""
+        except ValueError:
+            due = ""
         return TrelloCard(
-            id=data.get("id", ""),
-            name=data.get("name", ""),
-            description=data.get("desc", "") or "",
-            id_board=data.get("idBoard", "") or "",
-            id_list=data.get("idList", "") or "",
-            url=data.get("url", ""),
-            short_url=data.get("shortUrl", ""),
-            short_link=data.get("shortLink", ""),
-            pos=float(data.get("pos", 0)),
-            closed=data.get("closed", False),
-            due=data.get("due", "") or "",
-            due_complete=data.get("dueComplete", False),
-            id_labels=data.get("idLabels", []) or [],
-            id_members=data.get("idMembers", []) or [],
-            id_checklists=data.get("idChecklists", []) or [],
-            labels=data.get("labels", []) or [],
-            date_last_activity=data.get("dateLastActivity", "") or "",
-            date_last_viewed=data.get("dateLastView", "") or "",
-            extra=data,
+            id=trello_id_value(data.get("id")),
+            name=trello_text_value(data.get("name")),
+            description=trello_text_value(
+                data.get("desc"), 100_000),
+            id_board=trello_id_value(data.get("idBoard")),
+            id_list=trello_id_value(data.get("idList")),
+            url=trello_url_value(data.get("url")),
+            short_url=trello_url_value(data.get("shortUrl")),
+            short_link=trello_id_value(data.get("shortLink")),
+            pos=trello_pos_value(data.get("pos")),
+            closed=trello_bool_value(data.get("closed")),
+            due=due,
+            due_complete=trello_bool_value(
+                data.get("dueComplete")),
+            id_labels=trello_id_list_value(data.get("idLabels")),
+            id_members=trello_id_list_value(data.get("idMembers")),
+            id_checklists=trello_id_list_value(
+                data.get("idChecklists")),
+            labels=trello_dict_rows_value(data.get("labels")),
+            date_last_activity=trello_text_value(
+                data.get("dateLastActivity"), 64),
+            date_last_viewed=trello_text_value(
+                data.get("dateLastView"), 64),
+            extra=trello_extra_clean(data),
         )
 
-    def _parse_checklist(self, data: Dict[str, Any]) -> TrelloChecklist:
+    def _parse_checklist(self, data: Any) -> TrelloChecklist:
+        if type(data) is not dict:
+            data = {}
         return TrelloChecklist(
-            id=data.get("id", ""),
-            name=data.get("name", ""),
-            id_card=data.get("idCard", "") or "",
-            id_board=data.get("idBoard", "") or "",
-            pos=int(data.get("pos", 0)),
-            check_items=data.get("checkItems", []) or [],
-            extra=data,
+            id=trello_id_value(data.get("id")),
+            name=trello_text_value(data.get("name")),
+            id_card=trello_id_value(data.get("idCard")),
+            id_board=trello_id_value(data.get("idBoard")),
+            pos=trello_int_value(data.get("pos")),
+            check_items=trello_dict_rows_value(
+                data.get("checkItems")),
+            extra=trello_extra_clean(data),
         )
 
-    def _parse_label(self, data: Dict[str, Any]) -> TrelloLabel:
+    def _parse_label(self, data: Any) -> TrelloLabel:
+        if type(data) is not dict:
+            data = {}
+        color = data.get("color")
+        try:
+            judged_color = trello_color_or_raise(color)
+        except ValueError:
+            judged_color = ""
         return TrelloLabel(
-            id=data.get("id", ""),
-            name=data.get("name", ""),
-            color=data.get("color", ""),
-            id_board=data.get("idBoard", "") or "",
-            uses=data.get("uses", 0) or 0,
-            extra=data,
+            id=trello_id_value(data.get("id")),
+            name=trello_text_value(data.get("name")),
+            color=judged_color,
+            id_board=trello_id_value(data.get("idBoard")),
+            uses=max(0, trello_int_value(data.get("uses"))),
+            extra=trello_extra_clean(data),
         )
 
-    def _parse_member(self, data: Dict[str, Any]) -> TrelloMember:
+    def _parse_member(self, data: Any) -> TrelloMember:
+        if type(data) is not dict:
+            data = {}
         return TrelloMember(
-            id=data.get("id", ""),
-            username=data.get("username", ""),
-            full_name=data.get("fullName", "") or "",
-            initials=data.get("initials", ""),
-            avatar_url=data.get("avatarUrl", "") or "",
-            bio=data.get("bio", "") or "",
-            url=data.get("url", ""),
-            member_type=data.get("memberType", "") or "",
-            extra=data,
+            id=trello_id_value(data.get("id")),
+            username=trello_text_value(data.get("username"), 255),
+            full_name=trello_text_value(data.get("fullName"), 255),
+            initials=trello_text_value(data.get("initials"), 16),
+            avatar_url=trello_url_value(data.get("avatarUrl")),
+            bio=trello_text_value(data.get("bio"), 100_000),
+            url=trello_url_value(data.get("url")),
+            member_type=trello_text_value(
+                data.get("memberType"), 64),
+            extra=trello_extra_clean(data),
         )
 
-    def _parse_action(self, data: Dict[str, Any]) -> TrelloAction:
+    def _parse_action(self, data: Any) -> TrelloAction:
+        if type(data) is not dict:
+            data = {}
+        date = trello_text_value(data.get("date"), 64)
         return TrelloAction(
-            id=data.get("id", ""),
-            type=data.get("type", ""),
-            data=data.get("data", {}) or {},
-            id_member_creator=data.get("idMemberCreator", "") or "",
-            member_creator=data.get("memberCreator", {}) or {},
-            date=data.get("date", ""),
-            date_iso=data.get("date", ""),
-            extra=data,
+            id=trello_id_value(data.get("id")),
+            type=trello_text_value(data.get("type"), 128),
+            data=trello_extra_clean(
+                trello_dict_value(data, "data")),
+            id_member_creator=trello_id_value(
+                data.get("idMemberCreator")),
+            member_creator=trello_extra_clean(
+                trello_dict_value(data, "memberCreator")),
+            date=date,
+            date_iso=date,
+            extra=trello_extra_clean(data),
         )
 
-    def _parse_webhook(self, data: Dict[str, Any]) -> TrelloWebhook:
+    def _parse_webhook(self, data: Any) -> TrelloWebhook:
+        if type(data) is not dict:
+            data = {}
         return TrelloWebhook(
-            id=data.get("id", ""),
-            description=data.get("description", ""),
-            callback_url=data.get("callbackURL", ""),
-            id_model=data.get("idModel", "") or "",
-            active=data.get("active", False),
-            consecutive_failures=data.get("consecutiveFailures", 0) or 0,
-            first_consecutive_fail_date=(
-                data.get("firstConsecutiveFailDate", "") or ""
-            ),
-            extra=data,
+            id=trello_id_value(data.get("id")),
+            description=trello_text_value(
+                data.get("description")),
+            callback_url=trello_url_value(data.get("callbackURL")),
+            id_model=trello_id_value(data.get("idModel")),
+            active=trello_bool_value(data.get("active")),
+            consecutive_failures=max(0, trello_int_value(
+                data.get("consecutiveFailures"))),
+            first_consecutive_fail_date=trello_text_value(
+                data.get("firstConsecutiveFailDate"), 64),
+            extra=trello_extra_clean(data),
         )
 
     # ------------------------------------------------------------------
@@ -1056,59 +1259,86 @@ class TrelloAdapter(BaseIntegrationAdapter):
                       params: Optional[Dict[str, Any]],
                       json_body: Optional[Dict[str, Any]]) -> Any:
         """Execute a single Trello API request."""
+        if method not in ("GET", "POST", "PUT", "DELETE"):
+            raise ValueError("invalid trello http_method")
+        # adapter-check-c: params 容器 secret 此前 repr 进 URL、
+        # key/token 可被 params 覆盖、篡改 base_url/凭据照发。
+        judged_params = trello_params_or_raise(params)
+        judged_body = trello_body_or_raise(json_body)
+        self.config.base_url = trello_base_url_or_raise(
+            self.config.base_url)
         self._check_rate_limit()
+        auth_params = self._get_auth_params()
+        if set(auth_params) != {"key", "token"}:
+            raise self._handle_error(
+                "Request error: missing credential")
         self._mark_request()
 
-        # Merge auth params with request params
-        all_params = self._get_auth_params()
-        if params:
-            all_params.update({k: str(v) if not isinstance(v, str) else v
-                               for k, v in params.items()})
-
+        all_params = dict(judged_params)
+        all_params.update(auth_params)
         url = self._build_url(path)
+        # list_webhooks 路径含 token，日志绝不原样。
+        safe_url = _TOKEN_PATH.sub("/tokens/***", url)
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
             "User-Agent": "Jarvis-AI-OS",
         }
-
-        body_str = json.dumps(json_body) if json_body else ""
-        self._log_request(method, url, headers, body_str or all_params)
+        body_str = json.dumps(judged_body) \
+            if judged_body is not None else ""
+        self._log_request(
+            method, safe_url, headers, body_str or None)
 
         try:
+            import urllib.error
             import urllib.request
             from urllib.parse import urlencode
 
             full_url = f"{url}?{urlencode(all_params)}"
-
-            data = body_str.encode("utf-8") if body_str and method != "GET" else None
+            data = body_str.encode("utf-8") \
+                if body_str and method != "GET" else None
             req = urllib.request.Request(
-                full_url, data=data, headers=headers, method=method,
-            )
-
-            with credential_safe_urlopen(req, timeout=self.config.timeout) as resp:
-                resp_body = resp.read().decode("utf-8")
-                self._log_response(method, url, resp.status, resp_body)
-
-                if resp.status == 204:
+                full_url, data=data, headers=headers,
+                method=method)
+            with credential_safe_urlopen(
+                    req, timeout=config_int_or_default(
+                        self.config.timeout, 30, 1, 3600)) as resp:
+                raw = resp.read(_MAX_RESPONSE + 1)
+                if len(raw) > _MAX_RESPONSE:
+                    raise self._handle_error(
+                        "Request error: response too large")
+                resp_body = raw.decode("utf-8")
+                self._log_response(
+                    method, safe_url, resp.status, resp_body)
+                if resp.status == 204 or not resp_body.strip():
                     return {}
-                if not resp_body:
-                    return {}
-                return json.loads(resp_body)
-
+                # 重复键 last-wins 换 id、NaN 照收、错误信封
+                # 读假成功，此前全照过。Trello 合法应答可为
+                # 裸列表/标量，只拒畸形 JSON 与错误信封。
+                ok, parsed = strict_json_loads(resp_body)
+                if not ok:
+                    raise self._handle_error(
+                        "Request error: invalid response")
+                if trello_error_envelope(parsed):
+                    raise self._handle_error(
+                        "Request error: trello error response")
+                return parsed
         except urllib.error.HTTPError as e:
-            resp_body = e.read().decode("utf-8", errors="replace")
-            self._log_response(method, url, e.code, resp_body)
-
+            raw = e.read(_MAX_RESPONSE + 1)
+            resp_body = raw[:_MAX_RESPONSE].decode(
+                "utf-8", errors="replace")
+            self._log_response(method, safe_url, e.code, resp_body)
             if e.code == 429:
-                retry_after = float(e.headers.get("Retry-After", 10))
-                self._rate_limit_hits += 1
+                hits = trello_int_value(
+                    getattr(self, "_rate_limit_hits", 0))
+                self._rate_limit_hits = max(0, hits) + 1
+                retry = e.headers.get("Retry-After") \
+                    if e.headers is not None else None
                 raise RateLimitError(
-                    f"Trello rate limited, retry after {retry_after}s",
-                    retry_after=retry_after,
+                    "Rate limited by Trello",
+                    retry_after=crm_retry_after(retry, 10),
                     adapter_name=self.config.name,
                 )
-
             if e.code in (401, 403):
                 self._status = ConnectionStatus.ERROR
                 raise self._handle_error(
@@ -1116,13 +1346,13 @@ class TrelloAdapter(BaseIntegrationAdapter):
                     status_code=e.code,
                     response_body=resp_body,
                 )
-
             raise self._handle_error(
-                f"Trello API error {e.code}: {e.reason}",
+                f"Trello API error {e.code}",
                 status_code=e.code,
                 response_body=resp_body,
             )
         except (RateLimitError, IntegrationError):
             raise
         except Exception as e:
-            raise self._handle_error(f"Request failed: {e}")
+            raise self._handle_error(
+                f"Request failed: {type(e).__name__}")
