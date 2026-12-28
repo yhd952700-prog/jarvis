@@ -1977,7 +1977,13 @@ def run_and_record_chaos_drill(*, store: Optional[OpsStateStore] = None,
     from src.reliability.chaos_drill import run_chaos_drill
 
     store = store or get_ops_store()
-    report = run_chaos_drill()
+    raw_report = run_chaos_drill()
+    # drill-check-b: only the judged report shape reaches the
+    # ledger/audit; garbage fails neutrally, never echoing raw.
+    from src.common.simulation_value import chaos_report_or_none
+    report = chaos_report_or_none(raw_report)
+    if report is None:
+        raise ValueError("chaos drill report shape is invalid")
     store.record_chaos_drill(report)
     _audit("ops.chaos_drill.run", actor,
            outcome="success" if report["tier"] == "ready" else "failure",

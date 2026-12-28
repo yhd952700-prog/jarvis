@@ -42,12 +42,17 @@ from typing import Any, Callable, Dict, List
 
 from src.common.atomic_write import atomic_write_text, is_database_busy
 from src.common.disk_pressure import is_disk_full_error, probe_write
+from src.common.redaction import redact_text
 from src.common.simulation_value import (
-    CHAOS_SCENARIOS, chaos_verdict_or_none)
+    CHAOS_SCENARIOS, chaos_evidence_or_none, chaos_text_or_none,
+    chaos_verdict_or_none)
 from src.dual_engine import chaos_drill_judgement as _contract
 from src.dual_engine.chaos_drill_judgement import judge as _judge
 
 SCENARIO_IDS = tuple(sid for sid, _label in CHAOS_SCENARIOS)
+# drill-check-b 20261227: child readiness is bounded; a child that
+# never signals ready must not hang the drill (gateway request).
+_SPAWN_READY_TIMEOUT_S = 10.0
 
 
 def _now() -> str:
@@ -102,18 +107,35 @@ def _scenario(sid: str, label: str, fn: Callable[[Path], Dict[str, Any]],
     detail_present = False
     detail_value: Any = None
     try:
-        evidence = fn(root / sid)
+        raw = fn(root / sid)
+        # drill-check-b 20261227: evidence/detail are judged by the
+        # sole simulation authority before they can read passed;
+        # container secret repr / unbounded blobs never ride into
+        # the report (the ledger judge would reject the whole
+        # report and crash recording instead of failing one scene).
+        if type(raw) is not dict:
+            raise ValueError("chaos drill evidence shape is invalid")
+        raw = dict(raw)
         _missing = object()
-        detail_value = evidence.pop("detail", _missing)
-        detail_present = detail_value is not _missing
-        if detail_present:
-            detail_value = str(detail_value)
+        raw_detail = raw.pop("detail", _missing)
+        judged_evidence = chaos_evidence_or_none(raw)
+        if judged_evidence is None:
+            raise ValueError("chaos drill evidence shape is invalid")
+        evidence = judged_evidence
+        if raw_detail is not _missing:
+            detail_value = chaos_text_or_none(raw_detail, 512)
+            if detail_value is None:
+                raise ValueError(
+                    "chaos drill evidence shape is invalid")
+            detail_present = True
     except _contract.ChaosDrillContractError:
         raise  # 核心不可用 fail-closed，绝不吞成 failed 场景
     except Exception as exc:  # noqa: BLE001 - 演练失败如实入报告，不抛
         failed = True
-        error_text = f"{type(exc).__name__}: {exc}"
+        error_text = redact_text(f"{type(exc).__name__}: {exc}")
         evidence = {}
+        detail_present = False
+        detail_value = None
     scenario_params = {
         "failed": failed,
         "detail_present": detail_present,
@@ -155,29 +177,58 @@ def _drill_process_kill(work: Path) -> Dict[str, Any]:
         "print('ready',flush=True);time.sleep(60)"
     )
 
-    def spawn() -> subprocess.Popen:
+    def spawn(min_count: int = -1) -> subprocess.Popen:
         proc = subprocess.Popen(
             [sys.executable, "-c", child, str(state)],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace")
-        line = proc.stdout.readline() if proc.stdout else ""
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # Bounded readiness: the child writes the counter before
+        # printing ready; poll for that write with a deadline
+        # instead of an unbounded pipe readline.
+        deadline = time.monotonic() + _SPAWN_READY_TIMEOUT_S
+        ready = False
+        while time.monotonic() < deadline:
+            if proc.poll() is None and state.is_file():
+                try:
+                    count = json.loads(
+                        state.read_text(encoding="utf-8"))["count"]
+                except Exception:  # noqa: BLE001 - mid-write, retry
+                    count = None
+                if type(count) is int and count > min_count:
+                    ready = True
+                    break
+            if proc.poll() is not None:
+                break
+            time.sleep(0.02)
         try:
-            _check("spawn_ready", {"ready_present": "ready" in line},
+            _check("spawn_ready", {"ready_present": ready},
                    {"not_ready": "替身子进程未就绪"})
-        except RuntimeError:
+        except BaseException:
             proc.kill()
+            try:
+                proc.wait(timeout=10)
+            except Exception:  # noqa: BLE001 - cleanup best effort
+                pass
             raise
         return proc
 
     first = spawn()
-    before = json.loads(state.read_text(encoding="utf-8"))["count"]
-    first.kill()  # 只杀本演练刚拉起的替身子进程
-    first.wait(timeout=10)
-    second = spawn()
+    try:
+        before = json.loads(state.read_text(encoding="utf-8"))["count"]
+    finally:
+        first.kill()  # 只杀本演练刚拉起的替身子进程
+        try:
+            first.wait(timeout=10)
+        except Exception:  # noqa: BLE001 - cleanup best effort
+            pass
+    second = spawn(min_count=before if type(before) is int else -1)
     try:
         after = json.loads(state.read_text(encoding="utf-8"))["count"]
     finally:
         second.kill()
-        second.wait(timeout=10)
+        try:
+            second.wait(timeout=10)
+        except Exception:  # noqa: BLE001 - cleanup best effort
+            pass
     _check("process_count",
            {"before": _num_fact(before), "after": _num_fact(after)},
            {"count": f"重启后计数异常 before={before} after={after}"})
@@ -228,7 +279,9 @@ def _drill_network_outage(work: Path) -> Dict[str, Any]:
         with urllib.request.urlopen(
                 f"http://127.0.0.1:{server.server_address[1]}/",
                 timeout=5) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
+            payload = json.loads(resp.read(65536).decode("utf-8"))
+            if type(payload) is not dict:
+                payload = {}
     finally:
         server.shutdown()
         server.server_close()

@@ -341,6 +341,16 @@ def _chaos_evidence(value: Any) -> Optional[dict]:
     return out
 
 
+def chaos_text_or_none(value: Any, limit: int) -> Optional[str]:
+    """Public judged chaos text (sole authority, drill-check-b)."""
+    return _chaos_text(value, limit)
+
+
+def chaos_evidence_or_none(value: Any) -> Optional[dict]:
+    """Public judged chaos evidence (sole authority, drill-check-b)."""
+    return _chaos_evidence(value)
+
+
 def chaos_report_or_none(value: Any) -> Optional[dict]:
     """Judged deep copy of a chaos drill report, or None.
 

@@ -432,7 +432,9 @@ def run_temp_restore_drill(data_dir: Path | str) -> dict:
                 status = row.status
             except Exception:
                 continue
-            if status in usable:
+            # drill-check-b: exact enum only; an evil-eq status
+            # impersonated a usable backup via tuple membership.
+            if type(status) is BackupStatus and status in usable:
                 latest = row
                 break
     if latest is None:
@@ -486,11 +488,25 @@ def run_temp_restore_drill(data_dir: Path | str) -> dict:
         disk_files = 0
         disk_bytes = 0
         try:
+            # drill-check-b: stop as soon as disk counts exceed the
+            # reported totals; a restored tree far larger than the
+            # report must not be walked without bound.
+            scanned = 0
             for path in Path(tmp).rglob("*"):
+                scanned += 1
+                if scanned > 1000000:
+                    disk_files = disk_bytes = -1
+                    break
                 if path.is_symlink() or not path.is_file():
                     continue
                 disk_files += 1
                 disk_bytes += path.stat().st_size
+                if total_files is not None \
+                        and disk_files > total_files:
+                    break
+                if total_bytes is not None \
+                        and disk_bytes > total_bytes:
+                    break
         except OSError:
             disk_files = disk_bytes = -1
         ok = (total_files is not None and total_bytes is not None
