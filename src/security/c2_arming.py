@@ -174,14 +174,22 @@ class C2ArmingVerdict:
         return f"Kernel Policy Enforcement: {self.error}" if self.error else None
 
 
-def _actions_of(snapshot: Mapping[str, Any]) -> Tuple[str, ...]:
-    raw = snapshot.get("enforced_actions") or ()
-    if isinstance(raw, str):  # a bare string is a malformed snapshot, not an action
-        return ()
+_GET_FAILED = object()
+
+
+def _snapshot_get(snapshot: Mapping[str, Any], key: str) -> Any:
     try:
-        return tuple(str(a) for a in raw)
-    except TypeError:  # not iterable at all
-        return ()
+        return snapshot.get(key)
+    except Exception:  # evil mapping hooks never crash the verdict
+        return _GET_FAILED
+
+
+def _actions_of(snapshot: Mapping[str, Any]) -> Tuple[str, ...]:
+    # Judged rows only (kernel_value sole authority): garbage, secret,
+    # bidi, duplicate or evil-iterable rows never read as armed.
+    from ..common.kernel_value import judged_enforced_actions
+
+    return judged_enforced_actions(_snapshot_get(snapshot, "enforced_actions"))
 
 
 def evaluate_c2_arming(
@@ -210,10 +218,31 @@ def evaluate_c2_arming(
             note=None,
         )
 
+    from ..common.kernel_value import (
+        enforcement_text_echo,
+        judged_authority_mode,
+    )
+
     actions = _actions_of(snapshot)
     enabled = bool(actions)
-    raw_error = snapshot.get("config_error")
-    config_error = str(raw_error) if raw_error else None
+    raw_error = _snapshot_get(snapshot, "config_error")
+    if raw_error is _GET_FAILED:
+        raw_error = "enforcement snapshot unreadable"
+    # Exact bounded safe text only; evil/giant/secret error text still
+    # degrades (invalid spec) without echoing the raw value.
+    if raw_error is None or raw_error == "":
+        config_error = None
+    else:
+        config_error = enforcement_text_echo(
+            raw_error, 512, "invalid enforcement configuration")
+    authority_mode = judged_authority_mode(authority_mode)
+    # Garbage posture cannot confirm non-production: fail loud.
+    production = production if type(production) is bool else True
+    env_var = enforcement_text_echo(
+        _snapshot_get(snapshot, "env_var"), 64,
+        "JARVIS_KERNEL_POLICY_ENFORCE")
+    if not all(ch.isalnum() or ch == "_" for ch in env_var):
+        env_var = "JARVIS_KERNEL_POLICY_ENFORCE"
     full_mode = authority_mode == "full"
     #: 全权模式下必须说清"闸本身还武装着"，否则运维会误以为闸被清空了。
     full_note = (
@@ -231,7 +260,7 @@ def evaluate_c2_arming(
             enforced_actions=(),
             config_error=config_error,
             error=(
-                f"{snapshot.get('env_var', 'JARVIS_KERNEL_POLICY_ENFORCE')} is invalid "
+                f"{env_var} is invalid "
                 f"({config_error}) -- it resolved to ZERO armed actions, so HIGH/CRITICAL "
                 "kernel actions are RECORD-ONLY, not blocked"
             ),
@@ -247,7 +276,7 @@ def evaluate_c2_arming(
             enforced_actions=(),
             config_error=None,
             error=(
-                f"{snapshot.get('env_var', 'JARVIS_KERNEL_POLICY_ENFORCE')} resolved to "
+                f"{env_var} resolved to "
                 "nothing enforced: HIGH/CRITICAL kernel actions are RECORD-ONLY, not "
                 "blocked. This deployment declares production, which is expected to arm "
                 "at least CRITICAL (D24)"
@@ -277,7 +306,7 @@ def evaluate_c2_arming(
         config_error=None,
         error=None,
         note=(
-            f"{snapshot.get('env_var', 'JARVIS_KERNEL_POLICY_ENFORCE')} is unset/empty and "
+            f"{env_var} is unset/empty and "
             "this deployment does not declare production: kernel actions are record-only "
             "by configuration choice. Set it (e.g. CRITICAL) to arm the blocking gate"
             + (f" {full_note}" if full_mode else "")

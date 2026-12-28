@@ -136,6 +136,10 @@ def risk_tier_or_none(value: Any) -> Optional[str]:
     by their exact-string ``.value``.  Containers, numbers, unknown
     words and str subclasses with hooks are garbage.
     """
+    if type(value) is str:
+        import unicodedata
+
+        value = unicodedata.normalize("NFKC", value)
     return canonical_enum_folded_or_none(
         value, RISK_TIER_VALUES, upper=True)
 
@@ -181,3 +185,111 @@ def spec_tokens_or_none(spec: Any) -> Optional[list]:
 def exact_bool_or_none(value: Any) -> Optional[bool]:
     """Exact bool or None; ``"false"``/``1`` never arm or disarm."""
     return value if type(value) is bool else None
+
+
+# --- enforcement-check 20261228 -------------------------------------------
+# C-2 arming verdict / enforcement spec residual shapes: garbage action
+# rows read ARMED healthy, evil containers crashed the pure verdict,
+# secret/giant snapshot text echoed, fullwidth spec tokens failed loud
+# while tier judgement folds them, and a lower/fullwidth tier silently
+# disarmed is_enforced.  Judgement stays here (sole authority).
+
+import unicodedata as _unicodedata
+
+_SECRET_MARKERS = (
+    "sk-", "ghp_", "github_pat_", "akia", "xoxb-", "xoxp-",
+    "-----begin", "bearer ", "password=", "passwd=", "api_key=",
+    "apikey=", "secret=", "token=",
+)
+
+
+def _unsafe_echo_text(text: str) -> bool:
+    lowered = text.lower()
+    if any(marker in lowered for marker in _SECRET_MARKERS):
+        return True
+    for ch in text:
+        category = _unicodedata.category(ch)
+        if category[0] == "C" or category in ("Zl", "Zp", "Me"):
+            return True
+    return False
+
+
+def judged_enforced_actions(value: Any) -> tuple:
+    """Exact bounded deduped kernel action names, else ``()``.
+
+    Only exact list/tuple rows count; each entry must be an exact
+    dotted action name (``capability.retire`` shape).  Garbage,
+    secret-shaped, bidi, non-string or evil-iterable rows never read
+    as armed, and duplicates never inflate the count.
+    """
+    if type(value) not in (list, tuple):
+        return ()
+    judged: list = []
+    seen: set = set()
+    for entry in value[:256]:
+        name = action_name_or_none(entry)
+        if name is None or "." not in name:
+            continue
+        segments = name.split(".")
+        if any(not seg or seg[0] in "-_" or seg[-1] in "-_"
+               for seg in segments):
+            continue
+        if _unsafe_echo_text(name):
+            continue
+        if name not in seen:
+            seen.add(name)
+            judged.append(name)
+    return tuple(judged)
+
+
+def enforcement_text_echo(value: Any, cap: int, fallback: str) -> str:
+    """Bounded safe echo of snapshot text; unsafe reads ``fallback``."""
+    if type(value) is not str or not value.strip():
+        return fallback
+    if _unsafe_echo_text(value):
+        return fallback
+    cleaned = " ".join(value.split())
+    return cleaned[:cap] if cleaned else fallback
+
+
+def spec_token_normalized(token: Any) -> Optional[str]:
+    """NFKC-folded exact spec token or None (fullwidth folds, hooks no)."""
+    if type(token) is not str:
+        return None
+    folded = _unicodedata.normalize("NFKC", token).strip()
+    return folded or None
+
+
+def spec_echo(spec: Any) -> str:
+    """Known-shape spec echo for dashboards; raw env text never rides.
+
+    Tokens that fold to a tier name or dotted action name echo in
+    folded form; anything else (secret-shaped, bidi, garbage) reads
+    ``<invalid>`` so the misconfiguration stays visible without
+    leaking the raw value.
+    """
+    tokens = spec_tokens_or_none(spec)
+    if tokens is None:
+        return "<invalid>" if spec else ""
+    echoed: list = []
+    for token in tokens[:32]:
+        folded = spec_token_normalized(token)
+        if folded is None or _unsafe_echo_text(folded):
+            return "<invalid>"
+        upper = folded.upper()
+        if upper in RISK_TIER_VALUES:
+            echoed.append(upper)
+        elif judged_enforced_actions([folded.lower()]):
+            echoed.append(folded.lower())
+        else:
+            return "<invalid>"
+    return ",".join(echoed)[:512]
+
+
+def judged_authority_mode(value: Any) -> Optional[str]:
+    """``full``/``standard`` judged folded, else None (display axis)."""
+    folded = spec_token_normalized(value)
+    if folded is None:
+        return None
+    lowered = folded.lower()
+    return lowered if lowered in ("full", "standard") else None

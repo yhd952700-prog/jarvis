@@ -111,7 +111,7 @@ def parse_spec(spec: str) -> FrozenSet[str]:
             enforcement-gated (LOW/MEDIUM), or an action name listed in
             :data:`EXEMPT_ACTIONS`.
     """
-    from src.common.kernel_value import spec_tokens_or_none
+    from src.common.kernel_value import spec_token_normalized, spec_tokens_or_none
     from src.kernels._risk_classification import (
         ENFORCED_TIERS,
         KERNEL_ACTION_RISK,
@@ -132,7 +132,9 @@ def parse_spec(spec: str) -> FrozenSet[str]:
     selected: set = set()
 
     for raw in tokens:
-        token = raw.strip()
+        # Fullwidth operator spellings fold like tier judgement does;
+        # invisible/bidi filler stays unknown and fail-loud.
+        token = spec_token_normalized(raw)
         if not token:
             continue
         upper = token.upper()
@@ -152,6 +154,10 @@ def parse_spec(spec: str) -> FrozenSet[str]:
             )
             continue
         rec = get_action_risk(token)
+        if rec is None and token.lower() != token:
+            rec = get_action_risk(token.lower())
+            if rec is not None:
+                token = token.lower()
         if rec is not None:
             if token in EXEMPT_ACTIONS:
                 raise ValueError(
@@ -182,35 +188,35 @@ def is_enforced(action: str, tier: Optional[str] = None) -> bool:
     ``tier`` is optional and only ever *narrows* the answer: LOW/MEDIUM can
     never be enforced, whatever the configuration says.
     """
-    from src.common.kernel_value import action_name_or_none
+    from src.common.kernel_value import action_name_or_none, risk_tier_or_none
 
     if action_name_or_none(action) is None:
         return False
     if tier is not None:
-        from src.kernels._risk_classification import ENFORCED_TIERS, RiskTier
-
-        try:
-            if RiskTier(tier) not in ENFORCED_TIERS:
-                return False
-        except (ValueError, TypeError):
+        # Judged tier: a stored lower/fullwidth/padded spelling closes
+        # the same gate the enum closes, never silently disarms.
+        if risk_tier_or_none(tier) not in ("HIGH", "CRITICAL"):
             return False
     return action in enforced_actions()
 
 
 def describe() -> Dict[str, object]:
     """Operational snapshot of the enforcement configuration (audit/dashboard)."""
+    from src.common.kernel_value import enforcement_text_echo, spec_echo
+
     spec = os.environ.get(ENV_VAR, "")
     try:
         actions = sorted(enforced_actions())
         error: Optional[str] = None
     except ValueError as exc:
         actions = []
-        error = str(exc)
+        error = enforcement_text_echo(
+            str(exc), 512, "invalid enforcement configuration")
     return {
         "env_var": ENV_VAR,
-        # Bounded echo: a giant env spec must not ride whole into
-        # dashboards/audit snapshots.
-        "spec": spec[:512],
+        # Known-shape echo only: raw env text (secret-shaped, bidi,
+        # giant) must not ride into dashboards/audit snapshots.
+        "spec": spec_echo(spec),
         "enabled": bool(actions),
         "enforced_actions": actions,
         "count": len(actions),
