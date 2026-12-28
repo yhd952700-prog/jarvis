@@ -630,10 +630,16 @@ def stats_principals(value: Any):
         value = [value]
     if type(value) not in (list, tuple):
         return []
+    from src.common.principal_names import principal_or_none
     out = []
     seen = set()
     for item in list(value)[:MAX_SCOPE_PRINCIPALS]:
-        judged = token_or_none(item, MAX_ID)
+        # Principal authority first (principal-check-g: human:
+        # spellings stayed split from the owner, role: reserved
+        # names rode the scope), token shape second.
+        canonical = principal_or_none(item)
+        judged = token_or_none(canonical, MAX_ID) \
+            if canonical is not None else None
         if judged is None or judged in seen:
             continue
         seen.add(judged)

@@ -59,20 +59,15 @@ def principals_or_empty(value: Any) -> set:
     """Owner/visibility set: a bare string is ONE principal.
 
     ``"alice"`` must never become {'a', 'l', 'i', 'c', 'e'} (that
-    let account "a" match alice's scope). Dicts/other containers
-    and non-string entries authorise nobody.
+    let account "a" match alice's scope). Judgement delegates to
+    the principal authority (principal-check-g: this copy kept
+    ``human:alice`` split from ``alice``, accepted ``role:`` /
+    secret-shaped / overlong principals, scanned sets unbounded,
+    and evil subclass hooks crashed with the secret in the error).
     """
-    if isinstance(value, str):
-        label = label_or_none(value, MAX_PRINCIPAL)
-        return {label} if label else set()
-    if not isinstance(value, (list, tuple, set, frozenset)):
-        return set()
-    out = set()
-    for item in value:
-        label = label_or_none(item, MAX_PRINCIPAL)
-        if label:
-            out.add(label)
-    return out
+    from src.common.principal_names import (
+        principals_or_empty as _judged)
+    return set(_judged(value))
 
 
 def capabilities_or_none(value: Any) -> Optional[list]:

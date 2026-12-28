@@ -12,6 +12,7 @@ Casbin policy 里角色主体写作 ``role:<role>``。若账号名本身可以�
 """
 from __future__ import annotations
 
+import itertools
 import unicodedata
 from typing import Any, FrozenSet, Optional
 
@@ -28,6 +29,16 @@ MAX_PRINCIPAL_CHARS = 128
 #: A principals collection larger than this is a caller bug, not a
 #: visibility set; entries past the cap are dropped fail-closed.
 MAX_PRINCIPALS = 1000
+
+#: Raw principal text past this is garbage, not padding
+#: (principal-check-g: megabyte whitespace / repeated ``human:``
+#: prefixes were strip/slice scanned whole before any bound).
+MAX_PRINCIPAL_RAW_CHARS = 4096
+
+#: Casbin principal-subject prefix and the unassigned sentinel are
+#: reserved spellings, never account principals (principal-check-g).
+RESERVED_PRINCIPAL_PREFIX = "principal:"
+UNASSIGNED_PRINCIPAL = "__unassigned__"
 
 
 def normalize_principal(principal: object) -> str:
@@ -46,6 +57,8 @@ def normalize_principal(principal: object) -> str:
     123 与 ``"123"`` 碰撞）；写面严格判定走 :func:`principal_or_none`。
     """
     if not isinstance(principal, str):
+        return ""
+    if str.__len__(principal) > MAX_PRINCIPAL_RAW_CHARS:
         return ""
     # Exact copy: an evil str subclass's strip/startswith hooks
     # must never run (principal-check-e: crash + secret throw).
@@ -74,7 +87,21 @@ def principal_or_none(value: Any) -> Optional[str]:
     if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
            and ch not in ("\u200c", "\u200d") for ch in canonical):
         return None
+    # Invisible Mn suffixes (CGJ, variation selectors) split one
+    # visual name into shadow principals (principal-check-g).
+    if any(ch == "\u034f" or "\ufe00" <= ch <= "\ufe0f"
+           or "\U000e0100" <= ch <= "\U000e01ef" for ch in canonical):
+        return None
     if is_reserved_role_principal(canonical):
+        return None
+    if canonical == UNASSIGNED_PRINCIPAL or canonical.casefold(
+    ).startswith(RESERVED_PRINCIPAL_PREFIX):
+        return None
+    # A secret-shaped principal is a leaked credential riding every
+    # identity surface, never an account (principal-check-g; lazy
+    # import: session_value delegates back to this module).
+    from src.common.session_value import secret_shaped_text
+    if secret_shaped_text(canonical):
         return None
     return canonical
 
@@ -99,9 +126,17 @@ def principals_or_empty(value: Any) -> FrozenSet[str]:
         items = list.__getitem__(value, slice(MAX_PRINCIPALS)) \
             if isinstance(value, list) \
             else tuple.__getitem__(value, slice(MAX_PRINCIPALS))
+    elif isinstance(value, (set, frozenset)):
+        # Unbound iteration: evil subclass __iter__ hooks never run
+        # (principal-check-g; catalog set crashed with the secret).
+        base = set if isinstance(value, set) else frozenset
+        items = list(itertools.islice(
+            base.__iter__(value), MAX_PRINCIPALS))
     else:
         try:
-            items = list(value)[:MAX_PRINCIPALS]
+            # Bounded pull: a generator was materialised whole
+            # before the cap applied (principal-check-g).
+            items = list(itertools.islice(value, MAX_PRINCIPALS))
         except Exception:
             # Garbage iterable hooks fail closed, secret-bearing
             # errors never propagate (principal-check-e).
