@@ -94,6 +94,24 @@ def language_tag_or_none(value: Any) -> Optional[str]:
     if not _TAG_RE.fullmatch(tag):
         return None
     parts = re.split(r"[-_]", tag)
+    # Duplicate / disordered subtags are a second identity
+    # (locale-check-b 2026-12-28): zh-CN-CN, zh-Hans-Hans and
+    # zh-CN-Hans (script after region) rode beside the one
+    # well-formed tag. One script, one region, script before
+    # region, no subtag twice; extlang/variant order kept.
+    folded = [part.lower() for part in parts[1:]]
+    if len(set(folded)) != len(folded):
+        return None
+    scripts = [p for p in parts[1:]
+               if len(p) == 4 and p.isalpha()]
+    regions = [p for p in parts[1:]
+               if (len(p) == 2 and p.isalpha())
+               or (len(p) == 3 and p.isdigit())]
+    if len(scripts) > 1 or len(regions) > 1:
+        return None
+    if scripts and regions and parts.index(scripts[0]) > \
+            parts.index(regions[0]):
+        return None
     normalized = [parts[0].lower()]
     for part in parts[1:]:
         if len(part) == 2 and part.isalpha():
@@ -119,3 +137,51 @@ def stt_language_or_default(value: Any, default: str = "zh") -> str:
     if tag is None:
         return default
     return tag.split("-", 1)[0]
+
+
+_COUNTRY_RE = re.compile(r"[A-Z]{2}")
+_OCR_LANG_RE = re.compile(
+    r"[a-z]{3}(?:_[a-z]+)?(?:\+[a-z]{3}(?:_[a-z]+)?)*")
+#: Reserved/undetermined codes are not OCR languages.
+_OCR_RESERVED = frozenset({"nul", "und", "non", "mis", "mul",
+                           "zxx"})
+
+
+def country_code_or_none(value: Any) -> Optional[str]:
+    """Two-letter country code normalized, else None.
+
+    Dropbox country rode raw text: fullwidth was a second
+    identity beside "US", junk presented as a country
+    (locale-check-b 2026-12-28). Same NFKC one-identity
+    judgement as currency, two letters.
+    """
+    if type(value) is not str or len(value) > 64:
+        return None
+    code = unicodedata.normalize(
+        "NFKC", value).strip().upper()
+    return code if _COUNTRY_RE.fullmatch(code) else None
+
+
+def ocr_language_or_none(value: Any) -> Optional[str]:
+    """Tesseract language list normalized, else None.
+
+    The OCR tool kept a local regex second judgement
+    (locale-check-b 2026-12-28): fullwidth/upper/padded
+    spellings read garbage while "eng+eng" duplicates and
+    reserved "nul" passed the gate to the engine. One
+    judgement here: exact str, NFKC one identity, bounded,
+    no duplicate or reserved language.
+    """
+    if type(value) is not str or len(value) > 64:
+        return None
+    code = unicodedata.normalize(
+        "NFKC", value).strip().lower()
+    if not _OCR_LANG_RE.fullmatch(code):
+        return None
+    parts = code.split("+")
+    if len(set(parts)) != len(parts):
+        return None
+    if any(part.split("_", 1)[0] in _OCR_RESERVED
+           for part in parts):
+        return None
+    return code

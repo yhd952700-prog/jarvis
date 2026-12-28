@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 import math as _math
-import re
 import shutil
 import subprocess
 import time
@@ -28,12 +27,12 @@ import urllib.request as _urlrequest
 
 from src.ai.tools.base import tool_fail as _fail, tool_ok as _ok
 from src.common.download_value import judged_media_url, redacted_url_for_log
+from src.common.locale_value import ocr_language_or_none
 from src.common.zip_value import (
     backup_label_or_none, exact_text_or_none, open_fresh_file)
 from src.common.engines import data_dir
 from src.media.providers import media_out_dir
 
-_LANG_RE = re.compile(r"^[a-z]{3}(_[a-z]+)?(\+[a-z]{3}(_[a-z]+)?)*$")
 _FORMATS = {"mp3", "wav", "m4a", "ogg", "mp4", "webm", "gif",
             "png", "jpg", "webp"}
 _TIMEOUT = 120
@@ -56,7 +55,11 @@ def ocr_tesseract(image_path: str = "", lang: str = "eng",
     """图片 -> 文字（本机 Tesseract 外部进程，Apache-2.0）。"""
     if not isinstance(image_path, str) or not image_path.strip():
         return _fail("failed", "给一张图片路径才能识别。")
-    if not isinstance(lang, str) or not _LANG_RE.match(lang):
+    # OCR language delegates locale_value sole authority
+    # (locale-check-b): local regex read shadow spellings as
+    # garbage and passed duplicates/reserved codes.
+    lang = ocr_language_or_none(lang)
+    if lang is None:
         return _fail("failed", "语言代码不合法（如 eng、chi_sim、eng+chi_sim）。")
     exe = shutil.which("tesseract")
     if not exe:

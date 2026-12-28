@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from src.common.locale_value import (
+    country_code_or_none, language_tag_or_none)
 from src.common.dropbox_value import (
     DBX_MAX_DOWNLOAD_BYTES, DBX_MAX_PAPER_BYTES,
     DBX_MAX_RESPONSE_BYTES, DBX_MAX_UPLOAD_BYTES,
@@ -202,8 +204,11 @@ class DropboxUser:
             self.email_verified)
         self.profile_photo_url = dbx_url_value(
             self.profile_photo_url)
-        self.country = dbx_text_value(self.country, 64)
-        self.locale = dbx_text_value(self.locale, 64)
+        # Locale/country delegate locale_value sole authority
+        # (locale-check-b): junk/fullwidth second identity
+        # rode raw text beside the judged code.
+        self.country = country_code_or_none(self.country) or ""
+        self.locale = language_tag_or_none(self.locale) or ""
         self.team_member_id = dbx_id_value(
             self.team_member_id)
         self.is_paired = dbx_bool_value(self.is_paired)

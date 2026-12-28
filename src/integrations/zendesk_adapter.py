@@ -25,6 +25,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.locale_value import language_tag_or_none
 from src.common.path_quote import quote_segment
 from src.common.zendesk_value import (
     crm_bool_or_raise, crm_config_text, crm_config_timeout,
@@ -867,7 +868,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
             organization_id=zendesk_id_value(data.get("organization_id")),
             phone=crm_text_value(data.get("phone"), 64),
             time_zone=crm_text_value(data.get("time_zone"), 64),
-            locale=crm_text_value(data.get("locale"), 64),
+            locale=language_tag_or_none(data.get("locale")) or "",
             created_at=crm_text_value(data.get("created_at"), 64),
             updated_at=crm_text_value(data.get("updated_at"), 64),
             last_login_at=crm_text_value(data.get("last_login_at"), 64),
