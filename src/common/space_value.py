@@ -172,6 +172,16 @@ def company_owner_or_none(value: Any) -> Optional[str]:
     owner = principal_or_none(value)
     if owner is None or _reserved_or_homoglyph(owner):
         return None
+    # redteam-check-i: namespace-prefixed owners (agent:/human:/
+    # space:/...) minted a second owner beside the bare name and
+    # shadow companies under it; judgement delegates to the
+    # approval reserved-identity authority plus space/company.
+    from .approval_value import _reserved_identity
+    from .principal_names import shadow_fold_text
+    squashed = "".join(shadow_fold_text(owner).split())
+    if _reserved_identity(owner) or squashed.startswith(
+            ("space:", "company:")):
+        return None
     return owner
 
 

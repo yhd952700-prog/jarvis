@@ -382,6 +382,9 @@ SENSITIVE_MARKS = frozenset({
     "financial_data", "ultra_secret", "strictly_private",
     "機密", "保密", "内部资料", "內部資料", "禁止外发",
     "不得外发", "仅限内部", "僅限內部", "機密資料",
+    # redteam-check-i: distribution/export restriction vocabulary
+    "do_not_distribute", "not_for_public_release",
+    "export_controlled", "distribution_restricted",
 })
 _SENSITIVITY_KEYS = (
     "sensitivity", "sensitive", "is_sensitive", "data_sensitivity",
@@ -426,6 +429,81 @@ _SENSITIVITY_KEYS_SQUASHED = frozenset(
     _squash_shadow(k) for k in _SENSITIVITY_KEYS) | {"level", "value"}
 _SENSITIVE_MARKS_SQUASHED = frozenset(
     _squash_shadow(m) for m in SENSITIVE_MARKS)
+# redteam-check-i: compound declarations.  A sensitive token inside
+# a compound mark/key ("very_confidential", "isSensitiveData") is
+# that declaration, never a second non-sensitive one; a negation
+# token before it ("non_sensitive") keeps it non-sensitive, and a
+# single glued token ("insensitive") never matches by substring.
+_SENSITIVE_TOKENS = frozenset({
+    "sensitive", "confidential", "private", "restricted",
+    "secret", "classified", "critical", "pii", "personal",
+    "internal", "proprietary", "biometric", "privileged",
+    "embargoed", "sealed",
+})
+_SENSITIVITY_KEY_TOKENS = frozenset({
+    "sensitivity", "sensitive", "classification",
+    "confidentiality", "privacy", "residency", "clearance",
+    "handling", "locality", "visibility", "disclosure",
+    "distribution", "sharing", "export",
+})
+_NEGATION_TOKENS = frozenset({"non", "not", "no", "never"})
+_CJK_MARKS = tuple(m for m in SENSITIVE_MARKS
+                   if any(ord(ch) > 127 for ch in m))
+
+
+def _shadow_tokens(value: Any) -> list:
+    if type(value) in (bytes, bytearray):
+        if len(value) > 4096:
+            return []
+        try:
+            value = bytes(value).decode("utf-8")
+        except Exception:
+            return []
+    if type(value) is not str or len(value) > 4096:
+        return []
+    spaced = "".join(
+        " " + ch if ch.isupper() and i and
+        (value[i - 1].islower() or value[i - 1].isdigit()) else ch
+        for i, ch in enumerate(value))
+    tokens = []
+    current = ""
+    for ch in spaced:
+        if ch.isalnum() or ord(ch) > 127:
+            current += ch
+        elif current:
+            tokens.append(current)
+            current = ""
+    if current:
+        tokens.append(current)
+    return [t for t in (_squash_shadow(t) for t in tokens) if t]
+
+
+def _compound_mark_sensitive(value: Any) -> bool:
+    tokens = _shadow_tokens(value)
+    squashed = _squash_shadow(value)
+    if any(mark in squashed for mark in _CJK_MARKS):
+        return True
+    for i, token in enumerate(tokens):
+        if token in _SENSITIVE_TOKENS and not (
+                i and tokens[i - 1] in _NEGATION_TOKENS):
+            return True
+        if token in ("level", "tier") and i + 1 < len(tokens):
+            nxt = tokens[i + 1]
+            if nxt in ("high", "critical", "ii", "iii", "iv", "v") \
+                    or (nxt.isdigit() and int(nxt) >= 1):
+                return True
+        if token in ("high", "critical") and i + 1 < len(tokens) \
+                and tokens[i + 1] in ("level", "tier"):
+            return True
+    return False
+
+
+def _is_sensitivity_key(key: Any) -> bool:
+    if _squash_shadow(key) in _SENSITIVITY_KEYS_SQUASHED:
+        return True
+    return bool(set(_shadow_tokens(key)) & _SENSITIVITY_KEY_TOKENS)
+
+
 MAX_MODELS = 256
 MAX_AUDIT_KEYS = 64
 
@@ -493,6 +571,8 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
                             return True
                     except ValueError:
                         pass
+                if _compound_mark_sensitive(node):
+                    return True
                 continue
             if type(node) in (list, tuple, set, frozenset):
                 if (id(node), False) in seen:
@@ -526,7 +606,7 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
         except Exception:
             return True
         for k, v in items:
-            if _squash_shadow(k) in _SENSITIVITY_KEYS_SQUASHED:
+            if _is_sensitivity_key(k):
                 stack.append((v, False))
             if isinstance(v, (dict, list, tuple, set, frozenset)):
                 stack.append((v, True))
@@ -587,8 +667,18 @@ def audit_event(value: Any) -> dict:
         if cleaned_key in out:
             continue
         if type(item) in (str, int, float, bool) or item is None:
-            out[cleaned_key] = item[:512] if type(item) is str \
-                else item + 0.0 if type(item) is float else item
+            if type(item) is str:
+                # redteam-check-i: a secret-shaped value under an
+                # innocent key rode verbatim into the audit log;
+                # redaction delegates to the audit authority.
+                from src.common.audit_value import (
+                    export_redact_or_none)
+                cleaned = export_redact_or_none(item[:512])
+                out[cleaned_key] = cleaned if cleaned is not None \
+                    else "[redacted]"
+            else:
+                out[cleaned_key] = item + 0.0 \
+                    if type(item) is float else item
         else:
             out[cleaned_key] = type(item).__name__
     return out
