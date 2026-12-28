@@ -31,6 +31,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
+from ..common.catalog_value import label_or_none as _identity_label_or_none
 from ..common.tool_value import (
     tool_dependencies_or_none,
     tool_gate_true,
@@ -650,7 +651,7 @@ class ToolRegistry:
         闸拒绝时 hook 未触发、调用方 release 恢复批准不烧单。
         """
         started = time.perf_counter()
-        principal = tool_label_or_none(principal_id) or "unknown"
+        principal = _identity_label_or_none(principal_id) or "unknown"
         cid = _current_correlation_id(correlation_id)
         sensitive_input_keys = tool_sensitive_keys(sensitive_input_keys)
         tool_id = tool_label_or_none(tool_id) or ""
@@ -962,7 +963,7 @@ class ToolRouter:
         space_id: Optional[str] = None,
     ) -> ActionResult:
         capability_id = tool_label_or_none(capability_id) or ""
-        space_id = tool_label_or_none(space_id)
+        space_id = _identity_label_or_none(space_id)
         tool = self.route(capability_id)
         if tool is None:
             return ActionResult(
@@ -991,9 +992,9 @@ class ToolRouter:
             scrub_secrets,
         )
 
-        vault_agent = tool_label_or_none(agent_id) \
+        vault_agent = _identity_label_or_none(agent_id) \
             if agent_id is not None \
-            else (tool_label_or_none(principal_id) or "")
+            else (_identity_label_or_none(principal_id) or "")
         exec_inputs, secret_values, sensitive_keys, vault_error, \
             claim_ids = prepare_vault_execution_claimed(
                 inputs,
@@ -1015,7 +1016,7 @@ class ToolRouter:
         # fails closed instead of trusting inputs.
         from .runtime_scope import resolve_space_id
 
-        resolved_space = resolve_space_id(tool_label_or_none(space_id))
+        resolved_space = resolve_space_id(_identity_label_or_none(space_id))
         if isinstance(exec_inputs, dict):
             exec_inputs = dict(exec_inputs)
             if resolved_space:

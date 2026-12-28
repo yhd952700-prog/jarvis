@@ -25,7 +25,8 @@ from datetime import timedelta as _timedelta
 from datetime import timezone as _timezone
 from typing import Any, Dict, Optional
 
-from .catalog_value import label_or_empty, label_or_none
+from .catalog_value import (
+    label_or_empty, label_or_none, registry_label_or_none)
 from .log_value import judged_jsonable as _judged_jsonable
 from .policy_value import strict_bool, strict_int, true_bool
 from .org_value import _shadow_text, _split_secret
@@ -729,42 +730,13 @@ def mismatch_detail(expected: Any, actual: Any) -> str:
 def capability_label_or_none(value: Any) -> Optional[str]:
     """Capability id/namespace shape or None.
 
-    Dotted registry names (``system.status``, ``jarvis.file.read``,
-    ``admin.full``) are capabilities, not principals: the principal
-    namespace judgement refused them, so listed reentrant
-    capabilities could never execute.  Colon/slash namespace
-    spellings (``agent:file_write``), reserved placeholders,
-    Windows/encoded/shadow/split-secret shapes still refuse.
+    Delegates to the one registry-face judgement in
+    ``catalog_value`` (ci38-chat: the copy here and the tool
+    face's principal-label judgement disagreed on dotted
+    registry names, so capabilities could execute but tools
+    could not register).
     """
-    # allow_reserved: capability names are a non-principal face;
-    # reserved/namespace judgement below is capability-shaped.
-    label = label_or_none(value, MAX_LABEL, allow_reserved=True)
-    if label is None:
-        return None
-    squashed = shadow_fold_text(label).replace(" ", "").casefold()
-    if squashed in ("null", "none", "undefined", "n/a",
-                    "global_legacy", "__unassigned__"):
-        return None
-    for sep in (":", "/", ";", "@"):
-        stem, found, rest = squashed.partition(sep)
-        if found and rest and stem in (
-                "role", "principal", "human", "agent", "bot", "user",
-                "owner", "space", "company", "system", "admin",
-                "root", "service", "team", "group", "member",
-                "employee", "ceo", "jarvis", "session", "device"):
-            if sep == "@" and "." in rest:
-                continue
-            return None
-    if _windows_alias_stem(label) \
-            or _windows_alias_stem(label.split(":", 1)[0]) \
-            or _ENCODED_SHADOW.search(label) \
-            or "\\" in label or label.startswith("../") \
-            or label in (".", "..") or label.endswith(".") \
-            or ":$" in label or label.casefold().endswith(":ads") \
-            or _shadow_text(label) or mixed_homoglyph(label) \
-            or _split_secret(label):
-        return None
-    return label
+    return registry_label_or_none(value, MAX_LABEL)
 
 
 def capability_label_or_empty(value: Any) -> str:

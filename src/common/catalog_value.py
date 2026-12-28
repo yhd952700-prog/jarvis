@@ -200,6 +200,74 @@ def label_or_empty(value: Any, high: int = MAX_LABEL) -> str:
     return label_or_none(value, high) or ""
 
 
+#: Registry-id namespace stems: a colon/slash/semicolon/@ spelling
+#: (``agent:file_write``) is a namespace second identity, while the
+#: dotted spelling (``jarvis.memory.search``, ``system.status``,
+#: ``team.delegate``) is the canonical registry id form itself.
+_REGISTRY_NAMESPACE_STEMS = (
+    "role", "principal", "human", "agent", "bot", "user",
+    "owner", "space", "company", "system", "admin", "root",
+    "service", "team", "group", "member", "employee", "ceo",
+    "jarvis", "session", "device")
+
+
+def registry_label_or_none(
+        value: Any, high: int = MAX_LABEL, *,
+        allow_namespace: bool = False) -> Optional[str]:
+    """Registry id (tool/capability/job) shape or None.
+
+    Dotted registry names (``jarvis.memory.search``,
+    ``system.status``, ``admin.full``) are registry ids, not
+    principals: the principal namespace judgement in
+    :func:`label_or_none` refused every one of them once dotted
+    separator spellings (``agent.alice``) were judged reserved
+    principal identities, so no built-in tool could register and
+    chat/quota/usage all failed downstream (ci38-chat, CI
+    52370185218).  This is the one registry-face judgement
+    (executor capability and tool faces delegate here, no second
+    copy): colon/slash/semicolon/@ namespace spellings, reserved
+    placeholders, Windows alias/ADS, percent-encoded, shadow and
+    split-secret shapes still refuse; principal faces keep
+    :func:`label_or_none` and still refuse ``agent.alice``.
+    """
+    # allow_reserved: registry names are a non-principal face;
+    # reserved/namespace judgement below is registry-shaped.
+    label = label_or_none(value, high, allow_reserved=True)
+    if label is None:
+        return None
+    from src.common.org_value import _shadow_text, _split_secret
+    from src.common.path_value import (
+        _windows_alias_stem, mixed_homoglyph)
+    from src.common.principal_names import shadow_fold_text
+    squashed = shadow_fold_text(label).replace(" ", "").casefold()
+    if squashed in ("null", "none", "undefined", "n/a",
+                    "global_legacy", "__unassigned__"):
+        return None
+    # allow_namespace (tag face): ``bot:<id>`` / ``space:<id>``
+    # tags are canonical namespace tags, not identity claims;
+    # the extracted id is judged as identity downstream.
+    for sep in (() if allow_namespace is True
+                else (":", "/", ";", "@")):
+        stem, found, rest = squashed.partition(sep)
+        if found and rest and stem in _REGISTRY_NAMESPACE_STEMS:
+            if sep == "@" and "." in rest:
+                continue
+            return None
+    if _windows_alias_stem(label) \
+            or _windows_alias_stem(label.split(":", 1)[0]) \
+            or "%" in label and any(
+                all(c in "0123456789abcdefABCDEF"
+                    for c in label[i + 1:i + 3])
+                for i, ch in enumerate(label[:-2]) if ch == "%") \
+            or "\\" in label or label.startswith("../") \
+            or label in (".", "..") or label.endswith(".") \
+            or ":$" in label or label.casefold().endswith(":ads") \
+            or _shadow_text(label) or mixed_homoglyph(label) \
+            or _split_secret(label):
+        return None
+    return label
+
+
 def enabled_or_false(value: Any) -> bool:
     """Enabled flag: only real True / int 1 is on.
 
@@ -235,7 +303,7 @@ def capabilities_or_none(value: Any) -> Optional[list]:
     if value is None:
         return []
     if type(value) is str:
-        label = label_or_none(value, 128)
+        label = registry_label_or_none(value, 128)
         return [label] if label else None
     if type(value) not in (list, tuple, set, frozenset):
         return None
@@ -256,7 +324,7 @@ def capabilities_or_none(value: Any) -> Optional[list]:
     out: list = []
     seen: set = set()
     for item in items:
-        label = label_or_none(item, 128)
+        label = registry_label_or_none(item, 128)
         if label is None:
             return None
         # Case-shadow duplicate (catalog-check-g): Vision /

@@ -19,7 +19,7 @@ import math
 import unicodedata
 from typing import Any, Dict, List, Optional
 
-from .catalog_value import label_or_none, timeout_or_none
+from .catalog_value import registry_label_or_none, timeout_or_none
 from .policy_value import single_line_text, str_entries, true_bool
 
 MAX_LABEL = 200
@@ -74,8 +74,16 @@ def _canonical_key(value: Any) -> Optional[str]:
 
 
 def tool_label_or_none(value: Any) -> Optional[str]:
-    """Tool id/name/capability/permission shape or None (never repr)."""
-    return label_or_none(value, MAX_LABEL)
+    """Tool id/name/capability/permission shape or None (never repr).
+
+    Registry-face judgement (ci38-chat): dotted ids
+    (``jarvis.memory.search``) and capabilities
+    (``system.status``) are registry names, not principals --
+    the principal label judgement refused them all, so no
+    built-in tool could register.  Principal/space/agent
+    attribution faces keep ``label_or_none`` directly.
+    """
+    return registry_label_or_none(value, MAX_LABEL)
 
 
 def tool_text_or_none(value: Any, cap: int = MAX_DESCRIPTION) -> Optional[str]:

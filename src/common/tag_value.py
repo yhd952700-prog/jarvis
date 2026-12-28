@@ -5,7 +5,7 @@ a second identity beside the ASCII one, a Cyrillic homoglyph
 ``admin`` rode in, bidi/pure-punctuation/split-secret tags survived
 on most surfaces, and evil str subclass hooks crashed event /
 verification / zendesk tag reading.  One tag is one label: the
-single-tag judgement delegates to ``catalog_value.label_or_none``
+single-tag judgement delegates to the registry judgement in ``catalog_value``
 (NFKC + Zs folding, homoglyph/filler shadow refusal via the
 principal shadow fold, secret refusal, exact str only), and list
 judgement here bounds the scan, dedupes canonically and keeps
@@ -16,13 +16,19 @@ from __future__ import annotations
 from itertools import islice
 from typing import Any, List, Optional
 
-from src.common.catalog_value import label_or_none
+from src.common.catalog_value import registry_label_or_none
 
 MAX_TAG_SCAN = 1000
 
 
 def tag_or_none(value: Any, high: int = 200) -> Optional[str]:
-    return label_or_none(value, high)
+    # Namespace tags (``bot:<id>`` memory attribution) are
+    # canonical tags, not principals (ci38-chat: the principal
+    # label judgement dropped them, so cross-bot memory lost
+    # its bot attribution); shadow/secret/Windows/encoded and
+    # placeholder tags still refuse via the registry judgement.
+    return registry_label_or_none(
+        value, high, allow_namespace=True)
 
 
 def tags_or_empty(value: Any, cap: int = 50, chars: int = 200, *,

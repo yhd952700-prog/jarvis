@@ -333,17 +333,24 @@ def _error_classes() -> dict[str, type[Exception]]:
 
 def _raise_verdict_error(verdict: dict[str, Any]) -> None:
     from src.common.task_value import task_mapping, task_text
-    verdict = task_mapping(verdict)
-    error = task_text(verdict.get("error"), 128)
-    if "error" in verdict and not error:
-        # A secret/shadow error value cleans to None in the
-        # judged mapping (task-check-f); the error verdict
-        # must still raise, never decode as success.
+    # Judge the raw error field first (ci38-chat): the TS
+    # success verdict is {"error": null, ...}, and task_mapping
+    # also cleans a secret/shadow error string to None, so
+    # checking the judged mapping raised on every success and
+    # usage metrics could never decode.  Raw None/absent is
+    # success; any other raw value is an error verdict, and an
+    # unjudgeable one still raises, never decodes as success.
+    raw_error = verdict.get("error") if type(verdict) is dict \
+        else "invalid"
+    if raw_error is None:
+        return
+    judged = task_mapping(verdict)
+    error = task_text(judged.get("error"), 128)
+    if not error:
         raise ValueError("task dimensions failed")
-    if error:
-        raise _error_classes().get(error, ValueError)(
-            task_text(verdict.get("message"))
-            or "task dimensions failed")
+    raise _error_classes().get(error, ValueError)(
+        task_text(judged.get("message"))
+        or "task dimensions failed")
 
 
 def _percentile_outcome(values: Any, percent: int) -> dict[str, Any]:
