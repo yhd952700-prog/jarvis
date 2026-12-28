@@ -55,7 +55,16 @@ class SurveyError(ValueError):
 
 def _redact(text: str) -> str:
     text = _EMAIL_RE.sub("[已脱敏]", text[:_REDACT_MAX_CHARS])
-    return _PHONE_RE.sub("[已脱敏]", text)
+    text = _PHONE_RE.sub("[已脱敏]", text)
+    # Secret tokens in a text answer rode the displayed
+    # samples verbatim; only email/phone were redacted
+    # (sample-check-b).  The redaction authority judges
+    # secret shapes; its placeholders replace them.
+    from src.common.redaction import contains_secret, redact_text
+
+    if contains_secret(text):
+        text = redact_text(text)
+    return text
 
 
 def _judge(envelope: str, params: dict[str, Any]) -> dict[str, Any]:

@@ -157,13 +157,25 @@ def _split_secret(text: str) -> bool:
                          for token in tokens])
         variants.append([pattern.sub("_", token)
                          for token in tokens])
+    # Dedupe identical variants/candidates (sample-check-b):
+    # prose tokens carry no separators, so every variant list
+    # equals the token list and its joins duplicate the base
+    # joins; judging each distinct candidate once is the same
+    # verdict, while long training text previously burned
+    # 11-26s per field re-judging duplicates.
+    seen_variants = {tuple(tokens)}
     for variant in variants:
+        key = tuple(variant)
+        if key in seen_variants:
+            continue
+        seen_variants.add(key)
         candidates += [token for token, orig in zip(variant, tokens)
                        if token != orig]
         candidates += ["".join(variant[i:i + n])
                        for i in range(len(variant))
                        for n in (2, 3, 4) if i + n <= len(variant)]
-    return any(contains_secret(candidate) for candidate in candidates)
+    return any(contains_secret(candidate)
+               for candidate in dict.fromkeys(candidates))
 
 
 def _leading_mark(text: str) -> bool:

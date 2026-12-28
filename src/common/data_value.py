@@ -23,9 +23,12 @@ from uuid import UUID
 from .grant_value import _split_secret
 from .org_value import _shadow_text
 from .path_value import _windows_alias_stem
+from .principal_names import shadow_fold_text
+from .redaction import contains_secret
 
 __all__ = [
-    "MAX_DATASET_BATCH", "MAX_DATASET_TEXT",
+    "MAX_DATASET_BATCH", "MAX_DATASET_SAMPLES",
+    "MAX_DATASET_TEXT",
     "dataset_batch_or_none", "dataset_fields_or_none",
     "dataset_id_or_none", "feedback_fields_or_none",
     "sample_batch_or_none", "sample_fields_or_none",
@@ -35,6 +38,7 @@ MAX_DATASET_TEXT = 20000
 MAX_DATASET_LABEL = 200
 MAX_DATASET_STAMP = 64
 MAX_DATASET_BATCH = 10000
+MAX_DATASET_SAMPLES = 100000
 
 _MISSING = object()
 _STAMP = re.compile(
@@ -92,8 +96,17 @@ def _text_or_none(value: Any, limit: int,
             return _MISSING
     # Secret / separator-split secret must never enter training
     # text or a label; PUA/unassigned/leading-mark shadow
-    # glyphs are not reviewable text (org authority).
-    if _shadow_text(value.strip()) or _split_secret(value):
+    # glyphs are not reviewable text (org authority).  The
+    # exact scan is the caller's job (_split_secret only judges
+    # split spellings): plain ghp_/AKIA/Bearer/private-key
+    # shapes rode training text, and fullwidth/homoglyph
+    # spellings rode past both scans (sample-check-b).
+    if _shadow_text(value.strip()) \
+            or contains_secret(value) \
+            or contains_secret(
+                unicodedata.normalize("NFKC", value)) \
+            or contains_secret(shadow_fold_text(value)) \
+            or _split_secret(value):
         return _MISSING
     return value
 
@@ -111,7 +124,12 @@ def _label_or_none(value: Any) -> Any:
         return text
     folded = " ".join(
         unicodedata.normalize("NFKC", text).split()).casefold()
+    # Edge punctuation / double dot split one class into two
+    # (``.alice`` / ``alice.`` / ``a..b`` beside ``alice``,
+    # sample-check-b); inner single dot (``v1.2``) keeps.
     if not folded or any(c in folded for c in ":/\\") \
+            or not folded[0].isalnum() \
+            or not folded[-1].isalnum() or ".." in folded \
             or _ENCODED.search(folded) \
             or _windows_alias_stem(folded) \
             or _shadow_text(folded) or _split_secret(folded):
@@ -147,7 +165,14 @@ def _stamp_or_none(value: Any) -> Any:
     if moment < datetime(1970, 1, 1, tzinfo=timezone.utc) \
             or moment > now + timedelta(days=7):
         return _MISSING
-    return text
+    # One canonical spelling: space separator, lowercase z,
+    # +00:00/-00:00, missing seconds, fraction zeros and
+    # date-only spellings of one moment stored verbatim and
+    # split sorting/dedupe (sample-check-b).
+    utc = moment.astimezone(timezone.utc)
+    if utc.microsecond:
+        return utc.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    return utc.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _quality_or_none(value: Any) -> Any:

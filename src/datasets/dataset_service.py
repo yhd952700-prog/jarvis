@@ -1,11 +1,13 @@
 """Dataset service for the Phase 4 feedback and continuous learning pipeline."""
 
+from itertools import islice
 from typing import List
 from uuid import UUID
 
 from src.common.data_value import (
-    dataset_id_or_none, feedback_fields_or_none,
-    sample_batch_or_none, sample_fields_or_none)
+    MAX_DATASET_SAMPLES, dataset_id_or_none,
+    feedback_fields_or_none, sample_batch_or_none,
+    sample_fields_or_none)
 
 from .dataset_model import DatasetSample
 
@@ -32,7 +34,10 @@ class DatasetService:
                 raw = {}
         table = {}
         try:
-            items = list(raw.items())
+            # Bounded scan: a tampered oversized table made
+            # every read walk all rows (sample-check-b).
+            items = list(islice(
+                raw.items(), MAX_DATASET_SAMPLES))
         except Exception:  # noqa: BLE001 - fail-closed
             items = []
         for key, sample in items:
@@ -69,6 +74,11 @@ class DatasetService:
                 raise ValueError("duplicate dataset sample")
             seen.add(key)
             judged.append((key, sample, fields))
+        # Total cap: per-batch cap alone let the in-memory
+        # table grow without bound batch after batch
+        # (sample-check-b).
+        if len(table) + len(judged) > MAX_DATASET_SAMPLES:
+            raise ValueError("dataset sample table full")
         for key, sample, fields in judged:
             # Store a judged copy: caller tampering with the
             # original afterwards must not poison the table
