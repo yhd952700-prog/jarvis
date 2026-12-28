@@ -16,13 +16,14 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from src._time import utc_now_iso_aware as _now
 from src.common.mcp_value import (
-    mcp_args_or_none, mcp_mapping_or_none, mcp_name_or_none,
-    mcp_timeout_or_none, mcp_transport_or_none, mcp_url_or_none,
+    mcp_args_or_none, mcp_canonical_key, mcp_description_or_empty,
+    mcp_identity_or_none, mcp_mapping_or_none, mcp_name_or_none,
+    mcp_secret_key, mcp_timeout_or_none, mcp_transport_or_none,
+    mcp_url_or_none,
 )
 
 CONFIG_ENV = "JARVIS_MCP_CONFIG_PATH"
@@ -31,11 +32,7 @@ CONFIG_ENV = "JARVIS_MCP_CONFIG_PATH"
 REDACTED = "***"
 #: env/headers 值写 ``vault:<ref>`` = 明文在 SecretStore，配置里只留引用。
 VAULT_REF_PREFIX = "vault:"
-# 敏感键名：这类 env/headers 明文不落 servers.json，保存时迁入 vault；
-# 非敏感键（如 PYTHONPATH）保留明文（vault 未配置时也不打断存量 server）。
-_SECRET_KEY_RE = re.compile(
-    r"(token|secret|password|passwd|api[_-]?key|private|credential|auth|cookie)",
-    re.IGNORECASE)
+# 敏感键名判定归 mcp_value.mcp_secret_key 唯一权威。
 
 
 def _vault():
@@ -46,7 +43,24 @@ def _vault():
 
 
 def _is_secret_key(key: str) -> bool:
-    return bool(_SECRET_KEY_RE.search(str(key)))
+    # Shadow spellings judge the same key (bridge-check-c):
+    # api<ZWSP>key / api key / fullwidth kept plaintext out of
+    # the vault. Vocabulary lives in mcp_value sole authority.
+    return mcp_secret_key(key)
+
+
+def _vault_ref(text: str) -> Optional[str]:
+    """Vault reference spelling: strip + case-insensitive prefix.
+
+    `` vault:ref`` / ``VAULT:ref`` previously missed the prefix
+    check and the literal was sent as the credential (or
+    migrated into the vault as plaintext).
+    """
+    stripped = text.strip()
+    if stripped[:len(VAULT_REF_PREFIX)].casefold() \
+            == VAULT_REF_PREFIX:
+        return stripped[len(VAULT_REF_PREFIX):].strip()
+    return None
 
 
 def _migrate_secrets(name: str, space_id: str, field: str,
@@ -63,7 +77,7 @@ def _migrate_secrets(name: str, space_id: str, field: str,
     out: Dict[str, Any] = {}
     for key, value in mapping.items():
         text = "" if value is None else str(value)
-        if text.startswith(VAULT_REF_PREFIX) or not _is_secret_key(key) or not text:
+        if _vault_ref(text) is not None or not _is_secret_key(key) or not text:
             out[key] = value
             continue
         if previous is not None and previous.get(key) == value:
@@ -91,19 +105,21 @@ def resolve_server_secrets(cfg: Dict[str, Any],
     跨 Space/保险库不可用一律抛 MCPConfigError（fail-closed，
     绝不把 ``vault:...`` 字面量当凭据发给外部 server）。
     """
+    if type(cfg) is not dict:
+        raise MCPConfigError("MCP server 配置形状不合法，已拒绝调用。")
     out = dict(cfg)
     eff = str(cfg.get("space_id") or "") or (space_id or "")
     for field in ("env", "headers"):
         mapping = cfg.get(field)
-        if not isinstance(mapping, dict):
+        if type(mapping) is not dict:
             continue
         resolved: Dict[str, Any] = {}
-        for key, value in mapping.items():
-            text = "" if value is None else str(value)
-            if not text.startswith(VAULT_REF_PREFIX):
+        for key, value in dict.items(mapping):
+            text = value if type(value) is str else ""
+            ref = _vault_ref(text)
+            if ref is None:
                 resolved[key] = value
                 continue
-            ref = text[len(VAULT_REF_PREFIX):].strip()
             try:
                 plain = _vault().get(ref, space_id=eff)
             except Exception as exc:  # noqa: BLE001
@@ -120,12 +136,19 @@ def resolve_server_secrets(cfg: Dict[str, Any],
 
 
 def redact_server(entry: Dict[str, Any]) -> Dict[str, Any]:
-    """回显脱敏：env/headers 只留键名，值一律占位符（引用名也不回显）。"""
+    """回显脱敏：env/headers 只留键名，值一律占位符（引用名也不回显）。
+
+    Shadow field spellings (``env<ZWSP>`` / ``headers ``) redact
+    too (bridge-check-c): hand-edited config echoed plaintext
+    under a shadow key the exact-name check missed.
+    """
+    if type(entry) is not dict:
+        return {}
     out = dict(entry)
-    for field in ("env", "headers"):
-        mapping = entry.get(field)
-        if isinstance(mapping, dict):
-            out[field] = {k: REDACTED for k in mapping}
+    for field, mapping in dict.items(entry):
+        if mcp_canonical_key(field) in ("env", "headers"):
+            out[field] = {k: REDACTED for k in mapping} \
+                if type(mapping) is dict else REDACTED
     return out
 
 
@@ -217,8 +240,8 @@ def load_servers(path: Optional[Path] = None) -> List[Dict[str, Any]]:
     # 执行复核看的不是同一条配置（Space/visible_bots 可被末条换掉）。
     out: List[Dict[str, Any]] = []
     seen: set = set()
-    for entry in data.get("servers", []):
-        if not isinstance(entry, dict):
+    for entry in data.get("servers", [])[:512]:
+        if type(entry) is not dict:
             continue
         name = mcp_name_or_none(entry.get("name"))
         if name is None or name in seen:
@@ -294,18 +317,25 @@ def validate_server(raw: Dict[str, Any], *, existing_names: Optional[set] = None
     raw_space = raw.get("space_id")
     if raw_space is not None and not isinstance(raw_space, str):
         raise MCPConfigError(f"server「{name}」的 space_id 必须是字符串。")
-    space_id = str(raw_space or "").strip()
-    if len(space_id) > 200 or any(ord(c) < 32 for c in space_id):
-        raise MCPConfigError(f"server「{name}」的 space_id 不合法。")
+    # Binding identities judged by mcp_value sole authority
+    # (bridge-check-c): invisible/secret-shaped space/bot ids
+    # were stored and echoed verbatim.
+    space_id = ""
+    if raw_space is not None and raw_space != "":
+        judged_space = mcp_identity_or_none(raw_space)
+        if judged_space is None:
+            raise MCPConfigError(f"server「{name}」的 space_id 不合法。")
+        space_id = judged_space
     visible_bots = raw.get("visible_bots") or []
-    if not isinstance(visible_bots, list) or len(visible_bots) > 1000 \
-            or not all(
-            isinstance(v, str) and v.strip() and len(v.strip()) <= 200
-            for v in visible_bots):
+    if type(visible_bots) is not list or len(visible_bots) > 1000:
+        raise MCPConfigError(
+            f"server「{name}」的 visible_bots 必须是员工 id 字符串数组。")
+    judged_bots = [mcp_identity_or_none(v) for v in visible_bots]
+    if any(v is None for v in judged_bots):
         raise MCPConfigError(
             f"server「{name}」的 visible_bots 必须是员工 id 字符串数组。")
     out["space_id"] = space_id
-    out["visible_bots"] = list(dict.fromkeys(v.strip() for v in visible_bots))
+    out["visible_bots"] = list(dict.fromkeys(judged_bots))
     if transport == "stdio":
         if raw.get("command") is not None \
                 and not isinstance(raw.get("command"), str):
@@ -441,9 +471,9 @@ def _update_server_locked(name: str, patch: Dict[str, Any],
             if str(entry.get("space_id") or "") != str(s.get("space_id") or ""):
                 for field in ("env", "headers"):
                     for value in (entry.get(field) or {}).values():
-                        text = "" if value is None else str(value)
-                        if text.startswith(VAULT_REF_PREFIX):
-                            ref = text[len(VAULT_REF_PREFIX):].strip()
+                        text = value if type(value) is str else ""
+                        ref = _vault_ref(text)
+                        if ref is not None:
                             try:
                                 _vault().set_ownership(
                                     ref,
@@ -511,17 +541,32 @@ def load_discovered(path: Optional[Path] = None) -> Dict[str, Any]:
     # manifest 须是对象；否则聊天/授权/列表面 t.get 直接崩，
     # 一条坏缓存拖垮整个 MCP 面。坏形状按"未发现"处理。
     out: Dict[str, Any] = {}
-    for server, entry in data.items():
-        if not isinstance(entry, dict):
+    for server, entry in list(data.items())[:512]:
+        # Shadow server keys never match a real server and
+        # unbounded tools/descriptions/manifests rode into the
+        # chat/authorization surface whole (bridge-check-c).
+        name = mcp_name_or_none(server)
+        if name is None or name in out or type(entry) is not dict:
             continue
         clean = dict(entry)
         tools = entry.get("tools")
-        clean["tools"] = [dict(t) for t in tools
-                          if isinstance(t, dict)] \
-            if isinstance(tools, list) else []
-        if not isinstance(entry.get("manifest"), dict):
+        cleaned_tools = []
+        if type(tools) is list:
+            for tool in tools[:512]:
+                if type(tool) is not dict:
+                    continue
+                clean_tool = dict(tool)
+                if "description" in clean_tool:
+                    clean_tool["description"] = \
+                        mcp_description_or_empty(
+                            clean_tool.get("description"))
+                cleaned_tools.append(clean_tool)
+        clean["tools"] = cleaned_tools
+        manifest = entry.get("manifest")
+        if type(manifest) is not dict or len(json.dumps(
+                manifest, ensure_ascii=False, default=str)) > 262144:
             clean.pop("manifest", None)
-        out[server] = clean
+        out[name] = clean
     return out
 
 

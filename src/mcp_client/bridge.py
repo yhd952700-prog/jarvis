@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import copy
+import hashlib
 import re
 import threading
 from itertools import islice
@@ -70,7 +72,11 @@ _ARBITRARY_ACCESS_MARKERS = (
     "any file", "arbitrary file", "any path", "arbitrary path",
     "any url", "arbitrary url", "any request", "all files",
     "entire filesystem", "whole filesystem", "anywhere on the system",
+    "any directory", "arbitrary directory", "any folder",
+    "any host", "any endpoint", "any command", "whole disk",
+    "entire disk", "all directories",
     "任意文件", "任意路径", "任意 url", "任意地址", "全部文件", "整个文件系统",
+    "任意目录", "任意文件夹", "整个磁盘",
 )
 
 
@@ -79,6 +85,24 @@ def _slug(text: Any) -> str:
         return "tool"
     slug = re.sub(r"[^A-Za-z0-9_.\-]+", "_", text[:200].strip())
     return slug.strip("_")[:200] or "tool"
+
+
+def _identity_slug(text: Any) -> str:
+    """Tool/server identity slug: lossy spellings stay distinct.
+
+    ``a/b`` vs ``a_b`` vs ``a b`` and non-ASCII names all slugged
+    to one tool_id, so a write tool and a read tool shared an
+    identity and dedup/authorization saw whichever came first
+    (bridge-check-c). Lossless names keep their historic id;
+    lossy ones gain a short hash of the exact spelling.
+    """
+    slug = _slug(text)
+    if type(text) is str and slug == text.strip():
+        return slug
+    digest = hashlib.sha256(
+        (text if type(text) is str else "").encode("utf-8")
+    ).hexdigest()[:8]
+    return f"{slug}-{digest}"
 
 
 # 破坏/转移类动词（token 判定）：get_and_purge、fetch_and_transfer
@@ -92,6 +116,11 @@ _WRITE_TOKENS = frozenset({
     "share", "invite", "export", "download", "approve", "reject",
     "ban", "suspend", "disable", "enable", "assign", "unassign",
     "archive", "restore", "rollback", "migrate", "sync", "backup",
+    "forget", "blacklist", "whitelist", "change", "toggle",
+    "append", "reset", "cancel", "flush", "clear", "expire",
+    "void", "upsert", "mutate", "alter", "switch", "pay",
+    "charge", "lock", "unlock", "close", "start", "stop",
+    "pause", "resume", "retry", "run",
     "清空", "销毁", "擦除", "撤销", "转账", "退款", "发布", "部署",
 })
 
@@ -119,9 +148,24 @@ def _is_locator_param(name: Any) -> bool:
     spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name.strip())
     tokens = {t for t in re.split(
         r"[^A-Za-z0-9]+", mcp_classify_text(spaced, 256)) if t}
+    # Plural locator spellings (paths/urls/directories) accept
+    # the same arbitrary resources as the singular; a spaced
+    # spelling (p a t h) is the same parameter visually
+    # (bridge-check-c).
+    singular = set()
+    for token in tokens:
+        singular.add(token)
+        if token.endswith("ies") and len(token) > 3:
+            singular.add(token[:-3] + "y")
+        elif token.endswith("s") and len(token) > 1:
+            singular.add(token[:-1])
     locators = {t for param in _LOCATOR_PARAMS
                 for t in param.split("_")}
-    return bool(tokens & locators) or canonical in _LOCATOR_PARAMS
+    compact = "".join(ch for ch in canonical if ch.isalnum())
+    return bool(singular & locators) \
+        or canonical in _LOCATOR_PARAMS \
+        or compact in {param.replace("_", "")
+                       for param in _LOCATOR_PARAMS}
 
 
 def _schema_has_locator(node: Any, depth: int = 0,
@@ -243,13 +287,21 @@ def classify_tool(tool: Dict[str, Any]) -> str:
                 and value is True for key, value in readonly) \
                 else "write"
     # 只读动词明确出现才判 read，其余一律 write（外部工具默认不信任）。
-    if any(v in haystack for v in ("get", "list", "read", "search", "query", "fetch", "计算", "查询", "时间", "info", "status", "time", "calculate")):
+    # Token judgement, not substring (bridge-check-c): forget
+    # contains "get", blacklist contains "list", already
+    # contains "read" -- substring read verbs exposed those
+    # write tools as read. Chinese markers keep substring form.
+    if _name_tokens(f"{name} {desc}") & {
+            "get", "list", "read", "search", "query", "fetch",
+            "info", "status", "time", "calculate"}:
+        return "read"
+    if any(v in haystack for v in ("计算", "查询", "时间")):
         return "read"
     return "write"
 
 
 def tool_id_for(server: str, tool_name: str) -> str:
-    return f"mcp.{_slug(server)}.{_slug(tool_name)}"
+    return f"mcp.{_identity_slug(server)}.{_identity_slug(tool_name)}"
 
 
 def build_skill_manifest(server: str, server_cfg: Dict[str, Any],
@@ -276,7 +328,7 @@ def build_skill_manifest(server: str, server_cfg: Dict[str, Any],
         "mcp.", "mcp:", 1) for _, tool_name, _ in classified]
     return {
         "format": "v7-skill-package",
-        "name": f"mcp-{_slug(server_name)}",
+        "name": f"mcp-{_identity_slug(server_name)}",
         "version": "1.0.0",
         "author": f"mcp:{server_name}",
         "description": (
@@ -400,6 +452,8 @@ class _LoopRunner:
         fingerprint = rpc_fingerprint(server_cfg)
         if fingerprint is None:
             raise ValueError("MCP 远程调用形状不合法，已拒绝。")
+        if type(getattr(self, "_adapters", None)) is not dict:
+            self._adapters = {}
         cached = self._adapters.get(name)
         adapter = cached[1] if cached and cached[0] == fingerprint \
             else None
@@ -408,6 +462,15 @@ class _LoopRunner:
                 await cached[1].disconnect_all()
             adapter = MCPAdapter(
                 {name: MCPServerConfig.from_store_cfg(server_cfg)})
+            # Adapter cache bounded like the lock table
+            # (bridge-check-c): evict oldest sessions past cap.
+            while len(self._adapters) >= 512:
+                oldest = next(iter(self._adapters))
+                evicted = self._adapters.pop(oldest)
+                try:
+                    await evicted[1].disconnect_all()
+                except Exception:  # noqa: BLE001 - eviction best effort
+                    pass
             self._adapters[name] = (fingerprint, adapter)
         # vault-mcp：vault_ref 在 adapter 执行面解析（绑条目+Space
         # 一次性消费）；未批 MCPVaultError 原样上抛暂停，不折成文本。
@@ -508,6 +571,28 @@ def fresh_authorized_cfg(server_name: str, agent_id: str = "",
     return store.resolve_server_secrets(cfg, space_id=space_id)
 
 
+def _snapshot_copy(server_cfg: Any) -> Dict[str, Any]:
+    """Frozen config snapshot for a built tool (bridge-check-c).
+
+    The caller's dict was captured by reference, so mutating it
+    after build (enabled/command/env) silently rewrote the
+    authorization snapshot the tool executes under.
+    """
+    if type(server_cfg) is not dict:
+        return {}
+    try:
+        copied = copy.deepcopy(dict(server_cfg))
+    except Exception:  # noqa: BLE001 - shallow judged fields
+        copied = dict(server_cfg)
+        for field in ("env", "headers"):
+            if type(copied.get(field)) is dict:
+                copied[field] = dict(copied[field])
+        for field in ("args", "visible_bots"):
+            if type(copied.get(field)) in (list, tuple):
+                copied[field] = list(copied[field])
+    return copied if type(copied) is dict else {}
+
+
 def build_tools(server_cfg: Dict[str, Any], tool_dicts: List[Dict[str, Any]],
                 *, kinds: Optional[set] = None, agent_id: str = "",
                 space_id: Optional[str] = None,
@@ -536,7 +621,7 @@ def build_tools(server_cfg: Dict[str, Any], tool_dicts: List[Dict[str, Any]],
 
         def _make_fn(server_name=server, tool_name=name,
                      agent=agent_id, space=space_id,
-                     snapshot_cfg=server_cfg):
+                     snapshot_cfg=_snapshot_copy(server_cfg)):
             def fn(**kwargs: Any) -> str:
                 # 身份透传 + 新鲜复核：配置快照不作授权依据，
                 # 撤销后下一次调用即拒；vault_ref 按员工+Space claim。
@@ -564,13 +649,13 @@ def build_tools(server_cfg: Dict[str, Any], tool_dicts: List[Dict[str, Any]],
 
         tools.append(Tool(
             tool_id=tool_id_for(server, name),
-            name=f"mcp_{_slug(server)}_{_slug(name)}",
+            name=tool_id_for(server, name).replace(".", "_"),
             version="1.0.0",
             description=(
                 f"[{SOURCE_NOTE} · 来源 server：{server}] "
                 f"{mcp_description_or_empty(dict.get(t, 'description'))}"
             ).strip(),
-            capability=f"mcp.{_slug(server)}.{_slug(name)}",
+            capability=tool_id_for(server, name),
             schema=mcp_arguments_or_none(dict.get(t, "inputSchema"))
             or {"type": "object", "properties": {}},
             fn=_make_fn(),
@@ -662,7 +747,10 @@ def authorized_mcp_tool_ids(agent_id: str = "",
             continue
         if not store.server_visible_to(cfg, agent_id, space_id):
             continue
-        for t in (discovered.get(cfg["name"]) or {}).get("tools") or []:
+        entry = discovered.get(cfg["name"]) or {}
+        tool_dicts = entry.get("tools") if type(entry) is dict else []
+        for t in islice(tool_dicts, 512) \
+                if type(tool_dicts) in (list, tuple) else []:
             tool_name = mcp_tool_name_or_none(
                 t.get("name") if isinstance(t, dict) else None)
             if tool_name is not None and classify_tool(t) == "read":

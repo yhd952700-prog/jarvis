@@ -68,13 +68,31 @@ def _secret(text: str) -> bool:
     # into argv / approval records. Compacted spelling judges
     # the same; legitimate accented text keeps its marks in the
     # stored form, only this check folds them.
-    compact = "".join(
-        ch for ch in unicodedata.normalize("NFKD", text)
-        if not ch.isspace()
-        and not unicodedata.category(ch).startswith("M")
-        and unicodedata.category(ch) not in ("Cf", "Zl", "Zp")
-        and ch != "\u034f")
-    return compact != text and secret_shaped_text(compact)
+    def _compact(chunk: str) -> str:
+        return "".join(
+            ch for ch in unicodedata.normalize("NFKD", chunk)
+            if not ch.isspace()
+            and not unicodedata.category(ch).startswith("M")
+            and unicodedata.category(ch) not in ("Cf", "Zl", "Zp")
+            and ch != "\u034f")
+
+    compact = _compact(text)
+    if compact != text and secret_shaped_text(compact):
+        return True
+    # Adjacent-token windows (bridge-check-c): whole-text
+    # compaction glued the preceding word onto the token
+    # ("leaked sk- <token>" -> "leakedsk-...") and the shape
+    # check missed it. Join up to four neighbouring tokens.
+    tokens = text.split()[:512]
+    for start in range(len(tokens)):
+        joined = ""
+        for token in tokens[start:start + 4]:
+            joined += _compact(token)
+            if len(joined) > 512:
+                break
+            if secret_shaped_text(joined):
+                return True
+    return False
 
 
 # Cyrillic/Greek lookalikes folded for classification judgement
@@ -116,6 +134,34 @@ def mcp_classify_text(value: Any, cap: int = 8192) -> str:
         else:
             out.append(ch)
     return "".join(out)
+
+
+def mcp_secret_text(value: Any) -> bool:
+    """Secret-shaped text incl. split spelling (bridge-check-c)."""
+    return type(value) is str and _secret(value)
+
+
+_SECRET_KEY_WORDS = (
+    "token", "secret", "password", "passwd", "passphrase",
+    "passcode", "apikey", "private", "credential", "auth",
+    "cookie",
+)
+
+
+def mcp_secret_key(value: Any) -> bool:
+    """Secret-bearing key name, shadow spellings included.
+
+    ``api<ZWSP>key`` / ``api key`` / fullwidth / ``pass-word``
+    are the same key an operator means; exact regex on the raw
+    spelling let plaintext ride into servers.json unmigrated
+    (bridge-check-c). Judgement only, stored key unchanged.
+    """
+    if type(value) is not str or len(value) > 256:
+        return False
+    compact = "".join(
+        ch for ch in mcp_classify_text(value, 256)
+        if ch.isalnum())
+    return any(word in compact for word in _SECRET_KEY_WORDS)
 
 
 def mcp_canonical_key(value: Any) -> Optional[str]:
