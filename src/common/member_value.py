@@ -86,6 +86,17 @@ squad rows, and evil str-subclass space/principal/gate values
 were promoted to the canonical identity.  Reserved/homoglyph
 judgement delegates to ``session_value`` (the session face
 already refused these); exact str only, cafe/Chinese kept.
+
+Member residual i (member-check-i 2026-12-28): extended
+namespace prefixes (``space:``/``company:``/``system:``/
+``member:`` and separator spellings ``human/alice``), Windows
+alias/path identities (``CON``/``con.txt``/``alice.``/
+``alice:ads``/``a/b``/``../alice``) still rode member/owner/
+agent/gate identities beside the bare identity, and private-
+use/unassigned codepoints rode space ids.  Namespace
+judgement delegates to ``principal_names`` (the one reserved-
+identity authority), component judgement to ``path_value``;
+model ids keep legitimate colon/slash forms.
 """
 
 from __future__ import annotations
@@ -117,7 +128,8 @@ def _invisible_char(ch: str) -> bool:
     code = ord(ch)
     # Enclosing marks (Me / U+20D0-U+20F0) are invisible shadow
     # padding (redteam-check-d; principal-check-j shape).
-    return unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp", "Me") \
+    return unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp", "Me",
+                                        "Co", "Cn") \
         or 0x20D0 <= code <= 0x20F0 \
         or ch == "\u034f" or 0xFE00 <= code <= 0xFE0F \
         or 0xE0100 <= code <= 0xE01EF or 0xE0000 <= code <= 0xE007F \
@@ -289,21 +301,35 @@ TEAM_MEMBER_STATUSES = ("idle", "running", "failed")
 
 
 def _judged_label(value: Any, cap: int, *, fold: bool = False,
-                  identity: bool = False) -> Optional[str]:
+                  identity: bool = False,
+                  component: bool = False) -> Optional[str]:
     if fold and type(value) is str and len(value) <= cap + 1024:
         value = unicodedata.normalize("NFKC", value)
     text = label_or_none(value, cap)
     if text is None or not _has_substance(text):
         return None
-    if identity and (_reserved_or_homoglyph(text)
-                     or any(_invisible_char(ch) for ch in text)
-                     or "".join(shadow_fold_text(text).split())
-                     .startswith(("human:", "agent:", "bot:",
-                                  "user:", "owner:"))):
-        # redteam-check-f: enclosing-mark shadow and human:/agent:
-        # prefixed spellings are a second identity beside the bare
-        # one, never a distinct member/owner.
-        return None
+    if identity:
+        from .principal_names import reserved_principal_identity
+        if (_reserved_or_homoglyph(text)
+                or reserved_principal_identity(text)
+                or any(_invisible_char(ch) for ch in text)):
+            # Namespace prefixes (human:/agent:/space:/company:/
+            # system:/member: and separator spellings) and
+            # enclosing-mark shadows are a second identity beside
+            # the bare one, never a distinct member/owner
+            # (redteam-check-f, member-check-i).
+            return None
+        if component and component_or_none(text) is None:
+            # Windows alias/path identities (CON/con.txt/alice./
+            # alice:ads/a/b/../alice) beside the bare identity;
+            # judgement delegates to the path authority.
+            return None
+        if not component:
+            # Model ids keep colon/slash forms (llama3:8b,
+            # openai/gpt-4) but never a Windows device stem.
+            from .path_value import _windows_alias_stem
+            if _windows_alias_stem(text):
+                return None
     return text
 
 
@@ -313,11 +339,13 @@ def member_text_or_none(value: Any, cap: int) -> Optional[str]:
 
 
 def member_owner_or_none(value: Any) -> Optional[str]:
-    return _judged_label(value, MEMBER_OWNER_MAX, fold=True, identity=True)
+    return _judged_label(value, MEMBER_OWNER_MAX, fold=True, identity=True,
+                         component=True)
 
 
 def member_id_or_none(value: Any) -> Optional[str]:
-    return _judged_label(value, MEMBER_AGENT_ID_MAX, fold=True, identity=True)
+    return _judged_label(value, MEMBER_AGENT_ID_MAX, fold=True, identity=True,
+                         component=True)
 
 
 def member_flag_or_none(value: Any) -> Optional[bool]:
@@ -331,7 +359,8 @@ def member_optional_text(value: Any, cap: int) -> Optional[str]:
         return ""
     if type(value) is str and not value.strip():
         return ""
-    return _judged_label(value, cap, fold=True, identity=True)
+    return _judged_label(value, cap, fold=True, identity=True,
+                         component=True)
 
 
 def member_model_id_or_none(value: Any) -> Optional[str]:
@@ -512,7 +541,8 @@ def member_gate_id(value: Any) -> Optional[str]:
         return None
     if not text.strip():
         return ""
-    judged = _judged_label(text, MEMBER_AGENT_ID_MAX, fold=True, identity=True)
+    judged = _judged_label(text, MEMBER_AGENT_ID_MAX, fold=True,
+                           identity=True, component=True)
     if judged is None or any(ch.isspace() for ch in judged):
         return None
     return judged
