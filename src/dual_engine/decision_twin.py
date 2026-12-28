@@ -208,13 +208,21 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
-            match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
+            # twin-check-c: an evil message property/str hook ran
+            # and echoed secret; refusal text rode unbounded.
+            # Exact bounded text only, message never echoes.
+            try:
+                raw = getattr(exc, "message", None)
+            except Exception:
+                raw = None
+            message = raw[:256] if type(raw) is str else ""
+            match = re.match(
+                r"^(\w+)(?:\[([a-z_]{1,64})\])?: ", message)
             if match and match.group(1) == "DecisionTwinCoreError":
                 return {"ok": False, "error": {
                     "name": "DecisionTwinCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": "decision twin core refused"}}
             raise SidecarUnavailableError(
                 "decision twin sidecar unavailable: "
                 f"{type(exc).__name__}") from exc

@@ -206,7 +206,11 @@ export function dispatchDecisionTwin(
     clear: ["row_count"],
     summary: ["rows"],
   };
-  const keys = allowed[request.method];
+  // twin-check-c: prototype names (constructor/toString)
+  // resolved through Object.prototype and crashed on
+  // keys.includes instead of refusing unknown_method.
+  const keys = Object.prototype.hasOwnProperty.call(
+    allowed, request.method) ? allowed[request.method] : undefined;
   if (keys && Object.keys(params).some((key) =>
       !keys.includes(key) && key !== "space_id"
       && key !== "decision_twin_space_id")) {
@@ -226,7 +230,7 @@ export function dispatchDecisionTwin(
     default:
       return fail(
         "unknown_method",
-        `unknown decision twin method: ${String(request.method)}`,
+        "unknown decision twin method",
       );
   }
 }

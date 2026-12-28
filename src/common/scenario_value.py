@@ -48,6 +48,28 @@ def twin_text_or_none(value: Any) -> Optional[str]:
     return clean
 
 
+def twin_text_fact(value: Any) -> tuple:
+    """(clean_or_none, length_fact) for the TS add gate.
+
+    twin-check-c: garbage/overlong text passed length 0, so the
+    core honestly judged "empty" for a 600-char entry. Exact
+    text passes its real cleaned length (raw scan bounded;
+    past the raw cap the fact is cap+1, still too-long);
+    non-text/surrogate passes a non-empty fact so consent/kind
+    gate order runs first, then the adapter refuses the shape.
+    """
+    if type(value) is not str:
+        return None, 1
+    if len(value) > MAX_TWIN_RAW_TEXT:
+        return None, MAX_TWIN_TEXT + 1
+    if any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
+        return None, 1
+    clean = _clean_controls(value).strip()
+    if len(clean) > MAX_TWIN_TEXT:
+        return None, len(clean)
+    return clean, len(clean)
+
+
 def _identity_or_none(value: Any, cap: int) -> Optional[str]:
     if type(value) is not str or len(value) > MAX_TWIN_RAW_IDENTITY:
         return None

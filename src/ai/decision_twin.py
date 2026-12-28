@@ -33,7 +33,7 @@ from ..common.decision_value import decision_verdict_or_none
 from ..common.scenario_value import (
     MAX_TWIN_ROWS, count_or_none, kept_indices_or_none,
     space_id_or_none, twin_id_or_none, twin_rows_or_empty,
-    twin_text_or_none,
+    twin_text_fact,
 )
 from ..kernels.memory import MemoryTier, get_memory_kernel
 
@@ -54,7 +54,14 @@ class DecisionTwinError(ValueError):
 
 
 def _kernel(kernel: Any = None) -> Any:
-    return kernel if kernel is not None else get_memory_kernel()
+    if kernel is not None:
+        return kernel
+    try:
+        return get_memory_kernel()
+    except Exception:
+        # twin-check-c: factory failure echoed raw (secret) text.
+        raise DecisionTwinError(
+            "决策孪生账本不可用，不读取") from None
 
 
 def _space(space_id: Any) -> Optional[str]:
@@ -118,11 +125,11 @@ def add_entry(kind: str, text: str, *, consent: bool = False,
     from src.dual_engine.decision_twin import kind_fact
 
     space_id = _space(space_id)
-    clean = twin_text_or_none(text)
+    clean, length_fact = twin_text_fact(text)
     verdict = decision_verdict_or_none(_judge("add", space_id, {
         "consent_is_true": consent is True,
         "kind": kind_fact(kind),
-        "clean_length": len(clean) if clean else 0,
+        "clean_length": length_fact,
     }), "add")
     if verdict is None:
         raise DecisionTwinError("决策孪生判定形状非法，不记录")

@@ -29,6 +29,20 @@ router = APIRouter(prefix="/v1/simulation", tags=["simulation"],
                    dependencies=[Depends(require_admin_principal)])
 
 
+def _twin_contract_error() -> type:
+    # twin-check-c: contract/refusal errors are not
+    # SidecarUnavailableError, so the global handler missed
+    # them and twin routes crashed 500 with raw text.
+    from ..dual_engine.decision_twin import DecisionTwinContractError
+    return DecisionTwinContractError
+
+
+def _twin_unavailable() -> HTTPException:
+    return HTTPException(
+        status_code=503,
+        detail="决策孪生判定服务暂时不可用，本次操作没有完成")
+
+
 class OptionBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -147,6 +161,8 @@ def twin(space_id: Optional[str] = Query(default=None, max_length=128)
         return decision_twin.snapshot(space_id=space_id)
     except decision_twin.DecisionTwinError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    except _twin_contract_error():
+        raise _twin_unavailable()
 
 
 @router.post("/twin/entries")
@@ -157,11 +173,13 @@ def twin_add(body: TwinEntryBody) -> Dict[str, Any]:
             space_id=body.space_id)
     except decision_twin.DecisionTwinError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    except _twin_contract_error():
+        raise _twin_unavailable()
     # Write already succeeded: a summary read failure must not
-    # report 422 (client retry would duplicate the entry).
+    # report failure (client retry would duplicate the entry).
     try:
         summary = decision_twin.summary(space_id=body.space_id)
-    except decision_twin.DecisionTwinError:
+    except (decision_twin.DecisionTwinError, _twin_contract_error()):
         summary = None
     return {"entry": row, "summary": summary}
 
@@ -184,8 +202,10 @@ def twin_delete(entry_id: str,
         removed_id = clean_id
     except decision_twin.DecisionTwinError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    except _twin_contract_error():
+        raise _twin_unavailable()
     try:
         summary = decision_twin.summary(space_id=space_id)
-    except decision_twin.DecisionTwinError:
+    except (decision_twin.DecisionTwinError, _twin_contract_error()):
         summary = None
     return {"deleted": removed_id, "summary": summary}
