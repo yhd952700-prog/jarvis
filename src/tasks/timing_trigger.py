@@ -54,8 +54,31 @@ TICK_JOB_ID = "jarvis.local_scheduler.tick"
 
 
 def _judge(method, params):
-    """One judgement call to the TS sole authority; fail closed."""
-    return _contract.judge(method, params)
+    """One judgement call to the TS sole authority; fail closed.
+
+    The verdict is reconciled against the staged facts
+    (cron_value.judged_tick_verdict) before any backfill: a
+    tampered verdict cannot accept a bad interval, swallow a
+    tick error, fake running, or ride garbage into status.
+    """
+    from src.common.cron_value import judged_tick_verdict
+
+    verdict = _contract.judge(method, params)
+    facts = dict(params)
+    if method == "interval":
+        fact = params.get("value") or {}
+        kind = fact.get("kind") if type(fact) is dict else None
+        facts["value"] = (
+            fact.get("value") if kind == "float"
+            else float("nan") if kind == "nan"
+            else float("inf") if kind == "inf"
+            else float("-inf") if kind == "neg_inf" else None)
+    judged = judged_tick_verdict(method, verdict, facts)
+    if judged is None:
+        raise RuntimeError(
+            "tick trigger core returned an invalid verdict "
+            "(fail-closed)")
+    return judged
 
 
 def _err(exc):
@@ -87,10 +110,18 @@ class TickTrigger:
         *,
         on_error: Callable[[BaseException], None],
     ) -> None:
+        if not callable(callback) or not callable(on_error):
+            raise TypeError("tick callback and on_error must be callable")
         float_exc = None
         interval = None
         try:
-            interval = float(interval_seconds)
+            if type(interval_seconds) in (int, float, bool):
+                interval = float(interval_seconds)
+            elif type(interval_seconds) is str \
+                    and len(interval_seconds) <= 64:
+                interval = float(interval_seconds)
+            else:
+                raise TypeError("tick interval must be a number")
         except BaseException as exc:  # probe outcome; TS selects
             float_exc = exc
         verdict = _judge("interval", {
@@ -100,8 +131,7 @@ class TickTrigger:
         _raise_verdict(verdict, {"float": float_exc})
         if verdict.get("action") == "raise_value":
             raise ValueError(
-                f"tick interval must be finite and > 0, got {interval_seconds!r}"
-            )
+                "tick interval must be finite and > 0")
         self.interval_seconds = float(verdict["interval"])
         self._callback = callback
         self._on_error = on_error
@@ -139,7 +169,10 @@ class TickTrigger:
         })
         _raise_verdict(verdict, {"version": version_exc})
         self._version = (
-            str(raw_version) if verdict.get("source") == "version" else ""
+            raw_version
+            if verdict.get("source") == "version"
+            and type(raw_version) is str and len(raw_version) <= 64
+            else ""
         )
         scheduler = AsyncIOScheduler(
             event_loop=loop,
@@ -227,19 +260,24 @@ class TickTrigger:
         if scheduler is not None:
             try:
                 jobs = scheduler.get_jobs()
-                len(jobs)
+                if len(jobs) > 10000:
+                    raise RuntimeError("too many scheduler jobs")
             except BaseException as exc:  # probe outcome; TS selects
                 jobs_exc = exc
             if jobs_exc is None:
                 try:
                     for job in jobs:
-                        id_is_tick = bool(job.id == TICK_JOB_ID)
+                        id_is_tick = type(job.id) is str \
+                            and job.id == TICK_JOB_ID
                         next_run = job.next_run_time
                         next_run_present = next_run is not None
-                        iso_texts.append(
-                            next_run.isoformat()
-                            if id_is_tick and next_run_present else None
-                        )
+                        iso = (next_run.isoformat()
+                               if id_is_tick and next_run_present
+                               else None)
+                        if iso is not None and (
+                                type(iso) is not str or len(iso) > 64):
+                            raise RuntimeError("bad next_run_time")
+                        iso_texts.append(iso)
                         job_facts.append({
                             "id_is_tick": id_is_tick,
                             "next_run_present": next_run_present,
@@ -274,7 +312,9 @@ class TickTrigger:
             "engine": verdict["engine"],
             "version": (
                 self._version
-                if verdict.get("version_source") == "version" else ""
+                if verdict.get("version_source") == "version"
+                and type(self._version) is str
+                and len(self._version) <= 64 else ""
             ),
             "running": bool(verdict["running"]),
             "interval_seconds": float(verdict["interval_seconds"]),

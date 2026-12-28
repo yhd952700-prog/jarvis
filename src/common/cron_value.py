@@ -113,6 +113,7 @@ __all__ = [
     "judged_cron_params",
     "judged_cron_space",
     "judged_epoch_ms",
+    "judged_tick_verdict",
     "epoch_or_none",
     "flag_or_none",
     "timezone_name_or_none",
@@ -166,3 +167,129 @@ def judged_epoch_ms(value: Any) -> Optional[int]:
     if not isinstance(value, int):
         return None
     return value if 0 <= value <= MAX_EPOCH_MS else None
+
+
+# --- cron-check-c 2026-12-27: tick-trigger verdict backfill ---
+# TS core (tick-trigger-judgement.ts) stays judgement authority;
+# this only reconciles its verdict against staged facts so a
+# tampered/garbage verdict cannot accept a negative interval,
+# swallow a real tick error, fake running, drop a live scheduler
+# without shutdown, or ride secret shapes into status.
+
+_TICK_START_PLAN = {
+    "action": "start",
+    "job_defaults": {
+        "max_instances": 1,
+        "coalesce": True,
+        "misfire_grace_time": None,
+    },
+    "replace_existing": True,
+    "next_run": "now_utc",
+    "listener_event": "job_error",
+    "trigger_kind": "interval",
+}
+
+
+def _tick_exact(verdict: Any, expected: dict) -> Optional[dict]:
+    if type(verdict) is not dict or set(verdict) != set(expected):
+        return None
+    for key, want in expected.items():
+        got = verdict[key]
+        if type(want) is dict:
+            if _tick_exact(got, want) is None:
+                return None
+        elif type(want) is float and type(got) in (int, float) \
+                and not isinstance(got, bool):
+            if float(got) != want:
+                return None
+        elif type(got) is not type(want) or got != want:
+            return None
+    return verdict
+
+
+def judged_tick_verdict(method: Any, verdict: Any,
+                        facts: Any) -> Optional[dict]:
+    """Exact TS verdict for staged facts, else None (fail closed)."""
+    if type(method) is not str or type(facts) is not dict:
+        return None
+    if method == "interval":
+        if facts.get("float_error"):
+            return _tick_exact(verdict,
+                               {"action": "raise", "source": "float"})
+        value = facts.get("value")
+        if type(value) not in (int, float) or isinstance(value, bool):
+            return None
+        import math
+        if not math.isfinite(value) or value <= 0:
+            return _tick_exact(verdict, {"action": "raise_value"})
+        return _tick_exact(
+            verdict, {"action": "accept", "interval": float(value)})
+    if method == "start_plan":
+        if facts.get("scheduler_present") is True:
+            return _tick_exact(verdict,
+                               {"action": "raise_already_started"})
+        if facts.get("scheduler_present") is not False:
+            return None
+        return _tick_exact(verdict, dict(_TICK_START_PLAN))
+    if method == "version_source":
+        if facts.get("version_error"):
+            return _tick_exact(verdict,
+                               {"action": "raise", "source": "version"})
+        return _tick_exact(verdict, {
+            "source": "version" if facts.get("truthy") is True
+            else "empty"})
+    if method == "job_error":
+        if facts.get("exception_error"):
+            return _tick_exact(verdict,
+                               {"action": "raise", "source": "exception"})
+        if facts.get("truthy") is not True:
+            return _tick_exact(verdict, {"action": "synthesize"})
+        if facts.get("is_cancelled") is True:
+            return _tick_exact(verdict, {"action": "ignore_cancelled"})
+        return _tick_exact(verdict, {"action": "report"})
+    if method == "shutdown_plan":
+        return _tick_exact(verdict, {
+            "action": "shutdown"
+            if facts.get("scheduler_present") is True else "noop"})
+    if method == "running":
+        if facts.get("running_error"):
+            return _tick_exact(verdict,
+                               {"action": "raise", "source": "running"})
+        return _tick_exact(verdict, {"running": bool(
+            facts.get("scheduler_present") is True
+            and facts.get("running_truthy") is True)})
+    if method == "status":
+        for key, source in (("jobs_error", "jobs"),
+                            ("job_probe_error", "job_probe"),
+                            ("running_error", "running")):
+            if facts.get(key):
+                return _tick_exact(
+                    verdict, {"action": "raise", "source": source})
+        jobs = facts.get("jobs")
+        interval = facts.get("interval")
+        if type(jobs) is not list or len(jobs) > 10000:
+            return None
+        if type(interval) not in (int, float) \
+                or isinstance(interval, bool):
+            return None
+        import math
+        if not math.isfinite(interval) or interval <= 0:
+            return None
+        next_index = None
+        for index, job in enumerate(jobs):
+            if type(job) is not dict:
+                return None
+            if job.get("id_is_tick") is True \
+                    and job.get("next_run_present") is True:
+                next_index = index
+        return _tick_exact(verdict, {
+            "engine": "apscheduler",
+            "version_source": "version"
+            if facts.get("version_truthy") is True else "empty",
+            "running": bool(facts.get("scheduler_present") is True
+                            and facts.get("running_truthy") is True),
+            "interval_seconds": float(interval),
+            "job_count": len(jobs),
+            "next_run_index": next_index,
+        })
+    return None
