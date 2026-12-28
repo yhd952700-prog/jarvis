@@ -687,6 +687,11 @@ class ConsentManager:
                 withdrawn_at = consent_epoch_or_none(f.get("withdrawn_at"))
                 if withdrawn_at is None:
                     withdrawn_at = granted_at
+            if withdrawn_at is not None and withdrawn_at < granted_at:
+                # Withdrawal before the grant is inconsistent
+                # stock; read it at grant time, never earlier
+                # (consent-check-f 20261227).
+                withdrawn_at = granted_at
             ip_address = consent_evidence_or_none(
                 f.get("ip_address"), 128) \
                 if f.get("ip_address") is not None else None
@@ -705,7 +710,13 @@ class ConsentManager:
                 ip_address=ip_address, user_agent=user_agent,
                 version=version, metadata=metadata)
             pairs.append((r, cleaned))
-        return pairs
+        # One consent id is one record: duplicate stock rows
+        # presented twice and double-counted active (check f);
+        # the last row is the record's latest state.
+        seen = {}
+        for stored, cleaned in pairs:
+            seen[cleaned.consent_id] = (stored, cleaned)
+        return list(seen.values())
 
     def _rows(self, user_id: str) -> list[ConsentRecord]:
         """Cleaned consent row copies for read faces."""
@@ -725,6 +736,25 @@ class ConsentManager:
                 and record.expires_at <= record.granted_at:
             return False
         return not epoch_expired(record.expires_at, now=now)
+
+    @classmethod
+    def _active_rows(cls, rows, now: float):
+        """Active rows, withdrawal-superseded grants excluded.
+
+        An older granted row must not resurrect consent after a
+        newer withdrawal for the same purpose (consent-check-f:
+        stored partial withdrawal read has_consent True from the
+        pre-withdrawal grant).  A re-grant after the withdrawal
+        (granted_at later than withdrawn_at) is active again;
+        scope accumulation across live grants is unchanged.
+        """
+        withdrawn = {}
+        for r in rows:
+            if r.withdrawn_at is not None:
+                withdrawn[r.purpose] = max(
+                    withdrawn.get(r.purpose, 0.0), r.withdrawn_at)
+        return [r for r in rows if cls._is_active(r, now)
+                and r.granted_at > withdrawn.get(r.purpose, 0.0)]
 
     def grant_consent(
         self,
@@ -865,10 +895,9 @@ class ConsentManager:
             if scope is None:
                 return False
         now = time.time()
-        for record in reversed(self._rows(user_id)):
+        for record in reversed(
+                self._active_rows(self._rows(user_id), now)):
             if record.purpose != purpose:
-                continue
-            if not self._is_active(record, now):
                 continue
             if scope and record.scope and scope not in record.scope:
                 continue
@@ -898,8 +927,7 @@ class ConsentManager:
         if user_id is None:
             return []
         now = time.time()
-        return [r for r in self._rows(user_id)
-                if self._is_active(r, now)]
+        return self._active_rows(self._rows(user_id), now)
 
     def get_expired_consents(self) -> list[ConsentRecord]:
         """Get all expired consents across all users."""

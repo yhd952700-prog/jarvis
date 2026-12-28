@@ -23,6 +23,7 @@ disabled/denied and never match a real grant.
 from __future__ import annotations
 
 import math
+import unicodedata
 from itertools import islice
 from typing import Any, List, Optional, Tuple
 
@@ -52,6 +53,35 @@ __all__ = [
 ]
 
 
+def _noncharacter(ch: str) -> bool:
+    return 0xFDD0 <= ord(ch) <= 0xFDEF \
+        or (ord(ch) & 0xFFFE) == 0xFFFE
+
+
+def _split_secret(text: str) -> bool:
+    """Space/combining-mark split secret is the same secret.
+
+    ``sk- <token>`` and ``sk-`` + combining mark + token bypassed
+    the exact scan and rode into consent identity/evidence/reason
+    (consent-check-f 20261227); adjacent-token joins of the
+    mark-stripped spelling judge the same as the compact secret.
+    """
+    from .redaction import contains_secret
+
+    raw = text.split()
+    tokens = ["".join(ch for ch in token
+                       if not unicodedata.category(ch).startswith("M"))
+              for token in raw]
+    # Callers already exact-scanned the whole text: only joins
+    # and mark-stripped spellings are new shapes to judge.
+    candidates = [token for token, orig in zip(tokens, raw)
+                  if token != orig]
+    candidates += ["".join(tokens[i:i + n])
+                   for i in range(len(tokens))
+                   for n in (2, 3, 4) if i + n <= len(tokens)]
+    return any(contains_secret(candidate) for candidate in candidates)
+
+
 def grant_id_or_none(value: Any) -> Optional[str]:
     """Bounded single-line grant identity, canonical, or None.
 
@@ -60,16 +90,32 @@ def grant_id_or_none(value: Any) -> Optional[str]:
     (``role:`` / ``principal:`` / ``__unassigned__``) never become
     a grant identity (grant-check-f 20261227: a visible-bot /
     authorized-user list could carry the Casbin role subject or
-    a shadow spelling of the owner).
+    a shadow spelling of the owner).  Zs variants and whitespace
+    runs are one identity too (consent-check-f: a withdrawal for
+    ``marketing emails`` left the NBSP-spelled grant alive),
+    noncharacters / pure-mark / pure-punctuation names have no
+    visible substance, and reserved/human spellings split by
+    spaces judge as the reserved/human spelling itself.
     """
     judged = single_line_or_none(value, MAX_GRANT_ID_CHARS)
     if judged is None:
         return None
     canonical = normalize_principal(judged)
-    if not canonical or is_reserved_role_principal(canonical) \
-            or canonical == UNASSIGNED_PRINCIPAL \
-            or canonical.casefold().startswith(
-                RESERVED_PRINCIPAL_PREFIX):
+    canonical = " ".join(
+        "".join(" " if unicodedata.category(ch) == "Zs" else ch
+                for ch in canonical).split())
+    while canonical.replace(" ", "").casefold().startswith("human:"):
+        canonical = canonical.split(":", 1)[1].strip()
+        canonical = normalize_principal(canonical)
+    squashed = canonical.replace(" ", "").casefold()
+    if not canonical or any(_noncharacter(ch) for ch in canonical) \
+            or not (canonical == "*"
+                    or any(ch.isalnum() for ch in canonical)) \
+            or _split_secret(canonical) \
+            or is_reserved_role_principal(canonical) \
+            or squashed == UNASSIGNED_PRINCIPAL \
+            or squashed.startswith(
+                (RESERVED_PRINCIPAL_PREFIX, "role:")):
         return None
     return canonical
 
@@ -142,7 +188,7 @@ def consent_epoch_or_none(value: Any) -> Optional[float]:
     if not math.isfinite(number) or number < 0 \
             or number > 253402300799:
         return None
-    return number
+    return number + 0.0  # -0.0 reads canonical 0.0 (check f)
 
 
 def consent_map_or_empty(value: Any) -> dict:
@@ -239,8 +285,13 @@ def grant_reason_or_none(value: Any) -> Optional[str]:
         return ""
     # Sole audit-text authority (capability_value): the local
     # Cf-only check let Zl/Zp/CGJ and ESC/BEL controls ride the
-    # audit record (grant-check-f 20261227).
-    return audit_text_or_none(value, 2000)
+    # audit record (grant-check-f 20261227).  A space-split secret
+    # or a noncharacter still rode it (consent-check-f).
+    judged = audit_text_or_none(value, 2000)
+    if judged is None or any(_noncharacter(ch) for ch in judged) \
+            or _split_secret(judged):
+        return None
+    return judged
 
 
 def consent_evidence_or_none(value: Any, max_chars: int, *,
@@ -262,6 +313,11 @@ def consent_evidence_or_none(value: Any, max_chars: int, *,
     if any(ord(ch) < 0x20 or ord(ch) == 0x7f
            or "\ufe00" <= ch <= "\ufe0f"
            or "\U000e0100" <= ch <= "\U000e01ef" for ch in judged):
+        return None
+    # A space-split secret / noncharacter is garbage evidence too
+    # (consent-check-f 20261227).
+    if any(_noncharacter(ch) for ch in judged) \
+            or _split_secret(judged):
         return None
     return judged
 
