@@ -20,7 +20,8 @@ import os
 import re
 import ssl
 import stat
-from datetime import datetime, timezone
+import unicodedata
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -31,7 +32,14 @@ MAX_PATH = 8192
 MAX_HEADERS = 100
 MAX_HEADER_VALUE = 8192
 
-_DIGITS_RE = re.compile(r"^[0-9]{1,10}$")
+_DIGITS_RE = re.compile(r"0|[1-9][0-9]{0,9}")
+_HEADER_NAME_RE = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,128}")
+_BACKEND_NETS = tuple(ipaddress.ip_network(n) for n in (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+    "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10"))
+_MAX_VALIDITY = timedelta(days=3662)
+_WEAK_HASHES = frozenset({"md5", "sha1"})
+_STRONG_CURVES = frozenset({"secp256r1", "secp384r1", "secp521r1"})
 _PEM_BLOCK_RE = re.compile(
     rb"-----BEGIN ([A-Z0-9 ]+)-----.*?-----END \1-----", re.DOTALL)
 _HOP_BY_HOP = frozenset({
@@ -48,7 +56,7 @@ def judged_port(raw: Any, default: Any) -> Optional[int]:
         raw = default
         if type(raw) is int:
             return raw if 1 <= raw <= 65535 else None
-    if type(raw) is not str or not _DIGITS_RE.match(raw):
+    if type(raw) is not str or not _DIGITS_RE.fullmatch(raw):
         return None
     value = int(raw)
     return value if 1 <= value <= 65535 else None
@@ -88,7 +96,13 @@ def judged_backend_host(raw: Any) -> Optional[str]:
         return None
     if parsed.is_unspecified:
         return "127.0.0.1"
-    if parsed.is_loopback or parsed.is_private or parsed.is_link_local:
+    # is_private also covers TEST-NET/documentation/benchmark/
+    # reserved space -- explicit local networks only (cert-check-b).
+    mapped = getattr(parsed, "ipv4_mapped", None)
+    if mapped is not None:
+        parsed = mapped
+    if any(parsed.version == net.version and parsed in net
+           for net in _BACKEND_NETS):
         return str(parsed)
     return None
 
@@ -101,6 +115,18 @@ def judged_proxy_path(raw: Any) -> Optional[str]:
         return None
     if any(ord(ch) <= 0x20 or ord(ch) == 0x7F or ch == "\\" for ch in raw):
         return None
+    if "#" in raw:
+        return None
+    lowered = raw.lower()
+    for encoded in ("%00", "%5c"):
+        if encoded in lowered:
+            return None
+    if re.search(r"%(0[0-9a-f]|1[0-9a-f]|7f)", lowered):
+        return None
+    for segment in raw.split("?", 1)[0].split("/"):
+        decoded = segment.lower().replace("%2e", ".").replace("%252e", ".")
+        if decoded in (".", ".."):
+            return None
     return raw
 
 
@@ -108,7 +134,7 @@ def judged_content_length(raw: Any) -> Optional[int]:
     """Exact bounded Content-Length; absent reads 0."""
     if raw is None:
         return 0
-    if type(raw) is not str or not _DIGITS_RE.match(raw):
+    if type(raw) is not str or not _DIGITS_RE.fullmatch(raw):
         return None
     value = int(raw)
     return value if value <= MAX_BODY_BYTES else None
@@ -126,16 +152,39 @@ def judged_forward_headers(items: Any) -> list:
         name, value = item
         if type(name) is not str or type(value) is not str:
             continue
-        if not name or len(name) > 128 or len(value) > MAX_HEADER_VALUE:
+        if len(value) > MAX_HEADER_VALUE:
             continue
-        if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in name + value):
+        if not _HEADER_NAME_RE.fullmatch(name):
+            continue
+        if any(ord(ch) < 0x20 or ord(ch) == 0x7F
+               or unicodedata.category(ch) in ("Cf", "Co")
+               for ch in value):
             continue
         if name.lower() == "connection":
             named.update(
                 part.strip().lower() for part in value.split(",") if part.strip())
         rows.append((name, value))
-    return [(n, v) for n, v in rows
+    kept = [(n, v) for n, v in rows
             if n.lower() not in _HOP_BY_HOP and n.lower() not in named]
+    # Duplicate names with differing values are ambiguous (two
+    # Authorization headers ride as one identity) -- drop both;
+    # identical duplicates dedupe to one (cert-check-b).
+    seen = {}
+    ambiguous = set()
+    for name, value in kept:
+        key = name.lower()
+        if key in seen and seen[key] != value:
+            ambiguous.add(key)
+        seen.setdefault(key, value)
+    out = []
+    emitted = set()
+    for name, value in kept:
+        key = name.lower()
+        if key in ambiguous or key in emitted:
+            continue
+        emitted.add(key)
+        out.append((name, value))
+    return out
 
 
 def _judged_file(raw: Any, limit: int) -> Optional[Path]:
@@ -151,6 +200,75 @@ def _judged_file(raw: Any, limit: int) -> Optional[Path]:
     if not stat.S_ISREG(info.st_mode) or info.st_size > limit or info.st_size == 0:
         return None
     return path
+
+
+
+def _pem_only(data: bytes, kinds: frozenset) -> Optional[list]:
+    """PEM blocks of allowed kinds and nothing else but whitespace."""
+    blocks = _PEM_BLOCK_RE.findall(data)
+    if not blocks or any(kind not in kinds for kind in blocks):
+        return None
+    residue = _PEM_BLOCK_RE.sub(b"", data)
+    if residue.strip():
+        return None
+    return [m.group(0) for m in _PEM_BLOCK_RE.finditer(data)]
+
+
+def _public_key_strong(public_key: Any) -> bool:
+    """RSA>=2048 / EC P-256+ / Ed25519+ only; DSA and weak curves out."""
+    name = type(public_key).__name__
+    if name == "RSAPublicKey":
+        numbers = public_key.public_numbers()
+        return public_key.key_size >= 2048 and numbers.e >= 3 \
+            and numbers.e % 2 == 1
+    if name in ("EllipticCurvePublicKey", "ECPublicKey"):
+        return public_key.curve.name in _STRONG_CURVES
+    return name in ("Ed25519PublicKey", "Ed448PublicKey")
+
+
+def _parsed_certs(cert_bytes: bytes, now: Any):
+    """(leaf, None) or (None, reason): clean PEM, validity window,
+    bounded lifespan, strong key/signature, leaf not a CA."""
+    pem_blocks = _pem_only(cert_bytes, frozenset({b"CERTIFICATE"}))
+    if pem_blocks is None or len(pem_blocks) > 16:
+        return None, "invalid_certificate"
+    try:
+        from cryptography import x509
+    except Exception:  # noqa: BLE001
+        return None, "crypto_unavailable"
+    moment = now if type(now) is datetime else datetime.now(timezone.utc)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    leaf = None
+    for block in pem_blocks:
+        try:
+            parsed = x509.load_pem_x509_certificate(block)
+        except Exception:  # noqa: BLE001
+            return None, "invalid_certificate"
+        if leaf is None:
+            leaf = parsed
+        if moment < parsed.not_valid_before_utc:
+            return None, "not_yet_valid"
+        if moment > parsed.not_valid_after_utc:
+            return None, "expired"
+        if parsed.not_valid_after_utc - parsed.not_valid_before_utc \
+                > _MAX_VALIDITY:
+            return None, "validity_too_long"
+        hash_alg = parsed.signature_hash_algorithm
+        if hash_alg is not None and hash_alg.name.lower() in _WEAK_HASHES:
+            return None, "weak_signature"
+        if not _public_key_strong(parsed.public_key()):
+            return None, "weak_key"
+    try:
+        constraints = leaf.extensions.get_extension_for_class(
+            x509.BasicConstraints).value
+        if constraints.ca:
+            return None, "leaf_is_ca"
+    except x509.ExtensionNotFound:
+        pass
+    except Exception:  # noqa: BLE001
+        return None, "invalid_certificate"
+    return leaf, None
 
 
 def tls_pair_reason(cert: Any, key: Any, now: Any = None) -> Optional[str]:
@@ -181,31 +299,16 @@ def tls_pair_reason(cert: Any, key: Any, now: Any = None) -> Optional[str]:
         key_bytes = key_path.read_bytes()
     except OSError:
         return "missing_or_invalid_file"
-    blocks = _PEM_BLOCK_RE.findall(cert_bytes)
-    if not blocks or any(kind != b"CERTIFICATE" for kind in blocks):
-        return "invalid_certificate"
-    if len(blocks) > 16:
-        return "invalid_certificate"
+    leaf, reason = _parsed_certs(cert_bytes, now)
+    if reason is not None:
+        return reason
+    if _pem_only(key_bytes, frozenset({
+            b"PRIVATE KEY", b"RSA PRIVATE KEY", b"EC PRIVATE KEY"})) is None:
+        return "invalid_key"
     try:
-        from cryptography import x509
         from cryptography.hazmat.primitives import serialization
     except Exception:  # noqa: BLE001 - missing dep fails closed
         return "crypto_unavailable"
-    moment = now if type(now) is datetime else datetime.now(timezone.utc)
-    if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=timezone.utc)
-    leaf = None
-    for match in _PEM_BLOCK_RE.finditer(cert_bytes):
-        try:
-            parsed = x509.load_pem_x509_certificate(match.group(0))
-        except Exception:  # noqa: BLE001
-            return "invalid_certificate"
-        if leaf is None:
-            leaf = parsed
-        if moment < parsed.not_valid_before_utc:
-            return "not_yet_valid"
-        if moment > parsed.not_valid_after_utc:
-            return "expired"
     try:
         private = serialization.load_pem_private_key(key_bytes, password=None)
     except Exception:  # noqa: BLE001 - encrypted/garbage key
@@ -242,10 +345,43 @@ def judged_tls_client_context(cert: Any) -> Optional[ssl.SSLContext]:
     if cert_path is None:
         return None
     try:
+        cert_bytes = cert_path.read_bytes()
+    except OSError:
+        return None
+    # An expired/weak/CA leaf must not read as a ready pin: OpenSSL
+    # may ignore trust-anchor expiry (cert-check-b).
+    _leaf, reason = _parsed_certs(cert_bytes, None)
+    if reason is not None:
+        return None
+    try:
         ctx = ssl.create_default_context(cafile=str(cert_path))
     except (OSError, ssl.SSLError):
         return None
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_REQUIRED
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    return ctx
+
+
+def judged_ca_context(ca_file: Any) -> Optional[ssl.SSLContext]:
+    """Client context trusting a judged CA bundle, else ``None``.
+
+    ``SSL_CERT_FILE`` garbage/directory/missing must fail closed
+    with a neutral refusal, never an uncaught traceback and never
+    a silent fall-back to system trust (cert-check-b).
+    """
+    ca_path = _judged_file(ca_file, MAX_CERT_BYTES * 4)
+    if ca_path is None:
+        return None
+    try:
+        data = ca_path.read_bytes()
+    except OSError:
+        return None
+    if _pem_only(data, frozenset({b"CERTIFICATE"})) is None:
+        return None
+    try:
+        ctx = ssl.create_default_context(cafile=str(ca_path))
+    except (OSError, ssl.SSLError):
+        return None
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     return ctx

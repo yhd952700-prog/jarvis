@@ -168,10 +168,14 @@ def default_transport(
         # SSL_CERT_FILE 建上下文，其余仍不读环境。
         verify: Any = True
         ca_file = (os.environ.get("SSL_CERT_FILE") or "").strip()
-        if ca_file and os.path.isfile(ca_file):
-            import ssl
+        if ca_file:
+            # cert-check-b: garbage/missing CA fails closed neutral,
+            # never traceback, never silent system-trust fallback.
+            from src.common.cert_value import judged_ca_context
 
-            verify = ssl.create_default_context(cafile=ca_file)
+            verify = judged_ca_context(ca_file)
+            if verify is None:
+                raise OAuthTransportError("自定义 CA 证书不可用。") from None
         try:
             with httpx.Client(
                 timeout=timeout,

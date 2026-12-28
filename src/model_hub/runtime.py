@@ -109,16 +109,21 @@ def _provider_from_resolved(
     # 进日志。无环境代理时保持直连原行为。
     if provider_type == "openai" and base_url:
         import os
-        import ssl
 
         from .oauth import _env_proxy_for
 
         proxy = _env_proxy_for(base_url)
         if proxy:
             kwargs["proxy"] = proxy
-            cafile = os.environ.get("SSL_CERT_FILE")
-            if cafile and os.path.exists(cafile):
-                kwargs["verify"] = ssl.create_default_context(cafile=cafile)
+            cafile = (os.environ.get("SSL_CERT_FILE") or "").strip()
+            if cafile:
+                # cert-check-b: judged CA only, fail closed neutral.
+                from src.common.cert_value import judged_ca_context
+
+                verify = judged_ca_context(cafile)
+                if verify is None:
+                    raise BindingInvalidError("自定义 CA 证书不可用。")
+                kwargs["verify"] = verify
     provider = ProviderFactory.create_provider(provider_type, **kwargs)
     # 运行期归属标记：账本按 Key 归集 + 用量归员工（session 口径另算）。
     provider.model_config_id = hub_label_or_none(
