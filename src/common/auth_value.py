@@ -38,7 +38,9 @@ _SENSITIVE_SEGMENTS = frozenset({
     "sessionid", "bearer", "otp", "otpcode", "totp", "mfa",
     "2fa", "auth", "passphrase", "passcode", "pin", "jwt",
     "seed", "mnemonic", "private", "apikey", "authkey",
-    "sessionkey", "passw0rd"})
+    "sessionkey", "passw0rd", "pwd", "cvv", "authorization",
+    "signature", "csrf", "xsrf", "recovery", "key", "dsn",
+    "backupcode", "recoverycode"})
 # Reserved placeholder / namespace-prefix identities (auth-check-f):
 # "null"/"global_legacy"/"role:admin" rode as scope/issuer/aud/jti/
 # hash beside the real identities principal judgement refuses.
@@ -87,15 +89,63 @@ def _invisible(ch: str, *, identity: bool = False) -> bool:
         return identity
     if ch == "\u034f" or _is_variation_selector(ch) \
             or "\U000e0000" <= ch <= "\U000e007f" \
+            or "\u20d0" <= ch <= "\u20f0" \
+            or "\ufe20" <= ch <= "\ufe2f" \
             or _is_noncharacter(ch):
         return True
-    return unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+    # Enclosing marks (Me), private-use (Co) and unassigned (Cn)
+    # suffixes split one visual identity/text into shadows that
+    # rode issuer/text/metadata verbatim (auth-check-g).
+    return unicodedata.category(ch) in (
+        "Cc", "Cf", "Cs", "Zl", "Zp", "Me", "Co", "Cn")
 
 
 def _reserved_identity(canonical: str) -> bool:
+    # Namespace prefixes (agent:/bot:/space:/human/alice/...) are
+    # second identities beside the bare name on every approval/
+    # budget face, yet rode scope/issuer/aud/jti/hash/event/id
+    # here (auth-check-g); judgement delegates to the approval
+    # authority, no second table.
+    from src.common.approval_value import _reserved_identity as judge
     folded = "".join(canonical.split()).casefold()
-    return folded in _RESERVED_IDENTITIES or folded.startswith(
-        ("role:", "principal:"))
+    return folded in _RESERVED_IDENTITIES or judge(canonical)
+
+
+def _alias_identity(canonical: str) -> bool:
+    """Windows device/alias identity (auth-check-g).
+
+    CON/con.txt/nul/COM1 and trailing-dot spellings rode scope/
+    issuer/aud/jti/hash/event/id beside the bare identity while
+    space/member/oauth already refused them; device-stem
+    judgement delegates to the path authority.  Slash/colon
+    shapes stay (issuer URLs, read:docs scopes).
+    """
+    from src.common.path_value import _windows_alias_stem
+    return canonical.endswith(".") or _windows_alias_stem(
+        canonical.split(":", 1)[0])
+
+
+def _split_secret(text: str) -> bool:
+    """Separator-split secret is the same secret (auth-check-g).
+
+    ``s.k-<token>``/``ghp/.<token>`` rode metadata/claims/text
+    past the exact secret scan; compact and separator-folded
+    spellings judge by the session secret authority.
+    """
+    if secret_shaped_text(text):
+        return True
+    compact = "".join(
+        ch for ch in text
+        if ch not in "./|:_ \t"
+        and not unicodedata.category(ch).startswith("M"))
+    if secret_shaped_text(compact):
+        return True
+    for repl in ("_", "-"):
+        folded = re.sub(r"[./|: \t]+", repl, text)
+        folded = re.sub(r"[-_]{2,}", repl, folded)
+        if secret_shaped_text(folded):
+            return True
+    return False
 
 
 def _canonical_label(value: Any, cap: int,
@@ -129,8 +179,9 @@ def _canonical_label(value: Any, cap: int,
             or not (canonical == "*"
                     or any(unicodedata.category(ch)[0] in "LN"
                            for ch in canonical)) \
-            or (identity and _reserved_identity(canonical)) \
-            or secret_shaped_text(canonical):
+            or (identity and (_reserved_identity(canonical)
+                              or _alias_identity(canonical))) \
+            or _split_secret(canonical):
         return None
     return canonical
 
@@ -178,7 +229,7 @@ def auth_secret_or_none(value: Any) -> Optional[str]:
     # read a blank/oversized secret as judged (auth-check-c).
     if type(value) is not str or len(value) > 8192 \
             or not _visible_substance(value) \
-            or any(unicodedata.category(ch) in ("Cc", "Cs")
+            or any(_invisible(ch) and not _is_variation_selector(ch)
                    for ch in value):
         return None
     return value
@@ -278,7 +329,24 @@ def auth_metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
     params = session_params_or_none(value)
     if params is None:
         return None
-    return _drop_secret_keys(params)
+    cleaned = _drop_secret_keys(params)
+    # Separator-split secret / shadow text values rode claims
+    # and metadata under innocent keys (auth-check-g); the
+    # api-key metadata face already refused them.
+    stack = [cleaned]
+    while stack:
+        item = stack.pop()
+        if type(item) is str:
+            if _split_secret(item) or any(
+                    _invisible(ch) and not _is_variation_selector(ch)
+                    for ch in item):
+                return None
+        elif type(item) is dict:
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif type(item) in (list, tuple):
+            stack.extend(item)
+    return cleaned
 
 
 def auth_claims_or_none(value: Any) -> Optional[Dict[str, Any]]:
@@ -403,7 +471,8 @@ def judged_payload_or_none(payload: Any) -> Optional[Dict[str, Any]]:
 def auth_event_type_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > 128:
         return None
-    if secret_shaped_text(value) or _reserved_identity(value):
+    if _split_secret(value) or _reserved_identity(value) \
+            or _alias_identity(value):
         return None
     return value if _EVENT_TYPE_RE.match(value) else None
 
@@ -431,7 +500,7 @@ def auth_window_or_none(value: Any) -> Optional[float]:
 def auth_password_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or not value or len(value) > 1024 \
             or not _visible_substance(value) \
-            or any(unicodedata.category(ch) in ("Cc", "Cs")
+            or any(_invisible(ch) and not _is_variation_selector(ch)
                    for ch in value):
         return None
     return value
@@ -441,8 +510,9 @@ def auth_text_or_none(value: Any, cap: int) -> Optional[str]:
     if value is None:
         return None
     text = session_text_clean(value, cap)
-    if not text or any(_invisible(ch) and not _is_variation_selector(ch)
-                       for ch in text):
+    if not text or _split_secret(text) or any(
+            _invisible(ch) and not _is_variation_selector(ch)
+            for ch in text):
         return None
     return text
 
@@ -452,8 +522,8 @@ def api_key_id_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > 512:
         return None
     token = value.strip()
-    if not token or len(token) > 256 or secret_shaped_text(token) \
-            or _reserved_identity(
+    if not token or len(token) > 256 or _split_secret(token) \
+            or _alias_identity(token) or _reserved_identity(
                 unicodedata.normalize("NFKC", token)):
         return None
     return token if _EVENT_TYPE_RE.match(token) else None
@@ -492,7 +562,7 @@ def _clean_metadata_value(value: Any, depth: int,
             return _METADATA_BAD
         # Secret-shaped values under innocent keys and invisible/
         # noncharacter text rode into stored metadata (d).
-        if len(value) > 4096 or secret_shaped_text(value) \
+        if len(value) > 4096 or _split_secret(value) \
                 or any(_invisible(ch)
                        and not _is_variation_selector(ch)
                        for ch in value):
