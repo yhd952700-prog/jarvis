@@ -552,3 +552,96 @@ def hash_chain_or_none(value: Any) -> Optional[list]:
             return None
         out.append(judged)
     return out
+
+
+# --- stats-check 20261227: audit-stats presentation shapes ---
+# Dashboard previously passed the raw get_stats dict through (only
+# db_path popped): absolute paths, segment/quarantine/anchor/backup
+# shapes and secret-shaped writer/reason text rode into HTTP, garbage
+# counts crashed int(), negative/bool totals read as real, a bare
+# principal string was split into characters for the SQL scope.
+MAX_STATS_COUNT = 10 ** 15
+MAX_BREAKDOWN_ENTRIES = 1000
+MAX_SCOPE_PRINCIPALS = 10000
+_EVIDENCE_STATUSES = frozenset(
+    {"available", "segmented", "evidence_gap", "unavailable"})
+
+
+def stats_count(value: Any) -> int:
+    """Exact non-negative count, else 0 (never bool/str/container)."""
+    num = strict_int(value)
+    if num is None or not 0 <= num <= MAX_STATS_COUNT:
+        return 0
+    return num
+
+
+def stats_breakdown(value: Any) -> dict:
+    """Judged ``event_type:outcome -> count`` map, garbage dropped.
+
+    Keys are bounded single-line text with no secret shape; counts
+    are exact non-negative ints; entries are capped.
+    """
+    from src.common.redaction import contains_secret
+
+    if type(value) is not dict:
+        return {}
+    out = {}
+    for key, count in list(value.items())[:MAX_BREAKDOWN_ENTRIES]:
+        judged_key = text_or_none(key, MAX_TOKEN)
+        if not judged_key or contains_secret(judged_key):
+            continue
+        num = strict_int(count)
+        if num is None or not 0 <= num <= MAX_STATS_COUNT:
+            continue
+        out[judged_key] = num
+    return out
+
+
+def stats_principals(value: Any):
+    """Scope principals: None stays None (all), a bare string is ONE
+    principal (never its characters), garbage entries are dropped
+    fail-closed, duplicates collapse, the list is capped."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        value = [value]
+    if type(value) not in (list, tuple):
+        return []
+    out = []
+    seen = set()
+    for item in list(value)[:MAX_SCOPE_PRINCIPALS]:
+        judged = token_or_none(item, MAX_ID)
+        if judged is None or judged in seen:
+            continue
+        seen.add(judged)
+        out.append(judged)
+    return out
+
+
+def stats_presentation(value: Any) -> dict:
+    """Allowlisted audit-stats dict safe for HTTP presentation.
+
+    Only judged scalars survive; paths, segment/quarantine/anchor/
+    backup shapes and identity/reason text never ride along.
+    """
+    raw = value if type(value) is dict else {}
+    breakdown = stats_breakdown(raw.get("breakdown"))
+    total = stats_count(raw.get("total_events"))
+    noise = min(total, sum(
+        count for key, count in breakdown.items()
+        if key.split(":", 1)[0] == "state_change"))
+    out = {
+        "total_events": total,
+        "breakdown": breakdown,
+        "noise_events": noise,
+        "business_events": total - noise,
+        "failures": stats_count(raw.get("failures")),
+        "writer_epoch": stats_count(raw.get("writer_epoch")),
+        "writer_fence_total": stats_count(raw.get("writer_fence_total")),
+        "evidence_status": vocab_or_none(
+            raw.get("evidence_status"), _EVIDENCE_STATUSES) or "unavailable",
+    }
+    mode = token_or_none(raw.get("lease_identity_mode"), 64)
+    if mode is not None:
+        out["lease_identity_mode"] = mode
+    return out

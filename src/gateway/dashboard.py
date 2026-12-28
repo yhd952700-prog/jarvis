@@ -250,26 +250,26 @@ def _scoped_audit_stats(principals: Optional[List[str]]) -> Dict[str, Any]:
 
     绝对 ``db_path`` 永不出现在 HTTP 响应里。
     """
+    from ..common.audit_value import (
+        stats_breakdown,
+        stats_count,
+        stats_presentation,
+        stats_principals,
+    )
     from ..kernels.audit import audit_stats, get_audit_store
 
-    stats = dict(audit_stats())
-    stats.pop("db_path", None)
-    total = int(stats.get("total_events") or 0)
-    global_breakdown = dict(stats.get("breakdown") or {})
-    noise = sum(
-        int(count)
-        for key, count in global_breakdown.items()
-        if key.split(":", 1)[0] == "state_change"
-    )
-    stats["total_events"] = total
-    stats["noise_events"] = noise
-    stats["business_events"] = max(total - noise, 0)
+    # stats-check 20261227: allowlisted judged presentation only --
+    # raw get_stats paths/segment/anchor/backup/identity shapes
+    # never ride into HTTP, garbage counts never crash or fake.
+    stats = stats_presentation(audit_stats())
+    total = stats["total_events"]
     stats["definition"] = {
         "total_events": "全库存储的审计事件（与 /v1/ready 的 audit_store.total_events 同源）",
         "noise_events": "内核内部 state_change 事件（不进事件页、不进驾驶舱动态）",
         "business_events": "total_events - noise_events，即事件页可展示的业务事件",
         "visible_events": "当前账号子树可读的审计事件",
     }
+    principals = stats_principals(principals)
     if principals is None:
         stats["visible_events"] = total
         stats["visible_business_events"] = stats["business_events"]
@@ -282,31 +282,30 @@ def _scoped_audit_stats(principals: Optional[List[str]]) -> Dict[str, Any]:
         placeholders = ",".join(["?"] * len(principals))
         where = f" WHERE principal_id IN ({placeholders})"
         args = tuple(principals)
-        breakdown = {
-            f"{row[0]}:{row[1]}": int(row[2])
+        breakdown = stats_breakdown({
+            f"{row[0]}:{row[1]}": row[2]
             for row in conn.execute(
                 "SELECT event_type, outcome, COUNT(*) FROM audit_events"
                 + where
                 + " GROUP BY event_type, outcome",
                 args,
             ).fetchall()
-        }
+        })
         total = conn.execute(
             "SELECT COUNT(*) FROM audit_events" + where, args
         ).fetchone()[0]
-        return int(total), breakdown
+        return stats_count(total), breakdown
 
     visible, breakdown = get_audit_store()._read_only(_read)
-    visible_noise = sum(
-        int(count) for key, count in breakdown.items() if key.split(":", 1)[0] == "state_change"
-    )
+    visible_noise = min(visible, sum(
+        count for key, count in breakdown.items()
+        if key.split(":", 1)[0] == "state_change"))
     stats["visible_events"] = visible
-    stats["visible_business_events"] = max(visible - visible_noise, 0)
+    stats["visible_business_events"] = visible - visible_noise
     stats["scope"] = "principal_subtree"
     stats["scope_principals"] = list(principals)
     stats["breakdown"] = breakdown
     return stats
-
 
 @router.get("/dashboard/summary")
 def dashboard_summary(payload=Depends(require_bearer_payload)) -> Dict[str, Any]:
@@ -485,8 +484,9 @@ def event_breakdown(principals: Optional[List[str]] = None) -> Dict[str, Any]:
         if principals is None:
             from ..kernels.audit import audit_stats
 
-            stats = dict(audit_stats())
-            stats.pop("db_path", None)
+            from ..common.audit_value import stats_presentation
+
+            stats = stats_presentation(audit_stats())
         else:
             stats = _scoped_audit_stats(principals)
     except Exception as exc:
