@@ -1721,8 +1721,12 @@ class ConversationStore:
             raise ConversationStoreError("聊天消息不合规，未保存。")
         # No idempotency key is a documented shape: write every
         # time (key=""), never refuse the message for lacking one.
-        key = "" if client_request_id is None else \
-            chat_label_or_none(client_request_id, 128)
+        # Chat check e: one idempotency-key authority/cap with
+        # find/retract; NBSP shadow spelling double-executed.
+        key = "" if client_request_id is None or (
+            type(client_request_id) is str
+            and not client_request_id.strip()) else \
+            chat_client_request_id_or_none(client_request_id)
         if key is None:
             raise ConversationStoreError("聊天消息不合规，未保存。")
         (principal_id, _t, _r, content, _s) = _judged_message(
@@ -1781,7 +1785,8 @@ class ConversationStore:
         不再被二次认领。
         """
         key = chat_client_request_id_or_none(client_request_id)
-        if not key or chat_principal_or_none(principal_id) is None:
+        principal_id = chat_principal_or_none(principal_id)
+        if not key or principal_id is None:
             return None
         with self._lock:
             row = self._conn.execute(
@@ -1802,7 +1807,8 @@ class ConversationStore:
         动。FTS 索引同步清理，避免搜索翻出已撤回的消息。
         """
         key = chat_client_request_id_or_none(client_request_id)
-        if not key or chat_principal_or_none(principal_id) is None:
+        principal_id = chat_principal_or_none(principal_id)
+        if not key or principal_id is None:
             return False
         with self._lock:
             try:
@@ -1848,8 +1854,9 @@ class ConversationStore:
         """
         judged_status = chat_status_or_none(status)
         judged_turn = chat_turn_or_none(turn)
+        principal_id = chat_principal_or_none(principal_id)
         if judged_status is None or judged_turn is None \
-                or chat_principal_or_none(principal_id) is None:
+                or principal_id is None:
             return
         with self._lock:
             try:
@@ -1870,7 +1877,8 @@ class ConversationStore:
 
         返回的列表可直接作为多轮上下文的历史片段。``limit`` 为 None 时全量。
         """
-        if chat_principal_or_none(principal_id) is None:
+        principal_id = chat_principal_or_none(principal_id)
+        if principal_id is None:
             return []
         query = (
             "SELECT role, content FROM conversation_turns "
@@ -1900,7 +1908,8 @@ class ConversationStore:
         的读取口，不改动既有调用方契约。``status`` / ``attachments`` 随行
         回显（P0-2 中断恢复 / P1-8 附件）。
         """
-        if chat_principal_or_none(principal_id) is None:
+        principal_id = chat_principal_or_none(principal_id)
+        if principal_id is None:
             return []
         query = (
             "SELECT turn, role, content, created_at, status, attachments "
@@ -1913,7 +1922,8 @@ class ConversationStore:
 
     def load_recent(self, principal_id: str, limit: int) -> List[Dict[str, str]]:
         """返回最近 ``limit`` 条历史消息（保持顺序）。"""
-        if chat_principal_or_none(principal_id) is None:
+        principal_id = chat_principal_or_none(principal_id)
+        if principal_id is None:
             return []
         query = (
             "SELECT role, content FROM conversation_turns "
@@ -1934,7 +1944,8 @@ class ConversationStore:
 
     def get_summary(self, principal_id: str) -> str:
         """读取该主体已持久化的「超出窗口」分层摘要（无则空串）。"""
-        if chat_principal_or_none(principal_id) is None:
+        principal_id = chat_principal_or_none(principal_id)
+        if principal_id is None:
             return ""
         with self._lock:
             row = self._conn.execute(
@@ -1955,7 +1966,8 @@ class ConversationStore:
         「关键事实」层（见 ``deterministic_summary``）。
         """
         keep = chat_keep_or_none(keep_messages)
-        if keep is None or chat_principal_or_none(principal_id) is None:
+        principal_id = chat_principal_or_none(principal_id)
+        if keep is None or principal_id is None:
             return 0
         max_summary_chars = SUMMARY_MAX_CHARS * 3
         with self._lock:
@@ -2034,7 +2046,8 @@ class ConversationStore:
 
     def get_last_turn(self, principal_id: str) -> int:
         """返回该主体已进行到的轮数（无记录返回 0）。"""
-        if chat_principal_or_none(principal_id) is None:
+        principal_id = chat_principal_or_none(principal_id)
+        if principal_id is None:
             return 0
         with self._lock:
             row = self._conn.execute(
@@ -2045,7 +2058,8 @@ class ConversationStore:
 
     def message_count(self, principal_id: str) -> int:
         """该主体已落盘消息条数（压缩/撤回响应计数用）。"""
-        if chat_principal_or_none(principal_id) is None:
+        principal_id = chat_principal_or_none(principal_id)
+        if principal_id is None:
             return 0
         with self._lock:
             row = self._conn.execute(
@@ -2067,7 +2081,8 @@ class ConversationStore:
         工具副作用、审计、用量不在撤回范围（路由层明示）。
         无消息返回 None；存储失败抛 ConversationStoreError。
         """
-        if chat_principal_or_none(principal_id) is None:
+        principal_id = chat_principal_or_none(principal_id)
+        if principal_id is None:
             return None
         with self._lock:
             try:
@@ -2076,7 +2091,8 @@ class ConversationStore:
                     "WHERE principal_id = ?",
                     (principal_id,),
                 ).fetchone()
-                if chat_principal_or_none(principal_id) is None:
+                principal_id = chat_principal_or_none(principal_id)
+                if principal_id is None:
                     return None
                 if not row or stored_turn(row[0]) == 0:
                     return None
@@ -2142,7 +2158,8 @@ class ConversationStore:
 
     def clear(self, principal_id: str) -> None:
         """清空该主体的对话历史（对应 ``reset`` 语义）。"""
-        if chat_principal_or_none(principal_id) is None:
+        principal_id = chat_principal_or_none(principal_id)
+        if principal_id is None:
             return
         with self._lock:
             try:
@@ -2174,7 +2191,8 @@ class ConversationStore:
 
     def has_rows(self, principal_id: str) -> bool:
         """该主体是否有任何已落盘的对话消息（用于新旧键择优）。"""
-        if chat_session_id_or_none(principal_id) is None:
+        principal_id = chat_principal_or_none(principal_id)
+        if principal_id is None:
             return False
         with self._lock:
             row = self._conn.execute(
@@ -3220,9 +3238,9 @@ class ConversationStore:
         for principal_id, turns in principals:
             name = chat_principal_or_none(principal_id)
             if name and type(turns) is int and turns >= 0:
-                judged[name] = turns
-            if len(judged) >= 1000:
-                break
+                # Shadow spellings are one principal: sum.
+                if name in judged or len(judged) < 1000:
+                    judged[name] = judged.get(name, 0) + turns
         return {
             "total_turns": total if type(total) is int and total >= 0 else 0,
             "principals": judged,

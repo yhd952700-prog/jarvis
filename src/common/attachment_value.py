@@ -41,9 +41,33 @@ def _exact_text(value: Any, max_chars: int) -> Optional[str]:
         code = ord(char)
         if code < 32 or code == 127 or 0xD800 <= code <= 0xDFFF:
             return None
-        if unicodedata.category(char) in ("Cf", "Cc"):
+        if unicodedata.category(char) in ("Cf", "Cc", "Zl", "Zp"):
+            return None
+        # Chat check e: noncharacters/CGJ are invisible in a
+        # filename and split one visual path into two.
+        if 0xFDD0 <= code <= 0xFDEF or (code & 0xFFFE) == 0xFFFE \
+                or code == 0x034F:
             return None
     return value
+
+
+_WINDOWS_RESERVED = frozenset(
+    {"con", "prn", "aux", "nul"}
+    | {f"com{i}" for i in range(10)}
+    | {f"lpt{i}" for i in range(10)})
+
+
+def _reserved_segment(segment: str) -> bool:
+    # ADS (file.txt:stream) and Windows device stems (CON.txt,
+    # dir/CON) never store: on Windows they alias a device or
+    # a hidden stream, not the displayed file.
+    if ":" in segment:
+        return True
+    stem = segment.split(".", 1)[0].strip().casefold()
+    stem = "".join(
+        {"¹": "1", "²": "2", "³": "3"}.get(c, c)
+        for c in stem)
+    return stem in _WINDOWS_RESERVED
 
 
 def _secret_shaped(text: str) -> bool:
@@ -68,6 +92,9 @@ def attachment_path_or_none(value: Any) -> Optional[str]:
     # stored-row read face); ".." never is.
     if ".." in parts or not any(part not in ("", ".") for part in parts):
         return None
+    if any(_reserved_segment(part) for part in parts
+           if part not in ("", ".")):
+        return None
     if _secret_shaped(path):
         return None
     return path
@@ -80,6 +107,8 @@ def attachment_name_or_none(value: Any) -> Optional[str]:
     if name is None or not name.strip() or name != name.strip():
         return None
     if name in (".", "..") or "/" in name or "\\" in name:
+        return None
+    if _reserved_segment(name):
         return None
     if _secret_shaped(name):
         return None
@@ -101,7 +130,9 @@ def chat_attachment_paths(value: Any) -> Optional[List[str]]:
     paths: List[str] = []
     for item in value:
         try:
-            raw = item.get("path") if type(item) is dict \
+            raw = {k: v for k, v in dict.items(item)
+                   if type(k) is str}.get("path") \
+                if type(item) is dict \
                 else getattr(item, "path", None)
         except Exception:  # noqa: BLE001 - evil property hook
             return None

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 import unicodedata
 from typing import Any, Dict, List, Optional
 
@@ -36,6 +37,37 @@ CHAT_STATUSES = frozenset(
 CHAT_CONTENT_MAX_CHARS = 100_000
 CHAT_TURN_MAX = 1_000_000_000
 CHAT_PRINCIPAL_MAX_CHARS = 512
+
+
+def _noncharacter(char: str) -> bool:
+    code = ord(char)
+    return 0xFDD0 <= code <= 0xFDEF or (code & 0xFFFE) == 0xFFFE
+
+
+def _canonical_label(value: str) -> str:
+    """NFC + Zs folding + whitespace collapse: one spelling."""
+    folded = "".join(
+        " " if unicodedata.category(char) == "Zs" else char
+        for char in unicodedata.normalize("NFC", value))
+    return " ".join(folded.split())
+
+
+def _split_secret(value: str) -> bool:
+    from .redaction import contains_secret
+    if contains_secret(value):
+        return True
+    tokens = value.split()
+    return len(tokens) >= 2 and any(
+        contains_secret("".join(tokens[i:i + 4]))
+        for i in range(len(tokens)))
+
+
+def _exact_view(record: Any) -> Dict[str, Any]:
+    """Exact-str-key view; evil subclass keys never hash/eq."""
+    if type(record) is not dict:
+        return {}
+    return {key: val for key, val in dict.items(record)
+            if type(key) is str}
 
 
 def chat_role_or_none(value: Any) -> Optional[str]:
@@ -71,39 +103,53 @@ def chat_content_or_none(value: Any) -> Optional[str]:
     # Empty assistant partials are legitimate; draft body keeps
     # newline/tab and refuses controls/surrogates/format chars.
     # Judgement only -- stored text keeps its own spacing.
-    if draft_body_or_none(value) is None:
+    if draft_body_or_none(value) is None or any(
+            _noncharacter(char) for char in value):
         return None
     return value.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def chat_principal_or_none(value: Any) -> Optional[str]:
-    if type(value) is not str:
+    # Chat check e: NBSP/multi-space/NFD spellings split one
+    # principal into two histories (write trimmed, reads used
+    # the raw spelling), reserved role:/principal:/global_legacy
+    # and split-secret/noncharacter/pure-mark names rode.  The
+    # principal is the persisted session key, so shape delegates
+    # to the session-token sole authority on the NFC spelling;
+    # consumers must use this judged value, never the raw input.
+    if type(value) is not str or len(value) > CHAT_PRINCIPAL_MAX_CHARS + 64:
         return None
-    # Thread check b: secret-shaped / role: principal keys rode
-    # stats verbatim.  Composite session keys
-    # (jarvis-{principal}-{session}) stay legitimate.
-    label = draft_label_or_none(value)
-    if not label or len(label) > CHAT_PRINCIPAL_MAX_CHARS:
+    from .session_value import chat_session_id_or_none
+    label = chat_session_id_or_none(
+        unicodedata.normalize("NFC", value))
+    if not label:
         return None
-    if label.lower().startswith("role:"):
-        return None
-    from .redaction import contains_secret
-    if contains_secret(label):
+    squashed = label.casefold()
+    if squashed in ("global_legacy", "__unassigned__") or \
+            squashed.startswith(("role:", "principal:")):
         return None
     return label
 
 
 def chat_label_or_none(value: Any, max_chars: int) -> Optional[str]:
-    if type(value) is not str:
+    if type(value) is not str or type(max_chars) is not int \
+            or not 1 <= max_chars <= 65536 or len(value) > 65536:
         return None
     label = draft_label_or_none(value)
-    if label is None or len(label) > max_chars:
+    if label is None:
         return None
-    if label:
-        # Secret-shaped labels (participant/title/bot names) never ride.
-        from .redaction import contains_secret
-        if contains_secret(label):
-            return None
+    # Chat check e: noncharacters/Zl/Zp/CGJ rode labels and
+    # NBSP/NFD spellings listed one title/id twice; a split
+    # secret ("sk- <token>") bypassed the exact scan.
+    if any(_noncharacter(char) or ord(char) == 0x034F
+           or unicodedata.category(char) in ("Zl", "Zp")
+           for char in label):
+        return None
+    label = _canonical_label(label)
+    if len(label) > max_chars:
+        return None
+    if label and _split_secret(label):
+        return None
     return label
 
 
@@ -131,6 +177,7 @@ def stored_content(value: Any) -> str:
         if char in "\n\t" or not (
             ord(char) < 32 or ord(char) == 127
             or 0xD800 <= ord(char) <= 0xDFFF
+            or _noncharacter(char)
             or (unicodedata.category(char) == "Cf"
                 and char not in "\u200c\u200d")))
 
@@ -156,8 +203,22 @@ def stored_seq(value: Any) -> int:
     return value if 0 <= value <= 2 ** 63 - 1 else 0
 
 
+CHAT_CLIENT_REQUEST_ID_MAX_CHARS = 128
+
+
 def chat_client_request_id_or_none(value: Any) -> Optional[str]:
-    return chat_label_or_none(value, 512) or None
+    # Gateway fields cap the idempotency key at 128; the find/
+    # retract face judged 512, so a key presave could never
+    # store was still searchable.  One cap, canonical spelling
+    # (NBSP variant previously double-executed), visible base.
+    label = chat_label_or_none(
+        value, CHAT_CLIENT_REQUEST_ID_MAX_CHARS)
+    if not label or not any(
+            not unicodedata.category(char).startswith("M")
+            and unicodedata.category(char) != "Cf"
+            for char in label):
+        return None
+    return label
 
 
 def stored_turn(value: Any) -> int:
@@ -176,9 +237,16 @@ CHAT_EPOCH_MAX = 4102444800.0  # 2100-01-01; beyond is garbage
 def stored_epoch(value: Any) -> float:
     if type(value) not in (int, float):
         return 0.0
+    # Chat check e: a huge int crashed float(); a future stamp
+    # (up to 2100) pinned a tampered row forever-fresh in
+    # activity order.  Future beyond clock skew reads 0.
+    if type(value) is int and not 0 <= value <= CHAT_EPOCH_MAX:
+        return 0.0
     number = float(value)
-    return number if math.isfinite(number) \
-        and 0 <= number <= CHAT_EPOCH_MAX else 0.0
+    if not math.isfinite(number) or number < 0 \
+            or number > time.time() + 300:
+        return 0.0
+    return number + 0.0  # -0.0 reads 0.0
 
 
 def chat_limit_or_none(value: Any) -> Optional[int]:
@@ -187,9 +255,10 @@ def chat_limit_or_none(value: Any) -> Optional[int]:
     Callers treat None as "no rows" for an explicit limit --
     sqlite ``LIMIT -1`` silently meant "all rows" before.
     """
-    if type(value) is not int:
+    if type(value) is not int or value < 0:
         return None
-    return value if value >= 0 else None
+    # Astronomical explicit limit staged an unbounded page.
+    return min(value, 100_000)
 
 
 # -- attachments (chat check 2026-12-27 residual b) --
@@ -213,6 +282,7 @@ def _judged_attachment(item: Any) -> Optional[Dict[str, Any]]:
     # shapes never store or ride back out.
     if type(item) is not dict:
         return None
+    item = _exact_view(item)
     from .attachment_value import (
         attachment_name_or_none, attachment_path_or_none)
     raw_path = attachment_path_or_none(dict.get(item, "path"))
@@ -264,7 +334,8 @@ def chat_attachments_or_none(
     judged: List[Dict[str, Any]] = []
     for item in list(value):
         clean = _judged_attachment(item)
-        if clean is None:
+        if clean is None or clean["path"] in {
+                entry["path"] for entry in judged}:
             return None
         judged.append(clean)
     return judged
@@ -299,7 +370,8 @@ def stored_attachments(raw: Any) -> List[Dict[str, Any]]:
     cleaned: List[Dict[str, Any]] = []
     for item in parsed[:CHAT_ATTACHMENTS_MAX]:
         clean = _judged_attachment(item)
-        if clean is not None:
+        if clean is not None and clean["path"] not in {
+                entry["path"] for entry in cleaned}:
             cleaned.append(clean)
     return cleaned
 
@@ -395,19 +467,20 @@ def chat_nav_verdict_or_none(
     """
     if type(verdict) is not dict or type(params) is not dict:
         return None
-    if set(dict.keys(verdict)) != {
-            "matched", "page_id", "page_index"}:
+    verdict = _exact_view(verdict)
+    params = _exact_view(params)
+    if set(verdict) != {"matched", "page_id", "page_index"}:
         return None
-    if not isinstance(page_order, (list, tuple)) \
+    if type(page_order) not in (list, tuple) \
             or not 0 < len(page_order) <= 256:
         return None
     order = list(page_order)
     if any(type(page) is not str or not page for page in order) \
             or len(set(order)) != len(order):
         return None
-    has_text = dict.get(params, "has_text")
-    open_hint = dict.get(params, "open_hint")
-    hits = dict.get(params, "page_hits")
+    has_text = params.get("has_text")
+    open_hint = params.get("open_hint")
+    hits = params.get("page_hits")
     if type(has_text) is not bool or type(open_hint) is not bool:
         return None
     if type(hits) is not list or len(hits) != len(order) \
@@ -422,9 +495,9 @@ def chat_nav_verdict_or_none(
                             "page_id": order[index],
                             "page_index": index}
                 break
-    matched = dict.get(verdict, "matched")
-    page_id = dict.get(verdict, "page_id")
-    page_index = dict.get(verdict, "page_index")
+    matched = verdict.get("matched")
+    page_id = verdict.get("page_id")
+    page_index = verdict.get("page_index")
     if type(matched) is not bool or type(page_index) is not int \
             or not (page_id is None or type(page_id) is str):
         return None
@@ -453,7 +526,20 @@ def shared_include_unassigned(value: Any) -> bool:
 
 
 def shared_thread_id_or_none(value: Any) -> Optional[str]:
-    return chat_label_or_none(value, SHARED_THREAD_ID_MAX_CHARS) or None
+    # Generated ids are single tokens (shared-<hex>); a spaced/
+    # NBSP/reserved spelling previously listed as a second
+    # thread get could never reach.  Session-token authority.
+    if type(value) is not str \
+            or len(value) > SHARED_THREAD_ID_MAX_CHARS + 64:
+        return None
+    from .session_value import session_id_or_none
+    label = session_id_or_none(
+        unicodedata.normalize("NFC", value),
+        SHARED_THREAD_ID_MAX_CHARS)
+    if not label or label.casefold() in (
+            "global_legacy", "__unassigned__"):
+        return None
+    return label
 
 
 SHARED_UNASSIGNED_OWNER = "__unassigned__"
@@ -516,7 +602,7 @@ def shared_participants_or_empty(value: Any) -> List[str]:
             return []
         try:
             value = json.loads(value)
-        except (json.JSONDecodeError, ValueError):
+        except (json.JSONDecodeError, ValueError, RecursionError):
             return []
     if type(value) is not list:
         return []
@@ -568,6 +654,14 @@ def stored_shared_active_bot(value: Any, participants: List[str]) -> str:
 
 
 def stored_shared_message(row: Any) -> Dict[str, Any]:
+    # Chat check e: a short/garbage row crashed unpacking and
+    # bot_name used the label face, so role:admin and NBSP
+    # shadow bots rode; participant identity is the shared-bot
+    # authority.  Garbage rows read an empty message.
+    if type(row) not in (list, tuple) or len(row) != 6:
+        return {"seq": 0, "bot_name": "", "role": "",
+                "kind": "message", "content": "",
+                "created_at": 0.0}
     seq, bot_name, role, kind, content, created_at = row
     clean_kind = kind if type(kind) is str and kind in (
         "message", "event") else "message"
@@ -580,7 +674,7 @@ def stored_shared_message(row: Any) -> Dict[str, Any]:
             text = ""
     return {
         "seq": stored_turn(seq),
-        "bot_name": chat_label_or_none(bot_name, SHARED_BOT_MAX_CHARS) or "",
+        "bot_name": shared_bot_name_or_none(bot_name) or "",
         "role": clean_role,
         "kind": clean_kind,
         "content": text[:SHARED_MESSAGE_MAX_CHARS],
