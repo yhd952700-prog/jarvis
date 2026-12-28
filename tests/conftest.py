@@ -1159,6 +1159,13 @@ def _forbid_deleting_repository_files(tmp_path_factory):
         # 仓库之外：只有两侧都在声明的临时根内才放行；否则归属无法确认 → 拒绝。
         if _scratch(lexical) and _scratch(resolved):
             return
+        # ci38: unlinking a symlink in scratch removes only the
+        # link, never its target (/dev/null marker test) --
+        # lexical scratch + symlink is provably own cleanup.
+        if kind in ("os.unlink", "os.remove",
+                    "pathlib.Path.unlink") \
+                and _scratch(lexical) and lexical.is_symlink():
+            return
         # multiprocessing 共享内存 arena 的自有清理（2026-12-25 ci-dc，
         # CI 51802115208 golden 跨进程锁用例）：CPython heap.Arena 在
         # /dev/shm 建 ``pym-<pid>-<随机>`` 后立即 os.unlink 名字（fd

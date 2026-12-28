@@ -75,7 +75,7 @@ def test_throttle_garbage_decision_defers(monkeypatch):
 
 def test_account_spend_saturates_finite():
     m = ResourceQuotaManager()
-    m.create_quota(ResourceScope.L3, "big", ResourceType.CPU, 1e308)
+    m.create_quota(ResourceScope.L3, "big", ResourceType.CPU, 1_000_000.0)
     assert m.account_spend(ResourceType.CPU, 1e308, "big") == 1
     assert m.account_spend(ResourceType.CPU, 1e308, "big") == 1
     quota = m.get_quota(ResourceScope.L3, "big", ResourceType.CPU)

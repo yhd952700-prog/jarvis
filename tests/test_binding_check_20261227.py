@@ -48,7 +48,8 @@ def test_probation_gate_item_shapes_fail_closed():
         assert SECRET not in repr(out)
     assert seen == []
     # No bot named at all keeps the legacy allow.
-    assert gate({"title": "x"}) == {"allow": True, "reason": "no_bot_named"}
+    assert gate({"title": "x"}) == {"allow": True, "reason": "no_bot_named",
+                                    "approval_id": None}
     # Evil dict subclass hooks never run.
     class Evil(dict):
         def get(self, key, default=None):

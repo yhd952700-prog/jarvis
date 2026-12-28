@@ -280,7 +280,7 @@ def _url_tail_shadow(tail: str) -> bool:
         if ch in ("\u200c", "\u200d"):
             continue
         if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Co", "Cn",
-                                "Zl", "Zp"):
+                                        "Zl", "Zp"):
             return True
     path, _, query = tail.partition("?")
     for segment in path.split("/"):

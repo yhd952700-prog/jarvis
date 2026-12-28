@@ -353,7 +353,7 @@ export function roundDecimal(x: number, digits: number): string {
   const whole = text.slice(0, -digits);
   const fracDigits = text.slice(-digits).replace(/0+$/, "");
   const body = fracDigits ? `${whole}.${fracDigits}` : whole;
-  return negative ? `-${body}` : body;
+  return negative && scaled !== 0n ? `-${body}` : body;
 }
 
 function err(error: string, message: string): Record<string, unknown> {

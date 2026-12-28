@@ -70,7 +70,7 @@ def _identity(v: Any) -> Optional[str]:
     # a//b posed beside the bare id while provider/model
     # slash ids (openai/gpt-4) are legitimate single segments.
     if "\\" in x or any(seg in ("", ".", "..")
-                          for seg in x.split("/")):
+                        for seg in x.split("/")):
         return None
     return x
 

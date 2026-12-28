@@ -683,7 +683,22 @@ def department_or_none(value: Any) -> Optional[str]:
         return None
     if not text.strip():
         return ""
-    return _label_judged(text, 128)
+    judged = _label_judged(text, 128)
+    if judged is not None:
+        return judged
+    # ci38: a department title "Team: Alpha" is prose, not a
+    # namespace identity (team:alpha).  Colon+space with a
+    # container head keeps; actor heads (agent: alice) refuse.
+    import re as _re
+    m = _re.fullmatch(r"([A-Za-z][A-Za-z ]{0,30}): (\S.*)", text.strip())
+    if m and m.group(1).strip().casefold() not in (
+            "agent", "human", "bot", "user", "owner", "role",
+            "principal", "system", "space", "company", "admin",
+            "root", "session", "device", "jarvis", "ceo",
+            "employee", "member", "null", "none", "undefined"):
+        from .catalog_value import label_or_none as _label
+        return _label(text.strip(), 128, allow_reserved=True)
+    return None
 
 
 def binding_row_out(row: Any) -> Optional[Dict[str, Any]]:

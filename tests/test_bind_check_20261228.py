@@ -72,8 +72,11 @@ def test_identity_key_conflict_and_shadow_key_refused():
     assert bot_key_state(
         {"bot_id": "alice", "assignee_id": "ａｌｉｃｅ"}
     ) == ("named", "alice")
+    # ci38: goal_id + queue id are not one identity (ci37 s3_2
+    # real promoted item carries both); goal_id wins.
     assert executor_item_or_none(
-        {"description": "do x", "goal_id": "g1", "id": "g2"}) is None
+        {"description": "do x", "goal_id": "g1", "id": "g2"}
+    )["goal_id"] == "g1"
     assert executor_item_or_none(
         {"description": "do x", "bot_id": "alice",
          "assignee_id": "mallory"}) is None

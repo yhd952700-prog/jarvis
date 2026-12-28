@@ -111,14 +111,14 @@ def test_selfupgrade_journal_chain_waits_and_links_prev(tmp_path):
     def other_writer():
         with store.journal_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(
-                {"event": "other", "line_sha256": "abc123"}) + "\n")
+                {"event": "other", "line_sha256": "a" * 64}) + "\n")
 
     _run_blocked(lambda: store.journal({"event": "second"}),
                  f"{store.journal_path}.lock", during=other_writer)
     lines = [json.loads(line) for line in
              store.journal_path.read_text(encoding="utf-8").splitlines()]
     assert lines[-1]["event"] == "second"
-    assert lines[-1]["prev"] == "abc123"
+    assert lines[-1]["prev"] == "a" * 64
 
 
 def test_selfupgrade_failure_counts_on_fresh_disk_state(tmp_path, monkeypatch):

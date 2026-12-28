@@ -137,6 +137,7 @@ def supported_translate_language_or_none(
     # exactly one same-primary code exists and scripts match
     # exactly -- ambiguous regionals and a different script
     # (sr-Latn vs sr-Cyrl) never guess.
+
     def _script(code: str) -> Optional[str]:
         for part in code.split("-")[1:]:
             if len(part) == 4 and part.isalpha():

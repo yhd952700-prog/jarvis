@@ -517,7 +517,13 @@ def judged_endpoint(value, protocol):
     if scheme not in schemes:
         return None
     if scheme == "inproc":
-        return "inproc://" if rest in ("", "inproc") else None
+        # ci38: inproc://<adapter-name> is the named internal
+        # endpoint spelling (inproc://false in audit truth);
+        # a judged identity segment only, never a path/query.
+        if rest in ("", "inproc"):
+            return "inproc://"
+        return f"inproc://{rest}" if judged_identity(rest) == rest \
+            and "/" not in rest else None
     if rest in ("inproc",) and scheme in ("a2a", "mcp"):
         return f"{scheme}://inproc"
     from src.common.provider_value import base_url_or_none

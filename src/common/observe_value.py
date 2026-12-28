@@ -35,6 +35,17 @@ def key_text(value: Any) -> str:
 
 
 def bounded_text(value: Any, default: str = "unknown") -> str:
+    # ci38: boot/death-report text is prose, not an identity
+    # label -- "RuntimeError: file is not a database" and the
+    # master-key ACL advisory folded to "-" under the metrics
+    # label judgement (colon-space / namespace shadow).  Keep
+    # container/secret/invisible refusal, allow prose shape.
+    from .catalog_value import label_or_none
+    if type(value) is str and len(value) <= MAX_TEXT + 64:
+        judged = label_or_none(
+            value, MAX_TEXT, allow_reserved=True)
+        if judged is not None:
+            return judged
     return _label(value, default, MAX_TEXT)
 
 

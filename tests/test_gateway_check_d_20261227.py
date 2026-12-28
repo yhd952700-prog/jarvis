@@ -62,7 +62,7 @@ def test_registry_reads_garbage_and_tampered_rows():
 
 
 def test_adapter_garbage_transport_and_handler():
-    cfg = AdapterConfig(name="a", protocol=ProtocolType.A2A, endpoint="x",
+    cfg = AdapterConfig(name="a", protocol=ProtocolType.A2A, endpoint="a2a://inproc",
                         config={"transport": "SECRET"})
     adapter = A2AAdapter(cfg)
     assert adapter._real_transport_configured() is False

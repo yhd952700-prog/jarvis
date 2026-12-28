@@ -639,7 +639,12 @@ class WorkflowRuntime:
         def_version = workflow_version_or_none(
             definition_record.get("version", 1))
         judged_background = workflow_bool_or_none(background)
-        judged_space = workflow_label_or_none(space_id)
+        # ci38: space:evil is an invalid Space to register
+        # (invalid_space, non-durable), not a malformed
+        # definition record -- label judgement refused the
+        # namespace spelling before durable validity ran.
+        judged_space = space_id if type(space_id) is str \
+            and len(space_id) <= 256 else None
         if def_id is None or not isinstance(definition, dict) \
                 or def_version is None or judged_background is None \
                 or judged_space is None:
@@ -654,6 +659,9 @@ class WorkflowRuntime:
                 durable_state = "invalid_space"
             else:
                 durable_state = "active"
+        elif space_id and not durable_is_valid_id(space_id):
+            # Never store a namespace/garbage Space identity.
+            space_id = ""
         run = self.store.create_run(
             definition,
             def_id=def_id,

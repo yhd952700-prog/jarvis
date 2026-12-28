@@ -140,6 +140,14 @@ RESERVED_PRINCIPAL_NAMESPACES = (
     "member:", "employee:", "ceo:", "jarvis:", "session:",
     "device:")
 
+#: Actor namespaces: a dotted spelling names a person beside
+#: the bare principal.  System/container stems (jarvis, system,
+#: service, space, company, team, group, session, device) keep
+#: dotted canonical ids.
+_ACTOR_NAMESPACE_STEMS = frozenset({
+    "role", "principal", "human", "agent", "bot", "user",
+    "owner", "admin", "root", "member", "employee", "ceo"})
+
 
 def reserved_principal_identity(text: str) -> bool:
     """True iff ``text`` is a reserved/namespace identity.
@@ -168,12 +176,20 @@ def reserved_principal_identity(text: str) -> bool:
     # refused them; judgement lives here, the one authority,
     # not in each face).  Dashed/underscored ids and
     # email-shaped ``agent@alice.example`` keep.
+    # ci38: dotted/semicolon separator spellings are a shadow
+    # principal only for actor namespaces (agent.alice beside
+    # alice).  System/container namespaces use dotted form as
+    # their canonical hierarchical id (jarvis.local.heartbeat,
+    # jarvis.memory.search, system.status, space.acme): refusing
+    # those broke every tool/job registration.  Colon/slash and
+    # @ spellings stay refused for every namespace above/below.
     for prefix in RESERVED_PRINCIPAL_NAMESPACES:
         stem = prefix[:-1]
-        for sep in (".", ";"):
-            if squashed.startswith(stem + sep) \
-                    and len(squashed) > len(stem) + 1:
-                return True
+        if stem in _ACTOR_NAMESPACE_STEMS:
+            for sep in (".", ";"):
+                if squashed.startswith(stem + sep) \
+                        and len(squashed) > len(stem) + 1:
+                    return True
         if squashed.startswith(stem + "@"):
             rest = squashed[len(stem) + 1:]
             if rest and "." not in rest:

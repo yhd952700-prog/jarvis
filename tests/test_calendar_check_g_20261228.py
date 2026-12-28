@@ -1,5 +1,7 @@
 """calendar-check-g: cancelled/duration/overflow/id-edge/url shapes."""
 import pathlib
+
+import pytest
 import tempfile
 from datetime import datetime, timezone
 
@@ -23,6 +25,7 @@ def _ics(uid, extra=""):
 
 
 def test_cancelled_never_live_and_removes_existing():
+    pytest.importorskip("icalendar")  # calendar extra, CI convention
     tmp, store = _store()
     with tmp:
         assert store.import_ics(_ics("gone1", "STATUS:CANCELLED\r\n")) == 0
@@ -36,6 +39,7 @@ def test_cancelled_never_live_and_removes_existing():
 
 
 def test_duration_judged_end():
+    pytest.importorskip("icalendar")  # calendar extra, CI convention
     tmp, store = _store()
     with tmp:
         assert store.import_ics(_ics("dur1", "DURATION:PT2H\r\n")) == 1

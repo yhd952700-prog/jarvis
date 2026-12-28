@@ -82,6 +82,7 @@ def test_adapter_endpoint_judged():
     for proto, ep in ((ProtocolType.HTTP, "http://localhost:8080"),
                       (ProtocolType.WEBSOCKET, "ws://localhost:8081"),
                       (ProtocolType.INTERNAL, "inproc://"),
+                      (ProtocolType.INTERNAL, "inproc://false"),
                       (ProtocolType.A2A, "a2a://inproc"),
                       (ProtocolType.MCP, "mcp://inproc")):
         cfg = AdapterConfig(name="x", protocol=proto, endpoint=ep)

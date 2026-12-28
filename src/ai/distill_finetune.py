@@ -56,6 +56,7 @@ def _safe_attr(obj: Any, name: str) -> Any:
     except Exception:
         return None
 
+
 #: 单轮训练费上限（美元，定版裁定；超限才报 Hughes，本期不产生超限费用）。
 MAX_TRAINING_COST_USD = 50.0
 

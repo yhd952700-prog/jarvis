@@ -702,8 +702,9 @@ def rss_link_or_empty(raw: Any, base_url: Any = None) -> str:
             return ""
     else:
         if not host.isascii():
+            from .idna_host import to_ascii_hostname
             try:
-                host = host.encode("idna").decode("ascii")
+                host = to_ascii_hostname(host)
             except (UnicodeError, ValueError):
                 return ""
         labels = host.split(".")

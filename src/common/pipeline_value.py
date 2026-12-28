@@ -615,9 +615,12 @@ def source_url_or_none(value: Any) -> Optional[str]:
                     seg.isdigit() or seg.startswith("0x")
                     for seg in canonical_host.split("."))):
             return None
+        # ci38: IDNA authority only (stdlib IDNA2003 mapped
+        # ß to ss, a different domain).
+        from .idna_host import to_ascii_hostname
         try:
-            ascii_host = canonical_host.encode("idna").decode(
-                "ascii")
+            ascii_host = to_ascii_hostname(canonical_host) \
+                if not canonical_host.isascii() else canonical_host
         except (UnicodeError, ValueError):
             return None
         if not egress_hostname_shape_ok(ascii_host):

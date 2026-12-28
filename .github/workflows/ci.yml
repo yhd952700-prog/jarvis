@@ -344,11 +344,13 @@ jobs:
       # 原因见该行注释——shell=True 为显式 opt-in、默认关闭、经授权契约保护，非意外
       # 漏洞。要收紧只需删掉那行 nosec，该 HIGH 即重新阻断。lint job 处仅作全量采集。
       - name: Install Bandit (gate dependency, pinned)
+        if: always()  # ci38: one scanner red must not skip the rest
         # bandit 钉版已进 pyproject dev extra + uv.lock（2026-12-20 能力第二轮
         # 分片A 语义合并）；CI 仍 pip 钉版装同版，升级须改 dev extra/lock/CI 三处。
         run: python -m pip install --quiet --require-hashes -r packaging/ci-bandit-requirements.txt
 
       - name: Bandit security gate (HIGH only, blocking)
+        if: always()  # ci38: one scanner red must not skip the rest
         run: python -m bandit -r src/ --severity-level high -f json -o bandit-results.json
 
       - name: Upload Bandit Results
@@ -364,16 +366,19 @@ jobs:
       # 实测基线（本机 .venv，mcp 1.29.1 环境）：直接依赖 0 条 CVE；全部命中都来自
       # venv 自带的旧 pip(25.0.1)，故这里先升级 pip 再审计，以去除无关噪音。
       - name: Set up Python
+        if: always()  # ci38
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
 
       - name: Install uv (pinned)
+        if: always()  # ci38
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           version: "0.13.13"
 
       - name: Run pip-audit (dependency CVE scan, locked set)
+        if: always()  # ci38: one scanner red must not skip the rest
         run: |
           # 审计对象 = uv.lock 锁版集合（即发行版），不再浮动 pip install -e .
           # 现装一套最新版来审——审的不是发行的那套，结论没有意义。export 出
@@ -407,12 +412,14 @@ jobs:
       # 既有 90 处误报（测试夹具/占位符，src 零处；含公开仓独有 w4-tools 3 处）登记 .gitleaks-baseline.json
       #（Secret 全 REDACTED），新泄漏即失败。--redact 永不回显密钥值。
       - name: Install Gitleaks (pinned)
+        if: always()  # ci38: one scanner red must not skip the rest
         run: |
           curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz | tar -xz gitleaks
           sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
           gitleaks version
 
       - name: Gitleaks secret scan (blocking, baseline-registered)
+        if: always()  # ci38: one scanner red must not skip the rest
         run: |
           gitleaks detect --no-git --redact --config .gitleaks.toml \
             --baseline-path .gitleaks-baseline.json \

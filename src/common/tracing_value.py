@@ -55,14 +55,14 @@ def _shadow_text(text: str) -> bool:
     if text and unicodedata.category(text[0]) in ("Mn", "Me"):
         return True
     return any(unicodedata.category(ch) in ("Co", "Cn", "Cs", "Zl", "Zp")
-               or ch in "‪‫‬‭‮⁦⁧⁨⁩"
+               or ch in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
                for ch in text)
 
 
 def _fold_fullwidth_ascii(text: str) -> str:
     return "".join(
-        chr(ord(ch) - 0xFEE0) if "！" <= ch <= "～" else
-        " " if ch == "　" else ch for ch in text)
+        chr(ord(ch) - 0xFEE0) if "\uff01" <= ch <= "\uff5e" else
+        " " if ch == "\u3000" else ch for ch in text)
 
 
 def name(value: Any, default: str = "unknown") -> str:

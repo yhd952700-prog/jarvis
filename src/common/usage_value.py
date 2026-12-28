@@ -50,6 +50,7 @@ MAX_STORED_TOKENS = 1_000_000_000_000
 #: not a window -- timedelta overflow crashed the face.
 MAX_USAGE_DAYS = 36500
 
+
 def _fact(value: Any) -> dict:
     """Probe: kind + int/float repr / codepoints.
 

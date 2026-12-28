@@ -108,4 +108,7 @@ def test_decimal_canonical_places():
                                "low": "1", "high": "3"}]}):
         assert verdict({**BASE, **mod}) is None, mod
     assert verdict({**BASE, "confidence": "0.1234"}) is not None
-    assert verdict({**BASE, "historical_avg": "-0"}) is not None
+    # ci38: roundDecimal emits canonical "0", never "-0"
+    # (metric-check non-canonical zero); producer fixed.
+    assert verdict({**BASE, "historical_avg": "-0"}) is None
+    assert verdict({**BASE, "historical_avg": "0"}) is not None

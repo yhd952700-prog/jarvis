@@ -551,6 +551,21 @@ def compliance_stored_identity_key(value: Any) -> Optional[str]:
     (agent:alice) are the same person, so access/erasure
     resolve them instead of leaving personal data behind a
     second identity; reserved placeholders resolve to None."""
+    # ci38: a stock namespace row (agent:alice) is refused by
+    # scope judgement whole, so partition the namespace head
+    # first -- otherwise access/erasure never resolves it.
+    if type(value) is str and len(value) <= 256:
+        import unicodedata as _ud
+        cleaned0 = "".join(
+            ch for ch in value
+            if _ud.category(ch) not in ("Cf", "Cs", "Me")
+            and ch != "\u034f"
+            and not ("\ufe00" <= ch <= "\ufe0f")
+            and not (0x20D0 <= ord(ch) <= 0x20F0))
+        for sep in (":", "/", "\\", "|", "∕", "⁄", "╱", "⧸"):
+            head, found, rest = cleaned0.partition(sep)
+            if found and head.casefold() in _NAMESPACE_PREFIXES:
+                return compliance_identity_or_none(rest)
     text = compliance_scope_key(value)
     if text is None and type(value) is str and len(value) <= 256:
         # Stock enclosing/invisible shadow (compliance-check-d):

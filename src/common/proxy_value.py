@@ -20,6 +20,28 @@ import unicodedata
 import urllib.parse
 from typing import Any, Iterable, Optional, Tuple
 
+
+def _idna_ascii(host: str) -> Optional[str]:
+    """IDN host -> A-label via the one IDNA authority (ci38).
+
+    ASCII hosts keep verbatim (underscore proxy hosts are
+    legitimate here and httpx accepts them; the IDNA
+    authority refuses underscore as a domain label).
+    Non-ASCII delegates to idna_host.to_ascii_hostname --
+    stdlib IDNA2003 encode mapped fass/ß to another domain.
+    """
+    if host.isascii():
+        if len(host) > 253 or any(
+                len(label) > 63 for label in host.split(".")):
+            return None
+        return host
+    from .idna_host import to_ascii_hostname
+    try:
+        return to_ascii_hostname(host)
+    except (UnicodeError, ValueError):
+        return None
+
+
 MAX_PROXY_URL = 2048
 MAX_NO_PROXY_ENTRIES = 1000
 MAX_NO_PROXY_TEXT = 65536
@@ -107,9 +129,7 @@ def proxy_url_or_none(value: Any) -> Optional[str]:
                 label and unicodedata.category(label[0]) == "Mn"
                 for label in bare_host.split(".")):
             return None
-        try:
-            bare_host.encode("idna")
-        except (UnicodeError, ValueError):
+        if _idna_ascii(bare_host) is None:
             return None
     # Shadow host identities (proxy-check-c): fullwidth spelling
     # crashes httpx IDNA, a mixed homoglyph host is a different
@@ -163,10 +183,9 @@ def _normalize_host(host: Any) -> str:
         value = value.split("%", 1)[0]
     # IDN and punycode spellings are one host (proxy-check-d).
     if not value.isascii():
-        try:
-            value = value.encode("idna").decode("ascii")
-        except (UnicodeError, ValueError):
-            pass
+        judged = _idna_ascii(value)
+        if judged is not None:
+            value = judged
     return value
 
 
@@ -335,10 +354,10 @@ def judged_no_proxy_env(value: Any) -> Optional[str]:
                     label and unicodedata.category(label[0]) == "Mn"
                     for label in entry.split(".")):
                 continue
-            try:
-                entry = entry.encode("idna").decode("ascii")
-            except (UnicodeError, ValueError):
+            judged_entry = _idna_ascii(entry)
+            if judged_entry is None:
                 continue
+            entry = judged_entry
         if entry:
             kept.append(entry)
     return ",".join(kept) or None

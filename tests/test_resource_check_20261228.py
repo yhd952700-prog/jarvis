@@ -18,12 +18,15 @@ def test_allocation_id_full_and_unique():
 
 
 def test_utilization_and_stats_finite():
-    q = Quota(ResourceType.CPU, ResourceScope.L3, "u", 1e308,
+    q = Quota(ResourceType.CPU, ResourceScope.L3, "u", 1_000_000.0,
               used=1e308, reserved=1e308)
     assert math.isfinite(q.utilization) and q.utilization >= 2.0
     m = ResourceQuotaManager()
-    m.create_quota(ResourceScope.L3, "big1", ResourceType.CPU, 1e308)
-    m.create_quota(ResourceScope.L3, "big2", ResourceType.CPU, 1e308)
+    # ci38: quota ceiling (quota-check-d) refuses 1e308 limits;
+    # saturation is judged at the ceiling, direct Quota above
+    # still covers the astronomical utilization shape.
+    m.create_quota(ResourceScope.L3, "big1", ResourceType.CPU, 1_000_000.0)
+    m.create_quota(ResourceScope.L3, "big2", ResourceType.CPU, 1_000_000.0)
     cpu = m.stats()["by_type"]["cpu"]
     assert math.isfinite(cpu["total_limit"])
     assert math.isfinite(cpu["total_used"])

@@ -259,8 +259,13 @@ def _drill_network_outage(work: Path) -> Dict[str, Any]:
         probe.bind(("127.0.0.1", 0))
         dead_port = probe.getsockname()[1]
     outage_error = ""
+    # ci38: loopback drill must bypass env proxy -- a proxy
+    # answering for the dead port (or refusing the live one)
+    # made the drill fail on proxied CI runners.
+    _opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}))
     try:
-        urllib.request.urlopen(
+        _opener.open(
             f"http://127.0.0.1:{dead_port}/", timeout=2).read()
     except Exception as exc:  # noqa: BLE001 - 断网期失败即预期
         outage_error = type(exc).__name__
@@ -288,7 +293,7 @@ def _drill_network_outage(work: Path) -> Dict[str, Any]:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        with urllib.request.urlopen(
+        with _opener.open(
                 f"http://127.0.0.1:{server.server_address[1]}/",
                 timeout=5) as resp:
             payload = json.loads(resp.read(65536).decode("utf-8"))
