@@ -794,8 +794,25 @@ class MfaManager:
 
     @staticmethod
     def _judged_method(method: object):
-        if method is MfaMethod.TOTP or method == MfaMethod.TOTP.value:
-            return MfaMethod.TOTP
+        """Method judgement (totp-check-b).
+
+        Exact enum or exact text shadow-folded: an evil
+        ``__eq__`` object fabricated TOTP, a fullwidth
+        spelling read unknown, and garbage methods spent
+        backup codes because the backup path ran before
+        the method was judged at all.
+        """
+        if method is MfaMethod.TOTP or method is MfaMethod.BACKUP_CODE:
+            return method
+        if type(method) is not str or len(method) > 64:
+            return None
+        import unicodedata
+
+        folded = unicodedata.normalize(
+            "NFKC", method).strip().casefold()
+        for candidate in (MfaMethod.TOTP, MfaMethod.BACKUP_CODE):
+            if folded == candidate.value:
+                return candidate
         return None
 
     @staticmethod
@@ -819,7 +836,7 @@ class MfaManager:
         provider = (self._providers.get(judged_method)
                     if judged_method is not None else None)
         if provider is None:
-            raise ValueError(f"Unsupported MFA method: {method!r}")
+            raise ValueError("Unsupported MFA method")
 
         secret = provider.generate_secret()
         uri = provider.get_provisioning_uri(
@@ -838,13 +855,29 @@ class MfaManager:
         single-use and failures are rate limited.
         """
         judged_user = self._judged_user(user_id)
-        if judged_user is None or not isinstance(code, str) or not code:
+        if judged_user is None or type(code) is not str or not code:
             return False
         if judged_user not in self._enabled_users:
             return False
+        # Method judged before anything is spent
+        # (totp-check-b): garbage methods burned backup
+        # codes, and a backup_code method verified TOTP.
+        judged_method = self._judged_method(method)
+        if judged_method is None:
+            return False
         now = time.time()
-        failures = [t for t in self._failures.get(judged_user, [])
-                    if now - t < self._ATTEMPT_WINDOW]
+        # Tampered failure stamps (totp-check-b): garbage
+        # crashed the subtraction, future stamps pinned the
+        # account forever. Only exact finite stamps inside
+        # the window count; the scan is bounded.
+        raw_failures = self._failures.get(judged_user, [])
+        failures = []
+        if type(raw_failures) is list:
+            for stamp in raw_failures[:10000]:
+                if type(stamp) in (int, float) and stamp == stamp \
+                        and abs(stamp) != float("inf") \
+                        and 0 <= now - stamp < self._ATTEMPT_WINDOW:
+                    failures.append(float(stamp))
         self._failures[judged_user] = failures
         if len(failures) >= self._ATTEMPT_LIMIT:
             return False
@@ -857,12 +890,15 @@ class MfaManager:
         from src.common.totp_value import backup_code_canonical_or_none
 
         canonical = backup_code_canonical_or_none(code)
+        raw_backup = self._backup_codes.get(judged_user, [])
+        backup_rows = raw_backup[:10000] \
+            if type(raw_backup) is list else []
         if canonical is not None:
             # Burn every duplicate row: one code spends once
             # however many copies are stored (code-check).
             kept = []
             matched = False
-            for bc in self._backup_codes.get(judged_user, []):
+            for bc in backup_rows:
                 stored = backup_code_canonical_or_none(bc)
                 if stored is not None and hmac.compare_digest(
                         stored.encode("utf-8"), canonical.encode("utf-8")):
@@ -874,28 +910,34 @@ class MfaManager:
                 self._failures.pop(judged_user, None)
                 return True
 
-        judged_method = self._judged_method(method)
-        provider = (self._providers.get(judged_method)
-                    if judged_method is not None else None)
+        if judged_method is not MfaMethod.TOTP:
+            return fail()
+        provider = self._providers.get(judged_method) \
+            if type(self._providers) is dict else None
         if provider is None:
             return fail()
-        secret = self._user_secrets.get(judged_user, {}).get(judged_method)
-        if not secret:
+        secrets_for_user = self._user_secrets.get(judged_user, {})
+        secret = secrets_for_user.get(judged_method) \
+            if type(secrets_for_user) is dict else None
+        if type(secret) is not str or not secret:
             return fail()
+        # A provider without the step surface has no replay
+        # bookkeeping (totp-check-b): refuse instead of
+        # accepting the same code forever via verify_code.
         step_fn = getattr(provider, "verify_code_step", None)
-        if callable(step_fn):
-            step = step_fn(secret, code)
-            if step is None:
-                return fail()
-            if step <= self._last_used_step.get(judged_user, -1):
-                return fail()  # replay of a spent step
-            self._last_used_step[judged_user] = step
-            self._failures.pop(judged_user, None)
-            return True
-        if provider.verify_code(secret, code):
-            self._failures.pop(judged_user, None)
-            return True
-        return fail()
+        if not callable(step_fn):
+            return fail()
+        step = step_fn(secret, code)
+        if type(step) is not int or step < 0:
+            return fail()
+        last_used = self._last_used_step.get(judged_user, -1)
+        if type(last_used) is not int:
+            last_used = -1
+        if step <= last_used:
+            return fail()  # replay of a spent step
+        self._last_used_step[judged_user] = step
+        self._failures.pop(judged_user, None)
+        return True
 
     def is_enabled(self, user_id: str) -> bool:
         """Check if MFA is enabled for a user."""
@@ -922,7 +964,10 @@ class MfaManager:
         judged_user = self._judged_user(user_id)
         if judged_user is None:
             return []
-        return list(self._backup_codes.get(judged_user, []))
+        rows = self._backup_codes.get(judged_user, [])
+        if type(rows) is not list:
+            return []
+        return [row for row in rows[:10000] if type(row) is str]
 
     def regenerate_backup_codes(self, user_id: str) -> list[str]:
         """Regenerate backup codes for a user."""

@@ -17,6 +17,13 @@ them at the point a wrong reading does harm:
   as enabled via truthiness.
 * MFA user ids / methods: unhashable ids crashed dict lookups,
   empty ids enabled, unknown methods fell through silently.
+
+totp-check-b 20261228 residual shapes: giant/evil moments
+crashed or fabricated the verification time, shadow user ids
+sat beside the canonical one, secret-shaped labels rode the
+otpauth URI. User identity delegates to the principal
+authority and labels to the catalog label authority; the
+local weak text copy is deleted.
 """
 from __future__ import annotations
 
@@ -29,7 +36,6 @@ from typing import Any, Optional
 # and the counter gate would refuse the step anyway.
 _MAX_MOMENT = 4102444800.0
 _MAX_LABEL = 128
-_MAX_USER_ID = 256
 _MAX_BACKUP_COUNT = 32
 _BACKUP_CODE_LEN = 16
 _BACKUP_WIRE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 \t\-]*$")
@@ -42,42 +48,55 @@ def _plain(value: Any) -> Optional[str]:
     return str.__getitem__(value, slice(None))
 
 
-def _clean_text(value: Any, max_len: int) -> Optional[str]:
-    text = _plain(value)
-    if text is None:
-        return None
-    text = text.strip()
-    if not text or len(text) > max_len:
-        return None
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
-           for ch in text):
-        return None
-    return text
-
-
 def moment_or_none(value: Any) -> Optional[float]:
-    """Verification moment: finite non-bool epoch seconds or None."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    moment = float(value)
-    if not math.isfinite(moment) or moment < 0 or moment > _MAX_MOMENT:
-        return None
-    return moment
+    """Verification moment: finite exact epoch seconds or None.
+
+    Exact types only and the range is judged before any
+    conversion: a giant int crashed ``float()`` instead of
+    refusing, and an evil int/float subclass fabricated a
+    moment different from its stored value (totp-check-b).
+    """
+    if type(value) is int:
+        if value < 0 or value > _MAX_MOMENT:
+            return None
+        return float(value)
+    if type(value) is float:
+        if not math.isfinite(value) or value < 0 \
+                or value > _MAX_MOMENT:
+            return None
+        return value
+    return None
 
 
 def label_or_none(value: Any) -> Optional[str]:
-    """otpauth label part (principal/issuer): clean text or None."""
-    return _clean_text(value, _MAX_LABEL)
+    """otpauth label part (principal/issuer) or None.
+
+    Delegates to the catalog label authority: shadow
+    spellings fold to one label and secret-shaped text
+    refuses instead of riding into the provisioning
+    URI/QR (totp-check-b).
+    """
+    from .catalog_value import label_or_none as _catalog_label
+
+    return _catalog_label(value, _MAX_LABEL)
 
 
 def user_id_or_none(value: Any) -> Optional[str]:
-    """MFA principal id: clean non-empty text or None."""
-    return _clean_text(value, _MAX_USER_ID)
+    """MFA principal id: canonical principal or None.
+
+    Delegates to the principal authority: fullwidth /
+    ``human:`` spellings are the same MFA user, not a
+    second account beside the canonical one, and
+    reserved/secret-shaped ids refuse (totp-check-b).
+    """
+    from .principal_names import principal_or_none
+
+    return principal_or_none(value)
 
 
 def backup_count_or_none(value: Any) -> Optional[int]:
     """Backup codes to mint: int 1..32, bool refused, or None."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     if value < 1 or value > _MAX_BACKUP_COUNT:
         return None

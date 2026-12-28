@@ -222,8 +222,15 @@ def generate_backup_codes(count: int = BACKUP_CODE_COUNT) -> List[str]:
     if judged is None:
         raise ValueError("invalid backup code count")
     codes = []
-    for _ in range(judged):
+    seen = set()
+    while len(codes) < judged:
         raw = "".join(secrets.choice(_BACKUP_ALPHABET) for _ in range(16))
+        # Unique within the batch (totp-check-b): a duplicate
+        # pair burns together on first use and short-changes
+        # the user one code.
+        if raw in seen:
+            continue
+        seen.add(raw)
         codes.append("-".join(raw[i: i + 4] for i in range(0, 16, 4)))
     return codes
 
@@ -248,7 +255,7 @@ def _backup_code_index(hashes: List[str], code: str) -> Optional[int]:
         return None
     target = _hash_backup_code(code)
     for index, stored in enumerate(hashes):
-        if not isinstance(stored, str):
+        if type(stored) is not str:
             continue
         if hmac.compare_digest(stored.encode("utf-8"), target.encode("utf-8")):
             return index
@@ -266,7 +273,7 @@ def _backup_code_indices(hashes: List[str], code: str) -> List[int]:
     target = _hash_backup_code(code)
     return [
         index for index, stored in enumerate(hashes)
-        if isinstance(stored, str)
+        if type(stored) is str
         and hmac.compare_digest(
             stored.encode("utf-8"), target.encode("utf-8"))
     ]
@@ -278,11 +285,29 @@ def _backup_code_indices(hashes: List[str], code: str) -> List[int]:
 
 
 def _load_or_create_key() -> bytes:
-    """读 AES-GCM 密钥；没有就生成一把 32 字节的写下（0600，只写一次）。"""
+    """读 AES-GCM 密钥；没有就生成一把 32 字节的写下（0600，只写一次）。
+
+    totp-check-b: symlink/FIFO/目录不是密钥文件——链接照读
+    穿、FIFO 挂死登录面；存量 0644 密钥读时收紧 0600
+    （与订阅库同口径），读有界不整读巨文件。
+    """
+    import stat as _stat
+
     path = Path(key_path())
-    if path.is_file():
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        info = None
+    except OSError as exc:
+        raise TotpStoreError(f"无法读取 TOTP 密钥文件：{exc}") from exc
+    if info is not None:
+        if not _stat.S_ISREG(info.st_mode):
+            raise TotpStoreError(
+                "TOTP 密钥文件损坏（不是普通文件），请删除后重新开启双重验证")
         try:
-            key = path.read_bytes()
+            with open(path, "rb") as handle:
+                key = handle.read(64)
+            _secure_chmod(str(path))
         except OSError as exc:
             raise TotpStoreError(f"无法读取 TOTP 密钥文件：{exc}") from exc
         if len(key) != 32:
@@ -311,8 +336,13 @@ def _encrypt_secret(principal: str, secret: str) -> str:
 def _decrypt_secret(principal: str, stored: str) -> Optional[str]:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+    # Exact bounded text only (totp-check-b): a container
+    # rode str() repr into the decoder and an oversize
+    # stored blob was whole-decoded on every login.
+    if type(stored) is not str or len(stored) > 4096:
+        return None
     try:
-        raw = b64_decode(str(stored or "").encode("ascii"))
+        raw = b64_decode(stored.encode("ascii"))
         nonce, blob = raw[:12], raw[12:]
         key = _load_or_create_key()
         aad = f"totp-secret-v1:{principal}".encode("utf-8")
@@ -373,6 +403,31 @@ def _delete_record(principal: str) -> None:
 # --------------------------------------------------------------------------- #
 
 
+def _attempt_key(principal: str) -> str:
+    """限流桶身份与记录查找同口径（totp-check-b）。
+
+    记录读面经 principal 权威折叠影子/``human:`` 拼写，
+    限流桶此前原文分桶——换个拼写就是新桶，5 次上限
+    形同虚设。判定不了的拼写共用空桶 fail-closed。
+    """
+    from src.common.principal_names import principal_or_none
+
+    return principal_or_none(principal) or ""
+
+
+def _sweep_attempts(now: float) -> None:
+    """清掉过期桶，限流表不随主体数无界长（totp-check-b）。"""
+    if len(_attempts) <= 1024:
+        return
+    for key in list(_attempts):
+        hits = [t for t in _attempts[key]
+                if now - t < ATTEMPT_WINDOW_SECONDS]
+        if hits:
+            _attempts[key] = hits
+        else:
+            del _attempts[key]
+
+
 def _reserve_attempt(principal: str) -> float:
     """原子预留一次校验尝试：检查与计数同一把锁，先到先得。
 
@@ -385,36 +440,40 @@ def _reserve_attempt(principal: str) -> float:
     返回预留时间戳供释放定位。
     """
     now = time.time()
+    key = _attempt_key(principal)
     with _attempts_lock:
-        hits = [t for t in _attempts.get(principal, []) if now - t < ATTEMPT_WINDOW_SECONDS]
+        _sweep_attempts(now)
+        hits = [t for t in _attempts.get(key, []) if now - t < ATTEMPT_WINDOW_SECONDS]
         if len(hits) >= ATTEMPT_LIMIT:
-            _attempts[principal] = hits
+            _attempts[key] = hits
             raise deny(
                 429,
                 "TOTP_RATE_LIMITED",
                 "尝试次数过多，请 5 分钟后再试。",
             )
         hits.append(now)
-        _attempts[principal] = hits
+        _attempts[key] = hits
         return now
 
 
 def _release_attempt(principal: str, stamp: float) -> None:
     """释放自己那条预留（非猜测结果不占失败名额）。"""
+    key = _attempt_key(principal)
     with _attempts_lock:
-        hits = _attempts.get(principal, [])
+        hits = _attempts.get(key, [])
         if stamp in hits:
             hits.remove(stamp)
-            _attempts[principal] = hits
+            _attempts[key] = hits
 
 
 def _check_rate_limit(principal: str) -> None:
     # 兼容保留：只查不预留的旧入口已无生产调用，新代码走
     # _reserve_attempt（check/record 分离即并发绕过）。
     now = time.time()
+    key = _attempt_key(principal)
     with _attempts_lock:
-        hits = [t for t in _attempts.get(principal, []) if now - t < ATTEMPT_WINDOW_SECONDS]
-        _attempts[principal] = hits
+        hits = [t for t in _attempts.get(key, []) if now - t < ATTEMPT_WINDOW_SECONDS]
+        _attempts[key] = hits
         if len(hits) >= ATTEMPT_LIMIT:
             raise deny(
                 429,
@@ -425,12 +484,12 @@ def _check_rate_limit(principal: str) -> None:
 
 def _record_failure(principal: str) -> None:
     with _attempts_lock:
-        _attempts.setdefault(principal, []).append(time.time())
+        _attempts.setdefault(_attempt_key(principal), []).append(time.time())
 
 
 def _clear_failures(principal: str) -> None:
     with _attempts_lock:
-        _attempts.pop(principal, None)
+        _attempts.pop(_attempt_key(principal), None)
 
 
 def reset_rate_limit() -> None:
@@ -521,7 +580,7 @@ def backup_codes_remaining(principal: str) -> int:
     if not isinstance(hashes, list):
         return 0
     # Duplicate rows are one code, not two (code-check).
-    return len({item for item in hashes if isinstance(item, str)})
+    return len({item for item in hashes if type(item) is str})
 
 
 def verify_login_second_factor(
@@ -608,7 +667,7 @@ def _verify_reserved(
             _clear_failures(principal)
             return ("backup_code", len({
                 item for item in record["backup_hashes"]
-                if isinstance(item, str)}))
+                if type(item) is str}))
         # 预留已计作一次失败，不重复记账。
         raise TotpError("invalid")
 

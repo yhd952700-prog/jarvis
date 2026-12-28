@@ -42,8 +42,9 @@ def _judge(method: str, facts: dict[str, Any]) -> bool:
 
 
 def _int_facts(prefix: str, value: Any) -> dict[str, Any]:
-    is_int = isinstance(value, int) \
-        and not isinstance(value, bool)
+    # Exact int only: an evil subclass comparison hook
+    # fabricated the clamped fact (totp-check-b).
+    is_int = type(value) is int
     clamped = 0
     if is_int:
         clamped = max(-10**9, min(10**9, value))
@@ -61,8 +62,15 @@ def valid_params(digits: int, period: int) -> bool:
     return _judge("params_gate", _params_facts(digits, period))
 
 
+_MAX_SECRET_CHARS = 1024
+
+
 def _secret_facts(secret: Any) -> tuple[dict[str, Any], str]:
-    if not isinstance(secret, str):
+    # Exact bounded text only: an evil str subclass strip/
+    # upper hook fabricated a valid secret over garbage
+    # storage, and a megabyte secret was whole-scanned and
+    # Base32-decoded before any bound (totp-check-b).
+    if type(secret) is not str or len(secret) > _MAX_SECRET_CHARS:
         return ({
             "secret_is_str": False, "body_len": 0,
             "invalid_body_count": 0,
@@ -152,8 +160,7 @@ def code_at_counter(
     normalized = _normalize_secret(secret)
     if normalized is None or not valid_params(digits, period):
         return None
-    is_int = isinstance(counter, int) \
-        and not isinstance(counter, bool)
+    is_int = type(counter) is int
     facts = {
         "counter_is_int": is_int,
         "counter_sign": (
