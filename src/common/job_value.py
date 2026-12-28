@@ -16,12 +16,15 @@ fabricated success.
 from __future__ import annotations
 
 import math
+import re
 import time
+import unicodedata
 from typing import Any, Optional
 
 __all__ = [
     "clean_job_row", "job_cost_or_none", "job_count_or_none",
-    "job_epoch_or_none", "job_flag", "job_rate_or_none",
+    "job_epoch_or_none", "job_flag", "job_id_or_none",
+    "job_identity_or_none", "job_rate_or_none",
     "job_snapshot_or_none", "job_text_or_none", "judged_job_record",
 ]
 
@@ -42,13 +45,76 @@ def job_flag(value: Any) -> bool:
 
 def job_text_or_none(value: Any, *, max_len: int = _MAX_TEXT,
                      allow_empty: bool = False) -> Optional[str]:
-    if type(value) is not str or len(value) > max_len:
+    """Exact bounded single-line text, else None (job-check-b).
+
+    Shadow glyphs (PUA/unassigned/bidi), secret and
+    separator-split secret spellings rode channel/model/
+    snapshot/reason text while other faces refused them.
+    Judgement delegates to the catalog label authority plus
+    the grant/session secret authorities; fullwidth folds to
+    the one canonical spelling, café/Chinese prose keeps.
+    """
+    if type(value) is not str:
         return None
-    if not allow_empty and not value:
+    if not value.strip():
+        return "" if allow_empty else None
+    from src.common.catalog_value import label_or_none
+
+    text = label_or_none(value, max_len)
+    if text is None:
         return None
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+    from src.common.session_value import secret_shaped_text
+
+    demarked = "".join(
+        ch for ch in unicodedata.normalize("NFD", text)
+        if not unicodedata.category(ch).startswith("M"))
+    if secret_shaped_text(demarked.replace(" ", "")):
         return None
-    return value
+    from src.common.grant_value import _leading_mark, _split_secret
+
+    if _leading_mark(text) or (
+            re.search(r"[A-Za-z0-9]{16,}", text)
+            and _split_secret(text)):
+        return None
+    return text
+
+
+def job_identity_or_none(value: Any, *, max_len: int = _MAX_TEXT,
+                         allow_empty: bool = False) -> Optional[str]:
+    """Job identity text (channel/model/version/sha): namespace,
+    reserved and Windows-alias spellings are second identities
+    beside the bare name (job-check-b); judgement delegates to
+    the principal/path authorities. ``llama3:8b`` keeps."""
+    text = job_text_or_none(value, max_len=max_len,
+                            allow_empty=allow_empty)
+    if text is None or not text:
+        return text
+    from src.common.path_value import _windows_alias_stem
+    from src.common.principal_names import reserved_principal_identity
+
+    if reserved_principal_identity(text) \
+            or _windows_alias_stem(text.split(":", 1)[0]) \
+            or text.endswith("."):
+        return None
+    return text
+
+
+def job_id_or_none(value: Any) -> Optional[str]:
+    """Job id: poll shape plus identity judgement (job-check-b).
+
+    ``agent:job-1``/``null``/``CON``/ADS/encoded spellings rode
+    beside the bare id; fullwidth folds to the one id.
+    """
+    text = job_identity_or_none(value)
+    if text is None or any(ch.isspace() for ch in text):
+        return None
+    from src.common.grant_value import _colon_shadow, _encoded_shadow
+    from src.common.poll_value import poll_job_id
+
+    if poll_job_id(text) is None or "/" in text or "\\" in text \
+            or _colon_shadow(text) or _encoded_shadow(text):
+        return None
+    return text
 
 
 def job_count_or_none(value: Any) -> Optional[int]:
@@ -71,21 +137,24 @@ def job_cost_or_none(value: Any) -> Optional[float]:
     number = _finite(value)
     if number is None or not 0.0 <= number <= _MAX_COST:
         return None
-    return number
+    return number + 0.0  # -0.0 reads canonical 0.0
 
 
 def job_epoch_or_none(value: Any) -> Optional[float]:
     number = _finite(value)
-    if number is None or not 0.0 <= number <= _MAX_EPOCH:
+    # Future created_at (job-check-b): a job dated years ahead
+    # sorted/rode as fresh; small clock skew keeps.
+    if number is None or not 0.0 <= number <= min(
+            _MAX_EPOCH, time.time() + 300.0):
         return None
-    return number
+    return number + 0.0
 
 
 def job_rate_or_none(value: Any) -> Optional[float]:
     number = _finite(value)
     if number is None or not 0.0 <= number <= 1.0:
         return None
-    return number
+    return number + 0.0
 
 
 def job_snapshot_or_none(snapshot: Any) -> Optional[dict]:
@@ -93,8 +162,8 @@ def job_snapshot_or_none(snapshot: Any) -> Optional[dict]:
     so a garbage snapshot never orphans a submitted job."""
     if type(snapshot) is not dict:
         return None
-    version = job_text_or_none(snapshot.get("version"))
-    sha = job_text_or_none(snapshot.get("sha256"), max_len=128)
+    version = job_identity_or_none(snapshot.get("version"))
+    sha = job_identity_or_none(snapshot.get("sha256"), max_len=128)
     count = job_count_or_none(snapshot.get("count"))
     if version is None or sha is None or count is None:
         return None
@@ -106,23 +175,21 @@ def judged_job_record(job: Any) -> dict:
     (zero writes, zero echo of the offending value)."""
     if type(job) is not dict:
         raise ValueError("invalid finetune job record")
-    from src.common.poll_value import poll_job_id
-
-    job_id = poll_job_id(job.get("job_id"))
-    channel = job_text_or_none(job.get("channel"), max_len=64)
-    base_model = job_text_or_none(job.get("base_model", ""),
-                                  allow_empty=True)
-    version = job_text_or_none(job.get("dataset_version", ""),
-                               allow_empty=True)
-    sha = job_text_or_none(job.get("dataset_sha256", ""),
-                           max_len=128, allow_empty=True)
+    job_id = job_id_or_none(job.get("job_id"))
+    channel = job_identity_or_none(job.get("channel"), max_len=64)
+    base_model = job_identity_or_none(job.get("base_model", ""),
+                                      allow_empty=True)
+    version = job_identity_or_none(job.get("dataset_version", ""),
+                                   allow_empty=True)
+    sha = job_identity_or_none(job.get("dataset_sha256", ""),
+                               max_len=128, allow_empty=True)
     count = job_count_or_none(job.get("dataset_count", 0))
     raw_cost = job.get("estimated_cost_usd")
     cost = None if raw_cost is None else job_cost_or_none(raw_cost)
     status = job_text_or_none(job.get("status", ""), max_len=64,
                               allow_empty=True)
-    output = job_text_or_none(job.get("output_model", ""),
-                              allow_empty=True)
+    output = job_identity_or_none(job.get("output_model", ""),
+                                  allow_empty=True)
     raw_stub = job.get("is_stub", False)
     raw_created = job.get("created_at")
     created = time.time() if raw_created is None \
@@ -149,21 +216,21 @@ def clean_job_row(row: Any) -> Optional[dict]:
     job id drops the row. Stored rows are never rewritten here."""
     if type(row) is not dict:
         return None
-    from src.common.poll_value import poll_job_id
     from src.common.redaction import contains_secret
 
-    job_id = poll_job_id(row.get("job_id"))
+    job_id = job_id_or_none(row.get("job_id"))
     if job_id is None:
         return None
 
     def text(value: Any, max_len: int = _MAX_TEXT) -> str:
-        judged = job_text_or_none(value, max_len=max_len,
-                                  allow_empty=True)
+        judged = job_identity_or_none(value, max_len=max_len,
+                                      allow_empty=True)
         if judged is None or contains_secret(judged):
             return ""
         return judged
 
-    status = text(row.get("status"), 64)
+    status = job_text_or_none(row.get("status"), max_len=64,
+                              allow_empty=True) or ""
     return {
         "job_id": job_id,
         "channel": text(row.get("channel"), 64),

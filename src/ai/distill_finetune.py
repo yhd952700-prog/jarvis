@@ -33,9 +33,10 @@ from src.common.export_value import (
     judged_id_set,
 )
 from src.common.job_value import (
-    clean_job_row, job_rate_or_none, job_snapshot_or_none,
-    job_text_or_none, judged_job_record)
-from src.common.poll_value import clean_poll_result, poll_job_id
+    clean_job_row, job_id_or_none, job_identity_or_none,
+    job_rate_or_none, job_snapshot_or_none, job_text_or_none,
+    judged_job_record)
+from src.common.poll_value import clean_poll_result
 from src.common.sqlite_store import SqliteCloseMixin, open_sqlite_schema
 from src.ai.distill import (
     LEVEL_INTERNAL,
@@ -229,14 +230,14 @@ class FineTuneChannel:
     def verification(self) -> Dict[str, Any]:
         # job-check: garbage channel name / verification shape reads
         # unverified; false-string flags never open the paid gate.
-        name = job_text_or_none(getattr(self, "name", None), max_len=64)
+        name = job_identity_or_none(getattr(self, "name", None), max_len=64)
         if name is None:
             return {}
         v = CHANNEL_VERIFICATIONS.get(name, {})
         return v if type(v) is dict else {}
 
     def is_available(self) -> tuple[bool, str]:
-        name = job_text_or_none(getattr(self, "name", None), max_len=64)
+        name = job_identity_or_none(getattr(self, "name", None), max_len=64)
         v = self.verification()
         if name is None or not v:
             return False, "通道未经官方文档核实，不许提交训练任务。"
@@ -303,7 +304,7 @@ class StubChannel(FineTuneChannel):
 
     def submit(self, snapshot, *, base_model, epochs):  # noqa: D102
         judged = job_snapshot_or_none(snapshot)
-        model = job_text_or_none(base_model, allow_empty=True)
+        model = job_identity_or_none(base_model, allow_empty=True)
         if judged is None or model is None:
             raise FineTuneError("invalid_snapshot", "数据集快照不合法，未提交。")
         job_id = "stub-job-" + uuid.uuid4().hex[:12]
@@ -317,7 +318,7 @@ class StubChannel(FineTuneChannel):
         return job_id
 
     def poll(self, job_id: str) -> Dict[str, Any]:
-        judged = poll_job_id(job_id)
+        judged = job_id_or_none(job_id)
         job = self._jobs.get(judged) if judged is not None else None
         if job is None:
             return {"job_id": judged, "status": "unknown",
@@ -349,6 +350,15 @@ def estimate_training_cost_usd(
         return None
     price = token_price_or_none(raw_price)
     if price is None:
+        # job-check-b: the price authority refuses a zero price
+        # (unknown never reads free for a real channel), which
+        # broke the offline stub whose zero price is its
+        # definition; a true stub with an exact zero price
+        # estimates a truthful 0.0, real channels stay unknown.
+        if getattr(channel, "is_stub", None) is True \
+                and type(raw_price) in (int, float) \
+                and raw_price == 0:
+            return 0.0
         return None
     tokens = estimate_tokens(jsonl)
     return round(tokens * judged_epochs / 1000.0 * price, 4)
@@ -411,7 +421,7 @@ class FineTuneJobStore(SqliteCloseMixin):
         return judged
 
     def get(self, job_id: str) -> Optional[Dict[str, Any]]:
-        judged_id = poll_job_id(job_id)
+        judged_id = job_id_or_none(job_id)
         if judged_id is None:
             return None
         with self._lock:
@@ -462,10 +472,10 @@ class FineTuneService:
         # so garbage never crashes after an orphan job was created;
         # allow_stub / is_stub only true True.
         is_stub = getattr(channel, "is_stub", None)
-        channel_name = job_text_or_none(
+        channel_name = job_identity_or_none(
             getattr(channel, "name", None), max_len=64)
         judged_snapshot = job_snapshot_or_none(snapshot)
-        judged_base = job_text_or_none(base_model, allow_empty=True)
+        judged_base = job_identity_or_none(base_model, allow_empty=True)
         if type(is_stub) is not bool or channel_name is None \
                 or judged_snapshot is None or judged_base is None \
                 or not callable(getattr(channel, "submit", None)):
@@ -524,7 +534,7 @@ class FineTuneService:
         except Exception:
             return {"submitted": False, "status": "submit_failed",
                     "reason": "通道提交失败，未登记任务。"}
-        job_id = poll_job_id(raw_job_id)
+        job_id = job_id_or_none(raw_job_id)
         if job_id is None:
             return {"submitted": False, "status": "invalid_job_id",
                     "reason": "通道返回的任务编号不合法，未登记任务。"}
@@ -546,7 +556,7 @@ class FineTuneService:
         return {"submitted": True, "status": "submitted", "job": job}
 
     def poll_job(self, channel: FineTuneChannel, job_id: str) -> Dict[str, Any]:
-        judged = poll_job_id(job_id)
+        judged = job_id_or_none(job_id)
         raw = channel.poll(judged) if judged is not None else None
         # Garbage/container poll results never ride into the store
         # or read as success: whitelist-clean, else unknown.
@@ -594,7 +604,7 @@ def register_student(
             "exam_status": job_text_or_none(
                 report.get("status"), max_len=64, allow_empty=True),
         }
-    model = job_text_or_none(output_model)
+    model = job_identity_or_none(output_model)
     judged_snapshot = job_snapshot_or_none(
         {**(dataset_snapshot if type(dataset_snapshot) is dict else {}),
          "version": (dataset_snapshot.get("version", "ds")
@@ -603,8 +613,13 @@ def register_student(
                    if type(dataset_snapshot) is dict else None)})
     student_rate = job_rate_or_none(report.get("student_pass_rate"))
     teacher_rate = job_rate_or_none(report.get("teacher_pass_rate", 0.0))
+    # job-check-b: a fabricated passed=True with rates below the
+    # written pass line (student >= 0.80, gap <= 0.10) never
+    # registers; the verdict must agree with its own numbers.
     if model is None or judged_snapshot is None or student_rate is None \
             or teacher_rate is None \
+            or student_rate < PASS_MIN_STUDENT_RATE \
+            or student_rate < teacher_rate - PASS_MAX_GAP_TO_TEACHER \
             or not callable(getattr(registry, "register_model", None)):
         return {"registered": False,
                 "reason": "考试报告或产出模型不合法，学生不许登记上岗。",
@@ -628,7 +643,7 @@ def register_student(
     except Exception:
         return {"registered": False, "reason": "模型登记失败，未上岗。",
                 "exam_status": None}
-    model_id = job_text_or_none(getattr(metadata, "model_id", None))
+    model_id = job_identity_or_none(getattr(metadata, "model_id", None))
     if model_id is None:
         return {"registered": False,
                 "reason": "模型登记回复不合法，未确认上岗。",
