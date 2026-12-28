@@ -47,7 +47,8 @@ def _secret_shaped(text: str) -> bool:
 def _single_line(value: Any, cap: int) -> Optional[str]:
     # Exact str only: an evil subclass strip() must not turn a
     # benign label into a secret-shaped subject/claim.
-    if type(value) is not str:
+    if type(value) is not str or type(cap) is not int \
+            or not 1 <= cap <= 100000 or len(value) > cap + 64:
         return None
     text = unicodedata.normalize("NFC", value.strip())
     if not text or len(text) > cap or _secret_shaped(text):
@@ -96,7 +97,7 @@ def bearer_token_or_none(value: Any) -> Optional[str]:
 
 def token_text_or_none(value: Any) -> Optional[str]:
     """A presented JWT: bounded whitespace-free string."""
-    if type(value) is not str:
+    if type(value) is not str or len(value) > MAX_TOKEN_CHARS + 16:
         return None
     token = value.strip()
     if not token or len(token) > MAX_TOKEN_CHARS:
@@ -119,8 +120,11 @@ def shared_secret_or_none(value: Any,
     """Configured/presented shared secret: exact bounded text,
     no whitespace/control, at least ``min_chars``.  Containers
     and evil subclasses read None, never crash or str()-ify."""
+    if type(min_chars) is not int:
+        return None
     token = token_text_or_none(value)
-    if token is None or len(token) < min_chars:
+    if token is None or len(token) < max(
+            min_chars, MIN_SHARED_SECRET_CHARS):
         return None
     return token
 
@@ -131,6 +135,9 @@ def claim_list_or_raise(value: Any, name: str) -> List[str]:
     into characters and never substring-matched downstream."""
     if value is None:
         return []
+    judged_name = name if type(name) is str and len(name) <= 64 \
+        and _single_line(name, 64) == name else "claim"
+    name = judged_name
     if type(value) not in (list, tuple):
         raise ValueError(f"{name} must be a list of strings")
     if len(value) > MAX_CLAIM_ITEMS:
@@ -157,13 +164,26 @@ def claim_list_clean(value: Any) -> List[str]:
     return out
 
 
+def _metadata_text_ok(value: str) -> bool:
+    # Length first: the secret scan is superlinear on a single
+    # huge token (20k chars took seconds), so never scan first.
+    if len(value) > MAX_METADATA_BYTES:
+        return False
+    if any(unicodedata.category(ch) in ("Cf", "Cs")
+           or (unicodedata.category(ch) == "Cc"
+               and ch not in ("\n", "\t", "\r"))
+           for ch in value):
+        return False
+    return not _secret_shaped(value)
+
+
 def _json_native(value: Any, depth: int = 0) -> bool:
     if depth > 8:
         return False
     if value is None or type(value) is bool:
         return True
     if type(value) is str:
-        return not _secret_shaped(value)
+        return _metadata_text_ok(value)
     if type(value) is int:
         return abs(value) <= 10 ** 18
     if type(value) is float:
@@ -205,7 +225,7 @@ def _metadata_clean_obj(value: Any, depth: int = 0) -> Any:
     if value is None or type(value) is bool:
         return value
     if type(value) is str:
-        return None if _secret_shaped(value) else value
+        return value if _metadata_text_ok(value) else None
     if type(value) is int:
         return value if abs(value) <= 10 ** 18 else None
     if type(value) is float:
@@ -221,6 +241,8 @@ def _metadata_clean_obj(value: Any, depth: int = 0) -> Any:
         for key, item in value.items():
             if type(key) is not str \
                     or len(key) > MAX_METADATA_KEY_CHARS \
+                    or any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+                           for ch in key) \
                     or _sensitive_metadata_key(key):
                 continue
             cleaned_item = _metadata_clean_obj(item, depth + 1)
@@ -243,7 +265,12 @@ def metadata_or_raise(value: Any) -> Dict[str, Any]:
         raise ValueError("metadata must be JSON serialisable") from exc
     if len(encoded) > MAX_METADATA_BYTES:
         raise ValueError("metadata is too large")
-    return dict(value)
+    # Judged snapshot, not a shallow alias: mutating the nested
+    # input afterwards must not rewrite the minted metadata.
+    cleaned = _metadata_clean_obj(value)
+    if not isinstance(cleaned, dict):
+        raise ValueError("metadata must be a bounded JSON object")
+    return cleaned
 
 
 def metadata_clean(value: Any) -> Dict[str, Any]:
@@ -263,26 +290,33 @@ def metadata_clean(value: Any) -> Dict[str, Any]:
 def algorithm_or_raise(value: Any) -> str:
     if type(value) is not str:
         raise ValueError("token algorithm must be a string")
+    if len(value) > 32:
+        raise ValueError("unsupported token algorithm")
     algorithm = value.strip().upper()
     if algorithm not in TOKEN_ALGORITHMS:
-        raise ValueError(f"unsupported token algorithm: {value!r}")
+        # Never echo the presented value: it may be secret-shaped
+        # or a hundred kilobytes into logs/exceptions.
+        raise ValueError("unsupported token algorithm")
     return algorithm
 
 
 def ttl_or_raise(value: Any, name: str) -> int:
+    judged_name = name if type(name) is str and len(name) <= 64 \
+        and _single_line(name, 64) == name else "ttl"
     if type(value) not in (int, float):
-        raise ValueError(f"{name} must be a number of seconds")
-    if not math.isfinite(float(value)) or value <= 0 \
-            or value > MAX_REVOCATION_HORIZON_SECONDS:
-        raise ValueError(f"{name} out of range")
+        raise ValueError(f"{judged_name} must be a number of seconds")
+    # Range before float(): a giant int overflows float() bare.
+    if value <= 0 or value > MAX_REVOCATION_HORIZON_SECONDS \
+            or (type(value) is float and not math.isfinite(value)):
+        raise ValueError(f"{judged_name} out of range")
     return int(value)
 
 
 def leeway_or_raise(value: Any) -> int:
     if type(value) not in (int, float):
         raise ValueError("leeway must be a number of seconds")
-    if not math.isfinite(float(value)) or value < 0 \
-            or value > MAX_LEEWAY_SECONDS:
+    if value < 0 or value > MAX_LEEWAY_SECONDS \
+            or (type(value) is float and not math.isfinite(value)):
         raise ValueError("leeway out of range")
     return int(value)
 
@@ -319,6 +353,15 @@ def revocation_expiry(value: Any, *, now: float,
     and never silently un-revokes; it falls back to a
     conservative horizon, capped so rows cannot be made
     permanent by a forged far-future exp."""
+    judged_now = float(now) if type(now) in (int, float) \
+        and not (type(now) is int and abs(now) > 253402300799) \
+        and math.isfinite(float(now)) else 0.0
+    judged_fallback = float(fallback_seconds) \
+        if type(fallback_seconds) in (int, float) \
+        and 0 <= fallback_seconds <= MAX_REVOCATION_HORIZON_SECONDS \
+        and (type(fallback_seconds) is int
+             or math.isfinite(fallback_seconds)) else 3600.0
+    now, fallback_seconds = judged_now, judged_fallback
     horizon = now + MAX_REVOCATION_HORIZON_SECONDS
     if type(value) not in (int, float):
         return min(now + fallback_seconds, horizon)
@@ -334,15 +377,20 @@ def revocation_expiry(value: Any, *, now: float,
 def attempts_or_max(value: Any, maximum: int) -> int:
     """Stored pairing attempts: garbage reads as exhausted
     (fail-closed), never crashes the claim path."""
+    if type(maximum) is not int or not 0 <= maximum <= 1000000:
+        return 1000000
     if type(value) not in (int, float):
         return maximum
-    if not math.isfinite(float(value)) or value < 0:
-        return maximum
+    if value < 0 or value > maximum \
+            or (type(value) is float and not math.isfinite(value)):
+        return maximum if value != value or value < 0 \
+            or (type(value) is float
+                and not math.isfinite(value)) else maximum
     return min(int(value), maximum)
 
 
 def hash_hex_or_none(value: Any) -> Optional[str]:
-    if type(value) is not str:
+    if type(value) is not str or len(value) > 80:
         return None
     text = value.strip().lower()
     if len(text) != 64 or any(ch not in "0123456789abcdef"
@@ -385,7 +433,7 @@ def invite_row_clean(value: Any) -> Optional[Dict[str, Any]]:
     if principal is None or created_by is None \
             or type(role) is not str or role not in INVITE_ROLES:
         return None
-    if not isinstance(value.get("used"), bool):
+    if type(value.get("used")) is not bool:
         return None
     row: Dict[str, Any] = {}
     for field in _INVITE_ROW_FIELDS:
@@ -424,7 +472,7 @@ def proof_scope_or_none(value: Any) -> Optional[str]:
 
 def proof_token_or_none(value: Any) -> Optional[str]:
     """A presented local-proof token: bounded whitespace-free text."""
-    if type(value) is not str:
+    if type(value) is not str or len(value) > MAX_PROOF_TOKEN_CHARS + 16:
         return None
     token = value.strip()
     if not token or len(token) > MAX_PROOF_TOKEN_CHARS:
@@ -455,6 +503,8 @@ def bound_pid_clean(value: Any) -> Optional[int]:
 def finite_expiry_or_none(value: Any) -> Optional[float]:
     """Stored expiry: a real finite number, never NaN-immortal."""
     if type(value) not in (int, float):
+        return None
+    if type(value) is int and abs(value) > 253402300799:
         return None
     expiry = float(value)
     return expiry if math.isfinite(expiry) else None
@@ -497,70 +547,94 @@ _TOKEN_SECRET_PARTS = ("secret", "password", "passwd", "api_key",
                        "apikey", "credential", "private_key", "auth")
 
 
+def _judged_extra_keys(value: Any) -> frozenset:
+    if type(value) not in (tuple, list, set, frozenset) \
+            or len(value) > 256:
+        return frozenset()
+    return frozenset(
+        item for item in value
+        if type(item) is str and len(item) <= 128)
+
+
 def _token_param_clean(value: Any, depth: int = 0,
-                       extra_numeric_keys: Any = ()) -> Any:
+                       extra_numeric_keys: Any = (),
+                       budget: Any = None) -> Any:
     """Bounded JSON-safe copy for ops token report params.
 
     The generic secret-key cleaner drops every ``*token*`` key,
     which would delete this domain's own ``total_tokens`` facts;
     token-count keys with numeric/None values survive, every
-    other secret-named key drops.  Cycles/deep/NaN read None.
+    other secret-named key drops, and secret-shaped *values*
+    under benign keys drop too.  Exact types only: evil
+    dict/str/int hooks never run and never ride.  Giant ints
+    (json/repr crash), bidi/surrogate text, cycles/deep/NaN
+    read None.
     """
-    if depth > 6:
+    if budget is None:
+        budget = [10000]
+    budget[0] -= 1
+    if depth > 6 or budget[0] < 0:
         return None
-    if value is None or isinstance(value, bool):
+    if value is None or type(value) is bool:
         return value
-    if isinstance(value, int):
-        return value
-    if isinstance(value, float):
+    if type(value) is int:
+        return value if abs(value) <= 10 ** 18 else None
+    if type(value) is float:
         return value if math.isfinite(value) else None
-    if isinstance(value, str):
-        return value if len(value) <= 10000 else None
-    if isinstance(value, (list, tuple)):
-        return [_token_param_clean(v, depth + 1, extra_numeric_keys)
+    if type(value) is str:
+        if len(value) > 10000 or any(
+                unicodedata.category(ch) in ("Cf", "Cs")
+                or (unicodedata.category(ch) == "Cc"
+                    and ch not in ("\n", "\t", "\r"))
+                for ch in value) or _secret_shaped(value):
+            return None
+        return value
+    if type(value) in (list, tuple):
+        return [_token_param_clean(v, depth + 1, extra_numeric_keys,
+                                    budget)
                 for v in value[:1000]]
-    if isinstance(value, dict):
+    if type(value) is dict:
+        extra = _judged_extra_keys(extra_numeric_keys)
         out: Dict[str, Any] = {}
         for key, item in list(value.items())[:1000]:
-            if not isinstance(key, str) or len(key) > 128:
+            if type(key) is not str or len(key) > 128 or any(
+                    unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+                    for ch in key):
                 continue
             lowered = key.lower()
             if lowered in _TOKEN_COUNT_KEYS or lowered.endswith("_tokens") \
-                    or lowered in extra_numeric_keys:
+                    or lowered in extra:
                 # Numeric fact, or the adapter's encoded fact dict
                 # {"t": "number"|"none"|..., "v": <number>}.
-                if item is None or (
-                        isinstance(item, (int, float))
-                        and not isinstance(item, bool)):
+                if item is None or type(item) in (int, float):
                     out[key] = _token_param_clean(
-                        item, depth + 1, extra_numeric_keys)
-                elif isinstance(item, dict) and set(item) <= {"t", "v"} \
-                        and isinstance(item.get("t"), str):
+                        item, depth + 1, extra_numeric_keys, budget)
+                elif type(item) is dict and set(item) <= {"t", "v"} \
+                        and type(item.get("t")) is str:
                     out[key] = _token_param_clean(
-                        item, depth + 1, extra_numeric_keys)
+                        item, depth + 1, extra_numeric_keys, budget)
                 continue
             if "token" in lowered or any(
                     part in lowered for part in _TOKEN_SECRET_PARTS):
                 continue
-            out[key] = _token_param_clean(
-                item, depth + 1, extra_numeric_keys)
+            cleaned_item = _token_param_clean(
+                item, depth + 1, extra_numeric_keys, budget)
+            if cleaned_item is None and item is not None:
+                continue
+            out[key] = cleaned_item
         return out
     return None
 
 
 def judged_token_params(value: Any,
                         extra_numeric_keys: Any = ()) -> Optional[Dict[str, Any]]:
-    """Real mapping params only; bare/container garbage reads None."""
+    """Exact dict params only; evil/container garbage reads None."""
     if value is None:
         return {}
-    if not isinstance(value, dict):
-        # Mapping subclasses still count; anything else is garbage.
-        from collections.abc import Mapping
-        if not isinstance(value, Mapping):
-            return None
-        value = dict(value)
+    if type(value) is not dict:
+        return None
     cleaned = _token_param_clean(value, 0, extra_numeric_keys)
-    return cleaned if isinstance(cleaned, dict) else None
+    return cleaned if type(cleaned) is dict else None
 
 
 # --- token-check-f: search-tokens judgement contract shapes ---
@@ -578,20 +652,17 @@ def judged_search_token_params(
     """Search-tokens params: mapping only, codes fact preserved."""
     if value is None:
         return {}
-    if not isinstance(value, dict):
-        from collections.abc import Mapping
-        if not isinstance(value, Mapping):
-            return None
-        value = dict(value)
+    if type(value) is not dict:
+        return None
     codes = value.get("codes")
     rest = {k: v for k, v in value.items() if k != "codes"}
     cleaned = _token_param_clean(rest)
     if not isinstance(cleaned, dict):
         return None
     if codes is not None:
-        if not isinstance(codes, (list, tuple)) \
+        if type(codes) not in (list, tuple) \
                 or len(codes) > _SEARCH_CODES_CAP \
-                or any(not isinstance(c, int) or isinstance(c, bool)
+                or any(type(c) is not int or abs(c) > 1000000
                        for c in codes):
             return None
         cleaned["codes"] = list(codes)
@@ -618,13 +689,24 @@ def hs_secret_or_raise(value: Any, algorithm: str) -> bytes:
     A 1-byte secret minted tokens anyone could brute-force;
     PyJWT only warns.  Exact types keep evil encode() hooks out.
     """
+    if type(algorithm) is not str \
+            or algorithm not in _HS_MIN_KEY_BYTES:
+        raise ValueError("signing algorithm must be HS256 or HS512")
     if type(value) is str:
-        raw = value.encode("utf-8")
+        if len(value) > 65536:
+            raise ValueError("signing secret is too large")
+        try:
+            raw = value.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError(
+                "signing secret must be valid text") from None
     elif type(value) is bytes:
+        if len(value) > 65536:
+            raise ValueError("signing secret is too large")
         raw = value
     else:
         raise ValueError("signing secret must be str or bytes")
-    minimum = _HS_MIN_KEY_BYTES.get(algorithm, 32)
+    minimum = _HS_MIN_KEY_BYTES[algorithm]
     if len(raw) < minimum:
         raise ValueError(
             f"{algorithm} signing secret must be at least "
@@ -691,7 +773,10 @@ def judged_jwt_payload(token: Any,
     if judged is None or type(expected_algorithm) is not str:
         return None
     parts = judged.split(".")
-    if len(parts) != 3 or not parts[2]:
+    if len(parts) != 3 or not parts[2] or any(
+            ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                      "abcdefghijklmnopqrstuvwxyz0123456789-_"
+            for ch in parts[2]):
         return None
     segments = []
     for part in parts[:2]:
