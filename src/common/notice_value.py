@@ -7,7 +7,15 @@ a package named ``jarvis`` / without METADATA / with only egg-info
 was invisible, duplicate dist-info and duplicate headers masked the
 second declaration, newline/credential values rode into the table,
 and empty or symlinked license texts counted as verified.
-Residual (d): the name regex alternation let any alnum-led string
+Residual (e): split secrets (``sk- <token>``, NBSP/combining
+variants, ``sk-/`` home paths) rode license/home cells, a
+shadow-spaced classifier (``License::...::GPL``) was masked by a
+permissive expression, Boost/CC-BY/public-domain read restrictive
+against license_value, a dist-info dirname could disagree with
+its METADATA name/version, classifiers were unbounded, and
+non-canonical IP homes / malformed versions / unjudged inline
+hashes rode.  Residual (d): the name regex alternation let any
+alnum-led string
 (``a/../../etc``) pass, an unknown ``AND`` term was masked by a
 permissive neighbour (``MIT AND SomeCustom``), hyphenated
 ``Commons-Clause`` missed the spaced phrase, garbage home ports /
@@ -64,7 +72,8 @@ MAX_EXPRESSION = 256
 
 _NAME_RE = re.compile(
     r"^(?:[A-Za-z0-9]|[A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9])$")
-_VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.!+_-]*$")
+_VERSION_RE = re.compile(
+    r"^[A-Za-z0-9]+(?:[.!+_-][A-Za-z0-9]+)*$")
 _HOST_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
 # Families that abort a top-level (Python distribution) build.
 # MPL is deliberately absent: certifi/orjson ship MPL-2.0 top-level
@@ -79,9 +88,13 @@ _RESTRICTIVE_PHRASES = (
     "noassertion", "unlicensed", "all rights reserved",
     "hippocratic", "anti 996",
 )
+# Same permissive families as license_value (plus MPL, registered
+# allow here): Boost BSL-1.0 / CC-BY / public domain must not read
+# restrictive in notices while permissive in the license gate.
 _KNOWN_PERMISSIVE = {
     "mit", "apache", "bsd", "isc", "psf", "unlicense", "cc0",
-    "zpl", "zlib", "hpnd", "odbl", "mpl",
+    "ccby", "zpl", "zlib", "hpnd", "odbl", "mpl", "boost",
+    "publicdomain",
 }
 # Tokens that may appear in a known-permissive AND term beside the
 # family token itself (versions, clause/license words, variants).
@@ -91,7 +104,8 @@ _KNOWN_TERM_TOKENS = {
     "license", "licence", "clause", "version", "only", "later",
     "software", "foundation", "python", "zope", "public",
     "mozilla", "cmu", "0bsd", "clear", "simplified",
-    "freebsd", "netbsd", "openbsd",
+    "freebsd", "netbsd", "openbsd", "boost", "domain", "cc",
+    "by", "the",
 }
 _KNOWN_EXCEPTIONS = {
     "classpath-exception-2.0", "llvm-exception",
@@ -112,8 +126,13 @@ _KNOWN_EXCEPTIONS = {
 def known_exception(value: Any) -> bool:
     """SPDX WITH exception judgement (sbom-check-c reuses the
     sole known-exception list instead of a second copy)."""
-    return type(value) is str \
-        and value.strip().lower() in _KNOWN_EXCEPTIONS
+    if type(value) is not str or len(value) > MAX_EXPRESSION:
+        return False
+    folded = unicodedata.normalize("NFKC", value)
+    folded = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in folded).strip().lower()
+    return folded in _KNOWN_EXCEPTIONS
 
 
 def _invisible(text: str) -> bool:
@@ -131,16 +150,45 @@ def _invisible(text: str) -> bool:
     return False
 
 
+def _split_secret(text: str) -> bool:
+    """Secret split by space/NBSP/combining mark/slash.
+
+    ``sk- <token>`` and ``sk-/`` home paths bypassed the exact
+    scan; join adjacent segments (marks stripped) and rescan.
+    """
+    stripped = "".join(
+        ch for ch in text
+        if unicodedata.category(ch) not in ("Mn", "Me"))
+    if contains_secret(stripped):
+        return True
+    segments = [seg for seg in re.split(r"[\s/]+", stripped) if seg]
+    for start in range(len(segments)):
+        joined = ""
+        for seg in segments[start:start + 4]:
+            joined += seg
+            if contains_secret(joined):
+                return True
+    return False
+
+
 def _clean(value: Any, limit: int) -> str | None:
     text = exact_text(value, limit=limit)
-    if text is None or "|" in text or "`" in text \
-            or "{{" in text or "}}" in text or _invisible(text):
+    if text is None:
+        return None
+    # Fullwidth/compatibility spelling is the same declaration:
+    # fold canonical form so shadow spellings cannot split
+    # identity or read a known license as unknown.
+    text = unicodedata.normalize("NFKC", text)
+    text = " ".join(text.split())
+    if not text or len(text) > limit or "|" in text \
+            or "`" in text or "{{" in text or "}}" in text \
+            or _invisible(text):
         return None
     try:
         text.encode("utf-8")
     except UnicodeEncodeError:
         return None
-    if contains_secret(text):
+    if contains_secret(text) or _split_secret(text):
         return None
     return text
 
@@ -168,13 +216,18 @@ def judged_license(value: Any) -> str | None:
 
 def _host_ok(hostname: str) -> bool:
     host = hostname[:-1] if hostname.endswith(".") else hostname
-    if not host or len(host) > 253:
+    if not host or len(host) > 253 or "%" in host:
         return False
     try:
-        ipaddress.ip_address(host)
-        return True
+        address = ipaddress.ip_address(host)
+        # Canonical spelling only: decimal/hex/octal forms of the
+        # same address are a shadow identity for the home link.
+        return str(address) == host.lower()
     except ValueError:
         pass
+    if re.fullmatch(r"[0-9.]+", host) \
+            or host.lower().startswith("0x"):
+        return False
     return all(
         1 <= len(label) <= 63 and _HOST_LABEL_RE.match(label)
         for label in host.split("."))
@@ -307,7 +360,7 @@ def _expression_restrictive(text: str) -> bool | None:
                     "(", ")", "AND", "OR", "WITH"):
                 raise ValueError("WITH without exception")
             index += 1
-            if exception.strip().lower() not in _KNOWN_EXCEPTIONS:
+            if not known_exception(exception):
                 value = True
         return value
 
@@ -372,6 +425,8 @@ def judged_pins(text: Any) -> dict[str, str]:
     """
     if type(text) is not str or len(text) > MAX_PINS_TEXT:
         raise ValueError("requirements pins are unjudgeable")
+    if text.startswith("\ufeff"):
+        text = text[1:]
     pins: dict[str, str] = {}
     for raw in text.splitlines():
         line = raw.strip()
@@ -384,7 +439,16 @@ def judged_pins(text: Any) -> dict[str, str]:
         if " #" in line:
             line = line.split(" #", 1)[0].rstrip()
         if " --hash=" in line:
-            line = line.split(" --hash=", 1)[0].rstrip()
+            line, hashes = line.split(" --hash=", 1)
+            line = line.rstrip()
+            # Inline hashes are judged, never discarded unseen:
+            # a garbage/secret hash tail must not ride the pin.
+            for entry in ("--hash=" + hashes).split():
+                if not re.fullmatch(
+                        r"--hash=[a-z0-9]+:[0-9a-fA-F]+\\?",
+                        entry):
+                    raise ValueError(
+                        "requirements hash is unjudgeable")
         if "==" not in line:
             raise ValueError("requirements line is not a pin")
         name, version = line.split("==", 1)
@@ -393,10 +457,17 @@ def judged_pins(text: Any) -> dict[str, str]:
             if not name.endswith("]"):
                 raise ValueError("requirements extras are unjudgeable")
             base, extras = name[:-1].split("[", 1)
+            seen_extras: set[str] = set()
             for extra in extras.split(","):
-                if judged_name(extra.strip()) is None:
+                judged_extra = judged_name(extra.strip())
+                if judged_extra is None:
                     raise ValueError(
                         "requirements extras are unjudgeable")
+                extra_key = norm_name(judged_extra)
+                if extra_key is None or extra_key in seen_extras:
+                    raise ValueError(
+                        "requirements extras are unjudgeable")
+                seen_extras.add(extra_key)
             name = base
         version = version.split(";", 1)[0].strip().rstrip("\\").strip()
         judged_n = judged_name(name)

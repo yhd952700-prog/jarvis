@@ -206,8 +206,11 @@ def _parse_headers(text: str) -> Dict[str, List[str]]:
     与 ``License-Expression: MIT`` 是同一字段的重复声明，绝不
     能靠大小写遮盖第二行。键形状不合法即中止，不静默忽略。
     """
+    if text.startswith("\ufeff"):
+        text = text[1:]
     headers: Dict[str, List[str]] = {}
     current: Optional[str] = None
+    total = 0
     for line in text.splitlines():
         if not line.strip():
             if current is not None:
@@ -226,6 +229,9 @@ def _parse_headers(text: str) -> Dict[str, List[str]]:
             raise SystemExit("METADATA 字段名无法判定")
         current = key.casefold()
         headers.setdefault(current, []).append(value.strip())
+        total += 1
+        if total > 1000:
+            raise SystemExit("METADATA 头部条目无界，声明无法判定")
     return headers
 
 
@@ -234,6 +240,23 @@ def _single(headers: Dict[str, List[str]], key: str) -> Optional[str]:
     if len(values) > 1:
         raise SystemExit(f"METADATA 字段重复，声明无法判定：{key}")
     return values[0] if values else None
+
+
+def _classifier_tail(classifier: str) -> Optional[str]:
+    """License classifier tail, spacing-canonical.
+
+    ``License::...::GPL`` / tab / NBSP spacing is the same
+    declaration as the standard ``License :: ... :: GPL``; a
+    shadow-spaced restrictive classifier must not be masked by
+    a permissive expression beside it (notice-check-e).
+    """
+    text = "".join(
+        " " if ch.isspace() else ch for ch in classifier)
+    parts = [part.strip() for part in text.split("::")]
+    if len(parts) < 2 or parts[0].casefold() != "license":
+        return None
+    tail = " ".join(parts[-1].split())
+    return tail or None
 
 
 def _declared_licenses(headers: Dict[str, List[str]]) -> List[str]:
@@ -245,8 +268,8 @@ def _declared_licenses(headers: Dict[str, List[str]]) -> List[str]:
     if license_field:
         declared.append(license_field)
     for classifier in headers.get("classifier") or []:
-        if classifier.casefold().startswith("license ::"):
-            tail = classifier.split(" :: ")[-1].strip()
+        tail = _classifier_tail(classifier)
+        if tail is not None:
             # Legacy trove bucket (e.g. qrcode BSD): not a declaration
             # when a real source exists; sole source still aborts.
             if tail.casefold() == "other/proprietary license" and declared:
@@ -258,9 +281,21 @@ def _declared_licenses(headers: Dict[str, List[str]]) -> List[str]:
     # "Copyright ..., licensed under GPL" line must not be dropped).
     if len(declared) > 1:
         declared = [d for d in declared
-                    if not d.lower().startswith("copyright")
+                    if not " ".join(d.split()).lower().startswith(
+                        "copyright")
                     or notice_value.copyright_masks_license(d)]
-    return declared
+    # Canonical dedupe + bound: thousands of identical classifiers
+    # must not make judging/rendering unbounded.
+    seen_declared: set = set()
+    unique: List[str] = []
+    for entry in declared:
+        key = " ".join(entry.split()).casefold()
+        if key not in seen_declared:
+            seen_declared.add(key)
+            unique.append(entry)
+    if len(unique) > 64:
+        raise SystemExit("许可证声明条目无界，声明无法判定")
+    return unique
 
 
 def _short_license(headers: Dict[str, List[str]]) -> str:
@@ -271,8 +306,8 @@ def _short_license(headers: Dict[str, List[str]]) -> str:
     if declared and len(declared) <= 80:
         return declared
     for classifier in headers.get("classifier") or []:
-        if classifier.casefold().startswith("license ::"):
-            tail = classifier.split(" :: ")[-1].strip()
+        tail = _classifier_tail(classifier)
+        if tail is not None:
             return CLASSIFIER_ALIASES_CI.get(tail.casefold(), tail)
     if declared:
         return declared
@@ -356,6 +391,14 @@ def collect(site_packages: Path) -> List[Distribution]:
             raise SystemExit("METADATA 名称/版本无法判定")
         if notice_value.norm_name(name) == "jarvis-ai-os":
             continue  # 本产品自身（pyproject 唯一名），非第三方
+        # The dist-info dirname is part of the installed identity:
+        # a directory claiming another name/version than its
+        # METADATA is a shadow row in the notices table.
+        dirname_key = _normalize(
+            dist_info.name[: -len(".dist-info")])
+        if dirname_key != _normalize(name) + "-" + _normalize(version):
+            raise SystemExit(
+                "dist-info 目录名与 METADATA 不一致，声明无法判定")
         key = notice_value.norm_name(name)
         if key in seen:
             raise SystemExit("同名发行包重复，声明无法判定")
