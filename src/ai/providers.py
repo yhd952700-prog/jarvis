@@ -1533,7 +1533,8 @@ def _require_nonempty_text(label: str, text: str, detail: str = "模型返回为
 
     judged = _mmv.nonempty_text(text)
     if judged is None:
-        raise ProviderEmptyResponseError(label, detail=detail)
+        raise ProviderEmptyResponseError(
+            _pv.name_or_default(label, "provider"), detail=detail)
     return judged
 
 
@@ -2290,15 +2291,20 @@ class BaseProvider:
         真带上参数时同步上报当前记账作用域（usage_meter），使账本能
         分辨哪次调用带了深度参数；计量失败绝不影响生成。
         """
-        grade = str((kwargs or {}).get("route_grade") or "")
-        if not self.PROVIDER_KEY or grade != "hard":
+        # provider-check-f: exact grade/key/model judgement -- a
+        # container route_grade/PROVIDER_KEY/model never str()-rides
+        # into reasoning params or the usage meter.
+        grade = (kwargs or {}).get("route_grade") if isinstance(kwargs, dict) else ""
+        provider_key = _pv.provider_type_or_none(self.PROVIDER_KEY) or ""
+        if not provider_key or grade != "hard":
             self.last_reasoning_label = ""
             return {}
         from .reasoning_params import reasoning_label, reasoning_params
 
-        params = reasoning_params(self.PROVIDER_KEY, self.model, grade)
+        model = _pv.request_model_or_default(self.model)
+        params = reasoning_params(provider_key, model, grade)
         self.last_reasoning_label = (
-            reasoning_label(self.PROVIDER_KEY, self.model, grade) if params else ""
+            reasoning_label(provider_key, model, grade) if params else ""
         )
         if params and self.last_reasoning_label:
             try:
@@ -2406,7 +2412,7 @@ class BaseProvider:
             from .usage_meter import report_usage
 
             report_usage(
-                str(model or self.model),
+                _pv.request_model_or_default(model, self.model),
                 tokens_in,
                 tokens_out,
                 cache_read=cache_read,
@@ -2588,10 +2594,12 @@ class BaseProvider:
         空回复在这里显式失败：``chat`` 不经过 ``generate_with_retry``，旧实现
         会把 ``""`` 当成功返回，上层就记成 ``completed``。
         """
+        # provider-check-f: bare-string/container rows never
+        # char-split or repr-ride into the collapsed prompt.
         prompt = "\n".join(
-            f'{m.get("role", "user")}: {m.get("content", "")}'
-            for m in messages
-            if isinstance(m, dict)
+            f'{m["role"]}: {m["content"]}'
+            for m in _pv.judged_chat_messages(
+                messages, ("system", "user", "assistant", "tool"))
         )
         return _require_nonempty_text(self.name, self.generate(prompt, **kwargs))
 
@@ -3673,7 +3681,7 @@ class OpenAIProvider(BaseProvider):
                 )
                 http_client = httpx.Client(
                     follow_redirects=False,
-                    timeout=self.first_token_timeout,
+                    timeout=_pv.timeout_or_none(self.first_token_timeout) or DEFAULT_FIRST_TOKEN_TIMEOUT,
                     transport=guarded_transport,
                 )
 
@@ -3683,7 +3691,7 @@ class OpenAIProvider(BaseProvider):
                     # Every other provider hands ``self.timeout`` to its
                     # transport; this one used to leave the SDK default (10 min)
                     # in place, so the declared 30s timeout was silently ignored.
-                    timeout=self.first_token_timeout,
+                    timeout=_pv.timeout_or_none(self.first_token_timeout) or DEFAULT_FIRST_TOKEN_TIMEOUT,
                     http_client=http_client,
                     # 重试策略由 ``generate_with_retry`` 统一负责：SDK 自己再
                     # 重试 2 次会让"到底打了几次上游"对不上账，也会放大计费。
@@ -3788,7 +3796,7 @@ class OpenAIProvider(BaseProvider):
 
     def generate(self, prompt: str, **kwargs) -> str:
         """Generate response via OpenAI API (1.x SDK compatible)."""
-        model = kwargs.get("model", self.model)
+        model = _pv.request_model_or_default(kwargs.get("model"), self.model)
         temperature = kwargs.get("temperature", 0.7)
         max_tokens = self._max_tokens_param(kwargs)
         # Support new OpenAI SDK response_format for structured output
@@ -3845,7 +3853,7 @@ class OpenAIProvider(BaseProvider):
         vLLM/LM Studio/Ollama ``/v1``/自建网关）。走原生 messages 后，多轮上下文、
         系统提示与工具消息才不会被降级成一段纯文本。
         """
-        model = kwargs.get("model", self.model)
+        model = _pv.request_model_or_default(kwargs.get("model"), self.model)
         temperature = kwargs.get("temperature", 0.7)
         max_tokens = self._max_tokens_param(kwargs)
         self._guard_target()
@@ -3925,7 +3933,7 @@ class OpenAIProvider(BaseProvider):
         * ``: keepalive`` / ``event: ping`` 不重置空闲计时；
         * ``delta.content`` 为 content parts list → 统一取文本。
         """
-        model = kwargs.get("model", self.model)
+        model = _pv.request_model_or_default(kwargs.get("model"), self.model)
         temperature = kwargs.get("temperature", 0.7)
         max_tokens = self._max_tokens_param(kwargs)
         cancel_token = kwargs.get("cancel_token")
@@ -3959,7 +3967,7 @@ class OpenAIProvider(BaseProvider):
                     response.iter_lines(),
                     label="模型服务",
                     idle_timeout=self.timeout,
-                    first_token_timeout=self.first_token_timeout,
+                    first_token_timeout=_pv.timeout_or_none(self.first_token_timeout) or DEFAULT_FIRST_TOKEN_TIMEOUT,
                     on_usage=lambda u: self._note_usage_obj(model, u),
                 ),
                 cancel_token,
@@ -3983,10 +3991,9 @@ def _anthropic_base_url(raw: Optional[str]) -> str:
     影响不带 ``/v1`` 的正确写法。拉取模型的 ``_request_target`` 走的是自己的
     兼容分支，不经过本函数，因此那边不会被改坏。
     """
-    base = (raw or "").strip().rstrip("/")
-    if base.endswith("/v1"):
-        base = base[: -len("/v1")].rstrip("/")
-    return base
+    # provider-check-f: judged sole authority -- container crashed
+    # .strip(), credential/query/javascript: rode into the SDK.
+    return _pv.anthropic_base_url_or_empty(raw)
 
 
 def _anthropic_system_blocks(
@@ -4002,8 +4009,10 @@ def _anthropic_system_blocks(
     Anthropic 失效规则连带废掉 messages 段缓存。边界未知时返回
     ``None``，调用方回退普通字符串 system（不打断点、不误标）。
     """
-    static = str(static_prefix or "")
-    system = str(system_text or "")
+    # provider-check-f: exact text only, container repr never
+    # becomes a cache block.
+    static = _pv.request_text_or_empty(static_prefix)
+    system = _pv.request_text_or_empty(system_text)
     if not static or not system.startswith(static):
         return None
     blocks: list = [
@@ -4048,9 +4057,18 @@ class AnthropicProvider(BaseProvider):
         self._client_lock = threading.Lock()
 
     def _get_client(self):
+        # provider-check-f: a client we built is reused only while
+        # the judged key/endpoint identity is unchanged; tampered
+        # fields rebuild instead of riding the stale client.
+        identity = (_pv.api_key_or_empty(self.api_key),
+                    _anthropic_base_url(self.base_url),
+                    _pv.proxy_or_none(self.proxy))
         client = self._client
-        if client is not None:
+        if client is not None and getattr(
+                self, "_client_identity", identity) == identity:
             return client
+        if client is not None:
+            self.close()
         import anthropic
 
         # anthropic 1.x/2.x（本仓库 requirements 钉的 2.8.0）内部依赖 ``httpx2``，
@@ -4065,23 +4083,28 @@ class AnthropicProvider(BaseProvider):
 
         with self._client_lock:
             if self._client is None:
+                # provider-check-f: tampered key/timeout/proxy are
+                # re-judged, never repr-ridden into the SDK client.
+                api_key = _pv.api_key_or_empty(self.api_key)
                 options = {
-                    "api_key": self.api_key,
+                    "api_key": api_key,
                     # 与 OpenAI 兼容路径同一条策略：不跟随重定向；建连经守卫
                     # 传输层强制使用已校验地址，且不继承环境/系统代理（代理
                     # 进程自行解析域名会让线程钉住失效）。SSL 上下文沿用
                     # trust_env=True 的既有语义；显式 proxy 真挂载。
                     "http_client": _anthropic_http.Client(
                         follow_redirects=False,
-                        timeout=self.first_token_timeout,
+                        timeout=_pv.timeout_or_none(
+                            self.first_token_timeout)
+                        or DEFAULT_FIRST_TOKEN_TIMEOUT,
                         transport=_guarded_transport_cls(_anthropic_http)(
                             verify=True,
                             trust_env=True,
                             # proxy-check: explicit proxy was stored
                             # but silently ignored (direct connect).
-                            proxy=self.proxy,
+                            proxy=_pv.proxy_or_none(self.proxy),
                             context="模型服务",
-                            has_credential=bool(self.api_key),
+                            has_credential=bool(api_key),
                         ),
                     ),
                     # 重试由 generate_with_retry 统一管理，避免 SDK 偷偷放大。
@@ -4091,6 +4114,7 @@ class AnthropicProvider(BaseProvider):
                 if base_url:
                     options["base_url"] = base_url
                 self._client = anthropic.Anthropic(**options)
+                self._client_identity = identity
             return self._client
 
     def close(self) -> None:
@@ -4114,17 +4138,23 @@ class AnthropicProvider(BaseProvider):
 
     def generate(self, prompt: str, **kwargs) -> str:
         """Generate response via Anthropic API."""
-        model = kwargs.get("model", self.model)
+        # provider-check-f: kwargs/tampered shapes judged, never
+        # verbatim into the SDK body.
+        model = _pv.request_model_or_default(kwargs.get("model"), self.model)
         assert_safe_runtime_target(
-            self.base_url, context="Anthropic 服务", has_credential=bool(self.api_key)
+            _pv.base_url_or_none(self.base_url),
+            context="Anthropic 服务",
+            has_credential=bool(_pv.api_key_or_empty(self.api_key)),
         )
         try:
             client = self._get_client()
             create_params: Dict[str, Any] = {
                 "model": model,
-                "max_tokens": kwargs.get("max_tokens", 1000),
+                "max_tokens": _pv.max_tokens_or_default(
+                    kwargs.get("max_tokens")),
                 # temperature removed for compatibility - use system prompt instead
-                "messages": [{"role": "user", "content": prompt}],
+                "messages": [{"role": "user",
+                              "content": _pv.request_text_or_empty(prompt)}],
             }
             # S3-3：hard 档带手动扩展思考。官方约束 budget_tokens 必须
             # 小于 max_tokens——默认 max_tokens=1000 会直接被上游拒绝，
@@ -4165,34 +4195,38 @@ class AnthropicProvider(BaseProvider):
         user/assistant 消息原样透传。流式仍走基类降级（本类声明
         ``supports_streaming=False``）。
         """
-        model = kwargs.get("model", self.model)
+        model = _pv.request_model_or_default(kwargs.get("model"), self.model)
         assert_safe_runtime_target(
-            self.base_url, context="Anthropic 服务", has_credential=bool(self.api_key)
+            _pv.base_url_or_none(self.base_url),
+            context="Anthropic 服务",
+            has_credential=bool(_pv.api_key_or_empty(self.api_key)),
         )
         system_parts: list = []
         api_messages: list = []
-        for message in messages or []:
-            if not isinstance(message, dict):
-                continue
-            role = str(message.get("role") or "user")
-            content = message.get("content", "")
-            if role == "system":
-                system_parts.append(content if isinstance(content, str) else str(content or ""))
-            elif role in ("user", "assistant"):
-                api_messages.append({"role": role, "content": content})
+        for message in _pv.judged_chat_messages(
+                messages, ("system", "user", "assistant"),
+                allow_block_content=True):
+            if message["role"] == "system":
+                if type(message["content"]) is str:
+                    system_parts.append(message["content"])
+            else:
+                api_messages.append(message)
         if not api_messages:
             api_messages = [{"role": "user", "content": ""}]
         try:
             client = self._get_client()
             create_params: Dict[str, Any] = {
                 "model": model,
-                "max_tokens": kwargs.get("max_tokens", 1000),
+                "max_tokens": _pv.max_tokens_or_default(
+                    kwargs.get("max_tokens")),
                 "messages": api_messages,
             }
             system_text = "\n".join(part for part in system_parts if part)
             if system_text:
                 blocks = _anthropic_system_blocks(
-                    system_text, str(kwargs.get("static_system_prefix") or "")
+                    system_text,
+                    _pv.request_text_or_empty(
+                        kwargs.get("static_system_prefix")),
                 )
                 create_params["system"] = blocks if blocks is not None else system_text
             reasoning = self._reasoning_wire(kwargs)
@@ -4249,8 +4283,13 @@ class GoogleProvider(BaseProvider):
         from google import genai
         from google.genai import types
 
+        # provider-check-f: judged endpoint/key at client build.
+        base_url = _pv.base_url_or_none(base_url) or ""
+        api_key = _pv.api_key_or_empty(self.api_key)
+
         with self._client_lock:
-            if self._client is not None and self._client_base_url == base_url:
+            if self._client is not None and self._client_base_url == base_url \
+                    and getattr(self, "_client_api_key", api_key) == api_key:
                 return self._client
             if self._client is not None:
                 try:
@@ -4259,12 +4298,13 @@ class GoogleProvider(BaseProvider):
                     logger.debug("closing google client failed", exc_info=True)
             if base_url:
                 self._client = genai.Client(
-                    api_key=self.api_key,
+                    api_key=api_key,
                     http_options=types.HttpOptions(base_url=base_url),
                 )
             else:
-                self._client = genai.Client(api_key=self.api_key)
+                self._client = genai.Client(api_key=api_key)
             self._client_base_url = base_url
+            self._client_api_key = api_key
             return self._client
 
     def close(self) -> None:
@@ -4284,12 +4324,17 @@ class GoogleProvider(BaseProvider):
                 "protobuf<6, which conflicts with the shipped protobuf 6.x."
             ) from exc
 
-        model = kwargs.get("model", self.model)
-        base_url = (kwargs.get("base_url") or self.base_url or "").strip()
+        # provider-check-f: container base_url crashed .strip()
+        # before the guard; credential URL/model/prompt rode raw.
+        model = _pv.request_model_or_default(kwargs.get("model"), self.model)
+        prompt = _pv.request_text_or_empty(prompt)
+        base_url = (_pv.base_url_or_none(kwargs.get("base_url"))
+                    or _pv.base_url_or_none(self.base_url) or "")
         if base_url:
             # 自定义 base_url（含本地兼容桩/代理）必须过同一条运行时目标校验。
             assert_safe_runtime_target(
-                base_url, context="Gemini 服务", has_credential=bool(self.api_key)
+                base_url, context="Gemini 服务",
+                has_credential=bool(_pv.api_key_or_empty(self.api_key)),
             )
         try:
             client = self._get_client(base_url)
@@ -4323,9 +4368,8 @@ class GoogleProvider(BaseProvider):
                 self._note_usage_obj(model, usage)
             # 空回复口径统一（R3 FI F5）：同 Moonshot/DeepSeek 抛
             # ProviderEmptyResponseError，不把空串记成成功。
-            text = response.text
-            _require_nonempty_text(self.name, text)
-            return text
+            text = getattr(response, "text", None)
+            return _require_nonempty_text(self.name, text)
         except ProviderHTTPError:
             raise
         except Exception as exc:
@@ -4356,27 +4400,36 @@ class OllamaProvider(BaseProvider):
             rate_limit_tpm=100000,
         )
 
-    def generate(self, prompt: str, **kwargs) -> str:
-        """Generate response via Ollama local API."""
-        from src.common.http_client import http_request
+    def _judged_target(self, kwargs):
+        """provider-check-f: judged (model, base_url) for all paths.
 
-        model = kwargs.get("model", self.model)
-        base_url = kwargs.get("base_url") or self.base_url or os.environ.get(
-            "OLLAMA_BASE_URL", "http://localhost:11434"
-        )
+        Container/credential kwargs/env base_url and container
+        model used to ride verbatim into the HTTP URL/body (the
+        runtime guard rejected some, but only as a crash-shaped
+        refusal); garbage now falls back judged instance -> env ->
+        localhost default.
+        """
+        model = _pv.request_model_or_default(kwargs.get("model"), self.model)
+        base_url = (_pv.base_url_or_none(kwargs.get("base_url"))
+                    or _pv.base_url_or_none(self.base_url)
+                    or _pv.base_url_or_none(os.environ.get("OLLAMA_BASE_URL"))
+                    or "http://localhost:11434")
+        api_key = _pv.api_key_or_empty(self.api_key)
         assert_safe_runtime_target(
             base_url,
             context="Ollama 服务",
             allow_private_service=True,
             allow_loopback=True,
-            # 本函数走 httpx 单出口且 trust_env=False：
-            # 直连，不走代理，DNS 层照常执行。
             proxied=False,
-            # OllamaProvider 的默认 api_key 是 "[REDACTED]" 哨兵，不是真凭据：
-            # 若按 bool() 判定，会把 http://127.0.0.1:<自定义端口> 误判成
-            # "带 Key 的明文请求"，直接打断 Ollama 用户的正常用法。
-            has_credential=bool(self.api_key) and self.api_key != "[REDACTED]",
+            has_credential=bool(api_key) and api_key != "[REDACTED]",
         )
+        return model, base_url
+
+    def generate(self, prompt: str, **kwargs) -> str:
+        """Generate response via Ollama local API."""
+        from src.common.http_client import http_request
+
+        model, base_url = self._judged_target(kwargs)
 
         try:
             # Bypass any HTTP(S) proxy for the (usually localhost) Ollama
@@ -4386,8 +4439,8 @@ class OllamaProvider(BaseProvider):
                 "POST",
                 f"{base_url}/api/generate",
                 # S3-3：hard 档 + 思考模型时合并 think 字段，其余逐字不变。
-                json={"model": model, "prompt": prompt, "stream": False, **self._reasoning_wire(kwargs)},
-                timeout=self.first_token_timeout,
+                json={"model": model, "prompt": _pv.request_text_or_empty(prompt), "stream": False, **self._reasoning_wire(kwargs)},
+                timeout=_pv.timeout_or_none(self.first_token_timeout) or DEFAULT_FIRST_TOKEN_TIMEOUT,
                 trust_env=False,
                 follow_redirects=False,
             )
@@ -4431,30 +4484,14 @@ class OllamaProvider(BaseProvider):
         """
         from src.common.http_client import http_request
 
-        model = kwargs.get("model", self.model)
-        base_url = kwargs.get("base_url") or self.base_url or os.environ.get(
-            "OLLAMA_BASE_URL", "http://localhost:11434"
-        )
-        assert_safe_runtime_target(
-            base_url,
-            context="Ollama 服务",
-            allow_private_service=True,
-            allow_loopback=True,
-            # 本函数走 httpx 单出口且 trust_env=False：
-            # 直连，不走代理，DNS 层照常执行。
-            proxied=False,
-            # OllamaProvider 的默认 api_key 是 "[REDACTED]" 哨兵，不是真凭据：
-            # 若按 bool() 判定，会把 http://127.0.0.1:<自定义端口> 误判成
-            # "带 Key 的明文请求"，直接打断 Ollama 用户的正常用法。
-            has_credential=bool(self.api_key) and self.api_key != "[REDACTED]",
-        )
+        model, base_url = self._judged_target(kwargs)
 
         try:
             response = http_request(
                 "POST",
                 f"{base_url}/api/chat",
-                json={"model": model, "messages": messages, "stream": False, **self._reasoning_wire(kwargs)},
-                timeout=self.first_token_timeout,
+                json={"model": model, "messages": _pv.judged_chat_messages(messages, ("system", "user", "assistant", "tool")), "stream": False, **self._reasoning_wire(kwargs)},
+                timeout=_pv.timeout_or_none(self.first_token_timeout) or DEFAULT_FIRST_TOKEN_TIMEOUT,
                 trust_env=False,
                 follow_redirects=False,
             )
@@ -4498,30 +4535,14 @@ class OllamaProvider(BaseProvider):
         """
         from src.common.http_client import http_stream
 
-        model = kwargs.get("model", self.model)
-        base_url = kwargs.get("base_url") or self.base_url or os.environ.get(
-            "OLLAMA_BASE_URL", "http://localhost:11434"
-        )
-        assert_safe_runtime_target(
-            base_url,
-            context="Ollama 服务",
-            allow_private_service=True,
-            allow_loopback=True,
-            # 本函数走 httpx 单出口且 trust_env=False：
-            # 直连，不走代理，DNS 层照常执行。
-            proxied=False,
-            # OllamaProvider 的默认 api_key 是 "[REDACTED]" 哨兵，不是真凭据：
-            # 若按 bool() 判定，会把 http://127.0.0.1:<自定义端口> 误判成
-            # "带 Key 的明文请求"，直接打断 Ollama 用户的正常用法。
-            has_credential=bool(self.api_key) and self.api_key != "[REDACTED]",
-        )
+        model, base_url = self._judged_target(kwargs)
 
         cancel_token = kwargs.get("cancel_token")
         response = http_stream(
             "POST",
             f"{base_url}/api/chat",
-            json={"model": model, "messages": messages, "stream": True, **self._reasoning_wire(kwargs)},
-            timeout=self.first_token_timeout,
+            json={"model": model, "messages": _pv.judged_chat_messages(messages, ("system", "user", "assistant", "tool")), "stream": True, **self._reasoning_wire(kwargs)},
+            timeout=_pv.timeout_or_none(self.first_token_timeout) or DEFAULT_FIRST_TOKEN_TIMEOUT,
             trust_env=False,
             follow_redirects=False,
         )
@@ -4530,14 +4551,14 @@ class OllamaProvider(BaseProvider):
                 _raise_upstream_http(
                     "Ollama 服务", response, had_success=self._ever_succeeded
                 )
-            if cancel_token is not None:
+            if isinstance(cancel_token, TurnCancelToken):
                 cancel_token.bind_closer(response.close)
             yield from _iter_with_cancel(
                 _iter_ndjson_text(
                     _iter_raw_lines(response),
                     label="Ollama 服务",
                     idle_timeout=self.timeout,
-                    first_token_timeout=self.first_token_timeout,
+                    first_token_timeout=_pv.timeout_or_none(self.first_token_timeout) or DEFAULT_FIRST_TOKEN_TIMEOUT,
                     on_usage=lambda u: self._note_usage_obj(model, u),
                 ),
                 cancel_token,
@@ -4568,7 +4589,8 @@ class _OpenAIChatCompletionsMixin:
     def __init__(self, name: str, model: str,
                  api_key: Optional[str] = None, **kwargs):
         super().__init__(name, model, api_key, **kwargs)
-        self._capabilities = ProviderCapabilities(**self._CAPABILITIES)
+        self._capabilities = ProviderCapabilities(
+            **_pv.capabilities_or_empty(self._CAPABILITIES))
 
     def _post(self, messages, *, stream: bool, **kwargs):
         """一次真实请求：``(model, response)``；非 200 已转成中性异常。"""
@@ -4576,19 +4598,35 @@ class _OpenAIChatCompletionsMixin:
 
         from src.common.http_client import http_request, http_stream
 
-        model = kwargs.get("model", self.model)
-        base_url = kwargs.get("base_url") or self.base_url or os.environ.get(
-            self._BASE_URL_ENV, self._DEFAULT_BASE_URL
-        )
-        api_key = self.api_key or os.environ.get("MOONSHOT_API_KEY", "[REDACTED]")
-        headers = {"Authorization": f"Bearer {api_key}"} if api_key != "[REDACTED]" else {}
+        # provider-check-f: judged model/endpoint/key/label; the
+        # env key name derives from this provider's own env prefix
+        # (DeepSeek previously read MOONSHOT_API_KEY -- a credential
+        # must never cross providers -- and the "[REDACTED]"
+        # sentinel made the env fallback dead code).
+        model = _pv.request_model_or_default(kwargs.get("model"), self.model)
+        label = _pv.name_or_default(self._LABEL, "provider")
+        env_name = self._BASE_URL_ENV if type(self._BASE_URL_ENV) is str else ""
+        base_url = (_pv.base_url_or_none(kwargs.get("base_url"))
+                    or _pv.base_url_or_none(self.base_url)
+                    or _pv.base_url_or_none(os.environ.get(env_name))
+                    or _pv.base_url_or_none(self._DEFAULT_BASE_URL) or "")
+        api_key = _pv.api_key_or_empty(self.api_key)
+        if api_key in ("", "[REDACTED]"):
+            key_env = (env_name[: -len("_BASE_URL")] + "_API_KEY"
+                       if env_name.endswith("_BASE_URL") else "")
+            api_key = _pv.api_key_or_empty(
+                os.environ.get(key_env)) if key_env else ""
+        headers = ({"Authorization": f"Bearer {api_key}"}
+                   if api_key and api_key != "[REDACTED]" else {})
         assert_safe_runtime_target(
             base_url,
-            context=f"{self._LABEL} 服务",
-            has_credential=api_key != "[REDACTED]",
+            context=f"{label} 服务",
+            has_credential=bool(headers),
             # 下方 httpx 单出口 trust_env=False：直连。
             proxied=False,
         )
+        tools_wire = (_tools_wire(kwargs.get("tools"))
+                      if type(kwargs.get("tools")) in (list, tuple) else [])
         try:
             _send = http_stream if stream else http_request
             response = _send(
@@ -4597,36 +4635,38 @@ class _OpenAIChatCompletionsMixin:
                 # S3-3：hard 档合并深度参数，其余逐字不变。
                 json={"model": model, "messages": _messages_wire(messages),
                       "stream": stream, **self._reasoning_wire(kwargs),
-                      **({"tools": _tools_wire(kwargs["tools"]),
-                          "tool_choice": "auto"}
-                         if kwargs.get("tools") else {})},
+                      **({"tools": tools_wire, "tool_choice": "auto"}
+                         if tools_wire else {})},
                 headers=headers,
-                timeout=self.first_token_timeout,
+                timeout=_pv.timeout_or_none(self.first_token_timeout) or DEFAULT_FIRST_TOKEN_TIMEOUT,
                 trust_env=False,
                 follow_redirects=False,
             )
         except httpx.HTTPError as exc:
-            logger.warning("%s request failed: %s", self._LABEL, type(exc).__name__)
-            raise _requests_exception_error(f"{self._LABEL} ", exc) from exc
+            logger.warning("%s request failed: %s", label, type(exc).__name__)
+            raise _requests_exception_error(f"{label} ", exc) from exc
         if response.status_code != 200:
             try:
-                _raise_upstream_http(self._LABEL, response, had_success=self._ever_succeeded)
+                _raise_upstream_http(label, response, had_success=self._ever_succeeded)
             finally:
                 response.close()
         return model, response
 
     def _payload_text(self, result: Any) -> str:
         if not isinstance(result, dict):
-            _raise_invalid_response(self._LABEL)
+            _raise_invalid_response(_pv.name_or_default(self._LABEL, "provider"))
         if result.get("error"):
             _raise_embedded_upstream_error(
-                self._LABEL, result.get("error"), status=200
+                _pv.name_or_default(self._LABEL, "provider"),
+                result.get("error"), status=200
             )
         return _extract_openai_payload_text(result)
 
     def generate(self, prompt: str, **kwargs) -> str:
         """Generate response via the chat/completions API."""
-        return self.chat([{"role": "user", "content": prompt}], **kwargs)
+        return self.chat([{"role": "user",
+                           "content": _pv.request_text_or_empty(prompt)}],
+                         **kwargs)
 
     def chat(self, messages, **kwargs) -> str:
         """messages 接口（非流式）。"""
@@ -4634,7 +4674,7 @@ class _OpenAIChatCompletionsMixin:
         try:
             result = response.json()
         except ValueError as exc:
-            _raise_invalid_response(self._LABEL, exc)
+            _raise_invalid_response(_pv.name_or_default(self._LABEL, "provider"), exc)
         finally:
             response.close()
         text = self._payload_text(result)
@@ -4649,16 +4689,17 @@ class _OpenAIChatCompletionsMixin:
         cancel_token = kwargs.get("cancel_token")
         model, response = self._post(messages, stream=True, **kwargs)
         try:
-            if cancel_token is not None:
+            if isinstance(cancel_token, TurnCancelToken):
                 cancel_token.bind_closer(response.close)
             yield from _iter_with_cancel(
                 _iter_sse_text(
                     _iter_raw_lines(response),
-                    label=f"{self._LABEL} 服务",
-                    idle_timeout=self.timeout,
-                    first_token_timeout=self.first_token_timeout,
+                    label=f"{_pv.name_or_default(self._LABEL, 'provider')} 服务",
+                    idle_timeout=_pv.timeout_or_none(self.timeout)
+                    or DEFAULT_GENERATION_TIMEOUT,
+                    first_token_timeout=_pv.timeout_or_none(self.first_token_timeout) or DEFAULT_FIRST_TOKEN_TIMEOUT,
                     on_usage=lambda u: self._note_usage_obj(model, u),
-                    collect_tool_calls=bool(kwargs.get("tools")),
+                    collect_tool_calls=type(kwargs.get("tools")) in (list, tuple) and bool(kwargs.get("tools")),
                 ),
                 cancel_token,
             )

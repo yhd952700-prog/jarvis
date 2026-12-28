@@ -80,3 +80,46 @@ normalization 113 passed / 8 红 5 error 为基线既有
 残留：存量坏行读面清洗/跳过不回写不删（Hughes 已批删，
 须备份+清单+CI 绿轮，本线未删数据）。如实未验：CI 终态、
 全量 conftest、常驻旧树、Windows 真机、真供应商账号。
+
+## 续批 f（Anthropic/Google/Ollama/Moonshot/DeepSeek 请求形状）
+
+A/B/C + D + E 已判定面未重做。探针只临时目录先实证，判定扩
+唯一权威 `src/common/provider_value.py`（request_model /
+request_text / max_tokens / anthropic_base_url /
+judged_chat_messages / capabilities）。
+
+真缺陷与修复：
+1. `_anthropic_base_url` 容器崩 `.strip()`、凭据/query/
+   javascript: URL 原样进 SDK；system 容器文本 repr 成缓存块。
+   现判定后剥 `/v1`，垃圾读空/None，合法写法不变。
+2. Anthropic/Google/Ollama/Moonshot/DeepSeek（及 OpenAI 三路）
+   kwargs model、prompt、messages、max_tokens、base_url 容器/
+   裸串/假值串原样进 SDK/HTTP 体，Google 容器 base_url 在守卫
+   前 `.strip()` 崩，裸串 messages 逐字/空转，message 额外
+   secret 键骑行。现全判定：model 回退判定实例值、文本 exact、
+   max_tokens exact int、messages plain 行+角色+文本（Anthropic
+   保留有界 content blocks）、endpoint 判定链回退默认。
+3. 篡改实例 model/api_key/base_url/proxy/timeout 原样使用
+   （`Authorization: Bearer ['sk-...']` 实证），缓存 SDK client
+   身份变化仍复用旧 client。现每请求重判定，Anthropic/Google
+   缓存 client 按判定身份复用、变化重建。
+4. Moonshot/DeepSeek：`tools="false"` 发空 tools+tool_choice，
+   篡改 `_CAPABILITIES` 构造崩，篡改 `_LABEL` repr 进错误。
+   现 tools 只认真实清单且 wire 非空、capabilities/label 判定。
+5. **DeepSeek 误读 `MOONSHOT_API_KEY`** 且 `[REDACTED]` 哨兵使
+   env 回退成死代码：凭据可能串供应商。现 env 键名由本供应商
+   前缀派生，哨兵/空时才读本家 env，判定后才进 Authorization。
+6. 基类 chat 裸串/容器行 repr 进折叠 prompt，reasoning
+   route_grade/PROVIDER_KEY/model 容器 str() 骑行，usage model
+   容器 repr 进账本，空回复 label 容器 repr。现全判定。
+
+验证：守卫 `tests/test_provider_check_f_guards.py` 先红 6 后绿
+8 passed。窄回归 provider 六批+test_providers+honesty+
+normalization+google parsing+reasoning+empty 172 passed /
+9 红 5 error 为基线既有（stash 对照同红，sparse/venv 缺
+anthropic/openai/ui2，`--noconftest` 高载标注，终态以 CI
+为准）；ruff F,E9 净。
+
+残留：存量坏行读面清洗/跳过不回写不删（Hughes 已批删，
+须备份+清单+CI 绿轮，本线未删数据）。如实未验：CI 终态、
+全量 conftest、常驻旧树、Windows 真机、真供应商账号。

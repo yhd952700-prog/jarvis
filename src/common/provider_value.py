@@ -304,3 +304,112 @@ def model_id_or_none(value: Any) -> Optional[str]:
     if type(value) is not str:
         return None
     return _single_line(value, MAX_CREDENTIAL_REF) or None
+
+
+MAX_MESSAGES = 10000
+MAX_CONTENT_BLOCKS = 64
+MAX_OUTPUT_TOKENS = 1_000_000
+
+
+def request_model_or_default(value: Any, fallback: Any = None) -> str:
+    """Per-request model override (provider-check-f).
+
+    Exact ``str`` only: a container/evil-subclass kwargs model must
+    never ride verbatim into an SDK/HTTP body, and a tampered
+    instance model is re-judged the same way.  Garbage override
+    falls back to the judged instance model, garbage fallback to
+    ``"default"`` -- never a repr.
+    """
+    if type(value) is str:
+        judged = _single_line(value, MAX_MODEL)
+        if judged:
+            return judged
+    if type(fallback) is str:
+        judged = _single_line(fallback, MAX_MODEL)
+        if judged:
+            return judged
+    return "default"
+
+
+def request_text_or_empty(value: Any) -> str:
+    """Prompt/system text: exact ``str`` or empty, never str()-ified.
+
+    Length is deliberately unbounded (long context is legitimate);
+    only the shape is judged, so a container prompt can never
+    repr-ride into an upstream body.
+    """
+    return value if type(value) is str else ""
+
+
+def max_tokens_or_default(value: Any, default: int = 1000) -> int:
+    """Output-token cap: exact int in range or the default.
+
+    ``"false"``/container/bool/float caps used to ride verbatim to
+    the SDK (or crash ``int()`` on the reasoning path)."""
+    if type(value) is int and 1 <= value <= MAX_OUTPUT_TOKENS:
+        return value
+    return default
+
+
+def anthropic_base_url_or_empty(value: Any) -> str:
+    """Anthropic endpoint: judged base URL minus trailing ``/v1``.
+
+    Container crashed ``.strip()``; credential/query/fragment and
+    non-http(s) URLs rode verbatim into the SDK client.  Garbage
+    reads empty (SDK default endpoint), never the raw value.
+    """
+    if type(value) is not str:
+        return ""
+    base = base_url_or_none(value.strip().rstrip("/"))
+    if not base:
+        return ""
+    if base.endswith("/v1"):
+        base = base[: -len("/v1")].rstrip("/")
+    return base
+
+
+def judged_chat_messages(
+    value: Any,
+    allowed_roles: Any,
+    *,
+    allow_block_content: bool = False,
+) -> List[Dict[str, Any]]:
+    """Chat message list shape (provider-check-f).
+
+    A bare string is not a message list (never char-split), rows
+    must be plain dicts with an exact allowed role and exact text
+    content (or, where the vendor supports it, a bounded list of
+    plain content blocks).  Extra keys never ride: a stray
+    ``api_key`` field in a message row stays home.  Garbage rows
+    drop, the list is capped, nothing is str()-ified.
+    """
+    if type(value) not in (list, tuple):
+        return []
+    roles = {role for role in allowed_roles if type(role) is str} \
+        if isinstance(allowed_roles, (list, tuple, set, frozenset)) \
+        else set()
+    out: List[Dict[str, Any]] = []
+    for row in value[:MAX_MESSAGES]:
+        if type(row) is not dict:
+            continue
+        role = row.get("role")
+        if type(role) is not str or role not in roles:
+            continue
+        content = row.get("content", "")
+        if type(content) is str:
+            out.append({"role": role, "content": content})
+        elif allow_block_content and type(content) in (list, tuple) \
+                and 0 < len(content) <= MAX_CONTENT_BLOCKS \
+                and all(type(block) is dict for block in content):
+            out.append({"role": role,
+                        "content": [dict(block) for block in content]})
+    return out
+
+
+def capabilities_or_empty(value: Any) -> Dict[str, Any]:
+    """Class-level capabilities mapping: plain dict or empty.
+
+    A tampered ``_CAPABILITIES`` list crashed ``**`` unpacking at
+    construction; values inside are judged by
+    ``ProviderCapabilities`` itself."""
+    return dict(value) if type(value) is dict else {}
