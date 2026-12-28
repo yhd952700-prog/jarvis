@@ -478,12 +478,13 @@ def build_router(
     @router.get("/definitions/{def_id}/export")
     def export_definition(def_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         record = _require_definition(def_id, viewer)
-        definition = copy.deepcopy(record.get("definition") or {})
-        for key in ("owner_account_id", "created_by"):
-            definition.pop(key, None)
+        from src.common.export_value import judged_workflow_export
+
+        definition, schema = judged_workflow_export(
+            record.get("definition"))
         return {
             "kind": "jarvis.workflow.definition",
-            "schema_version": definition.get("schema_version", 1),
+            "schema_version": schema,
             "exported_at": _iso(__import__("time").time()),
             "definition": definition,
         }

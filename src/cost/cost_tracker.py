@@ -1085,21 +1085,18 @@ class CostTracker:
         Returns:
             The path to the written file.
         """
-        if not isinstance(filepath, (str, Path)) or (
-                isinstance(filepath, str)
-                and not filepath.strip()):
-            raise ValueError("export filepath is invalid")
-        filepath = Path(filepath)
-        filepath.parent.mkdir(parents=True, exist_ok=True)
-
-        fmt_value = fmt.strip().lower() \
-            if isinstance(fmt, str) else ""
-        if fmt_value == "csv":
-            content = self.to_csv()
-        elif fmt_value == "json":
-            content = self.to_json()
-        else:
+        # 格式先判定（坏格式零副作用不建目录），exact str
+        # 子类 strip/lower 钩子不跑；路径判定与原子落盘走
+        # atomic 唯一权威，符号链接整体替换不跟随覆写目标。
+        fmt_value = fmt.strip().lower() if type(fmt) is str else ""
+        if fmt_value not in ("csv", "json"):
             raise ValueError("export format must be json or csv")
+        from src.common.atomic_value import atomic_path_or_none
+        from src.common.atomic_write import atomic_write_text
 
-        filepath.write_text(content, encoding="utf-8")
-        return filepath
+        target = atomic_path_or_none(filepath)
+        if target is None or target.is_dir():
+            raise ValueError("export filepath is invalid")
+        content = self.to_csv() if fmt_value == "csv" else self.to_json()
+        atomic_write_text(target, content)
+        return target
