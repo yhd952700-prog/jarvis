@@ -33,7 +33,7 @@ from src.common.executor_value import (
     action_shape_or_none as _action_shape_or_none,
     capability_in_list as _capability_in_list,
     capability_label_or_empty as _capability_label_or_empty,
-    criteria_or_empty as _criteria_or_empty,
+    merged_criteria_or_empty as _merged_criteria_or_empty,
     mismatch_detail as _mismatch_detail,
     plan_mode_or_default as _plan_mode_or_default,
     values_match as _values_match,
@@ -2149,7 +2149,10 @@ def artifact_currently_exists(path: Optional[str]) -> Optional[bool]:
     try:
         # Only a regular non-empty file proves the artifact: a
         # directory (getsize > 0) or fifo is not a written file.
-        return os.path.isfile(judged) and os.path.getsize(judged) > 0
+        # Verifier-check: a symlink proves only that its target
+        # exists -- a pre-existing file the action never wrote.
+        return not os.path.islink(judged) \
+            and os.path.isfile(judged) and os.path.getsize(judged) > 0
     except OSError:
         # A path we cannot even stat is not a path we can vouch for.
         return False
@@ -2168,12 +2171,17 @@ class Verifier:
         criteria: Optional[Dict[str, Any]] = None
     ) -> VerificationResult:
         """Verify task outcome."""
-        if not action_result.success:
+        # Verifier-check: fields tampered after construction judge
+        # again here -- success="false"/1 bool()-read as success,
+        # and an evil/container error crashed or repr-rode feedback.
+        if not _flag_or_false(action_result.success):
+            error = _error_text_or_none(action_result.error)
             return VerificationResult(
                 task_id=task.id,
                 result=VerifyResult.FAILED,
                 score=0.0,
-                feedback=f"Action failed: {action_result.error}",
+                feedback=f"Action failed: {error}" if error
+                else "Action failed",
                 replan_required=True,
             )
 
@@ -2186,8 +2194,8 @@ class Verifier:
         # __contains__/__getitem__.  Criteria judge to exact shapes;
         # output reads through unbound base-class access, and a
         # dict subclass is judged to a clean copy first.
-        expected: Dict[str, Any] = _criteria_or_empty(criteria)
-        expected.update(_criteria_or_empty(task.expected_outputs))
+        expected: Dict[str, Any] = _merged_criteria_or_empty(
+            criteria, task.expected_outputs)
         actual = action_result.output
         if isinstance(actual, dict) and type(actual) is not dict:
             actual = _judged_output_or_empty(actual)
@@ -2212,7 +2220,8 @@ class Verifier:
         # {"written": path}) must not self-prove verification. When the
         # outcome looks like a file write, re-read the disk to confirm the
         # artifact actually exists (and, optionally, matches expected content).
-        file_failure = self._verify_file_side_effect(task, action_result, expected)
+        file_failure, content_verified = self._verify_file_side_effect(
+            task, action_result, expected)
         if file_failure is not None:
             return file_failure
 
@@ -2251,6 +2260,31 @@ class Verifier:
         # spurious "missing" detail against the action output.
         match_expected = dict(expected)
         match_expected.pop("content", None)
+        if not match_expected:
+            # Verifier-check: content was the only criterion.  It
+            # proves success only when the file check actually
+            # read it back; with no claimed artifact zero criteria
+            # were checked and score 1.0 was verdict fabrication.
+            if content_verified:
+                return VerificationResult(
+                    task_id=task.id,
+                    result=VerifyResult.SUCCESS,
+                    score=1.0,
+                    details={"content": "match"},
+                    feedback="File content matched",
+                    replan_required=False,
+                )
+            return VerificationResult(
+                task_id=task.id,
+                result=VerifyResult.FAILED,
+                score=0.0,
+                details={"content": "missing"},
+                feedback=(
+                    "content criterion defined but no claimed "
+                    "artifact file to verify it against"
+                ),
+                replan_required=True,
+            )
 
         matches = 0
         total = len(match_expected)
@@ -2309,7 +2343,7 @@ class Verifier:
         task: "Task",
         action_result: "ActionResult",
         expected: Dict[str, Any],
-    ) -> Optional["VerificationResult"]:
+    ) -> Tuple[Optional["VerificationResult"], bool]:
         """Independently confirm a claimed file write actually hit the disk.
 
         This is the anti-self-proving check: verification must not trust the
@@ -2317,12 +2351,11 @@ class Verifier:
         write (a path under a write-key in the output or in the expected
         criteria), we re-read the disk.
 
-        Returns:
-          * ``None`` if no file-write outcome is detected (so the normal
-            dict-matching in :meth:`verify` proceeds unchanged), or if the
-            artifact exists and any requested content check passes.
-          * a FAILED ``VerificationResult`` (``replan_required=True``) when the
-            claimed artifact is missing or its content does not match.
+        Returns ``(failure, content_verified)``: failure is ``None``
+        when no file-write outcome is detected or the artifact
+        proves out; content_verified is True only when expected
+        content was actually read back and matched (verifier-check:
+        content-only criteria scored 1.0 with zero checks).
         """
         output = action_result.output
 
@@ -2349,7 +2382,7 @@ class Verifier:
                     break
 
         if claimed_raw is None:
-            return None
+            return None, False
         claimed_path = _artifact_path_or_none(claimed_raw)
         if claimed_path is None:
             return VerificationResult(
@@ -2361,13 +2394,25 @@ class Verifier:
                     "success cannot be proven"
                 ),
                 replan_required=True,
-            )
+            ), False
 
         # 3) Independent disk check. The capability claimed to write a file;
         #    prove it. A missing artifact means success was self-proclaimed.
         #    Only a regular file proves it -- a directory is not a
-        #    written artifact.
-        if not os.path.isfile(claimed_path):
+        #    written artifact.  Verifier-check: an empty file and a
+        #    symlink to a pre-existing file also verified here while
+        #    artifact_currently_exists read both unproven -- one
+        #    judgement: non-empty regular file, never a symlink
+        #    (an explicitly empty expected content is the one
+        #    empty file that proves itself by matching).
+        try:
+            proven_file = not os.path.islink(claimed_path) \
+                and os.path.isfile(claimed_path) \
+                and (os.path.getsize(claimed_path) > 0
+                     or expected.get("content") == "")
+        except OSError:
+            proven_file = False
+        if not proven_file:
             return VerificationResult(
                 task_id=task.id,
                 result=VerifyResult.FAILED,
@@ -2377,7 +2422,7 @@ class Verifier:
                     "but no artifact file at the claimed path"
                 ),
                 replan_required=True,
-            )
+            ), False
 
         # 4) Optional content verification. ``content`` is the file's expected
         #    contents (not an output-dict key), provided via criteria.
@@ -2390,7 +2435,7 @@ class Verifier:
                     score=0.0,
                     feedback="expected content is not judged text",
                     replan_required=True,
-                )
+                ), False
             try:
                 # Bounded read: one char past the expected length
                 # proves mismatch without loading a huge file.
@@ -2403,7 +2448,7 @@ class Verifier:
                     score=0.0,
                     feedback="could not read back the written file",
                     replan_required=True,
-                )
+                ), False
             if actual_content != expected_content:
                 return VerificationResult(
                     task_id=task.id,
@@ -2414,11 +2459,11 @@ class Verifier:
                         f"expected {len(expected_content)} chars"
                     ),
                     replan_required=True,
-                )
+                ), False
 
         # Artifact exists (and content matches, if requested). Let normal
         # dict-matching proceed for any remaining non-file criteria.
-        return None
+        return None, expected.get("content") is not None
 
 
 class ExecutionEngine(Kernel):

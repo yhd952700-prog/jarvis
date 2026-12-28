@@ -605,12 +605,26 @@ def action_id_key(goal_id: Any, task_name: Any) -> str:
         task_name)
 
 
+#: Reserved verification keys: shadow spellings are the same
+#: criterion (``Content`` is the file-content check, not an output
+#: key nobody can match; ``Written`` is the claimed-artifact path).
+RESERVED_CRITERIA_KEYS = ("content", "written", "path", "file")
+
+
+def _criteria_fold(key: str) -> str:
+    return shadow_fold_text(
+        _unicodedata.normalize("NFKC", key)).casefold()
+
+
 def criteria_or_empty(value: Any) -> Dict[str, Any]:
     """Verification criteria: exact dict, exact bounded str keys.
 
     Garbage criteria crashed verify() (``dict("garbage")``) and a
     list of pairs rode in as criteria nobody declared.  Values are
     kept raw for matching; shadow-duplicate keys keep the first.
+    Verifier-check: reserved keys canonicalise, so a shadow
+    ``Content``/``Written`` spelling cannot dodge (or duplicate)
+    the file-side-effect check.
     """
     if type(value) is not dict or len(value) > MAX_ENTRIES:
         return {}
@@ -619,12 +633,30 @@ def criteria_or_empty(value: Any) -> Dict[str, Any]:
     for key in dict.keys(value):
         if type(key) is not str or not key or len(key) > MAX_LABEL:
             continue
-        fold = shadow_fold_text(
-            _unicodedata.normalize("NFKC", key)).casefold()
+        fold = _criteria_fold(key)
         if fold in seen:
             continue
         seen.add(fold)
-        out[key] = dict.__getitem__(value, key)
+        out[fold if fold in RESERVED_CRITERIA_KEYS else key] = \
+            dict.__getitem__(value, key)
+    return out
+
+
+def merged_criteria_or_empty(base: Any, override: Any) -> Dict[str, Any]:
+    """Goal criteria refined by task criteria, shadow keys once.
+
+    Verifier-check: ``expected.update(task)`` kept goal ``Status``
+    and task ``status`` as two contradictory criteria, so the
+    task's documented override never overrode -- it diluted the
+    score.  The override spelling wins, one row per shadow fold.
+    """
+    out = criteria_or_empty(base)
+    for key, value in criteria_or_empty(override).items():
+        fold = _criteria_fold(key)
+        for existing in list(out):
+            if _criteria_fold(existing) == fold:
+                del out[existing]
+        out[key] = value
     return out
 
 
