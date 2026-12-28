@@ -71,13 +71,25 @@ Bot 记录 dict（员工序列化 dict 或工作台 bots 行 dict 均可）、�
 
 from __future__ import annotations
 from src.common.probation_value import (
+    MAX_PENDING_ENTRIES,
+    MAX_STREAK,
     action_or_none,
+    action_risk_facts,
     probation_verdict_or_none,
     approver_or_none,
     bot_key_or_none,
+    clean_history,
+    clean_pending,
+    clean_record_in_place,
+    counter_fact,
+    counter_or_zero,
+    origin_or_none,
+    pending_status_or_none,
     reason_or_none,
     record_containers_ok,
     slip_id_or_none,
+    state_or_none,
+    timestamp_or_none,
 )
 from src.common.state_audit import state_change_audit
 
@@ -162,9 +174,12 @@ def required_streak() -> int:
 
 def new_probation_record(origin: str = "created", now: Optional[float] = None) -> Dict[str, Any]:
     """新建 Bot 的试用期记录：进 probation（level 0），计数清零。"""
-    ts = now if now is not None else time.time()
+    judged_origin = origin_or_none(origin)
+    ts = timestamp_or_none(now if now is not None else time.time())
+    if judged_origin is None or ts is None:
+        raise ValueError("invalid probation record shape")
     verdict = _judge(
-        "new_record", {"origin": _json_fact(origin), "now": _json_fact(ts)}
+        "new_record", {"origin": judged_origin, "now": ts}
     )
     return dict(verdict["record"])
 
@@ -182,20 +197,27 @@ def _normalize_facts(raw: Any) -> Dict[str, Any]:
     history = raw.get("history")
     return {
         "present": True,
-        "state": _json_fact(raw.get("state")),
-        "origin": _json_fact(raw.get("origin")),
-        "approved_streak": _json_fact(raw.get("approved_streak")),
-        "total_approved": _json_fact(raw.get("total_approved")),
-        "total_rejected": _json_fact(raw.get("total_rejected")),
+        # Judged facts (probation-check-e): a shadow state spelling
+        # is that state, secret origin/timestamps and tampered
+        # counters never cross or fabricate.  A garbage state
+        # still reads legacy in the TS core, as before.
+        "state": state_or_none(raw.get("state")),
+        "origin": origin_or_none(raw.get("origin")),
+        "approved_streak": counter_fact(
+            raw.get("approved_streak"), MAX_STREAK),
+        "total_approved": counter_fact(raw.get("total_approved")),
+        "total_rejected": counter_fact(raw.get("total_rejected")),
         "pending_is_dict": type(pending) is dict,
         "history_is_list": type(history) is list,
-        "created_at": _json_fact(raw.get("created_at")),
-        "updated_at": _json_fact(raw.get("updated_at")),
+        "created_at": timestamp_or_none(raw.get("created_at")),
+        "updated_at": timestamp_or_none(raw.get("updated_at")),
     }
 
 
-def _assemble_record(verdict: Dict[str, Any], raw: Any) -> Dict[str, Any]:
-    """按 TS 归一判定组装记录；pending/history/时间戳本体留本地原值。"""
+def _assemble_record(verdict: Dict[str, Any], raw: Any,
+                     keep_id: Optional[str] = None) -> Dict[str, Any]:
+    """按 TS 归一判定组装记录；pending/history 本地判定清洗有界
+    (probation-check-e)，时间戳判定后保留。"""
     raw_dict = raw if type(raw) is dict else {}
     return {
         "state": verdict["state"],
@@ -203,16 +225,16 @@ def _assemble_record(verdict: Dict[str, Any], raw: Any) -> Dict[str, Any]:
         "approved_streak": verdict["approved_streak"],
         "total_approved": verdict["total_approved"],
         "total_rejected": verdict["total_rejected"],
-        "pending": dict(raw_dict.get("pending") or {})
+        "pending": clean_pending(raw_dict.get("pending"), keep_id)
         if verdict.get("pending_keep")
         else {},
-        "history": list(raw_dict.get("history") or [])
+        "history": clean_history(raw_dict.get("history"))
         if verdict.get("history_keep")
         else [],
-        "created_at": raw_dict.get("created_at")
+        "created_at": timestamp_or_none(raw_dict.get("created_at"))
         if not verdict.get("legacy")
         else None,
-        "updated_at": raw_dict.get("updated_at")
+        "updated_at": timestamp_or_none(raw_dict.get("updated_at"))
         if not verdict.get("legacy")
         else None,
     }
@@ -248,20 +270,29 @@ def _key_of(bot: Any) -> str:
             return str(value)
         return ""
 
+    # Display key is judged as a principal (probation-check-e):
+    # a secret/garbage id never echoes into the state view.
     if type(bot) is str:
-        return bot[:256]
+        return bot_key_or_none(bot) or ""
     if type(bot) is dict:
         # 稳定 id 优先于显示名：工作台 Bot 的 name 只是显示名，员工摘要
         # 行的 id 即员工名，员工序列化 dict 则退到 employee_id / name。
-        return (_text(bot.get("id")) or _text(bot.get("employee_id"))
-                or _text(bot.get("name")))
+        for candidate in (bot.get("id"), bot.get("employee_id"),
+                          bot.get("name")):
+            judged = bot_key_or_none(candidate)
+            if judged:
+                return judged
+        return ""
     stable = getattr(bot, "stable_id", None)
     if callable(stable):
         try:
-            return _text(stable())
+            judged = bot_key_or_none(stable())
+            if judged:
+                return judged
         except Exception:  # noqa: BLE001 - 取 key 失败退回名字
             pass
-    return _text(getattr(bot, "name", None)) or _text(getattr(bot, "id", None))
+    return (bot_key_or_none(getattr(bot, "name", None))
+            or bot_key_or_none(getattr(bot, "id", None)) or "")
 
 
 def probation_state(bot: Any) -> Dict[str, Any]:
@@ -286,14 +317,13 @@ def probation_state(bot: Any) -> Dict[str, Any]:
             record_raw = None
     facts = _normalize_facts(record_raw)
     pending = record_raw.get("pending") if type(record_raw) is dict else None
-    facts["pending_statuses"] = (
-        [
-            _json_fact(item.get("status")) if type(item) is dict else None
-            for item in pending.values()
-        ]
-        if type(pending) is dict
-        else []
-    )
+    # Bounded judged statuses only (probation-check-e): tampered
+    # bulk never crosses IPC whole.
+    facts["pending_statuses"] = [
+        pending_status_or_none(entry.get("status"))
+        if type(entry) is dict else None
+        for entry in list(pending.values())[:MAX_PENDING_ENTRIES]
+    ] if type(pending) is dict else []
     verdict = _judge("state_view", facts)
     record = _assemble_record(verdict, record_raw)
     return {
@@ -315,12 +345,13 @@ def probation_state(bot: Any) -> Dict[str, Any]:
 
 def classify_action(action: Optional[Dict[str, Any]]) -> str:
     """动作 → ``"high"`` / ``"normal"``（判定在 TS 核心）。"""
+    facts = action_risk_facts(action)
     verdict = _judge(
         "classify",
         {
             "action_is_dict": type(action) is dict,
-            "kind": _json_fact(action.get("kind")) if type(action) is dict else None,
-            "risk": _json_fact(action.get("risk")) if type(action) is dict else None,
+            "kind": facts["kind"],
+            "risk": facts["risk"],
         },
     )
     return str(verdict["risk"])
@@ -351,6 +382,8 @@ def _append_history(
     history.append(event)
     if drop:
         del history[:drop]
+    if len(history) > 100:
+        del history[:len(history) - 100]
     record["updated_at"] = float(event.get("at") or time.time())
 
 
@@ -393,8 +426,11 @@ class ProbationGate:
             requester=bot_key,
             risk_level=str(verdict["risk_level"]),
         )
+        slip = slip_id_or_none(getattr(req, "id", None))
+        if slip is None:
+            raise ValueError("invalid approval slip shape")
         pending = record.setdefault("pending", {})
-        pending[req.id] = {
+        pending[slip] = {
             "action": dict(action or {}),
             "status": "pending",
             "created_at": time.time(),
@@ -405,14 +441,14 @@ class ProbationGate:
             {
                 "event": "approval_requested",
                 "at": time.time(),
-                "approval_id": req.id,
+                "approval_id": slip,
                 "action": dict(action or {}),
             },
             drop=int(verdict.get("history_drop") or 0),
         )
         return {
             "decision": "needs_approval",
-            "approval_id": req.id,
+            "approval_id": slip,
             "reason": verdict["reason"],
             "risk": verdict["risk"],
         }
@@ -433,7 +469,8 @@ class ProbationGate:
         record = normalise_probation(record) if not type(record) is dict else record
         clean_bot = bot_key_or_none(bot_key)
         clean_action = action_or_none(action)
-        if clean_bot is None or clean_action is None or not record_containers_ok(record):
+        if clean_bot is None or clean_action is None \
+                or not clean_record_in_place(record):
             return {"decision": "deny", "reason": "invalid_probation_shape", "risk": "normal"}
         bot_key, action = clean_bot, clean_action
         verdict = _judge(
@@ -508,7 +545,9 @@ class ProbationGate:
         之前完成：核心不可用时不决审批、不计数（fail-closed）。
         """
         if not type(record) is dict:
-            return {"ok": False, "reason": "invalid_decision_shape", "approval_id": approval_id}
+            return {"ok": False, "reason": "invalid_decision_shape",
+                    "approval_id": slip_id_or_none(approval_id)}
+        clean_record_in_place(record)
         snapshot = copy.deepcopy(record)
         try:
             return self._decide_inner(record, approval_id, approver, approved, reason, persist)
@@ -534,9 +573,11 @@ class ProbationGate:
             or judged_id is None
             or judged_approver is None
             or judged_reason is None
+            or state_or_none(record.get("state")) is None
             or not record_containers_ok(record)
         ):
-            return {"ok": False, "reason": "invalid_decision_shape", "approval_id": approval_id}
+            return {"ok": False, "reason": "invalid_decision_shape",
+                    "approval_id": judged_id}
         approval_id, approver, reason = judged_id, judged_approver, judged_reason
         pending = record.setdefault("pending", {})
         entry = pending.get(approval_id)
@@ -566,10 +607,8 @@ class ProbationGate:
         promoted_to = verdict.get("promoted_to")
         drops = list(verdict.get("history_drops") or [])
         record["approved_streak"] = verdict["approved_streak"]
-        if approved:
-            record["total_approved"] = verdict["total_approved"]
-        else:
-            record["total_rejected"] = verdict["total_rejected"]
+        record["total_approved"] = verdict["total_approved"]
+        record["total_rejected"] = verdict["total_rejected"]
         if promoted_to is not None:
             record["state"] = promoted_to
             _append_history(
@@ -631,7 +670,9 @@ class ProbationGate:
         或 ``run_action``，不许绕过。核心不可用时抛错、不执行。
         """
         judged_id = slip_id_or_none(approval_id)
-        if judged_id is None or not record_containers_ok(record):
+        if judged_id is None or not callable(fn) \
+                or not clean_record_in_place(record) \
+                or state_or_none(record.get("state")) is None:
             return {"executed": False, "reason": "invalid_probation_shape"}
         approval_id = judged_id
         pending = record.setdefault("pending", {})
@@ -679,6 +720,10 @@ class ProbationGate:
         ``result``。需要审批时返回 ``approval_id``，机主 ``decide``
         后由调用方凭 ``execute_approved`` 执行。
         """
+        if not callable(fn):
+            return {"decision": "deny",
+                    "reason": "invalid_probation_shape",
+                    "risk": "normal", "executed": False}
         verdict = self.authorize(record, bot_key, action)
         if verdict["decision"] != "allow":
             return {**verdict, "executed": False}
@@ -697,9 +742,14 @@ class ProbationGate:
         """
         if isinstance(state, (list, dict, set)):
             raise TypeError(f"unhashable type: '{type(state).__name__}'")
+        judged_state = state_or_none(state)
+        if judged_state is None:
+            raise ValueError("未知试用期状态")
+        state = judged_state
         judged_by = approver_or_none(by)
         judged_reason = reason_or_none(reason)
-        if judged_by is None or judged_reason is None or not record_containers_ok(record):
+        if judged_by is None or judged_reason is None \
+                or not clean_record_in_place(record):
             raise ValueError("invalid probation shape")
         by, reason = judged_by, judged_reason
         from src.dual_engine.probation_gate import ProbationGateRefusalError
@@ -716,12 +766,12 @@ class ProbationGate:
             )
         except ProbationGateRefusalError as exc:
             if exc.reason == "unknown_state":
-                raise ValueError(f"未知试用期状态：{state}") from exc
+                raise ValueError("未知试用期状态") from exc
             raise
         old = verdict["old_state"]
         record["state"] = verdict["state"]
-        if verdict.get("streak_reset"):
-            record["approved_streak"] = verdict["approved_streak"]
+        record["approved_streak"] = counter_or_zero(
+            verdict["approved_streak"], MAX_STREAK)
         _append_history(
             record,
             {
@@ -773,7 +823,7 @@ def check_dispatch(
     raw_pending = record.get("pending") if type(record) is dict else None
     judged_id = slip_id_or_none(approval_id)
     entry = (
-        raw_pending.get(judged_id)
+        clean_pending(raw_pending, judged_id).get(judged_id)
         if type(raw_pending) is dict and judged_id
         else None
     )
@@ -810,10 +860,10 @@ def check_dispatch(
         return {
             "allowed": False,
             "reason": verdict["reason"],
-            "approval_id": approval_id,
+            "approval_id": judged_id,
             "mutated": False,
         }
-    normalised = _assemble_record(verdict, record)
+    normalised = _assemble_record(verdict, record, keep_id=judged_id)
     if verdict["action"] == "consume":
         pending = normalised.setdefault("pending", {})
         consumed_entry = pending.get(judged_id)
