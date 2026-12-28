@@ -68,7 +68,7 @@ def _load_tantivy():
         import tantivy
     except Exception as exc:  # noqa: BLE001 - 缺失即降级，不阻断检索
         raise FullTextUnavailable(
-            f"tantivy 未安装或不可用（{type(exc).__name__}: {exc}）"
+            f"tantivy 未安装或不可用（{type(exc).__name__}）"
         ) from exc
     return tantivy
 
@@ -144,6 +144,10 @@ class ScopedFullTextIndex:
         return builder.build()
 
     def _open(self, tantivy, *, create: bool):
+        if self._dir.is_symlink() or self._meta_path.is_symlink():
+            # A planted symlink scope dir/meta must never be
+            # written through to outside the index root.
+            raise FullTextUnavailable("tantivy 索引目录形状无效")
         self._dir.mkdir(parents=True, exist_ok=True)
         schema = self._schema(tantivy)
         try:
@@ -161,7 +165,8 @@ class ScopedFullTextIndex:
         # NaN and huge meta files read as no meta, never trusted;
         # presentation is allowlist-judged (index_value).
         try:
-            if self._meta_path.stat().st_size > 65536:
+            if self._meta_path.is_symlink() \
+                    or self._meta_path.stat().st_size > 65536:
                 return {}
             text = self._meta_path.read_text(encoding="utf-8")
         except (OSError, ValueError):
@@ -259,6 +264,7 @@ class ScopedFullTextIndex:
             writer.commit()
             writer.wait_merging_threads()
             meta = self._read_meta()
+            meta.pop("documents", None)
             meta.update({
                 "schema": SCHEMA_VERSION,
                 "scope_id": self._scope_id,
@@ -276,7 +282,7 @@ class ScopedFullTextIndex:
         """增量追加（会话新消息；doc_id 唯一，不做组删除）。"""
         judged_docs = validated_index_docs(docs)
         judged_fp = self._judged_fingerprint(fingerprint)
-        judged_meta = meta_extra_or_empty(meta_extra, allow_documents=True)
+        judged_meta = meta_extra_or_empty(meta_extra)
         if not judged_docs:
             return
         tantivy = _load_tantivy()
@@ -288,6 +294,7 @@ class ScopedFullTextIndex:
             writer.commit()
             writer.wait_merging_threads()
             meta = self._read_meta()
+            meta.pop("documents", None)
             meta.update(judged_meta)
             meta.update({
                 "schema": SCHEMA_VERSION,
@@ -340,6 +347,7 @@ class ScopedFullTextIndex:
                 searcher = index.searcher()
                 result = searcher.search(parsed, judged_limit)
                 hits: List[Tuple[str, float]] = []
+                seen = set()
                 raw_hits = result.hits
                 if type(raw_hits) not in (list, tuple):
                     raw_hits = []
@@ -351,18 +359,21 @@ class ScopedFullTextIndex:
                     judged = fulltext_hit_or_none(
                         doc.get_all("scope_id"), doc.get_all("doc_id"),
                         self._scope_id, score)
-                    if judged is None:
+                    if judged is None or judged[0] in seen:
                         filtered += 1
                         continue
+                    seen.add(judged[0])
                     hits.append(judged)
+                hits.sort(key=lambda hit: -hit[1])
                 count = result.count
-                total = count if type(count) is int and count >= 0 else 0
+                total = count if type(count) is int \
+                    and 0 <= count <= 1_000_000 else len(hits)
                 return hits, max(len(hits), total - filtered)
             except FullTextUnavailable:
                 raise
             except Exception as exc:  # noqa: BLE001 - 索引损坏降级
                 raise FullTextUnavailable(
-                    f"tantivy 索引不可用（{type(exc).__name__}: {exc}）"
+                    f"tantivy 索引不可用（{type(exc).__name__}）"
                 ) from exc
 
 

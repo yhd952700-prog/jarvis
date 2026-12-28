@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
+from itertools import islice
 from typing import Any, Dict, List, Optional
 
 MAX_ID = 512
@@ -36,19 +38,60 @@ _SOURCE_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _META_KEY_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
 RESERVED_META_KEYS = frozenset({"schema", "scope_id", "fingerprint"})
+_DOS_RESERVED = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{i}" for i in range(1, 10)}
+    | {f"LPT{i}" for i in range(1, 10)})
+
+
+_FORMAT_KEEP = frozenset("\u200c\u200d")
+
+
+def _unsafe_char(text: str, index: int) -> bool:
+    char = text[index]
+    code = ord(char)
+    if code < 0x20 or code == 0x7F or 0xD800 <= code <= 0xDFFF:
+        return True
+    if char == "\u034f":
+        return True
+    if unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") \
+            and char not in _FORMAT_KEEP:
+        return True
+    if 0xFE00 <= code <= 0xFE0F or 0xE0100 <= code <= 0xE01EF:
+        neighbours = text[max(0, index - 1):index] \
+            + text[index + 1:index + 2]
+        if any(c.isascii() and c.isalnum() for c in neighbours):
+            return True
+    return False
 
 
 def _has_control(value: str) -> bool:
-    return any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+    return any(_unsafe_char(value, i) for i in range(len(value)))
+
+
+def _secret_shaped(text: str) -> bool:
+    from .session_value import secret_shaped_text
+
+    return secret_shaped_text(text)
+
+
+def _judged_text(value: Any, max_len: int) -> Optional[str]:
+    """Exact bounded identity text: raw length judged before
+    strip (giant padding never scanned), secret-shaped and
+    unsafe (bidi/zero-width/surrogate) never an identity."""
+    if type(value) is not str or len(value) > max_len + 1024:
+        return None
+    text = str.strip(value)
+    if not text or len(text) > max_len or _has_control(text) \
+            or _secret_shaped(text):
+        return None
+    return text
 
 
 def identity_or_none(value: Any, *, max_len: int = MAX_ID) -> Optional[str]:
-    if type(value) is not str:
+    if type(max_len) is not int or not 1 <= max_len <= MAX_PATH_KEY:
         return None
-    text = str.strip(value)
-    if not text or len(text) > max_len or _has_control(text):
-        return None
-    return text
+    return _judged_text(value, max_len)
 
 
 def optional_identity_or_none(value: Any) -> Optional[str]:
@@ -71,12 +114,7 @@ def require_optional_identity(value: Any, field: str) -> Optional[str]:
 def task_name_or_none(value: Any) -> Optional[str]:
     if value is None:
         return None
-    if type(value) is not str:
-        return None
-    text = str.strip(value)
-    if not text or len(text) > MAX_TASK_NAME or _has_control(text):
-        return None
-    return text
+    return _judged_text(value, MAX_TASK_NAME)
 
 
 def require_optional_task_name(value: Any) -> Optional[str]:
@@ -89,10 +127,8 @@ def require_optional_task_name(value: Any) -> Optional[str]:
 
 
 def source_or_none(value: Any) -> Optional[str]:
-    if type(value) is not str:
-        return None
-    text = str.strip(value)
-    if not text or len(text) > MAX_SOURCE or not _SOURCE_RE.match(text):
+    text = _judged_text(value, MAX_SOURCE)
+    if text is None or not _SOURCE_RE.match(text):
         return None
     return text
 
@@ -130,9 +166,10 @@ def version_or_none(value: Any) -> Optional[int]:
 
 
 def sha256_or_none(value: Any) -> Optional[str]:
-    if type(value) is str and _SHA256_RE.match(str.strip(value)):
-        return str.strip(value).lower()
-    return None
+    if type(value) is not str or len(value) > 64 + 1024:
+        return None
+    text = str.strip(value)
+    return text.lower() if _SHA256_RE.match(text) else None
 
 
 def size_or_none(value: Any) -> Optional[int]:
@@ -145,35 +182,43 @@ def size_or_none(value: Any) -> Optional[int]:
 
 def path_key_or_none(value: Any) -> Optional[str]:
     """Workspace-relative posix path key; traversal never valid."""
-    if type(value) is not str:
+    if type(value) is not str or len(value) > MAX_PATH_KEY + 1024:
         return None
     text = str.strip(value)
-    if not text or len(text) > MAX_PATH_KEY or _has_control(text):
+    if not text or len(text) > MAX_PATH_KEY or _has_control(text) \
+            or _secret_shaped(text):
         return None
-    if "\\" in text or text.startswith("/") or ":" in text.split("/", 1)[0]:
+    if "\\" in text or text.startswith("/") or ":" in text \
+            or "%" in text:
         return None
     parts = text.split("/")
-    if any(part in ("", ".", "..") for part in parts):
+    if any(part in ("", ".", "..") or part != part.strip()
+           or part.endswith(".")
+           or part.split(".", 1)[0].upper() in _DOS_RESERVED
+           for part in parts):
         return None
     return text
 
 
 def bounded_text_or_empty(value: Any, *, max_len: int = MAX_PATH_KEY) -> str:
-    if type(value) is not str or _has_control(value):
+    if type(max_len) is not int or not 1 <= max_len <= MAX_BODY:
         return ""
-    return value[:max_len]
+    if type(value) is not str or _has_control(value[:max_len + 1024]):
+        return ""
+    text = value[:max_len]
+    return "" if _secret_shaped(text) else text
 
 
 def scope_id_or_none(value: Any) -> Optional[str]:
     """Scope identity: exact string (legacy '' bucket kept),
     garbage types never repr-ified into a shared scope."""
-    if type(value) is not str:
+    if type(value) is not str or len(value) > MAX_ID + 1024:
         return None
-    if len(value) > MAX_ID or _has_control(value):
-        return None
-    if value and not str.strip(value):
-        return None
-    return value
+    if value == "":
+        return ""
+    # Padded spellings fold to one scope: " alice" and "alice"
+    # must never be two isolation buckets for the same owner.
+    return _judged_text(value, MAX_ID)
 
 
 def _doc_text(value: Any, field: str, max_len: int) -> str:
@@ -181,7 +226,17 @@ def _doc_text(value: Any, field: str, max_len: int) -> str:
         return ""
     if type(value) is not str:
         raise ValueError(f"{field} shape invalid")
-    return value[:max_len]
+    text = value[:max_len]
+    # Title is presented; body is owner content (secret shape
+    # kept) but neither may carry surrogates/bidi that crash
+    # the encoder or spoof the presented title.  Newline/tab
+    # stay legal in both.
+    probe = text.replace("\n", " ").replace("\t", " ")
+    if _has_control(probe):
+        raise ValueError(f"{field} shape invalid")
+    if field == "title" and _secret_shaped(text):
+        raise ValueError(f"{field} shape invalid")
+    return text
 
 
 def validated_index_doc(doc: Any) -> Dict[str, str]:
@@ -298,7 +353,7 @@ def meta_extra_or_empty(
     from .redaction import _is_secret_key, contains_secret
 
     out: Dict[str, Any] = {}
-    for key, value in list(extra.items())[:MAX_META_ENTRIES]:
+    for key, value in islice(extra.items(), MAX_META_ENTRIES):
         if type(key) is not str or len(key) > MAX_META_KEY:
             continue
         if not _META_KEY_RE.match(key):
@@ -365,9 +420,19 @@ def recorded_at_or_empty(value: Any) -> str:
     secret-shaped or garbage stamp reads empty, never rides."""
     if type(value) is not str or len(value) > 64:
         return ""
-    if not re.match(
-            r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?"
-            r"(\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$", value):
+    match = re.match(
+            r"^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})"
+            r"(?::(\d{2}))?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$",
+            value)
+    if not match:
+        return ""
+    from datetime import datetime
+
+    parts = [int(g) if g else 0 for g in match.groups()]
+    try:
+        datetime(parts[0], parts[1], parts[2],
+                 parts[3], parts[4], parts[5])
+    except ValueError:
         return ""
     return value
 
@@ -375,6 +440,8 @@ def recorded_at_or_empty(value: Any) -> str:
 def query_text_or_none(value: Any) -> Optional[str]:
     """Search query: exact bounded text; evil/huge reads empty."""
     if type(value) is not str or len(value) > MAX_QUERY:
+        return None
+    if _has_control(value) or _secret_shaped(value):
         return None
     return value
 
@@ -409,9 +476,14 @@ def fulltext_hit_or_none(scopes: Any, doc_ids: Any, scope_id: Any,
     doc_id = identity_or_none(doc_ids[0], max_len=MAX_DOC_ID)
     if doc_id is None or doc_id != doc_ids[0]:
         return None
-    if type(score) not in (int, float) or not math.isfinite(float(score)):
+    if type(score) is int:
+        if not 0 <= score <= MAX_SEQ:
+            return None
+        return doc_id, float(score)
+    if type(score) is not float or not math.isfinite(score) \
+            or score < 0:
         return None
-    return doc_id, float(score)
+    return doc_id, score
 
 
 def path_text_or_none(value: Any) -> Optional[str]:
