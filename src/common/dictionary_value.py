@@ -37,17 +37,47 @@ FULL_DICTIONARY_CONFIDENCE = 0.9
 _EDGE_PUNCT = " \t\r\n.,!?;:，。！？；：、\"'“”‘’()[]{}<>《》"
 
 
+def _unsafe_text(plain: str) -> bool:
+    """Shadow/control/secret text (dictionary-check-b).
+
+    PUA/bidi/leading-mark/control text and plain or
+    separator-split secrets rode every dictionary entrance
+    and back out as translations; judgement delegates to the
+    org authority. Newlines/tabs and internal ZWNJ/ZWJ
+    (Persian/emoji joins) are real text and keep.
+    """
+    if not plain:
+        return False
+    from .org_value import _shadow_text, _split_secret
+
+    if _shadow_text(plain) or _split_secret(plain):
+        return True
+    for index, char in enumerate(plain):
+        if char in "\n\t\r":
+            continue
+        if char in ("‌", "‍") and 0 < index < len(plain) - 1 \
+                and not plain[index - 1].isspace() \
+                and not plain[index + 1].isspace():
+            continue
+        if unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp"):
+            return True
+    return False
+
+
 def _plain_text_or_none(
         value: object, limit: int) -> Optional[str]:
     """True str within bound, no surrogates, plain copy so a
     str subclass cannot ride exploding methods downstream."""
     if not isinstance(value, str) or len(value) > limit:
         return None
+    plain = str.__str__(value)
     try:
-        value.encode("utf-8")
+        plain.encode("utf-8")
     except UnicodeEncodeError:
         return None
-    return str.__str__(value)
+    if _unsafe_text(plain):
+        return None
+    return plain
 
 
 def dictionary_text_or_none(value: object) -> Optional[str]:
@@ -60,7 +90,9 @@ def dictionary_batch_or_none(value: object) -> Optional[List[str]]:
     """Batch input: list/tuple within bound, every item judged
     lexicon text (junk items rode to per-item crashes); a bare
     string is one text, never an iterable of characters."""
-    if not isinstance(value, (list, tuple)):
+    # Exact container (dictionary-check-b): an evil list
+    # subclass crashed len()/iteration judgement.
+    if type(value) not in (list, tuple):
         return None
     if len(value) > MAX_DICTIONARY_BATCH_ITEMS:
         return None
@@ -75,11 +107,31 @@ def dictionary_batch_or_none(value: object) -> Optional[List[str]]:
 
 def normalize_dictionary_key(value: object) -> str:
     """Lookup key: casefold, curly apostrophe, collapsed space,
-    edge punctuation stripped. Non-str reads as empty."""
+    edge punctuation stripped. Non-str reads as empty.
+
+    Fullwidth/NBSP spellings fold to the one key
+    (dictionary-check-b: ``ｈｅｌｌｏ`` was a second identity
+    beside ``hello`` and missed lookup); mixed-script
+    homoglyph and format-char spellings are shadow keys and
+    read empty, never a second entry. Accented keys keep
+    their marks (``sí`` is not ``si``).
+    """
     plain = _plain_text_or_none(value, MAX_DICTIONARY_KEY_CHARS)
     if plain is None:
         return ""
-    text = unicodedata.normalize("NFC", plain).casefold()
+    if any(unicodedata.category(char) == "Cf"
+           and char not in ("‌", "‍") for char in plain):
+        return ""
+    if any(char.isascii() and char.isalpha() for char in plain):
+        from .principal_names import shadow_fold_text
+
+        demarked = "".join(
+            char for char in unicodedata.normalize("NFKD", plain)
+            if not unicodedata.category(char).startswith("M")
+            and char not in ("‌", "‍")).casefold()
+        if shadow_fold_text(plain) != demarked:
+            return ""
+    text = unicodedata.normalize("NFKC", plain).casefold()
     text = text.replace("’", "'").replace("‘", "'")
     return " ".join(text.strip(_EDGE_PUNCT).split())
 
@@ -206,30 +258,44 @@ def translate_dictionary(
 
 def lexicon_tokens(text: str) -> List[str]:
     """Word tokens with "." sentence-boundary markers kept, so
-    negation scope cannot leak across sentences."""
+    negation scope cannot leak across sentences.
+
+    Fullwidth words fold instead of vanishing, accented words
+    stay whole (``café`` never truncates to ``caf``), curly
+    apostrophes join contractions, and semicolon/colon/
+    newline boundaries stop negation like periods do
+    (dictionary-check-b).
+    """
     plain = dictionary_text_or_none(text)
     if plain is None:
         return []
+    folded = unicodedata.normalize("NFKC", plain).casefold()
+    folded = folded.replace("’", "'").replace("‘", "'")
     tokens: List[str] = []
-    for chunk in re.split(r"([.!?。！？]+)", plain.casefold()):
+    for chunk in re.split(r"([.!?。！？;；:：\n\r]+)", folded):
         if not chunk:
             continue
-        if re.fullmatch(r"[.!?。！？]+", chunk):
+        if re.fullmatch(r"[.!?。！？;；:：\n\r]+", chunk):
             tokens.append(".")
         else:
-            tokens.extend(re.findall(r"[a-z']+", chunk))
+            tokens.extend(re.findall(
+                r"[^\W\d_]+(?:'[^\W\d_]+)*", chunk))
     return tokens
 
 
 def _multiplier_or_none(value: object) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(
-            value, (int, float)):
+    # Exact numeric (dictionary-check-b): evil int/float
+    # subclass hooks and giant ints never reach float().
+    if type(value) not in (int, float):
+        return None
+    if type(value) is int and not (
+            0 < value <= MAX_LEXICON_MULTIPLIER):
         return None
     number = float(value)
     if not math.isfinite(number) or not (
             0 < number <= MAX_LEXICON_MULTIPLIER):
         return None
-    return number
+    return number + 0.0
 
 
 def lexicon_multiplier(
@@ -240,10 +306,14 @@ def lexicon_multiplier(
     """Intensifier/diminisher before a word; two-word phrases
     ("kind of", "sort of") match before single words. Junk
     words/index/tables/values read neutral 1.0, never crash
-    or NaN/str multipliers (dictionary-check)."""
-    if not isinstance(words, (list, tuple)):
+    or NaN/str multipliers (dictionary-check). Case/fullwidth
+    spellings of words and table keys fold to the one entry
+    (dictionary-check-b: ``Very``/``ｖｅｒｙ`` read neutral);
+    evil containers/index read neutral, never crash.
+    """
+    if type(words) not in (list, tuple):
         return 1.0
-    if isinstance(index, bool) or not isinstance(index, int):
+    if type(index) is not int:
         return 1.0
     if not 0 <= index < len(words):
         return 1.0
@@ -251,43 +321,58 @@ def lexicon_multiplier(
             diminishers, Mapping):
         return 1.0
 
-    def lookup(table, key):
+    def judged_table(table):
         try:
-            if key not in table:
-                return None
-            return _multiplier_or_none(table[key])
+            if len(table) > MAX_DICTIONARY_TABLE_ITEMS:
+                return {}
+            items = list(table.items())
         except Exception:
-            return None
+            return {}
+        judged = {}
+        for raw_key, raw_value in items:
+            key = normalize_dictionary_key(raw_key)
+            value = _multiplier_or_none(raw_value)
+            if key and value is not None and key not in judged:
+                judged[key] = value
+        return judged
+
+    judged_intensifiers = judged_table(intensifiers)
+    judged_diminishers = judged_table(diminishers)
 
     def word_at(pos):
-        plain = _plain_text_or_none(
-            words[pos], MAX_DICTIONARY_KEY_CHARS)
-        return plain
+        return normalize_dictionary_key(words[pos]) or None
 
     if index >= 2:
         first, second = word_at(index - 2), word_at(index - 1)
         if first is not None and second is not None:
             phrase = f"{first} {second}"
-            for table in (diminishers, intensifiers):
-                value = lookup(table, phrase)
-                if value is not None:
-                    return value
+            for table in (judged_diminishers, judged_intensifiers):
+                if phrase in table:
+                    return table[phrase]
     if index >= 1:
         prev = word_at(index - 1)
         if prev is not None:
-            for table in (intensifiers, diminishers):
-                value = lookup(table, prev)
-                if value is not None:
-                    return value
+            for table in (judged_intensifiers, judged_diminishers):
+                if prev in table:
+                    return table[prev]
     return 1.0
 
 
 def dictionary_keyword_in_text(keyword: str, text: str) -> bool:
     """Whole-word keyword match, never substring ("use" must
-    not match "usefulness")."""
+    not match "usefulness").
+
+    NBSP/fullwidth text folds to the keyword spelling and
+    boundaries are Unicode letters/digits, so ``café``
+    inside ``xcafé``/``caféx`` never matches
+    (dictionary-check-b).
+    """
     key = normalize_dictionary_key(keyword)
     plain = dictionary_text_or_none(text)
     if not key or plain is None:
         return False
-    pattern = r"(?<![a-z0-9])" + re.escape(key) + r"(?![a-z0-9])"
-    return re.search(pattern, plain.casefold()) is not None
+    folded = unicodedata.normalize("NFKC", plain).casefold()
+    folded = folded.replace("’", "'").replace("‘", "'")
+    folded = " ".join(folded.split())
+    pattern = r"(?<![^\W_])" + re.escape(key) + r"(?![^\W_])"
+    return re.search(pattern, folded) is not None
