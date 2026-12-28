@@ -111,7 +111,10 @@ class ScanBudget:
         for name in ("max_repos", "max_api_calls", "max_tokens",
                      "repos_reserved", "api_calls_used", "tokens_used"):
             value = getattr(self, name)
-            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            # Exact bounded int: an evil int subclass comparison hook
+            # and an astronomical cap both forged an unlimited quota
+            # (intel-check-c).
+            if type(value) is not int or not 0 <= value <= 10**12:
                 raise ValueError(f"{name} must be a non-negative integer")
 
     def _reserve(self, kind, used_field, max_field) -> bool:
@@ -171,7 +174,7 @@ class ScanBudget:
         """消耗 token 配额；超限抛 :class:`QuotaExhausted`。"""
         # NaN tokens: tokens < 0 and total > max are both False, so
         # the old gates let NaN poison tokens_used forever.
-        if isinstance(tokens, bool) or not isinstance(tokens, int):
+        if type(tokens) is not int or tokens > 10**12:
             raise ValueError("tokens must be a non-negative integer")
         negative = False
         cmp_exc = None
@@ -263,6 +266,10 @@ class ScanBudget:
             raise TypeError("intel budget verdict rejected")
         if verdict["action"] == "raise":
             raise error_exc
+        if any(type(values[key]) is not int
+               or not 0 <= values[key] <= 10**12
+               for key in verdict["keys"]):
+            raise TypeError("intel budget verdict rejected")
         return {key: values[key] for key in verdict["keys"]}
 
 

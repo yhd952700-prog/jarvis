@@ -5,8 +5,12 @@ leak_scan 规则本体、upload_scan TS 判定、intel 编排判定不重做；
 命中/剔除清单清洗防注入、上传字节/成员名事实、intel 输入与载荷形状。
 """
 from __future__ import annotations
+import itertools
 import re
+import unicodedata
 from pathlib import Path, PosixPath, WindowsPath
+
+from src.common.session_value import secret_shaped_text
 
 _CTRL = re.compile(r"[\x00-\x1f\x7f]+")
 _PLACEHOLDER = re.compile(
@@ -15,13 +19,31 @@ _PLACEHOLDER = re.compile(
     r"(?:[-_ ][a-z0-9]+)*$")
 
 
+def _judged_limit(limit, maximum=100000):
+    return limit if type(limit) is int and 1 <= limit <= maximum else None
+
+
 def single_line(value, limit=512):
-    if type(value) is not str:
+    """Bounded single-line display text; secret shape reads empty.
+
+    Work is windowed before the regex (a multi-MB string was fully
+    scanned to keep 10 chars) and Cf/Cs/Zl/Zp never ride display
+    (intel-check-c).
+    """
+    limit = _judged_limit(limit)
+    if limit is None or type(value) is not str:
         return ""
-    return _CTRL.sub(" ", value).strip()[:limit]
+    window = value[:limit + 4096]
+    text = _CTRL.sub(" ", window)
+    text = "".join(c for c in text
+                   if unicodedata.category(c) not in ("Cf", "Cs", "Zl", "Zp"))
+    text = text.strip()[:limit]
+    return "" if secret_shaped_text(text) else text
 
 
 def count_or_zero(value, cap=10**9):
+    if type(cap) is not int or not 0 <= cap <= 10**12:
+        return 0
     if type(value) is not int:
         return 0
     return min(max(value, 0), cap)
@@ -38,7 +60,10 @@ def text_for_scan(value):
 
 def benign_value(value, benign_words):
     """状态词/纯占位符才良性；***真秘密、<真秘密> 不是占位符。"""
-    if type(value) is not str:
+    if type(benign_words) not in (set, frozenset, list, tuple) \
+            or len(benign_words) > 10000:
+        return False
+    if type(value) is not str or len(value) > 4096:
         return False
     text = value.strip().strip("\"'").strip()
     low = text.lower()
@@ -57,7 +82,7 @@ def hits_clean(hits):
     if type(hits) is not dict:
         return {}
     out = {}
-    for label, count in list(hits.items())[:1000]:
+    for label, count in itertools.islice(hits.items(), 1000):
         name = single_line(label, 128)
         n = count_or_zero(count)
         if name and n:
@@ -101,7 +126,14 @@ def bad_member_name(name):
 
 
 def repo_urls_clean(repo_urls, cap=1000):
-    """裸串是一个 URL；去重保序；非字符串项读 invalid（绝不 repr 骑行）。"""
+    """裸串是一个 URL；去重保序；非字符串项读 invalid（绝不 repr 骑行）。
+
+    Secret-shaped / over-long / unsafe items also read a single
+    deduped ``invalid`` -- they previously rode into the store and
+    report verbatim, once per duplicate (intel-check-c).
+    """
+    if type(cap) is not int or not 0 <= cap <= 10000:
+        return []
     if type(repo_urls) in (str, bytes):
         items = [repo_urls]
     elif type(repo_urls) in (list, tuple):
@@ -113,13 +145,20 @@ def repo_urls_clean(repo_urls, cap=1000):
     out, seen = [], set()
     for item in items[:cap]:
         text = item.decode("utf-8", "replace") if type(item) is bytes else item
-        if type(text) is str:
+        if type(text) is str and len(text) <= 500:
             key = text.strip()
-            if not key or key in seen:
+            if key and not secret_shaped_text(key) and not any(
+                    unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+                    for c in key):
+                if key in seen:
+                    continue
+                seen.add(key)
+                out.append(key)
                 continue
-            seen.add(key)
-            out.append(key)
-        else:
+            if not key:
+                continue
+        if "invalid" not in seen:
+            seen.add("invalid")
             out.append("invalid")
     return out
 
@@ -138,16 +177,27 @@ def payload_stars(value):
 def payload_topics(value):
     if type(value) is not list:
         return []
-    return [t for t in (single_line(x, 100) for x in value[:50]) if t]
+    out = []
+    for topic in value[:50]:
+        text = single_line(topic, 100)
+        if text and text not in out:
+            out.append(text)
+    return out
 
 
 def path_or_none(value):
     if value is None:
         return None
-    if type(value) is str and value.strip() and "\x00" not in value:
+    if type(value) is str and value.strip() and len(value) <= 4096 \
+            and not secret_shaped_text(value) and not any(
+                unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+                for c in value):
         return Path(value)
-    if type(value) in (Path, PosixPath, WindowsPath) and str(value).strip():
-        return Path(value)
+    if type(value) in (Path, PosixPath, WindowsPath):
+        text = str(value)
+        if text.strip() and len(text) <= 4096 \
+                and not secret_shaped_text(text):
+            return Path(value)
     raise ValueError("path must be str or Path")
 
 

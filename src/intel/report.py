@@ -23,6 +23,8 @@ from pathlib import Path
 from typing import Any
 
 from src._time import utc_now
+from src.common.scan_value import single_line as _single_line
+from src.common.session_value import secret_shaped_text
 from src.dual_engine import intel_report_judgement as _contract
 from src.intel.models import (
     AdvisoryRecord,
@@ -78,6 +80,13 @@ def write_report(text: str, path: Path | str) -> Path:
     from src.common.atomic_write import atomic_write_text
     if type(text) is not str:
         raise ValueError("report text must be text")
+    if type(path) is str:
+        if not path.strip() or len(path) > 4096 \
+                or secret_shaped_text(path):
+            raise ValueError("report path shape rejected")
+    elif type(path) not in (Path,) and type(path).__name__ not in (
+            "PosixPath", "WindowsPath"):
+        raise ValueError("report path shape rejected")
     destination = Path(path)
     atomic_write_text(destination, text)
     return destination
@@ -91,17 +100,17 @@ def _table(
         # Exact scalar text only: containers previously repr-rode
         # (secrets included) and pipes/newlines forged table rows.
         if type(value) is str:
-            text = value
-        elif type(value) is int:
+            text = _single_line(value, 500)
+            if not text:
+                return "-"
+        elif type(value) is int and abs(value) <= 10**18:
             text = str(value)
         elif type(value) is float and value == value and \
                 abs(value) != float("inf"):
             text = str(value)
         else:
             return "-"
-        folded = "".join(
-            ch if ch.isprintable() else " " for ch in text)
-        return folded.replace("|", "\\|")[:500]
+        return text.replace("|", "\\|")[:500]
 
     safe_headers = [cell(h) for h in headers]
     lines = [
@@ -143,19 +152,104 @@ def _gap_code(value: Any) -> int:
 def _status_label(code: int, raw: Any) -> Any:
     if type(code) is int and 0 <= code < 3:
         return _STATUS_LABELS[code]
-    return raw if type(raw) is str else "-"
+    return _line(raw, 128)
 
 
 def _gap_label(code: int, raw: Any) -> Any:
     if type(code) is int and 0 <= code < 4:
         return _GAP_LABELS[code]
-    return raw if type(raw) is str else "-"
+    return _line(raw, 128)
 
 
 def _pick(choice: int, first: Any, second: Any, last: Any) -> Any:
     if type(choice) is int and choice in (0, 1):
         return (first, second)[choice]
     return last
+
+
+def _line(value, limit=500, fallback="-"):
+    return _single_line(value, limit) or fallback
+
+
+def _text_fact(value):
+    return type(value) is str and bool(value.strip())
+
+
+def _bool_fact(value):
+    return value is True
+
+
+def _seq(value, name):
+    if type(value) not in (list, tuple) or len(value) > 10000:
+        raise ValueError(f"intel report {name} shape rejected")
+    return list(value)
+
+
+_ROW_SPECS = {
+    "candidate_rows": ({"lang_dash": bool, "stars_dash": bool,
+                        "commit_dash": bool, "label": (0, 3),
+                        "error_suffix": bool}, "candidates"),
+    "license_rows": ({"allowed_code": (0, 1)}, "licenses"),
+    "advisory_rows": ({"eco_pkg_dash": bool, "advisory_dash": bool,
+                       "affected_dash": bool, "severity_dash": bool,
+                       "status_kind": (0, 1), "label": (0, 3),
+                       "error_note": (0, 2)}, "advisories"),
+    "change_rows": ({"prev": (0, 2), "curr": (0, 2)}, "changes"),
+    "gap_rows": ({"label": (0, 4), "files_dash": bool}, "gaps"),
+    "provenance_rows": ({"version_dash": bool, "license_dash": bool,
+                         "history": (0, 3), "prev": (0, 2),
+                         "curr": (0, 2),
+                         "detected_suffix": bool}, "provenance"),
+}
+
+
+def _judged_plan(plan, staged, facts):
+    """Verdict refill reconciliation (intel-check-c).
+
+    Row shapes/codes were previously unjudged: allowed_code=-1
+    wrapped to the opposite licence display, 99 crashed, short
+    row lists silently dropped staged rows, and counts/flags
+    could contradict the staged records.
+    """
+    if type(plan) is not dict:
+        raise ValueError("intel report verdict invalid")
+    for key, (spec, staged_key) in _ROW_SPECS.items():
+        rows = plan.get(key)
+        if type(rows) is not list or len(rows) != len(staged[staged_key]):
+            raise ValueError("intel report verdict invalid")
+        for row in rows:
+            if type(row) is not dict or set(row) != set(spec):
+                raise ValueError("intel report verdict invalid")
+            for field, want in spec.items():
+                value = row[field]
+                if want is bool:
+                    if type(value) is not bool:
+                        raise ValueError("intel report verdict invalid")
+                elif type(value) is not int or not want[0] <= value <= want[1]:
+                    raise ValueError("intel report verdict invalid")
+    for key, staged_key in (
+            ("has_candidates", "candidates"),
+            ("has_licenses", "licenses"),
+            ("has_advisories", "advisories"),
+            ("has_changes", "changes"), ("gaps_has", "gaps"),
+            ("has_provenance", "provenance")):
+        if plan.get(key) is not bool(staged[staged_key]):
+            raise ValueError("intel report verdict invalid")
+    if plan.get("quota_has_notes") is not bool(staged["quota_notes"]):
+        raise ValueError("intel report verdict invalid")
+    if plan.get("capability_custom") is not facts["capability_custom"]:
+        raise ValueError("intel report verdict invalid")
+    if plan.get("counts") != facts["counts"]:
+        raise ValueError("intel report verdict invalid")
+    if plan.get("relevant") != facts["relevant"]:
+        raise ValueError("intel report verdict invalid")
+    if plan.get("adoptable") != facts["adoptable"] \
+            or plan.get("rejected") != facts["rejected"]:
+        raise ValueError("intel report verdict invalid")
+    want_note = bool(staged["gaps"]) and not facts["relevant"]
+    if plan.get("relevant_empty_note") is not want_note:
+        raise ValueError("intel report verdict invalid")
+    return plan
 
 
 def render_report(
@@ -175,24 +269,50 @@ def render_report(
     capability_map_source: str | None = None,
     generated_at: str | None = None,
 ) -> str:
-    generated = generated_at or utc_now().isoformat()
-    candidates = list(candidates)
-    snapshots = list(snapshots)
-    licenses = list(licenses)
-    advisories = list(advisories)
-    gaps = list(gaps)
-    proposals = list(proposals)
-    provenance = list(provenance)
-    changes = list(changes)
-    quota_notes = list(quota_notes)
+    generated = _line(generated_at, 64, "") or utc_now().isoformat()
+    category = _line(category, 64, "runtime")
+    capability_map_source = _line(capability_map_source, 500, "") or None
+    candidates = _seq(candidates, "candidates")
+    snapshots = _seq(snapshots, "snapshots")
+    licenses = _seq(licenses, "licenses")
+    advisories = _seq(advisories, "advisories")
+    gaps = _seq(gaps, "gaps")
+    proposals = _seq(proposals, "proposals")
+    provenance = _seq(provenance, "provenance")
+    changes = _seq(changes, "changes")
+    quota_notes = [_line(note, 500, "") for note in _seq(
+        quota_notes, "quota_notes")]
+    quota_notes = [note for note in quota_notes if note]
+    repo_urls = _seq(repo_urls, "repo_urls")
+    if type(budget) is not ScanBudget or any(
+            type(getattr(budget, field, None)) is not int
+            or not 0 <= getattr(budget, field) <= 10**12
+            for field in ("max_repos", "repos_reserved",
+                          "max_api_calls", "api_calls_used",
+                          "max_tokens", "tokens_used")):
+        raise ValueError("intel report budget shape rejected")
 
     tokens: dict[Any, int] = {}
 
     def token(value: Any) -> int:
-        if value not in tokens:
-            tokens[value] = len(tokens)
-        return tokens[value]
+        # Unhashable / evil-eq repo urls previously crashed or
+        # forged de-duplication; only exact text shares a token.
+        key = value if type(value) is str and len(value) <= 500 \
+            else ("row", len(tokens))
+        if key not in tokens:
+            tokens[key] = len(tokens)
+        return tokens[key]
 
+    for snapshot in snapshots:
+        if type(snapshot.details) not in (list, tuple) \
+                or len(snapshot.details) > 1000:
+            snapshot.details = []
+        else:
+            snapshot.details = [
+                d if type(d) is dict else {} for d in snapshot.details]
+    for record in provenance:
+        if type(record.change_history) is not dict:
+            record.change_history = {}
     plan = _judge("render", {
         "quota_notes_count": len(quota_notes),
         "capability_custom": bool(capability_map_source),
@@ -200,67 +320,72 @@ def render_report(
         "advisory_kind_token": token("advisory"),
         "candidates": [{
             "status": _status_code(c.last_status),
-            "lang": bool(c.language),
+            "lang": _text_fact(c.language),
             "stars_none": c.stars is None,
-            "commit": bool(c.last_commit_at),
-            "error": bool(c.last_error),
+            "commit": _text_fact(c.last_commit_at),
+            "error": _text_fact(c.last_error),
             "repo_token": token(c.repo_url),
         } for c in candidates],
         "licenses": [{
-            "allowed": bool(r.allowed),
+            "allowed": _bool_fact(r.allowed),
         } for r in licenses],
         "advisories": [{
             "status": _status_code(r.fetch_status),
-            "advisory": bool(r.advisory_id),
-            "eco": bool(r.ecosystem),
-            "pkg": bool(r.package),
-            "affected": bool(r.affected_range),
-            "severity": bool(r.severity),
-            "error": bool(r.error_reason),
-            "note": bool(r.note),
+            "advisory": _text_fact(r.advisory_id),
+            "eco": _text_fact(r.ecosystem),
+            "pkg": _text_fact(r.package),
+            "affected": _text_fact(r.affected_range),
+            "severity": _text_fact(r.severity),
+            "error": _text_fact(r.error_reason),
+            "note": _text_fact(r.note),
             "repo_token": token(r.repo_url),
             "source_token": token(r.source_url),
         } for r in advisories],
         "changes": [{
-            "pv": bool(r.previous_version),
-            "pc": bool(r.previous_commit),
-            "cv": bool(r.current_version),
-            "cc": bool(r.current_commit),
+            "pv": _text_fact(r.previous_version),
+            "pc": _text_fact(r.previous_commit),
+            "cv": _text_fact(r.current_version),
+            "cc": _text_fact(r.current_commit),
         } for r in changes],
         "gaps": [{
-            "relevant": bool(r.relevant),
+            "relevant": _bool_fact(r.relevant),
             "status": _gap_code(r.status),
-            "files": bool(r.file_paths),
+            "files": type(r.file_paths) in (list, tuple) and bool(r.file_paths),
         } for r in gaps],
         "proposals": [{
-            "adoptable": bool(r.adoptable),
+            "adoptable": _bool_fact(r.adoptable),
         } for r in proposals],
         "snapshots": [{
             "repo_token": token(s.repo_url),
             "details": [{
-                "fetched": d.get("status") == "fetched",
-                "resource_token": token(str(d.get("resource"))),
-                "url_token": token(str(d.get("url"))),
-                "reason": bool(d.get("reason")),
-            } for d in s.details],
+                "fetched": type(d) is dict
+                and d.get("status") == "fetched",
+                "resource_token": token(
+                    d.get("resource") if type(d) is dict else None),
+                "url_token": token(
+                    d.get("url") if type(d) is dict else None),
+                "reason": type(d) is dict
+                and _text_fact(d.get("reason")),
+            } for d in (s.details if type(s.details) in (list, tuple)
+                        and len(s.details) <= 1000 else [])],
         } for s in snapshots],
         "provenance": [{
-            "version": bool(r.version),
-            "license": bool(r.license_id),
+            "version": _text_fact(r.version),
+            "license": _text_fact(r.license_id),
             "history": {
                 "empty": not r.change_history,
-                "first": bool(
+                "first": _bool_fact(
                     r.change_history.get("first_capture")),
-                "changed": bool(r.change_history.get("changed")),
-                "pv": bool(
+                "changed": _bool_fact(r.change_history.get("changed")),
+                "pv": _text_fact(
                     r.change_history.get("previous_version")),
-                "pc": bool(
+                "pc": _text_fact(
                     r.change_history.get("previous_commit")),
-                "cv": bool(
+                "cv": _text_fact(
                     r.change_history.get("current_version")),
-                "cc": bool(
+                "cc": _text_fact(
                     r.change_history.get("current_commit")),
-                "detected": bool(
+                "detected": _text_fact(
                     r.change_history.get("detected_at")),
             },
         } for r in provenance],
@@ -300,6 +425,22 @@ def render_report(
             if type(detail) is not int or not 0 <= detail < len(
                     snapshots[index].details):
                 raise ValueError("intel report verdict invalid")
+    _judged_plan(plan, {
+        "candidates": candidates, "licenses": licenses,
+        "advisories": advisories, "changes": changes, "gaps": gaps,
+        "provenance": provenance, "quota_notes": quota_notes,
+    }, {
+        "capability_custom": bool(capability_map_source),
+        "counts": [sum(1 for c in candidates
+                       if _status_code(c.last_status) == code)
+                   for code in (0, 1, 2)],
+        "relevant": [i for i, g in enumerate(gaps)
+                     if _bool_fact(g.relevant)],
+        "adoptable": [i for i, p in enumerate(proposals)
+                      if _bool_fact(p.adoptable)],
+        "rejected": [i for i, p in enumerate(proposals)
+                     if not _bool_fact(p.adoptable)],
+    })
     fetched_count, partial_count, unfetched_count = counts
     lines: list[str] = [
         "# 贾维斯 · 开源技术雷达周报",
@@ -343,7 +484,7 @@ def render_report(
                 "-" if row["stars_dash"] else c.stars,
                 "-" if row["commit_dash"] else c.last_commit_at,
                 _status_label(row["label"], c.last_status)
-                + (f"（{c.last_error}）"
+                + (f"（{_line(c.last_error, 300)}）"
                    if row["error_suffix"] else ""),
                 c.repo_url,
             ) for c, row in zip(
@@ -429,7 +570,10 @@ def render_report(
                 _gap_label(
                     plan["gap_rows"][i]["label"], gaps[i].status),
                 "-" if plan["gap_rows"][i]["files_dash"]
-                else ", ".join(gaps[i].file_paths),
+                else ", ".join(
+                    _line(path, 512, "")
+                    for path in gaps[i].file_paths[:50]
+                    if type(path) is str),
             ) for i in plan["relevant"]],
         ))
         if plan["relevant_empty_note"]:
@@ -448,10 +592,12 @@ def render_report(
         for i in plan["adoptable"]:
             proposal = proposals[i]
             lines.append(
-                f"- **{proposal.repo_url}** · 策略 "
-                f"{proposal.strategy} · 工作量 {proposal.effort}"
-                f" · 风险 {proposal.risk} · 许可证结论："
-                f"{proposal.license_conclusion}（{DISCLAIMER}）")
+                f"- **{_line(proposal.repo_url, 500)}** · 策略 "
+                f"{_line(proposal.strategy, 200)} · 工作量 "
+                f"{_line(proposal.effort, 200)}"
+                f" · 风险 {_line(proposal.risk, 200)} · 许可证结论："
+                f"{_line(proposal.license_conclusion, 500)}"
+                f"（{DISCLAIMER}）")
     else:
         lines.append("本轮没有候选进入建议采用列表。")
 
@@ -460,10 +606,12 @@ def render_report(
         for i in plan["rejected"]:
             proposal = proposals[i]
             lines.append(
-                f"- **{proposal.repo_url}** · 策略 "
-                f"{proposal.strategy} · 工作量 {proposal.effort}"
-                f" · 风险 {proposal.risk} · 许可证结论："
-                f"{proposal.license_conclusion}（{DISCLAIMER}）")
+                f"- **{_line(proposal.repo_url, 500)}** · 策略 "
+                f"{_line(proposal.strategy, 200)} · 工作量 "
+                f"{_line(proposal.effort, 200)}"
+                f" · 风险 {_line(proposal.risk, 200)} · 许可证结论："
+                f"{_line(proposal.license_conclusion, 500)}"
+                f"（{DISCLAIMER}）")
     else:
         lines.append("本轮没有被拒绝的候选。")
 
@@ -475,27 +623,30 @@ def render_report(
             error = "未获取" if entry["fallback"] \
                 else candidate.last_error
             unfetched.append(
-                f"- {candidate.repo_url} · 仓库 · {error}"
-                f" · {candidate.repo_url} · "
-                f"{candidate.last_assessed_at}")
+                f"- {_line(candidate.repo_url, 500)} · 仓库 · "
+                f"{_line(error, 300)}"
+                f" · {_line(candidate.repo_url, 500)} · "
+                f"{_line(candidate.last_assessed_at, 64)}")
         elif entry["kind"] == 1:
             snapshot = snapshots[entry["index"]]
             detail = snapshot.details[entry["detail"]]
             reason = "未获取" if entry["fallback"] \
                 else detail.get("reason")
             unfetched.append(
-                f"- {snapshot.repo_url} · "
-                f"{detail.get('resource')} · {reason} · "
-                f"{detail.get('url')} · "
-                f"{detail.get('attempted_at')}")
+                f"- {_line(snapshot.repo_url, 500)} · "
+                f"{_line(detail.get('resource'), 128)} · "
+                f"{_line(reason, 300)} · "
+                f"{_line(detail.get('url'), 500)} · "
+                f"{_line(detail.get('attempted_at'), 64)}")
         else:
             advisory = advisories[entry["index"]]
             error = "未获取" if entry["fallback"] \
                 else advisory.error_reason
             unfetched.append(
-                f"- {advisory.repo_url} · OSV 安全公告 · {error}"
-                f" · {advisory.source_url} · "
-                f"{advisory.fetched_at}")
+                f"- {_line(advisory.repo_url, 500)} · OSV 安全公告 · "
+                f"{_line(error, 300)}"
+                f" · {_line(advisory.source_url, 500)} · "
+                f"{_line(advisory.fetched_at, 64)}")
     if unfetched:
         lines.extend(unfetched)
     else:
@@ -549,7 +700,8 @@ def _history_text(history: dict[str, Any], row: Any) -> str:
             history.get("current_commit"),
             history.get("current_commit"))
         detected = history.get("detected_at")
-        suffix = f"（{detected} 发现）" \
+        suffix = f"（{_line(detected, 64)} 发现）" \
             if row["detected_suffix"] else ""
-        return f"变更：{previous} → {current}{suffix}"
+        return (f"变更：{_line(previous, 256)} → "
+                f"{_line(current, 256)}{suffix}")
     return "版本未变"
