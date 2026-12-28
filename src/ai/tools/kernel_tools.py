@@ -1896,7 +1896,7 @@ def make_tools(
                 mapping = light_mapping_status()
                 return _serialize({
                     "status": "ok",
-                    "enabled": bool(settings.get("cost_routing_enabled", True)),
+                    "enabled": settings.get("cost_routing_enabled", True) is True,
                     "mapping": mapping,
                     "note": (
                         "已开启。" if enabled else "已关闭，全部对话走原模型链。"
@@ -1911,11 +1911,11 @@ def make_tools(
                 mapping = light_mapping_status()
                 return _serialize({
                     "status": "ok",
-                    "enabled": bool(settings.get("cost_routing_enabled", True)),
+                    "enabled": settings.get("cost_routing_enabled", True) is True,
                     "mapping": mapping,
                     "note": (
                         "省档路由"
-                        + ("已开启" if settings.get("cost_routing_enabled", True) else "未开启（已手动关闭）")
+                        + ("已开启" if settings.get("cost_routing_enabled", True) is True else "未开启（已手动关闭）")
                         + (
                             f"；省档模型：{mapping['light_model']}（默认模型 {mapping['default_model']}）。"
                             if mapping["configured"] and mapping["price_ok"]

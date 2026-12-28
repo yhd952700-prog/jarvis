@@ -38,8 +38,11 @@ def parse_bool_filter(value: Any, default: Optional[bool] = None
     yields ``default`` so call sites fail closed by passing
     ``False``.
     """
+    # bool-check-b: a garbage default ("false"/container) was
+    # returned verbatim and read truthy; only exact bool/None.
+    judged_default = default if type(default) is bool else None
     parsed = parse_bool_or_none(value)
-    return default if parsed is None else parsed
+    return judged_default if parsed is None else parsed
 
 
 #: A filter value longer than this is garbage, not a filter.
@@ -57,9 +60,19 @@ def normalize_filter_text(value: Any) -> Optional[str]:
     """
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, (str, int)):
+    # bool-check-b: exact shapes, length first -- an evil int
+    # __str__ forged filter text and a huge int crashed the
+    # int->str conversion outside the neutral ValueError.
+    if type(value) is int:
+        if value.bit_length() > 4096:
+            raise ValueError("filter value too long")
+        text = str(value)
+    elif type(value) is str:
+        if len(value) > MAX_FILTER_TEXT_LENGTH + 64:
+            raise ValueError("filter value too long")
+        text = value.strip()
+    else:
         raise ValueError("filter value must be text")
-    text = str(value).strip()
     if len(text) > MAX_FILTER_TEXT_LENGTH:
         raise ValueError("filter value too long")
     return text or None
@@ -77,11 +90,18 @@ def enum_filter(value: Any, allowed: Sequence[str]) -> Optional[str]:
     text = normalize_filter_text(value)
     if text is None:
         return None
+    # bool-check-b: exact bounded allowed table -- an evil
+    # container/candidate casefold forged a canonical value.
+    if type(allowed) not in (list, tuple) or len(allowed) > 1000:
+        raise ValueError("unknown filter value")
     folded = text.casefold()
     for candidate in allowed:
+        if type(candidate) is not str \
+                or len(candidate) > MAX_FILTER_TEXT_LENGTH:
+            raise ValueError("unknown filter value")
         if candidate.casefold() == folded:
             return candidate
-    raise ValueError(f"unknown filter value: {text!r}")
+    raise ValueError("unknown filter value")
 
 
 def split_filter_list(value: Any, *, cap: int = MAX_FILTER_ITEMS
@@ -93,12 +113,15 @@ def split_filter_list(value: Any, *, cap: int = MAX_FILTER_ITEMS
     """
     if value is None:
         return []
-    if isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
+    # bool-check-b: exact cap/container/items, bounded scan --
+    # evil iteration/strip forged items and a huge comma string
+    # was split whole before the cap applied.
+    if type(cap) is not int or cap < 1:
         cap = MAX_FILTER_ITEMS
     cap = min(cap, 500)
-    if isinstance(value, str):
-        raw: Iterable[Any] = value.split(",")
-    elif isinstance(value, (list, tuple, set, frozenset)):
+    if type(value) is str:
+        raw: Iterable[Any] = _bounded_comma_items(value)
+    elif type(value) in (list, tuple, set, frozenset):
         raw = value
     else:
         # dict/bytes/scalars are not item lists; never iterate
@@ -106,8 +129,12 @@ def split_filter_list(value: Any, *, cap: int = MAX_FILTER_ITEMS
         return []
     items: List[str] = []
     seen = set()
+    scanned = 0
     for item in raw:
-        if not isinstance(item, str):
+        scanned += 1
+        if scanned > 10000:
+            break
+        if type(item) is not str or len(item) > MAX_FILTER_ITEM_LENGTH + 64:
             continue
         text = item.strip()
         if not text or len(text) > MAX_FILTER_ITEM_LENGTH \
@@ -120,6 +147,19 @@ def split_filter_list(value: Any, *, cap: int = MAX_FILTER_ITEMS
     return items
 
 
+def _bounded_comma_items(value: str):
+    """Yield comma segments scanning at most ~128k chars."""
+    start = 0
+    limit = min(len(value), 500 * (MAX_FILTER_ITEM_LENGTH + 1))
+    while start <= limit:
+        comma = value.find(",", start, limit)
+        if comma == -1:
+            yield value[start:limit] if start < len(value) else ""
+            return
+        yield value[start:comma]
+        start = comma + 1
+
+
 def exact_tag_like_pattern(tag: Any) -> str:
     """LIKE pattern matching a JSON-list tag exactly.
 
@@ -128,7 +168,7 @@ def exact_tag_like_pattern(tag: Any) -> str:
     ``ESCAPE '\\'``) cannot match a longer tag that merely
     contains it, and ``%``/``_`` in the tag stay literal.
     """
-    if not isinstance(tag, str):
+    if type(tag) is not str:
         raise TypeError("tag must be text")
     if len(tag) > MAX_FILTER_TEXT_LENGTH:
         raise ValueError("tag too long")
@@ -150,9 +190,12 @@ def filter_time_window(since: Any, until: Any):
         if value is None:
             bounds.append(None)
             continue
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
+        if type(value) not in (int, float):
             raise ValueError("time filter must be a number")
-        number = float(value)
+        try:
+            number = float(value)
+        except OverflowError:
+            raise ValueError("time filter must be finite") from None
         if not math.isfinite(number):
             raise ValueError("time filter must be finite")
         bounds.append(number)

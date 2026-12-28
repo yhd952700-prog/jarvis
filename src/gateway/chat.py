@@ -962,9 +962,8 @@ def _route_decision(req: "ChatRequest", principal: str) -> tuple:
             # 与聊天工具侧 _account() 同一推导（principal 偶以 user- 前缀
             # 传入时不至于查错账号的设置）。
             account = principal[len("user-"):] if str(principal).startswith("user-") else str(principal)
-            active = bool(
-                get_account_settings(account).get("cost_routing_enabled", True)
-            )
+            active = get_account_settings(account).get(
+                "cost_routing_enabled", True) is True
             if active:
                 # 成本路由质量闭环（下一档 E）：轻档成功率可信跌破
                 # 质量线时自动停降级，质量优先于省钱。

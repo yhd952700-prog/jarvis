@@ -419,6 +419,26 @@ def _ui_language(value: Any) -> str:
     return ui_language_or_default(value)
 
 
+def _settings_bool(value: Any) -> bool:
+    """Stored settings flag via bool_value sole authority.
+
+    bool-check-b: bool("false") read daily-digest/cost-routing
+    ON after the owner turned them off.
+    """
+    from src.common.bool_value import parse_bool
+
+    return parse_bool(value, True)
+
+
+def _settings_bool_write(value: Any) -> bool:
+    from src.common.bool_value import parse_bool_or_none
+
+    parsed = parse_bool_or_none(value)
+    if parsed is None:
+        raise ValueError("开关必须是真假值")
+    return parsed
+
+
 def get_account_settings(account_id: str) -> Dict[str, Any]:
     """账号设置；没存过就返回默认值（语言中文、时区 America/Tijuana）。
 
@@ -435,8 +455,8 @@ def get_account_settings(account_id: str) -> Dict[str, Any]:
         # 存量坏时区（写入校验上线前落盘的任意字符串）回落默认，
         # 不把会让下游 ZoneInfo 崩掉的值继续往外递。
         "timezone": stored_tz if _valid_timezone(stored_tz) else DEFAULT_TIMEZONE,
-        "daily_digest_enabled": bool(stored.get("daily_digest_enabled", True)),
-        "cost_routing_enabled": bool(stored.get("cost_routing_enabled", True)),
+        "daily_digest_enabled": _settings_bool(stored.get("daily_digest_enabled", True)),
+        "cost_routing_enabled": _settings_bool(stored.get("cost_routing_enabled", True)),
         "theme": theme if theme in ("light", "dark") else None,
         "notifications_read": _clean_read_keys(stored.get("notifications_read")),
         "version": judged_counter_version(
@@ -476,12 +496,14 @@ def set_account_settings(account_id: str, **fields: Any) -> Dict[str, Any]:
             )
         current["timezone"] = tz_name
     if "daily_digest_enabled" in fields and fields["daily_digest_enabled"] is not None:
-        current["daily_digest_enabled"] = bool(fields["daily_digest_enabled"])
+        current["daily_digest_enabled"] = _settings_bool_write(
+            fields["daily_digest_enabled"])
     if "cost_routing_enabled" in fields and fields["cost_routing_enabled"] is not None:
         # 第二季 V9 成本智能路由开关；第三季 S3-1 起默认开（未设置时
         # get_account_settings 返回 True）。这里只写机主显式传入的值：
         # 显式关（False）存量必须被尊重，不得被默认开覆盖。
-        current["cost_routing_enabled"] = bool(fields["cost_routing_enabled"])
+        current["cost_routing_enabled"] = _settings_bool_write(
+            fields["cost_routing_enabled"])
     if "theme" in fields:
         # None = 清掉手动主题（回到跟随形态）；其它值只认 light/dark。
         if fields["theme"] is None:
