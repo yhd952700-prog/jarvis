@@ -1685,7 +1685,8 @@ def local_session_allowed(request: Request) -> bool:
         + FORWARDED_IDENTITY_HEADERS + RELAY_IDENTITY_HEADERS,
     ):
         return False
-    origin = str(request.headers.get("origin") or "").strip()
+    # origin-check-c: 只剥 OWS，影子空 Origin 不是缺席。
+    origin = str(request.headers.get("origin") or "").strip(" \t")
     if origin:
         # Origin 判定归 yarl 唯一权威（src/common/url_parse，与
         # main/a2a 同法）：RFC 6454 序列化形，userinfo 伪 Origin

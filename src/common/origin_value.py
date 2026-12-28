@@ -35,13 +35,37 @@ from .url_parse import ParsedUrl, UrlParseError, parse_absolute_url
 _AUTHORITY_TAIL = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*://[^/?#]*([/?#].*)?$")
 
 
+def _host_refused(host_ascii: str) -> bool:
+    """主机拒绝判定：空/secret/拆分 secret/未指定地址。
+
+    origin-check-c: 拆分 secret 形主机（s_k-…）此前
+    contains_secret 不命中照进 canonical Origin，与
+    Referer 面委托拆分 secret 权威口径分裂；未指定
+    地址判定 urls_same_origin 面此前缺席。判定只此
+    一处，各面共用。
+    """
+    if not host_ascii or contains_secret(host_ascii):
+        return True
+    from src.common.auth_value import _split_secret
+
+    if _split_secret(host_ascii):
+        return True
+    try:
+        return ipaddress.ip_address(host_ascii).is_unspecified
+    except ValueError:
+        return False
+
+
 def parse_origin_or_none(value: Any) -> Optional[ParsedUrl]:
     """严格解析 Origin；非法/``null``/垃圾读 None。"""
     # returnurl-check: exact str -- evil strip() forged origins.
     # origin-check-b: length gate before strip (no huge copy).
     if type(value) is not str or len(value) > 512:
         return None
-    raw = value.strip()
+    # origin-check-c: 只剥 OWS（空格/Tab）-- Python strip
+    # 把 NBSP/U+3000/VT/FF/CR/LF 填充的影子 Origin 读成
+    # 真来源，Referer/Sec-Fetch/relay 面早已 OWS-only。
+    raw = value.strip(" \t")
     if not raw:
         return None
     # yarl 会把 /./ 归一成 /，原始尾巴先判：只许空或单个 /。
@@ -59,16 +83,11 @@ def parse_origin_or_none(value: Any) -> Optional[ParsedUrl]:
         return None
     # origin-check-b: secret-shaped host never enters the
     # allowed-origins set or logs as a canonical origin.
-    if not parsed.host_ascii or contains_secret(parsed.host_ascii):
-        return None
     # cors-check-b: unspecified address (0.0.0.0 / ::) is not a
     # real origin -- it is not loopback either, so production
     # loopback filtering kept it in CORS/trusted-host lists.
-    try:
-        if ipaddress.ip_address(parsed.host_ascii).is_unspecified:
-            return None
-    except ValueError:
-        pass
+    if _host_refused(parsed.host_ascii):
+        return None
     return parsed
 
 
@@ -118,7 +137,7 @@ def same_origin_as_host(origin: Any, host_header: Any) -> bool:
     if (parsed is None or type(host_header) is not str
             or len(host_header) > 512):
         return False
-    host = host_header.strip()
+    host = host_header.strip(" \t")
     if not host:
         return False
     try:
@@ -128,8 +147,7 @@ def same_origin_as_host(origin: Any, host_header: Any) -> bool:
     if (parsed_host.has_userinfo or parsed_host.has_fragment
             or parsed_host.query_string
             or parsed_host.path not in ("", "/")
-            or not parsed_host.host_ascii
-            or contains_secret(parsed_host.host_ascii)):
+            or _host_refused(parsed_host.host_ascii)):
         return False
     return (parsed.host_ascii == parsed_host.host_ascii
             and parsed.port == parsed_host.port)
@@ -232,7 +250,9 @@ def same_origin_loopback_allowed(
                 or len(client_host) > 512:
             return False
         try:
-            addr = ipaddress.ip_address(client_host.strip())
+            # origin-check-c: 对端地址不剥空白，填充形不是
+            # ASGI 对端、读垃圾 fail-closed。
+            addr = ipaddress.ip_address(client_host)
         except ValueError:
             return False
         if not any(
@@ -244,7 +264,8 @@ def same_origin_loopback_allowed(
     parsed = loopback_origin_or_none(origin)
     if parsed is None:
         return False
-    host = loopback_origin_or_none(f"http://{raw_host.strip()}")
+    host = loopback_origin_or_none(
+        "http://" + raw_host.strip(" \t"))
     if host is None:
         return False
     return parsed.port == host.port
@@ -265,7 +286,13 @@ def urls_same_origin(old: Any, new: Any, *,
             new, allowed_schemes=("http", "https"))
     except (UrlParseError, TypeError):
         return False
-    if not old_parsed.host_ascii or not new_parsed.host_ascii:
+    # origin-check-c: userinfo/secret/未指定主机与
+    # parse_origin 同口径拒绝 -- 此前两 URL 同读同源，
+    # 凭据保留面与 Origin 面判定分裂。
+    if old_parsed.has_userinfo or new_parsed.has_userinfo:
+        return False
+    if _host_refused(old_parsed.host_ascii) \
+            or _host_refused(new_parsed.host_ascii):
         return False
     if old_parsed.host_ascii != new_parsed.host_ascii:
         return False

@@ -2782,7 +2782,8 @@ def _ws_viewer(websocket: WebSocket):
     standalone 口径，与 HTTP require_account_principal 同源），
     不过返回 None。
     """
-    origin = str(websocket.headers.get("origin") or "").strip()
+    # origin-check-c: 只剥 OWS，影子空 Origin 不是缺席。
+    origin = str(websocket.headers.get("origin") or "").strip(" \t")
     if origin and not _origin_same_as_host(
         origin, str(websocket.headers.get("host") or "")
     ):
