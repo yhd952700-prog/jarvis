@@ -1316,8 +1316,11 @@ def import_migration(payload: Dict[str, Any], owner: str) -> Dict[str, Any]:
     owner = normalize_principal(owner)
     if payload.get("format") != MIGRATION_FORMAT:
         raise ValueError(f"这不是 Jarvis 迁移包（format 应为 {MIGRATION_FORMAT}）")
-    if int(payload.get("version") or 0) != MIGRATION_VERSION:
-        raise ValueError(f"迁移包版本不对：要的是 v{MIGRATION_VERSION}，拿到的是 {payload.get('version')}")
+    # version-check d: exact int only (1.9/True/"1" truncated
+    # through int()); never echo the presented version value.
+    from src.common.version_value import judged_counter_version
+    if judged_counter_version(payload.get("version")) != MIGRATION_VERSION:
+        raise ValueError(f"迁移包版本不对：要的是 v{MIGRATION_VERSION}")
     result: Dict[str, Any] = {"imported": {}, "skipped": {}, "notes": []}
     # 记忆：去重后写主线记忆。
     try:

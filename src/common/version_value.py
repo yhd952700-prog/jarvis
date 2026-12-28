@@ -13,10 +13,12 @@ packaging.version（成熟核心），本模块只收紧接受面。旗标/必�
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any, Optional
 
 from packaging.version import InvalidVersion, Version
 
+from src.common.session_value import secret_shaped_text
 from src.common.upgrade_value import (
     judged_flag, judged_marker_field, judged_required_text)
 
@@ -61,7 +63,16 @@ def judged_version_text(value: Any) -> Optional[str]:
     text = plain.strip()
     if not text or len(text) > _VERSION_TEXT_CAP:
         return None
-    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
+    # version-check d: secret-shaped local segments rode into
+    # records/logs, Cf/Cs text and hundred-digit segments were
+    # accepted; digit runs are capped like every other segment.
+    if secret_shaped_text(text):
+        return None
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+           for ch in text):
+        return None
+    if any(len(run) > _SEGMENT_CAP
+           for run in re.findall(r"[0-9]+", text)):
         return None
     try:
         Version(text)
@@ -98,7 +109,10 @@ def judged_strict_version_text(value: Any) -> Optional[str]:
         return None
     if not _STRICT_VERSION_RE.match(text):
         return None
-    if any(len(part) > _SEGMENT_CAP for part in text.split(".")):
+    parts = text.split(".")
+    if len(parts) > _SEGMENTS_CAP:
+        return None
+    if any(len(part) > _SEGMENT_CAP for part in parts):
         return None
     return text
 
@@ -122,8 +136,10 @@ def judged_dotted_name(value: Any) -> Optional[tuple]:
 
 
 def latest_version_name(names: Any) -> Optional[str]:
-    """版本目录名按数值段取最大；非 list/tuple 读 None，垃圾行跳过。"""
-    if not isinstance(names, (list, tuple)):
+    """版本目录名按数值段取最大；非 exact list/tuple 读 None，垃圾行跳过。"""
+    # version-check d: list subclasses fabricated entries via
+    # __iter__ and unbounded lists were scanned whole.
+    if type(names) not in (list, tuple) or len(names) > 10000:
         return None
     best: Optional[str] = None
     best_key: Optional[tuple] = None
@@ -146,7 +162,7 @@ def judged_counter_version(value: Any, *,
     绕过乐观锁）。上限 int64（etcd version 语义）。"""
     if type(value) is int:
         return value if 0 <= value <= _COUNTER_CAP else None
-    if not allow_text:
+    if allow_text is not True:
         return None
     plain = _plain_text(value)
     if plain is None or len(plain) > 19:
@@ -163,6 +179,8 @@ def judged_schema_version_text(value: Any,
 
     未来版/垃圾读 None（调用方 fail-closed，绝不静默跳过
     迁移、也不 int() 解析空格/符号形跳过中间迁移）。"""
+    if type(maximum) is not int or not 0 <= maximum <= _SCHEMA_CAP:
+        return None
     number = judged_counter_version(value, allow_text=True)
     if number is None or number > maximum:
         return None

@@ -269,6 +269,7 @@ def load_allowlist() -> Tuple[List[Dict[str, Any]], bool]:
         return [], True
     if not isinstance(payload, dict) \
             or not isinstance(payload.get("entries"), list) \
+            or type(payload.get("version", 1)) is not int \
             or payload.get("version", 1) != 1:
         logger.warning("host-command allowlist has bad shape (%s)", path)
         return [], True

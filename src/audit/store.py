@@ -79,7 +79,8 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
                     "events"} or type(data.get("events", {})) is not dict \
                     or len(data.get("events", {})) > 1_000_000:
                 raise ValueError("audit store shape invalid")
-            if "version" in data and data["version"] != 1:
+            if "version" in data and (type(data["version"]) is not int
+                    or data["version"] != 1):
                 raise ValueError("audit store shape invalid: version")
             if "saved_at" in data and epoch_or_none(
                     data["saved_at"]) is None:

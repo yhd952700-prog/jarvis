@@ -280,10 +280,15 @@ def _validate_payload(payload: Any) -> dict[str, Any]:
         except BaseException as exc:  # noqa: BLE001
             kind_ref = facts.capture(exc)
         try:
-            version_value = int(payload.get("schema_version"))
-            schema = {"outcome": "ok",
-                      "value": version_value
-                      if abs(version_value) <= 1000000 else None}
+            # version-check d: exact int fact only; int() truncated
+            # 1.9/True/"1" into schema 1 before the TS verdict.
+            from src.common.version_value import judged_counter_version
+            version_value = judged_counter_version(
+                payload.get("schema_version"))
+            if version_value is None or version_value > 1000000:
+                schema = {"outcome": "caught"}
+            else:
+                schema = {"outcome": "ok", "value": version_value}
         except (TypeError, ValueError):
             schema = {"outcome": "caught"}
         except BaseException as exc:  # noqa: BLE001
@@ -436,7 +441,18 @@ def _validate_payload(payload: Any) -> dict[str, Any]:
             template_description, tail["description"] = \
                 facts.text_fact(raw_desc)
         try:
-            version = int(template.get("version") or 1)
+            # version-check d: exact int template version; int()
+            # truncated 1.9/True/"1". Missing/0 keeps default 1.
+            from src.common.version_value import judged_counter_version
+            raw_version = template.get("version")
+            if raw_version is None or raw_version == 0 and \
+                    type(raw_version) is int:
+                version = 1
+            else:
+                judged = judged_counter_version(raw_version)
+                if judged is None or judged < 1:
+                    raise ValueError("template version invalid")
+                version = judged
         except BaseException as exc:  # noqa: BLE001
             tail["version_ref"] = facts.capture(exc)
         try:

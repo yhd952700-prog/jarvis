@@ -95,6 +95,7 @@ class ApprovalBindingStore:
             raise ApprovalBindingError(
                 "approval_binding_store_corrupt", str(exc)) from exc
         if not isinstance(data, dict) \
+                or type(data.get("version")) is not int \
                 or data.get("version") != _FORMAT_VERSION \
                 or not isinstance(data.get("bindings"), dict):
             raise ApprovalBindingError(

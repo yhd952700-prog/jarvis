@@ -50,7 +50,11 @@ def registry_optional_text_or_none(value: Any) -> Optional[str]:
 
 
 def version_or_none(value: Any) -> Optional[Version]:
-    text = registry_name_or_none(value)
+    # version-check d: delegate shape judging to version_value
+    # sole authority (secret/Cf/huge-segment rejection); this
+    # module only wraps the judged text as a Version.
+    from src.common.version_value import judged_version_text
+    text = judged_version_text(value)
     if text is None:
         return None
     try:
@@ -60,7 +64,8 @@ def version_or_none(value: Any) -> Optional[Version]:
 
 
 def version_text_or_none(value: Any) -> Optional[str]:
-    return registry_name_or_none(value) if version_or_none(value) else None
+    from src.common.version_value import judged_version_text
+    return judged_version_text(value)
 
 
 def score_or_none(value: Any) -> Optional[float]:
