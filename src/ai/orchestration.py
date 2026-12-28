@@ -96,42 +96,41 @@ _REASON_TEXT = {
 
 
 def _reputation_fact(value: Any) -> Dict[str, str]:
-    if value is None:
-        return {"kind": "none", "text": ""}
-    if isinstance(value, (bool, int)):
-        return {"kind": "int", "text": str(int(value))}
-    if isinstance(value, float):
-        return {"kind": "float", "text": repr(value)}
-    if isinstance(value, str):
-        return {"kind": "str", "text": value}
-    return {"kind": "other", "text": ""}
+    # assignment-check: fact encoding judgement delegates to
+    # assignment_value (exact types, bounded, hooks never run).
+    from src.common.assignment_value import assignment_numeric_fact
+    return assignment_numeric_fact(value, reputation=True)
 
 
 def _int_fact(value: Any) -> Dict[str, str]:
-    # Old shape: int(value or 0).
-    if not value:
-        return {"kind": "falsy", "text": ""}
-    if isinstance(value, (bool, int)):
-        return {"kind": "int", "text": str(int(value))}
-    if isinstance(value, float):
-        return {"kind": "float", "text": repr(value)}
-    if isinstance(value, str):
-        return {"kind": "str", "text": value}
-    return {"kind": "other", "text": ""}
+    from src.common.assignment_value import assignment_numeric_fact
+    return assignment_numeric_fact(value)
 
 
 def _member_facts(members: List[Dict[str, Any]]):
-    """Typed facts + identity encoding; no judgement."""
-    from collections.abc import Iterable
+    """Typed facts + identity encoding; judgement in assignment_value."""
+    from src.common.assignment_value import (
+        assignment_member_rows, judged_assignment_text,
+        judged_member_id, judged_skills)
+    from src.common.principal_names import shadow_fold_text
 
     facts: List[Dict[str, Any]] = []
     id_texts: List[str] = []
     code_by_id: Dict[str, int] = {}
     pool_ids: List[str] = []
-    for member in members:
+    seen_folds = set()
+    rows = assignment_member_rows(members)
+    for member in rows:
         # bool-check-c: "false" hid a member from the pool
         # while the count/list faces read exact True only.
-        hidden = member.get("hidden") is True
+        # assignment-check: container/missing/shadow/namespace/
+        # reserved/secret ids never enter the pool (hidden fact,
+        # no fabricated assignment); shadow duplicates of a pool
+        # id are one member, never a second load budget.
+        id_text = judged_member_id(dict.get(member, "id"))
+        fold = shadow_fold_text(id_text) if id_text else ""
+        hidden = dict.get(member, "hidden") is True or not id_text \
+            or fold in seen_folds
         if hidden:
             facts.append({"hidden": True, "id_code": -1, "id_rank": -1,
                           "job": "", "skills_kind": "list", "skills": [],
@@ -139,63 +138,56 @@ def _member_facts(members: List[Dict[str, Any]]):
                           "current_load": {"kind": "falsy", "text": ""},
                           "order_index": {"kind": "falsy", "text": ""}})
             continue
-        id_text = str(member["id"])
+        seen_folds.add(fold)
         if id_text not in code_by_id:
             code_by_id[id_text] = len(id_texts)
             id_texts.append(id_text)
         pool_ids.append(id_text)
-        skills_raw = member.get("skills") or []
-        if isinstance(skills_raw, (list, tuple)):
-            skills_kind = "list"
-            skills = [str(item) for item in skills_raw]
-        elif isinstance(skills_raw, Iterable):
-            skills_kind = "other_iterable"
-            skills = []
-        else:
-            skills_kind = "non_iterable"
-            skills = []
+        skills_kind, skills = judged_skills(dict.get(member, "skills"))
         facts.append({
             "hidden": False,
             "id_code": code_by_id[id_text],
             "id_rank": -1,  # filled below
-            "job": str(member.get("job") or ""),
+            "job": judged_assignment_text(dict.get(member, "job")),
             "skills_kind": skills_kind,
             "skills": skills,
             "reputation": _reputation_fact(
-                member.get("reputation_posterior")),
-            "current_load": _int_fact(member.get("current_load")),
-            "order_index": _int_fact(member.get("order_index")),
+                dict.get(member, "reputation_posterior")),
+            "current_load": _int_fact(dict.get(member, "current_load")),
+            "order_index": _int_fact(dict.get(member, "order_index")),
         })
     rank_by_id = {text: rank for rank, text in enumerate(sorted(set(pool_ids)))}
-    for fact, member in zip(facts, members, strict=True):
+    for fact, member in zip(facts, rows, strict=True):
         if not fact["hidden"]:
-            fact["id_rank"] = rank_by_id[str(member["id"])]
+            fact["id_rank"] = rank_by_id[judged_member_id(dict.get(member, "id"))]
     return facts, id_texts, code_by_id
 
 
 def _task_facts(tasks: List[TaskNode],
                 code_by_id: Dict[str, int]) -> List[Dict[str, Any]]:
+    from src.common.assignment_value import (
+        assignment_task_metadata, judged_assignment_text,
+        judged_member_id)
+
     facts: List[Dict[str, Any]] = []
     for task in tasks:
-        preassigned = str(task.metadata.get("bot_id") or "")
-        raw_type = task.task_type
-        if not raw_type:
+        metadata = assignment_task_metadata(
+            getattr(task, "metadata", None))
+        preassigned = judged_member_id(dict.get(metadata, "bot_id"))
+        raw_type = getattr(task, "task_type", None)
+        if raw_type is None or raw_type == "":
             type_kind, type_text = "falsy", ""
-        elif isinstance(raw_type, str):
-            type_kind, type_text = "str", raw_type
+        elif type(raw_type) is str:
+            type_kind = "str"
+            type_text = judged_assignment_text(raw_type, 128)
         else:
-            try:
-                hash(raw_type)
-                type_kind = "other"
-            except TypeError:
-                type_kind = "unhashable"
-            type_text = ""
+            type_kind, type_text = "other", ""
         facts.append({
-            "synthesis": task.metadata.get("kind") == "synthesis",
+            "synthesis": dict.get(metadata, "kind") == "synthesis",
             "preassigned_code": code_by_id.get(preassigned, -1),
             "preassigned_truthy": bool(preassigned),
-            "required_skill": str(
-                task.metadata.get("required_skill") or ""),
+            "required_skill": judged_assignment_text(
+                dict.get(metadata, "required_skill"), 128),
             "task_type_kind": type_kind,
             "task_type": type_text,
         })
@@ -231,8 +223,9 @@ def select_assignments(
     TS 核心 assignment.select（见上方适配说明）；核心不可用抛 RuntimeError
     fail-closed，绝不编造派活。
     """
-    task_list = list(tasks)
-    member_list = list(members)
+    from src.common.assignment_value import assignment_member_rows
+    task_list = list(tasks) if type(tasks) in (list, tuple) else []
+    member_list = assignment_member_rows(members)
     member_facts, id_texts, code_by_id = _member_facts(member_list)
     params: Dict[str, Any] = {
         "members": member_facts,
@@ -261,10 +254,11 @@ def select_assignments(
             task_index = need["task_index"]
             candidates = [member_list[i] for i in need["candidates"]]
             picked = chooser(task_list[task_index], candidates)  # type: ignore[misc]
-            if not picked:
+            if picked is None or picked is False or (type(picked) is str and picked == ""):
                 picks[str(task_index)] = {"kind": "falsy", "code": -1}
             else:
-                pick_text = str(picked)
+                from src.common.assignment_value import judged_member_id
+                pick_text = judged_member_id(picked)
                 code = code_by_id.get(pick_text)
                 if code is None:
                     invalid_picks[task_index] = pick_text
@@ -297,6 +291,20 @@ def select_assignments(
     return assignments
 
 
+def _judged_id_list(value: Any) -> List[str]:
+    from src.common.assignment_value import judged_member_id
+    if type(value) not in (list, tuple):
+        return []
+    rows = list.__getitem__(value, slice(10000)) if type(value) is list \
+        else tuple.__getitem__(value, slice(10000))
+    return [judged_member_id(item) for item in rows]
+
+
+def _judged_lead(value: Any) -> str:
+    from src.common.assignment_value import judged_member_id
+    return judged_member_id(value)
+
+
 def find_substitute(
     task: TaskNode,
     members: Sequence[Dict[str, Any]],
@@ -304,13 +312,15 @@ def find_substitute(
     lead_id: Optional[str],
 ) -> Optional[str]:
     """换人判定适配：同岗位优先、信誉负载打分，唯一权威 TS 核心。"""
-    member_list = list(members)
+    from src.common.assignment_value import assignment_member_rows
+    member_list = assignment_member_rows(members)
     member_facts, id_texts, code_by_id = _member_facts(member_list)
     task_fact = _task_facts([task], code_by_id)[0]
     params: Dict[str, Any] = {
         "members": member_facts,
-        "tried_codes": [code_by_id[t] for t in tried_ids if t in code_by_id],
-        "lead_code": code_by_id.get(str(lead_id), -1) if lead_id else -1,
+        "tried_codes": [code_by_id[t] for t in _judged_id_list(tried_ids)
+                        if t in code_by_id],
+        "lead_code": code_by_id.get(_judged_lead(lead_id), -1),
         "task_type_kind": task_fact["task_type_kind"],
         "task_type": task_fact["task_type"],
     }
