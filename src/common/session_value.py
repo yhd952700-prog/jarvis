@@ -78,6 +78,12 @@ def _secret_shaped(text: str) -> bool:
     return contains_secret(" ".join(pieces))
 
 
+def secret_shaped_text(text: str) -> bool:
+    """Public bounded secret-shape judgement (subtitle-check-b
+    reuses this windowed scan instead of a second copy)."""
+    return type(text) is str and _secret_shaped(text)
+
+
 def _judged_max_chars(max_chars: Any) -> Optional[int]:
     # Exact bounded cap: garbage caps crashed comparisons and an
     # astronomical cap silently widened the id bound (f).

@@ -39,8 +39,52 @@ _BIDI = dict.fromkeys(
 
 
 def space_or_global(value: Any, global_space: str) -> str:
-    """真文本 space 去空白；容器/垃圾读全局桶不 repr。"""
-    return space_id_or_empty(value) or global_space
+    """真文本 space 去空白；容器/垃圾读全局桶不 repr。
+
+    The fallback bucket is judged too (subtitle-check-b): a
+    secret/container global rode into the envelope verbatim.
+    """
+    from src.common.session_value import secret_shaped_text
+
+    for candidate in (value, global_space):
+        judged = space_id_or_empty(candidate)
+        if judged and not secret_shaped_text(judged):
+            return judged
+    return "global_legacy"
+
+
+def tier_or_default(value: Any, default: str = "injected") -> str:
+    """Translation tier label: exact bounded text, no secret/bidi
+    riding into committed subtitle entries (subtitle-check-b)."""
+    from src.common.session_value import secret_shaped_text
+
+    if type(value) is not str or not value.strip() \
+            or len(value) > 128 or secret_shaped_text(value) \
+            or any(unicodedata.category(ch).startswith("C")
+                   for ch in value):
+        return default
+    return value.strip()
+
+
+def exact_verdict_or_none(verdict: Any) -> dict | None:
+    """TS verdict must be an exact dict; evil Mapping get() hooks
+    fabricated actions/rows (subtitle-check-b)."""
+    return verdict if type(verdict) is dict else None
+
+
+def verdict_flag(verdict: Any, key: str) -> bool:
+    """Verdict flag only on exact True; "false" read committed/
+    spoken True by truthiness (subtitle-check-b)."""
+    return type(verdict) is dict and verdict.get(key) is True
+
+
+def verdict_action(verdict: Any) -> str:
+    """Verdict action exact text; garbage/evil-eq reads empty."""
+    if type(verdict) is dict:
+        action = verdict.get("action")
+        if type(action) is str and len(action) <= 128:
+            return action
+    return ""
 
 
 def _strip_ass_overrides(value: str) -> str:
@@ -80,6 +124,13 @@ def subtitle_text_or_raise(value: Any) -> str:
     if len(value) > MAX_TEXT_CHARS:
         raise ValueError("字幕段文本太长。")
     if any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
+        raise ValueError("字幕段文本不对。")
+    # Secret-shaped transcript text rode verbatim into SRT/VTT
+    # files and dual-subtitle responses (subtitle-check-b);
+    # judgement delegates to the bounded session scan.
+    from src.common.session_value import secret_shaped_text
+
+    if secret_shaped_text(value):
         raise ValueError("字幕段文本不对。")
     value = _strip_ass_overrides(value)
     value = value.replace("\\N", "\n").replace("\\n", "\n") \
@@ -132,16 +183,17 @@ def _ms_or_none(value: Any) -> int | None:
 
 def verdict_rows_or_raise(verdict: Any, count: int) -> list[dict]:
     """TS verdict rows 白名单清洗；垃圾 fail-closed 不错段。"""
-    if not isinstance(verdict, dict):
+    if type(verdict) is not dict or type(count) is not int \
+            or not 0 <= count <= MAX_SEGMENTS:
         raise RuntimeError(_BAD_VERDICT)
     rows = verdict.get("rows")
     if rows is None:
         rows = []
-    if not isinstance(rows, list) or len(rows) > count:
+    if type(rows) is not list or len(rows) > count:
         raise RuntimeError(_BAD_VERDICT)
     out, seen = [], set()
     for row in rows:
-        if not isinstance(row, dict):
+        if type(row) is not dict:
             raise RuntimeError(_BAD_VERDICT)
         index = _index_or_none(row.get("index"), count)
         start_ms = _ms_or_none(row.get("start_ms"))
@@ -165,7 +217,8 @@ def verdict_rows_or_raise(verdict: Any, count: int) -> list[dict]:
 
 def indices_or_raise(value: Any, count: int) -> list[int]:
     """双行字幕纳入 indices：真整数在界内不重复。"""
-    if not isinstance(value, list) or len(value) > count:
+    if type(value) is not list or type(count) is not int \
+            or not 0 <= count <= MAX_SEGMENTS or len(value) > count:
         raise ValueError("字幕判定不可用。")
     out, seen = [], set()
     for item in value:
@@ -179,11 +232,13 @@ def indices_or_raise(value: Any, count: int) -> list[int]:
 
 def dual_entry_or_raise(entry: Any) -> dict:
     """已提交双行字幕行白名单；垃圾行 fail-closed 不骑行。"""
-    if not isinstance(entry, dict):
+    if type(entry) is not dict:
         raise ValueError("字幕判定不可用。")
     start, end = entry.get("start"), entry.get("end")
     for value in (start, end):
-        if type(value) is bool or not isinstance(value, (int, float)) \
+        # Exact numeric: evil float __float__ fabricated end=999
+        # from a stored 1.0 (subtitle-check-b).
+        if type(value) not in (int, float) \
                 or not math.isfinite(float(value)):
             raise ValueError("字幕判定不可用。")
     if not 0 <= float(start) < float(end) <= MAX_MS / 1000:

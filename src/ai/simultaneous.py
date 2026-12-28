@@ -36,13 +36,24 @@ def _judge(phase: str, params: dict) -> dict:
 class SentenceInterpreter:
     def __init__(self, *, target_language: str,
                  translate: Callable, speak: Optional[Callable] = None):
-        target = str(target_language or "").strip()
+        # Exact text/callables (subtitle-check-b): container
+        # target str()-ified, non-callable engines crashed late.
+        if type(target_language) is not str:
+            raise SimultaneousError(
+                "目标语言须是语言代码（如 zh-CN / en / ja）")
+        if translate is not None and not callable(translate):
+            raise SimultaneousError("无翻译引擎（voice/translate 未接）")
+        if speak is not None and not callable(speak):
+            raise SimultaneousError("播报引擎不可用")
+        target = target_language.strip()
         verdict = _judge("init", {
             "translate_present": translate is not None,
             "target_len": len(target)})
-        if verdict.get("action") == "raise_no_translate":
+        from src.common.subtitle_value import verdict_action
+
+        if verdict_action(verdict) == "raise_no_translate":
             raise SimultaneousError("无翻译引擎（voice/translate 未接）")
-        if verdict.get("action") == "raise_target":
+        if verdict_action(verdict) == "raise_target":
             raise SimultaneousError("必须指定目标语言")
         # 目标语言标签走 locale_value 唯一判定（locale-sweep
         # 2026-12-26）：垃圾标签不进翻译链，合法标签规范化。
@@ -65,8 +76,10 @@ class SentenceInterpreter:
 
         self.partial = plain_text_or_empty(text)
         verdict = _judge("partial", {})
+        from src.common.subtitle_value import verdict_flag
+
         return {"display": self.partial,
-                "committed": bool(verdict.get("committed"))}
+                "committed": verdict_flag(verdict, "committed")}
 
     def commit_sentence(self, *, text: str, start: float,
                         end: float) -> Dict[str, Any]:
@@ -91,7 +104,9 @@ class SentenceInterpreter:
                     bound_state = 1
         verdict = _judge("commit_gate", {
             "src_len": len(src), "bound_state": bound_state})
-        action = verdict.get("action")
+        from src.common.subtitle_value import verdict_action
+
+        action = verdict_action(verdict)
         if action == "raise_empty_sentence":
             raise SimultaneousError("空句不提交")
         if action == "raise_bounds":
@@ -99,25 +114,42 @@ class SentenceInterpreter:
         if action == "raise_bound_type":
             # 本地回填旧 TypeError（原文与类型不变）。
             end < start  # noqa: B015
+        if type(self.committed) is not list:
+            raise SimultaneousError("字幕判定不可用。")
+        from src.common.subtitle_value import MAX_SEGMENTS
+
+        if len(self.committed) >= MAX_SEGMENTS:
+            raise SimultaneousError("字幕段太多了。")
         result = self._translate(src, self.target)
         from src.common.subtitle_value import plain_text_or_empty
 
-        raw_translated = getattr(result, "text", result)
+        # Exploding result attributes must not leak/ crash
+        # (subtitle-check-b); unreadable reads empty.
+        try:
+            raw_translated = getattr(result, "text", result)
+        except Exception:
+            raw_translated = None
         translated = plain_text_or_empty(raw_translated)
         verdict = _judge("translated", {
             "translated_len": len(translated),
             "speak_present": self._speak is not None})
-        if verdict.get("action") == "raise_empty_translation":
+        from src.common.subtitle_value import (
+            tier_or_default, verdict_action, verdict_flag)
+
+        if verdict_action(verdict) == "raise_empty_translation" \
+                or not translated:
             raise SimultaneousError("译文为空，不播报不入字幕")
-        raw_tier = getattr(result, "tier", "injected")
-        tier = raw_tier if type(raw_tier) is str and raw_tier \
-            and len(raw_tier) <= 128 else "injected"
+        try:
+            raw_tier = getattr(result, "tier", "injected")
+        except Exception:
+            raw_tier = None
+        tier = tier_or_default(raw_tier)
         entry = {"source": src, "translated": translated,
                  "start": float(start), "end": float(end),
                  "tier": tier, "spoken": False}
         if self._speak is not None:
             self._speak(translated)
-            entry["spoken"] = bool(verdict.get("spoken"))
+            entry["spoken"] = verdict_flag(verdict, "spoken")
         self.committed.append(entry)
         self.partial = ""
         return dict(entry)
@@ -126,11 +158,11 @@ class SentenceInterpreter:
         from src.common.subtitle_value import (
             dual_entry_or_raise, indices_or_raise)
 
-        if not isinstance(self.committed, list):
+        if type(self.committed) is not list:
             raise SimultaneousError("字幕判定不可用。")
         verdict = _judge("subtitles", {
             "committed_count": len(self.committed)})
-        if not isinstance(verdict, dict):
+        if type(verdict) is not dict:
             raise SimultaneousError("字幕判定不可用。")
         try:
             indices = indices_or_raise(
@@ -141,11 +173,33 @@ class SentenceInterpreter:
             raise SimultaneousError(str(exc)) from exc
 
     def stats(self) -> Dict[str, Any]:
+        # Tampered committed/verdict garbage crashed or rode
+        # secret counts/mode out (subtitle-check-b): exact
+        # shapes, counts must reconcile with committed rows.
+        if type(self.committed) is not list:
+            raise SimultaneousError("字幕判定不可用。")
+        spoken_count = 0
+        for entry in self.committed:
+            if type(entry) is not dict \
+                    or type(entry.get("spoken")) is not bool:
+                raise SimultaneousError("字幕判定不可用。")
+            spoken_count += 1 if entry["spoken"] else 0
         verdict = _judge("stats", {
             "committed_count": len(self.committed),
-            "spoken_count": sum(1 for e in self.committed
-                                if e["spoken"])})
-        return {"sentences": verdict.get("sentences"),
-                "spoken": verdict.get("spoken"),
+            "spoken_count": spoken_count})
+        if type(verdict) is not dict:
+            raise SimultaneousError("字幕判定不可用。")
+        sentences = verdict.get("sentences")
+        spoken = verdict.get("spoken")
+        mode = verdict.get("mode")
+        if type(sentences) is not int \
+                or sentences != len(self.committed) \
+                or type(spoken) is not int \
+                or spoken != spoken_count \
+                or mode != "sentence-level" \
+                or type(mode) is not str:
+            raise SimultaneousError("字幕判定不可用。")
+        return {"sentences": sentences,
+                "spoken": spoken,
                 "target_language": self.target,
-                "mode": verdict.get("mode")}
+                "mode": mode}

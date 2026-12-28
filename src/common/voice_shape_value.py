@@ -93,7 +93,9 @@ def speaker_index_or_none(value: Any) -> int | None:
 def turn_bounds_or_raise(start: Any, end: Any) -> tuple:
     """轮次时间：有限真数字且 0 <= start < end。"""
     for value in (start, end):
-        if type(value) is bool or not isinstance(value, (int, float)) \
+        # Exact numeric (subtitle-check-b): evil float __float__
+        # fabricated turn bounds past this judgement.
+        if type(value) not in (int, float) \
                 or not math.isfinite(float(value)):
             raise ValueError("说话人轮次时间不对。")
     start_f, end_f = float(start), float(end)
@@ -120,7 +122,7 @@ def segment_shape_or_raise(seg: Any) -> None:
         raise ValueError("字幕段文本不对。")
     for field in ("start", "end"):
         value = _safe_attr(seg, field)
-        if type(value) is bool or not isinstance(value, (int, float)):
+        if type(value) not in (int, float):
             raise ValueError("字幕段时间不对。")
     speaker = _safe_attr(seg, "speaker")
     if speaker is not None and speaker_index_or_none(speaker) is None:
@@ -131,7 +133,9 @@ def segments_container_or_raise(segments: Any) -> list:
     """段容器只认 list/tuple/None；裸串/dict 不逐字/逐键读。"""
     if segments is None:
         return []
-    if isinstance(segments, (list, tuple)):
+    # Exact container (subtitle-check-b): evil list __iter__
+    # fabricated segments / materialised unbounded before caps.
+    if type(segments) in (list, tuple):
         return list(segments)
     raise ValueError("字幕段格式不对。")
 

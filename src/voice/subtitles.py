@@ -120,12 +120,15 @@ def _clean_rows(segments: Iterable[TranscriptSegment]) -> list[dict[str, Any]]:
     except Exception as exc:  # noqa: BLE001 - 核心不可用 fail-closed
         raise RuntimeError(
             f"subtitle segments core unavailable: {exc}") from exc
-    if not isinstance(verdict, dict):
+    if type(verdict) is not dict:
         raise RuntimeError("subtitle segments core unavailable: bad verdict")
     code = verdict.get("code")
     if code is not None:
-        if code not in ("field_error", "invalid_time",
-                        "ms_nan", "ms_overflow"):
+        # Exact code text: evil-eq str matched a known code by
+        # hook (subtitle-check-b).
+        if type(code) is not str or code not in (
+                "field_error", "invalid_time",
+                "ms_nan", "ms_overflow"):
             raise RuntimeError(
                 "subtitle segments core unavailable: bad verdict")
         entry = local[verdict_index_or_raise(

@@ -47,7 +47,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from src.common.subtitle_value import space_or_global
+from src.common.subtitle_value import plain_text_or_empty, space_or_global
 
 from .computer import (
     ComputerContractError,
@@ -97,11 +97,15 @@ def build_request(
     if type(method) is not str or method not in METHODS:
         raise SubtitleSegmentsContractError(
             "unknown subtitle segments method")
-    if params is not None and not isinstance(params, Mapping):
+    # Exact dict (subtitle-check-b): evil Mapping get/keys
+    # fabricated params crossing IPC.
+    if params is not None and type(params) is not dict:
         raise SubtitleSegmentsContractError(
             "subtitle segments params must be a mapping")
     clean_params = dict(params or {})
-    if any(type(key) is not str for key in clean_params):
+    if len(clean_params) > 64 or any(
+            type(key) is not str or len(key) > 128
+            for key in clean_params):
         raise SubtitleSegmentsContractError(
             "subtitle segments params must be a mapping")
     return {
@@ -112,25 +116,32 @@ def build_request(
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if not isinstance(response, Mapping):
+    # Exact dicts (subtitle-check-b): evil Mapping fabricated
+    # ok/result; refusal name/message/reason rode secret/bidi
+    # and unbounded reason out.
+    if type(response) is not dict:
         raise SubtitleSegmentsContractError(
             "subtitle segments core unavailable: bad response")
     if response.get("ok") is True:
         return response.get("result")
     error = response.get("error")
-    if not isinstance(error, Mapping):
+    if type(error) is not dict:
         raise SubtitleSegmentsContractError(
             "subtitle segments core unavailable: bad response")
     raw_name = error.get("name")
-    name = raw_name if type(raw_name) is str and raw_name \
-        and len(raw_name) <= 128 else "Error"
+    name = plain_text_or_empty(raw_name) \
+        if type(raw_name) is str and len(raw_name) <= 128 else ""
+    name = name or "Error"
     raw_message = error.get("message")
-    message = raw_message if type(raw_message) is str \
-        and raw_message and len(raw_message) <= 2000 \
-        else "subtitle segments core refused"
-    reason = error.get("reason")
-    if name == "SubtitleSegmentsCoreError" \
-            and isinstance(reason, str) and reason:
+    message = plain_text_or_empty(raw_message) \
+        if type(raw_message) is str and len(raw_message) <= 2000 \
+        else ""
+    message = message or "subtitle segments core refused"
+    raw_reason = error.get("reason")
+    reason = plain_text_or_empty(raw_reason) \
+        if type(raw_reason) is str and len(raw_reason) <= 128 \
+        else ""
+    if name == "SubtitleSegmentsCoreError" and reason:
         raise SubtitleSegmentsRefusalError(reason, message)
     raise SubtitleSegmentsContractError(f"{name}: {message}")
 
@@ -153,7 +164,9 @@ class SubtitleSegmentsClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"subtitle segments sidecar unavailable: {exc}") from exc
+                "subtitle segments sidecar unavailable: "
+                + (plain_text_or_empty(str(exc)[:2000])
+                   or "transport failed")) from exc
         return unwrap_response(response)
 
 
@@ -165,7 +178,11 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        if type(request) is not dict:
+            raise SidecarUnavailableError(
+                "subtitle segments sidecar unavailable: bad request")
+        raw_space = request.get("space_id")
+        space_id = raw_space if type(raw_space) is str else ""
         if not space_id:
             raise SidecarUnavailableError(
                 "subtitle segments op has no IPC envelope without a Space"
@@ -177,7 +194,7 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "space_id": space_id,
                     "op": request["method"],
                     "payload": dict(request.get("params"))
-                    if isinstance(request.get("params"), Mapping)
+                    if type(request.get("params")) is dict
                     else {},
                 },
                 space_id=space_id,
@@ -191,9 +208,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
-                f"subtitle segments sidecar unavailable: {message}") from exc
-        if not isinstance(outcome, Mapping) \
-                or "outcome" not in outcome:
+                "subtitle segments sidecar unavailable: "
+                + (plain_text_or_empty(message[:2000])
+                   or "transport failed")) from exc
+        if type(outcome) is not dict or "outcome" not in outcome:
             raise SidecarUnavailableError(
                 "subtitle segments sidecar unavailable: bad outcome")
         return {"ok": True, "result": outcome["outcome"]}
