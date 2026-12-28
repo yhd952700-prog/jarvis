@@ -66,3 +66,55 @@ Residual: stock bad rows cleaned on read, not rewritten/deleted
 (Hughes approved deletion; backup + list + CI-green round).
 Unverified: CI terminal, full conftest, resident old tree,
 true sidecar judgement, Windows real machine.
+
+## 续批 c (trace-check-c 2026-12-28)
+
+Scope: tracing/trace residual new shapes; first batch
+(react/chain/traceability), b (contract envelope/transport),
+tracing-check (span/OTLP base shapes), span-check and
+history-check-b faces not redone, probe first (temp dir only).
+
+True defects fixed (judgement stays in sole authorities
+src/common/tracing_value.py + src/common/trace_value.py,
+delegating reserved/namespace identity to principal_names,
+Windows stems to path_value, secret/split-secret to
+session/grant authorities; no second copy):
+1. Trace/correlation id: reserved placeholders (null/none/
+   global_legacy), Windows aliases (CON/con.txt), namespace-dot
+   spellings (agent.alice), trailing/double dots and
+   secret-shaped tokens rode beside the bare id; id lists kept
+   case-shadow duplicates (alice/ALICE/alice).
+2. Span attributes: glued/camel sensitive keys (apikey/
+   accessToken/clientSecret/csrf/jwt) rode unredacted,
+   split-secret values rode, Token/token/TOKEN shadow keys
+   coexisted, -0.0/giant-int/PUA/leading-mark/bidi values rode.
+3. Name/scrub/error/redact: PUA and split-secret span names
+   rode, fullwidth name was a second spelling; scrub_url kept
+   secret path segments, fullwidth sensitive query keys and
+   split-secret query values; error_text echoed secret/
+   split-secret and crashed on evil __str__; redact_for_repr
+   kept split-secret list values and shadow-duplicate keys.
+4. OTLP endpoint: percent-encoded host/path, fullwidth host,
+   non-canonical IPv4 (127.1/999.1.1.1/010.0.0.1) and
+   leading-zero ports rode as a second endpoint spelling.
+5. Evil subclass hooks (str/dict/list/int) crashed pure
+   judgement; giant ints crashed ratio/epoch/duration with
+   OverflowError; far-future epochs read fresh; -0.0 rode.
+
+Verification: guards red 5 -> green 5 passed
+(tests/test_trace_check_c_20261228.py); narrow regression
+trace a/b/c + tracing + span + history-b 30 passed,
+observability-check + observability-logs 19 passed after
+sparse config/ added (1 initial red was sparse-missing
+config/logging.yaml baseline, rerun green); --noconftest
+under load, final state per CI; ruff F,E9 clean; premerge
+script absent in sparse tree, not run, stated honestly;
+tests zero deletions.
+
+Deployment note: reserved/alias/namespace/secret trace ids,
+glued sensitive attribute keys and shadow endpoint spellings
+are refused/redacted from now on; stock rows read cleaned.
+Residual: stock bad rows not rewritten/deleted (Hughes
+approved deletion; backup + list + CI-green round).
+Unverified: CI terminal, full conftest, resident old tree,
+Windows real machine, true exporter/account.

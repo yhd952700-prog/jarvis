@@ -56,31 +56,46 @@ def judged_enum_value(value: Any, allowed: Iterable[str],
     return raw if raw is not None else default
 
 
+def _exact_number(value: Any) -> Optional[float]:
+    # Exact types only: evil hooks never run and an astronomical
+    # int reads garbage, never OverflowError (trace-check-c).
+    if type(value) not in (int, float):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
 def judged_ratio_or_none(value: Any) -> Optional[float]:
     """Confidence/severity: finite real number clamped to [0, 1]."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    number = _exact_number(value)
+    if number is None:
         return None
-    number = float(value)
-    if not math.isfinite(number):
-        return None
-    return max(0.0, min(1.0, number))
+    return max(0.0, min(1.0, number)) + 0.0
 
 
 def judged_epoch_or_none(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    # A far-future epoch is a fabricated/fresh-forever row; a
+    # little clock skew stays legitimate (trace-check-c).
+    import time
+    number = _exact_number(value)
+    if number is None or number < 0 \
+            or number > time.time() + 7 * 86400:
         return None
-    number = float(value)
-    if not math.isfinite(number) or number < 0:
-        return None
-    return number
+    return number + 0.0
 
 
 def judged_duration_ms_or_none(value: Any) -> Optional[float]:
-    return judged_epoch_or_none(value)
+    number = _exact_number(value)
+    if number is None or number < 0:
+        return None
+    return min(number, 7 * 24 * 3600 * 1000.0) + 0.0
 
 
 def judged_count(value: Any, default: int = 0) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return default
     return max(0, min(MAX_COUNT, value))
 
@@ -92,12 +107,15 @@ def judged_bool(value: Any) -> bool:
 def judged_id_list(value: Any) -> list:
     """Premises/traceability ids: list/tuple of tokens only; a bare
     string never splits per character, container items drop."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out = []
+    seen: set = set()
     for item in list(value)[:MAX_ITEMS]:
         judged = trace_id_or_none(item)
-        if judged is not None:
+        # Case-shadow spellings are one id, never two premises.
+        if judged is not None and judged.casefold() not in seen:
+            seen.add(judged.casefold())
             out.append(judged)
     return out
 
@@ -107,14 +125,14 @@ def judged_traceability(value: Any) -> list:
 
 
 def judged_metadata(value: Any) -> dict:
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {}
     cleaned = judged_jsonable(value, _redact_secret)
     return cleaned if isinstance(cleaned, dict) else {}
 
 
 def judged_action_input(value: Any) -> Optional[dict]:
-    if not isinstance(value, dict) or not value:
+    if type(value) is not dict or not value:
         return None
     cleaned = judged_jsonable(value, _redact_secret)
     return cleaned if isinstance(cleaned, dict) and cleaned else None
