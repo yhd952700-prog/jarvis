@@ -12,6 +12,7 @@ from __future__ import annotations
 import ipaddress
 import math
 import socket
+import unicodedata
 from typing import Any, List, Optional, Tuple
 
 MAX_HOST_TEXT = 512
@@ -35,6 +36,31 @@ def _has_bidi_format(text: str) -> bool:
     return any(ch in _BIDI_FORMAT for ch in text)
 
 
+def _has_invisible_shadow(text: str, *, allow_emoji_vs: bool = False) -> bool:
+    """隐形影子字符：Cf/Zl/Zp/CGJ/tag/非字符/变体选择符。
+
+    egress-check-c: ZWSP/WJ/CGJ/VS/tag 插入把同一视觉主机/标签拆成
+    影子拼写（IDNA 剥离后与可信名收敛、审计面却原样呈现）。
+    ZWNJ/ZWJ 合法人名保留；emoji 变体选择符只在正文面保留。
+    """
+    for index, ch in enumerate(text):
+        if ch in ("\u200c", "\u200d"):
+            continue
+        code = ord(ch)
+        if unicodedata.category(ch) in ("Cf", "Cs", "Zl", "Zp") \
+                or ch == "\u034f" \
+                or 0xE0000 <= code <= 0xE007F \
+                or 0xE0100 <= code <= 0xE01EF \
+                or 0xFDD0 <= code <= 0xFDEF \
+                or code & 0xFFFE == 0xFFFE:
+            return True
+        if "\ufe00" <= ch <= "\ufe0f":
+            if allow_emoji_vs and index and ord(text[index - 1]) > 0x7F:
+                continue
+            return True
+    return False
+
+
 def host_text_or_none(value: Any) -> Optional[str]:
     """主机文本：只认有界真字符串，容器/垃圾读 None 不崩不回吐。"""
     if type(value) is not str:
@@ -44,7 +70,9 @@ def host_text_or_none(value: Any) -> Optional[str]:
         return None
     if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
         return None
-    if _has_bidi_format(text):
+    if _has_bidi_format(text) or _has_invisible_shadow(text):
+        return None
+    if any(ch.isspace() for ch in text):
         return None
     return text
 
@@ -63,6 +91,49 @@ def hostname_shape_ok(host: str) -> bool:
     return True
 
 
+def egress_hostname_shape_ok(host: Any) -> bool:
+    """出站规范化主机名形状（单标签亦判形，内网判定另见下）。
+
+    egress-check-c: ``example..com``/``-bad-.example.com``/
+    ``exa_mple.com`` 走代理时跳过 DNS 层整层放行，代理/客户端
+    归一口径与守卫不一致即绕过面；形状层先判标签字符与边缘。
+    """
+    if type(host) is not str or not host or len(host) > MAX_HOSTNAME:
+        return False
+    labels = host.split(".")
+    for label in labels:
+        if not label or len(label) > MAX_HOST_LABEL:
+            return False
+        if label.startswith("-") or label.endswith("-"):
+            return False
+        if not all(ch.isascii() and (ch.isalnum() or ch == "-")
+                   for ch in label):
+            return False
+    if len(labels) >= 2 and labels[-1].isdigit():
+        return False
+    return True
+
+
+_INTERNAL_SUFFIXES = (
+    ".local", ".lan", ".internal", ".intranet", ".corp", ".home",
+    ".home.arpa", ".onion", ".localhost",
+)
+
+
+def internal_hostname_shape(host: Any) -> bool:
+    """内网主机名形状：单标签或内网后缀（代理在内网解析即 SSRF）。
+
+    egress-check-c: ``metadata.google.internal``/``instance-data``/
+    ``foo.local`` 走代理跳过 DNS 层，代理侧解析到元数据/内网；
+    未被 Owner/调用方显式信任时不得借代理跳层。
+    """
+    if type(host) is not str or not host:
+        return False
+    if "." not in host:
+        return True
+    return host.endswith(_INTERNAL_SUFFIXES)
+
+
 def admin_text_or_none(value: Any, limit: int) -> Optional[str]:
     """label/reason：有界单行真文本，换行/控制符/超限读 None。"""
     if type(value) is not str:
@@ -72,13 +143,18 @@ def admin_text_or_none(value: Any, limit: int) -> Optional[str]:
         return None
     if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
         return None
-    if _has_bidi_format(text):
+    if _has_bidi_format(text) or _has_invisible_shadow(
+            text, allow_emoji_vs=True):
         return None
     # egress-check-b: secret-shaped label/reason/context rode the
-    # allowlist file and audit log verbatim.
+    # allowlist file and audit log verbatim. egress-check-c: a
+    # space/NBSP-split secret reassembles past the exact scan.
     from src.common.redaction import contains_secret
 
-    if contains_secret(text):
+    compact = "".join(
+        ch for ch in text
+        if not ch.isspace() and ch not in ("\u200c", "\u200d"))
+    if contains_secret(text) or contains_secret(compact):
         return None
     return text
 
@@ -129,8 +205,13 @@ def credential_flag(value: Any) -> bool:
 
 
 def address_objects_or_none(value: Any) -> Optional[list]:
-    """pin 地址集：exact list/tuple、有界、每项 exact IP 对象。"""
-    if type(value) not in (list, tuple) or len(value) > MAX_PIN_ENTRIES:
+    """pin 地址集：exact list/tuple、非空有界、每项 exact IP 对象。
+
+    egress-check-c: 空集照 pin 会覆盖已校验 pin，建连时查不到
+    pin 回落真实 DNS，校验过的地址形同虚设。
+    """
+    if type(value) not in (list, tuple) or not value \
+            or len(value) > MAX_PIN_ENTRIES:
         return None
     out = []
     for item in value:
@@ -153,6 +234,10 @@ def pin_record_entries_or_none(
         return None
     if now >= expires_at:
         return None
+    # egress-check-c: a tampered far-future expiry pinned forever;
+    # legit pins live 60s, allow generous clock skew only.
+    if expires_at > now + 300:
+        return None
     if type(entries) not in (list, tuple) or not entries:
         return None
     if len(entries) > MAX_PIN_ENTRIES:
@@ -162,7 +247,10 @@ def pin_record_entries_or_none(
         if type(entry) not in (list, tuple) or len(entry) != 2:
             return None
         family, text = entry
-        if family not in (socket.AF_INET, socket.AF_INET6):
+        # egress-check-c: evil int-subclass family ran its eq hook
+        # in the tuple membership test and crashed the lookup.
+        if type(family) not in (int, socket.AddressFamily) \
+                or family not in (socket.AF_INET, socket.AF_INET6):
             return None
         if type(text) is not str or len(text) > 64:
             return None
@@ -172,8 +260,10 @@ def pin_record_entries_or_none(
             return None
         if (address.version == 6) != (family == socket.AF_INET6):
             return None
-        out.append((family, str(address)))
-    return out
+        judged = (int(family), str(address))
+        if judged not in out:
+            out.append(judged)
+    return out or None
 
 
 def info_address_text_or_none(info: Any) -> Optional[str]:
@@ -198,6 +288,30 @@ def judged_address_or_none(value: Any):
     if type(value) in (ipaddress.IPv4Address, ipaddress.IPv6Address):
         return value
     return None
+
+
+_NAT64_NETWORKS = (
+    ipaddress.ip_network("64:ff9b::/96"),
+    ipaddress.ip_network("64:ff9b:1::/48"),
+)
+
+
+def embedded_ipv4_or_none(value: Any):
+    """嵌入 IPv4 的 IPv6 形判定唯一权威：mapped/6to4/NAT64/compatible。
+
+    egress-check-c: NAT64/6to4/compatible 嵌入元数据/回环/RFC1918
+    此前在 net_guard 读 B 类，可信域名 DNS 翻到嵌入形即放行并
+    pin；discovery 面已按嵌入判定，两面必须同源。非嵌入读 None。
+    """
+    judged = judged_address_or_none(value)
+    if judged is None or judged.version != 6:
+        return None
+    embedded = judged.ipv4_mapped or judged.sixtofour
+    if embedded is None and any(judged in net for net in _NAT64_NETWORKS):
+        embedded = ipaddress.IPv4Address(int(judged) & 0xFFFFFFFF)
+    if embedded is None and int(judged) >> 32 == 0 and int(judged) > 1:
+        embedded = ipaddress.IPv4Address(int(judged) & 0xFFFFFFFF)
+    return embedded
 
 
 def percent_host_ok(host: Any) -> bool:

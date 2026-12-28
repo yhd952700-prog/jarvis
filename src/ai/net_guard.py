@@ -41,6 +41,7 @@ DNS rebinding（TOCTOU）
 """
 from __future__ import annotations
 
+import builtins
 import ipaddress
 import logging
 import os
@@ -62,10 +63,13 @@ from src.common.admin_value import (
     allowlist_version_ok,
     context_text_or_default,
     credential_flag,
+    egress_hostname_shape_ok,
+    embedded_ipv4_or_none,
     extra_host_items,
     host_text_or_none,
     hostname_shape_ok,
     info_address_text_or_none,
+    internal_hostname_shape,
     judged_address_or_none,
     percent_host_ok,
     permit_flag,
@@ -234,7 +238,13 @@ def _classify_address(address) -> Tuple[str, str]:
         # egress-check-b: garbage/evil-subclass address crashed and
         # echoed property exception text; unreadable reads class A.
         return "A", "invalid"
-    address = _coerce_address(judged)
+    # egress-check-c: NAT64/6to4/compatible embedding metadata/
+    # loopback/RFC1918 read class B and trusted DNS rode it in;
+    # classify by the embedded IPv4 (sole authority admin_value).
+    embedded = embedded_ipv4_or_none(judged)
+    if embedded is not None:
+        return _classify_address(embedded)
+    address = judged
     for network in _CLASS_A_NETWORKS:
         if address.version == network.version and address in network:
             if address.is_loopback:
@@ -683,10 +693,9 @@ def is_local_ollama(raw: Optional[str]) -> bool:
 
 
 def coerce_ip_address(address):
-    """IPv4-mapped IPv6（``::ffff:127.0.0.1``）按 IPv4 判定（唯一权威）。"""
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
-        return address.ipv4_mapped
-    return address
+    """嵌入 IPv4 的 IPv6 形按嵌入 IPv4 判定（唯一权威 admin_value）。"""
+    embedded = embedded_ipv4_or_none(address)
+    return embedded if embedded is not None else address
 
 
 _coerce_address = coerce_ip_address
@@ -816,6 +825,19 @@ def _pinned_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
     """
     entries = _live_pin_entries(host)
     if entries:
+        # egress-check-c: evil family/port/type hooks crashed or
+        # rode the pinned sockaddr; judge exact shapes fail-closed.
+        if builtins.type(family) not in (int, socket.AddressFamily) or family not in (
+                0, socket.AF_UNSPEC, socket.AF_INET, socket.AF_INET6):
+            raise socket.gaierror(socket.EAI_NONAME, "bad address family")
+        if not ((builtins.type(port) is int and 0 <= port <= 65535)
+                or (builtins.type(port) is str and 0 < len(port) <= 32
+                    and all(ch.isascii() and (ch.isalnum() or ch == "-")
+                            for ch in port))):
+            raise socket.gaierror(socket.EAI_NONAME, "bad port")
+        if builtins.type(type) is not int or not 0 <= type <= 65535 \
+                or builtins.type(proto) is not int or not 0 <= proto <= 65535:
+            raise socket.gaierror(socket.EAI_NONAME, "bad socket type")
         results = []
         for address_family, address_text in entries:
             if family not in (0, socket.AF_UNSPEC, address_family):
@@ -981,6 +1003,23 @@ def assert_safe_runtime_target(
     normalized_host = _normalize_host(host)
     trusted = is_trusted_host(normalized_host, extra_hosts=allowlist)
     host_is_literal = _is_ip_literal(normalized_host)
+    if not host_is_literal and not egress_hostname_shape_ok(normalized_host):
+        # egress-check-c: malformed/shadow hostname rode the proxied
+        # DNS skip; shape layer judges labels before any layer skip.
+        raise RuntimeTargetRejected(
+            f"{context}地址缺少合法主机名，已拒绝请求。",
+            kind="hostname",
+        )
+    if proxied is True and not host_is_literal and not trusted \
+            and internal_hostname_shape(normalized_host) \
+            and not (allow_loopback or is_local_inference_target(value)
+                     or (allow_private_service and is_local_ollama(value))):
+        # egress-check-c: internal/metadata names resolve inside
+        # the proxy; untrusted internal names never skip DNS layer.
+        raise RuntimeTargetRejected(
+            f"{context}地址指向内网主机名，已按安全策略拒绝。",
+            kind="hostname",
+        )
     if proxied is True and not host_is_literal:
         # 第 3 层：走代理时本地 DNS 答案不是连接目标，跳过第 2 层。
         _log_decision(
@@ -1026,7 +1065,8 @@ def assert_safe_runtime_target(
                 kind="address_invalid",
             ) from None
         ip_class, segment = _classify_address(address)
-        if address.is_loopback:
+        effective = embedded_ipv4_or_none(address) or address
+        if effective.is_loopback:
             if not loopback_permitted:
                 _log_decision(
                     host=normalized_host,
@@ -1045,7 +1085,7 @@ def assert_safe_runtime_target(
             continue
         if ip_class == "A":
             if skip_private and any(
-                address.version == net.version and address in net
+                effective.version == net.version and effective in net
                 for net in _RFC1918_NETWORKS
             ):
                 # 运营者已配置的 LAN Ollama（窄口子，见模块注释）。

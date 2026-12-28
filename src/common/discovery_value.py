@@ -283,14 +283,11 @@ def host_class_or_none(base_url: Any) -> Optional[str]:
         # (e): NAT64 64:ff9b::/96 read "public" even embedding
         # the metadata address, and ::127.0.0.1 / mapped loopback
         # never read as the owner's loopback.
-        embedded = addr.ipv4_mapped or addr.sixtofour
-        if embedded is None and (
-                addr in ipaddress.ip_network("64:ff9b::/96")
-                or addr in ipaddress.ip_network("64:ff9b:1::/48")):
-            embedded = ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF)
-        if embedded is None and int(addr) >> 32 == 0 \
-                and int(addr) > 1:
-            embedded = ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF)
+        # egress-check-c: sole embedded judgement in admin_value,
+        # shared with net_guard so both faces classify alike.
+        from src.common.admin_value import embedded_ipv4_or_none
+
+        embedded = embedded_ipv4_or_none(addr)
         if embedded is not None:
             addr = embedded
     if addr.is_loopback:
