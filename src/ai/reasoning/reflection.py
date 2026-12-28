@@ -192,7 +192,13 @@ class SelfCritique:
 
 @dataclass
 class IterationDelta:
-    """Tracks improvement between two iterations."""
+    """Tracks improvement between two iterations.
+
+    Judged at construction and on every read face
+    (reflect-check): 999/NaN changes, secret dimension keys or
+    descriptions, and reversed iteration spans refuse instead
+    of riding the improvement verdict.
+    """
 
     from_iteration: int
     to_iteration: int
@@ -200,19 +206,45 @@ class IterationDelta:
     dimension_changes: Dict[str, float]
     description: str
 
+    def __post_init__(self) -> None:
+        judged = self._judged()
+        if judged is None:
+            raise ValueError("invalid iteration delta")
+        self._apply(judged)
+
+    def _judged(self):
+        from src.common.score_value import delta_fields_judged
+
+        return delta_fields_judged(
+            self.from_iteration, self.to_iteration,
+            self.overall_change, self.dimension_changes,
+            self.description, {d.value for d in CritiqueDimension})
+
+    def _apply(self, judged: Dict[str, Any]) -> None:
+        self.from_iteration = judged["from_iteration"]
+        self.to_iteration = judged["to_iteration"]
+        self.overall_change = judged["overall_change"]
+        self.dimension_changes = judged["dimension_changes"]
+        self.description = judged["description"]
+
     def to_dict(self) -> Dict[str, Any]:
-        return {
-            "from_iteration": self.from_iteration,
-            "to_iteration": self.to_iteration,
-            "overall_change": self.overall_change,
-            "dimension_changes": dict(self.dimension_changes),
-            "description": self.description,
-        }
+        judged = self._judged()
+        if judged is None:
+            raise ValueError("invalid iteration delta")
+        return judged
 
 
 @dataclass
 class ReflectionEntry:
-    """A single entry in the reflection journal."""
+    """A single entry in the reflection journal.
+
+    Judged at construction and on every read face
+    (reflect-check): secret id/content/metadata, far-future
+    or NaN timestamps, bare-string phases, and non-critique
+    critique values refuse instead of echoing or crashing
+    to_dict.  Metadata is a judged copy, never an alias of
+    caller lists.
+    """
 
     entry_id: str
     iteration: int
@@ -222,21 +254,63 @@ class ReflectionEntry:
     metadata: Dict[str, Any] = field(default_factory=dict)
     timestamp: float = field(default_factory=time.time)
 
+    def __post_init__(self) -> None:
+        judged = self._judged()
+        if judged is None:
+            raise ValueError("invalid reflection entry")
+        self._apply(judged)
+
+    def _judged(self):
+        from src.common.score_value import entry_fields_judged
+
+        if type(self.phase) is not ReflectionPhase:
+            return None
+        if self.critique is not None \
+                and type(self.critique) is not SelfCritique:
+            return None
+        judged = entry_fields_judged(
+            self.entry_id, self.iteration, self.phase.value,
+            self.content, self.metadata, self.timestamp,
+            {phase.value for phase in ReflectionPhase})
+        if judged is None:
+            return None
+        if self.critique is not None:
+            try:
+                judged["critique"] = self.critique.judged_copy()
+            except ValueError:
+                return None
+        else:
+            judged["critique"] = None
+        return judged
+
+    def _apply(self, judged: Dict[str, Any]) -> None:
+        self.entry_id = judged["entry_id"]
+        self.iteration = judged["iteration"]
+        self.phase = ReflectionPhase(judged["phase"])
+        self.content = judged["content"]
+        self.critique = judged["critique"]
+        self.metadata = judged["metadata"]
+        self.timestamp = judged["timestamp"]
+
     def to_dict(self) -> Dict[str, Any]:
-        return {
-            "entry_id": self.entry_id,
-            "iteration": self.iteration,
-            "phase": self.phase.value,
-            "content": self.content,
-            "critique": self.critique.to_dict() if self.critique else None,
-            "metadata": dict(self.metadata),
-            "timestamp": self.timestamp,
-        }
+        judged = self._judged()
+        if judged is None:
+            raise ValueError("invalid reflection entry")
+        critique = judged.pop("critique")
+        judged["critique"] = critique.to_dict() if critique else None
+        return judged
 
 
 @dataclass
 class ReflectionResult:
-    """Result of a full reflection process."""
+    """Result of a full reflection process.
+
+    Scalar faces judged at construction and on every read
+    (reflect-check): 999/NaN final_score, 'yes' converged,
+    and garbage improvement/journal entries refuse instead
+    of fabricating a verdict.  final_output is the caller's
+    real output and stays untouched.
+    """
 
     iterations: int
     final_output: Any
@@ -246,15 +320,71 @@ class ReflectionResult:
     converged: bool
     total_time_ms: float
 
+    def __post_init__(self) -> None:
+        judged = self._judged()
+        if judged is None:
+            raise ValueError("invalid reflection result")
+        self._apply(judged)
+
+    def _judged(self):
+        from src.common.score_value import result_fields_judged
+
+        judged = result_fields_judged(
+            self.iterations, self.final_score, self.converged,
+            self.total_time_ms)
+        if judged is None:
+            return None
+        if type(self.improvements) not in (list, tuple) \
+                or len(self.improvements) > 10000:
+            return None
+        if type(self.journal) not in (list, tuple) \
+                or len(self.journal) > 40000:
+            return None
+        improvements = []
+        for delta in self.improvements:
+            if type(delta) is not IterationDelta:
+                return None
+            delta_judged = delta._judged()
+            if delta_judged is None:
+                return None
+            clean = object.__new__(IterationDelta)
+            clean._apply(delta_judged)
+            improvements.append(clean)
+        journal = []
+        for entry in self.journal:
+            if type(entry) is not ReflectionEntry:
+                return None
+            entry_judged = entry._judged()
+            if entry_judged is None:
+                return None
+            clean = object.__new__(ReflectionEntry)
+            clean._apply(entry_judged)
+            journal.append(clean)
+        judged["improvements"] = improvements
+        judged["journal"] = journal
+        return judged
+
+    def _apply(self, judged: Dict[str, Any]) -> None:
+        self.iterations = judged["iterations"]
+        self.final_score = judged["final_score"]
+        self.improvements = judged["improvements"]
+        self.journal = judged["journal"]
+        self.converged = judged["converged"]
+        self.total_time_ms = judged["total_time_ms"]
+
     def to_dict(self) -> Dict[str, Any]:
+        judged = self._judged()
+        if judged is None:
+            raise ValueError("invalid reflection result")
         return {
-            "iterations": self.iterations,
+            "iterations": judged["iterations"],
             "final_output": self.final_output,
-            "final_score": self.final_score,
-            "improvements": [i.to_dict() for i in self.improvements],
-            "journal": [j.to_dict() for j in self.journal],
-            "converged": self.converged,
-            "total_time_ms": self.total_time_ms,
+            "final_score": judged["final_score"],
+            "improvements": [i.to_dict()
+                             for i in judged["improvements"]],
+            "journal": [j.to_dict() for j in judged["journal"]],
+            "converged": judged["converged"],
+            "total_time_ms": judged["total_time_ms"],
         }
 
 
@@ -442,7 +572,7 @@ class ReflectionEngine:
                 iteration=iteration,
                 phase=ReflectionPhase.IMPROVEMENT,
                 content=f"Improving based on {len(critique.suggestions)} suggestions",
-                metadata={"suggestions": critique.suggestions},
+                metadata={"suggestions": list(critique.suggestions)},
             ))
 
         total_time = (time.time() - start_time) * 1000
@@ -516,17 +646,32 @@ class ReflectionEngine:
         return list(self._journal)
 
     def journal_by_phase(self, phase: ReflectionPhase) -> List[ReflectionEntry]:
-        """Get journal entries filtered by phase."""
-        return [e for e in self._journal if e.phase == phase]
+        """Get journal entries filtered by phase.
+
+        Exact enum only: a bare 'action' string matched the
+        str-enum before reflect-check, and evil __eq__ hooks
+        must never run in a lookup.
+        """
+        if type(phase) is not ReflectionPhase:
+            return []
+        return [e for e in self._journal
+                if type(e) is ReflectionEntry and e.phase is phase]
 
     def journal_by_iteration(self, iteration: int) -> List[ReflectionEntry]:
         """Get journal entries for a specific iteration."""
-        return [e for e in self._journal if e.iteration == iteration]
+        if type(iteration) is not int:
+            return []
+        return [e for e in self._journal
+                if type(e) is ReflectionEntry
+                and type(e.iteration) is int
+                and e.iteration == iteration]
 
     def score_history(self) -> List[float]:
         """Get the list of overall scores across iterations."""
         history = []
         for entry in self._journal:
+            if type(entry) is not ReflectionEntry:
+                continue
             if entry.phase is not ReflectionPhase.OBSERVATION \
                     or entry.critique is None:
                 continue

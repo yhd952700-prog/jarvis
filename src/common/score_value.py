@@ -20,9 +20,11 @@ from src.common.data_value import dataset_id_or_none, feedback_fields_or_none
 
 __all__ = [
     "convergence_threshold_or_default", "critique_fields_judged",
+    "delta_fields_judged", "entry_fields_judged",
     "critique_text_list_or_none", "critique_text_or_none",
     "feedback_fields_judged", "feedback_id_or_none",
     "feedback_row_or_none", "feedback_uuid_or_none",
+    "result_fields_judged",
     "score_or_none", "target_score_or_default",
 ]
 
@@ -269,3 +271,185 @@ def convergence_threshold_or_default(value: Any,
     """Judged [0, 1] threshold; garbage reads the default."""
     judged = score_or_none(value, allow_none=False)
     return default if judged is False else judged
+
+
+# --- Reflection journal/result face (reflect-check 20261228) -------
+# Critique scores were judged in score-check-b, but the faces
+# around them still echoed garbage: IterationDelta 999/NaN/
+# secret, ReflectionEntry secret id/content/metadata and
+# future/NaN timestamps, ReflectionResult 999/NaN final_score
+# and 'yes' converged.  Same authority, same text/secret
+# judgement; final_output stays the caller's real output.
+
+MAX_REFLECTION_ITERATION = 10000
+MAX_REFLECTION_METADATA = 64
+MAX_REFLECTION_TOTAL_MS = 86400000.0
+MAX_ENTRY_ID_CHARS = 128
+
+
+def _iteration_or_none(value: Any):
+    if type(value) is not int \
+            or not 0 <= value <= MAX_REFLECTION_ITERATION:
+        return None
+    return value
+
+
+def _change_or_none(value: Any):
+    """Score change in [-1, 1]; exact, finite, -0.0 normalized."""
+    if type(value) not in (int, float):
+        return None
+    if type(value) is int and not -1 <= value <= 1:
+        return None
+    change = float(value)
+    if change != change or change in (float("inf"), float("-inf")) \
+            or not -1.0 <= change <= 1.0:
+        return None
+    return change + 0.0
+
+
+def delta_fields_judged(from_iteration: Any, to_iteration: Any,
+                        overall_change: Any, dimension_changes: Any,
+                        description: Any, dimension_values: Any):
+    """Judged iteration-delta fields dict, or None on garbage."""
+    start = _iteration_or_none(from_iteration)
+    end = _iteration_or_none(to_iteration)
+    change = _change_or_none(overall_change)
+    if start is None or end is None or end <= start \
+            or change is None:
+        return None
+    if type(dimension_values) not in (set, frozenset, tuple, list):
+        return None
+    known = set()
+    for dim in dimension_values:
+        if type(dim) is not str:
+            return None
+        known.add(dim)
+    if type(dimension_changes) is not dict \
+            or len(dimension_changes) > MAX_CRITIQUE_SCORES:
+        return None
+    judged_changes = {}
+    for dim, raw in dimension_changes.items():
+        if type(dim) is not str or dim not in known:
+            return None
+        judged = _change_or_none(raw)
+        if judged is None:
+            return None
+        judged_changes[dim] = judged
+    judged_description = critique_text_or_none(description)
+    if judged_description is None:
+        return None
+    return {"from_iteration": start, "to_iteration": end,
+            "overall_change": change,
+            "dimension_changes": judged_changes,
+            "description": judged_description}
+
+
+def _metadata_value_judged(value: Any):
+    """(True, judged copy) for scalar/text-list metadata values."""
+    if value is None or type(value) is bool:
+        return True, value
+    if type(value) is int:
+        return (True, value) if abs(value) <= 10 ** 12 \
+            else (False, None)
+    if type(value) is float:
+        if value != value or value in (float("inf"), float("-inf")) \
+                or abs(value) > 1e12:
+            return False, None
+        return True, value + 0.0
+    if type(value) is str:
+        judged = critique_text_or_none(value)
+        return (judged is not None), judged
+    if type(value) in (list, tuple):
+        judged = critique_text_list_or_none(value)
+        return (judged is not None), judged
+    return False, None
+
+
+def entry_fields_judged(entry_id: Any, iteration: Any,
+                        phase_value: Any, content: Any,
+                        metadata: Any, timestamp: Any,
+                        phase_values: Any):
+    """Judged journal-entry fields dict, or None on garbage.
+
+    Metadata is a judged copy: caller lists never alias into
+    the entry (journal metadata once shared the critique's
+    suggestions list, so tampering via metadata poisoned it).
+    Timestamps beyond a small clock-skew horizon refuse: a
+    far-future entry is tampering, not a journal record.
+    """
+    import time
+
+    judged_id = critique_text_or_none(entry_id, allow_empty=False)
+    if judged_id is None or len(judged_id) > MAX_ENTRY_ID_CHARS \
+            or "\n" in judged_id or "\t" in judged_id:
+        return None
+    judged_iteration = _iteration_or_none(iteration)
+    if judged_iteration is None:
+        return None
+    if type(phase_values) not in (set, frozenset, tuple, list):
+        return None
+    known = set()
+    for phase in phase_values:
+        if type(phase) is not str:
+            return None
+        known.add(phase)
+    if type(phase_value) is not str or phase_value not in known:
+        return None
+    judged_content = critique_text_or_none(content)
+    if judged_content is None:
+        return None
+    if type(metadata) is not dict \
+            or len(metadata) > MAX_REFLECTION_METADATA:
+        return None
+    judged_metadata = {}
+    for key, raw in metadata.items():
+        judged_key = critique_text_or_none(key, allow_empty=False)
+        if judged_key is None or len(judged_key) > MAX_ENTRY_ID_CHARS \
+                or "\n" in judged_key or "\t" in judged_key:
+            return None
+        ok, judged_value = _metadata_value_judged(raw)
+        if not ok:
+            return None
+        judged_metadata[judged_key] = judged_value
+    if type(timestamp) not in (int, float):
+        return None
+    if type(timestamp) is int and not 0 <= timestamp <= 4102444800:
+        return None
+    judged_timestamp = float(timestamp)
+    if judged_timestamp != judged_timestamp \
+            or judged_timestamp in (float("inf"), float("-inf")) \
+            or judged_timestamp < 0 \
+            or judged_timestamp > time.time() + 300:
+        return None
+    return {"entry_id": judged_id, "iteration": judged_iteration,
+            "phase": phase_value, "content": judged_content,
+            "metadata": judged_metadata,
+            "timestamp": judged_timestamp + 0.0}
+
+
+def result_fields_judged(iterations: Any, final_score: Any,
+                         converged: Any, total_time_ms: Any):
+    """Judged reflection-result scalar fields, or None.
+
+    final_output is deliberately not judged here: it is the
+    caller's real output and returns untouched (the journal
+    already placeholders secret-shaped output text).
+    """
+    judged_iterations = _iteration_or_none(iterations)
+    judged_score = score_or_none(final_score, allow_none=False)
+    if judged_iterations is None or judged_score is False \
+            or type(converged) is not bool:
+        return None
+    if type(total_time_ms) not in (int, float):
+        return None
+    if type(total_time_ms) is int \
+            and not 0 <= total_time_ms <= MAX_REFLECTION_TOTAL_MS:
+        return None
+    judged_ms = float(total_time_ms)
+    if judged_ms != judged_ms \
+            or judged_ms in (float("inf"), float("-inf")) \
+            or not 0.0 <= judged_ms <= MAX_REFLECTION_TOTAL_MS:
+        return None
+    return {"iterations": judged_iterations,
+            "final_score": judged_score, "converged": converged,
+            "total_time_ms": judged_ms + 0.0}
