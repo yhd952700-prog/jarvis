@@ -37,6 +37,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import stat
 import time
 import uuid
 from pathlib import Path
@@ -49,12 +51,12 @@ from src.common.trial_value import (
     clean_error,
     clean_output,
     clean_report,
-    clean_usage,
     decision_or_none,
     dir_key,
     reason_or_none,
     routine_or_none,
     run_id_or_none,
+    usage_judged,
 )
 
 logger = logging.getLogger("jarvis.ai.trial_zone")
@@ -67,20 +69,33 @@ def _safe_key(bot_key: str) -> str:
 
 
 def estimate_cost(usage: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    """按用量账本同口径估算一次试跑的花费（见模块 docstring）。"""
-    if not isinstance(usage, dict) or not usage:
+    """按用量账本同口径估算一次试跑的花费（见模块 docstring）。
+
+    check-b：用量先经 trial_value 判定（影子键折叠、冲突/垃圾
+    已知字段读 incomplete，绝不读成 complete 零花费）；花费与
+    未定价调用数只认判定数值，垃圾读 0 + incomplete。
+    """
+    if usage is None or usage == {}:
         return {"cost": 0.0, "complete": True, "unknown_calls": 0, "usage": {}}
+    judged, shape_ok = usage_judged(usage)
     from .budget import _cost_for_usage
 
-    cost, complete, unknown_calls = _cost_for_usage(clean_usage(usage))
-    cost = float(cost)
-    if cost != cost or cost in (float("inf"), float("-inf")) or cost < 0:
-        cost, complete = 0.0, False
+    cost, complete, unknown_calls = _cost_for_usage(judged)
+    if type(cost) in (int, float) and cost == cost \
+            and cost not in (float("inf"), float("-inf")) \
+            and 0 <= cost <= 10 ** 12:
+        judged_cost = float(cost)
+    else:
+        judged_cost, complete = 0.0, False
+    if type(unknown_calls) is int and 0 <= unknown_calls <= 10 ** 12:
+        judged_unknown = unknown_calls
+    else:
+        judged_unknown, complete = 0, False
     return {
-        "cost": cost,
-        "complete": bool(complete),
-        "unknown_calls": max(0, int(unknown_calls)),
-        "usage": clean_usage(usage),
+        "cost": judged_cost,
+        "complete": bool(complete) and shape_ok,
+        "unknown_calls": judged_unknown,
+        "usage": judged,
     }
 
 
@@ -97,6 +112,8 @@ class TrialZone:
             from .employee_store import EmployeeStore
 
             root = Path(EmployeeStore().path).parent / "trial_zone"
+        if not isinstance(root, (str, os.PathLike)) or not str(root):
+            raise ValueError("invalid trial root shape")
         self.root = Path(root)
         self._formal_store = formal_store
         self._gate = gate
@@ -175,14 +192,15 @@ class TrialZone:
         error = ""
         try:
             result = executor(ctx) or {}
-            if not isinstance(result, dict):
+            if type(result) is not dict:
                 raise TypeError("trial executor must return a dict")
             output = clean_output(result.get("output"))
-            usage = result.get("usage") if isinstance(result.get("usage"), dict) else None
+            usage = result.get("usage")
         except Exception as exc:  # noqa: BLE001 - 试跑失败如实入报告
             status = "failed"
             error = clean_error(f"{type(exc).__name__}: {exc}")
-            logger.warning("trial run failed bot=%s run=%s: %s", bot_key, run_id, exc)
+            logger.warning("trial run failed bot=%s run=%s: %s",
+                           bot_key, run_id, error)
         report: Dict[str, Any] = {
             "run_id": run_id,
             "bot": bot_key,
@@ -196,9 +214,10 @@ class TrialZone:
             "promotion_status": "none",
             "run_dir": str(run_dir),
         }
+        stored = clean_report(report, bot_key, run_id) or report
         atomic_write_text(
             run_dir / "report.json",
-            json.dumps(report, ensure_ascii=False, indent=2, default=str))
+            json.dumps(stored, ensure_ascii=False, indent=2))
         return report
 
     def get_report(self, bot_key: str, run_id: str) -> Optional[Dict[str, Any]]:
@@ -207,13 +226,51 @@ class TrialZone:
         if bot_key is None or run_id is None:
             return None
         path = self.run_dir(bot_key, run_id) / "report.json"
-        if not path.is_file():
+        # check-b：只认普通文件（符号链接读缺失）、有界读、严格
+        # JSON（重复键/NaN/Infinity 读缺失，不让篡改行改判状态）。
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK
+                         | getattr(os, "O_NOFOLLOW", 0))
+        except OSError:
             return None
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 1_000_000:
+                return None
+            raw = os.read(fd, 1_000_001)
+        except OSError:
             return None
-        return clean_report(data, bot_key, run_id)
+        finally:
+            os.close(fd)
+        if len(raw) > 1_000_000:
+            return None
+
+        def _no_dupes(pairs):
+            out = {}
+            for key, value in pairs:
+                if key in out:
+                    raise ValueError("duplicate report key")
+                out[key] = value
+            return out
+
+        def _no_constant(name):
+            raise ValueError("non-finite report value")
+
+        try:
+            data = json.loads(raw.decode("utf-8"),
+                              object_pairs_hook=_no_dupes,
+                              parse_constant=_no_constant)
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            return None
+        report = clean_report(data, bot_key, run_id)
+        if report is None:
+            return None
+        # 花费只认按判定用量重算（篡改 cost 不骑行），run_dir
+        # 只认寻址路径（篡改字段不骑行）。
+        report["estimated_cost"] = estimate_cost(
+            report["estimated_cost"]["usage"])
+        report["run_dir"] = str(path.parent)
+        return report
 
     def _report_lock(self, bot_key: str, run_id: str):
         path = self.run_dir(bot_key, run_id) / "report.json"
@@ -221,11 +278,14 @@ class TrialZone:
 
     def _save_report(self, bot_key: str, run_id: str,
                      report: Dict[str, Any]) -> None:
-        # run_id 只认调用方寻址值，绝不认报告文件里的字段（防改向写）。
+        # run_id 只认调用方寻址值，绝不认报告文件里的字段（防改向写）；
+        # 落盘只写白名单判定字段（check-b，未知字段不回写）。
         path = self.run_dir(bot_key, run_id) / "report.json"
+        stored = clean_report(report, bot_key, run_id)
+        if stored is None:
+            raise ValueError("invalid trial report shape")
         atomic_write_text(
-            path,
-            json.dumps(report, ensure_ascii=False, indent=2, default=str))
+            path, json.dumps(stored, ensure_ascii=False, indent=2))
 
     # -- 放行转正式 --------------------------------------------------
 
@@ -233,7 +293,12 @@ class TrialZone:
         """为一次试跑提交放行审批（既有审批流）；返回带 approval_id 的报告视图。"""
         # 报告读→改 promotion→整份覆盖跨进程串行：无锁时与
         # decide 并发会互相覆盖 promotion_status/approval_id。
-        if self.get_report(bot_key, run_id) is None:
+        # check-b：先判定 bot/run 再寻址/加锁，填充或影子拼写
+        # 不再落到另一个目录的锁上（并发守卫不被绕、stray 目录不生）。
+        bot_key = bot_key_or_none(bot_key)
+        run_id = run_id_or_none(run_id)
+        if bot_key is None or run_id is None \
+                or self.get_report(bot_key, run_id) is None:
             return {"ok": False, "reason": "trial_run_not_found"}
         with self._report_lock(bot_key, run_id):
             return self._request_promotion_locked(bot_key, run_id)
@@ -277,7 +342,10 @@ class TrialZone:
         reason = reason_or_none(reason)
         if approved is None or approver is None or reason is None:
             return {"ok": False, "reason": "invalid_decision_shape"}
-        if self.get_report(bot_key, run_id) is None:
+        bot_key = bot_key_or_none(bot_key)
+        run_id = run_id_or_none(run_id)
+        if bot_key is None or run_id is None \
+                or self.get_report(bot_key, run_id) is None:
             return {"ok": False, "reason": "trial_run_not_found"}
         with self._report_lock(bot_key, run_id):
             return self._decide_promotion_locked(
