@@ -107,6 +107,10 @@ def emit(
         clean_module = token_or_none(module)
         clean_outcome = token_or_none(outcome)
         clean_reason = message_or_none(reason)
+        if clean_reason:
+            from src.common.redaction import redact_text
+
+            clean_reason = redact_text(clean_reason)
         if actor is None or actor == "":
             clean_actor = _LAYER
         else:
@@ -144,7 +148,12 @@ def emit(
         return True
     except Exception as exc:
         # fail-loud-not-fatal：审计失败必须可见，但不能让业务停摆
-        logger.warning("capability audit failed for %r (%s): %s", action, module, exc)
+        from src.common.audit_value import token_or_none as _tok
+
+        logger.warning(
+            "capability audit failed for %r (%s): %s",
+            _tok(action) or "[invalid]",
+            _tok(module) or "[invalid]", type(exc).__name__)
         return False
 
 

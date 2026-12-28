@@ -141,7 +141,7 @@ class AuditLogEvent:
                  "user_id", "session_id", "severity", "status",
                  "message", "details", "request_id", "trace_id",
                  "extra"}
-        if not isinstance(data, dict) or set(data) - known or \
+        if type(data) is not dict or set(data) - known or \
                 not {"event_id", "event_type", "timestamp",
                      "source"} <= set(data):
             # Never invent identity/time for a tampered row.

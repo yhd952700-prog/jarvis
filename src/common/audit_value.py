@@ -28,7 +28,7 @@ from enum import Enum
 from typing import Any, Optional
 
 from src.common.policy_value import bounded_value_ok, strict_int
-from src.common.redaction import redact_text
+from src.common.redaction import contains_secret, redact_text
 from src.common.retention_value import epoch_or_none
 
 MAX_ID = 256
@@ -52,14 +52,20 @@ def _unsafe(char: str, *, body: bool = False) -> bool:
     return category == "Cf" and char not in _FORMAT_KEEP
 
 
+def _exact_int(value: Any) -> Optional[int]:
+    return value if type(value) is int else None
+
+
 def token_or_none(value: Any, cap: int = MAX_TOKEN) -> Optional[str]:
     """One bounded single-token identity/type, else None."""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > cap:
         return None
     if any(char.isspace() or _unsafe(char) for char in text):
+        return None
+    if contains_secret(text):
         return None
     return text
 
@@ -78,7 +84,7 @@ def optional_token_or_none(value: Any, cap: int = MAX_TOKEN):
 
 def text_or_none(value: Any, cap: int = MAX_TEXT) -> Optional[str]:
     """Bounded single-line text (may be empty), else None."""
-    if not isinstance(value, str) or len(value) > cap:
+    if type(value) is not str or len(value) > cap:
         return None
     if any(_unsafe(char) or char in "\n\r" for char in value):
         return None
@@ -96,7 +102,7 @@ def message_or_none(value: Any) -> Optional[str]:
     """Bounded multiline message verbatim, else None."""
     if value is None:
         return ""
-    if not isinstance(value, str) or len(value) > MAX_MESSAGE:
+    if type(value) is not str or len(value) > MAX_MESSAGE:
         return None
     if any(_unsafe(char, body=True) for char in value):
         return None
@@ -107,7 +113,7 @@ def vocab_or_none(value: Any, vocab) -> Optional[str]:
     """Exact vocabulary word (enum members read as their value)."""
     if isinstance(value, Enum):
         value = value.value
-    if isinstance(value, str) and value in vocab:
+    if type(value) is str and value in vocab:
         return value
     return None
 
@@ -116,7 +122,7 @@ def enum_or_none(value: Any, enum_cls):
     """Enum member, or exact value string normalized to member."""
     if isinstance(value, enum_cls):
         return value
-    if isinstance(value, str):
+    if type(value) is str:
         try:
             return enum_cls(value)
         except ValueError:
@@ -137,17 +143,21 @@ def _normalize_json(value: Any, _depth: int = 0, _seen=None) -> Any:
     if _depth > _NORMALIZE_MAX_DEPTH:
         return None
     if isinstance(value, Enum):
-        return value.value
-    if isinstance(value, (dict, list, tuple)):
+        inner = value.value
+        return inner if type(inner) in (str, int, float, bool) \
+            or inner is None else None
+    if type(value) in (dict, list, tuple):
         if _seen is None:
             _seen = set()
         marker = id(value)
         if marker in _seen:
             return None
         _seen = _seen | {marker}
-        if isinstance(value, dict):
+        if type(value) is dict:
             out = {}
             for key, item in value.items():
+                if type(key) is not str:
+                    return None
                 cleaned = _normalize_json(item, _depth + 1, _seen)
                 if cleaned is None and item is not None:
                     return None
@@ -160,7 +170,9 @@ def _normalize_json(value: Any, _depth: int = 0, _seen=None) -> Any:
                 return None
             out_list.append(cleaned)
         return out_list
-    return value
+    if type(value) in (str, int, float, bool) or value is None:
+        return value
+    return None
 
 
 def details_copy_or_none(value: Any, max_string: int = 4096) -> Optional[dict]:
@@ -173,7 +185,7 @@ def details_copy_or_none(value: Any, max_string: int = 4096) -> Optional[dict]:
     """
     if value is None:
         return {}
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return None
     normalized = _normalize_json(value)
     if normalized is None or not bounded_value_ok(
@@ -192,7 +204,7 @@ def epoch_filter_or_none(value: Any):
 
 def count_cap_or_none(value: Any, cap: int = MAX_EVENTS_CAP) -> Optional[int]:
     """Strict int capacity in [1, cap], else None."""
-    num = strict_int(value)
+    num = _exact_int(value)
     if num is None or not 1 <= num <= cap:
         return None
     return num
@@ -200,7 +212,7 @@ def count_cap_or_none(value: Any, cap: int = MAX_EVENTS_CAP) -> Optional[int]:
 
 def limit_or_none(value: Any, cap: int = MAX_EVENTS_CAP) -> Optional[int]:
     """Strict int limit in [0, cap] (0 means none), else None."""
-    num = strict_int(value)
+    num = _exact_int(value)
     if num is None or not 0 <= num <= cap:
         return None
     return num
@@ -210,7 +222,7 @@ def duration_ms_or_none(value: Any):
     """Optional finite non-negative duration: ``(ok, value)``."""
     if value is None:
         return True, None
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return False, None
     num = float(value)
     if num != num or num in (float("inf"), float("-inf")) \
@@ -238,10 +250,14 @@ def export_redact_or_none(obj: Any, _depth: int = 0):
     """
     if _depth > _EXPORT_MAX_DEPTH:
         return None
-    if isinstance(obj, dict):
+    if type(obj) is dict:
+        if len(obj) > 10000:
+            return None
         out = {}
         for key, value in obj.items():
-            if not isinstance(key, str):
+            if type(key) is not str or len(key) > 1024 \
+                    or any(_unsafe(c) for c in key) \
+                    or contains_secret(key):
                 return None
             if _is_secret_key(key):
                 out[key] = "[redacted]"
@@ -251,7 +267,9 @@ def export_redact_or_none(obj: Any, _depth: int = 0):
                 return None
             out[key] = cleaned
         return out
-    if isinstance(obj, (list, tuple)):
+    if type(obj) in (list, tuple):
+        if len(obj) > 10000:
+            return None
         out = []
         for value in obj:
             cleaned = export_redact_or_none(value, _depth + 1)
@@ -259,14 +277,19 @@ def export_redact_or_none(obj: Any, _depth: int = 0):
                 return None
             out.append(cleaned)
         return out
-    if isinstance(obj, float):
+    if type(obj) is float:
         if obj != obj or obj in (float("inf"), float("-inf")):
             return None
         return obj
-    if isinstance(obj, str):
+    if type(obj) is str:
+        if len(obj) > 1_000_000 or any(
+                _unsafe(c, body=True) for c in obj):
+            return None
         return redact_text(obj)
-    if obj is None or isinstance(obj, (int, bool)):
+    if obj is None or type(obj) is bool:
         return obj
+    if type(obj) is int:
+        return obj if abs(obj) <= 10 ** 18 else None
     return None
 
 
@@ -316,35 +339,36 @@ def projection_redact(value: Any, *, max_items: int = 20,
     """
     if _depth > max_depth:
         return "[truncated]"
-    if isinstance(value, dict):
+    if type(value) is dict:
         result: dict = {}
-        items = list(value.items())
-        for key, item in items[:max_items]:
-            name = key if isinstance(key, str) else "[non-string key]"
-            if isinstance(key, str) and _is_secret_key(key):
+        total = len(value)
+        items = list(value.items())[:max_items]
+        for key, item in items:
+            name = key if type(key) is str else "[non-string key]"
+            if type(key) is str and _is_secret_key(key):
                 result[name] = "[redacted]"
             else:
                 result[name] = projection_redact(
                     item, max_items=max_items, max_string=max_string,
                     max_depth=max_depth, _depth=_depth + 1)
-        if len(items) > max_items:
-            result["_truncated_keys"] = len(items) - max_items
+        if total > max_items:
+            result["_truncated_keys"] = total - max_items
         return result
-    if isinstance(value, (list, tuple)):
+    if type(value) in (list, tuple):
         return [projection_redact(
                 item, max_items=max_items, max_string=max_string,
                 max_depth=max_depth, _depth=_depth + 1)
-                for item in list(value)[:max_items]]
-    if isinstance(value, str):
+                for item in value[:max_items]]
+    if type(value) is str:
         text = redact_text(value)
         if len(text) > max_string:
             return text[:max_string] + "...[truncated]"
         return text
-    if value is None or isinstance(value, bool):
+    if value is None or type(value) is bool:
         return value
-    if isinstance(value, int):
+    if type(value) is int:
         return value if abs(value) <= 10 ** 18 else "[truncated]"
-    if isinstance(value, float):
+    if type(value) is float:
         return value if value == value and abs(value) != float("inf") \
             else "[truncated]"
     return "[unsupported]"
@@ -356,21 +380,22 @@ _SYNC_LEVELS = ("OFF", "NORMAL", "FULL", "EXTRA")
 
 def sync_level_or_none(value: Any) -> Optional[str]:
     """PRAGMA synchronous 等级只认真文本白名单，容器不回吐。"""
-    return value if isinstance(value, str) and value in _SYNC_LEVELS else None
+    return value if type(value) is str and value in _SYNC_LEVELS else None
 
 
 def busy_timeout_or_none(value: Any) -> Optional[int]:
     """busy_timeout 只认真 int 0..600000，绝不拼进 PRAGMA 的垃圾。"""
-    num = strict_int(value)
+    num = _exact_int(value)
     return num if num is not None and 0 <= num <= 600_000 else None
 
 
 def db_path_or_none(value: Any) -> Optional[str]:
     """DB 路径只认非空文本/PathLike，容器/空串读 None 不回吐。"""
     import os
-    if isinstance(value, os.PathLike):
+    if type(value) in (os.PathLike,) or type(value).__name__ in (
+            "PosixPath", "WindowsPath"):
         value = os.fspath(value)
-    if not isinstance(value, str) or not value.strip() or "\x00" in value:
+    if type(value) is not str or not value.strip() or "\x00" in value:
         return None
     return value
 
@@ -382,7 +407,7 @@ _DECISIONS = ("approved", "rejected")
 
 def judged_seq(value: Any) -> Optional[int]:
     """Chain seq: real non-negative int only, garbage reads None."""
-    num = strict_int(value)
+    num = _exact_int(value)
     return num if num is not None and num >= 0 else None
 
 
@@ -401,11 +426,11 @@ def decision_or_none(value: Any) -> Optional[str]:
 
 def judged_coverage(value: Any) -> Optional[dict]:
     """Verification coverage facts judged; garbage reads None."""
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return None
     ratio = value.get("coverage_ratio")
     if ratio is not None:
-        if isinstance(ratio, bool) or not isinstance(ratio, (int, float)):
+        if type(ratio) not in (int, float):
             return None
         ratio = float(ratio)
         if ratio != ratio or ratio in (float("inf"), float("-inf")) \
@@ -425,12 +450,12 @@ def judged_coverage(value: Any) -> Optional[dict]:
 def verdict_ok(value: Any) -> bool:
     """TS reconcile verdict shape: dict totals/counts/chain, list gaps,
     real non-negative int counts; garbage never reads as a report."""
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return False
-    if not all(isinstance(value.get(k), dict)
+    if not all(type(value.get(k)) is dict
                for k in ("totals", "counts", "chain")):
         return False
-    if not isinstance(value.get("gaps"), list):
+    if type(value.get("gaps")) is not list or len(value["gaps"]) > 100000:
         return False
     for key in ("critical", "warning", "total"):
         num = strict_int(value["counts"].get(key))
@@ -440,12 +465,12 @@ def verdict_ok(value: Any) -> bool:
         num = strict_int(val)
         if num is None or num < 0:
             return False
-    return all(isinstance(g, dict) for g in value["gaps"])
+    return all(type(g) is dict for g in value["gaps"])
 
 
 def report_dir_or_none(value: Any) -> Optional[str]:
     """Report directory: bounded non-empty text, no NUL/control."""
-    if not isinstance(value, str) or not value.strip() \
+    if type(value) is not str or not value.strip() \
             or len(value) > 4096 or "\x00" in value:
         return None
     if any(_unsafe(c) for c in value):
@@ -476,7 +501,7 @@ def separation_facts_or_none(value: Any) -> Optional[dict]:
     """
     if value is None:
         return {}
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return None
     out = {}
     for key in _SEPARATION_FACTS:
@@ -496,20 +521,20 @@ def separation_verdict_or_none(value: Any,
     vocabularies, checks exactly the expected names in order;
     empty or ``ok="false"`` verdicts read garbage.
     """
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return None
     if value.get("ok") is not True and value.get("ok") is not False:
         return None
     layout = vocab_or_none(value.get("layout"), _SEPARATION_LAYOUTS)
     checks = value.get("checks")
-    if layout is None or not isinstance(checks, list) or not checks:
+    if layout is None or type(checks) is not list or not checks:
         return None
     names = [n for n in expected_names if n in _SEPARATION_NAMES]
     if len(checks) != len(names):
         return None
     out_checks = []
     for check, name in zip(checks, names):
-        if not isinstance(check, dict) or check.get("name") != name:
+        if type(check) is not dict or check.get("name") != name:
             return None
         if check.get("ok") is not True and check.get("ok") is not False:
             return None
@@ -534,16 +559,17 @@ def event_kwargs_or_none(kwargs: Any, allowed) -> Optional[dict]:
     session_id/extra and any unknown kwarg, reporting success
     while losing audit fields.
     """
-    if not isinstance(kwargs, dict):
+    if type(kwargs) is not dict:
         return None
-    if set(kwargs) - set(allowed):
+    if any(type(k) is not str for k in kwargs) \
+            or set(kwargs) - set(allowed):
         return None
     return dict(kwargs)
 
 
 def hash_chain_or_none(value: Any) -> Optional[list]:
     """Bounded hash-chain list of bounded tokens, else None."""
-    if not isinstance(value, list) or len(value) > MAX_EVENTS_CAP:
+    if type(value) is not list or len(value) > MAX_EVENTS_CAP:
         return None
     out = []
     for item in value:
@@ -569,7 +595,7 @@ _EVIDENCE_STATUSES = frozenset(
 
 def stats_count(value: Any) -> int:
     """Exact non-negative count, else 0 (never bool/str/container)."""
-    num = strict_int(value)
+    num = _exact_int(value)
     if num is None or not 0 <= num <= MAX_STATS_COUNT:
         return 0
     return num
@@ -603,7 +629,7 @@ def stats_principals(value: Any):
     fail-closed, duplicates collapse, the list is capped."""
     if value is None:
         return None
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
     if type(value) not in (list, tuple):
         return []

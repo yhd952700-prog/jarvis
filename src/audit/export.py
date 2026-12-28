@@ -13,6 +13,7 @@ TypeError/AttributeError mid-export, and ``retention_due`` fails
 closed (never due) on any garbage input.
 """
 from __future__ import annotations
+import itertools
 import json
 import time
 from datetime import datetime, timezone
@@ -42,11 +43,11 @@ def _redact(obj, depth=0):
 
 def export_jsonl(events, legal_hold_ids=()) -> str:
     hold = None if legal_hold_ids is None else hold_ids_or_none(legal_hold_ids)
-    if isinstance(events, (str, bytes, dict)) or events is None:
+    if type(events) in (str, bytes, dict) or events is None:
         raise ValueError("audit export shape invalid")
     try:
-        events = list(events)
-    except TypeError:
+        events = list(itertools.islice(iter(events), _MAX_EVENTS + 1))
+    except Exception:
         raise ValueError("audit export shape invalid") from None
     if hold is None or len(events) > _MAX_EVENTS:
         raise ValueError("audit export shape invalid")
@@ -54,13 +55,15 @@ def export_jsonl(events, legal_hold_ids=()) -> str:
     lines = []
     seen_ids = set()
     for e in events:
+        from .models import AuditLogEvent
+
         try:
-            raw = e.to_dict() if hasattr(e, "to_dict") else e
+            raw = e.to_dict() if type(e) is AuditLogEvent else e
         except Exception as exc:
             raise ValueError(
                 "audit export shape invalid: " + type(exc).__name__
             ) from None
-        if not isinstance(raw, dict):
+        if type(raw) is not dict:
             raise ValueError("audit export shape invalid: event not a dict")
         d = _redact(raw)
         event_id = d.get("event_id")
@@ -72,7 +75,11 @@ def export_jsonl(events, legal_hold_ids=()) -> str:
                     "audit export shape invalid: duplicate event_id")
             seen_ids.add(event_id)
         d["legal_hold"] = event_id in hold_set
-        lines.append(json.dumps(d, ensure_ascii=False, sort_keys=True))
+        try:
+            lines.append(json.dumps(
+                d, ensure_ascii=False, sort_keys=True))
+        except (ValueError, UnicodeEncodeError):
+            raise ValueError("audit export shape invalid") from None
     return "\n".join(lines) + ("\n" if lines else "")
 
 

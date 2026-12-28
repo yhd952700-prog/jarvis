@@ -39,7 +39,8 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
     _hash_chain_records_attr = "_events"
 
     def __init__(self, storage_path: str = "data/audit/events.json"):
-        if not isinstance(storage_path, (str, Path)) or not str(storage_path):
+        if type(storage_path) not in (str, Path) \
+                or not str(storage_path) or "\x00" in str(storage_path):
             raise ValueError("audit store shape invalid: storage path")
         self.storage_path = Path(storage_path)
         self.storage_path.parent.mkdir(parents=True, exist_ok=True)
@@ -59,11 +60,30 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
         if not self.storage_path.exists():
             return
         try:
+            if self.storage_path.stat().st_size > 64 * 1024 * 1024:
+                raise ValueError("audit store shape invalid: too large")
+
+            def _no_dup(pairs):
+                out = {}
+                for key, value in pairs:
+                    if key in out:
+                        raise ValueError(
+                            "audit store shape invalid: duplicate key")
+                    out[key] = value
+                return out
+
             with open(self.storage_path, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-            if not isinstance(data, dict) \
-                    or not isinstance(data.get("events", {}), dict):
+                data = json.load(f, object_pairs_hook=_no_dup)
+            if type(data) is not dict or set(data) - {
+                    "version", "saved_at", "hash_alg", "hash_chain",
+                    "events"} or type(data.get("events", {})) is not dict \
+                    or len(data.get("events", {})) > 1_000_000:
                 raise ValueError("audit store shape invalid")
+            if "version" in data and data["version"] != 1:
+                raise ValueError("audit store shape invalid: version")
+            if "saved_at" in data and epoch_or_none(
+                    data["saved_at"]) is None:
+                raise ValueError("audit store shape invalid: saved_at")
             events = {}
             for key, value in data.get("events", {}).items():
                 event = AuditLogEvent.from_dict(value)
@@ -140,8 +160,10 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
         Returns:
             The event ID
         """
-        if not isinstance(event, AuditLogEvent):
+        if type(event) is not AuditLogEvent:
             raise ValueError("audit event shape invalid")
+        # Re-judge/copy: a mutated event never rides into history.
+        event = AuditLogEvent.from_dict(event.to_dict())
         eid = event.event_id
         if eid in self._events:
             # Duplicate ids previously rewrote stored history.
@@ -233,7 +255,8 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
         events = list(self._events.values())
         if filters is None:
             return events
-        if not isinstance(filters, dict):
+        if type(filters) is not dict or any(
+                type(k) is not str for k in filters):
             raise ValueError("audit filter shape invalid")
         exact_keys = {"event_type", "severity", "status", "source", "user_id"}
         unknown = set(filters) - exact_keys - {"start_time", "end_time"}
@@ -249,8 +272,8 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
                 continue
             if end is not None and event.timestamp > end:
                 continue
-            if any(key in filters
-                   and getattr(event, key) != filters[key]
+            if any(key in filters and (type(filters[key]) is not str
+                   or getattr(event, key) != filters[key])
                    for key in exact_keys):
                 continue
             result.append(event)
