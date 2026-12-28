@@ -192,7 +192,56 @@ GOAL_VERDICTS = ("terminal", "overdue", "stalled", "ok")
 
 
 def patrol_id(value: Any) -> str:
-    return clean_text_or_none(value, 256) or ""
+    """One identity: fullwidth/shadow spellings fold (NFKC) to the
+    same bot/goal id, never a second patrol subject."""
+    import unicodedata
+
+    if type(value) is not str:
+        return ""
+    return clean_text_or_none(
+        unicodedata.normalize("NFKC", value), 256) or ""
+
+
+MAX_TRIED_REPORTS = 100
+
+
+def judged_tried_reports(value: Any) -> list:
+    """Bounded stuck-report rows: exact list of exact dicts, capped;
+    each row's tried list capped and text-bounded so one pump can
+    never flood a patrol round with anomaly notifications."""
+    if type(value) is not list:
+        return []
+    out = []
+    for note in value[:MAX_TRIED_REPORTS]:
+        if type(note) is not dict:
+            continue
+        tried = note.get("tried")
+        rows = []
+        if type(tried) is list:
+            for item in tried[:20]:
+                judged = clean_text_or_none(item, 256)
+                if judged:
+                    rows.append(judged)
+        out.append({"item_id": patrol_id(note.get("item_id")),
+                    "tried": rows})
+    return out
+
+
+def judged_pump_items(value: Any) -> list:
+    """Pump registry rows without running subclass hooks: exact dict
+    only, shadow-duplicate bot ids deduped to one subject (first
+    wins), empty ids dropped, sorted by judged id."""
+    if type(value) is not dict:
+        return []
+    seen = set()
+    out = []
+    for bot_id, pump in list(dict.items(value))[:MAX_SAMPLES]:
+        judged = patrol_id(bot_id)
+        if not judged or judged in seen:
+            continue
+        seen.add(judged)
+        out.append((judged, pump))
+    return sorted(out, key=lambda kv: kv[0])
 
 
 def patrol_reason(value: Any) -> str:

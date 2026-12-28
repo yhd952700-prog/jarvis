@@ -89,6 +89,8 @@ from src.common.monitor_value import (
     patrol_snapshot,
     patrol_stall_seconds,
     patrol_verdict,
+    judged_pump_items,
+    judged_tried_reports,
 )
 from src.common.poll_value import clean_poll_report, poll_now_or_raise
 from src.common.restart_value import (
@@ -366,6 +368,15 @@ def _audit(action: str, outcome: str, details: Dict[str, Any]) -> None:
     state_change_audit(action, "bot_patrol", outcome, details,
                        fallback_principal="bot_patrol",
                        log_label="patrol audit failed", logger=logger)
+def _notify_best_effort(fn, *args, **kwargs) -> None:
+    """Notification failure never blocks a restart or falsifies the
+    round report (best-effort boundary in the module contract)."""
+    try:
+        fn(*args, **kwargs)
+    except Exception:  # noqa: BLE001
+        logger.warning("patrol notification failed", exc_info=True)
+
+
 # --------------------------------------------------------------------------- #
 # 拉起（默认实现走泵自身的 start/stop；可注入替换）
 # --------------------------------------------------------------------------- #
@@ -502,9 +513,7 @@ async def run_patrol_once(
         bots_state: Dict[str, Any] = state.setdefault("bots", {})
         report: List[Dict[str, Any]] = []
 
-        pump_items = pumps.items() if isinstance(pumps, dict) else []
-        for bot_id, pump in sorted(pump_items, key=lambda kv: patrol_id(kv[0])):
-            bot_id = patrol_id(bot_id)
+        for bot_id, pump in judged_pump_items(pumps):
             entry: Dict[str, Any] = {"bot_id": bot_id}
             try:
                 status = pump.status()
@@ -525,16 +534,15 @@ async def run_patrol_once(
 
                 # Bot 异常信源：泵的 stuck 上报（全路失败）逐条汇入通报。
                 # event_id 由内容派生，alert_push 台账去重，重复观测不重发。
-                tried_reports = getattr(pump, "tried_reports", [])
-                for note in tried_reports if isinstance(tried_reports, list) else []:
-                    if not isinstance(note, dict):
-                        continue
-                    item_id = patrol_id(note.get("item_id"))
-                    tried = note.get("tried") or []
+                for note in judged_tried_reports(
+                        getattr(pump, "tried_reports", [])):
+                    item_id = note["item_id"]
+                    tried = note["tried"]
                     digest = hashlib.sha256(
                         json.dumps(tried, sort_keys=True, default=str).encode("utf-8")
                     ).hexdigest()[:12]
-                    anomaly_notifier(
+                    _notify_best_effort(
+                        anomaly_notifier,
                         str(bot_id),
                         f"stuck:{bot_id}:{item_id}:{digest}",
                         "一件活换了几种办法都没做成，已停下等你看一眼。",
@@ -566,7 +574,8 @@ async def run_patrol_once(
                     if judged_flag(guard.get("escalate_notify")):
                         window_bucket = judged_escalated_window(guard.get("window_bucket"))
                         bot_state["escalated_window"] = window_bucket
-                        notifier(
+                        _notify_best_effort(
+                            notifier,
                             f"escalation:{bot_id}:{window_bucket}",
                             f"Bot 反复停摆：{bot_id}",
                             f"{bot_id} 这一小时里已经自动拉起 {len(recent)} 次还是停摆，"
@@ -605,7 +614,8 @@ async def run_patrol_once(
                     {"bot_id": bot_id, "stall_reason": verdict["reason"],
                      "restarts_in_window": len(recent), "probation": judged_probation_state(probation)},
                 )
-                notifier(
+                _notify_best_effort(
+                    notifier,
                     f"restart:{bot_id}:{int(ts)}",
                     f"Bot 已自动拉起：{bot_id}",
                     f"{bot_id} 刚才停摆了（{verdict['reason']}），巡检已自动拉起，"
@@ -634,7 +644,8 @@ async def run_patrol_once(
             entry.update(verdict)
             if verdict["verdict"] in ("overdue", "stalled"):
                 entry["action"] = "notified"
-                notifier(
+                _notify_best_effort(
+                    notifier,
                     f"goal-watch:{entry['goal_id']}:{verdict['verdict']}",
                     f"目标需要你看一眼：{entry['goal_id']}",
                     f"目标 {entry['goal_id']} 已{'到期未完成' if verdict['verdict'] == 'overdue' else '长时间无进展'}，巡检已提醒，未代跑、未绕审批。",
