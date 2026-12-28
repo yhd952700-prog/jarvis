@@ -83,3 +83,10 @@ sparse tree, missing tests.auth_fixture/conftest registry,
 pre-existing). Stock bad rows not deleted. Unverified: CI
 terminal, full conftest, resident old tree, Windows, real
 account/Bot dispatch.
+
+## goal-check-d 20261227
+- Scope: goal_value authority residual exact/secret/unbounded; a graph/agent_goal, b goal-notify/kernel, c owner snapshot/a3m not redone. Probe temp-only first, all hit.
+- Defects: secret-shaped id/label/task-type rode (judge_single_line alone), NFD/NFC identity split; goal_text evil subclass, bidi/CGJ/VS/surrogate/Zl text, garbage cap crash, astronomical cap widen; priority evil-eq crash; deps evil iter forged admin, secret/NFD dup; task_priority/count evil int hooks; epoch giant int float() crash, evil float forged; count_text Arabic-Indic digits rode, non-canonical; entry evil dict alias; rows evil iter/get, garbage cap crash; assignees evil dict/list, secret/NFD dup; title secret rode, garbage cap crash; limit garbage default/cap crash.
+- Fix: sole authority src/common/goal_value.py (_judged_label secret+NFC, exact text/containers/ints, bounded caps, canonical count text, plain entry copy). Owner description secret-shaped content retained.
+- Guards tests/test_goal_check_d_guards.py red 7 -> green 7; regression b+c+d 20 passed (--noconftest, high load; first-batch guards sparse-tree missing error_types, pre-existing). Ruff F,E9 clean.
+- Unverified: CI terminal, full conftest, resident old tree, Windows, real account/model. Stock bad rows read-cleaned, not rewritten/deleted.

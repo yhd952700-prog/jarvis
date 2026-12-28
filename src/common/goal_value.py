@@ -17,13 +17,16 @@ never str()-ified, never character-split.
 from __future__ import annotations
 from .enum_value import canonical_enum_or_none
 
+import itertools
 import math
 import time
+import unicodedata
 from typing import Any, Dict, List, Optional
 
 from src.common.log_value import judged_jsonable
 from src.common.profile_value import judge_single_line
 from src.common.restart_value import judged_flag
+from src.common.session_value import secret_shaped_text
 
 MAX_ID_CHARS = 256
 MAX_DESCRIPTION_CHARS = 20000
@@ -36,26 +39,59 @@ TASK_STATUSES = ("pending", "ready", "running", "completed",
                  "failed", "skipped")
 
 
+def _judged_label(value: Any, max_chars: int) -> Optional[str]:
+    # goal-check-d: judge_single_line alone let secret-shaped
+    # ids/labels ride and NFD/NFC spellings split one identity.
+    judged = judge_single_line(value, max_chars)
+    if not judged or secret_shaped_text(judged):
+        return None
+    return unicodedata.normalize("NFC", judged)
+
+
 def goal_id_or_none(value: Any) -> Optional[str]:
     """Judged goal/task id: bounded single-line text, or None."""
-    judged = judge_single_line(value, MAX_ID_CHARS)
-    return judged or None
+    return _judged_label(value, MAX_ID_CHARS)
+
+
+MAX_TEXT_CHARS = 100000
 
 
 def goal_text_or_none(value: Any,
                       max_chars: int = MAX_DESCRIPTION_CHARS) -> Optional[str]:
-    """Judged bounded text (multiline allowed, controls refused)."""
-    if not isinstance(value, str) or len(value) > max_chars:
+    """Judged bounded text (multiline allowed, controls refused).
+
+    Exact str only (subclass hooks never run), exact bounded cap
+    (garbage crashed, astronomical widened -- d), invisible
+    format/surrogate/Zl/Zp/CGJ refused; ZWNJ/ZWJ and emoji
+    variation selectors stay.  Owner content secret-shaped text
+    is retained (description/instruction face).
+    """
+    if type(max_chars) is not int or not 1 <= max_chars <= MAX_TEXT_CHARS:
         return None
-    if any(ord(c) < 0x20 and c not in "\n\t" or ord(c) == 0x7F
-           for c in value):
+    if type(value) is not str or len(value) > max_chars:
         return None
+    for index, char in enumerate(value):
+        code = ord(char)
+        if char in "\n\t":
+            continue
+        if code < 0x20 or code == 0x7F or 0xD800 <= code <= 0xDFFF \
+                or char == "\u034f":
+            return None
+        if unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") \
+                and char not in "\u200c\u200d":
+            return None
+        if 0xFE00 <= code <= 0xFE0F or 0xE0100 <= code <= 0xE01EF:
+            neighbours = value[max(0, index - 1):index] \
+                + value[index + 1:index + 2]
+            if any(c.isascii() and c.isalnum() for c in neighbours):
+                return None
     return value
 
 
 def goal_priority(value: Any) -> str:
     """Exact priority word, else the safe default."""
-    return value if value in GOAL_PRIORITIES else "medium"
+    # canonical_enum: evil-eq membership hooks never run (d).
+    return canonical_enum_or_none(value, GOAL_PRIORITIES) or "medium"
 
 
 def goal_status_name(value: Any) -> str:
@@ -69,8 +105,7 @@ def task_status_name(value: Any) -> str:
 
 
 def task_type_name(value: Any) -> str:
-    judged = judge_single_line(value, MAX_TYPE_CHARS)
-    return judged or "general"
+    return _judged_label(value, MAX_TYPE_CHARS) or "general"
 
 
 def depends_on_list(value: Any) -> List[str]:
@@ -80,30 +115,36 @@ def depends_on_list(value: Any) -> List[str]:
     """
     if value is None:
         return []
-    if isinstance(value, str):
-        items: List[Any] = [value]
-    elif isinstance(value, (list, tuple, set)):
-        items = list(value)
+    # Exact containers only: evil iter hooks forged deps and a
+    # huge container was materialised whole before the cap (d).
+    if type(value) is str:
+        items: Any = [value]
+    elif type(value) in (list, tuple, set, frozenset):
+        items = itertools.islice(
+            list.__iter__(value) if type(value) is list else iter(value),
+            MAX_DEPS * 4)
     else:
         return []
     out: List[str] = []
-    for item in items[:MAX_DEPS]:
+    for item in items:
         judged = goal_id_or_none(item)
         if judged and judged not in out:
             out.append(judged)
+            if len(out) >= MAX_DEPS:
+                break
     return out
 
 
 def task_priority(value: Any) -> int:
     """True int priority clamped to the documented 0..10."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return max(0, min(10, value))
 
 
 def goal_metadata(value: Any) -> Dict[str, Any]:
     """Metadata dict cleaned of secret keys / NaN / containers."""
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {}
     cleaned = judged_jsonable(value)
     return cleaned if isinstance(cleaned, dict) else {}
@@ -116,7 +157,11 @@ def goal_result(value: Any) -> Any:
 
 def goal_epoch(value: Any, *, default_now: bool = True) -> Optional[float]:
     """Finite epoch seconds, else now (or None when optional)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    # Exact numeric: subclass hooks forged epochs and a giant
+    # int crashed float() conversion (d).
+    if type(value) not in (int, float):
+        return time.time() if default_now else None
+    if type(value) is int and value.bit_length() > 63:
         return time.time() if default_now else None
     epoch = float(value)
     if not math.isfinite(epoch) or epoch < 0 or epoch > 4102444800:
@@ -151,7 +196,7 @@ def goal_error_text(error: Any) -> str:
 
 def goal_count(value: Any) -> int:
     """True non-negative count, else 0 (never bool/str/NaN)."""
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if type(value) is not int or value < 0:
         return 0
     return min(value, 10 ** 9)
 
@@ -198,21 +243,24 @@ def goal_count_text(value: Any) -> str:
     Container/secret/garbage counts never repr into the body;
     a real int or decimal string (optional minus) passes bounded.
     """
-    if isinstance(value, bool):
-        return "0"
-    if isinstance(value, int):
+    # Exact types + ASCII digits only: Arabic-Indic digits rode
+    # verbatim and subclass hooks ran (d); canonical form.
+    if type(value) is int:
         return str(max(-10 ** 12, min(10 ** 12, value)))
-    if isinstance(value, str):
+    if type(value) is str and len(value) <= 64:
         text = value.strip()
         digits = text[1:] if text.startswith("-") else text
-        if digits.isdigit() and len(digits) <= 18:
-            return text
+        if digits and digits.isascii() and digits.isdigit() \
+                and len(digits) <= 18:
+            return str(int(text))
     return "0"
 
 
 def goal_entry_or_empty(value: Any) -> Dict[str, Any]:
     """Adapter entry row: real mapping only, else empty (fail closed)."""
-    return value if isinstance(value, dict) else {}
+    # Exact dict, plain copy: subclass get hooks forged fields
+    # and the caller alias could refill after judgement (d).
+    return dict(value) if type(value) is dict else {}
 
 
 # ── goal-check-c 20261227: owner snapshot + a3m goal faces ──
@@ -231,42 +279,78 @@ MAX_ASSIGNEES = 100
 
 def goal_label(value: Any, max_chars: int = MAX_ID_CHARS) -> str:
     """Bounded single-line label, else "" (never a container repr)."""
-    return judge_single_line(value, max_chars) or ""
+    return _judged_label(value, max_chars) or ""
 
 
 def goal_title(value: Any, max_chars: int = 200) -> str:
-    """Bounded goal title text, else "" (container never reprs)."""
+    """Bounded goal title text, else "" (container never reprs).
+
+    Secret-shaped titles never ride to the owner page and a
+    garbage cap crashed the slice (d).
+    """
+    if type(max_chars) is not int or not 1 <= max_chars <= MAX_DESCRIPTION_CHARS:
+        return ""
     text = goal_text_or_none(value, MAX_DESCRIPTION_CHARS)
-    return text[:max_chars] if text else ""
+    if not text or secret_shaped_text(text[:max_chars]):
+        return ""
+    return text[:max_chars]
 
 
 def goal_rows(value: Any, cap: int = MAX_SNAPSHOT_TASKS) -> List[Dict[str, Any]]:
     """Dict rows only, capped; bare/dict/scalar shapes read empty."""
-    if not isinstance(value, (list, tuple)):
+    # Exact containers/rows + exact cap: evil iter/get hooks
+    # forged rows, garbage cap crashed (d).
+    if type(cap) is not int or not 1 <= cap <= 100000:
         return []
-    return [row for row in value[:cap] if isinstance(row, dict)]
+    if type(value) not in (list, tuple):
+        return []
+    rows = list.__getitem__(value, slice(cap)) if type(value) is list \
+        else tuple.__getitem__(value, slice(cap))
+    return [row for row in rows if type(row) is dict]
 
 
 def goal_assignees(task: Any) -> List[str]:
     """Judged assignee labels: bare string is ONE name, deduped."""
-    if not isinstance(task, dict):
+    if type(task) is not dict:
         return []
     names: List[str] = []
-    single = goal_label(task.get("assigned_employee"))
+    single = goal_label(dict.get(task, "assigned_employee"))
     if single:
         names.append(single)
-    raw = task.get("assigned_employees")
-    items: List[Any] = [raw] if isinstance(raw, str) else (
-        list(raw) if isinstance(raw, (list, tuple, set)) else [])
-    for item in items[:MAX_ASSIGNEES]:
+    raw = dict.get(task, "assigned_employees")
+    if type(raw) is str:
+        items: Any = [raw]
+    elif type(raw) in (list, tuple, set, frozenset):
+        items = itertools.islice(iter(raw), MAX_ASSIGNEES * 4)
+    else:
+        items = []
+    for item in items:
         judged = goal_label(item)
         if judged and judged not in names:
             names.append(judged)
+            if len(names) >= MAX_ASSIGNEES:
+                break
     return sorted(names[:MAX_ASSIGNEES])
 
 
 def goal_limit(value: Any, default: int = 5, cap: int = 100) -> int:
     """True-int limit clamped 0..cap; garbage reads the default."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    # Garbage default/cap read the safe default, never crash or
+    # widen; subclass comparison hooks never run (d).
+    if type(default) is not int or not 0 <= default <= 100000:
+        default = 5
+    if type(cap) is not int or not 0 <= cap <= 100000:
+        return default
+    if type(value) is not int:
         return default
     return max(0, min(cap, value))
+
+
+# ── goal-check-d 20261227: authority residual shapes ──
+# judge_single_line alone let secret-shaped ids/labels/types
+# ride and NFD/NFC split identities; goal_text accepted evil
+# subclasses, invisible/surrogate text and garbage/astronomical
+# caps; priority/deps/rows/assignees ran evil eq/iter/get hooks;
+# epoch giant int crashed float(); count_text rode Arabic-Indic
+# digits; entry aliased caller dicts; title rode secret text and
+# crashed on garbage caps; limit garbage default/cap crashed.
