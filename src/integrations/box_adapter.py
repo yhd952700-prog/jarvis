@@ -16,13 +16,18 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from src.common.box_value import (
-    box_bool_value, box_count_value, box_datetime_or_raise,
+    BOX_MAX_DOWNLOAD_BYTES, BOX_MAX_RESPONSE_BYTES,
+    box_api_base_or_raise, box_bool_value, box_bounded_body,
+    box_count_value, box_datetime_or_raise,
     box_dict_rows, box_dict_value, box_entries,
     box_enum_or_raise, box_enum_value, box_fields_or_raise,
+    box_file_bytes_or_raise,
     box_id_or_raise, box_id_value,
     box_item_type_or_raise, box_kwargs_or_raise, box_optional_id,
-    box_optional_text, box_string_list_or_raise,
-    box_text_or_raise, box_text_value, box_url_value,
+    box_optional_text, box_response_json,
+    box_string_list_or_raise, box_text_or_raise, box_text_value,
+    box_token_or_raise, box_upload_base,
+    box_upload_name_or_raise, box_url_value,
     crm_bool_or_raise, crm_limit_or_raise, crm_offset_or_raise,
 )
 from src.common.checksum_value import (
@@ -88,17 +93,21 @@ class BoxTaskResolutionState(str, Enum):
     REJECTED = "rejected"
 
 
+def _exact(data: Any) -> Dict[str, Any]:
+    # evil dict 子类 get 钩子崩回吐 secret（box-check-b）
+    return data if type(data) is dict else {}
+
+
 def _parent_id(data: Dict[str, Any]) -> str:
-    parent = data.get("parent") if isinstance(data, dict) else None
+    parent = _exact(data).get("parent")
     return box_id_value(parent.get("id")) \
-        if isinstance(parent, dict) else ""
+        if type(parent) is dict else ""
 
 
 def _path_rows(data: Dict[str, Any]) -> list:
-    coll = data.get("path_collection") \
-        if isinstance(data, dict) else None
+    coll = _exact(data).get("path_collection")
     return box_dict_rows(coll.get("entries")) \
-        if isinstance(coll, dict) else []
+        if type(coll) is dict else []
 
 
 @dataclass
@@ -357,16 +366,17 @@ class BoxTask:
         self.type = "task"
         self.item = box_dict_value(self.item)
         self.due_at = box_text_value(self.due_at, 64)
-        self.action = self.action if self.action in (
-            "review", "complete") else "review"
+        self.action = self.action if type(self.action) is str \
+            and self.action in ("review", "complete") else "review"
         self.message = box_text_value(self.message, 100000)
         self.task_assignment_collection = box_dict_value(
             self.task_assignment_collection)
         self.created_by = box_dict_value(self.created_by)
         self.created_at = box_text_value(self.created_at, 64)
         self.is_completed = box_bool_value(self.is_completed)
-        self.rule = self.rule if self.rule in (
-            "all_assignees", "any_assignee") else "all_assignees"
+        self.rule = self.rule if type(self.rule) is str \
+            and self.rule in ("all_assignees", "any_assignee") \
+            else "all_assignees"
         self.extra = box_dict_value(self.extra)
 
 
@@ -440,24 +450,15 @@ class BoxGroup:
 
 
 def _upload_name(value: Any, what: str = "name") -> str:
-    # multipart 编码器负责转义引号/CRLF（既有等价测契约），
-    # 此处只拒容器/空/NUL/超长，绝不 repr 文件名骑行。
-    if not isinstance(value, str) or not value.strip() \
-            or len(value) > 255 or "\x00" in value:
-        raise ValueError(f"invalid box {what}")
-    return value
+    return box_upload_name_or_raise(value, what)
 
 
 def _file_bytes(value: Any) -> bytes:
-    if isinstance(value, (bytearray, memoryview)):
-        return bytes(value)
-    if not isinstance(value, bytes):
-        raise ValueError("invalid box file_data")
-    return value
+    return box_file_bytes_or_raise(value)
 
 
 def _page(result: Any) -> Dict[str, int]:
-    data = result if isinstance(result, dict) else {}
+    data = _exact(result)
     return {
         "total_count": box_count_value(data.get("total_count")),
         "limit": box_count_value(data.get("limit")),
@@ -473,8 +474,7 @@ class BoxAdapter(BaseIntegrationAdapter):
     def __init__(self, config: IntegrationConfig):
         if config.auth_type == AuthType.NONE:
             config.auth_type = AuthType.BEARER_TOKEN
-        if not config.base_url:
-            config.base_url = "https://api.box.com/2.0"
+        config.base_url = box_api_base_or_raise(config.base_url)
         super().__init__(config)
         self._user_id: Optional[str] = None
         self._user_name: Optional[str] = None
@@ -482,14 +482,14 @@ class BoxAdapter(BaseIntegrationAdapter):
         self._enterprise_id: Optional[str] = None
         self._cached_files: Dict[str, BoxFile] = BoundedTtlDict()
         self._cached_folders: Dict[str, BoxFolder] = BoundedTtlDict()
-        self._upload_url = "https://upload.box.com/api/2.0"
+        self._upload_url = box_upload_base()
 
     def connect(self) -> bool:
         self._status = ConnectionStatus.CONNECTING
         self._logger.info("Connecting to Box API...")
         try:
             result = self._api_call("users/me")
-            data = result if isinstance(result, dict) else {}
+            data = _exact(result)
             user_id = box_id_value(data.get("id"))
             if not user_id:
                 self._status = ConnectionStatus.ERROR
@@ -501,7 +501,7 @@ class BoxAdapter(BaseIntegrationAdapter):
             self._user_login = box_text_value(data.get("login"), 320)
             self._enterprise_id = box_id_value(
                 enterprise.get("id")) \
-                if isinstance(enterprise, dict) else ""
+                if type(enterprise) is dict else ""
             self._status = ConnectionStatus.CONNECTED
             self._connected_at = time.time()
             self._logger.info(
@@ -518,14 +518,38 @@ class BoxAdapter(BaseIntegrationAdapter):
     _disconnect_resets = {"_user_id": None, "_user_name": None, "_user_login": None, "_enterprise_id": None, "_cached_files": BoundedTtlDict, "_cached_folders": BoundedTtlDict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
+        # 篡改 secret 身份/cache 字符串假计数（box-check-b）
         return self._build_status({
-            "user_name": self._user_name,
-            "user_id": self._user_id,
-            "user_login": self._user_login,
-            "enterprise_id": self._enterprise_id,
-            "cached_files": len(self._cached_files),
-            "cached_folders": len(self._cached_folders),
+            "user_name": box_text_value(self._user_name) or None,
+            "user_id": box_id_value(self._user_id) or None,
+            "user_login": box_text_value(
+                self._user_login, 320) or None,
+            "enterprise_id": box_id_value(
+                self._enterprise_id) or None,
+            "cached_files": len(self._cached_files) if type(
+                self._cached_files) is BoundedTtlDict else 0,
+            "cached_folders": len(self._cached_folders) if type(
+                self._cached_folders) is BoundedTtlDict else 0,
         })
+
+    def _cache(self, name: str) -> BoundedTtlDict:
+        cache = self.__dict__.get(name)
+        if type(cache) is not BoundedTtlDict:
+            cache = BoundedTtlDict()
+            self.__dict__[name] = cache
+        return cache
+
+    def _token(self) -> str:
+        return box_token_or_raise(
+            self.config.access_token, self.config.api_key)
+
+    def _pin_base(self) -> None:
+        try:
+            self.config.base_url = box_api_base_or_raise(
+                self.config.base_url)
+        except ValueError:
+            raise self._handle_error(
+                "invalid box api base") from None
 
     _probe_args = ('users/me',)
     _probe_key = 'id'
@@ -538,7 +562,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         self._mark_request()
         body, multipart_content_type = encode_multipart_form(fields)
         headers = {
-            "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
+            "Authorization": f"Bearer {self._token()}",
             "Content-Type": multipart_content_type,
         }
         if content_md5:
@@ -550,15 +574,16 @@ class BoxAdapter(BaseIntegrationAdapter):
                 url, data=body, headers=headers, method="POST")
             with credential_safe_urlopen(
                     req, timeout=self.config.timeout) as r:
-                response_body = r.read().decode("utf-8")
-                self._log_response("POST", url, r.status,
-                                   response_body)
-                result = json.loads(response_body)
+                body = box_bounded_body(r, BOX_MAX_RESPONSE_BYTES)
+                self._log_response(
+                    "POST", url, r.status,
+                    body.decode("utf-8", errors="replace"))
+                result = box_response_json(body)
                 entries = box_entries(result)
                 if entries:
                     box_file = self._parse_file(entries[0])
                     if box_file.id:
-                        self._cached_files[box_file.id] = box_file
+                        self._cache("_cached_files")[box_file.id] = box_file
                     return box_file
                 raise self._handle_error(
                     "Upload failed: no entries returned")
@@ -582,7 +607,7 @@ class BoxAdapter(BaseIntegrationAdapter):
             "name": name, "parent": {"id": parent_id},
             "description": description})
         return self._upload(
-            f"{self._upload_url}/files/content",
+            f"{box_upload_base()}/files/content",
             [MultipartField("attributes", attributes,
                             content_type="application/json"),
              MultipartField("file", file_data, filename=name,
@@ -605,7 +630,7 @@ class BoxAdapter(BaseIntegrationAdapter):
             "file", file_data, filename="file",
             content_type="application/octet-stream"))
         return self._upload(
-            f"{self._upload_url}/files/{quote_segment(file_id)}/content",
+            f"{box_upload_base()}/files/{quote_segment(file_id)}/content",
             fields, content_md5)
 
     def download_file(self, file_id: str,
@@ -614,11 +639,10 @@ class BoxAdapter(BaseIntegrationAdapter):
         version_id = box_optional_id(version_id, "version_id")
         self._check_rate_limit()
         self._mark_request()
+        self._pin_base()
         url = self._build_url(
             f"files/{quote_segment(file_id)}/content")
-        headers = {
-            "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
-        }
+        headers = {"Authorization": f"Bearer {self._token()}"}
         if version_id:
             from urllib.parse import urlencode
             url += f"?{urlencode({'version': version_id})}"
@@ -629,7 +653,8 @@ class BoxAdapter(BaseIntegrationAdapter):
                 url, headers=headers, method="GET")
             with credential_safe_urlopen(
                     req, timeout=self.config.timeout) as r:
-                data = r.read()
+                data = box_bounded_body(
+                    r, BOX_MAX_DOWNLOAD_BYTES)
                 self._log_response(
                     "GET", url, r.status,
                     f"<binary {len(data)} bytes>")
@@ -644,17 +669,17 @@ class BoxAdapter(BaseIntegrationAdapter):
         params = {}
         if fields:
             params["fields"] = box_fields_or_raise(fields)
-        if file_id in self._cached_files:
-            return self._cached_files[file_id]
+        if file_id in self._cache("_cached_files"):
+            return self._cache("_cached_files")[file_id]
         result = self._api_call(
             f"files/{quote_segment(file_id)}", params=params)
         box_file = self._parse_file(result)
         if box_file.id:
-            self._cached_files[box_file.id] = box_file
+            self._cache("_cached_files")[box_file.id] = box_file
         return box_file
 
     def _parse_file(self, data: Any) -> BoxFile:
-        data = data if isinstance(data, dict) else {}
+        data = _exact(data)
         return BoxFile(
             id=data.get("id", ""), type=data.get("type", "file"),
             name=data.get("name", ""),
@@ -689,7 +714,7 @@ class BoxAdapter(BaseIntegrationAdapter):
                                 http_method="POST")
         folder = self._parse_folder(result)
         if folder.id:
-            self._cached_folders[folder.id] = folder
+            self._cache("_cached_folders")[folder.id] = folder
         return folder
 
     def get_folder(self, folder_id: str = "0",
@@ -698,13 +723,13 @@ class BoxAdapter(BaseIntegrationAdapter):
         params = {}
         if fields:
             params["fields"] = box_fields_or_raise(fields)
-        if folder_id in self._cached_folders:
-            return self._cached_folders[folder_id]
+        if folder_id in self._cache("_cached_folders"):
+            return self._cache("_cached_folders")[folder_id]
         result = self._api_call(
             f"folders/{quote_segment(folder_id)}", params=params)
         folder = self._parse_folder(result)
         if folder.id:
-            self._cached_folders[folder.id] = folder
+            self._cache("_cached_folders")[folder.id] = folder
         return folder
 
     def update_folder(self, folder_id: str,
@@ -731,7 +756,7 @@ class BoxAdapter(BaseIntegrationAdapter):
             http_method="PUT")
         folder = self._parse_folder(result)
         if folder.id:
-            self._cached_folders[folder.id] = folder
+            self._cache("_cached_folders")[folder.id] = folder
         return folder
 
     def delete_folder(self, folder_id: str,
@@ -742,8 +767,8 @@ class BoxAdapter(BaseIntegrationAdapter):
         self._api_call(
             f"folders/{quote_segment(folder_id)}", params=params,
             http_method="DELETE")
-        if folder_id in self._cached_folders:
-            del self._cached_folders[folder_id]
+        if folder_id in self._cache("_cached_folders"):
+            del self._cache("_cached_folders")[folder_id]
         return True
 
     def list_folder_items(self, folder_id: str = "0",
@@ -772,7 +797,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         return {"items": items, **_page(result)}
 
     def _parse_folder(self, data: Any) -> BoxFolder:
-        data = data if isinstance(data, dict) else {}
+        data = _exact(data)
         return BoxFolder(
             id=data.get("id", ""), type=data.get("type", "folder"),
             name=data.get("name", ""),
@@ -797,7 +822,7 @@ class BoxAdapter(BaseIntegrationAdapter):
     # -- versions ---------------------------------------------------
 
     def _parse_version(self, data: Any) -> BoxFileVersion:
-        data = data if isinstance(data, dict) else {}
+        data = _exact(data)
         return BoxFileVersion(
             id=data.get("id", ""), name=data.get("name", ""),
             size=data.get("size", 0),
@@ -837,7 +862,7 @@ class BoxAdapter(BaseIntegrationAdapter):
             data=data, http_method="POST")
         box_file = self._parse_file(result)
         if box_file.id:
-            self._cached_files[box_file.id] = box_file
+            self._cache("_cached_files")[box_file.id] = box_file
         return box_file
 
     # -- sharing / collaboration ------------------------------------
@@ -862,9 +887,8 @@ class BoxAdapter(BaseIntegrationAdapter):
         result = self._api_call(
             f"{quote_segment(item_type)}s/{quote_segment(item_id)}/add_shared_link",
             data=data, http_method="PUT")
-        link_data = result.get("shared_link") \
-            if isinstance(result, dict) else None
-        link_data = link_data if isinstance(link_data, dict) else {}
+        link_data = _exact(result).get("shared_link")
+        link_data = link_data if type(link_data) is dict else {}
         return BoxSharedLink(
             url=link_data.get("url", ""),
             download_url=link_data.get("download_url", ""),
@@ -891,7 +915,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         return True
 
     def _parse_collaboration(self, data: Any) -> BoxCollaboration:
-        data = data if isinstance(data, dict) else {}
+        data = _exact(data)
         return BoxCollaboration(
             id=data.get("id", ""), role=data.get("role", "viewer"),
             created_by=data.get("created_by", {}),
@@ -911,7 +935,8 @@ class BoxAdapter(BaseIntegrationAdapter):
             can_view_path: bool = False,
             **kwargs: Any) -> BoxCollaboration:
         item_type = box_item_type_or_raise(item_type)
-        if accessible_by_type not in ("user", "group"):
+        if type(accessible_by_type) is not str \
+                or accessible_by_type not in ("user", "group"):
             raise ValueError("invalid box accessible_by_type")
         role = box_enum_or_raise(role, BoxPermission, "role")
         crm_bool_or_raise(can_view_path, "can_view_path")
@@ -956,7 +981,7 @@ class BoxAdapter(BaseIntegrationAdapter):
     # ---------------------------------------------------------------
 
     def _parse_comment(self, data: Any) -> BoxComment:
-        data = data if isinstance(data, dict) else {}
+        data = _exact(data)
         return BoxComment(
             id=data.get("id", ""), message=data.get("message", ""),
             is_reply_comment=data.get("is_reply_comment", False),
@@ -1008,7 +1033,7 @@ class BoxAdapter(BaseIntegrationAdapter):
     # -- tasks --------------------------------------------------------
 
     def _parse_task(self, data: Any) -> BoxTask:
-        data = data if isinstance(data, dict) else {}
+        data = _exact(data)
         return BoxTask(
             id=data.get("id", ""), item=data.get("item", {}),
             due_at=data.get("due_at", ""),
@@ -1025,9 +1050,11 @@ class BoxAdapter(BaseIntegrationAdapter):
                     message: str = "", due_at: str = "",
                     rule: str = "all_assignees",
                     **kwargs: Any) -> BoxTask:
-        if action not in ("review", "complete"):
+        if type(action) is not str \
+                or action not in ("review", "complete"):
             raise ValueError("invalid box action")
-        if rule not in ("all_assignees", "any_assignee"):
+        if type(rule) is not str \
+                or rule not in ("all_assignees", "any_assignee"):
             raise ValueError("invalid box rule")
         data: Dict[str, Any] = {
             "item": {"type": "file",
@@ -1037,7 +1064,8 @@ class BoxAdapter(BaseIntegrationAdapter):
                 message, "message", 100000, multiline=True),
             "rule": rule}
         if due_at:
-            data["due_at"] = box_datetime_or_raise(due_at, "due_at")
+            data["due_at"] = box_datetime_or_raise(
+                due_at, "due_at", future=False)
         data.update(box_kwargs_or_raise(kwargs, {}))
         result = self._api_call("tasks", data=data,
                                 http_method="POST")
@@ -1083,7 +1111,8 @@ class BoxAdapter(BaseIntegrationAdapter):
             "limit": crm_limit_or_raise(limit, 200),
             "offset": crm_offset_or_raise(offset)}
         if type:
-            if type not in ("file", "folder", "web_link"):
+            if type(type) is not str or type not in (
+                    "file", "folder", "web_link"):
                 raise ValueError("invalid box type")
             data["type"] = type
         for key, value, id_items in (
@@ -1114,7 +1143,7 @@ class BoxAdapter(BaseIntegrationAdapter):
     # -- users / groups -----------------------------------------------
 
     def _parse_user(self, data: Any) -> BoxUser:
-        data = data if isinstance(data, dict) else {}
+        data = _exact(data)
         return BoxUser(
             id=data.get("id", ""), name=data.get("name", ""),
             login=data.get("login", ""),
@@ -1158,7 +1187,7 @@ class BoxAdapter(BaseIntegrationAdapter):
                 **_page(result)}
 
     def _parse_group(self, data: Any) -> BoxGroup:
-        data = data if isinstance(data, dict) else {}
+        data = _exact(data)
         return BoxGroup(
             id=data.get("id", ""), name=data.get("name", ""),
             description=data.get("description", ""),
@@ -1218,12 +1247,13 @@ class BoxAdapter(BaseIntegrationAdapter):
                   http_method: str = "GET") -> Dict[str, Any]:
         self._check_rate_limit()
         self._mark_request()
+        self._pin_base()
         url = self._build_url(path)
         if params:
             from urllib.parse import urlencode
             url = f"{url}?{urlencode(params)}"
         headers = {
-            "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
+            "Authorization": f"Bearer {self._token()}",
             "Content-Type": "application/json",
             "Accept": "application/json",
             "BoxApi": "",
@@ -1239,15 +1269,16 @@ class BoxAdapter(BaseIntegrationAdapter):
                 headers=headers, method=http_method)
             with credential_safe_urlopen(
                     req, timeout=self.config.timeout) as response:
-                response_body = response.read().decode("utf-8")
+                body = box_bounded_body(
+                    response, BOX_MAX_RESPONSE_BYTES)
                 self._log_response(
-                    http_method, url, response.status, response_body)
-                if response_body:
-                    parsed = json.loads(response_body)
-                    return parsed if isinstance(parsed, dict) else {}
-                return {}
+                    http_method, url, response.status,
+                    body.decode("utf-8", errors="replace"))
+                parsed = box_response_json(body)
+                return parsed if type(parsed) is dict else {}
         except urllib.error.HTTPError as e:
-            response_body = e.read().decode("utf-8", errors="replace")
+            response_body = e.read(65536).decode(
+                "utf-8", errors="replace")
             self._log_response(http_method, url, e.code,
                                response_body)
             if e.code == 429:

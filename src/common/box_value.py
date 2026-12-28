@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import json
 import unicodedata
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Optional
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
+from src.common.atomic_value import strict_json_loads
 from src.common.export_value import clean_export_value
+from src.common.integration_value import credential_or_none
 from src.common.redaction import contains_secret
 from src.common.crm_value import (
     crm_bool_or_raise, crm_deep_copy, crm_int_value,
@@ -36,7 +38,20 @@ __all__ = [
     "box_optional_text", "box_string_list_or_raise",
     "box_string_list_value", "box_text_or_raise",
     "box_text_value", "box_url_value",
+    "box_api_base_or_raise", "box_upload_base",
+    "box_token_or_raise", "box_bounded_body",
+    "box_response_json", "box_upload_name_or_raise",
+    "box_file_bytes_or_raise",
+    "BOX_MAX_RESPONSE_BYTES", "BOX_MAX_DOWNLOAD_BYTES",
+    "BOX_MAX_UPLOAD_BYTES",
 ]
+
+BOX_MAX_RESPONSE_BYTES = 10 * 1024 * 1024
+BOX_MAX_DOWNLOAD_BYTES = 150 * 1024 * 1024
+BOX_MAX_UPLOAD_BYTES = 150 * 1024 * 1024
+_API_HOST = "api.box.com"
+_UPLOAD_HOST = "upload.box.com"
+_LINK_HOSTS = ("box.com", "boxcloud.com")
 
 _MAX_ITEMS = 100
 
@@ -159,14 +174,21 @@ def box_fields_or_raise(value: Any) -> str:
     return text
 
 
-def box_datetime_or_raise(value: Any, what: str) -> str:
+def box_datetime_or_raise(value: Any, what: str,
+                          future: bool = True) -> str:
+    # unshared/expires 过去或无时区此前照发（box-check-b）：
+    # 只认带时区时刻，过期类须在未来；due_at 显式 future=False。
     text = _clean(value, 64)
-    if text is None:
+    if text is None or type(future) is not bool:
         raise ValueError(f"invalid box {what}")
     try:
-        datetime.fromisoformat(text.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(
+            text.replace("Z", "+00:00"))
     except ValueError as exc:
         raise ValueError(f"invalid box {what}") from exc
+    if parsed.tzinfo is None or (future and parsed
+                                  <= datetime.now(timezone.utc)):
+        raise ValueError(f"invalid box {what}")
     return text
 
 
@@ -257,16 +279,29 @@ def box_count_value(value: Any) -> int:
 
 
 def box_url_value(value: Any) -> str:
-    """读面 URL：只认 http(s) 有 host 无 userinfo（此前
-    javascript: url/avatar/shared-link 原样骑行）。"""
+    """读面 URL：只认 Box 官方 https 主机（此前 javascript:
+    骑行已堵，localhost/任意主机/query secret 仍照收，
+    box-check-b）。fragment 永不保留，敏感 query 拒绝。"""
     text = _clean(value, 2048)
     if text is None or any(ch.isspace() for ch in text):
         return ""
-    parts = urlsplit(text)
-    if parts.scheme not in ("http", "https") \
-            or not parts.hostname or parts.username \
-            or parts.password:
+    try:
+        parts = urlsplit(text)
+        port = parts.port
+    except ValueError:
         return ""
+    host = parts.hostname or ""
+    if parts.scheme != "https" or parts.username \
+            or parts.password or parts.fragment \
+            or port not in (None, 443) or not any(
+                host == root or host.endswith("." + root)
+                for root in _LINK_HOSTS):
+        return ""
+    for key, val in parse_qsl(parts.query, keep_blank_values=True):
+        if key.lower() in ("access_token", "token", "password",
+                           "secret", "api_key", "authorization") \
+                or contains_secret(val):
+            return ""
     return text
 
 
@@ -318,3 +353,104 @@ def box_entries(result: Any) -> list:
             if type(cleaned) is dict:
                 out.append(cleaned)
     return out
+
+
+def box_api_base_or_raise(value: Any) -> str:
+    """API base 钉死官方主机：evil base_url 此前带 Bearer
+    令牌外发任意主机（box-check-b）。空串读官方默认，
+    官方根路径规范化到 /2.0。"""
+    if value is None or (type(value) is str and not value.strip()):
+        return f"https://{_API_HOST}/2.0"
+    text = _clean(value, 2048)
+    if text is None:
+        raise ValueError("invalid box api base")
+    try:
+        parts = urlsplit(text)
+        port = parts.port
+    except ValueError as exc:
+        raise ValueError("invalid box api base") from exc
+    if parts.scheme != "https" or parts.hostname != _API_HOST \
+            or parts.username or parts.password or parts.query \
+            or parts.fragment or port not in (None, 443) \
+            or parts.path not in ("", "/", "/2.0", "/2.0/"):
+        raise ValueError("invalid box api base")
+    return f"https://{_API_HOST}/2.0"
+
+
+def box_upload_base() -> str:
+    """上传主机常量：篡改 _upload_url 不再外发令牌。"""
+    return f"https://{_UPLOAD_HOST}/api/2.0"
+
+
+def box_token_or_raise(access_token: Any, api_key: Any) -> str:
+    """令牌使用时判定：篡改 list/CRLF 在 api_key 有效时
+    此前 repr/注入 Authorization 头（box-check-b）。"""
+    for raw in (access_token, api_key):
+        if raw is None or (type(raw) is str and not raw.strip()):
+            continue
+        if type(raw) is not str:
+            raise ValueError("invalid box token")
+        token = credential_or_none(raw, space=True)
+        if token is None:
+            raise ValueError("invalid box token")
+        return token
+    return ""
+
+
+def box_bounded_body(resp: Any, limit: int) -> bytes:
+    """有界读应答体：此前 r.read() 无界整读。"""
+    if type(limit) is not int or limit <= 0:
+        raise ValueError("invalid box response limit")
+    body = resp.read(limit + 1)
+    if type(body) is not bytes or len(body) > limit:
+        raise ValueError("box response too large")
+    return body
+
+
+def box_response_json(body: Any,
+                      limit: int = BOX_MAX_RESPONSE_BYTES) -> Any:
+    """严格 JSON 应答：重复键/NaN 此前 last-wins 换身份
+    （box-check-b），严格判定委托 atomic_value。"""
+    if type(body) is bytes:
+        if len(body) > limit:
+            raise ValueError("box response too large")
+        try:
+            text = body.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValueError("invalid box response") from exc
+    elif type(body) is str and len(body) <= limit:
+        text = body
+    else:
+        raise ValueError("invalid box response")
+    if not text.strip():
+        return {}
+    ok, data = strict_json_loads(text)
+    if not ok:
+        raise ValueError("invalid box response")
+    return data
+
+
+def box_upload_name_or_raise(value: Any,
+                             what: str = "name") -> str:
+    """上传文件名：../、secret 形、bidi 此前照发
+    （box-check-b）。引号/CRLF 仍由 multipart 编码器
+    转义（既有等价测契约保留）。"""
+    if type(value) is not str or not value.strip() \
+            or len(value) > 255 or "\x00" in value \
+            or "/" in value or "\\" in value \
+            or value.strip() in (".", "..") \
+            or contains_secret(value) or any(
+                unicodedata.category(ch) in ("Cc", "Cs", "Cf")
+                and ch not in "\r\n" for ch in value):
+        raise ValueError(f"invalid box {what}")
+    return value
+
+
+def box_file_bytes_or_raise(value: Any) -> bytes:
+    """上传字节：exact 类型且封顶（evil 子类/无界此前照收）。"""
+    if type(value) not in (bytes, bytearray, memoryview):
+        raise ValueError("invalid box file_data")
+    data = bytes(value)
+    if len(data) > BOX_MAX_UPLOAD_BYTES:
+        raise ValueError("box file_data too large")
+    return data
