@@ -16,6 +16,7 @@ sqlite/icalendar 留 Python。核心不可用 fail-closed。
 from __future__ import annotations
 
 import sqlite3
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -500,13 +501,18 @@ def sync_caldav(url: str, username: str, password: str,
     Google / Apple 日历不在此列：它们要走各自的云 API，本轮不接。
     """
     url = caldav_url_or_none(url)
-    username = text_or_none(username, 256)
+    # caldav-check-b: username is an identity surface (variation
+    # selector shadow spellings refused); a control/surrogate
+    # password never rides into an auth header.
+    username = text_or_none(username, 256, identity=True)
     account_id = account_or_none(account_id)
     if url is None or username is None or account_id is None \
             or type(password) is not str or not password \
             or len(password) > 500 \
+            or any(unicodedata.category(ch) in ("Cc", "Cs")
+                   for ch in password) \
             or (store is not None
-                and not isinstance(store, CalendarStore)):
+                and type(store) is not CalendarStore):
         raise ValueError("外部日历连接参数无效。")
     try:
         import caldav
@@ -515,32 +521,63 @@ def sync_caldav(url: str, username: str, password: str,
             "接外部日历需要 caldav。", _CALDAV_HINT,
         ) from exc
     store = store or CalendarStore()
-    client = caldav.DAVClient(url=url, username=username, password=password)
-    principal = client.principal()
-    calendars = principal.calendars()
+    # caldav-check-b: upstream client/principal/iteration errors
+    # are neutral (no upstream text echo), the whole sync is
+    # bounded (100 calendars x 10000 events was unbounded), giant
+    # event text is refused before encoding, and a fake import
+    # count never rides into the result.
+    try:
+        client = caldav.DAVClient(url=url, username=username,
+                                  password=password)
+        calendars = client.principal().calendars()
+        calendar_iter = iter(calendars)
+    except Exception:
+        raise ValueError("CalDAV 同步失败。") from None
     imported = 0
-    from itertools import islice
+    processed = 0
 
-    for calendar in islice(calendars, 100):
+    for _ in range(100):
+        try:
+            calendar = next(calendar_iter)
+        except StopIteration:
+            break
+        except Exception:
+            raise ValueError("CalDAV 同步失败。") from None
         try:
             events = calendar.events()
+            event_iter = iter(events)
         except Exception:
             continue
-        for event in islice(events, COMPONENT_MAX):
+        for _ in range(COMPONENT_MAX):
+            if processed >= COMPONENT_MAX:
+                return imported
+            try:
+                event = next(event_iter)
+            except StopIteration:
+                break
+            except Exception:
+                raise ValueError("CalDAV 同步失败。") from None
+            processed += 1
             try:
                 data = event.data
             except Exception:
                 continue
             if type(data) is str:
+                if len(data) > ICS_MAX_BYTES:
+                    continue
                 try:
                     data = data.encode("utf-8")
                 except UnicodeEncodeError:
                     continue
-            if type(data) not in (bytes, bytearray) or not data:
+            if type(data) not in (bytes, bytearray) or not data \
+                    or len(data) > ICS_MAX_BYTES:
                 continue
             try:
-                imported += store.import_ics(
+                count = store.import_ics(
                     data, source="caldav", account_id=account_id)
             except ValueError:
                 continue  # one bad event never aborts the sync
+            if type(count) is int \
+                    and 0 <= count <= COMPONENT_MAX:
+                imported += count
     return imported

@@ -353,20 +353,21 @@ def caldav_calendar_sync(url: str = "", username: str = "",
     caldav 双许可按 Apache-2.0 使用；密码只用于本次连接，不存储、
     不进返回值/日志。只收 https（本机 localhost http 除外）。
     """
-    if not isinstance(url, str) or not url.strip() \
-            or not isinstance(username, str) or not username.strip() \
-            or not isinstance(password, str) or not password:
-        return _fail("failed", "给 CalDAV 地址、账号和密码才能同步。")
-    parsed = urlparse(url.strip())
-    local = parsed.hostname in ("localhost", "127.0.0.1", "::1")
-    if parsed.scheme != "https" and not (local and parsed.scheme == "http"):
-        return _fail("failed", "CalDAV 地址须为 https（本机除外）。")
-    if not parsed.netloc:
-        return _fail("failed", "CalDAV 地址不合法。")
+    # caldav-check-b: one judgement authority (calendar_value);
+    # the old isinstance/urlparse gate ran evil subclass hooks
+    # and knew only three loopback spellings.
+    from src.common.calendar_value import caldav_url_or_none
+
+    judged_url = caldav_url_or_none(url)
+    if judged_url is None \
+            or type(username) is not str or not username.strip() \
+            or type(password) is not str or not password:
+        return _fail("failed", "给 CalDAV 地址、账号和密码才能同步，"
+                               "地址须为 https（本机除外）。")
     from src.calendar_ledger.calendar_store import sync_caldav
     from src.common.engines import EngineUnavailableError
     try:
-        imported = sync_caldav(url.strip(), username.strip(), password)
+        imported = sync_caldav(judged_url, username.strip(), password)
     except EngineUnavailableError:
         return _fail("unavailable", "本机未装 caldav，装好后可用。")
     except Exception:

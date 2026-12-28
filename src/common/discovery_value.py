@@ -161,6 +161,28 @@ def _aton_address(host: str) -> Optional[ipaddress.IPv4Address]:
     return ipaddress.IPv4Address(number)
 
 
+def numeric_host_ok(host: Any) -> bool:
+    """Numeric-looking host spellings must be a real inet_aton
+    address (caldav-check-b): 999.999.999.999 / 1.2.3.4.5 /
+    4294967296 passed other callers as DNS names. Non-numeric
+    names read True here (name judgement stays with the caller);
+    the unspecified address is legitimate only spelled as zero.
+    """
+    if type(host) is not str or not host or len(host) > 253:
+        return False
+    parts = host.rstrip(".").split(".")
+    if not all(part and all(ch in "0123456789abcdefABCDEFxX"
+                            for ch in part) for part in parts):
+        return True
+    addr = _aton_address(host.rstrip("."))
+    if addr is None:
+        return False
+    if int(addr) == 0:
+        values = [_aton_part(part) for part in parts]
+        return all(value == 0 for value in values)
+    return True
+
+
 def host_class_or_none(base_url: Any) -> Optional[str]:
     """Classify a base URL host: "loopback" | "private" | "public".
 

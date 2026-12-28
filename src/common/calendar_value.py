@@ -186,7 +186,7 @@ def path_or_none(value: Any) -> Optional[Path]:
 
 
 def caldav_url_or_none(value: Any) -> Optional[str]:
-    """CalDAV 入口只认 http/https 有主机无凭据 URL；
+    """CalDAV 入口只认 https（本机 loopback 可 http）有主机无凭据 URL；
     file: 等 scheme 与 userinfo 凭据不进连接。"""
     from urllib.parse import urlsplit
 
@@ -211,6 +211,19 @@ def caldav_url_or_none(value: Any) -> Optional[str]:
     # the connector; IP literals and single-label LAN hosts
     # (localhost, nextcloud.local) stay legitimate.
     if any(ch.isspace() for ch in url):
+        return None
+    # caldav-check-b: the password rides this URL, so plain
+    # http is loopback-only (any spelling, delegated to the
+    # discovery host authority); the gateway path accepted
+    # http://example.com while the tool gate required https.
+    # Numeric garbage hosts (999.999.999.999) are not names.
+    from src.common.discovery_value import (
+        host_class_or_none, numeric_host_ok)
+
+    if not numeric_host_ok(host):
+        return None
+    if parts.scheme == "http" \
+            and host_class_or_none(url) != "loopback":
         return None
     import ipaddress
 
