@@ -201,7 +201,7 @@ class TestAuthenticationFlow:
         """Token pair includes access + refresh."""
         handler = JWTHandler(
             algorithm="HS256",
-            secret_key="test-secret",
+            secret_key="test-secret-0123456789abcdef-32bytes",
         )
 
         pair = handler.create_token_pair(
@@ -218,7 +218,7 @@ class TestAuthenticationFlow:
         """Refresh token can generate new access token."""
         handler = JWTHandler(
             algorithm="HS256",
-            secret_key="test-secret",
+            secret_key="test-secret-0123456789abcdef-32bytes",
         )
 
         pair = handler.create_token_pair(
@@ -322,7 +322,7 @@ class TestAuthenticationFlow:
         """JWT token carries permissions claim for ABAC evaluation."""
         handler = JWTHandler(
             algorithm="HS256",
-            secret_key="secret",
+            secret_key="secret-0123456789abcdef-32bytes-long",
         )
 
         token, payload = handler.create_token(
@@ -337,7 +337,7 @@ class TestAuthenticationFlow:
 
     def test_token_introspection(self):
         """introspect_token returns RFC 7662-style response."""
-        handler = JWTHandler(algorithm="HS256", secret_key="secret")
+        handler = JWTHandler(algorithm="HS256", secret_key="secret-0123456789abcdef-32bytes-long")
         token, _ = handler.create_token(subject="user-1")
 
         info = handler.introspect_token(token)
@@ -349,7 +349,7 @@ class TestAuthenticationFlow:
         """introspect_token returns inactive for revoked tokens."""
         handler = JWTHandler(
             algorithm="HS256",
-            secret_key="test-secret-key-for-testing",
+            secret_key="test-secret-key-for-testing-32bytes",
         )
         token, _ = handler.create_token(subject="user-1")
         handler.revoke_token(token)
@@ -361,7 +361,7 @@ class TestAuthenticationFlow:
         """Expired tokens are rejected."""
         handler = JWTHandler(
             algorithm="HS256",
-            secret_key="test-secret-key-for-testing",
+            secret_key="test-secret-key-for-testing-32bytes",
             access_ttl=1,  # 1 second
             leeway=0,  # No clock skew tolerance
         )

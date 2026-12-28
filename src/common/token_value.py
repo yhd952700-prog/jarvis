@@ -14,6 +14,8 @@ and never a substring-matchable string).
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import math
 import unicodedata
@@ -37,11 +39,18 @@ REVOCATION_KINDS = ("access", "refresh")
 MAX_REVOCATION_HORIZON_SECONDS = 366 * 24 * 3600
 
 
+def _secret_shaped(text: str) -> bool:
+    from src.common.redaction import contains_secret
+    return contains_secret(text)
+
+
 def _single_line(value: Any, cap: int) -> Optional[str]:
-    if not isinstance(value, str):
+    # Exact str only: an evil subclass strip() must not turn a
+    # benign label into a secret-shaped subject/claim.
+    if type(value) is not str:
         return None
     text = unicodedata.normalize("NFC", value.strip())
-    if not text or len(text) > cap:
+    if not text or len(text) > cap or _secret_shaped(text):
         return None
     if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
            and ch not in ("\u200c", "\u200d") for ch in text):
@@ -59,7 +68,7 @@ def jti_or_none(value: Any) -> Optional[str]:
 
 
 def optional_label_or_none(value: Any, cap: int) -> Optional[str]:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return None
     return _single_line(value, cap)
 
@@ -71,7 +80,7 @@ def bearer_token_or_none(value: Any) -> Optional[str]:
     spaces/newlines or a hundred-kilobyte header read None
     (the caller then tries the next header / 401s).
     """
-    if not isinstance(value, str) or len(value) > MAX_TOKEN_CHARS + 16:
+    if type(value) is not str or len(value) > MAX_TOKEN_CHARS + 16:
         return None
     scheme, sep, token = value.strip().partition(" ")
     if not sep or scheme.lower() != "bearer":
@@ -87,7 +96,7 @@ def bearer_token_or_none(value: Any) -> Optional[str]:
 
 def token_text_or_none(value: Any) -> Optional[str]:
     """A presented JWT: bounded whitespace-free string."""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     token = value.strip()
     if not token or len(token) > MAX_TOKEN_CHARS:
@@ -104,7 +113,7 @@ def claim_list_or_raise(value: Any, name: str) -> List[str]:
     into characters and never substring-matched downstream."""
     if value is None:
         return []
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         raise ValueError(f"{name} must be a list of strings")
     if len(value) > MAX_CLAIM_ITEMS:
         raise ValueError(f"{name} has too many entries")
@@ -120,7 +129,7 @@ def claim_list_or_raise(value: Any, name: str) -> List[str]:
 
 def claim_list_clean(value: Any) -> List[str]:
     """Signed/stored face: only valid list entries survive."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out: List[str] = []
     for item in value[:MAX_CLAIM_ITEMS]:
@@ -133,28 +142,81 @@ def claim_list_clean(value: Any) -> List[str]:
 def _json_native(value: Any, depth: int = 0) -> bool:
     if depth > 8:
         return False
-    if value is None or isinstance(value, (str, bool)):
+    if value is None or type(value) is bool:
         return True
-    if isinstance(value, int):
+    if type(value) is str:
+        return not _secret_shaped(value)
+    if type(value) is int:
         return abs(value) <= 10 ** 18
-    if isinstance(value, float):
+    if type(value) is float:
         return math.isfinite(value)
-    if isinstance(value, (list, tuple)):
+    if type(value) in (list, tuple):
         return len(value) <= 256 and all(
             _json_native(item, depth + 1) for item in value)
-    if isinstance(value, dict):
+    if type(value) is dict:
         return len(value) <= 256 and all(
-            isinstance(key, str)
+            type(key) is str
             and len(key) <= MAX_METADATA_KEY_CHARS
+            and not _sensitive_metadata_key(key)
             and _json_native(item, depth + 1)
             for key, item in value.items())
     return False
 
 
+_SENSITIVE_METADATA_PARTS = (
+    "secret", "password", "passwd", "api_key", "apikey",
+    "credential", "private_key", "access_token", "refresh_token",
+    "authorization")
+
+
+def _sensitive_metadata_key(key: str) -> bool:
+    lowered = key.lower()
+    return _secret_shaped(key) or any(
+        part in lowered for part in _SENSITIVE_METADATA_PARTS)
+
+
+def _metadata_clean_obj(value: Any, depth: int = 0) -> Any:
+    """Signed/stored metadata: drop secret entries, keep the rest.
+
+    Returning {} for any secret entry would also drop the
+    ``kind`` claim refresh relies on; dropping only the secret
+    entries keeps the token usable and the secret out.
+    """
+    if depth > 8:
+        return None
+    if value is None or type(value) is bool:
+        return value
+    if type(value) is str:
+        return None if _secret_shaped(value) else value
+    if type(value) is int:
+        return value if abs(value) <= 10 ** 18 else None
+    if type(value) is float:
+        return value if math.isfinite(value) else None
+    if type(value) in (list, tuple):
+        if len(value) > 256:
+            return None
+        return [_metadata_clean_obj(item, depth + 1) for item in value]
+    if type(value) is dict:
+        if len(value) > 256:
+            return None
+        out: Dict[str, Any] = {}
+        for key, item in value.items():
+            if type(key) is not str \
+                    or len(key) > MAX_METADATA_KEY_CHARS \
+                    or _sensitive_metadata_key(key):
+                continue
+            cleaned_item = _metadata_clean_obj(item, depth + 1)
+            if cleaned_item is None and item is not None:
+                continue
+            out[key] = cleaned_item
+        return out
+    return None
+
+
 def metadata_or_raise(value: Any) -> Dict[str, Any]:
     if value is None:
         return {}
-    if not isinstance(value, dict) or not _json_native(value):
+    if type(value) is not dict or not _json_native(value):
         raise ValueError("metadata must be a bounded JSON object")
     try:
         encoded = json.dumps(value, ensure_ascii=False,
@@ -167,14 +229,21 @@ def metadata_or_raise(value: Any) -> Dict[str, Any]:
 
 
 def metadata_clean(value: Any) -> Dict[str, Any]:
-    try:
-        return metadata_or_raise(value)
-    except ValueError:
+    if type(value) is not dict:
         return {}
+    cleaned = _metadata_clean_obj(value)
+    if not isinstance(cleaned, dict):
+        return {}
+    try:
+        encoded = json.dumps(cleaned, ensure_ascii=False,
+                             allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError):
+        return {}
+    return cleaned if len(encoded) <= MAX_METADATA_BYTES else {}
 
 
 def algorithm_or_raise(value: Any) -> str:
-    if not isinstance(value, str):
+    if type(value) is not str:
         raise ValueError("token algorithm must be a string")
     algorithm = value.strip().upper()
     if algorithm not in TOKEN_ALGORITHMS:
@@ -183,7 +252,7 @@ def algorithm_or_raise(value: Any) -> str:
 
 
 def ttl_or_raise(value: Any, name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         raise ValueError(f"{name} must be a number of seconds")
     if not math.isfinite(float(value)) or value <= 0 \
             or value > MAX_REVOCATION_HORIZON_SECONDS:
@@ -192,7 +261,7 @@ def ttl_or_raise(value: Any, name: str) -> int:
 
 
 def leeway_or_raise(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         raise ValueError("leeway must be a number of seconds")
     if not math.isfinite(float(value)) or value < 0 \
             or value > MAX_LEEWAY_SECONDS:
@@ -208,7 +277,7 @@ def issuer_or_raise(value: Any) -> str:
 
 
 def audience_or_raise(value: Any) -> Any:
-    if isinstance(value, (list, tuple)):
+    if type(value) in (list, tuple):
         audience = claim_list_or_raise(list(value), "audience")
         if not audience:
             raise ValueError("audience must not be empty")
@@ -220,7 +289,7 @@ def audience_or_raise(value: Any) -> Any:
 
 
 def revocation_kind_or_raise(value: Any) -> str:
-    if not isinstance(value, str) \
+    if type(value) is not str \
             or value.strip().lower() not in REVOCATION_KINDS:
         raise ValueError("revocation kind must be access or refresh")
     return value.strip().lower()
@@ -233,7 +302,7 @@ def revocation_expiry(value: Any, *, now: float,
     conservative horizon, capped so rows cannot be made
     permanent by a forged far-future exp."""
     horizon = now + MAX_REVOCATION_HORIZON_SECONDS
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return min(now + fallback_seconds, horizon)
     try:
         expiry = float(value)
@@ -247,7 +316,7 @@ def revocation_expiry(value: Any, *, now: float,
 def attempts_or_max(value: Any, maximum: int) -> int:
     """Stored pairing attempts: garbage reads as exhausted
     (fail-closed), never crashes the claim path."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return maximum
     if not math.isfinite(float(value)) or value < 0:
         return maximum
@@ -255,7 +324,7 @@ def attempts_or_max(value: Any, maximum: int) -> int:
 
 
 def hash_hex_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = value.strip().lower()
     if len(text) != 64 or any(ch not in "0123456789abcdef"
@@ -276,7 +345,7 @@ def invite_role_or_raise(value: Any) -> str:
 
 
 def invite_ttl_days_or_raise(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         raise ValueError("invite ttl_days must be an integer")
     if value < 1 or value > 90:
         raise ValueError("invite ttl_days must be 1..90")
@@ -290,7 +359,7 @@ def invite_row_clean(value: Any) -> Optional[Dict[str, Any]]:
     a non-bool ``used`` is ambiguous and reads invalid (None),
     never valid.  Principal/role/creator must judge clean.
     """
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return None
     principal = subject_or_none(value.get("principal"))
     created_by = subject_or_none(value.get("created_by"))
@@ -330,14 +399,14 @@ def proof_scope_or_none(value: Any) -> Optional[str]:
     A garbage scope previously minted a token that validated
     under that same garbage scope name.
     """
-    if isinstance(value, str) and value in PROOF_SCOPES:
+    if type(value) is str and value in PROOF_SCOPES:
         return value
     return None
 
 
 def proof_token_or_none(value: Any) -> Optional[str]:
     """A presented local-proof token: bounded whitespace-free text."""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     token = value.strip()
     if not token or len(token) > MAX_PROOF_TOKEN_CHARS:
@@ -352,8 +421,7 @@ def bound_pid_or_raise(value: Any) -> Optional[int]:
     """Optional bound pid: a real positive int, never bool/str."""
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, int) \
-            or not 1 <= value <= 2 ** 31 - 1:
+    if type(value) is not int or not 1 <= value <= 2 ** 31 - 1:
         raise ValueError("bound_pid must be a positive int")
     return value
 
@@ -368,7 +436,7 @@ def bound_pid_clean(value: Any) -> Optional[int]:
 
 def finite_expiry_or_none(value: Any) -> Optional[float]:
     """Stored expiry: a real finite number, never NaN-immortal."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     expiry = float(value)
     return expiry if math.isfinite(expiry) else None
@@ -380,7 +448,7 @@ def mint_bytes_or_raise(value: Any) -> int:
     ``token_hex(0)`` minted the empty token and ``token_hex(True)``
     a 1-byte token; huge sizes are a memory lever.
     """
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or not MIN_MINT_BYTES <= value <= MAX_MINT_BYTES:
         raise ValueError("token size out of range")
     return value
@@ -518,3 +586,127 @@ def token_error_parts(error: Any, fallback: str) -> Dict[str, Any]:
     if parts["message"] == "model failure core refused":
         parts["message"] = fallback
     return parts
+
+
+# --- jwt-check 2026-12-27: strict segments, epoch claims, HS key ---
+MAX_EPOCH_CLAIM = 4102444800  # 2100-01-01
+_JWT_HEADER_FORBIDDEN = ("crit", "jku", "x5u", "x5c", "jwk")
+_HS_MIN_KEY_BYTES = {"HS256": 32, "HS512": 64}
+
+
+def hs_secret_or_raise(value: Any, algorithm: str) -> bytes:
+    """HS signing secret: exact bytes/str, RFC 7518 minimum length.
+
+    A 1-byte secret minted tokens anyone could brute-force;
+    PyJWT only warns.  Exact types keep evil encode() hooks out.
+    """
+    if type(value) is str:
+        raw = value.encode("utf-8")
+    elif type(value) is bytes:
+        raw = value
+    else:
+        raise ValueError("signing secret must be str or bytes")
+    minimum = _HS_MIN_KEY_BYTES.get(algorithm, 32)
+    if len(raw) < minimum:
+        raise ValueError(
+            f"{algorithm} signing secret must be at least "
+            f"{minimum} bytes")
+    return raw
+
+
+def epoch_claim_or_none(value: Any) -> Optional[int]:
+    """exp/iat/nbf claim: exact bounded epoch, never str/bool/huge."""
+    if type(value) is int:
+        epoch = value
+    elif type(value) is float and math.isfinite(value) \
+            and value.is_integer():
+        epoch = int(value)
+    else:
+        return None
+    return epoch if 0 <= epoch <= MAX_EPOCH_CLAIM else None
+
+
+def audience_clean(value: Any) -> Optional[Any]:
+    """Signed aud claim: bounded label or list of labels, else None."""
+    if type(value) is str:
+        return _single_line(value, MAX_CLAIM_CHARS)
+    if type(value) is list and value:
+        cleaned = claim_list_clean(value)
+        return cleaned if len(cleaned) == len(value) else None
+    return None
+
+
+def _strict_json_object(raw: bytes) -> Optional[Dict[str, Any]]:
+    def no_duplicates(pairs):
+        out: Dict[str, Any] = {}
+        for key, item in pairs:
+            if key in out:
+                raise ValueError("duplicate key")
+            out[key] = item
+        return out
+
+    def no_constant(name):
+        raise ValueError("non-finite constant")
+
+    try:
+        parsed = json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=no_duplicates,
+            parse_constant=no_constant)
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        return None
+    return parsed if type(parsed) is dict else None
+
+
+def judged_jwt_payload(token: Any,
+                       expected_algorithm: Any) -> Optional[Dict[str, Any]]:
+    """Strict JWT segment judgement before any trust is placed.
+
+    PyJWT's json load is last-wins on duplicate keys (a signed
+    payload with two ``sub`` values validated as the second) and
+    ignores ``jku``/``jwk``/``x5u`` header params that other
+    verifiers might follow for key injection.  Header alg must
+    match the configured algorithm exactly; payload returns only
+    when both segments are strict JSON objects.
+    """
+    judged = token_text_or_none(token)
+    if judged is None or type(expected_algorithm) is not str:
+        return None
+    parts = judged.split(".")
+    if len(parts) != 3 or not parts[2]:
+        return None
+    segments = []
+    for part in parts[:2]:
+        if not part or any(
+                ch not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                          "abcdefghijklmnopqrstuvwxyz0123456789-_"
+                for ch in part):
+            return None
+        try:
+            segments.append(base64.urlsafe_b64decode(
+                part + "=" * (-len(part) % 4)))
+        except (binascii.Error, ValueError):
+            return None
+    header = _strict_json_object(segments[0])
+    payload = _strict_json_object(segments[1])
+    if header is None or payload is None:
+        return None
+    if header.get("alg") != expected_algorithm:
+        return None
+    typ = header.get("typ")
+    if typ is not None and typ != "JWT":
+        return None
+    if any(name in header for name in _JWT_HEADER_FORBIDDEN):
+        return None
+    kid = header.get("kid")
+    if kid is not None and _single_line(kid, MAX_CLAIM_CHARS) is None:
+        return None
+    return payload
+
+
+def cleaned_jwt_info(payload: Any) -> Optional[Dict[str, Any]]:
+    """Unverified debug info: secret entries never ride back out."""
+    if type(payload) is not dict:
+        return None
+    cleaned = _metadata_clean_obj(payload)
+    return cleaned if isinstance(cleaned, dict) else None
