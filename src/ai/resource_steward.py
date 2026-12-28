@@ -40,6 +40,7 @@ fail-closed，绝不编造宽松判定。采样失败仍是 Python 侧真相：
 from __future__ import annotations
 
 import logging
+import math
 import os
 import threading
 import time
@@ -73,13 +74,24 @@ _level: str = "normal"
 _pending_level: Optional[str] = None
 _pending_count: int = 0
 
+_LOCK_TYPE = type(threading.Lock())
+
+
+def _judged_lock():
+    """Exact lock only; a tampered evil lock crashed pressure()
+    outside its never-throw contract (steward-check)."""
+    global _lock
+    if type(_lock) is not _LOCK_TYPE:
+        _lock = threading.Lock()
+    return _lock
+
 
 def note_owner_activity() -> None:
     """记录一次机主活跃（触点）。永不抛异常。"""
     global _last_owner_activity, _last_activity_touch
     try:
         now = time.time()
-        with _lock:
+        with _judged_lock():
             _last_owner_activity = now
             # pressure-check-c: tampered path/touch stamp crashed
             # or rode; judged shapes only.
@@ -94,8 +106,12 @@ def note_owner_activity() -> None:
                 _last_activity_touch = now
         if path is not None:
             try:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.touch(exist_ok=True)
+                # steward-check: touch followed a symlink and
+                # rewrote the target file's mtime.
+                if not path.is_symlink():
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    if not path.is_symlink():
+                        path.touch(exist_ok=True)
             except OSError:
                 logger.debug("resource_steward: activity file touch failed", exc_info=True)
     except Exception:  # pragma: no cover
@@ -105,7 +121,7 @@ def note_owner_activity() -> None:
 def set_activity_file(path) -> None:
     """指定机主活动文件（None 为取消）。也可用环境变量预先指定。"""
     global _activity_file, _last_activity_touch
-    with _lock:
+    with _judged_lock():
         # pressure-check-c: garbage crashed Path(), a secret path
         # rode; judged path or None, never raise.
         _activity_file = judged_activity_path(path)
@@ -113,7 +129,7 @@ def set_activity_file(path) -> None:
 
 
 def _activity_file_path() -> Optional[Path]:
-    with _lock:
+    with _judged_lock():
         configured = _activity_file
     judged = judged_activity_path(configured)
     if judged is not None:
@@ -132,7 +148,7 @@ def _owner_signal_ages(now: Optional[float] = None):
     moment = judged_stamp_or_none(now)
     if moment is None:
         moment = time.time()
-    with _lock:
+    with _judged_lock():
         last = judged_stamp_or_none(_last_owner_activity)
     last_age = (moment - last) if last is not None else None
     file_age = None
@@ -174,7 +190,7 @@ def pressure() -> dict:
     """
     global _cache, _cache_at, _level, _pending_level, _pending_count
     now_mono = time.monotonic()
-    with _lock:
+    with _judged_lock():
         # pressure-check-c: a future/garbage cache stamp pinned a
         # fabricated normal forever (or crashed); judged fresh
         # window + canonical result only.
@@ -230,7 +246,7 @@ def pressure() -> dict:
             "owner_active": False,
             "reason": "core_unavailable; failing closed as strained",
         }
-        with _lock:
+        with _judged_lock():
             _cache = result
             _cache_at = now_mono
         return dict(result)
@@ -273,7 +289,7 @@ def pressure() -> dict:
             "owner_active": False,
             "reason": "core_unavailable; failing closed as strained",
         }
-        with _lock:
+        with _judged_lock():
             _cache = result
             _cache_at = now_mono
         return dict(result)
@@ -286,13 +302,13 @@ def pressure() -> dict:
             "owner_active": owner,
             "reason": "sampling unavailable (psutil); conservatively normal",
         }
-        with _lock:
+        with _judged_lock():
             _cache = result
             _cache_at = now_mono
         return dict(result)
     raw = verdict["raw_level"]
     level = verdict["level"]
-    with _lock:
+    with _judged_lock():
         _level = level
         _pending_level = verdict["pending_level"]
         _pending_count = verdict["pending_count"]
@@ -309,7 +325,7 @@ def pressure() -> dict:
         "owner_active": owner,
         "reason": "; ".join(bits),
     }
-    with _lock:
+    with _judged_lock():
         _cache = result
         _cache_at = now_mono
     return dict(result)
@@ -335,8 +351,10 @@ def _weight_facts(task_weight: Any) -> dict:
         except OverflowError:
             return {"weight_kind": "number",
                     "weight_number": 1e308 if task_weight > 0 else -1e308}
-    if type(task_weight) is float:
+    if type(task_weight) is float and math.isfinite(task_weight):
         return {"weight_kind": "number", "weight_number": task_weight}
+    # steward-check: nan/inf weight facts crossed IPC as invalid
+    # JSON numbers; non-finite reads other/normal.
     if type(task_weight) is str and len(task_weight) <= 64:
         return {"weight_kind": "string", "weight_text": task_weight}
     return {"weight_kind": "other"}
@@ -392,7 +410,7 @@ def _reset_for_tests() -> None:
     """测试专用：清缓存、迟滞状态与机主活跃记录。"""
     global _cache, _cache_at, _level, _pending_level, _pending_count
     global _last_owner_activity, _activity_file
-    with _lock:
+    with _judged_lock():
         _cache = None
         _cache_at = 0.0
         _level = "normal"

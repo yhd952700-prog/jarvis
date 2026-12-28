@@ -45,6 +45,10 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Mapping
+
+from src.common.pressure_value import (
+    judged_steward_method, judged_steward_params,
+    judged_steward_space, steward_error_parts)
 from pathlib import Path
 from typing import Any
 
@@ -53,7 +57,7 @@ from .computer import (
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
+    MissingSpaceError,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -83,9 +87,12 @@ class ResourceStewardRefusalError(ResourceStewardContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space for a call: explicit space, else global bucket.
+
+    steward-check: evil/secret/shadow spaces rode IPC verbatim;
+    garbage reads the global bucket, never repr.
+    """
+    return judged_steward_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -93,27 +100,42 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    steward-check: evil method, secret/shadow space and unbounded
+    params rode IPC; all judged fail-closed, nothing echoes.
+    """
+    judged_method = judged_steward_method(method, METHODS)
+    if judged_method is None:
         raise ResourceStewardContractError(
-            f"unknown resource steward method: {method}")
+            "unknown resource steward method")
+    judged_space = judged_steward_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_steward_params(params)
+    if judged_params is None:
+        raise ResourceStewardContractError(
+            "resource steward params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    # steward-check: evil/garbage error shapes crashed and a
+    # secret message echoed verbatim; judged parts only.
+    if type(response) is not dict:
+        raise ResourceStewardContractError(
+            "resource steward core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "resource steward core refused")
-    reason = error.get("reason")
-    if name == "ResourceStewardCoreError" and isinstance(reason, str) and reason:
-        raise ResourceStewardRefusalError(reason, message)
-    raise ResourceStewardContractError(f"{name}: {message}")
+    parts = steward_error_parts(response.get("error"))
+    if parts["name"] == "ResourceStewardCoreError" and parts["reason"]:
+        raise ResourceStewardRefusalError(parts["reason"], parts["message"])
+    raise ResourceStewardContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class ResourceStewardClient:
@@ -133,7 +155,8 @@ class ResourceStewardClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"resource steward sidecar unavailable: {exc}") from exc
+                "resource steward sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -146,19 +169,21 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # steward-check: garbage envelope fields rode IPC, a
+        # garbage outcome crashed, sidecar exceptions echoed raw.
+        if type(request) is not dict:
             raise SidecarUnavailableError(
-                "resource steward op has no IPC envelope without a Space"
-            )
+                "resource steward op has no IPC envelope without a Space")
+        space_id = judged_steward_space(request.get("space_id"))
+        method = judged_steward_method(request.get("method"), METHODS)
+        params = judged_steward_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "resource steward op has no IPC envelope without a Space")
         try:
             outcome = sidecar.call(
                 "resource.steward",
-                {
-                    "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
-                },
+                {"space_id": space_id, "op": method, "payload": params},
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
@@ -170,7 +195,11 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
-                f"resource steward sidecar unavailable: {message}") from exc
+                "resource steward sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if type(outcome) is not dict or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "resource steward sidecar unavailable: malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -191,7 +220,9 @@ def default_client() -> ResourceStewardClient:
     default). Node missing / sidecar down raises and the
     validate call fails loudly -- never a fabricated calm verdict."""
     global _default_client
-    if _default_client is None:
+    # steward-check: a tampered fake client fabricated calm
+    # verdicts; exact type only, else rebuild.
+    if type(_default_client) is not ResourceStewardClient:
         from src.dual_engine.computer import default_supervisor
 
         _default_client = ResourceStewardClient(

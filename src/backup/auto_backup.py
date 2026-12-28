@@ -42,6 +42,7 @@ from src.backup.backup_manager import (
     BackupRetentionPolicy,
     RetentionPolicyType,
 )
+from src.common.pressure_value import judged_pressure_decision
 from src.common.backup_value import (
     clean_backup_metadata, judged_backup_id, judged_backup_path,
     judged_flag, judged_size,
@@ -208,6 +209,13 @@ class AutoBackupDeferred(RuntimeError):
     """
 
 
+def _judged_backup_decision(value) -> str:
+    """Shadow defer/slow folds (steward-check: exact compare let
+    a fullwidth defer run the backup); garbage keeps the
+    documented backup-priority run."""
+    return judged_pressure_decision(value, default="run")
+
+
 def _resource_throttle_decision() -> str:
     """问资源管家：重活（备份）现在能不能跑。管家坏了不拦备份。"""
     # 磁盘压力优雅降级（FULLMARKS Phase 2）：监视器已置降级时，每日自动
@@ -252,7 +260,8 @@ def run_daily_auto_backup(
     compression_level = 6
     # 只有真 True 才让路；"false" 假值串不推迟机主的手动备份
     if judged_flag(respect_resource_pressure):
-        decision = _resource_throttle_decision()
+        decision = _judged_backup_decision(
+            _resource_throttle_decision())
         if decision == "defer":
             logger.warning(
                 "本机资源压力过高，每日自动备份推迟本次（资源让路）"
