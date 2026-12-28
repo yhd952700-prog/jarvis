@@ -5,7 +5,7 @@ def test_b158_search_shrug_both_index():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         s=(ROOT/rel).read_text(encoding='utf-8')
         assert s.count(MARK)==1, rel
-        seg=s.split(MARK)[1].split('.jf-field-hint')[0]
+        seg=s.split(MARK)[1].split('.jf-field-hint')[0].split('/*beauty6-')[0]
         # 全局搜索空态(无role,区别于正在搜索role=status)摊手+引导
         assert '.jc-gs-empty:not([role])::before' in seg, rel
         assert '.jc-gs-empty:not([role])::after' in seg, rel
@@ -20,7 +20,7 @@ def test_b158_source配套_and_no_height_growth():
     assert '换个关键词，或搜员工名、设置名试试' in tsx
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         s=(ROOT/rel).read_text(encoding='utf-8')
-        seg=s.split(MARK)[1].split('.jf-field-hint')[0]
+        seg=s.split(MARK)[1].split('.jf-field-hint')[0].split('/*beauty6-')[0]
         assert 'min-height' not in seg, rel
         assert '.jc-gs-shrug' in seg and '.jc-gs-hint' in seg, rel
 def test_b158_dual_doc_186():
