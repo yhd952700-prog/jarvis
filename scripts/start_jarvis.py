@@ -568,16 +568,22 @@ def _spawn(cmd: list[str], cwd: Path, label: str, env: dict | None = None) -> su
     return popen
 
 
-def _wait_https_ok(url: str, timeout: float, label: str) -> bool:
-    """同 _wait_http_ok，但走 TLS 且容忍自签证书（不校验主机名/链）。"""
-    import ssl
+def _wait_https_ok(url: str, timeout: float, label: str,
+                   cert: str | None = None) -> bool:
+    """同 _wait_http_ok，但走 TLS 并钉住配置的自签证书（cert-check）。
 
+    此前不验链：任何 TLS 服务端随便一张证书都读「就绪」。
+    现以配置证书为信任锚验链（主机名不查，SAN 可能写局域网地址），
+    证书不可判定直接读未就绪。
+    """
+    from src.common.cert_value import judged_tls_client_context
     from src.common.launch_value import judged_wait_timeout
 
     timeout = judged_wait_timeout(timeout)
-    ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
+    ctx = judged_tls_client_context(cert)
+    if ctx is None:
+        print(f"  [FAIL] {label} 证书不可判定，无法探活")
+        return False
     opener = urllib.request.build_opener(
         urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx)
     )
@@ -607,16 +613,33 @@ def _start_https_proxy(args: argparse.Namespace, single_port: bool) -> None:
     key = os.environ.get("JARVIS_TLS_KEY") or str(
         ROOT / "deploy" / "cloud" / "certs" / "jarvis-local.key"
     )
-    if not (os.path.isfile(cert) and os.path.isfile(key)):
-        print(f"  [skip] HTTPS 代理未启动：缺少证书 {cert}")
-        print("         用 openssl 生成自签证书（SAN 含本机局域网 IP）后重试。")
+    from src.common.cert_value import (
+        judged_backend_host,
+        judged_listen_host,
+        judged_port,
+        judged_tls_pair,
+        tls_pair_reason,
+    )
+
+    if judged_tls_pair(cert, key) is None:
+        print(f"  [skip] HTTPS 代理未启动：证书不可用"
+              f"（{tls_pair_reason(cert, key)}）{cert}")
+        print("         用 scripts/gen_local_cert.py 重新生成"
+              "（SAN 含本机局域网 IP、私钥 0600）后重试。")
+        return
+    backend_host = judged_backend_host(args.host)
+    listen_host = judged_listen_host(args.host)
+    if backend_host is None or listen_host is None \
+            or judged_port(str(https_port), 8443) is None \
+            or judged_port(str(backend_port), 8099) is None:
+        print("  [skip] HTTPS 代理未启动：主机/端口形状不合法")
         return
     proxy_env = dict(os.environ)
-    proxy_env["JARVIS_PROXY_BACKEND_HOST"] = args.host
+    proxy_env["JARVIS_PROXY_BACKEND_HOST"] = backend_host
     proxy_env["JARVIS_PROXY_BACKEND_PORT"] = str(backend_port)
     # 代理的监听地址跟随网关：默认同样只绑回环，不额外放大暴露面；
     # 只有用户显式 --host 对外时才跟着对外。
-    proxy_env["JARVIS_TLS_HOST"] = args.host
+    proxy_env["JARVIS_TLS_HOST"] = listen_host
     proxy_env["JARVIS_TLS_PORT"] = str(https_port)
     proxy_env["JARVIS_TLS_CERT"] = cert
     proxy_env["JARVIS_TLS_KEY"] = key
@@ -625,8 +648,10 @@ def _start_https_proxy(args: argparse.Namespace, single_port: bool) -> None:
         print(f"  [skip] HTTPS 代理未启动：找不到 {https_proxy}")
         return
     _spawn([_venv_python(), "-u", str(https_proxy)], ROOT, "https-proxy", proxy_env)
-    wait_host = args.host if args.host not in ("0.0.0.0", "::") else "127.0.0.1"
-    _wait_https_ok(f"https://{wait_host}:{https_port}/", 30.0, "HTTPS 代理")
+    wait_host = listen_host if listen_host not in ("0.0.0.0", "::") else "127.0.0.1"
+    if ":" in wait_host:
+        wait_host = f"[{wait_host}]"
+    _wait_https_ok(f"https://{wait_host}:{https_port}/", 30.0, "HTTPS 代理", cert)
     print(f"      手机端安装地址： https://<局域网IP>:{https_port}/")
 
 
