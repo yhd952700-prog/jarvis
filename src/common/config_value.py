@@ -51,9 +51,66 @@ def _unsafe(text: str) -> bool:
 
 
 def _secret_shaped(text: str) -> bool:
+    # Split/encoded secret is the same secret (config-check-f):
+    # ``s,k-...`` / ``&#115;k-...`` rode config keys and labels
+    # while distill/trello faces refused them.  Judgement
+    # delegates to the distill authority, no local table.
+    from .distill_value import secret_shaped
     from .session_value import secret_shaped_text
 
-    return secret_shaped_text(text)
+    return secret_shaped_text(text) or secret_shaped(text)
+
+
+def _fold(text: str) -> str:
+    from .principal_names import shadow_fold_text
+
+    return shadow_fold_text(text).strip()
+
+
+def _shadow_duplicate(seen: Dict[str, Any], raw: str,
+                      kind: str = "str") -> bool:
+    """True iff ``raw`` is a shadow spelling of a seen key.
+
+    Fullwidth/homoglyph/accent spellings fold to the same
+    setting beside the canonical one; mere case variants are
+    distinct exact keys (ConfigManager keeps the upper env
+    name beside its lower alias) and keep.  An int key beside
+    its string spelling is a second identity either order.
+    """
+    fold = _fold(raw)
+    prior = seen.get(fold)
+    if prior is None:
+        seen[fold] = (kind, raw.casefold())
+        return False
+    return prior[0] != kind or prior[1] != raw.casefold()
+
+
+def _key_bad(text: str) -> bool:
+    """Edge/padded/injection/encoded second-identity key.
+
+    ``.enabled`` / ``(enabled)`` / `` enabled `` /
+    ``%65nabled`` / ``conin$`` / ``alice:ads.txt`` posed beside
+    ``enabled`` in stored config while principal/grant faces
+    refused them (config-check-f).  Shape/edge judgement
+    delegates to the principal authority; underscore edges
+    (``_id``) and dotted/colon canonical ids
+    (``jarvis.memory.search``, ``llama3:8b``) keep.  A
+    compatibility spelling (fullwidth) is not the canonical
+    key and refuses; accented ``café`` keeps.
+    """
+    if not text or text[0].isspace() or text[-1].isspace():
+        return True
+    if any(ch in text for ch in ";|<>?#,"):
+        return True
+    if unicodedata.normalize("NFKC", text) != text:
+        return True
+    from .principal_names import (identity_edge_refused,
+                                  identity_shape_refused)
+
+    if identity_shape_refused(text):
+        return True
+    core = text.strip("_")
+    return not core or identity_edge_refused(core)
 
 
 def text_or_none(value: Any, cap: int = 500) -> Optional[str]:
@@ -65,6 +122,8 @@ def text_or_none(value: Any, cap: int = 500) -> Optional[str]:
         # Raw length first: giant padding was strip-scanned unbounded.
         return None
     if len(value.strip()) > judged_cap:
+        return None
+    if _secret_shaped(value):
         return None
     text = single_line_text(value, judged_cap)
     if not text and value.strip():
@@ -92,13 +151,14 @@ def entries_or_none(value: Any, *, limit: int = 200,
     if type(value) is not list or len(value) > judged_limit:
         return None
     out: List[str] = []
-    seen = set()
+    seen: Dict[str, Any] = {}
     for item in value:
         text = text_or_none(item, judged_cap)
         if not text:
             return None
-        if text not in seen:
-            seen.add(text)
+        # Shadow spelling of a listed entry is the same entry
+        # (config-check-f), never a second identity beside it.
+        if text not in out and not _shadow_duplicate(seen, text):
             out.append(text)
     return out
 
@@ -112,10 +172,19 @@ def stored_entries(value: Any) -> List[str]:
         return [text] if text else []
     if type(value) is not list:
         return []
+    # Garbage-prefix rows must not hide real entries
+    # (config-check-f): bounded scan collects judged entries
+    # to the output cap, shadow spellings dedupe to one.
+    from itertools import islice
+
     out: List[str] = []
-    for item in value[:1000]:
+    seen: Dict[str, Any] = {}
+    for item in islice(value, 100_000):
+        if len(out) >= 1000:
+            break
         text = text_or_none(item, 128)
-        if text and text not in out:
+        if text and text not in out \
+                and not _shadow_duplicate(seen, text):
             out.append(text)
     return out
 
@@ -124,7 +193,7 @@ def key_or_none(value: Any) -> Optional[str]:
     """Config key: real bounded string, else None."""
     if type(value) is not str or not value or len(value) > 256:
         return None
-    if _unsafe(value) or _secret_shaped(value):
+    if _unsafe(value) or _secret_shaped(value) or _key_bad(value):
         return None
     return value
 
@@ -159,9 +228,19 @@ def copy_config_value(value: Any, _depth: int = 0,
     if value is None or type(value) is bool:
         return value
     if type(value) is int:
-        return value if abs(value) <= 10**18 else _MISSING
+        if abs(value) > 10**18:
+            # Plain numeric garbage poisons the whole copy
+            # (config-check-f): dropping the leaf presented a
+            # truncated config as complete, while the list
+            # face already refused whole.
+            _budget[0] = -1
+            return _MISSING
+        return value
     if type(value) is float:
-        return value if math.isfinite(value) else _MISSING
+        if not math.isfinite(value):
+            _budget[0] = -1
+            return _MISSING
+        return value + 0.0  # -0.0 normalizes to +0.0
     if type(value) is str:
         _budget[1] -= len(value)
         if _budget[1] < 0 or len(value) > MAX_CONFIG_TEXT:
@@ -173,15 +252,20 @@ def copy_config_value(value: Any, _depth: int = 0,
         if len(value) > 10_000:
             return _MISSING
         out: Dict[Any, Any] = {}
+        seen_keys: Dict[str, Any] = {}
         for key, item in value.items():
             if type(key) is str:
                 _budget[1] -= len(key)
                 if _budget[1] < 0:
                     return _MISSING
                 if len(key) > 1024 or _unsafe(key) \
-                        or _secret_shaped(key):
+                        or _secret_shaped(key) or _key_bad(key):
+                    continue
+                if _shadow_duplicate(seen_keys, key):
                     continue
             elif type(key) is not int or abs(key) > 10**18:
+                continue
+            elif _shadow_duplicate(seen_keys, str(key), "int"):
                 continue
             copied = copy_config_value(item, _depth + 1, _budget)
             if copied is _MISSING:
@@ -222,10 +306,24 @@ def judged_env_text(value: Any, *, line: bool = False) -> Optional[str]:
         return None
     if len(value) > (MAX_ENV_LINE if line else MAX_CONFIG_TEXT):
         return None
-    if any(unicodedata.category(ch) == "Cs"
-           or (unicodedata.category(ch) == "Cc"
-               and ch not in "\n\r\t")
-           for ch in value):
+    # A single leading BOM is a file mark dotenv strips, not
+    # bidi dressing; interior format characters still refuse.
+    if value.startswith("\ufeff"):
+        value = value[1:]
+    if line:
+        # Bidi/format dressing refuses on the single-line
+        # face (config-check-f): judged_env_entries already
+        # dropped it via env_value, the direct line face rode
+        # it through.  Whole-text keeps per-row dropping in
+        # judged_env_entries, one bad row never nukes the file.
+        from .env_value import env_text_unsafe
+
+        if env_text_unsafe(value):
+            return None
+    elif any(unicodedata.category(ch) == "Cs"
+             or (unicodedata.category(ch) == "Cc"
+                 and ch not in "\n\r\t")
+             for ch in value):
         return None
     return value
 
@@ -277,8 +375,11 @@ def parse_json_config_mapping(content: Any) -> Optional[Dict[str, Any]]:
 
     def _no_duplicates(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
         out: Dict[str, Any] = {}
+        seen: Dict[str, Any] = {}
         for key, value in pairs:
-            if key in out:
+            # Shadow-spelling duplicate is the same ambiguous
+            # setting as an exact duplicate (config-check-f).
+            if key in out or _shadow_duplicate(seen, key):
                 raise ValueError("duplicate config key")
             out[key] = value
         return out
