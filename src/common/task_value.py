@@ -68,13 +68,42 @@ def task_text(value: Any, max_chars: int = _MAX_TITLE) -> str:
             if not unicodedata.category(ch).startswith("M"))
         if secret_shaped_text(demarked.replace(" ", "")):
             return ""
+        # Separator-split secret / leading mark (task-check-e):
+        # ``sk_-``/``sk@-``/``s@k-`` spellings and a mark with no
+        # base letter rode task text/id while grant faces already
+        # refused them; judgement delegates to the grant
+        # authority, no second separator table.
+        from src.common.grant_value import _leading_mark, _split_secret
+        # Split scan only where a long token could hide one;
+        # plain prose never pays the join scan (high-load host).
+        import re
+        if _leading_mark(text) or (
+                re.search(r"[A-Za-z0-9]{16,}", text)
+                and _split_secret(text)):
+            return ""
     return text
 
 
 def task_id_text(value: Any) -> str:
-    """Bounded single-token id text, else empty (NFC-folded)."""
+    """Bounded single-token id text, else empty (NFC-folded).
+
+    Namespace/reserved/Windows-alias/encoded/ADS spellings are
+    second identities beside the bare id (task-check-e):
+    ``agent:alice``/``human/alice``/``CON``/``alice%3aads``
+    rode task/run/space/assignee ids while principal faces
+    refused them. Judgement delegates to the principal/path/
+    grant authorities; ``llama3:8b``/email/café ids keep.
+    """
     text = task_text(value, _MAX_ID)
     if not text or any(ch.isspace() for ch in text):
+        return ""
+    from src.common.grant_value import _colon_shadow, _encoded_shadow
+    from src.common.path_value import _windows_alias_stem
+    from src.common.principal_names import reserved_principal_identity
+    if reserved_principal_identity(text) \
+            or _windows_alias_stem(text.split(":", 1)[0]) \
+            or text.endswith(".") or "/" in text or "\\" in text \
+            or _colon_shadow(text) or _encoded_shadow(text):
         return ""
     return text
 
@@ -104,14 +133,30 @@ def task_mapping(value: Any) -> Mapping[str, Any]:
             return item if item.bit_length() <= 1024 else None
         if type(item) is float:
             import math
-            return item if math.isfinite(item) else None
+            if not math.isfinite(item):
+                return None
+            return 0.0 if item == 0 else item
         if type(item) is str:
-            return item if len(item) <= 100000 else None
+            if len(item) > 100000:
+                return None
+            # Secret values rode judged rows verbatim, nested
+            # included (task-check-e); exact + separator-split
+            # shapes drop, prose keeps verbatim.
+            from src.common.redaction import contains_secret
+            if contains_secret(item):
+                return None
+            import re
+            if len(item) <= 10000 and re.search(
+                    r"[A-Za-z0-9]{16,}", item):
+                from src.common.grant_value import _split_secret
+                if _split_secret(item):
+                    return None
+            return item
         if type(item) is dict:
             out = {}
             for k, v in dict.items(item):
                 key = label_or_none(k, 256)
-                if key and key not in out:
+                if key and key not in out and not _reserved_key(key):
                     out[key] = plain(v, depth + 1)
             return out
         if type(item) in (list, tuple):
@@ -121,9 +166,15 @@ def task_mapping(value: Any) -> Mapping[str, Any]:
     out: dict[str, Any] = {}
     for key, item in dict.items(value):
         judged = label_or_none(key, 256)
-        if judged and judged not in out:
+        if judged and judged not in out and not _reserved_key(judged):
             out[judged] = plain(item, 0)
     return out
+
+
+def _reserved_key(key: str) -> bool:
+    """Namespace/reserved mapping key is a second identity (e)."""
+    from src.common.principal_names import reserved_principal_identity
+    return reserved_principal_identity(key)
 
 
 def _exc_field(exc: Any, name: str) -> Any:
@@ -246,5 +297,12 @@ def task_number_or_none(value: Any) -> Optional[float]:
 
 
 def task_key_text(value: Any, fallback: str) -> str:
-    """Bounded grouping key; garbage reads the judged fallback."""
-    return task_text(value, 128) or task_text(fallback, 128)
+    """Bounded grouping key; garbage reads the judged fallback.
+
+    A namespace/reserved key grouped beside the bare identity
+    (task-check-e); it reads the fallback instead.
+    """
+    text = task_text(value, 128)
+    if text and _reserved_key(text):
+        text = ""
+    return text or task_text(fallback, 128)
