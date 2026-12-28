@@ -70,9 +70,13 @@ def judged_quota_owner(value: Any) -> Optional[str]:
     unhashable in the owner index, leaving the secret-bearing row
     behind. Identity judgement delegates to the open-text authority.
     """
-    from .open_value import judged_text
+    from .usage_value import usage_label_or_none
 
-    text = judged_text(value, 256)
+    # limit-check-d: fullwidth/NBSP spellings were a second
+    # quota owner beside the canonical one; homoglyph/filler/
+    # reserved/split-secret owners rode in.  Canonical label
+    # authority judges identity (exact str, one spelling).
+    text = usage_label_or_none(value, 256)
     return text or None
 
 
@@ -88,9 +92,25 @@ def judged_quota_metadata(value: Any) -> dict:
 
 def judged_quota_purpose(value: Any) -> str:
     """Allocation purpose: bounded real text, else empty."""
-    from .open_value import judged_text
+    if type(value) is not str or len(value) > 8192:
+        return ""
+    import unicodedata
 
-    return judged_text(value, 500)
+    from .audit_value import _split_secret, _unsafe
+
+    text = "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in unicodedata.normalize("NFKC", value))
+    text = " ".join(text.split())
+    # limit-check-d: separator-split secrets and invisible
+    # fillers rode into allocation purpose; evil str hooks
+    # forged it.  Exact str, unsafe/split-secret reads empty.
+    if not text or len(text) > 500 or any(
+            _unsafe(ch) for ch in text) or _split_secret(text):
+        return ""
+    if not any(ch.isalnum() for ch in text):
+        return ""
+    return text
 
 
 #: Rate-limit shell bounds (limit-check-b): a cap above this is
@@ -120,9 +140,14 @@ def judged_rate_key(value: Any) -> Optional[str]:
     into the bucket key and result; a 100k-char key was stored
     whole. Identity judgement delegates to the open-text authority.
     """
-    from .open_value import judged_text
+    from .usage_value import usage_label_or_none
 
-    text = judged_text(value, 512)
+    # limit-check-d: a fullwidth key was a second rate-limit
+    # bucket beside the canonical one (limit bypass by
+    # spelling); homoglyph/filler/pure-punctuation/wildcard
+    # and split-secret keys rode in.  Canonical label
+    # authority judges identity (exact str, one spelling).
+    text = usage_label_or_none(value, 512)
     return text or None
 
 
