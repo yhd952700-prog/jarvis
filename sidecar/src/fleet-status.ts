@@ -80,7 +80,14 @@ function code(value: unknown, name: string): number {
 }
 
 function count(value: unknown, name: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value)) {
+  // fleet-check: negative/huge counts rode the headline
+  // (running_bots -3, active_tasks 1e15+7).
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < 0 ||
+    value > 1_000_000_000_000
+  ) {
     return fail("fleet_status_invalid", `${name} must be an integer count`);
   }
   return value;
@@ -100,7 +107,7 @@ function flag(value: unknown, name: string): boolean {
 
 function rowsOrNull(value: unknown, name: string): Obj[] | null {
   if (value === null || value === undefined) return null;
-  if (!Array.isArray(value)) {
+  if (!Array.isArray(value) || value.length > 100_000) {
     return fail("fleet_status_invalid", `${name} must be a list or null`);
   }
   return value.map((item) => asObj(item));
@@ -126,6 +133,14 @@ function aggregate(params: Obj): Record<string, unknown> {
   const terminal = new Set(
     params.terminal_codes.map((item) => code(item, "terminal_codes")),
   );
+  // fleet-check: colliding probation codes triple-counted one
+  // bot; duplicate ledger status rows double-counted active.
+  const stateCodes = [probation, supervised, promoted].filter(
+    (item) => item !== -1,
+  );
+  if (new Set(stateCodes).size !== stateCodes.length) {
+    return fail("fleet_status_invalid", "probation codes must differ");
+  }
 
   let botsView: Record<string, unknown> | null = null;
   if (bots !== null) {
@@ -177,10 +192,26 @@ function aggregate(params: Obj): Record<string, unknown> {
 
   let activeTasks = 0;
   if (ledger !== null) {
+    const seenStatus = new Set<number>();
     for (const row of ledger) {
       const status = code(row.status, "ledger.status");
       const value = count(row.count, "ledger.count");
-      if (!terminal.has(status)) activeTasks += value;
+      if (seenStatus.has(status)) {
+        return fail(
+          "fleet_status_invalid",
+          "ledger.status rows must be unique",
+        );
+      }
+      seenStatus.add(status);
+      if (!terminal.has(status)) {
+        activeTasks += value;
+        if (activeTasks > 1_000_000_000_000) {
+          return fail(
+            "fleet_status_invalid",
+            "ledger.count total out of range",
+          );
+        }
+      }
     }
   }
 

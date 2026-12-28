@@ -20,7 +20,6 @@ from __future__ import annotations
 import logging
 import time
 from typing import Any, Callable, Dict, List, Optional
-from src.common.bool_value import parse_bool
 
 logger = logging.getLogger(__name__)
 
@@ -34,8 +33,10 @@ def _section(fn: Callable[[], Dict[str, Any]]) -> Dict[str, Any]:
         out = fn()
         return out if isinstance(out, dict) else {"value": out}
     except Exception as exc:  # noqa: BLE001 - 单源失败只坏一节
+        # fleet-check: exception text echoed verbatim (secret
+        # riding a store error rode the owner face); type only.
         logger.warning("fleet_status section failed: %s", type(exc).__name__)
-        return {"error": f"{type(exc).__name__}: {exc}"}
+        return {"error": type(exc).__name__}
 
 
 # --------------------------------------------------------------------------- #
@@ -118,57 +119,92 @@ def _pumps_section() -> Dict[str, Any]:
     """常驻泵状态。来源：``resident_pump.get_pump_status()``（进程内
     注册表，只读状态面，S3-1 已备）。"""
     from src.ai.resident_pump import get_pump_status
+    from src.common.report_value import clean_fleet_pumps_view
 
-    return get_pump_status()
+    # fleet-check: raw pump rows rode verbatim (secret
+    # current-item/last-error, shadow duplicate pumps,
+    # string counts coerced into the headline).
+    return clean_fleet_pumps_view(get_pump_status())
 
 
 def _queue_section(queue: Any) -> Dict[str, Any]:
     """派活队列。来源：``DispatchQueue.status()``（gateway/a2a）。"""
-    return queue.status()
+    from src.common.report_value import clean_fleet_queue_view
+
+    return clean_fleet_queue_view(queue.status())
 
 
 def _ledger_section(ledger: Any) -> Dict[str, Any]:
     """任务台账。来源：``TaskLedger.summary()``（gateway/task_ledger，
     counts + by_status + 最近迁移）。"""
-    return ledger.summary()
+    from src.common.report_value import clean_fleet_ledger_view
+
+    return clean_fleet_ledger_view(ledger.summary())
 
 
 def _routines_section(routine_store: Any, *, limit: int = 200) -> Dict[str, Any]:
     """例程。来源：``RoutineStore.list_routines()``（tasks/routines）；
     只取计数与轻量字段，不带 plan_steps 正文。"""
-    rows = routine_store.list_routines(limit=limit)
-    items = [
-        {
-            "id": str(r.get("id") or ""),
-            "name": str(r.get("name") or ""),
-            "enabled": parse_bool(r.get("enabled")),
-            "auto_paused": parse_bool(r.get("auto_paused")),
-            # bool-check-c: "false" read pending while the
-            # sibling flags already went through parse_bool.
-            "first_run_pending": parse_bool(r.get("first_run_pending")),
-            "trigger_type": str(r.get("trigger_type") or ""),
-            "action_kind": str(r.get("action_kind") or ""),
-            "agent_bot": str(r.get("agent_bot") or ""),
-            "next_run_at": r.get("next_run_at"),
-            "last_run_at": r.get("last_run_at"),
-        }
-        for r in rows
-        if isinstance(r, dict)
-    ]
+    from itertools import islice
+
+    from src.common.report_value import (
+        _squashed, clean_fleet_routine_row)
+
+    # fleet-check: id read the wrong field (store writes
+    # routine_id, every id blank), shadow duplicates
+    # double-counted, container/secret text and inf
+    # timestamps rode; rows judge by the report authority,
+    # one routine per judged id, garbage prefix cannot mask
+    # real rows past the output cap.
+    cap = limit if type(limit) is int and 0 < limit <= 10000 else 200
+    rows = routine_store.list_routines(limit=cap)
+    if type(rows) not in (list, tuple):
+        rows = []
+    items, seen = [], set()
+    for raw in islice(rows, 100000):
+        row = clean_fleet_routine_row(raw)
+        if row is None:
+            continue
+        key = _squashed(row["id"]) if row["id"] else ""
+        if key and key in seen:
+            continue
+        if key:
+            seen.add(key)
+        items.append(row)
+        if len(items) >= cap:
+            break
     return {"routines": items}
 
 
 def _circuits_section() -> Dict[str, Any]:
     """模型通道熔断。来源：``providers.get_provider_health_registry()
     .snapshot()``（只列正在冷却/有失败记录的通道）。"""
-    from src.ai.providers import get_provider_health_registry
+    from itertools import islice
 
+    from src.ai.providers import get_provider_health_registry
+    from src.common.report_value import (
+        _squashed, clean_fleet_circuit_row)
+
+    # fleet-check: raw snapshot rows rode verbatim (secret
+    # hints/reason, huge/negative counts, "false" cooling)
+    # and one garbage row crashed the whole section.
     rows = get_provider_health_registry().snapshot()
-    # Touch cooling_down here so a malformed row degrades this
-    # section (the deleted count did the same), not the headline.
-    for r in rows:
-        bool(r.get("cooling_down"))
-    return {"circuits": rows}
+    if type(rows) not in (list, tuple):
+        rows = []
+    items, seen = [], set()
+    for raw in islice(rows, 100000):
+        row = clean_fleet_circuit_row(raw)
+        if row is None:
+            continue
+        key = _squashed(row["key"]) if row["key"] else ""
+        if key and key in seen:
+            continue
+        if key:
+            seen.add(key)
+        items.append(row)
+        if len(items) >= 10000:
+            break
+    return {"circuits": items}
 
 
 # --------------------------------------------------------------------------- #
@@ -211,6 +247,22 @@ def build_fleet_status(
     routines = _section(lambda: _routines_section(routine_store))
     circuits = _section(_circuits_section)
 
+    # fleet-check: sections re-judge at the aggregate face too
+    # (a raw/tampered section producer must not ride secret
+    # rows or string counts into params/the owner view);
+    # cleaners are idempotent on judged sections.
+    from src.common.report_value import (
+        clean_fleet_ledger_view, clean_fleet_pumps_view,
+        clean_fleet_queue_view, judged_fleet_timestamp,
+        report_count)
+
+    if "error" not in pumps:
+        pumps = clean_fleet_pumps_view(pumps)
+    if "error" not in queue_view:
+        queue_view = clean_fleet_queue_view(queue_view)
+    if "error" not in ledger_view:
+        ledger_view = clean_fleet_ledger_view(ledger_view)
+
     # 聚合判定唯一权威 TS 核心 fleet-status.ts（旧 Python 计数/
     # headline 判定已删）：身份不进 IPC，状态枚举编码 + typed
     # facts；降级节以 null 过界、headline 计零（旧口径）。核心
@@ -248,27 +300,28 @@ def build_fleet_status(
         "supervised_code": state_codes.get("supervised", -1),
         "promoted_code": state_codes.get("promoted", -1),
         "routines": (
-            [{"enabled": bool(r["enabled"]),
-              "auto_paused": bool(r["auto_paused"]),
-              "first_run_pending": bool(r["first_run_pending"])}
+            [{"enabled": r["enabled"] is True,
+              "auto_paused": r["auto_paused"] is True,
+              "first_run_pending":
+                  r["first_run_pending"] is True}
              for r in routines_rows]
             if routines_rows is not None else None),
         "circuits": (
-            [{"cooling_down": bool(r.get("cooling_down"))}
+            [{"cooling_down": r.get("cooling_down") is True}
              for r in circuits_rows]
             if circuits_rows is not None else None),
         "ledger": (
-            [{"status": status_codes[k], "count": int(v)}
+            [{"status": status_codes[k], "count": report_count(v)}
              for k, v in by_status.items()]
             if by_status is not None else None),
         "terminal_codes": [
             status_codes[s] for s in TERMINAL_TASK_STATES
             if s in status_codes],
         "pump_running": (
-            int(pump_counts.get("running") or 0)
+            report_count(pump_counts.get("running"))
             if "error" not in pumps else None),
         "queue_queued": (
-            int(queue_view.get("queued") or 0)
+            report_count(queue_view.get("queued"))
             if "error" not in queue_view else None),
     }
     try:
@@ -276,20 +329,79 @@ def build_fleet_status(
     except FleetStatusRefusalError as exc:
         raise ValueError(str(exc)) from exc
     except Exception as exc:  # core unavailable: fail closed
-        raise RuntimeError(f"fleet status core unavailable: {exc}") from exc
-    if judged.get("bots") is not None:
-        bots.update(judged["bots"])
-    if judged.get("routines") is not None:
-        routines.update(judged["routines"])
-    if judged.get("circuits") is not None:
-        circuits.update(judged["circuits"])
-    headline = {
-        key: int(judged["headline"][key])
-        for key in ("running_bots", "active_tasks", "queued_tasks",
-                    "circuits_cooling_down")
-    }
+        raise RuntimeError(
+            f"fleet status core unavailable: {type(exc).__name__}"
+        ) from exc
+
+    # fleet-check: a tampered verdict rode verbatim (negative/
+    # huge/string headline int()-coerced or crashed, fabricated
+    # section totals overwrote judged rows).  Exact shape and
+    # consistency with the rows/counts sent, else fail closed.
+    def _count(value: Any) -> bool:
+        return type(value) is int and 0 <= value <= 10 ** 12
+
+    def _view(name: str, rows: Any, keys: tuple) -> Any:
+        view = judged.get(name) if type(judged) is dict else None
+        if rows is None:
+            return view if view is None else _bad()
+        if type(view) is not dict or set(view) != set(keys) \
+                or not all(_count(view[key]) for key in keys):
+            return _bad()
+        if "total" in keys and view["total"] != len(rows):
+            return _bad()
+        if any(view[key] > view["total"] for key in keys
+               if key != "total") if "total" in keys else False:
+            return _bad()
+        return view
+
+    def _bad() -> Any:
+        raise RuntimeError("fleet status core verdict invalid")
+
+    if type(judged) is not dict or \
+            set(judged) != {"bots", "routines", "circuits",
+                            "headline"}:
+        _bad()
+    bots_view = _view(
+        "bots", bots_rows,
+        ("total", "on_probation", "supervised", "promoted"))
+    if bots_view is not None and (
+            bots_view["on_probation"] + bots_view["supervised"]
+            + bots_view["promoted"] > bots_view["total"]):
+        _bad()
+    routines_view = _view(
+        "routines", routines_rows,
+        ("total", "enabled", "auto_paused", "first_run_pending"))
+    circuits_view = _view(
+        "circuits", circuits_rows, ("cooling_down",))
+    if circuits_view is not None and \
+            circuits_view["cooling_down"] > len(circuits_rows):
+        _bad()
+    headline = judged.get("headline")
+    if type(headline) is not dict or set(headline) != {
+            "running_bots", "active_tasks", "queued_tasks",
+            "circuits_cooling_down"} or not all(
+            _count(headline[key]) for key in headline):
+        _bad()
+    if headline["running_bots"] != (params["pump_running"] or 0) \
+            or headline["queued_tasks"] != (
+                params["queue_queued"] or 0) \
+            or headline["circuits_cooling_down"] != (
+                circuits_view["cooling_down"]
+                if circuits_view else 0) \
+            or headline["active_tasks"] > sum(
+                row["count"] for row in params["ledger"] or []):
+        _bad()
+    if bots_view is not None:
+        bots.update(bots_view)
+    if routines_view is not None:
+        routines.update(routines_view)
+    if circuits_view is not None:
+        circuits.update(circuits_view)
+    generated = judged_fleet_timestamp(now)
+    if generated is None:
+        generated = judged_fleet_timestamp(time.time()) or 0.0
     return {
-        "generated_at": float(now if now is not None else time.time()),
+        "generated_at": generated,
         "headline": headline,
         "bots": bots,
         "pumps": pumps,

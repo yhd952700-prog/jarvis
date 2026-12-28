@@ -791,11 +791,60 @@ def layer0(*, pump_status: Optional[Dict[str, Any]] = None,
 def fleet_view(*, bots: Optional[List[Dict[str, Any]]] = None,
                pump_status: Optional[Dict[str, Any]] = None,
                store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
+    from itertools import islice
+
+    from src.common.report_value import (
+        _squashed, judged_report_identity, report_count,
+        report_text)
     from src.dual_engine.ops_fleet import GLOBAL_SPACE, default_client
 
     store = store or get_ops_store()
-    pumps = (pump_status if pump_status is not None else _default_pump_status()).get("pumps") or {}
-    bot_rows = bots if bots is not None else _default_bots()
+    # fleet-check: case-shadow bots double-counted, secret/
+    # container name and current-item rode, probation counts
+    # rode raw, and a tampered verdict count fabricated the
+    # fleet size.  Identities/counts judge by the report
+    # authority; fallback/state judgement stays the TS core.
+    raw_pumps = (pump_status if pump_status is not None
+                 else _default_pump_status())
+    raw_pumps = raw_pumps.get("pumps") \
+        if type(raw_pumps) is dict else None
+    pumps: dict[str, Dict[str, Any]] = {}
+    pump_seen: set = set()
+    if type(raw_pumps) is dict:
+        for raw_key, raw_row in islice(raw_pumps.items(), 100000):
+            key = judged_report_identity(raw_key)
+            if not key or type(raw_row) is not dict \
+                    or _squashed(key) in pump_seen:
+                continue
+            pump_seen.add(_squashed(key))
+            pumps[key] = {
+                "state": judged_report_identity(
+                    raw_row.get("state")),
+                "current_item_id": judged_report_identity(
+                    raw_row.get("current_item_id")) or None,
+            }
+            if len(pumps) >= 10000:
+                break
+    raw_bots = bots if bots is not None else _default_bots()
+    bot_rows: list[Dict[str, Any]] = []
+    seen: set = set()
+    if type(raw_bots) in (list, tuple):
+        for raw in islice(raw_bots, 100000):
+            if type(raw) is not dict:
+                continue
+            bot = {
+                **raw,
+                "bot_id": judged_report_identity(
+                    raw.get("bot_id")),
+                "name": report_text(raw.get("name")),
+            }
+            key = _squashed(bot["bot_id"] or bot["name"])
+            if key in seen:
+                continue
+            seen.add(key)
+            bot_rows.append(bot)
+            if len(bot_rows) >= 10000:
+                break
     codes: dict[str, int] = {}
     texts: list[str] = []
 
@@ -806,10 +855,11 @@ def fleet_view(*, bots: Optional[List[Dict[str, Any]]] = None,
         return codes[text]
 
     def fact(value: Any) -> dict[str, Any]:
-        """Shape conversion: truthiness + str-form code, no judgement."""
-        if not value:
+        """Shape conversion: truthiness + judged-text code."""
+        text = value if type(value) is str else ""
+        if not text:
             return {"truthy": False, "code": None}
-        return {"truthy": True, "code": code_of(str(value))}
+        return {"truthy": True, "code": code_of(text)}
 
     empty_code = code_of("")
     paused_code = code_of("paused")
@@ -820,7 +870,14 @@ def fleet_view(*, bots: Optional[List[Dict[str, Any]]] = None,
     ids = default_client().call("fleet_ids", GLOBAL_SPACE, {
         "bots": encoded, "empty_code": empty_code,
     })
-    bot_id_codes = ids["bot_id_codes"]
+    bot_id_codes = ids.get("bot_id_codes") \
+        if type(ids) is dict else None
+    if type(bot_id_codes) is not list \
+            or len(bot_id_codes) != len(bot_rows) or any(
+            type(code) is not int or not 0 <= code < len(texts)
+            or texts[code] not in (bot["bot_id"], bot["name"], "")
+            for bot, code in zip(bot_rows, bot_id_codes)):
+        raise RuntimeError("ops fleet core verdict invalid")
     facts: list[dict[str, Any]] = []
     passthrough: list[dict[str, Any]] = []
     for bot, bot_id_code in zip(bot_rows, bot_id_codes, strict=True):
@@ -830,15 +887,25 @@ def fleet_view(*, bots: Optional[List[Dict[str, Any]]] = None,
         try:
             from src.ai.probation import probation_state
 
-            probation = probation_state(bot)
+            judged = probation_state(bot)
+            if type(judged) is not dict:
+                raise TypeError("probation state shape")
+            probation = {
+                "state": judged_report_identity(judged.get("state")),
+                "level": report_count(judged.get("level")),
+                "pending_approvals": report_count(
+                    judged.get("pending_approvals")),
+            }
         except Exception:  # noqa: BLE001
             probation_error = True
-        pump = pumps.get(bot_id) or {}
+        pump = next(
+            (row for name, row in pumps.items()
+             if _squashed(name) == _squashed(bot_id)), {})
         facts.append({
             "bot_id_code": bot_id_code,
             "name": fact(bot.get("name")),
             "pump_state": fact(pump.get("state")),
-            "paused": store.is_paused(bot_id),
+            "paused": store.is_paused(bot_id) is True,
             "taken_over": store.takeover_of(bot_id) is not None,
             "probation_state": fact(probation.get("state")),
             "probation_error": probation_error,
@@ -850,8 +917,25 @@ def fleet_view(*, bots: Optional[List[Dict[str, Any]]] = None,
         "idle_code": idle_code,
         "promoted_code": promoted_code,
     })
+    rows = verdict.get("rows") if type(verdict) is dict else None
+    if type(rows) is not list or len(rows) != len(bot_rows) \
+            or verdict.get("count") != len(bot_rows) or any(
+            type(row) is not dict or set(row) != {
+                "name_code", "state_code", "probation_state_code",
+                "level_from_probation", "pending_from_probation",
+                "paused", "taken_over"}
+            or any(type(row[key]) is not int
+                   or not 0 <= row[key] < len(texts)
+                   for key in ("name_code", "state_code",
+                               "probation_state_code"))
+            or any(type(row[key]) is not bool
+                   for key in ("level_from_probation",
+                               "pending_from_probation",
+                               "paused", "taken_over"))
+            for row in rows):
+        raise RuntimeError("ops fleet core verdict invalid")
     items: list[dict[str, Any]] = []
-    for bot_id_code, row, extra in zip(bot_id_codes, verdict["rows"],
+    for bot_id_code, row, extra in zip(bot_id_codes, rows,
                                        passthrough, strict=True):
         probation = extra["probation"]
         pump = extra["pump"]
@@ -868,7 +952,7 @@ def fleet_view(*, bots: Optional[List[Dict[str, Any]]] = None,
             "taken_over": row["taken_over"],
             "current_item_id": pump.get("current_item_id"),
         })
-    return {"bots": items, "count": verdict["count"]}
+    return {"bots": items, "count": len(items)}
 
 
 def inbox_view(*, pending: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> Dict[str, Any]:

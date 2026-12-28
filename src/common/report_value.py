@@ -31,6 +31,10 @@ __all__ = [
     "clean_kpi_report_row", "clean_employee_stats_row",
     "judged_report_vocab",
     "judged_report_identity", "report_markdown_text",
+    "judged_fleet_timestamp", "clean_fleet_routine_row",
+    "clean_fleet_circuit_row", "clean_fleet_status_map",
+    "clean_fleet_queue_view", "clean_fleet_ledger_view",
+    "clean_fleet_pumps_view",
 ]
 
 _MAX_COUNT = 10 ** 12
@@ -1007,3 +1011,295 @@ def judged_report_cell(value: Any) -> str:
                        datetime.time):
         return value.isoformat()
     return ""
+
+
+# --------------------------------------------------------------------------- #
+# Fleet status section judgement (fleet-check 20261228)
+# --------------------------------------------------------------------------- #
+# The bots section was judged in kpi-check-c; the sibling
+# routines/circuits/pumps/queue/ledger sections still echoed
+# raw source rows: routine ids read the wrong field (blank),
+# shadow duplicates double-counted, secret/container text and
+# inf timestamps rode, one garbage circuit row crashed its
+# section, shadow ledger status counted active beside the
+# terminal spelling, and string/negative counts coerced by
+# int() into aggregate params.  Section rows judge here, the
+# one report authority; aggregation stays the TS core.
+
+_FLEET_TS_MAX = 4102444800.0  # 2100-01-01 UTC
+
+
+def judged_fleet_timestamp(value: Any) -> Optional[float]:
+    """Finite epoch seconds in [0, 2100]; garbage reads None."""
+    result = _bounded_float(value)
+    if result is None or result < 0 or result > _FLEET_TS_MAX:
+        return None
+    return result
+
+
+def _fleet_flag(value: Any) -> bool:
+    """Exact True only; source stores already judge flags."""
+    return value is True
+
+
+def clean_fleet_routine_row(row: Any) -> Optional[dict]:
+    """One judged routine row; dual-id/second identity drops."""
+    if type(row) is not dict:
+        return None
+    routine_id = judged_report_identity(row.get("routine_id"))
+    legacy_id = judged_report_identity(row.get("id"))
+    if routine_id and legacy_id and \
+            _squashed(routine_id) != _squashed(legacy_id):
+        return None
+    return {
+        "id": routine_id or legacy_id,
+        "name": report_text(row.get("name")),
+        "enabled": _fleet_flag(row.get("enabled")),
+        "auto_paused": _fleet_flag(row.get("auto_paused")),
+        "first_run_pending": _fleet_flag(
+            row.get("first_run_pending")),
+        "trigger_type": judged_report_identity(
+            row.get("trigger_type")),
+        "action_kind": judged_report_identity(
+            row.get("action_kind")),
+        "agent_bot": judged_report_identity(row.get("agent_bot")),
+        "next_run_at": judged_fleet_timestamp(
+            row.get("next_run_at")),
+        "last_run_at": judged_fleet_timestamp(
+            row.get("last_run_at")),
+    }
+
+
+def clean_fleet_circuit_row(row: Any) -> Optional[dict]:
+    """One judged circuit row; secret hints/reason never ride."""
+    if type(row) is not dict:
+        return None
+    hints = row.get("last_hints")
+    clean_hints = {
+        key: _fleet_flag(hints.get(key))
+        for key in ("retryable", "should_compress",
+                    "should_rotate_credential", "should_fallback")
+    } if type(hints) is dict else {}
+    cooldown = _bounded_float(
+        row.get("cooldown_remaining_seconds"))
+    return {
+        "key": judged_report_identity(row.get("key")),
+        "consecutive_failures": report_count(
+            row.get("consecutive_failures")),
+        "circuit_opens": report_count(row.get("circuit_opens")),
+        "cooling_down": _fleet_flag(row.get("cooling_down")),
+        "last_reason": report_text(
+            row.get("last_reason"), "unknown"),
+        "last_hints": clean_hints,
+        "cooldown_remaining_seconds": (
+            min(cooldown, 86400.0)
+            if cooldown is not None and cooldown > 0 else 0.0),
+    }
+
+
+def clean_fleet_status_map(value: Any) -> dict:
+    """Status/priority counts, shadow spellings one bucket.
+
+    ``COMPLETED`` beside ``completed`` counted active tasks
+    beside the terminal spelling; secret/garbage statuses and
+    string/negative counts rode aggregate params.
+    """
+    out: dict = {}
+    if type(value) is not dict:
+        return out
+    for raw_key, raw_count in islice(value.items(), 10000):
+        key = judged_report_identity(raw_key)
+        if not key:
+            continue
+        folded = _squashed(key)
+        existing = next(
+            (name for name in out if _squashed(name) == folded),
+            None)
+        name = existing or key
+        out[name] = min(
+            _MAX_COUNT,
+            out.get(name, 0) + report_count(raw_count))
+        if len(out) >= 1000:
+            break
+    return out
+
+
+def clean_fleet_queue_view(value: Any) -> dict:
+    """Judged dispatch-queue section; unknown keys dropped."""
+    if type(value) is not dict:
+        return {}
+    running_ids, seen = [], set()
+    raw_ids = value.get("running_ids")
+    if type(raw_ids) in (list, tuple):
+        for item in islice(raw_ids, 100000):
+            judged = judged_report_identity(item)
+            if judged and _squashed(judged) not in seen:
+                seen.add(_squashed(judged))
+                running_ids.append(judged)
+                if len(running_ids) >= 10000:
+                    break
+    return {
+        "max_concurrency": report_count(
+            value.get("max_concurrency")),
+        "max_queue": report_count(value.get("max_queue")),
+        "running": report_count(value.get("running")),
+        "queued": report_count(value.get("queued")),
+        "overflow": report_count(value.get("overflow")),
+        "running_ids": running_ids,
+        "message": report_text(value.get("message")),
+    }
+
+
+def clean_fleet_ledger_view(value: Any) -> dict:
+    """Judged task-ledger section; db path/secret never ride."""
+    if type(value) is not dict:
+        return {}
+    by_status = clean_fleet_status_map(value.get("by_status"))
+    counts = value.get("counts")
+    counts = counts if type(counts) is dict else {}
+    migrations, seen = [], set()
+    raw_migrations = value.get("recent_migrations")
+    if type(raw_migrations) in (list, tuple):
+        for row in islice(raw_migrations, 10000):
+            if type(row) is not dict:
+                continue
+            migration_id = judged_report_identity(
+                row.get("migration_id"))
+            if migration_id and _squashed(migration_id) in seen:
+                continue
+            if migration_id:
+                seen.add(_squashed(migration_id))
+            migrations.append({
+                "migration_id": migration_id,
+                "source_sha256": judged_report_identity(
+                    row.get("source_sha256")),
+                "started_at": report_text(row.get("started_at")),
+                "finished_at": report_text(row.get("finished_at")),
+                "status": judged_report_identity(
+                    row.get("status")),
+                "entries_scanned": report_count(
+                    row.get("entries_scanned")),
+                "tasks_imported": report_count(
+                    row.get("tasks_imported")),
+                "steps_imported": report_count(
+                    row.get("steps_imported")),
+                "runs_imported": report_count(
+                    row.get("runs_imported")),
+                "skipped": report_count(row.get("skipped")),
+                "error": report_text(row.get("error")) or None,
+            })
+            if len(migrations) >= 100:
+                break
+    return {
+        "schema_version": report_count(value.get("schema_version")),
+        "counts": {
+            # tasks total reconciles upward to the status sum;
+            # a string/garbage total beside real statuses
+            # read zero work.
+            "tasks": min(_MAX_COUNT, max(
+                report_count(counts.get("tasks")),
+                sum(by_status.values()))),
+            "steps": report_count(counts.get("steps")),
+            "runs": report_count(counts.get("runs")),
+        },
+        "by_status": by_status,
+        "by_priority": clean_fleet_status_map(
+            value.get("by_priority")),
+        "recent_migrations": migrations,
+    }
+
+
+def _clean_fleet_pump_row(row: Any) -> Optional[dict]:
+    if type(row) is not dict:
+        return None
+    block = row.get("dispatch_block")
+    clean_block = None
+    if type(block) is dict:
+        clean_block = {
+            "bot_id": judged_report_identity(block.get("bot_id")),
+            "taken_over": _fleet_flag(block.get("taken_over")),
+            "paused": _fleet_flag(block.get("paused")),
+            "code": judged_report_identity(block.get("code")),
+            "dispatch_blocked": _fleet_flag(
+                block.get("dispatch_blocked")),
+            "message": report_text(block.get("message")),
+        }
+    tracked, seen = {}, set()
+    raw_tracked = row.get("tracked_goals")
+    if type(raw_tracked) is dict:
+        for raw_key, raw_value in islice(
+                raw_tracked.items(), 10000):
+            key = judged_report_identity(raw_key)
+            if key and _squashed(key) not in seen:
+                seen.add(_squashed(key))
+                tracked[key] = report_text(raw_value)
+                if len(tracked) >= 1000:
+                    break
+    cap = row.get("bot_monthly_token_cap")
+    return {
+        "bot_id": judged_report_identity(row.get("bot_id")),
+        "dispatch_blocked": _fleet_flag(
+            row.get("dispatch_blocked")),
+        "dispatch_block": clean_block,
+        "state": judged_report_identity(row.get("state")),
+        "stop_reason": report_text(row.get("stop_reason")) or None,
+        "resident": _fleet_flag(row.get("resident")),
+        "resident_scope": report_text(row.get("resident_scope")),
+        "executor_bound": _fleet_flag(row.get("executor_bound")),
+        "gate_bound": _fleet_flag(row.get("gate_bound")),
+        "current_item_id": judged_report_identity(
+            row.get("current_item_id")) or None,
+        "approval_id": judged_report_identity(
+            row.get("approval_id")) or None,
+        "tracked_goals": tracked,
+        "monthly_tokens_used": report_count(
+            row.get("monthly_tokens_used")),
+        "bot_monthly_token_cap": (
+            None if cap is None else report_count(cap)),
+        "deferred": report_count(row.get("deferred")),
+        "last_error": report_text(row.get("last_error")) or None,
+        "started_at": judged_fleet_timestamp(
+            row.get("started_at")),
+        "stopped_at": judged_fleet_timestamp(
+            row.get("stopped_at")),
+        "queue": clean_fleet_queue_view(row.get("queue")),
+    }
+
+
+def clean_fleet_pumps_view(value: Any) -> dict:
+    """Judged resident-pump section; counts derive from rows."""
+    if type(value) is not dict:
+        return {}
+    pumps, seen = {}, set()
+    raw_pumps = value.get("pumps")
+    if type(raw_pumps) is dict:
+        for raw_key, raw_row in islice(raw_pumps.items(), 100000):
+            key = judged_report_identity(raw_key)
+            row = _clean_fleet_pump_row(raw_row)
+            if not key or row is None or _squashed(key) in seen:
+                continue
+            seen.add(_squashed(key))
+            pumps[key] = row
+            if len(pumps) >= 10000:
+                break
+    if pumps:
+        counts = {
+            state: sum(1 for row in pumps.values()
+                       if row["state"] == state)
+            for state in ("running", "suspended", "stopped")
+        }
+        resident = any(row["resident"] for row in pumps.values())
+    else:
+        raw_counts = value.get("counts")
+        raw_counts = raw_counts if type(raw_counts) is dict else {}
+        counts = {
+            state: report_count(raw_counts.get(state))
+            for state in ("running", "suspended", "stopped")
+        }
+        resident = _fleet_flag(value.get("resident"))
+    return {
+        "resident": resident,
+        "resident_scope": report_text(value.get("resident_scope")),
+        "pumps": pumps,
+        "counts": counts,
+    }
