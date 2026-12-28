@@ -794,16 +794,17 @@ def fewshot_enabled_for(settings: Optional[Dict[str, Any]]) -> bool:
 
 def _answer_passes(answer: str, expected_keywords: Sequence[str]) -> bool:
     """默认评分：期望要点全部出现在回答里才算通过该题（确定性口径）。"""
-    if type(answer) is not str:
+    if type(answer) is not str or len(answer) > _dv.MAX_BODY:
         return False
     raw_keywords = (list(expected_keywords)
                     if type(expected_keywords) in (list, tuple) else None)
     keywords = _dv.keywords_or_none(raw_keywords)
     if keywords is None:
         return False
-    if not keywords:
-        return bool(answer.strip())
-    return all(kw in answer for kw in keywords)
+    # exam-check-b: fullwidth/case keyword spellings match the one
+    # canonical answer spelling; empty keywords never pass.
+    folded = _dv.exam_fold(answer)
+    return all(_dv.exam_fold(kw) in folded for kw in keywords)
 
 
 class DistillEvaluator:
@@ -838,30 +839,50 @@ class DistillEvaluator:
         safe_limit = _dv.count_or_none(limit, 10000)
         if (type(exam_items) not in (list, tuple) or not exam_items
                 or not callable(student_fn) or not callable(teacher_fn)
-                or safe_limit is None
+                or not safe_limit
                 or (category is not None and safe_category is None)):
             return {
                 "status": "not_implemented",
                 "phase": "S3-4",
                 "category": safe_category,
                 "limit": safe_limit if safe_limit is not None else 0,
+                "total": 0,
                 "results": [],
                 "passed": False,
             }
         items = [i for i in list(exam_items)[:10000] if type(i) is dict]
         if safe_category:
             items = [i for i in items if i.get("category") == safe_category]
-        items = items[:safe_limit] if safe_limit else items
+        items = items[:safe_limit]
         results: List[Dict[str, Any]] = []
         student_passed = 0
         teacher_passed = 0
+        seen_items = set()
         for item in items:
-            question = _dv.body_text(item.get("question"))
+            question = _dv.exam_text_or_none(item.get("question"))
             keywords = _dv.keywords_or_none(item.get("expected_keywords"))
-            if question is None or keywords is None:
+            raw_source = item.get("source_example_id")
+            source = (None if raw_source is None else
+                      _dv.exam_text_or_none(raw_source, _dv.MAX_ID))
+            if question is None or keywords is None \
+                    or (raw_source is not None and source is None):
                 continue
-            student_answer = student_fn(question)
-            teacher_answer = teacher_fn(question)
+            # exam-check-b: the same item repeated (or respelled)
+            # never inflates total/pass rate.
+            identity = (_dv.exam_fold(source) if source else
+                        _dv.exam_fold(question) + "\x00" + "\x00".join(
+                            sorted(_dv.exam_fold(k) for k in keywords)))
+            if identity in seen_items:
+                continue
+            seen_items.add(identity)
+            try:
+                student_answer = student_fn(question)
+            except Exception:
+                student_answer = None
+            try:
+                teacher_answer = teacher_fn(question)
+            except Exception:
+                teacher_answer = None
             s_ok = _answer_passes(student_answer, keywords)
             t_ok = _answer_passes(teacher_answer, keywords)
             student_passed += 1 if s_ok else 0
@@ -871,8 +892,7 @@ class DistillEvaluator:
                 "category": item.get("category")
                 if _dv.category_or_none(item.get("category"),
                                         CATEGORY_LABELS) else None,
-                "source_example_id": _dv.exact_text(
-                    item.get("source_example_id"), _dv.MAX_ID),
+                "source_example_id": source,
                 "student_passed": s_ok,
                 "teacher_passed": t_ok,
             })

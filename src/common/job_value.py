@@ -313,11 +313,28 @@ def exam_report_or_none(report: Any) -> Optional[dict]:
     if type(results) is not list or len(results) != total:
         return None
     student_passed = teacher_passed = 0
+    seen_items = set()
     for item in results:
         if type(item) is not dict \
                 or type(item.get("student_passed")) is not bool \
                 or type(item.get("teacher_passed")) is not bool:
             return None
+        # exam-check-b: one item repeated/respelled in the results
+        # is not total-many pieces of evidence.
+        from src.common.distill_value import exam_fold, exam_text_or_none
+
+        for field, cap in (("source_example_id", 128),
+                           ("question", 200_000)):
+            raw = item.get(field)
+            if raw is None:
+                continue
+            judged = exam_text_or_none(raw, cap)
+            if judged is None:
+                return None
+            identity = field + "\x00" + exam_fold(judged)
+            if identity in seen_items:
+                return None
+            seen_items.add(identity)
         student_passed += item["student_passed"]
         teacher_passed += item["teacher_passed"]
     # Evaluator rounds rates to 4dp; recomputed counts must agree.

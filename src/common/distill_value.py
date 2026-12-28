@@ -111,19 +111,51 @@ def judged_scores(value: Any, size: int) -> Optional[list]:
     return out
 
 
+def exam_fold(text: str) -> str:
+    """One exam spelling: fullwidth/case folds (exam-check-b)."""
+    import unicodedata
+
+    return unicodedata.normalize("NFKC", text).strip().casefold()
+
+
+def exam_text_or_none(value: Any, max_len: int = MAX_BODY) -> Optional[str]:
+    """Exam question/keyword/source text (exam-check-b): shadow
+    glyphs and separator-split secrets rode the exam report while
+    other faces refused them; judgement delegates to the grant /
+    redaction authorities. Cafe/Chinese prose keeps."""
+    text = exact_text(value, max_len)
+    if text is None:
+        return None
+    from src.common.grant_value import _leading_mark, _shadow_glyph, \
+        _split_secret
+    from src.common.redaction import contains_secret
+
+    if _shadow_glyph(text) or _leading_mark(text) \
+            or _split_secret(text) or contains_secret(text):
+        return None
+    return text
+
+
 def keywords_or_none(value: Any) -> Optional[list]:
-    """Bare string is one invalid shape, never split into chars."""
-    if value is None:
-        return []
-    if type(value) not in (list, tuple) or len(value) > 100:
+    """Bare string is one invalid shape, never split into chars.
+
+    Empty/missing keywords are no exam item at all (exam-check-b):
+    any gibberish answer used to pass an item with no expected
+    points. Secret/shadow keywords are refused, never echoed.
+    """
+    if type(value) not in (list, tuple) or not value or len(value) > 100:
         return None
     out = []
+    seen = set()
     for item in value:
-        text = exact_text(item, 200)
+        text = exam_text_or_none(item, 200)
         if text is None:
             return None
-        out.append(text)
-    return out
+        key = exam_fold(text)
+        if key not in seen:
+            seen.add(key)
+            out.append(text)
+    return out or None
 
 
 def row_or_none(row: Any, categories: Any, labels: Any,

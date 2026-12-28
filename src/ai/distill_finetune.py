@@ -225,6 +225,10 @@ def exam_items_from_heldout(
             for p in _split_phrases(ex["answer"])
             if len(p.strip()) >= 2 and not _split_secret(p.strip())
         ]
+        if not phrases:
+            # exam-check-b: an item with no expected points would
+            # pass any answer; it is not an exam item.
+            continue
         items.append(
             {
                 "question": ex["question"],
@@ -712,7 +716,8 @@ def register_student(
     stub_named = model is not None and (
         model.lower().startswith(("stub-", "stub_"))
         or "-stub-" in model.lower())
-    if model is None or judged_snapshot is None or student_rate is None \
+    if model is None or judged_snapshot is None \
+            or judged_snapshot["count"] < 1 or student_rate is None \
             or type(is_stub) is not bool \
             or (stub_named and is_stub is not True) \
             or teacher_rate is None \
