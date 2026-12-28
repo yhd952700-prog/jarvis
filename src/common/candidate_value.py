@@ -11,6 +11,7 @@ core. Labels delegate catalog_value.
 """
 from __future__ import annotations
 import math
+import unicodedata
 from pathlib import Path, PosixPath, WindowsPath
 from typing import Any, Optional
 from src.common.catalog_value import label_or_none
@@ -33,6 +34,20 @@ def stored_enabled(value: Any) -> bool:
     return value is True or (type(value) is int and value == 1)
 
 
+def _invisible(text: str) -> bool:
+    # pick-check-c: Zl/Zp line/paragraph separators, CGJ and
+    # variation selectors are invisible identity/path dressing
+    # label_or_none's C-category check misses (Zl/Zp are Z, CGJ
+    # is Mn, VS are Mn); they must not ride into pick reasons,
+    # responses or settings paths.
+    for ch in text:
+        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") \
+                or ch == "\u034f" or "\ufe00" <= ch <= "\ufe0f" \
+                or "\U000e0100" <= ch <= "\U000e01ef":
+            return True
+    return False
+
+
 def path_or_none(value: Any) -> Optional[str]:
     # pick-check-b: pathlib.Path() is a PosixPath/WindowsPath, so
     # the old exact-Path check rejected every real Path; subclasses
@@ -46,13 +61,21 @@ def path_or_none(value: Any) -> Optional[str]:
     if any(ord(ch) < 32 or 127 <= ord(ch) <= 159
            or 0xD800 <= ord(ch) <= 0xDFFF for ch in value):
         return None
+    # pick-check-c: a secret-shaped or bidi/invisible path segment
+    # must not ride into settings errors/logs.
+    if _invisible(value) or contains_secret(value):
+        return None
     return value
 
 
 def text_or_empty(value: Any) -> str:
     if type(value) is not str:
         return ""
-    return value[:MAX_TEXT]
+    # pick-check-c: lone surrogates crash utf-8 handling
+    # downstream; neutralise them, keep the rest of the text.
+    return "".join(
+        " " if 0xD800 <= ord(ch) <= 0xDFFF else ch
+        for ch in value[:MAX_TEXT])
 
 
 def price_or_none(value: Any) -> Optional[float]:
@@ -77,6 +100,12 @@ def judged_candidate(value: Any) -> Optional[dict]:
     model_name = value.get("model_name")
     if type(model_id) is not str or type(model_name) is not str:
         return None
+    # pick-check-c: raw length first -- a megabyte of padding
+    # must not be strip/NFC-scanned before the label bound.
+    if len(model_id) > 1024 or len(model_name) > 1024:
+        return None
+    if _invisible(model_id) or _invisible(model_name):
+        return None
     model_id = label_or_none(model_id)
     model_name = label_or_none(model_name)
     if model_id is None or model_name is None:
@@ -86,14 +115,20 @@ def judged_candidate(value: Any) -> Optional[dict]:
     if contains_secret(model_id) or contains_secret(model_name):
         return None
     source = value.get("price_source")
+    price = price_or_none(value.get("price_per_1k_tokens"))
+    # exact text only: an evil str __eq__ must not crash the
+    # judgement or ride an arbitrary source through the pool.
+    # pick-check-c: an unpriced row must not claim a registry /
+    # catalog price source it does not have.
+    judged_source = source if type(source) is str \
+        and source in _PRICE_SOURCES else "unknown"
+    if price is None:
+        judged_source = "unknown"
     return {
         "model_id": model_id,
         "model_name": model_name,
-        "price_per_1k_tokens": price_or_none(value.get("price_per_1k_tokens")),
-        # exact text only: an evil str __eq__ must not crash the
-        # judgement or ride an arbitrary source through the pool.
-        "price_source": source if type(source) is str
-        and source in _PRICE_SOURCES else "unknown",
+        "price_per_1k_tokens": price,
+        "price_source": judged_source,
     }
 
 
@@ -112,8 +147,13 @@ def judged_pool(value: Any) -> list:
             # later priced row for the same model (the pool would
             # read unpriced and skip the cheapest judgement); the
             # first priced row wins, position is kept.
-            if out[prior]["price_per_1k_tokens"] is None \
-                    and candidate["price_per_1k_tokens"] is not None:
+            prior_price = out[prior]["price_per_1k_tokens"]
+            new_price = candidate["price_per_1k_tokens"]
+            # pick-check-c: a dearer first row must not block a
+            # cheaper later row for the same model either; the
+            # cheapest priced row wins, position is kept.
+            if new_price is not None and (
+                    prior_price is None or new_price < prior_price):
                 out[prior] = candidate
             continue
         if len(out) >= MAX_CANDIDATES:
