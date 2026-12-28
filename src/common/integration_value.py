@@ -18,10 +18,13 @@ _MAX_DETAIL = 500
 
 
 def _clean_text(value: Any, limit: int) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > limit + 64:
         return None
     text = value.strip()
     if not text or len(text) > limit:
+        return None
+    from src.common.redaction import contains_secret
+    if contains_secret(text):
         return None
     if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf")
            for ch in text):
@@ -61,7 +64,7 @@ def config_text(value: Any, what: str, limit: int = 2048,
         if required:
             raise ValueError(f"invalid integration config {what}")
         return None
-    if not isinstance(value, str):
+    if type(value) is not str:
         raise ValueError(f"invalid integration config {what}")
     text = value.strip()
     if required and not text:
@@ -76,7 +79,7 @@ def config_text(value: Any, what: str, limit: int = 2048,
 def config_int_or_default(value: Any, default: int,
                           low: int, high: int) -> int:
     """timeout/max_retries：真整数钳带宽，垃圾回默认不崩。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return default
     if not low <= value <= high:
         return default
@@ -85,15 +88,14 @@ def config_int_or_default(value: Any, default: int,
 
 def status_count(value: Any) -> int:
     """status 计数清洗：真整数非负封顶，垃圾读 0。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return max(0, min(value, 10 ** 12))
 
 
 def status_seconds(value: Any) -> float:
     """status 时长/时刻清洗：有限非负数，垃圾读 0.0。"""
-    if isinstance(value, bool) or not isinstance(
-            value, (int, float)):
+    if type(value) not in (int, float):
         return 0.0
     num = float(value)
     if not math.isfinite(num) or num < 0:
@@ -108,7 +110,7 @@ def status_moment_or_none(value: Any) -> Optional[float]:
 
 def detail_text(value: Any) -> str:
     """审计/错误详情进留痕前脱敏有界单行。"""
-    text = value if isinstance(value, str) else ""
+    text = value if type(value) is str else ""
     from src.common.redaction import redact_text
     cleaned = " ".join(redact_text(text).split())
     return cleaned[:_MAX_DETAIL]
@@ -122,9 +124,9 @@ def probe_value_ok(value: Any) -> bool:
     """
     if value is None or value is False:
         return False
-    if isinstance(value, str):
+    if type(value) is str:
         return value.strip().lower() not in ("", "false", "0", "no")
-    if isinstance(value, (int, float)):
+    if type(value) in (int, float):
         # {"id": 0} 此前键值 0 读健康（adapter-check）。
         return math.isfinite(float(value)) and float(value) > 0
     return True
@@ -133,7 +135,7 @@ def probe_value_ok(value: Any) -> bool:
 def metadata_copy(value: Any) -> dict:
     """注册表 metadata / status extra 出参拷贝：JSON 安全有界，
     凭据键掩码，调用方事后改嵌套不毒化存量。"""
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {}
     from src.common.enterprise_value import ent_plain
     cleaned = ent_plain(value)
@@ -175,7 +177,7 @@ def base_url_or_raise(value: Any) -> str:
 def credential_or_none(value: Any, *, space: bool = False) -> Optional[str]:
     """凭据文字：单行有界、无控制/格式字符；令牌类另拒空白
     （请求头注入/双向格式字符此前照收进 Authorization）。"""
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > 8256:
         return None
     text = value.strip()
     if not text or len(text) > 8192:
@@ -188,20 +190,20 @@ def credential_or_none(value: Any, *, space: bool = False) -> Optional[str]:
 def extra_copy(value: Any, _depth: int = 0) -> dict:
     """config extra 拷贝：容器递归拷贝防别名毒化，transport/
     checker 等注入对象按引用保留（不走 JSON 清洗丢对象）。"""
-    if not isinstance(value, dict) or _depth > 8:
+    if type(value) is not dict or _depth > 8:
         return {}
 
     def _copy(item: Any, depth: int) -> Any:
         if depth > 8:
             return None
-        if isinstance(item, dict):
+        if type(item) is dict:
             return {k: _copy(v, depth + 1)
                     for k, v in list(item.items())[:1000]}
-        if isinstance(item, list):
+        if type(item) is list:
             return [_copy(v, depth + 1) for v in item[:1000]]
-        if isinstance(item, tuple):
+        if type(item) is tuple:
             return tuple(_copy(v, depth + 1) for v in item[:1000])
-        if isinstance(item, (set, frozenset)):
+        if type(item) in (set, frozenset):
             return type(item)(_copy(v, depth + 1)
                               for v in list(item)[:1000])
         return item
@@ -217,7 +219,7 @@ def error_message(value: Any) -> str:
 
 def error_body_or_none(value: Any) -> Optional[str]:
     """异常 response_body：脱敏有界，垃圾读 None。"""
-    if not isinstance(value, str) or not value:
+    if type(value) is not str or not value:
         return None
     from src.common.redaction import redact_text
 
@@ -225,14 +227,14 @@ def error_body_or_none(value: Any) -> Optional[str]:
 
 
 def status_code_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 100 <= value <= 599 else None
 
 
 def finite_wait(value: Any, cap: float = 3600.0) -> float:
     """等待秒数：真有限数钳 [0,cap]，bool/字符串/垃圾读 0。"""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return 0.0
     num = float(value)
     if not math.isfinite(num):
@@ -250,7 +252,7 @@ _CREDENTIAL_HEADER_PARTS = {
 def header_is_credential(name: Any) -> bool:
     """请求头名是否凭据形（段判定，X-Api-Key-2/Api-Key/
     X-Auth-Token 此前不在三名白名单，日志原样）。"""
-    if not isinstance(name, str):
+    if type(name) is not str:
         return True
     parts = [p for p in name.lower().replace("_", "-").split("-")
              if p]
@@ -262,9 +264,9 @@ def header_is_credential(name: Any) -> bool:
 def log_line_text(value: Any, limit: int = 500) -> str:
     """日志单行文字：脱敏、折叠空白、截断（URL 查询令牌与
     方法换行伪造日志行此前原样）。"""
-    if isinstance(value, (bytes, bytearray)):
+    if type(value) in (bytes, bytearray):
         text = bytes(value).decode("utf-8", errors="replace")
-    elif isinstance(value, str):
+    elif type(value) is str:
         text = value
     else:
         return ""
@@ -291,7 +293,7 @@ def string_list_or_none(value: Any, *, limit: int = 256,
                         item_limit: int = 512) -> Optional[list]:
     """scopes/visible_bots：只认 list/tuple 的无空白文字条目，
     裸串绝不逐字拆、容器条目绝不 repr 骑行；去重保序封顶。"""
-    if not isinstance(value, (list, tuple)) or len(value) > limit:
+    if type(value) not in (list, tuple) or len(value) > limit:
         return None
     out: list = []
     for item in value:
@@ -313,14 +315,13 @@ def string_list(value: Any, what: str) -> list:
 def stored_string_list(value: Any) -> list:
     """存量 JSON 文字读面：坏 JSON/非 list/垃圾条目一律丢弃，
     一坏行不崩整表、JSON 字符串不冒充名单（子串借道）。"""
-    if not isinstance(value, str) or len(value) > 65536:
+    if type(value) is not str or len(value) > 65536:
         return []
-    import json as _json
-    try:
-        parsed = _json.loads(value)
-    except ValueError:
+    from src.common.atomic_value import strict_json_loads
+    ok, parsed = strict_json_loads(value)
+    if not ok:
         return []
-    if not isinstance(parsed, list):
+    if type(parsed) is not list:
         return []
     out: list = []
     for item in parsed[:256]:
@@ -334,9 +335,10 @@ def stored_string_list(value: Any) -> list:
 
 def connection_status(value: Any) -> str:
     """连接状态只认登记四态，篡改/未知读 invalid 不冒充已连接。"""
-    if value in ("not_connected", "saved_unverified",
-                 "connected", "invalid"):
-        return value  # type: ignore[return-value]
+    if type(value) is str and value in (
+            "not_connected", "saved_unverified",
+            "connected", "invalid"):
+        return value
     return "invalid"
 
 
@@ -365,7 +367,7 @@ def audit_actor(value: Any) -> str:
 def state_ttl_seconds(value: Any) -> float:
     """OAuth state TTL：有限正数钳 [1,3600]，inf/垃圾回默认 600，
     绝不永不过期。"""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return 600.0
     num = float(value)
     if not math.isfinite(num) or num <= 0:
@@ -375,6 +377,4 @@ def state_ttl_seconds(value: Any) -> float:
 
 def revoked_flag(value: Any) -> bool:
     """env_fallback_revoked 只认真 1/True，文本 "false" 不读已撤销。"""
-    return value is True or (
-        isinstance(value, int) and not isinstance(value, bool)
-        and value == 1)
+    return value is True or (type(value) is int and value == 1)

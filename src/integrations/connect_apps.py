@@ -57,6 +57,10 @@ from .connection_center import (
 from src.common.grant_value import (
     actor_or_none, enum_or_none, grant_id_or_none,
     grant_ids_or_none, stored_enabled, true_flag)
+from src.common.integration_value import (
+    credential_or_none, credential_ref_or_none, detail_text,
+    display_text_or, service_id_or_none, status_count,
+    status_moment_or_none, stored_string_list, string_list_or_none)
 from src.common.sqlite_store import SqlitePathConnectMixin
 
 #: 九种连接状态（顺序即 UI 三区归类参考）
@@ -189,23 +193,26 @@ class ToolNotAuthorizedError(ConnectAppsError, PermissionError):
 
 def credential_fingerprint(service_id: str, material: str) -> str:
     """不可逆指纹：只用于撤销后拒绝同一旧凭证，不可还原明文。"""
+    if type(service_id) is not str or type(material) is not str:
+        raise ValueError("invalid credential material")
     return hashlib.sha256(
         f"{service_id}\x00{material}".encode("utf-8")).hexdigest()
 
 
 def _material_from_stored(raw: str) -> str:
-    try:
-        doc = json.loads(raw)
-    except (TypeError, ValueError):
-        return raw or ""
-    if isinstance(doc, dict):
-        parts = [str(doc.get(k) or "") for k in
+    if type(raw) is not str:
+        return ""
+    from src.common.atomic_value import strict_json_loads
+    ok, doc = strict_json_loads(raw)
+    if ok and type(doc) is dict:
+        parts = [doc.get(k) for k in
                  ("access_token", "refresh_token", "api_key",
                   "app_password", "bot_token", "account_sid",
                   "auth_token")]
-        joined = "\x00".join(p for p in parts if p)
-        return joined or raw
-    return raw or ""
+        joined = "\x00".join(
+            p for p in parts if type(p) is str and p)
+        return joined
+    return raw
 
 
 def verify_api_key_upstream(service_id: str,
@@ -213,6 +220,9 @@ def verify_api_key_upstream(service_id: str,
     """真实上游校验单 Key：True=上游确认有效，False=上游明确拒绝
     （401/403 类），None=无验证能力或网络/上游异常无法确认
     （只能标已保存待验证，绝不冒充 connected）。"""
+    if service_id_or_none(service_id) is None \
+            or credential_or_none(api_key, space=True) is None:
+        return None
     bearer = {"Authorization": f"Bearer {api_key}"}
     if service_id == "notion":
         req = urllib.request.Request(
@@ -249,10 +259,15 @@ def verify_api_key_upstream(service_id: str,
     except Exception:
         return None  # 网络不通无法确认，不判无效也不冒充已连接
     if service_id in ("slack", "telegram"):
+        from src.common.atomic_value import strict_json_loads
         try:
-            return bool(json.loads(body or b"{}").get("ok"))
-        except (TypeError, ValueError):
+            text = (body or b"{}").decode("utf-8")
+        except UnicodeDecodeError:
             return None
+        ok, doc = strict_json_loads(text)
+        if not ok or type(doc) is not dict:
+            return None
+        return doc.get("ok") is True
     return True
 
 
@@ -308,54 +323,65 @@ class ConnectAppsService(SqlitePathConnectMixin):
         c.execute(
             "INSERT INTO connection_audit(service_id,action,actor,detail,at)"
             " VALUES(?,?,?,?,?)",
-            (f"account:{account_id}", action, actor, detail, time.time()))
+            (f"account:{display_text_or(account_id)}",
+             display_text_or(action), display_text_or(actor),
+             detail_text(detail), time.time()))
 
     def audit_log(self, account_id: str = "") -> List[Dict[str, Any]]:
-        key = f"account:{account_id}" if account_id else ""
+        judged = display_text_or(account_id)
+        key = f"account:{judged}" if judged else ""
         with self._conn() as c:
             rows = c.execute(
                 "SELECT * FROM connection_audit WHERE service_id LIKE"
-                " 'account:%' AND (?='' OR service_id=?) ORDER BY id",
+                " 'account:%' AND (?='' OR service_id=?)"
+                " ORDER BY id DESC LIMIT 1000",
                 (key, key)).fetchall()
         return [dict(r) for r in rows]
 
     @staticmethod
-    def _out(row: sqlite3.Row) -> Dict[str, Any]:
+    def _out(row) -> Dict[str, Any]:
+        def get(k):
+            try:
+                return row[k]
+            except Exception:
+                return None
+        service = service_id_or_none(get("service_id")) or ""
+        status = get("status")
+        if type(status) is not str or status not in ACCOUNT_STATUSES:
+            status = "invalid"
+        ref = credential_ref_or_none(get("credential_ref"))
         return {
-            "account_id": row["account_id"],
-            "service_id": row["service_id"],
+            "account_id": display_text_or(get("account_id")),
+            "service_id": service,
             "display_name": PROVIDERS.get(
-                row["service_id"], {}).get("display_name", row["service_id"]),
-            "label": row["label"],
-            "owner_principal": row["owner_principal"],
-            "status": row["status"],
-            "status_label": ACCOUNT_STATUS_LABELS.get(
-                row["status"], row["status"]),
-            "verified": row["status"] == "connected",
-            "upstream_verifiable": row["service_id"]
-            in UPSTREAM_VERIFIABLE_SERVICES,
-            # 连接真相随账号出：OAuth 是否真可用、多字段连接形态，
-            # 前端不再硬编码服务集猜按钮（b21 对账）。
-            "oauth_available": oauth_available(row["service_id"]),
+                service, {}).get("display_name", service),
+            "label": display_text_or(get("label"), service),
+            "owner_principal": display_text_or(get("owner_principal")),
+            "status": status,
+            "status_label": ACCOUNT_STATUS_LABELS.get(status, status),
+            "verified": status == "connected",
+            "upstream_verifiable": service in UPSTREAM_VERIFIABLE_SERVICES,
+            "oauth_available": oauth_available(service) if service else False,
             "connect_kind": (
-                row["service_id"]
-                if row["service_id"] in ("wordpress", "slack", "whatsapp")
-                else "oauth" if oauth_available(row["service_id"])
+                service if service in ("wordpress", "slack", "whatsapp")
+                else "oauth" if service and oauth_available(service)
                 else "key"),
-            "auth_method": row["auth_method"],
-            "credential_ref": row["credential_ref"],
-            "has_credential": bool(row["credential_ref"]),
-            "scopes": json.loads(row["scopes"] or "[]"),
-            "default_scopes": list(PROVIDERS.get(
-                row["service_id"], {}).get("default_scopes") or []),
-            "space_id": row["space_id"], "company_id": row["company_id"],
-            "generation": row["generation"],
-            "created_at": row["created_at"], "updated_at": row["updated_at"],
-            "connected_at": row["connected_at"],
-            "last_used_at": row["last_used_at"],
-            "last_health_at": row["last_health_at"],
-            "health_detail": row["health_detail"],
-            "revoked_at": row["revoked_at"],
+            "auth_method": display_text_or(get("auth_method")),
+            "credential_ref": ref,
+            "has_credential": ref is not None,
+            "scopes": stored_string_list(get("scopes")),
+            "default_scopes": string_list_or_none(list(PROVIDERS.get(
+                service, {}).get("default_scopes") or [])) or [],
+            "space_id": display_text_or(get("space_id")) or None,
+            "company_id": display_text_or(get("company_id")) or None,
+            "generation": status_count(get("generation")) or 1,
+            "created_at": status_moment_or_none(get("created_at")),
+            "updated_at": status_moment_or_none(get("updated_at")),
+            "connected_at": status_moment_or_none(get("connected_at")),
+            "last_used_at": status_moment_or_none(get("last_used_at")),
+            "last_health_at": status_moment_or_none(get("last_health_at")),
+            "health_detail": detail_text(get("health_detail")),
+            "revoked_at": status_moment_or_none(get("revoked_at")),
         }
 
     def _row(self, account_id: str) -> Optional[sqlite3.Row]:
@@ -367,7 +393,7 @@ class ConnectAppsService(SqlitePathConnectMixin):
     def _require(self, account_id: str) -> Dict[str, Any]:
         row = self._row(account_id)
         if row is None:
-            raise AccountNotFoundError(f"没有连接账号：{account_id}")
+            raise AccountNotFoundError("没有连接账号")
         return self._out(row)
 
     def _set_status(self, c, account_id, status, **fields):
@@ -406,11 +432,21 @@ class ConnectAppsService(SqlitePathConnectMixin):
                        company_id: Optional[str] = None,
                        auth_method: str = "", actor: str = "",
                        owners=None) -> Dict[str, Any]:
-        service_id = str(service_id or "").strip()
-        if not service_id:
+        judged_service = service_id_or_none(service_id)
+        if judged_service is None:
             raise ValueError("service_id 不能为空")
+        service_id = judged_service
+        for _v in (space_id, company_id):
+            if _v is not None and display_text_or(_v) != _v:
+                raise ValueError("invalid space/company id")
+        if display_text_or(owner_principal) != (owner_principal or ""):
+            raise ValueError("invalid owner_principal")
+        if auth_method and display_text_or(auth_method) != auth_method:
+            raise ValueError("invalid auth_method")
         self._validate_space(space_id, company_id, owners=owners)
-        label = str(label or "").strip() or service_id
+        label = display_text_or(label) or service_id
+        if type(label) is not str:
+            raise ValueError("invalid label")
         with self._conn() as c:
             dup = c.execute(
                 "SELECT account_id FROM connection_accounts"
@@ -444,7 +480,7 @@ class ConnectAppsService(SqlitePathConnectMixin):
             return None
         out = self._out(row)
         # L1：他人账号不可见（中性 None，不泄漏存在性）
-        if (owner_principal is not None and not is_root
+        if (owner_principal is not None and is_root is not True
                 and out["owner_principal"] != owner_principal):
             return None
         return out
@@ -457,7 +493,7 @@ class ConnectAppsService(SqlitePathConnectMixin):
         with self._conn() as c:
             rows = c.execute(
                 "SELECT * FROM connection_accounts ORDER BY created_at,"
-                " account_id").fetchall()
+                " account_id LIMIT 10000").fetchall()
             grants = {}
             if space_id:
                 grants = {r["account_id"]: dict(r) for r in c.execute(
@@ -470,7 +506,7 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 continue
             if status and item["status"] != status:
                 continue
-            if (owner_principal is not None and not is_root
+            if (owner_principal is not None and is_root is not True
                     and item["owner_principal"] != owner_principal):
                 continue
             if space_id:
@@ -519,8 +555,8 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 return {"migrated": 0, "skipped": 0, "blocked": 0,
                         "details": []}
         for row in rows:
-            service_id = str(row["service_id"])
-            status = str(row["status"] or "")
+            service_id = service_id_or_none(row["service_id"]) or ""
+            status = row["status"] if type(row["status"]) is str else ""
             if status not in ("connected", "saved_unverified"):
                 skipped += 1
                 continue
@@ -534,8 +570,9 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 skipped += 1
                 continue
             legacy_ref = row["credential_ref"]
+            legacy_ref = credential_ref_or_none(legacy_ref)
             material = self.vault.get(legacy_ref) if legacy_ref else None
-            if not material:
+            if type(material) is not str or not material:
                 blocked += 1
                 details.append({"service_id": service_id,
                                 "reason": "credential_missing"})
@@ -549,9 +586,9 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 continue
             account = self.create_account(
                 service_id, label=label,
-                owner_principal=str(row["agent_id"] or ""),
+                owner_principal=display_text_or(row["agent_id"]),
                 space_id=row["space_id"], company_id=row["company_id"],
-                auth_method=str(row["auth_method"] or ""), actor=actor)
+                auth_method=display_text_or(row["auth_method"]), actor=actor)
             ref = f"connctr/{service_id}/{account['account_id']}"
             self.vault.set(ref, material)
             if self.vault.get(ref) != material:
@@ -568,21 +605,17 @@ class ConnectAppsService(SqlitePathConnectMixin):
                     c, account["account_id"], status,
                     credential_ref=ref,
                     credential_fingerprint=fingerprint,
-                    scopes=row["scopes"] or "[]",
+                    scopes=json.dumps(stored_string_list(row["scopes"])),
                     connected_at=row["connected_at"],
                     health_detail="" if status == "connected"
                     else "saved_unverified_upstream_not_verified")
                 self._audit(c, account["account_id"],
                             "legacy_entry_migrated", actor,
                             f"service={service_id} from=connections")
-            try:
-                bots = json.loads(row["visible_bots"] or "[]")
-            except (TypeError, ValueError):
-                bots = []
-            for bot in bots:
-                if str(bot).strip():
+            for bot in stored_string_list(row["visible_bots"]):
+                if bot:
                     self.set_tool_grant(
-                        account["account_id"], agent_id=str(bot),
+                        account["account_id"], agent_id=bot,
                         tool_id="*", access="write", policy="allow",
                         actor=actor)
             migrated += 1
@@ -619,7 +652,9 @@ class ConnectAppsService(SqlitePathConnectMixin):
         if account is None or not account["credential_ref"]:
             return None
         raw = self.vault.get(account["credential_ref"])
-        if raw and self._is_revoked_fingerprint(credential_fingerprint(
+        if type(raw) is not str or not raw:
+            return None
+        if self._is_revoked_fingerprint(credential_fingerprint(
                 account["service_id"], _material_from_stored(raw))):
             return None
         return raw
@@ -648,8 +683,8 @@ class ConnectAppsService(SqlitePathConnectMixin):
         if not isinstance(token, dict):
             raise TokenRefreshError(
                 f"连接 {service_id} 凭据损坏，无法取 token")
-        access = str(token.get("access_token") or token.get("api_key")
-                     or token.get("bot_token") or "")
+        access = next((v for k in ("access_token", "api_key", "bot_token")
+                       if (v := credential_or_none(token.get(k), space=True))), "")
         expires_at = token.get("expires_at")
         # expiry-check-d: stored expiry judged within the
         # OAuth expires_in window (expiry_value sole
@@ -671,7 +706,7 @@ class ConnectAppsService(SqlitePathConnectMixin):
         if access and expires_f is not None \
                 and expires_f > time.time() + 60:
             return access
-        refresh = str(token.get("refresh_token") or "")
+        refresh = credential_or_none(token.get("refresh_token"), space=True) or ""
         if access and expires_f is None and not refresh \
                 and meta.get("token_non_expiring"):
             return access
@@ -698,8 +733,8 @@ class ConnectAppsService(SqlitePathConnectMixin):
             self._mark_account_invalid(account, actor, "exchange_error")
             raise TokenRefreshError(
                 f"连接 {service_id} refresh 换新失败：{exc}") from exc
-        if not isinstance(new_token, dict) \
-                or not new_token.get("access_token"):
+        if type(new_token) is not dict \
+                or not credential_or_none(new_token.get("access_token"), space=True):
             self._mark_account_invalid(
                 account, actor, "exchange_no_access_token")
             raise TokenRefreshError(
@@ -709,7 +744,7 @@ class ConnectAppsService(SqlitePathConnectMixin):
         from src.common.expiry_value import apply_expires_in
         apply_expires_in(merged, time.time())
         self.vault.set(ref, json.dumps(merged))
-        return str(merged["access_token"])
+        return credential_or_none(merged["access_token"], space=True) or ""
 
     def _mark_account_invalid(self, account, actor, detail):
         with self._conn() as c:
@@ -724,6 +759,13 @@ class ConnectAppsService(SqlitePathConnectMixin):
                           actor: str, *, verified: bool) -> Dict[str, Any]:
         """保存凭据。verified=True（真实上游验证成功）才 connected；
         否则 saved_unverified（已保存待验证），不冒充已连接。"""
+        verified = verified is True
+        judged_scopes = string_list_or_none(list(scopes)) \
+            if type(scopes) in (list, tuple) else None
+        if judged_scopes is None or type(stored) is not str \
+                or type(material) is not str:
+            raise ValueError("invalid credential payload")
+        scopes = judged_scopes
         fingerprint = credential_fingerprint(
             account["service_id"], material)
         if self._is_revoked_fingerprint(fingerprint):
@@ -765,25 +807,33 @@ class ConnectAppsService(SqlitePathConnectMixin):
                         validator: Optional[Callable[[str], bool]] = None
                         ) -> Dict[str, Any]:
         account = self._require(account_id)
-        api_key = str(api_key or "").strip()
+        api_key = credential_or_none(api_key, space=True) or ""
         if not api_key:
             raise ValueError("API Key 不能为空")
         # 上游验证：显式 validator 优先，其次真实端点校验。
         # True=上游确认 -> connected；False=上游明确拒绝 -> invalid
         # 不保存；None=无验证能力/无法确认 -> 已保存待验证。
         if validator is not None:
-            verdict: Optional[bool] = bool(validator(api_key))
+            verdict = validator(api_key)
+            verdict = verdict if verdict is True or verdict is False or verdict is None else None
         else:
             verdict = self._upstream_verifier(
                 account["service_id"], api_key)
+            verdict = verdict if verdict is True or verdict is False or verdict is None else None
         if verdict is False:
             with self._conn() as c:
                 self._set_status(c, account_id, "invalid",
                                  health_detail="api_key_validation_failed")
                 self._audit(c, account_id, "connect_invalid", actor, "")
             raise ValueError("API Key 上游校验失败，未保存")
-        use_scopes = scopes or list(PROVIDERS.get(
-            account["service_id"], {}).get("default_scopes") or [])
+        if scopes is not None:
+            use_scopes = string_list_or_none(scopes)
+            if use_scopes is None:
+                raise ValueError("invalid scopes")
+        else:
+            use_scopes = string_list_or_none(list(PROVIDERS.get(
+                account["service_id"], {}).get("default_scopes")
+                or [])) or []
         stored = json.dumps({"access_token": api_key,
                              "auth_method": "api_key"})
         return self._store_credential(
@@ -803,8 +853,9 @@ class ConnectAppsService(SqlitePathConnectMixin):
         account = self._require(account_id)
         if account["service_id"] != "wordpress":
             raise ValueError("该账号不是 WordPress 服务，不能走此连接")
-        site_url = str(site_url or "").strip()
-        username = str(username or "").strip()
+        site_url = display_text_or(site_url) if type(site_url) is str and len(site_url)<=2048 else ""
+        username = display_text_or(username)
+        app_password = credential_or_none(app_password) or ""
         if not site_url or not username or not app_password:
             raise ValueError("WordPress 站点地址、用户名、应用密码不能为空")
         check = validator or getattr(self, "_wordpress_validator", None)
@@ -835,12 +886,13 @@ class ConnectAppsService(SqlitePathConnectMixin):
         account = self._require(account_id)
         if account["service_id"] != "slack":
             raise ValueError("该账号不是 Slack 服务，不能走此连接")
-        bot_token = str(bot_token or "").strip()
+        bot_token = credential_or_none(bot_token, space=True) or ""
         if not bot_token.startswith("xoxb-"):
             raise ValueError(
                 "Slack Bot Token 须以 xoxb- 开头（Slack App → "
                 "OAuth & Permissions → Bot User OAuth Token）")
-        if not str(signing_secret or "").strip():
+        signing_secret = credential_or_none(signing_secret, space=True) or ""
+        if not signing_secret:
             raise ValueError(
                 "Slack Signing Secret 不能为空（Slack App → "
                 "Basic Information → Signing Secret）")
@@ -874,8 +926,8 @@ class ConnectAppsService(SqlitePathConnectMixin):
         account = self._require(account_id)
         if account["service_id"] != "whatsapp":
             raise ValueError("该账号不是 WhatsApp 服务，不能走此连接")
-        account_sid = str(account_sid or "").strip()
-        auth_token = str(auth_token or "").strip()
+        account_sid = display_text_or(account_sid)
+        auth_token = credential_or_none(auth_token, space=True) or ""
         if not account_sid or not auth_token:
             raise ValueError(
                 "WhatsApp 需 Twilio Account SID 与 Auth Token 成对填写")
@@ -908,7 +960,7 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 f"状态 {account['status']} 不可连接本地运行时")
         if account["credential_ref"]:
             raise ValueError("已有凭据的账号不走本地运行时连接")
-        ok = bool(probe())
+        ok = probe() is True
         now = time.time()
         with self._conn() as c:
             self._set_status(
@@ -1978,14 +2030,12 @@ def slack_account_credentials(
     raw = svc.credential_material_for_service("slack", space_id)
     if not raw:
         return None
-    try:
-        stored = json.loads(raw)
-    except (TypeError, ValueError):
+    from src.common.atomic_value import strict_json_loads
+    _ok, stored = strict_json_loads(raw)
+    if not _ok or type(stored) is not dict:
         return None
-    if not isinstance(stored, dict):
-        return None
-    token = str(stored.get("access_token") or stored.get("bot_token") or "")
-    secret = str(stored.get("signing_secret") or "")
+    token = credential_or_none(stored.get("access_token"), space=True) or credential_or_none(stored.get("bot_token"), space=True) or ""
+    secret = credential_or_none(stored.get("signing_secret"), space=True) or ""
     if not token or not secret:
         return None
     return {"bot_token": token, "signing_secret": secret}
