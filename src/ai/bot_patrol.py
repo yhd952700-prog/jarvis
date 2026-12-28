@@ -368,6 +368,8 @@ def _audit(action: str, outcome: str, details: Dict[str, Any]) -> None:
     state_change_audit(action, "bot_patrol", outcome, details,
                        fallback_principal="bot_patrol",
                        log_label="patrol audit failed", logger=logger)
+
+
 def _notify_best_effort(fn, *args, **kwargs) -> None:
     """Notification failure never blocks a restart or falsifies the
     round report (best-effort boundary in the module contract)."""

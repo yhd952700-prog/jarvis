@@ -31,7 +31,8 @@ def test_toast_avoids_bottom_controls_dynamically():
     # ci23 exact re-lock: b83 toast rules added (bottom:96px/top:auto)
     # on top of the top-anchored base; count pinned at five, no sixth.
     # 基线 top:18px/bottom:auto、全文件无 bottom:84px 复活。
-    assert SRC.count(".toast{") == 5  # +b83 bottom/inflow-era rules
+    assert SRC.count(".toast{") == 6  # +b83 bottom/inflow, beauty6 #toast override
+    assert "html[lang] body #toast.toast{top:auto;bottom:calc(var(--sp-8))}" in SRC
     assert ".toast{bottom:96px;max-width:calc(100vw - 32px);box-sizing:border-box}" in SRC
     assert ".toast{top:auto}" in SRC
     assert ".toast{position:fixed;left:50%;top:calc(var(--ctl-lg) + var(--sp-8));bottom:auto" in SRC

@@ -662,6 +662,14 @@ def _ledger_field(kind: str, value: Any, field: str = "") -> Any:
     if value is None:
         return None
     if kind == "text":
+        # ci34: key/link_key are sha256 hex digests by design; the
+        # secret-shaped label judgement drops ~0.5% of random
+        # digests, losing tombstones and re-alerting evicted
+        # entries. Exact digest shape crosses verbatim.
+        if field in ("key", "link_key") and type(value) is str \
+                and len(value) == 64 and all(
+                    ch in "0123456789abcdef" for ch in value):
+            return value
         if field in _LEDGER_IDENTITY_FIELDS:
             return _canonical_label(value, 8192)
         if type(value) is not str or len(value) > 8192 or any(

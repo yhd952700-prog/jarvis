@@ -478,10 +478,10 @@ def tailscale_cli_addresses(exe: Any, timeout: Any = 5.0) -> List[str]:
             pass
         return []
     reader.join(timeout=5)
-    if proc.returncode != 0 and not overflow:
+    # ci34: output past the 64KiB cap refuses the whole table
+    # (tailscale-check); a flood within the cap still yields
+    # its early CGNAT lines (remote-check, ~40KiB of lines).
+    if overflow or proc.returncode != 0:
         return []
-    # Overflow keeps the bounded prefix already captured: a
-    # flooding fake must not erase a real CGNAT line printed
-    # before the flood (remote-check); memory stays capped.
     text = b"".join(chunks).decode("utf-8", errors="replace")
     return tailscale_addresses_or_empty(text.splitlines()[:64])

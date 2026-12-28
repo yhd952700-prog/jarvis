@@ -41,13 +41,21 @@ def tags_or_empty(value: Any, cap: int = 50, chars: int = 200, *,
     else:
         return []
     out: List[str] = []
+    seen_raw: dict = {}
     for item in items:
         # Import surfaces cap tag length by truncation, not by
         # dropping the whole tag (memory-sweep2).
         tag = tag_or_none(item, 4096 if truncate else chars)
         if tag and truncate:
             tag = tag[:chars]
+        # ci34: dedupe=False keeps exact duplicates, but a shadow
+        # spelling (fullwidth/NBSP) of an already-present tag is
+        # the same tag, not a second one (tag-check-b).
+        if tag and not dedupe and tag in seen_raw \
+                and item != seen_raw[tag]:
+            continue
         if tag and (not dedupe or tag not in out):
+            seen_raw.setdefault(tag, item)
             out.append(tag)
             if len(out) >= cap:
                 break

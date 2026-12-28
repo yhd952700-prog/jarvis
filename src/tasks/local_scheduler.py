@@ -721,6 +721,27 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         expires = now + timedelta(seconds=self.host_lease_seconds)
         with self._lock:
             try:
+                # ci34 fencing: an already-expired lease is lost,
+                # never blindly renewed -- after a pause/clock jump
+                # past expiry another host may take over, and the
+                # old host renewing first would defeat takeover.
+                row = self._conn.execute(
+                    "SELECT expires_at FROM local_scheduler_host_lease"
+                    " WHERE id = 1 AND token = ?", (token,)).fetchone()
+                if row is not None:
+                    from src.common.expiry_value import (
+                        iso_expiry_or_none)
+                    held = iso_expiry_or_none(
+                        row[0], 10 * 365 * 86400.0, now=now,
+                        require_tz=False)
+                    held_naive = held.replace(tzinfo=None) \
+                        if held is not None else None
+                    from datetime import timezone as _tz
+                    now_naive = now.astimezone(_tz.utc).replace(
+                        tzinfo=None) if now.tzinfo is not None else now
+                    if held_naive is None or held_naive <= now_naive:
+                        raise SchedulerHostLeaseLost(
+                            "宿主租约已过期，停领新任务（fail-closed）")
                 cur = self._conn.execute(
                     "UPDATE local_scheduler_host_lease"
                     " SET heartbeat_at = ?, expires_at = ?"

@@ -61,7 +61,27 @@ def envelope_space_id(space_id: Any) -> str:
 
 def _judged_params(params):
     """Exact params or None; cleaning that drops/truncates
-    staged facts (secret keys, huge text) refuses whole."""
+    staged facts (secret keys, huge text) refuses whole.
+
+    ci34: esign params are staged facts (phase/ids/digests),
+    never content payloads, so strings stay bounded at 8192
+    even though the shared params cleaner now preserves long
+    content strings for content-carrying cores (ci33)."""
+    def _bounded(value, depth=0):
+        if depth > 6:
+            return False
+        if type(value) is str:
+            return len(value) <= 8192
+        if type(value) is dict:
+            return all(_bounded(k, depth + 1)
+                       and _bounded(v, depth + 1)
+                       for k, v in dict.items(value))
+        if type(value) in (list, tuple):
+            return all(_bounded(v, depth + 1) for v in value)
+        return True
+
+    if params is not None and not _bounded(params):
+        return None
     judged = failure_params_or_none(params)
     if judged is None:
         return None

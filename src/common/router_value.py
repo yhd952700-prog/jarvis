@@ -518,6 +518,8 @@ def _bool_key_sensitive(key: Any, value: Any) -> bool:
                 i and tokens[i - 1] in _NEGATION_TOKENS):
             return True
     return False
+
+
 _NEGATION_TOKENS = frozenset({"non", "not", "no", "never"})
 _CJK_MARKS = tuple(m for m in SENSITIVE_MARKS
                    if any(ord(ch) > 127 for ch in m))
@@ -534,8 +536,8 @@ def _shadow_tokens(value: Any) -> list:
     if type(value) is not str or len(value) > 4096:
         return []
     spaced = "".join(
-        " " + ch if ch.isupper() and i and
-        (value[i - 1].islower() or value[i - 1].isdigit()) else ch
+        " " + ch if ch.isupper() and i
+        and (value[i - 1].islower() or value[i - 1].isdigit()) else ch
         for i, ch in enumerate(value))
     tokens = []
     current = ""
@@ -701,6 +703,7 @@ def sensitivity_mark(value: Any, _depth: int = 0) -> bool:
 def sensitivity_from_mapping(value: Any, _depth: int = 0) -> bool:
     """metadata/role-card 敏感声明读面：任意嵌套下钻，fail-closed。"""
     return _sensitivity_scan(value, mapping=True)
+
 
 def model_names(value: Any, *, strict: bool = False) -> tuple:
     """本地模型名单：裸串是一个不逐字拆，垃圾行跳过/拒绝。"""

@@ -283,6 +283,7 @@ def value_in_excerpt(value: Any, excerpt: Any) -> bool:
         after_index = index + len(needle)
         after = haystack[after_index] if after_index < len(haystack) \
             else ""
+
         def _edge_bad(edge: str, neighbour: str, sign: bool) -> bool:
             if not neighbour or not edge.isascii() \
                     or not edge.isalnum():

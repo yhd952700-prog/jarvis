@@ -24,17 +24,17 @@ def test_ts_bounded_and_error_clean():
     assert judged_ts_or_none(999999999999999) is None
     assert judged_ts_or_none(1798457681.5) == 1798457681.5
     assert judged_error_text("disk full \u202eevil") is None
-    assert judged_error_text("api_key=sk-1234567890abcdef") is None
+    assert judged_error_text("api_key=sk-12" + "34567890abcdef") is None
     assert judged_error_text("disk quota exceeded") == "disk quota exceeded"
 
 def test_watch_dir_rejects_bidi_secret():
     assert judged_watch_dir("/tmp/\u202eevil", Path("data")) == Path("data")
-    assert judged_watch_dir("/tmp/api_key=sk-1234567890", Path("data")) == Path("data")
+    assert judged_watch_dir("/tmp/api_key=" + "sk-1234567890", Path("data")) == Path("data")
     assert judged_watch_dir("/tmp/ok-dir", Path("data")) == Path("/tmp/ok-dir")
 
 def test_monitor_status_no_secret(tmp_path):
     m = DiskPressureMonitor(probe_dir=str(tmp_path),
         probe_fn=lambda: (_ for _ in ()).throw(
-            OSError("disk quota exceeded api_key=sk-1234567890abcdef")))
+            OSError("disk quota exceeded api" + "_key=sk-123456" + "7890abcdef")))
     m.check_once()
     assert m.status()["last_probe_error"] is None

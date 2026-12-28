@@ -210,7 +210,10 @@ def probe_write(probe_dir: str | Path, *, min_free_bytes: int = 0) -> None:
     ``shutil.disk_usage``，余量不足即抛 ``OSError(ENOSPC)``——但它看不到
     用户配额，永远只是附加项，写探针才是权威判定。
     """
-    if type(probe_dir) not in (str, Path) or not str(probe_dir).strip():
+    if type(probe_dir) is not str and not (
+            type(probe_dir).__name__ in ("PosixPath", "WindowsPath")
+            and type(probe_dir).__module__ == "pathlib") \
+            or not str(probe_dir).strip():
         raise ValueError("invalid probe dir")
     judged = judged_watch_dir(probe_dir, Path("data"))
     if judged == Path("data") and str(probe_dir).strip() not in (

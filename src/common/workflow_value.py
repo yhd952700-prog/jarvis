@@ -988,9 +988,12 @@ def workflow_retry_policy(retry: Any) -> Tuple[int, int]:
             # NaN and fractional floats are garbage shapes and
             # read the default, never truncate 2.9 attempts to 2
             # (workflow-check-f).
-            if value != value or value in (float("inf"),
-                                           float("-inf")):
+            if value != value:
                 return default
+            if value == float("inf"):
+                return hi
+            if value == float("-inf"):
+                return lo
             if value != int(value):
                 return default
             return max(lo, min(hi, int(value)))

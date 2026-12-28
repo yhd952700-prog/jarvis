@@ -59,7 +59,10 @@ class LocalProofUnavailable(RuntimeError):
 
 def _resolve(data_dir: Optional[Path]) -> Path:
     if data_dir is not None:
-        if type(data_dir) not in (str, Path) or len(str(data_dir)) > 4096:
+        if type(data_dir) is not str and not (
+                type(data_dir).__name__ in ("PosixPath", "WindowsPath")
+                and type(data_dir).__module__ == "pathlib") \
+                or len(str(data_dir)) > 4096:
             raise LocalProofUnavailable("本机证明数据目录无效")
         return Path(data_dir).expanduser().resolve()
     return resolve_data_dir()

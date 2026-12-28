@@ -1,4 +1,4 @@
-"""Key-check-d: shadow/invisible integrity key, tag, path shapes."""
+"""Shadow/invisible integrity tag and path shapes (check d)."""
 from src.common.key_value import (
     integrity_tag_state,
     judged_integrity_key,

@@ -341,6 +341,7 @@ def judged_record(value: Any) -> Optional[dict]:
         return None
     if len(canonical) > _MAX_RECORD_CHARS:
         return None
+
     def _zero(node):
         if type(node) is float:
             return node + 0.0 if node else 0.0

@@ -39,7 +39,10 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
     _hash_chain_records_attr = "_events"
 
     def __init__(self, storage_path: str = "data/audit/events.json"):
-        if type(storage_path) not in (str, Path) \
+        if type(storage_path) is not str and not (
+                type(storage_path).__name__ in
+                ("PosixPath", "WindowsPath")
+                and type(storage_path).__module__ == "pathlib") \
                 or not str(storage_path) or "\x00" in str(storage_path):
             raise ValueError("audit store shape invalid: storage path")
         self.storage_path = Path(storage_path)

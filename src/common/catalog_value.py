@@ -130,6 +130,7 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
     compact = "".join(ch for ch in text if ch not in separators)
     # A separator may also stand in for the secret's own - or _
     # (ghp/.AAA for ghp_AAA), so judge those spellings too.
+
     def _folded(mark: str) -> str:
         out = []
         for ch in text:

@@ -151,6 +151,7 @@ def decider_allowed(requester: Any, approver: Any) -> bool:
     # Namespace prefixes are the same person too
     # (redteam-check-h): alice self-approved as agent:alice,
     # and a stored bot:alice requester was decided by alice.
+
     def _bare(text: str) -> str:
         # Separator and extended namespace spellings are the same
         # person too (owner-check-k; redteam-check-j/m approval

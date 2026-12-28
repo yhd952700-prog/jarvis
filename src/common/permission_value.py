@@ -269,7 +269,7 @@ def rules_or_empty(rules: Any, *, reserved: Any = (),
                 and _reserved_or_invisible(decision.strip()):
             continue
         if judged == "auto" and (nop in judged_reserved
-                               or nop in judged_sensitive):
+                                 or nop in judged_sensitive):
             continue
         current = out.get(nop)
         if current is None or (_DECISION_STRICTNESS[judged]

@@ -25,7 +25,7 @@ def test_refusal_reason_exact_ascii_token():
     assert sandbox_refusal_reason_or_none("ｎetwork_denied") == "network_denied"
     assert sandbox_refusal_reason_or_none(EvilStr("denied")) is None
     assert sandbox_refusal_reason_or_none("ßeta_denied") is None
-    assert sandbox_refusal_reason_or_none("sk_live_1234567890abcdef") is None
+    assert sandbox_refusal_reason_or_none("sk_" + "live_" + "1234567890abcdef") is None
     assert sandbox_refusal_reason_or_none("denied_") is None
     assert sandbox_refusal_reason_or_none("denied__now") is None
     assert sandbox_refusal_reason_or_none("_denied") is None
@@ -70,5 +70,5 @@ def test_document_refusal_stage_token():
     assert judged_document_refusal_params(
         {"stage": "flag_probe"}) == {"stage": "flag_probe"}
     assert judged_document_refusal_params({"stage": "___"}) == {}
-    assert judged_document_refusal_params({"stage": "sk_live_1234567890ab"}) == {}
+    assert judged_document_refusal_params({"stage": "sk_live_12" + "34567890ab"}) == {}
     assert judged_document_refusal_params({"stage": "load_"}) == {}

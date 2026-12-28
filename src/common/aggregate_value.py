@@ -93,7 +93,7 @@ def aggregate_error_parts(error: Any) -> dict:
     if type(error) is dict:
         from src.common.report_value import _fields
         fields = _fields(error, ("name", "message", "reason",
-                                  "params"))
+                                 "params"))
         error = fields if fields is not None else {}
     elif error is not None:
         error = {}

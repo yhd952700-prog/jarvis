@@ -44,7 +44,7 @@ def test_shadow_spellings_one_identity():
 
 def test_invisible_and_secret_text_rejected():
     assert p.text_or_empty("desc\u202eevil") == ""
-    assert p.text_or_empty("sk_"+"live_"+"abcdefghijklmnopqrstuvwx") == ""
+    assert p.text_or_empty("sk_" + "live_" + "abcdefghijklmnopqrstuvwx") == ""
     assert p.text_or_empty("café ★ ok") == "café ★ ok"
 
 

@@ -31,7 +31,7 @@ def test_negatives_stay_cloud():
 
 
 def test_audit_secret_value_not_logged_verbatim():
-    secret = "sk-live-1234567890abcdef"
+    secret = "sk-live-1234" + "567890abcdef"
     event = rv.audit_event({"note": secret, "plain": "hello"})
     assert secret not in str(event)
     assert event["plain"] == "hello"

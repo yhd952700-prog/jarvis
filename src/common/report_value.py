@@ -395,8 +395,8 @@ def judged_report_title(value: Any) -> str:
                        if ch not in "\n\t\r")):
         return ""
     folded = "".join(
-        ch if ch.isprintable() or
-        unicodedata.category(ch) == "Zs" else " "
+        ch if ch.isprintable()
+        or unicodedata.category(ch) == "Zs" else " "
         for ch in value)
     return _canonical_text(folded, 500)
 
@@ -439,7 +439,7 @@ def judged_report_verdict(value: Any) -> Optional[dict]:
     (report-check-f).
     """
     known = ("action", "source", "fmt_class", "prefixes",
-              "summary")
+             "summary")
     keys = _exact_keys(value) if type(value) is dict else None
     if keys is None:
         return None

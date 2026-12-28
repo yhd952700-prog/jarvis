@@ -126,6 +126,7 @@ class AuditPolicyEntry:
         # gate intermittently refuses such digests, breaking the
         # chain at a random entry.  Exact digest shape passes as
         # itself; genesis/empty/other tokens keep token judgement.
+
         def _hash_field(value):
             if value == "":
                 return True, ""

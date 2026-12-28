@@ -83,11 +83,22 @@ def judged_threshold(value: Any, default: int) -> int:
     return judged_bytes(value, default)
 
 
+def _concrete_path_text(value: Any) -> Optional[str]:
+    # ci34: type(Path(...)) is PosixPath/WindowsPath, never Path
+    # itself -- exact-Path checks refused every real Path (disk
+    # probe degraded on every boot). Concrete pathlib types only;
+    # evil Path subclasses stay refused.
+    if type(value).__name__ in ("PosixPath", "WindowsPath") \
+            and type(value).__module__ == "pathlib":
+        return str(value).strip()
+    return None
+
+
 def judged_watch_dir(value: Any, default: Path) -> Path:
     if type(value) is str:
         text = value.strip()
-    elif type(value) is Path:
-        text = str(value).strip()
+    elif _concrete_path_text(value) is not None:
+        text = _concrete_path_text(value)
     else:
         return default
     if not text or len(text) > 4096 or _unsafe_text(text) \
@@ -120,8 +131,8 @@ def judged_marker_path(value: Any) -> str:
     """Restart marker path: exact text, alias/secret refused, else ''."""
     if type(value) is str:
         text = value.strip()
-    elif type(value) is Path:
-        text = str(value).strip()
+    elif _concrete_path_text(value) is not None:
+        text = _concrete_path_text(value)
     else:
         return ""
     if not text or len(text) > 4096 or _unsafe_text(text) \

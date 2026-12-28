@@ -243,6 +243,7 @@ def webhook_payload_text_or_none(value: Any) -> Optional[str]:
     """投递 payload：dict、JSON 可序列化、≤256KiB，坏读 None。"""
     if type(value) is not dict or len(value) > 1000:
         return None
+
     def clean(node: Any, depth: int) -> Any:
         if depth > 32:
             raise ValueError

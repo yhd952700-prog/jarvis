@@ -585,7 +585,7 @@ def source_record_copy(value: Any) -> dict:
     """Deep-copied dict record; scalars wrapped; garbage ValueError."""
     record = value if type(value) is dict else {"value": value}
     copied = _deep_copy(record, 0,
-                         [_MAX_COPY_NODES, _MAX_COPY_CHARS])
+                        [_MAX_COPY_NODES, _MAX_COPY_CHARS])
     return copied if type(copied) is dict else {"value": copied}
 
 

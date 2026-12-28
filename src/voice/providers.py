@@ -325,6 +325,7 @@ def _load_tts_spend() -> Dict[str, Any]:
 
     return spend_ledger_or_empty(loaded)
 
+
 def _space_spend(ledger: Dict[str, Any], space: str, day_key: str, month_key: str):
     entry = ledger.get("spaces", {}).get(space) or {}
     from src.common.voice_value import spend_usd_or_zero

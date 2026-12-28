@@ -77,10 +77,6 @@ _WORD_RUN = re.compile(r"[^\W_]+", re.UNICODE)
 _MULTI_SPACE = re.compile(r" {2,}")
 
 
-
-
-
-
 def _has_substance(text: str) -> bool:
     return any(ch.isalnum()
                or unicodedata.category(ch).startswith("S")

@@ -137,11 +137,14 @@ def _invisible(text: str) -> bool:
 
 def _joiner_edge(text: str) -> bool:
     """ZWJ/ZWNJ only between letters/symbols, never an edge."""
+
+    def ok(c):
+        return bool(c) and unicodedata.category(c)[0] in "LNS"
+
     for i, ch in enumerate(text):
         if ch in ("\u200c", "\u200d"):
             prev = text[i - 1] if i else ""
             nxt = text[i + 1] if i + 1 < len(text) else ""
-            ok = lambda c: bool(c) and unicodedata.category(c)[0] in "LNS"
             if not (ok(prev) and ok(nxt)):
                 return True
     return False

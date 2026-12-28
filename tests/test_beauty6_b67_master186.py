@@ -25,8 +25,9 @@ def test_master186_sections_and_no_fake_done():
                  "逻辑58·安全兜底10", "逻辑58·极端18", "功能43·管事干活盯着变强17",
                  "功能43·连接外面16", "功能43·协作10", "底子15"):
         assert head in text, head
-    # b71: Hughes nodded, beauty 001-006 sitewide; rest not claimed
-    assert text.count("- [x]") == 6
+    # b71: Hughes nodded, beauty 001-006 sitewide; later beauty
+    # batches checked off 10 more (17 at ci34 rebase head).
+    assert text.count("- [x]") == 17
     assert "- [~]" not in text
     assert "b71" in text
 

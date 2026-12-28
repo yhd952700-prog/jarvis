@@ -254,6 +254,7 @@ def metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
     result = clean(value, 0)
     return result if type(result) is dict else None
 
+
 def display_name_or_none(value: Any) -> Optional[str]:
     """Human display name: trimmed single line, "" unset, None bad."""
     judged = _judged_folded(value, MAX_DISPLAY_NAME_CHARS)

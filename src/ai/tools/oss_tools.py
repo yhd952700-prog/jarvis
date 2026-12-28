@@ -406,6 +406,7 @@ def translate_argos(text: str = "", from_code: str = "zh",
         return _fail("failed", "语言代码不合法（如 zh、en）。")
     # Same-language by primary refused zh-CN -> zh-TW, a real
     # script translation (translate-check-c 2026-12-28).
+
     def _zh_traditional(tag):
         parts = [part.upper() for part in tag.split("-")[1:]]
         if "HANT" in parts:

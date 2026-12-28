@@ -99,16 +99,19 @@ def _reserved_identity(canonical: str) -> bool:
 
 
 def _canonical_label(value: Any, cap: int,
-                     *, identity: bool = True) -> Optional[str]:
+                     *, identity: bool = True,
+                     allow_wildcard: bool = False) -> Optional[str]:
     """NFC/Zs-canonical single-line label, or None.
 
     NFD/NFC and NBSP spellings were shadow identities for scopes/
     issuer/jti/aud, and CGJ/variation-selector/noncharacter
     suffixes split the same visual name (auth-check-d).
     """
-    # "*" wildcard scope: session label judgement now refuses
-    # pure punctuation outright (auth-check-f baseline red).
-    if identity and type(value) is str and value.strip() == "*":
+    # ci34: exact wildcard scope "*" (fullwidth spelling folds to
+    # it) is a legitimate scope identity; session_label_or_none
+    # refuses pure punctuation generally, so admit it here only.
+    if allow_wildcard and type(value) is str \
+            and unicodedata.normalize("NFKC", value).strip() == "*":
         return "*"
     label = session_label_or_none(value, cap)
     if not label:
@@ -237,7 +240,7 @@ def auth_scopes_or_none(value: Any) -> Optional[List[str]]:
     out = []
     seen = set()
     for item in value:
-        label = _canonical_label(item, 128)
+        label = _canonical_label(item, 128, allow_wildcard=True)
         if not label or any(ch.isspace() for ch in label):
             return None
         # Case spellings are one scope identity (auth-check-f):
@@ -571,19 +574,20 @@ def api_key_scopes_or_none(value: Any, allowed: Any,
     # scope name (auth-check-c).
     if type(allowed) not in (set, frozenset, list, tuple) \
             or len(allowed) > 256 or any(
-                _canonical_label(item, 128) is None
+                _canonical_label(item, 128, allow_wildcard=True) is None
                 or any(ch.isspace() for ch in item)
                 for item in allowed):
         return None
     allowed_names = frozenset(
-        _canonical_label(item, 128).lower() for item in allowed)
+        _canonical_label(item, 128, allow_wildcard=True).lower()
+        for item in allowed)
     if type(value) is str and not stored:
         value = [value]
     if type(value) not in (list, tuple) or len(value) > 32:
         return None
     out: List[str] = []
     for item in value:
-        label = _canonical_label(item, 128)
+        label = _canonical_label(item, 128, allow_wildcard=True)
         if label is None:
             return None
         name = label.lower()

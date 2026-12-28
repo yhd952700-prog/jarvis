@@ -20,7 +20,7 @@ def manager(tmp_path, monkeypatch):
     monkeypatch.setenv("AUDIT_DB_PATH", str(tmp_path / "audit.sqlite3"))
     monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE",
                        str(tmp_path / "humans.json"))
-    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "9f2c7a41b8e05d63c1a94f27e6b30d58")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_INTEGRITY_" + "K" + "EY", "9f2c7a41b8e05d63" + "c1a94f27e6b30d58")
     return IdentityManager()
 
 

@@ -626,7 +626,7 @@ def _decode_summary(verdict: Any,
     ordered = [summary["min"], summary["p25"], summary["p50"],
                summary["p75"], summary["max"]]
     tolerance = 1e-9 * max(1.0, abs(summary["min"]),
-                            abs(summary["max"]))
+                           abs(summary["max"]))
     if summary["std_dev"] < 0 or any(
             a > b + tolerance
             for a, b in zip(ordered, ordered[1:])) or not (

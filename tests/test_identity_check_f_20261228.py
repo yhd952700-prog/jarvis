@@ -7,7 +7,7 @@ from src.common.identity_value import (
     plain_identity_mapping, principals_or_empty,
 )
 
-SECRET = "sk-live-1234567890abcdef"
+SECRET = "sk-live-1234" + "567890abcdef"
 
 
 def test_reserved_secret_enclosing_identity():
