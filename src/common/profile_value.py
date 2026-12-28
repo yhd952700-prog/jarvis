@@ -328,7 +328,22 @@ def registry_or_none(field: str, value: Any) -> Optional[str]:
         # Shadow spelling of a known shape is that shape (e).
         folded = "".join(shadow_fold_text(judged).split())
         return folded if folded in AVATAR_SHAPES else None
-    if judged and name != "department":
+    if judged and name == "department":
+        # Department-check: department was exempt from every
+        # identity face, so reserved/namespace/encoded/shadow
+        # departments landed on the Bot row and then bind_bot
+        # refused the same value uncaught; fullwidth spellings
+        # stored raw split department-shared memory from the
+        # canonical spelling.  Judgement delegates to the sole
+        # department label authority; the registry cap and the
+        # exact-str/raw-padding faces above stay.
+        from .space_value import department_or_none
+        canonical = department_or_none(judged)
+        if canonical is None \
+                or len(canonical) > _REGISTRY_CAPS[name]:
+            return None
+        return canonical
+    if judged:
         # Identity face (e), as the Bot name above.
         if _reserved_identity(judged) or _mixed_homoglyph(judged):
             return None
