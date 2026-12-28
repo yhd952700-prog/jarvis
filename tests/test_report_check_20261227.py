@@ -30,8 +30,11 @@ def test_kpi_garbage_counts_never_crash_or_fake():
     for bad in ("5", -3, float("nan"), float("inf"), True, {"s": 1}):
         e.total_tasks_completed = bad; e.total_tasks_failed = 1
         r = e.generate_kpi_report()
-        assert r["completed_tasks"] == 0
-        assert r["success_rate"] == 0
+        # kpi-check-b: garbage counter reads 0, then totals
+        # reconcile upward with the judged per-agent sum
+        # (a1 completed 1) beside them -- never below it.
+        assert r["completed_tasks"] == 1
+        assert r["success_rate"] == 50.0
     a.completed_tasks = "2"
     r = e.generate_kpi_report()
     assert r["agent_stats"]["a1"]["completed"] == 0

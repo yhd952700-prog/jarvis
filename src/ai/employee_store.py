@@ -429,15 +429,22 @@ class EmployeeStore:
             return {"__unserializable__": str(value)}
 
     def _serialize_agent(self, agent: Agent) -> Dict[str, Any]:
+        # kpi-check-b: KPI counters judge on the way to disk
+        # too; tampered counts never persist as-is.
+        from src.common.aggregate_value import aggregate_latency
+        from src.common.report_value import report_count
         return {
             "id": agent.id,
             "agent_type": agent.agent_type,
             "name": agent.name,
             "system_prompt": agent.system_prompt,
             "status": agent.status.value,
-            "completed_tasks": agent.completed_tasks,
-            "failed_tasks": agent.failed_tasks,
-            "total_latency_ms": agent.total_latency_ms,
+            "completed_tasks": report_count(
+                getattr(agent, "completed_tasks", None)),
+            "failed_tasks": report_count(
+                getattr(agent, "failed_tasks", None)),
+            "total_latency_ms": aggregate_latency(
+                getattr(agent, "total_latency_ms", None)),
             "metadata": agent.metadata,
             "current_task": agent.current_task,
         }
@@ -460,6 +467,8 @@ class EmployeeStore:
         }
 
     def _serialize_employee(self, employee: Employee) -> Dict[str, Any]:
+        from src.common.agent_value import entries_or_empty
+        from src.common.report_value import report_count
         return {
             "name": employee.name,
             "agent_count": employee.agent_count,
@@ -488,18 +497,27 @@ class EmployeeStore:
             "task_queue": list(employee.task_queue),
             "completed_tasks": list(employee.completed_tasks),
             "failed_tasks": list(employee.failed_tasks),
-            "total_tasks_submitted": employee.total_tasks_submitted,
-            "total_tasks_completed": employee.total_tasks_completed,
-            "total_tasks_failed": employee.total_tasks_failed,
-            "total_goals_submitted": employee.total_goals_submitted,
-            "total_goals_completed": employee.total_goals_completed,
-            "total_goals_failed": employee.total_goals_failed,
-            "goals": list(employee.goals),
+            "total_tasks_submitted": report_count(getattr(
+                employee, "total_tasks_submitted", None)),
+            "total_tasks_completed": report_count(getattr(
+                employee, "total_tasks_completed", None)),
+            "total_tasks_failed": report_count(getattr(
+                employee, "total_tasks_failed", None)),
+            "total_goals_submitted": report_count(getattr(
+                employee, "total_goals_submitted", None)),
+            "total_goals_completed": report_count(getattr(
+                employee, "total_goals_completed", None)),
+            "total_goals_failed": report_count(getattr(
+                employee, "total_goals_failed", None)),
+            "goals": entries_or_empty(getattr(employee, "goals", None)),
         }
 
     def _deserialize_employee(
         self, data: Dict[str, Any], provider: Optional[BaseProvider] = None
     ) -> Employee:
+        from src.common.agent_value import entries_or_empty
+        from src.common.aggregate_value import aggregate_latency
+        from src.common.report_value import report_count
         # 未显式传入 provider 时保持 None：Employee 会在执行期按当前模型配置
         # 重新解析，避免名册长期持有构建时的旧 Key（改 Key 免重启）。
         emp = Employee(
@@ -544,9 +562,14 @@ class EmployeeStore:
                 system_prompt=ad.get("system_prompt", ""),
                 status=AgentStatus(ad["status"]),
                 current_task=ad.get("current_task"),
-                completed_tasks=int(ad.get("completed_tasks", 0)),
-                failed_tasks=int(ad.get("failed_tasks", 0)),
-                total_latency_ms=float(ad.get("total_latency_ms", 0.0)),
+                # kpi-check-b: int()/float() on stored garbage
+                # crashed the whole roster load (or counted
+                # True/negative/huge); KPI counts judge here.
+                completed_tasks=report_count(
+                    ad.get("completed_tasks")),
+                failed_tasks=report_count(ad.get("failed_tasks")),
+                total_latency_ms=aggregate_latency(
+                    ad.get("total_latency_ms")),
                 metadata=ad.get("metadata", {}) or {},
             )
             emp.agents[agent.id] = agent
@@ -578,13 +601,21 @@ class EmployeeStore:
         emp.task_queue = list(data.get("task_queue", []))
         emp.completed_tasks = list(data.get("completed_tasks", []))
         emp.failed_tasks = list(data.get("failed_tasks", []))
-        emp.total_tasks_submitted = int(data.get("total_tasks_submitted", 0))
-        emp.total_tasks_completed = int(data.get("total_tasks_completed", 0))
-        emp.total_tasks_failed = int(data.get("total_tasks_failed", 0))
-        emp.total_goals_submitted = int(data.get("total_goals_submitted", 0))
-        emp.total_goals_completed = int(data.get("total_goals_completed", 0))
-        emp.total_goals_failed = int(data.get("total_goals_failed", 0))
-        emp.goals = list(data.get("goals", []))
+        emp.total_tasks_submitted = report_count(
+            data.get("total_tasks_submitted"))
+        emp.total_tasks_completed = report_count(
+            data.get("total_tasks_completed"))
+        emp.total_tasks_failed = report_count(
+            data.get("total_tasks_failed"))
+        emp.total_goals_submitted = report_count(
+            data.get("total_goals_submitted"))
+        emp.total_goals_completed = report_count(
+            data.get("total_goals_completed"))
+        emp.total_goals_failed = report_count(
+            data.get("total_goals_failed"))
+        # A bare-string goals field is one goal, never its
+        # characters (kpi-check-b).
+        emp.goals = entries_or_empty(data.get("goals"))
         # 记录"刚读到的磁盘状态"，后续 save 只把本次调用产生的增量叠加回去。
         self._remember_baseline(emp, data)
         return emp

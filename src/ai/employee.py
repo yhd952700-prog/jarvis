@@ -658,12 +658,29 @@ class Employee:
                     == AgentStatus.BUSY.value:
                 agent.status = AgentStatus.IDLE
 
+    @staticmethod
+    def _canonical_goal_id(goal_id) -> Optional[str]:
+        # kpi-check-b: a shadow spelling (fullwidth/homoglyph)
+        # is the same goal, never a second submitted/finished
+        # count beside the bare id.
+        judged = employee_name_or_none(goal_id)
+        if not judged:
+            return None
+        from ..common.principal_names import shadow_fold_text
+        return shadow_fold_text(judged) or None
+
     def record_goal_submitted(self, goal_id: str) -> None:
         """Register a goal as submitted (counted once per goal_id)."""
-        judged = employee_name_or_none(goal_id)
+        judged = self._canonical_goal_id(goal_id)
         # employee-check: bare-string goals is one entry (never
         # substring membership), tampered counter judged.
-        self.goals = entries_or_empty(getattr(self, "goals", None))
+        # kpi-check-b: stock shadow duplicates collapse to one.
+        goals = []
+        for entry in entries_or_empty(getattr(self, "goals", None)):
+            canonical = self._canonical_goal_id(entry)
+            if canonical and canonical not in goals:
+                goals.append(canonical)
+        self.goals = goals
         self.total_goals_submitted = counter_judged(
             getattr(self, "total_goals_submitted", None))
         if judged and judged not in self.goals:
@@ -676,14 +693,26 @@ class Employee:
         ``state`` is the AgentRunState value ("completed" / "failed" /
         "cancelled"). A cancelled goal counts as failed for KPI purposes.
         """
-        judged = employee_name_or_none(goal_id)
+        judged = self._canonical_goal_id(goal_id)
         if judged is None:
+            return
+        # kpi-check-b: shadow state is that state; garbage or
+        # evil-subclass state never creates/burns a submitted
+        # goal (exact str only, vocab judged by report_value).
+        from ..common.report_value import judged_report_vocab
+        state = judged_report_vocab(
+            state, ("completed", "failed", "cancelled"))
+        if not state:
             return
         finished = getattr(self, "_finished_goals", None)
         if not isinstance(finished, (set, list, tuple)):
             finished = set()
         else:
-            finished = set(entries_or_empty(list(finished)))
+            finished = {
+                canonical for canonical in (
+                    self._canonical_goal_id(entry)
+                    for entry in entries_or_empty(list(finished)))
+                if canonical}
         self._finished_goals = finished
         self.total_goals_completed = counter_judged(
             getattr(self, "total_goals_completed", None))
@@ -1091,12 +1120,20 @@ class Employee:
                 status, ("pending", "assigned", "running",
                          "completed", "failed"))
 
-        pending = len([
-            t for t in tasks.values()
-            if _task_status(t) == "pending"])
-        running = len([
-            t for t in tasks.values()
-            if _task_status(t) == "running"])
+        # kpi-check-b: assigned work counted nowhere and
+        # terminal task rows / per-agent sums above the
+        # counters rode unreconciled; assigned is pending
+        # work, totals reconcile upward with judged rows.
+        statuses = [_task_status(t) for t in tasks.values()]
+        pending = statuses.count("pending") \
+            + statuses.count("assigned")
+        running = statuses.count("running")
+        completed = min(10 ** 12, max(
+            completed, statuses.count("completed"),
+            sum(s["completed"] for s in agent_stats.values())))
+        failed = min(10 ** 12, max(
+            failed, statuses.count("failed"),
+            sum(s["failed"] for s in agent_stats.values())))
         # kpi-check/report-check-h: counts reconcile with
         # the judged rows beside them; shadow pending/
         # running never hides work, identity fields judge
@@ -1107,9 +1144,10 @@ class Employee:
             "agent_count": len(agent_stats),
             "agent_types": report_text_list(
                 getattr(self, "agent_types", None)),
-            "total_tasks_submitted": max(report_count(
-                getattr(self, "total_tasks_submitted", None)),
-                completed + failed),
+            "total_tasks_submitted": min(10 ** 12, max(
+                report_count(
+                    getattr(self, "total_tasks_submitted", None)),
+                completed + failed + pending + running)),
             "completed_tasks": completed,
             "failed_tasks": failed,
             "success_rate": report_rate(completed, failed),
@@ -1363,6 +1401,11 @@ class AgentPool:
                 continue
             if kpi is None:
                 continue
+            # kpi-check-b: a blank/garbage row name falls
+            # back to the registry employee it is filed
+            # under; a judged display name is kept.
+            if not kpi["employee_name"]:
+                kpi["employee_name"] = name
             employee_kpis[name] = kpi
             total_submitted += kpi["total_tasks_submitted"]
             total_completed += kpi["completed_tasks"]

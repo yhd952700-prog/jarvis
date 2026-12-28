@@ -4176,6 +4176,64 @@ class AIStateManager(SingletonMixin):
 
     # ── Employee / Agent 操作 ──
 
+    @staticmethod
+    def _employee_stats_row(emp) -> Dict[str, Any]:
+        """Judged KPI stats row (kpi-check-b, report_value)."""
+        from src.common.report_value import clean_employee_stats_row
+        agents = getattr(emp, "agents", None)
+        queue = getattr(emp, "task_queue", None)
+        return clean_employee_stats_row({
+            "name": getattr(emp, "name", None),
+            "agent_count": len(agents) if type(agents) is dict else 0,
+            "total_tasks_submitted": getattr(
+                emp, "total_tasks_submitted", None),
+            "total_tasks_completed": getattr(
+                emp, "total_tasks_completed", None),
+            "total_tasks_failed": getattr(
+                emp, "total_tasks_failed", None),
+            "total_goals_submitted": getattr(
+                emp, "total_goals_submitted", None),
+            "total_goals_completed": getattr(
+                emp, "total_goals_completed", None),
+            "total_goals_failed": getattr(
+                emp, "total_goals_failed", None),
+            "task_queue_length": (
+                len(queue) if type(queue) in (list, tuple) else 0),
+        })
+
+    @staticmethod
+    def _agent_kpi_row(agent, employee_name=None) -> Dict[str, Any]:
+        """Judged per-agent KPI row (kpi-check-b)."""
+        from src.common.aggregate_value import aggregate_latency
+        from src.common.report_value import (
+            judged_report_identity, judged_report_vocab,
+            report_count, report_text)
+        from enum import Enum as _Enum
+        status = getattr(agent, "status", None)
+        row = {
+            "id": judged_report_identity(getattr(agent, "id", None)),
+            "agent_type": judged_report_identity(
+                getattr(agent, "agent_type", None)),
+            "name": judged_report_identity(
+                getattr(agent, "name", None), strict_colon=True),
+            "status": judged_report_vocab(
+                status.value if isinstance(status, _Enum) else status,
+                ("idle", "busy", "running", "paused", "stopped",
+                 "completed", "failed", "recovering")),
+            "current_task": report_text(
+                getattr(agent, "current_task", None)) or None,
+            "completed_tasks": report_count(
+                getattr(agent, "completed_tasks", None)),
+            "failed_tasks": report_count(
+                getattr(agent, "failed_tasks", None)),
+            "total_latency_ms": aggregate_latency(
+                getattr(agent, "total_latency_ms", None)),
+        }
+        if employee_name is not None:
+            row["employee_name"] = judged_report_identity(
+                employee_name, strict_colon=True)
+        return row
+
     def list_agents(
         self, viewer: Optional[GoalViewer] = None
     ) -> List[Dict[str, Any]]:
@@ -4186,18 +4244,11 @@ class AIStateManager(SingletonMixin):
             emp = store.load(ename)
             if emp is None or not self._employee_visible(emp, viewer):
                 continue
-            for agent in emp.agents.values():
-                result.append({
-                    "id": agent.id,
-                    "agent_type": agent.agent_type,
-                    "name": agent.name,
-                    "status": agent.status.value,
-                    "current_task": agent.current_task,
-                    "completed_tasks": agent.completed_tasks,
-                    "failed_tasks": agent.failed_tasks,
-                    "total_latency_ms": agent.total_latency_ms,
-                    "employee_name": emp.name,
-                })
+            agents = getattr(emp, "agents", None)
+            for agent in (agents.values()
+                          if type(agents) is dict else []):
+                result.append(self._agent_kpi_row(
+                    agent, getattr(emp, "name", None)))
         return result
 
     def get_agent(
@@ -4207,19 +4258,14 @@ class AIStateManager(SingletonMixin):
         employee, agent = self._find_employee_with_agent(agent_id)
         if agent is None or not self._employee_visible(employee, viewer):
             raise ValueError(f"Agent {agent_id} not found")
-        return {
-            "id": agent.id,
-            "agent_type": agent.agent_type,
-            "name": agent.name,
-            "status": agent.status.value,
-            "current_task": agent.current_task,
-            "completed_tasks": agent.completed_tasks,
-            "failed_tasks": agent.failed_tasks,
-            "total_latency_ms": agent.total_latency_ms,
-            "employee_name": employee.name,
-            "metadata": dict(agent.metadata),
-            "checkpoint_state": agent.checkpoint_state,
-        }
+        row = self._agent_kpi_row(
+            agent, getattr(employee, "name", None))
+        metadata = getattr(agent, "metadata", None)
+        row["metadata"] = dict(metadata) \
+            if type(metadata) is dict else {}
+        row["checkpoint_state"] = getattr(
+            agent, "checkpoint_state", None)
+        return row
 
     def pause_agent(
         self, agent_id: str, viewer: Optional[GoalViewer] = None
@@ -4278,17 +4324,7 @@ class AIStateManager(SingletonMixin):
                 "total_goals_failed": 0,
                 "task_queue_length": 0,
             }
-        return {
-            "name": emp.name,
-            "agent_count": len(emp.agents),
-            "total_tasks_submitted": emp.total_tasks_submitted,
-            "total_tasks_completed": emp.total_tasks_completed,
-            "total_tasks_failed": emp.total_tasks_failed,
-            "total_goals_submitted": emp.total_goals_submitted,
-            "total_goals_completed": emp.total_goals_completed,
-            "total_goals_failed": emp.total_goals_failed,
-            "task_queue_length": len(emp.task_queue),
-        }
+        return self._employee_stats_row(emp)
 
     # ── 按名员工生命周期（by-name hire / list / remove） ──
 
@@ -4630,18 +4666,11 @@ class AIStateManager(SingletonMixin):
         self, emp: "Employee", viewer: Optional[GoalViewer] = None
     ) -> Dict[str, Any]:
         """把一个真实 Employee 转成列表摘要（含员工实体字段）。"""
+        _agents = getattr(emp, "agents", None)
         agents = [
-            {
-                "id": a.id,
-                "agent_type": a.agent_type,
-                "name": a.name,
-                "status": a.status.value,
-                "current_task": a.current_task,
-                "completed_tasks": a.completed_tasks,
-                "failed_tasks": a.failed_tasks,
-                "total_latency_ms": a.total_latency_ms,
-            }
-            for a in emp.agents.values()
+            self._agent_kpi_row(a)
+            for a in (_agents.values()
+                      if type(_agents) is dict else [])
         ]
         owner = self._employee_owner(emp)
         read_only = bool(
@@ -4657,7 +4686,7 @@ class AIStateManager(SingletonMixin):
                 "贾维斯" if emp.name == self._SEED_DEFAULT_NAME else emp.name
             ),
             "employee_id": emp.stable_id(),
-            "agent_count": len(emp.agents),
+            "agent_count": len(agents),
             "agents": agents,
             "role_description": getattr(emp, "role_description", "") or "",
             "model": getattr(emp, "model", None) or None,
@@ -4671,17 +4700,7 @@ class AIStateManager(SingletonMixin):
             "status": status,
             "status_label": self._STATUS_LABELS.get(status, ""),
             "last_activity": self._last_activity_view(emp),
-            "stats": {
-                "name": emp.name,
-                "agent_count": len(emp.agents),
-                "total_tasks_submitted": emp.total_tasks_submitted,
-                "total_tasks_completed": emp.total_tasks_completed,
-                "total_tasks_failed": emp.total_tasks_failed,
-                "total_goals_submitted": emp.total_goals_submitted,
-                "total_goals_completed": emp.total_goals_completed,
-                "total_goals_failed": emp.total_goals_failed,
-                "task_queue_length": len(emp.task_queue),
-            },
+            "stats": self._employee_stats_row(emp),
         }
 
     def hire_employee(

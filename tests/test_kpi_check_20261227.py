@@ -88,7 +88,8 @@ def test_kpi_row_consistency_and_agent_stats():
             "!!!": {"completed": 5},
         },
     })
-    assert row["total_tasks_submitted"] == 100
+    # kpi-check-b: submitted also covers pending work
+    assert row["total_tasks_submitted"] == 102
     assert row["success_rate"] == 50.0
     assert row["pending_tasks"] == 2
     assert row["running_tasks"] == 0
@@ -123,7 +124,8 @@ def _employee():
 def test_generate_kpi_consistency_and_shadow_status():
     out = _employee().generate_kpi_report()
     assert out["agent_count"] == 1
-    assert out["total_tasks_submitted"] == 100
+    # kpi-check-b: submitted also covers pending/running
+    assert out["total_tasks_submitted"] == 105
     assert out["pending_tasks"] == 3
     assert out["running_tasks"] == 2
     assert out["agent_stats"]["a1"]["avg_latency_ms"] <= 1e12

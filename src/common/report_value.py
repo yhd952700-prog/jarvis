@@ -28,7 +28,8 @@ __all__ = [
     "judged_report_verdict", "judged_csv_prefixes",
     "judged_summary_agg", "judged_report_indices",
     "judged_eval_report", "judged_report_cell",
-    "clean_kpi_report_row", "judged_report_vocab",
+    "clean_kpi_report_row", "clean_employee_stats_row",
+    "judged_report_vocab",
     "judged_report_identity", "report_markdown_text",
 ]
 
@@ -446,9 +447,18 @@ def clean_kpi_report_row(row: Any) -> Optional[dict]:
     failed = report_count(fields.get("failed_tasks"))
     pending = report_count(fields.get("pending_tasks"))
     running = report_count(fields.get("running_tasks"))
-    submitted = max(report_count(
-        fields.get("total_tasks_submitted")), completed + failed)
     stats = _agent_stats(fields.get("agent_stats"))
+    # kpi-check-b: per-agent sums above the totals and
+    # pending/running work above submitted rode beside the
+    # reconciled terminal counts; totals reconcile upward
+    # with every judged row beside them, capped like counts.
+    completed = min(_MAX_COUNT, max(
+        completed, sum(s["completed"] for s in stats.values())))
+    failed = min(_MAX_COUNT, max(
+        failed, sum(s["failed"] for s in stats.values())))
+    submitted = min(_MAX_COUNT, max(report_count(
+        fields.get("total_tasks_submitted")),
+        completed + failed + pending + running))
     return {
         "employee_name": _identity_text(
             fields.get("employee_name"), strict_colon=True),
@@ -462,6 +472,45 @@ def clean_kpi_report_row(row: Any) -> Optional[dict]:
         "agent_stats": stats,
         "pending_tasks": pending,
         "running_tasks": running,
+    }
+
+
+def clean_employee_stats_row(row: Any) -> dict:
+    """Judged employee stats row (kpi-check-b).
+
+    The roster/stats faces echoed raw name/counters: a
+    secret name, container/negative/huge counts and
+    submitted below completed+failed rode to the API.
+    Counts judge like KPI counts, submitted reconciles
+    upward with terminal work, garbage reads zero/blank.
+    """
+    fields = _fields(row, (
+        "name", "agent_count", "total_tasks_submitted",
+        "total_tasks_completed", "total_tasks_failed",
+        "total_goals_submitted", "total_goals_completed",
+        "total_goals_failed", "task_queue_length"))
+    if fields is None:
+        fields = {}
+    completed = report_count(fields.get("total_tasks_completed"))
+    failed = report_count(fields.get("total_tasks_failed"))
+    goals_done = report_count(fields.get("total_goals_completed"))
+    goals_failed = report_count(fields.get("total_goals_failed"))
+    return {
+        "name": _identity_text(fields.get("name"),
+                               strict_colon=True),
+        "agent_count": report_count(fields.get("agent_count")),
+        "total_tasks_submitted": min(_MAX_COUNT, max(report_count(
+            fields.get("total_tasks_submitted")),
+            completed + failed)),
+        "total_tasks_completed": completed,
+        "total_tasks_failed": failed,
+        "total_goals_submitted": min(_MAX_COUNT, max(report_count(
+            fields.get("total_goals_submitted")),
+            goals_done + goals_failed)),
+        "total_goals_completed": goals_done,
+        "total_goals_failed": goals_failed,
+        "task_queue_length": report_count(
+            fields.get("task_queue_length")),
     }
 
 

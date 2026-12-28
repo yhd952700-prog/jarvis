@@ -423,8 +423,11 @@ def aggregate_latency(value: Any) -> float:
 
 
 def aggregate_name(value: Any) -> str:
-    from src.common.report_value import report_text
-    return report_text(value)
+    # kpi-check-b: employee/pool names are identities, not
+    # generic text (a namespace ``agent:pool`` rode beside
+    # the bare name); judged by the report identity face.
+    from src.common.report_value import judged_report_identity
+    return judged_report_identity(value, strict_colon=True)
 
 
 def aggregate_registry(value: Any) -> dict:
