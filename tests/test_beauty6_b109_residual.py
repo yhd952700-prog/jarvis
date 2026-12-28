@@ -9,7 +9,7 @@ def test_b109_calendar_roster_grid():
         g=seg(rel)
         assert '.jc-cal .jc-inline-acts{display:grid;grid-template-columns:1fr 1fr' in g, rel
         assert '.jc-cal .jc-inline-acts .chip{grid-row:1;grid-column:2;' in g, rel
-        assert '.roster-empty-brand{display:none!important}' in g, rel
+        assert '.roster-empty-brand.roster-empty-brand{display:none}' in g, rel
         assert '.cards{max-width:none}' in g, rel
 def test_b109_touch_empty_density():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:

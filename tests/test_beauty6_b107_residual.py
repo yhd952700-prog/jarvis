@@ -7,9 +7,9 @@ def seg(rel):
 def test_b107_pill_welcome():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
-        assert '.jc-apps-pills{padding-right:64px}' in g, rel
+        assert '.jc-apps-pills{padding-right:calc(var(--sp-10) + var(--sp-6))}' in g, rel
         assert '.empty-brand{width:160px;height:160px}' in g, rel
-        assert '.empty-welcome-t{font-size:28px}' in g, rel
+        assert '.empty-welcome-t{font-size:calc(var(--fs-24) + var(--sp-1))}' in g, rel
 def test_b107_main_switch():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
@@ -22,7 +22,7 @@ def test_b107_calendar_channels_tools():
         assert '.jc-cal .fc{height:auto}' in g, rel
         assert '#channelsWrap .cards{grid-template-columns:repeat(4,1fr);max-width:none}' in g, rel
         assert '#channelsWrap .cards>*:last-child{grid-column:auto}' in g, rel
-        assert '#phToolsWrap .app-card{gap:2px}' in g, rel
+        assert '#phToolsWrap .app-card{gap:var(--spx-2)}' in g, rel
 def test_b107_dual_identical():
     import hashlib
     a=(ROOT/'ui2-clean/index.html').read_bytes(); b=(ROOT/'ui2-workbench/index.html').read_bytes()

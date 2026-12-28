@@ -15,7 +15,7 @@ def test_b111_switch_skill_calendar():
 def test_b111_left_org_repeat():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
-        assert '.roster-empty-note.roster-empty-note{min-height:656px!important' in g, rel
+        assert '.roster-empty-note.roster-empty-note.roster-empty-note{min-height:656px' in g, rel
         assert '#orgWrap .org-empty-guide{min-height:560px}' in g, rel
     tsx=(ROOT/'frontend/src/workbench/calendar-island.tsx').read_text(encoding='utf-8')
     assert '<b>添加一条日程</b>' in tsx

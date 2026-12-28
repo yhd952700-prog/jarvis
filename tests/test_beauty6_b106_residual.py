@@ -8,7 +8,7 @@ def test_b106_spacing_roster():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
         assert '.empty-brand{width:128px;height:128px}' in g, rel
-        assert '.roster-empty-note{min-height:220px!important}' in g, rel
+        assert '.roster-empty-note{min-height:220px}' in g, rel
 def test_b106_main_pill():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)

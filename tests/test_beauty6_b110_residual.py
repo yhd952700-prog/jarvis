@@ -7,14 +7,14 @@ def seg(rel):
 def test_b110_switch_capsule_detail():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
-        assert '.set-wrap .card{padding:14px}' in g, rel
+        assert '.set-wrap .card{padding:calc(var(--sp-3) + var(--spx-2))}' in g, rel
         assert '.jc-apps-pills .chip{min-height:40px' in g, rel
         assert '.jc-skill-cats .chip{min-height:40px' in g, rel
         assert '.jc-builtin-detail{min-height:40px' in g, rel
 def test_b110_left_step_refresh():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
-        assert '.roster-empty-note.roster-empty-note{min-height:480px!important' in g, rel
+        assert '.roster-empty-note.roster-empty-note{min-height:480px' in g, rel
         assert '.empty-step-wait{opacity:.55' in g, rel
         assert 'cursor:not-allowed' in g, rel
 def test_b110_dual_identical():

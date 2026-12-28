@@ -13,11 +13,11 @@ def test_b108_calendar_work():
 def test_b108_welcome_tools():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
-        assert 'gap:40px;justify-content:center' in g, rel
+        assert 'gap:var(--sp-10);justify-content:center' in g, rel
         assert '.empty-brand{width:176px;height:176px}' in g, rel
-        assert '#phToolsWrap .jc-builtin-card{padding:10px 12px;gap:2px}' in g, rel
+        assert '#phToolsWrap .jc-builtin-card{padding:calc(var(--sp-2) + var(--spx-2)) var(--sp-3);gap:var(--spx-2)}' in g, rel
         assert '#phToolsWrap .jc-builtin-detail{min-height:28px' in g, rel
-        assert '#phToolsWrap .app-card{padding:8px 12px;gap:1px}' in g, rel
+        assert '#phToolsWrap .app-card{padding:var(--sp-2) var(--sp-3);gap:var(--spx-1)}' in g, rel
 def test_b108_switch_mcp_mascot():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
