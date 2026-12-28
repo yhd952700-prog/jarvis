@@ -26,6 +26,21 @@ from typing import Any, Dict, List, Optional, Sequence
 
 logger = logging.getLogger(__name__)
 
+from src.common.analytics_value import (
+    analytics_result_or_none,
+    analytics_rows_or_none,
+    analytics_space_ok,
+    analytics_space_or_none,
+    analytics_version,
+)
+
+
+def _unavailable(reason: str) -> Dict[str, Any]:
+    return {"engine": "duckdb", "available": False,
+            "reason": reason, "calls": 0, "total_tokens": 0,
+            "daily_by_model": [], "p95_total_tokens": None,
+            "cost_known_part": None, "cost_complete": False}
+
 
 def duckdb_status() -> Dict[str, Any]:
     """分析引擎状态（用量/设置面呈现；未装 extra 如实标）。"""
@@ -35,13 +50,13 @@ def duckdb_status() -> Dict[str, Any]:
         return {
             "engine": "duckdb",
             "available": False,
-            "reason": f"duckdb 未安装（{type(exc).__name__}: {exc}）；"
+            "reason": f"duckdb 未安装（{type(exc).__name__}）；"
                       "安装 analytics extra 后启用只读分析报表",
         }
     return {
         "engine": "duckdb",
         "available": True,
-        "version": str(getattr(duckdb, "__version__", "") or ""),
+        "version": analytics_version(getattr(duckdb, "__version__", "")),
         "note": "用量只读分析（SQLite 账本为唯一真相，duckdb 只聚合不落账）",
     }
 
@@ -63,6 +78,10 @@ def usage_analytics(
         return {**status, "calls": 0, "total_tokens": 0,
                 "daily_by_model": [], "p95_total_tokens": None,
                 "cost_known_part": None, "cost_complete": False}
+    judged_rows = analytics_rows_or_none(rows)
+    if judged_rows is None or not analytics_space_ok(space_id):
+        return _unavailable("分析输入形状非法")
+    judged_space = analytics_space_or_none(space_id)
     import duckdb
 
     connection = duckdb.connect(":memory:")
@@ -73,28 +92,16 @@ def usage_analytics(
             " space_id VARCHAR, tokens_in BIGINT, tokens_out BIGINT,"
             " cost DOUBLE)"
         )
-        if rows:
+        if judged_rows:
             connection.executemany(
                 "INSERT INTO usage_rows VALUES (?, ?, ?, ?, ?, ?, ?)",
-                [
-                    (
-                        str(row.get("created_at") or ""),
-                        str(row.get("model") or ""),
-                        str(row.get("actor") or ""),
-                        str(row.get("space_id") or ""),
-                        int(row.get("tokens_in") or 0),
-                        int(row.get("tokens_out") or 0),
-                        (None if row.get("cost") is None
-                         else float(row["cost"])),
-                    )
-                    for row in rows
-                ],
+                judged_rows,
             )
         where = ""
         params: List[Any] = []
-        if space_id is not None:
+        if judged_space is not None:
             where = " WHERE space_id = ?"
-            params = [str(space_id)]
+            params = [judged_space]
         totals = connection.execute(
             "SELECT COUNT(*) AS calls,"
             " COALESCE(SUM(tokens_in + tokens_out), 0) AS total_tokens,"
@@ -112,43 +119,21 @@ def usage_analytics(
             " SUM(cost) AS cost_known,"
             " COUNT(*) FILTER (WHERE cost IS NULL) AS unpriced"
             f" FROM usage_rows{where}"
-            " GROUP BY date, model ORDER BY date, model",
+            " GROUP BY date, model ORDER BY date, model"
+            " LIMIT 10001",
             params,
         ).fetchall()
-        return {
-            **status,
-            "space_id": space_id,
-            "calls": int(totals[0] or 0),
-            "total_tokens": int(totals[1] or 0),
-            "cost_known_part": round(float(totals[2] or 0.0), 6),
-            "cost_complete": int(totals[3] or 0) == 0,
-            "p95_total_tokens": (
-                None if totals[4] is None else float(totals[4])),
-            "daily_by_model": [
-                {
-                    "date": str(row[0] or ""),
-                    "model": str(row[1] or ""),
-                    "calls": int(row[2] or 0),
-                    "tokens_in": int(row[3] or 0),
-                    "tokens_out": int(row[4] or 0),
-                    "total_tokens": int(row[5] or 0),
-                    "cost_known_part": (
-                        None if row[6] is None
-                        else round(float(row[6]), 6)),
-                    "cost_complete": int(row[7] or 0) == 0,
-                }
-                for row in daily
-            ],
-        }
+        judged = analytics_result_or_none(totals, daily)
+        if judged is None:
+            return _unavailable("分析结果形状非法")
+        return {**status, "space_id": judged_space, **judged}
     except Exception as exc:  # noqa: BLE001 - 分析失败不拖垮用量页
-        logger.warning("duckdb usage analytics failed: %s", exc)
-        return {
-            "engine": "duckdb",
-            "available": False,
-            "reason": f"duckdb 分析查询失败（{type(exc).__name__}: {exc}）",
-            "calls": 0, "total_tokens": 0, "daily_by_model": [],
-            "p95_total_tokens": None, "cost_known_part": None,
-            "cost_complete": False,
-        }
+        logger.warning("duckdb usage analytics failed: %s",
+                       type(exc).__name__)
+        return _unavailable(
+            f"duckdb 分析查询失败（{type(exc).__name__}）")
     finally:
-        connection.close()
+        try:
+            connection.close()
+        except Exception:  # noqa: BLE001 - 关闭失败不掩盖结果
+            pass
