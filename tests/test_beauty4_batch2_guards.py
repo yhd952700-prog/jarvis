@@ -163,7 +163,7 @@ def test_scrollbar_tokens_light_dark():
     assert ".jc-apps-pills::-webkit-scrollbar{display:none}" in css
     # ci22 b82 category one-row: pills scroll-x with fade mask,
     # scrollbar hidden both engines (webkit rule above + thin-none)
-    assert css.count("scrollbar-width:none") == 3  # b102 work-tabs one-row scroll
+    assert css.count("scrollbar-width:none") == 4  # b102 work-tabs + b103 apps-pills one-row scroll
 
 
 def test_sheet_drag_rebound_and_thresholds():
