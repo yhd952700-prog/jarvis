@@ -111,11 +111,10 @@
         /* --jb5-* 启动屏专用命名空间登记：只在 #jarvis-boot.jb5-boot
            内定义/使用，不进全局令牌层；跳过键高 44px。 */
         #jarvis-boot.jb5-boot{
-          --jb5-ink:#2b2620; --jb5-muted:#8a7f70; --jb5-greet:#8a6f4d;
+          --jb5-ink:#232a31; --jb5-muted:#7c8794; --jb5-greet:#232a31;
           position:fixed; inset:0; z-index:9999; overflow:hidden;
           color:var(--jb5-ink);
-          background:radial-gradient(120vmin 90vmin at 50% 30%,
-            #fff8ec,#f7ead2 55%,#efe0c8);
+          background:#f4f6f8;
           font-family:system-ui,-apple-system,"PingFang SC",
             "Microsoft YaHei",sans-serif;
           opacity:0; transition:opacity .55s ease;
@@ -123,36 +122,50 @@
         #jarvis-boot.jb5-boot.jb5-visible{opacity:1}
         #jarvis-boot.jb5-boot.jb5-leaving{opacity:0;pointer-events:none}
         #jarvis-boot.jb5-boot *{box-sizing:border-box}
-        #jarvis-boot.jb5-boot .jb5-sun{
-          position:absolute;left:50%;top:16%;width:34vmin;height:34vmin;
+        #jarvis-boot.jb5-boot .jb5-sun,#jarvis-boot.jb5-boot .jb5-glow{
+          position:absolute;left:50%;top:46%;width:110vmin;height:110vmin;
           transform:translate(-50%,-50%);border-radius:50%;
-          background:radial-gradient(circle,#fff3d6 0%,#ffe3ae55 45%,
-            transparent 70%);
+          background:radial-gradient(circle,rgba(255,255,255,.95) 0%,
+            rgba(255,255,255,.45) 42%,transparent 68%);
           opacity:0;transition:opacity 1.2s;pointer-events:none}
         #jarvis-boot.jb5-boot .jb5-sun.jb5-in{opacity:1}
         #jarvis-boot.jb5-boot canvas.jb5-cv{
           position:absolute;inset:0;width:100%;height:100%;
           pointer-events:none}
         #jarvis-boot.jb5-boot .jb5-greet{
-          position:absolute;left:0;right:0;top:3vmin;z-index:4;
-          text-align:center;font-size:clamp(15px,2.4vmin,22px);
-          color:var(--jb5-greet);font-weight:600;letter-spacing:.12em;
+          position:absolute;left:0;right:0;top:7vh;z-index:4;
+          text-align:center;font-size:clamp(20px,3.4vmin,32px);
+          color:var(--jb5-greet);font-weight:300;letter-spacing:.42em;
+          text-indent:.42em;
           opacity:0;transition:opacity .8s}
         #jarvis-boot.jb5-boot .jb5-greet.jb5-in{opacity:1}
         #jarvis-boot.jb5-boot .jb5-bands{
-          position:absolute;left:50%;top:47%;
+          position:absolute;left:50%;top:52%;
           transform:translate(-50%,-50%);width:min(92vmin,98vw);
-          display:flex;flex-direction:column;gap:1.6vmin}
+          display:flex;flex-direction:column;gap:.7vmin}
         #jarvis-boot.jb5-boot .jb5-band{
           border-radius:22px;padding:1.4vmin 1.6vmin;opacity:0;
           transform:translateY(14px);transition:all .7s ease}
         #jarvis-boot.jb5-boot .jb5-band.jb5-in{opacity:1;transform:none}
-        #jarvis-boot.jb5-boot .jb5-band:nth-child(1){
-          background:linear-gradient(90deg,#fdeeda,#fdf3e3)}
-        #jarvis-boot.jb5-boot .jb5-band:nth-child(2){
-          background:linear-gradient(90deg,#eaf2e4,#f2f6ec)}
-        #jarvis-boot.jb5-boot .jb5-band:nth-child(3){
-          background:linear-gradient(90deg,#e8eef7,#f0f3fa)}
+        #jarvis-boot.jb5-boot .jb5-band{background:transparent}
+        #jarvis-boot.jb5-boot .jb5-scene{display:none}
+        #jarvis-boot.jb5-boot .jb5-disc{position:relative;border-radius:50%;
+          overflow:hidden;background:#fff;margin:0 auto;
+          box-shadow:0 10px 24px rgba(35,50,70,.14)}
+        #jarvis-boot.jb5-boot .jb5-shadow{height:10px;width:72%;
+          margin:6px auto 0;border-radius:50%;
+          background:radial-gradient(ellipse,rgba(35,50,70,.22),transparent 70%)}
+        #jarvis-boot.jb5-boot .jb5-acc{position:absolute;left:50%;top:-4%;
+          width:34%;height:22%;transform:translateX(-50%) rotate(-8deg);
+          display:none;z-index:2}
+        #jarvis-boot.jb5-boot.jb5-festive .jb5-acc{display:block;
+          background:linear-gradient(135deg,#f6b8c9,#f28bab);
+          clip-path:polygon(50% 0,100% 100%,0 100%)}
+        #jarvis-boot.jb5-boot .jb5-ceo-card{transform:translateY(30px) scale(.62)}
+        #jarvis-boot.jb5-boot .jb5-ceo-card.jb5-in{transform:scale(1.18)}
+        #jarvis-boot.jb5-boot .jb5-caption{display:none}
+        #jarvis-boot.jb5-boot .jb5-card img{max-height:16.5vh;margin:0 auto}
+        @media(max-width:640px){#jarvis-boot.jb5-boot .jb5-card img{max-height:10.5vh}#jarvis-boot.jb5-boot .jb5-bands{top:50%}}
         #jarvis-boot.jb5-boot .jb5-scene{
           font-size:clamp(10px,1.4vmin,13px);color:#9a8a72;
           font-weight:600;letter-spacing:.18em;margin-bottom:.6vmin}
@@ -182,8 +195,8 @@
           text-align:center;cursor:pointer}
         #jarvis-boot.jb5-boot .jb5-card.jb5-in{opacity:1;transform:none}
         #jarvis-boot.jb5-boot .jb5-card img{
-          width:100%;aspect-ratio:1;object-fit:contain;border-radius:16px;
-          mix-blend-mode:multiply;
+          width:100%;aspect-ratio:1;object-fit:cover;border-radius:50%;
+          display:block;
           animation:jb5-bob 1.15s ease-in-out infinite alternate;
           transition:transform .25s}
         #jarvis-boot.jb5-boot .jb5-card:nth-child(odd) img{
@@ -202,7 +215,7 @@
           40%{transform:translateY(-18px) scale(1.08)}
           100%{transform:translateY(0)}}
         #jarvis-boot.jb5-boot .jb5-role{
-          font-size:clamp(10px,1.5vmin,14px);font-weight:600;margin-top:2px}
+          font-size:clamp(10px,1.5vmin,14px);font-weight:300;margin-top:2px;opacity:.75}
         #jarvis-boot.jb5-boot .jb5-work{
           font-size:clamp(9px,1.3vmin,12px);color:var(--jb5-muted)}
         #jarvis-boot.jb5-boot .jb5-dots i{
@@ -232,8 +245,9 @@
           background:#65c79a}
         #jarvis-boot.jb5-boot .jb5-skip{
           position:absolute;right:18px;bottom:16px;z-index:5;
-          min-height:44px;padding:9px 18px;font-size:14px;cursor:pointer;
-          border:1px solid #d8cfc2;background:#fffdf9;border-radius:999px;
+          min-height:44px;padding:9px 18px;font-size:12px;cursor:pointer;
+          letter-spacing:.3em;border:1px solid rgba(120,135,150,.25);
+          background:transparent;border-radius:999px;opacity:.45;
           color:var(--jb5-ink)}
         #jarvis-boot.jb5-boot .jb5-skip:focus-visible{
           outline:2px solid var(--jb5-greet);outline-offset:2px}
@@ -241,17 +255,22 @@
         #jarvis-boot.jb5-boot.jb5-simple *:before,
         #jarvis-boot.jb5-boot.jb5-simple *:after{
           animation:none;transition:none}
-        #jarvis-boot.jb5-boot.jb5-dark{
-          background:radial-gradient(120vmin 90vmin at 50% 30%,#3a2f22,#2a2118 55%,#1f1811);
-          color:#f3e9d7}
-        #jarvis-boot.jb5-boot.jb5-dark .jb5-band:nth-child(1){background:linear-gradient(90deg,#43331f,#3d2f1e)}
-        #jarvis-boot.jb5-boot.jb5-dark .jb5-band:nth-child(2){background:linear-gradient(90deg,#2e3a28,#2b3526)}
-        #jarvis-boot.jb5-boot.jb5-dark .jb5-band:nth-child(3){background:linear-gradient(90deg,#28303f,#262d3a)}
-        #jarvis-boot.jb5-boot.jb5-dark .jb5-skip{background:#33291c;color:#f3e9d7;border-color:#5a4a33}
+        #jarvis-boot.jb5-boot.jb5-dark{background:#141a21;color:#e8edf2;
+          --jb5-ink:#e8edf2;--jb5-greet:#e8edf2;--jb5-muted:#93a3b5}
+        #jarvis-boot.jb5-boot.jb5-dark .jb5-glow{
+          background:radial-gradient(circle,rgba(140,175,220,.20) 0%,
+            rgba(140,175,220,.07) 45%,transparent 68%)}
+        #jarvis-boot.jb5-boot.jb5-dark .jb5-disc{
+          box-shadow:0 10px 26px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.08)}
+        #jarvis-boot.jb5-boot.jb5-dark .jb5-shadow{
+          background:radial-gradient(ellipse,rgba(0,0,0,.55),transparent 70%)}
+        #jarvis-boot.jb5-boot.jb5-dark .jb5-skip{color:#e8edf2}
         #jarvis-boot.jb5-boot.jb5-dark .jb5-card img{mix-blend-mode:normal}
+        @media(prefers-color-scheme: dark){
+          #jarvis-boot.jb5-boot:not(.jb5-light){background:#141a21;color:#e8edf2}}
         #jarvis-boot.jb5-boot.jb5-en .jb5-work{min-height:2.4em}
-        #jarvis-boot.jb5-boot .jb5-hint{position:absolute;right:18px;bottom:72px;z-index:5;font-size:12px;color:var(--jb5-muted);opacity:.75}
-        #jarvis-boot.jb5-boot .jb5-ceo{position:absolute;left:0;right:0;bottom:3.2vmin;text-align:center;font-size:13px;color:var(--jb5-muted)}
+        #jarvis-boot.jb5-boot .jb5-hint{position:absolute;right:18px;bottom:72px;z-index:5;font-size:12px;color:var(--jb5-muted);opacity:.28;letter-spacing:.3em}
+        #jarvis-boot.jb5-boot .jb5-ceo{position:absolute;left:0;right:0;bottom:3.2vmin;text-align:center;font-size:12px;font-weight:300;letter-spacing:.24em;color:var(--jb5-muted);opacity:.8}
         #jarvis-boot.jb5-boot.jb5-festive .jb5-caption{color:#b3402e}
         #jarvis-boot.jb5-boot.jb5-festive .jb5-greet{color:#b3402e}
         #jarvis-boot.jb5-boot.jb5-many .jb5-card img{max-height:11vh;margin:0 auto}
@@ -272,7 +291,9 @@
     overlay.setAttribute("role", "status");
     overlay.setAttribute("aria-label", "JARVIS 正在启动");
     overlay.setAttribute("aria-live", "polite");
-    var dark = document.documentElement.getAttribute("data-theme") === "dark";
+    var themeAttr = document.documentElement.getAttribute("data-theme");
+    var dark = themeAttr === "dark" || (!themeAttr && !!(window.matchMedia &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches));
     if (dark) overlay.classList.add("jb5-dark");
     if (COUNT > 14) overlay.classList.add("jb5-many");
     var en = false;
@@ -304,7 +325,7 @@
       : (hour < 6 ? "夜深了" : hour < 12 ? "早上好"
         : hour < 18 ? "下午好" : "晚上好") + "，今天也一起干活";
     overlay.innerHTML =
-      '<div class="jb5-sun" aria-hidden="true"></div>' +
+      '<div class="jb5-sun jb5-glow" aria-hidden="true"></div>' +
       '<canvas class="jb5-cv" aria-hidden="true"></canvas>' +
       '<div class="jb5-greet"></div>' +
       '<div class="jb5-bands"></div>' +
@@ -362,7 +383,16 @@
           this.style.visibility = "hidden";
         });
         if (FAMILY[i].src) img.src = FAMILY[i].src;
-        card.appendChild(img);
+        var disc = document.createElement("div");
+        disc.className = "jb5-disc";
+        var acc = document.createElement("div");
+        acc.className = "jb5-acc"; acc.setAttribute("aria-hidden", "true");
+        disc.appendChild(acc); disc.appendChild(img);
+        card.appendChild(disc);
+        var shadow = document.createElement("div");
+        shadow.className = "jb5-shadow"; shadow.setAttribute("aria-hidden", "true");
+        card.appendChild(shadow);
+        if (i === 0) card.classList.add("jb5-ceo-card");
         var role = document.createElement("div");
         role.className = "jb5-role";
         role.textContent = FAMILY[i].role;
@@ -557,7 +587,7 @@
         timers.push(window.setTimeout(function () {
           burst(card, FAMILY[i].color);
           if (card) card.classList.add("jb5-in");
-        }, 480 + i * 85));
+        }, 480 + (i === 0 ? 0 : 120 + (i - 1) * 85)));
       });
       timers.push(window.setTimeout(function () {
         parts.forEach(function (p) { p.sp *= 0.15; });
