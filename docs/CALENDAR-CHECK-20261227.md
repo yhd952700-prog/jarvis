@@ -85,3 +85,38 @@ ruff F,E9 净。
 未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、
 真 CalDAV/真账号。存量坏行不回写不删（Hughes 已批删，
 须备份+清单+CI 绿轮，本线未删）。
+
+## 续批 d（2026-12-27）
+
+范围：日历残留 exact/secret/bidi/无界形状；首批 store
+入参/存量行、续批 b 双引擎信封、续批 c verdict 回填
+不重做，探针只临时目录先实证全中。判定仍归唯一权威
+`src/common/calendar_value.py`（secret 形委托
+`redaction.contains_secret`）。
+
+真缺陷：secret 形/bidi/代理字符标题账号照进 store 并
+回吐；CalDAV 坏端口/百分号编码主机/fragment secret
+照过；evil int/tzinfo 子类钩子崩回吐；账号集垃圾洪泛
+无界扫描；坏账号存量行读成根旧数据、倒置存量 end
+照留、secret 标题行照读；evil CalendarEvent 子类
+property 钩子崩回吐；due 窗口 9999 年溢出崩；.ics
+代理字符文本原始 UnicodeEncodeError、组件无界逐个
+过判定门、垃圾 dtstart 崩整批；CalDAV 日历/事件无界、
+一坏事件中止整轮同步；list 无界物化。
+
+修复：文本判定拒 Cc/Cf/Cs 与 secret 形；CalDAV 书面
+端口/百分号主机/fragment 判定；due 只认 exact int；
+tzinfo 判定转 plain UTC、钩子异常读 None；账号扫描
+封顶；坏账号行跳过不读根、倒置 end 读 None；事件
+exact 类型+实例字典字段；due 窗口钳制；.ics 编码
+中性拒绝、组件封顶、dt 判定跳坏行；CalDAV 封顶
+逐事件跳坏；list 扫描封顶。
+
+验证：守卫先红 6 后绿 6；窄回归 calendar 全套 36
+passed + ledger 13 passed（`--noconftest` 高载标注，
+终态以 CI 为准）；ruff F,E9 净；tests 零删除。
+
+未验：CI 终态、全量 conftest、常驻旧树、Windows
+真机、真 CalDAV/真账号。存量坏行读面清洗/跳过不
+回写不删（Hughes 已批删，须备份+清单+CI 绿轮，
+本线未删）。

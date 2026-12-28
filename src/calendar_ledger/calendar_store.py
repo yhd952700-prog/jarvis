@@ -23,7 +23,8 @@ from pathlib import Path
 from typing import Collection, List, Optional
 
 from src.common.calendar_value import (
-    DESCRIPTION_MAX, ICS_MAX_BYTES, LOCATION_MAX, SOURCE_MAX,
+    COMPONENT_MAX, DESCRIPTION_MAX, EVENT_SCAN_MAX, ICS_MAX_BYTES,
+    LOCATION_MAX, SOURCE_MAX,
     TITLE_MAX, UID_MAX, account_ids_or_none, account_or_none,
     caldav_url_or_none, datetime_or_none, due_minutes,
     event_id_or_none, judged_calendar_verdict, path_or_none,
@@ -173,8 +174,14 @@ class CalendarStore(SqlitePathConnectMixin):
         if row["end"]:
             try:
                 end = _utc(datetime.fromisoformat(row["end"]))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 end = None
+            if end is not None and end < start:
+                end = None  # inverted stock end reads None
+        account = account_or_none(
+            row["account_id"] if "account_id" in row.keys() else "")
+        if account is None:
+            return None  # bad account row is not root legacy
         return CalendarEvent(
             id=event_id, title=title, start=start, end=end,
             location=text_or_none(row["location"], LOCATION_MAX,
@@ -183,28 +190,36 @@ class CalendarStore(SqlitePathConnectMixin):
                                      allow_empty=True) or "",
             source=text_or_none(row["source"], SOURCE_MAX) or "local",
             uid=text_or_none(row["uid"], UID_MAX, allow_empty=True) or "",
-            account_id=account_or_none(
-                row["account_id"] if "account_id" in row.keys() else "") or "",
+            account_id=account,
         )
 
     @staticmethod
     def _validate(event: CalendarEvent, method: str = "add") -> None:
-        if not isinstance(event, CalendarEvent):
+        # calendar-check-d: exact type + instance dict only,
+        # subclass property hooks never run or echo.
+        if type(event) is not CalendarEvent:
             raise ValueError("日程字段无效。")
-        title = text_or_none(event.title, TITLE_MAX, allow_empty=True)
-        location = text_or_none(event.location, LOCATION_MAX, allow_empty=True)
-        description = text_or_none(event.description, DESCRIPTION_MAX,
-                                   allow_empty=True)
-        source = text_or_none(event.source, SOURCE_MAX, allow_empty=True)
-        uid = text_or_none(event.uid, UID_MAX, allow_empty=True)
-        account = account_or_none(event.account_id)
-        event_id = event_id_or_none(event.id) if event.id else ""
-        start = datetime_or_none(event.start)
-        end = datetime_or_none(event.end) if event.end is not None else None
+        fields = event.__dict__
+        title = text_or_none(fields.get("title"), TITLE_MAX,
+                             allow_empty=True)
+        location = text_or_none(fields.get("location"), LOCATION_MAX,
+                                allow_empty=True)
+        description = text_or_none(fields.get("description"),
+                                   DESCRIPTION_MAX, allow_empty=True)
+        source = text_or_none(fields.get("source"), SOURCE_MAX,
+                              allow_empty=True)
+        uid = text_or_none(fields.get("uid"), UID_MAX, allow_empty=True)
+        account = account_or_none(fields.get("account_id"))
+        raw_id = fields.get("id")
+        event_id = "" if raw_id == "" and type(raw_id) is str \
+            else event_id_or_none(raw_id)
+        start = datetime_or_none(fields.get("start"))
+        raw_end = fields.get("end")
+        end = datetime_or_none(raw_end) if raw_end is not None else None
         if (title is None or location is None or description is None
                 or source is None or uid is None or account is None
                 or event_id is None or start is None
-                or (event.end is not None and end is None)):
+                or (raw_end is not None and end is None)):
             raise ValueError("日程字段无效。")
         event.title, event.location = title, location
         event.description, event.source = description, source or "local"
@@ -293,7 +308,8 @@ class CalendarStore(SqlitePathConnectMixin):
         return self.add(CalendarEvent(
             id=uuid.uuid4().hex[:16], title=title, start=start, end=end,
             location=location, description=description, source=source,
-            uid=uid if uid else uuid.uuid4().hex, account_id=account_id,
+            uid=uuid.uuid4().hex if type(uid) is str and not uid else uid,
+            account_id=account_id,
         ))
 
     def list(self, start: Optional[datetime] = None,
@@ -312,10 +328,12 @@ class CalendarStore(SqlitePathConnectMixin):
         if ids is not None:
             sql += " WHERE account_id IN (%s)" % ",".join("?" * len(ids))
             args.extend(ids)
+        from itertools import islice
+
         with self._connect() as conn:
-            events = [e for e in (self._from_row(r)
-                                  for r in conn.execute(sql, args))
-                      if e is not None]
+            events = [e for e in (self._from_row(r) for r in islice(
+                conn.execute(sql, args), EVENT_SCAN_MAX))
+                if e is not None]
         if start is not None:
             judged_start = datetime_or_none(start)
             if judged_start is None:
@@ -368,10 +386,13 @@ class CalendarStore(SqlitePathConnectMixin):
             else datetime.now(timezone.utc)
         if now is None:
             raise ValueError("提醒查询时间无效。")
-        return self.list(
-            start=now,
-            end=now + timedelta(minutes=due_minutes(within_minutes)),
-            account_ids=account_ids)
+        try:
+            window_end = now + timedelta(
+                minutes=due_minutes(within_minutes))
+        except OverflowError:
+            window_end = datetime.max.replace(tzinfo=timezone.utc)
+        return self.list(start=now, end=window_end,
+                         account_ids=account_ids)
 
     # -- .ics 导入导出（icalendar，BSD-2） ---------------------------------
 
@@ -401,7 +422,10 @@ class CalendarStore(SqlitePathConnectMixin):
                    account_id: str = "") -> int:
         """解析 .ics 字节并幂等入库（同账号同 UID 更新不复制），返回处理条数。格式坏了抛 ValueError。"""
         if type(data) is str:
-            data = data.encode("utf-8")
+            try:
+                data = data.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ValueError(".ics 文件无效。") from None
         if type(data) not in (bytes, bytearray) \
                 or len(data) > ICS_MAX_BYTES:
             raise ValueError(".ics 文件无效。")
@@ -418,10 +442,14 @@ class CalendarStore(SqlitePathConnectMixin):
         except Exception as exc:
             raise ValueError(".ics 文件解析失败。") from exc
         count = 0
+        seen = 0
         for component in cal.walk("VEVENT"):
-            if count >= 10000:
+            seen += 1
+            if seen > COMPONENT_MAX:
                 break
-            summary = str(component.get("summary") or "").strip()
+            raw_summary = component.get("summary")
+            summary = raw_summary.strip() \
+                if isinstance(raw_summary, str) else ""
             dtstart = component.get("dtstart")
             if _gate("import", _envelope(account_id), "import_row",
                      {"summary_empty": not summary,
@@ -429,34 +457,29 @@ class CalendarStore(SqlitePathConnectMixin):
                       "inverted": False},
                      {}).get("action") == "skip":
                 continue
-            start = dtstart.dt
-            if isinstance(start, datetime):
-                pass
-            else:  # 全天日程只有日期：按当天 00:00（UTC）记
-                start = datetime(start.year, start.month, start.day,
-                                 tzinfo=timezone.utc)
-            if start.tzinfo is None:
-                start = start.replace(tzinfo=timezone.utc)
+            # calendar-check-d: judged dt shapes only, a
+            # garbage dtstart/dtend skips the row, never crashes.
+            start = datetime_or_none(getattr(dtstart, "dt", None))
+            if start is None:
+                continue
             dtend = component.get("dtend")
-            end = None
-            if dtend is not None:
-                raw_end = dtend.dt
-                if isinstance(raw_end, datetime):
-                    end = raw_end if raw_end.tzinfo else raw_end.replace(tzinfo=timezone.utc)
-                else:  # 全天日程结束日期同样保留（不丢 DTEND）
-                    end = datetime(raw_end.year, raw_end.month, raw_end.day,
-                                   tzinfo=timezone.utc)
+            end = datetime_or_none(getattr(dtend, "dt", None)) \
+                if dtend is not None else None
             if _gate("import", _envelope(account_id), "import_row",
                      {"summary_empty": False, "has_dtstart": True,
                       "inverted": end is not None and end < start},
                      {}).get("action") == "skip":
                 continue  # 倒置时间不入库，不编造修正
             try:
+                def _text(key):
+                    value = component.get(key)
+                    return str(value) if isinstance(value, str) else ""
+
                 self.upsert_imported(CalendarEvent(
                     id="", title=summary, start=start, end=end,
-                    location=str(component.get("location") or ""),
-                    description=str(component.get("description") or ""),
-                    source=source, uid=str(component.get("uid") or ""),
+                    location=_text("location"),
+                    description=_text("description"),
+                    source=source, uid=_text("uid"),
                     account_id=account_id,
                 ))
             except ValueError:
@@ -495,20 +518,28 @@ def sync_caldav(url: str, username: str, password: str,
     principal = client.principal()
     calendars = principal.calendars()
     imported = 0
-    for calendar in calendars:
+    from itertools import islice
+
+    for calendar in islice(calendars, 100):
         try:
             events = calendar.events()
         except Exception:
             continue
-        for event in events:
+        for event in islice(events, COMPONENT_MAX):
             try:
                 data = event.data
             except Exception:
                 continue
-            if not data:
+            if type(data) is str:
+                try:
+                    data = data.encode("utf-8")
+                except UnicodeEncodeError:
+                    continue
+            if type(data) not in (bytes, bytearray) or not data:
                 continue
-            imported += store.import_ics(
-                data.encode("utf-8") if isinstance(data, str) else data,
-                source="caldav", account_id=account_id,
-            )
+            try:
+                imported += store.import_ics(
+                    data, source="caldav", account_id=account_id)
+            except ValueError:
+                continue  # one bad event never aborts the sync
     return imported

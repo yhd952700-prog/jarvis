@@ -9,7 +9,9 @@
 """
 from __future__ import annotations
 
+import unicodedata
 from datetime import date, datetime, timezone
+from itertools import islice
 from pathlib import Path
 from typing import Any, List, Optional
 
@@ -25,6 +27,8 @@ DUE_MINUTES_MAX = 1440
 
 ACCOUNT_SET_MAX = 1000
 ICS_MAX_BYTES = 5 * 1024 * 1024
+EVENT_SCAN_MAX = 100000
+COMPONENT_MAX = 10000
 
 __all__ = [
     "account_ids_or_none", "account_or_none", "calendar_error_parts",
@@ -46,7 +50,14 @@ def text_or_none(value: Any, max_len: int, *,
     text = str.strip(value)
     if not text:
         return "" if allow_empty else None
-    if any(ord(ch) < 32 and ch not in "\n\t" for ch in text):
+    # calendar-check-d: control/format/surrogate chars and
+    # secret-shaped text never ride into the store or back out.
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+           and ch not in "\n\t" for ch in text):
+        return None
+    from src.common.redaction import contains_secret
+
+    if contains_secret(text):
         return None
     return text
 
@@ -72,11 +83,15 @@ def account_ids_or_none(value: Any) -> Optional[List[str]]:
         # dict keys / generators / containers never split
         return []
     ids: List[str] = []
-    for item in value:
+    seen = set()
+    # calendar-check-d: bounded scan, a garbage flood cannot
+    # make the judgement walk an unbounded container.
+    for item in islice(value, ACCOUNT_SET_MAX * 10):
         if len(ids) >= ACCOUNT_SET_MAX:
             break
         account = account_or_none(item)
-        if account is not None and account not in ids:
+        if account is not None and account not in seen:
+            seen.add(account)
             ids.append(account)
     return ids
 
@@ -91,8 +106,17 @@ def datetime_or_none(value: Any) -> Optional[datetime]:
                          value.hour, value.minute, value.second,
                          value.microsecond, tzinfo=value.tzinfo,
                          fold=value.fold)
-        return plain if plain.tzinfo else plain.replace(
-            tzinfo=timezone.utc)
+        if plain.tzinfo is None:
+            return plain.replace(tzinfo=timezone.utc)
+        # calendar-check-d: a tampered tzinfo hook must not
+        # crash or echo later; normalise to plain UTC here.
+        try:
+            offset = plain.utcoffset()
+            if offset is None:
+                return plain.replace(tzinfo=timezone.utc)
+            return plain.astimezone(timezone.utc)
+        except Exception:
+            return None
     if type(value) is date:
         return datetime(value.year, value.month, value.day,
                         tzinfo=timezone.utc)
@@ -101,7 +125,7 @@ def datetime_or_none(value: Any) -> Optional[datetime]:
 
 def due_minutes(value: Any) -> int:
     """提醒窗分钟：真 int 钳 [1,1440]，垃圾读默认 60。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return DUE_MINUTES_DEFAULT
     return max(1, min(DUE_MINUTES_MAX, value))
 
@@ -109,10 +133,11 @@ def due_minutes(value: Any) -> int:
 def path_or_none(value: Any) -> Optional[Path]:
     if type(value).__name__ in ("Path", "PosixPath", "WindowsPath") \
             and type(value).__module__ == "pathlib":
-        return Path(str(value))
-    if type(value) is str and value.strip() and len(value) <= 4096:
-        return Path(value)
-    return None
+        value = str(value)
+    # calendar-check-d: NUL/control/bidi/secret-shaped paths
+    # are judged text first, never handed to the filesystem.
+    text = text_or_none(value, 4096)
+    return Path(text) if text is not None else None
 
 
 def caldav_url_or_none(value: Any) -> Optional[str]:
@@ -126,10 +151,15 @@ def caldav_url_or_none(value: Any) -> Optional[str]:
     try:
         parts = urlsplit(url)
         host = parts.hostname
+        port = parts.port
     except ValueError:
         return None
+    # calendar-check-d: bad written port, percent-encoded
+    # host and fragment (secret riding) never connect.
     if parts.scheme not in ("http", "https") or not host \
-            or parts.username or parts.password:
+            or parts.username or parts.password or parts.fragment \
+            or "%" in host or (port is not None
+                                and not 1 <= port <= 65535):
         return None
     return url
 
