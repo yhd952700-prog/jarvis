@@ -35,6 +35,7 @@ MAX_TEXT = 4096
 MAX_SCAN_BYTES = 8 * 1024 * 1024
 MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 MAX_OUTPUT_CHARS = 4000
+MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
 
 _VERSION_RE = re.compile(r"^\d{1,6}\.\d{1,6}\.\d{1,6}$")
 _HEAD_RE = re.compile(r"^[0-9a-f]{7,64}$")
@@ -174,3 +175,89 @@ def same_path(a: Any, b: Any) -> bool:
         return Path(a).resolve() == Path(b).resolve()
     except (OSError, RuntimeError, ValueError):
         return True  # unjudgeable: treat as collision, fail closed
+
+
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_ARCHIVE_FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+\-]{0,254}$")
+_WINDOWS_DEVICE_STEMS = {"con", "prn", "aux", "nul"} | {
+    f"{prefix}{n}" for prefix in ("com", "lpt") for n in range(1, 10)}
+
+
+def judged_sha256(value: Any) -> Optional[str]:
+    """Pinned sha256: canonical lowercase hex only, never echoed raw."""
+    text = exact_text(value, 64)
+    return text if text and _SHA256_RE.match(text) else None
+
+
+def judged_archive_file(value: Any) -> Optional[str]:
+    """Archive name: one plain segment, no traversal/ADS/device alias.
+
+    The fetch scripts join this onto the staging dir and the source
+    URL, so separators, ``..``, drive/ADS colons, trailing dots and
+    Windows device stems would write outside staging on the target.
+    """
+    text = exact_text(value, 255)
+    if not text or not _ARCHIVE_FILE_RE.match(text):
+        return None
+    if ".." in text or text.endswith("."):
+        return None
+    if text.split(".", 1)[0].lower() in _WINDOWS_DEVICE_STEMS:
+        return None
+    return text
+
+
+def judged_fetch_entry(manifest: Any, platform_key: Any) -> Optional[dict]:
+    """Judge a fetch manifest entry; returns {url, file, sha256} or None.
+
+    Manifest/archive garbage (non-dict, missing keys, unjudged source
+    or sha) reads None so callers refuse with one readable message
+    instead of crashing or echoing raw manifest values.
+    """
+    if type(manifest) is not dict or type(platform_key) is not str:
+        return None
+    archives = dict.get(manifest, "archives")
+    if type(archives) is not dict:
+        return None
+    archive = dict.get(archives, platform_key)
+    if type(archive) is not dict:
+        return None
+    source = judged_https_url(dict.get(manifest, "source"))
+    file = judged_archive_file(dict.get(archive, "file"))
+    sha256 = judged_sha256(dict.get(archive, "sha256"))
+    if source is None or file is None or sha256 is None:
+        return None
+    if not source.endswith("/"):
+        return None
+    return {"url": source + file, "file": file, "sha256": sha256}
+
+
+def read_bounded(response: Any, cap: int = MAX_DOWNLOAD_BYTES) -> Optional[bytes]:
+    """Chunked download read with a hard cap; None when over cap.
+
+    ``response.read()`` unbounded lets a hostile/redirected endpoint
+    exhaust build-machine memory before the sha gate ever runs.
+    """
+    chunks = []
+    total = 0
+    while True:
+        chunk = response.read(1024 * 1024)
+        if not chunk:
+            break
+        if type(chunk) is not bytes:
+            return None
+        total += len(chunk)
+        if total > cap:
+            return None
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def judged_final_url(response: Any) -> Optional[str]:
+    """Post-redirect URL must still be judged https (no downgrade)."""
+    geturl = getattr(response, "geturl", None)
+    if geturl is None:
+        return None
+    try:
+        return judged_https_url(geturl())
+    except Exception:
+        return None

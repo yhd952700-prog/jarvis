@@ -24,16 +24,32 @@ ROOT = HERE.parent
 MANIFEST = HERE / "activepieces-manifest.json"
 RUNTIME_DIR = ROOT / "src" / "integrations" / "activepieces" / "runtime"
 
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from src.common import installer_value  # noqa: E402
+
 
 def fetch(runtime_dir: Path = RUNTIME_DIR,
           manifest_path: Path = MANIFEST) -> Path:
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise SystemExit("activepieces 清单不可读，拒绝暂存。") from None
+    if type(manifest) is not dict:
+        raise SystemExit("activepieces 清单判定不合格，拒绝暂存。")
+    lock_sha = installer_value.judged_sha256(
+        dict.get(manifest, "lock_sha256"))
+    name = installer_value.exact_text(dict.get(manifest, "name"), 128)
+    version = installer_value.exact_text(
+        dict.get(manifest, "version"), 64)
+    if lock_sha is None or not name or not version:
+        raise SystemExit("activepieces 清单判定不合格，拒绝暂存。")
     lock = runtime_dir / "package-lock.json"
     digest = hashlib.sha256(lock.read_bytes()).hexdigest()
-    if digest != manifest["lock_sha256"]:
+    if digest != lock_sha:
         raise SystemExit(
             f"activepieces lock sha256 不符：实得 {digest}，"
-            f"清单钉版 {manifest['lock_sha256']}，拒绝暂存。")
+            f"清单钉版 {lock_sha}，拒绝暂存。")
     npm = shutil.which("npm")
     if not npm:
         raise SystemExit(
@@ -44,19 +60,26 @@ def fetch(runtime_dir: Path = RUNTIME_DIR,
         cwd=runtime_dir, check=True)
     pkg_file = (runtime_dir / "node_modules" / "@activepieces"
                 / "piece-http" / "package.json")
-    pkg = json.loads(pkg_file.read_text(encoding="utf-8"))
-    if pkg.get("name") != manifest["name"] or \
-            pkg.get("version") != manifest["version"]:
-        raise SystemExit(
-            f"activepieces piece 漂移：{pkg.get('name')}@"
-            f"{pkg.get('version')}，拒绝暂存。")
-    for part in ("ee", "piece-cloud-oauth2", "telemetry"):
-        hits = [p for p in (runtime_dir / "node_modules").rglob(part)]
-        if hits:
+    try:
+        pkg = json.loads(pkg_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise SystemExit("activepieces piece 清单不可读，拒绝暂存。") from None
+    if type(pkg) is not dict or \
+            installer_value.exact_text(dict.get(pkg, "name"), 128) != name or \
+            installer_value.exact_text(
+                dict.get(pkg, "version"), 64) != version:
+        raise SystemExit("activepieces piece 漂移，拒绝暂存。")
+    forbidden = {"ee", "piece-cloud-oauth2", "telemetry"}
+    scanned = 0
+    for hit in (runtime_dir / "node_modules").rglob("*"):
+        scanned += 1
+        if scanned > 200000:
+            raise SystemExit("activepieces runtime 扫描超限，拒绝暂存。")
+        if hit.name in forbidden:
             raise SystemExit(
-                f"activepieces runtime 含禁用件 {hits[0]}，拒绝暂存。")
+                f"activepieces runtime 含禁用件 {hit.name}，拒绝暂存。")
     print(f"已暂存 {runtime_dir / 'node_modules'}"
-          f"（{manifest['name']}@{manifest['version']}，lock 校验通过）")
+          f"（{name}@{version}，lock 校验通过）")
     return runtime_dir
 
 
