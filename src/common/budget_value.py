@@ -712,7 +712,7 @@ def judged_release_row(row: Any) -> Optional[Dict[str, Any]]:
         "granted_at": granted,
         "expires_at": expires,
     }
-    row_id = text_or_empty(fields.get("id"), 128)
+    row_id = task_id_or_none(fields.get("id")) or ""
     if row_id:
         judged["id"] = row_id
     return judged
@@ -749,8 +749,12 @@ def backup_path_or_none(store_path: Any, backup_path: Any) -> Optional[str]:
     suffix = os.path.basename(backup_abs)[len(prefix):]
     from src.common.principal_names import shadow_fold_text
 
+    # Windows alias suffixes (trailing dot/space, ADS colon,
+    # reserved placeholder) are not own-backup names (i).
     if not _has_substance(suffix) or _split_secret(suffix) \
-            or shadow_fold_text(suffix).split(".")[0] in (
+            or suffix != suffix.strip() or suffix.endswith(".") \
+            or ":" in suffix or _reserved_identity(suffix) \
+            or shadow_fold_text(suffix.strip().rstrip(".")).split(".")[0] in (
                 "con", "prn", "aux", "nul",
                 *(f"com{n}" for n in range(1, 10)),
                 *(f"lpt{n}" for n in range(1, 10))):
