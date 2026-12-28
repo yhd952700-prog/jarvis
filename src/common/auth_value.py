@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import math
 import re
+import time
+import unicodedata
 from typing import Any, Dict, List, Optional
 
 from src.common.session_value import (
@@ -27,16 +29,87 @@ _SECRET_KEY_RE = re.compile(
     r"(password|passwd|secret|token|api[_-]?key|private[_-]?key|"
     r"credential)", re.IGNORECASE)
 _EVENT_TYPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\-]*$")
+# Sensitive metadata key segments (auth-check-d): cookie/session/
+# bearer/otp/auth keys rode verbatim; segment-exact so "author"
+# stays legitimate.
+_SENSITIVE_SEGMENTS = frozenset({
+    "password", "passwd", "secret", "token", "credential",
+    "credentials", "cookie", "session", "bearer", "otp", "auth"})
+
+
+def _is_variation_selector(ch: str) -> bool:
+    return "\ufe00" <= ch <= "\ufe0f" or "\U000e0100" <= ch <= "\U000e01ef"
+
+
+def _is_noncharacter(ch: str) -> bool:
+    return "\ufdd0" <= ch <= "\ufdef" or ord(ch) & 0xFFFE == 0xFFFE
+
+
+def _invisible(ch: str, *, identity: bool = False) -> bool:
+    if ch in ("\u200c", "\u200d"):  # ZWNJ/ZWJ: names, emoji
+        return identity
+    if ch == "\u034f" or _is_variation_selector(ch) \
+            or "\U000e0000" <= ch <= "\U000e007f" \
+            or _is_noncharacter(ch):
+        return True
+    return unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+
+
+def _canonical_label(value: Any, cap: int) -> Optional[str]:
+    """NFC/Zs-canonical single-line label, or None.
+
+    NFD/NFC and NBSP spellings were shadow identities for scopes/
+    issuer/jti/aud, and CGJ/variation-selector/noncharacter
+    suffixes split the same visual name (auth-check-d).
+    """
+    label = session_label_or_none(value, cap)
+    if not label:
+        return None
+    canonical = unicodedata.normalize("NFC", "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in label)).strip()
+    if not canonical or len(canonical) > cap \
+            or any(_invisible(ch) for ch in canonical) \
+            or not any(unicodedata.category(ch)[0] in "LNP"
+                       for ch in canonical) \
+            or secret_shaped_text(canonical):
+        return None
+    return canonical
+
+
+def _sensitive_key(key: str) -> bool:
+    if _SECRET_KEY_RE.search(key):
+        return True
+    segments = [seg.lower() for seg in re.split(
+        r"[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])", key) if seg]
+    return any(seg in _SENSITIVE_SEGMENTS for seg in segments)
+
+
+def _canonical_key(key: str) -> str:
+    return unicodedata.normalize("NFC", "".join(
+        " " if unicodedata.category(ch) == "Zs" else ch
+        for ch in key)).strip()
 
 
 def auth_principal_or_none(value: Any) -> Optional[str]:
     return session_principal_or_none(value)
 
 
+def _visible_substance(value: str) -> bool:
+    # Invisible-only secrets/passwords (ZWSP padding) read as
+    # length-satisfying credentials (auth-check-d).
+    return any(not ch.isspace() and not _invisible(ch)
+               and unicodedata.category(ch) != "Mn"
+               for ch in value)
+
+
 def auth_secret_or_none(value: Any) -> Optional[str]:
     # Exact str only: a subclass strip()/__len__ hook previously
     # read a blank/oversized secret as judged (auth-check-c).
-    if type(value) is not str or len(value) > 8192 or not value.strip():
+    if type(value) is not str or len(value) > 8192 \
+            or not _visible_substance(value) \
+            or any(unicodedata.category(ch) in ("Cc", "Cs")
+                   for ch in value):
         return None
     return value
 
@@ -84,8 +157,7 @@ def auth_ttl_or_none(value: Any, cap: int) -> Optional[float]:
 
 
 def auth_issuer_or_none(value: Any) -> Optional[str]:
-    label = session_label_or_none(value, 128)
-    return label or None
+    return _canonical_label(value, 128)
 
 
 def auth_scopes_or_none(value: Any) -> Optional[List[str]]:
@@ -97,10 +169,11 @@ def auth_scopes_or_none(value: Any) -> Optional[List[str]]:
         return None
     out = []
     for item in value:
-        label = session_label_or_none(item, 128)
-        if not label:
+        label = _canonical_label(item, 128)
+        if not label or any(ch.isspace() for ch in label):
             return None
-        out.append(label)
+        if label not in out:
+            out.append(label)
     return out
 
 
@@ -108,8 +181,16 @@ def _drop_secret_keys(value: Any) -> Any:
     # Nested secret-named keys rode verbatim when only the top
     # level was filtered (session-check-f).
     if type(value) is dict:
-        return {k: _drop_secret_keys(v) for k, v in value.items()
-                if not _SECRET_KEY_RE.search(k)}
+        out = {}
+        for k, v in value.items():
+            canonical = _canonical_key(k)
+            # Normalised duplicates ("a "/"a") first-wins; the
+            # second spelling previously rode alongside (d).
+            if not canonical or canonical in out \
+                    or _sensitive_key(canonical):
+                continue
+            out[canonical] = _drop_secret_keys(v)
+        return out
     if type(value) is list:
         return [_drop_secret_keys(v) for v in value]
     if type(value) is tuple:
@@ -168,7 +249,7 @@ def judged_payload_or_none(payload: Any) -> Optional[Dict[str, Any]]:
     out: Dict[str, Any] = {"sub": sub, "type": token_type}
     jti = dict.get(payload, "jti")
     if jti is not None:
-        if type(jti) is not str or session_label_or_none(jti, 256) != jti:
+        if type(jti) is not str or _canonical_label(jti, 256) != jti:
             return None
         out["jti"] = jti
     if "scopes" in payload:
@@ -181,6 +262,15 @@ def judged_payload_or_none(payload: Any) -> Optional[Dict[str, Any]]:
             if session_epoch_or_none(payload[name]) is None:
                 return None
             out[name] = payload[name]
+    # Time consistency (auth-check-d): exp before iat, nbf at/after
+    # exp, and far-future iat/nbf rode as judged payloads.
+    now = time.time()
+    if out.get("iat", 0) > now + 300:
+        return None
+    if "exp" in out and "iat" in out and out["exp"] <= out["iat"]:
+        return None
+    if "exp" in out and "nbf" in out and out["nbf"] >= out["exp"]:
+        return None
     if "iss" in payload:
         iss = auth_issuer_or_none(payload["iss"])
         if not iss:
@@ -189,25 +279,34 @@ def judged_payload_or_none(payload: Any) -> Optional[Dict[str, Any]]:
     if "aud" in payload:
         aud = payload["aud"]
         if type(aud) is str:
-            label = session_label_or_none(aud, 256)
+            label = _canonical_label(aud, 256)
             if not label:
                 return None
             out["aud"] = label
         elif type(aud) in (list, tuple) and 0 < len(aud) <= 32:
-            labels = [session_label_or_none(item, 256) for item in aud]
-            if not all(labels):
-                return None
+            labels = []
+            for item in aud:
+                label = _canonical_label(item, 256)
+                if not label:
+                    return None
+                if label not in labels:
+                    labels.append(label)
             out["aud"] = labels
         else:
             return None
-    extras = {k: v for k, v in payload.items()
-              if type(k) is str and k.lower() not in RESERVED_CLAIMS}
-    if len(extras) != len(payload) - sum(
-            1 for k in payload
-            if type(k) is str and k.lower() in RESERVED_CLAIMS):
-        return None
+    extras = {}
+    for k, v in payload.items():
+        if type(k) is not str:
+            return None
+        if k.lower() in RESERVED_CLAIMS:
+            continue
+        # Padded/NFD reserved spellings ("sub ") canonicalised in
+        # metadata and overwrote the judged sub/type (d).
+        if _canonical_key(k).lower() in RESERVED_CLAIMS:
+            return None
+        extras[k] = v
     cleaned = auth_metadata_or_none(extras)
-    if cleaned is None:
+    if cleaned is None or any(k in out for k in cleaned):
         return None
     out.update(cleaned)
     return out
@@ -242,7 +341,10 @@ def auth_window_or_none(value: Any) -> Optional[float]:
 
 
 def auth_password_or_none(value: Any) -> Optional[str]:
-    if type(value) is not str or not value or len(value) > 1024:
+    if type(value) is not str or not value or len(value) > 1024 \
+            or not _visible_substance(value) \
+            or any(unicodedata.category(ch) in ("Cc", "Cs")
+                   for ch in value):
         return None
     return value
 
@@ -251,7 +353,10 @@ def auth_text_or_none(value: Any, cap: int) -> Optional[str]:
     if value is None:
         return None
     text = session_text_clean(value, cap)
-    return text or None
+    if not text or any(_invisible(ch) and not _is_variation_selector(ch)
+                       for ch in text):
+        return None
+    return text
 
 
 def api_key_id_or_none(value: Any) -> Optional[str]:
@@ -259,7 +364,7 @@ def api_key_id_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > 512:
         return None
     token = value.strip()
-    if not token or len(token) > 256:
+    if not token or len(token) > 256 or secret_shaped_text(token):
         return None
     return token if _EVENT_TYPE_RE.match(token) else None
 
@@ -284,7 +389,14 @@ def _clean_metadata_value(value: Any, depth: int) -> Any:
     if type(value) is float:
         return value if math.isfinite(value) else _METADATA_BAD
     if type(value) is str:
-        return value if len(value) <= 4096 else _METADATA_BAD
+        # Secret-shaped values under innocent keys and invisible/
+        # noncharacter text rode into stored metadata (d).
+        if len(value) > 4096 or secret_shaped_text(value) \
+                or any(_invisible(ch)
+                       and not _is_variation_selector(ch)
+                       for ch in value):
+            return _METADATA_BAD
+        return value
     if type(value) in (list, tuple):
         if len(value) > 256:
             return _METADATA_BAD
@@ -300,14 +412,17 @@ def _clean_metadata_value(value: Any, depth: int) -> Any:
             return _METADATA_BAD
         out = {}
         for k, v in value.items():
-            if type(k) is not str or not session_label_or_none(k, 128):
+            if type(k) is not str:
                 return _METADATA_BAD
-            if _SECRET_KEY_RE.search(k):
+            canonical = _canonical_label(k, 128)
+            if not canonical:
+                return _METADATA_BAD
+            if canonical in out or _sensitive_key(canonical):
                 continue
             cleaned = _clean_metadata_value(v, depth + 1)
             if cleaned is _METADATA_BAD:
                 return _METADATA_BAD
-            out[k] = cleaned
+            out[canonical] = cleaned
         return out
     return _METADATA_BAD
 
@@ -354,18 +469,22 @@ def api_key_scopes_or_none(value: Any, allowed: Any,
     # scope name (auth-check-c).
     if type(allowed) not in (set, frozenset, list, tuple) \
             or len(allowed) > 256 or any(
-                type(item) is not str for item in allowed):
+                _canonical_label(item, 128) is None
+                or any(ch.isspace() for ch in item)
+                for item in allowed):
         return None
-    allowed_names = frozenset(allowed)
+    allowed_names = frozenset(
+        unicodedata.normalize("NFC", item.strip()).lower()
+        for item in allowed)
     if type(value) is str and not stored:
         value = [value]
     if type(value) not in (list, tuple) or len(value) > 32:
         return None
     out: List[str] = []
     for item in value:
-        if type(item) is not str:
+        if _canonical_label(item, 128) is None:
             return None
-        name = item.strip().lower()
+        name = unicodedata.normalize("NFC", item.strip()).lower()
         if name not in allowed_names:
             return None
         if name not in out:
