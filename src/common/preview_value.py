@@ -19,9 +19,13 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 import urllib.parse
 from typing import Any, Optional
 
+from .path_value import alias_component_or_none
+from .principal_names import shadow_fold_text
+from .session_value import secret_shaped_text
 from .web_value import (
     idle_seconds_or_none,
     preview_id_or_none,
@@ -38,13 +42,70 @@ _HOST_RE = re.compile(
     r"(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$"
 )
 
+_FILLERS = {"\u2800", "\u1160", "\uffa0", "\ufffc", "\u17b4",
+            "\u17b5", "\u180b", "\u180c", "\u180d"}
+_SECRET_SEP_RE = re.compile(r"[\s.|/_]+")
+
+
+def _unsafe_text(text: str) -> bool:
+    for ch in text:
+        code = ord(ch)
+        if code < 32 or code == 127 or ch in _FILLERS \
+                or 0xFDD0 <= code <= 0xFDEF \
+                or (code & 0xFFFE) == 0xFFFE:
+            return True
+        category = unicodedata.category(ch)
+        if category in ("Zl", "Zp"):
+            return True
+        if category == "Cf" and ch not in ("\u200c", "\u200d"):
+            return True
+    return False
+
+
+def _secret_shaped(text: str) -> bool:
+    # Exact/space-split via the session authority; separator-split
+    # spellings (sk-|..., s.k.-..., sk_-...) compact to the same
+    # judgement (preview-check-b). Benign paths stay benign.
+    if secret_shaped_text(text):
+        return True
+    compact = _SECRET_SEP_RE.sub("", text)
+    return compact != text and secret_shaped_text(compact)
+
+
+def _has_substance(text: str) -> bool:
+    return any(ch.isalnum()
+               or unicodedata.category(ch).startswith("S")
+               for ch in text)
+
 
 def label_or_empty(value: Any, max_chars: int = MAX_LABEL_CHARS) -> str:
     """Bounded single-line label or ""; containers never repr-ride."""
     text = web_text_or_none(value, max_chars)
-    if text is None:
+    if text is None or _unsafe_text(text) or _secret_shaped(text):
         return ""
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+    # One identity (b): fullwidth/NFD spellings canonicalize, Zs
+    # variants and multi-space collapse; pure punctuation is no
+    # label. Secret-shaped labels never echo (provider/model/name).
+    canonical = unicodedata.normalize("NFKC", text)
+    canonical = " ".join(
+        "".join(" " if unicodedata.category(ch) == "Zs" else ch
+                for ch in canonical).split())
+    if not canonical or not _has_substance(canonical):
+        return ""
+    return canonical
+
+
+def secret_input_or_empty(value: Any,
+                          max_chars: int = MAX_LABEL_CHARS) -> str:
+    """Bounded secret input kept verbatim (api_key caller only).
+
+    label_or_empty rejects secret shapes so they never echo; the
+    discovery-preview key is an input, not an echo, so it keeps
+    its own judgement: exact bounded text, no control/invisible
+    riding, stripped.
+    """
+    text = web_text_or_none(value, max_chars)
+    if text is None or _unsafe_text(text):
         return ""
     return text.strip()
 
@@ -77,7 +138,7 @@ def host_or_none(value: Any) -> Optional[str]:
 
 def message_chars_or_zero(value: Any) -> int:
     """Bounded non-negative char count; garbage reads 0."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     if value <= 0:
         return 0
@@ -103,16 +164,32 @@ def idle_input_or_none(value: Any) -> Optional[float]:
             value = float(text.strip())
         except ValueError:
             return None
+    if type(value) is int and abs(value) > 10 ** 15:
+        return None
     judged = idle_seconds_or_none(value)
     if judged is None or not math.isfinite(judged):
         return None
-    return judged
+    return judged + 0.0 if judged else 0.0
 
 
 def handle_or_none(value: Any) -> Optional[str]:
     """Judged preview handle id or None (delegates to web_value)."""
     judged = preview_id_or_none(value)
-    return judged.strip() if judged else None
+    if not judged:
+        return None
+    canonical = unicodedata.normalize("NFKC", judged.strip())
+    if not canonical or _unsafe_text(canonical) \
+            or _secret_shaped(canonical) \
+            or not _has_substance(canonical):
+        return None
+    # Mixed homoglyph spelling is a shadow handle, never the
+    # canonical one beside it (b); pure non-Latin stays itself.
+    folded = shadow_fold_text(canonical)
+    if folded != canonical.casefold() and any(
+            "a" <= ch <= "z" for ch in folded) and any(
+            ord(ch) > 127 and ch.isalpha() for ch in canonical):
+        return None
+    return canonical
 
 
 def entry_or_none(value: Any) -> Optional[str]:
@@ -120,9 +197,21 @@ def entry_or_none(value: Any) -> Optional[str]:
     text = web_text_or_none(value, 4096)
     if text is None or not text.strip():
         return None
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+    entry = text.strip()
+    if _unsafe_text(entry) or _secret_shaped(entry):
         return None
-    return text.strip()
+    # Windows alias components (CON.html, ADS colon, trailing dot)
+    # are a second spelling of another file (b); a drive prefix
+    # on a workspace root stays legitimate.
+    parts = re.split(r"[/\\\\]", entry)
+    for index, part in enumerate(parts):
+        if not part or part in (".", ".."):
+            continue
+        if index == 0 and re.fullmatch(r"[A-Za-z]:", part):
+            continue
+        if alias_component_or_none(part) is None:
+            return None
+    return entry
 
 
 def safe_base_url_echo(value: Any) -> Optional[str]:
@@ -154,6 +243,12 @@ def safe_base_url_echo(value: Any) -> Optional[str]:
             return None
         netloc = f"{host}:{port}"
     path = parts.path or ""
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in path):
+    if _unsafe_text(path):
+        return None
+    # Secret riding the path segment echoes just like userinfo
+    # did (b): exact, separator-split and percent-encoded forms
+    # all refuse the echo.
+    decoded = urllib.parse.unquote(path)
+    if _secret_shaped(path) or _secret_shaped(decoded):
         return None
     return urllib.parse.urlunparse((parts.scheme, netloc, path, "", "", ""))

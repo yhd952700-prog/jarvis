@@ -915,7 +915,8 @@ def discover_preview(body: DiscoverPreview, context: AccountContext = Depends(re
         base_url = _pv.safe_base_url_echo(default_base) or ""
     else:
         base_url = ""
-    key_value = _pv.label_or_empty(getattr(body, "api_key", None), 4096)
+    key_value = _pv.secret_input_or_empty(
+        getattr(body, "api_key", None), 4096)
     result = _discovery.discover_models(
         protocol=protocol, base_url=base_url, api_key=key_value,
         provider_type=adapter_type)
