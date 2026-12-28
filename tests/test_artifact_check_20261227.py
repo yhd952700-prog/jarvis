@@ -53,8 +53,13 @@ def test_latest_refill_judged(env, monkeypatch):
         with pytest.raises(R.ArtifactReportError) as ei:
             R.latest_per_path(records)
         assert SECRET not in str(ei.value)
+    # artifact-check-b: verdict order reconciles with staged
+    # facts (first-seen key order), fabricated order rejected.
     monkeypatch.setattr(R, "_call", lambda m, p: {"indices": [1, 0]})
-    assert [r.path for r in R.latest_per_path(records)] == ["b.txt", "a.txt"]
+    with pytest.raises(R.ArtifactReportError):
+        R.latest_per_path(records)
+    monkeypatch.setattr(R, "_call", lambda m, p: {"indices": [0, 1]})
+    assert [r.path for r in R.latest_per_path(records)] == ["a.txt", "b.txt"]
     # bare-string / garbage records never iterate as records
     with pytest.raises(R.ArtifactReportError):
         R.latest_per_path("ab")  # type: ignore[arg-type]
@@ -106,6 +111,7 @@ def test_cleanup_refill_judged(env, monkeypatch):
             lambda m, p: {"indices": [0, 1]} if m == "latest"
             else {"suggestions": suggestions})
 
+    os.remove(os.path.join(ws, "a.txt"))  # b: stale must be truly missing
     good = [{"kind": "stale_record", "record_indices": [0],
              "reclaimable_bytes": 0, "records": 1,
              "statuses": ["missing"]}]

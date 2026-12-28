@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 __all__ = [
+    "artifact_text_ok",
     "judged_latest_indices",
     "judged_usage_result",
     "judged_cleanup_result",
@@ -31,12 +32,37 @@ _MAX = 10 ** 15
 
 
 def exact_int_or_none(value: Any, *, minimum: int = 0) -> Optional[int]:
-    """Exact int in range only; bool/str/container read None."""
-    if type(value) is not int:
+    """Exact int in range only; bool/str/container read None.
+
+    The bound itself is judged too (artifact-check-b): a garbage
+    minimum crashed the comparison instead of reading None.
+    """
+    if type(value) is not int or type(minimum) is not int:
         return None
     if value < minimum or value > _MAX:
         return None
     return value
+
+
+def _count_ok(value: Any) -> bool:
+    return type(value) is int and 0 <= value <= _MAX
+
+
+def artifact_text_ok(value: Any, *, max_len: int = 10000) -> bool:
+    """Exact bounded presentation text: no secret shape, no
+    Cc/Cf/Cs/Zl/Zp (bidi/surrogate/control) riding (b)."""
+    if type(value) is not str or type(max_len) is not int:
+        return False
+    if not value or len(value) > max_len:
+        return False
+    import unicodedata
+
+    if any(unicodedata.category(ch) in
+           ("Cc", "Cf", "Cs", "Zl", "Zp") for ch in value):
+        return False
+    from src.common.session_value import secret_shaped_text
+
+    return not secret_shaped_text(value)
 
 
 def artifact_status_or_unknown(value: Any) -> str:
@@ -46,7 +72,13 @@ def artifact_status_or_unknown(value: Any) -> str:
 
 def _indices(value: Any, count: int, *, allow_empty: bool = True,
              allowed: Optional[set] = None) -> Optional[list]:
-    if type(value) is not list or len(value) > max(count, 0):
+    if not _count_ok(count):
+        return None
+    if allowed is not None and (
+            type(allowed) is not set
+            or any(not _count_ok(item) for item in allowed)):
+        return None
+    if type(value) is not list or len(value) > count:
         return None
     if not allow_empty and not value:
         return None
@@ -75,6 +107,11 @@ def judged_usage_result(result: Any, *, index_records: int,
                         exists_count: int, exists_bytes: int,
                         top: int) -> Optional[dict]:
     """Exact usage refill reconciled with staged facts."""
+    if not all(_count_ok(v) for v in (
+            index_records, latest_count, dir_count, exists_count,
+            exists_bytes)) or type(top) is not int \
+            or abs(top) > _MAX:
+        return None
     if type(result) is not dict or set(result) != {
             "total_files", "total_bytes", "index_records",
             "missing_records", "directories", "largest_indices"}:
@@ -115,8 +152,10 @@ def judged_usage_result(result: Any, *, index_records: int,
     if files_sum != total_files or bytes_sum != total_bytes:
         return None
     largest = _indices(result["largest_indices"], latest_count)
-    if largest is None or len(largest) > max(top, 0) \
-            or len(largest) > total_files:
+    # Exact count (b): fewer than min(top, kept) fabricated a
+    # shorter largest list than the staged facts support.
+    if largest is None \
+            or len(largest) != min(max(top, 0), total_files):
         return None
     return {
         "total_files": total_files, "total_bytes": total_bytes,
@@ -145,13 +184,18 @@ _CLEANUP_KEYS = {
 def judged_cleanup_result(result: Any, *, record_count: int,
                           latest_indices: set) -> Optional[list]:
     """Exact cleanup refill; every index a staged latest row."""
+    if not _count_ok(record_count) or type(latest_indices) is not set \
+            or any(not _count_ok(item) or item >= record_count
+                   for item in latest_indices):
+        return None
     if type(result) is not dict or set(result) != {"suggestions"}:
         return None
     suggestions = result["suggestions"]
     if type(suggestions) is not list \
-            or len(suggestions) > max(record_count, 1) + 1:
+            or len(suggestions) > record_count + 1:
         return None
     out = []
+    seen_suggestions = set()
     for item in suggestions:
         if type(item) is not dict:
             return None
@@ -170,7 +214,11 @@ def judged_cleanup_result(result: Any, *, record_count: int,
         if kind == "failed_execution":
             execution = exact_int_or_none(item["execution"])
             files = exact_int_or_none(item["files"])
-            if execution is None or files != len(indices) \
+            # Exact str (b): an evil-eq outcome rode the tuple
+            # membership test; encoder ids are bounded by records.
+            if execution is None or execution >= record_count \
+                    or files != len(indices) \
+                    or type(item["outcome"]) is not str \
                     or item["outcome"] not in ("failed", "cancelled"):
                 return None
             clean.update(execution=execution,
@@ -178,12 +226,15 @@ def judged_cleanup_result(result: Any, *, record_count: int,
         elif kind == "version_pileup":
             path = exact_int_or_none(item["path"])
             versions = exact_int_or_none(item["versions"], minimum=2)
-            latest_version = exact_int_or_none(item["latest_version"])
+            latest_version = exact_int_or_none(
+                item["latest_version"], minimum=1)
             latest_size = item["latest_size"]
             if len(indices) != 1 or reclaimable != 0 \
-                    or path is None or versions is None \
+                    or path is None or path >= record_count \
+                    or versions is None \
                     or versions > record_count \
                     or latest_version is None \
+                    or type(item["latest_status"]) is not str \
                     or item["latest_status"] not in (
                         _STATUSES | {"unknown"}) \
                     or not (latest_size is None
@@ -200,6 +251,7 @@ def judged_cleanup_result(result: Any, *, record_count: int,
                                           minimum=1)
             keep = exact_int_or_none(item["keep_index"])
             if len(indices) < 2 or hash_id is None \
+                    or hash_id >= record_count \
                     or files != len(indices) or size_each is None \
                     or keep not in indices:
                 return None
@@ -215,6 +267,13 @@ def judged_cleanup_result(result: Any, *, record_count: int,
                            for s in statuses):
                 return None
             clean.update(records=records, statuses=list(statuses))
+        # One suggestion per identity (b): a duplicated stale/
+        # execution/path/hash suggestion double-counted cleanup.
+        identity = (kind, clean.get("execution", clean.get(
+            "path", clean.get("hash", -1))))
+        if identity in seen_suggestions:
+            return None
+        seen_suggestions.add(identity)
         out.append(clean)
     return out
 
@@ -283,10 +342,14 @@ def judged_cli_verdict(verdict: Any, params: Any) -> Optional[dict]:
     if type(phase) is not str:
         return None
     if phase == "by_key_kind":
+        if type(params.get("kind")) is not str:
+            return None
         expected = _BY_KEY.get(params.get("kind"))
         return dict(expected) if expected is not None \
             and verdict == expected else None
     if phase == "row_fields":
+        if type(params.get("kind")) is not str:
+            return None
         fields = _ROW_FIELDS.get(params.get("kind"))
         if fields is None or verdict != {
                 "action": "fields", "fields": fields}:
@@ -312,7 +375,8 @@ def judged_cli_verdict(verdict: Any, params: Any) -> Optional[dict]:
         return None
     clean = {"action": action}
     if action == "raise":
-        if verdict["source"] not in _RAISE_SOURCES:
+        if type(verdict["source"]) is not str \
+                or verdict["source"] not in _RAISE_SOURCES:
             return None
         clean["source"] = verdict["source"]
     elif phase == "by_key_lookup":
@@ -338,7 +402,7 @@ def judged_cli_verdict(verdict: Any, params: Any) -> Optional[dict]:
     elif phase == "main_dispatch" and action == "handler":
         handler = verdict["handler"]
         # staged-fact reconciliation: only the probed command
-        if handler not in _HANDLERS \
+        if type(handler) is not str or handler not in _HANDLERS \
                 or params.get(f"eq_{handler}") is not True:
             return None
         clean["handler"] = handler

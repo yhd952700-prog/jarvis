@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from src.common.artifact_value import (
     artifact_status_or_unknown,
+    artifact_text_ok,
     exact_int_or_none,
     judged_cleanup_result,
     judged_latest_indices,
@@ -221,26 +222,64 @@ class _Encoder:
 def _judged_records(records: Any) -> List[ArtifactRecord]:
     # Judged (artifact-check): bare-string/garbage records
     # iterated as records and crashed/echoed; exact records only.
+    # (b): secret/bidi text, evil size/version/sha/seq, traversal
+    # paths, abs_path outside workspace and duplicate identities
+    # rode presentation / double-counted cleanup.
     if type(records) not in (list, tuple) or len(records) > 1000000:
         raise ArtifactReportError("artifact records shape invalid")
+    seen_ids = set()
+    seen_keys = set()
     for record in records:
         if type(record) is not ArtifactRecord:
             raise ArtifactReportError("artifact records shape invalid")
         for value in (record.artifact_id, record.workspace,
-                      record.path, record.abs_path,
-                      record.recorded_at):
-            if type(value) is not str or len(value) > 10000:
+                      record.path, record.abs_path, record.source):
+            if not artifact_text_ok(value):
                 raise ArtifactReportError(
                     "artifact records shape invalid")
-        if exact_int_or_none(record.version) is None:
+        if record.recorded_at != "" and \
+                not artifact_text_ok(record.recorded_at):
+            raise ArtifactReportError("artifact records shape invalid")
+        if exact_int_or_none(record.version, minimum=1) is None:
             raise ArtifactReportError("artifact records shape invalid")
         for value in (record.content_sha256, record.execution_id,
                       record.goal_id, record.task_id,
-                      record.task_name):
-            if value is not None and (
-                    type(value) is not str or len(value) > 10000):
+                      record.task_name, record.correlation_id,
+                      record.capability_id, record.agent_id):
+            if value is not None and not artifact_text_ok(value):
                 raise ArtifactReportError(
                     "artifact records shape invalid")
+        if record.content_sha256 is not None and (
+                len(record.content_sha256) != 64 or any(
+                    ch not in "0123456789abcdefABCDEF"
+                    for ch in record.content_sha256)):
+            raise ArtifactReportError("artifact records shape invalid")
+        if record.size is not None and \
+                exact_int_or_none(record.size) is None:
+            raise ArtifactReportError("artifact records shape invalid")
+        if record.journal_seq is not None and \
+                exact_int_or_none(record.journal_seq) is None:
+            raise ArtifactReportError("artifact records shape invalid")
+        parts = record.path.split("/")
+        if record.path.startswith("/") or "\\" in record.path \
+                or any(part in ("", ".", "..") for part in parts) \
+                or not os.path.isabs(record.workspace) \
+                or not os.path.isabs(record.abs_path):
+            raise ArtifactReportError("artifact records shape invalid")
+        try:
+            real_ws = os.path.realpath(record.workspace)
+            real_abs = os.path.realpath(record.abs_path)
+            contained = os.path.commonpath(
+                [real_ws, real_abs]) == real_ws and real_abs != real_ws
+        except ValueError:
+            contained = False
+        if not contained:
+            raise ArtifactReportError("artifact records shape invalid")
+        key = (record.workspace, record.path, record.version)
+        if record.artifact_id in seen_ids or key in seen_keys:
+            raise ArtifactReportError("artifact records shape invalid")
+        seen_ids.add(record.artifact_id)
+        seen_keys.add(key)
     return list(records)
 
 
@@ -269,7 +308,19 @@ def latest_per_path(records: Sequence[ArtifactRecord]) -> List[ArtifactRecord]:
     # Judged refill: index -1 previously wrapped to another
     # artifact, 999 crashed, duplicates/bool/str were trusted.
     indices = judged_latest_indices(result, len(records))
-    if indices is None:
+    # Reconcile with staged facts (b): a fabricated index list
+    # presented an older version as latest.
+    expected: List[int] = []
+    best: Dict[Tuple[str, str], int] = {}
+    for position, record in enumerate(records):
+        key = (record.workspace, record.path)
+        if key not in best:
+            best[key] = position
+            expected.append(position)
+        elif record.version > records[best[key]].version:
+            expected[expected.index(best[key])] = position
+            best[key] = position
+    if indices is None or indices != expected:
         raise ArtifactReportError("artifact report verdict invalid")
     return [records[index] for index in indices]
 
@@ -367,6 +418,28 @@ def usage(
     if judged is None or any(
             not states[position].exists
             for position in judged["largest_indices"]):
+        raise ArtifactReportError("artifact report verdict invalid")
+    # Order/count reconciliation (b): fabricated directory or
+    # largest order presented wrong occupancy ranking.
+    kept = [position for position, state in enumerate(states)
+            if state.exists]
+    expected_largest = sorted(
+        kept, key=lambda pos: (
+            -(states[pos].size or 0), path_enc.rank(states[pos].path))
+    )[:max(top, 0)]
+    buckets: Dict[int, Dict[str, int]] = {}
+    for position in kept:
+        dir_id = dir_enc.id(directories[position])
+        bucket = buckets.setdefault(
+            dir_id, {"dir": dir_id, "files": 0, "bytes": 0})
+        bucket["files"] += 1
+        bucket["bytes"] += states[position].size or 0
+    expected_dirs = sorted(
+        buckets.values(), key=lambda entry: (
+            -entry["bytes"],
+            dir_enc.rank(directory_names[entry["dir"]])))
+    if judged["largest_indices"] != expected_largest \
+            or judged["directories"] != expected_dirs:
         raise ArtifactReportError("artifact report verdict invalid")
     return UsageSummary(
         workspace=ws,
@@ -521,6 +594,15 @@ def cleanup_suggestions(
         reclaimable = item["reclaimable_bytes"]
         if kind == "failed_execution":
             kept = [state_by_record[position] for position in indices]
+            if any(not state.exists for state in kept) \
+                    or len({state.record.execution_id
+                            for state in kept}) != 1 \
+                    or item["execution"] != exec_enc.id(
+                        kept[0].record.execution_id) \
+                    or reclaimable != sum(
+                        state.size or 0 for state in kept):
+                raise ArtifactReportError(
+                    "artifact report verdict invalid")
             outcome = str(item["outcome"])
             label = "失败" if outcome == "failed" else "已取消"
             execution_id = kept[0].record.execution_id
@@ -549,6 +631,16 @@ def cleanup_suggestions(
         elif kind == "version_pileup":
             path = records[indices[0]].path
             versions = item["versions"]
+            state = state_by_record[indices[0]]
+            if item["path"] != path_enc.id(path) \
+                    or versions != sum(
+                        1 for record in records
+                        if record.path == path) \
+                    or item["latest_version"] != state.record.version \
+                    or item["latest_status"] != state.status \
+                    or item["latest_size"] != state.size:
+                raise ArtifactReportError(
+                    "artifact report verdict invalid")
             suggestions.append(
                 CleanupSuggestion(
                     kind=kind,
@@ -570,6 +662,17 @@ def cleanup_suggestions(
         elif kind == "duplicate_content":
             group = [state_by_record[position] for position in indices]
             keep = state_by_record[item["keep_index"]]
+            if any(not state.exists
+                   or state.status != "present_unchanged"
+                   or state.size != item["size_each"]
+                   or item["hash"] != hash_enc.id(
+                       state.record.content_sha256)
+                   for state in group) \
+                    or keep.path != min(state.path for state in group) \
+                    or reclaimable != item["size_each"] * (
+                        len(group) - 1):
+                raise ArtifactReportError(
+                    "artifact report verdict invalid")
             suggestions.append(
                 CleanupSuggestion(
                     kind=kind,
@@ -590,6 +693,11 @@ def cleanup_suggestions(
             )
         elif kind == "stale_record":
             stale = [state_by_record[position] for position in indices]
+            if any(state.exists for state in stale) \
+                    or item["statuses"] != sorted(
+                        {state.status for state in stale}):
+                raise ArtifactReportError(
+                    "artifact report verdict invalid")
             suggestions.append(
                 CleanupSuggestion(
                     kind=kind,
