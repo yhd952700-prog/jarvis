@@ -17,6 +17,8 @@ from datetime import datetime
 from typing import Any, Optional
 from urllib.parse import urlsplit
 
+from src.common.export_value import clean_export_value
+from src.common.redaction import contains_secret
 from src.common.crm_value import (
     crm_bool_or_raise, crm_deep_copy, crm_int_value,
     crm_limit_or_raise, crm_offset_or_raise,
@@ -40,8 +42,12 @@ _MAX_ITEMS = 100
 
 
 def _clean(value: Any, limit: int,
-           multiline: bool = False) -> Optional[str]:
-    if not isinstance(value, str):
+           multiline: bool = False,
+           allow_secret: bool = False) -> Optional[str]:
+    # exact str：evil 子类 strip() 钩子造 secret 不跑
+    # （drive-check-b）；secret 形名/id/路径不骑行，
+    # 共享密码本体合法 secret 单独放行。
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > limit:
@@ -50,12 +56,15 @@ def _clean(value: Any, limit: int,
     if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf")
            and ch not in allowed for ch in text):
         return None
+    if not allow_secret and contains_secret(text):
+        return None
     return text
 
 
 def box_text_or_raise(value: Any, what: str, limit: int = 255,
-                      multiline: bool = False) -> str:
-    text = _clean(value, limit, multiline)
+                      multiline: bool = False,
+                      allow_secret: bool = False) -> str:
+    text = _clean(value, limit, multiline, allow_secret)
     if text is None:
         raise ValueError(f"invalid box {what}")
     return text
@@ -63,13 +72,13 @@ def box_text_or_raise(value: Any, what: str, limit: int = 255,
 
 def box_optional_text(value: Any, what: str, limit: int = 255,
                       multiline: bool = False) -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     return box_text_or_raise(value, what, limit, multiline)
 
 
 def box_text_value(value: Any, limit: int = 10000) -> str:
-    if not isinstance(value, str):
+    if type(value) is not str or type(limit) is not int:
         return ""
     text = value.strip()
     if len(text) > limit:
@@ -77,15 +86,15 @@ def box_text_value(value: Any, limit: int = 10000) -> str:
     if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf")
            and ch not in "\n\t\r" for ch in text):
         return ""
+    if contains_secret(text):
+        return ""
     return text
 
 
 def box_id_or_raise(value: Any, what: str = "id") -> str:
     """资源 id（根文件夹 "0" 亦可）：拒容器/空白/斜杠
     （此前 list id 缓存键 unhashable 崩、repr 路径照发）。"""
-    if isinstance(value, bool):
-        raise ValueError(f"invalid box {what}")
-    if isinstance(value, int):
+    if type(value) is int:
         if value < 0:
             raise ValueError(f"invalid box {what}")
         return str(value)
@@ -97,7 +106,7 @@ def box_id_or_raise(value: Any, what: str = "id") -> str:
 
 
 def box_optional_id(value: Any, what: str = "id") -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     return box_id_or_raise(value, what)
 
@@ -121,13 +130,13 @@ def box_item_type_or_raise(value: Any) -> str:
 def box_enum_or_raise(value: Any, enum_cls, what: str):
     # 写面只认枚举本体（access="open" 此前 AttributeError 崩，
     # 字符串冒充枚举不照收）。
-    if isinstance(value, enum_cls):
+    if type(value) is enum_cls:
         return value
     raise ValueError(f"invalid box {what}")
 
 
 def box_enum_value(value: Any, enum_cls, default):
-    if isinstance(value, enum_cls):
+    if type(value) is enum_cls:
         return value
     text = _clean(value, 64)
     if text is not None:
@@ -167,9 +176,9 @@ def box_string_list_or_raise(value: Any, what: str,
     裸串照发、ancestor_folder_ids 逐字拆风险），去重保序。"""
     if value is None:
         return None
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or len(value) > _MAX_ITEMS:
         raise ValueError(f"invalid box {what}")
     out = []
@@ -186,14 +195,19 @@ def box_id_list_or_raise(value: Any, what: str) -> Optional[list]:
 
 
 def _json_copy(value: Any, what: str) -> Any:
+    cleaned = clean_export_value(value)
+    if cleaned is None and value is not None:
+        raise ValueError(f"box {what} not JSON serializable")
     try:
-        encoded = json.dumps(value, allow_nan=False)
-    except (TypeError, ValueError) as exc:
+        encoded = json.dumps(cleaned, allow_nan=False)
+    except (TypeError, ValueError, RecursionError) as exc:
         raise ValueError(
             f"box {what} not JSON serializable") from exc
     if len(encoded) > 1_000_000:
         raise ValueError(f"box {what} exceeds size limit")
-    return json.loads(encoded)
+    if cleaned != value:
+        raise ValueError(f"box {what} contains rejected content")
+    return cleaned
 
 
 def box_kwargs_or_raise(kwargs: dict, allowed: dict) -> dict:
@@ -201,14 +215,15 @@ def box_kwargs_or_raise(kwargs: dict, allowed: dict) -> dict:
     （此前经 **kwargs 原样进 folder/shared-link/search 等
     载荷并可覆盖具名字段），未知键拒绝。allowed 值是判定
     种类：bool/id/text/multiline/datetime/string_list/json。"""
-    if not isinstance(kwargs, dict):
+    if type(kwargs) is not dict or type(allowed) is not dict \
+            or len(kwargs) > 100:
         raise ValueError("invalid box kwargs")
     out = {}
-    for key, value in kwargs.items():
+    for key, value in dict.items(kwargs):
         if key == "approval_id":
             continue
-        if key not in allowed:
-            raise ValueError(f"unknown box option {key}")
+        if type(key) is not str or key not in allowed:
+            raise ValueError("unknown box option")
         kind = allowed[key]
         if kind == "bool":
             out[key] = crm_bool_or_raise(value, key)
@@ -256,25 +271,30 @@ def box_url_value(value: Any) -> str:
 
 
 def box_dict_value(value: Any) -> dict:
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {}
-    copied = crm_deep_copy(value)
-    return copied if isinstance(copied, dict) else {}
+    copied = clean_export_value(value)
+    return copied if type(copied) is dict else {}
 
 
 def box_dict_rows(value: Any) -> list:
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
-    return [crm_deep_copy(row) for row in value[:1000]
-            if isinstance(row, dict)]
+    out = []
+    for row in value[:1000]:
+        if type(row) is dict:
+            cleaned = clean_export_value(row)
+            if type(cleaned) is dict:
+                out.append(cleaned)
+    return out
 
 
 def box_string_list_value(value: Any) -> list:
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out = []
     for item in value[:1000]:
@@ -286,10 +306,15 @@ def box_string_list_value(value: Any) -> list:
 
 def box_entries(result: Any) -> list:
     """应答 entries 行表：坏行/无 id 行跳过不崩整表。"""
-    if not isinstance(result, dict):
+    if type(result) is not dict:
         return []
     rows = result.get("entries")
-    if not isinstance(rows, list):
+    if type(rows) is not list:
         return []
-    return [row for row in rows[:1000]
-            if isinstance(row, dict) and box_id_value(row.get("id"))]
+    out = []
+    for row in rows[:1000]:
+        if type(row) is dict and box_id_value(row.get("id")):
+            cleaned = clean_export_value(row)
+            if type(cleaned) is dict:
+                out.append(cleaned)
+    return out

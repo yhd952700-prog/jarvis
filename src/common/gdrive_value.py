@@ -13,6 +13,7 @@ import unicodedata
 from typing import Any, Dict, List, Optional
 
 from src.common.crm_value import crm_id_or_raise
+from src.common.redaction import contains_secret
 
 __all__ = [
     "gd_file_row", "gd_files", "gd_id_or_raise",
@@ -23,8 +24,12 @@ __all__ = [
 _MAX_SIZE = 10 ** 15
 
 
-def _clean(value: Any, limit: int) -> Optional[str]:
-    if not isinstance(value, str):
+def _clean(value: Any, limit: int,
+           allow_secret: bool = False) -> Optional[str]:
+    # exact str：evil 子类 strip() 钩子造 secret 身份不跑
+    # （drive-check-b）；secret 形名/id/query 不骑行，
+    # token 本体是合法 secret 单独放行。
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > limit:
@@ -32,23 +37,29 @@ def _clean(value: Any, limit: int) -> Optional[str]:
     if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf")
            for ch in text):
         return None
+    if not allow_secret and contains_secret(text):
+        return None
     return text
 
 
 def gd_token_value(value: Any) -> Optional[str]:
     """OAuth token：单行无空白文字，否则 None（未接通）。"""
-    text = _clean(value, 8192)
+    text = _clean(value, 8192, allow_secret=True)
     if text is None or any(ch.isspace() for ch in text):
         return None
     return text
 
 
 def gd_id_or_raise(value: Any) -> str:
+    if type(value) not in (str, int) or isinstance(value, bool):
+        raise ValueError("invalid drive file_id")
+    if type(value) is str and contains_secret(value.strip()):
+        raise ValueError("invalid drive file_id")
     return crm_id_or_raise(value, "file_id")
 
 
 def gd_query_or_raise(value: Any) -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     text = _clean(value, 2000)
     if text is None:
@@ -57,24 +68,22 @@ def gd_query_or_raise(value: Any) -> str:
 
 
 def gd_page_size_or_raise(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         raise ValueError("invalid drive page_size")
     return max(1, min(value, 100))
 
 
 def gd_max_chars_or_raise(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
-            or value < 0:
+    if type(value) is not int or value < 0:
         raise ValueError("invalid drive max_chars")
     return min(value, 2_000_000)
 
 
 def _size_value(value: Any) -> Optional[int]:
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
+    if type(value) is int:
         return value if 0 <= value <= _MAX_SIZE else None
-    if isinstance(value, str) and value.strip().isdigit():
+    if type(value) is str and value.strip().isdigit() \
+            and len(value.strip()) <= 16:
         parsed = int(value.strip())
         return parsed if parsed <= _MAX_SIZE else None
     return None
@@ -82,8 +91,10 @@ def _size_value(value: Any) -> Optional[int]:
 
 def gd_file_row(data: Any,
                 fallback_id: str = "") -> Optional[Dict[str, Any]]:
-    if not isinstance(data, dict):
+    if type(data) is not dict:
         return None
+    if type(fallback_id) is not str or contains_secret(fallback_id):
+        fallback_id = ""
     file_id = _clean(data.get("id"), 320) or fallback_id
     if not file_id or any(ch.isspace() or ch in "/\\"
                           for ch in file_id):
@@ -98,13 +109,13 @@ def gd_file_row(data: Any,
 
 
 def gd_files(payload: Any) -> List[Dict[str, Any]]:
-    if not isinstance(payload, dict):
+    if type(payload) is not dict:
         return []
     rows = payload.get("files")
-    if not isinstance(rows, list):
+    if type(rows) is not list:
         return []
     out = []
-    for row in rows:
+    for row in rows[:1000]:
         cleaned = gd_file_row(row)
         if cleaned is not None:
             out.append(cleaned)
@@ -112,19 +123,25 @@ def gd_files(payload: Any) -> List[Dict[str, Any]]:
 
 
 def _str_list(value: Any, limit: int) -> List[str]:
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
     out: List[str] = []
-    for item in value:
+    seen = set()
+    for item in value[:1000]:
         text = _clean(item, limit)
-        if text is not None and text not in out:
+        if text is not None and text not in seen:
+            seen.add(text)
             out.append(text)
+            if len(out) >= 100:
+                break
     return out
 
 
 def gd_status_entry(entry: Any,
                     readonly_scope: str) -> Dict[str, Any]:
-    data = entry if isinstance(entry, dict) else {}
+    data = entry if type(entry) is dict else {}
+    if type(readonly_scope) is not str:
+        readonly_scope = ""
     status = _clean(data.get("status"), 64) or "not_connected"
     scopes = _str_list(data.get("scopes"), 512)
     return {

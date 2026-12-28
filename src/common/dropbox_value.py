@@ -16,6 +16,8 @@ from datetime import datetime
 from typing import Any, Optional
 from urllib.parse import urlsplit
 
+from src.common.export_value import clean_export_value
+from src.common.redaction import contains_secret
 from src.common.crm_value import (
     crm_bool_or_raise, crm_deep_copy, crm_int_value,
     crm_limit_or_raise,
@@ -40,8 +42,12 @@ _ACCESS = {"viewer", "editor", "owner", "viewer_no_comment"}
 
 
 def _clean(value: Any, limit: int,
-           multiline: bool = False) -> Optional[str]:
-    if not isinstance(value, str):
+           multiline: bool = False,
+           allow_secret: bool = False) -> Optional[str]:
+    # exact str：evil 子类 strip() 钩子造 secret 不跑
+    # （drive-check-b）；secret 形名/id/路径不骑行，
+    # 共享密码本体合法 secret 单独放行。
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > limit:
@@ -50,12 +56,15 @@ def _clean(value: Any, limit: int,
     if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf")
            and ch not in allowed for ch in text):
         return None
+    if not allow_secret and contains_secret(text):
+        return None
     return text
 
 
 def dbx_text_or_raise(value: Any, what: str, limit: int = 255,
-                      multiline: bool = False) -> str:
-    text = _clean(value, limit, multiline)
+                      multiline: bool = False,
+                      allow_secret: bool = False) -> str:
+    text = _clean(value, limit, multiline, allow_secret)
     if text is None:
         raise ValueError(f"invalid dropbox {what}")
     return text
@@ -63,19 +72,21 @@ def dbx_text_or_raise(value: Any, what: str, limit: int = 255,
 
 def dbx_optional_text(value: Any, what: str, limit: int = 255,
                       multiline: bool = False) -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     return dbx_text_or_raise(value, what, limit, multiline)
 
 
 def dbx_text_value(value: Any, limit: int = 10000) -> str:
-    if not isinstance(value, str):
+    if type(value) is not str or type(limit) is not int:
         return ""
     text = value.strip()
     if len(text) > limit:
         text = text[:limit]
     if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf")
            and ch not in "\n\t\r" for ch in text):
+        return ""
+    if contains_secret(text):
         return ""
     return text
 
@@ -84,7 +95,7 @@ def dbx_path_or_raise(value: Any, what: str = "path",
                       allow_root: bool = False) -> str:
     """Dropbox 路径：根 ""（仅 allow_root）、/绝对路径或
     id:/rev: 引用（此前 list path 照发、相对路径照发）。"""
-    if allow_root and value == "":
+    if allow_root and type(value) is str and value == "":
         return ""
     text = _clean(value, 1024)
     if text is None:
@@ -102,13 +113,13 @@ def dbx_path_or_raise(value: Any, what: str = "path",
 
 
 def dbx_optional_path(value: Any, what: str = "path") -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     return dbx_path_or_raise(value, what, allow_root=True)
 
 
 def dbx_path_value(value: Any) -> str:
-    if value == "":
+    if type(value) is str and value == "":
         return ""
     try:
         return dbx_path_or_raise(value, allow_root=True)
@@ -135,9 +146,9 @@ def dbx_id_value(value: Any) -> str:
 def dbx_id_list_or_raise(value: Any, what: str) -> list:
     """id 列表：裸字符串是一个条目（此前 account_ids
     裸串照发服务端），去重保序，空拒绝。"""
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or not value or len(value) > 100:
         raise ValueError(f"invalid dropbox {what}")
     out = []
@@ -151,7 +162,7 @@ def dbx_id_list_or_raise(value: Any, what: str) -> list:
 def dbx_enum_or_raise(value: Any, enum_cls, what: str):
     # 写面只认枚举本体（mode="add"/file_status="active"
     # 此前 AttributeError 崩或字符串冒充）。
-    if isinstance(value, enum_cls):
+    if type(value) is enum_cls:
         return value
     raise ValueError(f"invalid dropbox {what}")
 
@@ -180,10 +191,10 @@ def dbx_settings_or_raise(value: Any) -> dict:
     任意键/垃圾 visibility 照发）。"""
     if value is None:
         return {}
-    if not isinstance(value, dict):
+    if type(value) is not dict or len(value) > 100:
         raise ValueError("invalid dropbox settings")
     out = {}
-    for key, item in value.items():
+    for key, item in dict.items(value):
         if key == "requested_visibility":
             text = _clean(item, 64)
             if text is None or text not in _VISIBILITY:
@@ -196,7 +207,7 @@ def dbx_settings_or_raise(value: Any) -> dict:
                 raise ValueError("invalid dropbox access")
             out[key] = text
         elif key == "link_password":
-            out[key] = dbx_text_or_raise(item, key, 255)
+            out[key] = dbx_text_or_raise(item, key, 255, allow_secret=True)
         elif key == "expires":
             text = _clean(item, 64)
             if text is None:
@@ -209,19 +220,29 @@ def dbx_settings_or_raise(value: Any) -> dict:
                     "invalid dropbox expires") from exc
             out[key] = text
         else:
-            raise ValueError(f"unknown dropbox setting {key}")
+            raise ValueError("unknown dropbox setting")
     return out
 
 
 def _json_copy(value: Any, what: str) -> Any:
+    # exact 容器/深度/secret 判定委托 clean_export_value：
+    # evil dict/list 钩子、深嵌套、secret 键值不进载荷。
+    cleaned = clean_export_value(value)
+    if cleaned is None and value is not None:
+        raise ValueError(f"dropbox {what} not JSON serializable")
     try:
-        encoded = json.dumps(value, allow_nan=False)
-    except (TypeError, ValueError) as exc:
+        encoded = json.dumps(cleaned, allow_nan=False)
+    except (TypeError, ValueError, RecursionError) as exc:
         raise ValueError(
             f"dropbox {what} not JSON serializable") from exc
     if len(encoded) > 1_000_000:
         raise ValueError(f"dropbox {what} exceeds size limit")
-    return json.loads(encoded)
+    if json.loads(encoded) != cleaned:
+        raise ValueError(f"dropbox {what} not JSON serializable")
+    # 清洗丢弃了 secret/深层内容即拒绝，不静默改载荷
+    if cleaned != value:
+        raise ValueError(f"dropbox {what} contains rejected content")
+    return cleaned
 
 
 def dbx_kwargs_or_raise(kwargs: dict, allowed: dict) -> dict:
@@ -229,14 +250,15 @@ def dbx_kwargs_or_raise(kwargs: dict, allowed: dict) -> dict:
     （此前经 **kwargs 原样进 list/search/paper/share
     载荷），未知键拒绝。allowed 值是判定种类：
     bool/id/text/path/json。"""
-    if not isinstance(kwargs, dict):
+    if type(kwargs) is not dict or type(allowed) is not dict \
+            or len(kwargs) > 100:
         raise ValueError("invalid dropbox kwargs")
     out = {}
-    for key, value in kwargs.items():
+    for key, value in dict.items(kwargs):
         if key == "approval_id":
             continue
-        if key not in allowed:
-            raise ValueError(f"unknown dropbox option {key}")
+        if type(key) is not str or key not in allowed:
+            raise ValueError("unknown dropbox option")
         kind = allowed[key]
         if kind == "bool":
             out[key] = crm_bool_or_raise(value, key)
@@ -265,10 +287,10 @@ def dbx_count_value(value: Any) -> int:
 
 
 def dbx_dict_value(value: Any) -> dict:
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {}
-    copied = crm_deep_copy(value)
-    return copied if isinstance(copied, dict) else {}
+    copied = clean_export_value(value)
+    return copied if type(copied) is dict else {}
 
 
 def dbx_cursor_value(value: Any) -> Optional[str]:
@@ -277,9 +299,9 @@ def dbx_cursor_value(value: Any) -> Optional[str]:
 
 
 def dbx_doc_ids_value(value: Any) -> list:
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out = []
     for item in value[:1000]:
@@ -293,16 +315,19 @@ def dbx_entries(result: Any, key: str = "entries") -> list:
     """应答行表：坏行跳过不崩整表；行须 dict 且带
     id 或 name 之一（此前 "bad" 行 AttributeError 崩
     整表、容器 id/name 原样骑行）。"""
-    if not isinstance(result, dict):
+    if type(result) is not dict or type(key) is not str:
         return []
     rows = result.get(key)
-    if not isinstance(rows, list):
+    if type(rows) is not list:
         return []
     out = []
     for row in rows[:1000]:
-        if not isinstance(row, dict):
+        if type(row) is not dict:
             continue
         if dbx_id_value(row.get("id")) \
                 or dbx_text_value(row.get("name")):
-            out.append(row)
+            # 清洗副本：secret 键值不骑行、活别名不回源行
+            cleaned = clean_export_value(row)
+            if type(cleaned) is dict:
+                out.append(cleaned)
     return out

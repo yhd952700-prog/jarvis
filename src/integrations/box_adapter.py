@@ -853,7 +853,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         data: Dict[str, Any] = {"access": access.value}
         if password:
             data["password"] = box_text_or_raise(
-                password, "password", 255)
+                password, "password", 255, allow_secret=True)
         if unshared_at:
             data["unshared_at"] = box_datetime_or_raise(
                 unshared_at, "unshared_at")
