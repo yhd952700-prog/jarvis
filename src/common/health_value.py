@@ -48,38 +48,64 @@ def health_error_parts(error: Any, fallback: str) -> dict:
 
 
 # ── health-check-b: persistence counters + host measurements ──
+# health-check-d: exact types only (subclass hooks never run),
+# bounded magnitudes (huge ints crashed float() / pinned stale
+# readiness), stored disk fields only (property hooks never run).
+
+_MAX_COUNTER = 10 ** 18
+_MAX_MOMENT = 4102444800.0  # 2100-01-01; beyond is garbage
+
+
+def _exact_number(value: Any) -> Optional[float]:
+    import math
+    if type(value) is int:
+        if abs(value) > _MAX_COUNTER:
+            return None
+        return float(value)
+    if type(value) is float:
+        return value if math.isfinite(value) else None
+    return None
+
 
 def judged_health_counter(value: Any) -> Optional[int]:
-    """True int counter (negative = documented rollback, clamped by
-    caller) or None for garbage. Bool/str/float/container/None are
-    never coerced -- a str HWM must not fake a verdict."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    """Exact bounded int counter (negative = documented rollback,
+    clamped by caller) or None for garbage. Bool/str/float/
+    container/subclass/huge are never coerced -- a str or evil-int
+    HWM must not fake a verdict."""
+    if type(value) is not int or abs(value) > _MAX_COUNTER:
         return None
     return value
 
 
 def judged_percent_or_unavailable(value: Any) -> float:
     """0-100 finite percent rounded to 1dp, else -1.0 unavailable."""
-    import math
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return -1.0
-    number = float(value)
-    if not math.isfinite(number) or not 0.0 <= number <= 100.0:
+    number = _exact_number(value)
+    if number is None or not 0.0 <= number <= 100.0:
         return -1.0
     return round(number, 1)
 
 
 def judged_disk_usage(usage: Any) -> tuple:
     """(used_percent, free_gb) from a disk_usage-shaped object, else
-    (-1.0, -1.0). Garbage/negative/used>total never fabricate."""
-    import math
+    (-1.0, -1.0). Only stored fields / namedtuple slots are read:
+    property/descriptor hooks never run, garbage/negative/
+    used>total never fabricate."""
+    raw = None
+    if isinstance(usage, tuple) \
+            and getattr(type(usage), "_fields", None) == \
+            ("total", "used", "free"):
+        raw = tuple.__getitem__(usage, slice(3))
+    else:
+        stored = getattr(usage, "__dict__", None)
+        if type(stored) is dict:
+            raw = tuple(dict.get(stored, attr)
+                        for attr in ("total", "used", "free"))
+    if raw is None:
+        return -1.0, -1.0
     parts = []
-    for attr in ("total", "used", "free"):
-        value = getattr(usage, attr, None)
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            return -1.0, -1.0
-        number = float(value)
-        if not math.isfinite(number) or number < 0:
+    for value in raw:
+        number = _exact_number(value)
+        if number is None or number < 0:
             return -1.0, -1.0
         parts.append(number)
     total, used, free = parts
@@ -89,9 +115,10 @@ def judged_disk_usage(usage: Any) -> tuple:
 
 
 def judged_gateway_port(raw: Any) -> Optional[int]:
-    """ASCII-digit port 1-65535 from bounded text, else None.
-    Unicode digits int() would accept are not a port file."""
-    if not isinstance(raw, str):
+    """ASCII-digit port 1-65535 from bounded exact text, else None.
+    Unicode digits int() would accept are not a port file; raw
+    length first so giant padding is never strip-scanned."""
+    if type(raw) is not str or len(raw) > 64:
         return None
     text = raw.strip()
     if not text or len(text) > 5 or not text.isascii() \
@@ -102,15 +129,17 @@ def judged_gateway_port(raw: Any) -> Optional[int]:
 
 
 def judged_cache_status(value: Any) -> str:
-    return value if value in ("ok", "degraded") else "degraded"
+    # Exact str only: an evil-eq object read "ok" and was returned
+    # itself as gateway_status (health-check-d).
+    return value if type(value) is str \
+        and value in ("ok", "degraded") else "degraded"
 
 
 def judged_cache_moment(value: Any) -> Optional[float]:
-    import math
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    number = _exact_number(value)
+    if number is None or not 0.0 <= number <= _MAX_MOMENT:
         return None
-    number = float(value)
-    return number if math.isfinite(number) else None
+    return number
 
 
 def judged_uptime_seconds(start: Any, now: Any) -> float:
@@ -150,12 +179,33 @@ _REMIND_KEYS = {
 }
 
 
+def _remind_invisible(text: str) -> bool:
+    import unicodedata
+    for ch in text:
+        code = ord(ch)
+        if ch in ("\u200c", "\u200d"):
+            continue  # ZWNJ/ZWJ legitimate in names/labels
+        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") \
+                or code == 0x034F \
+                or 0xFE00 <= code <= 0xFE0F \
+                or 0xE0100 <= code <= 0xE01EF:
+            return True
+    return False
+
+
 def remind_exact_text(value: Any, limit: int = 256) -> Optional[str]:
     """Exact bounded single-line text or None; subclasses/containers
-    never stringified (repr/secret/hook riding)."""
+    never stringified (repr/secret/hook riding). Secret-shaped and
+    invisible-format text refused (health-check-d); garbage limit
+    refused, never crashes or widens the bound."""
+    if type(limit) is not int or not 1 <= limit <= 100000:
+        return None
     if type(value) is not str or len(value) > limit:
         return None
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+    if _remind_invisible(value):
+        return None
+    from src.common.session_value import secret_shaped_text
+    if secret_shaped_text(value):
         return None
     return value
 
@@ -183,20 +233,42 @@ def judged_remind_verdict(phase: Any, verdict: Any,
     lying counts and extra secret keys never reach the caller."""
     if type(phase) is not str or phase not in _REMIND_ACTIONS:
         return None
-    if type(verdict) is not dict:
+    if type(verdict) is not dict or type(staged) is not dict:
         return None
-    action = verdict.get("action")
+    action = dict.get(verdict, "action")
+    if type(action) is not str:
+        return None
     if action == "raise":
         source = verdict.get("source")
+        sources = staged.get("error_sources", ())
         if set(verdict) != {"action", "source"} \
                 or type(source) is not str \
-                or source not in staged.get("error_sources", ()):
+                or type(sources) not in (list, tuple) \
+                or any(type(item) is not str for item in sources) \
+                or source not in sources:
             return None
         return {"action": "raise", "source": source}
     if action not in _REMIND_ACTIONS[phase]:
         return None
     if set(verdict) != _REMIND_KEYS.get((phase, action),
                                         {"action"}):
+        return None
+    # Staged facts are exact shapes too: garbage staged facts
+    # crashed comparisons (health-check-d), never fabricate.
+    for key in ("eq", "valid", "matches"):
+        flags = staged.get(key)
+        if key == "valid" and type(flags) is bool:
+            continue  # time_one stages a single bool fact
+        if flags is not None and (
+                type(flags) not in (list, tuple)
+                or len(flags) > 100000
+                or any(type(flag) is not bool for flag in flags)):
+            return None
+    values = staged.get("values")
+    if values is not None and (
+            type(values) not in (list, tuple)
+            or len(values) > 100000
+            or any(type(item) is not int for item in values)):
         return None
     # Refusal/accept must agree with staged facts.
     refuse_when = {
@@ -221,6 +293,10 @@ def judged_remind_verdict(phase: Any, verdict: Any,
         return {"action": action}
     if phase == "times":
         texts = staged.get("texts", [])
+        if type(texts) not in (list, tuple) or len(texts) > 64 \
+                or any(_remind_hhmm(text) is None for text in texts):
+            return None
+        texts = list(texts)
         order = _remind_indices(verdict["order"], len(texts))
         if order is None or len(set(order)) != len(order):
             return None
@@ -239,8 +315,10 @@ def judged_remind_verdict(phase: Any, verdict: Any,
         return {"action": action, "days": list(days)}
     if phase == "label":
         keep = _remind_int(verdict["keep"])
-        if verdict["limit"] != 200 or keep is None \
-                or keep != min(staged.get("length", 0), 200):
+        length = staged.get("length", 0)
+        if type(length) is not int or not 0 <= length <= 100000 \
+                or verdict["limit"] != 200 or keep is None \
+                or keep != min(length, 200):
             return None
         return {"action": action, "limit": 200, "keep": keep}
     if phase == "day":
@@ -251,6 +329,13 @@ def judged_remind_verdict(phase: Any, verdict: Any,
         return {"action": action, "weekday": weekday}
     if phase == "due":
         eligible = staged.get("eligible", {})
+        if type(eligible) is not dict or len(eligible) > 100000 \
+                or any(type(k) is not tuple or len(k) != 2
+                       or any(type(i) is not int or i < 0 for i in k)
+                       or type(v) is not tuple or len(v) != 2
+                       or any(type(i) is not int for i in v)
+                       for k, v in eligible.items()):
+            return None
         entries = verdict["due"]
         if type(entries) is not list:
             return None
@@ -291,6 +376,12 @@ def judged_remind_verdict(phase: Any, verdict: Any,
         return {"action": action, "indices": indices,
                 "count": len(indices)}
     if phase == "delete":
+        for flags_key in ("schedules", "acks"):
+            flags = staged.get(flags_key, [])
+            if type(flags) not in (list, tuple) \
+                    or len(flags) > 100000 \
+                    or any(type(flag) is not bool for flag in flags):
+                return None
         out = {"action": action}
         for key, flags_key in (("keep_schedules", "schedules"),
                                ("keep_acks", "acks")):
@@ -320,20 +411,38 @@ def _remind_hhmm(value: Any) -> Optional[str]:
 
 def remind_clean_row(row: Any, kinds: Any) -> Optional[dict]:
     """Judged schedule row copy; extra/secret keys dropped, garbage
-    fields neutral, non-dict row None. Stock never rewritten."""
+    fields neutral, non-dict row None. Stock never rewritten.
+    Times/weekdays bounded and deduped, kind exact against an
+    exact kinds container (evil-eq/evil-contains never ride)."""
     if type(row) is not dict:
         return None
-    times = row.get("times")
-    weekdays = row.get("weekdays")
+    judged_kinds = ()
+    if type(kinds) in (list, tuple) and len(kinds) <= 64:
+        judged_kinds = tuple(
+            kind for kind in kinds
+            if remind_exact_text(kind, 64) is not None)
+    kind = dict.get(row, "kind")
+    times = dict.get(row, "times")
+    weekdays = dict.get(row, "weekdays")
+    clean_times = []
+    if type(times) is list:
+        for item in times[:64]:
+            slot = _remind_hhmm(item)
+            if slot is not None and slot not in clean_times:
+                clean_times.append(slot)
+    clean_days = []
+    if type(weekdays) is list:
+        for item in weekdays[:64]:
+            if type(item) is int and 0 <= item <= 6 \
+                    and item not in clean_days:
+                clean_days.append(item)
     return {
-        "id": remind_exact_text(row.get("id"), 128) or "",
-        "space_id": remind_exact_text(row.get("space_id")) or "",
-        "label": remind_exact_text(row.get("label"), 1000) or "",
-        "kind": row.get("kind") if row.get("kind") in kinds else "",
-        "times": [t for t in times if _remind_hhmm(t)]
-        if type(times) is list else [],
-        "weekdays": [d for d in weekdays
-                     if type(d) is int and 0 <= d <= 6]
-        if type(weekdays) is list else [],
-        "active": row.get("active") is True,
+        "id": remind_exact_text(dict.get(row, "id"), 128) or "",
+        "space_id": remind_exact_text(dict.get(row, "space_id")) or "",
+        "label": remind_exact_text(dict.get(row, "label"), 1000) or "",
+        "kind": kind if type(kind) is str
+        and kind in judged_kinds else "",
+        "times": clean_times,
+        "weekdays": clean_days,
+        "active": dict.get(row, "active") is True,
     }
