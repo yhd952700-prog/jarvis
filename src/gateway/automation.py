@@ -29,7 +29,12 @@ from pydantic import BaseModel, Field, StrictBool
 
 from ..automation.audit import AutomationAudit
 from ..computer.backends import ALLOWED_APPS, create_computer_backend
-from ..automation.contracts import ActionRequest, AutomationError, BackendKind, TargetScope
+from ..automation.contracts import (
+    ActionCapability, ActionRequest, AutomationActionResult,
+    AutomationError, BackendKind, Observation,
+    TargetScope,
+)
+from ..common.automation_value import clean_params
 from ..automation.estop import get_emergency_stop
 from ..automation.gate import AutomationGate
 from ..computer.terminal import describe_shell, evaluate_shell, is_shell_enabled
@@ -78,6 +83,44 @@ def _backend_status() -> Dict[str, Any]:
     return detail
 
 
+def _judged_capability(capability: Any, action: str) -> Dict[str, Any]:
+    """Backend capability re-judged; garbage reads irreversible."""
+    if type(capability) is ActionCapability \
+            and capability.action == action:
+        return capability.to_dict()
+    return {"action": action, "reversibility": "irreversible",
+            "reversible": False, "reason": "capability_unavailable"}
+
+
+def _judged_observation_payload(observation: Any) -> Optional[Dict[str, Any]]:
+    if type(observation) is not Observation:
+        return None
+    return observation.to_dict()
+
+
+def _judged_result(result: Any, action: str) -> Dict[str, Any]:
+    """Backend result re-judged; garbage is honest failure, never
+    a fake success or a crash after the action already ran."""
+    failed = {"status": "failed", "ok": False, "action": action,
+              "error": "invalid_backend_result", "detail": {},
+              "observation": None}
+    if type(result) is not AutomationActionResult:
+        return failed
+    try:
+        judged = AutomationActionResult(
+            status=result.status, action=result.action, ok=result.ok,
+            observation=result.observation, error=result.error,
+            detail=result.detail, executed_at=result.executed_at)
+    except Exception:  # noqa: BLE001 - garbage result, honest failure
+        return failed
+    if judged.action != action:
+        return failed
+    return {"status": judged.status, "ok": judged.ok,
+            "action": judged.action, "error": judged.error,
+            "detail": clean_params(judged.detail),
+            "observation": _judged_observation_payload(judged.observation)}
+
+
 @router.get("/status", response_model=Dict[str, Any])
 def automation_status(space_id: str = "",
                       principal: str = Depends(require_human_principal)) -> Dict[str, Any]:
@@ -106,9 +149,9 @@ def automation_status(space_id: str = "",
 
 
 class ObserveRequest(BaseModel):
-    space_id: str = Field("", description="逐 Space 本机桌面开关所属 Space（默认关）")
-    scope: str = Field("window", description="window | screen")
-    include_elements: bool = Field(True, description="是否读前台窗口控件结构（只读，不读文本）")
+    space_id: str = Field("", max_length=200, description="逐 Space 本机桌面开关所属 Space（默认关）")
+    scope: str = Field("window", max_length=20, description="window | screen")
+    include_elements: StrictBool = Field(True, description="是否读前台窗口控件结构（只读，不读文本）")
 
 
 @router.post("/observe", response_model=Dict[str, Any])
@@ -126,6 +169,11 @@ def automation_observe(
                 "gate": gate.as_dict(),
             },
         )
+    if req.scope not in ("window", "screen"):
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "unsupported_scope",
+                    "message": "观察范围只支持 window 或 screen。"})
     scope = TargetScope.SCREEN if req.scope == "screen" else TargetScope.WINDOW
     try:
         backend = create_computer_backend(BackendKind.NATIVE)
@@ -135,17 +183,30 @@ def automation_observe(
             status_code=503,
             detail={"code": exc.reason, "message": str(exc)},
         ) from exc
-    payload: Dict[str, Any] = observation.to_dict()
-    if req.include_elements and isinstance(backend, object) and hasattr(backend, "read_foreground_elements"):
-        payload["foreground_elements"] = backend.read_foreground_elements()  # type: ignore[attr-defined]
+    judged_payload = _judged_observation_payload(observation)
+    if judged_payload is None:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "observation_unavailable",
+                    "message": "后端观察结果无效，未假装读到桌面。"})
+    payload: Dict[str, Any] = judged_payload
+    if req.include_elements and hasattr(backend, "read_foreground_elements"):
+        try:
+            elements = backend.read_foreground_elements()  # type: ignore[attr-defined]
+        except Exception:  # noqa: BLE001 - honest unsupported
+            elements = None
+        payload["foreground_elements"] = (
+            clean_params(elements) if type(elements) is dict
+            else {"supported": False, "count": 0,
+                  "reason": "elements_unavailable"})
     return {"observation": payload, "backend": "native"}
 
 
 class ActionRequestBody(BaseModel):
-    space_id: str = Field("", description="逐 Space 本机桌面开关所属 Space（默认关）")
-    action: str = Field(..., description="open | focus | close | foreground | list_windows")
-    app: str = Field("", description="open 时的程序名：notepad | explorer | browser")
-    window_title: str = Field("", description="focus / close 时的窗口标题（子串匹配）")
+    space_id: str = Field("", max_length=200, description="逐 Space 本机桌面开关所属 Space（默认关）")
+    action: str = Field(..., max_length=40, description="open | focus | close | foreground | list_windows")
+    app: str = Field("", max_length=200, description="open 时的程序名：notepad | explorer | browser")
+    window_title: str = Field("", max_length=512, description="focus / close 时的窗口标题（子串匹配）")
     confirmed: StrictBool = Field(False, description="前端确认框点了确定（open/focus/close 必填）")
 
 
@@ -173,7 +234,7 @@ def automation_action(
     if action not in ("open", "focus", "close", "foreground", "list_windows"):
         raise HTTPException(
             status_code=400,
-            detail={"code": "unsupported_action", "message": f"不支持的动作：{action}"},
+            detail={"code": "unsupported_action", "message": "不支持的动作。"},
         )
     if action in ("open", "focus", "close") and not req.confirmed:
         raise HTTPException(
@@ -184,14 +245,20 @@ def automation_action(
             },
         )
     backend = create_computer_backend(BackendKind.NATIVE)
-    action_request = ActionRequest(
-        session_id=f"gateway-{principal}",
-        step_no=int(time.time()) % 1_000_000,
-        action=action,
-        target=TargetScope.WINDOW,
-        target_ref=req.window_title or req.app,
-        params={"app": req.app, "window_title": req.window_title},
-    )
+    try:
+        action_request = ActionRequest(
+            session_id=f"gateway-{principal}"[:512],
+            step_no=int(time.time()) % 1_000_000 or 1,
+            action=action,
+            target=TargetScope.WINDOW,
+            target_ref=req.window_title or req.app,
+            params={"app": req.app, "window_title": req.window_title},
+        )
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "invalid_action_shape",
+                    "message": "动作参数形状无效。"})
     try:
         capability = backend.capability(action_request)
         # A2b 第 5 项：电脑操作（含打开浏览器）走可靠执行器——后端抛错
@@ -214,30 +281,32 @@ def automation_action(
             status_code=503,
             detail={"code": exc.reason, "message": str(exc)},
         ) from exc
+    judged_capability = _judged_capability(capability, action)
+    judged_result = _judged_result(result, action)
     try:
         AutomationAudit().record_action(
             principal=principal,
             session_id=action_request.session_id,
             step_no=action_request.step_no,
             action=action_request.action,
-            outcome=result.status,
+            outcome=judged_result["status"],
             target_ref=action_request.target_ref,
             params=dict(action_request.params),
             fingerprint=action_request.fingerprint(),
             stage="executed",
-            error=result.error,
-            reversibility=capability.reversibility.value,
+            error=judged_result["error"],
+            reversibility=judged_capability["reversibility"],
         )
     except Exception as exc:  # noqa: BLE001 - 审计失败不掩盖执行结果，但要记日志
         logger.warning("automation audit failed: %s", exc)
     return {
-        "status": result.status,
-        "ok": result.ok,
-        "action": result.action,
-        "error": result.error,
-        "detail": result.detail,
-        "reversible": capability.reversible,
-        "observation": result.observation.to_dict() if result.observation else None,
+        "status": judged_result["status"],
+        "ok": judged_result["ok"],
+        "action": judged_result["action"],
+        "error": judged_result["error"],
+        "detail": judged_result["detail"],
+        "reversible": judged_capability["reversible"],
+        "observation": judged_result["observation"],
     }
 
 

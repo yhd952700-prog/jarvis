@@ -173,7 +173,7 @@ def test_session_backend_garbage_result_fails_closed():
         session, guard = _session(backend)
         plan = session.plan(action="click", target_ref="app")
         ticket = ConfirmationTicket("t1", "alice", session.session_id,
-                                    1, plan.fingerprint(), "p", 9e18)
+                                    1, plan.fingerprint(), "p", 4102444800.0)  # 2100, judged max
         result = session.execute(plan, ticket)
         assert result.ok is False, garbage
         assert result.status == "failed"

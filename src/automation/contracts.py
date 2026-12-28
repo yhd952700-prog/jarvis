@@ -15,10 +15,11 @@
 
 from __future__ import annotations
 from src.common.action_value import (
-    MAX_REF, action_label_or_none, clean_bounds, clean_count,
+    MAX_REF, MAX_ROWS, action_label_or_none, clean_bounds, clean_count,
     clean_handle, clean_optional_int, clean_summary, clean_text,
     detail_or_none, enum_member_or_none, finite_time_or_none,
-    flag_or_false, optional_text_or_none, params_or_none,
+    error_reason, error_text, flag_or_false, optional_text_or_none,
+    params_or_none,
     status_or_none, step_or_none, strict_flag_or_none, text_or_none,
 )
 from src.common.hash_chain import canonical_json_text
@@ -90,8 +91,10 @@ class AutomationError(Exception):
     """自动化调用被拒绝时的统一异常，``reason`` 可被机器判定。"""
 
     def __init__(self, reason: str, message: str = "") -> None:
-        self.reason = reason
-        super().__init__(message or reason)
+        # Garbage/container reason or unbounded message must not
+        # repr-ride secrets into gateway/audit (action-check-b).
+        self.reason = error_reason(reason)
+        super().__init__(error_text(message, self.reason))
 
 
 class Reversibility(str, Enum):
@@ -129,14 +132,18 @@ class ActionCapability:
 
     @property
     def reversible(self) -> bool:
-        return self.reversibility is Reversibility.REVERSIBLE
+        # Tampered reversibility reads irreversible, never crashes.
+        return enum_member_or_none(
+            self.reversibility, Reversibility) is Reversibility.REVERSIBLE
 
     def to_dict(self) -> Dict[str, Any]:
+        judged = enum_member_or_none(self.reversibility, Reversibility)
         return {
-            "action": self.action,
-            "reversibility": self.reversibility.value,
+            "action": clean_text(self.action, 160),
+            "reversibility": (judged.value if judged is not None
+                              else Reversibility.IRREVERSIBLE.value),
             "reversible": self.reversible,
-            "reason": self.reason,
+            "reason": clean_text(self.reason),
         }
 
 
@@ -188,12 +195,24 @@ class ActionRequest:
         object.__setattr__(self, "expected_focus", focus)
 
     def fingerprint(self) -> str:
+        # Re-judge: a tampered frozen request must not fingerprint
+        # garbage/secret params or crash on target.value.
+        action = action_label_or_none(self.action, 160)
+        target = enum_member_or_none(self.target, TargetScope)
+        target_ref = action_label_or_none(self.target_ref, MAX_REF)
+        params = params_or_none(self.params)
+        focus = (None if self.expected_focus is None else
+                 action_label_or_none(self.expected_focus, MAX_REF))
+        if not action or target is None or target_ref is None \
+                or params is None \
+                or (self.expected_focus is not None and not focus):
+            raise ValueError("invalid_action_request_shape")
         payload = {
-            "action": self.action,
-            "target": self.target.value,
-            "target_ref": self.target_ref,
-            "params": dict(self.params),
-            "expected_focus": self.expected_focus,
+            "action": action,
+            "target": target.value,
+            "target_ref": target_ref,
+            "params": params,
+            "expected_focus": focus,
         }
         return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()
 
@@ -256,21 +275,33 @@ class WindowInfo:
                            clean_text(self.fullscreen_error))
 
     def to_dict(self) -> Dict[str, Any]:
+        # Re-clean tampered fields; never ride/crash.
+        clean = WindowInfo(
+            handle=self.handle, title=self.title,
+            process_name=self.process_name,
+            executable_path=self.executable_path, pid=self.pid,
+            foreground=self.foreground, fullscreen=self.fullscreen,
+            visible=self.visible, minimized=self.minimized,
+            bounds=self.bounds,
+            elements_supported=self.elements_supported,
+            element_count=self.element_count,
+            process_error=self.process_error,
+            fullscreen_error=self.fullscreen_error)
         return {
-            "handle": self.handle,
-            "title": self.title,
-            "process_name": self.process_name,
-            "executable_path": self.executable_path,
-            "pid": self.pid,
-            "foreground": self.foreground,
-            "fullscreen": self.fullscreen,
-            "visible": self.visible,
-            "minimized": self.minimized,
-            "bounds": list(self.bounds) if self.bounds else None,
-            "elements_supported": self.elements_supported,
-            "element_count": self.element_count,
-            "process_error": self.process_error,
-            "fullscreen_error": self.fullscreen_error,
+            "handle": clean.handle,
+            "title": clean.title,
+            "process_name": clean.process_name,
+            "executable_path": clean.executable_path,
+            "pid": clean.pid,
+            "foreground": clean.foreground,
+            "fullscreen": clean.fullscreen,
+            "visible": clean.visible,
+            "minimized": clean.minimized,
+            "bounds": list(clean.bounds) if clean.bounds else None,
+            "elements_supported": clean.elements_supported,
+            "element_count": clean.element_count,
+            "process_error": clean.process_error,
+            "fullscreen_error": clean.fullscreen_error,
         }
 
 
@@ -300,13 +331,17 @@ class ElementInfo:
         object.__setattr__(self, "bounds", clean_bounds(self.bounds))
 
     def to_dict(self) -> Dict[str, Any]:
+        clean = ElementInfo(
+            handle=self.handle, class_name=self.class_name,
+            control_id=self.control_id, enabled=self.enabled,
+            visible=self.visible, bounds=self.bounds)
         return {
-            "handle": self.handle,
-            "class_name": self.class_name,
-            "control_id": self.control_id,
-            "enabled": self.enabled,
-            "visible": self.visible,
-            "bounds": list(self.bounds) if self.bounds else None,
+            "handle": clean.handle,
+            "class_name": clean.class_name,
+            "control_id": clean.control_id,
+            "enabled": clean.enabled,
+            "visible": clean.visible,
+            "bounds": list(clean.bounds) if clean.bounds else None,
         }
 
 
@@ -350,50 +385,70 @@ class Observation:
                            clean_text(self.backend, MAX_REF))
         object.__setattr__(
             self, "foreground",
-            self.foreground if isinstance(self.foreground, WindowInfo)
+            self.foreground if type(self.foreground) is WindowInfo
             else None)
-        windows = self.windows if isinstance(
-            self.windows, (list, tuple)) else ()
-        object.__setattr__(self, "windows", tuple(
-            item for item in windows if isinstance(item, WindowInfo)))
-        elements = self.elements if isinstance(
-            self.elements, (list, tuple)) else ()
-        object.__setattr__(self, "elements", tuple(
-            item for item in elements if isinstance(item, ElementInfo)))
+        windows = self.windows if type(self.windows) in (list, tuple) else ()
+        elements = (self.elements if type(self.elements) in (list, tuple)
+                    else ())
+        kept_windows = tuple(
+            item for item in windows if type(item) is WindowInfo)
+        kept_elements = tuple(
+            item for item in elements if type(item) is ElementInfo)
+        dropped = (len(kept_windows) > MAX_ROWS
+                   or len(kept_elements) > MAX_ROWS)
+        object.__setattr__(self, "windows", kept_windows[:MAX_ROWS])
+        object.__setattr__(self, "elements", kept_elements[:MAX_ROWS])
+        object.__setattr__(self, "_dropped_rows", dropped)
         object.__setattr__(self, "elements_supported",
                            flag_or_false(self.elements_supported))
         object.__setattr__(self, "elements_reason",
                            clean_text(self.elements_reason))
-        object.__setattr__(self, "truncated",
-                           flag_or_false(self.truncated))
+        object.__setattr__(
+            self, "truncated",
+            flag_or_false(self.truncated)
+            or getattr(self, "_dropped_rows", False) is True)
+
+    def _cleaned(self) -> "Observation":
+        return Observation(
+            focus=self.focus, scope=self.scope,
+            captured_at=self.captured_at, summary=self.summary,
+            backend=self.backend, foreground=self.foreground,
+            windows=self.windows, elements=self.elements,
+            elements_supported=self.elements_supported,
+            elements_reason=self.elements_reason,
+            truncated=self.truncated)
 
     def to_dict(self) -> Dict[str, Any]:
+        clean = self._cleaned()
         return {
-            "focus": self.focus,
-            "scope": self.scope.value,
-            "captured_at": self.captured_at,
-            "summary": dict(self.summary),
-            "backend": self.backend,
-            "foreground": self.foreground.to_dict() if self.foreground else None,
-            "windows": [item.to_dict() for item in self.windows],
-            "elements": [item.to_dict() for item in self.elements],
-            "elements_supported": self.elements_supported,
-            "elements_reason": self.elements_reason,
-            "truncated": self.truncated,
+            "focus": clean.focus,
+            "scope": clean.scope.value,
+            "captured_at": clean.captured_at,
+            "summary": dict(clean.summary),
+            "backend": clean.backend,
+            "foreground": (clean.foreground.to_dict()
+                           if clean.foreground else None),
+            "windows": [item.to_dict() for item in clean.windows],
+            "elements": [item.to_dict() for item in clean.elements],
+            "elements_supported": clean.elements_supported,
+            "elements_reason": clean.elements_reason,
+            "truncated": clean.truncated,
         }
 
     def digest(self) -> str:
+        clean = self._cleaned()
         payload = {
-            "focus": self.focus,
-            "scope": self.scope.value,
-            "summary": dict(self.summary),
-            "backend": self.backend,
-            "foreground": self.foreground.to_dict() if self.foreground else None,
-            "windows": [item.to_dict() for item in self.windows],
-            "elements": [item.to_dict() for item in self.elements],
-            "elements_supported": self.elements_supported,
-            "elements_reason": self.elements_reason,
-            "truncated": self.truncated,
+            "focus": clean.focus,
+            "scope": clean.scope.value,
+            "summary": dict(clean.summary),
+            "backend": clean.backend,
+            "foreground": (clean.foreground.to_dict()
+                           if clean.foreground else None),
+            "windows": [item.to_dict() for item in clean.windows],
+            "elements": [item.to_dict() for item in clean.elements],
+            "elements_supported": clean.elements_supported,
+            "elements_reason": clean.elements_reason,
+            "truncated": clean.truncated,
         }
         return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()
 

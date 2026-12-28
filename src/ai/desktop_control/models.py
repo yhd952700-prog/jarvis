@@ -8,7 +8,8 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 
 from src.common.action_value import (
-    action_label_or_none, detail_or_none, finite_time_or_none,
+    action_label_or_none, detail_or_none, error_reason, error_text,
+    finite_time_or_none,
     optional_text_or_none, params_or_none, strict_flag_or_none,
 )
 
@@ -36,9 +37,10 @@ class BlockedError(DesktopControlError):
     """Captcha / login wall / forbidden target: stop and report to owner. No bypass is implemented."""
 
     def __init__(self, reason: str, detail: str = ""):
-        super().__init__(f"blocked: {reason} {detail}".strip())
-        self.reason = reason
-        self.detail = detail
+        self.reason = error_reason(reason)
+        self.detail = error_text(detail, "")
+        super().__init__(
+            f"blocked: {self.reason} {self.detail}".strip())
 
 
 @dataclass
@@ -95,6 +97,6 @@ def make_record_event(kind: str, params: Dict[str, Any]) -> Dict[str, Any]:
     # Judged params, deep-copied: a list-of-pairs must not become
     # params and later mutation must not rewrite the recording.
     judged = params_or_none(params)
-    if not isinstance(kind, str) or kind not in RECORD_KINDS or judged is None:
+    if type(kind) is not str or kind not in RECORD_KINDS or judged is None:
         raise ValueError("invalid_record_event_shape")
     return {"kind": kind, "params": judged, "ts": time.time()}
