@@ -49,8 +49,15 @@ def _judge(envelope: str, params: dict[str, Any]) -> dict[str, Any]:
 
 
 def _parse_time(value: Any, name: str) -> datetime:
+    # graph-check-d: evil str hooks / shadow digits / secret
+    # text rode str(value) into the parser.
+    from src.common.graph_value import judged_graph_text
+
+    text = judged_graph_text(value, 64)
+    if text is None or not text.isascii():
+        raise IntelError(f"{name} must be ISO datetime")
     try:
-        out = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        out = datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError as exc:
         raise IntelError(f"{name} must be ISO datetime") from exc
     return out if out.tzinfo else out.replace(tzinfo=UTC)
@@ -64,18 +71,24 @@ def _probe_time(value: Any, name: str) -> tuple[bool, datetime | None]:
 
 
 def _space_phase(space_id: Any) -> tuple[str, str]:
-    """Probe space in legacy order; TS decides the refusal."""
+    """Probe space in legacy order; TS decides the refusal.
+
+    graph-check-d: only the canonical Space identity is
+    returned/enveloped; padded/fullwidth spellings were a
+    second Space and namespace/secret spellings rode."""
+    from src.common.graph_value import judged_graph_space
     from src.dual_engine.graph_summary_judgement import GLOBAL_SPACE
 
-    is_str = isinstance(space_id, str)
-    blank = not bool(space_id.strip()) if is_str else True
-    envelope = space_id if is_str and not blank else GLOBAL_SPACE
+    canonical = judged_graph_space(space_id)
+    is_str = type(space_id) is str
+    blank = canonical is None
+    envelope = canonical or GLOBAL_SPACE
     verdict = _judge(envelope, {
         "phase": "space", "space_is_str": is_str,
         "space_blank": blank})
-    if verdict.get("action") == "refuse_space":
+    if verdict.get("action") == "refuse_space" or canonical is None:
         raise IntelError("space_id required")
-    return space_id, envelope
+    return canonical, envelope
 
 
 def _scan_items(space: str, items: Any) -> tuple[
@@ -86,20 +99,27 @@ def _scan_items(space: str, items: Any) -> tuple[
     Staging only decides whether probing may continue; the
     drop/refusal verdict itself is the TS core's.
     """
-    if not isinstance(items, list):
+    if type(items) is not list:
         return False, [], [], False
+    if len(items) > 100000:
+        raise IntelError("too many entries")
+    from src.common.graph_value import judged_graph_space
+
     rows: list[dict[str, Any]] = []
     kept: list[tuple[int, Any]] = []
     scan_ok = True
     for index, item in enumerate(items):
-        if not isinstance(item, dict):
+        if type(item) is not dict:
             rows.append({"is_dict": False, "tag_present": False,
                          "tag_eq_space": None, "entry_index": index})
             scan_ok = False
             break
         tag = item.get("space_id")
         tag_present = tag is not None
-        tag_eq = not bool(tag != space) if tag_present else None
+        # Shadow tag spellings fold onto the canonical Space;
+        # garbage/evil tags are foreign, hooks never run.
+        tag_eq = judged_graph_space(tag) == space \
+            if tag_present else None
         rows.append({"is_dict": True, "tag_present": tag_present,
                      "tag_eq_space": tag_eq, "entry_index": index})
         if tag_present and not tag_eq:
@@ -133,10 +153,14 @@ def graph_path_check(space_id: str, *, triples: Any, at_time: Any) -> dict:
                         "end_lt_start": False,
                         "start_le_moment": False,
                         "moment_lt_end": None})
+            from src.common.graph_value import judged_graph_text
+
             values: dict[str, Any] = {}
             missing = -1
             for field_index, field in enumerate(_FIELDS):
                 value = tri.get(field)
+                if field != "valid_from":
+                    value = judged_graph_text(value, 10000)
                 values[field] = value
                 if not bool(value):
                     missing = field_index
@@ -215,17 +239,18 @@ def extractive_summary(space_id: str, *, sentences: Any,
     if scan_ok and kept:
         by_index = {row["entry_index"]: row for row in rows}
         all_valid = True
+        from src.common.graph_value import judged_graph_text
+
         for index, sent in kept:
-            text, ref = sent.get("text"), sent.get("source_ref")
-            valid = bool(
-                isinstance(text, str) and text.strip()
-                and isinstance(ref, str) and ref.strip())
+            text = judged_graph_text(sent.get("text"), 100000)
+            ref = judged_graph_text(sent.get("source_ref"), 4096)
+            valid = bool(text and ref)
             by_index[index].update(
                 {"valid": valid, "word_count": 0, "word_counts": []})
             if not valid:
                 all_valid = False
                 break
-            texts.append((text.strip(), ref))
+            texts.append((text, ref))
         if all_valid:
             identity: dict[str, int] = {}
 
@@ -234,12 +259,18 @@ def extractive_summary(space_id: str, *, sentences: Any,
                     identity[word] = len(identity)
                 return identity[word]
 
+            import unicodedata
+
+            def folded(text: str) -> str:
+                return unicodedata.normalize(
+                    "NFKC", text).casefold()
+
             for text, _ref in texts:
-                for word in _WORD.findall(text.lower()):
+                for word in _WORD.findall(folded(text)):
                     word_id(word)
             for (index, _sent), (text, _ref) in zip(
                     kept, texts, strict=True):
-                words = _WORD.findall(text.lower())
+                words = _WORD.findall(folded(text))
                 counts = Counter(word_id(word) for word in words)
                 by_index[index].update({
                     "word_count": len(words),
@@ -296,20 +327,27 @@ def memory_consolidation_plan(space_id: str, *, entries: Any,
     ids: dict[int, Any] = {}
     if scan_ok:
         by_index = {row["entry_index"]: row for row in rows}
+        from src.common.graph_value import judged_graph_text
+        import unicodedata
+
         identity: dict[str, int] = {}
+        seen_ids: set = set()
         for index, entry in kept:
-            eid, text = entry.get("id"), entry.get("text")
-            valid = bool(
-                isinstance(eid, str) and eid.strip()
-                and isinstance(text, str) and text.strip())
+            eid = judged_graph_text(entry.get("id"), 256)
+            text = judged_graph_text(entry.get("text"), 100000)
+            valid = bool(eid and text and eid not in seen_ids)
             row = by_index[index]
             row.update({"valid": valid, "norm_id": -1,
                         "expires_present": False, "expires_ok": False,
                         "expires_le_moment": None})
             if not valid:
                 break
+            seen_ids.add(eid)
             ids[index] = eid
-            norm = re.sub(r"\s+", " ", text.strip().lower())
+            norm = re.sub(
+                r"\s+", " ",
+                unicodedata.normalize(
+                    "NFKC", text).casefold().strip())
             if norm not in identity:
                 identity[norm] = len(identity)
             row["norm_id"] = identity[norm]

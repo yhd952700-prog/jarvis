@@ -17,9 +17,13 @@ from typing import Any, Dict, Optional
 __all__ = [
     "graph_error_parts",
     "graph_verdict_or_none",
+    "judged_graph_document",
+    "judged_graph_envelope_space",
+    "judged_graph_json",
     "judged_graph_method",
     "judged_graph_params",
     "judged_graph_space",
+    "judged_graph_text",
     "summary_error_parts",
     "summary_verdict_or_none",
 ]
@@ -62,8 +66,88 @@ def _copy(verdict: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def judged_graph_space(value: Any) -> Optional[str]:
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+    """Canonical Space identity (graph-check-d: padded /
+    fullwidth spellings addressed a second graph directory,
+    slash/reserved spellings read as a Space). Judgement
+    delegates to the space authority; case is preserved, so
+    distinct-case Spaces stay distinct."""
+    from src.common.space_value import space_id_or_none
+    if type(value) is not str:
+        return None
+    return space_id_or_none(value)
+
+
+def judged_graph_envelope_space(value: Any) -> Optional[str]:
+    """Envelope identity: canonical Space, or the exact
+    global_legacy bucket an invalid claim travels under for
+    the TS refusal. The bucket is never a claimed Space:
+    consumer gates judge it blank/nonempty=False."""
+    if value == "global_legacy" and type(value) is str:
+        return "global_legacy"
+    return judged_graph_space(value)
+
+
+def judged_graph_text(value: Any, cap: int = 10000) -> Optional[str]:
+    """Exact bounded non-secret graph text; shadow glyphs and
+    split secrets refuse (delegate memory text authority)."""
+    from src.common.memory_value import judged_text_or_none
+    return judged_text_or_none(value, cap)
+
+
+def judged_graph_document(value: Any) -> Optional[Dict[str, Any]]:
+    """Judged graph.json document, else None (graph-check-d:
+    a string ``nodes`` counted its characters in status and
+    crashed explain, secret node/link fields rode verbatim).
+    Only nodes/links survive, rows cleaned by the memory
+    context authority (sensitive/shadow keys and secret
+    values dropped, non-finite numbers read None)."""
+    if type(value) is not dict:
+        return None
+    from src.common.memory_value import clean_context
+    out: Dict[str, Any] = {}
+    for key in ("nodes", "links"):
+        rows = value.get(key, [])
+        if type(rows) is not list or len(rows) > _MAX_ROWS:
+            return None
+        cleaned = []
+        for row in rows:
+            if type(row) is not dict:
+                return None
+            cleaned.append(clean_context(row))
+        out[key] = cleaned
+    return out
+
+
+def judged_graph_json(text: Any) -> Optional[Dict[str, Any]]:
+    """Strict graph.json parse: duplicate keys, NaN/Infinity
+    constants and giant integers refuse instead of last-wins
+    / non-JSON riding (graph-check-d)."""
+    if type(text) is not str or len(text) > 128 * 1024 * 1024:
+        return None
+    import json
+
+    def no_dupes(pairs):
+        out = {}
+        for key, item in pairs:
+            if key in out:
+                raise ValueError("duplicate key")
+            out[key] = item
+        return out
+
+    def bounded_int(raw):
+        if len(raw.lstrip("-")) > 19:
+            raise ValueError("giant int")
+        return int(raw)
+
+    try:
+        data = json.loads(
+            text, object_pairs_hook=no_dupes,
+            parse_constant=lambda raw: (_ for _ in ()).throw(
+                ValueError("non-json constant")),
+            parse_int=bounded_int)
+    except (ValueError, RecursionError):
+        return None
+    return judged_graph_document(data)
 
 
 def judged_graph_method(value: Any, methods: Any) -> Optional[str]:
@@ -162,6 +246,13 @@ def graph_verdict_or_none(method: Any, verdict: Any,
         if code == "not_built" and method == "load_gate" \
                 and facts.get("is_file") is True:
             return None
+        # graph-check-d: status not_built only when built
+        # but the graph file is missing (TS shape); a
+        # tampered verdict hid a built graph.
+        if code == "not_built" and method == "status_finalize" \
+                and (facts.get("built") is not True
+                     or facts.get("is_file") is True):
+            return None
         return _copy(verdict)
     if method in _SELECT:
         if set(verdict) != {"error", "code", "indices"}:
@@ -169,12 +260,64 @@ def graph_verdict_or_none(method: Any, verdict: Any,
         rows = facts.get("rows")
         bound = min(len(rows), _MAX_ROWS) if type(rows) is list else 0
         ordered = method != "nodes_dedupe"
-        return _copy(verdict) if _indices_ok(
-            verdict["indices"], bound, ordered) else None
+        if not _indices_ok(verdict["indices"], bound, ordered):
+            return None
+        # graph-check-d: indices must be exactly the rows the
+        # facts select; a tampered verdict selected a
+        # non-matching node/link.
+        if type(rows) is list and len(rows) <= _MAX_ROWS and all(
+                type(r) is dict and type(r.get("index")) is int
+                for r in rows):
+            if any(r.get("error") is not None for r in rows):
+                return None
+            expected = None
+            if method == "nodes_dedupe" and all(
+                    "id_code" in r for r in rows):
+                if facts.get("nodes_error") is not None:
+                    return None
+                order, winner = [], {}
+                for r in rows:
+                    if r["id_code"] not in winner:
+                        order.append(r["id_code"])
+                    winner[r["id_code"]] = r["index"]
+                expected = [winner[code] for code in order]
+            elif method == "match_select" and all(
+                    "label_match" in r for r in rows):
+                expected = [r["index"] for r in rows
+                            if r.get("label_match") is True
+                            or r.get("id_match") is True]
+            elif method == "link_select" and all(
+                    "source_in" in r for r in rows):
+                if facts.get("ids_error") is not None or \
+                        facts.get("links_head_error") is not None or \
+                        facts.get("tail_error") is not None:
+                    return None
+                expected = [r["index"] for r in rows
+                            if r.get("source_in") is True
+                            or r.get("target_in") is True]
+            elif method == "callers_filter" and all(
+                    "target_in" in r for r in rows):
+                if facts.get("ids_error") is not None:
+                    return None
+                expected = [r["index"] for r in rows
+                            if r.get("target_in") is True
+                            and r.get("relation_calls") is True]
+            if expected is not None and verdict["indices"] != expected:
+                return None
+        return _copy(verdict)
     if method == "status_finalize":
         include = verdict.get("include_counts")
         if type(include) is not bool:
             return None
+        # graph-check-d: counts only for a built graph file,
+        # and a built graph never hides its counts.
+        if "built" in facts:
+            if include and (facts.get("built") is not True
+                            or facts.get("is_file") is not True):
+                return None
+            if not include and facts.get("built") is True \
+                    and facts.get("is_file") is True:
+                return None
         if not include:
             return _copy(verdict) if set(verdict) == {
                 "error", "code", "include_counts"} else None
@@ -191,9 +334,29 @@ def graph_verdict_or_none(method: Any, verdict: Any,
     if method == "build_outcome":
         if set(verdict) != {"error", "code", "outcome"}:
             return None
-        return _copy(verdict) if type(verdict["outcome"]) is str \
-            and verdict["outcome"] in (
-                "success", "fallback", "fail") else None
+        if type(verdict["outcome"]) is not str or \
+                verdict["outcome"] not in (
+                    "success", "fallback", "fail"):
+            return None
+        # graph-check-d: outcome must agree with the process
+        # facts; success was fabricable over a failed build.
+        if any(key in facts for key in (
+                "returncode_zero", "graph_is_file",
+                "fallback_is_file")):
+            if any(facts.get(key) is not None for key in (
+                    "returncode_error", "graph_file_error",
+                    "fallback_error")):
+                return None
+            if facts.get("returncode_zero") is True and \
+                    facts.get("graph_is_file") is True:
+                expected = "success"
+            elif facts.get("fallback_is_file") is True:
+                expected = "fallback"
+            else:
+                expected = "fail"
+            if verdict["outcome"] != expected:
+                return None
+        return _copy(verdict)
     return _copy(verdict) if set(verdict) == {"error", "code"} else None
 
 
@@ -328,7 +491,37 @@ def summary_verdict_or_none(verdict: Any,
     if action in ("refuse_from", "refuse_to", "refuse_window",
                   "refuse_sentences_required", "refuse_sentence",
                   "refuse_entry", "refuse_expires"):
-        return _copy(verdict) if set(verdict) == {"action"} else None
+        if set(verdict) != {"action"}:
+            return None
+        # graph-check-d: a refusal must agree with the probe
+        # facts; refuse_from was fabricable over valid rows.
+        scan = _scan_facts(facts)
+        if scan is None or facts.get("items_is_list") is not True:
+            return None
+        kept_idx, _dropped = scan
+        by_index = {r["entry_index"]: r for r in facts["rows"]
+                    if type(r) is dict
+                    and type(r.get("entry_index")) is int}
+        kept_rows = [by_index[i] for i in kept_idx
+                     if i in by_index]
+        if action == "refuse_from":
+            ok = any(r.get("from_ok") is False for r in kept_rows)
+        elif action == "refuse_to":
+            ok = any(r.get("to_present") is True
+                     and r.get("to_ok") is False
+                     for r in kept_rows)
+        elif action == "refuse_window":
+            ok = any(r.get("end_lt_start") is True
+                     for r in kept_rows)
+        elif action == "refuse_sentences_required":
+            ok = not kept_rows
+        elif action in ("refuse_sentence", "refuse_entry"):
+            ok = any(r.get("valid") is False for r in kept_rows)
+        else:  # refuse_expires
+            ok = any(r.get("expires_present") is True
+                     and r.get("expires_ok") is False
+                     for r in kept_rows)
+        return _copy(verdict) if ok else None
     if action == "summary_slice":
         chosen = _int_list(verdict.get("chosen"))
         ranked = _int_list(facts.get("ranked"))
@@ -337,6 +530,20 @@ def summary_verdict_or_none(verdict: Any,
                 or chosen != sorted(set(chosen)) \
                 or not set(chosen) <= set(ranked):
             return None
+        # graph-check-d: chosen is exactly the ranked prefix
+        # the cap keeps; chosen over the cap backfilled extra
+        # sentences past max_sentences.
+        cap_text = facts.get("cap_index_text")
+        if cap_text is not None:
+            if type(cap_text) is not str or len(cap_text) > 19 \
+                    or not cap_text.lstrip("-").isdigit() \
+                    or cap_text in ("", "-"):
+                return None
+            cap = int(cap_text)
+            kept_n = max(len(ranked) + cap, 0) if cap < 0 \
+                else min(cap, len(ranked))
+            if chosen != sorted(ranked[:kept_n]):
+                return None
         return _copy(verdict)
     scan = _scan_facts(facts)
     if scan is None or facts.get("items_is_list") is not True:
@@ -353,6 +560,27 @@ def summary_verdict_or_none(verdict: Any,
                 or active is None or expired is None \
                 or sorted(active + expired) != sorted(kept):
             return None
+        # graph-check-d: active/expired must match the time
+        # facts; swapped classification backfilled.
+        by_index = {r["entry_index"]: r for r in facts["rows"]
+                    if type(r) is dict
+                    and type(r.get("entry_index")) is int}
+        if all(i in by_index
+               and "start_le_moment" in by_index[i]
+               for i in kept):
+            exp_active, exp_expired = [], []
+            for i in kept:
+                row = by_index[i]
+                if row.get("missing_field") not in (-1, None) \
+                        or row.get("from_ok") is not True:
+                    return None
+                is_active = row.get("start_le_moment") is True and (
+                    row.get("to_present") is not True
+                    or row.get("moment_lt_end") is True)
+                (exp_active if is_active
+                 else exp_expired).append(i)
+            if active != exp_active or expired != exp_expired:
+                return None
         return _copy(verdict)
     if action == "summary":
         ranked = _int_list(verdict.get("ranked"))
@@ -380,4 +608,26 @@ def summary_verdict_or_none(verdict: Any,
                 or seen & set(members):
             return None
         seen |= set(members)
+    # graph-check-d: groups/expired must match the norm and
+    # expiry facts; fabricated groups named non-duplicates
+    # as deletion candidates.
+    by_index = {r["entry_index"]: r for r in facts["rows"]
+                if type(r) is dict
+                and type(r.get("entry_index")) is int}
+    if all(i in by_index and "norm_id" in by_index[i]
+           for i in kept):
+        if any(by_index[i].get("valid") is not True
+               for i in kept):
+            return None
+        grouped: Dict[Any, list] = {}
+        for i in kept:
+            grouped.setdefault(
+                by_index[i].get("norm_id"), []).append(i)
+        exp_groups = [g for g in grouped.values() if len(g) > 1]
+        exp_expired = [i for i in kept
+                       if by_index[i].get("expires_present") is True
+                       and by_index[i].get("expires_le_moment")
+                       is True]
+        if groups != exp_groups or expired != exp_expired:
+            return None
     return _copy(verdict)

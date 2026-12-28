@@ -112,6 +112,11 @@ def _space_probe(space_id, errors, key="space_error"):
 
 
 def _judge_space(space_id):
+    """Judge the Space gate; return the canonical identity
+    (graph-check-d: padded/fullwidth spellings addressed a
+    second graph directory beside the bare Space)."""
+    from src.common.graph_value import judged_graph_space
+
     errors: dict = {}
     nonempty, error = _space_probe(space_id, errors)
     facts = {"space_error": error, "space_nonempty": nonempty}
@@ -119,10 +124,14 @@ def _judge_space(space_id):
     _raise_verdict(verdict, errors,
                    {"space_required": "space_id required"},
                    "space_gate", facts)
+    return judged_graph_space(space_id)
 
 
 def _base_dir(base: Optional[Path] = None) -> Path:
     if base is not None:
+        if type(base) is not str and type(base).__module__ \
+                != "pathlib":
+            raise CodeGraphError("base must be a path")
         return Path(base)
     env = os.environ.get("JARVIS_CODE_GRAPH_DIR")
     if env:
@@ -132,13 +141,15 @@ def _base_dir(base: Optional[Path] = None) -> Path:
 
 
 def _dir_for(space_id, base=None) -> Path:
-    digest = hashlib.sha256(str(space_id).encode()).hexdigest()[:32]
+    from src.common.graph_value import judged_graph_space
+
+    canonical = judged_graph_space(space_id) or str(space_id)
+    digest = hashlib.sha256(canonical.encode()).hexdigest()[:32]
     return _base_dir(base) / digest
 
 
 def space_dir(space_id: str, base: Optional[Path] = None) -> Path:
-    _judge_space(space_id)
-    return _dir_for(space_id, base)
+    return _dir_for(_judge_space(space_id), base)
 
 
 def _graph_file(space_id, base=None) -> Path:
@@ -146,12 +157,30 @@ def _graph_file(space_id, base=None) -> Path:
 
 
 def graph_path(space_id: str, base: Optional[Path] = None) -> Path:
-    _judge_space(space_id)
-    return _graph_file(space_id, base)
+    return _graph_file(_judge_space(space_id), base)
 
 
 def _read_graph_file(gp: Path):
-    return json.loads(gp.read_text(encoding="utf-8"))
+    """Strict bounded graph.json read (graph-check-d:
+    duplicate keys last-won, NaN rode, a symlinked graph
+    file read outside the Space directory, unbounded read).
+    Returns the judged document."""
+    from src.common.graph_value import judged_graph_json
+
+    if gp.is_symlink() or not gp.is_file():
+        raise CodeGraphError("code graph file malformed")
+    with gp.open("rb") as handle:
+        raw = handle.read(128 * 1024 * 1024 + 1)
+    if len(raw) > 128 * 1024 * 1024:
+        raise CodeGraphError("code graph file malformed")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise CodeGraphError("code graph file malformed") from exc
+    data = judged_graph_json(text)
+    if data is None:
+        raise CodeGraphError("code graph file malformed")
+    return data
 
 
 def _load_facts(gp, errors):
@@ -166,7 +195,7 @@ def _load_facts(gp, errors):
 
 
 def status(space_id: str, base: Optional[Path] = None) -> Dict[str, Any]:
-    _judge_space(space_id)
+    space_id = _judge_space(space_id)
     gp = _graph_file(space_id, base)
     errors: dict = {}
     available, available_error = _probe(
@@ -188,13 +217,13 @@ def status(space_id: str, base: Optional[Path] = None) -> Dict[str, Any]:
                      read_error=read_error)
         if is_file and read_error is None:
             nodes_len, nodes_error = _probe(
-                lambda: len(data.get("nodes", [])),
+                lambda: len(data["nodes"]),
                 errors, "nodes_error")
             facts.update(nodes_error=nodes_error,
                          nodes_len=nodes_len or 0)
             if nodes_error is None:
                 links_len, links_error = _probe(
-                    lambda: len(data.get("links", [])),
+                    lambda: len(data["links"]),
                     errors, "links_error")
                 facts.update(links_error=links_error,
                              links_len=links_len or 0)
@@ -221,6 +250,9 @@ def build(space_id: str, root: str,
 
     def root_probe():
         nonlocal root_path
+        if type(root) is not str and type(root).__module__ \
+                != "pathlib":
+            raise CodeGraphError("root not a directory")
         root_path = Path(root).expanduser().resolve()
         return root_path.is_dir()
 
@@ -248,6 +280,8 @@ def build(space_id: str, root: str,
             "graphify not installed; install the codegraph extra",
         "space_required": "space_id required",
     }, "build_preflight", facts)
+    from src.common.graph_value import judged_graph_space
+    space_id = judged_graph_space(space_id)
     out_dir = _dir_for(space_id, base)
     out_dir.mkdir(parents=True, exist_ok=True)
     # 同一 Space 并发 build 共用 graphify-out 与 meta.json：
@@ -292,19 +326,27 @@ def _build_locked(space_id, root_path, exe, base, out_dir):
     verdict = _raise_verdict(verdict, errors, {},
                              "build_outcome", facts)
     if verdict.get("outcome") == "fallback":
+        if fallback.is_symlink() or gp.is_symlink():
+            raise CodeGraphError("code graph file malformed")
         gp.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(fallback), str(gp))
     elif verdict.get("outcome") != "success":
+        from src.common.graph_value import judged_graph_text
+        tail = judged_graph_text(
+            (proc.stderr or proc.stdout or "")[-500:], 500)
         raise CodeGraphError(
-            f"graphify build failed: {(proc.stderr or proc.stdout)[-500:]}")
-    meta = {"space_id": space_id, "root": str(root_path)}
+            f"graphify build failed: {tail or 'see graphify output'}")
+    from src.common.graph_value import judged_graph_text
+    meta = {"space_id": space_id}
+    if judged_graph_text(str(root_path), 4096) is not None:
+        meta["root"] = str(root_path)
     atomic_write_text(out_dir / "meta.json",
                       json.dumps(meta, ensure_ascii=False))
     return status(space_id, base)
 
 
 def _load(space_id: str, base: Optional[Path] = None) -> Dict[str, Any]:
-    _judge_space(space_id)
+    space_id = _judge_space(space_id)
     gp = _graph_file(space_id, base)
     errors: dict = {}
     is_file, file_error, data, read_error = _load_facts(gp, errors)
@@ -335,12 +377,28 @@ def _iterate(raw, errors, tail_key):
     return items, tail_error
 
 
+def _fold(value) -> str:
+    import unicodedata
+    return unicodedata.normalize(
+        "NFKC", str(value)).casefold().strip().rstrip("()")
+
+
+def _fold_id(value) -> str:
+    # Fullwidth id is the same node; case stays distinct.
+    import unicodedata
+    return unicodedata.normalize("NFKC", str(value)).strip()
+
+
 def explain(space_id: str, concept: str,
             base: Optional[Path] = None) -> Dict[str, Any]:
+    from src.common.graph_value import judged_graph_text
+
+    space_id = _judge_space(space_id)
     data = _load(space_id, base)
     errors: dict = {}
+    judged_concept = judged_graph_text(concept, 4096)
     needle, concept_error = _probe(
-        lambda: concept.strip().lower().rstrip("()"),
+        lambda: _fold(judged_concept) if judged_concept else "",
         errors, "concept_error")
     facts = {"concept_error": concept_error,
              "concept_nonempty": bool(needle)}
@@ -350,7 +408,7 @@ def explain(space_id: str, concept: str,
                    "concept_gate", facts)
 
     nodes_raw, nodes_head_error = _probe(
-        lambda: data.get("nodes", []), errors, "nodes_error")
+        lambda: data["nodes"], errors, "nodes_error")
     rows = []
     node_list = []
     id_codes: dict = {}
@@ -364,9 +422,14 @@ def explain(space_id: str, concept: str,
             code = None
             if row_error is None:
                 def code_probe(node_id=node_id):
-                    if node_id not in id_codes:
-                        id_codes[node_id] = len(id_codes)
-                    return id_codes[node_id]
+                    if type(node_id) not in (str, int, float, bool) \
+                            and node_id is not None:
+                        raise CodeGraphError("node id malformed")
+                    key = _fold_id(node_id) if type(node_id) is str \
+                        else (type(node_id).__name__, node_id)
+                    if key not in id_codes:
+                        id_codes[key] = len(id_codes)
+                    return id_codes[key]
 
                 code, row_error = _probe(code_probe, errors, key)
             rows.append({"index": index, "id_code": code,
@@ -384,14 +447,14 @@ def explain(space_id: str, concept: str,
     for index, node in enumerate(deduped):
         key = f"match_{index}"
         label_match, row_error = _probe(
-            lambda node=node: needle in str(
-                node.get("label", "")).lower().rstrip("()"),
+            lambda node=node: needle in _fold(
+                node.get("label", "")),
             errors, key)
         id_match = None
         if row_error is None and not label_match:
             id_match, row_error = _probe(
-                lambda node=node: needle in str(
-                    node.get("id", "")).lower(),
+                lambda node=node: needle in _fold(
+                    node.get("id", "")),
                 errors, key)
         rows.append({"index": index, "error": row_error,
                      "label_match": bool(label_match),
@@ -405,26 +468,32 @@ def explain(space_id: str, concept: str,
     matched = [deduped[i] for i in indices]
 
     ids, ids_error = _probe(
-        lambda: {n.get("id") for n in matched}, errors, "ids_error")
+        lambda: {_fold_id(n.get("id")) if type(n.get("id")) is str
+                 else n.get("id") for n in matched},
+        errors, "ids_error")
     links_head_error = None
     rows = []
     link_list = []
     tail_error = None
     if ids_error is None:
         links_raw, links_head_error = _probe(
-            lambda: data.get("links", []), errors, "links_head_error")
+            lambda: data["links"], errors, "links_head_error")
         if links_head_error is None:
             link_list, tail_error = _iterate(
                 links_raw, errors, "tail_error")
             for index, link in enumerate(link_list):
                 key = f"link_{index}"
                 source_in, row_error = _probe(
-                    lambda link=link: link.get("source") in ids,
+                    lambda link=link: _fold_id(link.get("source"))
+                    in ids if type(link.get("source")) is str
+                    else link.get("source") in ids,
                     errors, key)
                 target_in = None
                 if row_error is None and not source_in:
                     target_in, row_error = _probe(
-                        lambda link=link: link.get("target") in ids,
+                        lambda link=link: _fold_id(link.get("target"))
+                        in ids if type(link.get("target")) is str
+                        else link.get("target") in ids,
                         errors, key)
                 rows.append({"index": index, "error": row_error,
                              "source_in": bool(source_in),
@@ -439,7 +508,7 @@ def explain(space_id: str, concept: str,
     indices = _raise_verdict(verdict, errors, {},
                              "link_select", facts)
     links = [link_list[i] for i in indices]
-    return {"space_id": space_id, "concept": concept,
+    return {"space_id": space_id, "concept": judged_concept,
             "nodes": matched, "links": links,
             "found": bool(matched)}
 
@@ -449,19 +518,23 @@ def callers(space_id: str, concept: str,
     result = explain(space_id, concept, base)
     errors: dict = {}
     ids, ids_error = _probe(
-        lambda: {n.get("id") for n in result["nodes"]},
+        lambda: {_fold_id(n.get("id")) if type(n.get("id")) is str
+                 else n.get("id") for n in result["nodes"]},
         errors, "ids_error")
     rows = []
     if ids_error is None:
         for index, link in enumerate(result["links"]):
             key = f"caller_{index}"
             target_in, row_error = _probe(
-                lambda link=link: link.get("target") in ids,
+                lambda link=link: _fold_id(link.get("target"))
+                in ids if type(link.get("target")) is str
+                else link.get("target") in ids,
                 errors, key)
             relation_calls = None
             if row_error is None and target_in:
                 relation_calls, row_error = _probe(
-                    lambda link=link: link.get("relation") == "calls",
+                    lambda link=link: _fold(
+                        link.get("relation")) == "calls",
                     errors, key)
             rows.append({"index": index, "error": row_error,
                          "target_in": bool(target_in),

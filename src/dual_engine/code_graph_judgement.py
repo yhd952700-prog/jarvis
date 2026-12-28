@@ -137,7 +137,9 @@ def build_request(
     judged_method = judged_graph_method(method, METHODS)
     if judged_method is None:
         raise CodeGraphContractError("unknown code graph method")
-    judged_space = judged_graph_space(space_id)
+    from src.common.graph_value import (
+        judged_graph_envelope_space)
+    judged_space = judged_graph_envelope_space(space_id)
     if judged_space is None:
         raise MissingSpaceError("space_id is required")
     judged_params = judged_graph_params(params)
@@ -197,7 +199,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
         if not isinstance(request, Mapping):
             raise SidecarUnavailableError(
                 "code graph op has no IPC envelope without a Space")
-        space_id = judged_graph_space(request.get("space_id"))
+        from src.common.graph_value import (
+            judged_graph_envelope_space)
+        space_id = judged_graph_envelope_space(
+            request.get("space_id"))
         method = judged_graph_method(request.get("method"), METHODS)
         params = judged_graph_params(request.get("params"))
         if space_id is None or method is None or params is None:
