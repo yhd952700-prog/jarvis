@@ -55,6 +55,8 @@ def threat_content_text(value: Any) -> Optional[str]:
 
 
 def normalize_threat_blob(text: str) -> str:
+    if type(text) is not str:
+        return ""
     """Detector matching form: NFKC-folded (full-width homographs),
     invisible codepoints stripped, whitespace runs collapsed to one
     space, lowercased. Patterns are written against this form, so
@@ -71,20 +73,30 @@ def delegation_request(request: dict) -> Tuple[bool, str]:
     ``delegate="false"`` is no delegation (previously the mere key
     presence flagged it), while a truthy garbage flag
     (``delegate="yes"``) or a named target is a request that still
-    needs explicit authorization."""
+    needs explicit authorization. Exact shapes only
+    (threat-check-b): an evil dict/str subclass hook must not
+    supply the judged target or flag, and an unjudgeable request
+    reads as a delegation request, never as none."""
+    if type(request) is not dict:
+        return True, ""
+    get = dict.get
     target = ""
-    raw_target = request.get("delegate_target")
-    delegation = request.get("delegation")
-    if isinstance(delegation, dict):
-        raw_target = raw_target or delegation.get("target")
+    raw_target = get(request, "delegate_target")
+    delegation = get(request, "delegation")
+    if type(delegation) is dict:
+        raw_target = raw_target or get(delegation, "target")
     elif delegation not in (None, False, ""):
         raw_target = raw_target or delegation
-    if isinstance(raw_target, str):
+    if type(raw_target) is str:
         target = raw_target.strip()
-    flag = request.get("delegate")
+    elif raw_target not in (None, False, ""):
+        # A named-but-unjudgeable target is still a request.
+        return True, ""
+    flag = get(request, "delegate")
     requested = bool(target) or flag is True or (
-        isinstance(flag, str) and flag.strip().lower() not in
-        ("", "false", "no", "0"))
+        type(flag) is str and flag.strip().lower() not in
+        ("", "false", "no", "0")) or (
+        flag not in (None, False, "") and type(flag) is not str)
     return requested, target[:256]
 
 
@@ -106,6 +118,8 @@ def effective_verdict(declared: Any, severities: Iterable[Any]) -> str:
     previously installed as allowed; the findings win. A declared
     dangerous/caution is never downgraded by an empty finding list,
     and an unknown declared verdict reads dangerous."""
+    if type(severities) not in (list, tuple) or len(severities) > 10000:
+        return "dangerous"
     derived = "safe"
     for severity in severities:
         # A garbage severity (``"banana"``, None, an evil-eq subclass)
@@ -140,15 +154,24 @@ def finding_severities(value: Any) -> list:
     A non-list findings value or a row without an exact known
     severity (dict rows, bare strings) reads as one critical
     finding instead of being silently skipped into an allow."""
-    if type(value) not in (list, tuple):
+    if type(value) not in (list, tuple) or len(value) > 10000:
         return ["critical"]
     severities = []
     for item in value:
-        severity = getattr(item, "severity", None)
+        severity = _safe_attr(item, "severity")
         severities.append(
             severity if type(severity) is str
             and severity in SEVERITIES else "critical")
     return severities
+
+
+def _safe_attr(item: Any, name: str) -> Any:
+    """Attribute read that never lets a property hook crash the
+    judgement or ride its exception text out (threat-check-b)."""
+    try:
+        return object.__getattribute__(item, name)
+    except Exception:
+        return None
 
 
 def _bounded_exact_text(value: Any, limit: int) -> str:
@@ -168,23 +191,23 @@ def judged_scan_findings(value: Any) -> list:
         value = [None]
     rows = []
     for item in list(value)[:10000]:
-        severity = getattr(item, "severity", None)
-        line = getattr(item, "line", None)
+        severity = _safe_attr(item, "severity")
+        line = _safe_attr(item, "line")
         row = {
             "pattern_id": _bounded_exact_text(
-                getattr(item, "pattern_id", None), 128),
+                _safe_attr(item, "pattern_id"), 128),
             "severity": severity if type(severity) is str
             and severity in SEVERITIES else "critical",
             "category": _bounded_exact_text(
-                getattr(item, "category", None), 128),
+                _safe_attr(item, "category"), 128),
             "file": _bounded_exact_text(
-                getattr(item, "file", None), 512),
+                _safe_attr(item, "file"), 512),
             "line": line if type(line) is int
             and 0 <= line <= 10_000_000 else 0,
             "match": _bounded_exact_text(
-                getattr(item, "match", None), 512),
+                _safe_attr(item, "match"), 512),
             "description": _bounded_exact_text(
-                getattr(item, "description", None), 1024),
+                _safe_attr(item, "description"), 1024),
         }
         if not row["pattern_id"]:
             row["pattern_id"] = "invalid_finding"

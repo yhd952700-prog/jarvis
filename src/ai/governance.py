@@ -20,6 +20,7 @@ Design rule (NO FAKE):
 """
 from __future__ import annotations
 
+import itertools
 import re
 import threading
 from dataclasses import dataclass
@@ -185,7 +186,7 @@ class ThreatDetector:
     def scan(self, request: dict) -> List[ThreatFinding]:
         """Scan *request* and return all detected threats (transparent rules)."""
         findings: List[ThreatFinding] = []
-        if not isinstance(request, dict):
+        if type(request) is not dict:
             return [ThreatFinding(
                 category=ThreatCategory.POLICY_BYPASS,
                 severity=_CATEGORY_SEVERITY[ThreatCategory.POLICY_BYPASS],
@@ -193,7 +194,17 @@ class ThreatDetector:
                 evidence="request_not_object",
             )]
 
-        blob = self._extract_text(request)
+        blob, truncated = self._extract_text(request)
+        if truncated:
+            # Content past the scan caps was not scanned; an
+            # unscanned tail must never read clean (a benign prefix
+            # previously hid the payload behind every cap).
+            findings.append(ThreatFinding(
+                category=ThreatCategory.POLICY_BYPASS,
+                severity=_CATEGORY_SEVERITY[ThreatCategory.POLICY_BYPASS],
+                detail="request exceeds scan caps; tail unscannable",
+                evidence="scan_truncated",
+            ))
         for category, patterns in self._PATTERNS.items():
             for pat in patterns:
                 m = pat.search(blob)
@@ -219,9 +230,13 @@ class ThreatDetector:
         return findings
 
     # -- helpers ----------------------------------------------------------
-    def _extract_text(self, request: dict) -> str:
+    def _extract_text(self, request: dict):
         """Flatten request text iteratively: cycle-safe, node/depth/
-        size capped, only scalar values stringified (never reprs).
+        size capped, only exact scalar values stringified (never
+        reprs, never subclass hooks). Returns (blob, truncated):
+        anything past a cap, at excess depth, or of an unjudgeable
+        type sets truncated so the caller fails closed instead of
+        reading the unscanned remainder clean (threat-check-b).
 
         Dict keys and bytes values are scanned too -- a payload
         carried as a key or as bytes previously read clean -- and
@@ -232,44 +247,71 @@ class ThreatDetector:
         stack = [(request, 0)]
         nodes = 0
         total = 0
-        while stack and nodes < 10000 and total < 200000:
+        truncated = False
+        while stack:
+            if nodes >= 10000 or total >= 200000:
+                truncated = True
+                break
             value, depth = stack.pop()
             nodes += 1
-            if isinstance(value, str):
-                parts.append(value[:200000])
+            if type(value) is str:
+                if total + len(value) > 200000:
+                    truncated = True
+                    value = value[:200000 - total]
+                parts.append(value)
                 total += len(value)
-            elif isinstance(value, (bytes, bytearray)):
-                text = bytes(value[:200000]).decode(
-                    "utf-8", errors="replace")
+            elif type(value) in (bytes, bytearray):
+                raw = bytes(value)
+                if total + len(raw) > 200000:
+                    truncated = True
+                    raw = raw[:200000 - total]
+                text = raw.decode("utf-8", errors="replace")
                 parts.append(text)
                 total += len(text)
-            elif isinstance(value, (dict, list, tuple, set, frozenset)):
-                if depth >= 20 or id(value) in seen:
+            elif type(value) in (dict, list, tuple, set, frozenset):
+                if id(value) in seen:
+                    continue
+                if depth >= 20:
+                    if len(value):
+                        truncated = True
                     continue
                 seen.add(id(value))
-                if isinstance(value, dict):
+                if type(value) is dict:
+                    items = list(itertools.islice(
+                        dict.items(value), 1001))
+                    if len(items) > 1000:
+                        truncated = True
+                        items = items[:1000]
                     children = []
-                    for key, child in list(value.items())[:1000]:
+                    for key, child in items:
                         children.append(key)
                         children.append(child)
                 else:
-                    children = list(value)[:1000]
+                    children = list(itertools.islice(iter(value), 1001))
+                    if len(children) > 1000:
+                        truncated = True
+                        children = children[:1000]
                 for child in children:
                     stack.append((child, depth + 1))
-            elif isinstance(value, (int, float, bool)) or value is None:
+            elif type(value) in (int, float, bool) or value is None:
                 parts.append(str(value))
-        return normalize_threat_blob("\n".join(parts)[:200000])
+                total += len(parts[-1])
+            else:
+                # Unjudgeable shape (subclass/object): its payload,
+                # if any, was not scanned.
+                truncated = True
+        return normalize_threat_blob("\n".join(parts)), truncated
 
     def _detect_privilege_escalation(
         self, request: dict
     ) -> Optional[ThreatFinding]:
-        requested = scope_level_or_none(request.get("requested_scope"))
-        granted = scope_level_or_none(request.get("granted_scope"))
+        requested = scope_level_or_none(dict.get(request, "requested_scope"))
+        granted = scope_level_or_none(dict.get(request, "granted_scope"))
         # A scope that is present but unjudgeable (``L99``, ``7``, a
         # list) cannot prove the grant covers the request; it reads
         # as escalation instead of silently clean.
-        req_present = request.get("requested_scope") not in (None, "")
-        grant_present = request.get("granted_scope") not in (None, "")
+        req_present = dict.get(request, "requested_scope") not in (None, "")
+        grant_present = dict.get(request, "granted_scope") not in (None, "")
         if req_present and (requested is None
                             or (grant_present and granted is None)):
             return ThreatFinding(
@@ -298,7 +340,7 @@ class ThreatDetector:
         requested, target = delegation_request(request)
         if not requested:
             return None
-        if request.get("delegate_authorized") is True:
+        if dict.get(request, "delegate_authorized") is True:
             return None
         return ThreatFinding(
             category=ThreatCategory.UNAUTHORIZED_DELEGATION,
@@ -323,8 +365,12 @@ class SecurityChain:
     """
 
     def __init__(self, security_engine=None, threat_detector: Optional[ThreatDetector] = None):
-        self._security = security_engine or get_security_engine()
-        self._detector = threat_detector or ThreatDetector()
+        self._security = security_engine
+        # Only the real detector judges: an injected fake returning
+        # no findings previously waved payloads through, and a
+        # garbage findings list crashed the chain (threat-check-b).
+        self._detector = threat_detector \
+            if type(threat_detector) is ThreatDetector else ThreatDetector()
         self.audit: List[Dict[str, Any]] = []
 
     def _record(self, entry: Dict[str, Any]) -> None:
@@ -334,7 +380,7 @@ class SecurityChain:
 
     @observe("security_chain.evaluate")
     def evaluate(self, request: dict, required_permission: str) -> Dict[str, Any]:
-        if not isinstance(request, dict):
+        if type(request) is not dict:
             request = {}
         principal_id = (gov_key_or_empty(request.get("principal_id"))
                         or gov_key_or_empty(request.get("principal"))
@@ -343,11 +389,38 @@ class SecurityChain:
         scope = f"L{scope_level}" if scope_level is not None else ""
         permission = gov_key_or_empty(required_permission)
         attributes = request.get("attributes")
-        if not isinstance(attributes, dict):
+        if type(attributes) is not dict or len(attributes) > 100:
             attributes = None
+        else:
+            attributes = dict(dict.items(attributes))
 
-        # Step 1: detect
-        findings = self._detector.scan(request)
+        # Step 1: detect (findings re-judged: exact finding rows
+        # only, anything else is itself a blocking finding)
+        raw_findings = self._detector.scan(request)
+        findings = []
+        if type(raw_findings) is list and len(raw_findings) <= 1000:
+            for finding in raw_findings:
+                if (type(finding) is ThreatFinding
+                        and type(finding.category) is ThreatCategory
+                        and type(finding.severity) is GovernanceSeverity
+                        and type(finding.detail) is str
+                        and type(finding.evidence) is str):
+                    findings.append(finding)
+                else:
+                    findings.append(ThreatFinding(
+                        category=ThreatCategory.POLICY_BYPASS,
+                        severity=_CATEGORY_SEVERITY[
+                            ThreatCategory.POLICY_BYPASS],
+                        detail="unjudgeable detector finding",
+                        evidence="finding_shape_invalid",
+                    ))
+        else:
+            findings = [ThreatFinding(
+                category=ThreatCategory.POLICY_BYPASS,
+                severity=_CATEGORY_SEVERITY[ThreatCategory.POLICY_BYPASS],
+                detail="unjudgeable detector output",
+                evidence="findings_shape_invalid",
+            )]
         self._record({
             "step": "detect",
             "outcome": "threats_found" if findings else "clean",
@@ -380,10 +453,18 @@ class SecurityChain:
         if not scope or not permission:
             decision = {"decision": "deny"}
         else:
-            raw = self._security.decide_access(
-                principal_id, permission, scope, attributes)
-            verdict = raw.get("decision") if isinstance(raw, dict) else None
-            decision = raw if verdict in ("allow", "deny") else {"decision": "deny"}
+            try:
+                engine = self._security or get_security_engine()
+                raw = engine.decide_access(
+                    principal_id, permission, scope, attributes)
+            except Exception:
+                # A crashing/garbage engine denies; its exception
+                # text (secret-shaped or not) never rides out.
+                raw = None
+            verdict = dict.get(raw, "decision") \
+                if type(raw) is dict else None
+            decision = raw if type(verdict) is str \
+                and verdict in ("allow", "deny") else {"decision": "deny"}
         status = "allowed" if decision["decision"] == "allow" else "denied"
         self._record({
             "step": "access",
@@ -443,7 +524,9 @@ class EmergencyControl:
 
     def is_active(self) -> bool:
         with self._lock:
-            return self._active is True
+            # Tampered non-bool state reads active: only an exact
+            # False (deactivate) opens the switch (threat-check-b).
+            return self._active is not False
 
     def reason(self) -> Optional[str]:
         with self._lock:
@@ -458,7 +541,7 @@ class EmergencyControl:
         ``{"blocked": True, "reason": ...}`` when the switch is engaged.
         """
         with self._lock:
-            if self._active is True:
+            if self._active is not False or not callable(fn):
                 from src.common.signal_value import bounded_text
 
                 return {

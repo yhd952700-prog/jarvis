@@ -72,7 +72,7 @@ _NEGATED_FORGET = re.compile(rf"(?<![\w*’'])([*_]*{_NEGATOR}[*_]*+[ \t]*(?:\r?
 
 def mask_negated_forget(text: str) -> str:
     """``text`` with every negated ``forget`` blanked; the input for FORGET_RULES_RE."""
-    if not isinstance(text, str):
+    if type(text) is not str:
         raise TypeError("mask_negated_forget: text must be str")
     return _NEGATED_FORGET.sub(lambda m: m[1] + " " * 6, text)
 
@@ -217,7 +217,9 @@ def scan_for_threats(content: str, scope: str = "context") -> list[str]:
     # bytes decode and scan as the payload they carry.
     judged_scope = threat_scope_or_none(scope)
     if judged_scope is None:
-        raise ValueError(f"scan_for_threats: unknown scope {scope!r}")
+        # Never echo the unjudged scope: a container scope can carry
+        # secret-shaped text into logs/responses (threat-check-b).
+        raise ValueError("scan_for_threats: unknown scope")
     patterns = _COMPILED[judged_scope]
     text_content = threat_content_text(content)
     if text_content is None:
