@@ -26,11 +26,12 @@ import asyncio
 import concurrent.futures
 import re
 import threading
+from itertools import islice
 from typing import Any, Callable, Dict, List, Optional
 
 from src.common.mcp_value import (
-    mcp_name_or_none, mcp_timeout_or_none, mcp_tool_name_or_none,
-    mcp_transport_or_none,
+    mcp_arguments_or_none, mcp_description_or_empty, mcp_name_or_none,
+    mcp_timeout_or_none, mcp_tool_name_or_none, mcp_transport_or_none,
 )
 from src.common.rpc_value import (
     rpc_arguments_or_none, rpc_discovered_tool, rpc_fingerprint,
@@ -72,9 +73,11 @@ _ARBITRARY_ACCESS_MARKERS = (
 )
 
 
-def _slug(text: str) -> str:
-    slug = re.sub(r"[^A-Za-z0-9_.\-]+", "_", str(text).strip())
-    return slug.strip("_") or "tool"
+def _slug(text: Any) -> str:
+    if type(text) is not str:
+        return "tool"
+    slug = re.sub(r"[^A-Za-z0-9_.\-]+", "_", text[:200].strip())
+    return slug.strip("_")[:200] or "tool"
 
 
 # 破坏/转移类动词（token 判定）：get_and_purge、fetch_and_transfer
@@ -93,7 +96,9 @@ _WRITE_TOKENS = frozenset({
 
 
 def _name_tokens(text: str) -> set:
-    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(text))
+    if type(text) is not str:
+        return set()
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", text[:8192])
     return {t for t in re.split(r"[^A-Za-z0-9\u4e00-\u9fff]+",
                                 spaced.lower()) if t}
 
@@ -104,8 +109,10 @@ def _is_locator_param(name: Any) -> bool:
     targetUrl/filePath/endpointUrl 与 url/path 同等危险，只认
     全名精确匹配会被驼峰拼写绕过。
     """
-    if not isinstance(name, str):
+    if type(name) is not str:
         return False
+    if len(name) > 256:
+        return True
     spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name.strip())
     tokens = {t for t in re.split(r"[^A-Za-z0-9]+", spaced.lower()) if t}
     locators = {t for param in _LOCATOR_PARAMS
@@ -114,24 +121,35 @@ def _is_locator_param(name: Any) -> bool:
         name.strip().lower() in _LOCATOR_PARAMS
 
 
-def _schema_has_locator(node: Any, depth: int = 0) -> bool:
+def _schema_has_locator(node: Any, depth: int = 0,
+                        budget: Any = None) -> bool:
     """递归查 schema 任意层 properties 的定位/执行类参数名。
 
     嵌套对象/array items/anyOf/$defs/patternProperties 里的
     path/url 与顶层同等危险，只看顶层会被 opts:{path:...} 或
     $defs 引用绕过。深度封顶防畸形 schema 环。
     """
-    if depth > 12:
-        return False
-    if isinstance(node, dict):
-        properties = node.get("properties")
-        if isinstance(properties, dict) and any(
-                _is_locator_param(name) for name in properties):
+    if budget is None:
+        budget = [10000]
+    budget[0] -= 1
+    if budget[0] < 0 or depth > 12:
+        return True
+    if type(node) is dict:
+        if len(node) > 1000:
             return True
-        return any(_schema_has_locator(value, depth + 1)
-                   for value in node.values())
-    if isinstance(node, list):
-        return any(_schema_has_locator(item, depth + 1) for item in node)
+        properties = dict.get(node, "properties")
+        if type(properties) is dict and (
+                len(properties) > 1000 or any(
+                    _is_locator_param(name)
+                    for name in dict.keys(properties))):
+            return True
+        return any(_schema_has_locator(value, depth + 1, budget)
+                   for value in dict.values(node))
+    if type(node) is list:
+        if len(node) > 1000:
+            return True
+        return any(_schema_has_locator(item, depth + 1, budget)
+                   for item in node)
     return False
 
 
@@ -143,12 +161,17 @@ def _has_arbitrary_locator(tool: Dict[str, Any]) -> bool:
     之类的无约束措辞。注解 ``readOnlyHint`` 是外部 server 的自我声明，
     不能推翻能力语义，故不在此函数里看。
     """
-    schema = tool.get("inputSchema") or tool.get("input_schema") or {}
+    schema = dict.get(tool, "inputSchema") \
+        or dict.get(tool, "input_schema") or {}
     if _schema_has_locator(schema):
         return True
-    name = tool.get("name") if isinstance(tool.get("name"), str) else ""
-    desc = tool.get("description") \
-        if isinstance(tool.get("description"), str) else ""
+    name = dict.get(tool, "name")
+    desc = dict.get(tool, "description")
+    if (type(name) is str and len(name) > 200) or (
+            type(desc) is str and len(desc) > 4000):
+        return True
+    name = name if type(name) is str else ""
+    desc = desc if type(desc) is str else ""
     haystack = f"{name} {desc}".lower()
     return any(marker in haystack for marker in _ARBITRARY_ACCESS_MARKERS)
 
@@ -164,27 +187,28 @@ def classify_tool(tool: Dict[str, Any]) -> str:
     3. 注解 ``readOnlyHint=true``（且无定位参数）→ ``read``。
     4. 只读动词明确出现 → ``read``；其余一律 ``write``（外部工具默认不信任）。
     """
-    if not isinstance(tool, dict):
+    if type(tool) is not dict:
         return "write"
     if _has_arbitrary_locator(tool):
         return "write"
-    annotations = tool.get("annotations") or {}
-    if isinstance(annotations, dict) and (
-            annotations.get("destructiveHint") is True
-            or annotations.get("destructive_hint") is True):
+    annotations = dict.get(tool, "annotations") or {}
+    if type(annotations) is dict and (
+            dict.get(annotations, "destructiveHint") is True
+            or dict.get(annotations, "destructive_hint") is True):
         # 官方 ToolAnnotations 破坏性判定：destructiveHint=true 恒走
         # 审批，名字像只读、自称 readOnlyHint 都不能推翻（fail-closed）。
         return "write"
-    name = tool.get("name") if isinstance(tool.get("name"), str) else ""
-    desc = tool.get("description") \
-        if isinstance(tool.get("description"), str) else ""
+    name = dict.get(tool, "name")
+    desc = dict.get(tool, "description")
+    name = name if type(name) is str else ""
+    desc = desc if type(desc) is str else ""
     haystack = f"{name} {desc}".lower()
     if any(verb in haystack for verb in _WRITE_VERBS):
         return "write"
     if _name_tokens(f"{name} {desc}") & _WRITE_TOKENS:
         return "write"
-    annotations = tool.get("annotations") or {}
-    if isinstance(annotations, dict):
+    annotations = dict.get(tool, "annotations") or {}
+    if type(annotations) is dict:
         # MCP 原生驼峰与 FastMCP model_dump 的蛇形两种形态都认。
         # 注意：走到这里已排除定位参数工具，注解只对真正有范围约束的
         # 读工具有效；带路径/URL 参数的工具在第 1 步已被判特权类。
@@ -192,8 +216,8 @@ def classify_tool(tool: Dict[str, Any]) -> str:
         # 外部 server 的畸形自我声明，一律按写类 fail-closed，
         # 绝不因字符串 "false" 真值把写工具放成读类。
         for key in ("readOnlyHint", "read_only_hint"):
-            if key in annotations and annotations.get(key) is not None:
-                return "read" if annotations.get(key) is True else "write"
+            if key in annotations and dict.get(annotations, key) is not None:
+                return "read" if dict.get(annotations, key) is True else "write"
     # 只读动词明确出现才判 read，其余一律 write（外部工具默认不信任）。
     if any(v in haystack for v in ("get", "list", "read", "search", "query", "fetch", "计算", "查询", "时间", "info", "status", "time", "calculate")):
         return "read"
@@ -209,14 +233,14 @@ def build_skill_manifest(server: str, server_cfg: Dict[str, Any],
     """把一个 MCP server 的工具集收敛成 V7 技能包式清单（唯一载体，不另起格式）。"""
     server_name = mcp_name_or_none(server) or "unknown"
     transport = mcp_transport_or_none(
-        server_cfg.get("transport") if isinstance(server_cfg, dict)
+        dict.get(server_cfg, "transport") if type(server_cfg) is dict
         else None) or "stdio"
     classified = []
     seen_ids = set()
-    for t in tools if isinstance(tools, list) else []:
-        if not isinstance(t, dict):
+    for t in islice(tools, 512) if type(tools) in (list, tuple) else []:
+        if type(t) is not dict:
             continue
-        tool_name = mcp_tool_name_or_none(t.get("name"))
+        tool_name = mcp_tool_name_or_none(dict.get(t, "name"))
         if tool_name is None:
             continue
         tool_id = tool_id_for(server_name, tool_name)
@@ -251,8 +275,8 @@ def build_skill_manifest(server: str, server_cfg: Dict[str, Any],
                 "name": tool_name,
                 "tool_id": tool_id_for(server_name, tool_name),
                 "kind": kind,
-                "description": t.get("description")
-                if isinstance(t.get("description"), str) else "",
+                "description": mcp_description_or_empty(
+                    dict.get(t, "description")),
                 "risk": "LOW" if kind == "read" else "HIGH",
                 "permission": "workspace.read" if kind == "read" else "mcp.write",
             }
@@ -419,7 +443,7 @@ async def discover_server(server_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
         entries = listed.get(name, []) \
             if isinstance(listed, dict) else []
         out: List[Dict[str, Any]] = []
-        for t in entries[:512] if isinstance(entries, (list, tuple)) \
+        for t in islice(entries, 512) if type(entries) in (list, tuple) \
                 else []:
             clean = rpc_discovered_tool(t)
             if clean is not None:
@@ -468,18 +492,20 @@ def build_tools(server_cfg: Dict[str, Any], tool_dicts: List[Dict[str, Any]],
     from src.ai.tool_registry import Tool
 
     server = mcp_name_or_none(
-        server_cfg.get("name") if isinstance(server_cfg, dict) else None)
-    if server is None:
+        dict.get(server_cfg, "name") if type(server_cfg) is dict else None)
+    if server is None or (kinds is not None
+                          and type(kinds) not in (set, frozenset)):
         return []
     tools: List[Any] = []
     seen_ids = set()
-    for t in tool_dicts if isinstance(tool_dicts, list) else []:
-        if not isinstance(t, dict):
+    for t in islice(tool_dicts, 512) \
+            if type(tool_dicts) in (list, tuple) else []:
+        if type(t) is not dict:
             continue
         kind = classify_tool(t)
         if kinds is not None and kind not in kinds:
             continue
-        name = mcp_tool_name_or_none(t.get("name"))
+        name = mcp_tool_name_or_none(dict.get(t, "name"))
         if name is None or tool_id_for(server, name) in seen_ids:
             continue
         seen_ids.add(tool_id_for(server, name))
@@ -518,12 +544,11 @@ def build_tools(server_cfg: Dict[str, Any], tool_dicts: List[Dict[str, Any]],
             version="1.0.0",
             description=(
                 f"[{SOURCE_NOTE} · 来源 server：{server}] "
-                f"{t.get('description') if isinstance(t.get('description'), str) else ''}"
+                f"{mcp_description_or_empty(dict.get(t, 'description'))}"
             ).strip(),
             capability=f"mcp.{_slug(server)}.{_slug(name)}",
-            schema=dict(t["inputSchema"]) if isinstance(
-                t.get("inputSchema"), dict)
-            else {"type": "object", "properties": {}},
+            schema=mcp_arguments_or_none(dict.get(t, "inputSchema"))
+            or {"type": "object", "properties": {}},
             fn=_make_fn(),
             risk="LOW" if kind == "read" else "HIGH",
             permission="workspace.read" if kind == "read" else "mcp.write",

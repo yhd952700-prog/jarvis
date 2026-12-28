@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit
 
@@ -38,9 +39,29 @@ _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}$")
 _TRANSPORTS = ("stdio", "http")
 
 
+def _unsafe_text(text: str, *, multiline: bool = False) -> bool:
+    """Invisible-format / surrogate text (ZWJ/ZWNJ keep name use)."""
+    for ch in text:
+        if ch in ("\u200c", "\u200d"):
+            continue
+        if multiline and ch in "\n\t\r":
+            continue
+        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") \
+                or ch == "\u034f" or "\ufe00" <= ch <= "\ufe0f" \
+                or "\U000e0100" <= ch <= "\U000e01ef":
+            return True
+    return False
+
+
+def _secret(text: str) -> bool:
+    from .session_value import secret_shaped_text
+
+    return secret_shaped_text(text)
+
+
 def mcp_name_or_none(value: Any) -> Optional[str]:
     """Server name shape: bounded identifier or None (never repr)."""
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > MAX_NAME + 1024:
         return None
     text = value.strip()
     return text if _NAME_RE.match(text) else None
@@ -53,7 +74,7 @@ def mcp_tool_name_or_none(value: Any) -> Optional[str]:
 
 def mcp_transport_or_none(value: Any) -> Optional[str]:
     """Transport shape: stdio/http (streamable-http aliases fold)."""
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > 64:
         return None
     text = value.strip().lower()
     if text in ("streamable-http", "streamable_http"):
@@ -68,7 +89,9 @@ def mcp_timeout_or_none(value: Any) -> Optional[float]:
     unbounded values never pass; callers refuse or fall back to
     their documented default, never wait forever.
     """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
+        return None
+    if type(value) is int and value.bit_length() > 64:
         return None
     number = float(value)
     if not math.isfinite(number) or number <= 0 or number > MAX_TIMEOUT:
@@ -82,11 +105,14 @@ def mcp_args_or_none(value: Any) -> Optional[List[str]]:
     A bare string is one would-be argument, never split into
     single letters for the subprocess.
     """
-    if not isinstance(value, (list, tuple)) or len(value) > MAX_ARGS:
+    if type(value) not in (list, tuple) or len(value) > MAX_ARGS:
         return None
     out: List[str] = []
     for item in value:
-        if not isinstance(item, str) or len(item) > MAX_ARG:
+        # A bare secret-shaped arg lands in servers.json / argv;
+        # credentials go through env vault refs, never argv.
+        if type(item) is not str or len(item) > MAX_ARG \
+                or _unsafe_text(item) or _secret(item):
             return None
         out.append(item)
     return out
@@ -99,13 +125,17 @@ def mcp_mapping_or_none(value: Any) -> Optional[Dict[str, str]]:
     credential, an int key crashing the subprocess env) never
     ride into config or execution.
     """
-    if not isinstance(value, dict) or len(value) > MAX_MAPPING_ENTRIES:
+    if type(value) is not dict or len(value) > MAX_MAPPING_ENTRIES:
         return None
     out: Dict[str, str] = {}
-    for key, item in value.items():
+    for key, item in dict.items(value):
         clean_key = label_or_none(key, MAX_MAPPING_KEY)
-        if clean_key is None or not isinstance(item, str) \
-                or len(item) > MAX_MAPPING_VALUE:
+        # Values may be credentials (vault migration / headers);
+        # only shape is judged, never secret content.
+        if clean_key is None or clean_key in out \
+                or type(item) is not str \
+                or len(item) > MAX_MAPPING_VALUE \
+                or _unsafe_text(item):
             return None
         out[clean_key] = item
     return out
@@ -163,40 +193,53 @@ def mcp_identity_or_empty(value: Any) -> str:
 
 def mcp_optional_identity_or_none(value: Any) -> Optional[str]:
     """Optional identity: unset (None/"") reads "", garbage None."""
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     return mcp_identity_or_none(value)
 
 
-def _arguments_jsonable(value: Any, depth: int, seen: set) -> bool:
-    if value is None or isinstance(value, bool):
+def _arguments_jsonable(value: Any, depth: int, seen: set,
+                        budget: list) -> bool:
+    # Shared-DAG visits count every time: depth alone let a
+    # 12-deep shared tree expand to hundreds of MB in json.dumps.
+    budget[0] -= 1
+    if budget[0] < 0:
+        return False
+    if value is None or type(value) is bool:
         return True
-    if isinstance(value, int):
+    if type(value) is int:
         return abs(value) <= 10 ** 18
-    if isinstance(value, float):
+    if type(value) is float:
         return math.isfinite(value)
-    if isinstance(value, str):
-        return len(value) <= 65536
+    if type(value) is str:
+        budget[1] -= len(value)
+        return len(value) <= 65536 and budget[1] >= 0 and not any(
+            unicodedata.category(ch) == "Cs" for ch in value)
     if depth > MAX_ARGUMENT_DEPTH or id(value) in seen:
         return False
-    if isinstance(value, (list, tuple)):
+    if type(value) in (list, tuple):
         if len(value) > 1000:
             return False
         seen.add(id(value))
         try:
-            return all(_arguments_jsonable(v, depth + 1, seen)
+            return all(_arguments_jsonable(v, depth + 1, seen, budget)
                        for v in value)
         finally:
             seen.discard(id(value))
-    if isinstance(value, dict):
+    if type(value) is dict:
         if len(value) > 1000:
             return False
         seen.add(id(value))
         try:
-            return all(
-                isinstance(k, str) and len(k) <= 256
-                and _arguments_jsonable(v, depth + 1, seen)
-                for k, v in value.items())
+            for k, v in dict.items(value):
+                if type(k) is not str or len(k) > 256 \
+                        or _unsafe_text(k) or _secret(k):
+                    return False
+                budget[1] -= len(k)
+                if budget[1] < 0 or not _arguments_jsonable(
+                        v, depth + 1, seen, budget):
+                    return False
+            return True
         finally:
             seen.discard(id(value))
     return False
@@ -212,8 +255,8 @@ def mcp_arguments_or_none(value: Any) -> Optional[Dict[str, Any]]:
     """
     if value is None:
         return {}
-    if not isinstance(value, dict) \
-            or not _arguments_jsonable(value, 0, set()):
+    if type(value) is not dict or not _arguments_jsonable(
+            value, 0, set(), [10000, MAX_ARGUMENTS_BYTES]):
         return None
     import json
 
@@ -234,24 +277,38 @@ def mcp_claim_executed(value: Any) -> bool:
     ``"false"``/containers/numbers are tampered shapes and read
     not-executed (the store CAS still blocks a second claim).
     """
-    return value is True or (isinstance(value, dict) and bool(value))
+    return value is True or (type(value) is dict and dict.__len__(value) > 0)
 
 
 def mcp_result_text_or_empty(value: Any) -> str:
     """Executor result: bounded text or empty (never repr)."""
-    if not isinstance(value, str) or len(value) > MAX_RESULT:
-        return ""
-    if any(ord(ch) < 32 and ch not in "\n\t\r" for ch in value):
+    if type(value) is not str or len(value) > MAX_RESULT \
+            or _unsafe_text(value, multiline=True) or _secret(value):
         return ""
     return value
 
 
 def mcp_reason_or_none(value: Any) -> Optional[str]:
     """Decision comment: bounded text (unset reads "") or None."""
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
-    if not isinstance(value, str) or len(value) > MAX_REASON:
+    if type(value) is not str or len(value) > MAX_REASON \
+            or _unsafe_text(value, multiline=True) or _secret(value):
         return None
-    if any(ord(ch) < 32 and ch not in "\n\t\r" for ch in value):
-        return None
+    return value
+
+
+MAX_DESCRIPTION = 4000
+
+
+def mcp_description_or_empty(value: Any) -> str:
+    """External tool description: bounded plain text or empty.
+
+    A discovered description rides into the skill manifest and
+    chat tool surface; secret-shaped / invisible / giant text
+    from an external server reads empty, never verbatim.
+    """
+    if type(value) is not str or len(value) > MAX_DESCRIPTION \
+            or _unsafe_text(value, multiline=True) or _secret(value):
+        return ""
     return value
