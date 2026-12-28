@@ -29,7 +29,19 @@ _SCOPES = {f"L{i}" for i in range(8)}
 
 def _secret_shaped(text: str) -> bool:
     from src.common.redaction import contains_secret
-    return contains_secret(text)
+    if contains_secret(text):
+        return True
+    # plugin-check-g: whitespace/combining-split secrets
+    # (``sk- <token>``) bypassed the exact scan.
+    compact = "".join(
+        ch for ch in text if not ch.isspace()
+        and unicodedata.category(ch) not in ("Mn", "Me"))
+    return compact != text and contains_secret(compact)
+
+
+def _has_substance(text: str) -> bool:
+    return any(unicodedata.category(ch)[0] in "LN"
+               or unicodedata.category(ch) == "So" for ch in text)
 
 
 def _cap(high: Any, default: int, ceiling: int = 2000) -> int:
@@ -52,6 +64,9 @@ def _invisible(ch: str, *, body: bool = False) -> bool:
         return False
     if ch == "\u034f":
         return True
+    # plugin-check-g: noncharacters rode body text.
+    if "\ufdd0" <= ch <= "\ufdef" or ord(ch) & 0xFFFE == 0xFFFE:
+        return True
     if not body and ("\ufe00" <= ch <= "\ufe0f"
                      or "\U000e0100" <= ch <= "\U000e01ef"):
         return True
@@ -68,10 +83,16 @@ def _clean(value: Any, high: int) -> Optional[str]:
     # never rides as a name/id/capability.  Length is judged
     # before any copy so a giant string is refused cheaply.
     high = _cap(high, MAX_LABEL)
-    if type(value) is not str or len(value) > high + 128:
+    if type(value) is not str or len(value) > high + 100000:
         return None
-    text = unicodedata.normalize("NFC", value).strip()
-    if not text or len(text) > high:
+    # plugin-check-g: NBSP/ideographic/multi-space spellings
+    # were shadow identities; canonical whitespace, and a pure
+    # combining/ZWJ/punctuation name has no substance.  Heavy
+    # padding around a legal name is not a refusal.
+    if any(_invisible(ch) for ch in value):
+        return None
+    text = " ".join(unicodedata.normalize("NFC", value).split())
+    if not text or len(text) > high or not _has_substance(text):
         return None
     if any(_invisible(ch) for ch in text):
         return None
@@ -93,14 +114,17 @@ def plugin_id_or_none(value: Any) -> Optional[str]:
     # plugin-check-f: percent-encoded traversal, Windows
     # reserved names and trailing dots ride as ids (a colon
     # stays: namespaced ids like ``memory:p:1.0.0`` are real).
-    if text.startswith((".", "/", "\\")) or ".." in text \
+    if text.startswith((".", "/", "\\", ":")) or ".." in text \
             or any(ch in text for ch in '/\\%<>"|?*') \
-            or text.endswith("."):
+            or text.endswith((".", ":")) or "::" in text:
         return None
-    stem = text.split(".", 1)[0].upper()
+    # plugin-check-g: ``CON:foo`` ADS, COM0 and superscript
+    # ``con¹.txt`` reserved spellings rode as ids.
+    stem = re.split(r"[.:]", text, maxsplit=1)[0].strip().upper()
+    stem = stem.translate(str.maketrans("¹²³", "123"))
     if stem in ("CON", "PRN", "AUX", "NUL") or (
             len(stem) == 4 and stem[:3] in ("COM", "LPT")
-            and stem[3] in "123456789"):
+            and stem[3] in "0123456789"):
         return None
     return text
 
@@ -126,7 +150,10 @@ def scope_or_none(value: Any) -> Optional[str]:
     """L0-L7 scope, case/whitespace-normalised; garbage reads None."""
     if type(value) is not str or len(value) > 16:
         return None
-    scope = value.strip().upper()
+    # plugin-check-g: a shadow spelling (``L1``+ZWSP) reads
+    # its true scope, never a different one.
+    scope = "".join(ch for ch in value.strip()
+                    if unicodedata.category(ch) != "Cf").upper()
     return scope if scope in _SCOPES else None
 
 
@@ -197,6 +224,10 @@ def text_or_empty(value: Any, high: int = MAX_TEXT) -> str:
     text = unicodedata.normalize("NFC", value[:high])[:high]
     if any(_invisible(ch, body=True) for ch in text):
         return ""
+    if text.strip() and not _has_substance(text) and any(
+            unicodedata.category(ch) in ("Mn", "Me")
+            or ch in ("\u200c", "\u200d") for ch in text):
+        return ""
     if _secret_shaped(text):
         return ""
     return text
@@ -211,6 +242,16 @@ def label_or_empty(value: Any, high: int = MAX_LABEL) -> str:
     return label_or_none(value, high) or ""
 
 
+def _exact_row(value: Any) -> Optional[dict]:
+    # plugin-check-g: an evil str-subclass key ran its eq hook
+    # on dict lookup; only exact str keys, bounded scan.
+    if type(value) is not dict or len(value) > 10000:
+        return None
+    if any(type(key) is not str for key in value):
+        return None
+    return value
+
+
 def tools_or_empty(value: Any) -> list:
     """Declared tools read surface: dict rows with a real name only.
 
@@ -221,7 +262,8 @@ def tools_or_empty(value: Any) -> list:
         return []
     out: list = []
     for item in itertools.islice(value, MAX_CAPABILITIES):
-        if type(item) is not dict:
+        item = _exact_row(item)
+        if item is None:
             continue
         name = label_or_none(item.get("name"), 64)
         if name is None or any(t["name"] == name for t in out):
@@ -237,8 +279,8 @@ def tool_names_or_empty(value: Any) -> set:
 
 def permissions_or_empty(value: Any, allowed: Any) -> list:
     """Declared permissions: allowed labels only, bare string empty."""
-    allowed_set = {a for a in itertools.islice(allowed, 10000)
-                   if type(a) is str and len(a) <= 64} \
+    allowed_set = {label for a in itertools.islice(allowed, 10000)
+                   if (label := label_or_none(a, 64)) is not None} \
         if type(allowed) in (list, tuple, set, frozenset) else set()
     return [p for p in capabilities_or_empty(value) if p in allowed_set]
 
@@ -250,7 +292,8 @@ def vault_ref_or_none(value: Any) -> Optional[Any]:
     the frontend; garbage reads None.
     """
     def _one(item: Any) -> Optional[dict]:
-        if type(item) is not dict:
+        item = _exact_row(item)
+        if item is None:
             return None
         # plugin-check-f: entry/field delegate the vault sole
         # authority (traversal entry and garbage field rode);
@@ -275,7 +318,9 @@ def vault_ref_or_none(value: Any) -> Optional[Any]:
         refs = [_one(item) for item in itertools.islice(value, 8)]
         if not all(ref is not None for ref in refs):
             return None
-        injects = [ref["inject_as"] for ref in refs]
+        # plugin-check-g: inject names land in env names, so
+        # case variants collide (gateway checked separately).
+        injects = [ref["inject_as"].lower() for ref in refs]
         if len(set(injects)) != len(injects):
             return None
         return refs
@@ -317,7 +362,9 @@ def plugin_list_plan_or_none(value: Any, count: Any) -> Optional[dict]:
     hidden is the remainder, active is a true count within total.
     A negative index must never wrap, counts must never lie.
     """
-    if type(value) is not dict:
+    value = _exact_row(value)
+    if value is None or set(value) != {
+            "visible_indices", "total", "active", "hidden"}:
         return None
     if type(count) is not int or count < 0:
         return None
@@ -379,11 +426,15 @@ def activation_result_ok(value: Any, plugin_id: Any) -> bool:
     # plugin-check-e: instance __dict__ only -- a property hook
     # faked ACTIVE, and an evil-eq enum value faked "active".
     raw_id = _instance_field(value, "plugin_id")
-    if type(raw_id) is not str or raw_id != judged_id:
+    if plugin_id_or_none(raw_id) != judged_id:
         return False
     status = _instance_field(value, "status")
     if type(status) is str:
-        return status == "active"
+        # plugin-check-g: shadow spelling reads its true status.
+        cleaned = "".join(
+            ch for ch in status.strip()
+            if unicodedata.category(ch) != "Cf").lower()
+        return cleaned == "active"
     return (isinstance(status, Enum)
             and type(status.value) is str
             and status.value == "active")
@@ -403,6 +454,8 @@ def translate_result_or_none(value: Any) -> Optional[dict]:
         if type(raw) is not str or not raw.strip() or len(raw) > high:
             return None
         if any(_invisible(ch, body=True) for ch in raw):
+            return None
+        if not _has_substance(raw):
             return None
         if _secret_shaped(raw):
             return None
@@ -440,6 +493,6 @@ def translate_result_or_none(value: Any) -> Optional[dict]:
         "translated_text": translated_text,
         "source_language": source_language,
         "target_language": target_language,
-        "confidence": float(confidence),
+        "confidence": float(confidence) + 0.0,
         "from_cache": from_cache,
     }
