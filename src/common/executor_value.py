@@ -18,14 +18,23 @@ from .enum_value import canonical_enum_or_none
 
 import copy
 import math as _math
+import re as _re
+import unicodedata as _unicodedata
 from datetime import datetime as _datetime
+from datetime import timedelta as _timedelta
+from datetime import timezone as _timezone
 from typing import Any, Dict, Optional
 
 from .catalog_value import label_or_empty, label_or_none
 from .log_value import judged_jsonable as _judged_jsonable
 from .policy_value import strict_bool, strict_int, true_bool
+from .org_value import _shadow_text, _split_secret
+from .path_value import _windows_alias_stem, mixed_homoglyph
+from .principal_names import reserved_principal_identity, shadow_fold_text
 from .redaction import contains_secret as _contains_secret
 from .redaction import redact_text as _redact_text_raw
+
+_ENCODED_SHADOW = _re.compile(r"%[0-9a-fA-F]{2}")
 
 MAX_LABEL = 200
 MAX_ERROR = 2000
@@ -36,8 +45,29 @@ MAX_ATTEMPT = 10000
 
 
 def executor_label_or_none(value: Any) -> Optional[str]:
-    """Action/task/capability/agent id shape or None (never repr)."""
-    return label_or_none(value, MAX_LABEL)
+    """Action/task/capability/agent id shape or None (never repr).
+
+    Continuation d: ``agent:alice``/``human/alice``/``CON``/
+    ``alice:ads``/``alice%3aads`` rode beside the bare identity as
+    a second executor/task; namespace/reserved judgement delegates
+    to ``principal_names``, Windows stems to ``path_value``,
+    shadow/split-secret to ``org_value``.  ``llama3:8b`` /
+    ``read:docs`` / cafe / Chinese / ``agent-alice`` keep.
+    """
+    label = label_or_none(value, MAX_LABEL)
+    if label is None:
+        return None
+    if reserved_principal_identity(label) \
+            or _windows_alias_stem(label) \
+            or _windows_alias_stem(label.split(":", 1)[0]) \
+            or _ENCODED_SHADOW.search(label) \
+            or "\\" in label or label.startswith("../") \
+            or label in (".", "..") or label.endswith(".") \
+            or ":$" in label or label.casefold().endswith(":ads") \
+            or _shadow_text(label) or mixed_homoglyph(label) \
+            or _split_secret(label):
+        return None
+    return label
 
 
 def executor_label_or_empty(value: Any) -> str:
@@ -50,7 +80,7 @@ def optional_label_or_none(value: Any) -> Optional[str]:
     ``False`` so callers can refuse instead of silently dropping it."""
     if value is None:
         return None
-    if isinstance(value, str) and not value.strip():
+    if type(value) is str and not value.strip():
         return None
     label = executor_label_or_none(value)
     return label if label is not None else False  # type: ignore[return-value]
@@ -68,7 +98,9 @@ def timeout_or_none(value: Any) -> Optional[int]:
     [1, MAX_TIMEOUT] passes; bool/str/float/negative/huge is garbage
     (None), never int()-truncated or read as 1 second.
     """
-    if value is None or value == 0 and not isinstance(value, bool):
+    # Exact shapes only (continuation d): an evil __eq__ object and
+    # float 0.0/-0.0 read as the default timeout.
+    if value is None or (type(value) is int and value == 0):
         return DEFAULT_TIMEOUT
     number = strict_int(value)
     if number is None or not 1 <= number <= MAX_TIMEOUT:
@@ -84,10 +116,21 @@ def inputs_or_none(value: Any) -> Optional[Dict[str, Any]]:
     Content size is not capped here: file-write payloads are legitimately
     large; shape, not size, is this gate.
     """
-    if not isinstance(value, dict):
+    # Exact dict only (continuation d): an evil dict subclass
+    # __iter__ crashed the pure judge, PATH/path/fullwidth-PATH
+    # shadow keys rode as three inputs, and 50k entries scanned
+    # unbounded.  Keys are exact str, shadow-fold unique, capped.
+    if type(value) is not dict or len(value) > MAX_ENTRIES:
         return None
-    if any(not isinstance(k, str) for k in value):
-        return None
+    seen = set()
+    for key in dict.keys(value):
+        if type(key) is not str:
+            return None
+        fold = shadow_fold_text(
+            _unicodedata.normalize("NFKC", key)).casefold()
+        if fold in seen:
+            return None
+        seen.add(fold)
     try:
         return copy.deepcopy(value)
     except Exception:
@@ -102,6 +145,15 @@ def action_shape_or_none(action: Any) -> Optional[Dict[str, Any]]:
     """
     if action is None:
         return None
+    # Evil property hooks must read as a refused shape, never crash
+    # execute() (continuation d).
+    try:
+        return _action_shape_judged(action)
+    except Exception:
+        return None
+
+
+def _action_shape_judged(action: Any) -> Optional[Dict[str, Any]]:
     fields: Dict[str, Any] = {}
     for name in ("id", "task_id", "capability_id",
                  "capability_namespace", "correlation_id"):
@@ -142,13 +194,18 @@ def success_verdict(value: Any) -> Optional[bool]:
 
 
 def error_text_or_none(value: Any) -> Optional[str]:
-    """Bounded error text; containers read None, never repr."""
-    if not isinstance(value, str):
+    """Bounded error text; containers read None, never repr.
+
+    Continuation d: an evil str subclass strip() fabricated the
+    error, and secret / separator-split secret / PUA shadow text
+    rode verbatim onto the result surface.
+    """
+    if type(value) is not str:
         return None
     text = value.strip()
-    if not text:
+    if not text or _shadow_text(text) or mixed_homoglyph(text):
         return None
-    return text[:MAX_ERROR]
+    return _redact_text(text[:MAX_ERROR * 4])[:MAX_ERROR] or None
 
 
 def error_code_or_none(value: Any) -> Optional[str]:
@@ -169,7 +226,7 @@ def non_negative_int_or_zero(value: Any) -> int:
     number = strict_int(value)
     if number is None or number < 0:
         return 0
-    return number
+    return min(number, 10 ** 12)
 
 
 def retryable_or_none(value: Any) -> Optional[bool]:
@@ -202,14 +259,38 @@ def _redact_text(text: str) -> str:
     right for diagnostics, wrong for a user-visible task result
     ("三条要点：" must not become "三条要点:").
     """
-    return _redact_text_raw(text) if _contains_secret(text) else text
+    if _contains_secret(text):
+        text = _redact_text_raw(text)
+    # Separator-split secret (continuation d): redact_text does
+    # not mask ``s.k-<token>``, and the whole-text compact check
+    # misses it behind a benign prefix, so judge token by token;
+    # keep the benign context, whole-text placeholder when the
+    # secret is split across tokens.
+    parts = text.split(" ")
+    if _split_secret(text) or any(_split_secret(part) for part in parts):
+        masked = [
+            "[redacted]" if _split_secret(part) else part
+            for part in parts
+        ]
+        text = " ".join(masked)
+        if _split_secret(text) or any(
+                _split_secret(part) for part in text.split(" ")):
+            return "[redacted]"
+    return text
 
 
 def bounded_text_or_empty(value: Any, cap: int = MAX_TEXT) -> str:
-    """Bounded exact text; containers/evil hooks read empty."""
-    if not isinstance(value, str):
+    """Bounded exact text; containers/evil hooks read empty.
+
+    Continuation d: PUA shadow text and separator-split secret
+    rode name/result/natural-language surfaces verbatim.
+    """
+    if type(value) is not str:
         return ""
-    return str.__getitem__(value, slice(cap))
+    text = str.__getitem__(value, slice(cap))
+    if text and (_shadow_text(text) or mixed_homoglyph(text)):
+        return ""
+    return _redact_text(text)
 
 
 def redacted_text_or_empty(value: Any, cap: int = MAX_ERROR) -> str:
@@ -235,15 +316,24 @@ def clean_value_or_none(value: Any) -> Any:
 
 def label_list_or_empty(value: Any) -> list:
     """Dependency/id list: a bare string is ONE entry, never split."""
-    if isinstance(value, str):
+    if type(value) is str:
         label = executor_label_or_none(value)
         return [label] if label else []
-    if not isinstance(value, (list, tuple, set, frozenset)):
+    if type(value) not in (list, tuple, set, frozenset):
         return []
     out: list = []
-    for item in list(value)[:MAX_ENTRIES]:
+    seen = set()
+    for item in value:
+        if len(out) >= MAX_ENTRIES:
+            break
         label = executor_label_or_none(item)
-        if label and label not in out:
+        if not label:
+            continue
+        # Case/fullwidth shadow duplicates are one dependency
+        # (continuation d: alice/ALICE each carried a row).
+        fold = shadow_fold_text(label).casefold()
+        if fold not in seen:
+            seen.add(fold)
             out.append(label)
     return out
 
@@ -271,23 +361,43 @@ def enum_or_default(value: Any, enum_cls: Any, default: Any) -> Any:
 
 def score_or_zero(value: Any) -> float:
     """Verification score: finite number clamped to [0, 1], else 0."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return 0.0
-    number = float.__float__(value) if isinstance(value, float) else float(value)
+    if type(value) is int:
+        # Huge int crashed float() in the sole authority
+        # (continuation d); range-judge before converting.
+        return 1.0 if value >= 1 else 0.0
+    number = float.__float__(value)
     if not _math.isfinite(number):
         return 0.0
-    return min(1.0, max(0.0, number))
+    return min(1.0, max(0.0, number)) + 0.0
 
 
 def datetime_or_none(value: Any) -> Optional[_datetime]:
-    return value if isinstance(value, _datetime) else None
+    """Exact datetime, not far-future (continuation d: a year-5138
+    created/completed stamp read fresh forever).  Seven-day skew
+    horizon like the other epoch faces; naive stamps compare as
+    UTC so the judge never crashes on tz mixing."""
+    if type(value) is not _datetime:
+        return None
+    stamp = value if value.tzinfo is not None else value.replace(
+        tzinfo=_timezone.utc)
+    if stamp > _datetime.now(_timezone.utc) + _timedelta(days=7):
+        return None
+    return value
 
 
 def finite_float_or_none(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
-    number = float.__float__(value) if isinstance(value, float) else float(value)
-    return number if _math.isfinite(number) else None
+    if type(value) is int:
+        if not -(10 ** 15) <= value <= 10 ** 15:
+            return None
+        return float(value)
+    number = float.__float__(value)
+    if not _math.isfinite(number):
+        return None
+    return number + 0.0  # -0.0 reads canonical 0.0
 
 
 def bounded_count_or_default(value: Any, default: int,
@@ -382,7 +492,12 @@ def reconcile_output_status(output: Dict[str, Any], ok: bool) -> Dict[str, Any]:
     """
     output["executed"] = bool(ok)
     status = output.get("status")
-    text = status.strip().lower() if isinstance(status, str) else ""
+    # Fullwidth status spelling contradicted the verdict beside it
+    # (continuation d); fold before judging, custom statuses keep.
+    text = (
+        _unicodedata.normalize("NFKC", status).strip().lower()
+        if type(status) is str else ""
+    )
     if ok and text in _FAILURE_STATUSES:
         output["status"] = "executed"
     elif not ok and text in _SUCCESS_STATUSES:
@@ -394,11 +509,24 @@ def reconcile_output_status(output: Dict[str, Any], ok: bool) -> Dict[str, Any]:
 
 def artifact_path_or_none(value: Any) -> Optional[str]:
     """Declared artifact path: bounded exact text, no controls."""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = str.__getitem__(value, slice(MAX_ARTIFACT_PATH + 1))
     if not text or len(text) > MAX_ARTIFACT_PATH:
         return None
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
         return None
+    # Continuation d: PUA/secret/split-secret/ADS/Windows-stem/
+    # trailing-dot/percent-encoded traversal spellings rode as
+    # artifact proof beside the real path.
+    if _shadow_text(text) or mixed_homoglyph(text) \
+            or _split_secret(text) or ":$" in text \
+            or text.casefold().endswith(":ads") \
+            or _re.search(r"%(?:2e|2f|5c|00)", text, _re.IGNORECASE):
+        return None
+    for component in _re.split(r"[/\\]", text):
+        if component.endswith(".") and component not in (".", ".."):
+            return None
+        if component and _windows_alias_stem(component):
+            return None
     return text
