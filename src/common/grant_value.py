@@ -32,6 +32,7 @@ from .capability_value import (
     text_or_none, true_flag)
 from .principal_names import (
     RESERVED_PRINCIPAL_PREFIX, UNASSIGNED_PRINCIPAL,
+    identity_edge_refused, identity_shape_refused,
     is_reserved_role_principal, normalize_principal,
     shadow_fold_text as _fold_shadow)
 
@@ -99,6 +100,34 @@ def _split_secret(text: str) -> bool:
     mark-stripped spelling judge the same as the compact secret.
     """
     from .redaction import contains_secret
+
+    # Encoded split secret is the same secret (grant-check-l
+    # 20261228: ``&#115;k-`` / ``%73k-`` / ``\\u0073k-``
+    # spellings rode reason/evidence/id past the separator
+    # scan; owner/registry faces already judged decoded
+    # copies).  Decoded copies are strictly shorter, so the
+    # recursion terminates; prose (``100% coverage``,
+    # ``rock & roll``) decodes to itself or a non-secret.
+    import html
+    import re as _re
+    from urllib.parse import unquote
+
+    decoded = text
+    for _ in range(3):
+        nxt = _re.sub(
+            r"\\u([0-9a-fA-F]{4})",
+            lambda m: chr(int(m.group(1), 16)),
+            _re.sub(r"\\x([0-9a-fA-F]{2})",
+                    lambda m: chr(int(m.group(1), 16)),
+                    unquote(html.unescape(decoded))))
+        if nxt == decoded:
+            break
+        decoded = nxt
+        if contains_secret(decoded):
+            return True
+    if decoded != text and len(decoded) < len(text) \
+            and _split_secret(decoded):
+        return True
 
     raw = text.split()
     tokens = ["".join(
@@ -355,6 +384,16 @@ def grant_id_or_none(value: Any) -> Optional[str]:
     # ``alice:ads`` / ``alice:$DATA``; owner/permission
     # already refused them).
     if squashed.endswith((":ads", ":$data")):
+        return None
+    # Entity/wrapped/edge second identity (grant-check-l
+    # 20261228: ``&#97;lice`` / ``(alice)`` / ``.alice`` /
+    # ``alice,`` / ``alice:ads.txt`` / ``a..b`` rode grant
+    # identity beside ``alice`` while principal/owner/
+    # registry already refused them).  Judgement delegates
+    # to the principal_names shape/edge authority, no second
+    # table; the ``*`` wildcard and spaced purposes keep.
+    if canonical != "*" and (identity_shape_refused(canonical)
+                             or identity_edge_refused(canonical)):
         return None
     if homoglyph or _reserved_identity(canonical) \
             or _invisible(canonical) or _shadow_glyph(canonical) \

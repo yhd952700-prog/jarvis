@@ -30,7 +30,8 @@ import unicodedata
 from itertools import islice
 from typing import Any, Dict, List, Mapping, Optional, Set
 
-from src.common.principal_names import shadow_fold_text
+from src.common.principal_names import (
+    identity_edge_refused, identity_shape_refused, shadow_fold_text)
 from src.common.profile_value import judge_single_line
 
 MAX_NAME_CHARS = 128
@@ -121,6 +122,15 @@ def _shadow_identity(text: str) -> bool:
 
     if _colon_shadow(text) or _encoded_shadow(text) \
             or _leading_mark(text):
+        return True
+    # Entity/ADS-with-extension/wrapped-reserved shape is the
+    # same second identity (grant-check-l 20261228:
+    # ``&#97;lice`` / ``alice:ads.txt`` / ``(null)`` rode
+    # id/actor/name/tool beside the bare identity while
+    # principal/owner already refused them).  Judgement
+    # delegates to the principal_names shape authority;
+    # wrapped ordinary display words keep.
+    if identity_shape_refused(text):
         return True
     # ADS stream suffix on any head (owner-check-l: alice:ads
     # is alice on Windows, never a second identity).
@@ -224,7 +234,11 @@ def id_or_none(value: Any) -> Optional[str]:
     # 20261228: a fullwidth agent filter missed alice, a
     # Cyrillic-а filter carried a lookalike identity).
     folded = unicodedata.normalize("NFKC", judged)
-    if _homoglyph_shadow(folded) \
+    # Wrapped/edge second identity (grant-check-l: ``(alice)``
+    # / ``.alice`` / ``alice,`` / ``a..b`` beside ``alice``);
+    # edge judgement delegates to principal_names.
+    if identity_edge_refused(folded) \
+            or _homoglyph_shadow(folded) \
             or _reserved_or_invisible(folded) \
             or _shadow_identity(folded) \
             or _secret_shaped(folded):
@@ -269,7 +283,8 @@ def actor_or_none(value: Any) -> Optional[str]:
                 or _alias_identity(bare):
             return None
         return "bot:" + bare
-    if _homoglyph_shadow(folded) \
+    if identity_edge_refused(folded) \
+            or _homoglyph_shadow(folded) \
             or _reserved_or_invisible(folded) \
             or _shadow_identity(folded) \
             or _secret_shaped(folded) \
@@ -294,7 +309,8 @@ def operation_or_none(value: Any) -> Optional[str]:
     # Chinese operation names keep.
     from src.common.approval_value import _invisible
 
-    if _invisible(op) or _secret_shaped(op) \
+    if identity_edge_refused(op) or identity_shape_refused(op) \
+            or _invisible(op) or _secret_shaped(op) \
             or not any(ch.isalnum() for ch in op) \
             or op.endswith(".") \
             or any(seg in (".", "..")
@@ -516,7 +532,8 @@ def tool_name_or_none(value: Any) -> Optional[str]:
     # it); a mixed homoglyph spelling is a shadow tool whose
     # reserved scan missed pay_invoice (permission-check-e).
     folded = unicodedata.normalize("NFKC", judged)
-    if _homoglyph_shadow(folded) or _invisible(folded) \
+    if identity_edge_refused(folded) \
+            or _homoglyph_shadow(folded) or _invisible(folded) \
             or _shadow_identity(folded) \
             or _secret_shaped(folded) \
             or _alias_identity(folded, slash=True):
