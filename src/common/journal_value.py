@@ -42,6 +42,10 @@ MAX_RETENTION_DAYS = 3650
 MAX_RETENTION_BYTES = 1024 * 1024 * 1024 * 1024
 MAX_LOG_FIELD_CHARS = 2000
 MAX_BOOTSTRAP_LINES = 1000
+MAX_DB_PATH_CHARS = 4096
+MAX_ARTIFACT_PATH_CHARS = 4096
+MAX_STORED_JSON_CHARS = 1048576
+MAX_COMPLETED_NAMES = 100000
 
 _EVENT_RE = re.compile(r"[A-Za-z0-9_.\-]{1,128}")
 _FIELD_KEY_RE = re.compile(r"[A-Za-z0-9_.\-]{1,128}")
@@ -85,41 +89,61 @@ def idempotency_key_or_none(value: Any) -> Optional[str]:
 
 
 def _json_native(value: Any, depth: int) -> bool:
-    if value is None or isinstance(value, bool):
+    # Exact types only: evil subclasses must not run hooks during
+    # judgement, dumps, or sqlite binding (journal-check-b).
+    if value is None or type(value) is bool:
         return True
-    if isinstance(value, int):
+    if type(value) is int:
         return abs(value) <= 10 ** 18
-    if isinstance(value, float):
+    if type(value) is float:
         return math.isfinite(value)
-    if isinstance(value, str):
+    if type(value) is str:
         return len(value) <= MAX_PAYLOAD_STRING_CHARS
     if depth > 6:
         return False
-    if isinstance(value, list):
+    if type(value) is list:
         return len(value) <= 1000 and all(
             _json_native(item, depth + 1) for item in value)
-    if isinstance(value, dict):
+    if type(value) is dict:
         return len(value) <= 1000 and all(
-            _single_line(k, 128) is not None
+            type(k) is str and _single_line(k, 128) is not None
             and _json_native(v, depth + 1)
             for k, v in value.items())
     return False
 
 
+def _drop_secret_keys(value: Any) -> Any:
+    """Copy with credential-named keys dropped at every depth.
+
+    The journal is a durable plaintext ledger replayed on recovery;
+    a secret-named payload field must never land in it or ride back
+    out of a stored row. Key judgement delegates to redaction.
+    """
+    from .redaction import _is_secret_key
+
+    if type(value) is dict:
+        return {k: _drop_secret_keys(v) for k, v in value.items()
+                if not _is_secret_key(k)}
+    if type(value) is list:
+        return [_drop_secret_keys(item) for item in value]
+    return value
+
+
 def payload_or_none(value: Any) -> Optional[dict]:
     """JSON-native bounded payload mapping, or None (no repr storage)."""
-    if not isinstance(value, dict) or not _json_native(value, 0):
+    if type(value) is not dict or not _json_native(value, 0):
         return None
+    clean = _drop_secret_keys(value)
     try:
-        encoded = json.dumps(value, ensure_ascii=False)
-    except (TypeError, ValueError):
+        encoded = json.dumps(clean, ensure_ascii=False)
+    except (TypeError, ValueError, RecursionError):
         return None
-    return value if len(encoded) <= MAX_PAYLOAD_CHARS else None
+    return clean if len(encoded) <= MAX_PAYLOAD_CHARS else None
 
 
 def stored_payload(value: Any) -> dict:
     """Stored payload read: always a dict, garbage reads empty/wrapped."""
-    if isinstance(value, dict):
+    if type(value) is dict:
         return payload_or_none(value) or {}
     if _json_native(value, 0):
         wrapped = {"value": value}
@@ -199,11 +223,92 @@ def log_field_key_or_none(value: Any) -> Optional[str]:
 
 
 def log_field_text(value: Any) -> str:
-    """Bounded single-line log field text (no forged lines)."""
-    text = value if isinstance(value, str) else str(value)
+    """Bounded single-line log field text (no forged lines).
+
+    Exact str/number/bool only -- an evil object's ``__str__`` must
+    never run inside a log emit -- and secret-shaped text is
+    redacted by the redaction authority before it lands.
+    """
+    if type(value) is str:
+        text = value
+    elif type(value) in (int, float, bool):
+        text = str(value)
+    else:
+        return ""
+    from .redaction import redact_text
+
+    text = redact_text(text[:MAX_LOG_FIELD_CHARS * 2])
     text = "".join(
         ch if ord(ch) >= 0x20 and ord(ch) != 0x7F else " " for ch in text)
     return text[:MAX_LOG_FIELD_CHARS]
+
+
+def db_path_or_none(value: Any) -> Optional[str]:
+    """Journal DB path, or None.
+
+    Empty reads None: sqlite would silently open a throwaway temp
+    database and the journal would fake durability. ``:memory:``
+    stays for tests. Directory paths are refused by the caller.
+    """
+    if type(value) is not str:
+        # pathlib.Path is the one other legitimate caller shape.
+        from pathlib import Path
+
+        if type(value) is not Path:
+            return None
+        value = str(value)
+    if not value.strip() or len(value) > MAX_DB_PATH_CHARS:
+        return None
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        return None
+    return value
+
+
+def artifact_path_or_none(value: Any) -> Optional[str]:
+    """Recorded artifact path: bounded single line, or None."""
+    return _single_line(value, MAX_ARTIFACT_PATH_CHARS)
+
+
+def completed_names_or_none(value: Any) -> Optional[list]:
+    """Completed-name set for hashing, or None.
+
+    A bare string must not split into per-char names, and a
+    newline name must not hash-collide with two names
+    (``{"a\\nb"}`` vs ``{"a", "b"}`` under the legacy join).
+    """
+    if value is None or type(value) in (str, bytes, dict):
+        return None
+    try:
+        names = list(value)
+    except TypeError:
+        return None
+    if len(names) > MAX_COMPLETED_NAMES:
+        return None
+    out = set()
+    for name in names:
+        clean = _single_line(name, MAX_ARTIFACT_PATH_CHARS) \
+            if type(name) is str else None
+        if clean is None:
+            return None
+        out.add(clean)
+    return sorted(out)
+
+
+def stored_json_or_none(value: Any) -> Optional[Any]:
+    """Stored journal JSON: strict parse, bounded, or None.
+
+    Duplicate keys must not flip a stored artifact/result (last
+    wins), NaN/Infinity constants are refused, and an unbounded
+    stored blob is never parsed. Strictness delegates to
+    atomic_value.
+    """
+    if type(value) is not str or not value \
+            or len(value) > MAX_STORED_JSON_CHARS:
+        return None
+    from .atomic_value import strict_json_loads
+
+    ok, parsed = strict_json_loads(value)
+    return parsed if ok else None
 
 
 def bootstrap_lines_or_none(value: Any) -> Optional[int]:

@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Dict, Optional
 
 from src.common.data_paths import data_root, repo_root, resolve_store_path
+from src.common.journal_value import db_path_or_none
 from src.common.env_compat import get_env
 from src.kernels.execution._journal import ExecutionJournal
 
@@ -85,11 +86,21 @@ def get_task_journal(path: Optional[str] = None) -> ExecutionJournal:
 
 
 def _get(path: str) -> ExecutionJournal:
-    journal = _JOURNALS.get(path)
+    clean = db_path_or_none(path)
+    if clean is None:
+        raise ValueError("invalid journal path shape")
+    journal = _JOURNALS.get(clean)
+    if journal is not None and getattr(journal, "_conn", None) is None:
+        journal = None  # closed singleton must not be handed back out
     if journal is None:
         with _LOCK:
-            journal = _JOURNALS.get(path)
+            journal = _JOURNALS.get(clean)
+            if journal is not None \
+                    and getattr(journal, "_conn", None) is None:
+                journal = None
             if journal is None:
-                journal = ExecutionJournal(path)
-                _JOURNALS[path] = journal
+                if len(_JOURNALS) >= 1024:
+                    raise ValueError("journal singleton cache is full")
+                journal = ExecutionJournal(clean)
+                _JOURNALS[clean] = journal
     return journal
