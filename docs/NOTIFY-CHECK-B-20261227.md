@@ -34,3 +34,36 @@ sidecar/ 既有环境（stash 对照同红，--noconftest 高载
 残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+
 CI 绿轮，本线未删数据）。未验：CI 终态、全量 conftest、
 常驻旧树、真 sidecar 判定、Windows 真机、真推送。
+
+## 续批 c（影子/隐形/一致性残留）
+notify 20261226/20261227、endpoint/push 已判定面未重做。
+判定仍归唯一权威 `src/common/notify_value.py`（影子折叠
+委托 `principal_names.shadow_fold_text`，secret 判定委托
+`session_value.secret_shaped_text`）。
+1. 影子身份分裂：全角/NFD/NBSP 是第二 notice id/owner/
+   bot/push kind-item/approval id/payload tag，ack/delete/
+   belongs 原样比较致影子存量通知不可见不可确认。现
+   NFKC+Zs 折叠一身份、三处按判定身份比较；混排同形、
+   填充字、纯标点、保留拼写（role:/principal:/human:
+   含全角影子、global_legacy/__unassigned__）拒绝，纯
+   非拉丁名与 ★ 保留。垃圾字符串 owner 归谁都不（非
+   字符串/空白仍无主旧口径只归 root）。
+2. 分隔拆分 secret（sk- <token>/sk-|<token>/s.k.-<token>）
+   与非字符/填充/Zl/Zp 照骑标题/正文/对外文本/shorten/
+   payload。现精确+分隔压紧拼写同判、隐形字节拒绝
+   （ZWNJ/ZWJ、符号后 emoji 变体选择符保留）；标题
+   NFC+Zs 折叠、纯标点拒绝。
+3. payload 点击 URL：百分号编码 secret/反斜杠、.. 段、
+   全角影子路径照过。现解码拼写同判，垃圾 URL 丢弃。
+4. VAPID subject 全角 mailto 读成邮箱本体、混排同形
+   邮箱照签。现须 ASCII 规范拼写；push reason 影子
+   拼写读真值、纯标点读空。
+5. 前缀遮蔽：10000 行垃圾订阅/最新 1000 条垃圾通知
+   遮住真实行。现订阅只计候选形行（总扫描有界
+   100000），通知列表取最新 1000 条归属者。
+验证：守卫 tests/test_notify_check_b_20261227.py 先红 5
+后绿 6 passed；窄回归 notify/push/endpoint/dual 50
+passed（--noconftest 高载标注，终态 CI；vapid 两红为
+缺 py_vapid/pywebpush 环境面）；ruff F,E9 净；tests
+零删除。存量坏行不回写不删；未验 CI 终态/全量
+conftest/常驻旧树/Windows/真推送。

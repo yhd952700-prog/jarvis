@@ -828,6 +828,15 @@ def report_needs_decision(what: str, *, owner: str = "",
                        owner=owner, bot_id=bot_id)
 
 
+def _judged_notice_id(notice: Any) -> Any:
+    """Canonical stored notice id, else None (notify-check b)."""
+    if type(notice) is not dict:
+        return None
+    from src.common.notify_value import notice_id_or_none
+
+    return notice_id_or_none(notice.get("id"))
+
+
 def _notice_belongs_to(notice: Dict[str, Any], owner: str,
                        is_root: bool) -> bool:
     """通知归属唯一判定：有主只归本人；无主旧通知只归 root。
@@ -837,11 +846,22 @@ def _notice_belongs_to(notice: Dict[str, Any], owner: str,
     """
     if type(notice) is not dict:
         return False
+    # Judged identity both sides: a shadow-spelled stored
+    # owner was invisible to its real owner, and a garbage
+    # stored owner belongs to nobody -- never root by
+    # falling through to ownerless (notify-check b).
+    from src.common.notify_value import notice_owner_or_none
+
     raw_owner = notice.get("owner")
-    notice_owner = raw_owner if type(raw_owner) is str else ""
+    notice_owner = notice_owner_or_none(raw_owner)
     if notice_owner:
-        return type(owner) is str and bool(owner) \
-            and notice_owner == owner
+        return notice_owner_or_none(owner) == notice_owner
+    if notice_owner is None and type(raw_owner) is str \
+            and raw_owner.strip():
+        # Garbage string identity: nobody's, not ownerless.
+        # Non-string/blank stays ownerless legacy (root only,
+        # notify-check 20261226 contract).
+        return False
     return is_root is True
 
 
@@ -866,8 +886,14 @@ def list_notices(owner: str = "", *, only_unacked: bool = False,
     from src.common.notify_value import notice_acked
 
     stored = _load_notice_state().get("notifications", [])
-    items = [n for n in stored[-1000:]
-             if _notice_belongs_to(n, owner, is_root)]
+    # Latest 1000 belonging, not latest 1000 stored: a garbage
+    # newest prefix hid older real notices (notify-check b).
+    items = []
+    for notice in reversed(stored):
+        if _notice_belongs_to(notice, owner, is_root):
+            items.append(notice)
+            if len(items) >= 1000:
+                break
     if only_unacked:
         items = [n for n in items if not notice_acked(n.get("acked"))]
     # 存量通知 created_at 可能混型（数值 epoch vs ISO 串），str 归一
@@ -890,8 +916,7 @@ def ack_notice(notice_id: str) -> bool:
         return False
     state = _load_notice_state()
     for notice in state.get("notifications", []):
-        if type(notice.get("id")) is str \
-                and notice.get("id") == wanted:
+        if notice_id_or_none(notice.get("id")) == wanted:
             notice["acked"] = True
             save_state(state)
             return True
@@ -912,8 +937,7 @@ def delete_notice(notice_id: str) -> bool:
     state = _load_notice_state()
     items = state.get("notifications", [])
     for index, notice in enumerate(items):
-        if type(notice.get("id")) is str \
-                and notice.get("id") == wanted:
+        if notice_id_or_none(notice.get("id")) == wanted:
             items.pop(index)
             save_state(state)
             return True
@@ -2870,7 +2894,8 @@ def post_ack_notice(notice_id: str, context=Depends(_write_principal)) -> Dict[s
     # to root only (not any write-capable account); root may ack any.
     notice = next(
         (n for n in _load_notice_state().get("notifications", [])
-         if type(n.get("id")) is str and n.get("id") == notice_id),
+         if _judged_notice_id(n) == _judged_notice_id(
+             {"id": notice_id}) and _judged_notice_id(n)),
         None,
     )
     if notice is not None and not context.is_root and not _notice_belongs_to(
@@ -2891,7 +2916,8 @@ def delete_notice_endpoint(notice_id: str, context=Depends(_write_principal)) ->
     """E6 568 通知删除（只能删自己的通知，口径同 ack）。"""
     notice = next(
         (n for n in _load_notice_state().get("notifications", [])
-         if type(n.get("id")) is str and n.get("id") == notice_id),
+         if _judged_notice_id(n) == _judged_notice_id(
+             {"id": notice_id}) and _judged_notice_id(n)),
         None,
     )
     if notice is not None and not context.is_root and not _notice_belongs_to(

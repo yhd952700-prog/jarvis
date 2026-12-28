@@ -55,9 +55,92 @@ _B64URL = re.compile(r"^[A-Za-z0-9_-]+={0,2}$")
 
 
 def _secret_shaped(text: str) -> bool:
-    from src.common.redaction import contains_secret
+    """Secret shape incl. separator-split spellings.
 
-    return contains_secret(text)
+    ``sk- <token>`` / ``sk-|<token>`` / ``s.k.-<token>`` rode
+    title/body/outward text past the exact scan
+    (notify-check b). Judgement delegates to the session
+    authority on the exact and separator-compacted spellings;
+    no second secret table here.
+    """
+    from src.common.session_value import secret_shaped_text
+
+    if secret_shaped_text(text):
+        return True
+    separators = " |._:/\\"
+    variants = {
+        "".join(char for char in text if char not in separators),
+        "".join("-" if char in separators else char
+                for char in text),
+    }
+    return any(secret_shaped_text(variant)
+               for variant in variants if variant != text)
+
+
+def _text_unsafe(text: str, *, body: bool = False) -> bool:
+    """Invisible/noncharacter/filler bytes in display text.
+
+    ZWNJ/ZWJ and an emoji variation selector after a symbol
+    are legitimate presentation; every other invisible byte
+    (noncharacters, braille/hangul fillers, Zl/Zp, tag and
+    stray variation selectors) refuses (notify-check b).
+    """
+    prev = ""
+    for char in text:
+        if body and char in "\n\t":
+            prev = char
+            continue
+        if char in ("\u200c", "\u200d"):
+            prev = char
+            continue
+        if char == "\ufe0f" and prev \
+                and unicodedata.category(prev).startswith("S"):
+            prev = char
+            continue
+        if _invisible_char(char):
+            return True
+        prev = char
+    return False
+
+
+_RESERVED_IDENTITIES = frozenset({"global_legacy", "__unassigned__"})
+_RESERVED_PREFIXES = ("role:", "principal:", "human:")
+
+
+def _identity_or_none(value: Any, cap: int, *,
+                      allow_space: bool = False) -> Optional[str]:
+    """One canonical identity spelling, else None.
+
+    Fullwidth/NFD/NBSP spellings were second notice/owner/
+    push identities beside the canonical one -- ack, delete
+    and belongs compared raw, so a shadow-stored notice was
+    invisible and un-ackable. Mixed-script homoglyphs,
+    invisible fillers, pure punctuation and reserved
+    spellings refuse; pure non-Latin names keep
+    (notify-check b, endpoint/record shape).
+    """
+    text = _label(value, cap)
+    if not text:
+        return None
+    canonical = " ".join(
+        "".join(" " if unicodedata.category(char) == "Zs" else char
+                for char in unicodedata.normalize("NFKC", text)
+                ).split())
+    if not canonical or len(canonical) > cap \
+            or (not allow_space and " " in canonical) \
+            or any(_invisible_char(char) for char in canonical) \
+            or _mixed_homoglyph(canonical):
+        return None
+    if not any(unicodedata.category(char)[0] in "LNS"
+               for char in canonical):
+        return None
+    from src.common.principal_names import shadow_fold_text
+
+    squashed = "".join(shadow_fold_text(canonical).split())
+    if squashed in _RESERVED_IDENTITIES \
+            or squashed.startswith(_RESERVED_PREFIXES):
+        return None
+    return canonical
 
 
 def _label(value: Any, max_len: int) -> Optional[str]:
@@ -68,15 +151,33 @@ def _label(value: Any, max_len: int) -> Optional[str]:
     if type(value) is not str or len(value) > max_len + 1024:
         return None
     text = draft_label_or_none(value)
-    if text is None or len(text) > max_len or _secret_shaped(text):
+    if text is None or len(text) > max_len or _text_unsafe(text) \
+            or _secret_shaped(text):
         return None
     return text
 
 
 def notice_title_or_none(value: Any) -> Optional[str]:
-    """Non-empty single-line title within cap, else None."""
-    text = _label(value, NOTICE_TITLE_MAX)
-    return text or None
+    """Non-empty single-line title within cap, else None.
+
+    NFC + Zs folding is one title spacing; pure punctuation
+    has no substance and refuses (notify-check b).
+    """
+    return _title_or_none(value, NOTICE_TITLE_MAX)
+
+
+def _title_or_none(value: Any, cap: int) -> Optional[str]:
+    text = _label(value, cap)
+    if not text:
+        return None
+    text = " ".join(
+        "".join(" " if unicodedata.category(char) == "Zs" else char
+                for char in unicodedata.normalize("NFC", text)
+                ).split())
+    if not text or not any(
+            unicodedata.category(char)[0] in "LNS" for char in text):
+        return None
+    return text
 
 
 def notice_body_or_none(value: Any) -> Optional[str]:
@@ -87,6 +188,7 @@ def notice_body_or_none(value: Any) -> Optional[str]:
         return None
     text = draft_body_or_none(value)
     if text is None or len(text) > NOTICE_BODY_MAX \
+            or _text_unsafe(text, body=True) \
             or _secret_shaped(text):
         return None
     return text
@@ -98,15 +200,13 @@ def notice_owner_or_none(value: Any) -> Optional[str]:
         return ""
     if type(value) is str and value.strip() == "":
         return ""
-    return _label(value, NOTICE_OWNER_MAX)
+    return _identity_or_none(value, NOTICE_OWNER_MAX,
+                             allow_space=True)
 
 
 def notice_id_or_none(value: Any) -> Optional[str]:
     """Canonical notice id, else None (never str()-matched)."""
-    text = _label(value, NOTICE_ID_MAX)
-    if not text or any(char.isspace() for char in text):
-        return None
-    return text
+    return _identity_or_none(value, NOTICE_ID_MAX)
 
 
 def notice_acked(value: Any) -> bool:
@@ -123,13 +223,8 @@ def notice_text_or_empty(value: Any) -> str:
     """
     if type(value) is not str or len(value) > NOTICE_BODY_MAX:
         return ""
-    for char in value:
-        if char in "\n\t":
-            continue
-        category = unicodedata.category(char)
-        if category in ("Cc", "Cs") or (
-                category == "Cf" and char not in "\u200c\u200d"):
-            return ""
+    if _text_unsafe(value, body=True):
+        return ""
     return "" if _secret_shaped(value) else value
 
 
@@ -239,22 +334,48 @@ def push_payload_or_none(payload: Any) -> Optional[dict]:
     """
     if type(payload) is not dict:
         return None
-    title = _label(payload.get("title"), PUSH_TITLE_MAX)
+    title = _title_or_none(payload.get("title"), PUSH_TITLE_MAX)
     body = notice_body_or_none(payload.get("body"))
     if not title or body is None or len(body) > PUSH_BODY_MAX:
         return None
     wire = {"title": title, "body": body}
-    url = payload.get("url")
-    if type(url) is str:
-        url = url.strip()
-        if (url.startswith("/") and not url.startswith("//")
-                and "\\" not in url and len(url) <= PUSH_URL_MAX
-                and _label(url, PUSH_URL_MAX) == url):
-            wire["url"] = url
-    tag = _label(payload.get("tag"), PUSH_TAG_MAX)
+    url = _payload_url_or_none(payload.get("url"))
+    if url:
+        wire["url"] = url
+    tag = _identity_or_none(payload.get("tag"), PUSH_TAG_MAX)
     if tag:
         wire["tag"] = tag
     return wire
+
+
+def _payload_url_or_none(value: Any) -> Optional[str]:
+    """Same-origin click path, else None (dropped, not sent).
+
+    Percent-encoded secrets/backslashes, dot segments and
+    fullwidth shadow paths rode the raw-spelling check
+    (notify-check b); the decoded spelling is judged too.
+    """
+    if type(value) is not str:
+        return None
+    url = value.strip()
+    if not url or len(url) > PUSH_URL_MAX \
+            or unicodedata.normalize("NFKC", url) != url \
+            or _text_unsafe(url) \
+            or not url.startswith("/") or url.startswith("//") \
+            or "\\" in url or _label(url, PUSH_URL_MAX) != url:
+        return None
+    from urllib.parse import unquote
+
+    decoded = unquote(unquote(url))
+    if "\\" in decoded or _text_unsafe(decoded) \
+            or any(char.isspace() for char in decoded) \
+            or _secret_shaped(url) or _secret_shaped(decoded):
+        return None
+    path = decoded.split("?", 1)[0].split("#", 1)[0]
+    if any(segment in (".", "..")
+           for segment in path.split("/")):
+        return None
+    return url
 
 
 _PUSH_ID_MAX = 256
@@ -272,7 +393,12 @@ def vapid_subject_or_none(value: Any) -> Optional[str]:
     if type(value) is not str:
         return None
     text = value.strip()
-    if not text or len(text) > 512 or _label(text, 512) != text:
+    # Fullwidth/homoglyph mail was a shadow subject beside the
+    # canonical one; a VAPID sub is ASCII or it is garbage
+    # (notify-check b).
+    if not text or len(text) > 512 or not text.isascii() \
+            or unicodedata.normalize("NFKC", text) != text \
+            or _text_unsafe(text) or _label(text, 512) != text:
         return None
     if text.startswith("mailto:"):
         address = text[len("mailto:"):]
@@ -293,9 +419,12 @@ def vapid_subject_or_none(value: Any) -> Optional[str]:
 
 
 def push_identity_or_none(value: Any) -> Optional[str]:
-    """Push kind/item id: bounded single-line token, else None."""
-    text = _label(value, _PUSH_ID_MAX)
-    return text or None
+    """Push kind/item id: one canonical identity, else None.
+
+    A shadow spelling burned a second once-ever dedupe slot
+    beside the canonical item (notify-check b).
+    """
+    return _identity_or_none(value, _PUSH_ID_MAX)
 
 
 # --- notify-check 2026-12-27: dual-engine notify-shorten adapter ---
@@ -347,6 +476,7 @@ def shorten_text_or_none(value: Any) -> Optional[str]:
     if value is None:
         return ""
     if type(value) is not str or len(value) > SHORTEN_TEXT_MAX \
+            or _text_unsafe(value, body=True) \
             or _secret_shaped(value):
         return None
     return value
@@ -406,8 +536,12 @@ def push_sent_count(value: Any) -> int:
 
 
 def push_reason_or_empty(value: Any) -> str:
-    """Machine reason token; garbage/container reads empty."""
-    return _label(value, 64) or ""
+    """Machine reason token; garbage/container reads empty.
+
+    A shadow spelling reads the true reason, pure punctuation
+    reads empty (notify-check b).
+    """
+    return _identity_or_none(value, 64) or ""
 
 
 def shorten_limit_facts(limit: Any) -> tuple:
@@ -692,7 +826,19 @@ def judged_push_rows(rows: Any) -> list:
         return []
     out = []
     seen = set()
-    for row in rows[:PUSH_STORE_ROWS_MAX]:
+    candidates = 0
+    # Cheap garbage prefix must not hide real rows behind the
+    # scan cap: only candidate-shaped rows count toward the
+    # judged cap, total scan stays bounded (notify-check b).
+    for row in rows[:100000]:
+        if type(row) is not dict \
+                or type(row.get("account")) is not str \
+                or type(row.get("endpoint")) is not str \
+                or type(row.get("keys")) is not dict:
+            continue
+        candidates += 1
+        if candidates > PUSH_STORE_ROWS_MAX:
+            break
         clean = judged_push_row(row)
         if clean is None:
             continue
