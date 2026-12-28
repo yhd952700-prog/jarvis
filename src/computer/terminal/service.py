@@ -131,10 +131,18 @@ class BotTerminalService(WorkflowStoreLazyMixin):
     def state(self, bot_key: str) -> Dict[str, Any]:
         enabled = self._enabled_judged()
         judged_bot = session_id_or_none(bot_key)
-        sessions = [self._public(s) for s in list(self._sessions.values())
-                    if judged_bot is not None
-                    and type(s) is dict
-                    and s.get("bot_key") == judged_bot]
+        # Bounded scan: a tampered huge session table must not
+        # materialise/presentation-clean unbounded rows
+        # (terminal-check-f).
+        sessions = []
+        if judged_bot is not None and type(self._sessions) is dict:
+            scanned = 0
+            for s in self._sessions.values():
+                scanned += 1
+                if scanned > 100_000 or len(sessions) >= 64:
+                    break
+                if type(s) is dict and s.get("bot_key") == judged_bot:
+                    sessions.append(self._public(s))
         return {
             "connected": enabled,
             "enabled": enabled,
@@ -397,8 +405,13 @@ class BotTerminalService(WorkflowStoreLazyMixin):
             if self._runner is not None:
                 result = self._runner(argv, timeout, injected_env=injected)
             else:
+                # Re-derive the workspace from root+space+bot: a
+                # tampered session row pointed execution cwd
+                # outside the Space workspace (terminal-check-f).
                 env = LocalEnvironment(
-                    workspace=sess.get("workspace"),
+                    workspace=space_workspace(
+                        self._workspace_root, sess["space_id"],
+                        sess["bot_key"]),
                     space_id=sess["space_id"],
                     bot_key=sess["bot_key"], session_id=sess["session_id"])
                 result = env.execute(argv, timeout, injected_env=injected)
@@ -481,6 +494,11 @@ class BotTerminalService(WorkflowStoreLazyMixin):
         with self._guard:
             if type(sess.get("pending")) is not dict:
                 sess["pending"] = {}
+            # Pending approvals are bounded per session; the
+            # oldest unapproved request drops first
+            # (terminal-check-f).
+            while len(sess["pending"]) >= 64:
+                sess["pending"].pop(next(iter(sess["pending"])), None)
             sess["pending"][aid] = digest
         return {"status": "pending_approval", "approval_id": aid,
                 "session_id": sess["session_id"], "command": command,
@@ -519,8 +537,11 @@ class BotTerminalService(WorkflowStoreLazyMixin):
             self._reserved_approvals.add(approval_id)
         try:
             pending = sess.get("pending")
-            if type(pending) is not dict \
-                    or pending.get(approval_id) != digest:
+            # Exact digest type: an evil-eq pending value posed as
+            # the command hash binding (terminal-check-f).
+            stored = pending.get(approval_id) \
+                if type(pending) is dict else None
+            if type(stored) is not str or stored != digest:
                 raise TerminalBlockedError(
                     "approval_not_for_this_command：批准与本会话/本命令不匹配，不执行")
             try:

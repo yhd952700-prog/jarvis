@@ -18,6 +18,19 @@ import threading
 from typing import Dict, Iterable, Optional
 
 SECRET_MARKERS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "AUTH")
+# Segment markers (terminal-check-f): DB_PASS / MYSQL_PWD /
+# SESSION_COOKIE / MY_PRIVATE / MASTER_PASSPHRASE / SIGNING_SALT /
+# MNEMONIC / SEED_PHRASE leaked into the child env because only
+# whole-substring markers were judged. Segments split on "_" so
+# benign compounds (COMPASS, BYPASS) keep.
+SECRET_SEGMENTS = frozenset({
+    "PASS", "PASSWD", "PWD", "PASSPHRASE", "PRIVATE", "BEARER",
+    "COOKIE", "MNEMONIC", "SEED", "SALT", "DSN", "SIGNING",
+    "ENCRYPTION",
+})
+# Connection-string names carry embedded credentials by shape.
+SECRET_SUFFIXES = ("_DATABASE_URL", "_REDIS_URL", "_MONGODB_URI",
+                   "_AMQP_URL", "_CONNECTION_STRING")
 # 已知 provider/平台凭证名（Hermes local_env_policy blocklist 本地面子集，
 # 密钥样后缀规则之外再点名，防无标记名漏过）。
 BLOCKED_ENV_NAMES = frozenset({
@@ -35,8 +48,19 @@ _passthrough: set = set()
 
 
 def is_secret_env_name(name: str) -> bool:
-    upper = name.upper() if isinstance(name, str) else ""
-    return upper in BLOCKED_ENV_NAMES or any(m in upper for m in SECRET_MARKERS)
+    # Exact str only; garbage/evil names read secret (fail-closed
+    # strip, never a hook-decided pass) -- terminal-check-f.
+    if type(name) is not str or not name:
+        return True
+    upper = name.upper()
+    if upper in BLOCKED_ENV_NAMES \
+            or upper in ("DATABASE_URL", "REDIS_URL", "MONGODB_URI",
+                         "AMQP_URL", "CONNECTION_STRING", "DSN") \
+            or upper.endswith(SECRET_SUFFIXES):
+        return True
+    if any(m in upper for m in SECRET_MARKERS):
+        return True
+    return any(seg in SECRET_SEGMENTS for seg in upper.split("_"))
 
 
 def register_env_passthrough(var_names: Iterable[str]) -> list:
@@ -89,7 +113,9 @@ def child_env(*, injected: Optional[Dict[str, str]] = None,
 
 def scrub_secret_values(text: str, values: Iterable[str]) -> str:
     """把注入密钥的明文值从输出文本里擦除（防命令回显密钥）。"""
-    out = text if isinstance(text, str) else ""
+    # Exact str text only: an evil subclass replace() hook must
+    # not decide scrubbing (terminal-check-f).
+    out = text if type(text) is str else ""
     # Vault values arrive as SecretStr (str subclass, masked
     # repr); exact-type entry judgement dropped them, so the
     # echoed secret survived scrubbing. Read the underlying
@@ -97,8 +123,12 @@ def scrub_secret_values(text: str, values: Iterable[str]) -> str:
     if isinstance(values, str):
         items = [values]
     else:
+        # Bounded slice: list(values) materialised an unbounded
+        # iterable before the cap (terminal-check-f).
         try:
-            items = list(values)[:1000]
+            from itertools import islice
+
+            items = list(islice(iter(values), 1000))
         except Exception:
             items = []
     for value in items:

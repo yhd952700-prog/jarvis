@@ -49,13 +49,24 @@ def register_credential_file(space_id: str, workspace, relative_path: str) -> bo
 
 
 def credential_files_for(space_id: str) -> List[str]:
-    from src.common.terminal_value import terminal_id_or_none
+    from src.common.terminal_value import (
+        relative_path_or_none, terminal_id_or_none)
 
     judged = terminal_id_or_none(space_id)
     if judged is None:
         return []
     with _lock:
-        return list(_registered.get(judged, ()))
+        entries = _registered.get(judged, ())
+        raw = list(entries)[:100] if type(entries) in (list, tuple) \
+            else []
+    # Tampered registry entries rode verbatim, traversal included
+    # (terminal-check-f): read face re-judges every entry.
+    out = []
+    for entry in raw:
+        rel = relative_path_or_none(entry)
+        if rel is not None and rel not in out:
+            out.append(rel)
+    return out
 
 
 def clear_credential_files(space_id: str = "") -> None:

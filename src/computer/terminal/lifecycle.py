@@ -18,10 +18,12 @@ class LifecycleError(RuntimeError):
 
 
 def transition(session: dict, target: str) -> dict:
-    if not isinstance(session, dict) or not isinstance(target, str):
+    # Exact types only: evil dict/str hooks posed or crashed the
+    # state machine (terminal-check-f).
+    if type(session) is not dict or type(target) is not str:
         raise LifecycleError("terminal session transition shape invalid")
     current = session.get("status")
-    if not isinstance(current, str) or current not in TRANSITIONS:
+    if type(current) is not str or current not in TRANSITIONS:
         # Missing/garbage/unhashable status never defaults to
         # active and never reprs into the error
         # (lifecycle-check-b 20261227).
@@ -31,5 +33,8 @@ def transition(session: dict, target: str) -> dict:
             f"terminal session cannot move {current} -> {target}")
     session["status"] = target
     if target == "closed":
+        # Both pending faces clear: pending_approval_ids survived
+        # close and read as live approvals (terminal-check-f).
         session["pending"] = {}
+        session["pending_approval_ids"] = []
     return session

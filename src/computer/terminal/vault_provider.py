@@ -38,7 +38,7 @@ class VaultSecretLease(CloseContextMixin):
 
         judged_env = env_map_or_none(env)
         judged_agent = terminal_id_or_none(agent_id)
-        if judged_env is None or not isinstance(claim_ids, (list, tuple)) \
+        if judged_env is None or type(claim_ids) not in (list, tuple) \
                 or len(claim_ids) > 64 \
                 or any(terminal_id_or_none(c) is None for c in claim_ids) \
                 or (claim_ids and judged_agent is None):
@@ -50,10 +50,13 @@ class VaultSecretLease(CloseContextMixin):
         self._closed = False
 
     def close(self) -> None:
-        if self._closed:
+        # Exact True only: a tampered "false" _closed read truthy
+        # and claims never completed, env never cleared
+        # (terminal-check-f).
+        if self._closed is True:
             return
         self.env = {}
-        if self._claim_ids:
+        if type(self._claim_ids) in (list, tuple) and self._claim_ids:
             from src.ai.vault_runtime import complete_vault_claims
 
             # Complete first: a failure keeps the claim ids so a

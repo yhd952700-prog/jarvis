@@ -71,9 +71,19 @@ def terminal_id_or_none(value: Any) -> Optional[str]:
     # agent.alice) posed as a second bot/space/session identity
     # beside the bare one (terminal-check-e); judgement
     # delegates to the principal authority, no second table.
-    from .principal_names import reserved_principal_identity
+    from .principal_names import (
+        identity_edge_refused, identity_shape_refused,
+        reserved_principal_identity)
 
-    return None if reserved_principal_identity(judged) else judged
+    # Edge/encoded shapes (alice: / alice- / alice..bob / a::b /
+    # &#97;lice / conin$) posed beside the bare identity
+    # (terminal-check-f); judgement delegates to the principal
+    # authority, llama3:8b / cafe / term_abc keep.
+    if reserved_principal_identity(judged) \
+            or identity_edge_refused(judged) \
+            or identity_shape_refused(judged):
+        return None
+    return judged
 
 
 def optional_terminal_id(value: Any) -> Optional[str]:
@@ -123,6 +133,10 @@ def config_timeout_or_none(value: Any) -> Optional[float]:
     """Configured ceiling: strict finite, clamped [1, 3600]."""
     if type(value) not in (int, float):
         return None
+    # Giant ints crashed float() conversion (terminal-check-f):
+    # bound before converting, never crash judgement.
+    if type(value) is int and not -10 ** 18 <= value <= 10 ** 18:
+        return None
     number = float(value)
     if not math.isfinite(number) or number <= 0:
         return None
@@ -167,7 +181,14 @@ def env_map_clean(value: Any) -> Dict[str, str]:
         return {}
     env: Dict[str, str] = {}
     seen = set()
-    for raw_name, raw_value in list(value.items())[:MAX_ENV_ENTRIES]:
+    # A garbage prefix hid judged entries behind the cap and the
+    # full items list materialised unbounded (terminal-check-f):
+    # bounded scan, collect judged entries to the cap.
+    scanned = 0
+    for raw_name, raw_value in value.items():
+        scanned += 1
+        if scanned > 100_000 or len(env) >= MAX_ENV_ENTRIES:
+            break
         name = env_name_or_none(raw_name)
         judged = env_value_or_none(raw_value)
         if name is not None and judged is not None \
@@ -220,7 +241,9 @@ def risk_or_unknown(value: Any) -> str:
     # downgrade hardline/sensitive to safe (risk-check-b).
     if type(value) is not str:
         return "unknown"
-    risk = value.strip().lower()
+    # Only OWS padding is presentation; shadow-whitespace padded
+    # "safe" read safe instead of unknown-asks (terminal-check-f).
+    risk = value.strip(" \t").lower()
     return risk if risk in RISKS else "unknown"
 
 
@@ -250,8 +273,11 @@ def assessment_text(value: Any, limit: int = 500) -> str:
 
 
 def tier_or_default(value: Any) -> str:
-    if type(value) is str and value.strip().lower() in APPROVAL_TIERS:
-        return value.strip().lower()
+    # Shadow-whitespace padded never_ask read as the tier instead
+    # of the ask_first default (terminal-check-f).
+    if type(value) is str \
+            and value.strip(" \t").lower() in APPROVAL_TIERS:
+        return value.strip(" \t").lower()
     return "ask_first"
 
 
@@ -387,6 +413,10 @@ def _bounded_text(value: Any, limit: int) -> str:
 def _finite_number(value: Any, *, low: float, high: float) -> Optional[float]:
     if type(value) not in (int, float):
         return None
+    # Giant ints crashed float() in presentation/approval
+    # judgement (terminal-check-f): bound before converting.
+    if type(value) is int and not -10 ** 18 <= value <= 10 ** 18:
+        return None
     number = float(value)
     if not math.isfinite(number) or not low <= number <= high:
         return None
@@ -434,14 +464,23 @@ def terminal_session_presentation(value: Any) -> Dict[str, Any]:
     pending = value.get("pending_approval_ids")
     judged_pending: List[str] = []
     if type(pending) in (list, tuple):
-        for item in list(pending)[:MAX_SESSION_PRESENTATION]:
+        # Bounded scan without materialising a tampered huge list
+        # (terminal-check-f); garbage prefix cannot hide judged ids.
+        scanned = 0
+        for item in pending:
+            scanned += 1
+            if scanned > 100_000 \
+                    or len(judged_pending) >= MAX_SESSION_PRESENTATION:
+                break
             judged = terminal_id_or_none(item)
             if judged and judged not in judged_pending:
                 judged_pending.append(judged)
     history = value.get("history")
     judged_history: List[Dict[str, Any]] = []
     if type(history) in (list, tuple):
-        for item in list(history)[-MAX_HISTORY_PRESENTATION:]:
+        # Tail window by index, never a full copy of a tampered
+        # huge history (terminal-check-f).
+        for item in history[-MAX_HISTORY_PRESENTATION:]:
             entry = terminal_history_entry_presentation(item)
             if entry is not None:
                 judged_history.append(entry)
@@ -468,7 +507,12 @@ def terminal_state_presentation(value: Any) -> Dict[str, Any]:
     sessions = value.get("sessions")
     judged_sessions: List[Dict[str, Any]] = []
     if type(sessions) in (list, tuple):
-        for item in list(sessions)[:MAX_SESSION_PRESENTATION]:
+        scanned = 0
+        for item in sessions:
+            scanned += 1
+            if scanned > 100_000 \
+                    or len(judged_sessions) >= MAX_SESSION_PRESENTATION:
+                break
             if type(item) is dict:
                 judged_sessions.append(
                     terminal_session_presentation(item))
@@ -534,6 +578,7 @@ def terminal_approval_judged(value: Any, *, kind: str,
             or type(session_id) is not str \
             or type(space_id) is not str \
             or type(now) not in (int, float) \
+            or (type(now) is int and not -10 ** 18 <= now <= 10 ** 18) \
             or not math.isfinite(float(now)):
         return False
     # Exact types before equality: evil __eq__ hooks posed /

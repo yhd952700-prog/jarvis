@@ -181,3 +181,65 @@ tests 零删除。
 绿轮，本线未删数据）。部署注意：命名空间终端身份、别名/
 编码凭证相对路径、env 影子重复今后拒绝。未验：CI 终态、
 全量 conftest、常驻旧树、Windows 真机终端、真账号。
+
+## 续批 f（2026-12-28）
+
+范围：终端残留新形状；首批/b/c/e、risk a–d、command 已判定面
+未重做，探针只临时目录先实证全中。判定仍归唯一权威
+`src/common/terminal_value.py`（边缘/形状委托 principal 权威），
+消费面只消费。24 家嘲讽常开到变态真狠，本批还账点：密钥变量
+漏进子进程、输出无界捕获、登记失败漏子进程、cap 边界半截
+secret。
+
+真缺陷与修复：
+
+1. **巨 int 崩判定**：`10**400` 崩 config_timeout、history
+   ts/timeout、approval now/expiry 的 float() 转换。现先界后
+   转换，垃圾读 None/0/拒绝。
+2. **边缘第二身份**：`alice:`/`alice-`/`alice..bob`/`a::b`/
+   `&#97;lice`/`conin$` 照作终端身份与裸名并存。现委托
+   principal 边缘/形状权威拒绝；llama3:8b/café/term_abc 保留。
+3. **影子空白 risk/tier**：NBSP 填充 `safe` 读 safe、
+   `never_ask` 读该档。现只剥 OWS，影子填充读 unknown/
+   ask_first。
+4. **密钥变量漏进子进程**：DB_PASS/MYSQL_PWD/DATABASE_URL/
+   REDIS_URL/SESSION_COOKIE/MY_PRIVATE/MASTER_PASSPHRASE/
+   SIGNING_SALT/MNEMONIC/SEED_PHRASE/BEARER/DSN/
+   CONNECTION_STRING 等不命中旧子串表，照进 child_env。现
+   分段标记+连接串名判定，evil 名读 secret 剥除；PATH/HOME
+   保留。env 垃圾前缀 600 条藏 PATH、scrub 无界迭代物全量
+   物化，现 有界扫描收集判定项/islice。
+5. **flag/backend/lifecycle evil**：evil str strip 钩子以
+   "false" 开通道、evil-eq backend 冒充 local、close 后
+   pending_approval_ids 残留读活批准。现 exact 类型、双
+   pending 面同清。
+6. **登记表假/重/篡改**：假 proc 对象可登记、重复 pid 静默
+   劫持他 Space 行、篡改行 secret 字段照上屏、篡改
+   space_id/proc.pid 可重定向终止。现只认真 Popen、活 pid
+   重复拒绝、行判定后才呈现/终止。凭证登记篡改读面
+   `../escape` 照回吐，现逐项复判定。
+7. **workspace 垃圾根/候选**：root=0/False/[]/"" 静默读家
+   目录默认根、evil-eq 候选读空回工作目录。现只有 None 是
+   默认、候选 exact 空才回。
+8. **输出捕获**：communicate 全量捕获（50MB 探针）后才 cap；
+   cap 边界 secret 半截明文骑行；登记失败已 spawn 子进程
+   漏跑。现有界 drain（cap+secret 重叠保留、余计数丢弃）、
+   边界 secret 整段擦除、登记失败杀子进程组再抛。service
+   篡改 workspace 行重定向 cwd、evil-eq pending 摘要冒充
+   命令绑定、pending/state 无界，现工作目录按根+Space+Bot
+   重导、摘要 exact 比、pending 64/state 64 上限。vault
+   lease 篡改 `_closed="false"` 读真永不 complete，现 exact
+   True 才算关。
+
+验证：守卫 `tests/test_terminal_check_f_20261228.py` 先红 7
+后绿 7；窄回归 terminal 首批/b/c/e/f **28 passed**、risk
+a–d+command **22 passed**、authority **14 passed**
+（`--noconftest` 高载标注，终态以 CI 为准；screen-terminal
+收集红为稀疏树缺 ui2 基线）；ruff F,E9 净；premerge 脚本
+不在稀疏树未跑如实；tests 零删除。
+
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI
+绿轮，本线未删数据）。部署注意：上述密钥变量名今后不进
+子进程（vault 注入面不变）、边缘终端身份拒绝、输出字节数
+仍精确计数而文本 capped。未验：CI 终态、全量 conftest、
+常驻旧树、Windows 真机终端、真账号。

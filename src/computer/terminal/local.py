@@ -30,8 +30,25 @@ from src.computer.terminal.scope import TerminalScope, bind_scope, require_scope
 from src.computer.terminal.workspace import resolve_inside
 
 
+def _secret_overlap(secret_values) -> int:
+    overlap = 0
+    try:
+        from itertools import islice
+
+        items = [secret_values] if isinstance(secret_values, str) \
+            else list(islice(iter(secret_values), 1000))
+    except Exception:
+        return 0
+    for value in items:
+        if isinstance(value, str):
+            overlap = max(overlap, len(str.__str__(value).encode(
+                "utf-8", "replace")))
+    return min(overlap, 262144)
+
+
 def cap_output(data: bytes, *, secret_values=(),
-               max_bytes: int = MAX_OUTPUT_BYTES) -> Dict[str, Any]:
+               max_bytes: int = MAX_OUTPUT_BYTES,
+               total_bytes: Optional[int] = None) -> Dict[str, Any]:
     from src.common.terminal_value import output_bytes_or_none
 
     judged = output_bytes_or_none(data)
@@ -40,8 +57,14 @@ def cap_output(data: bytes, *, secret_values=(),
     data = judged
     limit = clamped_size(max_bytes, default=MAX_OUTPUT_BYTES,
                          low=1, high=MAX_OUTPUT_BYTES)
-    truncated = len(data) > limit
-    text = data[:limit].decode("utf-8", errors="replace")
+    total = len(data) if type(total_bytes) is not int \
+        or total_bytes < len(data) else total_bytes
+    truncated = total > limit
+    # Decode past the cap by the longest secret so a secret
+    # straddling the boundary is scrubbed whole, never leaked
+    # as a partial prefix (terminal-check-f).
+    overlap = _secret_overlap(secret_values)
+    text = data[:limit + overlap].decode("utf-8", errors="replace")
     try:
         from src.integrations.hermes.text_sanitize import (
             sanitize_display_text,
@@ -54,11 +77,32 @@ def cap_output(data: bytes, *, secret_values=(),
     except Exception:  # noqa: BLE001 - optional port; pre-wire text stands
         pass
     text = scrub_secret_values(text, secret_values)
-    return {"text": text, "truncated": truncated, "bytes": len(data)}
+    text = text.encode("utf-8", "replace")[:limit].decode(
+        "utf-8", errors="replace")
+    return {"text": text, "truncated": truncated, "bytes": total}
 
 
 # 旧测试面兼容名（调用方已迁本权威，旧模块删除后此名只在本权威内）。
 _cap_output = cap_output
+
+
+
+def _kill_child(proc) -> None:
+    """Kill a spawned child (group on posix) and reap it."""
+    try:
+        if os.name == "posix":
+            os.killpg(os.getpgid(proc.pid), 9)
+        else:
+            proc.kill()
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+    try:
+        proc.wait(timeout=2.0)
+    except Exception:
+        pass
 
 
 class LocalEnvironment:
@@ -99,9 +143,21 @@ class LocalEnvironment:
         if judged_argv is None:
             raise ValueError("argv 无效")
         argv = judged_argv
+        # Re-judge config at use: a tampered config field crashed
+        # float() or widened limits after construction
+        # (terminal-check-f).
+        from src.common.terminal_value import (
+            config_output_bytes_or_none, config_timeout_or_none)
+
+        max_timeout = config_timeout_or_none(
+            getattr(self.config, "max_timeout_seconds", None))
+        max_output = config_output_bytes_or_none(
+            getattr(self.config, "max_output_bytes", None))
+        if max_timeout is None or max_output is None:
+            raise ValueError("terminal config invalid")
         timeout = terminal_timeout_or_none(
             timeout_seconds, default=DEFAULT_TIMEOUT_SECONDS, low=1.0,
-            high=float(self.config.max_timeout_seconds))
+            high=max_timeout)
         if timeout is None:
             raise ValueError("timeout_seconds 无效")
         judged_injected = env_map_or_none(injected_env)
@@ -124,38 +180,89 @@ class LocalEnvironment:
             except OSError as exc:  # binary missing / not executable
                 return {"exit_code": None, "timed_out": False,
                         "stdout": cap_output(b"", secret_values=secret_values,
-                                             max_bytes=self.config.max_output_bytes),
+                                             max_bytes=max_output),
                         "stderr": cap_output(str(exc).encode(),
                                              secret_values=secret_values,
-                                             max_bytes=self.config.max_output_bytes),
+                                             max_bytes=max_output),
                         "duration_ms": int((time.monotonic() - started) * 1000)}
-            self._registry.register(proc, space_id=self.space_id,
-                                    bot_key=self.bot_key,
-                                    session_id=self.session_id)
-            try:
-                out, err = proc.communicate(timeout=timeout)
-                code, timed_out = proc.returncode, False
-            except subprocess.TimeoutExpired:
-                self._registry.terminate(proc.pid, space_id=self.space_id,
-                                         grace_seconds=1.0)
+            # Bounded capture (terminal-check-f): drain both pipes
+            # keeping only cap+secret-overlap bytes, counting the
+            # rest -- communicate() captured unbounded output
+            # (50MB probe) before the presentation cap.
+            keep = MAX_OUTPUT_BYTES + _secret_overlap(secret_values)
+            sinks = {"stdout": [bytearray(), 0], "stderr": [bytearray(), 0]}
+
+            def drain(stream, sink):
                 try:
-                    out, err = proc.communicate(timeout=2.0)
+                    while True:
+                        chunk = stream.read1(65536)
+                        if not chunk:
+                            break
+                        sink[1] += len(chunk)
+                        room = keep - len(sink[0])
+                        if room > 0:
+                            sink[0] += chunk[:room]
                 except Exception:
-                    out, err = b"", b""
+                    pass
+
+            import threading
+
+            readers = [threading.Thread(
+                target=drain, args=(proc.stdout, sinks["stdout"]),
+                daemon=True),
+                threading.Thread(
+                    target=drain, args=(proc.stderr, sinks["stderr"]),
+                    daemon=True)]
+            for reader in readers:
+                reader.start()
+            try:
+                self._registry.register(proc, space_id=self.space_id,
+                                        bot_key=self.bot_key,
+                                        session_id=self.session_id)
+            except Exception:
+                # Registration failure must not leak the spawned
+                # child running unregistered (terminal-check-f).
+                _kill_child(proc)
+                for reader in readers:
+                    reader.join(timeout=2.0)
+                raise
+            try:
+                code = proc.wait(timeout=timeout)
+                timed_out = False
+            except subprocess.TimeoutExpired:
+                try:
+                    self._registry.terminate(
+                        proc.pid, space_id=self.space_id,
+                        grace_seconds=1.0)
+                except Exception:
+                    _kill_child(proc)
                 code, timed_out = None, True
             except Exception:
-                # Never leave a spawned child running on a
-                # communicate failure (NaN timeout once did).
-                self._registry.terminate(proc.pid, space_id=self.space_id,
-                                         grace_seconds=1.0)
+                # Never leave a spawned child running on a wait
+                # failure (NaN timeout once did).
+                try:
+                    self._registry.terminate(
+                        proc.pid, space_id=self.space_id,
+                        grace_seconds=1.0)
+                except Exception:
+                    _kill_child(proc)
                 raise
             finally:
-                self._registry.unregister(proc.pid)
+                try:
+                    self._registry.unregister(proc.pid)
+                except Exception:
+                    pass
+            for reader in readers:
+                reader.join(timeout=2.0)
         return {"exit_code": code, "timed_out": timed_out,
-                "stdout": cap_output(out or b"", secret_values=secret_values,
-                                     max_bytes=self.config.max_output_bytes),
-                "stderr": cap_output(err or b"", secret_values=secret_values,
-                                     max_bytes=self.config.max_output_bytes),
+                "stdout": cap_output(bytes(sinks["stdout"][0]),
+                                     secret_values=secret_values,
+                                     max_bytes=max_output,
+                                     total_bytes=sinks["stdout"][1]),
+                "stderr": cap_output(bytes(sinks["stderr"][0]),
+                                     secret_values=secret_values,
+                                     max_bytes=max_output,
+                                     total_bytes=sinks["stderr"][1]),
                 "duration_ms": int((time.monotonic() - started) * 1000)}
 
 

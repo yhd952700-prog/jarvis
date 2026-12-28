@@ -15,6 +15,37 @@ import time
 from typing import Dict, List, Optional
 
 
+def _judged_row(pid, row):
+    """Judged registry row or None (terminal-check-f).
+
+    Tampered rows rode presentation verbatim (secret fields) and
+    a tampered space_id/proc.pid could redirect termination.
+    Only exact judged fields survive; the proc must be a real
+    Popen whose pid is the registered pid.
+    """
+    from src.common.terminal_value import (
+        optional_terminal_id, pid_or_none, terminal_id_or_none)
+
+    if type(row) is not dict or pid_or_none(pid) is None:
+        return None
+    proc = row.get("_proc")
+    if type(proc) is not subprocess.Popen \
+            or pid_or_none(getattr(proc, "pid", None)) != pid \
+            or pid_or_none(row.get("pid")) != pid:
+        return None
+    space = terminal_id_or_none(row.get("space_id"))
+    bot = optional_terminal_id(row.get("bot_key"))
+    session = optional_terminal_id(row.get("session_id"))
+    started = row.get("started_at")
+    if space is None or bot is None or session is None \
+            or type(started) not in (int, float) \
+            or not 0 <= started <= 4102444800:
+        return None
+    return {"pid": pid, "space_id": space, "bot_key": bot,
+            "session_id": session, "started_at": float(started),
+            "_proc": proc}
+
+
 class ProcessRegistry:
     def __init__(self):
         self._lock = threading.Lock()
@@ -28,15 +59,25 @@ class ProcessRegistry:
         judged_space = terminal_id_or_none(space_id)
         judged_bot = optional_terminal_id(bot_key)
         judged_session = optional_terminal_id(session_id)
-        pid = pid_or_none(getattr(proc, "pid", None))
+        # Real Popen only: a fake proc object registered and a
+        # duplicate pid silently hijacked another Space's row
+        # (terminal-check-f).
+        pid = pid_or_none(getattr(proc, "pid", None)) \
+            if type(proc) is subprocess.Popen else None
         if judged_space is None:
             raise PermissionError("space_required: process has no space_id")
         if judged_bot is None or judged_session is None or pid is None:
             raise PermissionError("process registration shape invalid")
         with self._lock:
+            existing = _judged_row(pid, self._procs.get(pid))
+            if existing is not None \
+                    and existing["_proc"].poll() is None:
+                raise PermissionError(
+                    "process registration shape invalid: pid in use")
             if len(self._procs) >= 1000:
-                for dead in [k for k, v in self._procs.items()
-                             if v["_proc"].poll() is not None]:
+                for dead in [k for k, v in list(self._procs.items())
+                             if (row := _judged_row(k, v)) is None
+                             or row["_proc"].poll() is not None]:
                     self._procs.pop(dead, None)
             self._procs[pid] = {
                 "pid": pid, "space_id": judged_space,
@@ -61,10 +102,15 @@ class ProcessRegistry:
         if space_id is not None and judged is None:
             return []
         with self._lock:
-            rows = [dict(v) for v in self._procs.values()
-                    if judged is None or v["space_id"] == judged]
-        for row in rows:
+            items = list(self._procs.items())[:1000]
+        rows = []
+        for pid, raw in items:
+            row = _judged_row(pid, raw)
+            if row is None or (judged is not None
+                               and row["space_id"] != judged):
+                continue
             row.pop("_proc", None)
+            rows.append(row)
         return rows
 
     def terminate(self, pid: int, *, space_id: str,
@@ -79,7 +125,10 @@ class ProcessRegistry:
         pid = judged_pid
         grace_seconds = judged_grace(grace_seconds)
         with self._lock:
-            row = self._procs.get(pid)
+            raw = self._procs.get(pid)
+        # Tampered row/proc never redirects the kill
+        # (terminal-check-f).
+        row = _judged_row(pid, raw)
         if row is None:
             return False
         if row["space_id"] != terminal_id_or_none(space_id):

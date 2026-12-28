@@ -23,10 +23,12 @@ LOCAL_BACKEND = "local"
 
 def _flag(name: str, env=None) -> bool:
     source = os.environ if env is None else env
-    if not isinstance(source, dict) and not hasattr(source, "get"):
+    # Exact mapping/str only: an evil str strip()/lower() hook
+    # opened the channel on a "false" value (terminal-check-f).
+    if type(source) is not dict and source is not os.environ:
         return False
     raw = source.get(name, "")
-    return isinstance(raw, str) and raw.strip().lower() in _TRUE_VALUES
+    return type(raw) is str and raw.strip(" \t").lower() in _TRUE_VALUES
 
 
 def terminal_enabled(env=None) -> bool:
@@ -46,7 +48,10 @@ class TerminalConfig:
     max_output_bytes: int = MAX_OUTPUT_BYTES
 
     def __post_init__(self):
-        if self.backend != LOCAL_BACKEND:
+        # Exact str only: an evil-eq backend posed as local while
+        # carrying a cloud/docker spelling (terminal-check-f).
+        if type(self.backend) is not str \
+                or self.backend != LOCAL_BACKEND:
             raise ValueError(
                 "terminal backend not enabled "
                 "(cloud/docker/ssh backends require a separate ruling)")

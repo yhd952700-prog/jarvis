@@ -50,7 +50,10 @@ def space_workspace(root, space_id: str, bot_key: str,
         raise WorkspaceError("space_required: terminal action has no space_id")
     if judged_bot is None:
         raise WorkspaceError("bot_key_required: terminal action has no bot")
-    base = path_or_none(root) if root else default_workspace_root()
+    # Only None means default: garbage falsy roots (0/False/[]/"")
+    # silently read the home default root (terminal-check-f).
+    base = default_workspace_root() if root is None \
+        else path_or_none(root)
     if base is None:
         raise WorkspaceError("workspace root invalid")
     path = (base / sanitize_task_id_for_path(judged_space)
@@ -76,7 +79,9 @@ def resolve_inside(workspace: Path, candidate: Optional[str]) -> Path:
     if judged_ws is None:
         raise WorkspaceError("workspace invalid")
     workspace = judged_ws.resolve()
-    if candidate is None or candidate == "":
+    # Exact empty only: an evil-eq candidate read as "" and
+    # returned the workspace (terminal-check-f).
+    if candidate is None or (type(candidate) is str and candidate == ""):
         return workspace
     raw = path_or_none(candidate)
     if raw is None:
