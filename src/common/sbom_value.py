@@ -63,6 +63,64 @@ _HASH_LENGTHS = {"MD5": 32, "SHA-1": 40, "SHA-256": 64,
 _PURL = re.compile(r"^pkg:[a-z][a-z0-9.+-]*/\S+@[^\s@]+$")
 _VULN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
 _SEVERITY_TYPES = {"CVSS_V2", "CVSS_V3", "CVSS_V4"}
+# Cyrillic/Greek lookalikes folded for judgement only
+# (sbom-check-d): a fullwidth/homoglyph spelling of a component
+# name, bom-ref or CVE id split one identity into shadow rows
+# that dodged duplicate checks, while shadow vocabulary
+# (type/scope/severity/license) read as garbage.  Stored and
+# presented text is never rewritten; only judgement folds.
+_HOMOGLYPHS = {
+    "а": "a", "е": "e", "о": "o", "р": "p",
+    "с": "c", "х": "x", "у": "y", "і": "i",
+    "ј": "j", "ѕ": "s", "һ": "h", "к": "k",
+    "м": "m", "н": "h", "т": "t", "в": "b",
+    "А": "a", "В": "b", "С": "c", "Е": "e",
+    "Н": "h", "К": "k", "М": "m", "О": "o",
+    "Р": "p", "Т": "t", "Х": "x",
+    "α": "a", "ο": "o", "ε": "e", "ι": "i",
+    "κ": "k", "ν": "v", "ρ": "p", "τ": "t",
+    "χ": "x", "ω": "w", "Α": "a", "Β": "b",
+    "Ε": "e", "Η": "h", "Ι": "i", "Κ": "k",
+    "Μ": "m", "Ν": "n", "Ο": "o", "Ρ": "p",
+    "Τ": "t", "Χ": "x", "Ζ": "z",
+}
+
+
+def _fold_shadow(text: str) -> str:
+    """Canonical judgement spelling: NFKD, homoglyphs, no marks."""
+    folded = unicodedata.normalize("NFKD", text).casefold()
+    return "".join(
+        _HOMOGLYPHS.get(ch, ch) for ch in folded
+        if not unicodedata.category(ch).startswith("M")
+        and unicodedata.category(ch) not in ("Cf", "Zl", "Zp")
+        and ch != "\u034f")
+
+
+def _identity(text: str) -> str:
+    return re.sub(r"[-_.\s]+", "-", _fold_shadow(text))
+
+
+def _view(data: Any) -> dict | None:
+    """Exact-str-key view; evil keys / canonical duplicates -> None.
+
+    Iterating items never hashes a stored key, so an evil str
+    subclass key cannot run its hash/eq hooks against a judged
+    lookup (sbom-check-d); a fullwidth shadow of a judged key is
+    the same key, never a second reading beside it.
+    """
+    if type(data) is not dict:
+        return None
+    view: dict = {}
+    seen: set[str] = set()
+    for key, value in dict.items(data):
+        if type(key) is not str or len(key) > MAX_TEXT:
+            return None
+        canonical = _fold_shadow(key).strip()
+        if canonical in seen:
+            return None
+        seen.add(canonical)
+        view[key] = value
+    return view
 
 
 def _version_ok(version: str) -> bool:
@@ -109,15 +167,22 @@ def _text_cached(value: str) -> str | None:
             # CGJ / variation selectors / noncharacters ride
             # invisibly in names and ids.
             return None
-    if all(unicodedata.category(ch) in ("Mn", "Me")
-           for ch in text if not ch.isspace()):
-        # A name of pure combining marks has no visible identity.
+    if not any(unicodedata.category(ch)[0] in "LNS"
+               for ch in text):
+        # Pure marks/punctuation ("!!!") have no visible identity.
         return None
     if secret_shaped_text(text):
         return None
-    # A space-split secret ("sk- <token>") reassembles in every
-    # downstream join; judge the compact spelling too.
-    compact = re.sub(r"\s+", "", text)
+    # A space- or combining-mark-split secret ("sk- <token>",
+    # "sk-<mark><token>") reassembles in every downstream join;
+    # judge the compact spelling too.  Legitimate accented text
+    # keeps its marks; only this check folds them (sbom-check-d).
+    compact = "".join(
+        ch for ch in unicodedata.normalize("NFKD", text)
+        if not ch.isspace()
+        and not unicodedata.category(ch).startswith("M")
+        and unicodedata.category(ch) not in ("Cf", "Zl", "Zp")
+        and ch != "\u034f")
     if compact != text and secret_shaped_text(compact):
         return None
     return text
@@ -126,6 +191,39 @@ def _text_cached(value: str) -> str | None:
 def judged_sbom_text(value: Any) -> str | None:
     """Exact bounded non-secret SBOM text (generate_sbom reuses)."""
     return _text(value)
+
+
+def _descriptive_ok(value: Any) -> bool:
+    """Present descriptive text must not ride a secret/invisible.
+
+    Descriptions, copyrights, property values and reference URLs
+    are longer than identity text (real property values reach
+    ~800 chars), so they judge secret/invisible shape at a
+    descriptive bound instead of the identity cap (sbom-check-d).
+    """
+    if type(value) is not str or len(value) > 4096:
+        return False
+    text = unicodedata.normalize("NFC", value).strip()
+    if not text:
+        return True
+    for ch in text:
+        code = ord(ch)
+        if unicodedata.category(ch) in _UNSAFE_CATEGORIES \
+                or code == 0x034F \
+                or 0xFE00 <= code <= 0xFE0F \
+                or 0xE0100 <= code <= 0xE01EF \
+                or 0xFDD0 <= code <= 0xFDEF \
+                or code & 0xFFFE == 0xFFFE:
+            return False
+    if secret_shaped_text(text):
+        return False
+    compact = "".join(
+        ch for ch in unicodedata.normalize("NFKD", text)
+        if not ch.isspace()
+        and not unicodedata.category(ch).startswith("M")
+        and unicodedata.category(ch) not in ("Cf", "Zl", "Zp")
+        and ch != "\u034f")
+    return compact == text or not secret_shaped_text(compact)
 
 
 def _no_license(text: str) -> bool:
@@ -143,7 +241,20 @@ def _expression_ok(expr: str) -> bool:
 
     "MIT OR" and "((MIT" name no complete license grant.
     """
-    tokens = re.findall(r"\(|\)|[^\s()]+", expr)
+    # Shadow spellings judge as their true grant: fullwidth
+    # "ＭＩＴ" is MIT, not an unjudged license (sbom-check-d).
+    tokens = []
+    for tok in re.findall(r"\(|\)|[^\s()]+", expr):
+        folded = _fold_shadow(tok)
+        if folded in ("and", "or", "with"):
+            tokens.append(folded.upper())
+        elif tok in ("(", ")") or re.fullmatch(
+                r"[A-Za-z0-9][A-Za-z0-9.+-]*", tok):
+            tokens.append(tok)
+        elif re.fullmatch(r"[a-z0-9][a-z0-9.+-]*", folded):
+            tokens.append(folded)
+        else:
+            tokens.append(tok)
     if not tokens or len(tokens) > 64:
         return False
     depth = 0
@@ -184,16 +295,18 @@ def _license_ok(licenses: Any) -> bool:
             or len(licenses) > MAX_LICENSES:
         return False
     for entry in licenses:
-        if type(entry) is not dict:
+        view = _view(entry)
+        if view is None:
             continue
-        expr = _text(entry.get("expression"))
+        expr = _text(view.get("expression"))
         if expr and _expression_ok(expr):
             return True
-        lic = entry.get("license")
-        if type(lic) is dict:
+        lic = _view(view.get("license"))
+        if lic is not None:
             for key in ("id", "name"):
                 val = _text(lic.get(key))
-                if val and not _no_license(val):
+                if val and not _no_license(val) \
+                        and not _no_license(_fold_shadow(val)):
                     return True
     return False
 
@@ -204,11 +317,12 @@ def _component_identity_ok(comp: dict) -> bool:
                        ("scope", _COMPONENT_SCOPES)):
         if key in comp and comp[key] is not None:
             val = _text(comp.get(key))
-            if val is None or val not in vocab:
+            # Shadow spelling reads its true vocabulary value.
+            if val is None or _fold_shadow(val) not in vocab:
                 return False
     if "purl" in comp and comp["purl"] is not None:
         purl = _text(comp.get("purl"))
-        if purl is None or not _PURL.fullmatch(purl):
+        if purl is None or not _PURL.fullmatch(_fold_shadow(purl)):
             return False
     if "bom-ref" in comp and comp["bom-ref"] is not None:
         if _text(comp.get("bom-ref")) is None:
@@ -219,11 +333,16 @@ def _component_identity_ok(comp: dict) -> bool:
                 or len(hashes) > 64:
             return False
         for entry in hashes:
-            if type(entry) is not dict:
+            view = _view(entry)
+            if view is None:
                 return False
-            alg = _text(entry.get("alg"))
-            content = _text(entry.get("content"))
-            if alg not in _HASH_LENGTHS or content is None \
+            alg_text = _text(view.get("alg"))
+            alg = next((known for known in _HASH_LENGTHS
+                        if alg_text is not None
+                        and _fold_shadow(alg_text)
+                        == _fold_shadow(known)), None)
+            content = _text(view.get("content"))
+            if alg is None or content is None \
                     or len(content) != _HASH_LENGTHS[alg] \
                     or not re.fullmatch(r"[0-9a-fA-F]+", content):
                 return False
@@ -234,6 +353,9 @@ def _component_identity_ok(comp: dict) -> bool:
                 if _text(party) is None:
                     return False
             elif type(party) is dict:
+                party = _view(party)
+                if party is None:
+                    return False
                 names = [party.get(k) for k in
                          ("name", "organization", "contact")
                          if party.get(k) is not None]
@@ -243,13 +365,43 @@ def _component_identity_ok(comp: dict) -> bool:
                     return False
             else:
                 return False
+    # Present descriptive fields judge too: a secret in group /
+    # description / copyright / references / properties rode a
+    # passing SBOM unseen (sbom-check-d).  Absent stays absent.
+    for key in ("group", "description", "copyright"):
+        if key in comp and comp[key] is not None:
+            if not _descriptive_ok(comp[key]):
+                return False
+    if "externalReferences" in comp \
+            and comp["externalReferences"] is not None:
+        refs = comp["externalReferences"]
+        if type(refs) is not list or len(refs) > 64:
+            return False
+        for entry in refs:
+            view = _view(entry)
+            if view is None or _text(view.get("type")) is None \
+                    or not _descriptive_ok(view.get("url")):
+                return False
+            if view.get("comment") is not None \
+                    and not _descriptive_ok(view.get("comment")):
+                return False
+    if "properties" in comp and comp["properties"] is not None:
+        props = comp["properties"]
+        if type(props) is not list or len(props) > 256:
+            return False
+        for entry in props:
+            view = _view(entry)
+            if view is None or _text(view.get("name")) is None \
+                    or not _descriptive_ok(view.get("value")):
+                return False
     return True
 
 
 def judged_sbom(sbom: Any) -> dict[str, Any]:
     # Exact type before equality: an evil str subclass must not run
     # its __eq__ hook against the format marker (sbom-check-b).
-    if type(sbom) is not dict \
+    sbom = _view(sbom)
+    if sbom is None \
             or type(sbom.get("bomFormat")) is not str \
             or sbom["bomFormat"] != "CycloneDX" \
             or ("specVersion" in sbom
@@ -267,8 +419,9 @@ def judged_sbom(sbom: Any) -> dict[str, Any]:
     seen: set[str] = set()
     dup_seen: set[str] = set()
     ref_seen: set[str] = set()
-    for comp in sbom["components"]:
-        if type(comp) is not dict:
+    for raw_comp in sbom["components"]:
+        comp = _view(raw_comp)
+        if comp is None:
             missing.append("unknown")
             continue
         name = _text(comp.get("name"))
@@ -277,8 +430,9 @@ def judged_sbom(sbom: Any) -> dict[str, Any]:
         # not a passing one; "unknown"/"latest" spell the same
         # absence.  Duplicate names hide drift.
         if name is None or version is None \
-                or name.lower() in _NO_LICENSE \
-                or version.lower() in _NO_LICENSE | {"latest", "*"} \
+                or _fold_shadow(name) in _NO_LICENSE \
+                or (_fold_shadow(version)
+                    in _NO_LICENSE | {"latest", "*"}) \
                 or not _version_ok(version) \
                 or "://" in name or name.startswith(("/", ".")) \
                 or ".." in name.split("/") \
@@ -287,11 +441,12 @@ def judged_sbom(sbom: Any) -> dict[str, Any]:
             continue
         ref = _text(comp.get("bom-ref"))
         if ref is not None:
-            if ref in ref_seen and name not in dup_seen:
+            ref_id = _identity(ref)
+            if ref_id in ref_seen and name not in dup_seen:
                 dup_seen.add(name)
                 duplicates.append(name)
-            ref_seen.add(ref)
-        norm = re.sub(r"[-_.\s]+", "-", name).lower()
+            ref_seen.add(ref_id)
+        norm = _identity(name)
         if norm in seen and norm not in dup_seen:
             dup_seen.add(norm)
             duplicates.append(name)
@@ -519,7 +674,7 @@ def _severity(value: Any) -> str:
     text = _text(value)
     if text is None:
         return "unknown"
-    lowered = text.lower()
+    lowered = _fold_shadow(text)
     if lowered in _SEVERITIES:
         return lowered
     if lowered == "moderate":
@@ -531,36 +686,39 @@ def judged_vuln_report(report: Any, *, source: Any) -> dict[str, Any]:
     counts = {s: 0 for s in _SEVERITIES}
     fail = {"gate": "fail", "reason": "unparseable_report",
             "counts": counts, "total": 0, "findings": []}
+    report = _view(report)
     if type(source) is not str or source != "osv" \
-            or type(report) is not dict \
+            or report is None \
             or type(report.get("results")) is not list \
             or len(report["results"]) > MAX_RESULTS:
         return fail
     findings: dict[tuple[str, str], dict[str, Any]] = {}
     scanned = 0
     vuln_seen = 0
-    for result in report["results"]:
-        if type(result) is not dict \
+    for raw_result in report["results"]:
+        result = _view(raw_result)
+        if result is None \
                 or type(result.get("packages")) is not list:
             return fail
-        for pkg in result["packages"]:
+        for raw_pkg in result["packages"]:
             # Nested breadth is bounded too: 200k empty packages
             # must not scan unbounded past the results cap.
             scanned += 1
             if scanned > MAX_RESULTS:
                 return fail
-            if type(pkg) is not dict \
+            pkg = _view(raw_pkg)
+            if pkg is None \
                     or type(pkg.get("vulnerabilities")) is not list \
                     or len(pkg["vulnerabilities"]) > MAX_RESULTS:
                 return fail
-            package = pkg.get("package")
+            package = _view(pkg.get("package"))
             name = _text(package.get("name")) \
-                if type(package) is dict else None
+                if package is not None else None
             pkg_version = _text(package.get("version")) \
-                if type(package) is dict else None
+                if package is not None else None
             ecosystem = _text(package.get("ecosystem")) \
-                if type(package) is dict else None
-            if name is None \
+                if package is not None else None
+            if package is None or name is None \
                     or ("version" in package
                         and package["version"] is not None
                         and (pkg_version is None
@@ -568,24 +726,28 @@ def judged_vuln_report(report: Any, *, source: Any) -> dict[str, Any]:
                     or ("ecosystem" in package
                         and package["ecosystem"] is not None
                         and (ecosystem is None
-                             or not _ECOSYSTEM.fullmatch(ecosystem))):
+                             or not _ECOSYSTEM.fullmatch(
+                                 _fold_shadow(ecosystem)))):
                 return fail
-            for vuln in pkg["vulnerabilities"]:
+            for raw_vuln in pkg["vulnerabilities"]:
+                vuln = _view(raw_vuln)
                 fixed = _text(vuln.get("fixed")) \
-                    if type(vuln) is dict else None
+                    if vuln is not None else None
                 vuln_id = _text(vuln.get("id")) \
-                    if type(vuln) is dict else None
+                    if vuln is not None else None
                 aliases = vuln.get("aliases") \
-                    if type(vuln) is dict else None
-                if type(vuln) is not dict \
+                    if vuln is not None else None
+                if vuln is None \
                         or vuln_id is None \
-                        or not _VULN_ID.fullmatch(vuln_id) \
+                        or not _VULN_ID.fullmatch(
+                            _fold_shadow(vuln_id)) \
                         or (aliases is not None and (
                             type(aliases) is not list
                             or len(aliases) > 64
                             or any(_text(a) is None
                                    or not _VULN_ID.fullmatch(
-                                       _text(a) or "")
+                                       _fold_shadow(
+                                           _text(a) or ""))
                                    for a in aliases))) \
                         or ("fixed" in vuln
                             and vuln["fixed"] is not None
@@ -625,11 +787,15 @@ def judged_vuln_report(report: Any, *, source: Any) -> dict[str, Any]:
                     # Real OSV shape: [{type: CVSS_V3, score: "9.8"}]
                     if not stated or len(stated) > 16:
                         unjudged = True
-                    for entry in stated[:16]:
+                    for raw_entry in stated[:16]:
+                        entry = _view(raw_entry)
                         # A garbage severity type cannot mint a
-                        # judged low score (sbom-check-c).
-                        if type(entry) is dict \
-                                and entry.get("type") \
+                        # judged low score (sbom-check-c); a
+                        # shadow spelling reads its true type.
+                        if entry is not None \
+                                and type(entry.get("type")) is str \
+                                and _fold_shadow(
+                                    entry["type"]).upper() \
                                 in _SEVERITY_TYPES \
                                 and "score" in entry:
                             by_score(entry.get("score"),
@@ -644,6 +810,10 @@ def judged_vuln_report(report: Any, *, source: Any) -> dict[str, Any]:
                 if db is not None and type(db) is not dict:
                     unjudged = True
                 elif type(db) is dict:
+                    db = _view(db)
+                    if db is None:
+                        unjudged = True
+                        db = {}
                     if db.get("severity") is not None:
                         judged = _severity(db.get("severity"))
                         candidates.append(judged)
@@ -660,11 +830,13 @@ def judged_vuln_report(report: Any, *, source: Any) -> dict[str, Any]:
                 vuln_seen += 1
                 if vuln_seen > MAX_RESULTS:
                     return fail
-                key = (name, vuln_id)
+                # Shadow spellings are the same package/advisory:
+                # one finding, worst severity kept.
+                key = (_identity(name), _identity(vuln_id))
                 prior = findings.get(key)
                 if prior is None:
                     findings[key] = {
-                        "id": key[1],
+                        "id": vuln_id,
                         "package": name,
                         "severity": severity,
                         "fixed": fixed,
