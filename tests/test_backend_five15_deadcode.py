@@ -89,8 +89,10 @@ def test_time_variant_alias_identity():
 def _cfg(name="x"):
     from src.integrations.base_adapter import AuthType, IntegrationConfig
 
+    base = ("https://api.dropboxapi.com" if "Dropbox" in name
+            else "https://example.invalid")
     return IntegrationConfig(
-        name=name, base_url="https://example.invalid",
+        name=name, base_url=base,
         auth_type=AuthType.API_KEY, api_key="k",
     )
 

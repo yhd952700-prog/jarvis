@@ -384,7 +384,7 @@ def check_boot(image: str, container: str, host_port: int,
         "-e", f"JARVIS_METRICS_TOKEN={METRICS_TOKEN}",
         # dev-only placeholder, identical to the staging compose contract.
         # NOT a credential.
-        "-e", "JWT_SECRET_KEY=staging-dev-only-insecure",
+        "-e", "JWT_SECRET_KEY=staging-dev-only-insecure-0123456789",
         "-e", "LOG_LEVEL=INFO",
     ]
     cmd = [docker, "run", "-d", "--name", container,

@@ -130,7 +130,10 @@ def test_a2a_invite_naive_expiry_invalid(monkeypatch):
     monkeypatch.setattr(a2a, "load_state", lambda: {"invites": {}})
     monkeypatch.setattr(a2a, "_find_invite", lambda state, token: invite)
     assert a2a.invite_status("t")["state"] == "invalid"
-    invite["expires_at"] = "2999-01-01T00:00:00+08:00"
+    from datetime import datetime, timedelta, timezone
+    invite["expires_at"] = (datetime.now(timezone.utc)
+                            + timedelta(days=1)).astimezone(
+                                timezone(timedelta(hours=8))).isoformat()
     assert a2a.invite_status("t")["state"] == "valid"
 
 

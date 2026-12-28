@@ -109,6 +109,8 @@ _ALLOWED_RAW = {
     "encoded_path",
     "self._content_url", "self._upload_url", "base_url",
     "self.config.base_url", "base.rstrip('/')",
+    # Official-host constant bases (vendor pinning authority).
+    "box_upload_base()", "dbx_content_base()",
 }
 
 

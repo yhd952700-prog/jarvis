@@ -14,7 +14,6 @@ and never a substring-matchable string).
 """
 from __future__ import annotations
 
-import base64
 import binascii
 import json
 import math
@@ -642,7 +641,7 @@ def _token_param_clean(value: Any, depth: int = 0,
         return value
     if type(value) in (list, tuple):
         return [_token_param_clean(v, depth + 1, extra_numeric_keys,
-                                    budget)
+                                   budget)
                 for v in value[:1000]]
     if type(value) is dict:
         extra = _judged_extra_keys(extra_numeric_keys)
@@ -889,8 +888,8 @@ def judged_jwt_payload(token: Any,
                 for ch in part):
             return None
         try:
-            segments.append(base64.urlsafe_b64decode(
-                part + "=" * (-len(part) % 4)))
+            from src.common.base64_codec import b64_decode_urlsafe
+            segments.append(b64_decode_urlsafe(part))
         except (binascii.Error, ValueError):
             return None
     header = _strict_json_object(segments[0])

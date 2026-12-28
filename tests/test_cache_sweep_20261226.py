@@ -52,7 +52,7 @@ def test_relay_secret_cache_keyed_by_path_and_size(tmp_path, monkeypatch):
 
     dir_a = tmp_path / "a"
     dir_b = tmp_path / "b"
-    for d, secret in ((dir_a, "secret-a"), (dir_b, "secret-b-longer")):
+    for d, secret in ((dir_a, "secret-a-0123456789-abcdefghijklmnopqrst"), (dir_b, "secret-b-longer-0123456789-abcdefghijklm")):
         (d / "mobile_access").mkdir(parents=True)
         (d / "mobile_access" / "relay.secret").write_text(secret)
     _same_mtime(dir_b / "mobile_access" / "relay.secret",
@@ -61,16 +61,16 @@ def test_relay_secret_cache_keyed_by_path_and_size(tmp_path, monkeypatch):
     monkeypatch.setattr(ds, "_secret_mtime", 0.0)
     monkeypatch.setattr(ds, "_secret_stamp", None, raising=False)
     monkeypatch.setattr(ds, "_data_dir", lambda: dir_a)
-    assert ds.load_relay_secret() == "secret-a"
+    assert ds.load_relay_secret() == "secret-a-0123456789-abcdefghijklmnopqrst"
     # Same mtime, different data dir + size: must not serve dir A's secret.
     monkeypatch.setattr(ds, "_data_dir", lambda: dir_b)
-    assert ds.load_relay_secret() == "secret-b-longer"
+    assert ds.load_relay_secret() == "secret-b-longer-0123456789-abcdefghijklm"
     # Rotation in place, mtime preserved, size changed.
     target = dir_b / "mobile_access" / "relay.secret"
     ref = dir_a / "mobile_access" / "relay.secret"
-    target.write_text("rotated-secret-even-longer")
+    target.write_text("rotated-secret-even-longer-0123456789-abc")
     _same_mtime(target, ref)
-    assert ds.load_relay_secret() == "rotated-secret-even-longer"
+    assert ds.load_relay_secret() == "rotated-secret-even-longer-0123456789-abc"
 
 
 def test_roster_registry_stamp_and_mutation_isolation(tmp_path, monkeypatch):

@@ -169,15 +169,15 @@ def test_metrics_authorize_no_wrong_right_token(monkeypatch):
     except HTTPException as e:
         assert e.status_code == 403
 
-    monkeypatch.setenv("JARVIS_METRICS_TOKEN", "s3cret-token")
+    monkeypatch.setenv("JARVIS_METRICS_TOKEN", "s3cret-token-0123456789")
     for bad in ({}, {"authorization": "Bearer wrong"}):
         try:
             obs._authorize_metrics(Req(bad))
             raise AssertionError("bad token accepted: %r" % bad)
         except HTTPException as e:
             assert e.status_code == 403
-    obs._authorize_metrics(Req({"authorization": "Bearer s3cret-token"}))
-    obs._authorize_metrics(Req({"x-jarvis-metrics-token": "s3cret-token"}))
+    obs._authorize_metrics(Req({"authorization": "Bearer s3cret-token-0123456789"}))
+    obs._authorize_metrics(Req({"x-jarvis-metrics-token": "s3cret-token-0123456789"}))
 
 
 def test_verify_loop_scrape_sends_bearer(monkeypatch):

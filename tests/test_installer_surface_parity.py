@@ -442,10 +442,10 @@ def test_inject_upgrade_trust_stamping_validated() -> None:
     stamped = mod.inject_ps1(
         PS1, rebuild_head="abc1234", packaging_head="def5678",
         built_at="2026-12-20",
-        upgrade_public_key="QUJDZA==",
+        upgrade_public_key="AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
         upgrade_manifest_url="https://example.invalid/manifest.json",
     )
-    assert "QUJDZA==" in stamped
+    assert "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" in stamped
     assert "https://example.invalid/manifest.json" in stamped
     assert "__UPGRADE_PUBLIC_KEY__" not in stamped
     # 未盖章（默认）不留占位、不写假值。
@@ -457,11 +457,11 @@ def test_inject_upgrade_trust_stamping_validated() -> None:
     assert "__UPGRADE_MANIFEST_URL__" not in plain
     # 成对校验：只给一个、非 https、含空白/引号一律拒绝盖章。
     for kwargs in (
-        {"upgrade_public_key": "QUJDZA=="},
+        {"upgrade_public_key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="},
         {"upgrade_manifest_url": "https://example.invalid/m.json"},
         {"upgrade_public_key": "QUJD ZA==",
          "upgrade_manifest_url": "https://example.invalid/m.json"},
-        {"upgrade_public_key": "QUJDZA==",
+        {"upgrade_public_key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
          "upgrade_manifest_url": "http://example.invalid/m.json"},
     ):
         try:

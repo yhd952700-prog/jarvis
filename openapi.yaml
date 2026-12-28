@@ -9888,6 +9888,11 @@ components:
           minLength: 10
           title: Endpoint
           type: string
+        expirationTime:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Expirationtime
         keys:
           additionalProperties:
             type: string
@@ -19329,7 +19334,7 @@ paths:
       description: 'Revoke the presented token. Idempotent: no token is still ``logged_out``.
 
 
-        Reads the token through the same two headers as the gate (see
+        Reads the token through the same three headers as the gate (see
 
         ``policy.TOKEN_HEADER``): revoking the *gateway''s* token instead of the
 
@@ -19349,6 +19354,14 @@ paths:
           - type: string
           - type: 'null'
           title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
       - in: header
         name: authorization
         required: false

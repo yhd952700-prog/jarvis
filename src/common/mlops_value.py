@@ -57,7 +57,7 @@ def _bad_text(value: str) -> bool:
     if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs")
            and ch not in "\n\t" for ch in value):
         return True
-    try:
+    try:  # nosemgrep: jarvis-swallow-exception-return-success
         value.encode("utf-8")
     except UnicodeEncodeError:
         return True

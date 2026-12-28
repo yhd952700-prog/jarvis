@@ -208,7 +208,11 @@ def _root_principal() -> Optional[str]:
             continue
         if type(fields) is not dict:
             continue
-        if not true_flag(dict.get(fields, "is_root", False)):
+        # AccountNode.is_root is a property (parent_id is None),
+        # never an instance-dict field; reading __dict__ only
+        # missed every real root and relay mint always 409ed.
+        if not (true_flag(dict.get(fields, "is_root", False))
+                or dict.get(fields, "parent_id", "x") is None):
             continue
         judged = session_label_or_none(
             dict.get(fields, "principal"), 256)

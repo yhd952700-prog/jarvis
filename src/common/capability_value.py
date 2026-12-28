@@ -216,4 +216,13 @@ def metadata_or_none(value: Any) -> Optional[dict]:
     cleaned = judged_jsonable(value)
     if type(cleaned) is not dict:
         return None
-    return _shell_metadata_or_none(cleaned)
+
+    def _bound(node):
+        if type(node) is str:
+            return node[:4096]
+        if type(node) is list:
+            return [_bound(item) for item in node]
+        if type(node) is dict:
+            return {k: _bound(v) for k, v in node.items()}
+        return node
+    return _shell_metadata_or_none(_bound(cleaned))

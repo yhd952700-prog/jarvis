@@ -567,7 +567,11 @@ def workflow_retry_policy(retry: Any) -> Tuple[int, int]:
         value = retry.get(key)
         if type(value) is int:
             return max(lo, min(hi, value))
-        if type(value) is float and math.isfinite(value):
+        if type(value) is float:
+            if math.isnan(value):
+                return default
+            if math.isinf(value):
+                return hi if value > 0 else lo
             return max(lo, min(hi, int(value)))
         return default
 

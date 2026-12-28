@@ -80,8 +80,10 @@ def test_default_construction_uses_adapter_declared_auth():
         # A generic example host is refused by adapters that pin
         # their vendor host (figma token only goes to api.figma.com);
         # instance-host adapters (jira) require some base_url.
-        base = ("https://api.figma.com" if key == "figma"
-                else "https://example.invalid")
+        base = {"figma": "https://api.figma.com",
+                "dropbox": "https://api.dropboxapi.com",
+                "box": "https://api.box.com"}.get(
+                    key, "https://example.invalid")
         inst = cls(IntegrationConfig(name=key, base_url=base))
         if inst.config.auth_type != declared:
             wrong[key] = (str(declared), str(inst.config.auth_type))

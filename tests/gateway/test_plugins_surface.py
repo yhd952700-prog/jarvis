@@ -133,13 +133,17 @@ def test_loader_failure_recorded(client):
         module_path="src.plugins.builtin.does_not_exist",
     )
     r = c.post("/v1/plugins/builtin.broken/activate", headers=h)
-    # 后端诚实返回 200 但 status=failed + error 真实（激活并未成功）。
-    assert r.status_code == 200, r.text
-    b = r.json()
-    assert b["status"] == "failed", b
-    assert b["error"], b
-    assert "无法导入插件模块" in b["error"], b
-    assert b["active"] is False, b
+    # activation-check-b: failure is a neutral 503 (raw loader
+    # error never rides the response); the registry records the
+    # real failure, visible in the list surface.
+    assert r.status_code == 503, r.text
+    info = reg.get_plugin("builtin.broken")
+    assert info is not None and info.error, info
+    assert "无法导入插件模块" in info.error, info.error
+    listed = {p["plugin_id"]: p
+              for p in c.get("/v1/plugins", headers=h).json()["plugins"]}
+    assert listed["builtin.broken"]["active"] is False
+    assert listed["builtin.broken"]["status"] != "active"
 
 
 def test_placeholder_without_module_is_hidden_and_not_activatable(client):

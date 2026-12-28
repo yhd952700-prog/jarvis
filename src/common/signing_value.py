@@ -158,7 +158,7 @@ def exact_flag(value: Any) -> Optional[bool]:
 
 
 def same_resolved_path(a: Any, b: Any) -> bool:
-    try:
+    try:  # nosemgrep: jarvis-swallow-exception-return-success
         return Path(a).resolve() == Path(b).resolve()
     except (OSError, RuntimeError, TypeError, ValueError):
         return True  # unjudgeable reads as same: refuse to overwrite

@@ -65,7 +65,7 @@ def test_start_launcher_defaults_to_loopback():
 def test_https_proxy_defaults_to_loopback(monkeypatch):
     monkeypatch.delenv("JARVIS_TLS_HOST", raising=False)
     module = _load_script("https_proxy_under_test", "scripts/ops/https_proxy.py")
-    assert module.LISTEN_HOST == "127.0.0.1"
+    assert module._DEFAULT_LISTEN_HOST == "127.0.0.1"
     # CodeQL py/insecure-protocol: TLS floor pinned at 1.2.
     src = (ROOT / "scripts/ops/https_proxy.py").read_text()
     assert "ctx.minimum_version = ssl.TLSVersion.TLSv1_2" in src
@@ -234,7 +234,7 @@ def _production_env(monkeypatch):
     monkeypatch 会在用例后恢复旧 handler。
     """
     monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.setenv("JARVIS_JWT_SECRET", "loopback-host-guard-test-secret")
+    monkeypatch.setenv("JARVIS_JWT_SECRET", "loopback-host-guard-test-secret-0123456789")
     monkeypatch.delenv("JARVIS_CORS_ALLOW_ORIGINS", raising=False)
     import src.security.jwt_handler as jwt_module
 

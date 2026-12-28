@@ -152,7 +152,7 @@ def test_payload_clean_windows_case_symlink_special_prune(tmp_path):
     (app / "DATA").mkdir(); (app / "DATA/secret.txt").write_text("hi")
     (app / "Auth_Secrets.json").write_text("{}")
     (app / ".env.local").write_text("K=1")
-    (app / "id_rsa").write_text("-----BEGIN OPENSSH PRIVATE " + "KEY-----")
+    (app / "id_rsa").write_text("-----BEGIN " + "OPENSSH PRIVATE KEY-----")
     (app / "config").mkdir(exist_ok=True)
     (app / "config/DEVELOPMENT.YAML").write_text("x")
     if hasattr(os, "mkfifo"):

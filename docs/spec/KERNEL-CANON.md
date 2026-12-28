@@ -59,7 +59,7 @@
 | 1 | **identity** | `src/kernels/identity/` | 3481 | 7184 | §112 | Agent 身份、权限、L0-L7 作用域过滤 |
 | 2 | **memory** | `src/kernels/memory/` | 1557 | 3029 | §112 | 多层记忆存储、L0-L7 作用域过滤、CRUD、跨层压缩整合 |
 | 3 | **context** | `src/kernels/context/` | 270 | 270 | §112 | 12 类输入 → 压缩 → 模型就绪上下文 |
-| 4 | **capability** | `src/kernels/capability/` | 883 | 883 | §112 | 能力注册中心、版本、追溯链、作用域检查 |
+| 4 | **capability** | `src/kernels/capability/` | 927 | 927 | §112 | 能力注册中心、版本、追溯链、作用域检查 |
 | 5 | **policy** | `src/kernels/policy/` | 1660 | 1660 | §112 | ABAC 策略引擎、优先级评估、人类主权覆盖 |
 | 6 | **execution** | `src/kernels/execution/` | 3583 | 6175 | §112 | Goal→Task→Plan→Action→Verify 全链路 |
 | 7 | **resource** | `src/kernels/resource/` | 809 | 809 | §112 | CPU/Mem/Storage/Token/Time/$ 六种配额 |
@@ -72,7 +72,7 @@
 | 14 | **plugin** | `src/kernels/plugin/` | 1717 | 1717 | **§115** | 插件注册、热加载、版本兼容、作用域激活 |
 | — | *（非注册）* **retention** | `src/kernels/retention/` | *134* | *1653* | — | **HD-06 留存子系统**，非注册内核（见 §0.5） |
 
-**14 个注册内核合计：24,964 行（`__init__.py`）/ 全包 `.py` 38,940 行。**
+**14 个注册内核合计：25,008 行（`__init__.py`）/ 全包 `.py` 38,984 行。**
 连同非注册的 `retention/`：`src/kernels/` 全树 = 25,098 / 40,593 行。
 
 > **2026-12-27 复算（ci28-backend，CI 52214329289）**：`capability` 806→883、`execution` 3,371→3,583 / 5,963→6,175、`event` 783→838 / 910→965、`network` 1,060→1,215；合计 24,964 / 38,940，全树 25,098 / 40,593（rebase 后 identity/plugin 微调）。代码变动，口径不变。

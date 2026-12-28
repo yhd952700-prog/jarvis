@@ -498,12 +498,6 @@ def sync_caldav(url: str, username: str, password: str,
     用户自己的服务器与本机之间走，不经过 Jarvis 的云（Jarvis 没有云）。
     Google / Apple 日历不在此列：它们要走各自的云 API，本轮不接。
     """
-    try:
-        import caldav
-    except Exception as exc:
-        raise EngineUnavailableError(
-            "接外部日历需要 caldav。", _CALDAV_HINT,
-        ) from exc
     url = caldav_url_or_none(url)
     username = text_or_none(username, 256)
     account_id = account_or_none(account_id)
@@ -513,6 +507,12 @@ def sync_caldav(url: str, username: str, password: str,
             or (store is not None
                 and not isinstance(store, CalendarStore)):
         raise ValueError("外部日历连接参数无效。")
+    try:
+        import caldav
+    except Exception as exc:
+        raise EngineUnavailableError(
+            "接外部日历需要 caldav。", _CALDAV_HINT,
+        ) from exc
     store = store or CalendarStore()
     client = caldav.DAVClient(url=url, username=username, password=password)
     principal = client.principal()

@@ -113,7 +113,7 @@ def judged_cancelled(event: Any) -> bool:
     (fail-closed, the respawned child stays up)."""
     if event is None:
         return False
-    try:
+    try:  # nosemgrep: jarvis-swallow-exception-return-success
         is_set = getattr(event, "is_set", None)
     except Exception:  # noqa: BLE001 - property hook abandons
         return True

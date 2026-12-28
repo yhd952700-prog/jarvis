@@ -461,15 +461,13 @@ def _p256_point_or_none(raw: bytes) -> Optional[bytes]:
 
 def _decoded_key_or_none(value: Any, *, min_len: int,
                          max_len: int) -> Optional[bytes]:
-    import base64
-
     text = subscription_key_or_none(value, min_len=min_len,
                                     max_len=max_len)
     if not text:
         return None
     try:
-        return base64.urlsafe_b64decode(
-            text + "=" * (-len(text) % 4))
+        from src.common.base64_codec import b64_decode_urlsafe
+        return b64_decode_urlsafe(text)
     except Exception:  # noqa: BLE001 - undecodable key is garbage
         return None
 

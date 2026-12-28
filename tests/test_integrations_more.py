@@ -769,8 +769,8 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
             (AirtableAdapter, _make_config(name="a", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (StripeAdapter, _make_config(name="s", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (BrevoAdapter, _make_config(name="b", base_url="https://a.com", api_key="k")),
-            (DropboxAdapter, _make_config(name="d", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
-            (BoxAdapter, _make_config(name="b", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
+            (DropboxAdapter, _make_config(name="d", base_url="https://api.dropboxapi.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
+            (BoxAdapter, _make_config(name="b", base_url="https://api.box.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (ConfluenceAdapter, _make_config(name="c", base_url="https://a.com", auth_type=AuthType.BASIC_AUTH, username="u", password="p")),
             (PagerDutyAdapter, _make_config(name="p", base_url="https://a.com", api_key="k")),
         ]
@@ -797,8 +797,8 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
             (AirtableAdapter, _make_config(name="a", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (StripeAdapter, _make_config(name="s", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (BrevoAdapter, _make_config(name="b", base_url="https://a.com", api_key="k")),
-            (DropboxAdapter, _make_config(name="d", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
-            (BoxAdapter, _make_config(name="b", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
+            (DropboxAdapter, _make_config(name="d", base_url="https://api.dropboxapi.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
+            (BoxAdapter, _make_config(name="b", base_url="https://api.box.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (ConfluenceAdapter, _make_config(name="c", base_url="https://a.com", auth_type=AuthType.BASIC_AUTH, username="u", password="p")),
             (PagerDutyAdapter, _make_config(name="p", base_url="https://a.com", api_key="k")),
         ]
@@ -825,8 +825,8 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
             (AirtableAdapter, _make_config(name="a", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (StripeAdapter, _make_config(name="s", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (BrevoAdapter, _make_config(name="b", base_url="https://a.com", api_key="k")),
-            (DropboxAdapter, _make_config(name="d", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
-            (BoxAdapter, _make_config(name="b", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
+            (DropboxAdapter, _make_config(name="d", base_url="https://api.dropboxapi.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
+            (BoxAdapter, _make_config(name="b", base_url="https://api.box.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (ConfluenceAdapter, _make_config(name="c", base_url="https://a.com", auth_type=AuthType.BASIC_AUTH, username="u", password="p")),
             (PagerDutyAdapter, _make_config(name="p", base_url="https://a.com", api_key="k")),
         ]
@@ -849,8 +849,8 @@ class TestAllAdaptersBaseBehavior(unittest.TestCase):
             (AirtableAdapter, _make_config(name="a", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (StripeAdapter, _make_config(name="s", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (BrevoAdapter, _make_config(name="b", base_url="https://a.com", api_key="k")),
-            (DropboxAdapter, _make_config(name="d", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
-            (BoxAdapter, _make_config(name="b", base_url="https://a.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
+            (DropboxAdapter, _make_config(name="d", base_url="https://api.dropboxapi.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
+            (BoxAdapter, _make_config(name="b", base_url="https://api.box.com", auth_type=AuthType.BEARER_TOKEN, access_token="k")),
             (ConfluenceAdapter, _make_config(name="c", base_url="https://a.com", auth_type=AuthType.BASIC_AUTH, username="u", password="p")),
             (PagerDutyAdapter, _make_config(name="p", base_url="https://a.com", api_key="k")),
         ]

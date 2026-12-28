@@ -120,6 +120,7 @@ def test_import_and_raise_verdict(tmp_path, fake_judge):
     ics = (b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\n"
            b"UID:u9\r\nSUMMARY:hi\r\nEND:VEVENT\r\n"
            b"END:VCALENDAR\r\n")
+    pytest.importorskip("icalendar")
     with pytest.raises(TypeError):
         store.import_ics(ics, account_id="alice")
     fake_judge(lambda m, e, f: {"action": "raise",

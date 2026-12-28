@@ -544,8 +544,13 @@ def process_incoming_email(
             summary = mail_exact_text(
                 raw_summary, 10000, multiline=True).strip() or None
             summary_state = 1 if summary else 2
-            if raw_summary and summary is None:
-                summary_state = 3
+            if summary is None and not (
+                    type(raw_summary) is str
+                    and not raw_summary.strip()):
+                # Non-empty but unusable (secret/container) is a
+                # failure; a blank summary is failed_empty.
+                if raw_summary:
+                    summary_state = 3
         except Exception as exc:  # noqa: BLE001 - 摘要失败不能丢了任务
             summary_state = 3
             logger.warning("email summary failed: %s", type(exc).__name__)

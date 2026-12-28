@@ -81,7 +81,8 @@ def judged_public_key(value: Any) -> Optional[str]:
     if not text:
         return None
     try:
-        raw = base64.b64decode(text, validate=True)
+        from src.common.base64_codec import b64_decode
+        raw = b64_decode(text)
     except (binascii.Error, ValueError):
         return None
     if len(raw) != 32 or base64.b64encode(raw).decode() != text:
@@ -169,7 +170,7 @@ def verify_ok(output: Any) -> bool:
 
 
 def same_path(a: Any, b: Any) -> bool:
-    try:
+    try:  # nosemgrep: jarvis-swallow-exception-return-success
         return Path(a).resolve() == Path(b).resolve()
     except (OSError, RuntimeError, ValueError):
         return True  # unjudgeable: treat as collision, fail closed

@@ -134,7 +134,7 @@ def test_upload_then_chat_then_reopen(http_env, auth_headers):
 
 
 def test_attachment_validation(http_env, auth_headers):
-    """.. 逃逸 → 400；不存在的文件 → 404；超 10 个附件 → 400。"""
+    """.. 逃逸 → 422（pydantic 校验）；不存在的文件 → 404；超 10 个附件 → 422。"""
     client, _ = http_env
     uploaded = _upload(client, auth_headers)
     logical_path = uploaded["path"]
@@ -145,7 +145,7 @@ def test_attachment_validation(http_env, auth_headers):
         "attachments": [{"path": "../secret.txt"}],
     }
     resp = client.post("/v1/chat/stream", json=body, headers=auth_headers)
-    assert resp.status_code == 400, resp.text
+    assert resp.status_code == 422, resp.text
     body["message"] = "missing"
     body["attachments"] = [{"path": "accounts/test-human/nope.png"}]
     resp = client.post("/v1/chat/stream", json=body, headers=auth_headers)

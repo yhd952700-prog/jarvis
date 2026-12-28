@@ -296,9 +296,40 @@ def assemble_export(
         assert_clean(category, relpath, data)
         payloads[relpath] = data
 
+    def scan_raw(category: str, relpath: str, value: Any) -> None:
+        # clean_export_value strips secret-shaped text before the
+        # payload scan, which silently emptied a memory/knowledge/
+        # ledger field carrying a credential instead of aborting
+        # fail-closed as the sentinel contract promises. Scan the
+        # raw source strings/keys first (bot credential *fields*
+        # are stripped by strip_secret_fields before this scan).
+        texts: List[str] = []
+        stack = [value]
+        seen = 0
+        while stack and seen < 200000:
+            item = stack.pop()
+            seen += 1
+            if type(item) is str:
+                texts.append(item)
+            elif type(item) in (bytes, bytearray):
+                texts.append(bytes(item).decode("latin-1"))
+            elif type(item) is dict:
+                for k, v in list(dict.items(item))[:10000]:
+                    if type(k) is str:
+                        texts.append(k)
+                    stack.append(v)
+            elif type(item) in (list, tuple):
+                stack.extend(item[:10000])
+        assert_clean(category, relpath,
+                     "\n".join(texts).encode("utf-8", "surrogatepass"))
+
     # ---- 记忆：记忆条目（JSON 可回读 + Markdown 人读）+ 知识库文档 ----
-    memories = judged_rows(sources.memories(context), "memories")
-    knowledge = judged_rows(sources.knowledge(context), "knowledge")
+    raw_memories = sources.memories(context)
+    raw_knowledge = sources.knowledge(context)
+    scan_raw("记忆", "memory/memories.json", raw_memories)
+    scan_raw("记忆", "memory/knowledge.json", raw_knowledge)
+    memories = judged_rows(raw_memories, "memories")
+    knowledge = judged_rows(raw_knowledge, "knowledge")
     add(
         "记忆",
         "memory/memories.json",
@@ -366,6 +397,7 @@ def assemble_export(
     # ---- Bot 配置：员工/Bot 定义，凭据字段先剥离再入包 ----
     raw_bots = judged_rows(sources.bots(context), "bots", clean=False)
     bots, stripped_fields = strip_secret_fields(raw_bots)
+    scan_raw("Bot 配置", "bots/bots.json", bots)
     bots = clean_export_value(bots)
     add(
         "Bot 配置",
@@ -401,9 +433,15 @@ def assemble_export(
     categories["bots"] = {"items": len(raw_bots)}
 
     # ---- 台账：任务（JSON+CSV）/ 用量（JSON+CSV）/ 审计摘要 ----
-    tasks = judged_rows(sources.tasks(context), "tasks")
-    usage = judged_mapping(sources.usage(context), "usage")
-    audit = judged_mapping(sources.audit(context), "audit")
+    raw_tasks = sources.tasks(context)
+    raw_usage = sources.usage(context)
+    raw_audit = sources.audit(context)
+    scan_raw("台账", "ledger/tasks.json", raw_tasks)
+    scan_raw("台账", "ledger/usage.json", raw_usage)
+    scan_raw("台账", "ledger/audit-summary.json", raw_audit)
+    tasks = judged_rows(raw_tasks, "tasks")
+    usage = judged_mapping(raw_usage, "usage")
+    audit = judged_mapping(raw_audit, "audit")
     add(
         "台账",
         "ledger/tasks.json",

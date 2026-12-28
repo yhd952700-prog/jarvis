@@ -124,9 +124,11 @@ class GraphStubHandler(BaseHTTPRequestHandler):
 
 @pytest.fixture()
 def sheets_stub():
-    server, state, base = _make_server(SheetsStubHandler)
-    yield state, base
-    server.shutdown()
+    # google-check-b pins the Sheets bearer to the official host;
+    # the stub seam is now httpx transport injection, not a
+    # loopback base_url. State doubles as the transport handle.
+    state = _StubState()
+    yield state, state
 
 
 @pytest.fixture()
@@ -140,9 +142,46 @@ def _approved_gate():
     return WriteApprovalGate(checker=lambda aid: "approved" if aid == "ok-1" else "pending")
 
 
-def _sheets(base, gate=None):
-    cfg = IntegrationConfig(name="google_sheets", base_url=base, access_token="test-token")
-    return GoogleSheetsAdapter(cfg, approval_gate=gate if gate is not None else _approved_gate())
+def _sheets(state, gate=None):
+    import httpx
+
+    def handler(request):
+        body = json.loads(request.content) if request.content else {}
+        state.requests.append({
+            "method": request.method, "path": str(request.url.path),
+            "authorization": request.headers.get("Authorization"),
+            "body": body,
+        })
+        path = str(request.url)
+        if request.method == "GET" and "missing" in path:
+            return httpx.Response(404, json={"error": {
+                "code": 404, "message": "Requested entity was not found.",
+                "status": "NOT_FOUND"}})
+        if request.method == "GET" and "denied" in path:
+            return httpx.Response(403, json={"error": {
+                "code": 403,
+                "message": "The caller does not have permission",
+                "status": "PERMISSION_DENIED"}})
+        if request.method == "GET":
+            return httpx.Response(200, json={
+                "range": "Sheet1!A1:B2", "majorDimension": "ROWS",
+                "values": [["name", "qty"], ["apple", "3"]]})
+        if request.method == "POST":
+            return httpx.Response(200, json={
+                "spreadsheetId": "sid-1",
+                "updates": {"updatedRange": "Sheet1!A3:B3",
+                            "updatedRows": 1, "updatedColumns": 2,
+                            "updatedCells": 2}})
+        return httpx.Response(200, json={
+            "spreadsheetId": "sid-1", "updatedRange": "Sheet1!A1:B1",
+            "updatedRows": 1, "updatedColumns": 2, "updatedCells": 2})
+
+    cfg = IntegrationConfig(name="google_sheets",
+                            base_url="https://sheets.googleapis.com/v4",
+                            access_token="sheets-token")
+    return GoogleSheetsAdapter(
+        cfg, approval_gate=gate if gate is not None else _approved_gate(),
+        transport=httpx.MockTransport(handler))
 
 
 def _meta(base, gate=None):
@@ -164,7 +203,7 @@ class TestSheets:
         assert rows == [["name", "qty"], ["apple", "3"]]
         req = state.requests[-1]
         assert req["method"] == "GET"
-        assert req["authorization"] == "Bearer test-token"  # 复用 Google 凭据链的 Bearer 口径
+        assert req["authorization"] == "Bearer sheets-token"  # 复用 Google 凭据链的 Bearer 口径
         assert "/spreadsheets/sid-1/values/" in unquote(req["path"])
 
     def test_append_values_write_with_approval(self, sheets_stub):
@@ -192,7 +231,7 @@ class TestSheets:
 
     def test_write_denied_without_approval_channel(self, sheets_stub):
         state, base = sheets_stub
-        cfg = IntegrationConfig(name="google_sheets", base_url=base, access_token="t",
+        cfg = IntegrationConfig(name="google_sheets", base_url="https://sheets.googleapis.com/v4", access_token="t",
                                 extra={"use_decision_approval": False})
         adapter = GoogleSheetsAdapter(cfg)  # 无 checker 的门
         assert adapter.get_status().extra["approval_channel"] is False
