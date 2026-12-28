@@ -116,6 +116,7 @@ def discovery_doc_or_none(value: Any) -> Optional[dict]:
     if type(value) is not dict or len(value) > 512:
         return None
     out: dict = {}
+    seen: set = set()
     for key, item in value.items():
         if type(key) is not str or len(key) > 256:
             return None
@@ -123,6 +124,13 @@ def discovery_doc_or_none(value: Any) -> Optional[dict]:
                 shadow_fold_text(key) in _DISCOVERY_FIELDS
                 or _squashed(key) in _SQUASHED_DISCOVERY_FIELDS):
             return None
+        # oauth-check-f: an unknown field in exact+shadow
+        # duplicate spelling is a second identity beside the
+        # true one; canonical duplicates refuse the document.
+        folded = shadow_fold_text(key)
+        if folded in seen:
+            return None
+        seen.add(folded)
         out[key] = item
     return out
 
@@ -194,6 +202,20 @@ def _identity_or_none(text: str) -> Optional[str]:
     if folded in _RESERVED_IDENTITIES or folded.startswith(
             _RESERVED_IDENTITY_PREFIXES):
         return None
+    # oauth-check-f: Windows device aliases (CON/con.txt/COM1),
+    # trailing-dot spellings and path-traversal components rode
+    # as client/secret identities beside the true ones; stems
+    # delegate to the path authority, URN/URL client ids and
+    # namespaced secret names keep passing.
+    from src.common.path_value import _RESERVED_STEMS
+    if canonical.endswith(".") or "\\" in canonical:
+        return None
+    stem = re.split(r"[.:/]", canonical, maxsplit=1)[0].upper()
+    if stem in _RESERVED_STEMS:
+        return None
+    if any(part in (".", "..")
+           for part in re.split(r"[/:]", canonical)):
+        return None
     return canonical
 
 
@@ -212,6 +234,7 @@ def known_fields_or_none(value: Any, known: Any) -> Optional[dict]:
     known_set = frozenset(known)
     squashed_known = frozenset(_squashed(name) for name in known_set)
     out: dict = {}
+    seen: set = set()
     for key, item in value.items():
         if type(key) is not str or len(key) > 256:
             return None
@@ -219,6 +242,12 @@ def known_fields_or_none(value: Any, known: Any) -> Optional[dict]:
                 shadow_fold_text(key) in known_set
                 or _squashed(key) in squashed_known):
             return None
+        # oauth-check-f: unknown exact+shadow duplicates are a
+        # second identity; canonical duplicates refuse whole.
+        folded = shadow_fold_text(key)
+        if folded in seen:
+            return None
+        seen.add(folded)
         out[key] = item
     return out
 
@@ -493,6 +522,11 @@ def endpoint_text_or_none(value: Any) -> Optional[str]:
     text = _exact_text(value, MAX_ENDPOINT)
     if text is None or text != text.strip() or _has_control(text) \
             or any(ch.isspace() for ch in text) or _secret_shaped(text):
+        return None
+    # oauth-check-f: a backslash endpoint is read as a slash by
+    # browser/WHATWG parsers (https:\\evil, host\@evil) -- a
+    # second endpoint identity; refuse, never rewrite.
+    if "\\" in text:
         return None
     # oauth-check-d: a fullwidth/shadow spelling is a second
     # endpoint identity, and a percent-encoded secret is the
