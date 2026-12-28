@@ -5333,23 +5333,23 @@ def apply_structured_output(provider_name: str, schema: dict, response_text: str
     dict -- never a fake validated result, never a crash on
     garbage provider/schema/text shapes.
     """
-    raw = response_text if isinstance(response_text, str) else ""
+    raw = _vv.raw_response_or_empty(response_text)
     provider = _vv.required_text_or_none(provider_name)
     properties = _vv.schema_properties_or_none(schema)
     if provider is None or properties is None:
-        return {"raw_response": raw[:_vv.MAX_RESPONSE_TEXT],
+        return {"raw_response": raw,
                 "error": "invalid provider or schema shape"}
     parsed = _vv.parse_json_object(response_text)
     if parsed is None:
-        return {"raw_response": raw[:_vv.MAX_RESPONSE_TEXT],
+        return {"raw_response": raw,
                 "error": "response is not a strict JSON object"}
     for prop_name, prop_schema in properties.items():
         if prop_name not in parsed:
-            return {"raw_response": raw[:_vv.MAX_RESPONSE_TEXT],
+            return {"raw_response": raw,
                     "error": f"Missing required field: {prop_name}"}
         if not _vv.value_matches_json_type(
                 parsed[prop_name], prop_schema.get("type")):
-            return {"raw_response": raw[:_vv.MAX_RESPONSE_TEXT],
+            return {"raw_response": raw,
                     "error": f"Field {prop_name} should be "
                              f"{prop_schema.get('type')}"}
     return parsed

@@ -108,7 +108,17 @@ class PlanTaskSpec(BaseModel):
         """description 是否由模型原文给出（False = 回填了 name）。"""
         return self._description_from_model
 
-    @field_validator("name", "capability", mode="before")
+    @model_validator(mode="before")
+    @classmethod
+    def _no_shadow_keys(cls, value: Any) -> Any:
+        # Shadow spellings of known keys (fullwidth name, camel
+        # scope) beside the exact keys were silently dropped /
+        # rode as a second identity (validator-check-b).
+        if not _vv.plan_spec_keys_ok(value):
+            raise ValueError("任务 spec 携带影子键拼写，拒绝")
+        return value
+
+    @field_validator("name", mode="before")
     @classmethod
     def _required_text(cls, value: Any, info: ValidationInfo) -> str:
         # Containers/numbers are never str()-ified into a task name
@@ -116,6 +126,14 @@ class PlanTaskSpec(BaseModel):
         text = _vv.required_text_or_none(value)
         if text is None:
             raise ValueError(f"任务缺少 {info.field_name}")
+        return text
+
+    @field_validator("capability", mode="before")
+    @classmethod
+    def _capability_identity(cls, value: Any) -> str:
+        text = _vv.identity_text_or_none(value)
+        if text is None:
+            raise ValueError("任务缺少 capability")
         return text
 
     @field_validator("description", mode="before")
@@ -126,7 +144,17 @@ class PlanTaskSpec(BaseModel):
             raise ValueError("任务 description 不是有界文本")
         return text
 
-    @field_validator("assign_to", "assign_reason", mode="before")
+    @field_validator("assign_to", mode="before")
+    @classmethod
+    def _assign_identity(cls, value: Any) -> str:
+        if value is None or (type(value) is str and not value.strip()):
+            return ""
+        text = _vv.identity_text_or_none(value, cap=_vv.MAX_NAME)
+        if text is None:
+            raise ValueError("任务指派字段不是有界单行文本")
+        return text
+
+    @field_validator("assign_reason", mode="before")
     @classmethod
     def _optional_text(cls, value: Any) -> str:
         text = _vv.optional_text_or_none(value, cap=_vv.MAX_NAME)

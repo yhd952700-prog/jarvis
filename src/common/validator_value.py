@@ -19,10 +19,11 @@ import math
 import unicodedata
 from typing import Any, List, Optional
 
-from .catalog_value import label_or_none
+from .catalog_value import label_or_none, shadow_known_key, squashed_key
 from .crm_value import crm_deep_copy
 from .parse_value import parse_exact_text_or_none, parse_result_ok
 from .policy_value import bounded_value_ok, strict_int
+from .principal_names import identity_edge_refused, identity_shape_refused
 
 MAX_NAME = 200
 MAX_DESCRIPTION = 4000
@@ -34,6 +35,73 @@ MAX_RESPONSE_TEXT = 1000000
 _JSON_TYPES = {"string", "integer", "number", "boolean", "object",
                "array", "null"}
 
+# Plan spec / wrapper known keys (validator-check-b): a shadow
+# spelling (fullwidth/camel/separator/edge) beside the exact key
+# posed a second row the judged output silently dropped, and a
+# shadow scope key (``spaceId``) rode inputs downstream as a
+# cross-Space claim the exact-field strip never saw.
+PLAN_SPEC_KEYS = (
+    "name", "title", "description", "capability", "capability_id",
+    "inputs", "depends_on", "dependencies", "assign_to", "assignee",
+    "assign_reason", "reason", "space_id", "company_id",
+    "tenant_id", "workspace_id")
+PLAN_WRAPPER_KEYS = ("tasks", "subtasks", "plan", "steps",
+                     "space_id", "company_id", "tenant_id",
+                     "workspace_id")
+_SCOPE_SQUASHED = frozenset(
+    squashed_key(name) for name in
+    ("space_id", "company_id", "tenant_id", "workspace_id"))
+
+# Secret-named input keys (validator-check-b): the planner regex
+# missed bare ``token``/``auth``/``bearer``/``jwt``/``session``,
+# ``api_key2`` and ``pass_word``, so credential-named task inputs
+# rode downstream.  Squashed judgement, trailing digits folded;
+# ordinary identifiers (``author``, ``token_count``) keep.
+_SECRET_KEY_NAMES = frozenset({
+    "apikey", "accesstoken", "refreshtoken", "authtoken", "token",
+    "auth", "bearer", "jwt", "session", "sessionkey", "cookie",
+    "csrf", "csrftoken", "password", "passwd", "secret",
+    "credential", "credentials", "privatekey", "authorization",
+})
+
+
+def _secret_shaped(text: str) -> bool:
+    """Plain/split/encoded secret, distill authority (no copy)."""
+    from .distill_value import secret_shaped
+    return secret_shaped(text)
+
+
+def _secret_key_name(key: Any) -> bool:
+    if type(key) is not str:
+        return False
+    squashed = squashed_key(key).rstrip("0123456789")
+    return squashed in _SECRET_KEY_NAMES
+
+
+def identity_text_or_none(value: Any,
+                          cap: int = MAX_NAME) -> Optional[str]:
+    """Required identity text (capability / assignee).
+
+    Edge/injection spellings (``.alice`` / ``(alice)`` /
+    ``alice;rm``) pose beside the bare identity; judgement
+    delegates to the principal authority.  Display task names
+    keep the plain label face.
+    """
+    text = label_or_none(value, cap)
+    if text is None or identity_edge_refused(text) \
+            or identity_shape_refused(text) \
+            or any(ch in text for ch in ";|<>?#,"):
+        return None
+    return text
+
+
+def plan_spec_keys_ok(value: Any) -> bool:
+    """Spec dict carries no shadow spelling of a known key."""
+    if type(value) is not dict:
+        return True  # non-dict shapes judged by the model itself
+    return not any(
+        shadow_known_key(key, PLAN_SPEC_KEYS) for key in value)
+
 
 def required_text_or_none(value: Any, cap: int = MAX_NAME) -> Optional[str]:
     """Required single-line text; containers/numbers never repr."""
@@ -42,18 +110,29 @@ def required_text_or_none(value: Any, cap: int = MAX_NAME) -> Optional[str]:
 
 def optional_text_or_none(value: Any, cap: int = MAX_DESCRIPTION,
                           *, multiline: bool = False) -> Optional[str]:
-    """Optional text: None/blank read "", garbage reads None."""
+    """Optional text: None/blank read "", garbage reads None.
+
+    Exact str only (an evil subclass ``strip()`` fabricated
+    ``"admin"``), judged cap/multiline (a garbage cap crashed
+    the comparison, a truthy string read multiline), and
+    plain/split/encoded secret text never rides a description
+    or assign reason (validator-check-b).
+    """
     if value is None:
         return ""
-    if not isinstance(value, str):
+    if type(value) is not str or type(cap) is not int \
+            or not 1 <= cap <= 200_000 \
+            or multiline not in (True, False):
         return None
     text = unicodedata.normalize("NFC", value).strip()
     if len(text) > cap:
         return None
     for ch in text:
         if unicodedata.category(ch).startswith("C") and not (
-                multiline and ch in "\n\t"):
+                multiline is True and ch in "\n\t"):
             return None
+    if text and _secret_shaped(text):
+        return None
     return text
 
 
@@ -61,23 +140,35 @@ def depends_or_none(value: Any) -> Optional[List[Any]]:
     """Dependency list: bare str/int is one entry, deduped, judged."""
     if value is None:
         return []
-    if isinstance(value, (str, int)) and not isinstance(value, bool):
+    if type(value) in (str, int):
         value = [value]
-    if not isinstance(value, list) or len(value) > MAX_DEPENDS:
+    if type(value) is not list or len(value) > MAX_DEPENDS:
         return None
     out: List[Any] = []
+    seen = set()
     for item in value:
-        if isinstance(item, str):
+        if type(item) is str:
             label = label_or_none(item, MAX_NAME)
             if label is None:
                 return None
             entry: Any = label
+            # One dependency, one identity: case variants and a
+            # numeric string beside its int double-counted the
+            # same dependency (validator-check-b).
+            digits = label[1:] if label.startswith("-") else label
+            if digits.isascii() and digits.isdigit() \
+                    and len(digits) <= 18:
+                key: Any = ("n", int(label))
+            else:
+                key = ("s", label.casefold())
         else:
             index = strict_int(item)
             if index is None or not 0 <= index <= MAX_DEPEND_INDEX:
                 return None
             entry = index
-        if entry not in out:
+            key = ("n", index)
+        if key not in seen:
+            seen.add(key)
             out.append(entry)
     return out
 
@@ -90,10 +181,40 @@ def inputs_or_none(value: Any) -> Optional[dict]:
     """
     if value is None:
         return {}
-    if not isinstance(value, dict) or not bounded_value_ok(value):
+    if type(value) is not dict or not bounded_value_ok(value):
+        return None
+    if not _inputs_shape_ok(value):
         return None
     copied = crm_deep_copy(value)
-    return copied if isinstance(copied, dict) else None
+    return copied if type(copied) is dict else None
+
+
+def _inputs_shape_ok(node: Any, _depth: int = 0) -> bool:
+    """JSON shapes only; secret names/values refused whole.
+
+    Tuple/set/frozenset values silently became ``None`` in the
+    deep copy -- a different plan than the model wrote, and a
+    scope claim inside a tuple was erased instead of judged.
+    Split/encoded secret values and bare credential-named keys
+    (``token``/``auth``/``api_key2``) rode downstream
+    (validator-check-b).  Bounded judgement already ran, so
+    depth/node counts are sane here.
+    """
+    if _depth > 20:
+        return False
+    if type(node) is dict:
+        for key, item in node.items():
+            if type(key) is not str or _secret_key_name(key) \
+                    or _secret_shaped(key) \
+                    or not _inputs_shape_ok(item, _depth + 1):
+                return False
+        return True
+    if type(node) is list:
+        return all(_inputs_shape_ok(item, _depth + 1)
+                   for item in node)
+    if type(node) is str:
+        return not _secret_shaped(node)
+    return node is None or type(node) in (bool, int, float)
 
 
 def max_tasks_or_none(value: Any) -> Optional[int]:
@@ -124,11 +245,21 @@ def strip_scope_fields(node: Any, scope_fields, expected: str,
     """
     if _depth > 20:
         return "inputs.<too-deep>"
-    if isinstance(node, dict):
+    if type(scope_fields) not in (list, tuple) \
+            or not scope_fields \
+            or any(type(field) is not str for field in scope_fields) \
+            or type(expected) is not str:
+        return "inputs.<scope>"
+    if type(node) is dict:
         for field in list(node):
-            if field in scope_fields:
+            # Shadow scope spellings (spaceId / space-id /
+            # .space_id) are the same cross-Space claim as the
+            # exact field (validator-check-b).
+            if type(field) is str and (
+                    field in scope_fields
+                    or squashed_key(field) in _SCOPE_SQUASHED):
                 raw = node[field]
-                text = raw.strip() if isinstance(raw, str) else None
+                text = raw.strip() if type(raw) is str else None
                 if text is None or (text and text != expected):
                     return f"inputs.{field}"
                 del node[field]
@@ -137,7 +268,7 @@ def strip_scope_fields(node: Any, scope_fields, expected: str,
                                          expected, _depth + 1)
                 if bad:
                     return bad
-    elif isinstance(node, list):
+    elif type(node) is list:
         for item in node:
             bad = strip_scope_fields(item, scope_fields, expected,
                                      _depth + 1)
@@ -188,26 +319,56 @@ def parse_json_object(text: Any) -> Optional[dict]:
             object_pairs_hook=_reject_duplicates)
     except (json.JSONDecodeError, ValueError, RecursionError):
         return None
-    return parsed if parse_result_ok(parsed) else None
+    # Nested/extra secret never rides a validated result
+    # (validator-check-b): parse_result_ok judged the top
+    # shape, a secret under ``o.api_key`` or in an array rode.
+    if not parse_result_ok(parsed) or not _inputs_shape_ok(parsed):
+        return None
+    return parsed
+
+
+def raw_response_or_empty(text: Any) -> str:
+    """Error-face raw echo: secret text never rides back.
+
+    The documented ``raw_response`` returned the provider text
+    verbatim, secret included (validator-check-b); a
+    secret-shaped response reads empty, ordinary text keeps
+    bounded.
+    """
+    if type(text) is not str:
+        return ""
+    bounded = text[:MAX_RESPONSE_TEXT]
+    return "" if _secret_shaped(bounded) else bounded
 
 
 def schema_properties_or_none(schema: Any) -> Optional[dict]:
     """JSON-schema ``properties`` judged: dict of dicts, known types."""
     if schema is None:
         return {}
-    if not isinstance(schema, dict):
+    if type(schema) is not dict:
         return None
     properties = schema.get("properties", {})
-    if not isinstance(properties, dict) or len(properties) > 256:
+    if type(properties) is not dict or len(properties) > 256:
         return None
+    judged: dict = {}
+    seen = set()
     for name, spec in properties.items():
-        if label_or_none(name, MAX_NAME) is None \
-                or not isinstance(spec, dict):
+        # Canonical name only: a padded/fullwidth/edge spelling
+        # judged as a label but never matched the payload key,
+        # and shadow duplicates posed a second property
+        # (validator-check-b).  Return a judged copy carrying
+        # only the type -- extra spec keys (a secret enum)
+        # never ride the authority's return.
+        if label_or_none(name, MAX_NAME) != name \
+                or type(spec) is not dict \
+                or squashed_key(name) in seen:
             return None
+        seen.add(squashed_key(name))
         type_name = spec.get("type")
         if type_name is not None and type_name not in _JSON_TYPES:
             return None
-    return properties
+        judged[name] = {"type": type_name} if type_name else {}
+    return judged
 
 
 def value_matches_json_type(value: Any, type_name: Optional[str]) -> bool:
@@ -215,20 +376,20 @@ def value_matches_json_type(value: Any, type_name: Optional[str]) -> bool:
     if type_name is None:
         return True
     if type_name == "string":
-        return isinstance(value, str)
+        return type(value) is str
     if type_name == "integer":
         return strict_int(value) is not None
     if type_name == "number":
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
+        if type(value) not in (int, float):
             return False
-        return math.isfinite(value) if isinstance(value, float) \
+        return math.isfinite(value) if type(value) is float \
             else abs(value) <= 10 ** 18
     if type_name == "boolean":
-        return isinstance(value, bool)
+        return type(value) is bool
     if type_name == "object":
-        return isinstance(value, dict)
+        return type(value) is dict
     if type_name == "array":
-        return isinstance(value, list)
+        return type(value) is list
     if type_name == "null":
         return value is None
     return False

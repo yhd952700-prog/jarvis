@@ -14,7 +14,6 @@ string is one entry, and garbage is refused.  Plan semantics
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
-import re as _re
 
 from .validator_value import optional_text_or_none, required_text_or_none
 
@@ -402,33 +401,18 @@ def planner_error_parts(error: Any, refused: str) -> Dict[str, Any]:
 # unbounded, agent prompt garbage rode to the provider.
 
 
-_SECRET_INPUT_KEY = _re.compile(
-    r"(?i)(^|[_-])(api[_-]?key|access[_-]?token|refresh[_-]?token|"
-    r"auth[_-]?token|password|passwd|secret|credential|"
-    r"private[_-]?key|authorization|cookie|session[_-]?key)($|[_-])")
 MAX_PLAN_PROMPT = 20000
 
 
-def _has_secret_input_key(node: Any, depth: int = 0) -> bool:
-    if depth > 20:
-        return True
-    if isinstance(node, dict):
-        return any(
-            (isinstance(k, str) and _SECRET_INPUT_KEY.search(k))
-            or _has_secret_input_key(v, depth + 1)
-            for k, v in node.items())
-    if isinstance(node, list):
-        return any(_has_secret_input_key(v, depth + 1) for v in node)
-    return False
-
-
 def plan_inputs_or_none(value: Any) -> Optional[Dict[str, Any]]:
-    """Judged task inputs; secret-named keys refused whole."""
+    """Judged task inputs; secret-named keys refused whole.
+
+    Secret-name/value judgement is the validator authority
+    (validator-check-b deleted the weaker local regex copy
+    that missed bare ``token``/``auth``/``api_key2``).
+    """
     from .validator_value import inputs_or_none
-    inputs = inputs_or_none(value)
-    if inputs is None or _has_secret_input_key(inputs):
-        return None
-    return inputs
+    return inputs_or_none(value)
 
 
 def plan_payload_tasks_or_none(
@@ -443,6 +427,14 @@ def plan_payload_tasks_or_none(
     if type(payload) is list:
         return payload
     if type(payload) is not dict:
+        return None
+    # Shadow wrapper/scope spellings (``Tasks`` beside ``tasks``,
+    # ``spaceId``) posed a second row / cross-Space claim the
+    # exact-key reading silently dropped (validator-check-b).
+    from .catalog_value import shadow_known_key
+    from .validator_value import PLAN_WRAPPER_KEYS
+    if any(shadow_known_key(key, PLAN_WRAPPER_KEYS)
+           for key in payload):
         return None
     for field in scope_fields:
         if field in payload:
