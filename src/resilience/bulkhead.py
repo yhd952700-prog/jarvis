@@ -15,7 +15,8 @@ from collections import deque
 
 from src.common import resilience_value as rv
 from src.common.bulk_value import (
-    bulkhead_config_or_raise, bulkhead_name_or_none,
+    bulkhead_config_or_raise, bulkhead_count_or_zero,
+    bulkhead_duration_or_zero, bulkhead_name_or_none,
     bulkhead_timeout_or_raise,
 )
 from src.common.halt_value import lock_or_new
@@ -66,14 +67,14 @@ class BulkheadMetrics:
             Dictionary representation of metrics.
         """
         return {
-            "total_calls": rv.count(self.total_calls),
-            "active_calls": rv.count(self.active_calls),
-            "queued_calls": rv.count(self.queued_calls),
-            "rejected_calls": rv.count(self.rejected_calls),
-            "completed_calls": rv.count(self.completed_calls),
-            "failed_calls": rv.count(self.failed_calls),
-            "total_wait_time": rv.duration(self.total_wait_time),
-            "max_wait_time": rv.duration(self.max_wait_time),
+            "total_calls": bulkhead_count_or_zero(self.total_calls),
+            "active_calls": bulkhead_count_or_zero(self.active_calls),
+            "queued_calls": bulkhead_count_or_zero(self.queued_calls),
+            "rejected_calls": bulkhead_count_or_zero(self.rejected_calls),
+            "completed_calls": bulkhead_count_or_zero(self.completed_calls),
+            "failed_calls": bulkhead_count_or_zero(self.failed_calls),
+            "total_wait_time": bulkhead_duration_or_zero(self.total_wait_time),
+            "max_wait_time": bulkhead_duration_or_zero(self.max_wait_time),
         }
 
     def reset(self) -> None:
@@ -162,6 +163,7 @@ class Bulkhead(CallDecoratorMixin):
         self._generation = 0
         self._lock = threading.Lock()
         self._condition = threading.Condition(self._lock)
+        self._enter_local = threading.local()
 
     def _repair_locked(self) -> None:
         """Re-judge tampered internals (queue-check e).
@@ -185,12 +187,35 @@ class Bulkhead(CallDecoratorMixin):
         self._active = judged_queue_active(
             getattr(self, "_active", None), max_concurrent)
         self._queue = fifo_queue_or_new(getattr(self, "_queue", None))
-        if type(getattr(self, "_metrics", None)) is not BulkheadMetrics:
-            self._metrics = BulkheadMetrics()
+        self._repair_metrics_locked()
         if type(getattr(self, "_generation", None)) is not int:
             self._generation = 0
         self._metrics.active_calls = self._active
         self._metrics.queued_calls = fifo_len(self._queue)
+
+    def _repair_metrics_locked(self) -> None:
+        """Re-judge tampered metric fields (bulk-check b).
+
+        Type repair alone left ``total_calls="x"`` crashing
+        acquire/release/reject with TypeError and inf wait
+        times riding forever; fields re-judge via the bulk
+        authority, garbage reads 0.
+        """
+        if type(getattr(self, "_metrics", None)) is not BulkheadMetrics:
+            self._metrics = BulkheadMetrics()
+        metrics = self._metrics
+        metrics.total_calls = bulkhead_count_or_zero(metrics.total_calls)
+        metrics.active_calls = bulkhead_count_or_zero(metrics.active_calls)
+        metrics.queued_calls = bulkhead_count_or_zero(metrics.queued_calls)
+        metrics.rejected_calls = bulkhead_count_or_zero(
+            metrics.rejected_calls)
+        metrics.completed_calls = bulkhead_count_or_zero(
+            metrics.completed_calls)
+        metrics.failed_calls = bulkhead_count_or_zero(metrics.failed_calls)
+        metrics.total_wait_time = bulkhead_duration_or_zero(
+            metrics.total_wait_time)
+        metrics.max_wait_time = bulkhead_duration_or_zero(
+            metrics.max_wait_time)
 
     def _condition_or_new(self):
         condition = getattr(self, "_condition", None)
@@ -318,8 +343,7 @@ class Bulkhead(CallDecoratorMixin):
         # Release never re-judges config: a tampered config
         # must not strand a held slot forever.
         self._queue = fifo_queue_or_new(getattr(self, "_queue", None))
-        if type(getattr(self, "_metrics", None)) is not BulkheadMetrics:
-            self._metrics = BulkheadMetrics()
+        self._repair_metrics_locked()
         active = getattr(self, "_active", None)
         self._active = active if type(active) is int and active > 0 else 0
         if self._active > 0:
@@ -387,9 +411,7 @@ class Bulkhead(CallDecoratorMixin):
         with self._condition_or_new():
             self._queue = fifo_queue_or_new(
                 getattr(self, "_queue", None))
-            if type(getattr(self, "_metrics", None)) \
-                    is not BulkheadMetrics:
-                self._metrics = BulkheadMetrics()
+            self._repair_metrics_locked()
             generation = getattr(self, "_generation", None)
             self._generation = (generation + 1
                                 if type(generation) is int else 1)
@@ -420,6 +442,10 @@ class Bulkhead(CallDecoratorMixin):
                     f"Active: {self.active_count}"
                 ),
             )
+        local = getattr(self, "_enter_local", None)
+        if type(local) is not type(threading.local()):
+            local = self._enter_local = threading.local()
+        local.depth = getattr(local, "depth", 0) + 1
         return self
 
     def __exit__(
@@ -438,7 +464,14 @@ class Bulkhead(CallDecoratorMixin):
         Returns:
             False - exceptions are always propagated.
         """
-        self.release()
+        # Only a matching __enter__ on this thread releases:
+        # a stray __exit__ must never steal a holder's slot
+        # (bulk-check b: stranger exit over-admitted).
+        local = getattr(self, "_enter_local", None)
+        depth = getattr(local, "depth", 0) if local is not None else 0
+        if type(depth) is int and depth > 0:
+            local.depth = depth - 1
+            self.release()
         return False
 
     def __repr__(self) -> str:
@@ -469,6 +502,45 @@ class BulkheadRegistry:
         self._bulkheads: Dict[str, Bulkhead] = {}
         self._lock = threading.Lock()
 
+    def _registry_lock(self):
+        # Tampered lock must never crash or split the mutex.
+        self._lock = lock_or_new(getattr(self, "_lock", None))
+        return self._lock
+
+    def _repair_registry_locked(self) -> Dict[str, Bulkhead]:
+        """Re-judge tampered registry internals (bulk-check b).
+
+        Garbage containers/values crashed get/list_all or rode
+        as fake bulkheads; shadow-spelled keys were second
+        pools for one service. Exact dict, exact Bulkhead
+        values with judged config matching the canonical key,
+        first spelling wins; everything else is dropped.
+        """
+        raw = getattr(self, "_bulkheads", None)
+        repaired: Dict[str, Bulkhead] = {}
+        if type(raw) is dict:
+            for key, value in list(raw.items())[:10000]:
+                name = bulkhead_name_or_none(key)
+                if name is None or name in repaired \
+                        or type(value) is not Bulkhead:
+                    continue
+                config = getattr(value, "_config", None)
+                try:
+                    judged = bulkhead_config_or_raise(
+                        getattr(config, "max_concurrent", None),
+                        getattr(config, "max_queue_size", None),
+                        getattr(config, "queue_timeout", None),
+                        getattr(config, "name", None))
+                except ValueError:
+                    continue
+                if judged[3] != name:
+                    continue
+                repaired[name] = value
+                if len(repaired) >= 1000:
+                    break
+        self._bulkheads = repaired
+        return repaired
+
     def get_or_create(
         self,
         name: str,
@@ -478,71 +550,77 @@ class BulkheadRegistry:
     ) -> Bulkhead:
         """Get an existing bulkhead or create a new one.
 
-        Args:
-            name: Name of the bulkhead.
-            max_concurrent: Max concurrent calls (used if creating).
-            max_queue_size: Max queue size (used if creating).
-            queue_timeout: Queue timeout (used if creating).
-
-        Returns:
-            Bulkhead instance.
+        Config is judged even when the bulkhead exists, and a
+        different judged config raises instead of silently
+        keeping the old limits (bulk-check b: caller asked
+        max_concurrent=1, pool silently stayed at 100).
         """
-        name = bulkhead_name_or_none(name)
-        if name is None:
-            raise ValueError("invalid bulkhead name")
-        with self._lock:
-            if name not in self._bulkheads:
-                if len(self._bulkheads) >= 1000:
-                    raise ValueError("bulkhead registry is full")
-                self._bulkheads[name] = Bulkhead(
-                    max_concurrent=max_concurrent,
-                    max_queue_size=max_queue_size,
-                    queue_timeout=queue_timeout,
-                    name=name,
-                )
-            return self._bulkheads[name]
+        judged = bulkhead_config_or_raise(
+            max_concurrent, max_queue_size, queue_timeout, name)
+        name = judged[3]
+        with self._registry_lock():
+            bulkheads = self._repair_registry_locked()
+            existing = bulkheads.get(name)
+            if existing is not None:
+                config = existing._config
+                current = bulkhead_config_or_raise(
+                    config.max_concurrent, config.max_queue_size,
+                    config.queue_timeout, config.name)
+                if current != judged:
+                    raise ValueError(
+                        "bulkhead already exists with different config")
+                return existing
+            if len(bulkheads) >= 1000:
+                raise ValueError("bulkhead registry is full")
+            bulkheads[name] = Bulkhead(
+                max_concurrent=judged[0],
+                max_queue_size=judged[1],
+                queue_timeout=judged[2],
+                name=name,
+            )
+            return bulkheads[name]
 
     def get(self, name: str) -> Optional[Bulkhead]:
-        """Get a bulkhead by name.
-
-        Args:
-            name: Name of the bulkhead.
-
-        Returns:
-            Bulkhead instance, or None if not found.
-        """
+        """Get a bulkhead by name, or None if not found."""
         name = bulkhead_name_or_none(name)
         if name is None:
             return None
-        with self._lock:
-            return self._bulkheads.get(name)
+        with self._registry_lock():
+            return self._repair_registry_locked().get(name)
 
     def remove(self, name: str) -> bool:
-        """Remove a bulkhead from the registry.
+        """Remove an idle bulkhead; in-use removal is refused.
 
-        Args:
-            name: Name of the bulkhead to remove.
-
-        Returns:
-            True if removed, False if not found.
+        Removing a held/queued pool let get_or_create mint a
+        second pool for the same service while the first was
+        still held -- isolation silently split (bulk-check b).
         """
         name = bulkhead_name_or_none(name)
         if name is None:
             return False
-        with self._lock:
-            if name in self._bulkheads:
-                del self._bulkheads[name]
-                return True
-            return False
+        with self._registry_lock():
+            bulkheads = self._repair_registry_locked()
+            bulkhead = bulkheads.get(name)
+            if bulkhead is None:
+                return False
+            try:
+                in_use = bulkhead.active_count > 0 \
+                    or bulkhead.queue_count > 0
+            except ValueError:
+                in_use = False
+            if in_use:
+                return False
+            del bulkheads[name]
+            return True
 
     def list_all(self) -> Dict[str, BulkheadMetrics]:
-        """Get metrics for all registered bulkheads.
-
-        Returns:
-            Dictionary mapping bulkhead names to their metrics.
-        """
-        with self._lock:
-            return {
-                name: bulkhead.metrics
-                for name, bulkhead in self._bulkheads.items()
-            }
+        """Get metrics for all registered bulkheads."""
+        with self._registry_lock():
+            items = list(self._repair_registry_locked().items())
+        out: Dict[str, BulkheadMetrics] = {}
+        for name, bulkhead in items:
+            try:
+                out[name] = bulkhead.metrics
+            except ValueError:
+                continue
+        return out
