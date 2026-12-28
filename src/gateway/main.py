@@ -1308,8 +1308,9 @@ class HostGuardMiddleware:
        WebSocket scope 同样过 Host 闸门（2026-11-14 D 组修复：A2a 把
        ``/v1/a2a/ws/status`` 挂进网关后，WS 路由不再是“不存在所以安全”；
        伪造 Host 的 WS 握手发 ``websocket.close`` 1008 拒绝，不到达内层应用。
-       WS 端点自身的 Origin/令牌校验不在这里做，见 ``a2a.py`` 的备注与
-       ``tests/gateway/test_loopback_defaults_and_host_guard.py`` 的说明）。
+       WS 握手 Origin 同样过闸（websocket-check：端点删除后
+       _ws_viewer 无调用方，闸门不查则跨站直连握手 CSWSH；
+       判定归 websocket_value，无 Origin 本机客户端靠令牌）。
     2) **Origin**：写方法若带 ``Origin`` 且与白名单**完整来源**（scheme +
        host + port）不完全一致，直接 403 并写安全日志。**不按主机名回落**：
        IP 字面量或同主机不同端口/协议都不是同源。不能只靠 CORS —— CORS 只
@@ -1453,6 +1454,10 @@ class HostGuardMiddleware:
             headers_from_asgi_scope,
             scope_header_conflicts,
         )
+        from ..common.websocket_value import (
+            WS_CONFLICT_HEADERS as _WS_CONFLICT_HEADERS,
+            websocket_handshake_allowed,
+        )
 
         conflicts = scope_header_conflicts(
             scope.get("headers"),
@@ -1464,7 +1469,8 @@ class HostGuardMiddleware:
              # 前置网关读法可不一致（令牌歧义）。
              "authorization", "x-jarvis-token", "x-liuhao-token",
              "x-jarvis-metrics-token")
-            + FORWARDED_IDENTITY_HEADERS,
+            + FORWARDED_IDENTITY_HEADERS
+            + _WS_CONFLICT_HEADERS,
         )
         # 畸形头对走 http_headers 权威判定，拒绝不崩 500。
         headers = None
@@ -1505,6 +1511,36 @@ class HostGuardMiddleware:
                 await response(scope, receive, send)
             return
         if websocket:
+            # WS 握手 Origin 闸（websocket-check）：带 Origin
+            # 须同源或白名单/回环/LAN 放行，跨站/null 拒绝；
+            # 无 Origin 本机客户端靠端点令牌，Sec-Fetch-Site
+            # 明示 cross-site 例外 fail-closed。
+            ws_origin = headers.get("origin")
+            forwarded = bool(
+                headers.get("x-forwarded-for")
+                or headers.get("forwarded")
+                or headers.get("x-forwarded-host")
+                or headers.get("x-forwarded-proto")
+                or headers.get("x-forwarded-port")
+                or _forwarded_identity_present(headers))
+            allowlisted = bool(ws_origin) and (
+                self._origin_allowed(ws_origin, client_host)
+                or self._same_origin_loopback_allowed(
+                    ws_origin, raw_host, client_host,
+                    forwarded=forwarded)
+                or self._lan_origin_allowed(ws_origin, raw_host))
+            if not websocket_handshake_allowed(
+                ws_origin, raw_host,
+                headers.get("sec-fetch-site"),
+                allowlisted=allowlisted,
+            ):
+                logger.warning(
+                    "SECURITY_REJECTED reason=cross_site_websocket "
+                    "path=%s client=%s",
+                    scope.get("path"), client_host,
+                )
+                await send({"type": "websocket.close", "code": 1008})
+                return
             await self.app(scope, receive, send)
             return
 
