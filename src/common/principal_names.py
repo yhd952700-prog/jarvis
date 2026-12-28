@@ -136,9 +136,12 @@ def normalize_principal(principal: object) -> str:
     # so approvers/subtree listed one owner twice and a shadow
     # spelling self-approved.  NFC + Zs folding + whitespace
     # collapse is the one identity (human_value shape).
+    # Compatibility spellings are one identity too
+    # (principal-check-j): fullwidth / math-bold ``alice``
+    # posed beside ``alice`` as a second principal.
     value = "".join(
         " " if unicodedata.category(ch) == "Zs" else ch
-        for ch in unicodedata.normalize("NFC", value))
+        for ch in unicodedata.normalize("NFKC", value))
     value = " ".join(value.split())
     while True:
         match = re.match(r"human *:", value)
@@ -219,8 +222,25 @@ def principal_or_none(value: Any) -> Optional[str]:
     # principal:/__unassigned__/global_legacy) posed as
     # principals beside the reserved identities.
     squashed = _squashed_shadow(canonical)
-    if squashed in (UNASSIGNED_PRINCIPAL, "global_legacy") or squashed.startswith(
+    # Reserved placeholders are never principals either
+    # (principal-check-j; session_value reserved-id shape):
+    # ``null``/``none``/``undefined``/``n/a`` in any spelling
+    # rode as accounts beside the missing-owner sentinel.
+    if squashed in (UNASSIGNED_PRINCIPAL, "global_legacy",
+                    "null", "none", "undefined", "n/a") \
+            or squashed.startswith(
             (RESERVED_PRINCIPAL_PREFIX, RESERVED_ROLE_PREFIX)):
+        return None
+    # Mixed-script homoglyph shadow (principal-check-j):
+    # Cyrillic/Greek lookalikes inside an ASCII name are a
+    # second ``alice``; a pure-script name is a real name.
+    if any(ch in _HOMOGLYPHS for ch in canonical) and any(
+            ch.isascii() and ch.isalpha() for ch in canonical):
+        return None
+    # Enclosing/combining-symbol marks are invisible shadow
+    # padding on a visible name (principal-check-j).
+    if any(unicodedata.category(ch) == "Me"
+           or "\u20d0" <= ch <= "\u20f0" for ch in canonical):
         return None
     # A secret-shaped principal is a leaked credential riding every
     # identity surface, never an account (principal-check-g; lazy
