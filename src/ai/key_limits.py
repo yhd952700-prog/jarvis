@@ -23,7 +23,6 @@
 """
 
 from __future__ import annotations
-import math
 
 import json
 import logging
@@ -38,6 +37,14 @@ from src._time import utc_now_iso as _now_iso
 from src.common.singleton import LazySingleton
 from src.common.bool_value import parse_bool
 from src.common.principal_names import principal_or_none
+from src.common.key_value import (
+    judged_allowed_models,
+    judged_config_id,
+    judged_key_reason,
+    judged_key_status,
+    judged_period_days,
+    judged_spend_cap,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -85,78 +92,29 @@ def _audit(action: str, actor: str, config_id: str, outcome: str, **fields: Any)
             module="src.ai.key_limits",
             outcome=outcome,
             actor=principal_or_none(actor) or "",  # principal-check-c
-            model_config_id=str(config_id or ""),
+            model_config_id=judged_config_id(config_id) or "",
             **fields,
         )
     except Exception as exc:  # noqa: BLE001 - 审计失败要留痕，但不能阻断主链路
         logger.error(
             "key-limit audit emit failed action=%s config=%s: %s",
             action,
-            config_id,
+            judged_config_id(config_id) or "",
             exc,
             exc_info=True,
         )
 
 
 def _cap_or_none(value: Any) -> Optional[float]:
-    """Usable spend cap or None: finite, >= 0, never bool.
-
-    Numeric strings keep the existing setter contract, but
-    Python-only float forms (``1_0``) are not money text.
-    Boundary validation only; over/under judgement stays in
-    the TS key-limit core.
-    """
-    if value is None or isinstance(value, bool):
-        return None
-    if isinstance(value, str):
-        text = value.strip()
-        if not text or "_" in text:
-            return None
-        value = text
-    try:
-        cap = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    if not math.isfinite(cap) or cap < 0:
-        return None
-    return cap
+    return judged_spend_cap(value)
 
 
 def _period_or_none(value: Any) -> Optional[int]:
-    """Usable period days (1..366) or None; never bool."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, float) and not value.is_integer():
-        return None
-    if isinstance(value, str):
-        text = value.strip()
-        if not text.lstrip("+-").isdigit():
-            return None
-        value = int(text)
-    try:
-        period = int(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    return period if 1 <= period <= 366 else None
+    return judged_period_days(value)
 
 
 def _allowed_or_none(value: Any) -> Optional[List[str]]:
-    """Cleaned allowed-model list, or None when shape is bad.
-
-    A bare string is one model name typed wrong, never a list
-    of single characters; non-string items are not model ids.
-    Empty list reads as no restriction (existing contract).
-    """
-    if not isinstance(value, (list, tuple)):
-        return None
-    cleaned: List[str] = []
-    for item in value:
-        if not isinstance(item, str):
-            return None
-        name = item.strip()
-        if name and name not in cleaned:
-            cleaned.append(name)
-    return cleaned
+    return judged_allowed_models(value)
 
 
 class KeyLimitStore:
@@ -166,9 +124,13 @@ class KeyLimitStore:
         # B23：默认落 Model Hub DB（与 catalogue 同库）；显式
         # db_path / JARVIS_KEY_LIMITS_DB 仍可覆盖（测试隔离），
         # 覆盖时不迁旧库（除非 JARVIS_KEY_LIMITS_LEGACY_DB 明示）。
+        if db_path is not None and type(db_path) is not str:
+            raise ValueError("key limits db path shape invalid")
         explicit = db_path or os.environ.get(ENV_DB, "").strip() or None
         if explicit:
-            self._db_path = str(explicit)
+            if len(explicit) > 4096 or "\x00" in explicit:
+                raise ValueError("key limits db path shape invalid")
+            self._db_path = explicit
             self._legacy_db = os.environ.get(
                 "JARVIS_KEY_LIMITS_LEGACY_DB", "").strip() or None
         else:
@@ -205,7 +167,9 @@ class KeyLimitStore:
                 self._db_path) or not os.path.isfile(legacy):
             return
         try:
-            src = sqlite3.connect(f"file:{legacy}?mode=ro", uri=True)
+            from urllib.parse import quote as _q
+            src = sqlite3.connect(
+                f"file:{_q(legacy)}?mode=ro", uri=True)
             try:
                 rows = src.execute(
                     "SELECT config_id, allowed_models, period_days,"
@@ -214,9 +178,33 @@ class KeyLimitStore:
             finally:
                 src.close()
         except sqlite3.Error:
-            logger.warning("legacy key_limits db %s unreadable", legacy,
+            logger.warning("legacy key_limits db unreadable",
                            exc_info=True)
             return
+        clean_rows = []
+        for row in rows[:10000]:
+            cid = judged_config_id(row[0])
+            status = judged_key_status(row[4])
+            reason = judged_key_reason(row[5])
+            if cid is None or status is None or reason is None:
+                continue
+            if row[1]:
+                try:
+                    parsed = json.loads(row[1]) \
+                        if type(row[1]) is str and len(row[1]) <= 65536 \
+                        else None
+                except ValueError:
+                    parsed = None
+                if judged_allowed_models(parsed) is None:
+                    continue
+            if row[3] is not None and judged_spend_cap(row[3]) is None:
+                continue
+            clean_rows.append((cid, row[1], row[2], row[3], status,
+                               reason,
+                               row[6] if type(row[6]) is str
+                               and len(row[6]) <= 64 else "",
+                               principal_or_none(row[7]) or ""))
+        rows = clean_rows
         if rows:
             conn.executemany(
                 "INSERT OR IGNORE INTO key_limits (config_id,"
@@ -256,26 +244,39 @@ class KeyLimitStore:
             cap = _cap_or_none(row["spend_cap"])
             if cap is None:
                 invalid_fields.append("spend_cap")
-        status = str(row["status"] or "")
-        if status not in _KEY_STATUSES:
+        status = judged_key_status(row["status"])
+        if status is None:
             invalid_fields.append("status")
             status = STATUS_ACTIVE
+        cid = judged_config_id(row["config_id"])
+        if cid is None:
+            invalid_fields.append("config_id")
+            cid = ""
+        reason = judged_key_reason(row["status_reason"])
+        if reason is None:
+            invalid_fields.append("status_reason")
+            reason = ""
+        updated = row["updated_at"]
+        if type(updated) is not str or len(updated) > 64:
+            if updated not in (None, ""):
+                invalid_fields.append("updated_at")
+            updated = ""
         return {
-            "config_id": row["config_id"],
+            "config_id": cid,
             "allowed_models": allowed,
             "period_days": period,
             "spend_cap": cap,
             "status": status,
             "invalid": bool(invalid_fields),
             "invalid_fields": invalid_fields,
-            "status_reason": str(row["status_reason"] or ""),
-            "updated_at": str(row["updated_at"] or ""),
+            "status_reason": reason,
+            "updated_at": updated,
             "updated_by": principal_or_none(row["updated_by"]) or "",
         }
 
     def get(self, config_id: str) -> Optional[Dict[str, Any]]:
-        cid = str(config_id or "").strip()
-        if not cid:
+        cid = judged_config_id(config_id)
+        if cid is None:
             return None
         with self._lock:
             conn = self._connect()
@@ -297,8 +298,8 @@ class KeyLimitStore:
 
         ``allowed_models`` 传空列表 = 清空范围限制（存 NULL = 不限范围）。
         """
-        cid = str(config_id or "").strip()
-        if not cid:
+        cid = judged_config_id(config_id)
+        if cid is None:
             raise ValueError("config_id 不能为空")
         current = self.get(cid) or {
             "allowed_models": None,
@@ -390,11 +391,15 @@ class KeyLimitStore:
         reason: str = "",
         actor: str = "",
     ) -> Dict[str, Any]:
-        cid = str(config_id or "").strip()
-        if not cid:
+        cid = judged_config_id(config_id)
+        if cid is None:
             raise ValueError("config_id 不能为空")
-        if status not in _KEY_STATUSES:
-            raise ValueError(f"未知 Key 状态：{status}")
+        status = judged_key_status(status)
+        if status is None:
+            raise ValueError("未知 Key 状态")
+        reason = judged_key_reason(reason)
+        if reason is None:
+            raise ValueError("状态原因形状无效")
         current = self.get(cid)
         with self._lock:
             conn = self._connect()
@@ -408,7 +413,7 @@ class KeyLimitStore:
                             cid,
                             DEFAULT_PERIOD_DAYS,
                             status,
-                            str(reason or ""),
+                            reason,
                             _now_iso(),
                             principal_or_none(actor) or "",
                         ),
@@ -419,7 +424,7 @@ class KeyLimitStore:
                         " updated_at = ?, updated_by = ? WHERE config_id = ?",
                         (
                             status,
-                            str(reason or ""),
+                            reason,
                             _now_iso(),
                             principal_or_none(actor) or "",
                             cid,
@@ -431,7 +436,7 @@ class KeyLimitStore:
             cid,
             "success" if status == STATUS_ACTIVE else "failure",
             status=status,
-            reason=str(reason or ""),
+            reason=reason,
         )
         return self.get(cid) or {}
 

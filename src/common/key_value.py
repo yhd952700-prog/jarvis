@@ -68,3 +68,101 @@ def integrity_tag_state(value) -> str:
             return "invalid"
         return "tagged"
     return "invalid"
+
+
+# --- key-limit store shapes (key-check-c) ------------------------------- #
+# A container config_id/reason stringified (secret included) into the
+# limit table, an evil-eq status was stored as garbage, allowed-model
+# lists and reasons were unbounded, and evil float/str hooks ran on
+# cap/period. Exact types only; hooks never run; nothing echoes.
+
+import math as _math
+
+_KEY_STATUSES = frozenset({"active", "limit_exceeded", "revoked"})
+_MAX_CONFIG_ID = 256
+_MAX_REASON = 1000
+_MAX_MODEL = 256
+_MAX_MODELS = 256
+
+
+def _exact_text(value, limit, *, single_line=True):
+    if type(value) is not str:
+        return None
+    text = value.strip()
+    if not text or len(text) > limit:
+        return None
+    if "\x00" in text:
+        return None
+    if single_line and any(ord(c) < 0x20 or ord(c) == 0x7F for c in text):
+        return None
+    return text
+
+
+def judged_config_id(value):
+    """Exact bounded single-line config id, or None."""
+    return _exact_text(value, _MAX_CONFIG_ID)
+
+
+def judged_key_status(value):
+    """Exact known key status, or None (evil-eq never matches)."""
+    if type(value) is str and value in _KEY_STATUSES:
+        return value
+    return None
+
+
+def judged_key_reason(value):
+    """Bounded reason text; None/empty reads empty, garbage None."""
+    if value is None:
+        return ""
+    if type(value) is not str or len(value) > _MAX_REASON \
+            or "\x00" in value:
+        return None
+    return value
+
+
+def judged_allowed_models(value):
+    """Cleaned model list, or None when shape is bad/unbounded."""
+    if type(value) not in (list, tuple) or len(value) > _MAX_MODELS:
+        return None
+    cleaned = []
+    for item in value:
+        name = _exact_text(item, _MAX_MODEL)
+        if name is None:
+            return None
+        if name not in cleaned:
+            cleaned.append(name)
+    return cleaned
+
+
+def judged_spend_cap(value):
+    """Finite non-negative cap, or None; exact types, hooks never run."""
+    if type(value) is str:
+        text = value.strip()
+        if not text or len(text) > 64 or "_" in text:
+            return None
+        value = text
+    elif type(value) not in (int, float):
+        return None
+    try:
+        cap = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not _math.isfinite(cap) or cap < 0:
+        return None
+    return cap
+
+
+def judged_period_days(value):
+    """Period 1..366, or None; exact types only."""
+    if type(value) is str:
+        text = value.strip()
+        if len(text) > 8 or not text.lstrip("+-").isdigit():
+            return None
+        value = int(text)
+    elif type(value) is float:
+        if not value.is_integer():
+            return None
+        value = int(value)
+    elif type(value) is not int:
+        return None
+    return value if 1 <= value <= 366 else None
