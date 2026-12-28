@@ -76,7 +76,8 @@ from src.common.lease_value import (
     redis_text_or_none, ttl_seconds_or_none,
     MAX_ETCD_SCAN_KEYS, etcd_base_url_or_none, etcd_counter_or_none,
     etcd_endpoint_or_none, etcd_flag_or_none, etcd_key_or_none,
-    etcd_kvs_or_none, etcd_row_or_none, etcd_value_or_none)
+    etcd_kvs_or_none, etcd_row_or_none, etcd_value_or_none,
+    etcd_version_or_none)
 from src.common.http_client import httpx_client
 
 from src.kernels.execution.fence import (
@@ -1614,19 +1615,9 @@ class _EtcdHttpAdapter:
         data = self._post("/kv/range",
                           {"key": self._enc(self._key_bytes(key))})
         # version-check-c: 垃圾响应形状/version 绝不 int() 强转
-        # 崩或回吐原文；判定唯一权威 version_value，fail-closed。
-        kvs = data.get("kvs") if isinstance(data, dict) else None
-        if kvs is None:
-            return 0
-        if not isinstance(kvs, list) or not kvs:
-            if isinstance(kvs, list):
-                return 0
-            raise CoordinationUnavailableError(
-                "etcd range returned invalid kvs")
-        first = kvs[0]
-        judged = judged_counter_version(
-            first.get("version") if isinstance(first, dict) else None,
-            allow_text=True)
+        # 崩或回吐原文；etcd-check-b: 别家键/多行读成本键
+        # version，CAS 拿外国计数器判定。判定归 lease 权威。
+        judged = etcd_version_or_none(data, key)
         if judged is None:
             raise CoordinationUnavailableError(
                 "etcd range returned invalid version")
@@ -2110,11 +2101,16 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
                 if etcd_key_or_none(key) is None \
                         or not key.startswith(pattern):
                     continue
-                if key.endswith(":caps") or key.endswith(":epoch"):
+                # Shadow spellings of the bookkeeping keys
+                # (:CAPS/:EPOCH/__GLOBAL_TOKEN__/CONSUMED:)
+                # counted as live leases (etcd-check-b).
+                folded = key.casefold()
+                if folded.endswith((":caps", ":epoch")):
                     continue
-                if key == self._token_key:
+                if folded == self._token_key.casefold():
                     continue
-                if key.startswith(f"{self._prefix}consumed:"):
+                if folded.startswith(
+                        f"{self._prefix}consumed:".casefold()):
                     continue
                 live += 1
             return live

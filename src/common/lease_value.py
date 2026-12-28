@@ -528,6 +528,40 @@ def etcd_row_or_none(value: Any):
     return holder, token, era, caps
 
 
+def _etcd_host_or_none(host: str) -> Optional[str]:
+    """Canonical etcd host, or None (one spelling per host).
+
+    Underscore/trailing-dot/over-long-label hosts are second
+    endpoint spellings beside the real host (lease-check-e);
+    hex/octal/decimal IP forms and fullwidth hosts are the
+    same second identity (etcd-check-b: ``0x7f000001``,
+    ``0177.0.0.1``, ``2130706433``, fullwidth localhost rode
+    the gateway URL beside ``127.0.0.1``/``localhost``).
+    Labels are DNS-shaped ASCII; case folds to one host.
+    """
+    if not host or len(host) > 253 or host.endswith(".") \
+            or host.startswith((".", "-")) or ".." in host:
+        return None
+    labels = host.split(".")
+    if any(not label or len(label) > 63
+           or label.startswith("-") or label.endswith("-")
+           or any(not (ch.isascii() and ch.isalnum())
+                  and ch != "-" for ch in label)
+           for label in labels):
+        return None
+    if all(label.isdigit() for label in labels):
+        # Numeric host: only a canonical dotted quad; a single
+        # decimal integer or leading-zero (octal) labels are
+        # second spellings of the same address.
+        if len(labels) != 4 or any(
+                len(label) > 1 and label.startswith("0")
+                or int(label) > 255 for label in labels):
+            return None
+    elif len(labels) == 1 and labels[0].casefold().startswith("0x"):
+        return None
+    return host.casefold()
+
+
 def etcd_endpoint_or_none(value: Any) -> Optional[Tuple[str, int]]:
     """One etcd endpoint ``host[:port]`` / ``[ipv6][:port]``.
 
@@ -545,8 +579,14 @@ def etcd_endpoint_or_none(value: Any) -> Optional[Tuple[str, int]]:
             return None
         host, rest = judged[:end + 1], judged[end + 1:]
         inner = host[1:-1]
-        if not inner or any(ch not in "0123456789abcdefABCDEF:."
-                            for ch in inner):
+        # Garbage IPv6 (``::ffff:999.1.1.1``, nine groups,
+        # ``12345::``) rode connect() beside the real address
+        # (etcd-check-b); the stdlib parser is the judgement.
+        import ipaddress
+
+        try:
+            host = f"[{ipaddress.IPv6Address(inner).compressed}]"
+        except ValueError:
             return None
         if rest:
             if not rest.startswith(":"):
@@ -559,23 +599,13 @@ def etcd_endpoint_or_none(value: Any) -> Optional[Tuple[str, int]]:
         port = etcd_counter_or_none(port_s, low=1)
         if port is None or port > 65535 or ":" in host:
             return None
-    if not host or host.startswith((".", "-")) or ".." in host:
+    if not host:
         return None
     if not host.startswith("["):
-        # Underscore/trailing-dot/over-long-label/hex-IP hosts
-        # are second endpoint spellings beside the real host
-        # (lease-check-e); labels are DNS-shaped, ASCII only.
-        if len(host) > 253 or host.endswith("."):
+        judged_host = _etcd_host_or_none(host)
+        if judged_host is None:
             return None
-        labels = host.split(".")
-        if any(not label or len(label) > 63
-               or label.startswith("-") or label.endswith("-")
-               or any(not (ch.isascii() and ch.isalnum())
-                      and ch != "-" for ch in label)
-               for label in labels):
-            return None
-        if len(labels) == 1 and labels[0].casefold().startswith("0x"):
-            return None
+        host = judged_host
     return host, port
 
 
@@ -602,13 +632,56 @@ def etcd_base_url_or_none(value: Any) -> Optional[str]:
     if parts.query or parts.fragment or (
             port is not None and not 1 <= port <= 65535):
         return None
-    return judged.rstrip("/")
+    # Host second spellings (trailing dot, hex/octal/decimal
+    # IP, fullwidth) rode the gateway URL beside the real
+    # host (etcd-check-b); same host judgement as endpoints,
+    # scheme/host case folds to one URL identity.
+    hostname = parts.hostname
+    if not hostname:
+        return None
+    if ":" in hostname:
+        import ipaddress
+
+        try:
+            host = f"[{ipaddress.IPv6Address(hostname).compressed}]"
+        except ValueError:
+            return None
+    else:
+        host = _etcd_host_or_none(hostname)
+        if host is None:
+            return None
+    netloc = host if port is None else f"{host}:{port}"
+    return f"{parts.scheme.casefold()}://{netloc}" \
+        f"{parts.path.rstrip('/')}"
 
 
 def etcd_key_or_none(value: Any) -> Optional[str]:
-    """Exact bounded etcd key; containers never repr-ride."""
+    """Exact bounded etcd key; containers never repr-ride.
+
+    Encoded/fullwidth/ADS/device/dot-segment spellings are
+    second keys beside the bare lease key (etcd-check-b:
+    ``jarvis%3alease%3aalice`` and the fullwidth spelling
+    counted/scanned as a different lease, ``alice:ads`` /
+    ``CON`` segments rode count_live). Encoded judgement
+    delegates to grant, device stems to path -- no copies.
+    """
     if type(value) is not str or not value \
             or len(value) > MAX_ETCD_KEY_CHARS or _unsafe_text(value):
+        return None
+    if unicodedata.normalize("NFKC", value) != value \
+            or value != value.strip() or value.endswith("."):
+        return None
+    from src.common.grant_value import _encoded_shadow
+    from src.common.path_value import _windows_alias_stem
+
+    if _encoded_shadow(value):
+        return None
+    segments = value.replace("\\", "/").replace(":", "/").split("/")
+    if any(segment in (".", "..")
+           or segment.casefold() == "ads"
+           or segment.startswith("$")
+           or _windows_alias_stem(segment)
+           for segment in segments if segment):
         return None
     return value
 
@@ -647,12 +720,24 @@ def etcd_kvs_or_none(value: Any):
         return None
     kvs = value.get("kvs")
     if kvs is None:
-        return []
+        kvs = []
     if type(kvs) is not list or len(kvs) > MAX_ETCD_SCAN_KEYS:
+        return None
+    # Envelope consistency (etcd-check-b): a count that does
+    # not match the rows, or a truncated (``more``) scan read
+    # as complete, silently hid live leases from count_live;
+    # duplicate keys last-won in get_prefix (mallory row
+    # replaced alice). Garbage shapes fail closed.
+    if "count" in value:
+        count = etcd_counter_or_none(value.get("count"))
+        if count is None or count != len(kvs):
+            return None
+    if "more" in value and value.get("more") is not False:
         return None
     from src.common.base64_codec import b64_decode
 
     out = []
+    seen = set()
     for item in kvs:
         if type(item) is not dict:
             return None
@@ -668,7 +753,48 @@ def etcd_kvs_or_none(value: Any):
         except Exception:  # noqa: BLE001 - garbage gateway shape
             return None
         if etcd_key_or_none(key_text) is None \
-                or etcd_value_or_none(val) is None:
+                or etcd_value_or_none(val) is None \
+                or key_text in seen:
             return None
+        seen.add(key_text)
         out.append((key_text, val))
     return out
+
+
+def etcd_version_or_none(value: Any, key: Any) -> Optional[int]:
+    """Gateway range reply judged for one key's version.
+
+    Another key's row (or several rows) read as this key's
+    version (etcd-check-b), so CAS expected-version was
+    judged against a foreign counter. Exactly the asked
+    key's single row counts; absence is version 0. Version
+    text judgement delegates to version_value.
+    """
+    judged_key = etcd_key_or_none(key)
+    if judged_key is None or type(value) is not dict:
+        return None
+    kvs = value.get("kvs")
+    if kvs is None:
+        return 0
+    if type(kvs) is not list or len(kvs) > 1:
+        return None
+    if not kvs:
+        return 0
+    item = kvs[0]
+    if type(item) is not dict:
+        return None
+    raw_key = item.get("key")
+    if type(raw_key) is not str or len(raw_key) > 16384:
+        return None
+    from src.common.base64_codec import b64_decode
+    from src.common.version_value import judged_counter_version
+
+    try:
+        key_text = b64_decode(raw_key).decode("utf-8") \
+            if raw_key else ""
+    except Exception:  # noqa: BLE001 - garbage gateway shape
+        return None
+    if key_text != judged_key:
+        return None
+    return judged_counter_version(item.get("version"),
+                                  allow_text=True)
