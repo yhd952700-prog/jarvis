@@ -88,6 +88,11 @@ def chat_label_or_none(value: Any, max_chars: int) -> Optional[str]:
     label = draft_label_or_none(value)
     if label is None or len(label) > max_chars:
         return None
+    if label:
+        # Secret-shaped labels (participant/title/bot names) never ride.
+        from .redaction import contains_secret
+        if contains_secret(label):
+            return None
     return label
 
 
@@ -407,8 +412,11 @@ def shared_participant_names_or_none(value: Any) -> Optional[List[str]]:
         name = chat_label_or_none(item, SHARED_BOT_MAX_CHARS)
         if not name:
             return None
-        out.append(name)
-    return out
+        if name not in out:
+            out.append(name)
+    # Gate lists obey the same participant cap as creation;
+    # duplicates fold instead of inflating the gate scan.
+    return out if len(out) <= SHARED_MAX_PARTICIPANTS else None
 
 
 def stored_shared_title(value: Any) -> str:

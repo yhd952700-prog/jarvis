@@ -207,6 +207,7 @@ def record_turn(
     # stringify into the record, a bare responsible string must
     # not split into characters, text is bounded.
     from src.common.human_value import (
+        MAX_PARTICIPANTS, MAX_PARTICIPANT_SESSIONS,
         judged_id, judged_optional_id, judged_responsible, judged_text)
     from ..common.principal_names import normalize_principal
 
@@ -226,16 +227,25 @@ def record_turn(
         sessions = {}
         state["participants"] = sessions
     existing = sessions.get(session)
-    if type(existing) is dict and owner_clean:
-        # 续记门（backend-five21）：他人会话不许续记/污染参与者
-        # 记录，root 除外；中性报错不泄漏会话存在性细节。
-        # human: spelling of the owner is the same person.
+    if type(existing) is dict:
+        # 续记门（backend-five21 + participant-check）：有主会话
+        # 只有 owner 本人/root 可续记，无 owner 调用不得污染；
+        # 无主存量会话不许被具名调用方认领（认领即读到旧发言），
+        # 只有进程内无 owner 口径可续。human: 拼写同一人。
+        # 中性报错不泄漏会话存在性细节。
         record_owner = normalize_principal(existing.get("owner"))
-        if record_owner and record_owner != normalize_principal(owner_clean):
-            from .space_guard import principal_is_root
+        if record_owner:
+            if normalize_principal(owner_clean) != record_owner:
+                from .space_guard import principal_is_root
 
-            if not principal_is_root(owner_clean):
-                raise ValueError("这个会话还没记过多人对话，谁参与了什么还没记下来。")
+                if not owner_clean or not principal_is_root(owner_clean):
+                    raise ValueError(
+                        "这个会话还没记过多人对话，谁参与了什么还没记下来。")
+        elif owner_clean:
+            raise ValueError(
+                "这个会话还没记过多人对话，谁参与了什么还没记下来。")
+    elif session not in sessions and len(sessions) >= MAX_PARTICIPANT_SESSIONS:
+        raise ValueError("参与者会话记录已满，暂时记不下新会话。")
     if type(existing) is not dict:
         existing = {"session_id": session, "owner": owner_clean,
                     "participants": {}, "updated_at": _now_iso()}
@@ -246,6 +256,9 @@ def record_turn(
         people = {}
         record["participants"] = people
     person = people.get(who)
+    if type(person) is not dict and who not in people \
+            and len(people) >= MAX_PARTICIPANTS:
+        raise ValueError("这个会话的参与者已满，暂时记不下新参与者。")
     if type(person) is not dict:
         person = {"name": who, "said": [], "responsible": []}
         people[who] = person

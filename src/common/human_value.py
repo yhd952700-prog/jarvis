@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 __all__ = [
+    "MAX_PARTICIPANTS", "MAX_PARTICIPANT_SESSIONS",
     "clean_notice_audit", "clean_op_log", "clean_participant_rows",
     "clean_wait_record", "judged_context", "judged_id",
     "judged_limit", "judged_optional_id", "judged_question",
@@ -23,6 +24,8 @@ __all__ = [
 ]
 
 MAX_ID = 256
+MAX_PARTICIPANTS = 100
+MAX_PARTICIPANT_SESSIONS = 1000
 MAX_QUESTION = 4000
 MAX_CONTEXT = 20000
 
@@ -33,14 +36,26 @@ def _bad(value: Any, limit: int, *, multiline: bool = False) -> bool:
     return any(
         (ord(c) < 32 and not (multiline and c in "\n\t"))
         or 0x7F <= ord(c) <= 0x9F or 0xD800 <= ord(c) <= 0xDFFF
+        # bidi/format chars spoof participant names/text on screen
+        or 0x200B <= ord(c) <= 0x200F or 0x202A <= ord(c) <= 0x202E
+        or 0x2066 <= ord(c) <= 0x2069 or ord(c) == 0xFEFF
         for c in value)
 
 
+def _secret(value: str) -> bool:
+    from .redaction import contains_secret
+    return contains_secret(value)
+
+
 def judged_id(value: Any) -> Optional[str]:
-    """Exact bounded single-line non-blank id, else None."""
+    """Exact bounded single-line non-blank id, else None.
+
+    Secret-shaped ids never ride as a participant/session name.
+    """
     if _bad(value, MAX_ID) or not value.strip():
         return None
-    return value.strip()
+    clean = value.strip()
+    return None if _secret(clean) else clean
 
 
 def judged_optional_id(value: Any) -> Optional[str]:
@@ -49,19 +64,21 @@ def judged_optional_id(value: Any) -> Optional[str]:
         return ""
     if _bad(value, MAX_ID):
         return None
-    return value.strip()
+    clean = value.strip()
+    return None if clean and _secret(clean) else clean
 
 
 def judged_question(value: Any) -> Optional[str]:
     if _bad(value, MAX_QUESTION, multiline=True) or not value.strip():
         return None
-    return value.strip()
+    clean = value.strip()
+    return None if _secret(clean) else clean
 
 
 def judged_context(value: Any) -> Optional[str]:
     if value is None:
         return ""
-    if _bad(value, MAX_CONTEXT, multiline=True):
+    if _bad(value, MAX_CONTEXT, multiline=True) or _secret(value):
         return None
     return value
 
@@ -85,8 +102,11 @@ def viewer_principal(viewer: Any) -> str:
 
 
 def judged_text(value: Any, limit: int) -> Optional[str]:
-    """Exact bounded multiline text (blank ok), else None."""
-    if _bad(value, limit, multiline=True):
+    """Exact bounded multiline text (blank ok), else None.
+
+    Secret-shaped text is refused, never stored or echoed.
+    """
+    if _bad(value, limit, multiline=True) or _secret(value):
         return None
     return value
 
@@ -122,35 +142,49 @@ def clean_participant_rows(record: Any) -> list:
 
     Said entries count only when exact dicts with bounded text;
     responsible only exact judged lists. Extra keys never ride.
+    Names that clean to the same participant merge into one row
+    (stock "alice"/" alice " must not list one person twice).
     """
     if type(record) is not dict:
         return []
-    people = record.get("participants")
+    people = dict.get(record, "participants")
     if type(people) is not dict:
         return []
-    rows = []
-    for name in list(people)[:1000]:
+    from itertools import islice
+    merged: dict = {}
+    for name in islice(people, 1000):
         clean_name = judged_id(name)
-        person = people.get(name)
+        person = dict.get(people, name)
         if clean_name is None or type(person) is not dict:
             continue
-        said = person.get("said")
+        said = dict.get(person, "said")
         texts = []
         if type(said) is list:
-            for entry in said[-50:]:
+            for entry in list.__getitem__(said, slice(-50, None)):
                 if type(entry) is dict:
-                    text = judged_text(entry.get("text"), 4000)
+                    text = judged_text(dict.get(entry, "text"), 4000)
                     if text:
                         texts.append(text)
-        raw_parts = person.get("responsible")
-        responsible = [c for c in (judged_id(x) for x in raw_parts[:50])
+        raw_parts = dict.get(person, "responsible")
+        responsible = [c for c in (judged_id(x) for x in
+                       list.__getitem__(raw_parts, slice(50)))
                        if c] if type(raw_parts) is list else []
-        rows.append({
-            "name": clean_name,
-            "said_count": len(texts),
-            "last_said": texts[-1] if texts else "",
-            "responsible": responsible or [],
-        })
+        row = merged.get(clean_name)
+        if row is None:
+            merged[clean_name] = {
+                "name": clean_name, "said_count": len(texts),
+                "last_said": texts[-1] if texts else "",
+                "responsible": list(dict.fromkeys(responsible)),
+            }
+        else:
+            row["said_count"] += len(texts)
+            if texts:
+                row["last_said"] = texts[-1]
+            for part in responsible:
+                if part not in row["responsible"]:
+                    row["responsible"].append(part)
+            row["responsible"] = row["responsible"][:50]
+    rows = list(merged.values())
     rows.sort(key=lambda r: r["said_count"], reverse=True)
     return rows
 
