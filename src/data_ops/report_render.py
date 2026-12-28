@@ -56,6 +56,7 @@ from src.common.report_value import (
     judged_report_verdict,
     judged_report_cell,
     judged_summary_agg,
+    report_markdown_text,
 )
 
 
@@ -226,10 +227,11 @@ def _cell(value: Any) -> str:
 
 def _markdown(title: str, rows: list[dict[str, Any]],
               columns: list[str]) -> str:
-    def esc(text: str) -> str:
-        return text.replace("|", "\\|").replace("\n", " ")
+    # report-check-h: link/image injection escaped on the
+    # markdown face only (report authority judgement).
+    esc = report_markdown_text
 
-    lines = [f"# {title}", "",
+    lines = [f"# {esc(title)}", "",
              "| " + " | ".join(esc(c) for c in columns) + " |",
              "| " + " | ".join("---" for _ in columns) + " |"]
     for row in rows:

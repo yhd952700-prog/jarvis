@@ -29,6 +29,7 @@ __all__ = [
     "judged_summary_agg", "judged_report_indices",
     "judged_eval_report", "judged_report_cell",
     "clean_kpi_report_row", "judged_report_vocab",
+    "judged_report_identity", "report_markdown_text",
 ]
 
 _MAX_COUNT = 10 ** 12
@@ -111,16 +112,58 @@ def _identity_text(value: Any, *, strict_colon: bool = False) -> str:
     text = report_text(value)
     if not text:
         return ""
+    from src.common.catalog_value import _label_shape_refused
     from src.common.path_value import _windows_alias_stem
     from src.common.principal_names import (
         reserved_principal_identity)
+    # report-check-h: edge-punctuation / traversal / entity /
+    # $-device / wrapped-reserved spellings (.alice, (alice),
+    # alice//bob, &#97;lice, conin$, (null)) rode beside the
+    # bare identity while binding/catalog already refused
+    # them; shape judgement delegates to the catalog label
+    # authority, edge judgement mirrors binding.
     if reserved_principal_identity(text) \
             or _windows_alias_stem(text) \
-            or text.endswith(".") or _encoded_shadow(text):
+            or text.endswith(".") or _encoded_shadow(text) \
+            or _label_shape_refused(text) \
+            or ".." in text or "\\" in text \
+            or unicodedata.category(text[0]).startswith(("P", "S")) \
+            or unicodedata.category(text[-1]).startswith("P"):
         return ""
     if strict_colon and ":" in text:
         return ""
     return text
+
+
+def judged_report_identity(value: Any, *,
+                           strict_colon: bool = False) -> str:
+    """Identity-bearing report field; second identities blank.
+
+    The producer faces (employee/agent_type) judge by the
+    same authority as the stored-row cleaner, never generic
+    text beside it (report-check-h).
+    """
+    return _identity_text(value, strict_colon=strict_colon)
+
+
+_MARKDOWN_ESCAPE = "\\`*_[]()#|~>"
+
+
+def report_markdown_text(value: Any) -> str:
+    """Text escaped for a markdown report face.
+
+    A title/cell ``[click](javascript:...)`` or
+    ``![x](tracker)`` rendered as a live link/image in the
+    markdown report while HTML escaped and CSV neutralised
+    formulas (report-check-h); only the markdown face
+    escapes, CSV/HTML keep the plain text.
+    """
+    if type(value) is not str:
+        return ""
+    return "".join(
+        "\\" + ch if ch in _MARKDOWN_ESCAPE
+        else " " if ch in "\r\n" else ch
+        for ch in value)
 
 
 def _shadow_spelling(text: str) -> bool:
@@ -401,6 +444,8 @@ def clean_kpi_report_row(row: Any) -> Optional[dict]:
         return None
     completed = report_count(fields.get("completed_tasks"))
     failed = report_count(fields.get("failed_tasks"))
+    pending = report_count(fields.get("pending_tasks"))
+    running = report_count(fields.get("running_tasks"))
     submitted = max(report_count(
         fields.get("total_tasks_submitted")), completed + failed)
     stats = _agent_stats(fields.get("agent_stats"))
@@ -415,8 +460,8 @@ def clean_kpi_report_row(row: Any) -> Optional[dict]:
         "failed_tasks": failed,
         "success_rate": report_rate(completed, failed),
         "agent_stats": stats,
-        "pending_tasks": report_count(fields.get("pending_tasks")),
-        "running_tasks": report_count(fields.get("running_tasks")),
+        "pending_tasks": pending,
+        "running_tasks": running,
     }
 
 
@@ -511,7 +556,7 @@ def judged_report_verdict(value: Any) -> Optional[dict]:
     (report-check-f).
     """
     known = ("action", "source", "fmt_class", "prefixes",
-             "summary")
+             "summary", "op")
     keys = _exact_keys(value) if type(value) is dict else None
     if keys is None:
         return None
@@ -521,6 +566,19 @@ def judged_report_verdict(value: Any) -> Optional[dict]:
     action = _vocab(fields.get("action"), _VERDICT_ACTIONS)
     if action is None:
         return None
+    # report-check-h: exact TS action shapes.  Fields beside
+    # the wrong action are a second verdict riding the first;
+    # the raise_overflow op and the fmt-phase "other" class
+    # are true TS shapes that previously read malformed.
+    shapes = {
+        "proceed": ({"action"}, {"action", "fmt_class"}),
+        "raise": ({"action", "source"},),
+        "csv_prefixes": ({"action", "prefixes"},),
+        "summary": ({"action", "summary"},),
+        "raise_overflow": ({"action", "op"},),
+    }
+    if set(fields) not in shapes.get(action, ({"action"},)):
+        return None
     out = dict(fields)
     out["action"] = action
     if action == "raise":
@@ -529,35 +587,42 @@ def judged_report_verdict(value: Any) -> Optional[dict]:
             return None
         out["source"] = source
     if "fmt_class" in out:
-        fmt = judged_report_fmt(out.get("fmt_class"))
+        fmt = _vocab(out.get("fmt_class"),
+                     (*_RENDER_FMTS, "other"))
         if fmt is None:
             return None
         out["fmt_class"] = fmt
-    # report-check-g: verdict content never rides unjudged --
-    # non-bool prefixes and secret summary keys/source rode
-    # through beside the judged action.
-    if "source" in out:
-        source = _canonical_text(out.get("source"), 128)
-        if not source:
+    if action == "raise_overflow":
+        if _vocab(out.get("op"), ("int_to_float",)) is None:
             return None
-        out["source"] = source
+        out["op"] = "int_to_float"
+    # report-check-g/h: verdict content never rides unjudged
+    # -- non-bool prefixes and secret summary keys/values
+    # rode through beside the judged action.
     if "prefixes" in out and (
             type(out["prefixes"]) is not list
             or any(type(item) is not bool
                    for item in out["prefixes"])):
         return None
-    if "summary" in out and (
-            type(out["summary"]) is not dict
-            or _exact_keys(out["summary"]) is None
-            or not set(out["summary"]) <= {
-                "count", "sum", "avg", "min", "max"}):
-        return None
+    if "summary" in out:
+        summary = out["summary"]
+        if type(summary) is not dict \
+                or _exact_keys(summary) is None:
+            return None
+        sfields = _fields(
+            summary, ("count", "sum", "avg", "min", "max"))
+        if sfields is None or set(sfields) != {
+                "count", "sum", "avg", "min", "max"} \
+                or len(sfields) != len(summary) \
+                or type(sfields.get("count")) is not int \
+                or not 1 <= sfields["count"] <= _MAX_COUNT \
+                or any(_summary_fact(sfields.get(key)) is None
+                       for key in ("sum", "avg", "min", "max")):
+            return None
+        out["summary"] = dict(sfields)
     if type(out.get("prefixes")) is list:
         out["prefixes"] = list(out["prefixes"])
-    if type(out.get("summary")) is dict:
-        out["summary"] = dict(out["summary"])
     return out
-
 
 def judged_csv_prefixes(value: Any, expected: int) -> Optional[list]:
     """Exact bool list of exactly ``expected``; else None.
@@ -579,14 +644,18 @@ def _summary_fact(value: Any) -> Optional[float]:
     fields = _fields(value, ("kind", "special", "value"))
     if fields is None or len(fields) != len(value):
         return None
+    # report-check-h: the TS summary fact is kind float;
+    # a special beside a garbage value (or an int kind
+    # carrying 1.5) is a tampered fact presenting two
+    # truths, never the special alone.
     if "kind" in fields and _vocab(
-            fields.get("kind"), ("float", "int")) is None:
+            fields.get("kind"), ("float",)) is None:
         return None
     special = _vocab(fields.get("special"),
                      ("nan", "inf", "-inf", "negzero")) \
         if fields.get("special") is not None else None
     if fields.get("special") is not None:
-        if special is None:
+        if special is None or fields.get("value") is not None:
             return None
         # -0.0 presents as 0.0 (report-check-f consistency).
         return {"nan": float("nan"), "inf": float("inf"),
@@ -628,6 +697,22 @@ def judged_summary_agg(value: Any, row_count: int) -> Optional[dict]:
     if not math.isnan(out["min"]) \
             and not math.isnan(out["max"]) \
             and out["min"] > out["max"]:
+        return None
+    # report-check-h: a finite sum/avg cannot sit beside
+    # an infinite min/max (it would have poisoned the
+    # sum), avg always lies between min and max, and a
+    # single row's four facts are the same number.
+    if math.isfinite(out["sum"]) and not (
+            math.isfinite(out["min"])
+            and math.isfinite(out["max"])):
+        return None
+    if not any(math.isnan(out[k])
+               for k in ("avg", "min", "max")) \
+            and not out["min"] <= out["avg"] <= out["max"]:
+        return None
+    if count == 1 and not all(
+            out[k] == out["sum"] or math.isnan(out[k])
+            for k in ("avg", "min", "max")):
         return None
     if all(math.isfinite(out[k]) for k in
            ("sum", "avg", "min", "max")):
@@ -698,7 +783,12 @@ def _eval_code_rows(value: Any, decoded: int, keys: tuple) -> Optional[list]:
                 row[key] = score
             else:
                 count = _eval_count(item.get(key))
-                if count is None:
+                # report-check-h: distribution rows are
+                # positive; a zero-count row is a fake row
+                # beside the real distribution.  by_goal
+                # success may legitimately be zero.
+                if count is None or (
+                        key in ("count", "total") and count < 1):
                     return None
                 row[key] = count
         out.append(row)
@@ -755,6 +845,40 @@ def judged_eval_report(value: Any, *, outcomes: int,
     if any(r["success"] > r["total"] for r in out["by_goal"]):
         return None
     if any(r["count"] > total for r in out["top_failures"]):
+        return None
+    # report-check-h: the verdict must agree with itself --
+    # healthy fabricated beside failing rates, a success
+    # rate / avg score contradicting the by-goal counts,
+    # non-rational rates, and top failures exceeding the
+    # failures there were all rode as a true report.
+    if total == 0:
+        if not out["healthy"] or out["avg_score"] != 0 or any(
+                out[key] != 0 for key in (
+                    "success_rate", "replan_rate",
+                    "escalation_rate", "human_checkpoint_rate")):
+            return None
+        return out
+    if out["healthy"] != (out["success_rate"] >= 0.8
+                           and out["escalation_rate"] <= 0.2):
+        return None
+    successes = sum(r["success"] for r in out["by_goal"])
+    if abs(out["success_rate"] - successes / total) > 1e-9:
+        return None
+    weighted = sum(r["avg_score"] * r["total"]
+                   for r in out["by_goal"]) / total
+    if abs(out["avg_score"] - weighted) > \
+            1e-6 * max(1.0, abs(weighted)):
+        return None
+    for key in ("success_rate", "replan_rate",
+                "escalation_rate", "human_checkpoint_rate"):
+        if abs(out[key] * total
+               - round(out[key] * total)) > 1e-6:
+            return None
+    failures = total - successes
+    top = out["top_failures"]
+    if sum(r["count"] for r in top) > failures or any(
+            top[i]["count"] < top[i + 1]["count"]
+            for i in range(len(top) - 1)):
         return None
     return out
 

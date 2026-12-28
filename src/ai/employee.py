@@ -1054,16 +1054,16 @@ class Employee:
         or fake a success rate.
         """
         from ..common.report_value import (
-            judged_report_vocab, report_avg_latency, report_count,
-            report_mapping, report_rate, report_text,
-            report_text_list,
+            judged_report_identity, judged_report_vocab,
+            report_avg_latency, report_count, report_mapping,
+            report_rate, report_text_list,
         )
 
         agent_stats = {}
         for agent_id, agent in report_mapping(
                 getattr(self, "agents", None)).items():
             agent_stats[agent_id] = {
-                "agent_type": report_text(
+                "agent_type": judged_report_identity(
                     getattr(agent, "agent_type", None)),
                 "completed": report_count(
                     getattr(agent, "completed_tasks", None)),
@@ -1091,10 +1091,19 @@ class Employee:
                 status, ("pending", "assigned", "running",
                          "completed", "failed"))
 
-        # kpi-check: counts reconcile with the judged rows
-        # beside them; shadow pending/running never hides work.
+        pending = len([
+            t for t in tasks.values()
+            if _task_status(t) == "pending"])
+        running = len([
+            t for t in tasks.values()
+            if _task_status(t) == "running"])
+        # kpi-check/report-check-h: counts reconcile with
+        # the judged rows beside them; shadow pending/
+        # running never hides work, identity fields judge
+        # as identity, not generic text.
         return {
-            "employee_name": report_text(getattr(self, "name", None)),
+            "employee_name": judged_report_identity(
+                getattr(self, "name", None), strict_colon=True),
             "agent_count": len(agent_stats),
             "agent_types": report_text_list(
                 getattr(self, "agent_types", None)),
@@ -1105,17 +1114,14 @@ class Employee:
             "failed_tasks": failed,
             "success_rate": report_rate(completed, failed),
             "agent_stats": agent_stats,
-            "pending_tasks": len([
-                t for t in tasks.values()
-                if _task_status(t) == "pending"]),
-            "running_tasks": len([
-                t for t in tasks.values()
-                if _task_status(t) == "running"]),
+            "pending_tasks": pending,
+            "running_tasks": running,
         }
 
     def get_agent_status(self) -> Dict[str, Any]:
         """Get status of all agents (report_value judged)."""
         from ..common.report_value import (
+            judged_report_identity, judged_report_vocab,
             report_count, report_mapping, report_text,
         )
 
@@ -1124,11 +1130,12 @@ class Employee:
                 getattr(self, "agents", None)).items():
             status = getattr(agent, "status", None)
             out[agent_id] = {
-                "agent_type": report_text(
+                "agent_type": judged_report_identity(
                     getattr(agent, "agent_type", None)),
-                "status": report_text(
+                "status": judged_report_vocab(
                     status.value if isinstance(status, AgentStatus)
-                    else status),
+                    else status,
+                    tuple(s.value for s in AgentStatus)),
                 "current_task": report_text(
                     getattr(agent, "current_task", None)) or None,
                 "completed": report_count(
