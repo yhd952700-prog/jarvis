@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 MAX_FRAME_BYTES = 1_000_000
 MAX_DEPTH = 100
@@ -23,26 +23,30 @@ def _clean(value: Any, depth: int, budget: List[int]) -> Any:
     budget[0] -= 1
     if budget[0] < 0 or depth > MAX_DEPTH:
         raise ValueError("frame too deep or too large")
-    if value is None or isinstance(value, bool):
+    # envelope-check: exact types only, evil subclass hooks
+    # never run; giant ints and -0.0 never ride a frame.
+    if value is None or type(value) is bool:
         return value
-    if isinstance(value, int):
+    if type(value) is int:
+        if value.bit_length() > 8192:
+            raise ValueError("integer too large in frame")
         return value
-    if isinstance(value, float):
+    if type(value) is float:
         if not math.isfinite(value):
             raise ValueError("non-finite number in frame")
-        return value
-    if isinstance(value, str):
+        return 0.0 if value == 0 else value
+    if type(value) is str:
         try:
             value.encode("utf-8")
         except UnicodeEncodeError as exc:
             raise ValueError("surrogate text in frame") from exc
         return value
-    if isinstance(value, (list, tuple)):
+    if type(value) in (list, tuple):
         return [_clean(item, depth + 1, budget) for item in value]
-    if isinstance(value, Mapping):
+    if type(value) is dict:
         out: Dict[str, Any] = {}
         for key, item in value.items():
-            if not isinstance(key, str):
+            if type(key) is not str:
                 raise ValueError("frame keys must be text")
             out[key] = _clean(item, depth + 1, budget)
         return out
@@ -55,8 +59,7 @@ def clean_json_value(value: Any) -> Any:
 
 
 def _valid_id(value: Any) -> bool:
-    return value is None or isinstance(value, str) or (
-        isinstance(value, int) and not isinstance(value, bool))
+    return value is None or type(value) is str or type(value) is int
 
 
 def jsonrpc_envelope_or_none(obj: Any) -> Optional[Dict[str, Any]]:
@@ -69,8 +72,11 @@ def jsonrpc_envelope_or_none(obj: Any) -> Optional[Dict[str, Any]]:
         return None
     if "method" in frame:
         method = frame["method"]
-        if not isinstance(method, str) or not method.strip() \
-                or any(ord(ch) < 0x20 for ch in method):
+        import unicodedata
+        if type(method) is not str or not method.strip() \
+                or any(unicodedata.category(ch) in
+                       ("Cc", "Cf", "Cs", "Zl", "Zp")
+                       for ch in method):
             return None
         if "result" in frame or "error" in frame:
             return None
@@ -88,10 +94,12 @@ def jsonrpc_envelope_or_none(obj: Any) -> Optional[Dict[str, Any]]:
         return None
     if "error" in frame:
         error = frame["error"]
-        if not isinstance(error, dict) \
-                or not isinstance(error.get("code"), int) \
-                or isinstance(error.get("code"), bool) \
-                or not isinstance(error.get("message"), str):
+        import unicodedata as _ud
+        if type(error) is not dict \
+                or type(error.get("code")) is not int \
+                or type(error.get("message")) is not str \
+                or any(_ud.category(ch) in ("Cf", "Cs")
+                       for ch in error.get("message", "")):
             return None
     return frame
 

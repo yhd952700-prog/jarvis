@@ -51,34 +51,64 @@ def page_cursor_or_raise(value, maximum=512):
     return cursor_or_raise(value, maximum)
 
 
+def _envelope_url(value):
+    # envelope-check: bidi/invisible/credential/private urls never
+    # ride the page read face; relative /v1/... stays.
+    if type(value) is not str or not value or len(value) > 2048:
+        return ""
+    import unicodedata
+    if any(unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+           or ord(c) <= 32 or ord(c) == 127 for c in value):
+        return ""
+    if value.startswith("/") and not value.startswith("//"):
+        return value
+    from src.common.callback_value import webhook_url_or_none
+    return webhook_url_or_none(value) or ""
+
+
 def page_envelope(result):
     """List-page read face: rows/has_more/url judged.
 
+    envelope-check: exact types only (evil dict/list/str hooks
+    never run), shadow field spellings are the same field
+    (exact+shadow conflict reads empty, never a fake next
+    page), rows bounded, url clean (see _envelope_url).
     Non-dict result, non-list data, non-dict rows read empty;
-    has_more only true True (``"false"``/1 never fake a next
-    page); url only bounded clean text.
+    has_more only true True.
     """
-    if not isinstance(result, dict):
+    if type(result) is not dict:
         return [], False, ""
-    data = result.get("data")
-    rows = [r for r in data if isinstance(r, dict)] \
-        if isinstance(data, list) else []
-    url = result.get("url")
-    if not isinstance(url, str) or len(url) > 2048 \
-            or any(ord(c) <= 32 or ord(c) == 127 for c in url):
-        url = ""
-    return rows, result.get("has_more") is True, url
+    from src.common.audit_value import _shadow_fields
+    fields = _shadow_fields(result, ("data", "has_more", "url"))
+    if fields is None:
+        return [], False, ""
+    data = fields.get("data")
+    rows = [r for r in data[:1000] if type(r) is dict] \
+        if type(data) is list else []
+    return rows, fields.get("has_more") is True, \
+        _envelope_url(fields.get("url"))
 
 
 def stripe_page_params(limit, kwargs, base=None):
     """Stripe list params: limit 1..100 judged; kwargs may only
     carry judged starting_after/ending_before cursors, never
-    override limit/filters or smuggle unknown params."""
+    override limit/filters or smuggle unknown params.
+    envelope-check: exact dict, shadow cursor keys are the
+    same param (conflict refuses)."""
+    if kwargs is not None and type(kwargs) is not dict:
+        raise ValueError("invalid page param")
+    if base is not None and type(base) is not dict:
+        raise ValueError("invalid page param")
     params = dict(base or {})
     params["limit"] = per_page_or_raise(limit, 100)
-    for key, value in (kwargs or {}).items():
-        if key not in ("starting_after", "ending_before") \
-                or key in params:
+    if kwargs:
+        from src.common.audit_value import _shadow_fields
+        fields = _shadow_fields(
+            kwargs, ("starting_after", "ending_before"))
+        if fields is None or len(fields) != len(kwargs):
             raise ValueError("invalid page param")
-        params[key] = page_cursor_or_raise(value)
+        for key, value in fields.items():
+            if key in params:
+                raise ValueError("invalid page param")
+            params[key] = page_cursor_or_raise(value)
     return params
