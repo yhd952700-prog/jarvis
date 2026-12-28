@@ -82,7 +82,7 @@ function CalendarControls({ snap, bridge }:
     <>
       {snap.msg && <p className="sub" role="status">{snap.msg}</p>}
       <div className="set-row jc-wrap">
-        <div className="tx"><b>新建日程</b>
+        <div className="tx"><b>添加一条日程</b>
           <small>保存到本机日历；与已有日程撞时间时后端会如实提示冲突</small></div>
         <span className="jc-inline-acts">
           {inp("title", "日程标题")}

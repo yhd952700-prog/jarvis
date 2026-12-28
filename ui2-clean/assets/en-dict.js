@@ -4375,6 +4375,7 @@ const e = {
   新建文件夹: "Create folder",
   "新建文件夹失败：": "Failed to create folder: ",
   新建日程: "Create schedule",
+  添加一条日程: "Add a schedule",
   "新建空间（V1）": "Create space (V1)",
   新建组织模板: "Create organization template",
   新建组织节点: "Create organization node",

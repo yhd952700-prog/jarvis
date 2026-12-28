@@ -12913,7 +12913,7 @@ function pS({ snap: t, bridge: e }) {
     t.msg && /* @__PURE__ */ _.jsx("p", { className: "sub", role: "status", children: t.msg }),
     /* @__PURE__ */ _.jsxs("div", { className: "set-row jc-wrap", children: [
       /* @__PURE__ */ _.jsxs("div", { className: "tx", children: [
-        /* @__PURE__ */ _.jsx("b", { children: "新建日程" }),
+        /* @__PURE__ */ _.jsx("b", { children: "添加一条日程" }),
         /* @__PURE__ */ _.jsx("small", { children: "保存到本机日历；与已有日程撞时间时后端会如实提示冲突" })
       ] }),
       /* @__PURE__ */ _.jsxs("span", { className: "jc-inline-acts", children: [
