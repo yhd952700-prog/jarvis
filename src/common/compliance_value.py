@@ -12,18 +12,6 @@ from __future__ import annotations
 from typing import Any, Optional
 import math
 
-from src.common.memory_value import (
-    judged_count,
-    judged_enum,
-    judged_flag,
-    judged_id,
-    judged_limit,
-    judged_str_list,
-    judged_text,
-    judged_timestamp,
-    judged_text_or_none,
-)
-
 __all__ = [
     "compliance_approved",
     "compliance_category_key",
@@ -72,36 +60,34 @@ __all__ = [
 _PRIORITIES = ("critical", "high", "medium", "low")
 
 
+# compliance-check-c: old helpers delegate to the exact authority
+# below; isinstance judgement let evil strip/eq hooks fabricate
+# frameworks/titles and secret/bidi text ride into the registry.
+
 def compliance_text(value: Any, what: str) -> str:
-    """Required evidence/control text: true text only, else ValueError."""
-    return judged_text(value, what)
+    """Required evidence/control text: exact bounded text only,
+    secret-shaped/bidi refused, else ValueError."""
+    return compliance_exact_text(value, what)
 
 
 def compliance_optional_text(value: Any, what: str) -> str:
     """Optional text: empty stays empty, garbage is refused."""
-    if value is None or value == "":
-        return ""
-    text = judged_text_or_none(value)
-    if text is None:
-        raise ValueError(f"invalid compliance {what}")
-    return text
+    return compliance_exact_optional(value, what)
 
 
 def compliance_id(value: Any) -> Optional[str]:
-    return judged_id(value)
+    return compliance_exact_id(value)
 
 
 def compliance_control_ids(value: Any) -> list:
-    """Bare string is one control id; garbage entries dropped, deduped."""
-    seen: list = []
-    for cid in judged_str_list(value, cap=200):
-        if cid not in seen:
-            seen.append(cid)
-    return seen
+    """Bare string is one control id; garbage/evil entries dropped,
+    deduped.  Evil containers fabricate nothing."""
+    judged = compliance_exact_str_list(value)
+    return judged if judged is not None else []
 
 
 def compliance_enum(value: Any, enum_cls: Any, what: str) -> Any:
-    return judged_enum(value, enum_cls, what)
+    return compliance_exact_enum_or_raise(value, enum_cls, what)
 
 
 def valid_enum_member(value: Any, enum_cls: Any) -> bool:
@@ -111,75 +97,59 @@ def valid_enum_member(value: Any, enum_cls: Any) -> bool:
 
 def compliance_approved(value: Any) -> bool:
     """Only exactly True approves evidence."""
-    return judged_flag(value)
+    return value is True
 
 
 def compliance_priority(value: Any) -> str:
-    text = judged_text_or_none(value)
-    return text if text in _PRIORITIES else "medium"
+    return value if type(value) is str and value in _PRIORITIES else "medium"
 
 
 def compliance_limit(value: Any, default: int = 50) -> int:
-    return judged_limit(value, default=default, cap=10000)
+    if type(value) is not int:
+        return default if type(default) is int else 50
+    return min(10000, max(0, value))
 
 
 def compliance_flag(value: Any) -> bool:
     """Only exactly True is true ("false" never reads true)."""
-    return judged_flag(value)
+    return value is True
 
 
 def compliance_count(value: Any, default: int = 0) -> int:
-    """True int count clamped [0, 10_000_000]; garbage reads default."""
-    return judged_count(value, default, lo=0, hi=10_000_000)
+    """Exact int count clamped [0, 10_000_000]; garbage reads default."""
+    if type(value) is not int:
+        return default if type(default) is int else 0
+    return min(10_000_000, max(0, value))
 
 
 def compliance_scale(value: Any, default: int = 3) -> int:
     """1-5 likelihood/impact scale; garbage reads default."""
-    return judged_count(value, default, lo=1, hi=5)
+    if type(value) is not int:
+        return default if type(default) is int and 1 <= default <= 5 else 3
+    return min(5, max(1, value))
 
 
 def compliance_epoch(value: Any) -> Optional[float]:
-    """Finite non-negative epoch, else None (NaN/container never rides)."""
-    number = judged_timestamp(value, default=-1.0)
-    return number if number >= 0 else None
+    """Exact finite bounded epoch, else None (huge ints never crash)."""
+    return compliance_exact_epoch(value)
 
 
 def compliance_str_list(value: Any) -> list:
     """Bare string is one entry, never char-split; garbage dropped."""
-    return judged_str_list(value, cap=200)
+    judged = compliance_exact_str_list(value)
+    return judged if judged is not None else []
 
 
 def compliance_enum_list(value: Any, enum_cls: Any) -> list:
-    """Bare string/enum is one member; garbage entries dropped, deduped."""
-    if value is None:
-        return []
-    items = [value] if isinstance(value, (str, enum_cls)) else value
-    if isinstance(items, (set, frozenset)):
-        items = sorted(items, key=lambda v: v.value if isinstance(v, enum_cls) else str(v))
-    if not isinstance(items, (list, tuple)):
-        return []
-    out: list = []
-    for item in items[:200]:
-        try:
-            member = judged_enum(item, enum_cls, "enum")
-        except ValueError:
-            continue
-        if member not in out:
-            out.append(member)
-    return out
+    """Bare string/enum is one member; garbage/evil entries dropped."""
+    judged = compliance_exact_enum_list(value, enum_cls)
+    return judged if judged is not None else []
 
 
 def compliance_text_dict(value: Any) -> dict:
-    """Only true-text key/value pairs survive; containers never ride."""
-    if not isinstance(value, dict):
-        return {}
-    out = {}
-    for key, item in list(value.items())[:200]:
-        k = judged_text_or_none(key)
-        v = judged_text_or_none(item)
-        if k and v:
-            out[k] = v
-    return out
+    """Only exact text key/value pairs survive; secret/evil never ride."""
+    judged = compliance_exact_text_dict(value)
+    return judged if judged is not None else {}
 
 
 def compliance_details(value: Any) -> dict:
