@@ -123,9 +123,13 @@ def _reserved_identity(text: str) -> bool:
     squashed = "".join(shadow_fold_text(text).split())
     # human:alice was a second identity beside alice on
     # every approval face (redteam-check-e; budget already
-    # refused the human: prefix).
+    # refused the human: prefix).  agent:/bot:/user:/owner:
+    # are tag/actor namespaces, not bare identities --
+    # member_value already refused them, approval/budget
+    # accepted them beside the bare name (redteam-check-h).
     return squashed in _RESERVED_IDENTITIES or squashed.startswith(
-        ("role:", "principal:", "human:"))
+        ("role:", "principal:", "human:", "agent:", "bot:",
+         "user:", "owner:"))
 
 
 def _joiner(text: str) -> bool:
@@ -427,6 +431,8 @@ def targets_or_none(value: Any) -> Optional[list]:
         items = list(value)
     else:
         return None
+    from .path_value import mixed_homoglyph
+
     out = []
     for item in items:
         if _exact_text(item, MAX_TARGET_CHARS) is None \
@@ -434,8 +440,12 @@ def targets_or_none(value: Any) -> Optional[list]:
             return None
         raw = draft_label_or_none(item)
         text = _canonical_label(raw) if raw else raw
+        # A mixed-homoglyph target is a shadow of the true
+        # target beside it, never a second target
+        # (redteam-check-h; record-check-c identity rule).
         if not text or len(text) > MAX_TARGET_CHARS or _secret(text) \
-                or _invisible(text) or not _has_substance(text):
+                or _invisible(text) or not _has_substance(text) \
+                or mixed_homoglyph(text):
             return None
         out.append(text)
     return sorted(set(out))
@@ -528,11 +538,13 @@ def rule_record_or_none(value: Any) -> Optional[dict]:
         targets = [targets]
     if type(targets) not in (list, tuple):
         targets = []
+    from .path_value import mixed_homoglyph
+
     out["targets"] = sorted({
         _canonical_label(t) for t in (
             text_or_empty(i, MAX_TARGET_CHARS)
             for i in list(targets)[:MAX_TARGETS])
-        if t and _has_substance(t)})
+        if t and _has_substance(t) and not mixed_homoglyph(t)})
     if "space_id" in value:
         out["space_id"] = identity_or_invalid(
             dict.get(value, "space_id"))

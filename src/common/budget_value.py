@@ -121,10 +121,15 @@ def _reserved_identity(text: str) -> bool:
     squashed = "".join(shadow_fold_text(text).split())
     # Reserved placeholders every other authority refuses
     # rode as budget identities (redteam-check-e).
+    # agent:/bot:/user:/owner: are tag/actor namespaces,
+    # not bare identities: a second budget bucket beside
+    # the bare name (redteam-check-h; member precedent).
     return squashed in ("global_legacy", "__unassigned__",
                         "null", "none", "undefined",
                         "n/a") or \
-        squashed.startswith(("role:", "principal:", "human:"))
+        squashed.startswith(("role:", "principal:", "human:",
+                             "agent:", "bot:", "user:",
+                             "owner:"))
 
 
 def _judged_cap(value: Any, ceiling: int) -> Optional[int]:

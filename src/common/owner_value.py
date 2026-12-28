@@ -133,10 +133,24 @@ def decider_allowed(requester: Any, approver: Any) -> bool:
     # Shadow spellings are one person for self-approval
     # (owner-check-j): a Cyrillic-lookalike / joiner-suffixed /
     # filler-suffixed requester self-approved as ``alice``.
-    decider = "".join(shadow_fold_text(canonical).split())
+    # Namespace prefixes are the same person too
+    # (redteam-check-h): alice self-approved as agent:alice,
+    # and a stored bot:alice requester was decided by alice.
+    def _bare(text: str) -> str:
+        squashed = "".join(shadow_fold_text(text).split())
+        changed = True
+        while changed:
+            changed = False
+            for prefix in ("human:", "agent:", "bot:", "user:",
+                           "owner:", "role:", "principal:"):
+                if squashed.startswith(prefix):
+                    squashed = squashed[len(prefix):]
+                    changed = True
+        return squashed
+
+    decider = _bare(canonical)
     if isinstance(requester, str):
-        owner = "".join(shadow_fold_text(
-            normalize_principal(requester)).split())
+        owner = _bare(normalize_principal(requester))
         if decider == owner and decider not in HUMAN_PRINCIPALS:
             return False
     return True
