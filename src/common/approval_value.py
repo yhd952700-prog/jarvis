@@ -130,12 +130,31 @@ def _reserved_identity(text: str) -> bool:
     # redteam-check-j: space:/company:/system:/admin:/... are
     # likewise namespaces, not bare identities -- a second
     # approval/budget bucket beside the bare name.
+    # Separator spellings of the same namespace (human/alice,
+    # human<unicode-slash>alice, human|alice) are the same
+    # second identity (redteam-check-m).
+    squashed = squashed.translate(
+        {ord(ch): ":" for ch in "/\\|∕⁄╱⧸"})
     return squashed in _RESERVED_IDENTITIES or squashed.startswith(
         ("role:", "principal:", "human:", "agent:", "bot:",
          "user:", "owner:", "space:", "company:", "system:",
          "admin:", "root:", "service:", "team:", "group:",
          "member:", "employee:", "ceo:", "jarvis:", "session:",
          "device:"))
+
+
+def _component_identity(text: str) -> bool:
+    """One path-component identity, never a Windows alias.
+
+    CON/con.txt/nul/COM1, trailing dot, ADS colon and slash
+    ids rode every approval face beside the bare identity
+    while space/member/oauth already refused them
+    (redteam-check-m); judgement delegates to the path
+    authority, café/Chinese identities keep.
+    """
+    from .path_value import component_or_none
+
+    return component_or_none(text) is not None
 
 
 def _joiner(text: str) -> bool:
@@ -249,6 +268,7 @@ def space_id_or_none(value: Any) -> Optional[str]:
     if text and (any(ch.isspace() for ch in text)
                  or _reserved_identity(text)
                  or _mixed_homoglyph(text)
+                 or not _component_identity(text)
                  or not _has_substance(text)):
         return None
     return text
@@ -264,6 +284,7 @@ def approval_id_or_none(value: Any) -> Optional[str]:
     if not _ID_RE.fullmatch(text) or _secret(text) \
             or _invisible(text) or _reserved_identity(text) \
             or _mixed_homoglyph(text) \
+            or not _component_identity(text) \
             or not _has_substance(text):
         return None
     return text
@@ -366,6 +387,9 @@ def binding_record_or_none(value: Any) -> Optional[dict]:
             return None
         if text and (_reserved_identity(text)
                      or _mixed_homoglyph(text)
+                     or (name in ("session_id", "space_id",
+                                  "bot_key")
+                         and not _component_identity(text))
                      or not _has_substance(text)):
             return None
         if not text and not allow_empty:
@@ -458,6 +482,7 @@ def identity_or_invalid(value: Any) -> str:
     if not text or len(text) > MAX_IDENTITY_CHARS or _secret(text) \
             or _invisible(text) or _reserved_identity(text) \
             or _mixed_homoglyph(text) \
+            or not _component_identity(text) \
             or not _has_substance(text):
         return INVALID_IDENTITY
     if any(ch.isspace() for ch in text):
@@ -591,13 +616,18 @@ def rule_record_or_none(value: Any) -> Optional[dict]:
             if out[name] and (_reserved_identity(out[name])
                               or _mixed_homoglyph(out[name])
                               or _secret(out[name])
+                              or (name == "rule_id"
+                                  and not _component_identity(
+                                      out[name]))
                               or not _has_substance(out[name])):
                 return None
         else:
             out[name] = text_or_empty(raw, cap)
-            if name == "created_by" and out[name] and (
+            if name in ("created_by", "source_approval_id") \
+                    and out[name] and (
                     _reserved_identity(out[name])
-                    or _mixed_homoglyph(out[name])):
+                    or _mixed_homoglyph(out[name])
+                    or not _component_identity(out[name])):
                 out[name] = ""
     if not out["rule_id"] or not out["fingerprint"]:
         return None
@@ -802,6 +832,7 @@ def exact_token_or_empty(value: Any, cap: int = 128) -> str:
     if _invisible(text) or any(ch.isspace() for ch in text) \
             or _reserved_identity(text) \
             or _mixed_homoglyph(text) \
+            or not _component_identity(text) \
             or not _has_substance(text):
         return ""
     return text

@@ -116,24 +116,12 @@ def _shadow_unsafe(text: str) -> bool:
 
 
 def _reserved_identity(text: str) -> bool:
-    from src.common.principal_names import shadow_fold_text
+    # One reserved-identity authority (approval_value);
+    # the duplicated prefix list here is deleted
+    # (redteam-check-m separator spellings included).
+    from src.common.approval_value import _reserved_identity as judge
 
-    squashed = "".join(shadow_fold_text(text).split())
-    # Reserved placeholders every other authority refuses
-    # rode as budget identities (redteam-check-e).
-    # agent:/bot:/user:/owner: are tag/actor namespaces,
-    # not bare identities: a second budget bucket beside
-    # the bare name (redteam-check-h; member precedent).
-    return squashed in ("global_legacy", "__unassigned__",
-                        "null", "none", "undefined",
-                        "n/a") or \
-        squashed.startswith(("role:", "principal:", "human:",
-                             "agent:", "bot:", "user:",
-                             "owner:", "space:", "company:",
-                             "system:", "admin:", "root:",
-                             "service:", "team:", "group:",
-                             "member:", "employee:", "ceo:",
-                             "jarvis:", "session:", "device:"))
+    return judge(text)
 
 
 def _judged_cap(value: Any, ceiling: int) -> Optional[int]:
@@ -310,7 +298,15 @@ def task_id_or_none(value: Any) -> Optional[str]:
     tid = _canonical_text(value)
     if not tid or len(tid) > MAX_TASK_ID_CHARS:
         return None
+    # Windows-alias/path ids (CON/trailing dot/ADS/slash)
+    # were a second budget bucket beside the bare identity
+    # while space/member/oauth refused them
+    # (redteam-check-m); component judgement delegates to
+    # the path authority, café/Chinese ids keep.
+    from src.common.path_value import component_or_none
+
     if not _has_substance(tid) or _reserved_identity(tid) \
+            or component_or_none(tid) is None \
             or _split_secret(tid):
         return None
     return tid
