@@ -17,6 +17,7 @@ the TS core -- this module only judges verdict shape.
 from __future__ import annotations
 
 import math
+import unicodedata
 from typing import Any, Iterable, Optional
 
 from .open_value import judged_text
@@ -54,11 +55,30 @@ _VOICE_FIELDS = frozenset({"silence", "interrupt_min", "cooldown"})
 _VOICE_SOURCES = frozenset({"stored", "default", "env"})
 
 
+def _unsafe_text(text: str) -> bool:
+    return any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+               for ch in text)
+
+
+def _secret_shaped(text: str) -> bool:
+    from .session_value import secret_shaped_text
+
+    return secret_shaped_text(text)
+
+
 def _exact_text(value: Any, max_chars: int) -> str:
-    """Exact str only: subclass hooks never run, never a repr."""
+    """Exact str only: subclass hooks never run, never a repr.
+
+    Secret-shaped / bidi / surrogate text never rides a
+    settings read face (f): a stored ``sk-...`` workspace name,
+    authority stamp or key-status label rode verbatim before.
+    """
     if type(value) is not str:
         return ""
-    return judged_text(value, max_chars)
+    text = judged_text(value, max_chars)
+    if not text or _unsafe_text(text) or _secret_shaped(text):
+        return ""
+    return text
 
 
 def _exact_int(value: Any, lo: int, hi: int) -> Optional[int]:
@@ -86,7 +106,7 @@ def judged_tool_id(value: Any) -> str:
 
 def judged_enabled(value: Any) -> Optional[bool]:
     """Only a real bool is a switch position; garbage is None."""
-    return value if isinstance(value, bool) else None
+    return value if type(value) is bool else None
 
 
 def judged_path(value: Any) -> Optional[str]:
@@ -101,7 +121,8 @@ def judged_path(value: Any) -> Optional[str]:
     if type(value) in (Path, PosixPath, WindowsPath):
         value = str(value)
     if type(value) is not str or not value \
-            or len(value) > MAX_PATH_CHARS or "\x00" in value:
+            or len(value) > MAX_PATH_CHARS or "\x00" in value \
+            or _unsafe_text(value) or _secret_shaped(value):
         return None
     return value
 
@@ -110,17 +131,35 @@ def judged_overrides(raw: Any, known: Iterable[str]) -> dict:
     """Stored overrides: known tool ids with real-bool values only."""
     if not isinstance(raw, dict):
         return {}
-    known_set = {k for k in known if type(k) is str}
-    return {
-        tool_id: value
-        for tool_id, value in dict.items(raw)
-        if type(tool_id) is str and tool_id in known_set
-        and type(value) is bool
-    }
+    # Known registry only as an exact container read from
+    # storage: an evil iterable hook crashed / threw its secret,
+    # and a huge stored dict was walked whole (f). Iterate the
+    # bounded judged registry and look each id up instead.
+    from itertools import islice
+
+    if type(known) is dict:
+        entries = list(islice(dict.keys(known), 10000))
+    elif type(known) is list:
+        entries = list.__getitem__(known, slice(10000))
+    elif type(known) is tuple:
+        entries = tuple.__getitem__(known, slice(10000))
+    elif type(known) in (set, frozenset):
+        entries = list(islice(set.__iter__(known), 10000))
+    else:
+        return {}
+    out = {}
+    for entry in entries:
+        tool_id = judged_tool_id(entry)
+        if not tool_id or tool_id in out:
+            continue
+        value = dict.get(raw, tool_id)
+        if type(value) is bool:
+            out[tool_id] = value
+    return out
 
 
 def _judged_ms(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= 60000 else None
 
@@ -129,11 +168,11 @@ def _judged_stored_ms(value: Any) -> Any:
     # TS core already judged stored semantics (float silence /
     # bool cooldown quirks preserved); shape only: a finite
     # number in band, never a container/sentinel/string.
-    if isinstance(value, bool):
+    if type(value) is bool:
         return value
-    if isinstance(value, int):
+    if type(value) is int:
         return value if 0 <= value <= 60000 else None
-    if isinstance(value, float) and math.isfinite(value) \
+    if type(value) is float and math.isfinite(value) \
             and 0 <= value <= 60000:
         return value
     return None
@@ -143,10 +182,11 @@ def voice_validate_verdict(verdict: Any) -> Optional[str]:
     """Refused field, None on a real pass, ValueError on garbage."""
     if not isinstance(verdict, dict):
         raise ValueError("voice settings verdict malformed")
-    if verdict.get("ok") is True:
+    if dict.get(verdict, "ok") is True:
         return None
-    field = verdict.get("field")
-    if verdict.get("ok") is False and field in _VOICE_FIELDS:
+    field = dict.get(verdict, "field")
+    if dict.get(verdict, "ok") is False and type(field) is str \
+            and field in _VOICE_FIELDS:
         return field
     raise ValueError("voice settings verdict malformed")
 
@@ -158,24 +198,26 @@ def voice_load_verdict(verdict: Any, stored: dict) -> dict:
     stored values; a "stored" source with a garbage stored
     value fails closed instead of leaking it (or a sentinel).
     """
-    if not isinstance(verdict, dict):
+    if not isinstance(verdict, dict) \
+            or not isinstance(stored, dict):
         raise ValueError("voice settings verdict malformed")
     out = {}
     for prefix, name, key in (
             ("silence", "silence", "min_silence_duration_ms"),
             ("interrupt", "interrupt_min", "interrupt_min_ms"),
             ("cooldown", "cooldown", "interrupt_cooldown_ms")):
-        source = verdict.get(f"{prefix}_source")
-        if source not in _VOICE_SOURCES:
+        source = dict.get(verdict, f"{prefix}_source")
+        if type(source) is not str or source not in _VOICE_SOURCES:
             raise ValueError("voice settings verdict malformed")
         if source == "stored":
-            value = _judged_stored_ms(stored.get(name))
+            value = _judged_stored_ms(dict.get(stored, name))
         else:
-            value = _judged_ms(verdict.get(f"{prefix}_value"))
+            value = _judged_ms(dict.get(verdict, f"{prefix}_value"))
         if value is None:
             raise ValueError("voice settings verdict malformed")
         out[key] = value
-    out["env_override"] = judged_flag(verdict.get("env_override"))
+    out["env_override"] = judged_flag(
+        dict.get(verdict, "env_override"))
     return out
 
 
@@ -218,13 +260,13 @@ def judged_account_settings(raw: Any) -> dict:
     if not isinstance(raw, dict):
         return {}
     out = {}
-    allow = judged_enabled(raw.get("allow_self_registration"))
+    allow = judged_enabled(dict.get(raw, "allow_self_registration"))
     if allow is not None:
         out["allow_self_registration"] = allow
     from .lock_value import idle_timeout_int_or_none
 
     idle = idle_timeout_int_or_none(
-        raw.get("idle_lock_timeout_seconds"))
+        dict.get(raw, "idle_lock_timeout_seconds"))
     if idle is not None:
         out["idle_lock_timeout_seconds"] = idle
     return out
@@ -256,7 +298,7 @@ def judged_grade(entry: Any) -> dict:
     perms = dict.get(entry, "permissions")
     out["permissions"] = [
         text for text in (_exact_text(p, 64)
-                          for p in list.__iter__(perms))
+                          for p in list.__getitem__(perms, slice(1000)))
         if text
     ][:16] if type(perms) is list else []
     out["default_enabled"] = dict.get(entry, "default_enabled") is True
@@ -275,8 +317,7 @@ def judged_voice_save(silence: Any, interrupt: Any,
             ("min_silence_duration_ms", silence, 0, 60000),
             ("interrupt_min_ms", interrupt, 0, 60000),
             ("interrupt_cooldown_ms", cooldown, 0, 60000)):
-        if isinstance(value, bool) or not isinstance(value, int) \
-                or not lo <= value <= hi:
+        if type(value) is not int or not lo <= value <= hi:
             return None
         values[key] = value
     return values
@@ -303,7 +344,7 @@ def judged_voice_fact(value: Any) -> dict:
         tag = "nan" if math.isnan(value) else (
             "inf" if value > 0 else "-inf")
         return {"kind": "float", "value": tag}
-    if isinstance(value, str):
+    if type(value) is str:
         return {"kind": "string", "value": None}
     return {"kind": "other", "value": None}
 
@@ -336,7 +377,7 @@ def _judged_report_rows(raw: Any) -> list:
     if type(raw) is not list:
         return []
     rows = []
-    for item in list.__iter__(raw):
+    for item in list.__getitem__(raw, slice(1000)):
         if not isinstance(item, dict):
             continue
         rows.append({
@@ -426,8 +467,9 @@ def judged_key_status(raw: Any) -> dict:
         "limit_status": _exact_text(dict.get(raw, "limit_status"), 64),
         "limits_invalid": dict.get(raw, "limits_invalid") is True,
         "allowed_models": [
-            text for text in (_exact_text(m, 200)
-                              for m in list.__iter__(allowed))
+            text for text in (
+                _exact_text(m, 200)
+                for m in list.__getitem__(allowed, slice(1000)))
             if text
         ][:64] if type(allowed) is list else None,
         "period_days": _exact_int(dict.get(raw, "period_days"), 0, 3650),

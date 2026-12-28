@@ -156,3 +156,31 @@ web_research+dual brand 37 passed（--noconftest 高载标注，
 残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
 清单，本线未删数据）。未验：CI 终态、全量 conftest、常驻
 旧树、真 sidecar、Windows 真机、真账号/真麦克风。
+
+## 续批 f（2026-12-27）
+
+范围：`settings_value` 唯一权威本体残留 exact/secret/无界
+形状。a–e 开关/聚合/voice/reminder/account/log/retention/
+小 JSON 设置文件已判定面未重做。探针只临时目录先实证。
+
+真缺陷与修复：exact secret 形文本照骑行——工作台名字、
+authority updated_by、privacy/retention 时间戳、key_status
+name/model、清理报告 notice/行名、tool id、grade 字段原样
+上屏/进拒绝面，bidi/surrogate 文本同骑，现 `_exact_text`
+拒 secret 形（委托 session_value）与 Cc/Cf/Cs/Zl/Zp；
+judged_path secret/bidi/surrogate 路径照收，现拒绝；
+account evil dict `get` 钩子崩并外抛 secret、voice verdict
+evil dict `get` 造 ok 通过、evil-eq field/source 冒充、
+evil int 比较钩子崩 voice save，现全存储读 exact 类型；
+judged_overrides known evil iterable 钩子崩、巨存量 dict
+整表走，现 known 只认 exact 容器有界 10000、按登记表查；
+grade permissions / allowed_models / 报告行无界整表扫描
+后才截断，现扫描封顶 1000。
+
+验证：守卫先红 4 后绿 5 passed；窄回归 settings a–f
+30 passed（`--noconftest` 高载标注，终态以 CI 为准）；
+ruff F,E9 净。
+
+残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
+清单+CI 绿轮，本线未删数据）。未验：CI 终态、全量
+conftest、常驻旧树、真 sidecar、Windows 真机、真账号。
