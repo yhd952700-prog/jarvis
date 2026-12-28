@@ -27,10 +27,13 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from types import MappingProxyType
 from typing import Any, Optional
 
+from .session_value import secret_shaped_text
+
 #: Same caps as the gateway BotCreate/BotPatch payloads.
-PROFILE_CAPS = {
+_PROFILE_CAPS = {
     "name": 64,
     "job": 200,
     "personality": 500,
@@ -40,8 +43,11 @@ PROFILE_CAPS = {
     "color": 32,
     "accessory": 64,
 }
+#: Exported read-only: tampering the table must not widen
+#: judgement (profile-check-c); internals use the private copy.
+PROFILE_CAPS = MappingProxyType(_PROFILE_CAPS)
 
-PROFILE_LABELS = {
+_PROFILE_LABELS = {
     "name": "名字",
     "job": "职责",
     "personality": "性格",
@@ -51,67 +57,112 @@ PROFILE_LABELS = {
     "color": "配色",
     "accessory": "配件",
 }
+PROFILE_LABELS = MappingProxyType(_PROFILE_LABELS)
 
-# Bidi/format controls that can visually reorder a label;
-# ZWNJ/ZWJ stay (legitimate in some scripts/emoji).
-_FORMAT_REJECT = frozenset(
-    "\u200e\u200f\u202a\u202b\u202c\u202d\u202e"
-    "\u2066\u2067\u2068\u2069\ufeff"
-)
+# Format controls that can visually reorder or invisibly split
+# a label; ZWNJ/ZWJ stay (legitimate in some scripts/emoji).
+# Category Cf covers bidi/ZWSP/soft-hyphen/ALM/tag/word-joiner;
+# CGJ and Zl/Zp ride beside it (profile-check-c).
+_FORMAT_KEEP = frozenset("\u200c\u200d")
+
+
+def _judged_cap(max_chars: Any) -> Optional[int]:
+    # Exact bounded cap: garbage crashed comparisons and an
+    # astronomical cap silently widened the bound (c).
+    if type(max_chars) is not int or not 1 <= max_chars <= 100_000:
+        return None
+    return max_chars
+
+
+def _unsafe_char(text: str, index: int) -> bool:
+    char = text[index]
+    code = ord(char)
+    if code < 0x20 or code == 0x7F or 0xD800 <= code <= 0xDFFF:
+        return True
+    if char == "\u034f":
+        return True
+    if unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") \
+            and char not in _FORMAT_KEEP:
+        return True
+    if 0xFE00 <= code <= 0xFE0F or 0xE0100 <= code <= 0xE01EF:
+        # Variation selector between ASCII is invisible splitting;
+        # after emoji/CJK it is legitimate presentation.
+        neighbours = text[max(0, index - 1):index] \
+            + text[index + 1:index + 2]
+        if any(c.isascii() and c.isalnum() for c in neighbours):
+            return True
+    return False
 
 
 def judge_single_line(value: Any, max_chars: int) -> Optional[str]:
     """Trimmed single-line text, "" when unset, None invalid."""
     if value is None:
         return ""
-    if not isinstance(value, str):
+    cap = _judged_cap(max_chars)
+    # Exact str: subclass strip/iter/eq hooks must never run.
+    if cap is None or type(value) is not str \
+            or len(value) > cap + 1024:
+        # Raw length first: huge padding was strip-scanned
+        # unbounded before the cap ever applied (c).
         return None
-    # Exact copy first: an evil str subclass strip() hook must
-    # never run (identity-check-d).
-    trimmed = str.__str__(value).strip()
-    if len(trimmed) > max_chars:
+    trimmed = value.strip()
+    if len(trimmed) > cap:
         return None
-    for char in trimmed:
-        code = ord(char)
-        if code < 0x20 or code == 0x7F:
-            return None
-        if 0xD800 <= code <= 0xDFFF:
-            return None
-        if char in _FORMAT_REJECT:
-            return None
-        if unicodedata.category(char) == "Cc":
+    for index in range(len(trimmed)):
+        if _unsafe_char(trimmed, index):
             return None
     return trimmed
 
 
 def single_line_for_prompt(value: Any, max_chars: int) -> str:
     """Legacy stored row -> one safe prompt line, capped."""
-    if not isinstance(value, str):
+    cap = _judged_cap(max_chars)
+    if cap is None or type(value) is not str:
+        return ""
+    # Window first: cleaning a multi-MB stock row whole before
+    # capping was unbounded work (c).
+    window = value[:cap * 8 + 4096]
+    if secret_shaped_text(window):
         return ""
     cleaned = "".join(
-        char if (ord(char) >= 0x20 and ord(char) != 0x7F
-                 and not 0xD800 <= ord(char) <= 0xDFFF
-                 and char not in _FORMAT_REJECT)
-        else " "
-        for char in value
+        " " if _unsafe_char(window, index) else char
+        for index, char in enumerate(window)
     )
-    return " ".join(cleaned.split())[:max_chars].strip()
+    result = " ".join(cleaned.split())[:cap].strip()
+    return "" if secret_shaped_text(result) else result
+
+
+def _field_cap(caps: dict, field: Any) -> int:
+    if type(field) is not str or field not in caps:
+        # Neutral: a secret/evil field name never echoes (c).
+        raise KeyError("unknown profile field")
+    return caps[field]
 
 
 def profile_or_none(field: str, value: Any) -> Optional[str]:
     """Judged profile field; unknown field raises KeyError."""
-    return judge_single_line(value, PROFILE_CAPS[field])
+    judged = judge_single_line(value, _field_cap(_PROFILE_CAPS, field))
+    if judged and secret_shaped_text(judged):
+        return None
+    return judged
 
 
 def profile_or_empty(field: str, value: Any) -> str:
     """Sync/migrate face: valid field trimmed, bad row reads ""."""
-    judged = profile_or_none(field, value)
+    try:
+        judged = profile_or_none(field, value)
+    except KeyError:
+        return ""
     return judged if judged is not None else ""
 
 
 def profile_for_prompt(field: str, value: Any) -> str:
     """Legacy stored row -> one safe prompt line, capped."""
-    return single_line_for_prompt(value, PROFILE_CAPS[field])
+    try:
+        cap = _field_cap(_PROFILE_CAPS, field)
+    except KeyError:
+        return ""
+    return single_line_for_prompt(value, cap)
 
 
 #: Avatar shapes (gateway selector vocabulary, 13 shapes; "" = unset).
@@ -123,7 +174,7 @@ AVATAR_SHAPES = frozenset({
 })
 
 #: Registry profile fields beside the text profile, gateway caps.
-REGISTRY_CAPS = {
+_REGISTRY_CAPS = {
     "shape": 32,
     "model_id": 128,
     "group_id": 64,
@@ -134,8 +185,9 @@ REGISTRY_CAPS = {
     "space_id": 128,
     "parent_agent_id": 128,
 }
+REGISTRY_CAPS = MappingProxyType(_REGISTRY_CAPS)
 
-REGISTRY_LABELS = {
+_REGISTRY_LABELS = {
     "shape": "头像形状",
     "model_id": "模型",
     "group_id": "分组",
@@ -146,6 +198,7 @@ REGISTRY_LABELS = {
     "space_id": "空间",
     "parent_agent_id": "上级",
 }
+REGISTRY_LABELS = MappingProxyType(_REGISTRY_LABELS)
 
 #: Owner-authored multiline system prompt, gateway cap.
 SYSTEM_PROMPT_CAP = 8000
@@ -153,8 +206,8 @@ SYSTEM_PROMPT_CAP = 8000
 
 def registry_or_none(field: str, value: Any) -> Optional[str]:
     """Judged registry field; shape must be a known shape or unset."""
-    judged = judge_single_line(value, REGISTRY_CAPS[field])
-    if judged is None:
+    judged = judge_single_line(value, _field_cap(_REGISTRY_CAPS, field))
+    if judged is None or (judged and secret_shaped_text(judged)):
         return None
     if field == "shape" and judged and judged not in AVATAR_SHAPES:
         return None
@@ -163,7 +216,10 @@ def registry_or_none(field: str, value: Any) -> Optional[str]:
 
 def registry_or_empty(field: str, value: Any) -> str:
     """Sync/migrate/read face: valid trimmed, bad row reads ""."""
-    judged = registry_or_none(field, value)
+    try:
+        judged = registry_or_none(field, value)
+    except KeyError:
+        return ""
     return judged if judged is not None else ""
 
 
@@ -172,18 +228,16 @@ def system_prompt_or_none(value: Any) -> Optional[str]:
     (newline/tab allowed), no lone surrogate or bidi format."""
     if value is None:
         return ""
-    if not isinstance(value, str):
+    if type(value) is not str \
+            or len(value) > SYSTEM_PROMPT_CAP + 1024:
         return None
-    trimmed = str.__str__(value).strip()
+    trimmed = value.strip()
     if len(trimmed) > SYSTEM_PROMPT_CAP:
         return None
-    for char in trimmed:
-        code = ord(char)
-        if code < 0x20 and char not in "\n\t":
-            return None
-        if code == 0x7F or 0xD800 <= code <= 0xDFFF:
-            return None
-        if char in _FORMAT_REJECT:
+    for index, char in enumerate(trimmed):
+        if char in "\n\t":
+            continue
+        if _unsafe_char(trimmed, index):
             return None
     return trimmed
 
@@ -198,10 +252,11 @@ def profile_flag_or_none(value: Any) -> Optional[bool]:
     never bool()-read as True.  None reads False (unset)."""
     if value is None:
         return False
-    if isinstance(value, bool):
+    if type(value) is bool:
         return value
-    if isinstance(value, int) and value in (0, 1):
-        return bool(value)
+    # Exact int: subclass eq/bool hooks forged True (c).
+    if type(value) is int and value in (0, 1):
+        return value == 1
     return None
 
 
@@ -215,7 +270,7 @@ def order_index_or_none(value: Any) -> Optional[int]:
     """True int order (bool is not an order); None reads 0."""
     if value is None:
         return 0
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     if not -1_000_000 <= value <= 1_000_000:
         return None
@@ -227,7 +282,8 @@ def order_index_or_zero(value: Any) -> int:
     return judged if judged is not None else 0
 
 
-_AVATAR_URL_RE = re.compile(r"^/v1/workbench/bots/[^/\s]+/avatar$")
+_AVATAR_URL_RE = re.compile(
+    r"^/v1/workbench/bots/([^/\s%?#\\]+)/avatar$")
 
 
 def avatar_url_or_empty(value: Any, bot_id: Any = None) -> str:
@@ -241,8 +297,20 @@ def avatar_url_or_empty(value: Any, bot_id: Any = None) -> str:
     repr) straight to the frontend <img>.  Anything that is not
     exactly this Bot's stable path reads "" (no custom avatar).
     """
-    if not isinstance(value, str) or not value:
+    if type(value) is not str or not value or len(value) > 512:
         return ""
-    if isinstance(bot_id, str) and bot_id:
-        return value if value == f"/v1/workbench/bots/{bot_id}/avatar" else ""
-    return value if _AVATAR_URL_RE.match(value) else ""
+    match = _AVATAR_URL_RE.match(value)
+    if not match:
+        return ""
+    segment = match.group(1)
+    if len(segment) > 128 or segment in (".", "..") \
+            or secret_shaped_text(segment) \
+            or any(_unsafe_char(segment, i)
+                   for i in range(len(segment))):
+        return ""
+    if bot_id is not None:
+        # Exact bot id only: subclass eq forged a match, and a
+        # slash/secret id is never this Bot's stable path (c).
+        if type(bot_id) is not str or segment != bot_id:
+            return ""
+    return value

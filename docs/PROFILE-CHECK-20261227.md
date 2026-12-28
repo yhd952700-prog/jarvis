@@ -61,3 +61,38 @@ conftest、常驻旧树、Windows 真机。
 残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+清单+
 CI 绿轮，本线未删）。如实未验：CI 终态、全量 conftest、常驻
 旧树、Windows 真机、真账号。
+
+## 续批 c（2026-12-27）
+
+范围：唯一权威 `src/common/profile_value.py` 本体残留
+exact/secret/无界形状；profile sweep/首批/b、context a/b/c
+已判定面未重做，探针只临时目录先实证全中。守卫
+`tests/test_profile_check_c_20261227.py` 先红 4 后绿 4。
+
+1. **secret/隐形文本骑行**：secret 形 name/job/model_id/
+   department 原样上屏/进提示词；ZWSP/软连字符/CGJ/ALM/
+   U+180E/tag 字符/ASCII 间变体选择符/Zl/Zp 此前全过。
+   现 profile/registry 判定拒 secret 形（委托
+   `session_value.secret_shaped_text`），单行判定拒
+   Cc/Cf（ZWJ/ZWNJ 保留）/Zl/Zp/CGJ/ASCII 邻变体选择符；
+   prompt 清洗面 secret 形整段读空。主人 system_prompt
+   正文 secret 形保留（主人内容口径），隐形字符同拒。
+2. **evil 子类/垃圾 cap**：str 子类迭代造 `admin`、int
+   子类 eq/bool 造 pinned=True、比较钩子崩 order、垃圾/
+   天文 cap 崩或扩宽、巨填充 strip 无界扫描。现全 exact
+   类型、cap 判定 1..100000、原始长度先判。
+3. **prompt 清洗无界 + cap 表篡改**：多 MB 存量行整段
+   清洗后才截断；`PROFILE_CAPS` 可变、篡改即扩宽判定。
+   现窗口化清洗，导出 cap/label 表只读、判定用私有副本；
+   未知/secret/evil 字段中性 KeyError 不回吐，读面读空。
+4. **avatar 路径**：evil str eq 造匹配、secret/slash bot id
+   路径照过、无界段。现 exact str/bot_id、段有界非
+   secret/隐形/点段/百分号，须与 bot_id 精确一致。
+
+验证：守卫 4 passed；窄回归 profile sweep/首批/b/c +
+avatar + context-c + invite-d + mood **43 passed**
+（`--noconftest` 高载标注，终态以 CI 为准）；ruff F,E9 净。
+
+残留：存量坏行读面清洗/跳过不回写不删（Hughes 已批删，
+须备份+清单+CI 绿轮，本线未删数据）。如实未验：CI 终态、
+全量 conftest、常驻旧树、Windows 真机、真账号。
