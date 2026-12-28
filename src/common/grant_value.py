@@ -157,7 +157,11 @@ def _split_secret(text: str) -> bool:
     # ASCII punctuation only: CJK prose is content, not a
     # separator -- folding it turned "去掉 api_key 字段" into
     # a credential-assignment shape (ci39 vendor refusal).
-    punct = re.compile(r"[!-/:-@\[-`{-~]+")
+    # ``-``/``_``/``.``/``/`` stay out: they are secret-internal
+    # or soft separators above, and folding the dash turned
+    # ``s,k-...`` into ``sk...``/``s-k-...``, neither of which
+    # scans as a secret (broker-check-b rebase regression).
+    punct = re.compile(r"[!-,:-@\[-`{-~]+")
     variants += [
         [punct.sub(repl, token) for token in tokens]
         for repl in ("", "-", "_")]
