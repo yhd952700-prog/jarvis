@@ -168,31 +168,60 @@ _MAX_RESULT_TEXT = 20000
 
 
 def aggregate_result_rows(value: Any) -> list:
-    """Plain-dict result rows only; garbage container reads no
-    rows, a garbage row reads an empty row (still counted)."""
+    """Judged result rows only; garbage container reads no
+    rows, a garbage row reads an empty row (still counted).
+
+    Shadow status/result/error/latency fields are that field
+    (kpi-check): a shadow ``completed`` never hides finished
+    work, exact+shadow conflicts read an empty row.
+    """
     if type(value) is not dict:
         return []
+    from src.common.report_value import _fields, judged_report_vocab
     rows = []
     for row in list(value.values())[:_MAX_ROWS]:
-        rows.append(row if type(row) is dict else {})
+        fields = _fields(row, ("status", "result", "error",
+                               "latency_ms"))
+        if fields is None:
+            rows.append({})
+            continue
+        rows.append({
+            "status": judged_report_vocab(
+                fields.get("status"),
+                ("pending", "assigned", "running", "completed",
+                 "failed")),
+            "result": aggregate_text(fields.get("result")),
+            "error": aggregate_text(fields.get("error")),
+            "latency_ms": aggregate_latency(
+                fields.get("latency_ms")),
+        })
     return rows
 
 
 def aggregate_text(value: Any) -> str:
-    """Bounded real text only; containers read empty, never repr."""
-    if not isinstance(value, str):
+    """Bounded real text only; containers read empty, never
+    repr.  Secret-shaped (exact or separator-split) and
+    invisible/noncharacter text never rides (kpi-check);
+    ordinary prose, café and emoji keep."""
+    if type(value) is not str:
         return ""
-    return value[:_MAX_RESULT_TEXT]
+    text = value[:_MAX_RESULT_TEXT]
+    from src.common.report_value import _secret, _unsafe
+    if _unsafe(text) or _secret(text):
+        return ""
+    return text
 
 
 def aggregate_latency(value: Any) -> float:
     """Finite non-negative latency ms; garbage reads 0."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
+        return 0.0
+    if type(value) is int and value.bit_length() > 1024:
         return 0.0
     number = float(value)
     if not math.isfinite(number) or number < 0:
         return 0.0
-    return min(number, 1e12)
+    return min(number, 1e12) + 0.0
 
 
 def aggregate_name(value: Any) -> str:
@@ -207,15 +236,9 @@ def aggregate_registry(value: Any) -> dict:
 
 
 def aggregate_kpi_row(value: Any) -> Optional[dict]:
-    """Cleaned KPI row: plain dict only, count fields judged,
-    secret-named keys dropped; garbage reads None."""
-    if type(value) is not dict:
-        return None
-    from src.common.log_value import judged_jsonable
-    from src.common.report_value import report_count
-    cleaned = judged_jsonable(dict(list(value.items())[:1000]))
-    row = cleaned if isinstance(cleaned, dict) else {}
-    for field in ("total_tasks_submitted", "completed_tasks",
-                  "failed_tasks"):
-        row[field] = report_count(value.get(field))
-    return row
+    """Whitelist-cleaned KPI row (report authority, kpi-check):
+    shadow fields read true values, the success rate is
+    derived, unknown/secret fields never ride; garbage and
+    exact+shadow conflicts read None."""
+    from src.common.report_value import clean_kpi_report_row
+    return clean_kpi_report_row(value)

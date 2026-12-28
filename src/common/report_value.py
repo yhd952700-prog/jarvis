@@ -28,6 +28,7 @@ __all__ = [
     "judged_report_verdict", "judged_csv_prefixes",
     "judged_summary_agg", "judged_report_indices",
     "judged_eval_report", "judged_report_cell",
+    "clean_kpi_report_row", "judged_report_vocab",
 ]
 
 _MAX_COUNT = 10 ** 12
@@ -186,7 +187,9 @@ def report_avg_latency(total_ms: Any, completed: Any,
     count = report_count(completed) + report_count(failed)
     if total is None or total < 0 or count == 0:
         return 0
-    return total / count
+    # kpi-check: a tampered 1e308 total never rides as the
+    # average; cap like aggregate_latency, -0.0 reads 0.0.
+    return min(total / count, 1e12) + 0.0
 
 
 def report_mapping(value: Any) -> dict:
@@ -260,6 +263,88 @@ def clean_seo_report_row(row: Any, space: str) -> Optional[dict]:
         "word_count": report_count(fields.get("word_count")),
         "score": _score(fields.get("score")),
         "issues": _issues(fields.get("issues")),
+    }
+
+
+def judged_report_vocab(value: Any, vocab) -> str:
+    """Vocabulary word by exact/shadow spelling, else "".
+
+    A shadow ``pending``/``completed`` is that status, never
+    an absent one hiding the work (kpi-check).
+    """
+    return _vocab(value, vocab) or ""
+
+
+_KPI_FIELDS = (
+    "employee_name", "agent_count", "agent_types",
+    "total_tasks_submitted", "completed_tasks", "failed_tasks",
+    "success_rate", "agent_stats", "pending_tasks",
+    "running_tasks",
+)
+
+
+def _agent_stats(value: Any) -> dict:
+    """Cleaned per-agent KPI stats; canonical ids, first wins,
+    rate derived from judged counts, latency bounded."""
+    out = {}
+    for agent_id, stat in report_mapping(value).items():
+        fields = _fields(stat, ("agent_type", "completed",
+                                "failed", "success_rate",
+                                "avg_latency_ms"))
+        if fields is None:
+            continue
+        completed = report_count(fields.get("completed"))
+        failed = report_count(fields.get("failed"))
+        latency = _bounded_float(fields.get("avg_latency_ms"))
+        out[agent_id] = {
+            "agent_type": report_text(fields.get("agent_type")),
+            "completed": completed,
+            "failed": failed,
+            "success_rate": report_rate(completed, failed),
+            "avg_latency_ms": (
+                min(latency, 1e12) + 0.0
+                if latency is not None and latency >= 0 else 0),
+        }
+    return out
+
+
+def clean_kpi_report_row(row: Any) -> Optional[dict]:
+    """Whitelist-clean one KPI report row (kpi-check).
+
+    Shadow fields are that field, exact+shadow conflicts and
+    evil keys refuse the row, unknown/secret fields never
+    ride, the success rate is derived from judged counts
+    (never the stored claim), submitted is never below
+    completed+failed, and agent_count matches the cleaned
+    agent_stats when stats are present.  A garbage prefix
+    must not mask real fields: the scan is bounded, the
+    fields are read by name regardless of position.
+    """
+    if type(row) is not dict:
+        return None
+    keys = list(islice(row, 100000))
+    if any(type(key) is not str for key in keys):
+        return None
+    fields = _fields({key: row[key] for key in keys}, _KPI_FIELDS)
+    if fields is None:
+        return None
+    completed = report_count(fields.get("completed_tasks"))
+    failed = report_count(fields.get("failed_tasks"))
+    submitted = max(report_count(
+        fields.get("total_tasks_submitted")), completed + failed)
+    stats = _agent_stats(fields.get("agent_stats"))
+    return {
+        "employee_name": report_text(fields.get("employee_name")),
+        "agent_count": (len(stats) if "agent_stats" in fields
+                        else report_count(fields.get("agent_count"))),
+        "agent_types": report_text_list(fields.get("agent_types")),
+        "total_tasks_submitted": submitted,
+        "completed_tasks": completed,
+        "failed_tasks": failed,
+        "success_rate": report_rate(completed, failed),
+        "agent_stats": stats,
+        "pending_tasks": report_count(fields.get("pending_tasks")),
+        "running_tasks": report_count(fields.get("running_tasks")),
     }
 
 

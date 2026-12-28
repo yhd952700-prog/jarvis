@@ -1053,8 +1053,9 @@ class Employee:
         or fake a success rate.
         """
         from ..common.report_value import (
-            report_avg_latency, report_count, report_mapping,
-            report_rate, report_text, report_text_list,
+            judged_report_vocab, report_avg_latency, report_count,
+            report_mapping, report_rate, report_text,
+            report_text_list,
         )
 
         agent_stats = {}
@@ -1076,30 +1077,39 @@ class Employee:
                     getattr(agent, "failed_tasks", None)),
             }
         tasks = report_mapping(getattr(self, "tasks", None))
+        completed = report_count(
+            getattr(self, "total_tasks_completed", None))
+        failed = report_count(
+            getattr(self, "total_tasks_failed", None))
+
+        def _task_status(task) -> str:
+            status = getattr(task, "status", None)
+            if isinstance(status, EmployeeTaskStatus):
+                status = status.value
+            return judged_report_vocab(
+                status, ("pending", "assigned", "running",
+                         "completed", "failed"))
+
+        # kpi-check: counts reconcile with the judged rows
+        # beside them; shadow pending/running never hides work.
         return {
             "employee_name": report_text(getattr(self, "name", None)),
-            "agent_count": report_count(
-                getattr(self, "agent_count", None)),
+            "agent_count": len(agent_stats),
             "agent_types": report_text_list(
                 getattr(self, "agent_types", None)),
-            "total_tasks_submitted": report_count(
+            "total_tasks_submitted": max(report_count(
                 getattr(self, "total_tasks_submitted", None)),
-            "completed_tasks": report_count(
-                getattr(self, "total_tasks_completed", None)),
-            "failed_tasks": report_count(
-                getattr(self, "total_tasks_failed", None)),
-            "success_rate": report_rate(
-                getattr(self, "total_tasks_completed", None),
-                getattr(self, "total_tasks_failed", None)),
+                completed + failed),
+            "completed_tasks": completed,
+            "failed_tasks": failed,
+            "success_rate": report_rate(completed, failed),
             "agent_stats": agent_stats,
             "pending_tasks": len([
                 t for t in tasks.values()
-                if getattr(t, "status", None)
-                is EmployeeTaskStatus.PENDING]),
+                if _task_status(t) == "pending"]),
             "running_tasks": len([
                 t for t in tasks.values()
-                if getattr(t, "status", None)
-                is EmployeeTaskStatus.RUNNING]),
+                if _task_status(t) == "running"]),
         }
 
     def get_agent_status(self) -> Dict[str, Any]:
