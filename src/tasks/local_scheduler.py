@@ -123,7 +123,11 @@ from src.common.cancel_value import (
     job_id_or_none as _cancel_job_id_or_none,
     job_ids as _cancel_job_ids,
 )
-from src.common.dead_letter import DeadLetterHook, DeadLetterHooksMixin
+from src.common.dead_letter import (
+    DeadLetterHook,
+    DeadLetterHooksMixin,
+    fire_dead_letter_hooks,
+)
 from src.common.duration_value import bounded_duration
 from src.common.lease_value import id_or_none as _lease_id_or_none
 from src.common.lease_value import true_flag as _lease_true_flag
@@ -1758,13 +1762,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             "last_error": error[:1000],
             "space_id": job.get("space_id"),
         }
-        for hook in list(self._dead_letter_hooks):
-            try:
-                hook(info)
-            except Exception:  # noqa: BLE001 - 死信已落盘，回调失败不能回滚
-                logger.exception(
-                    "local scheduler dead-letter hook failed (job_id=%s)", job["id"]
-                )
+        fire_dead_letter_hooks(self._dead_letter_hooks, info)
 
     def _release(self, job_id: int, lease_token: Any = _UNSET) -> None:
         """Graceful shutdown during execution: give the attempt back.
@@ -1915,14 +1913,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 details["space_id"] = info["space_id"]
             self.audit_event(
                 "local_scheduler.dead_letter", "failure", details)
-            for hook in list(self._dead_letter_hooks):
-                try:
-                    hook(info)
-                except Exception:  # noqa: BLE001
-                    logger.exception(
-                        "local scheduler dead-letter hook failed (job_id=%s)",
-                        info["id"],
-                    )
+            fire_dead_letter_hooks(self._dead_letter_hooks, info)
         return len(rows)
 
     def heartbeat(

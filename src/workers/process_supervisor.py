@@ -81,7 +81,11 @@ from types import ModuleType
 from typing import Any
 from src._time import utc_now_iso_z as _now_iso
 from src.common import supervisor_value as _sv
-from src.common.dead_letter import DeadLetterHook, DeadLetterHooksMixin
+from src.common.dead_letter import (
+    DeadLetterHook,
+    DeadLetterHooksMixin,
+    fire_dead_letter_hooks,
+)
 
 logger = logging.getLogger("jarvis.supervisor")
 
@@ -778,11 +782,7 @@ class ProcessSupervisor(DeadLetterHooksMixin):
             self.max_consecutive_failures,
             reason,
         )
-        for hook in list(self._dead_letter_hooks):
-            try:
-                hook(self.status())
-            except Exception:  # noqa: BLE001 - 钩子失败不拖垮死信本身
-                logger.exception("supervisor %s: dead-letter hook failed", self.name)
+        fire_dead_letter_hooks(self._dead_letter_hooks, self.status())
         self._audit(
             "supervisor.dead_letter",
             "dead_letter",

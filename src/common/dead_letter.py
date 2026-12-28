@@ -21,9 +21,34 @@ append 执行留 Python 探针（返回值丢弃、回 None，旧行为保）。
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Callable
 
-__all__ = ["DeadLetterHook", "DeadLetterHooksMixin"]
+from src.common.callback_value import copy_for_hook, judged_callbacks
+
+__all__ = [
+    "DeadLetterHook",
+    "DeadLetterHooksMixin",
+    "fire_dead_letter_hooks",
+]
+
+logger = logging.getLogger(__name__)
+
+
+def fire_dead_letter_hooks(table: Any, info: Any) -> None:
+    """死信触发唯一出口（hook-check）。
+
+    篡改表（str/None/数字）读空不崩死信路径；垃圾条目不触发；
+    重复身份只触发一次、封顶（judged_callbacks 快照，触发期
+    注册不放大本轮）；每 hook 拿载荷副本，改写不污染后继
+    hook 与本体；hook 异常只记类型名，不回滚死信。
+    """
+    for hook in judged_callbacks(table):
+        try:
+            hook(copy_for_hook(info))
+        except Exception as exc:  # noqa: BLE001 - 死信已落盘
+            logger.warning(
+                "dead-letter hook failed: %s", type(exc).__name__)
 
 DeadLetterHook = Callable[[dict[str, Any]], None]
 
@@ -84,6 +109,11 @@ class DeadLetterHooksMixin:
             raise TypeError(
                 "dead_letter table verdict unexpected: "
                 f"{verdict.get('action')!r}")
+        if type(table) is not list:
+            # hook-check: tampered table reads empty, never
+            # AttributeError on append
+            table = []
+            self._dead_letter_hooks = table
 
         errors = {}
         try:
@@ -98,3 +128,6 @@ class DeadLetterHooksMixin:
             raise TypeError(
                 "dead_letter append verdict unexpected: "
                 f"{verdict.get('action')!r}")
+        # hook-check: duplicate identity / unbounded growth
+        # normalised away (same judged table firing uses)
+        self._dead_letter_hooks = judged_callbacks(table)

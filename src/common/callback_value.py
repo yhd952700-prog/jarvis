@@ -56,7 +56,10 @@ __all__ = [
     "dict_or_empty",
     "epoch_or_zero",
     "form_params_or_none",
+    "copy_for_hook",
     "hook_name_or_none",
+    "hook_or_none",
+    "hook_or_raise",
     "judged_callbacks",
     "http_status_or_none",
     "register_callback",
@@ -452,6 +455,45 @@ def unregister_callback(listeners: Any, callback: Any) -> tuple:
     judged = judged_callbacks(listeners)
     kept = [existing for existing in judged if existing is not callback]
     return kept, len(kept) != len(judged)
+
+
+def hook_or_none(value: Any) -> Any:
+    """单 hook 判定：callable 原样（falsy callable 照认），余者 None。
+
+    篡改的 hook 属性读未接线，绝不把垃圾当 hook 调用崩业务；
+    真值判定（``if hook:``）会漏掉 falsy callable，调用方须
+    用本判定后 ``is not None``。
+    """
+    return value if callable(value) else None
+
+
+def hook_or_raise(value: Any, name: str = "hook") -> Any:
+    """注册判定：None（未接线）或 callable，垃圾 ValueError。
+
+    注册期拒绝，绝不收下垃圾等触发时才崩/静默不触发；
+    错误文案只留 hook 名，不回吐垃圾 repr。
+    """
+    if value is None or callable(value):
+        return value
+    raise ValueError(f"{name} must be callable or None")
+
+
+def copy_for_hook(value: Any) -> Any:
+    """给 hook 的载荷副本：深拷贝，hook 改写不回污染本体。
+
+    深拷贝失败（不可拷贝对象）退浅拷贝 dict/list，余者原样；
+    绝不因拷贝失败崩触发方。
+    """
+    import copy as _copy
+
+    try:
+        return _copy.deepcopy(value)
+    except Exception:  # noqa: BLE001 - copy must not crash firing
+        if type(value) is dict:
+            return dict(value)
+        if type(value) is list:
+            return list(value)
+        return value
 
 
 def hook_name_or_none(value: Any, valid: Any) -> Optional[str]:

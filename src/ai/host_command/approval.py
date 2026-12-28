@@ -82,6 +82,7 @@ from typing import Any, Callable, Dict, FrozenSet, Optional
 from src.common.approval_value import body_or_empty, host_summary_clean
 from src.common.clock_value import wall_reading_or_none
 from src.common.duration_value import bounded_duration
+from src.common.callback_value import hook_or_none, hook_or_raise
 from src.common.owner_value import decider_allowed
 from src.common.principal_names import principal_or_none
 from src.common.shell_value import (
@@ -285,6 +286,9 @@ class ApprovalInterface:
         self._persist_path: Optional[str] = (
             str(persist_path) if persist_path is not None else None
         )
+        # hook-check: garbage audit hook refused at construction,
+        # never silently stored to crash / skip audit later
+        audit_hook = hook_or_raise(audit_hook, "audit_hook")
         if audit_hook is not None:
             self._audit_hook: Optional[Callable[[Dict[str, Any]], None]] = audit_hook
         elif self._persist_path:
@@ -465,6 +469,12 @@ class ApprovalInterface:
     def _audit(self, event: str, ar: HostCommandApprovalRequest, by: str, outcome: str) -> None:
         if self._audit_hook is None:
             return
+        hook = hook_or_none(self._audit_hook)
+        if hook is None:
+            # tampered hook: audit must fail closed, never skip
+            raise HostApprovalPersistError(
+                f"host-command approval audit failed for {ar.approval_id}"
+            )
         clean = host_summary_clean(ar.request_summary)
         payload = {
             "event": event,
@@ -478,11 +488,11 @@ class ApprovalInterface:
             "capabilities_required": clean["capabilities_required"],
         }
         try:
-            self._audit_hook(payload)
-        except Exception as exc:  # noqa: BLE001
+            hook(payload)
+        except Exception:  # noqa: BLE001
             raise HostApprovalPersistError(
                 f"host-command approval audit failed for {ar.approval_id}"
-            ) from exc
+            ) from None
 
     def _now_or_none(self) -> Optional[float]:
         # Security surface: garbage injected clock fails closed

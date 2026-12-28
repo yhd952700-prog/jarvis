@@ -19,10 +19,16 @@ Guarantees (each covered by tests):
 """
 from __future__ import annotations
 import hashlib
+import logging
 import threading
 import time
 from contextlib import contextmanager
 from typing import Any, Callable, Dict, Optional
+from src.common.callback_value import (
+    copy_for_hook,
+    hook_or_none,
+    hook_or_raise,
+)
 from src.computer import guard
 from src.common.clock_value import monotonic_or_none, monotonic_reading
 from src.common.interval_value import interval_or_raise
@@ -31,6 +37,8 @@ from .backend import BrowserBackend, DesktopBackend
 from .models import (RECORD_KINDS, DesktopActionResult, DesktopAuditEntry, BlockedError,
                      DesktopPausedError, LockBusyError,
                      VerificationFailedError, make_record_event)
+
+logger = logging.getLogger(__name__)
 
 #: How long a screenshot observation may authorise a coordinate click.
 #: Bounds the approval wait too: an older token must be re-observed and
@@ -55,8 +63,11 @@ class DesktopController:
             raise TypeError("browser backend does not implement BrowserBackend protocol")
         self._desktop, self._browser = desktop, browser
         self.actor = owner_actor_or_empty(actor)
-        self._approver, self._allowed = approver, allowed_kinds
-        self._record_hook, self._audit_sink = record_hook, audit_sink
+        # hook-check: garbage hooks refused at construction
+        self._approver = hook_or_raise(approver, "approver")
+        self._allowed = allowed_kinds
+        self._record_hook = hook_or_raise(record_hook, "record_hook")
+        self._audit_sink = hook_or_raise(audit_sink, "audit_sink")
         self.audit: list = []
         self._cross_lock = cross_lock  # optional DesktopCrossProcessLock (S3-4)
         self._lock = threading.Lock()
@@ -165,8 +176,11 @@ class DesktopController:
         if self._paused:
             raise DesktopPausedError(f"paused ({self._pause_reason}); explicit resume() required")
         if kind in guard.APPROVAL_REQUIRED_KINDS:
-            if self._approver is not None:
-                if not owner_flag(self._approver(kind, params)):
+            approver = hook_or_none(self._approver)
+            if approver is not None:
+                # approver sees a copy: it cannot mutate the
+                # params that will actually execute
+                if not owner_flag(approver(kind, copy_for_hook(params))):
                     self._log(kind, params, False, False, "approval_denied")
                     raise BlockedError("approval_denied", kind)
             elif self._allowed is not None:
@@ -180,9 +194,10 @@ class DesktopController:
     def _log(self, kind, params, ok, verified, error=None):
         e = DesktopAuditEntry(kind=kind, params=dict(params), ok=ok, verified=verified, error=error, actor=self.actor)
         self.audit.append(e)
-        if self._audit_sink:
+        sink = hook_or_none(self._audit_sink)
+        if sink is not None:
             try:
-                self._audit_sink(e)
+                sink(copy_for_hook(e))
             except Exception:
                 pass
 
@@ -190,8 +205,17 @@ class DesktopController:
         # Teach 录制契约只收 RECORD_KINDS 动作；screenshot 等只读
         # 观察仍进 audit，但绝不喂录制器（否则 make_record_event
         # 断言会把一次成功的截图打成 500）。
-        if self._record_hook and kind in RECORD_KINDS:
-            self._record_hook(make_record_event(kind, params))
+        hook = hook_or_none(self._record_hook)
+        if hook is not None and kind in RECORD_KINDS:
+            try:
+                hook(make_record_event(kind, copy_for_hook(params)))
+            except Exception as exc:  # noqa: BLE001
+                # action already done+logged; a record-hook
+                # failure must not turn it into a caller error
+                # (retry would repeat the desktop action)
+                logger.warning(
+                    "desktop record hook failed: %s",
+                    type(exc).__name__)
 
     def _fail_verify(self, kind, params, msg):
         self._log(kind, params, False, False, msg)

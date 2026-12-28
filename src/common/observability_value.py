@@ -159,5 +159,8 @@ def duration_seconds_or_none(value: Any) -> Optional[float]:
 
 def hook_or_none(value: Any) -> Any:
     """Registered metrics hook: callable or None only; garbage
-    reads unwired instead of crashing the middleware call."""
-    return value if callable(value) else None
+    reads unwired instead of crashing the middleware call.
+    Judgement delegates to callback_value (sole hook authority)."""
+    from .callback_value import hook_or_none as _judged
+
+    return _judged(value)

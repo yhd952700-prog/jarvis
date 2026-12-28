@@ -57,6 +57,11 @@ from src.tasks.routines import (
     validate_plan_steps,
 )
 
+from src.common.callback_value import (
+    copy_for_hook,
+    hook_or_none,
+    hook_or_raise,
+)
 from src.common.ids import prefixed_id as _new_id
 from ..common.sqlite_no_mmap import apply_no_mmap
 from src.common.json_codec import dumps_json as _dumps
@@ -143,17 +148,22 @@ _correction_hook: Optional[Callable[[Dict[str, Any], str], None]] = None
 
 
 def register_correction_hook(hook: Optional[Callable[[Dict[str, Any], str], None]]) -> None:
+    # hook-check: garbage registration refused at register time
+    # and must not replace the live hook.
     global _correction_hook
-    _correction_hook = hook
+    _correction_hook = hook_or_raise(hook, "correction_hook")
 
 
 def _notify_correction(draft: Dict[str, Any], action: str) -> None:
-    if _correction_hook is None:
+    hook = hook_or_none(_correction_hook)
+    if hook is None:
         return
     try:
-        _correction_hook(draft, action)
-    except Exception:  # noqa: BLE001 - 纠错衔接失败不能拖垮示教主链
-        logger.warning("teach correction hook failed", exc_info=True)
+        # hook gets a copy: mutating it must not rewrite the draft
+        hook(copy_for_hook(draft), action)
+    except Exception as exc:  # noqa: BLE001 - 纠错衔接失败不能拖垮示教主链
+        logger.warning(
+            "teach correction hook failed: %s", type(exc).__name__)
 
 
 def validate_event(raw: Any) -> Dict[str, Any]:
