@@ -65,6 +65,13 @@ ownership/row/layout keys beside the canonical
 "no Space given" and landed global, rows/layouts
 presented two identities.
 
+tenant-check residuals: percent-encoded shadow ids
+(``alice%3aads``/``%2e%2e%2falice``) posed as tenants beside
+the bare id, separator-split secrets (``sk@-``/``sk#-``)
+rode ids/names, leading combining marks rode names, and
+header/bare ownership synonyms (``x-tenant-id``/``scope``/
+``customer_id``) read as no-Space global.
+
 Write faces refuse garbage without echo.  Read faces skip
 rows that are not canonical Spaces fail-closed (never
 rewritten, never promoted into visibility); garbage/future
@@ -134,8 +141,12 @@ def _secret_variant(text: str) -> bool:
                 and not unicodedata.category(ch).startswith("M")),
         # Separator-split secret is the same secret
         # (space-check-c: ``sk.``/``sk_`` spellings rode).
-        "".join("-" if ch in "./|:_ \t" else ch for ch in text
+        "".join("-" if ch in "./|:_@#+=~% \t" else ch for ch in text
                 if not unicodedata.category(ch).startswith("M")),
+        # tenant-check: deleting the separator is the same
+        # secret too (``s@k-`` -> ``sk-``).
+        "".join(ch for ch in text if ch not in "./|:_@#+=~% \t"
+                and not unicodedata.category(ch).startswith("M")),
     }
     return any(secret_shaped_text(variant) for variant in variants)
 
@@ -151,7 +162,10 @@ def _label_judged(value: Any, high: int) -> Optional[str]:
     if isinstance(value, str):
         value = str.__str__(value)
     text = label_or_none(value, high)
-    if text is None or not _has_substance(text) \
+    from .grant_value import _encoded_shadow, _leading_mark
+    if text is None or _leading_mark(text) \
+            or _encoded_shadow(text) \
+            or not _has_substance(text) \
             or _has_invisible(text) \
             or _secret_variant(text) \
             or _reserved_or_homoglyph(text):
@@ -247,7 +261,14 @@ _OWNERSHIP_SYNONYMS = frozenset({
     # ids are the same ownership declaration beside the
     # canonical keys; refuse the whole meta fail-closed.
     "orgid", "teamid", "projectid", "namespace", "scopeid",
-    "organisationid", "organizationid", "groupid", "accountid"})
+    "organisationid", "organizationid", "groupid", "accountid",
+    # tenant-check: header spellings and bare/customer/client
+    # synonyms are the same ownership declaration.
+    "namespaceid", "scope", "org", "team", "project", "group",
+    "account", "owner", "userid", "customerid", "clientid",
+    "organization", "organisation", "customer", "client",
+    "xtenantid", "xspaceid", "xcompanyid", "xworkspaceid",
+    "xorgid", "xaccountid"})
 
 
 def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
@@ -294,7 +315,10 @@ def space_id_or_none(value: Any) -> Optional[str]:
         return None
     text = unicodedata.normalize("NFKC", str.__str__(value)).strip()
     ident = member_space_id_or_none(text)
-    if ident is None or _has_invisible(ident) \
+    from .grant_value import _encoded_shadow, _leading_mark
+    if ident is None or _leading_mark(ident) \
+            or _encoded_shadow(ident) \
+            or _has_invisible(ident) \
             or not _has_substance(ident) \
             or _secret_variant(ident):
         return None
