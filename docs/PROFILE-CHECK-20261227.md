@@ -129,3 +129,49 @@ tests 零删除。
 残留：存量坏行读面清洗/跳过不回写不删（Hughes 已批删，
 须备份+清单+CI 绿轮，本线未删数据）。如实未验：CI 终态、
 全量 conftest、常驻旧树、Windows 真机、真账号。
+
+## 续批 e（2026-12-27）
+
+范围：唯一权威 `src/common/profile_value.py` 残留
+影子/隐形/一致性形状；profile sweep/首批/b/c/d、context
+a/b/c/d、avatar 已判定面未重做，探针只临时目录先实证
+全中。守卫 `tests/test_profile_check_e_20261227.py`
+先红 5 后绿 5。影子折叠委托 `principal_names.shadow_fold_text`
+唯一权威，不新建第二表。
+
+1. **影子身份分裂**：全角 name/model_id/space_id 是规范
+   身份旁的第二身份，混排同形（西里尔 А + Latin）同，
+   多空格拼写双行。现 name 与 registry 身份面 NFKC 规范
+   一拼写、混排同形拒绝（纯非拉丁名保留）、多空格收敛；
+   描述面 job 全角文本保留不改写。
+2. **隐形填充/纯标点**：盲文空白/Hangul 填充/对象替换/
+   Khmer inherent/蒙古变体选择符照作纯填充名或后缀影子，
+   `!!!` 照作 name/job。现填充判 unsafe（system_prompt
+   同判），单行/prompt/avatar 须字母/数字/符号实质
+   （★/emoji/#fff/CJK 保留）。
+3. **保留拼写冒充**：`role:`/`principal:`/`human:`/
+   `global_legacy`/`__unassigned__`（含全角/空格影子）
+   照作 space/company/model/parent id 与 Bot name。现
+   squashed 影子判定拒绝；描述面 job 提及 role 不误伤，
+   department 标签不变。
+4. **分隔拆分 secret/填充误杀**：`s.k.-<token>`、
+   `sk-|<token>`、`sk_-<token>` 绕 exact 扫描；2000 空格
+   填充的合法名被原始长度拒。现分隔压紧拼写同判
+   （委托 session 权威，gpt-5.1/node.js 保留），原始
+   扫描有界 4096 内填充合法名通过、无界仍拒。
+5. **影子词表/avatar**：全角/大写 shape 读未知、影子
+   字段名丢弃显式值、全角 avatar segment 读缺席而
+   填充/纯标点 segment 照过。现 shape/字段名影子拼写
+   读真值，avatar segment NFKC 等价同 Bot、填充/纯
+   标点读空。
+
+验证：守卫 5 passed；窄回归 profile sweep/首批/b/c/d/e
++ avatar-c + context-d **43 passed**，binding-c/agent/
+contract-c **18 passed**，mood/goal-d/invite-d
+**17 passed**（`--noconftest` 高载标注，终态以 CI 为准）；
+ruff F,E9 净；tests 零删除。批内修正：多空格收敛初版
+用 split() 误折 Zl/Zp，窄回归抓出后只折 ASCII 空格。
+
+残留：存量坏行读面清洗/跳过不回写不删（Hughes 已批删，
+须备份+清单+CI 绿轮，本线未删数据）。如实未验：CI 终态、
+全量 conftest、常驻旧树、Windows 真机、真账号。

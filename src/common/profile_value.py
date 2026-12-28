@@ -30,6 +30,7 @@ import unicodedata
 from types import MappingProxyType
 from typing import Any, Optional
 
+from .principal_names import shadow_fold_text
 from .session_value import secret_shaped_text
 
 #: Same caps as the gateway BotCreate/BotPatch payloads.
@@ -66,6 +67,15 @@ PROFILE_LABELS = _PROFILE_LABELS
 # CGJ and Zl/Zp ride beside it (profile-check-c).
 _FORMAT_KEEP = frozenset("\u200c\u200d")
 
+# Visible-category invisible fillers (braille blank, Hangul
+# fillers, object replacement, Khmer inherent, Mongolian
+# variation selectors): pure-filler names and filler-suffix
+# shadow identities rode display/prompt/avatar faces
+# (profile-check-e).  Same set principal_names folds away.
+_INVISIBLE_FILLERS = frozenset(
+    "\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5"
+    "\u180b\u180c\u180d\u180f")
+
 
 def _judged_cap(max_chars: Any) -> Optional[int]:
     # Exact bounded cap: garbage crashed comparisons and an
@@ -80,7 +90,7 @@ def _unsafe_char(text: str, index: int) -> bool:
     code = ord(char)
     if code < 0x20 or code == 0x7F or 0xD800 <= code <= 0xDFFF:
         return True
-    if char == "\u034f":
+    if char == "\u034f" or char in _INVISIBLE_FILLERS:
         return True
     if 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE:
         # Noncharacters are not for interchange; they rode
@@ -107,18 +117,59 @@ def _canonical(text: str) -> str:
     folded = "".join(
         " " if unicodedata.category(char) == "Zs" else char
         for char in text)
-    return unicodedata.normalize("NFC", folded)
+    # Multi-space spellings are one identity too (e); the
+    # prompt face already collapsed via split().
+    return unicodedata.normalize(
+        "NFC", re.sub(" {2,}", " ", folded).strip(" "))
 
 
 def _has_visible(text: str) -> bool:
-    """A name of only combining marks / variation selectors /
-    joiners is an invisible identity (profile-check-d)."""
+    """Visible substance: a letter/digit/symbol (e).
+
+    Only combining marks / variation selectors / joiners is an
+    invisible identity (d); only punctuation (``!!!``) is no
+    label at all.  Symbol/emoji/colour-code/CJK stay.
+    """
     return any(
-        unicodedata.category(char) not in ("Mn", "Me")
-        and char not in _FORMAT_KEEP
-        and not (0xFE00 <= ord(char) <= 0xFE0F
-                 or 0xE0100 <= ord(char) <= 0xE01EF)
+        unicodedata.category(char)[0] in "LNS"
+        and char not in _INVISIBLE_FILLERS
         for char in text)
+
+
+def _secret_shaped(text: str) -> bool:
+    """Secret judgement incl. separator-split spellings (e).
+
+    ``s.k.-<token>`` / ``sk-|<token>`` / ``sk_-<token>`` rode
+    past the exact scan; the separator-compacted spelling is
+    the same secret.  Judgement delegates to the session
+    authority on both spellings, no second pattern copy.
+    """
+    if secret_shaped_text(text):
+        return True
+    compact = re.sub(r"[.|_]+", "", text)
+    return compact != text and secret_shaped_text(compact)
+
+
+def _reserved_identity(text: str) -> bool:
+    """Reserved principal spellings are not Bot identities (e):
+    ``role:``/``principal:``/``human:`` prefixes and the
+    legacy/unassigned markers, shadow spellings included."""
+    squashed = "".join(shadow_fold_text(text).split())
+    return squashed in ("global_legacy", "__unassigned__") \
+        or squashed.startswith(
+            ("role:", "principal:", "human:"))
+
+
+def _mixed_homoglyph(text: str) -> bool:
+    """Latin mixed with Cyrillic/Greek letters is a shadow of
+    the Latin identity (e); pure non-Latin names stay."""
+    has_latin = any("a" <= char.lower() <= "z" and char.isascii()
+                    for char in text)
+    has_lookalike_script = any(
+        0x0370 <= ord(char) <= 0x03FF
+        or 0x0400 <= ord(char) <= 0x04FF
+        for char in text)
+    return has_latin and has_lookalike_script
 
 
 def judge_single_line(value: Any, max_chars: int) -> Optional[str]:
@@ -128,9 +179,10 @@ def judge_single_line(value: Any, max_chars: int) -> Optional[str]:
     cap = _judged_cap(max_chars)
     # Exact str: subclass strip/iter/eq hooks must never run.
     if cap is None or type(value) is not str \
-            or len(value) > cap + 1024:
+            or len(value) > max(cap + 1024, 4096):
         # Raw length first: huge padding was strip-scanned
-        # unbounded before the cap ever applied (c).
+        # unbounded before the cap ever applied (c); padding
+        # within a bounded raw scan is legitimate (e).
         return None
     trimmed = _canonical(value.strip())
     if len(trimmed) > cap:
@@ -151,7 +203,7 @@ def single_line_for_prompt(value: Any, max_chars: int) -> str:
     # Window first: cleaning a multi-MB stock row whole before
     # capping was unbounded work (c).
     window = value[:cap * 8 + 4096]
-    if secret_shaped_text(window):
+    if _secret_shaped(window):
         return ""
     cleaned = "".join(
         " " if _unsafe_char(window, index) else char
@@ -159,23 +211,51 @@ def single_line_for_prompt(value: Any, max_chars: int) -> str:
     )
     result = _canonical(
         " ".join(cleaned.split())[:cap].strip())
-    if secret_shaped_text(result) or not _has_visible(result):
+    if _secret_shaped(result) or not _has_visible(result):
         return ""
     return result
 
 
 def _field_cap(caps: Any, field: Any) -> int:
-    if type(field) is not str or field not in caps:
-        # Neutral: a secret/evil field name never echoes (c).
-        raise KeyError("unknown profile field")
-    return caps[field]
+    if type(field) is str and len(field) <= 64:
+        if field in caps:
+            return caps[field]
+        # Shadow spelling of a known field is that field (e):
+        # fullwidth/ZWSP keys silently dropped explicit values.
+        folded = "".join(shadow_fold_text(field).split())
+        if folded in caps:
+            return caps[folded]
+    # Neutral: a secret/evil field name never echoes (c).
+    raise KeyError("unknown profile field")
+
+
+def _field_name(caps: Any, field: Any) -> str:
+    """Canonical field name for a judged field (e)."""
+    if type(field) is str and len(field) <= 64:
+        if field in caps:
+            return field
+        folded = "".join(shadow_fold_text(field).split())
+        if folded in caps:
+            return folded
+    raise KeyError("unknown profile field")
 
 
 def profile_or_none(field: str, value: Any) -> Optional[str]:
     """Judged profile field; unknown field raises KeyError."""
-    judged = judge_single_line(value, _field_cap(_PROFILE_CAPS, field))
-    if judged and secret_shaped_text(judged):
+    name = _field_name(_PROFILE_CAPS, field)
+    judged = judge_single_line(value, _PROFILE_CAPS[name])
+    if judged and _secret_shaped(judged):
         return None
+    if judged and name == "name":
+        # Identity face (e): fullwidth spelling is the same
+        # Bot, mixed homoglyph / reserved spelling is not a
+        # second identity beside the canonical one.
+        if _reserved_identity(judged) or _mixed_homoglyph(judged):
+            return None
+        judged = unicodedata.normalize("NFKC", judged)
+        if len(judged) > _PROFILE_CAPS[name] \
+                or _reserved_identity(judged):
+            return None
     return judged
 
 
@@ -238,11 +318,24 @@ SYSTEM_PROMPT_CAP = 8000
 
 def registry_or_none(field: str, value: Any) -> Optional[str]:
     """Judged registry field; shape must be a known shape or unset."""
-    judged = judge_single_line(value, _field_cap(_REGISTRY_CAPS, field))
-    if judged is None or (judged and secret_shaped_text(judged)):
+    name = _field_name(_REGISTRY_CAPS, field)
+    judged = judge_single_line(value, _REGISTRY_CAPS[name])
+    if judged is None or (judged and _secret_shaped(judged)):
         return None
-    if field == "shape" and judged and judged not in AVATAR_SHAPES:
-        return None
+    if name == "shape":
+        if not judged:
+            return judged
+        # Shadow spelling of a known shape is that shape (e).
+        folded = "".join(shadow_fold_text(judged).split())
+        return folded if folded in AVATAR_SHAPES else None
+    if judged and name != "department":
+        # Identity face (e), as the Bot name above.
+        if _reserved_identity(judged) or _mixed_homoglyph(judged):
+            return None
+        judged = unicodedata.normalize("NFKC", judged)
+        if len(judged) > _REGISTRY_CAPS[name] \
+                or _reserved_identity(judged):
+            return None
     return judged
 
 
@@ -338,7 +431,7 @@ def avatar_url_or_empty(value: Any, bot_id: Any = None) -> str:
     from .path_value import alias_component_or_none
     if len(segment) > 128 or segment in (".", "..") \
             or alias_component_or_none(segment) is None \
-            or secret_shaped_text(segment) \
+            or _secret_shaped(segment) \
             or not _has_visible(segment) \
             or any(_unsafe_char(segment, i)
                    for i in range(len(segment))):
@@ -349,6 +442,7 @@ def avatar_url_or_empty(value: Any, bot_id: Any = None) -> str:
         # NFC-equivalent spellings are the same Bot (d); the
         # stored spelling is returned unchanged for fetching.
         if type(bot_id) is not str or len(bot_id) > 1024 \
-                or _canonical(segment) != _canonical(bot_id):
+                or unicodedata.normalize("NFKC", _canonical(segment)) \
+                != unicodedata.normalize("NFKC", _canonical(bot_id)):
             return ""
     return value
