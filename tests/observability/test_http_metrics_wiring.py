@@ -77,7 +77,7 @@ def test_middleware_counts_404_without_warmup(monkeypatch):
     的 404 因此进得了 Prometheus。
     """
     monkeypatch.setenv("JARVIS_WARMUP_GRACE_S", "3600")
-    monkeypatch.setenv("JARVIS_METRICS_TOKEN", "ci-test-token")
+    monkeypatch.setenv("JARVIS_METRICS_TOKEN", "ci-test-scrape-token")
     from fastapi.testclient import TestClient
 
     from src.gateway import main as main_module
@@ -85,7 +85,7 @@ def test_middleware_counts_404_without_warmup(monkeypatch):
     from src.observability import metrics as _metrics  # noqa: F401  (注册 holder)
 
     monkeypatch.setattr(main_module, "_metrics_import_attempted", False)
-    headers = {"Authorization": "Bearer ci-test-token"}
+    headers = {"Authorization": "Bearer ci-test-scrape-token"}
     with TestClient(get_app()) as client:
         before = client.get("/v1/metrics/prometheus", headers=headers)
         assert before.status_code == 200, before.text

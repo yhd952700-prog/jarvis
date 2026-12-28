@@ -56,7 +56,12 @@ METRICS_TOKEN_ENV = "JARVIS_METRICS_TOKEN"
 
 
 def _metrics_token() -> str:
-    return (os.environ.get(METRICS_TOKEN_ENV) or "").strip()
+    # bearer-check: 判定归 token_value 唯一权威——弱令牌（<16
+    # 字符）/含空白控制符的配置读空，抓取面 fail-closed 禁用，
+    # 不让 1 字符令牌当共享秘密。
+    from ..common.token_value import shared_secret_or_none
+
+    return shared_secret_or_none(os.environ.get(METRICS_TOKEN_ENV)) or ""
 
 
 def _authorize_metrics(request: Request) -> None:
@@ -75,18 +80,25 @@ def _authorize_metrics(request: Request) -> None:
             status_code=status.HTTP_403_FORBIDDEN,
             detail=(
                 "Prometheus 导出已禁用：未配置 "
-                f"{METRICS_TOKEN_ENV}。请设置该环境变量，并用 "
+                f"{METRICS_TOKEN_ENV}（至少 16 字符、无空白）。"
+                "请设置该环境变量，并用 "
                 "Authorization: Bearer <token> 抓取。"
             ),
         )
-    supplied = request.headers.get("authorization", "")
-    if supplied.lower().startswith("bearer "):
-        supplied = supplied[7:]
-    if not supplied:
-        supplied = request.headers.get("x-jarvis-metrics-token", "")
+    # bearer-check: 呈现面同走 token_value 权威（scheme 大小写/
+    # 双空格与 policy 同口径，内嵌空白/超长读 None），不再手写
+    # startswith+[7:] 与 policy 判定漂移。
+    from ..common.token_value import (
+        bearer_token_or_none, shared_secret_or_none)
+
+    supplied = bearer_token_or_none(
+        request.headers.get("authorization", ""))
+    if supplied is None:
+        supplied = shared_secret_or_none(
+            request.headers.get("x-jarvis-metrics-token", ""))
     # 非 ASCII 请求头 compare_digest(str) 会抛 TypeError，按字节比。
-    if not hmac.compare_digest(
-            supplied.strip().encode("utf-8"), str(token).encode("utf-8")):
+    if supplied is None or not hmac.compare_digest(
+            supplied.encode("utf-8"), token.encode("utf-8")):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Prometheus 导出需要有效的 bearer token",

@@ -136,12 +136,18 @@ class XClient:
         transport: Optional[httpx.BaseTransport] = None,
         timeout: float = 30.0,
     ) -> None:
-        if not (bearer_token or "").strip():
+        # bearer-check: 判定归 token_value 唯一权威——容器令牌
+        # 此前 AttributeError 崩，空格/CRLF/10 万字符照存进
+        # Authorization 头。垃圾一律 not_configured，不崩不发。
+        from src.common.token_value import token_text_or_none
+
+        judged = token_text_or_none(bearer_token)
+        if judged is None:
             raise XNotConfiguredError(
                 "未配 X 凭证：请在部署环境设 JARVIS_X_BEARER_TOKEN（X 开发者账号的 Bearer Token），"
                 "接法与费用见 docs/X.md。"
             )
-        self._token = bearer_token.strip()
+        self._token = judged
         self._transport = transport
         self._timeout = timeout
 

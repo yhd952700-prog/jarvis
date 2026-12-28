@@ -1443,7 +1443,12 @@ class HostGuardMiddleware:
             scope.get("headers"),
             ("host", "origin", "x-forwarded-for", "forwarded",
              "x-forwarded-host", "x-forwarded-proto",
-             "x-forwarded-port", "sec-fetch-site")
+             "x-forwarded-port", "sec-fetch-site",
+             # bearer-check: 令牌头同查——重复 Authorization/
+             # X-Jarvis-Token 不同值此前过闸，下游先写胜出与
+             # 前置网关读法可不一致（令牌歧义）。
+             "authorization", "x-jarvis-token", "x-liuhao-token",
+             "x-jarvis-metrics-token")
             + FORWARDED_IDENTITY_HEADERS,
         )
         # 畸形头对走 http_headers 权威判定，拒绝不崩 500。

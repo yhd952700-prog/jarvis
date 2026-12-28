@@ -422,9 +422,14 @@ class RateLimiter:
         from .policy import LEGACY_TOKEN_HEADER, TOKEN_HEADER
 
         # Try to get from headers/api key first
+        # bearer-check: 判定归 token_value 唯一权威——手写
+        # startswith("Bearer ") 让 lowercase/双空格令牌退 IP 桶，
+        # 与 policy 接受口径不一致，可换桶绕主体限流。
+        from ..common.token_value import bearer_token_or_none
+
         auth_header = request.headers.get(TOKEN_HEADER) or request.headers.get(LEGACY_TOKEN_HEADER) or request.headers.get("Authorization", "")
-        if auth_header.startswith("Bearer "):
-            token = auth_header[7:]
+        token = bearer_token_or_none(auth_header)
+        if token is not None:
             # 形态判断：JWT 不可能是 API Key，没必要查表。
             if not looks_like_jwt(token):
                 from ..security.api_keys import validate_api_key

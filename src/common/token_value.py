@@ -107,6 +107,24 @@ def token_text_or_none(value: Any) -> Optional[str]:
     return token
 
 
+#: A configured shared secret (metrics scrape token etc.) shorter
+#: than this is not a secret at all; bearer-check found a 1-char
+#: JARVIS_METRICS_TOKEN authorizing scrapes.
+MIN_SHARED_SECRET_CHARS = 16
+
+
+def shared_secret_or_none(value: Any,
+                          min_chars: int = MIN_SHARED_SECRET_CHARS
+                          ) -> Optional[str]:
+    """Configured/presented shared secret: exact bounded text,
+    no whitespace/control, at least ``min_chars``.  Containers
+    and evil subclasses read None, never crash or str()-ify."""
+    token = token_text_or_none(value)
+    if token is None or len(token) < min_chars:
+        return None
+    return token
+
+
 def claim_list_or_raise(value: Any, name: str) -> List[str]:
     """Mint face: scopes/roles/permissions must be a real list
     of bounded labels.  A bare string is refused, never split
