@@ -34,29 +34,51 @@ def calculate(expression: str) -> str:
     """计算一个纯算术表达式（如 ``2 * (3 + 4)``），返回数字。只读、无副作用。
 
     求值走唯一安全数学权威（simpleeval，经 src.common.safe_math）；
-    本面只许纯算术：无常数、无函数、无复数。
+    本面只许纯算术：无常数、无函数、无复数。表达式形状与结果
+    判定归 src.common.server_value（server-check：无界表达式、
+    inf/nan 读答案、异常原文回吐此前照骑）。
     """
     from src.common.safe_math import evaluate_math_expression
+    from src.common.server_value import (
+        calculation_result_or_none,
+        expression_or_none,
+    )
 
+    judged = expression_or_none(expression)
+    if judged is None:
+        return "算不了这个表达式。只支持数字与 + - * / // % ** 运算。"
     try:
-        value = float(
-            evaluate_math_expression(str(expression), allow_complex=False)
-        )
-    except Exception as exc:  # noqa: BLE001 - 表达式问题给人话
-        return f"算不了这个表达式：{exc}。只支持数字与 + - * / // % ** 运算。"
-    return str(int(value) if value.is_integer() else value)
+        value = evaluate_math_expression(judged, allow_complex=False)
+    except Exception:  # noqa: BLE001 - 表达式问题给人话，不回吐原文
+        return "算不了这个表达式。只支持数字与 + - * / // % ** 运算。"
+    result = calculation_result_or_none(value)
+    if result is None:
+        return "算不了这个表达式。只支持数字与 + - * / // % ** 运算。"
+    return result
 
 
 @mcp.tool(name="file_info", annotations={"readOnlyHint": True})
 def file_info(path: str) -> str:
-    """报告一个路径的元信息（存在/目录/大小/修改时间），不读取文件内容。只读。"""
-    p = Path(str(path))
-    if not p.exists():
-        return f"{path}：不存在"
-    st = p.stat()
-    kind = "目录" if p.is_dir() else "文件"
+    """报告一个路径的元信息（存在/目录/大小/修改时间），不读取文件内容。只读。
+
+    路径形状判定归 src.common.server_value：控制/bidi/私用
+    字形与 secret 形路径拒绝且不原样回吐。
+    """
+    from src.common.server_value import file_path_or_none
+
+    judged = file_path_or_none(path)
+    if judged is None:
+        return "路径不合法，无法报告元信息。"
+    p = Path(judged)
+    try:
+        if not p.exists():
+            return f"{judged}：不存在"
+        st = p.stat()
+        kind = "目录" if p.is_dir() else "文件"
+    except (OSError, ValueError):
+        return f"{judged}：无法读取元信息"
     mtime = datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat()
-    return f"{path}：{kind}，大小 {st.st_size} 字节，修改时间 {mtime}"
+    return f"{judged}：{kind}，大小 {st.st_size} 字节，修改时间 {mtime}"
 
 
 if __name__ == "__main__":
