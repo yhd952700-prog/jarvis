@@ -9,6 +9,7 @@ allow_unowned 假值开无主 Key、repr 身份骑行。通用文本/旗标/
 """
 from __future__ import annotations
 
+import unicodedata
 from typing import Any, List, Optional
 
 from src.common import fallback_value as _fv
@@ -22,11 +23,21 @@ MAX_LATENCY_MS = 10 ** 9
 MAX_COST = 1e9
 
 
+def _fold(value: Any) -> str:
+    """影子折叠：exact str 才过，NFKC+Zs 一身份，隐形剥除。"""
+    if type(value) is not str or len(value) > 4096:
+        return ""
+    text = unicodedata.normalize("NFKC", value)
+    text = "".join(ch for ch in text
+                   if unicodedata.category(ch) not in ("Cf", "Cs"))
+    text = "".join(" " if unicodedata.category(ch) == "Zs" else ch
+                   for ch in text)
+    return " ".join(text.split())
+
+
 def task_key_or_empty(value: Any) -> str:
     """任务类型读面归一：strip/lower/连字符转下划线，垃圾读空。"""
-    if not isinstance(value, str):
-        return ""
-    return value.strip().lower().replace("-", "_")
+    return _fold(value).lower().replace("-", "_")
 
 
 def task_key(value: Any) -> str:
@@ -35,7 +46,7 @@ def task_key(value: Any) -> str:
         return "default"
     key = task_key_or_empty(value)
     if not key:
-        if isinstance(value, str) and not value.strip():
+        if type(value) is str and not _fold(value):
             return "default"
         raise ValueError("task_type must be a string")
     return key
@@ -45,8 +56,8 @@ def enum_member(value: Any, enum_cls: Any, field: str) -> Any:
     """枚举判定：成员直收，值字符串 strip/lower 归一，垃圾拒绝。"""
     if isinstance(value, enum_cls):
         return value
-    if isinstance(value, str):
-        key = value.strip().lower().replace("-", "_")
+    if type(value) is str:
+        key = _fold(value).lower().replace("-", "_")
         for member in enum_cls:
             if str(member.value).lower() == key:
                 return member
@@ -64,10 +75,9 @@ def capability_names(value: Any,
     """能力名单：裸串是一个（不逐字拆），去重保序，封顶拒绝。"""
     if value is None:
         return []
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
-    if not isinstance(value, (list, tuple)) \
-            or len(value) > MAX_CAPABILITIES:
+    if type(value) not in (list, tuple) or len(value) > MAX_CAPABILITIES:
         raise ValueError(f"{field} must be a bounded list of names")
     out: List[str] = []
     for item in value:
@@ -82,17 +92,16 @@ def capability_set(value: Any, enum_cls: Any,
     """能力集：裸串/裸成员是一个，成员或值字符串归一，垃圾拒绝。"""
     if value is None:
         return set()
-    if isinstance(value, (str, enum_cls)):
+    if type(value) is str or isinstance(value, enum_cls):
         value = [value]
-    if not isinstance(value, (list, tuple, set, frozenset)) \
+    if type(value) not in (list, tuple, set, frozenset) \
             or len(value) > MAX_CAPABILITIES:
         raise ValueError(f"{field} must be a bounded set of capabilities")
     return {enum_member(item, enum_cls, field) for item in value}
 
 
 def count(value: Any, field: str, hi: int = MAX_TOKENS_ESTIMATE) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
-            or value < 0 or value > hi:
+    if type(value) is not int or value < 0 or value > hi:
         raise ValueError(f"{field} must be a bounded non-negative integer")
     return value
 
@@ -105,7 +114,7 @@ def count_or_none(value: Any, field: str,
 
 
 def cost(value: Any, field: str) -> float:
-    return _rv.number(value, field, lo=0.0, hi=MAX_COST)
+    return _rv.number(value, field, lo=0.0, hi=MAX_COST) + 0.0
 
 
 def cost_or_none(value: Any, field: str) -> Optional[float]:
@@ -161,7 +170,7 @@ def route_id(value: Any, field: str) -> str:
 
 def route_id_or_empty(value: Any, field: str) -> str:
     """可选路由身份：None/空读空，垃圾拒绝不 repr。"""
-    if value is None or (isinstance(value, str) and not value.strip()):
+    if value is None or (type(value) is str and not _fold(value)):
         return ""
     return route_id(value, field)
 
@@ -175,18 +184,20 @@ def attachment_refs(value: Any) -> tuple:
     """附件引用：裸串是一个（不逐字拆），逐个判定封顶。"""
     if value is None:
         return ()
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
-    if not isinstance(value, (list, tuple)) \
-            or len(value) > MAX_ATTACHMENTS:
+    if type(value) not in (list, tuple) or len(value) > MAX_ATTACHMENTS:
         raise ValueError("attachment_refs must be a bounded list of refs")
     return tuple(route_id(item, "attachment_ref") for item in value)
 
 
 def message_text(value: Any, field: str = "text") -> str:
-    if not isinstance(value, str):
+    if type(value) is not str:
         raise ValueError(f"{field} must be text")
-    text = value.strip()
+    text = "".join(ch for ch in value.strip()
+                   if unicodedata.category(ch)
+                   not in ("Cc", "Cf", "Cs", "Zl", "Zp")
+                   or ch in "\n\t")
     if any(0xD800 <= ord(ch) <= 0xDFFF for ch in text):
         raise ValueError(f"{field} must not contain surrogate characters")
     return text
@@ -210,8 +221,7 @@ def epoch_or_none(value: Any, field: str = "now") -> Optional[float]:
 
 def max_seen(value: Any) -> int:
     """去重表上限：真整数，<=0 无界（既有契约），垃圾拒绝。"""
-    if isinstance(value, bool) or not isinstance(value, int) \
-            or value < -1 or value > 1_000_000:
+    if type(value) is not int or value < -1 or value > 1_000_000:
         raise ValueError("max_seen must be a bounded integer")
     return value
 
@@ -223,8 +233,8 @@ MAX_SAVINGS_USD = 1e9
 
 def grade(value: Any) -> str:
     """成本路由分级：light/hard/pinned 归一，垃圾拒绝不落 hard 桶。"""
-    if isinstance(value, str):
-        key = value.strip().lower()
+    if type(value) is str:
+        key = _fold(value).lower()
         if key in GRADES:
             return key
     raise ValueError("grade must be light, hard or pinned")
@@ -242,7 +252,7 @@ def savings_or_none(value: Any) -> Optional[float]:
     if value is None:
         return None
     return _rv.number(value, "estimated_savings_usd",
-                      lo=-MAX_SAVINGS_USD, hi=MAX_SAVINGS_USD)
+                      lo=-MAX_SAVINGS_USD, hi=MAX_SAVINGS_USD) + 0.0
 
 
 def state_path(value: Any) -> str:
@@ -292,8 +302,7 @@ def saved_model_record(value: Any) -> Optional[dict]:
 
 def priority(value: Any, field: str = "priority") -> int:
     """路由优先级：真整数有界，字符串优先级不再迟崩排序。"""
-    if isinstance(value, bool) or not isinstance(value, int) \
-            or value < -MAX_PRIORITY or value > MAX_PRIORITY:
+    if type(value) is not int or value < -MAX_PRIORITY or value > MAX_PRIORITY:
         raise ValueError(f"{field} must be a bounded integer")
     return value
 
@@ -306,7 +315,7 @@ def headers(value: Any, field: str = "headers") -> dict:
     """消息头：mapping 拷贝，键值单行有界，裸串不逐字拆。"""
     if value is None:
         return {}
-    if not isinstance(value, dict) or len(value) > MAX_HEADERS:
+    if type(value) is not dict or len(value) > MAX_HEADERS:
         raise ValueError(f"{field} must be a bounded mapping")
     out = {}
     for key, item in value.items():
@@ -314,14 +323,17 @@ def headers(value: Any, field: str = "headers") -> dict:
         cleaned = label_or_none(item, 4096)
         if cleaned_key is None or cleaned is None:
             raise ValueError(f"{field} entries must be bounded labels")
+        if cleaned_key in out and out[cleaned_key] != cleaned:
+            raise ValueError(f"{field} shadow duplicate key")
         out[cleaned_key] = cleaned
     return out
 
 
 def scope_or_none(value: Any) -> Optional[str]:
     """L0-L7 scope 读面：垃圾（含 unhashable）读 None 不崩。"""
-    if isinstance(value, str) and value in {f"L{i}" for i in range(8)}:
-        return value
+    folded = _fold(value)
+    if folded in {f"L{i}" for i in range(8)}:
+        return folded
     return None
 
 
@@ -359,25 +371,30 @@ def sensitivity_mark(value: Any) -> bool:
     """
     if value is True:
         return True
-    if isinstance(value, int) and not isinstance(value, bool):
+    if type(value) is int:
         return value == 1
-    if isinstance(value, str):
-        return value.strip().lower() in SENSITIVE_MARKS
+    if type(value) is str:
+        return _fold(value).lower() in SENSITIVE_MARKS
     return False
 
 
 def sensitivity_from_mapping(value: Any, _depth: int = 0) -> bool:
     """metadata/role-card 敏感声明读面：循环/evil mapping 不崩。"""
-    if _depth > 4 or not isinstance(value, dict):
+    if _depth > 4 or type(value) is not dict:
         return False
     try:
+        folded = {}
+        for k, v in list(value.items())[:256]:
+            fk = _fold(k).lower()
+            if fk and fk not in folded:
+                folded[fk] = v
         for key in ("sensitivity", "sensitive", "is_sensitive",
                     "data_sensitivity"):
-            if key in value and sensitivity_mark(value.get(key)):
+            if key in folded and sensitivity_mark(folded.get(key)):
                 return True
         for key in ("metadata", "profile", "role_card", "bot_card"):
-            nested = value.get(key)
-            if isinstance(nested, dict) and nested is not value \
+            nested = folded.get(key)
+            if type(nested) is dict and nested is not value \
                     and sensitivity_from_mapping(nested, _depth + 1):
                 return True
     except Exception:
@@ -389,9 +406,9 @@ def model_names(value: Any, *, strict: bool = False) -> tuple:
     """本地模型名单：裸串是一个不逐字拆，垃圾行跳过/拒绝。"""
     if value is None:
         return ()
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
-    if not isinstance(value, (list, tuple)) or len(value) > MAX_MODELS:
+    if type(value) not in (list, tuple) or len(value) > MAX_MODELS:
         if strict:
             raise ValueError("models must be a bounded list of names")
         return ()
@@ -409,7 +426,7 @@ def model_names(value: Any, *, strict: bool = False) -> tuple:
 
 def audit_event(value: Any) -> dict:
     """敏感路由审计事件：有界拷贝，secret 键丢弃不进日志。"""
-    if not isinstance(value, dict) or len(value) > MAX_AUDIT_KEYS:
+    if type(value) is not dict or len(value) > MAX_AUDIT_KEYS:
         raise ValueError("audit event must be a bounded mapping")
     out = {}
     for key, item in value.items():
@@ -421,9 +438,11 @@ def audit_event(value: Any) -> dict:
                ("secret", "token", "password", "api_key", "apikey",
                 "credential", "authorization")):
             continue
-        if isinstance(item, (str, int, float, bool)) or item is None:
-            out[cleaned_key] = item if not isinstance(item, str) \
-                else item[:512]
+        if cleaned_key in out:
+            continue
+        if type(item) in (str, int, float, bool) or item is None:
+            out[cleaned_key] = item[:512] if type(item) is str \
+                else item + 0.0 if type(item) is float else item
         else:
             out[cleaned_key] = type(item).__name__
     return out
