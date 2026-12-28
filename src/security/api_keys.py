@@ -383,9 +383,10 @@ class APIKeyManager:
         expires_at: Optional[datetime],
     ) -> Optional[float]:
         if expires_in_days is not None:
+            # Exact numbers only (expiry-check-e): an evil float
+            # subclass __float__ forged 36500 days from 1.
             if (
-                isinstance(expires_in_days, bool)
-                or not isinstance(expires_in_days, (int, float))
+                type(expires_in_days) not in (int, float)
                 or not math.isfinite(expires_in_days)
                 or expires_in_days <= 0
                 or expires_in_days > 36500
@@ -393,10 +394,11 @@ class APIKeyManager:
                 raise ValueError("expires_in_days must be finite and positive")
             return time.time() + float(expires_in_days) * 86400.0
         if expires_at is not None:
-            if not isinstance(expires_at, datetime):
+            if type(expires_at) is not datetime:
                 raise ValueError("expires_at must be a datetime")
             stamp = expires_at.timestamp()
-            if not math.isfinite(stamp) or stamp <= time.time():
+            if not math.isfinite(stamp) or stamp <= time.time() \
+                    or stamp > time.time() + 36500 * 86400.0:
                 raise ValueError("expires_at must be in the future")
             return stamp
         return None
@@ -417,14 +419,12 @@ class APIKeyManager:
         if metadata is None:
             raise ValueError("key row is not serializable")
         created = k.created_at
-        if isinstance(created, bool) \
-                or not isinstance(created, (int, float)) \
+        if type(created) not in (int, float) \
                 or not math.isfinite(created):
             created = time.time()
         expires = k.expires_at
         if expires is not None and (
-                isinstance(expires, bool)
-                or not isinstance(expires, (int, float))
+                type(expires) not in (int, float)
                 or not math.isfinite(expires)):
             expires = 0  # garbage expiry persists as expired
         return {
@@ -460,8 +460,7 @@ class APIKeyManager:
                 or status_raw not in {s.value for s in KeyStatus}:
             raise ValueError("key row status must be a known status")
         created = item.get("created_at", time.time())
-        if isinstance(created, bool) \
-                or not isinstance(created, (int, float)) \
+        if type(created) not in (int, float) \
                 or not math.isfinite(created) or created < 0 \
                 or created > time.time() + 86400:
             created = time.time()

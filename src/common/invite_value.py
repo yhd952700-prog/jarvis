@@ -25,7 +25,6 @@ from __future__ import annotations
 import re
 from typing import Any, Optional
 
-from src.common.iso_time import parse_iso_datetime
 from src.common.profile_value import judge_single_line
 
 _HASH_RE = re.compile(r"sha256:[0-9a-f]{64}")
@@ -104,12 +103,15 @@ def account_count_or_zero(value: Any, high: int) -> int:
 
 
 def activation_expires_or_none(value: Any) -> Optional[str]:
-    """Only a parseable ISO timestamp proves a code is fresh."""
-    if not isinstance(value, str) or not value.strip():
-        return None
-    try:
-        parse_iso_datetime(value)
-    except ValueError:
+    """Only a parseable ISO timestamp proves a code is fresh.
+
+    Expiry-check-e: issue caps the TTL at 30 days, so a stored
+    stamp further ahead is malformed (never a live code), and
+    an evil str subclass hook must not forge the stamp.
+    Judgement delegates to ``expiry_value``.
+    """
+    from src.common.expiry_value import iso_expiry_or_none
+    if iso_expiry_or_none(value, 30 * 86400.0, require_tz=False) is None:
         return None
     return value
 

@@ -1300,13 +1300,13 @@ def _find_invite(state: Dict[str, Any], token: str) -> Optional[Dict[str, Any]]:
 
 
 def _invite_expiry_ts(invite: Dict[str, Any]) -> Optional[float]:
-    try:
-        parsed = datetime.fromisoformat(str(invite["expires_at"]))
-        if parsed.tzinfo is None:
-            return None
-        return parsed.timestamp()
-    except (ValueError, KeyError, TypeError, OverflowError, OSError):
-        return None
+    # Expiry-check-e: create caps ttl_days at 90, so a stored
+    # stamp further ahead is malformed, never a never-expiring
+    # invite; exact-str judgement in expiry_value also stops an
+    # evil str subclass forging the stamp via __str__.
+    from src.common.expiry_value import iso_expiry_or_none
+    parsed = iso_expiry_or_none(invite.get("expires_at"), 90 * 86400.0)
+    return parsed.timestamp() if parsed is not None else None
 
 
 def _invite_verdict(invite: Optional[Dict[str, Any]]) -> Dict[str, Any]:

@@ -667,13 +667,14 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                     " FROM local_scheduler_host_lease WHERE id = 1"
                 ).fetchone()
                 if row is not None and row[1] != self._host_lease_token:
-                    try:
-                        held_until = datetime.fromisoformat(str(row[2]))
-                        if held_until.tzinfo is not None:
-                            held_until = held_until.astimezone(
-                                timezone.utc).replace(tzinfo=None)
-                    except ValueError:
-                        held_until = None  # 损坏行按已过期处理，可接管
+                    # Expiry-check-e: judged stamp (exact str,
+                    # <=10y ahead); corrupt/far rows read expired.
+                    from src.common.expiry_value import (
+                        iso_expiry_or_none)
+                    _held = iso_expiry_or_none(
+                        row[2], 10 * 365 * 86400.0, now=now, require_tz=False)
+                    held_until = _held.replace(tzinfo=None) \
+                        if _held is not None else None
                     if held_until is not None and held_until > now:
                         rollback_quietly(self._conn)
                         raise SchedulerHostLeaseBusy(
@@ -760,14 +761,12 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             return None
         held = False
         if self._host_lease_token is not None and row[1] == self._host_lease_token:
-            try:
-                held_until = datetime.fromisoformat(str(row[3]))
-                if held_until.tzinfo is not None:
-                    held_until = held_until.astimezone(
-                        timezone.utc).replace(tzinfo=None)
-                held = held_until > self._now()
-            except ValueError:
-                held = False
+            from src.common.expiry_value import iso_expiry_or_none
+            _held = iso_expiry_or_none(
+                row[3], 10 * 365 * 86400.0, now=self._now(),
+                require_tz=False)
+            held = _held is not None \
+                and _held.replace(tzinfo=None) > self._now()
         return {"owner": _lease_id_or_none(row[0]),
                 "heartbeat_at": _lease_id_or_none(row[2]),
                 "expires_at": _lease_id_or_none(row[3]),

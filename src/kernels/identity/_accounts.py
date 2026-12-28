@@ -33,7 +33,7 @@ Why this module exists
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import timedelta, timezone
+from datetime import timedelta
 import hashlib
 import hmac
 import json
@@ -60,7 +60,6 @@ from src.common.invite_value import (
     one_time_code_or_none,
     stored_code_hash_or_empty,
 )
-from src.common.iso_time import parse_iso_datetime
 from src.common.principal_names import principal_or_none
 from src.common.profile_value import judge_single_line
 
@@ -677,15 +676,14 @@ def is_expired(stamp: Optional[str]) -> bool:
     # 就无法证明它还新鲜，只能按已过期处理（要求重新激活），调用方不会因此拿到
     # 一个本不该有效的码。Semgrep 的 jarvis-swallow-exception-return-success 只能
     # 看到「except 分支 return True」这个形状，故显式结辩。
-    try:  # nosemgrep: jarvis-swallow-exception-return-success
-        parsed = parse_iso_datetime(stamp if isinstance(stamp, str) else "")
-    except ValueError:
+    # Expiry-check-e: issue caps the TTL at 30 days; a stored
+    # stamp further ahead (or an evil str subclass forging one)
+    # is malformed and reads expired, never a live code.
+    from src.common.expiry_value import iso_expiry_or_none
+    parsed = iso_expiry_or_none(stamp, 30 * 86400.0, require_tz=False)
+    if parsed is None:
         return True
-    # ``utc_now`` 是 naive UTC（代码库的持久化约定），因此把 aware 值折回 naive，
-    # 避免 Python 3 里 aware/naive 比较直接抛 TypeError。
-    if parsed.tzinfo is not None:
-        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
-    return parsed <= utc_now()
+    return parsed.replace(tzinfo=None) <= utc_now()
 
 
 # --------------------------------------------------------------------------- #

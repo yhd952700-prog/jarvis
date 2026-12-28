@@ -55,9 +55,9 @@ def license_expiry(value: Any) -> Tuple[str, Optional[date]]:
     Other falsy shapes (0/False/[]/{}) are malformed, never a
     permanent licence; non-string shapes never str()-coerce.
     """
-    if value is None or (isinstance(value, str) and not value.strip()):
+    if value is None or (type(value) is str and not value.strip()):
         return "permanent", None
-    if not isinstance(value, str):
+    if type(value) is not str:
         return "invalid", None
     try:
         return "dated", date.fromisoformat(value.strip())
@@ -66,10 +66,14 @@ def license_expiry(value: Any) -> Tuple[str, Optional[date]]:
 
 
 def today_or_none(value: Any) -> Optional[date]:
-    """A real date (datetime narrows to its date); garbage -> None."""
-    if isinstance(value, datetime):
+    """A real date (datetime narrows to its date); garbage -> None.
+
+    Exact types only (expiry-check-e): a date/datetime subclass
+    hook must not forge the licence "today".
+    """
+    if type(value) is datetime:
         return value.date()
-    return value if isinstance(value, date) else None
+    return value if type(value) is date else None
 
 
 def notice_days_or_default(value: Any, default: int = 30) -> int:
@@ -77,15 +81,18 @@ def notice_days_or_default(value: Any, default: int = 30) -> int:
 
     Only a true int in [0, 3650] counts -- bool/float/string/NaN
     tampered rows must not crash the reader or widen the window.
+    Exact int only; a garbage default reads 30, never rides out.
     """
-    if isinstance(value, bool) or not isinstance(value, int):
-        return default
-    return value if 0 <= value <= 3650 else default
+    judged_default = default if type(default) is int \
+        and 0 <= default <= 3650 else 30
+    if type(value) is not int:
+        return judged_default
+    return value if 0 <= value <= 3650 else judged_default
 
 
 def days_window_or_none(value: Any) -> Optional[int]:
     """Look-ahead window days in [0, 3650]; garbage -> None."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= 3650 else None
 
@@ -98,9 +105,12 @@ def fresh_within(ready_at: Any, now: Any, ttl_seconds: float) -> bool:
     """
     ready = epoch_or_none(ready_at)
     current = epoch_or_none(now)
-    if ready is None or current is None or ready <= 0:
+    # The TTL itself is judged (expiry-check-e): an inf/garbage
+    # window used to keep an ancient approval "fresh" forever.
+    ttl = positive_ttl_or_none(ttl_seconds)
+    if ready is None or current is None or ready <= 0 or ttl is None:
         return False
-    return ready <= current and current - ready <= ttl_seconds
+    return ready <= current and current - ready <= ttl
 
 
 _NUMERIC_TEXT = re.compile(
@@ -246,3 +256,47 @@ def expires_at_within_or_none(
     if judged is None or current is None or ahead is None or ahead <= 0:
         return None
     return judged if judged <= current + ahead else None
+
+
+def iso_expiry_or_none(
+        value: Any, max_ahead_seconds: Any, *,
+        now: Optional[datetime] = None,
+        require_tz: bool = True) -> Optional[datetime]:
+    """Stored ISO expiry moment (aware UTC), or None for garbage.
+
+    Expiry-check-e: create faces cap their TTL (invite 90d,
+    activation 30d, temporary permission / host lease 10y), but
+    the stored-row read faces accepted a year-2126 stamp as a
+    live, effectively never-expiring grant, and an evil str
+    subclass ``__str__``/``strip`` hook forged the stamp. Only
+    an exact bounded str counts, parsing delegates to the
+    ``iso_time`` authority, and a moment further than
+    ``max_ahead_seconds`` ahead of ``now`` is malformed, never
+    permanent. Past moments stay judged so callers keep their
+    expired semantics; naive stamps read UTC only when the
+    caller does not require a timezone.
+    """
+    if type(value) is not str or not value.strip() \
+            or len(value) > 64:
+        return None
+    ahead = finite_number_or_none(max_ahead_seconds)
+    if ahead is None or ahead <= 0:
+        return None
+    current = now if type(now) is datetime else datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    from src.common.iso_time import parse_iso_datetime
+    try:
+        parsed = parse_iso_datetime(value.strip())
+    except (ValueError, TypeError, OverflowError):
+        return None
+    if type(parsed) is not datetime:
+        return None
+    if parsed.tzinfo is None:
+        if require_tz:
+            return None
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    parsed = parsed.astimezone(timezone.utc)
+    if (parsed - current).total_seconds() > ahead:
+        return None
+    return parsed

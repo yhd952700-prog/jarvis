@@ -166,23 +166,30 @@ def normalize_operation(operation_type: Optional[str]) -> str:
     return RESERVED_ALIASES.get(op, op)
 
 
+# Temporary-grant expiry ceiling: ten years (the validity
+# authority ceiling); beyond it a "temporary" grant is
+# malformed, never permanent (expiry-check-e).
+_MAX_TEMPORARY_EXPIRY_SECONDS = 10 * 365 * 86400.0
+
+
 def validate_expires_at(expires_at: Optional[str]) -> Optional[str]:
     """临时授权到期校验（fail-closed）：须带时区的 ISO8601 且在未来，
     规范化为 UTC isoformat 落库。畸形/无时区/过去一律拒绝——旧口径
-    原样落库后按字符串比较，'9999' 之类畸形值永不过期（fail-open）。"""
+    原样落库后按字符串比较，'9999' 之类畸形值永不过期（fail-open）。
+    Expiry-check-e: exact str only (evil subclass/container
+    hooks forged or echoed the stamp), bounded ten years ahead.
+    """
     if expires_at is None:
         return None
-    text = str(expires_at).strip()
-    if not text:
-        raise PermissionValidationError("expires_at 不能为空字符串（不设到期请传 null）")
-    try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00")
-                                        if text.endswith("Z") else text)
-    except ValueError:
-        raise PermissionValidationError(f"expires_at 不是合法 ISO8601 时间: {text!r}")
-    if parsed.tzinfo is None:
-        raise PermissionValidationError("expires_at 须带时区（如 2026-12-27T00:00:00+00:00）")
-    parsed = parsed.astimezone(timezone.utc)
+    if type(expires_at) is not str or not expires_at.strip():
+        raise PermissionValidationError(
+            "expires_at 不能为空字符串（不设到期请传 null）")
+    from src.common.expiry_value import iso_expiry_or_none
+    parsed = iso_expiry_or_none(
+        expires_at, _MAX_TEMPORARY_EXPIRY_SECONDS)
+    if parsed is None:
+        raise PermissionValidationError(
+            "expires_at 不是合法带时区 ISO8601 时间或超出临时授权上限")
     if parsed <= datetime.now(timezone.utc):
         raise PermissionValidationError("expires_at 必须在未来（临时授权不能设已过期）")
     return parsed.isoformat()
@@ -191,19 +198,20 @@ def validate_expires_at(expires_at: Optional[str]) -> Optional[str]:
 def _binding_expired(binding: Optional[Dict[str, Any]]) -> bool:
     """存量行到期判定：畸形 expires_at 视为已过期（fail-closed），
     不让历史脏数据把临时授权变永久。"""
-    if not binding or not binding.get("expires_at"):
+    if not binding:
         return False
-    text = str(binding["expires_at"]).strip()
+    if type(binding) is not dict:
+        return True
+    if not binding.get("expires_at"):
+        return False
     # 结辩：True 在此函数是「已过期」，畸形 expires_at 按已过期处理是
     # fail-closed（临时授权作废），不是谎报成功（与 net_guard 同口径）。
-    try:  # nosemgrep: jarvis-swallow-exception-return-success
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00")
-                                        if text.endswith("Z") else text)
-    except ValueError:
+    from src.common.expiry_value import iso_expiry_or_none
+    parsed = iso_expiry_or_none(
+        binding.get("expires_at"), _MAX_TEMPORARY_EXPIRY_SECONDS)
+    if parsed is None:
         return True
-    if parsed.tzinfo is None:
-        return True
-    return parsed.astimezone(timezone.utc) <= datetime.now(timezone.utc)
+    return parsed <= datetime.now(timezone.utc)
 
 
 def empty_grants() -> Dict[str, Dict[str, str]]:

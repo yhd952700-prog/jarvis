@@ -174,22 +174,18 @@ def host_lease_busy_reason(scheduler: LocalScheduler) -> Optional[str]:
         status = scheduler.host_lease_status()
     except Exception:  # noqa: BLE001 - 见 docstring，run() 兜底
         return None
-    if not isinstance(status, dict) or clean_flag(status.get("held_by_self")):
+    if type(status) is not dict or clean_flag(status.get("held_by_self")):
         return None
-    try:
-        from datetime import datetime
-
-        raw_expires = status.get("expires_at")
-        if not isinstance(raw_expires, str):
-            return None
-        expires = datetime.fromisoformat(raw_expires)
-    except ValueError:
+    # Expiry-check-e: host-lease duration ceiling is 10 years;
+    # a stored stamp further ahead is corrupt, never busy
+    # forever, and an evil str subclass must not forge it.
+    from src.common.expiry_value import iso_expiry_or_none
+    expires = iso_expiry_or_none(
+        status.get("expires_at"), 10 * 365 * 86400.0,
+        require_tz=False)
+    if expires is None:
         return None
-    if expires.tzinfo is not None:
-        from datetime import timezone
-
-        expires = expires.astimezone(timezone.utc).replace(tzinfo=None)
-    if expires > utc_now():
+    if expires.replace(tzinfo=None) > utc_now():
         return (f"另一个宿主已在运行本地排程器"
                 f"（owner={label_or_empty(status.get('owner')) or 'unknown'}，"
                 f"DB 租约至 {label_or_empty(status.get('expires_at'))}）")
