@@ -79,6 +79,7 @@ def _read_bounded(path: Any, limit: int) -> bytes | None:
         return None
     return raw if len(raw) <= limit else None
 
+
 #: 演示公钥（Ed25519, base64）。商业发布前替换为正式公钥。
 DEMO_PUBLIC_KEY_B64 = "5cHYks0CxSR7+BF+S/85AFVMuUx7sB3AQX8veCBuY4g="
 

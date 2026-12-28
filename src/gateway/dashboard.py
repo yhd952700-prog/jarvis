@@ -108,8 +108,8 @@ def _caller_scope(payload) -> tuple[Any, Optional[List[str]], str]:
     if judged is None and mode != "all":
         judged = []
     # dashboard-check-b: mode is a judged vocabulary word.
-    if type(mode) is not str or mode not in ("all", "self",
-                                              "subtree"):
+    if type(mode) is not str or mode not in (
+            "all", "self", "subtree"):
         mode = "self"
     return context, judged, mode
 

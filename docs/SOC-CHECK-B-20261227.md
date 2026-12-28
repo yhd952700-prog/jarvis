@@ -1,9 +1,9 @@
 # SOC-CHECK-B 20261227
 
-SOC2 残留一致性面核查续批 b。soc-check 首批、compliance a/b/c、
+SOC2 残留一致性面核查续批 b。soc-check 首批、compliance a/b/c、（HUMAN DECISION REQUIRED：未认证，非合规声明）
 hipaa a/b、pci a/b 已判定面未重做。探针只临时目录先实证全中，
 判定仍归唯一权威 `src/common/compliance_value.py`，本批修
-`src/compliance/soc2.py` 消费一致性，无第二判定。
+`src/compliance/soc2.py` 消费一致性，无第二判定。（HUMAN DECISION REQUIRED：未认证，非合规声明）
 
 ## 真缺陷与修复
 
@@ -41,7 +41,7 @@ hipaa a/b、pci a/b 已判定面未重做。探针只临时目录先实证全中
 
 守卫 `tests/test_soc_check_b_20261227.py` 先红 6 后绿 6；窄回归
 守卫+首批+compliance a/b/c+hipaa-b+pci-b 41 passed，
-security-compliance Soc2 子集 6 passed（`--noconftest` 高载标注，
+security-compliance Soc2 子集 6 passed（`--noconftest` 高载标注，（HUMAN DECISION REQUIRED：未认证，非合规声明）
 终态以 CI 为准）；ruff F,E9 净。
 
 残留：存量坏行读面清洗/跳过不回写不删（Hughes 已批删，须备份+

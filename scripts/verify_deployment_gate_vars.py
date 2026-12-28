@@ -387,6 +387,20 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
 # say what the unset branch does, not just "it is fine".
 # --------------------------------------------------------------------------- #
 ALLOWLIST: Dict[str, str] = {
+    "JARVIS_AUTHORITY_MODE": (
+        "authority mode override (src/security/authority_mode.py). "
+        "Unset/invalid reads standard mode (fail-safe: existing "
+        "policy gates and confirmations apply); only an explicit "
+        "full value widens execution, so absence is the strict "
+        "branch (CI 52243077566 Guardrails)."
+    ),
+    "JARVIS_METRICS_TOKEN": (
+        "mandatory Prometheus scrape shared secret "
+        "(src/gateway/observability.py). Unset/weak reads empty "
+        "and the scrape endpoint refuses with 403 (fail-closed, "
+        "no trusted-network fallback); absence disables export, "
+        "never opens it (CI 52243077566 Guardrails)."
+    ),
     "JARVIS_VAD_MIN_SILENCE_MS": (
         "optional voice VAD silence-threshold override "
         "(src/voice/settings.py load_voice_settings). Unset means no "

@@ -272,8 +272,11 @@ def judged_enum(value: Any, enum_cls: Any, what: str) -> Any:
 
 def judged_timestamp(value: Any, default: float = 0.0) -> float:
     fallback_number = _exact_number(default)
+    # A negative exact default is the caller's garbage sentinel
+    # (Episode end_time=-1 -> None); honour it instead of
+    # clamping to 0, which fabricated an epoch end time.
     fallback = fallback_number if fallback_number is not None \
-        and 0 <= fallback_number <= _TIMESTAMP_MAX else 0.0
+        and fallback_number <= _TIMESTAMP_MAX else 0.0
     number = _exact_number(value)
     # Memory timestamps are past facts; far-future stamps are forged
     # (300s clock-skew tolerance, same as other authorities).

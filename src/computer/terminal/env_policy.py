@@ -89,10 +89,18 @@ def child_env(*, injected: Optional[Dict[str, str]] = None,
 
 def scrub_secret_values(text: str, values: Iterable[str]) -> str:
     """把注入密钥的明文值从输出文本里擦除（防命令回显密钥）。"""
-    from src.common.policy_value import str_entries
-
     out = text if isinstance(text, str) else ""
-    for value in str_entries(values):
-        if isinstance(value, str) and len(value) >= 4:
-            out = out.replace(value, "[redacted]")
+    # Vault values arrive as SecretStr (str subclass, masked
+    # repr); exact-type entry judgement dropped them, so the
+    # echoed secret survived scrubbing. Read the underlying
+    # plain str directly (subclass hooks never run).
+    try:
+        items = list(values)[:1000]
+    except Exception:
+        items = []
+    for value in items:
+        if isinstance(value, str):
+            needle = str.__str__(value)
+            if len(needle) >= 4:
+                out = out.replace(needle, "[redacted]")
     return out

@@ -328,9 +328,9 @@ def database_url_for_display(value: Any) -> str:
         parsed = urllib.parse.urlparse(text)
     except ValueError:
         return ""
-    if parsed.scheme not in ("postgres", "postgresql", "mysql",
-                              "mariadb", "sqlite", "redis", "rediss",
-                              "mongodb", "mongodb+srv"):
+    if parsed.scheme not in (
+            "postgres", "postgresql", "mysql", "mariadb", "sqlite",
+            "redis", "rediss", "mongodb", "mongodb+srv"):
         return ""
     host = parsed.hostname or ""
     try:

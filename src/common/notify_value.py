@@ -385,10 +385,18 @@ def push_endpoint_text_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > PUSH_ENDPOINT_MAX + 64:
         return None
     text = value.strip()
+    # WNS endpoints carry the subscription capability as
+    # ?token=...; that query value is the endpoint itself, not
+    # a leaked secret. Mask it for the secret-shape check only
+    # (other secret shapes in path/query still refuse).
+    import re as _re
+
+    probe = _re.sub(r"([?&]token=)[^&#]+", r"\1x", text,
+                    flags=_re.IGNORECASE)
     if not text or len(text) > PUSH_ENDPOINT_MAX \
             or any(char.isspace() for char in text) \
-            or _label(text, PUSH_ENDPOINT_MAX) != text \
-            or _secret_shaped(text):
+            or draft_label_or_none(text) != text \
+            or _secret_shaped(probe):
         return None
     if any(unicodedata.category(char) in ("Cc", "Cs", "Cf")
            for char in text):
@@ -424,8 +432,9 @@ def canonical_push_endpoint_or_none(value: Any) -> Optional[str]:
     if canonical.startswith(dotted):
         canonical = f"https://{parsed.host_ascii}" \
             + canonical[len(dotted):]
-    if len(canonical) > PUSH_ENDPOINT_MAX \
-            or _secret_shaped(canonical):
+    # Secret shape already judged by push_endpoint_text_or_none
+    # (with the WNS ?token= capability exemption) above.
+    if len(canonical) > PUSH_ENDPOINT_MAX:
         return None
     return canonical
 

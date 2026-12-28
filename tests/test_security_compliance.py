@@ -360,7 +360,7 @@ class TestJwtManager:
     """Tests for JWT token management."""
 
     def test_create_and_verify_access_token(self):
-        jwt_mgr = JwtManager(secret_key="test_secret", access_token_ttl=3600)
+        jwt_mgr = JwtManager(secret_key="test-secret-at-least-32-bytes-long", access_token_ttl=3600)
         token, exp = jwt_mgr.create_access_token("user123", scopes=["read", "write"])
         payload = jwt_mgr.verify_token(token)
         assert payload is not None
@@ -368,19 +368,19 @@ class TestJwtManager:
         assert payload["type"] == "access"
 
     def test_expired_token_rejected(self):
-        jwt_mgr = JwtManager(secret_key="test_secret", access_token_ttl=-1)  # Already expired
+        jwt_mgr = JwtManager(secret_key="test-secret-at-least-32-bytes-long", access_token_ttl=-1)  # Already expired
         token, _ = jwt_mgr.create_access_token("user123")
         assert jwt_mgr.verify_token(token) is None
 
     def test_revoke_token(self):
-        jwt_mgr = JwtManager(secret_key="test_secret")
+        jwt_mgr = JwtManager(secret_key="test-secret-at-least-32-bytes-long")
         token, _ = jwt_mgr.create_access_token("user123")
         assert jwt_mgr.verify_token(token) is not None
         jwt_mgr.revoke_token(token)
         assert jwt_mgr.verify_token(token) is None
 
     def test_refresh_token_rotation(self):
-        jwt_mgr = JwtManager(secret_key="test_secret")
+        jwt_mgr = JwtManager(secret_key="test-secret-at-least-32-bytes-long")
         refresh_token, _ = jwt_mgr.create_refresh_token("user123")
         result = jwt_mgr.refresh_token(refresh_token)
         assert result is not None

@@ -237,6 +237,7 @@ def _redact_url(url: Optional[str]) -> str:
     """
     return redacted_redis_url(url)
 
+
 class DiskCache:
     """A genuine file-backed cache tier.
 
@@ -364,9 +365,15 @@ class DiskCache:
         """Remaining seconds for ``key``; ``None`` means "no expiry"."""
         if cache_key_or_none(key) is None:
             return None
-        data = self._read(self._path(key), key)
+        path = self._path(key)
+        data = self._read(path, key)
         if not data:
-            return None
+            # Present-but-malformed row reads expired (0), never
+            # "no expiry"; only an absent key reads None.
+            try:
+                return 0 if os.path.lexists(path) else None
+            except OSError:
+                return 0
         expiry = data.get("expiry")
         if expiry is None:
             return None
@@ -604,8 +611,8 @@ class RedisCacheTier:
         keys = [k for k in redis_keys_or_empty(
             self._require_client().keys(
                 redis_glob_literal(self.prefix) + "*"))
-            if (type(k) is str and k.startswith(self.prefix))
-            or (type(k) is bytes
+                if (type(k) is str and k.startswith(self.prefix))
+                or (type(k) is bytes
                 and k.startswith(self.prefix.encode("utf-8")))]
         if keys:
             self._require_client().delete(*keys)
@@ -680,8 +687,10 @@ class MultiTierCache:
 
     def _promote(self, tier_obj: Any, key: str, value: Any) -> None:
         ttl = None
-        ttl_fn = tier_obj.ttl if type(tier_obj) in (
-            RedisCacheTier, DiskCache) else None
+        # Any tier exposing ttl() is judged the same way; a
+        # garbage remaining TTL must not promote as permanent
+        # just because the tier is not a known class.
+        ttl_fn = getattr(tier_obj, "ttl", None)
         if callable(ttl_fn):
             try:
                 ttl = ttl_fn(key)

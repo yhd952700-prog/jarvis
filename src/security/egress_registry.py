@@ -512,6 +512,16 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
         fields="日程标题/时间/参与人；OAuth 令牌", personal_data="是",
         default_state="未连接", disclosed_in=_INTEGRATION_DISCLOSURE,
     ),
+    # Calendar 事件里的 Meet 链接只做识别/展示（google_value 解析
+    # conferenceData entryPoints、google_workspace 从地点/备注抠链接），
+    # 本进程从不向 meet.google.com 发请求。
+    "meet.google.com": EgressEntry(
+        feature="Google 集成（Meet 链接识别，仅展示）",
+        trigger="解析日历事件的会议链接时识别，本进程不请求",
+        fields="无", personal_data="否",
+        default_state="仅链接", disclosed_in=_INTEGRATION_DISCLOSURE,
+        egress=False,
+    ),
     # S3-3 连接与模型（2026-11-22）：Sheets 官方接口、Meta 发布、连接中心
     # OAuth 令牌交换新增出站（见 src/integrations/google_sheets_adapter.py、
     # meta_social_adapter.py、connection_center.py）。

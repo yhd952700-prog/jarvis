@@ -1068,6 +1068,7 @@ class AvatarStateEngine:
                 if key is not None
             }
         )
+
         def _detail_seq(scope, agent):
             judged = seq_or_none(scope.detail.get("seq"))
             if judged is None or judged > max(agent.last_seq, 0):

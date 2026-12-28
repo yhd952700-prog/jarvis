@@ -3,7 +3,7 @@
 Scope: HIPAA residual (minimum-necessary, BAA, Security Rule
 status/list, breach manager) + PCI DSS residual (controls read,
 vulnerability, access review, SAQ, report, CDE store). Compliance
-first batch (GDPR/SOC2/ISO), gdpr-check, registry/evidence, HIPAA
+first batch (GDPR/SOC2/ISO), gdpr-check, registry/evidence, HIPAA（HUMAN DECISION REQUIRED：未认证，非合规声明）
 PHI access, PCI CDE inventory/mark-implemented already judged, not
 redone. Probe first, temp dir only.
 

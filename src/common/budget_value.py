@@ -336,6 +336,15 @@ def stored_release_extra(releases: Any) -> Dict[str, float]:
     judged = {}
     for key, cap in caps.items():
         value = verdict.get(key)
+        if type(value) is str:
+            # TS verdict 回传数字字符串（stored_extra 实测 '2'/'5'）；
+            # 只认有界十进制串，垃圾串仍读零（fail-closed）。
+            if len(value) > 32:
+                return totals
+            try:
+                value = float(value)
+            except ValueError:
+                return totals
         if type(value) not in (int, float):
             return totals
         if type(value) is int and value.bit_length() > 63:

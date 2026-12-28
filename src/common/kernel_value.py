@@ -30,12 +30,29 @@ def lifecycle_state(value: Any) -> Optional[str]:
 
     Enum members are judged by the caller (identity) before delegating
     here; strings normalize strip/lower so ``" PAUSED "`` is paused.
+    Enum-shaped objects (exact ``str`` ``value`` in the instance or
+    class dict, no descriptor hook run) judge by that value.
     Anything else -- container, number, unknown word -- is garbage.
     """
     if value is None:
         return None
-    return canonical_enum_folded_or_none(
-        value, LIFECYCLE_VALUES) or ""
+    judged = canonical_enum_folded_or_none(value, LIFECYCLE_VALUES)
+    if judged:
+        return judged
+    raw = None
+    try:
+        raw = vars(value).get("value")
+    except TypeError:
+        raw = None
+    if raw is None:
+        for klass in type(value).__mro__:
+            if "value" in klass.__dict__:
+                raw = klass.__dict__["value"]
+                break
+    if type(raw) is str:
+        return canonical_enum_folded_or_none(
+            raw, LIFECYCLE_VALUES) or ""
+    return ""
 
 
 def kernel_name_or_none(value: Any) -> Optional[str]:

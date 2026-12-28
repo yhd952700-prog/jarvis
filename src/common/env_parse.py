@@ -81,7 +81,6 @@ def _exact_float(value, fallback: float = 0.0) -> float:
     return fallback
 
 
-
 def env_str(name: str, default: str | None = "") -> str | None:
     """env 字符串唯一判定：去空白，空/未设回落 default。"""
     judged_default = default if type(default) is str \
@@ -181,8 +180,11 @@ def env_positive_float(name: str, default: float, *,
     回落口径不同，刻意分离。
     """
     default = _exact_float(default)
-    if default <= 0:
+    if default < 0:
         default = 1.0
+    # default == 0 is a real "disabled" default (boot traceback
+    # interval); coercing it to 1.0 turned garbage/empty env
+    # into a 1s dump interval instead of off.
     raw = _numeric_raw(name)
     if not raw:
         return default

@@ -58,6 +58,7 @@ def _strict_json_loads(text):
     return json.loads(text, object_pairs_hook=_pairs,
                       parse_constant=_constant)
 
+
 __all__ = ["AvatarStateStore", "attach_persistence", "DEFAULT_RETENTION_SECONDS"]
 
 DEFAULT_RETENTION_SECONDS = 7 * 24 * 3600.0

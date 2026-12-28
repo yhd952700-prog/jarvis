@@ -33,7 +33,6 @@ def _judged_cap(cap: Any, maximum: int = 1000000):
     return cap
 
 
-
 def true_bool(value: Any) -> bool:
     """Only the real JSON/Python True is on."""
     return value is True

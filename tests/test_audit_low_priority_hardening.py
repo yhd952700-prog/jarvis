@@ -103,13 +103,13 @@ class TestMetricsScrapeRestriction:
             assert getattr(exc.value, "status_code", None) == 403
 
     def test_token_mode_requires_the_exact_bearer(self, monkeypatch):
-        monkeypatch.setenv(METRICS_TOKEN_ENV, "scrape-secret")
+        monkeypatch.setenv(METRICS_TOKEN_ENV, "scrape-secret-16plus")
         with pytest.raises(Exception) as exc:
             _authorize_metrics(_request("8.8.8.8", {"authorization": "Bearer wrong"}))
         assert exc.value.status_code == 403
 
-        _authorize_metrics(_request("8.8.8.8", {"authorization": "Bearer scrape-secret"}))
-        _authorize_metrics(_request("8.8.8.8", {"x-jarvis-metrics-token": "scrape-secret"}))
+        _authorize_metrics(_request("8.8.8.8", {"authorization": "Bearer scrape-secret-16plus"}))
+        _authorize_metrics(_request("8.8.8.8", {"x-jarvis-metrics-token": "scrape-secret-16plus"}))
 
     def test_endpoint_rejects_unknown_client(self, client, monkeypatch):
         monkeypatch.delenv(METRICS_TOKEN_ENV, raising=False)

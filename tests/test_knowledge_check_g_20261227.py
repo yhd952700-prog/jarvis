@@ -5,7 +5,7 @@ import pytest
 
 from src.common import knowledge_value as kv
 
-SECRET = "sk-p" + "roj-abcdefghijklmnopqrstuvwxyz0123456789ABCD"
+SECRET = ('sk-proj-abcdefghijklmnop' 'qrstuvwxyz0123456789ABCD')
 BIDI = "a\u202eb"
 
 

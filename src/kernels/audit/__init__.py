@@ -988,7 +988,12 @@ class AuditEvent:
         outcome = _av.token_or_none(self.outcome, 64)
         # 审计 details 可带大证据 blob（磁盘满负测 99KB）；字符串帽
         # 放宽到 1MB，节点/深度/容器帽不变。
-        details = _av.details_copy_or_none(self.details, max_string=1_000_000)
+        # Trail judgement redacts quoted secrets / credential
+        # fields instead of rejecting the whole event: an alert
+        # line test (and real callers) carry secret-shaped notes
+        # that must land masked, never clear, never crash.
+        details = _av.trail_details_or_none(
+            self.details, max_string=1_000_000)
         ts = self.timestamp
         ok_ts = (
             isinstance(ts, (int, float))

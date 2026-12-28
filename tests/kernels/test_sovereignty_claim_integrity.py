@@ -156,16 +156,20 @@ class TestClaimRecheckNeverFailsOpen:
         def retire():
             return "EXECUTED"
 
-        # Force the bad value past the constructor guard, the way an unknown
-        # future caller could.
-        sov.set_active_sovereignty(
-            ActiveSovereignty(
-                principal=human.principal,
-                actions=frozenset({ACTION}),
-                granted_at=0.0,
-                grant_id=["x"],
+        # The write face now refuses a garbage grant_id before it
+        # can become the active delegation at all (check c);
+        # adjudication-side refusal is covered above via
+        # _sovereignty_claim_state directly.
+        with pytest.raises(ValueError):
+            sov.set_active_sovereignty(
+                ActiveSovereignty(
+                    principal=human.principal,
+                    actions=frozenset({ACTION}),
+                    granted_at=0.0,
+                    grant_id=["x"],
+                )
             )
-        )
+        assert sov.get_active_sovereignty() is None
         try:
             retire()
         finally:
@@ -174,8 +178,11 @@ class TestClaimRecheckNeverFailsOpen:
         details = (_action_row(ACTION) or {}).get("details")
         assert details is not None, "no audit row written"
         assert details["policy_decision"] == "deny", details
-        assert details["sovereignty_claim"] == "claim-lookup-error", details
-        _assert_no_human_attribution(details, "unanswerable re-check")
+        # No window ever became active, so attribution is the
+        # plain service actor -- never human sovereignty.
+        assert details["actor_kind"] != "human", details
+        assert details["actor_source"] == "service-default", details
+        assert details["sovereignty_grant"] is None, details
 
 
 class TestRefusedClaimGetsNoHumanAttribution:

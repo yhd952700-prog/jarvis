@@ -232,8 +232,9 @@ def _request_kwargs(headers, params, json, data, files, content):
             raise TypeError("invalid http content")
         if len(content) > 268435456:
             raise ValueError("http content too large")
-        kwargs["content"] = (bytes(content)
-                              if type(content) is bytearray else content)
+        kwargs["content"] = (
+            bytes(content)
+            if type(content) is bytearray else content)
     return kwargs
 
 

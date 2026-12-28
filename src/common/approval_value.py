@@ -392,10 +392,10 @@ def scope_is_valid(approval: Any) -> bool:
         raw = dict.get(approval, field)
         if raw is not None and _exact_text(raw, cap) is None:
             return False
-        if type(raw) is str and (len(raw.strip()) > cap
-                                  or _secret(raw.strip())
-                                  or _invisible(raw.strip(),
-                                                body=True)):
+        if type(raw) is str and (
+                len(raw.strip()) > cap
+                or _secret(raw.strip())
+                or _invisible(raw.strip(), body=True)):
             return False
     return True
 

@@ -15,7 +15,20 @@ def _mode(path):
 def test_jwt_private_key_owner_only(tmp_path):
     from src.security.jwt_handler import JWTHandler
 
-    km = JWTHandler(algorithm="RS256", private_key=b"PRIVATE", public_key=b"PUBLIC")
+    # RS256 keys must be parseable PEM (token_value); generate a
+    # real throwaway pair instead of placeholder bytes.
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    _key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    _priv = _key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption())
+    _pub = _key.public_key().public_bytes(
+        serialization.Encoding.PEM,
+        serialization.PublicFormat.SubjectPublicKeyInfo)
+    km = JWTHandler(algorithm="RS256", private_key=_priv, public_key=_pub)
     km.save_keys(str(tmp_path))
     assert _mode(tmp_path / "private.pem") == 0
     assert (tmp_path / "private.pem").read_bytes() == km._private_key

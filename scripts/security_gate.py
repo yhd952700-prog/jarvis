@@ -136,10 +136,17 @@ class Finding:
 #: 良性状态词）才 BLOCK，表达式只 WARN；其余高置信规则（sk-/厂商前缀/
 #: AWS/JWT/私钥块/Bearer/Authorization/URL userinfo/脱敏残留/Cookie）
 #: 一律 BLOCK。规则本体仍只认 leak_scan，本层只做分档不复制规则。
-_KV_LABELS = frozenset({"key= 明文", "带前缀 key 明文", '"key": 明文', "?key= 明文"})
+_KV_LABELS = frozenset({
+    "key= 明文", "带前缀 key 明文", '"key": 明文', "?key= 明文",
+    # leak-check rounds added credential-field rules; same KV
+    # tiering applies (quoted literal BLOCKs, expression WARNs).
+    "凭据字段明文",
+})
 _KV_LITERAL = re.compile(
-    r"(?i)(?:api[_-]?key|access[_-]?key|secret[_-]?key|azure[_-]?key|"
-    r"subscription[_-]?key|key)[\"']?\s*[=:]\s*[\"']([^\"']{8,})[\"']"
+    r"(?i)(?:api[_-]?keys?|access[_-]?key|secret[_-]?key|azure[_-]?key|"
+    r"subscription[_-]?key|passwords?|passwd|client[_-]?secret|"
+    r"access[_-]?token|refresh[_-]?token|auth[_-]?token|secrets?|"
+    r"token|credentials?|key)[\"']?\s*[=:]\s*[\"']([^\"']{8,})[\"']"
 )
 
 

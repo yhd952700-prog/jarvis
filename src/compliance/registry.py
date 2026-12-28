@@ -724,7 +724,7 @@ class ComplianceRegistry(ListenerRegistryMixin):
                 implemented = sum(
                     1 for c in fw_controls
                     if valid_enum_member(self._field(c, "status"), ControlStatus)
-                and self._field(c, "status") in (ControlStatus.IMPLEMENTED, ControlStatus.CERTIFIED, ControlStatus.EVIDENCE_COLLECTED)
+                    and self._field(c, "status") in (ControlStatus.IMPLEMENTED, ControlStatus.CERTIFIED, ControlStatus.EVIDENCE_COLLECTED)
                 )
                 in_progress = sum(1 for c in fw_controls if self._field(c, "status") is ControlStatus.IN_PROGRESS)
                 score = ((implemented + 0.5 * in_progress) / len(fw_controls)) * 100
@@ -796,9 +796,15 @@ class ComplianceRegistry(ListenerRegistryMixin):
         # ride to the frontend or sort as fake deadlines.
         from src.common.deadline_value import upcoming_deadline_row
 
+        # Deadline rows judge field shapes themselves (duck rows
+        # included); exact-type store filtering here silently
+        # emptied the dashboard for every non-GapFinding row.
+        from itertools import islice
+
+        raw_gaps = (islice(dict.values(self._gaps), 10000)
+                    if type(self._gaps) is dict else ())
         deadlines = [row for row in
-                     (upcoming_deadline_row(gap)
-                      for gap in self._gap_rows())
+                     (upcoming_deadline_row(gap) for gap in raw_gaps)
                      if row is not None]
         deadlines.sort(key=lambda d: d["target_date"])
 

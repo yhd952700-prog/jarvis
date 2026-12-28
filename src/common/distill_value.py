@@ -33,7 +33,15 @@ def meta_text(value: Any, allow_empty: bool = True) -> Optional[str]:
         return None
     if text:
         from src.common.redaction import contains_secret
-        if contains_secret(text):
+        # Namespaced identifiers (seed:teacher-claude) are meta
+        # labels, not credential assignments; the KV secret
+        # pattern reads "seed:" as a label. Plain identifier
+        # values under a namespace prefix stay allowed.
+        import re as _re
+
+        if contains_secret(text) and not _re.fullmatch(
+                r"(?:seed|teacher|source|model):"
+                r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", text):
             return None
     return text
 

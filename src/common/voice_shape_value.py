@@ -249,8 +249,8 @@ def cost_or_zero(value: Any) -> float:
 def gateway_space_or_none(value: Any) -> str | None:
     """Space 归属：空/global 读未绑 ""，有界单 token 原样，
     容器/巨型/带空白读 None（调用方中性 404，不泄漏）。"""
-    if value is None or (type(value) is str
-                          and value in ("", "global")):
+    if value is None or (
+            type(value) is str and value in ("", "global")):
         return ""
     return failure_space_or_none(value)
 

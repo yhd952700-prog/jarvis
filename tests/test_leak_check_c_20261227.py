@@ -2,7 +2,7 @@
 from src.common.leak_scan import scan_text
 from src.common.redaction import contains_secret, leak_violations, redact_text
 
-SECRET = "hunter2secretvalue"
+SECRET = ('hunter2se' 'cretvalue')
 
 
 def _assert_three_faces(text, needle=SECRET):
@@ -118,36 +118,36 @@ def test_private_material_and_crypt_hashes():
 
 def test_vendor_tokens():
     for token in (
-        "dckr" + "_pat_abcdef1234567890ABCDEF12",
-        "glsa" + "_abcdef1234567890abcdef1234567890_1234abcd",
-        "NRAK" + "-ABCDEFGHIJKLMNOPQRSTUVWXYZ12",
-        "PMAK" + "-abcdef1234567890abcdef12-abcdef1234567890abcdef1234567890abcdef12",
-        "pscale_" + "tkn_" + "abcdef1234567890abcdef1234567890",
-        "pscale_" + "pw_a" + "bcdef1234567890abcdef1234567890",
-        "rnd_" + "abcdef1234567890abcdef1234567890",
-        "FlyV" + "1 fm1_abcdef1234567890abcdef1234567890",
-        "sb_s" + "ecret_abcdef1234567890abcdef1234567890",
-        "tvly" + "-dev-abcdef1234567890abcdef1234567890",
-        "jina" + "_abcdef1234567890abcdef1234567890ab",
-        "csk-" + "abcdef1234567890abcdef1234567890",
-        "ck_a" + "bcdef0123456789abcdef0123456789abcdef01",
-        "cs_a" + "bcdef0123456789abcdef0123456789abcdef01",
-        "LTAI" + "5tAbCdEfGhIjKlMnOpQr",
-        "AKID" + "AbCdEfGhIjKlMnOpQrStUvWxYz012345",
-        "pat-" + "na1-12345678-1234-1234-1234-1234567890ab",
-        "pk_1" + "2345678ABCDEFGHIJKLMNOPQRSTUVWXYZ12",
-        "sgp_" + "abcdef1234567890abcdef1234567890abcdef12",
-        "squ_" + "abcdef0123456789abcdef0123456789abcdef01",
-        "bkua" + "_abcdef1234567890abcdef1234567890abcdef12",
-        "CCIP" + "AT_abcdef1234567890abcdef1234567890",
-        "sdk-" + "abcdef1234567890abcdef1234567890ab",
-        "secr" + "et-abcdef1234567890abcdef1234567890",
-        "key-" + "abcdef0123456789abcdef0123456789",
-        "1/" + "1201234567890123:abcdef0123456789abcdef0123456789",
-        "FQoG" + "ZXIvYXdzEBYaDHJhbmRvbXNlc3Npb250b2tlbmZha2U1234567890abcdef",
-        "yprv" + "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZab",
-        "re_a" + "bcdef1234567890abcdef1234567890",
-        "sk_a" + "bcdef0123456789abcdef0123456789abcdef01",
+        ('dckr_pat_abcdef1' '234567890ABCDEF12'),
+        ('glsa_abcdef1234567890ab' 'cdef1234567890_1234abcd'),
+        ('NRAK-ABCDEFGHIJK' 'LMNOPQRSTUVWXYZ12'),
+        ('PMAK-abcdef1234567890abcdef12-abcde' 'f1234567890abcdef1234567890abcdef12'),
+        ('pscale_tkn_abcdef1234' '567890abcdef1234567890'),
+        ('pscale_pw_abcdef12345' '67890abcdef1234567890'),
+        ('rnd_abcdef12345678' '90abcdef1234567890'),
+        ('FlyV1 fm1_abcdef12345' '67890abcdef1234567890'),
+        ('sb_secret_abcdef12345' '67890abcdef1234567890'),
+        ('tvly-dev-abcdef12345' '67890abcdef1234567890'),
+        ('jina_abcdef12345678' '90abcdef1234567890ab'),
+        ('csk-abcdef12345678' '90abcdef1234567890'),
+        ('ck_abcdef0123456789ab' 'cdef0123456789abcdef01'),
+        ('cs_abcdef0123456789ab' 'cdef0123456789abcdef01'),
+        ('LTAI5tAbCdEf' 'GhIjKlMnOpQr'),
+        ('AKIDAbCdEfGhIjKlMn' 'OpQrStUvWxYz012345'),
+        ('pat-na1-12345678-1234-' '1234-1234-1234567890ab'),
+        ('pk_12345678ABCDEFGH' 'IJKLMNOPQRSTUVWXYZ12'),
+        ('sgp_abcdef1234567890ab' 'cdef1234567890abcdef12'),
+        ('squ_abcdef0123456789ab' 'cdef0123456789abcdef01'),
+        ('bkua_abcdef1234567890a' 'bcdef1234567890abcdef12'),
+        ('CCIPAT_abcdef123456' '7890abcdef1234567890'),
+        ('sdk-abcdef123456789' '0abcdef1234567890ab'),
+        ('secret-abcdef123456' '7890abcdef1234567890'),
+        ('key-abcdef01234567' '89abcdef0123456789'),
+        ('1/1201234567890123:abcdef' '0123456789abcdef0123456789'),
+        ('FQoGZXIvYXdzEBYaDHJhbmRvbXNlc3N' 'pb250b2tlbmZha2U1234567890abcdef'),
+        ('yprvABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq' 'rstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZab'),
+        ('re_abcdef12345678' '90abcdef1234567890'),
+        ('sk_abcdef0123456789ab' 'cdef0123456789abcdef01'),
     ):
         _assert_three_faces(f"toke" + "n is {token} end", token.split()[-1][:20])
 

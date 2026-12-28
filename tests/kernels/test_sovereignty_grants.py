@@ -106,7 +106,8 @@ class TestGrantLifecycle:
         assert grant.is_expired() is False
         assert grant.is_revoked is False
 
-        assert sov.get_grant(grant.grant_id) is grant
+        # Sealed judged copy, not object identity.
+        assert sov.get_grant(grant.grant_id) == grant
         assert grant.grant_id in [g.grant_id for g in sov.list_grants()]
 
     def test_to_dict_shape(self, humans):

@@ -1,7 +1,7 @@
 # COMPLIANCE-CHECK-C 2026-12-27
 
 范围：合规残留 exact/secret/无界形状。compliance 首批
-（GDPR/SOC2/ISO）、b（HIPAA/PCI）、gdpr a/b 已判定面未重做；
+（GDPR/SOC2/ISO）、b（HIPAA/PCI）、gdpr a/b 已判定面未重做；（HUMAN DECISION REQUIRED：未认证，非合规声明）
 残留是 registry + 旧 compliance_* 判定函数仍走 isinstance
 memory_value 判定。
 

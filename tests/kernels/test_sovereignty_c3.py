@@ -127,7 +127,9 @@ class TestSovereigntyContext:
                 principal="h", actions=frozenset(["x"]), granted_at=0.0
             )
             set_active_sovereignty(sov)
-            assert get_active_sovereignty() is sov
+            # Judged copy is stored (tamper-proof), not the
+            # caller's object identity.
+            assert get_active_sovereignty() == sov
         finally:
             clear_active_sovereignty()
 

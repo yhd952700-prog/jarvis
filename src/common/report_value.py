@@ -243,8 +243,9 @@ def judged_report_verdict(value: Any) -> Optional[dict]:
     if type(action) is not str or action not in _VERDICT_ACTIONS:
         return None
     source = value.get("source")
-    if action == "raise" and (type(source) is not str or
-            not source or len(source) > 128 or _unsafe(source)
+    if action == "raise" and (
+            type(source) is not str
+            or not source or len(source) > 128 or _unsafe(source)
             or _secret(source)):
         return None
     if "fmt_class" in value and \

@@ -1488,6 +1488,8 @@ if r then return 1 else return 0 end
 #:   correlation_id)`` 的"已消费"状态持久化进 etcd：首次 ``put-if-absent`` 成功，
 #:   重复 put 被事务拒绝 ⇒ 跨节点重放检测真正成立。
 #: * 后端不可达 ⇒ :class:`CoordinationUnavailableError`（fail-closed，绝不静默放行）。
+
+
 class _EtcdContention(Exception):
     """内部信号：etcd 事务（cas）因并发竞争失败，需要重试。
 

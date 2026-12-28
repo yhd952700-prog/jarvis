@@ -82,8 +82,8 @@ def _bound(value, budget):
 
 
 def _bounded(value):
-    return _bound(value, [MAX_METADATA_TOTAL_CHARS,
-                           MAX_METADATA_NODES])
+    return _bound(value, [
+        MAX_METADATA_TOTAL_CHARS, MAX_METADATA_NODES])
 
 
 def _within_budget(value: Any) -> bool:

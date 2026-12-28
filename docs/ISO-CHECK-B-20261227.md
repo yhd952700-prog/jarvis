@@ -1,9 +1,9 @@
 # ISO-CHECK-B 20261227（国际标准核查续批）
 
-范围：ISO27001 残留一致性面；iso-check 首批、compliance a/b/c、
+范围：ISO27001 残留一致性面；iso-check 首批、compliance a/b/c、（HUMAN DECISION REQUIRED：未认证，非合规声明）
 hipaa a/b、pci a/b、soc a/b 已判定面未重做，探针只临时目录先
 实证全中。判定仍归唯一权威 `src/common/compliance_value.py`，
-本批修 `src/compliance/iso27001.py` 消费一致性，无第二判定。
+本批修 `src/compliance/iso27001.py` 消费一致性，无第二判定。（HUMAN DECISION REQUIRED：未认证，非合规声明）
 
 ## 真缺陷与修复
 1. **删控件缩分母 + 篡改 canonical**：删到只剩 1 个 fully，SoA

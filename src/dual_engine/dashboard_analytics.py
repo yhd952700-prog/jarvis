@@ -107,8 +107,8 @@ def build_request(
             "unknown dashboard analytics method")
     # dashboard-check-b: params are a bounded judged copy --
     # nested secret/unbounded/evil shapes never ride raw.
-    judged = _dv.params_or_none(params if params is not None
-                                 else {})
+    judged = _dv.params_or_none(
+        params if params is not None else {})
     if judged is None:
         raise DashboardAnalyticsContractError(
             "dashboard analytics params refused")
@@ -182,9 +182,9 @@ def sidecar_transport(sidecar: Any) -> Transport:
         # bounded judged params copy cross; a missing/evil
         # method never KeyError-crashes or rides raw.
         method = request.get("method")
-        params = _dv.params_or_none(request.get("params")
-                                     if request.get("params")
-                                     is not None else {})
+        params = _dv.params_or_none(
+            request.get("params")
+            if request.get("params") is not None else {})
         if type(method) is not str or method not in METHODS \
                 or params is None:
             raise SidecarUnavailableError(

@@ -167,17 +167,23 @@ def upcoming_deadline_row(gap: Any) -> Optional[dict]:
     """
     from src.common.failure_value import failure_text_or_empty
 
-    if getattr(gap, "status", None) != "open":
+    # Stored fields only (vars): duck/tampered rows judge by their
+    # field shapes, descriptor/property hooks never run.
+    try:
+        fields = vars(gap)
+    except TypeError:
         return None
-    target = epoch_deadline_or_none(getattr(gap, "target_date", None))
-    gap_id = failure_text_or_empty(getattr(gap, "gap_id", None), 128)
+    if type(fields) is not dict or fields.get("status") != "open":
+        return None
+    target = epoch_deadline_or_none(fields.get("target_date"))
+    gap_id = failure_text_or_empty(fields.get("gap_id"), 128)
     if target is None or not gap_id:
         return None
     return {
         "gap_id": gap_id,
         "description": failure_text_or_empty(
-            getattr(gap, "description", None), 10000)[:50],
+            fields.get("description"), 10000)[:50],
         "target_date": target,
         "severity": failure_text_or_empty(
-            getattr(gap, "severity", None), 128),
+            fields.get("severity"), 128),
     }

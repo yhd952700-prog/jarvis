@@ -51,6 +51,7 @@ def _text_ok(value: Any, max_len: int) -> bool:
         return not contains_secret(value)
     return True
 
+
 #: Hard ceiling for in-memory cache entries (host is small; a huge
 #: cap is the unbounded growth the cap exists to prevent).
 MAX_CACHE_ENTRIES = 1_000_000
@@ -188,7 +189,6 @@ def cache_tier_or_none(value: Any) -> Optional[str]:
     if type(value) is str and value in ("memory", "redis", "disk"):
         return value
     return None
-
 
 
 def redis_url_or_none(value: Any) -> Optional[str]:

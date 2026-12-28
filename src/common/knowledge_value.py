@@ -296,8 +296,8 @@ def judged_confidence(value: Any) -> float:
     """Confidence only as exact finite number, clamped 0..1;
     a giant int clamps without float conversion."""
     if type(value) is int:
-        return 1.0 if value > 1 else (0.0 if value < 0
-                                       else float(value))
+        return 1.0 if value > 1 else (
+            0.0 if value < 0 else float(value))
     if type(value) is not float or not math.isfinite(value):
         raise ValueError("invalid knowledge confidence")
     return max(0.0, min(value, 1.0))

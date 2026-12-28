@@ -28,10 +28,19 @@ try:  # package import (src.common.notice_value)
     from .license_value import exact_text, license_families, norm_name
     from .redaction import contains_secret
 except ImportError:  # direct file load (packaging script / guards)
+    # Sibling file-load breaks license_value's own relative imports
+    # (session_value chain) at call time; load the real package
+    # instead by putting the repo root (parents[2]) on sys.path.
+    import sys
+    from pathlib import Path
+
+    _root = str(Path(__file__).resolve().parents[2])
+    if _root not in sys.path:
+        sys.path.insert(0, _root)
     try:
-        from src.common.license_value import (
+        from src.common.license_value import (  # noqa: E402
             exact_text, license_families, norm_name)
-        from src.common.redaction import contains_secret
+        from src.common.redaction import contains_secret  # noqa: E402
     except ImportError:  # no package reachable: fail closed, no crash
         def exact_text(value: Any, *, limit: int = 512) -> str | None:
             return None

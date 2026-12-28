@@ -340,6 +340,7 @@ class ThreatDetector:
         # A scope that is present but unjudgeable (``L99``, ``7``, a
         # list) cannot prove the grant covers the request; it reads
         # as escalation instead of silently clean.
+
         def _present(value):
             return value is not None and not (
                 type(value) is str and value == "")

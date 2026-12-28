@@ -48,6 +48,7 @@ def _label_or_none(value: Any) -> Optional[str]:
     label = label_or_none(value, MAX_FIELD)
     return label if label is not None and not _unsafe_text(label) else None
 
+
 TYPE_MAP: Dict[str, Any] = {
     "str": str, "string": str, "int": int, "integer": int,
     "float": float, "number": (int, float), "bool": bool,

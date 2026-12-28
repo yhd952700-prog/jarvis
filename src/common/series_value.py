@@ -382,7 +382,7 @@ def series_element_fact(
     if kind is dict:
         return {"t": "dict"}
     return {"t": "other",
-                "type": _type_name_or_other(kind.__name__)}
+            "type": _type_name_or_other(kind.__name__)}
 
 
 def series_values_facts_or_none(

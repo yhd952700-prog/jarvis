@@ -413,6 +413,16 @@ class BotTerminalService(WorkflowStoreLazyMixin):
                 self._close_lease(lease)
         # exit-check: runner garbage never rides into history.
         result = terminal_result_or_invalid(result)
+        # Vault scrub: an injected value echoed by the command
+        # must not land in stdout/stderr, history or logs.
+        for secret_value in injected.values():
+            if isinstance(secret_value, str) and secret_value:
+                needle = str.__str__(secret_value)
+                for stream in ("stdout", "stderr"):
+                    text = result[stream]["text"]
+                    if needle in text:
+                        result[stream]["text"] = text.replace(
+                            needle, "***REDACTED***")
         # Fixed identity fields last: a runner result must never
         # spoof command/space/risk in history.
         entry = {**result, "command": command, "argv": argv,

@@ -137,8 +137,10 @@ def timezone_name_or_none(value: Any) -> Optional[str]:
                 or not segment[0].isascii() \
                 or not segment[0].isalnum() \
                 or segment.endswith(".") \
-                or any(not (char.isascii() and (char.isalnum()
-                        or char in "_+-.")) for char in segment):
+                or any(
+                    not (char.isascii()
+                         and (char.isalnum() or char in "_+-."))
+                    for char in segment):
             return None
     return name
 

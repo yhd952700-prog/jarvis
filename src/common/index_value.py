@@ -421,9 +421,9 @@ def recorded_at_or_empty(value: Any) -> str:
     if type(value) is not str or len(value) > 64:
         return ""
     match = re.match(
-            r"^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})"
-            r"(?::(\d{2}))?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$",
-            value)
+        r"^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})"
+        r"(?::(\d{2}))?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$",
+        value)
     if not match:
         return ""
     from datetime import datetime

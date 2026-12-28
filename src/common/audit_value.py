@@ -315,13 +315,24 @@ def trail_details_or_none(details: Any, reserved=(),
     are masked and quoted secrets in string values redacted, so a
     plain ``password=...`` value never enters the chain in clear.
     """
-    cleaned = details_copy_or_none(details, max_string=max_string)
-    if cleaned is None:
+    # Redact before the bounded/secret check: details_copy's
+    # secret-shaped rejection dropped the WHOLE details dict
+    # (plain evidence included) whenever a quoted secret rode
+    # in a string, instead of masking that string (trail test).
+    if details is None:
+        return {}
+    if type(details) is not dict:
+        return None
+    normalized = _normalize_json(details)
+    if normalized is None:
+        return None
+    redacted = export_redact_or_none(normalized)
+    if not isinstance(redacted, dict) or not bounded_value_ok(
+            redacted, max_string=max_string):
         return None
     for key in reserved:
-        cleaned.pop(key, None)
-    redacted = export_redact_or_none(cleaned)
-    return redacted if isinstance(redacted, dict) else None
+        redacted.pop(key, None)
+    return redacted
 
 
 def projection_redact(value: Any, *, max_items: int = 20,

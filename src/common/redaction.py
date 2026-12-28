@@ -476,7 +476,7 @@ _KV_SECRET = re.compile(
     # ``key_fp=`` 这类非密字段不被吃掉；带前缀环境赋值
     # （OPENAI_API_KEY=/DATABASE_PASSWORD=/MY_TOKEN=）标签前是分隔符，
     # 同样是凭据赋值，不得因前缀漏遮。
-    r"(?i)((?<![A-Za-z0-9])(?:api[_-]?keys?|access[_-]?key|secret[_-]?key|"
+    r"(?i)((?<![A-Za-z0-9])(?<!without[_-])(?<!has[_-])(?:api[_-]?keys?|access[_-]?key|secret[_-]?key|"
     r"(?:aws[_-]?)?secret[_-]?access[_-]?key|azure[_-]?key|subscription[_-]?key|"
     r"integrity[_-]?key|account[_-]?key|shared[_-]?access[_-]?signature|"
     r"signing[_-]?key|private[_-]?key|client[_-]?secret|refresh[_-]?token|"
@@ -693,10 +693,11 @@ _EMAIL_PATTERN = re.compile(
 
 def redact_text(text: str) -> str:
     """把常见敏感形态替换为固定占位串（幂等）。非文本形状读空，不 repr。"""
-    out = _text_or_none(text)
-    if not out:
+    original = _text_or_none(text)
+    if not original:
         return ""
-    out = _normalize_evasion(out)
+    out = _normalize_evasion(original)
+    normalized = out
     for pattern, replacement in _SECRET_PATTERNS:
         out = pattern.sub(replacement, out)
     out = _EMAIL_PATTERN.sub(EMAIL_PLACEHOLDER, out)
@@ -709,6 +710,12 @@ def redact_text(text: str) -> str:
         out = pattern.sub(ENV_PLACEHOLDER, out)
     out = _HIERARCHY_KV.sub(rf"\1={HIERARCHY_PLACEHOLDER}", out)
     out = _HIERARCHY_WORD.sub(HIERARCHY_PLACEHOLDER, out)
+    if out == normalized:
+        # No secret/path/env shape matched in the folded evasion
+        # view: return the benign original verbatim (full-width
+        # punctuation in user-facing Chinese must not be folded
+        # to half-width), only zero-width evasion chars stripped.
+        return "".join(c for c in original if c not in _ZERO_WIDTH)
     return out
 
 
@@ -925,7 +932,7 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     (
         "密钥或令牌",
         re.compile(
-            r"(?i)(?<![A-Za-z0-9])(?:api[_-]?keys?|access[_-]?key|secret[_-]?key|"
+            r"(?i)(?<![A-Za-z0-9])(?<!without[_-])(?<!has[_-])(?:api[_-]?keys?|access[_-]?key|secret[_-]?key|"
             r"(?:aws[_-]?)?secret[_-]?access[_-]?key|azure[_-]?key|subscription[_-]?key|"
             r"integrity[_-]?key|account[_-]?key|shared[_-]?access[_-]?signature|"
             r"signing[_-]?key|private[_-]?key|token|pass(?:word|[_ ]word)s?|passwd|pwd|"
@@ -1086,6 +1093,10 @@ _SECRET_KEY_SUBSTRINGS = (
 def _is_secret_key(key: str) -> bool:
     """字段名是否凭据字段：按词元判定，``monkey`` 不因含 key 子串误伤。"""
     tokens = _key_tokens(key)
+    # Presence/absence metadata about a key (has_key,
+    # models_without_key) is a bool/name-list, not the credential.
+    if "without" in tokens or (tokens and tokens[0] == "has"):
+        return False
     # Identifier metadata about a key (key_owner_account_id,
     # api_key_id) is not the credential itself; masking it breaks
     # audit/ledger correlation. Only the bare "key" token is

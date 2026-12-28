@@ -368,7 +368,7 @@ class DataSubjectRightsManager:
         if request is None or not self._submitted_ok(request) \
                 or type(exact_row_fields(
                 request, DataSubjectRequest).get("status")) is not str \
-            or exact_row_fields(
+                or exact_row_fields(
                 request, DataSubjectRequest).get("status") not in (
                 "pending", "processing"):
             return False
@@ -403,7 +403,7 @@ class DataSubjectRightsManager:
         if request is None or not self._submitted_ok(request) \
                 or type(exact_row_fields(
                 request, DataSubjectRequest).get("status")) is not str \
-            or exact_row_fields(
+                or exact_row_fields(
                 request, DataSubjectRequest).get("status") not in (
                 "pending", "processing"):
             return False

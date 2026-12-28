@@ -210,7 +210,6 @@ def _judge(method: str, facts: dict[str, Any],
     return verdict
 
 
-
 class _ContextBudgetProbe:
     """Legacy-order probe state: facts for the TS
     core and captured probe errors. Probing stops
