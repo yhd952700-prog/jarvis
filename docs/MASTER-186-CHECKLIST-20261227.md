@@ -30,7 +30,7 @@
 - [x] 022 进度条（b135核销: .bar-fill宽度过渡+原生progress品牌色圆角+reduced-motion关过渡+守卫test_beauty6_b135_residual）
 - [ ] 023 数字角标99+
 - [x] 024 标签小片
-- [ ] 025 搜索框清除叉、无结果人话
+- [x] 025 搜索框清除叉、无结果人话（b141核销: 搜索输入有字显清除叉点了清空触发input/change+守卫test_beauty6_b141_residual; 无结果人话各页既有空态如实）
 - [ ] 026 表格表头hover、数字右对齐
 - [x] 027 列表行hover
 - [x] 028 面包屑（b124核销: 设置/组织截图click-audit-b124返回+当前页+守卫test_beauty6_b124_residual）
