@@ -30,6 +30,8 @@ function facts(
     tilde: 0,
     other,
     trailing_newline: trailingNewline,
+    distinct: Math.min(length, 34),
+    period: 0,
   };
 }
 
@@ -48,6 +50,8 @@ test("43-128 unreserved characters accept", () => {
       tilde: 6,
       other: 0,
       trailing_newline: false,
+      distinct: 20,
+      period: 0,
     }),
     { action: "accept" },
   );
@@ -100,4 +104,19 @@ test("space guard, bad facts and unknown method refuse", () => {
       }),
     PkceVerifierCoreError,
   );
+});
+
+test("weak verifier refused (pkce-check-d)", () => {
+  assert.deepEqual(
+    call({ ...facts(43), distinct: 1, period: 1 }),
+    { action: "reject" });
+  assert.deepEqual(
+    call({ ...facts(44), distinct: 2, period: 2 }),
+    { action: "reject" });
+  assert.deepEqual(
+    call({ ...facts(48), distinct: 16, period: 16 }),
+    { action: "reject" });
+  assert.throws(
+    () => call({ ...facts(43), distinct: 44 }),
+    PkceVerifierCoreError);
 });

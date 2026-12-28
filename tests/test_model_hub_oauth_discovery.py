@@ -210,7 +210,7 @@ def test_exchange_code_stores_token_without_echo():
     }))
     result = exchange_code(
         custom=custom_config(), code="auth-code-FAKE",
-        code_verifier="verifier-FAKE-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", secret_store=store,
+        code_verifier="dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", secret_store=store,
         secret_name="oauth:my-idp", transport=transport,
         validate_target=NO_VALIDATE,
     )
@@ -218,13 +218,13 @@ def test_exchange_code_stores_token_without_echo():
     assert result["has_refresh_token"] is True
     blob = json.dumps(result)
     assert "at-FAKE" not in blob and "rt-FAKE" not in blob
-    assert "auth-code-FAKE" not in blob and "verifier-FAKE-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" not in blob
+    assert "auth-code-FAKE" not in blob and "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk" not in blob
     stored = json.loads(store.get("oauth:my-idp"))
     assert stored["access_token"] == "at-FAKE-secret-value"
     sent = transport.calls[0]
     assert sent["method"] == "POST"
     assert sent["data"]["grant_type"] == "authorization_code"
-    assert sent["data"]["code_verifier"] == "verifier-FAKE-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    assert sent["data"]["code_verifier"] == "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
 
 
 def test_exchange_code_failure_sanitized():
@@ -232,14 +232,14 @@ def test_exchange_code_failure_sanitized():
     with pytest.raises(OAuthError) as err:
         exchange_code(
             custom=custom_config(), code="auth-code-FAKE",
-            code_verifier="verifier-FAKE-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", secret_store=FakeSecretStore(),
+            code_verifier="dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", secret_store=FakeSecretStore(),
             secret_name="oauth:x", transport=transport,
             validate_target=NO_VALIDATE,
         )
     assert err.value.code == "token_exchange_failed"
     assert "invalid_grant" in err.value.message
     assert "auth-code-FAKE" not in str(err.value)
-    assert "verifier-FAKE-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" not in str(err.value)
+    assert "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk" not in str(err.value)
 
 
 def test_refresh_token_rotates_and_keeps_old_when_not_returned():
@@ -275,7 +275,7 @@ def test_token_endpoint_ssrf_blocked_by_default_validator():
     transport = FakeTransport()
     with pytest.raises(OAuthError) as err:
         exchange_code(
-            custom=cfg, code="c", code_verifier="v" * 43,
+            custom=cfg, code="c", code_verifier="dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
             secret_store=FakeSecretStore(), secret_name="oauth:x",
             transport=transport,  # 默认 validate_target = net_guard
         )

@@ -132,4 +132,4 @@ def test_pending_verifier_charset_matches_exchange():
 def test_trailing_newline_verifier_consistency():
     with pytest.raises(ValueError):
         code_challenge_s256("A" * 43 + "\n")
-    assert code_challenge_s256("A" * 43)
+    assert code_challenge_s256("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")

@@ -122,7 +122,7 @@ def test_evil_config_property_and_resp_dict_refused():
         return o.HttpResponse(200, EvilDict())
 
     with pytest.raises(o.OAuthError):
-        o.exchange_code(custom=cfg(), code="code123", code_verifier="a" * 50,
+        o.exchange_code(custom=cfg(), code="code123", code_verifier="dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
                         secret_store=Store(), secret_name="n", transport=tr,
                         validate_target=lambda u: None)
 
@@ -145,7 +145,7 @@ def test_discovery_secret_endpoint_and_scope_refused():
 
 def test_pending_record_tamper_fails_closed():
     now = 1700000000.0
-    good = {"verifier": "a" * 50, "created_at": now, "preset_id": "chatgpt",
+    good = {"verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", "created_at": now, "preset_id": "chatgpt",
             "custom": None, "client_id": "id",
             "redirect_uri": "https://app.example.com/cb",
             "display_name": "x", "base_url": None, "protocol": None,
@@ -169,7 +169,7 @@ def test_normal_flow_still_works():
                                     "token_type": "Bearer", "expires_in": 3600})
 
     result = o.exchange_code(custom=cfg(), code="code123",
-                             code_verifier="a" * 50, secret_store=store,
+                             code_verifier="dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", secret_store=store,
                              secret_name="n", transport=tr,
                              validate_target=lambda u: None)
     assert result["ok"] and result["has_refresh_token"]

@@ -92,7 +92,7 @@ def test_transport_generic_error_neutral_no_secret_echo():
 
     with pytest.raises(o.OAuthError) as exc:
         o.exchange_code(
-            custom=custom(), code="code1", code_verifier="v" * 43,
+            custom=custom(), code="code1", code_verifier="dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
             secret_store=Store(), secret_name="n", transport=boom,
             validate_target=None)
     assert exc.value.code == "network_error"
@@ -119,7 +119,7 @@ def test_client_secret_container_and_store_failures_neutral():
     with pytest.raises(o.OAuthError):
         o.exchange_code(
             custom=custom(client_secret_ref="ref1"), code="code1",
-            code_verifier="v" * 43, secret_store=ContainerSecret(),
+            code_verifier="dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", secret_store=ContainerSecret(),
             secret_name="n", transport=transport, validate_target=None)
     assert calls == []
 
@@ -133,14 +133,14 @@ def test_client_secret_container_and_store_failures_neutral():
     with pytest.raises(o.OAuthError) as exc:
         o.exchange_code(
             custom=custom(client_secret_ref="ref1"), code="code1",
-            code_verifier="v" * 43, secret_store=BoomStore(),
+            code_verifier="dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", secret_store=BoomStore(),
             secret_name="n", transport=transport, validate_target=None)
     assert "SECRET123" not in str(exc.value)
     assert calls == []
 
     with pytest.raises(o.OAuthError) as exc:
         o.exchange_code(
-            custom=custom(), code="code1", code_verifier="v" * 43,
+            custom=custom(), code="code1", code_verifier="dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
             secret_store=BoomStore(), secret_name="n",
             transport=transport, validate_target=None)
     assert "SECRET123" not in str(exc.value)

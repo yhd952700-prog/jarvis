@@ -28,9 +28,10 @@ def test_rfc7636_vector_and_generated_verifier():
 
 
 def test_shape_gate_bounds_and_charset():
-    assert code_challenge_s256("A" * 43)
-    assert code_challenge_s256("A" * 128)
-    assert code_challenge_s256("Az09-._~" * 6)
+    # pkce-check-d: weak/predictable verifiers refused
+    for weak in ("A" * 43, "A" * 128, "Az09-._~" * 6):
+        with pytest.raises(ValueError, match="RFC 7636"):
+            code_challenge_s256(weak)
     # pkce-check-c: trailing newline refused, matching
     # the exchange face (verifier_or_none).
     with pytest.raises(ValueError, match="RFC 7636"):

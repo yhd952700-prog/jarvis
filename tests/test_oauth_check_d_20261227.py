@@ -61,7 +61,7 @@ def test_giant_int_no_crash():
 
 def test_pending_record_judged_copy():
     now = time.time()
-    rec = {"verifier": "v" * 50, "created_at": now,
+    rec = {"verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", "created_at": now,
            "redirect_uri": "https://ex ample.com/cb",
            "custom": {"a": {"b": 1}}, "ownership": {"space_id": "s1"}}
     assert o.pending_record_or_none(rec, now) is None
@@ -80,7 +80,7 @@ def test_pending_record_judged_copy():
 
         __hash__ = str.__hash__
 
-    evil = {EvilStr("verifier"): "v" * 50, "created_at": now}
+    evil = {EvilStr("verifier"): "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", "created_at": now}
     assert o.pending_record_or_none(evil, now) is None
 
 

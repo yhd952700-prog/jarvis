@@ -29,10 +29,39 @@ def _plain(value: Any, high: int) -> Optional[str]:
     return value
 
 
+# pkce-check-d: a predictable verifier voids PKCE -- anyone
+# who sees the challenge can guess "a"*43 / "ab"*22 / a repeated
+# password and redeem an intercepted code. Generated verifiers
+# (86 random chars, ~49 distinct) and the RFC vector (34
+# distinct) sit far above this floor; mint (TS core facts) and
+# exchange/pending (here) judge the same strength.
+MIN_VERIFIER_DISTINCT = 16
+MAX_WEAK_PERIOD = 16
+
+
+def verifier_strength_facts(text: str) -> tuple:
+    """(distinct chars, smallest period <=16 or 0) measurements.
+
+    Typed facts for the TS mint core; the verifier itself never
+    crosses IPC. Caller guarantees bounded exact str.
+    """
+    distinct = len(set(text))
+    period = 0
+    for cand in range(1, MAX_WEAK_PERIOD + 1):
+        if all(text[i] == text[i % cand]
+               for i in range(cand, len(text))):
+            period = cand
+            break
+    return distinct, period
+
+
 def verifier_or_none(value: Any) -> Optional[str]:
     """code_verifier wire shape or None (containers never ride)."""
     text = _plain(value, 128)
     if text is None or not _VERIFIER_RE.fullmatch(text):
+        return None
+    distinct, period = verifier_strength_facts(text)
+    if distinct < MIN_VERIFIER_DISTINCT or period:
         return None
     return text
 
@@ -85,10 +114,26 @@ def authorize_redirect_or_none(value: Any) -> Optional[str]:
     no secret-shaped query/fragment) to oauth_value; only
     http/https schemes may ride an authorization URL -- a
     javascript:/container/secret redirect never does.
+    pkce-check-d: same policy as the model-hub face -- https,
+    or http only to a loopback host; plaintext http to a
+    public/private host sends the code in clear, and a
+    fragment redirect_uri (RFC 6749 forbids it) confuses
+    where the code lands. Userinfo never rides.
     """
+    from src.common.loopback import is_loopback_host
     from src.common.oauth_value import endpoint_text_or_none
+    from src.common.url_parse import UrlParseError, parse_absolute_url
 
     text = endpoint_text_or_none(value)
-    if text is None or not text.startswith(("http://", "https://")):
+    if text is None:
+        return None
+    try:
+        parsed = parse_absolute_url(
+            text, allowed_schemes=("https", "http"))
+    except UrlParseError:
+        return None
+    if parsed.has_userinfo or parsed.has_fragment:
+        return None
+    if parsed.scheme == "http" and not is_loopback_host(parsed.host):
         return None
     return text

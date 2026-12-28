@@ -86,7 +86,7 @@ def _exchange(payload, **kw):
         calls.append((a, k))
         return o.HttpResponse(200, payload)
 
-    args = dict(custom=cfg(), code="code123", code_verifier="v" * 43,
+    args = dict(custom=cfg(), code="code123", code_verifier="dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
                 secret_store=store, secret_name="s1",
                 transport=transport, validate_target=lambda u: None)
     args.update(kw)
@@ -124,7 +124,7 @@ def test_exchange_garbage_inputs_zero_transport():
                dict(secret_name=["s"]), dict(secret_name=""),
                dict(timeout="x"), dict(timeout=float("nan"))):
         args = dict(custom=cfg(), code="code123",
-                    code_verifier="v" * 43, secret_store=Store(),
+                    code_verifier="dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", secret_store=Store(),
                     secret_name="s1", transport=transport,
                     validate_target=lambda u: None)
         args.update(kw)

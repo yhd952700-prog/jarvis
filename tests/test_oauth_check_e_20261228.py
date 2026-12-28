@@ -22,7 +22,7 @@ from src.common.oauth_value import (
 RESERVED = ["null", "None", "NULL", "undefined", "n/a",
             "global_legacy", "__unassigned__", "role:admin",
             "principal:alice", "ｎull", "ｇlobal_legacy"]
-VERIFIER = "a" * 50
+VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
 
 
 def test_reserved_placeholder_identities_refuse():

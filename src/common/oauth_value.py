@@ -84,7 +84,10 @@ def authorize_url_has_reserved_query(value: Any) -> bool:
     if not query:
         return False
     from urllib.parse import unquote_plus
-    for pair in re.split(r"[&;]", query)[:128]:
+    # pkce-check-d: no pair cap -- a reserved pair after 128
+    # filler pairs escaped judgement and duplicated the real
+    # code_challenge; the URL length cap bounds the scan.
+    for pair in re.split(r"[&;]", query):
         key = unquote_plus(pair.partition("=")[0])
         if key and _is_reserved_authorize_key(key):
             return True

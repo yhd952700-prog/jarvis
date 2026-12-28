@@ -76,7 +76,7 @@ def test_pkce_value_exact_and_bounded():
 
 
 def test_s256_evil_subclass_and_giant_and_verdict():
-    v = "A" * 43
+    v = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"  # pkce-check-d strong fixture
     with pytest.raises(ValueError):
         code_challenge_s256(EvilStr(v))
     with pytest.raises(ValueError):
@@ -90,7 +90,7 @@ def test_s256_verdict_garbage_fail_closed(monkeypatch):
                  {"action": EvilStr("accept")}]:
         monkeypatch.setattr(j, "judge", lambda m, f, fake=fake: fake)
         with pytest.raises(ValueError):
-            code_challenge_s256("A" * 43)
+            code_challenge_s256("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")
 
 
 def test_connect_apps_begin_oauth_judged(tmp_path, monkeypatch):

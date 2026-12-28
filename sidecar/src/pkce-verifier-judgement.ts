@@ -159,10 +159,23 @@ function pkceVerifier(params: Record<string, unknown>): Verdict {
       "pkce verifier trailing newline without an other-class count",
     );
   }
+  // pkce-check-d: strength facts -- a predictable verifier
+  // ("a"*43, "ab"*22, repeated password) voids PKCE; mint
+  // and exchange (pkce_value.verifier_or_none) judge the
+  // same floor: >=16 distinct chars, no period <=16.
+  const distinct = countFact(params, "distinct");
+  const period = countFact(params, "period");
+  if (distinct > length || period > 16) {
+    return fail(
+      "bad_facts",
+      "pkce verifier strength facts are inconsistent",
+    );
+  }
   // pkce-check-c: no trailing-newline exemption --
   // mint and exchange judge the same verifier shape.
   const accepted =
-    other === 0 && length >= 43 && length <= 128;
+    other === 0 && length >= 43 && length <= 128 &&
+    distinct >= 16 && period === 0;
   return { action: accepted ? "accept" : "reject" };
 }
 
