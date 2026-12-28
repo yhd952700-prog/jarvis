@@ -53,9 +53,13 @@ from src.backup.backup_manager import (
     safe_join,
 )
 from src.common.restore_value import (
+    judged_commit_pairs,
+    judged_concrete_path,
     judged_entry_path,
     judged_entry_size,
+    judged_rollback_shapes,
     judged_sources,
+    judged_stage_plan,
 )
 from src.common.backup_value import judged_backup_id, judged_backup_path
 from src.common.upgrade_value import judged_flag
@@ -700,7 +704,7 @@ class BackupCommandManager:
             raise ValueError(f"Backup not found: {backup_id}")
         archive = Path(meta.file_path) if meta.file_path else None
         if archive is None or not archive.exists():
-            raise ValueError(f"备份文件不存在：{meta.file_path or backup_id}")
+            raise ValueError("备份文件不存在，无法恢复；现有数据未被改动。")
 
         payload = self._read_archive_payload(meta, archive, password)
         data = payload.get("data")
@@ -1061,17 +1065,29 @@ class BackupCommandManager:
         plan: List[tuple[Path, Dict[str, Any], int]],
         stage_root: Path,
     ) -> List[tuple[Path, Path]]:
-        """先把所有文件写到暂存区；任何解码失败都在提交前暴露。"""
+        """先把所有文件写到暂存区；任何解码失败都在提交前暴露。
+
+        restore-check-d：计划/stage_root exact 判定，sqlite 只有
+        真 True 才删 sidecar（"false" 真值曾误删 WAL），暂存
+        子目录是预置符号链接时拒绝（绝不写到暂存区外）。
+        """
+        judged_plan = judged_stage_plan(plan)
+        root = judged_concrete_path(stage_root)
+        if judged_plan is None or root is None or root.is_symlink():
+            raise ValueError("恢复计划无效，无法恢复；现有数据未被改动。")
         staged: List[tuple[Path, Path]] = []
-        for index, (final, entry, _size) in enumerate(plan):
-            stage_path = stage_root / f"{index:05d}" / final.name
-            stage_path.parent.mkdir(parents=True, exist_ok=True)
-            # 暂存阶段就用本机 DPAPI 重新包裹密钥：目标机不可用时在这里失败，
-            # 提交尚未开始，目标目录/已有文件不会被覆盖。
+        for index, (final, entry, _size) in enumerate(judged_plan):
+            stage_dir = root / f"{index:05d}"
+            stage_dir.mkdir(parents=True, exist_ok=True)
+            if stage_dir.is_symlink() or not stage_dir.is_dir():
+                raise ValueError("恢复暂存区无效，无法恢复；现有数据未被改动。")
+            stage_path = stage_dir / final.name
+            if stage_path.is_symlink():
+                raise ValueError("恢复暂存区无效，无法恢复；现有数据未被改动。")
             entry = _FileBackupManager._restore_entry_machine_bound(final.name, entry)
             try:
                 _FileBackupManager._write_restored_file(
-                    stage_path, entry, bool(entry.get("sqlite"))
+                    stage_path, entry, judged_flag(entry.get("sqlite"))
                 )
             except ValueError as exc:
                 raise ValueError(
@@ -1084,23 +1100,55 @@ class BackupCommandManager:
     def _commit_restore(
         staged: List[tuple[Path, Path]],
     ) -> tuple[List[Path], List[Path], set[str]]:
-        """把暂存文件搬到最终位置，记录新建文件/目录用于失败回滚。"""
+        """把暂存文件搬到最终位置，记录新建文件/目录用于失败回滚。
+
+        restore-check-d：写第一个文件前全清单预检（stage 须普通
+        文件非链接、final 绝非链接/目录，copy2 跟随 final 链接
+        曾覆写目录外文件、stage 链接曾把外部秘密当恢复内容）；
+        写入用 O_NOFOLLOW 独占语义关竞态；中途失败自回滚本次
+        新建，绝不留半恢复（旧版失败时 created 清单随异常丢失，
+        调用方回滚的是空清单）。
+        """
+        pairs = judged_commit_pairs(staged)
+        if pairs is None:
+            raise ValueError("恢复提交清单无效，无法恢复；现有数据未被改动。")
+        for stage_path, final in pairs:
+            if stage_path.is_symlink() or not stage_path.is_file() \
+                    or final.is_symlink() or final.is_dir():
+                raise ValueError("恢复提交清单无效，无法恢复；现有数据未被改动。")
         created_files: List[Path] = []
         created_dirs: List[Path] = []
         existed: set[str] = set()
-        for stage_path, final in staged:
-            created_dirs.extend(
-                path
-                for path in _missing_parents(final.parent)
-                if path not in created_dirs
-            )
-            final.parent.mkdir(parents=True, exist_ok=True)
-            key = os.path.normcase(os.path.abspath(str(final)))
-            if final.exists():
-                existed.add(key)
-            else:
-                created_files.append(final)
-            shutil.copy2(stage_path, final)
+        try:
+            for stage_path, final in pairs:
+                created_dirs.extend(
+                    path
+                    for path in _missing_parents(final.parent)
+                    if path not in created_dirs
+                )
+                final.parent.mkdir(parents=True, exist_ok=True)
+                key = os.path.normcase(os.path.abspath(str(final)))
+                if final.exists():
+                    existed.add(key)
+                else:
+                    created_files.append(final)
+                flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+                flags |= getattr(os, "O_NOFOLLOW", 0)
+                fd = os.open(final, flags, 0o600)
+                try:
+                    with os.fdopen(fd, "wb") as out, \
+                            open(stage_path, "rb") as src:
+                        shutil.copyfileobj(src, out)
+                except BaseException:
+                    raise
+                shutil.copystat(stage_path, final, follow_symlinks=False)
+        except Exception as exc:
+            BackupCommandManager._rollback_restore(
+                created_files, created_dirs, existed)
+            raise ValueError(
+                "恢复过程中写入失败；本次新写入的文件已回滚，"
+                "目标目录不会留下半恢复数据。"
+            ) from exc
         return created_files, created_dirs, existed
 
     @staticmethod
@@ -1109,28 +1157,51 @@ class BackupCommandManager:
         created_dirs: List[Path],
         existed: set[str],
     ) -> None:
-        for path in reversed(created_files):
+        """只删本次新建的普通文件/真空目录。
+
+        restore-check-d：清单形状先判定，链接/目录绝不 unlink
+        （链接指向的外部文件不因回滚被删、真目录不被当文件删）。
+        """
+        files, dirs, keys = judged_rollback_shapes(
+            created_files, created_dirs, existed)
+        for path in reversed(files):
             key = os.path.normcase(os.path.abspath(str(path)))
-            if key in existed:
+            if key in keys:
                 continue
             try:
+                if path.is_symlink() or not path.is_file():
+                    continue
                 path.unlink(missing_ok=True)
             except OSError:
                 pass
-        for path in reversed(created_dirs):
+        for path in reversed(dirs):
             try:
+                if path.is_symlink() or not path.is_dir():
+                    continue
                 path.rmdir()
             except OSError:
                 pass
 
     def verify_backup(self, backup_id: str, password: Optional[str] = None) -> Dict[str, Any]:
-        """Verify the archive checksum, size and readability."""
+        """Verify the archive checksum, size and readability.
+
+        restore-check-d：id/口令先判定（容器 id 曾 repr 回吐
+        secret、五千字原样进错误），篡改 meta 的 file_path/
+        checksum/size/encrypted 用时复判定，归档须普通文件
+        非链接才读（绝不拿任意路径文件当备份校验）。
+        """
+        judged_id = judged_backup_id(backup_id)
+        if judged_id is None or (password is not None
+                                 and type(password) is not str):
+            raise ValueError("备份编号无效，无法校验。")
+        backup_id = judged_id
         manager = self._get_manager()
         meta = manager.get_backup(backup_id)
         if meta is None:
-            raise ValueError(f"Backup not found: {backup_id}")
-        path = Path(meta.file_path) if meta.file_path else None
-        if path is None or not path.exists():
+            raise ValueError("Backup not found")
+        judged_path = judged_entry_path(getattr(meta, "file_path", None))
+        path = Path(judged_path) if judged_path else None
+        if path is None or path.is_symlink() or not path.is_file():
             return {
                 "backup_id": backup_id,
                 "verified": False,
@@ -1139,27 +1210,30 @@ class BackupCommandManager:
                 "error": "backup file missing",
             }
         actual_checksum = _sha256_file(path)
-        checksum_match = sha256_matches(actual_checksum, meta.checksum)
-        size_match = path.stat().st_size == meta.size_bytes
+        checksum_match = sha256_matches(
+            actual_checksum, getattr(meta, "checksum", None))
+        judged_size = judged_entry_size(getattr(meta, "size_bytes", None))
+        size_match = judged_size is not None \
+            and path.stat().st_size == judged_size
         decoded = _archive_reads(path)
         decrypted = False
-        if decoded and meta.encrypted:
-            password = (password or os.environ.get(_PASSWORD_ENV) or "").strip()
+        encrypted = judged_flag(getattr(meta, "encrypted", None))
+        if decoded and encrypted:
             if password:
                 try:
                     _open_archive(path, password=password)
                     decrypted = True
                 except (OSError, ValueError, json.JSONDecodeError):
                     decoded = False
-        verified = checksum_match and size_match and decoded
+        verified = bool(checksum_match and size_match and decoded)
         if verified:
             manager.verify_backup(backup_id)
         return {
             "backup_id": backup_id,
             "verified": verified,
-            "checksum_match": checksum_match,
-            "size_match": size_match,
-            "encrypted": meta.encrypted,
+            "checksum_match": bool(checksum_match),
+            "size_match": bool(size_match),
+            "encrypted": encrypted,
             "decrypted": decrypted,
             "verified_at": datetime.utcnow().isoformat(),
         }

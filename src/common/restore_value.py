@@ -27,7 +27,8 @@ __all__ = [
     "judged_collection", "judged_entry_path", "judged_entry_size",
     "judged_restore_id", "judged_sources",
     "judged_dry_run", "judged_item_id", "judged_row_text",
-    "judged_window",
+    "judged_window", "judged_commit_pairs", "judged_stage_plan",
+    "judged_rollback_shapes", "judged_concrete_path",
 ]
 
 _COLLECTIONS = frozenset({"auto", "pre-restore"})
@@ -455,3 +456,81 @@ def parse_archive_json(raw: Any) -> Optional[dict]:
     except (ValueError, RecursionError):
         return None
     return clean_archive_data(parsed)
+
+
+# --- restore-check-d: CLI stage/commit/rollback shapes ---
+from pathlib import Path as _Path, PosixPath as _PosixPath, WindowsPath as _WindowsPath
+
+_CONCRETE_PATHS = (_Path, _PosixPath, _WindowsPath)
+_MAX_COMMIT_PAIRS = 100000
+
+
+def judged_concrete_path(value: Any) -> Optional[_Path]:
+    """真 Path 具体类；evil 子类/容器/文本读 None，钩子不跑。"""
+    return value if type(value) in _CONCRETE_PATHS else None
+
+
+def judged_commit_pairs(value: Any) -> Optional[list]:
+    """提交清单 exact 形状：list[(stage, final)]、落点不重复。
+
+    垃圾读 None 由调用方整单拒绝（写第一个文件之前）；容器绝不
+    repr 进错误、裸串绝不逐字拆、同一落点绝不后写覆盖先写。
+    """
+    if type(value) is not list or len(value) > _MAX_COMMIT_PAIRS:
+        return None
+    out = []
+    seen = set()
+    for item in value:
+        if type(item) is not tuple or len(item) != 2:
+            return None
+        stage = judged_concrete_path(item[0])
+        final = judged_concrete_path(item[1])
+        if stage is None or final is None or stage == final:
+            return None
+        key = str(final).casefold()
+        if key in seen:
+            return None
+        seen.add(key)
+        out.append((stage, final))
+    return out
+
+
+def judged_stage_plan(value: Any) -> Optional[list]:
+    """暂存计划 exact 形状：list[(final, entry dict, size int)]。
+
+    final 文件名须单层真名（空/``.``/``..`` 拒绝，绝不把暂存
+    目录本身当文件写）；entry 只认 exact dict；size 只认真 int。
+    """
+    if type(value) is not list or len(value) > _MAX_COMMIT_PAIRS:
+        return None
+    out = []
+    for item in value:
+        if type(item) is not tuple or len(item) != 3:
+            return None
+        final = judged_concrete_path(item[0])
+        if final is None or final.name in ("", ".", "..") \
+                or "/" in final.name or "\\" in final.name \
+                or "\x00" in final.name:
+            return None
+        if type(item[1]) is not dict:
+            return None
+        size = item[2]
+        if type(size) is not int or not 0 <= size <= 2**63 - 1:
+            return None
+        out.append((final, item[1], size))
+    return out
+
+
+def judged_rollback_shapes(created_files: Any, created_dirs: Any,
+                           existed: Any) -> tuple:
+    """回滚清单清洗：只留真 Path/真文本键，垃圾丢弃不崩不删。"""
+    files = [p for p in created_files
+             if judged_concrete_path(p) is not None] \
+        if type(created_files) is list else []
+    dirs = [p for p in created_dirs
+            if judged_concrete_path(p) is not None] \
+        if type(created_dirs) is list else []
+    keys = {k for k in existed
+            if type(k) is str and len(k) <= 4096} \
+        if type(existed) is set else set()
+    return files[:_MAX_COMMIT_PAIRS], dirs[:_MAX_COMMIT_PAIRS], keys

@@ -25,3 +25,19 @@
   裸串 sources、compressed="false"）用时复判定，报错中性
   不回吐归档内容/路径。
 未验：CI 终态、全量 conftest、常驻旧树、真账号恢复、Windows 真机。
+
+续批 d（restore-check-d 20261227）：CLI 暂存/提交/回滚/verify
+残留面，判定扩 restore_value 唯一权威（judged_commit_pairs/
+judged_stage_plan/judged_rollback_shapes/judged_concrete_path）。
+- 提交预检：stage 须普通文件非链接、final 绝非链接/目录
+  （copy2 跟随 final 链接曾覆写目录外文件、stage 链接曾把
+  外部秘密当恢复内容）；写入 O_NOFOLLOW；中途失败自回滚
+  本次新建，绝不留半恢复（旧版 created 清单随异常丢失）。
+- 暂存：计划 exact 判定，sqlite 只有真 True 删 sidecar
+  （"false" 曾误删 WAL），暂存子目录/文件预置链接拒绝。
+- 回滚：只删普通文件/真空目录，链接与真目录不删，垃圾
+  清单清洗不崩。
+- verify：id/口令先判定不回吐（容器 id 曾 repr secret），
+  篡改 meta file_path/checksum/size/encrypted 复判定，
+  归档须普通文件非链接；恢复 meta 路径不再回吐。
+未验：CI 终态、全量 conftest、常驻旧树、真账号恢复、Windows 真机。
