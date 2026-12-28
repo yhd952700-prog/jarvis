@@ -90,7 +90,17 @@ def _clean_text(value: Any, cap: int) -> Optional[str]:
     # Blank reads None here (required face).
     from .usage_value import usage_label_or_none
     label = usage_label_or_none(value, cap)
-    return label if label else None
+    if not label:
+        return None
+    # Reserved placeholders are not identities/labels
+    # (expense check D): ``null``/``undefined`` rode as
+    # expense id/category/merchant/account.  Squashed
+    # case/shadow spelling is the same placeholder;
+    # ``null corp`` is a real label and keeps.
+    squashed = "".join(label.casefold().split())
+    if squashed in ("null", "none", "undefined", "n/a"):
+        return None
+    return label
 
 
 def account_type_or_none(value: Any) -> Optional[str]:
@@ -203,8 +213,18 @@ def expense_amount_or_none(value: Any) -> Optional[int]:
 
 
 def ledger_id_or_none(value: Any) -> Optional[str]:
-    """Single-line ledger row id within cap, else None."""
-    return _clean_text(value, MAX_LEDGER_ID_CHARS)
+    """Single-line ledger row id within cap, else None.
+
+    Windows-alias / path-shaped ids (``CON``, ``a/b``,
+    ``id:ads``, trailing dot) refuse (expense check D):
+    the id crosses URL/path faces, where an alias is a
+    second identity.  Delegate segment judgement.
+    """
+    label = _clean_text(value, MAX_LEDGER_ID_CHARS)
+    if label is None:
+        return None
+    from .path_value import alias_component_or_none
+    return label if alias_component_or_none(label) is not None else None
 
 
 def expense_category_or_none(value: Any) -> Optional[str]:
@@ -260,8 +280,15 @@ def expense_date_or_none(value: Any) -> Optional[str]:
 
 
 def expense_account_or_none(value: Any) -> Optional[str]:
-    """Expense account id; empty is the legacy root account."""
-    return _clean_optional_text(value, MAX_LEDGER_ID_CHARS)
+    """Expense account id; empty is the legacy root account.
+
+    Non-empty accounts judge as ledger ids (reserved /
+    Windows-alias spellings refuse, expense check D).
+    """
+    if type(value) is str and len(value) <= MAX_LEDGER_ID_CHARS + 1024 \
+            and not value.strip():
+        return ""
+    return ledger_id_or_none(value)
 
 
 def expense_ocr_or_none(value: Any) -> Optional[str]:

@@ -22,6 +22,7 @@ global_legacy 信封），本模块只提取 typed facts（分类命中布尔、
 from __future__ import annotations
 
 import re
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -30,6 +31,7 @@ from typing import Collection, Dict, List, Optional
 
 from src.common.data_paths import resolve_store_path
 from src.common.ledger_value import (
+    MAX_EXPENSE_CENTS,
     expense_account_or_none, expense_amount_or_none,
     expense_date_or_none,
     expense_category_or_none, expense_merchant_or_none,
@@ -134,6 +136,22 @@ def parse_invoice_text(text: str) -> ParsedInvoice:
             int_part = value.split(".")[0]
             if "," in int_part and not re.fullmatch(
                     r"\d{1,3}(,\d{3})+", int_part):
+                continue
+            # Amount shape (expense check D): ".50" must not
+            # inflate to 50 yuan (the label gap ate the dot),
+            # "10.999" must not truncate to 10.99, and a zero
+            # or beyond-ceiling draft is not an expense amount
+            # add() could ever accept.
+            if before.endswith("."):
+                continue
+            after = raw[m.end(1):m.end(1) + 1]
+            if after.isdigit():
+                continue
+            normalized = unicodedata.normalize("NFKC", value)
+            yuan, _, frac = normalized.partition(".")
+            cents = int(yuan.replace(",", "")) * 100 + int(
+                (frac + "00")[:2])
+            if not 0 < cents <= MAX_EXPENSE_CENTS:
                 continue
             out.append(value)
         return out
