@@ -65,13 +65,17 @@ def install_stop_handlers(loop: asyncio.AbstractEventLoop) -> asyncio.Event:
     Windows 的 ProactorEventLoop 不支持 `loop.add_signal_handler`，所以用
     `signal.signal` + `call_soon_threadsafe`。
     """
-    if not callable(getattr(loop, "call_soon_threadsafe", None)):
+    try:
+        call_soon = getattr(loop, "call_soon_threadsafe", None)
+    except Exception:  # noqa: BLE001 - evil loop 属性钩子中性拒绝
+        raise ValueError("invalid event loop") from None
+    if not callable(call_soon):
         raise ValueError("invalid event loop")
     stop = asyncio.Event()
 
     def _handle(signum, _frame) -> None:
         logger.info("signal %s received, stopping", signum)
-        loop.call_soon_threadsafe(stop.set)
+        call_soon(stop.set)
 
     for name in ("SIGINT", "SIGTERM", "SIGBREAK"):
         sig = getattr(signal, name, None)
@@ -143,10 +147,14 @@ async def run_local_scheduler_host(
             logger.warning(
                 "system jobs have no delivery backend in this process: "
                 "local scheduler disabled or another host owns it")
+        def _db_path():
+            try:
+                return clean_detail_value(local.db_path) if local else None
+            except Exception:  # noqa: BLE001 - 属性钩子不掩盖宿主
+                return None
         audit("local_scheduler.host_start", "started", {
             "hosting": local_task is not None,
-            "local_scheduler_db": clean_detail_value(
-                local.db_path) if local else None,
+            "local_scheduler_db": _db_path(),
         })
         while not stop.is_set():
             if local_task is not None and local_task.done():
@@ -170,8 +178,7 @@ async def run_local_scheduler_host(
         if local is not None:
             def _stop_audit():
                 dead = local.dead_letter_count()
-                judged_dead = dead if isinstance(dead, int) and not \
-                    isinstance(dead, bool) and dead > 0 else 0
+                judged_dead = dead if type(dead) is int and dead > 0 else 0
                 audit("local_scheduler.stop",
                       "attention" if (judged_dead or error) else "success",
                       {"stats": clean_detail_value(local.stats()),

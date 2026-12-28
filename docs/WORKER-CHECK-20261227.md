@@ -35,3 +35,14 @@
 5. 宿主清理泄漏/掩盖：build 抛错 guard 不释放、lease 忙 close 抛错 guard 泄漏、finally stats/stop/close 抛错掩盖原错误且 guard 永不释放、错误原文含密钥上抛。现 setup+清理全步安全收敛只报类型，guard 必释放，原错误定 rc。
 验证：守卫 `tests/test_worker_check_c_guards.py` 先红 6 后绿 6；a+b+c 共 17 passed（--noconftest 高载标注）；entrypoints 2 红 stash 前后同红为 sparse 缺 sidecar 既有环境。
 如实未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。存量坏行只跳过不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。
+
+## 续批 d（2026-12-27）
+范围：worker_value exact/secret/无界残留 + _support loop/db_path/dead 消费面，探针只临时目录先实证，判定仍归唯一权威 `worker_value.py`（secret 形委托 redaction.contains_secret）。
+1. evil 子类钩子照跑：str strip/list iter/dict items/int 比较钩子崩回吐或造行进审计。现全 exact 类型，容器只切片/islice 不全量物化，钩子永不跑。
+2. secret 形值/键骑行：良性键下 secret 形文本、secret 形键名原样进审计；authToken/privateKey/mysecret 敏感变体漏。现 secret 形值脱敏、secret 形键丢弃、camel 拆段+词缀判定（author 不误伤）。
+3. detail 文本 bidi/代理字符骑行、共享 DAG 64^4 展开挂死。现剥 bidi/代理，节点预算 1000 封顶截断。
+4. argv 无界/secret 形被 argparse 错误回吐。现 exact 名单封顶 64 项/4096 字，secret 形拒绝走人话报错不回吐。
+5. 扫描 evil 容器迭代造行、AUDIT_DB_PATH 代理/bidi 照过。现 exact 容器或真迭代器，路径 exact 判定。
+6. _support：evil loop 属性钩子崩回吐、db_path property 崩掩盖宿主、dead evil int 比较钩子。现中性拒绝/安全读/exact int，guard 必释放。
+验证：守卫 `tests/test_worker_check_d_guards.py` 先红 6（DAG 探针挂死）后绿 7；a+b+c+d 共 24 passed（--noconftest 高载标注，终态以 CI 为准）；entrypoints 3 红为 sparse 树缺 sidecar 既有环境。ruff F,E9 净。
+如实未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。存量坏行只跳过不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。
