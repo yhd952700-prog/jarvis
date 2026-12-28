@@ -44,7 +44,8 @@ class OptionBody(BaseModel):
     @field_validator("name", mode="before")
     @classmethod
     def _name_shape(cls, value):
-        clean = scenario_name_or_none(value)
+        clean = scenario_name_or_none(value) \
+            if type(value) is str else None
         if clean is None:
             raise ValueError("方案名须为单行文字")
         return clean
@@ -54,8 +55,7 @@ class OptionBody(BaseModel):
         "lead_std_days", "defect_rate", "volatility", mode="before")
     @classmethod
     def _number_shape(cls, value):
-        if isinstance(value, bool) or not isinstance(
-                value, (int, float)):
+        if type(value) not in (int, float):
             raise ValueError("数值须为真数值")
         return value
 
@@ -86,8 +86,7 @@ class SimulateBody(BaseModel):
     @field_validator("deadline_days", mode="before")
     @classmethod
     def _deadline_shape(cls, value):
-        if value is not None and (isinstance(value, bool)
-                                  or not isinstance(value, (int, float))
+        if value is not None and (type(value) not in (int, float)
                                   or value < 0):
             raise ValueError("交期期限须为非负真数值")
         return value
@@ -100,6 +99,13 @@ class TwinEntryBody(BaseModel):
     text: str = Field(max_length=500)
     consent: StrictBool = False
     space_id: Optional[str] = Field(default=None, max_length=128)
+
+    @field_validator("kind", mode="before")
+    @classmethod
+    def _kind_shape(cls, value):
+        if type(value) is not str:
+            raise ValueError("条目类须为文字")
+        return value
 
     @field_validator("text", mode="before")
     @classmethod
@@ -127,9 +133,10 @@ def simulate(body: SimulateBody) -> Dict[str, Any]:
             deadline_days=body.deadline_days)
     except ScenarioError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    ranked = sorted(results, key=lambda r: r.cost_p50)
-    return {"results": [result_to_dict(r) for r in results],
-            "cheapest_median": ranked[0].name if ranked else None,
+    rows = [result_to_dict(r) for r in results]
+    ranked = sorted(rows, key=lambda r: r["cost_p50"])
+    return {"results": rows,
+            "cheapest_median": ranked[0]["name"] if ranked else None,
             "trials": body.trials, "seed": body.seed}
 
 
@@ -137,9 +144,7 @@ def simulate(body: SimulateBody) -> Dict[str, Any]:
 def twin(space_id: Optional[str] = Query(default=None, max_length=128)
          ) -> Dict[str, Any]:
     try:
-        return {"summary": decision_twin.summary(space_id=space_id),
-                "entries": decision_twin.list_entries(
-                    space_id=space_id)}
+        return decision_twin.snapshot(space_id=space_id)
     except decision_twin.DecisionTwinError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
@@ -152,12 +157,13 @@ def twin_add(body: TwinEntryBody) -> Dict[str, Any]:
             space_id=body.space_id)
     except decision_twin.DecisionTwinError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    # Write already succeeded: a summary read failure must not
+    # report 422 (client retry would duplicate the entry).
     try:
-        return {"entry": row,
-                "summary": decision_twin.summary(
-                    space_id=body.space_id)}
-    except decision_twin.DecisionTwinError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        summary = decision_twin.summary(space_id=body.space_id)
+    except decision_twin.DecisionTwinError:
+        summary = None
+    return {"entry": row, "summary": summary}
 
 
 @router.delete("/twin/entries/{entry_id}")
@@ -175,7 +181,11 @@ def twin_delete(entry_id: str,
         if not removed:
             raise HTTPException(
                 status_code=404, detail="entry not found")
-        return {"deleted": clean_id,
-                "summary": decision_twin.summary(space_id=space_id)}
+        removed_id = clean_id
     except decision_twin.DecisionTwinError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    try:
+        summary = decision_twin.summary(space_id=space_id)
+    except decision_twin.DecisionTwinError:
+        summary = None
+    return {"deleted": removed_id, "summary": summary}

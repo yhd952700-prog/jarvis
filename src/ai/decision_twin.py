@@ -25,6 +25,7 @@ Hughes 允许记的。个人模型唯一权威仍是 ``kernels/memory``——本
 
 from __future__ import annotations
 
+import threading
 import uuid
 from typing import Any, Dict, List, Optional
 
@@ -37,7 +38,11 @@ from ..common.scenario_value import (
 from ..kernels.memory import MemoryTier, get_memory_kernel
 
 __all__ = ["DecisionTwinError", "KINDS", "add_entry", "list_entries",
-           "delete_entry", "clear_entries", "summary"]
+           "delete_entry", "clear_entries", "summary", "snapshot"]
+
+# scenario-check-b: load-modify-save under one in-process lock;
+# concurrent adds previously kept 1/10 rows (lost update).
+_LOCK = threading.RLock()
 
 _KEY = "decision-twin:profile"
 KINDS = ("decision_style", "relationship", "boundary")
@@ -139,6 +144,11 @@ def add_entry(kind: str, text: str, *, consent: bool = False,
     if type(kind_value) is not str or kind_value not in KINDS:
         raise DecisionTwinError("决策孪生判定形状非法，不记录")
     k = _kernel(kernel)
+    with _LOCK:
+        return _add_locked(k, kind_value, clean, space_id)
+
+
+def _add_locked(k, kind_value, clean, space_id):
     rows = _load(k, space_id)
     if len(rows) >= MAX_TWIN_ROWS:
         raise DecisionTwinError(f"条目已达上限 {MAX_TWIN_ROWS} 条")
@@ -159,11 +169,18 @@ def add_entry(kind: str, text: str, *, consent: bool = False,
 
 def list_entries(*, space_id: Optional[str] = None,
                  kernel: Any = None) -> List[Dict[str, Any]]:
-    return _load(_kernel(kernel), _space(space_id))
+    with _LOCK:
+        return _load(_kernel(kernel), _space(space_id))
 
 
 def delete_entry(entry_id: str, *, space_id: Optional[str] = None,
                  kernel: Any = None) -> bool:
+    with _LOCK:
+        return _delete_locked(entry_id, space_id=space_id,
+                              kernel=kernel)
+
+
+def _delete_locked(entry_id, *, space_id=None, kernel=None):
     space_id = _space(space_id)
     clean_id = twin_id_or_none(entry_id)
     if clean_id is None:
@@ -197,6 +214,11 @@ def delete_entry(entry_id: str, *, space_id: Optional[str] = None,
 
 def clear_entries(*, space_id: Optional[str] = None,
                   kernel: Any = None) -> int:
+    with _LOCK:
+        return _clear_locked(space_id=space_id, kernel=kernel)
+
+
+def _clear_locked(*, space_id=None, kernel=None):
     space_id = _space(space_id)
     k = _kernel(kernel)
     rows = _load(k, space_id)
@@ -211,15 +233,30 @@ def clear_entries(*, space_id: Optional[str] = None,
     return count
 
 
+def snapshot(*, space_id: Optional[str] = None,
+             kernel: Any = None) -> Dict[str, Any]:
+    """Summary+entries from one load (no cross-load mismatch)."""
+    with _LOCK:
+        space = _space(space_id)
+        rows = _load(_kernel(kernel), space)
+        return {"summary": _summary_rows(rows, space),
+                "entries": rows}
+
+
 def summary(*, space_id: Optional[str] = None,
             kernel: Any = None) -> Dict[str, Any]:
+    with _LOCK:
+        space = _space(space_id)
+        rows = _load(_kernel(kernel), space)
+        return _summary_rows(rows, space)
+
+
+def _summary_rows(rows, space_id) -> Dict[str, Any]:
     from src.dual_engine.decision_twin import (
         DecisionTwinRefusalError,
         kind_fact,
     )
 
-    space_id = _space(space_id)
-    rows = list_entries(space_id=space_id, kernel=kernel)
     try:
         verdict = decision_verdict_or_none(_judge("summary", space_id, {
             "rows": [{"kind": kind_fact(r.get("kind"))} for r in rows],

@@ -44,7 +44,7 @@ def name_or_none(value: Any,
     characters and overlong names reject rather than truncate
     (truncation merged distinct entities sharing a prefix).
     """
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > cap:

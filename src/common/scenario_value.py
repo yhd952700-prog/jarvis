@@ -346,3 +346,40 @@ def float_fact_or_none(value: Any) -> Optional[dict]:
     repr_text = "nan" if _math.isnan(converted) else (
         "inf" if converted > 0 else "-inf")
     return {"t": "nonfinite", "repr": repr_text}
+
+
+# --- scenario-check-b 20261227: evil subclass / exact shapes ---
+# isinstance() let int/float/str subclasses run hooks: an evil
+# int bypassed the trials cap (1e9 trials OOM), an evil float
+# echoed its repr (secret) into the error and lied via
+# __float__, an evil str strip() spoofed option identity.
+# Exact types only; judgement stays here, sampling with numpy.
+
+def exact_int_in_range(value: Any, low: int, high: int) -> bool:
+    return type(value) is int and low <= value <= high
+
+
+def scenario_number_fact(value: Any) -> tuple:
+    """(code, number): exact int/float, finite, non-negative.
+
+    Codes mirror the TS validation steps; no repr ever echoes.
+    """
+    if type(value) not in (int, float):
+        return "num_not_number", None
+    try:
+        number = float(value)
+    except OverflowError:
+        return "num_overflow", None
+    if not _math.isfinite(number):
+        return "num_nonfinite", None
+    if number < 0.0:
+        return "num_below_min", None
+    return "ok", number
+
+
+def judged_scenario_name(value: Any) -> Optional[str]:
+    """Exact str identity; subclass strip() never spoofs a name."""
+    if type(value) is not str:
+        return None
+    from .causal_value import scenario_name_or_none
+    return scenario_name_or_none(value)

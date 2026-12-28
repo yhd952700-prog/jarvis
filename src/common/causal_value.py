@@ -116,10 +116,12 @@ def scenario_name_or_none(value: Any) -> Optional[str]:
 
 
 def _finite_nonneg(value: Any) -> Optional[float]:
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
     if not math.isfinite(number) or number < 0:
         return None
     return number
