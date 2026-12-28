@@ -31,14 +31,22 @@ def judged_step_id_or_none(value: Any) -> Optional[str]:
 
 
 def judged_text_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str):
-        return None
-    if any(0xD800 <= ord(c) <= 0xDFFF for c in value):
+    # Secret/shadow text rode trace rendering verbatim while the
+    # history face judged it (history-check-b): one judgement.
+    from .history_value import history_text_or_none
+    if type(value) is not str:
         return None
     text = "".join(
         c if ord(c) >= 0x20 or c in "\n\t" else " "
         for c in value if ord(c) != 0x7F)
-    return text[:MAX_TEXT_CHARS]
+    return history_text_or_none(text[:MAX_TEXT_CHARS],
+                                MAX_TEXT_CHARS)
+
+
+def _redact_secret(text: str) -> str:
+    from .history_value import history_text_or_none
+    judged = history_text_or_none(text, MAX_TEXT_CHARS)
+    return judged if judged is not None else "[redacted]"
 
 
 def judged_enum_value(value: Any, allowed: Iterable[str],
@@ -101,14 +109,14 @@ def judged_traceability(value: Any) -> list:
 def judged_metadata(value: Any) -> dict:
     if not isinstance(value, dict):
         return {}
-    cleaned = judged_jsonable(value)
+    cleaned = judged_jsonable(value, _redact_secret)
     return cleaned if isinstance(cleaned, dict) else {}
 
 
 def judged_action_input(value: Any) -> Optional[dict]:
     if not isinstance(value, dict) or not value:
         return None
-    cleaned = judged_jsonable(value)
+    cleaned = judged_jsonable(value, _redact_secret)
     return cleaned if isinstance(cleaned, dict) and cleaned else None
 
 

@@ -352,30 +352,39 @@ class ReActAgent:
     @property
     def steps(self) -> List[ReActStep]:
         """All steps from the last run."""
-        return list(self._steps)
+        from src.common.history_value import history_rows
+        return [s for s in history_rows(self._steps)
+                if type(s) is ReActStep]
 
     def thoughts(self) -> List[ReActStep]:
         """Get all thought steps."""
-        return [s for s in self._steps if s.step_type == ReActStepType.THOUGHT]
+        return [s for s in self.steps
+                if s.step_type is ReActStepType.THOUGHT]
 
     def actions(self) -> List[ReActStep]:
         """Get all action steps."""
-        return [s for s in self._steps if s.step_type == ReActStepType.ACTION]
+        return [s for s in self.steps
+                if s.step_type is ReActStepType.ACTION]
 
     def observations(self) -> List[ReActStep]:
         """Get all observation steps."""
-        return [s for s in self._steps if s.step_type == ReActStepType.OBSERVATION]
+        return [s for s in self.steps
+                if s.step_type is ReActStepType.OBSERVATION]
 
     def action_history(self) -> List[Dict[str, Any]]:
-        """Get a compact action history (action + observation pairs)."""
+        """Get a compact action history (action + observation pairs).
+
+        Judged rows only (history-check-b): secret/shadow action,
+        input or observation never re-present verbatim while the
+        step ``to_dict`` face already judged them.
+        """
+        from src.common.history_value import (
+            action_history_row, history_rows)
         history = []
-        for step in self._steps:
-            if step.step_type == ReActStepType.ACTION:
-                history.append({
-                    "action": step.action_name,
-                    "input": step.action_input,
-                    "observation": step.observation,
-                })
+        for step in history_rows(self._steps):
+            row = action_history_row(step, ReActStepType.ACTION)
+            if row is not None:
+                history.append(row)
         return history
 
     # ------------------------------------------------------------------

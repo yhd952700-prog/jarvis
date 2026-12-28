@@ -169,14 +169,23 @@ class HealthHistoryEntry:
     components: Dict[str, str]
 
     def __post_init__(self) -> None:
-        text_or_raise(self.timestamp, "timestamp")
-        if not isinstance(self.overall_status, CliHealthStatus):
+        # History judgement (history-check-b): secret/future/
+        # garbage timestamps and namespace/reserved/Windows/
+        # shadow-duplicate components with garbage statuses rode
+        # health history verbatim; judgement is history_value.
+        from src.common.history_value import (
+            components_or_none, history_timestamp_or_none)
+        timestamp = history_timestamp_or_none(self.timestamp)
+        if timestamp is None:
+            raise ValueError("timestamp must be a history timestamp")
+        self.timestamp = timestamp
+        if type(self.overall_status) is not CliHealthStatus:
             raise ValueError("overall_status must be a CliHealthStatus")
-        if not isinstance(self.components, dict) or not all(
-            isinstance(k, str) and isinstance(v, str)
-            for k, v in self.components.items()
-        ):
-            raise ValueError("components must map text to text")
+        components = components_or_none(
+            self.components, [s.value for s in CliHealthStatus])
+        if components is None:
+            raise ValueError("components must map component to status")
+        self.components = components
 
 
 class HealthChecker:
@@ -208,6 +217,8 @@ class HealthChecker:
 
     def _record_history(self) -> None:
         """Record current state to history."""
+        if type(self._history) is not list:
+            self._history = []
         self._history.append(
             HealthHistoryEntry(
                 timestamp=datetime.utcnow().isoformat(),
@@ -314,7 +325,24 @@ class HealthChecker:
         limit = int_or_raise(limit, "limit")
         if hours is not None:
             hours = int_or_raise(hours, "hours", minimum=0)
-        entries = list(reversed(self._history))
+        # Read face (history-check-b): tampered rows clean out,
+        # never crash or present secret/future history verbatim.
+        from src.common.history_value import (
+            components_clean, history_rows, history_timestamp_or_none)
+        entries = []
+        for entry in reversed(history_rows(self._history)):
+            if type(entry) is not HealthHistoryEntry:
+                continue
+            timestamp = history_timestamp_or_none(entry.timestamp)
+            if timestamp is None or \
+                    type(entry.overall_status) is not CliHealthStatus:
+                continue
+            entries.append(HealthHistoryEntry(
+                timestamp=timestamp,
+                overall_status=entry.overall_status,
+                components=components_clean(
+                    entry.components,
+                    [s.value for s in CliHealthStatus])))
         if hours:
             cutoff = datetime.utcnow() - timedelta(hours=hours)
             deltas: list[float | None] = [

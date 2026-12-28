@@ -642,8 +642,15 @@ class ReflectionEngine:
 
     @property
     def journal(self) -> List[ReflectionEntry]:
-        """Get the reflection journal from the last run."""
-        return list(self._journal)
+        """Get the reflection journal from the last run.
+
+        Bounded exact-list read (history-check-b): a tampered
+        str/evil-subclass journal never iterates per character
+        or crashes the history faces.
+        """
+        from src.common.history_value import history_rows
+        return [e for e in history_rows(self._journal)
+                if type(e) is ReflectionEntry]
 
     def journal_by_phase(self, phase: ReflectionPhase) -> List[ReflectionEntry]:
         """Get journal entries filtered by phase.
@@ -654,24 +661,20 @@ class ReflectionEngine:
         """
         if type(phase) is not ReflectionPhase:
             return []
-        return [e for e in self._journal
-                if type(e) is ReflectionEntry and e.phase is phase]
+        return [e for e in self.journal if e.phase is phase]
 
     def journal_by_iteration(self, iteration: int) -> List[ReflectionEntry]:
         """Get journal entries for a specific iteration."""
         if type(iteration) is not int:
             return []
-        return [e for e in self._journal
-                if type(e) is ReflectionEntry
-                and type(e.iteration) is int
+        return [e for e in self.journal
+                if type(e.iteration) is int
                 and e.iteration == iteration]
 
     def score_history(self) -> List[float]:
         """Get the list of overall scores across iterations."""
         history = []
-        for entry in self._journal:
-            if type(entry) is not ReflectionEntry:
-                continue
+        for entry in self.journal:
             if entry.phase is not ReflectionPhase.OBSERVATION \
                     or entry.critique is None:
                 continue

@@ -91,12 +91,21 @@ def variables_clean(value: Any) -> dict:
 
 def history_clean(value: Any) -> List[str]:
     """Read face: a bare string is garbage, never its
-    characters; keep only judged lines, newest bounded."""
-    if not isinstance(value, (list, tuple)):
+    characters; keep only judged lines, newest bounded.
+
+    Secret command lines mask like the terminal history face
+    (history-check-b); evil list subclasses never iterate and
+    the scan is bounded to the newest window.
+    """
+    if type(value) not in (list, tuple):
         return []
-    out = [line for line in
-           (line_or_none(item) for item in value)
-           if line is not None]
+    from .history_value import _secret
+    out = []
+    for item in value[-MAX_HISTORY * 4:]:
+        line = line_or_none(item)
+        if line is None:
+            continue
+        out.append("[redacted]" if _secret(line) else line)
     return out[-MAX_HISTORY:]
 
 
