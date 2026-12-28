@@ -38,17 +38,21 @@ import re
 from typing import Any
 
 from src.common.invoice_value import (
-    invoice_money_cents_or_none, invoice_rate_or_none,
-    normalize_invoice_text)
+    invoice_money_cents_or_none, invoice_name_or_none,
+    invoice_rate_or_none, normalize_invoice_text)
 
 from . import OfficeError
 
-_MONEY = r"[¥￥]?\s*([\d,]+\.\d{1,2}|[\d,]+)(?![\d.])"
+# invoice-check-c: "1 000.00"/"1_000.00" captured only "1"
+# (100 cents presented for 1000 yuan) and "100.00%" rode as
+# money; grouping/percent continuations refuse the capture.
+_MONEY = (r"[¥￥]?\s*([\d,]+\.\d{1,2}|[\d,]+)"
+          r"(?![\d._%]|[ _]\d{3}(?:[ _]\d{3})*(?:\.\d|$))")
 _PATTERNS = {
     "invoice_code": r"发票代码[:：\s]*([0-9A-Za-z]{10,12})(?![0-9A-Za-z])",
     "invoice_number": r"发票号码[:：\s]*([0-9]{8,20})(?![0-9])",
-    "buyer_name": r"购买方(?:名称)?[:：\s]*([^\n\r]{2,60})",
-    "seller_name": r"销售方(?:名称)?[:：\s]*([^\n\r]{2,60})",
+    "buyer_name": r"购买方(?:名称)?[:：\s]*([^\n\r]{2,200})",
+    "seller_name": r"销售方(?:名称)?[:：\s]*([^\n\r]{2,200})",
     "buyer_tax_id": r"购买方纳税人识别号[:：\s]*([0-9A-Za-z]{15,20})(?![0-9A-Za-z])",
     "seller_tax_id": r"销售方纳税人识别号[:：\s]*([0-9A-Za-z]{15,20})(?![0-9A-Za-z])",
 }
@@ -109,11 +113,19 @@ def parse_invoice_fields(text) -> dict:
             if value and key in ("invoice_code", "buyer_tax_id",
                                  "seller_tax_id"):
                 value = value.upper()
+            if value and key in ("buyer_name", "seller_name") \
+                    and "纳税人识别号" not in value:
+                # Shadow/reserved/secret/overlong names refuse
+                # (invoice-check-c); the marker-truncation
+                # quirk below keeps its established path.
+                value = invoice_name_or_none(value)
             values[key] = value
             contains = bool(
                 value and "纳税人识别号" in value)
             cut = (value.split("纳税人识别号")[0].strip()
                    if contains else None)
+            if cut and key in ("buyer_name", "seller_name"):
+                cut = invoice_name_or_none(cut)
             truncated[key] = cut or None
             facts["fields"].append({
                 "matched": match is not None,

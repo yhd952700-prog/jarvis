@@ -21,7 +21,12 @@ from typing import Any, Optional
 
 MAX_INVOICE_TEXT_CHARS = 20000
 MAX_INVOICE_CENTS = 10 ** 15
-_MONEY_RE = re.compile(r"^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$")
+# Canonical spelling only (invoice-check-c): a leading-zero
+# amount ("000100.00") is a shadow spelling beside the true
+# one; "0.50"/"0" keep.
+_MONEY_RE = re.compile(
+    r"^(?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)(?:\.\d{1,2})?$")
+MAX_INVOICE_NAME_CHARS = 60
 
 
 def normalize_invoice_text(raw: Any) -> str:
@@ -50,7 +55,30 @@ def invoice_rate_or_none(value: Any) -> Optional[float]:
     """Tax-rate percent in [0, 100], else None."""
     if type(value) not in (int, float):
         return None
-    rate = float(value)
+    try:
+        rate = float(value)
+    except OverflowError:
+        return None  # giant int crashed the rate face (c)
     if not math.isfinite(rate) or not 0 <= rate <= 100:
         return None
     return rate + 0.0  # normalize -0.0
+
+
+def invoice_name_or_none(value: Any) -> Optional[str]:
+    """Buyer/seller name, else None (invoice-check-c).
+
+    Reserved placeholders ("null"), namespace prefixes
+    ("agent:alice"), enclosing-mark / private-use shadow
+    suffixes, secret-shaped text and overlong names rode
+    into the presented buyer/seller name (the pattern
+    silently truncated at 60 chars).  Judgement delegates
+    to the label authority plus the reserved-identity
+    authority; Chinese/café names keep.
+    """
+    from src.common.approval_value import _reserved_identity
+    from src.common.catalog_value import label_or_none
+
+    name = label_or_none(value, MAX_INVOICE_NAME_CHARS)
+    if name is None or _reserved_identity(name):
+        return None
+    return name
