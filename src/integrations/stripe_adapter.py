@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 import json
 import time
 from dataclasses import dataclass, field
@@ -401,10 +402,11 @@ class StripeAdapter(BaseIntegrationAdapter):
         self._logger.info("Connecting to Stripe API...")
 
         try:
-            result = self._api_call("account")
-            self._account_id = result.get("id", "")
-            self._account_email = result.get("email", "")
-            self._livemode = result.get("livemode", False)
+            result = dict_or_empty(self._api_call("account"))
+            self._account_id = id_or_empty(result.get("id"))
+            self._account_email = receipt_email_or_empty(
+                result.get("email"))
+            self._livemode = bool_or_default(result.get("livemode"))
             self._status = ConnectionStatus.CONNECTED
             self._connected_at = time.time()
             self._logger.info(
@@ -509,7 +511,8 @@ class StripeAdapter(BaseIntegrationAdapter):
         result = self._api_call(
             f"customers/{quote_segment(customer_id)}", http_method="DELETE"
         )
-        deleted = result.get("deleted", False)
+        deleted = bool_or_default(
+            dict_or_empty(result).get("deleted"))
         if deleted and customer_id in self._cached_customers:
             del self._cached_customers[customer_id]
         return deleted
@@ -1327,18 +1330,33 @@ class StripeAdapter(BaseIntegrationAdapter):
             True if the webhook is verified.
         """
         # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
-        if not isinstance(payload, str) or not isinstance(stripe_signature, str) or not stripe_signature:
+        # Plain copies only: a str-subclass hook must never
+        # run inside verification (stripe-check-b), and the
+        # header is bounded (rotation sends a few v1 values,
+        # never thousands).
+        if not isinstance(payload, str) \
+                or not isinstance(stripe_signature, str) \
+                or not stripe_signature \
+                or len(stripe_signature) > 8192:
             return False
+        payload = str(payload)
+        stripe_signature = str(stripe_signature)
         secret = webhook_secret or self._webhook_secret
         if not isinstance(secret, str) or not secret:
             return False
+        secret = str(secret)
 
+        # A NaN/inf/astronomical tolerance silently disables
+        # the replay window (abs(age) > nan is False); the
+        # window is finite and at most one hour.
         if isinstance(tolerance, bool) or not isinstance(
-                tolerance, (int, float)) or tolerance < 0:
+                tolerance, (int, float)) \
+                or not math.isfinite(tolerance) \
+                or tolerance < 0 or tolerance > 3600:
             return False
         elements = {}
         signatures = []
-        for item in stripe_signature.split(","):
+        for item in stripe_signature.split(",")[:32]:
             if "=" in item:
                 k, v = item.split("=", 1)
                 k, v = k.strip(), v.strip()
