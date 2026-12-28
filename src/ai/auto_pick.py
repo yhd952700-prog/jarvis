@@ -28,6 +28,7 @@ model id/name、路径、密钥不进。核心不可用 fail-closed 抛错，
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import os
@@ -40,7 +41,7 @@ from src.ai.cost_routing import grade_turn
 from src.common.data_paths import workspace_store_path
 from src.models.registry import registry_price_per_1k as _registry_price
 from src.common.candidate_value import (
-    MAX_CANDIDATES, enabled_flag, judged_candidate, judged_pool,
+    MAX_CANDIDATES, MAX_SCAN, enabled_flag, judged_candidate, judged_pool,
     path_or_none, price_or_none, stored_enabled, text_or_empty)
 from src.common.catalog_value import label_or_none
 
@@ -83,8 +84,14 @@ def set_auto_pick_settings(enabled: bool, path: Optional[str] = None) -> Dict[st
     payload = {"enabled": enabled_flag(enabled)}
     directory = os.path.dirname(os.path.abspath(target))
     with _SETTINGS_LOCK:
-        os.makedirs(directory, exist_ok=True)
-        fd, tmp_path = tempfile.mkstemp(prefix=".auto-pick-", suffix=".tmp", dir=directory)
+        try:
+            os.makedirs(directory, exist_ok=True)
+            fd, tmp_path = tempfile.mkstemp(
+                prefix=".auto-pick-", suffix=".tmp", dir=directory)
+        except OSError:
+            # candidate-check-c: parent-is-file etc. must not echo
+            # the caller path (secret-shaped segments) in the error.
+            raise ValueError("invalid settings path") from None
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 handle.write(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -96,7 +103,7 @@ def set_auto_pick_settings(enabled: bool, path: Optional[str] = None) -> Dict[st
                 os.unlink(tmp_path)
             except OSError:  # noqa: BLE001 - 清理失败不掩盖原错
                 pass
-            raise
+            raise ValueError("invalid settings path") from None
     return dict(payload)
 
 
@@ -123,10 +130,13 @@ def _discover_candidates() -> List[Dict[str, Any]]:
         from src.ai.model_router import catalog_from_store
 
         profiles = catalog_from_store()
-    except Exception:  # noqa: BLE001 - 配置中心故障退回静态目录
-        logger.warning("auto_pick: model config store unavailable", exc_info=True)
+    except Exception as exc:  # noqa: BLE001 - 配置中心故障退回静态目录
+        logger.warning("auto_pick: model config store unavailable (%s)", type(exc).__name__)
         profiles = {}
-    values = list(profiles.values()) if type(profiles) is dict else []
+    # candidate-check-c: bounded scan (MAX_SCAN), never materialise
+    # or walk an unbounded garbage profile table.
+    values = (itertools.islice(profiles.values(), MAX_SCAN)
+              if type(profiles) is dict else ())
     seen_ids: set = set()
     for profile in values:
         if len(candidates) >= MAX_CANDIDATES:
@@ -141,19 +151,18 @@ def _discover_candidates() -> List[Dict[str, Any]]:
         model_name = label_or_none(raw_name)
         if model_id is None or model_name is None or model_id in seen_ids:
             continue
-        seen_ids.add(model_id)
         try:
             price = price_or_none(_registry_price(model_name))
         except Exception:  # noqa: BLE001 - price failure = unknown row
             price = None
-        candidates.append(
-            {
-                "model_id": model_id,
-                "model_name": model_name,
-                "price_per_1k_tokens": price,
-                "price_source": "registry" if price is not None else "unknown",
-            }
-        )
+        judged = judged_candidate({
+            "model_id": model_id, "model_name": model_name,
+            "price_per_1k_tokens": price,
+            "price_source": "registry" if price is not None else "unknown"})
+        if judged is None:
+            continue
+        seen_ids.add(model_id)
+        candidates.append(judged)
     if candidates:
         return candidates
     # 无已配模型：静态目录（预算代理价，来源标注，不冒充实时价）。
@@ -171,7 +180,6 @@ def _discover_candidates() -> List[Dict[str, Any]]:
             model_id, model_name = label_or_none(raw_id), label_or_none(raw_name)
             if model_id is None or model_name is None or model_id in seen_ids:
                 continue
-            seen_ids.add(model_id)
             try:
                 price = price_or_none(_registry_price(model_name))
             except Exception:  # noqa: BLE001 - price failure = unknown row
@@ -181,16 +189,15 @@ def _discover_candidates() -> List[Dict[str, Any]]:
                 source = "catalog_proxy" if price is not None else "unknown"
             else:
                 source = "registry"
-            candidates.append(
-                {
-                    "model_id": model_id,
-                    "model_name": model_name,
-                    "price_per_1k_tokens": price,
-                    "price_source": source,
-                }
-            )
-    except Exception:  # noqa: BLE001 - 静态目录也读不到时返回空候选
-        logger.warning("auto_pick: static catalog unavailable", exc_info=True)
+            judged = judged_candidate({
+                "model_id": model_id, "model_name": model_name,
+                "price_per_1k_tokens": price, "price_source": source})
+            if judged is None:
+                continue
+            seen_ids.add(model_id)
+            candidates.append(judged)
+    except Exception as exc:  # noqa: BLE001 - 静态目录也读不到时返回空候选
+        logger.warning("auto_pick: static catalog unavailable (%s)", type(exc).__name__)
     return candidates
 
 
@@ -205,28 +212,41 @@ def _discover_default(candidates: List[Dict[str, Any]]) -> Optional[Dict[str, An
 
         records = get_model_config_store().list_models()
         rows = records if type(records) in (list, tuple) else []
-        default = next((r for r in rows if type(r) is dict and stored_enabled(r.get("is_default"))), None)
-        if default is not None:
-            raw_id, raw_name = default.get("id"), default.get("model")
-            model_id = label_or_none(raw_id) if type(raw_id) is str else None
-            model_name = label_or_none(raw_name) if type(raw_name) is str else None
-            if model_id is None or model_name is None:
-                default = None
-        if default is not None:
+        # candidate-check-c: bounded scan; a garbage-identity or
+        # disabled default row must not block a later valid default
+        # or pose as the reference (disabled models never resolve).
+        model_id = model_name = None
+        for row in rows[:MAX_SCAN]:
+            if type(row) is not dict or not stored_enabled(row.get("is_default")):
+                continue
+            if not stored_enabled(row.get("enabled", True)):
+                continue
+            raw_id, raw_name = row.get("id"), row.get("model")
+            cand_id = label_or_none(raw_id) if type(raw_id) is str else None
+            cand_name = label_or_none(raw_name) if type(raw_name) is str else None
+            if cand_id is None or cand_name is None:
+                continue
+            if judged_candidate({"model_id": cand_id,
+                                 "model_name": cand_name}) is None:
+                continue
+            model_id, model_name = cand_id, cand_name
+            break
+        if model_id is not None:
             match = next(
                 (c for c in candidates if c["model_id"] == model_id), None
             )
             if match is not None:
                 return dict(match)
-            price = price_or_none(_registry_price(model_name))
-            return {
-                "model_id": model_id,
-                "model_name": model_name,
+            try:
+                price = price_or_none(_registry_price(model_name))
+            except Exception:  # noqa: BLE001 - price failure = unknown
+                price = None
+            return judged_candidate({
+                "model_id": model_id, "model_name": model_name,
                 "price_per_1k_tokens": price,
-                "price_source": "registry" if price is not None else "unknown",
-            }
-    except Exception:  # noqa: BLE001 - 配置中心故障时退回最贵一档
-        logger.warning("auto_pick: default model lookup failed", exc_info=True)
+                "price_source": "registry" if price is not None else "unknown"})
+    except Exception as exc:  # noqa: BLE001 - 配置中心故障时退回最贵一档
+        logger.warning("auto_pick: default model lookup failed (%s)", type(exc).__name__)
     # 回落判定（最贵已定价 / 首个 / 无）是 TS 核心的；这里只送
     # 价格事实、按返回下标取回候选本体（id/name 不进 IPC）。
     verdict = _judged_reference([_price_fact(c) for c in candidates])

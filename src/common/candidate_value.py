@@ -1,5 +1,5 @@
 """Candidate shape judgement sole authority (candidate-check 20261226,
-pick-check 20261227 residual).
+pick-check 20261227, candidate-check-c 20261227 residual).
 
 Model-pick candidates read caller/stored shapes where a wrong reading
 turns auto-pick on from the string "false", splits a bare candidate
@@ -14,6 +14,7 @@ import math
 from pathlib import Path
 from typing import Any, Optional
 from src.common.catalog_value import label_or_none
+from src.common.redaction import contains_secret
 
 MAX_CANDIDATES = 256
 MAX_SCAN = 65_536
@@ -37,7 +38,10 @@ def path_or_none(value: Any) -> Optional[str]:
         value = str(value)
     if type(value) is not str or not value or len(value) > 4096:
         return None
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+    # candidate-check-c: surrogates crash utf-8 path handling and
+    # C1 controls ride into logs; both read invalid, never crash.
+    if any(ord(ch) < 32 or 127 <= ord(ch) <= 159
+           or 0xD800 <= ord(ch) <= 0xDFFF for ch in value):
         return None
     return value
 
@@ -73,6 +77,10 @@ def judged_candidate(value: Any) -> Optional[dict]:
     model_id = label_or_none(model_id)
     model_name = label_or_none(model_name)
     if model_id is None or model_name is None:
+        return None
+    # candidate-check-c: a secret-shaped id/name must never ride
+    # into the pick reason / response as a model identity.
+    if contains_secret(model_id) or contains_secret(model_name):
         return None
     source = value.get("price_source")
     return {
