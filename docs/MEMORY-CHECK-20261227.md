@@ -178,3 +178,41 @@ Windows real machine, live mem0/model memory loop. Not
 pushed public, no tags. Stock bad rows read-cleaned/skipped,
 not rewritten or deleted (Hughes approved deletion; backup +
 list + CI-green round still required, not done in this line).
+
+## memory-check-g 20261228 shadow/invisible/consistency
+
+f stopped twice before any code, so this residual was never done;
+a-e judged surfaces not redone. Probe first (temp only), all hit:
+fullwidth/human:/namespace/ADS/percent-encoded/Windows/traversal/
+edge-dot identities were each their own memory bucket beside the
+bare name (recall/delete for alice never saw the shadow bucket);
+PUA/unassigned glyphs and leading combining marks rode text,
+identity and context; split secret (`s.k-<token>`) rode body text,
+context and str_list past the exact scan; fullwidth/homoglyph
+sensitive keys rode context; case/fullwidth shadow duplicates rode
+str_list and context/metadata; -0.0 rode timestamp, embedding and
+context floats.
+
+Fix in sole authority `src/common/memory_value.py`: identity/id
+delegate grant authority + casefold (one bucket), edge/double dots
+refused; shadow glyph/leading mark/split secret delegate grant
+(windowed scan for long bodies); sensitive-key and duplicate
+folding delegate principal shadow fold, first spelling wins;
+-0.0 normalised. Legit café/中文/llama3:8b/uuid/author keys kept.
+
+Guards `tests/test_memory_check_g_20261228.py` red 6 -> green 6.
+Narrow regression guards b/c/c26/d/e/guard/g 46 passed
+(`--noconftest` under high load, terminal proof is CI; two guard
+reds were sparse-tree missing docs, green after sparse add).
+Ruff F,E9 clean. Tests zero deletion.
+
+Deployment: shadow identity spellings now fold to one bucket or
+refuse (explicit `global_legacy` spelling refused; the bucket is
+the empty space), identity casefolds, shadow sensitive keys and
+split-secret text now drop/refuse.
+
+Unverified: CI terminal, full conftest, resident old tree,
+Windows real machine, live mem0/model memory loop. Not pushed
+public, no tags. Stock bad rows read-cleaned/skipped, not
+rewritten or deleted (Hughes approved deletion; backup + list +
+CI-green round still required, not done in this line).

@@ -9,6 +9,12 @@ memory-check-d 20261227 残留：evil 子类钩子造形、secret/bidi 文本
 骑行、巨 int float 转换裸崩、垃圾 cap/default 扩宽或崩、context
 广度/DAG 无界、驼峰敏感键漏判。现 exact 类型、原始长度先判、
 secret 形委托 session_value、context 节点/字符双预算。
+
+memory-check-g 20261228 影子/隐形/一致性残留（f 两次拦停未做）：
+身份第二拼写各成一桶、PUA/未分配/行首标记文本、拆分 secret、
+全角/同形敏感键、大小写影子重复、-0.0。现身份委托 grant 权威
++casefold、影子字形/拆分 secret 委托 grant、敏感键/重复折叠
+委托 principal 影子折叠，不另立副本。
 """
 from __future__ import annotations
 import math
@@ -79,7 +85,23 @@ _TIMESTAMP_MAX = 253402300799.0  # 9999-12-31
 
 def _secret(text: str) -> bool:
     from src.common.session_value import secret_shaped_text
-    return secret_shaped_text(text)
+    if secret_shaped_text(text):
+        return True
+    # Split secret (``s.k-<token>``) is the same secret; judgement
+    # delegates to the grant authority (memory-check-g 20261228:
+    # it rode body text/context/str_list past the exact scan).
+    # Windowed so a 100k body never builds unbounded candidates;
+    # overlap exceeds any secret token length.
+    from src.common.grant_value import _split_secret
+    if len(text) <= 20000:
+        return _split_secret(text)
+    return any(_split_secret(text[i:i + 20000])
+               for i in range(0, len(text), 19000))
+
+
+def _shadow_fold(text: str) -> str:
+    from src.common.principal_names import shadow_fold_text
+    return shadow_fold_text(text)
 
 
 def _is_variation_selector(ch: str) -> bool:
@@ -88,6 +110,12 @@ def _is_variation_selector(ch: str) -> bool:
 
 def _unsafe(text: str, *, multiline: bool = True,
             identity: bool = False) -> bool:
+    # PUA/unassigned shadow glyphs and a leading combining mark
+    # are second visual spellings (grant authority judgement);
+    # they rode memory text/identity/context (memory-check-g).
+    from src.common.grant_value import _leading_mark, _shadow_glyph
+    if _shadow_glyph(text) or _leading_mark(text.strip()):
+        return True
     prev = ""
     for ch in text:
         if multiline and ch in "\n\t\r":
@@ -144,12 +172,29 @@ def judged_text_or_none(value: Any, cap: int = 100000) -> Optional[str]:
     return _exact_text(value, judged_cap) if judged_cap else None
 
 
-def judged_identity(value: Any) -> Optional[str]:
-    """Space/employee/project identity: true text, no whitespace/control."""
+def _judged_identity(value: Any) -> Optional[str]:
+    """One memory identity: grant authority folds/refuses second
+    spellings (fullwidth/human:/namespace/ADS/encoded/Windows/
+    traversal/reserved), casefold makes case one bucket, edge or
+    double dots are label shadows (memory-check-g 20261228:
+    every spelling was its own memory bucket beside the bare
+    name, so recall/delete for alice never saw ＡＬＩＣＥ)."""
     text = _exact_text(value, 256, identity=True)
-    if text is None or any(ch.isspace() or ord(ch) < 32 for ch in text):
+    if text is None or any(ch.isspace() or ord(ch) < 32
+                           for ch in text):
         return None
-    return text
+    from src.common.grant_value import grant_id_or_none
+    judged = grant_id_or_none(text)
+    if judged is None or judged.startswith(".") \
+            or judged.endswith(".") or ".." in judged \
+            or any(ch.isspace() for ch in judged):
+        return None
+    return judged.casefold()
+
+
+def judged_identity(value: Any) -> Optional[str]:
+    """Space/employee/project identity: one canonical spelling."""
+    return _judged_identity(value)
 
 
 def _judged_default_int(value: Any, fallback: int, lo: int, hi: int) -> int:
@@ -195,10 +240,7 @@ def judged_interval(value: Any, default: float) -> float:
 
 
 def judged_id(value: Any) -> Optional[str]:
-    text = _exact_text(value, 256, identity=True)
-    if text is None or any(ch.isspace() for ch in text):
-        return None
-    return text
+    return _judged_identity(value)
 
 
 def judged_str_list(value: Any, cap: int = 200) -> list:
@@ -219,8 +261,12 @@ def judged_str_list(value: Any, cap: int = 200) -> list:
     total = 0
     for item in value[:judged_cap]:
         text = judged_text_or_none(item, cap=10000)
-        if text and text not in seen and total + len(text) <= 200000:
-            seen.add(text)
+        # Shadow duplicates (GPU/gpu/ＧＰＵ, café/cafe+mark) are
+        # one tag; first spelling wins (memory-check-g).
+        folded = _shadow_fold(text) if text else ""
+        if text and folded not in seen \
+                and total + len(text) <= 200000:
+            seen.add(folded)
             total += len(text)
             out.append(text)
     return out
@@ -289,7 +335,7 @@ def judged_timestamp(value: Any, default: float = 0.0) -> float:
     number = _exact_number(value)
     # Memory timestamps are past facts; far-future stamps are forged
     # (300s clock-skew tolerance, same as other authorities).
-    return number if number is not None \
+    return number + 0.0 if number is not None \
         and 0 <= number <= min(_TIMESTAMP_MAX, time.time() + 300) \
         else fallback
 
@@ -306,13 +352,18 @@ def judged_duration_ms(value: Any) -> float:
 def _sensitive_key(key: Any) -> bool:
     if type(key) is not str or len(key) > 512:
         return True
+    # Fullwidth/homoglyph sensitive keys (ｔoken, t+CYRILLIC-o+ken,
+    # ＡpiKey) rode context past the ASCII table (memory-check-g);
+    # shadow fold delegates to the principal authority.
+    folded = _shadow_fold(key)
     normalised = "".join(
-        ch for ch in key.lower() if ch.isalnum())
+        ch for ch in folded.lower() if ch.isalnum())
     if normalised in _SENSITIVE \
             or normalised.endswith(_SENSITIVE_SUFFIXES):
         return True
-    segments = [seg.lower() for seg in
-                re.split(r"[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])", key)
+    segments = [seg.lower() for source in (key, folded) for seg in
+                re.split(r"[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])",
+                         source)
                 if seg]
     return any(seg in _SENSITIVE_SEGMENTS for seg in segments)
 
@@ -335,14 +386,19 @@ def _clean(value: Any, budget: _Budget, depth: int = 0) -> Any:
         return None
     if type(value) is dict:
         out = {}
+        seen_keys = set()
         for key, item in islice(value.items(), 1000):
             if type(key) is not str or len(key) > 512 \
                     or _unsafe(key, multiline=False, identity=True) \
                     or _secret(key) or _sensitive_key(key):
                 continue
             canonical = key.strip()
-            if not canonical or canonical in out:
-                continue  # normalised duplicate: first row wins
+            # Shadow duplicate keys (Key/key/ｋey) are one key;
+            # first row wins (memory-check-g).
+            folded = _shadow_fold(canonical)
+            if not canonical or folded in seen_keys:
+                continue
+            seen_keys.add(folded)
             cleaned = _clean(item, budget, depth + 1)
             if cleaned is not _DROP:
                 out[canonical] = cleaned
@@ -361,7 +417,8 @@ def _clean(value: Any, budget: _Budget, depth: int = 0) -> Any:
     if type(value) is int:
         return value if value.bit_length() <= 63 else None
     if type(value) is float:
-        return value if math.isfinite(value) else None
+        # -0.0 is a non-canonical second spelling of zero.
+        return value + 0.0 if math.isfinite(value) else None
     if type(value) is bool or value is None:
         return value
     return _DROP
@@ -403,7 +460,7 @@ def judged_embedding(value: Any) -> Optional[list]:
         number = _exact_number(item)
         if number is None or abs(number) > 1e6:
             return None
-        out.append(number)
+        out.append(number + 0.0)  # -0.0 normalised
     return out
 
 
