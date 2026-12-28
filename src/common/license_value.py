@@ -29,42 +29,93 @@ _NO_LICENSE = {"noassertion", "none", "false", "unknown",
 # restricted family, never by a permissive neighbour.
 _FAMILY_PRIORITY = (
     "agpl", "lgpl", "gpl", "sspl", "elastic", "openrail", "ccbync",
-    "bsl", "fsl", "mpl", "apache", "bsd", "mit", "isc", "psf",
-    "unlicense", "cc0", "zpl", "zlib", "hpnd", "odbl",
+    "ccbysa", "gfdl", "bsl", "fsl", "epl", "cddl", "eupl", "osl",
+    "cpl", "mpl", "apache", "bsd", "mit", "isc", "psf",
+    "unlicense", "cc0", "ccby", "zpl", "zlib", "hpnd", "odbl",
+    "boost", "publicdomain",
 )
 _TOKEN_FAMILIES = {
     "agpl": "agpl", "lgpl": "lgpl", "gpl": "gpl", "sspl": "sspl",
     "elastic": "elastic", "openrail": "openrail", "bsl": "bsl",
     "busl": "bsl", "fsl": "fsl", "mpl": "mpl", "apache": "apache",
     "bsd": "bsd", "0bsd": "bsd", "mit": "mit", "isc": "isc",
-    "psf": "psf", "unlicense": "unlicense", "cc0": "cc0",
-    "zpl": "zpl", "zlib": "zlib", "hpnd": "hpnd", "odbl": "odbl",
+    "psf": "psf", "python": "psf", "unlicense": "unlicense",
+    "cc0": "cc0", "zpl": "zpl", "zlib": "zlib", "hpnd": "hpnd",
+    "odbl": "odbl", "epl": "epl", "cddl": "cddl", "eupl": "eupl",
+    "gfdl": "gfdl", "osl": "osl", "cpl": "cpl", "boost": "boost",
 }
 _PHRASE_FAMILIES = (
     (("gnu", "affero"), "agpl"),
     (("gnu", "lesser"), "lgpl"),
     (("gnu", "general"), "gpl"),
+    (("gnu", "free", "documentation"), "gfdl"),
     (("mozilla", "public"), "mpl"),
+    (("eclipse", "public"), "epl"),
+    (("european", "union", "public"), "eupl"),
+    (("common", "development"), "cddl"),
     (("python", "software", "foundation"), "psf"),
     (("zope", "public"), "zpl"),
     (("cc", "by", "nc"), "ccbync"),
+    (("cc", "by", "sa"), "ccbysa"),
+    (("cc", "by"), "ccby"),
     (("business", "source"), "bsl"),
+    (("boost", "software"), "boost"),
+    (("public", "domain"), "publicdomain"),
 )
+# Weak-copyleft / share-alike families: not a hard block (MPL is
+# registered allow), but never silent ok in the ScanCode gate.
+_WARN_FAMILIES = {
+    "gpl", "lgpl", "mpl", "epl", "cddl", "eupl", "ccbysa",
+    "gfdl", "osl", "cpl",
+}
+_PERMISSIVE_FAMILIES = {
+    "mit", "apache", "bsd", "isc", "psf", "unlicense", "cc0",
+    "ccby", "zpl", "zlib", "hpnd", "odbl", "boost", "publicdomain",
+}
+# Tokens that may ride beside a known family in one term
+# (versions, clause/license words, classifier phrasing).
+_KNOWN_TERM_TOKENS = {
+    "license", "licence", "clause", "version", "only", "later",
+    "or", "and", "software", "foundation", "python", "zope",
+    "public", "mozilla", "eclipse", "european", "union", "common",
+    "development", "distribution", "gnu", "lesser", "greater",
+    "affero", "general", "free", "documentation", "cmu", "clear",
+    "simplified", "freebsd", "netbsd", "openbsd", "expat", "psfl",
+    "x11", "acknowledgement", "acknowledgment", "attribution",
+    "advertising", "variant", "style", "permissive", "notice",
+    "boost", "domain", "cc", "by", "the",
+}
+
+
+def _invisible(ch: str) -> bool:
+    code = ord(ch)
+    return unicodedata.category(ch) in _UNSAFE_CATEGORIES \
+        or code == 0x034F or 0xFE00 <= code <= 0xFE0F \
+        or 0xE0100 <= code <= 0xE01EF or 0xE0001 <= code <= 0xE007F \
+        or 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE
 
 
 def exact_text(value: Any, *, limit: int = MAX_TEXT) -> str | None:
     # Raw length first: giant whitespace padding must not be
     # strip-scanned into a short judged label (c probe), and
     # secret/bidi text must not ride names, versions or paths.
+    # d probe: CGJ/variation-selector/noncharacter suffixes and
+    # NFC/NFD or NBSP spellings split one component into shadow
+    # identities that dodged duplicate checks; fold canonical
+    # spelling, reject invisible shapes and pure-mark labels.
     if type(value) is not str or type(limit) is not int \
             or not 1 <= limit <= MAX_EXPRESSION \
             or len(value) > limit + 128:
         return None
-    text = value.strip()
+    text = unicodedata.normalize("NFC", value).strip(" \t\n\r")
+    if any(_invisible(ch) for ch in text):
+        return None
+    text = "".join(" " if unicodedata.category(ch) == "Zs" else ch
+                   for ch in text)
+    text = " ".join(text.split())
     if not text or len(text) > limit:
         return None
-    if any(unicodedata.category(ch) in _UNSAFE_CATEGORIES
-           for ch in text):
+    if not any(unicodedata.category(ch)[0] in "LNS" for ch in text):
         return None
     from .session_value import secret_shaped_text
 
@@ -77,11 +128,16 @@ def norm_name(value: Any) -> str | None:
     text = exact_text(value)
     if text is None:
         return None
-    return re.sub(r"[-_.]+", "-", text).lower()
+    return re.sub(r"[-_.\s]+", "-", text).lower()
 
 
 def _tokens(text: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", text.lower())
+
+
+_VARIANT_RE = re.compile(
+    r"^(agpl|lgpl|gpl|mpl|epl|cddl|eupl|gfdl|apache|bsd|mit|isc|"
+    r"psf|zpl|zlib|hpnd|odbl|sspl|busl|fsl|osl|cpl)v?\d+$")
 
 
 def license_families(value: Any) -> set[str]:
@@ -91,11 +147,24 @@ def license_families(value: Any) -> set[str]:
         return set()
     tokens = _tokens(text)
     families = {_TOKEN_FAMILIES[t] for t in tokens if t in _TOKEN_FAMILIES}
+    # Classifier spellings LGPLv2+/GPLv3/Apache2 name the same
+    # family as the hyphenated SPDX id (d probe: GPLv3 read ok).
+    for token in tokens:
+        match = _VARIANT_RE.match(token)
+        if match:
+            families.add(_TOKEN_FAMILIES[match.group(1)])
     for phrase, fam in _PHRASE_FAMILIES:
         n = len(phrase)
         if any(tuple(tokens[i:i + n]) == phrase
                for i in range(len(tokens) - n + 1)):
             families.add(fam)
+    # SPDX BSL-1.0 is Boost (permissive); the Business Source
+    # shorthand BSL / BSL-1.1 / BUSL stays restricted.  Only a
+    # bsl token not pinned to 1.0 keeps the restricted family.
+    bsl_at = [i for i, t in enumerate(tokens) if t == "bsl"]
+    if bsl_at and all(tokens[i + 1:i + 3] == ["1", "0"] for i in bsl_at):
+        families.discard("bsl")
+        families.add("boost")
     return families
 
 
@@ -111,26 +180,119 @@ def license_family(value: Any) -> str:
     return "".join(_tokens(text))
 
 
-def _or_branches(text: str) -> list[str]:
-    branches, depth, start = [], 0, 0
-    for match in re.finditer(r"\(|\)|\bOR\b", text, flags=re.IGNORECASE):
-        token = match.group(0)
+_OPERATOR_RE = re.compile(r"\(|\)|(?<![A-Za-z0-9-])(?:AND|OR|WITH)"
+                          r"(?![A-Za-z0-9-])")
+_MAX_TERMS = 256
+_MAX_DEPTH = 32
+
+
+def _expression_terms(text: str) -> list[str] | None:
+    """Operator-split terms, or None on a malformed expression.
+
+    Operators are the uppercase SPDX spellings only: classifier
+    prose (``v2 or later``) is one term, not a choice.
+    """
+    body = text.replace(",", " AND ").replace(";", " AND ")
+    tokens: list[str] = []
+    pos = 0
+    for match in _OPERATOR_RE.finditer(body):
+        term = body[pos:match.start()].strip()
+        if term:
+            tokens.append(term)
+        tokens.append(match.group(0))
+        pos = match.end()
+    tail = body[pos:].strip()
+    if tail:
+        tokens.append(tail)
+    if not tokens or len(tokens) > _MAX_TERMS:
+        return None
+    return tokens
+
+
+def _term_tokens_known(term: str) -> bool:
+    for token in _tokens(term):
+        if token.isdigit() or token in _KNOWN_TERM_TOKENS \
+                or token in _TOKEN_FAMILIES \
+                or _VARIANT_RE.match(token) \
+                or re.fullmatch(r"v\d+", token):
+            continue
+        return False
+    return True
+
+
+def _parse_expression(tokens: list[str], term_ok) -> bool | None:
+    """Evaluate AND=all, OR=any, WITH=base+exception, ()=group.
+
+    Juxtaposition (``... (LGPLv2+)``) binds as AND.  Malformed
+    shapes return None; term_ok judges one licence term and, for
+    WITH, the exception term that follows it.
+    """
+    index = 0
+
+    def peek() -> str | None:
+        return tokens[index] if index < len(tokens) else None
+
+    def parse_or(depth: int) -> bool:
+        nonlocal index
+        value = parse_and(depth)
+        while peek() == "OR":
+            index += 1
+            value = parse_and(depth) or value
+        return value
+
+    def parse_and(depth: int) -> bool:
+        nonlocal index
+        value = parse_atom(depth)
+        while True:
+            if peek() == "AND":
+                index += 1
+                value = parse_atom(depth) and value
+            elif peek() not in (None, "OR", ")"):
+                value = parse_atom(depth) and value
+            else:
+                return value
+
+    def parse_atom(depth: int) -> bool:
+        nonlocal index
+        if depth > _MAX_DEPTH:
+            raise ValueError("expression too deep")
+        token = peek()
+        if token is None or token in (")", "AND", "OR", "WITH"):
+            raise ValueError("operator without term")
         if token == "(":
-            depth += 1
-        elif token == ")":
-            depth = max(0, depth - 1)
-        elif depth == 0:
-            branches.append(text[start:match.start()])
-            start = match.end()
-    branches.append(text[start:])
-    return [b.strip(" ()") for b in branches if b.strip(" ()")]
+            index += 1
+            value = parse_or(depth + 1)
+            if peek() != ")":
+                raise ValueError("unbalanced parenthesis")
+            index += 1
+            return value
+        index += 1
+        value = term_ok(token)
+        if peek() == "WITH":
+            index += 1
+            exception = peek()
+            if exception is None or exception in (
+                    "(", ")", "AND", "OR", "WITH"):
+                raise ValueError("WITH without exception")
+            index += 1
+            value = value and term_ok(exception, exception=True)
+        return value
+
+    try:
+        result = parse_or(0)
+    except (ValueError, RecursionError):
+        return None
+    return result if index == len(tokens) else None
 
 
 def lic_compatible(declared: Any, actual: Any) -> bool:
-    """Declared covers actual: every actual AND family is declared.
+    """Declared covers actual: every actual obligation is declared.
 
-    OR branches match branch-wise; an actual ``MIT AND AGPL`` is
-    never covered by a declared plain ``MIT``.
+    OR is a choice (one covered branch suffices), AND binds
+    every term, WITH binds its exception too.  An unknown AND
+    term (``MIT AND SomeCustom``) is never masked by a
+    permissive neighbour (d probe); a declared custom licence
+    still matches itself verbatim.
     """
     d = exact_text(declared, limit=MAX_EXPRESSION)
     a = exact_text(actual, limit=MAX_EXPRESSION)
@@ -138,16 +300,24 @@ def lic_compatible(declared: Any, actual: Any) -> bool:
         return False
     if "".join(_tokens(d)) == "".join(_tokens(a)):
         return True
-    for d_branch in _or_branches(d):
-        d_families = license_families(d_branch)
-        for a_branch in _or_branches(a):
-            a_families = license_families(a_branch)
-            if a_families and a_families <= d_families:
-                return True
-            if not a_families and not d_families and \
-                    "".join(_tokens(d_branch)) == "".join(_tokens(a_branch)):
-                return True
-    return False
+    d_tokens = _expression_terms(d)
+    a_tokens = _expression_terms(a)
+    if d_tokens is None or a_tokens is None:
+        return False
+    declared_families = license_families(d)
+    declared_terms = {"".join(_tokens(t)) for t in d_tokens
+                      if t not in ("(", ")", "AND", "OR", "WITH")}
+
+    def term_ok(term: str, exception: bool = False) -> bool:
+        if "".join(_tokens(term)) in declared_terms:
+            return True
+        if exception:
+            return False
+        families = license_families(term)
+        return bool(families) and families <= declared_families \
+            and _term_tokens_known(term)
+
+    return _parse_expression(a_tokens, term_ok) is True
 
 
 def judged_registry(data: Any) -> tuple[set[str], set[str], dict[str, dict]]:
@@ -169,6 +339,10 @@ def judged_registry(data: Any) -> tuple[set[str], set[str], dict[str, dict]]:
                 raise ValueError(f"registry {key} has an unjudgeable entry")
             families.add(license_family(entry))
         judged_lists.append(families)
+    # One family on both lists reads allowed and restricted at
+    # once; the gate must not carry the contradiction (d probe).
+    if judged_lists[0] & judged_lists[1]:
+        raise ValueError("registry allow/restricted overlap")
     raw_components = data.get("components")
     if type(raw_components) is not list or not raw_components \
             or len(raw_components) > MAX_COMPONENTS:
@@ -315,6 +489,29 @@ def _has_phrase(tokens: list[str], phrases) -> bool:
                for i in range(len(tokens) - len(phrase) + 1))
 
 
+def _term_level(term: str) -> str:
+    tokens = _tokens(term)
+    families = license_families(term)
+    # Boost BSL-1.0 is not the Business Source shorthand.
+    block_tokens = _BLOCK_TOKENS - {"bsl"} if "boost" in families \
+        and "bsl" not in families else _BLOCK_TOKENS
+    if block_tokens & set(tokens) or _has_phrase(tokens, _BLOCK_PHRASES):
+        return "block"
+    if families & {"agpl", "sspl", "elastic", "openrail", "ccbync",
+                   "bsl", "fsl"}:
+        return "block"
+    if _WARN_TOKENS & set(tokens) or _has_phrase(tokens, _WARN_PHRASES) \
+            or families & _WARN_FAMILIES:
+        return "warn"
+    # Unknown terms never read silent ok (d probe): a custom
+    # licence, or unknown words beside a known family, warn for
+    # human registration like unknown/no-assertion already did.
+    if not families or not families <= _PERMISSIVE_FAMILIES \
+            or not _term_tokens_known(term):
+        return "warn"
+    return "ok"
+
+
 def classify_scancode_expression(value: Any) -> str:
     text = exact_text(value, limit=MAX_EXPRESSION)
     if text is None:
@@ -322,12 +519,38 @@ def classify_scancode_expression(value: Any) -> str:
         if value is None or (type(value) is str and not value.strip()):
             return "ok"
         return "block"
-    tokens = _tokens(text)
-    if _BLOCK_TOKENS & set(tokens) or _has_phrase(tokens, _BLOCK_PHRASES):
-        return "block"
-    if _WARN_TOKENS & set(tokens) or _has_phrase(tokens, _WARN_PHRASES):
+    tokens = _expression_terms(text)
+    if tokens is None:
         return "warn"
-    return "ok"
+    levels = [_term_level(t) for t in tokens
+              if t not in ("(", ")", "AND", "OR", "WITH")]
+    if not levels or "block" in levels:
+        return "block" if levels else "warn"
+    return "warn" if "warn" in levels else "ok"
+
+
+def _judged_repo_path(value: Any) -> str | None:
+    """One repo-relative file path, canonical spelling.
+
+    Traversal/absolute/drive/backslash and Windows alias shapes
+    (CON, ADS colon, trailing dot) name a different file on the
+    owner's machine than the gate judged (d probe); segment
+    alias judgement delegates to the path authority.
+    """
+    path = exact_text(value)
+    if path is None:
+        return None
+    if path.startswith("./"):
+        path = path[2:]
+    if not path or path.startswith(("/", "\\")) or "\\" in path \
+            or any(ch in path for ch in "*?"):
+        return None
+    from .path_value import alias_component_or_none
+
+    if any(alias_component_or_none(part) is None
+           for part in path.split("/")):
+        return None
+    return path
 
 
 def judged_allowlist(data: Any) -> list[dict]:
@@ -339,18 +562,11 @@ def judged_allowlist(data: Any) -> list[dict]:
     for item in data:
         if type(item) is not dict:
             raise ValueError("allowlist entry is not a mapping")
-        path = exact_text(item.get("path"))
+        path = _judged_repo_path(item.get("path"))
         license_text = exact_text(item.get("license"), limit=MAX_EXPRESSION)
         reason = exact_text(item.get("reason"), limit=MAX_EXPRESSION)
         if path is None or license_text is None or reason is None:
             raise ValueError("allowlist entry lacks path/license/reason")
-        # Exemptions name one repo-relative file, never a
-        # traversal/absolute/wildcard escape hatch (c probe).
-        if path.startswith(("/", "\\")) or "\\" in path \
-                or any(part in ("", ".", "..")
-                       for part in path.split("/")) \
-                or any(ch in path for ch in "*?"):
-            raise ValueError("allowlist path is not repo-relative")
         if path in seen_paths:
             raise ValueError("allowlist has a duplicate path")
         seen_paths.add(path)
@@ -415,7 +631,7 @@ def judged_scancode_findings(data: Any) -> list[dict]:
             if entry_type == "directory" and not _expressions(entry):
                 continue
             raise ValueError("scancode file entry type unjudgeable")
-        path = exact_text(entry.get("path"))
+        path = _judged_repo_path(entry.get("path"))
         if path is None:
             raise ValueError("scancode file entry lacks path")
         for expr in _expressions(entry):
@@ -474,6 +690,16 @@ def judged_scan_errors(data: Any) -> list[str]:
 # ------------------------------------------------- offline signed licence
 _LICENCE_KEYS = {"licensee", "edition", "issued_at", "expires_at",
                  "features", "nonce", "signature"}
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _iso_date_or_none(text: str | None) -> date | None:
+    if text is None or not _ISO_DATE_RE.match(text):
+        return None
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
 
 
 def judged_licence_payload(payload: Any) -> dict | None:
@@ -494,19 +720,23 @@ def judged_licence_payload(payload: Any) -> dict | None:
             or re.fullmatch(r"[A-Za-z0-9+/=]+", signature) is None:
         return None
     issued = exact_text(payload.get("issued_at"), limit=32)
-    if issued is None:
-        return None
-    try:
-        issued_date = date.fromisoformat(issued)
-    except ValueError:
+    issued_date = _iso_date_or_none(issued)
+    if issued_date is None:
         return None
     # A licence issued in the future is not yet a licence;
     # one day of clock skew is tolerated.
     if (issued_date - date.today()).days > 1:
         return None
     expires = payload.get("expires_at")
-    if expires is not None and exact_text(expires, limit=32) is None:
-        return None
+    expires_date = None
+    if expires is not None:
+        expires_date = _iso_date_or_none(
+            exact_text(expires, limit=32))
+        # Garbage/basic-format expiry, or expiry before issue,
+        # is not a judged licence shape (d probe); a past expiry
+        # stays judged so the caller reports expired, not invalid.
+        if expires_date is None or expires_date < issued_date:
+            return None
     features = payload.get("features")
     if type(features) is not list or len(features) > MAX_FEATURES:
         return None

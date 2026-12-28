@@ -46,8 +46,9 @@ def test_exact_text_secret_unsafe_and_giant_padding():
 
 
 def test_classify_token_bounded_and_evil_bool():
-    assert lv.classify_scancode_expression("xagplx") == "ok"
-    assert lv.classify_scancode_expression("gplish") == "ok"
+    # Substring markers do not block; unknown terms warn (d).
+    assert lv.classify_scancode_expression("xagplx") == "warn"
+    assert lv.classify_scancode_expression("gplish") == "warn"
     assert lv.classify_scancode_expression("agpl-3.0") == "block"
     assert lv.classify_scancode_expression("cc-by-nc-4.0") == "block"
     assert lv.classify_scancode_expression("gpl-2.0") == "warn"
