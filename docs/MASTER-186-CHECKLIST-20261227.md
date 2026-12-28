@@ -38,7 +38,7 @@
 - [ ] 030 报错页吉祥物、人话、重试
 - [x] 031 打印样式
 - [ ] 032 125-150%缩放不崩
-- [ ] 033 减少动效开关
+- [x] 033 减少动效开关
 - [x] 034 高对比（b131核销: forced-colors系统色+prefers-contrast描边+守卫test_beauty6_b131_residual）
 - [ ] 035 触摸反馈
 - [x] 036 开机淡入主界面（b124核销: boot-v5定版+开机美化落地批证据+守卫test_beauty6_b124_residual）
