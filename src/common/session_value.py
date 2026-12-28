@@ -112,6 +112,10 @@ def _split_secret(text: str) -> bool:
     return False
 
 
+_PLAIN_TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_SECRET_NEGATIVE_CACHE: set = set()
+
+
 def _secret_shaped(text: str) -> bool:
     # Secret-shaped identity/label/preview text rode audit,
     # history and confirmation faces verbatim (g); judgement
@@ -121,10 +125,22 @@ def _secret_shaped(text: str) -> bool:
     # long tokens are windowed (overlap keeps a secret token
     # whole in some window), short-token text scans as-is.
     from .redaction import contains_secret
+    # Hot judgement paths re-judge the same plain ids (space /
+    # principal / role) thousands of times; the authority scan
+    # is a large regex battery.  Cache only negative results
+    # for plain tokens -- secret-shaped text is never retained.
+    plain = _PLAIN_TOKEN_RE.match(text) is not None
+    if plain and text in _SECRET_NEGATIVE_CACHE:
+        return False
     if _split_secret(text):
         return True
     if len(text) <= 4096:
-        return contains_secret(text)
+        shaped = contains_secret(text)
+        if plain and not shaped:
+            if len(_SECRET_NEGATIVE_CACHE) >= 8192:
+                _SECRET_NEGATIVE_CACHE.clear()
+            _SECRET_NEGATIVE_CACHE.add(text)
+        return shaped
     # Many-word text joined into one scan was quadratic in the
     # authority (1M words ~20s, h probe): scan bounded token
     # batches, carrying the last tokens across each boundary so

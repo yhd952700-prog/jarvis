@@ -29,6 +29,7 @@ and word tables deleted.
 from __future__ import annotations
 
 import hashlib
+import re as _re
 import unicodedata
 from typing import Any, Optional
 
@@ -47,7 +48,6 @@ _MAX_BOOL_RAW = 1 << 20
 _LEET = {"0": "o", "1": "l", "3": "e", "4": "a",
          "5": "s", "7": "t"}
 _SEPARATORS = frozenset(" .-_/")
-import re as _re
 _NUMERIC = _re.compile(
     r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)"
     r"(?:[eE][+-]?[0-9]+)?$")
@@ -105,6 +105,7 @@ def judged_bool_word(value: Any) -> Optional[str]:
             _LEET.get(ch, ch) for ch in word
             if ch not in _SEPARATORS)
     return word or None
+
 
 def _fact(value: Any):
     """Probe: kind + typed fact; verdict in TS."""

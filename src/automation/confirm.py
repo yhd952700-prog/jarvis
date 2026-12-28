@@ -15,7 +15,7 @@ from typing import Callable
 
 from src.common.clock_value import wall_reading_or_none
 from src.common.confirm_value import db_path_or_none, expiry_ok
-from src.common.automation_value import identity_or_none, kind_or_unknown, preview_or_none, step_or_none
+from src.common.automation_value import fingerprint_or_none, identity_or_none, kind_or_unknown, preview_or_none, step_or_none
 from src.common.duration_value import clamped_duration
 from src.common.hash_chain import sha256_text as _sha256
 from src.common.principal_names import normalize_principal
@@ -103,7 +103,7 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
         session_id = identity_or_none(session_id)
         if not session_id:
             raise AutomationError("session_missing")
-        action_fingerprint = identity_or_none(action_fingerprint)
+        action_fingerprint = fingerprint_or_none(action_fingerprint)
         if not action_fingerprint:
             raise AutomationError("fingerprint_missing")
         step = step_or_none(step_no)
@@ -164,7 +164,7 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
     ) -> TicketConsumeResult:
         ticket = identity_or_none(ticket)
         session_id = identity_or_none(session_id)
-        action_fingerprint = identity_or_none(action_fingerprint)
+        action_fingerprint = fingerprint_or_none(action_fingerprint)
         step = step_or_none(step_no)
         if not ticket or not session_id or not action_fingerprint \
                 or step is None:

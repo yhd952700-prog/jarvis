@@ -22,6 +22,7 @@ from src.common.action_value import (
     params_or_none,
     status_or_none, step_or_none, strict_flag_or_none, text_or_none,
 )
+from src.common.automation_value import fingerprint_or_none
 from src.common.hash_chain import canonical_json_text
 from functools import partial
 
@@ -524,8 +525,7 @@ class ConfirmationTicket:
         principal = action_label_or_none(self.principal, MAX_REF)
         session_id = action_label_or_none(self.session_id, MAX_REF)
         step_no = step_or_none(self.step_no)
-        fingerprint = action_label_or_none(
-            self.action_fingerprint, MAX_REF)
+        fingerprint = fingerprint_or_none(self.action_fingerprint)
         preview = text_or_none(self.preview)
         expires = finite_time_or_none(self.expires_at)
         if not ticket or not principal or not session_id \

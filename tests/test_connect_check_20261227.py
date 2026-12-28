@@ -105,7 +105,8 @@ def _with_verdict(monkeypatch, verdict):
         def call(self, method, space_id, params=None):
             return verdict
 
-    monkeypatch.setattr(cs, "_default_client", FakeClient())
+    fake = FakeClient()
+    monkeypatch.setattr(cs, "default_client", lambda: fake)
 
 
 def test_probe_verdict_backfill_judged(monkeypatch):

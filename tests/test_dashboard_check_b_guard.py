@@ -124,7 +124,8 @@ def test_adapter_facts_and_judge_inputs_judged(monkeypatch):
                     "sampled_events": 1, "actual_events": 1,
                     "sampled_lt_actual": False}
 
-    monkeypatch.setattr(da, "_default_client", _Fake())
+    fake = _Fake()
+    monkeypatch.setattr(da, "default_client", lambda: fake)
     da.judge_timeseries(
         1, [{"bucket": 9999, "event_type": SECRET,
              "outcome": {"x": SECRET}}], 1, 1)

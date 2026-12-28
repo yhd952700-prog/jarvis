@@ -45,11 +45,15 @@ def _seed(tmp_path, monkeypatch):
     _reset_company_space_store()
     wb = str(tmp_path / "workbench.db")
     monkeypatch.setenv("JARVIS_WORKBENCH_DB", wb)
-    from src.workbench.store import WorkbenchStore
+    from src.workbench.store import WorkbenchStore, _reset_workbench_store
+    # Endpoint reads the singleton; a prior test's singleton
+    # points at its own tmp DB and alice's bots read empty.
+    _reset_workbench_store()
     store = WorkbenchStore(wb)
     store.create_bot("alice", {"id": "bot-a", "name": "bot-a",
                                "company_id": "co-a", "space_id": "space-a"})
     yield tmp_path
+    _reset_workbench_store()
     _reset_company_space_store()
 
 

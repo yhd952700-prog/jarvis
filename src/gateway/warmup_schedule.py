@@ -32,7 +32,8 @@ from typing import Callable, Iterable, Optional, Tuple
 
 from src.common.clock_value import monotonic_or_none, monotonic_reading
 from src.common.duration_value import clamped_duration
-from src.common.scheduler_value import enabled_flag, label_or_empty
+from src.common.scheduler_value import enabled_flag
+from src.common.startup_value import clean_text
 
 Step = Tuple[str, Callable[[], None]]
 
@@ -197,7 +198,11 @@ def run_steps_with_yield(
     for item in raw_steps:
         if not isinstance(item, (list, tuple)) or len(item) != 2:
             continue
-        name = label_or_empty(item[0])
+        # Step names are display text, not identity keys:
+        # label judgement NFKC-folded fullwidth parentheses
+        # in the Chinese step names, breaking the reported
+        # names.  Bounded single-line clean text preserves.
+        name = clean_text(item[0], max_len=256) or ""
         if not name or not callable(item[1]):
             continue
         step_list.append((name, item[1]))

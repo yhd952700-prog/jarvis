@@ -122,14 +122,19 @@ class AuditPolicyEntry:
         judged_corr = token_or_none(self.correlation_id, MAX_ID)
         judged_metadata = details_copy_or_none(self.metadata)
         ok_perm, judged_perm = optional_token_or_none(self.permission, 256)
-        ok_prev, judged_prev = optional_token_or_none(self.prev_hash, 256)
-        # prev_hash genesis label / hash are tokens; empty reads unset
-        if self.prev_hash == "":
-            ok_prev, judged_prev = True, ""
-        if self.hash == "":
-            ok_hash, judged_hash = True, ""
-        else:
-            ok_hash, judged_hash = optional_token_or_none(self.hash, 256)
+        # Chain hashes are exact sha256 hex; the token secret-shape
+        # gate intermittently refuses such digests, breaking the
+        # chain at a random entry.  Exact digest shape passes as
+        # itself; genesis/empty/other tokens keep token judgement.
+        def _hash_field(value):
+            if value == "":
+                return True, ""
+            if type(value) is str and len(value) == 64 and all(
+                    ch in "0123456789abcdef" for ch in value):
+                return True, value
+            return optional_token_or_none(value, 256)
+        ok_prev, judged_prev = _hash_field(self.prev_hash)
+        ok_hash, judged_hash = _hash_field(self.hash)
         # hash_alg/canon_version judged too (policy-check-d): a
         # container alg crashed compute_hash unhashable, a
         # container/oversized canon rode the chain verbatim.

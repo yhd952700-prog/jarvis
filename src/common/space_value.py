@@ -136,7 +136,19 @@ def company_name_key(value: Any) -> str:
     """
     judged = space_name_or_none(value)
     if judged is None:
-        return ""
+        # A homoglyph spelling is refused as a *stored* name, but
+        # its duplicate key must still fold onto the company it
+        # shadows -- otherwise create_company reports "name
+        # required" instead of DuplicateCompanyName and the
+        # shadow-duplicate semantics are unobservable.  Bounded
+        # exact text with substance only; garbage stays "".
+        if type(value) is not str or len(value) > SPACE_NAME_MAX:
+            return ""
+        raw = " ".join(value.split())
+        if not raw or not _has_substance(raw) \
+                or _has_invisible(raw) or _secret_variant(raw):
+            return ""
+        judged = raw
     return " ".join(mcp_classify_text(judged).split())
 
 
@@ -179,7 +191,7 @@ def space_id_or_none(value: Any) -> Optional[str]:
 
     Fullwidth/NFD spellings fold to the one identity (a shadow
     spelling must not address a second Space); reserved,
-    secret-shaped, invisible/noncharacter and substanceless
+    opaque, invisible/noncharacter and substanceless
     ids are refused.  Raw length is judged before any strip
     scan of megabyte padding.
     """

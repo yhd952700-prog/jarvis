@@ -338,7 +338,8 @@ def _audit_text_or_none(value: Any) -> Optional[str]:
     return cleaned or None
 
 
-def _stamp_or_none(value: Any, *, future_ok: bool) -> Optional[str]:
+def _stamp_or_none(value: Any, *, future_ok: bool,
+                   min_year: int = 2000) -> Optional[str]:
     """Stored stamp: real ISO date/datetime, sane years;
     fake/future (where not allowed) reads None."""
     if type(value) is not str or not value or len(value) > 64:
@@ -352,7 +353,7 @@ def _stamp_or_none(value: Any, *, future_ok: bool) -> Optional[str]:
     try:
         if len(text) == 10:
             parsed_date = date.fromisoformat(text)
-            if not 2000 <= parsed_date.year <= 2100:
+            if not min_year <= parsed_date.year <= 2100:
                 return None
             if not future_ok and parsed_date > datetime.now(
                     timezone.utc).date():
@@ -362,7 +363,7 @@ def _stamp_or_none(value: Any, *, future_ok: bool) -> Optional[str]:
             text[:-1] + "+00:00" if text.endswith("Z") else text)
     except ValueError:
         return None
-    if not 2000 <= parsed.year <= 2100:
+    if not min_year <= parsed.year <= 2100:
         return None
     if not future_ok:
         aware = parsed if parsed.tzinfo is not None else parsed.replace(
@@ -433,7 +434,7 @@ def job_fields_or_none(row: Any) -> Optional[dict]:
         "job_name": label_or_empty(row[2]),
         "payload": _json_obj_or_empty(row[3]),
         "status": label_or_empty(row[4]),
-        "run_at": _stamp_or_none(row[5], future_ok=True) or "",
+        "run_at": _stamp_or_none(row[5], future_ok=True, min_year=1970) or "",
         "attempts": attempts,
         "max_attempts": max_attempts,
         "last_error": _audit_text_or_none(row[8]),
@@ -844,7 +845,7 @@ def judged_target_date(value: Any) -> Optional[str]:
     try:
         if len(value) == 10:
             parsed_date = date.fromisoformat(value)
-            if not 2000 <= parsed_date.year <= 2100:
+            if not min_year <= parsed_date.year <= 2100:
                 return None
             return parsed_date.isoformat()
         parsed = datetime.fromisoformat(

@@ -186,9 +186,18 @@ def http_transport_or_raise(transport: Any) -> Any:
 
     cls = type(transport)
     mro = cls.__mro__
-    if not any(c.__name__ == "BaseTransport"
-               and c.__module__.split(".")[0] in ("httpx", "httpx2")
-               for c in mro):
+    # httpx 0.28 (uv.lock) MockTransport derives from
+    # AsyncBaseTransport only and has no __enter__/__exit__;
+    # it is still httpx's own dual sync/async transport and
+    # the sync Client accepts it.  Accept that exact class
+    # (handle_request/close still plain functions below);
+    # async-only transports stay refused.
+    is_mock = cls.__name__ == "MockTransport" \
+        and cls.__module__.split(".")[0] in ("httpx", "httpx2")
+    if not is_mock and not any(
+            c.__name__ == "BaseTransport"
+            and c.__module__.split(".")[0] in ("httpx", "httpx2")
+            for c in mro):
         raise TypeError("invalid http transport")
     for name in ("handle_request", "close", "__enter__", "__exit__"):
         for klass in mro:
@@ -197,6 +206,8 @@ def http_transport_or_raise(transport: Any) -> Any:
                     raise TypeError("invalid http transport")
                 break
         else:
+            if is_mock and name in ("__enter__", "__exit__"):
+                continue
             raise TypeError("invalid http transport")
     try:
         shadow = vars(transport)

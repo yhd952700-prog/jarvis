@@ -135,6 +135,8 @@ def config_role_specified(config: Any) -> bool:
     """Whether a config explicitly specifies a collaboration
     role (shadow keys count; conflict counts as specified so
     it is never washed into a default chief)."""
+    if config is None:
+        return False  # no config at all: role unspecified
     identity = _identity_fields(config)
     if identity is None:
         return True

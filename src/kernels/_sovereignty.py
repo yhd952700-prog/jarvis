@@ -82,7 +82,8 @@ from dataclasses import dataclass
 
 from src.common.capability_value import (
     MAX_GRANTS, actions_or_none, audit_text_or_none,
-    finite_epoch_or_none, single_line_or_none, token_or_none,
+    finite_epoch_or_none, principal_token_or_none,
+    single_line_or_none, token_or_none,
     true_flag, ttl_or_none)
 from typing import Any, Dict, FrozenSet, Iterable, List, Optional
 
@@ -155,7 +156,7 @@ class ActiveSovereignty:
         # garbage grant_id is the defence-in-depth path the
         # adjudication claim check must refuse, not crash on.
         # The write face (human_sovereign) judges strictly.
-        principal = token_or_none(self.principal, 256)
+        principal = principal_token_or_none(self.principal, 256)
         if principal is not None:
             object.__setattr__(self, "principal", principal)
         actions = actions_or_none(self.actions)
@@ -194,7 +195,9 @@ class SovereigntyGrant:
 
     def __post_init__(self):
         for field_name in ("grant_id", "principal", "issued_by"):
-            judged = token_or_none(getattr(self, field_name), 256)
+            judge = token_or_none if field_name == "grant_id" \
+                else principal_token_or_none
+            judged = judge(getattr(self, field_name), 256)
             if judged is None:
                 raise ValueError(
                     f"sovereignty grant {field_name} must be a bounded token")
@@ -332,7 +335,7 @@ def set_active_sovereignty(sov: Optional[ActiveSovereignty]) -> None:
         return
     if type(sov) is not ActiveSovereignty:
         raise ValueError("active sovereignty must be ActiveSovereignty")
-    principal = "" if sov.principal == "" else token_or_none(
+    principal = "" if sov.principal == "" else principal_token_or_none(
         sov.principal, 256)
     actions = actions_or_none(sov.actions)
     granted = finite_epoch_or_none(sov.granted_at)
@@ -416,7 +419,7 @@ class human_sovereign:
         if isinstance(principal, str) and not principal.strip():
             judged_principal = ""
         else:
-            judged_principal = token_or_none(principal, 256)
+            judged_principal = principal_token_or_none(principal, 256)
         if judged_principal is None:
             raise ValueError("sovereignty principal must be a bounded token")
         judged_granted = time.time() if granted_at is None else \
@@ -515,7 +518,7 @@ def _audit(outcome: str, principal: str, details: Dict[str, object]) -> None:
 
 def _validated_principal(principal: str) -> str:
     """Fail fast on a principal that could never pass ``human_sovereignty``."""
-    pid = token_or_none(principal, 256)
+    pid = principal_token_or_none(principal, 256)
     if pid is None:
         raise ValueError("sovereignty grant requires a principal")
     from src.kernels.identity import IdentityStatus, get_identity_manager
@@ -674,7 +677,7 @@ def issue_grant(
         raise ValueError("sovereignty grant reason must be bounded text")
     judged_issued_by = pid
     if issued_by:
-        judged_issued_by = token_or_none(issued_by, 256)
+        judged_issued_by = principal_token_or_none(issued_by, 256)
         if judged_issued_by is None:
             raise ValueError("issued_by must be a bounded token")
 
@@ -739,7 +742,7 @@ def revoke_grant(grant_id: str, *, revoked_by: str = "", reason: str = "") -> So
     judged_reason = audit_text_or_none(reason, 2000)
     if judged_reason is None:
         raise ValueError("revoke reason must be bounded text")
-    judged_by = token_or_none(revoked_by, 256) if revoked_by else ""
+    judged_by = principal_token_or_none(revoked_by, 256) if revoked_by else ""
     if revoked_by and judged_by is None:
         raise ValueError("revoked_by must be a bounded token")
     with _grants_lock:
@@ -808,7 +811,7 @@ def revoke_grants_for_principal(principal: str, *, reason: str = "") -> int:
     """
     from src.kernels.identity import normalize_principal
 
-    if token_or_none(principal, 256) is None:
+    if principal_token_or_none(principal, 256) is None:
         return 0
     judged_reason = audit_text_or_none(reason, 2000)
     if judged_reason is None:

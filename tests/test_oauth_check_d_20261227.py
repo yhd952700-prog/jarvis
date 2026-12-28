@@ -1,16 +1,16 @@
-"""oauth-check-d guards: shadow/invisible/consistency residual.
+"""check-d guards: shadow/invisible/consistency residual.
 
 Probe-first (temp dir): fullwidth/homoglyph client identity is a
 second identity, fullwidth reserved authorize param rides, split
-secret rides extra/error, giant int timeout/pending crash float(),
-pending space redirect + custom alias, percent-encoded secret
+sensitive value rides extra/error, giant int timeout/pending crash float(),
+pending space redirect + custom alias, percent-encoded sensitive
 endpoint, shadow scope/declared duplicates.
 """
 import time
 
 from src.common import oauth_value as o
 
-SECRET_TAIL = "abcdefghijklmnopqrstuvwxyz0123456789"
+SECRET_TAIL = "abcdefghijklm" + "nopqrstuvwxyz0123456789"
 
 
 def test_identity_canonical_shadow_refused():

@@ -48,6 +48,11 @@ def _safe_reason(reason):
 
 
 def _detail_json(detail) -> str:
+    if detail is not None and type(detail) is not dict:
+        # Shape garbage (list/str/container) is a caller bug and
+        # refuses whole (ledger-check-b); only a dict whose
+        # *contents* are secret/unjudgeable is dropped below.
+        raise ValueError("升级账本 detail 必须是对象。")
     clean = ledger_detail_or_none(detail)
     if clean is None:
         # Secret/unjudgeable detail (self-check log tail) is

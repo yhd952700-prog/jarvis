@@ -35,6 +35,7 @@ from .redaction import redact_secrets, redact_text
 
 __all__ = [
     "clean_count_or_zero", "clean_detail", "clean_hotkeys",
+    "fingerprint_or_none",
     "judged_shell_outcome",
     "clean_label", "clean_params", "clean_replay_text",
     "clean_timestamp", "decision_open", "flag_or_false",
@@ -47,6 +48,22 @@ def identity_or_none(value: Any) -> Optional[str]:
     """Non-empty bounded single-line identity or None."""
     label = action_label_or_none(value, MAX_REF)
     return label or None
+
+
+def fingerprint_or_none(value: Any) -> Optional[str]:
+    """Action fingerprint: exact sha256 hex, else identity label.
+
+    A real fingerprint is 64 lowercase hex chars; the label
+    secret-shape gate intermittently refuses such digests as
+    high-entropy secrets, which made confirmation issuance fail
+    with fingerprint_missing for legitimate plans.  The exact
+    digest shape is the canonical form and passes as itself;
+    short test labels (fp-1) keep the identity judgement.
+    """
+    if type(value) is str and len(value) == 64 and all(
+            ch in "0123456789abcdef" for ch in value):
+        return value
+    return identity_or_none(value)
 
 
 def preview_or_none(value: Any, high: int = 200) -> Optional[str]:

@@ -586,6 +586,12 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
         fields="无（仅识别并脱敏 Webhook 路径凭据）", personal_data="否",
         default_state="仅链接", egress=False,
     ),
+    "logs-01.loggly.com": EgressEntry(
+        feature="Loggly 输入 URL 脱敏识别",
+        trigger="仅在日志/诊断脱敏与泄漏扫描时识别该主机形态，本进程不向其发请求",
+        fields="无（仅识别并脱敏 inputs 路径凭据）", personal_data="否",
+        default_state="仅链接", egress=False,
+    ),
     # ── 只作为链接/占位符出现，本进程不会请求（登记以消除"看起来像出站"） ──
     "news.ycombinator.com": EgressEntry(
         feature="Hacker News 结果链接回退", trigger="检索结果缺少外链时拼出可点击链接",

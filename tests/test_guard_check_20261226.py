@@ -1,7 +1,7 @@
 import glob,os,re
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def test_no_real_missing_doc_refs():
-    fixture={"b.md","x.md","guide.md","big.md","notes.md","user-notes.md"}
+    fixture={"A.md","a.md","b.md","x.md","guide.md","big.md","notes.md","user-notes.md"}
     bad=[]
     for f in glob.glob(os.path.join(ROOT,"tests/test_*.py")):
         for m in re.findall(r"docs/([A-Za-z0-9_.\-]+\.md)",open(f,errors="ignore").read()):

@@ -97,6 +97,12 @@ def mcp_preset_or_none(preset: Any) -> Optional[dict]:
         return None
     args = []
     for arg in args_raw:
+        # "." / ".." are legitimate path arguments (filesystem /
+        # excel presets pass --allow-dir .); punctuation-only
+        # label judgement must not poison the whole catalog.
+        if type(arg) is str and arg in (".", ".."):
+            args.append(arg)
+            continue
         judged = _text_or_none(arg, 512, empty_ok=True)
         if judged is None:
             return None

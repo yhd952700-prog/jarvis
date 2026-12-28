@@ -983,6 +983,16 @@ def workflow_retry_policy(retry: Any) -> Tuple[int, int]:
         value = retry.get(key)
         if type(value) is int:
             return max(lo, min(hi, value))
+        if type(value) is float:
+            # inf clamps to the ceiling (retry-sweep contract);
+            # NaN is garbage and reads the default.
+            if value != value:
+                return default
+            if value == float("inf"):
+                return hi
+            if value == float("-inf"):
+                return lo
+            return max(lo, min(hi, int(value)))
         return default
 
     return (bounded("max_attempts", 1, 1, 5),

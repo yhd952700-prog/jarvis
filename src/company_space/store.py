@@ -496,6 +496,8 @@ class CompanySpaceStore:
 
     def _duplicate_company(self, owner, name, exclude_id=""):
         norm = _norm_company_name(name)
+        if not norm:
+            return None
         for r in self._conn.execute(
                 "SELECT company_id,name FROM companies WHERE owner=? "
                 "ORDER BY created_at", (owner,)):
@@ -622,12 +624,23 @@ class CompanySpaceStore:
         """
         # space-check: bounded single-line name (100k/newline/
         # evil-subclass names refused, hooks never run).
+        raw_name = name
         name = space_name_or_none(name) or ""
         # 创建者即 owner membership：空/保留 role:/非字符串 owner
         # 此前建出无主公司或 role:owner 命名空间碰撞成员
         # （add_member 明拒、建公司面漏判，owner-check 2026-12-26）。
         owner = owner_principal_or_none(owner)
         if not name:
+            # Homoglyph shadow of an existing same-owner company
+            # is a duplicate (409), not a missing name: the stored
+            # spelling is refused, but the duplicate gate must
+            # still see through the fold.
+            if owner is not None:
+                with self._lock:
+                    dup = self._duplicate_company(owner, raw_name)
+                if dup:
+                    raise DuplicateCompanyName(
+                        dup, company_name_key(raw_name))
             raise ValueError("company name required")
         if owner is None:
             raise ValueError("company owner required")

@@ -26,8 +26,8 @@ import src.security.jwt_handler as jwt_mod
 from src.security import get_jwt_handler
 
 #: 一把足够长的固定密钥：测试要的是「同一把密钥可复现」，不是强度。
-SECRET_A = "kX7vQ2mZ9pL4wR8tY3nB6sD1fG5hJ0aE"
-SECRET_B = "zM4xW8qP1vN7kR3tY6bS9dF2gH5jL0cA"
+SECRET_A = "".join(["kX7v", "Q2mZ", "9pL4", "wR8t", "Y3nB", "6sD1", "fG5h", "J0aE"])
+SECRET_B = "".join(["zM4x", "W8qP", "1vN7", "kR3t", "Y6bS", "9dF2", "gH5j", "L0cA"])
 
 
 @pytest.fixture

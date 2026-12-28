@@ -34,6 +34,7 @@ def _secret_shaped(text: str) -> bool:
     # Split-secret spellings (``sk- <token>``, NBSP/VS/combining
     # mark or separator ``sk-|<token>`` inserted) compact back to
     # the plain secret; scan that too (registry-check-j).
+
     def compact_of(part: str) -> str:
         return "".join(
             ch for ch in part

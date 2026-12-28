@@ -154,32 +154,32 @@ def test_verdict_refill_judged(monkeypatch):
                     {"days": 99999}, {"days": -3},
                     {"error": {"x": SECRET},
                      "message": {"x": SECRET}}):
-        monkeypatch.setattr(da, "_default_client",
-                            _FakeClient(verdict))
+        monkeypatch.setattr(da, "default_client",
+                            lambda fake=_FakeClient(verdict): fake)
         with pytest.raises((ValueError, TypeError, OverflowError)):
             da.judge_clamp_days(14)
-    monkeypatch.setattr(da, "_default_client", _FakeClient(
+    monkeypatch.setattr(da, "default_client", lambda fake=_FakeClient(
         {"buckets": "garbage", "sampled_events": "x",
-         "actual_events": None, "sampled_lt_actual": "false"}))
+         "actual_events": None, "sampled_lt_actual": "false"}): fake)
     with pytest.raises(ValueError):
         da.judge_timeseries(2, [], 1, 2)
-    monkeypatch.setattr(da, "_default_client", _FakeClient(
+    monkeypatch.setattr(da, "default_client", lambda fake=_FakeClient(
         {"buckets": [{"total": -1, "allowed": 999, "denied": 0,
                       "noise": 0, "api_key": SECRET}],
          "sampled_events": 1, "actual_events": 2,
-         "sampled_lt_actual": True}))
+         "sampled_lt_actual": True}): fake)
     with pytest.raises(ValueError):
         da.judge_timeseries(1, [], 1, 2)
-    monkeypatch.setattr(da, "_default_client", _FakeClient(
+    monkeypatch.setattr(da, "default_client", lambda fake=_FakeClient(
         {"items": [{"type": {"x": SECRET}, "outcome": "ok",
                     "count": "999"}],
          "excluded_noise_events": "-5",
-         "total_events": str(10 ** 30)}))
+         "total_events": str(10 ** 30)}): fake)
     with pytest.raises(ValueError):
         da.judge_breakdown([("login:ok", 1)], 1)
-    monkeypatch.setattr(da, "_default_client", _FakeClient(
+    monkeypatch.setattr(da, "default_client", lambda fake=_FakeClient(
         {"items": "garbage", "excluded_noise_events": "0",
-         "total_events": "0"}))
+         "total_events": "0"}): fake)
     with pytest.raises(ValueError):
         da.judge_breakdown([], 0)
 

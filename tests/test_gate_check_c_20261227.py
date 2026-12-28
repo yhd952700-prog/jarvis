@@ -108,7 +108,8 @@ def test_ops_verdict_backfill(monkeypatch):
     import src.ai.ops_console as ops
 
     def set_ops(verdicts):
-        monkeypatch.setattr(og, "_default_client", _Fake(verdicts))
+        monkeypatch.setattr(og, "default_client",
+                           lambda fake=_Fake(verdicts): fake)
 
     # forbidden_entry wrap/bool/out-of-range/container error:
     # never an innocent key, never a crash, never clean-pass
@@ -179,19 +180,19 @@ def test_automation_verdict_backfill(monkeypatch):
 
     gate = AutomationGate(env={},
                           principal_kind_resolver=lambda p: "unknown")
-    monkeypatch.setattr(ag, "_default_client", _Fake([{
+    monkeypatch.setattr(ag, "default_client", lambda fake=_Fake([{
         "allowed": True, "reason": "open", "assembly_open": False,
         "backend_open": False, "principal_open": False,
         "space_open": False, "backend_kind": None,
-        "principal_kind": "unknown"}]))
+        "principal_kind": "unknown"}]): fake)
     decision = gate.evaluate("alice")
     assert decision.allowed is False
     assert decision.reason == "core_unavailable"
 
     from src.automation.observe import ObservationGate
-    monkeypatch.setattr(ag, "_default_client", _Fake([{
+    monkeypatch.setattr(ag, "default_client", lambda fake=_Fake([{
         "allowed": "false", "reason": SECRET, "enabled": "false",
-        "principal_open": "false", "principal_kind": SECRET}]))
+        "principal_open": "false", "principal_kind": SECRET}]): fake)
     observed = ObservationGate(
         principal_kind_resolver=lambda p: "human").evaluate("alice")
     assert observed.allowed is False
@@ -225,7 +226,8 @@ def test_canary_verdict_backfill(monkeypatch):
              {"action": "decision", "decision": "hold",
               "reason": "insufficient samples",
               "bypasses_release_gate": False}]]:
-        monkeypatch.setattr(cg, "_default_client", _Fake(verdicts))
+        monkeypatch.setattr(cg, "default_client",
+                           lambda fake=_Fake(verdicts): fake)
         with pytest.raises(Exception) as exc:
             decide_canary(dict(metrics))
         assert "sk-fake" not in str(exc.value)

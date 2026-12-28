@@ -128,6 +128,14 @@ def _judged_json(value: Any, depth: int, budget: list) -> Any:
                         and not _bad_chars(item)
                         and not contains_secret(item)):
                     return _BAD
+            # Digest fields carry exact sha256 hex; the secret-shape
+            # scan intermittently refuses such digests, failing
+            # legitimate file-hash results closed at random.
+            if key in ("sha256", "hash", "fingerprint", "digest") \
+                    and type(item) is str \
+                    and _SHA256_RE.match(item):
+                out[key] = item
+                continue
             judged = _judged_json(item, depth + 1, budget)
             if judged is _BAD:
                 return _BAD

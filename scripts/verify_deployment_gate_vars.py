@@ -285,7 +285,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "arms genuine-isolation enforcement for HIGH/CRITICAL sandbox "
             "actions; unset means enforcement is off"
         ),
-        "refs": ("src/plugins/sandbox/assurance.py:74",),
+        "refs": ("src/plugins/sandbox/assurance.py:78",),
     },
     {
         "var": "JARVIS_EXECUTOR_FENCE_MAX_EXECUTORS",

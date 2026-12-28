@@ -49,7 +49,7 @@ __all__ = [
     "finite_epoch_or_none",
     "description_text_or_none", "metadata_or_none",
     "single_line_or_none", "string_items_or_none",
-    "string_set_or_none", "text_or_none",
+    "principal_token_or_none", "string_set_or_none", "text_or_none",
     "token_or_none", "true_flag", "ttl_or_none",
 ]
 
@@ -284,6 +284,36 @@ def token_or_none(value: Any,
             or squashed in ("global_legacy", "__unassigned__"):
         return None
     return judged
+
+
+def principal_token_or_none(value: Any,
+                            max_chars: int = 128) -> Optional[str]:
+    """Principal-face token: plain, or canonical ``human:<principal>``.
+
+    ``token_or_none`` refuses reserved prefixes so a capability /
+    owner / action name can never shadow a principal namespace.
+    Principal faces themselves, however, legitimately carry the
+    human identity id, whose canonical spelling IS
+    ``human:<principal>`` -- refusing it there made every
+    sovereignty grant unissuable.  Only the exact lowercase prefix
+    with a plain-token remainder is accepted: nested prefixes,
+    ``role:``/``principal:`` spellings and shadow folds stay
+    refused (the remainder must pass ``token_or_none`` itself).
+    """
+    judged = token_or_none(value, max_chars)
+    if judged is not None:
+        return judged
+    if type(value) is not str:
+        return None
+    import unicodedata
+
+    text = unicodedata.normalize("NFKC", value).strip()
+    if not text.startswith("human:") or len(text) > max_chars:
+        return None
+    rest = token_or_none(text[len("human:"):], max_chars)
+    if rest is None or rest != text[len("human:"):]:
+        return None
+    return text
 
 
 def description_text_or_none(value: Any) -> Optional[str]:

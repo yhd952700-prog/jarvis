@@ -109,7 +109,8 @@ class _Fake:
 
 def _judge(monkeypatch, verdict, **kw):
     fp = _fp()
-    monkeypatch.setattr(fp, "_default_client", _Fake(verdict))
+    fake = _Fake(verdict)
+    monkeypatch.setattr(fp, "default_client", lambda: fake)
     return fp.judge_presentation([1, 2, 3, 4, 5], **kw)
 
 
@@ -178,7 +179,8 @@ def test_gate_proceed_exact_bool(monkeypatch):
                     "confidence": "0.5", "historical_avg": "1",
                     "projected": [], "interval": [], "basis": "b"}
 
-    monkeypatch.setattr(fp, "_default_client", GateFake())
+    fake = GateFake()
+    monkeypatch.setattr(fp, "default_client", lambda: fake)
 
     def forecaster(values, steps=1):
         ran.append(1)
@@ -200,7 +202,8 @@ def test_fact_capture_no_secret_repr(monkeypatch):
             captured.update(params)
             return {"error": "ValueError", "message": "bad"}
 
-    monkeypatch.setattr(fp, "_default_client", Capture())
+    fake = Capture()
+    monkeypatch.setattr(fp, "default_client", lambda: fake)
     with pytest.raises(ValueError):
         fp.judge_presentation([SECRET], steps={"api_key": SECRET})
     assert SECRET not in repr(captured)

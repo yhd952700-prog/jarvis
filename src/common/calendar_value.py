@@ -325,6 +325,13 @@ def judged_calendar_verdict(verdict: Any, facts: Any) -> Optional[dict]:
 def judged_calendar_space(value: Any) -> Optional[str]:
     """双引擎 calendar.store 信封 Space（账号 envelope）：
     有界账号文本，容器/超界/空读 None，不 repr 骑行。"""
+    # The unbound envelope bucket is a legitimate space claim
+    # here (empty account -> global_legacy, see
+    # calendar_store_judgement.GLOBAL_SPACE); principal
+    # judgement refuses it as a *person*, which must not make
+    # every unfiltered calendar call raise MissingSpaceError.
+    if type(value) is str and value.strip() == "global_legacy":
+        return "global_legacy"
     account = account_or_none(value)
     return account or None
 
