@@ -434,8 +434,8 @@ class SpaceOriginalStore:
         if base is not None:
             _store_base(base)  # garbage base refused at construct
         self._base = base
-        from src.common.duration_value import clamped_duration
-        self._ttl = clamped_duration(
+        from src.common.ttl_value import clamped_ttl
+        self._ttl = clamped_ttl(
             ttl_seconds, default=DEFAULT_STORE_TTL_SECONDS,
             low=60, high=30 * 24 * 3600) if ttl_seconds is not None else env_int(
             "JARVIS_CONTEXT_COMPRESSION_TTL_SECONDS",

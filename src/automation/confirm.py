@@ -16,7 +16,7 @@ from typing import Callable
 from src.common.clock_value import wall_reading_or_none
 from src.common.confirm_value import db_path_or_none, expiry_ok
 from src.common.automation_value import fingerprint_or_none, identity_or_none, kind_or_unknown, preview_or_none, step_or_none
-from src.common.duration_value import clamped_duration
+from src.common.ttl_value import clamped_ttl
 from src.common.hash_chain import sha256_text as _sha256
 from src.common.principal_names import normalize_principal
 from src.common.sqlite_store import SqliteCloseMixin
@@ -69,7 +69,7 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
         db_path = judged_path
         self._db_path = db_path
         self._clock = clock
-        self._max_ttl = clamped_duration(
+        self._max_ttl = clamped_ttl(
             max_ttl, default=MAX_CONFIRMATION_TTL_SECONDS,
             low=1.0, high=MAX_CONFIRMATION_TTL_SECONDS)
         self._lock = threading.RLock()
@@ -115,7 +115,7 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
 
         # Invalid ttl gets a short safe window, never the longest:
         # max(1, min(max, nan)) used to return max (duration-sweep).
-        ttl = clamped_duration(
+        ttl = clamped_ttl(
             ttl_seconds, default=min(10.0, self._max_ttl),
             low=1.0, high=self._max_ttl)
         now = wall_reading_or_none(self._clock)

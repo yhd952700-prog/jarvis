@@ -30,7 +30,7 @@ import threading
 import time
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from src.common.duration_value import duration_or_default
+from src.common.ttl_value import ttl_or_default
 from src.common.iso_time import iso_epoch_or_none
 
 logger = logging.getLogger(__name__)
@@ -255,7 +255,7 @@ def _entry_live(entry: Dict[str, Any], now: float) -> bool:
     from src.common.ttl_value import dedupe_seen_at
 
     seen_at = dedupe_seen_at(entry.get("seen_at"), now)
-    ttl = duration_or_default(
+    ttl = ttl_or_default(
         entry.get("ttl"), DEDUPE_DEFAULT_TTL_SECONDS,
         low=1.0, high=DEDUPE_DEFAULT_TTL_SECONDS)
     if entry.get("state") == "committed":
@@ -315,7 +315,7 @@ def _claim_in_payload(payload: Dict[str, Any], key: str,
     if _legacy_hit(payload["messages"], legacy_ids, now):
         return "duplicate"
     entries.append({"key": key, "seen_at": now, "state": "claimed",
-                    "ttl": duration_or_default(
+                    "ttl": ttl_or_default(
                         ttl_seconds, DEDUPE_DEFAULT_TTL_SECONDS,
                         low=1.0, high=DEDUPE_DEFAULT_TTL_SECONDS)})
     return "claimed"
@@ -397,7 +397,7 @@ def dedupe_warmup(
 
     return [
         (e["key"], dedupe_seen_at(e.get("seen_at"), at),
-         duration_or_default(e.get("ttl"), DEDUPE_DEFAULT_TTL_SECONDS,
+         ttl_or_default(e.get("ttl"), DEDUPE_DEFAULT_TTL_SECONDS,
                              low=1.0, high=DEDUPE_DEFAULT_TTL_SECONDS))
         for e in _load_payload()["dedupe"]
         if e.get("state") == "committed" and _entry_live(e, at)

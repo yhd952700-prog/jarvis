@@ -62,7 +62,23 @@ class BoundedTtlDict(dict):
                 or type(part) is bool for part in key)
         return cache_key_or_none(key) is not None
 
+    def _judged_state(self) -> None:
+        # ttl-check-e: tampered internals re-judged on every face;
+        # _ttl=inf kept entries forever, _ttl=str/_stamps garbage
+        # crashed reads, _max_entries tamper unbound the cap.
+        ttl = judged_ttl(getattr(self, "_ttl", None))
+        self._ttl = ttl if ttl is not None and ttl > 0 \
+            else DEFAULT_TTL_SECONDS
+        entries = bounded_limit(self._max_entries, high=1000000) \
+            if type(getattr(self, "_max_entries", None)) is int \
+            else None
+        self._max_entries = entries if entries is not None \
+            else DEFAULT_MAX_ENTRIES
+        if type(getattr(self, "_stamps", None)) is not dict:
+            self._stamps = {}
+
     def _prune_expired(self) -> None:
+        self._judged_state()
         now = monotonic_reading(self._clock)
         expired = [k for k, at in self._stamps.items()
                    if monotonic_or_none(at) is None or at > now
@@ -70,8 +86,15 @@ class BoundedTtlDict(dict):
         for key in expired:
             self._stamps.pop(key, None)
             super().pop(key, None)
+        # Raw entries without a stamp (dict.__setitem__ bypass or
+        # tampered stamps) are expired == absent, never leaked.
+        for key in list(super().keys()):
+            if key not in self._stamps or not self._key_ok(key):
+                super().pop(key, None)
+                self._stamps.pop(key, None)
 
     def _is_live(self, key: Any) -> bool:
+        self._judged_state()
         if not self._key_ok(key):
             return False
         at = self._stamps.get(key)
@@ -174,6 +197,41 @@ class BoundedTtlDict(dict):
                 raise TypeError("cache key must be exact bounded text/int")
         for key, value in items:
             self[key] = value
+
+    def __ior__(self, other: Any):  # type: ignore[override]
+        # ttl-check-e: dict.__ior__ bypassed __setitem__ -- no
+        # stamp (entry born dead), expired leak, key/max skipped.
+        if type(other) is dict or isinstance(other, BoundedTtlDict):
+            self.update(dict(other.items())
+                        if isinstance(other, BoundedTtlDict)
+                        else other)
+            return self
+        items = []
+        try:
+            iterator = iter(other)
+        except TypeError:
+            raise TypeError(
+                "unsupported operand for |=: "
+                f"{type(other).__name__}") from None
+        for pair in iterator:
+            if len(items) > 100000:
+                raise ValueError("update batch too large")
+            if type(pair) not in (tuple, list) or len(pair) != 2:
+                raise TypeError("update requires key/value pairs")
+            items.append((pair[0], pair[1]))
+        self.update(dict(items))
+        return self
+
+    def __or__(self, other: Any):  # type: ignore[override]
+        if type(other) is not dict \
+                and not isinstance(other, BoundedTtlDict):
+            return NotImplemented
+        self._prune_expired()
+        result = dict(super().items())
+        result.update(dict(other.items())
+                      if isinstance(other, BoundedTtlDict)
+                      else other)
+        return result
 
     # -- reads --------------------------------------------------------
     def __getitem__(self, key: Any) -> Any:

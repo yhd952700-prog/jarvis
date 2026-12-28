@@ -33,15 +33,42 @@ from .duration_value import (
     clamped_duration,
 )
 
-__all__ = ["approval_timeout_or_raise", "dedupe_seen_at",
-           "env_ttl_seconds", "judged_now_or_raise", "judged_ttl",
-           "judged_ttl_timedelta", "ttl_or_raise"]
+__all__ = ["approval_timeout_or_raise", "clamped_ttl",
+           "dedupe_seen_at", "env_ttl_seconds",
+           "judged_now_or_raise", "judged_ttl",
+           "judged_ttl_timedelta", "ttl_or_default",
+           "ttl_or_raise"]
 
 # ttl-check-d: only canonical decimal text is a TTL spelling.
 # Fullwidth/Arabic digits, underscores, signs, leading zeros and
 # exponent spellings were second spellings float() silently
 # accepted; exact types only, so subclass hooks never forge one.
 _CANONICAL_TTL_TEXT = re.compile(r"^(0|[1-9]\d*)(\.\d+)?$")
+
+
+def _ttl_shape_ok(value: Any) -> bool:
+    """Exact type + canonical text only (ttl-check-d/e)."""
+    if type(value) is str:
+        return len(value) <= 32 and bool(
+            _CANONICAL_TTL_TEXT.match(value))
+    return type(value) in (int, float)
+
+
+def _judged_window(low: Any, high: Any) -> tuple:
+    judged_low = low if type(low) in (int, float) \
+        and math.isfinite(low) and 0.0 <= low <= MAX_DURATION_SECONDS \
+        else 0.0
+    judged_high = high if type(high) in (int, float) \
+        and math.isfinite(high) \
+        and judged_low <= high <= MAX_DURATION_SECONDS \
+        else MAX_DURATION_SECONDS
+    return float(judged_low), float(judged_high)
+
+
+def _judged_default(default: Any, low: float, high: float) -> float:
+    if type(default) in (int, float) and math.isfinite(default):
+        return min(max(float(default), low), high)
+    return float(low)
 
 
 def judged_ttl(
@@ -55,15 +82,60 @@ def judged_ttl(
     Zero is judged (callers own its meaning); garbage is None.
     ``allow_zero`` is accepted for call-site readability.
     """
-    if type(value) is str:
-        if len(value) > 32 or not _CANONICAL_TTL_TEXT.match(value):
-            return None
-    elif type(value) not in (int, float):
+    if not _ttl_shape_ok(value):
         return None
     judged = bounded_duration(value, low=0.0, high=high)
     if judged is None:
         return None
     return 0.0 if judged == 0 else judged
+
+
+def clamped_ttl(
+    value: Any,
+    *,
+    default: float,
+    low: float = 0.0,
+    high: float = MAX_DURATION_SECONDS,
+) -> float:
+    """Finite TTL clamps into [low, high]; garbage reads default.
+
+    ttl-check-e: TTL faces that went straight to duration_value
+    (confirm/avatar/host/context/rate) accepted shadow-digit
+    spellings and evil subclass hooks float() silently converts;
+    the shape gate is the TTL authority's, clamp semantics stay
+    duration's. Window/default judged like env_ttl_seconds.
+    """
+    judged_low, judged_high = _judged_window(low, high)
+    judged_default = _judged_default(
+        default, judged_low, judged_high)
+    if not _ttl_shape_ok(value):
+        return judged_default
+    return clamped_duration(
+        value, default=judged_default,
+        low=judged_low, high=judged_high)
+
+
+def ttl_or_default(
+    value: Any,
+    default: float,
+    *,
+    low: float = 0.0,
+    high: float = MAX_DURATION_SECONDS,
+) -> float:
+    """Judged TTL inside [low, high], else the judged default.
+
+    ttl-check-e: stored dedupe TTL shadow spellings shrank the
+    anti-replay window via duration_or_default's float() probe.
+    """
+    judged_low, judged_high = _judged_window(low, high)
+    judged_default = _judged_default(
+        default, judged_low, judged_high)
+    if not _ttl_shape_ok(value):
+        return judged_default
+    judged = bounded_duration(
+        value, low=judged_low, high=judged_high)
+    return judged_default if judged is None else (
+        0.0 if judged == 0 else judged)
 
 
 def ttl_or_raise(
@@ -96,18 +168,9 @@ def env_ttl_seconds(
     garbage default reads ``low`` (shortest, fail closed), a
     finite default clamps into the window.
     """
-    judged_low = low if type(low) in (int, float) \
-        and math.isfinite(low) and 0.0 <= low <= MAX_DURATION_SECONDS \
-        else 0.0
-    judged_high = high if type(high) in (int, float) \
-        and math.isfinite(high) \
-        and judged_low <= high <= MAX_DURATION_SECONDS \
-        else MAX_DURATION_SECONDS
-    if type(default) in (int, float) and math.isfinite(default):
-        judged_default = min(max(float(default), judged_low),
-                             judged_high)
-    else:
-        judged_default = float(judged_low)
+    judged_low, judged_high = _judged_window(low, high)
+    judged_default = _judged_default(
+        default, judged_low, judged_high)
     if type(name) is not str:
         return judged_default
     raw = (os.environ.get(name) or "").strip()

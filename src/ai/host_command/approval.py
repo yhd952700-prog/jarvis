@@ -81,7 +81,7 @@ from typing import Any, Callable, Dict, FrozenSet, Optional
 
 from src.common.approval_value import body_or_empty, host_summary_clean
 from src.common.clock_value import wall_reading_or_none
-from src.common.duration_value import bounded_duration
+from src.common.ttl_value import judged_ttl
 from src.common.callback_value import hook_or_none, hook_or_raise
 from src.common.owner_value import decider_allowed
 from src.common.principal_names import principal_or_none
@@ -270,8 +270,8 @@ class ApprovalInterface:
         self._pending: Dict[str, HostCommandApprovalRequest] = {}
         self._granted: set = set()
         self._lock = threading.RLock()
-        ttl = bounded_duration(ttl_seconds, low=1.0, high=30 * 86400.0)
-        if ttl is None:
+        ttl = judged_ttl(ttl_seconds, high=30 * 86400.0)
+        if ttl is None or ttl < 1.0:
             raise ValueError(
                 'ttl_seconds must be finite, > 0 and <= 30 days')
         self._ttl = ttl

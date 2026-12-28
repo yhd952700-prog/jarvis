@@ -64,7 +64,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from src.common.base64_codec import b64_decode as _unb64, b64_encode as _b64
-from src.common.env_parse import env_int as _env_int
+from src.common.ttl_value import env_ttl_seconds
 from src.common.retry_value import retry_after_seconds_or_default
 from src.common.throttle_value import (
     judged_failure_stamps, judged_rowid, judged_throttle_key,
@@ -1051,16 +1051,17 @@ def _audit(
 
 
 def _ttl_seconds() -> int:
-    return _env_int(AUTH_TTL_ENV, DEFAULT_TTL_SECONDS,
-                    minimum=MIN_TTL_SECONDS, maximum=MAX_TTL_SECONDS,
-                    parse_float=True, warn_logger=logger)
+    # ttl-check-e: shadow-digit/underscore/exponent env spellings
+    # read the default via the TTL authority, never a second TTL.
+    return int(env_ttl_seconds(
+        AUTH_TTL_ENV, DEFAULT_TTL_SECONDS,
+        low=MIN_TTL_SECONDS, high=MAX_TTL_SECONDS))
 
 
 def _refresh_ttl_seconds() -> int:
-    return _env_int(AUTH_REFRESH_TTL_ENV, DEFAULT_REFRESH_TTL_SECONDS,
-                    minimum=MIN_REFRESH_TTL_SECONDS,
-                    maximum=MAX_REFRESH_TTL_SECONDS,
-                    parse_float=True, warn_logger=logger)
+    return int(env_ttl_seconds(
+        AUTH_REFRESH_TTL_ENV, DEFAULT_REFRESH_TTL_SECONDS,
+        low=MIN_REFRESH_TTL_SECONDS, high=MAX_REFRESH_TTL_SECONDS))
 
 
 def _normalize_principal(principal: str) -> str:

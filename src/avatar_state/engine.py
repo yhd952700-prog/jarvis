@@ -70,7 +70,7 @@ from types import MappingProxyType
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from src.common.clock_value import wall_reading
-from src.common.duration_value import bounded_duration
+from src.common.ttl_value import judged_ttl
 from src.common.mascot_value import (
     activity_or_none,
     collaborators_or_empty,
@@ -548,13 +548,13 @@ class AvatarStateEngine:
         event_ttl_seconds: Optional[float] = None,
         event_sink: Callable[[AvatarEvent, AvatarApplyResult], None] | None = None,
     ) -> None:
-        completed_ttl = bounded_duration(completed_ttl_seconds, low=0.0)
+        completed_ttl = judged_ttl(completed_ttl_seconds)
         if completed_ttl is None:
             raise ValueError(
                 "completed_ttl_seconds must be finite and >= 0")
         event_ttl = None
         if event_ttl_seconds is not None:
-            event_ttl = bounded_duration(event_ttl_seconds, low=0.0)
+            event_ttl = judged_ttl(event_ttl_seconds)
             if event_ttl is None:
                 raise ValueError(
                     "event_ttl_seconds must be finite and >= 0 or None")
